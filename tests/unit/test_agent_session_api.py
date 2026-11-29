@@ -184,6 +184,48 @@ async def test_session_path_lookup_propagates_native_lookup_errors(runtime):
         await server.get_session_path("missing-session")
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("active", [False, True])
+async def test_new_thread_observation_waits_for_native_metadata_without_losing_the_subscription(runtime, active):
+    from openai_codex import InternalRpcError
+    from reme.components.codex_app_server.sdk_codex_app_server import _ThreadState
+
+    server, native = runtime
+    state = _ThreadState()
+    state.initializing = True
+    if active:
+        state.completion = asyncio.get_running_loop().create_future()
+    server._threads["session-1"] = state
+    native.client._client.thread_read.side_effect = InternalRpcError(-32603, "rollout at /native/new.jsonl is empty")
+    assert await server.session_exists("session-1")
+    assert await server.get_session_path("session-1") is None
+    assert (await server.get_session_status("session-1")).status == ("active" if active else "idle")
+    initial = await server.read_session("session-1")
+    assert initial.session_id == "session-1" and not initial.messages
+    native.client._client.thread_read.side_effect = native.read
+    assert (await server.read_session("session-1")).messages
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "initializing,message",
+    [(False, "rollout at /native/old.jsonl is empty"), (True, "permission denied"), (True, "corrupt session metadata")],
+)
+async def test_other_native_metadata_errors_remain_visible(runtime, initializing, message):
+    from openai_codex import InternalRpcError
+    from reme.components.codex_app_server.sdk_codex_app_server import _ThreadState
+
+    server, native = runtime
+    server._threads["session-1"] = _ThreadState(
+        initializing=initializing,
+        completion=asyncio.get_running_loop().create_future(),
+    )
+    native.client._client.thread_read.side_effect = InternalRpcError(-32603, message)
+    for read in [server.get_session_path, server.get_session_status, server.read_session]:
+        with pytest.raises(InternalRpcError):
+            await read("session-1")
+
+
 @pytest_asyncio.fixture
 async def runtime(tmp_path, monkeypatch):
     server = SdkCodexAppServer(

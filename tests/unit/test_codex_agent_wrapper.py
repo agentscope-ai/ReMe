@@ -1915,6 +1915,7 @@ async def test_application_bound_tool_approval_preserves_native_read_only_and_ex
 async def test_native_session_liveness_handles_empty_and_missing_history(system, monkeypatch, tmp_path):
     first, _, server, _ = system
     identifier = await first.create_session()
+    assert server._threads[identifier].initializing
     assert await first.session_exists(identifier)
     server._threads.clear()  # A cold process has no live empty-thread handle.
     monkeypatch.setattr(server, "get_session_path", AsyncMock(return_value=None))
@@ -1930,6 +1931,15 @@ async def test_native_session_liveness_handles_empty_and_missing_history(system,
     server.get_session_path.side_effect = ConnectionError("offline")
     with pytest.raises(ConnectionError, match="offline"):
         await first.session_exists(identifier)
+
+
+@pytest.mark.asyncio
+async def test_first_turn_ends_the_native_metadata_initialization_period(system):
+    first, _, server, _ = system
+    identifier = await first.create_session()
+    assert server._threads[identifier].initializing
+    await first.reply("hello", resume=identifier)
+    assert not server._threads[identifier].initializing
 
 
 @pytest.mark.asyncio

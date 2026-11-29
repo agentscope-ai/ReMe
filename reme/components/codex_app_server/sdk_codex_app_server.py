@@ -36,6 +36,7 @@ class _ThreadState:
     token_usage: TokenUsage | None = None
     pending: AsyncThread | None = None
     pending_has_history: bool = False
+    initializing: bool = False
     ephemeral: bool = False
     turn_options: dict[str, Any] = field(default_factory=dict)
 
@@ -115,8 +116,36 @@ class SdkCodexAppServer(BaseCodexAppServer):
 
         validate_identifier(session_id)
         async with self._session_client() as codex:
-            thread = (await codex._client.thread_read(session_id)).thread  # pylint: disable=protected-access
-            return session_status(thread)
+            thread = await self._read_thread(codex, session_id)
+            return session_status(thread) if thread is not None else self._initial_status(session_id)
+
+    def _initial_status(self, session_id):
+        completion = self._threads[session_id].completion
+        return SessionStatus(
+            session_id=session_id,
+            status="active" if completion is not None and not completion.done() else "idle",
+        )
+
+    async def _read_thread(self, codex, session_id, *, include_turns=False):
+        """A newly started thread can be observed before its first metadata write completes."""
+        from openai_codex import InternalRpcError
+
+        try:
+            response = await codex._client.thread_read(  # pylint: disable=protected-access
+                session_id,
+                include_turns=include_turns,
+            )
+            return response.thread
+        except InternalRpcError as exc:
+            state = self._threads.get(session_id)
+            if (
+                state is None
+                or not state.initializing
+                or "rollout at " not in str(exc)
+                or not str(exc).endswith(" is empty")
+            ):
+                raise
+            return None
 
     @asynccontextmanager
     async def append_lease(self, session_id: str) -> AsyncIterator[dict[str, SessionMessage]]:
@@ -164,16 +193,13 @@ class SdkCodexAppServer(BaseCodexAppServer):
 
         validate_identifier(session_id)
         async with self._session_client() as codex:
-            response = await codex._client.thread_read(  # pylint: disable=protected-access
-                session_id,
-                include_turns=False,
-            )
-            return self._session_file_path(response.thread)
+            thread = await self._read_thread(codex, session_id)
+            return self._session_file_path(thread) if thread is not None else None
 
     async def session_exists(self, session_id: str) -> bool:
         """Distinguish a live empty thread from missing durable native history."""
         state = self._threads.get(session_id)
-        if state is not None and state.pending is not None:
+        if state is not None and (state.pending is not None or state.initializing):
             return True
         try:
             path = await self.get_session_path(session_id)
@@ -197,13 +223,15 @@ class SdkCodexAppServer(BaseCodexAppServer):
         history.validate_identifier(session_id)
         async with self._session_client() as codex:
             state = self._threads.get(session_id)
-            response = await codex._client.thread_read(  # pylint: disable=protected-access
+            thread = await self._read_thread(
+                codex,
                 session_id,
                 # Ephemeral threads retain model context but reject includeTurns in native thread/read.
                 include_turns=state is None
                 or (not state.ephemeral and (state.pending is None or state.pending_has_history)),
             )
-            thread = response.thread
+            if thread is None:
+                return SessionSnapshot(session_id=session_id, state=self._initial_status(session_id))
             snapshot = history.session_snapshot(thread)
             session_file = self._session_file_path(thread)
             snapshot.path = str(session_file) if session_file is not None else None
@@ -545,6 +573,7 @@ class SdkCodexAppServer(BaseCodexAppServer):
                             if empty:
                                 options.pop("include_turns", None)
                                 thread = await codex.thread_start(**options)
+                                state.initializing = True
                                 state.token_usage = TokenUsage()
                             else:
                                 state.token_usage = await self.token_usage(thread_id)
@@ -556,6 +585,7 @@ class SdkCodexAppServer(BaseCodexAppServer):
                             thread = await codex.thread_resume(thread_id, **options)
                         else:
                             thread = await codex.thread_start(**options)
+                            state.initializing = True
                             state.token_usage = TokenUsage()
                         if not thread_id or fork:
                             state.ephemeral = bool(options.get("ephemeral"))
@@ -574,6 +604,8 @@ class SdkCodexAppServer(BaseCodexAppServer):
                 try:
                     yield thread
                 finally:
+                    if state.pending is None:
+                        state.initializing = False
                     # Interrupt acknowledgement alone does not mean that tool execution stopped.
                     error = sys.exception()
                     if error is not None and state.pending is None:

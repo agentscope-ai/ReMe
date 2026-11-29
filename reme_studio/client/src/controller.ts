@@ -1660,8 +1660,6 @@ export class ClientController {
       model.status === "active"
     )
       return;
-    if (pending.error && pending.outcome && pending.outcome !== "completed")
-      return;
     const replies = model.messages.filter(
       (message) =>
         message.role === "assistant" && message.turn_id === pending.turnId,

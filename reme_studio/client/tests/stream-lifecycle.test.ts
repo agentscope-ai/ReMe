@@ -1,0 +1,190 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { UiError } from "../src/i18n.ts";
+import { ReMeClient } from "../src/reme-client.ts";
+import { readStream } from "../src/stream.ts";
+import { ClientController } from "../src/controller.ts";
+import { BrowserStorage } from "../src/browser-host.ts";
+import { clientInfo, message, snapshot } from "./fixtures.ts";
+import type { StreamChunk } from "../src/protocol.ts";
+
+const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+async function until(condition: () => boolean) {
+  for (let i = 0; i < 100; i++) {
+    if (condition()) return;
+    await tick();
+  }
+  assert.fail("stream did not reach the expected state");
+}
+
+function connection() {
+  let stream!: ReadableStreamDefaultController<Uint8Array>;
+  let signal!: AbortSignal;
+  const fetchRequest: typeof fetch = async (_url, init) => {
+    signal = init!.signal!;
+    return new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          stream = controller;
+          signal.addEventListener(
+            "abort",
+            () => controller.error(signal.reason),
+            { once: true },
+          );
+        },
+      }),
+      { headers: { "Content-Type": "text/event-stream" } },
+    );
+  };
+  return {
+    client: new ReMeClient("http://fixture", fetchRequest),
+    signal: () => signal,
+    write: (value: string) => stream.enqueue(new TextEncoder().encode(value)),
+  };
+}
+
+test("an unresponsive chat stream times out without replaying its request", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const wire = connection();
+  const abort = new AbortController();
+  const result = wire.client
+    .stream("ask_agent", { query: "hello" }, abort.signal, () => {})
+    .then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+  try {
+    await tick();
+    t.mock.timers.tick(60_000);
+    await tick();
+    assert.equal(wire.signal().aborted, true);
+    const error = await result;
+    assert.ok(error instanceof UiError && error.key === "idleConnection");
+  } finally {
+    abort.abort();
+    await result;
+  }
+});
+
+for (const job of [
+  "ask_agent",
+  "watch_agent_session",
+  "watch_proactive_overview",
+] as const) {
+  test(`${job} remains live through long waits with only SSE comments`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const wire = connection();
+    const abort = new AbortController();
+    const chunks: StreamChunk[] = [];
+    const result = wire.client
+      .stream(job, {}, abort.signal, (chunk) => chunks.push(chunk))
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    try {
+      await tick();
+      for (let i = 0; i < 8; i++) {
+        wire.write(": keep-alive\n\n");
+        await tick();
+        t.mock.timers.tick(15_000);
+        await tick();
+        assert.equal(wire.signal().aborted, false);
+      }
+      assert.deepEqual(chunks, []);
+      wire.write("data:[DONE]\n\n");
+      assert.equal(await result, undefined);
+      assert.deepEqual(
+        chunks.map((chunk) => chunk.chunk_type),
+        ["done"],
+      );
+    } finally {
+      abort.abort();
+      await result;
+    }
+  });
+}
+
+test("malformed SSE is reported as a protocol error without exposing its payload", async () => {
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(
+        new TextEncoder().encode("data: internal server details\n\n"),
+      );
+      controller.close();
+    },
+  });
+  await assert.rejects(
+    readStream(stream, () => {}),
+    (error: unknown) =>
+      error instanceof UiError && error.key === "invalidStream",
+  );
+});
+
+test("a completed authoritative reply wins a race with local stop and transport cleanup", async (t) => {
+  const storage = new BrowserStorage();
+  t.mock.method(storage, "flush", async () => {});
+  const controller = new ClientController(storage, () => {});
+  let receive!: (chunk: StreamChunk) => void;
+  let release!: () => void;
+  t.mock.method(ReMeClient.prototype, "call", async () => clientInfo);
+  t.mock.method(
+    ReMeClient.prototype,
+    "stream",
+    async (
+      job: string,
+      _body: object,
+      signal: AbortSignal,
+      onChunk: (chunk: StreamChunk) => void,
+    ) => {
+      if (job === "watch_agent_session") {
+        receive = onChunk;
+        onChunk({ chunk_type: "data", chunk: snapshot() });
+        await new Promise<void>((resolve) =>
+          signal.addEventListener("abort", () => resolve(), { once: true }),
+        );
+      } else {
+        assert.equal(job, "ask_agent");
+        onChunk({
+          chunk_type: "data",
+          chunk: message({
+            id: "reply",
+            turn_id: "turn",
+            completed: false,
+            outcome: "running",
+          }),
+        });
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        throw signal.reason;
+      }
+    },
+  );
+  controller.start();
+  try {
+    await until(() => controller.state.connection === "connected");
+    const sending = controller.send("hello");
+    await until(() => Boolean(release));
+    controller.stopReply();
+    receive({
+      chunk_type: "data",
+      chunk: snapshot([
+        message({
+          id: "reply",
+          turn_id: "turn",
+          content: "finished",
+          outcome: "completed",
+        }),
+      ]),
+    });
+    release();
+    await sending;
+    assert.equal(controller.state.pending, null);
+    assert.equal(controller.state.messages.at(-1)?.content, "finished");
+    assert.equal(controller.state.messages.at(-1)?.error, undefined);
+  } finally {
+    release?.();
+    await controller.close();
+  }
+});
