@@ -2,16 +2,32 @@ import { useEffect, useRef, useState, type PointerEvent } from "react";
 
 type Phase = "idle" | "pending" | "holding" | "canceling";
 type Callbacks = {
+  tap: () => void;
   start: () => void;
   finish: () => void;
   cancel: () => void;
   change: (phase: Phase) => void;
+};
+type PointerPosition = Pick<PointerEvent, "pointerId" | "clientX" | "clientY">;
+type PointerOwner = {
+  id: number;
+  target: Pick<
+    HTMLElement,
+    "setPointerCapture" | "hasPointerCapture" | "releasePointerCapture"
+  >;
+};
+type Press = PointerPosition & {
+  button: number;
+  isPrimary: boolean;
+  currentTarget: PointerOwner["target"];
+  preventDefault: () => void;
 };
 
 /** A short tap edits text; only a stationary long press owns a recording. */
 export class HoldToTalk {
   private phase: Phase = "idle";
   private timer?: ReturnType<typeof setTimeout>;
+  private pointer?: PointerOwner;
   private x = 0;
   private y = 0;
 
@@ -23,10 +39,13 @@ export class HoldToTalk {
     this.callbacks.change(phase);
   }
 
-  press(x: number, y: number) {
-    this.cancel();
-    this.x = x;
-    this.y = y;
+  press(event: Press) {
+    if (this.pointer || !event.isPrimary || event.button !== 0) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    this.pointer = { id: event.pointerId, target: event.currentTarget };
+    this.x = event.clientX;
+    this.y = event.clientY;
     this.change("pending");
     this.timer = setTimeout(() => {
       this.change("holding");
@@ -34,50 +53,69 @@ export class HoldToTalk {
     }, 360);
   }
 
-  move(x: number, y: number) {
+  move(event: PointerPosition) {
+    if (event.pointerId !== this.pointer?.id) return;
     if (this.phase === "pending") {
-      if (Math.hypot(x - this.x, y - this.y) > 12) this.cancel();
+      if (Math.hypot(event.clientX - this.x, event.clientY - this.y) > 12)
+        this.cancel();
     } else if (this.phase !== "idle") {
-      this.change(this.y - y >= 64 ? "canceling" : "holding");
+      this.change(this.y - event.clientY >= 64 ? "canceling" : "holding");
     }
   }
 
-  release() {
+  release(event: Pick<PointerPosition, "pointerId">) {
+    if (event.pointerId !== this.pointer?.id) return;
     const phase = this.phase;
+    this.releasePointer();
     clearTimeout(this.timer);
     this.change("idle");
-    if (phase === "holding") this.callbacks.finish();
+    if (phase === "pending") this.callbacks.tap();
+    else if (phase === "holding") this.callbacks.finish();
     else if (phase === "canceling") this.callbacks.cancel();
-    return phase === "pending";
+  }
+
+  interrupt(event: Pick<PointerPosition, "pointerId">) {
+    if (event.pointerId === this.pointer?.id) this.cancel();
   }
 
   cancel() {
     const recording = this.phase === "holding" || this.phase === "canceling";
+    this.releasePointer();
     clearTimeout(this.timer);
     this.change("idle");
     if (recording) this.callbacks.cancel();
+  }
+
+  private releasePointer() {
+    const pointer = this.pointer;
+    this.pointer = undefined;
+    if (pointer?.target.hasPointerCapture(pointer.id))
+      pointer.target.releasePointerCapture(pointer.id);
   }
 }
 
 export function useHoldToTalk({
   enabled,
   scope,
+  tap,
   start,
   finish,
   cancel,
 }: {
   enabled: boolean;
   scope: string;
+  tap: () => void;
   start: () => void;
   finish: () => void;
   cancel: () => void;
 }) {
-  const latest = useRef({ enabled, start, finish, cancel });
-  latest.current = { enabled, start, finish, cancel };
+  const latest = useRef({ enabled, tap, start, finish, cancel });
+  latest.current = { enabled, tap, start, finish, cancel };
   const [phase, setPhase] = useState<Phase>("idle");
   const [gesture] = useState(
     () =>
       new HoldToTalk({
+        tap: () => latest.current.tap(),
         start: () => latest.current.start(),
         finish: () => latest.current.finish(),
         cancel: () => latest.current.cancel(),
@@ -99,26 +137,27 @@ export function useHoldToTalk({
     held: phase === "holding" || phase === "canceling",
     canceling: phase === "canceling",
     handlers: {
-      onPointerDown(event: PointerEvent<HTMLTextAreaElement>) {
-        if (!latest.current.enabled || !event.isPrimary || event.button !== 0)
+      onPointerDown(event: PointerEvent<HTMLFormElement>) {
+        if (
+          !latest.current.enabled ||
+          (event.target instanceof Element &&
+            event.target.closest("button, a, input, select"))
+        )
           return;
-        event.preventDefault();
-        event.currentTarget.setPointerCapture(event.pointerId);
-        gesture.press(event.clientX, event.clientY);
+        gesture.press(event);
       },
-      onPointerMove(event: PointerEvent<HTMLTextAreaElement>) {
-        if (event.currentTarget.hasPointerCapture(event.pointerId))
-          gesture.move(event.clientX, event.clientY);
+      onPointerMove(event: PointerEvent<HTMLFormElement>) {
+        gesture.move(event);
       },
-      onPointerUp(event: PointerEvent<HTMLTextAreaElement>) {
-        if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
-        const tap = gesture.release();
-        event.currentTarget.releasePointerCapture(event.pointerId);
-        if (tap) event.currentTarget.focus();
+      onPointerUp(event: PointerEvent<HTMLFormElement>) {
+        gesture.release(event);
       },
-      onPointerCancel: () => gesture.cancel(),
-      onLostPointerCapture: () => gesture.cancel(),
-      onContextMenu(event: React.MouseEvent<HTMLTextAreaElement>) {
+      onPointerCancel: (event: PointerEvent<HTMLFormElement>) =>
+        gesture.interrupt(event),
+      onLostPointerCapture(event: PointerEvent<HTMLFormElement>) {
+        if (event.target === event.currentTarget) gesture.interrupt(event);
+      },
+      onContextMenu(event: React.MouseEvent<HTMLFormElement>) {
         if (latest.current.enabled || phase !== "idle") event.preventDefault();
       },
     },

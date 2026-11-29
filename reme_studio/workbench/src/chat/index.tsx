@@ -121,6 +121,9 @@ export default function Chat({
   const openLink = useCallback((url: string) => {
     void action({ type: "link.open", url }).catch(setError);
   }, []);
+  const openFile = useCallback((path: string) => {
+    void action({ type: "document.open", path }).catch(setError);
+  }, []);
   const input = useRef<HTMLTextAreaElement | null>(null);
   const queryRef = useRef(query);
   queryRef.current = query;
@@ -157,7 +160,6 @@ export default function Chat({
   const holdEnabled = Boolean(
     mobile &&
     active &&
-    !busy &&
     ready &&
     !query &&
     !capture.phase &&
@@ -167,6 +169,7 @@ export default function Chat({
   const hold = useHoldToTalk({
     enabled: holdEnabled,
     scope: JSON.stringify([active, state.sessionId, state.settings.endpoint]),
+    tap: () => input.current?.focus(),
     start: () => capture.start(true),
     finish: capture.finish,
     cancel: capture.cancel,
@@ -480,6 +483,8 @@ export default function Chat({
                 language={language}
                 showCompletion={false}
                 onLink={openLink}
+                workspace={workspace}
+                onOpenFile={openFile}
               />
             );
             return (
@@ -687,7 +692,9 @@ export default function Chat({
                       ? "speechOpeningMic"
                       : capture.phase === "transcribing"
                         ? "speechTranscribing"
-                        : "speechRecording",
+                        : capture.limited
+                          ? "speechRecordingLimit"
+                          : "speechRecording",
                     { seconds: capture.seconds },
                   )
                 : t(
@@ -746,6 +753,8 @@ export default function Chat({
           </div>
         )}
         <form
+          {...hold.handlers}
+          data-hold-to-talk={holdEnabled || hold.held}
           data-recording={Boolean(recordingField)}
           onSubmit={(event) => {
             event.preventDefault();
@@ -756,6 +765,7 @@ export default function Chat({
             <RecordingField
               phase={recordingField}
               canceling={hold.canceling}
+              limited={capture.limited}
               seconds={capture.seconds}
               level={capture.level}
               language={language}
@@ -788,16 +798,13 @@ export default function Chat({
             </div>
           )}
           <textarea
-            {...hold.handlers}
             ref={input}
             value={query}
             readOnly={Boolean(recordingField)}
             onChange={(event) => setQuery(event.target.value)}
-            onPointerDown={(event) => {
+            onPointerDown={() => {
               void action({ type: "interaction" });
-              hold.handlers.onPointerDown(event);
             }}
-            data-hold-to-talk={holdEnabled}
             placeholder={
               busy
                 ? t("draftWhileBusy")

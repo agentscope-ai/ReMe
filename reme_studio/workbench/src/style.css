@@ -699,6 +699,25 @@ button.action-target:hover {
   font-size: var(--text-caption);
   font-weight: var(--weight-medium);
 }
+.tool-file-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 12px;
+}
+.tool-file-links button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  background: none;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  overflow-wrap: anywhere;
+}
+.tool-file-links button:hover {
+  color: var(--ink);
+}
 .tool-detail[data-status="failed"],
 .tool-detail[data-status="interrupted"] {
   color: var(--error);

@@ -280,7 +280,8 @@ export class BrowserHost implements StudioApi {
         return controller.settings(update);
       }
       case "document.open":
-        return this.openLink(action.path);
+        await controller.openDocument(action.path);
+        return;
       case "clipboard.copy":
         if (typeof action.text !== "string") throw new UiError("invalidAction");
         if (!navigator.clipboard) throw new UiError("documentCopyFailed");
@@ -292,7 +293,8 @@ export class BrowserHost implements StudioApi {
           (item) => item.agent_name === action.agentName,
         );
         if (!agent?.task_path) throw new UiError("invalidWorkspaceRequest");
-        return this.openLink(agent.task_path);
+        await controller.openDocument(agent.task_path);
+        return;
       }
       case "item.action":
         switch (action.action) {
@@ -334,6 +336,6 @@ export class BrowserHost implements StudioApi {
       this.state.clientInfo?.workspace_dir,
     );
     if (!path) throw new UiError("invalidWorkspaceRequest");
-    this.controller.openDocument(path);
+    await this.controller.openDocument(path);
   }
 }

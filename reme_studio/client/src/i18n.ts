@@ -57,6 +57,12 @@ export const messages = {
   executionDetails: ["执行详情", "Execution details"],
   toolInput: ["输入", "Input"],
   toolOutput: ["输出", "Output"],
+  viewExecutionRecord: [
+    "查看执行记录：{path}",
+    "View the execution record: {path}",
+  ],
+  recordedOutput: ["当时的执行结果", "Recorded output"],
+  openCurrentFile: ["打开当前文件", "Open current file"],
   unknown: ["未提供结果", "Result unavailable"],
   running: ["运行中", "Running"],
   loadEarlierMessages: ["加载更早的对话", "Load earlier messages"],
@@ -823,6 +829,7 @@ export const messages = {
   releaseToSend: ["松手发送", "Release to send"],
   slideUpToCancel: ["上滑取消", "Slide up to cancel"],
   slideBackToRecord: ["移回输入框继续录音", "Slide back to keep recording"],
+  slideBackToSend: ["移回输入框，松手发送", "Slide back and release to send"],
   speechSendingRecording: ["正在识别并发送…", "Transcribing and sending…"],
   cancelVoiceSend: ["取消发送", "Cancel sending"],
   speechMobileAutoSendHint: [
@@ -848,6 +855,7 @@ export const messages = {
     "Microphone did not become ready. Please try again.",
   ],
   speechListening: ["我在听你说…", "Listening to you…"],
+  speechRecordingLimit: ["录音已达上限", "Recording limit reached"],
   speechRecording: [
     "录音中 {seconds} / 24 秒 · 可以说话，松开结束",
     "Recording {seconds} / 24 seconds · Speak now, release to finish",

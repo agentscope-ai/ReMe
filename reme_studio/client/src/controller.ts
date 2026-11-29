@@ -12,7 +12,8 @@ import { SessionModel } from "./session-model.ts";
 import { watchProactiveOverview } from "./proactive-overview.ts";
 import { normalizeEndpoint, type ClientStorage } from "./settings.ts";
 import { requestWorkspace } from "./workspace.ts";
-import { emptyReply, reduceReply } from "./transcript.ts";
+import { resolveWorkspaceFile } from "./links.ts";
+import { emptyReply, failureOutcome, reduceReply } from "./transcript.ts";
 import type { ReplyProgress } from "./transcript.ts";
 import type {
   StudioState,
@@ -107,6 +108,7 @@ export class ClientController {
   private readonly notificationPolicy = new NotificationPolicy();
   private readonly notified = new Set<string>();
   private generation = 0;
+  private documentRequest = 0;
   private endpoint: string;
   private settingsWrites: Promise<void> = Promise.resolve();
   private closed = false;
@@ -1000,6 +1002,7 @@ export class ClientController {
     this.state.chatVisible = visible;
     if (!visible) this.state.chatFocused = false;
     if (!visible) {
+      this.documentRequest++;
       this.speech.cancelCapture();
       if (this.state.speech.playback?.kind === "manual") this.speech.stop();
     }
@@ -1017,7 +1020,7 @@ export class ClientController {
 
   setChatFocused(focused: boolean): void {
     this.state.chatFocused = focused;
-    if (!focused && this.state.speech.capture?.phase !== "transcribing")
+    if (!focused && this.state.speech.capture?.phase === "recording")
       this.speech.cancelCapture();
     if (focused) this.behavior?.touch();
     this.tick();
@@ -1194,6 +1197,7 @@ export class ClientController {
   }
 
   selectPage(page: StudioPage): void {
+    this.documentRequest++;
     this.state.activePage = page;
     this.syncAgentSelection();
     if (page !== "remy") this.speech.cancelCapture();
@@ -1210,12 +1214,32 @@ export class ClientController {
     this.readMessages(this.notificationMessages());
   }
 
-  openDocument(path: string): void {
-    this.state.documentTarget = {
+  async openDocument(path: string): Promise<boolean> {
+    if (typeof path !== "string" || path.length > 8192)
+      throw new UiError("invalidWorkspaceRequest");
+    const target = resolveWorkspaceFile(
       path,
+      this.state.clientInfo?.workspace_dir,
+    );
+    if (!target) throw new UiError("invalidWorkspaceRequest");
+    const request = ++this.documentRequest;
+    const generation = this.generation;
+    await this.workspace({
+      type: /\.(png|jpe?g|webp|gif|bmp)$/i.test(target) ? "image" : "load",
+      path: target,
+    });
+    if (
+      this.closed ||
+      generation !== this.generation ||
+      request !== this.documentRequest
+    )
+      return false;
+    this.state.documentTarget = {
+      path: target,
       request: (this.state.documentTarget?.request ?? 0) + 1,
     };
     this.selectPage("knowledge");
+    return true;
   }
 
   async item(target: ItemTarget): Promise<AgentMessage> {
@@ -1384,6 +1408,7 @@ export class ClientController {
   }
 
   private openAgent(agentName: string): void {
+    this.documentRequest++;
     if (
       !(this.state.agents ?? []).some(
         (agent) => agent.agent_name === agentName,
@@ -1516,9 +1541,11 @@ export class ClientController {
         )
           throw new UiError("replyIncomplete");
       } catch (error) {
-        pending.outcome = controller.signal.aborted
-          ? "interrupted"
-          : (pending.outcome ?? "failed");
+        pending.outcome = failureOutcome(
+          pending.outcome,
+          error,
+          controller.signal.aborted,
+        );
         pending.error = errorText(
           controller.signal.aborted ? new UiError("interrupted") : error,
           this.state.settings.language,
@@ -1608,7 +1635,11 @@ export class ClientController {
         throw new UiError("replyIncomplete");
     } catch (error) {
       if (generation === this.generation && this.chatPending === pending) {
-        if (controller.signal.aborted) pending.outcome = "interrupted";
+        pending.outcome = failureOutcome(
+          pending.outcome,
+          error,
+          controller.signal.aborted,
+        );
         this.pendingIssue = controller.signal.aborted
           ? new UiError("interrupted")
           : error;

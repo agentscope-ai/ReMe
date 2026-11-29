@@ -60,6 +60,7 @@ type NativeMessage =
     };
 type NativeReply = {
   success: boolean;
+  cancelled?: boolean;
   denied?: boolean;
   audio?: string;
   seconds?: number;
@@ -172,7 +173,13 @@ async function openAndroidRecorder(
   signal.throwIfAborted();
   if (!response.success) {
     cancel();
-    throw new UiError(response.denied ? "speechMicDenied" : "speechMicFailed");
+    throw new UiError(
+      response.cancelled
+        ? "speechCancelled"
+        : response.denied
+          ? "speechMicDenied"
+          : "speechMicFailed",
+    );
   }
   polling = setInterval(async () => {
     const state = await nativeRequest({ action: "recording.progress" });

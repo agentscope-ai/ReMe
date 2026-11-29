@@ -67,6 +67,36 @@ final class LocalServiceTests: XCTestCase {
         capture(app, "remy-keyboard")
     }
 
+    func testMicrophoneCanBeCanceledAndRestarted() {
+        let app = XCUIApplication()
+        continueAfterFailure = false
+        app.launch()
+        let endpoint = ProcessInfo.processInfo.environment["REME_TEST_ENDPOINT"] ?? "http://127.0.0.1:2333"
+        let web = openConnection(app, endpoint: endpoint)
+        labeled(web.buttons, "Remy", "Remy").tap()
+        for attempt in 1...2 {
+            let start = labeled(web.switches, "开始录音", "Start recording")
+            XCTAssertTrue(start.waitForExistence(timeout: 10), web.debugDescription)
+            XCTAssertTrue(start.isEnabled, web.debugDescription)
+            start.tap()
+            for owner in [app, XCUIApplication(bundleIdentifier: "com.apple.springboard")] {
+                let alert = owner.alerts.firstMatch
+                if alert.waitForExistence(timeout: 1) {
+                    let allow = labeled(alert.buttons, "允许", "Allow")
+                    if allow.exists { allow.tap() }
+                }
+            }
+            let finish = labeled(web.switches, "结束录音", "Finish recording")
+            XCTAssertTrue(finish.waitForExistence(timeout: 35), web.debugDescription)
+            capture(app, "microphone-attempt-\(attempt)")
+            let cancel = labeled(web.buttons, "取消录音", "Cancel recording")
+            XCTAssertTrue(cancel.exists, web.debugDescription)
+            cancel.tap()
+            XCTAssertTrue(start.waitForExistence(timeout: 10), web.debugDescription)
+            XCTAssertFalse(cancel.exists, web.debugDescription)
+        }
+    }
+
     func testProactiveOverviewUsesVerticalStagesAndSharedDetails() {
         let app = XCUIApplication()
         continueAfterFailure = false

@@ -273,6 +273,8 @@ export function ResourceMessage({
         message={source?.display ?? message}
         language={state.settings.language}
         onLink={(url) => run({ type: "link.open", url, sourcePath })}
+        workspace={state.clientInfo?.workspace_dir}
+        onOpenFile={(path) => run({ type: "document.open", path })}
       />
       {(paths.length > 0 || target) && (
         <footer className="detail-section resource-actions">

@@ -4,6 +4,7 @@ import { translator, type Language } from "../../../client/src/i18n.ts";
 export default function RecordingField({
   phase,
   canceling,
+  limited,
   seconds,
   level,
   language,
@@ -11,6 +12,7 @@ export default function RecordingField({
 }: {
   phase: "starting" | "recording" | "transcribing";
   canceling: boolean;
+  limited: boolean;
   seconds: number;
   level: number;
   language: Language;
@@ -24,27 +26,36 @@ export default function RecordingField({
       data-canceling={canceling}
       role="status"
       aria-live="polite"
+      aria-busy={phase === "starting"}
     >
-      {transcribing ? (
+      {phase !== "recording" ? (
         <LoaderCircle size={22} className="spinning" aria-hidden />
       ) : (
         <Mic size={22} aria-hidden />
       )}
-      <div className="mobile-recording-copy" key={`${phase}:${canceling}`}>
+      <div
+        className="mobile-recording-copy"
+        key={`${phase}:${canceling}:${limited}`}
+      >
         <strong>
           {t(
             canceling
               ? "releaseToCancel"
               : transcribing
                 ? "speechSendingRecording"
-                : phase === "starting"
-                  ? "speechOpeningMic"
-                  : "releaseToSend",
+                : "releaseToSend",
           )}
         </strong>
         {!transcribing && (
           <small>
-            {t(canceling ? "slideBackToRecord" : "slideUpToCancel")}
+            {limited && !canceling && `${t("speechRecordingLimit")} · `}
+            {t(
+              canceling
+                ? limited
+                  ? "slideBackToSend"
+                  : "slideBackToRecord"
+                : "slideUpToCancel",
+            )}
           </small>
         )}
       </div>

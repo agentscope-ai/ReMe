@@ -40,19 +40,23 @@ import java.net.InetAddress
 import java.net.NetworkInterface
 
 class MainActivity : ComponentActivity() {
+    private class MicrophoneRequest(val complete: (Boolean) -> Unit, val cancel: () -> Unit)
+
     private lateinit var webView: WebView
     private var rendererExited = false
     private var studioLoaded = false
     private val recorder = AndroidRecorder()
-    private var pendingAudio: ((Boolean) -> Unit)? = null
+    private var microphoneRequest: MicrophoneRequest? = null
+    private var microphonePending = false
     private var pendingNetwork: ((Boolean) -> Unit)? = null
     private var safeArea = Insets.NONE
     private var keyboardVisible = false
 
     private val microphone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        val complete = pendingAudio
-        pendingAudio = null
-        complete?.invoke(granted)
+        microphonePending = false
+        val request = microphoneRequest
+        microphoneRequest = null
+        request?.complete?.invoke(granted)
     }
 
     private val localNetwork = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -146,9 +150,8 @@ class MainActivity : ComponentActivity() {
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 rendererExited = true
-                pendingAudio = null
+                cancelRecording()
                 pendingNetwork = null
-                recorder.cancel()
                 disposeWebView(view)
                 recreate()
                 return true
@@ -210,8 +213,11 @@ class MainActivity : ComponentActivity() {
                 }
                 if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                     start(true)
-                } else if (pendingAudio == null) {
-                    pendingAudio = start
+                } else if (!microphonePending) {
+                    microphoneRequest = MicrophoneRequest(start) {
+                        complete(false, JSONObject().put("cancelled", true))
+                    }
+                    microphonePending = true
                     microphone.launch(Manifest.permission.RECORD_AUDIO)
                 } else {
                     complete(false)
@@ -225,9 +231,7 @@ class MainActivity : ComponentActivity() {
                 complete(audio != null, JSONObject().put("audio", audio))
             }
             "recording.cancel" -> {
-                pendingAudio?.invoke(false)
-                pendingAudio = null
-                recorder.cancel()
+                cancelRecording()
                 complete(true)
             }
             "theme" -> {
@@ -262,8 +266,15 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        recorder.cancel()
+        cancelRecording()
         super.onStop()
+    }
+
+    private fun cancelRecording() {
+        val pending = microphoneRequest
+        microphoneRequest = null
+        pending?.cancel?.invoke()
+        recorder.cancel()
     }
 
     private fun requestNetworkAccess(host: String?, complete: (Boolean) -> Unit) {
@@ -284,7 +295,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        pendingAudio = null
+        microphoneRequest = null
         pendingNetwork = null
         recorder.close()
         if (!rendererExited) disposeWebView(webView)

@@ -523,11 +523,13 @@ html[data-keyboard="true"] .mobile-tabbar {
   font-size: 16px;
   line-height: 24px;
 }
-.mobile-workbench .chat-composer textarea[data-hold-to-talk="true"] {
+.mobile-workbench .chat-composer form[data-hold-to-talk="true"] {
   touch-action: none;
+  -webkit-touch-callout: none;
+}
+.mobile-workbench .chat-composer form[data-hold-to-talk="true"] textarea {
   -webkit-user-select: none;
   user-select: none;
-  -webkit-touch-callout: none;
 }
 .mobile-workbench .chat-composer :is(.send-button, .stop-button, .mic-button) {
   width: 44px;

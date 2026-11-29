@@ -188,3 +188,63 @@ test("a completed authoritative reply wins a race with local stop and transport 
     await controller.close();
   }
 });
+
+test("a disconnected reply stops its spinner and can recover from a later session snapshot", async (t) => {
+  const storage = new BrowserStorage();
+  t.mock.method(storage, "flush", async () => {});
+  const controller = new ClientController(storage, () => {});
+  let receive!: (chunk: StreamChunk) => void;
+  t.mock.method(ReMeClient.prototype, "call", async () => clientInfo);
+  t.mock.method(
+    ReMeClient.prototype,
+    "stream",
+    async (
+      job: string,
+      _body: object,
+      signal: AbortSignal,
+      onChunk: (chunk: StreamChunk) => void,
+    ) => {
+      if (job === "watch_agent_session") {
+        receive = onChunk;
+        onChunk({ chunk_type: "data", chunk: snapshot() });
+        await new Promise<void>((resolve) =>
+          signal.addEventListener("abort", () => resolve(), { once: true }),
+        );
+      } else {
+        onChunk({
+          chunk_type: "data",
+          chunk: message({
+            id: "reply",
+            turn_id: "turn",
+            completed: false,
+            outcome: "running",
+          }),
+        });
+        throw new UiError("streamInterrupted");
+      }
+    },
+  );
+  controller.start();
+  try {
+    await until(() => controller.state.connection === "connected");
+    await controller.send("hello");
+    assert.equal(controller.state.pending?.outcome, "interrupted");
+    assert.equal(controller.state.messages.at(-1)?.streaming, false);
+    receive({
+      chunk_type: "data",
+      chunk: snapshot([
+        message({
+          id: "reply",
+          turn_id: "turn",
+          content: "recovered",
+          outcome: "completed",
+        }),
+      ]),
+    });
+    assert.equal(controller.state.pending, null);
+    assert.equal(controller.state.messages.at(-1)?.content, "recovered");
+    assert.equal(controller.state.messages.at(-1)?.error, undefined);
+  } finally {
+    await controller.close();
+  }
+});
