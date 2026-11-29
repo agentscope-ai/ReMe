@@ -126,6 +126,17 @@ jobs:
         similarity_threshold: 0.99
         task_names: [proactive_memory]
 
+  streaming_live_loop:
+    backend: background
+    enabled: true
+    close_timeout: 15
+    agent_name: proactive_memory
+    uri: https://live.bilibili.com/8178490
+    source_id: cctv_news
+    segment_seconds: 120
+    steps:
+      - backend: streaming_live_step
+
   codex_dialogue_cron:
     backend: cron
     cron: "*/5 * * * *"
