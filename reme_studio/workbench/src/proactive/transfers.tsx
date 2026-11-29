@@ -1,46 +1,32 @@
-import { useEffect, useId, useRef, useState } from "react";
-import type { ProactiveOverview } from "../../../client/src/wire.ts";
+import { useEffect, useRef, useState } from "react";
 import {
-  isTimeAction,
+  flowAnchor,
   relayTiming,
   transferOrigin,
   type Flight,
 } from "./flow.ts";
 
-/** A quiet clock-like drift is decorative; bright comets represent confirmed handoffs. */
-export default function FlowTransfers({
-  flights,
-  overview,
-  live,
-}: {
-  flights: Flight[];
-  overview: ProactiveOverview;
-  live: boolean;
-}) {
+/** One measured track serves desktop columns and the mobile vertical layout. */
+export default function FlowTransfers({ flights }: { flights: Flight[] }) {
   const root = useRef<HTMLDivElement>(null);
-  const gradient = useId();
-  const [anchors, setAnchors] = useState<{ top: number; left: number }[]>([]);
+  const [anchors, setAnchors] = useState<{ x: number; y: number }[]>([]);
   useEffect(() => {
     const stage = root.current!.parentElement!;
-    const targets = [
-      ...stage.querySelectorAll<HTMLElement>(".flow-node-header"),
+    const markers = [
+      ...stage.querySelectorAll<HTMLElement>(".flow-stage-anchor"),
     ];
     const measure = () => {
       const origin = stage.getBoundingClientRect();
-      const scaleX = origin.width / stage.offsetWidth || 1;
-      const scaleY = origin.height / stage.offsetHeight || 1;
-      const next = targets.map((target) => {
-        const rect = target.getBoundingClientRect();
-        return {
-          top: (rect.top - origin.top) / scaleY,
-          left: (rect.left - origin.left) / scaleX,
-        };
-      });
+      const next = markers.map((marker) =>
+        flowAnchor(marker.getBoundingClientRect(), origin, {
+          width: stage.offsetWidth,
+          height: stage.offsetHeight,
+        }),
+      );
       setAnchors((previous) =>
         next.every(
           (point, index) =>
-            point.top === previous[index]?.top &&
-            point.left === previous[index]?.left,
+            point.x === previous[index]?.x && point.y === previous[index]?.y,
         )
           ? previous
           : next,
@@ -48,104 +34,49 @@ export default function FlowTransfers({
     };
     const observer = new ResizeObserver(measure);
     observer.observe(stage);
-    targets.forEach((target) => observer.observe(target));
+    stage
+      .querySelectorAll(".flow-node")
+      .forEach((card) => observer.observe(card));
     measure();
     return () => observer.disconnect();
   }, []);
-  const point = (index: number) => ({
-    x: anchors[index].left + 22,
-    y: anchors[index].top - 1,
-  });
-  const track = (from: number, to: number) => {
-    const start = point(from);
-    const end = point(to);
-    return `M ${start.x} ${start.y} L ${end.x} ${end.y}`;
-  };
+  const track = (from: number, to: number) =>
+    `M ${anchors[from].x} ${anchors[from].y} L ${anchors[to].x} ${anchors[to].y}`;
   return (
-    <div className="flow-transfers" ref={root} data-live={live} aria-hidden>
+    <div className="flow-transfers" ref={root} aria-hidden>
       {anchors.length === 5 && (
         <>
           <svg className="flow-timeline">
-            <defs>
-              <linearGradient
-                id={gradient}
-                gradientUnits="userSpaceOnUse"
-                x1={point(0).x}
-                y1={point(0).y}
-                x2={point(4).x}
-                y2={point(4).y}
-              >
-                <stop offset="0%" stopColor="var(--flow-blue)" />
-                <stop offset="68%" stopColor="var(--flow-purple)" />
-                <stop offset="100%" stopColor="var(--flow-green)" />
-              </linearGradient>
-            </defs>
-            <path
-              className="flow-timeline-track"
-              d={track(0, 4)}
-              stroke={`url(#${gradient})`}
-            />
-            {anchors.map((_, index) => {
-              const { x, y } = point(index);
-              const working =
-                live &&
-                overview.agents.some(
-                  (agent) =>
-                    (index === 2
-                      ? agent.agent_type !== "chat"
-                      : index === 3 && agent.agent_type === "chat") &&
-                    (agent.active_run || agent.status === "active"),
-                );
-              return (
-                <g
-                  className="flow-timeline-node"
-                  key={index}
-                  data-step={index}
-                  data-working={working}
-                >
-                  <circle
-                    className="flow-timeline-orbit"
-                    cx={x}
-                    cy={y}
-                    r={10}
-                  />
-                  <circle className="flow-timeline-seat" cx={x} cy={y} r={5} />
-                  <circle className="flow-timeline-dot" cx={x} cy={y} r={3} />
-                </g>
-              );
-            })}
+            <path className="flow-timeline-track" d={track(0, 4)} />
             {flights.map((flight) => {
               const from = transferOrigin(flight.edge);
-              const start = point(from);
-              const end = point(from + 1);
+              const start = anchors[from];
+              const end = anchors[from + 1];
               return (
                 <g
                   className="flow-timeline-pings"
                   key={flight.action.id}
-                  data-origin={from}
-                  data-time={isTimeAction(flight.action, overview)}
+                  data-time={flight.time}
                 >
+                  <path
+                    className="flow-timeline-route"
+                    d={track(from, from + 1)}
+                    style={{
+                      animationDelay: `${flight.delay + relayTiming.depart}ms`,
+                    }}
+                  />
                   <circle
                     className="flow-timeline-ping"
                     cx={start.x}
                     cy={start.y}
-                    r={5}
+                    r={9}
                     style={{ animationDelay: `${flight.delay}ms` }}
                   />
                   <circle
                     className="flow-timeline-ping"
                     cx={end.x}
                     cy={end.y}
-                    r={5}
-                    style={{
-                      animationDelay: `${flight.delay + relayTiming.arrive}ms`,
-                    }}
-                  />
-                  <circle
-                    className="flow-timeline-touch"
-                    cx={end.x}
-                    cy={end.y}
-                    r={3}
+                    r={9}
                     style={{
                       animationDelay: `${flight.delay + relayTiming.arrive}ms`,
                     }}
@@ -154,25 +85,13 @@ export default function FlowTransfers({
               );
             })}
           </svg>
-          {[0, 1].map((index) => (
-            <span
-              className="flow-timeline-ambient"
-              key={index}
-              data-tone={index}
-              style={{
-                offsetPath: `path("${track(0, 4)}")`,
-                animationDelay: `${index * -4}s`,
-              }}
-            />
-          ))}
           {flights.map((flight) => {
             const from = transferOrigin(flight.edge);
             return (
               <span
                 className="flow-comet"
                 key={flight.action.id}
-                data-origin={from}
-                data-time={isTimeAction(flight.action, overview)}
+                data-time={flight.time}
                 style={{
                   offsetPath: `path("${track(from, from + 1)}")`,
                   animationDelay: `${flight.delay + relayTiming.depart}ms`,

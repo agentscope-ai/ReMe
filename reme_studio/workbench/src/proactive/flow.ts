@@ -24,7 +24,34 @@ export type Flight = {
   edge: FlowEdge;
   expires: number;
   delay: number;
+  time: boolean;
 };
+
+type Rect = { left: number; top: number; width: number; height: number };
+
+/** Keep HTML markers and the SVG aligned under zoom, scrolling and folding. */
+export function flowAnchor(
+  target: Rect,
+  origin: Rect,
+  size: { width: number; height: number },
+) {
+  return {
+    x:
+      (target.left + target.width / 2 - origin.left) /
+      (origin.width / size.width || 1),
+    y:
+      (target.top + target.height / 2 - origin.top) /
+      (origin.height / size.height || 1),
+  };
+}
+
+/** Waiting and unknown phases must not imply completed work. */
+export function executionStep(phase: string | null | undefined): number | null {
+  if (phase === "thinking") return 0;
+  if (["working", "remembering", "answering"].includes(phase ?? "")) return 1;
+  if (phase === "committing") return 2;
+  return phase === "completed" ? 3 : null;
+}
 
 type FlowEdge = `source:${string}` | "claim" | "deliver" | "remind";
 

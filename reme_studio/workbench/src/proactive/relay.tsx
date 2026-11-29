@@ -21,6 +21,7 @@ export default function FlowRelay({
         className="flow-relay"
         data-kind={kind}
         data-incoming={incoming}
+        data-time={flight.time}
         aria-hidden
         style={
           {

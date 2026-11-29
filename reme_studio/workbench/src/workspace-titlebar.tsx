@@ -145,9 +145,30 @@ function DesktopTitlebar({
       }}
     >
       <div className="workspace-titlebar-side">
+        {sidebar && (
+          <button
+            type="button"
+            className="titlebar-button"
+            aria-label={toggleLabel}
+            aria-expanded={!collapsed}
+            aria-controls={sidebar}
+            title={platform ? `${toggleLabel} (${shortcut})` : toggleLabel}
+            aria-keyshortcuts={
+              platform
+                ? platform === "darwin"
+                  ? "Meta+Shift+S"
+                  : "Control+Shift+S"
+                : undefined
+            }
+            onClick={() => setSidebarCollapsed(!collapsed)}
+          >
+            <PanelLeft size={17} aria-hidden />
+          </button>
+        )}
         <span className="workspace-brand">ReMe Studio</span>
       </div>
       <nav className="workspace-breadcrumb" aria-label={t("workspacePath")}>
+        {historyControls}
         <ol>
           <li className="workspace-root">
             <span>{t("workspaceTab")}</span>
@@ -193,27 +214,6 @@ function DesktopTitlebar({
         {status}
       </nav>
       <div className="workspace-titlebar-actions">
-        {historyControls}
-        {sidebar && (
-          <button
-            type="button"
-            className="titlebar-button"
-            aria-label={toggleLabel}
-            aria-expanded={!collapsed}
-            aria-controls={sidebar}
-            title={platform ? `${toggleLabel} (${shortcut})` : toggleLabel}
-            aria-keyshortcuts={
-              platform
-                ? platform === "darwin"
-                  ? "Meta+Shift+S"
-                  : "Control+Shift+S"
-                : undefined
-            }
-            onClick={() => setSidebarCollapsed(!collapsed)}
-          >
-            <PanelLeft size={17} aria-hidden />
-          </button>
-        )}
         {children}
         <button
           type="button"

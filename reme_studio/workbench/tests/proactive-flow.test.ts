@@ -14,6 +14,7 @@ import {
   matchesTransition,
   sourceIcon,
   transferOrigin,
+  executionStep,
 } from "../src/proactive/flow.ts";
 import type {
   OverviewTransition,
@@ -237,13 +238,24 @@ test("stage headers reflect confirmed transitions across the five pipeline stage
             key: step,
             step,
             count: 0,
+            expanded: false,
+            bodyId: `stage-${step}`,
+            onToggle: () => {},
             subtitle: "",
             language: "zh",
             working: step === 2 && working,
             flights: transitions.flatMap((action, index) => {
               const edge = flowEdge(action);
               return edge
-                ? [{ action, edge, delay: index * 140, expires: 2000 }]
+                ? [
+                    {
+                      action,
+                      edge,
+                      delay: index * 140,
+                      expires: 2000,
+                      time: action.source_id === "time:briefing",
+                    },
+                  ]
                 : [];
             }),
           }),
@@ -320,15 +332,65 @@ test("stage headers reflect confirmed transitions across the five pipeline stage
   );
   assert.equal((page.match(/class="flow-node flow-/g) ?? []).length, 5);
   assert.equal(
-    (page.match(/class="flow-panel-body" aria-hidden="false"/g) ?? []).length,
+    (page.match(/class="flow-panel-body" inert="" aria-hidden="true"/g) ?? [])
+      .length,
     5,
   );
-  assert.match(page, /class="flow-fold-control" aria-expanded="true"/);
-  assert.match(page, /收起内容/);
-  assert.match(page, /data-collapsed="false" data-animate="true"/);
+  assert.equal((page.match(/class="flow-stage-toggle"/g) ?? []).length, 5);
+  assert.equal((page.match(/data-expanded="false"/g) ?? []).length, 5);
+  for (const name of ["数据源", "事件收件箱", "任务", "Remy 收件箱", "提醒"])
+    assert.match(page, new RegExp(`aria-label="展开${name}"`));
+  const controls = [
+    ...page.matchAll(/class="flow-stage-toggle"[^>]+aria-controls="([^"]+)"/g),
+  ].map((match) => match[1]);
+  assert.equal(new Set(controls).size, 5);
+  for (const id of controls)
+    assert.ok(page.includes(`id="${id}" class="flow-panel-body"`));
+  assert.match(page, /data-animate="true"/);
+  assert.doesNotMatch(page, /flow-fold-control|data-collapsed/);
   assert.doesNotMatch(page, /flow-workspace|flow-links|视图设置|02 \/ INPUT/);
   assert.match(
     page,
     /role="alert"><strong>sources<\/strong> Collection unavailable/,
   );
+
+  const { default: ExecutionSummary } = await server.ssrLoadModule(
+    "/workbench/src/proactive/execution-summary.tsx",
+  );
+  const summary = (live: boolean, phase: string | null) =>
+    renderToStaticMarkup(
+      createElement(ExecutionSummary, {
+        agent: { agent_name: "notes", active_run: phase ? { phase } : null },
+        status: live ? "正在执行" : "离线",
+        language: "zh",
+        live,
+        onOpen: () => {},
+      }),
+    );
+  const executing = summary(true, "working");
+  assert.equal((executing.match(/data-done="true"/g) ?? []).length, 1);
+  assert.equal((executing.match(/data-current="true"/g) ?? []).length, 1);
+  assert.equal((executing.match(/正在执行/g) ?? []).length, 1);
+  assert.doesNotMatch(
+    summary(false, "working"),
+    /data-(?:current|done)="true"/,
+  );
+  assert.doesNotMatch(summary(true, null), /data-(?:current|done)="true"/);
+});
+
+test("task progress represents confirmed execution phases and leaves waiting states unfilled", () => {
+  assert.equal(executionStep("thinking"), 0);
+  for (const phase of ["working", "remembering", "answering"])
+    assert.equal(executionStep(phase), 1);
+  assert.equal(executionStep("committing"), 2);
+  assert.equal(executionStep("completed"), 3);
+  for (const phase of [
+    null,
+    undefined,
+    "waiting",
+    "interrupted",
+    "failed",
+    "unknown",
+  ])
+    assert.equal(executionStep(phase), null);
 });

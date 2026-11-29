@@ -1,17 +1,8 @@
-import {
-  useContext,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowUpRight,
   Bell,
   Check,
-  ChevronDown,
-  ChevronUp,
   FileText,
   FolderOpen,
   Inbox,
@@ -39,12 +30,13 @@ import {
   plainText,
 } from "../resources.ts";
 import SourceEditor from "./source-editor.tsx";
-import FlowStageHeader from "./stage-header.tsx";
+import FlowStage from "./stage.tsx";
 import FlowTransfers from "./transfers.tsx";
-import MobileFlowTransfers from "../mobile/flow-transfers.tsx";
+import ExecutionSummary from "./execution-summary.tsx";
 import FlowRelay from "./relay.tsx";
 import {
   flowEdge,
+  isTimeAction,
   matchesTransition,
   relayTiming,
   sourceIcon,
@@ -139,8 +131,6 @@ export default function ProactiveOverview({
   const active = state.activePage === "tasks";
   const packet = state.proactive;
   const overview = packet?.overview;
-  const panelsId = useId();
-  const [collapsed, setCollapsed] = useState(Boolean(layout?.mobile));
   const [selection, setSelection] = useNavigationState<Selection | null>(
     "tasks",
     "selection",
@@ -267,6 +257,7 @@ export default function ProactiveOverview({
               action,
               edge,
               delay,
+              time: Boolean(overview && isTimeAction(action, overview)),
               expires: Date.now() + delay + relayTiming.duration,
             },
           ]
@@ -413,6 +404,14 @@ export default function ProactiveOverview({
             source.runtime_names.includes(name),
         );
   const focused = Boolean(focus || focusSources.length);
+  const spotlight =
+    agents.find((agent) => agent.agent_name === focus) ??
+    agents.find(
+      (agent) =>
+        agentActive(agent.agent_name) &&
+        (agent.active_run || agent.status === "active"),
+    ) ??
+    agents.find((agent) => agentActive(agent.agent_name));
   const focusLabel = focus
     ? focus
     : overview?.sources
@@ -433,18 +432,6 @@ export default function ProactiveOverview({
       <i aria-hidden />
       {layout?.mobile && <span>{connectionLabel}</span>}
     </span>
-  );
-  const foldControl = (
-    <button
-      type="button"
-      className="flow-fold-control"
-      aria-expanded={!collapsed}
-      aria-controls={panelsId}
-      onClick={() => setCollapsed((value) => !value)}
-    >
-      {collapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-      {t(collapsed ? "flowExpandPanels" : "flowCollapsePanels")}
-    </button>
   );
   const unsupported =
     state.clientInfo &&
@@ -529,14 +516,11 @@ export default function ProactiveOverview({
           {...layout}
           path={[{ label: t("proactiveAi") }]}
           status={status}
-        >
-          {overview && foldControl}
-        </WorkspaceTitlebar>
+        />
       ) : (
         <header className="flow-page-title">
           <h1>{t(embedded ? "proactiveOverview" : "proactiveAi")}</h1>
           {status}
-          {overview && foldControl}
         </header>
       )}
       {overview && !packet?.live && (
@@ -574,12 +558,10 @@ export default function ProactiveOverview({
             </button>
           )}
           <div
-            id={panelsId}
             className="flow-stage"
             role="group"
             aria-label={t("flowTimeline")}
             data-live={packet?.live}
-            data-collapsed={collapsed}
             data-animate={active && packet?.live && visible && !reduced}
             onClick={(event) => {
               if (
@@ -593,357 +575,352 @@ export default function ProactiveOverview({
               if (event.key === "Escape") clearFocus();
             }}
           >
-            <div className="flow-node flow-sources">
-              <FlowStageHeader
-                step={0}
-                count={overview.sources.length}
-                subtitle={t("flowSourcesHint")}
-                language={language}
-                flights={flights}
-                action={
-                  <button
-                    type="button"
-                    className="flow-node-action"
-                    disabled={!packet?.live}
-                    aria-label={t("flowAddSource")}
-                    title={t("flowAddSource")}
-                    onClick={() => setSelection({ type: "source" })}
-                  >
-                    <Plus size={15} />
-                  </button>
-                }
-              />
-              <div
-                className="flow-panel-body"
-                inert={collapsed}
-                aria-hidden={collapsed}
-              >
-                <div className="flow-source-list">
-                  {overview.sources.map((source) => (
-                    <div
-                      key={source.source_id}
-                      className="flow-source"
-                      data-time={source.trigger_type === "time"}
-                      data-dim={!sourceActive(source)}
-                      data-enabled={source.enabled !== false}
-                    >
-                      <FlowRelay
-                        step={0}
-                        flights={flights.filter(
-                          (flight) =>
-                            flight.edge === `source:${source.source_id}`,
-                        )}
-                      />
-                      <button
-                        type="button"
-                        title={`${source.name} · ${t("flowCollectedAt")} ${formatDate(source.last_collected_at, language)}`}
-                        onClick={() => {
-                          setFocus("");
-                          setFocusSources([source.source_id]);
-                          setSelection({ type: "source", source });
-                        }}
-                      >
-                        <span className="flow-source-icon" aria-hidden>
-                          {icon(source)}
-                        </span>
-                        <span className="flow-source-body">
-                          <strong>{sourceName(source)}</strong>
-                          <span>
-                            <span
-                              className="flow-type"
-                              data-time={source.trigger_type === "time"}
-                            >
-                              {source.trigger_type}
-                            </span>
-                            <i
-                              className="flow-source-dot"
-                              data-error={Boolean(
-                                source.last_error ||
-                                (source.connected === false && source.enabled),
-                              )}
-                              data-paused={
-                                source.enabled !== true ||
-                                source.available !== true
-                              }
-                            />
-                          </span>
-                        </span>
-                      </button>
-                    </div>
-                  ))}
-                  {!overview.sources.length && (
-                    <p className="flow-hint">{t("flowNoSources")}</p>
-                  )}
-                </div>
-              </div>
-            </div>
-            <div className="flow-node flow-inbox">
-              <FlowStageHeader
-                step={1}
-                count={overview.event_inbox.waiting_count}
-                language={language}
-                flights={flights}
-                subtitle={
-                  <>
-                    {t("flowRecentInputs")}
-                    {overview.event_inbox.processing_count > 0 && (
-                      <span>
-                        {overview.event_inbox.processing_count}{" "}
-                        {t("flowProcessing")}
-                      </span>
-                    )}
-                  </>
-                }
-              />
-              <div
-                className="flow-panel-body"
-                inert={collapsed}
-                aria-hidden={collapsed}
-              >
-                {inboxRows(overview.event_inbox.items, t("flowNoEvents"), 1)}
+            <FlowStage
+              className="flow-sources"
+              step={0}
+              count={overview.sources.length}
+              subtitle={t("flowSourcesHint")}
+              language={language}
+              flights={flights}
+              action={
                 <button
-                  className="flow-node-footer"
-                  disabled={!agents.length}
+                  type="button"
+                  className="flow-node-action"
+                  disabled={!packet?.live}
+                  aria-label={t("flowAddSource")}
+                  title={t("flowAddSource")}
+                  onClick={() => setSelection({ type: "source" })}
+                >
+                  <Plus size={15} />
+                </button>
+              }
+            >
+              <div className="flow-source-list">
+                {overview.sources.map((source) => (
+                  <div
+                    key={source.source_id}
+                    className="flow-source"
+                    data-time={source.trigger_type === "time"}
+                    data-dim={!sourceActive(source)}
+                    data-enabled={source.enabled !== false}
+                  >
+                    <FlowRelay
+                      step={0}
+                      flights={flights.filter(
+                        (flight) =>
+                          flight.edge === `source:${source.source_id}`,
+                      )}
+                    />
+                    <button
+                      type="button"
+                      title={`${source.name} · ${t("flowCollectedAt")} ${formatDate(source.last_collected_at, language)}`}
+                      onClick={() => {
+                        setFocus("");
+                        setFocusSources([source.source_id]);
+                        setSelection({ type: "source", source });
+                      }}
+                    >
+                      <span className="flow-source-icon" aria-hidden>
+                        {icon(source)}
+                      </span>
+                      <span className="flow-source-body">
+                        <strong>{sourceName(source)}</strong>
+                        <span>
+                          <span
+                            className="flow-type"
+                            data-time={source.trigger_type === "time"}
+                          >
+                            {source.trigger_type}
+                          </span>
+                          <i
+                            className="flow-source-dot"
+                            data-error={Boolean(
+                              source.last_error ||
+                              (source.connected === false && source.enabled),
+                            )}
+                            data-paused={
+                              source.enabled !== true ||
+                              source.available !== true
+                            }
+                          />
+                        </span>
+                      </span>
+                    </button>
+                  </div>
+                ))}
+                {!overview.sources.length && (
+                  <p className="flow-hint">{t("flowNoSources")}</p>
+                )}
+              </div>
+            </FlowStage>
+            <FlowStage
+              className="flow-inbox"
+              step={1}
+              count={overview.event_inbox.waiting_count}
+              language={language}
+              flights={flights}
+              subtitle={
+                <>
+                  {t("flowRecentInputs")}
+                  {overview.event_inbox.processing_count > 0 && (
+                    <span>
+                      {overview.event_inbox.processing_count}{" "}
+                      {t("flowProcessing")}
+                    </span>
+                  )}
+                </>
+              }
+            >
+              {inboxRows(overview.event_inbox.items, t("flowNoEvents"), 1)}
+              <button
+                className="flow-node-footer"
+                disabled={!agents.length}
+                onClick={() =>
+                  focus ? onInbox(focus) : setSelection({ type: "queues" })
+                }
+              >
+                {t("flowViewAll")}
+                <ArrowUpRight size={13} />
+              </button>
+            </FlowStage>
+            <FlowStage
+              className="flow-runtime"
+              step={2}
+              count={agents.length}
+              language={language}
+              flights={flights}
+              working={Boolean(packet?.live && activeCount)}
+              action={
+                <button
+                  type="button"
+                  className="flow-node-action"
+                  aria-label={t("taskCreate")}
+                  title={t("taskCreate")}
+                  disabled={!packet?.live}
                   onClick={() =>
-                    focus ? onInbox(focus) : setSelection({ type: "queues" })
+                    setSelection({ type: "create", trigger: "event" })
                   }
                 >
-                  {t("flowViewAll")}
-                  <ArrowUpRight size={13} />
+                  <Plus size={15} />
                 </button>
+              }
+              subtitle={
+                <span
+                  className="flow-active-count"
+                  data-working={Boolean(activeCount && packet?.live)}
+                >
+                  <i />
+                  {activeCount
+                    ? `${activeCount} ${t("agentRunning")}`
+                    : t("agentIdle")}
+                </span>
+              }
+            >
+              <div className="flow-agent-list">
+                {agents.map((agent) => (
+                  <div
+                    className="flow-agent-row"
+                    key={agent.agent_name}
+                    data-dim={!agentActive(agent.agent_name)}
+                  >
+                    <FlowRelay
+                      step={2}
+                      flights={flights.filter(
+                        (flight) =>
+                          flight.action.agent_name === agent.agent_name,
+                      )}
+                    />
+                    <button
+                      type="button"
+                      className="flow-agent"
+                      data-working={Boolean(
+                        packet?.live &&
+                        (agent.active_run || agent.status === "active"),
+                      )}
+                      data-error={Boolean(agent.error)}
+                      data-focused={focus === agent.agent_name}
+                      onClick={() => focusAgent(agent)}
+                    >
+                      <span className="flow-agent-dot" aria-hidden />
+                      <span>
+                        <strong>{agent.agent_name}</strong>
+                        <small>
+                          {packet?.live ? phase(agent, t) : t("flowOffline")}
+                        </small>
+                      </span>
+                      <span
+                        className="flow-type"
+                        data-time={agent.agent_type === "time"}
+                      >
+                        {agent.agent_type}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="flow-agent-menu"
+                      aria-label={t("taskMenu", {
+                        name: agent.agent_name,
+                      })}
+                      aria-haspopup="menu"
+                      onClick={(event) =>
+                        showMenu(event.currentTarget, [
+                          ...taskViews.map(([view, label]) => ({
+                            id: view,
+                            label: t(label),
+                            select: () => openTask(agent.agent_name, view),
+                          })),
+                          {
+                            id: "toggle",
+                            label: t(
+                              agent.enabled ? "taskPause" : "taskEnable",
+                            ),
+                            icon: agent.enabled ? Pause : Play,
+                            disabled: busy || !packet?.live,
+                            select: () => void manageTask(agent),
+                          },
+                          {
+                            id: "directory",
+                            label: t("taskOpenDirectory"),
+                            icon: FolderOpen,
+                            select: () => {
+                              void host
+                                .action({
+                                  type: "agent.reveal",
+                                  agentName: agent.agent_name,
+                                })
+                                .catch(setIssue);
+                            },
+                          },
+                        ])
+                      }
+                    >
+                      <Ellipsis size={15} />
+                    </button>
+                  </div>
+                ))}
               </div>
-            </div>
-            <div className="flow-node flow-runtime">
-              <FlowStageHeader
-                step={2}
-                count={agents.length}
-                language={language}
-                flights={flights}
-                working={Boolean(packet?.live && activeCount)}
-                action={
-                  <button
-                    type="button"
-                    className="flow-node-action"
-                    aria-label={t("taskCreate")}
-                    title={t("taskCreate")}
-                    disabled={!packet?.live}
-                    onClick={() =>
-                      setSelection({ type: "create", trigger: "event" })
-                    }
-                  >
-                    <Plus size={15} />
-                  </button>
-                }
-                subtitle={
-                  <span
-                    className="flow-active-count"
-                    data-working={Boolean(activeCount && packet?.live)}
-                  >
-                    <i />
-                    {activeCount
-                      ? `${activeCount} ${t("agentRunning")}`
-                      : t("agentIdle")}
+              {pendingDeliveryCount > 0 && (
+                <div className="flow-runtime-deliveries">
+                  <span>
+                    <Send size={13} />
+                    {t("flowAwaitingDelivery")}
                   </span>
-                }
-              />
-              <div
-                className="flow-panel-body"
-                inert={collapsed}
-                aria-hidden={collapsed}
+                  <strong>{pendingDeliveryCount}</strong>
+                </div>
+              )}
+              <button
+                className="flow-node-footer"
+                disabled={!agents.length}
+                onClick={() => setSelection({ type: "tasks" })}
               >
-                <div className="flow-agent-list">
-                  {agents.map((agent) => (
-                    <div
-                      className="flow-agent-row"
-                      key={agent.agent_name}
-                      data-dim={!agentActive(agent.agent_name)}
+                <span>{t("flowAllAgents")}</span>
+                <ArrowUpRight size={13} />
+              </button>
+            </FlowStage>
+            <FlowStage
+              className="flow-remy"
+              step={3}
+              count={overview.remy_inbox.waiting_count}
+              subtitle={t("flowRemyHint")}
+              language={language}
+              flights={flights}
+              working={Boolean(
+                packet?.live &&
+                overview.agents.some(
+                  (agent) =>
+                    agent.agent_type === "chat" && agent.status === "active",
+                ),
+              )}
+            >
+              {inboxRows(
+                overview.remy_inbox.items,
+                t("flowNoNotifications"),
+                3,
+              )}
+              <button
+                className="flow-node-footer"
+                onClick={() => onInbox("Remy")}
+              >
+                {t("flowViewAll")}
+                <ArrowUpRight size={13} />
+              </button>
+            </FlowStage>
+            <FlowStage
+              className="flow-reminders"
+              step={4}
+              count={overview.reminders.length}
+              subtitle={t("flowRemindersHint")}
+              language={language}
+              flights={flights}
+            >
+              {overview.reminders.length ? (
+                <div className="flow-entries">
+                  {overview.reminders.map((item) => (
+                    <button
+                      className="flow-entry flow-reminder"
+                      type="button"
+                      key={item.id}
+                      onClick={() => setSelection({ type: "reminder", item })}
                     >
                       <FlowRelay
-                        step={2}
-                        flights={flights.filter(
-                          (flight) =>
-                            flight.action.agent_name === agent.agent_name,
+                        step={4}
+                        flights={flights.filter((flight) =>
+                          matchesTransition(flight.action, item),
                         )}
                       />
-                      <button
-                        type="button"
-                        className="flow-agent"
-                        data-working={Boolean(
-                          packet?.live &&
-                          (agent.active_run || agent.status === "active"),
-                        )}
-                        data-error={Boolean(agent.error)}
-                        data-focused={focus === agent.agent_name}
-                        onClick={() => focusAgent(agent)}
-                      >
-                        <span className="flow-agent-dot" aria-hidden />
-                        <span>
-                          <strong>{agent.agent_name}</strong>
-                          <small>
-                            {packet?.live ? phase(agent, t) : t("flowOffline")}
-                          </small>
+                      <div className="flow-entry-meta">
+                        <time>{clock(item.delivered_at, language)}</time>
+                        <span className="flow-state" data-state="sent">
+                          <Check size={10} />
+                          {t("flowSent")}
                         </span>
-                        <span
-                          className="flow-type"
-                          data-time={agent.agent_type === "time"}
-                        >
-                          {agent.agent_type}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        className="flow-agent-menu"
-                        aria-label={t("taskMenu", {
-                          name: agent.agent_name,
-                        })}
-                        aria-haspopup="menu"
-                        onClick={(event) =>
-                          showMenu(event.currentTarget, [
-                            ...taskViews.map(([view, label]) => ({
-                              id: view,
-                              label: t(label),
-                              select: () => openTask(agent.agent_name, view),
-                            })),
-                            {
-                              id: "toggle",
-                              label: t(
-                                agent.enabled ? "taskPause" : "taskEnable",
-                              ),
-                              icon: agent.enabled ? Pause : Play,
-                              disabled: busy || !packet?.live,
-                              select: () => void manageTask(agent),
-                            },
-                            {
-                              id: "directory",
-                              label: t("taskOpenDirectory"),
-                              icon: FolderOpen,
-                              select: () => {
-                                void host
-                                  .action({
-                                    type: "agent.reveal",
-                                    agentName: agent.agent_name,
-                                  })
-                                  .catch(setIssue);
-                              },
-                            },
-                          ])
-                        }
-                      >
-                        <Ellipsis size={15} />
-                      </button>
-                    </div>
+                      </div>
+                      <div className="flow-entry-content">
+                        <p>{plainText(item.summary)}</p>
+                      </div>
+                      <div className="flow-entry-source">
+                        {item.source_refs.map((ref) => (
+                          <span key={ref.source_id}>{sourceName(ref)}</span>
+                        ))}
+                      </div>
+                    </button>
                   ))}
                 </div>
-                {pendingDeliveryCount > 0 && (
-                  <div className="flow-runtime-deliveries">
-                    <span>
-                      <Send size={13} />
-                      {t("flowAwaitingDelivery")}
-                    </span>
-                    <strong>{pendingDeliveryCount}</strong>
-                  </div>
-                )}
-                <button
-                  className="flow-node-footer"
-                  disabled={!agents.length}
-                  onClick={() => setSelection({ type: "tasks" })}
-                >
-                  <span>{t("flowAllAgents")}</span>
-                  <ArrowUpRight size={13} />
-                </button>
-              </div>
-            </div>
-            <div className="flow-node flow-remy">
-              <FlowStageHeader
-                step={3}
-                count={overview.remy_inbox.waiting_count}
-                subtitle={t("flowRemyHint")}
-                language={language}
-                flights={flights}
-              />
-              <div
-                className="flow-panel-body"
-                inert={collapsed}
-                aria-hidden={collapsed}
-              >
-                {inboxRows(
-                  overview.remy_inbox.items,
-                  t("flowNoNotifications"),
-                  3,
-                )}
-                <button
-                  className="flow-node-footer"
-                  onClick={() => onInbox("Remy")}
-                >
-                  {t("flowViewAll")}
-                  <ArrowUpRight size={13} />
-                </button>
-              </div>
-            </div>
-            <div className="flow-node flow-reminders">
-              <FlowStageHeader
-                step={4}
-                count={overview.reminders.length}
-                subtitle={t("flowRemindersHint")}
-                language={language}
-                flights={flights}
-              />
-              <div
-                className="flow-panel-body"
-                inert={collapsed}
-                aria-hidden={collapsed}
-              >
-                {overview.reminders.length ? (
-                  <div className="flow-entries">
-                    {overview.reminders.map((item) => (
-                      <button
-                        className="flow-entry flow-reminder"
-                        type="button"
-                        key={item.id}
-                        onClick={() => setSelection({ type: "reminder", item })}
-                      >
-                        <FlowRelay
-                          step={4}
-                          flights={flights.filter((flight) =>
-                            matchesTransition(flight.action, item),
-                          )}
-                        />
-                        <div className="flow-entry-meta">
-                          <time>{clock(item.delivered_at, language)}</time>
-                          <span className="flow-state" data-state="sent">
-                            <Check size={10} />
-                            {t("flowSent")}
-                          </span>
-                        </div>
-                        <div className="flow-entry-content">
-                          <p>{plainText(item.summary)}</p>
-                        </div>
-                        <div className="flow-entry-source">
-                          {item.source_refs.map((ref) => (
-                            <span key={ref.source_id}>{sourceName(ref)}</span>
-                          ))}
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="flow-empty">
-                    <Bell size={23} />
-                    <p>{t("flowNoReminders")}</p>
-                  </div>
-                )}
-              </div>
-            </div>
-            {layout?.mobile ? (
-              <MobileFlowTransfers flights={flights} overview={overview} />
-            ) : (
-              <FlowTransfers
-                flights={flights}
-                overview={overview}
-                live={Boolean(packet?.live)}
-              />
-            )}
+              ) : (
+                <div className="flow-empty">
+                  <Bell size={23} />
+                  <p>{t("flowNoReminders")}</p>
+                </div>
+              )}
+            </FlowStage>
+            <FlowTransfers flights={flights} />
           </div>
+          {spotlight && (
+            <ExecutionSummary
+              agent={spotlight}
+              status={packet?.live ? phase(spotlight, t) : t("flowOffline")}
+              language={language}
+              live={Boolean(packet?.live)}
+              onOpen={() => focusAgent(spotlight)}
+            />
+          )}
+          <footer className="flow-caption">
+            <span className="flow-legend">
+              <span>
+                <i aria-hidden />
+                {t("taskEventTrigger")}
+              </span>
+              <span>
+                <i data-time aria-hidden />
+                {t("taskTimeTrigger")}
+              </span>
+            </span>
+            {packet?.asOf && (
+              <time>
+                {t("flowUpdated", { time: clock(packet.asOf, language) })}
+              </time>
+            )}
+          </footer>
         </div>
       )}
       {active && selection && (

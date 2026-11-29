@@ -1,23 +1,40 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { verticalConnection } from "../src/mobile/flow-connections.ts";
+import { flowAnchor } from "../src/proactive/flow.ts";
 
-test("mobile handoffs cross only the gap between collapsed stage cards", () => {
-  const route = verticalConnection(
-    { left: 17, right: 373, top: 6, bottom: 114 },
-    { left: 17, right: 373, top: 138, bottom: 246 },
+const origin = { left: 10, top: 40, width: 390, height: 900 };
+const size = { width: 390, height: 900 };
+
+test("a vertical track follows side markers rather than crossing mobile card content", () => {
+  assert.deepEqual(
+    flowAnchor({ left: 24, top: 69, width: 20, height: 20 }, origin, size),
+    { x: 24, y: 39 },
   );
-  assert.equal(route.path, "M 195 113 L 195 139");
-  assert.deepEqual(route.chevrons, [
-    "M 191 121 l 4 4 4 -4",
-    "M 191 127 l 4 4 4 -4",
-  ]);
+  assert.deepEqual(
+    flowAnchor({ left: 24, top: 217, width: 20, height: 20 }, origin, size),
+    { x: 24, y: 187 },
+  );
+  assert.deepEqual(
+    flowAnchor({ left: 24, top: 537, width: 20, height: 20 }, origin, size),
+    { x: 24, y: 507 },
+  );
 });
 
-test("expanding a stage moves its outgoing handoff below the content", () => {
-  const route = verticalConnection(
-    { left: 17, right: 373, top: 6, bottom: 434 },
-    { left: 17, right: 373, top: 458, bottom: 566 },
+test("anchor positions account for CSS scaling and scroll offsets on either layout", () => {
+  assert.deepEqual(
+    flowAnchor(
+      { left: 120, top: 40, width: 40, height: 40 },
+      { left: 20, top: -100, width: 800, height: 1200 },
+      { width: 400, height: 600 },
+    ),
+    { x: 60, y: 80 },
   );
-  assert.equal(route.path, "M 195 433 L 195 459");
+  assert.deepEqual(
+    flowAnchor(
+      { left: 20, top: 30, width: 0, height: 0 },
+      { left: 10, top: 10, width: 0, height: 0 },
+      { width: 0, height: 0 },
+    ),
+    { x: 10, y: 20 },
+  );
 });
