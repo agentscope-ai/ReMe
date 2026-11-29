@@ -72,6 +72,11 @@ class BaseChatAgentStep(BaseAgentStep):
         except BaseException as exc:
             phase = "interrupted" if isinstance(exc, asyncio.CancelledError) else "failed"
             runtime.activity = tracker.activity.model_copy(update={"phase": phase, "tool": None})
+            if phase == "interrupted":
+                self.logger.info(
+                    f"Chat agent={runtime.name} session={session_id} turn={tracker.activity.turn_id} "
+                    f"result=interrupted reason={str(exc) or 'caller cancelled'}",
+                )
             raise
         response = self.context.response
         response.success = result["status"] == "completed" and self.context.stream_error is None

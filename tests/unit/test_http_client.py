@@ -51,7 +51,7 @@ async def test_raw_stream_preserves_errors_and_done_but_cli_raises_terminal_erro
         {"chunk_type": "content", "chunk": "recovered answer"},
         {"chunk_type": "done", "done": True},
     ]
-    body = "".join(f"data: {json.dumps(event)}\n\n" for event in events)
+    body = ": keep-alive\n\n" + ": keep-alive\n\n".join(f"data: {json.dumps(event)}\n\n" for event in events)
 
     def handle(_request):
         return httpx.Response(200, headers={"content-type": "text/event-stream"}, text=body)

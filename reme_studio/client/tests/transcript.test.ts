@@ -26,7 +26,7 @@ test("backend messages are idempotent complete replacements across stream and hi
 
 test("SSE decodes fragmented UTF-8 and CRLF; EOF never implies successful completion", async () => {
   const bytes = new TextEncoder().encode(
-    'data: {"chunk_type":"content","chunk":"你好"}\r\n\r\ndata: [DONE]\r\n\r\n',
+    ': keep-alive\r\n\r\ndata: {"chunk_type":"content","chunk":"你好"}\r\n\r\n: keep-alive\r\n\r\ndata: [DONE]\r\n\r\n',
   );
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {

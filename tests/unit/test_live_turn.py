@@ -8,6 +8,7 @@ import pytest
 
 from reme.components.proactive.runtime._live_turn import LiveTurn, LiveTurns
 from reme.schema import StreamChunk
+from reme.utils.agent_transcript import TranscriptProjector
 
 
 def test_live_blocks_compact_deltas_and_preserve_order_and_null_snapshots():
@@ -82,11 +83,18 @@ def test_cancellation_preserves_received_content_and_settles_only_the_live_turn(
     with pytest.raises(asyncio.CancelledError):
         with live.observe("monitor", "session", "Hello") as publish:
             publish(StreamChunk(turn_id="turn", block_id="text", chunk="Partial"))
-            raise asyncio.CancelledError()
+            raise asyncio.CancelledError("Cancelled via cancel scope by <Task pending coro=<internal>>")
     turn = live.turns["monitor"]
     assert turn.completed
     assert turn.messages()[1]["content"] == "Partial"
     assert turn.messages()[1]["chunks"][-1]["status"] == "interrupted"
+    assert turn.messages()[1]["chunks"][-1]["chunk"] == {"error": None}
+    projector = TranscriptProjector()
+    for chunk in turn.blocks.values():
+        projector.update(chunk)
+    message = projector.message()
+    assert message.outcome == "interrupted" and message.error is None
+    assert message.content == "Partial"
     live.clear()
     assert not live.turns
 

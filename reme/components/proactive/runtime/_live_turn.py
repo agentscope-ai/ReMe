@@ -121,7 +121,7 @@ class LiveTurns:
                     event="end",
                     turn_id=turn.turn_id,
                     status=("interrupted" if isinstance(exc, asyncio.CancelledError) else "failed"),
-                    chunk={"error": str(exc)},
+                    chunk={"error": None if isinstance(exc, asyncio.CancelledError) else str(exc)},
                 ),
             )
             raise

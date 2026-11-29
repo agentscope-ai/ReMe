@@ -44,6 +44,9 @@ Unhandled Step failures become unsuccessful responses.
 
 ## Streaming and SSE
 
+The HTTP service sends SSE comments during silent waits to keep the connection active. Clients ignore these comments;
+only the terminal event ends the stream. Disconnecting cancels the request's job.
+
 Jobs with `backend: stream` also use `POST /<job-name>`, returning `text/event-stream`. Error paths emit an error chunk and always terminate the stream. The default `chat` Job is streaming:
 
 ```bash

@@ -48,6 +48,8 @@ curl -s http://127.0.0.1:2333/search \
 
 ## Streaming 与 SSE
 
+HTTP 服务会在等待输出时发送 SSE 注释以保持连接。客户端忽略注释，以终止事件判断流结束；断开连接会取消本次请求的 Job。
+
 `backend: stream` 的 Job 仍使用 `POST /<job-name>`，但响应类型是 `text/event-stream`。每个 chunk 使用统一的 streaming schema；失败时会发出错误 chunk，并以终止事件结束。
 
 默认 `chat` 是 Stream Job：
