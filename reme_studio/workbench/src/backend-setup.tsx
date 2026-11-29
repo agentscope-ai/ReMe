@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import {
   ArrowRight,
+  AlertCircle,
   Cable,
   Check,
-  ChevronDown,
   Circle,
   FolderOpen,
   MessageCircle,
   Sparkles,
+  Terminal,
 } from "lucide-react";
 import type { BackendStatus } from "../../client/src/backend.ts";
 import type { StudioState } from "../../client/src/protocol.ts";
@@ -83,19 +84,29 @@ export default function BackendSetup({
             <img src={studioIcon} width="28" height="28" alt="" />
             ReMe Studio
           </span>
-          <select
+          <div
+            className="backend-language"
+            role="group"
             aria-label={t("language")}
-            value={state.settings.language}
-            onChange={(event) =>
-              void action({
-                type: "settings.update",
-                language: event.target.value === "zh" ? "zh" : "en",
-              }).catch(setError)
-            }
           >
-            <option value="zh">简体中文</option>
-            <option value="en">English</option>
-          </select>
+            {(["zh", "en"] as const).map((language) => (
+              <button
+                key={language}
+                type="button"
+                lang={language}
+                aria-label={language === "zh" ? "简体中文" : "English"}
+                aria-pressed={state.settings.language === language}
+                onClick={() => {
+                  if (state.settings.language !== language)
+                    void action({ type: "settings.update", language }).catch(
+                      setError,
+                    );
+                }}
+              >
+                {language === "zh" ? "中文" : "EN"}
+              </button>
+            ))}
+          </div>
         </header>
         <div className="backend-setup-layout">
           <aside className="backend-welcome">
@@ -135,52 +146,43 @@ export default function BackendSetup({
             </ul>
           </aside>
           <main className="backend-setup-content">
-            <div className="backend-setup-heading">
-              <h2>{t(setup ? "backendSetupTitle" : "backendConnectTitle")}</h2>
-              <p>{t(setup ? "backendSetupHint" : "backendConnectHint")}</p>
-            </div>
-            <details
-              open={!setup}
+            <section
               className="backend-connection backend-setup-connection"
+              aria-labelledby="backend-connect-title"
             >
-              <summary>
-                <Cable size={18} aria-hidden />
-                <span className="backend-connection-label">
-                  <strong>{t("connectionSettings")}</strong>
-                  <span title={state.settings.endpoint}>
-                    {state.settings.endpoint}
-                  </span>
+              <div className="backend-connection-heading">
+                <span className="backend-connect-icon" aria-hidden>
+                  <Cable size={20} />
                 </span>
+                <h2 id="backend-connect-title">{t("backendConnectTitle")}</h2>
                 <span
                   className="backend-connection-state"
-                  data-connected={Boolean(status)}
+                  data-connected={Boolean(status && !error)}
                 >
-                  {status ? (
+                  {status && !error ? (
                     <Check size={13} aria-hidden />
                   ) : (
                     <Circle size={10} aria-hidden />
                   )}
                   {t(
-                    status
+                    status && !error
                       ? "connected"
                       : error
                         ? "backendNotConnected"
                         : "reconnecting",
                   )}
                 </span>
-                {editableEndpoint && (
-                  <ChevronDown
-                    className="backend-connection-chevron"
-                    size={15}
-                    aria-hidden
-                  />
-                )}
-              </summary>
-              {editableEndpoint && (
+              </div>
+              <p className="backend-connection-hint">
+                {t("backendConnectHint")}
+              </p>
+              {editableEndpoint ? (
                 <form
+                  className="backend-endpoint-form"
                   onSubmit={async (event) => {
                     event.preventDefault();
                     setChanging(true);
+                    setError(null);
                     try {
                       await action({ type: "settings.update", endpoint });
                     } catch (reason) {
@@ -194,6 +196,10 @@ export default function BackendSetup({
                     <span>{t("endpoint")}</span>
                     <input
                       type="url"
+                      inputMode="url"
+                      autoCapitalize="none"
+                      autoComplete="url"
+                      spellCheck={false}
                       aria-label={t("endpoint")}
                       required
                       placeholder="http://127.0.0.1:2333"
@@ -203,26 +209,35 @@ export default function BackendSetup({
                   </label>
                   <button
                     type="submit"
-                    className="secondary"
+                    className="primary"
                     aria-label={t("connectService")}
-                    disabled={changing}
+                    disabled={changing || !endpoint.trim()}
                   >
                     {t("connect")}
                     <ArrowRight size={14} aria-hidden />
                   </button>
                 </form>
+              ) : (
+                <p className="backend-current-endpoint">
+                  {state.settings.endpoint}
+                </p>
               )}
-            </details>
-            {needsBackendToken(error) && (
-              <BackendUnlock language={state.settings.language} />
-            )}
-            {error != null && !needsBackendToken(error) && (
-              <p role="alert" className="action-error">
-                {errorText(error, state.settings.language)}
-              </p>
-            )}
+              {needsBackendToken(error) && (
+                <BackendUnlock language={state.settings.language} />
+              )}
+              {error != null && !needsBackendToken(error) && (
+                <div role="alert" className="backend-setup-error">
+                  <AlertCircle size={17} aria-hidden />
+                  <p>{errorText(error, state.settings.language)}</p>
+                </div>
+              )}
+            </section>
             {setup ? (
               <>
+                <div className="backend-setup-heading">
+                  <h2>{t("backendSetupTitle")}</h2>
+                  <p>{t("backendSetupHint")}</p>
+                </div>
                 <BackendSettingsPanel
                   language={state.settings.language}
                   active
@@ -244,7 +259,10 @@ export default function BackendSetup({
                 </p>
                 {!status && !needsBackendToken(error) && (
                   <div className="backend-start-command">
-                    <span>{t("backendStartCommand")}</span>
+                    <span>
+                      <Terminal size={15} aria-hidden />
+                      {t("backendStartCommand")}
+                    </span>
                     <code>reme start config=proactive</code>
                   </div>
                 )}

@@ -1,6 +1,29 @@
 import XCTest
 
 final class LocalServiceTests: XCTestCase {
+    func testConnectionSetupKeepsLanguageAndAddressAccessible() {
+        let app = XCUIApplication()
+        continueAfterFailure = false
+        app.launch()
+        let endpoint = ProcessInfo.processInfo.environment["REME_TEST_ENDPOINT"] ?? "http://127.0.0.1:2333"
+        let web = openConnection(app, endpoint: endpoint)
+        let address = labeled(web.textFields, "ReMe 服务地址", "ReMe service URL")
+        connect(web, address: address, endpoint: "http://127.0.0.1:23339")
+        defer { connect(web, address: address, endpoint: endpoint) }
+
+        let english = web.switches["English"]
+        XCTAssertTrue(english.waitForExistence(timeout: 15), web.debugDescription)
+        XCTAssertGreaterThanOrEqual(english.frame.minY, web.frame.minY + 16)
+        XCTAssertGreaterThanOrEqual(english.frame.height, 44)
+        english.tap()
+        XCTAssertTrue(web.staticTexts["Make room for Remy"].waitForExistence(timeout: 10), web.debugDescription)
+        web.switches["简体中文"].tap()
+        XCTAssertTrue(web.staticTexts["和 Remy，一起开始"].waitForExistence(timeout: 10), web.debugDescription)
+        XCTAssertTrue(address.isHittable, "The failed connection must keep the address editable")
+        XCTAssertTrue(labeled(web.buttons, "连接 ReMe 服务", "Connect to ReMe service").exists)
+        capture(app, "connection-setup-safe-area")
+    }
+
     func testConnectsOnLaunchAndAfterRestart() {
         let app = XCUIApplication()
         let endpoint = ProcessInfo.processInfo.environment["REME_TEST_ENDPOINT"] ?? "http://127.0.0.1:2333"
@@ -10,6 +33,30 @@ final class LocalServiceTests: XCTestCase {
         app.terminate()
         app.launch()
         assertConnected(openConnection(app), endpoint: endpoint)
+    }
+
+    func testFloatingMenusAndConfirmationsStayAccessible() {
+        let app = XCUIApplication()
+        continueAfterFailure = false
+        app.launch()
+        let endpoint = ProcessInfo.processInfo.environment["REME_TEST_ENDPOINT"] ?? "http://127.0.0.1:2333"
+        let web = openConnection(app, endpoint: endpoint)
+        labeled(web.buttons, "Remy", "Remy").tap()
+        let actions = labeled(web.descendants(matching: .any), "对话操作", "Conversation actions")
+        XCTAssertTrue(actions.waitForExistence(timeout: 10), web.debugDescription)
+        actions.tap()
+        let clear = labeled(web.descendants(matching: .any), "清空上下文", "Clear context")
+        XCTAssertTrue(clear.waitForExistence(timeout: 10), web.debugDescription)
+        XCTAssertGreaterThanOrEqual(clear.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(clear.frame.minY, web.frame.minY + 8)
+        XCTAssertLessThanOrEqual(clear.frame.maxY, web.frame.maxY - 8)
+        clear.tap()
+        let cancel = labeled(web.buttons, "取消", "Cancel")
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10), web.debugDescription)
+        XCTAssertTrue(cancel.isHittable)
+        XCTAssertLessThanOrEqual(cancel.frame.maxY, web.frame.maxY)
+        capture(app, "safe-confirmation-dialog")
+        cancel.tap()
     }
 
     func testBottomNavigationKeepsRemyCentralAndUpdatesInSettings() {

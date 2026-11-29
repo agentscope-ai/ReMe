@@ -4,7 +4,8 @@
 }
 .context-menu:not([data-inline]) {
   position: fixed;
-  z-index: 1000;
+  inset: auto;
+  margin: 0;
   width: 236px;
   max-width: calc(100vw - 16px);
   max-height: min(380px, calc(100vh - 16px));

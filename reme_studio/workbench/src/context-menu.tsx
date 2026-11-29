@@ -15,6 +15,7 @@ import {
 import "./context-menu.css";
 import { WorkspaceLayout } from "./workspace-titlebar.tsx";
 import { useMobileContentMotion } from "./mobile/motion.ts";
+import { menuBounds } from "./context-menu-layout.ts";
 
 export interface MenuItem {
   id: string;
@@ -43,6 +44,11 @@ export default function ContextMenu({
   onClose: () => void;
 }) {
   const inline = position === undefined;
+  const [portal] = useState(() =>
+    inline
+      ? null
+      : (document.activeElement?.closest("dialog[open]") ?? document.body),
+  );
   const mobile = Boolean(useContext(WorkspaceLayout)?.mobile);
   const x = position?.x ?? 0;
   const y = position?.y ?? 0;
@@ -102,19 +108,45 @@ export default function ContextMenu({
   }, [open]);
   useLayoutEffect(() => {
     const element = root.current;
+    if (inline || !open || !element) return;
+    element.showPopover();
+    return () => element.hidePopover();
+  }, [inline, open]);
+  useLayoutEffect(() => {
+    const element = root.current;
     if (!element || inline) return;
     const view = window.visualViewport;
-    const inset = 8;
-    const minX = (view?.offsetLeft ?? 0) + inset;
-    const minY = (view?.offsetTop ?? 0) + inset;
-    const width = Math.max(0, (view?.width ?? innerWidth) - 2 * inset);
-    const height = Math.max(0, (view?.height ?? innerHeight) - 2 * inset);
+    const style = getComputedStyle(document.documentElement);
+    const safe = (side: string) =>
+      mobile
+        ? parseFloat(style.getPropertyValue(`--mobile-safe-${side}`)) || 0
+        : 0;
+    const {
+      left: minX,
+      top: minY,
+      width,
+      height,
+    } = menuBounds(
+      {
+        left: view?.offsetLeft ?? 0,
+        top: view?.offsetTop ?? 0,
+        width: view?.width ?? innerWidth,
+        height: view?.height ?? innerHeight,
+      },
+      { width: innerWidth, height: innerHeight },
+      {
+        top: safe("top"),
+        right: safe("right"),
+        bottom: safe("bottom"),
+        left: safe("left"),
+      },
+    );
     element.style.maxWidth = `${width}px`;
     element.style.maxHeight = `${Math.min(size?.height ?? 380, height)}px`;
     const bounds = element.getBoundingClientRect();
     element.style.left = `${Math.max(minX, Math.min(x, minX + width - bounds.width))}px`;
     element.style.top = `${Math.max(minY, Math.min(y, minY + height - bounds.height))}px`;
-  }, [inline, x, y, size?.width, size?.height, path, viewport]);
+  }, [inline, mobile, x, y, size?.width, size?.height, path, viewport]);
   useLayoutEffect(() => {
     const element = root.current;
     if (!element || !open) return;
@@ -169,6 +201,7 @@ export default function ContextMenu({
     <div
       ref={root}
       className="context-menu"
+      popover={inline ? undefined : "manual"}
       data-inline={inline || undefined}
       style={size ? { width: size.width } : undefined}
       role="menu"
@@ -268,6 +301,6 @@ export default function ContextMenu({
       {menu}
     </div>
   ) : (
-    createPortal(menu, document.body)
+    createPortal(menu, portal!)
   );
 }

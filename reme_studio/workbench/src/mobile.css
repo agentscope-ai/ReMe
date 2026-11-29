@@ -10,7 +10,7 @@ html[data-theme="light"] {
 html[data-theme="dark"] {
   color-scheme: dark;
 }
-html[data-android-insets="pending"] .mobile-workbench {
+html[data-android-insets="pending"] :is(.mobile-workbench, .backend-setup) {
   visibility: hidden;
 }
 
@@ -234,6 +234,8 @@ html[data-keyboard="true"] .mobile-tabbar {
 }
 .mobile-page-menu-content {
   padding: 10px 12px calc(var(--mobile-safe-bottom, 0px) + 16px);
+  padding-inline: calc(var(--mobile-safe-left, 0px) + 12px)
+    calc(var(--mobile-safe-right, 0px) + 12px);
 }
 .mobile-page-menu-heading {
   display: flex;
@@ -401,8 +403,18 @@ html[data-keyboard="true"] .mobile-tabbar {
 .mobile-workbench .knowledge-empty {
   padding: 22px;
 }
-.mobile-workbench :is(input, textarea, select) {
+.mobile-workbench :is(input, textarea, select),
+html:is([data-platform="ios"], [data-platform="android"])
+  .backend-setup
+  :is(input, textarea, select) {
   font-size: 16px;
+}
+html:is([data-platform="ios"], [data-platform="android"])
+  .context-menu:not([data-inline])
+  > button {
+  min-height: 44px;
+  padding: 10px 12px;
+  font-size: 14px;
 }
 .mobile-workbench .document-content {
   padding-inline: 18px;
@@ -665,7 +677,16 @@ html[data-keyboard="true"] .mobile-tabbar {
 .mobile-workbench .tree-chevron {
   transition: rotate var(--mobile-motion) var(--mobile-ease);
 }
-.mobile-workbench dialog {
+.mobile-workbench dialog,
+html:is([data-platform="ios"], [data-platform="android"])
+  .backend-setup
+  dialog {
+  inset: var(--mobile-safe-top, 0px) var(--mobile-safe-right, 0px)
+    var(--mobile-safe-bottom, 0px) var(--mobile-safe-left, 0px);
+  margin: auto;
+  max-width: calc(
+    100% - var(--mobile-safe-left, 0px) - var(--mobile-safe-right, 0px) - 24px
+  );
   max-height: calc(
     100% - var(--mobile-safe-top, 0px) - var(--mobile-safe-bottom, 0px) - 24px
   );
@@ -721,7 +742,26 @@ html[data-keyboard="true"] .mobile-tabbar {
 }
 .mobile-workbench .flow-drawer > header {
   min-height: 60px;
-  padding: 8px 16px;
+  padding: calc(var(--mobile-safe-top, 0px) + 8px)
+    calc(var(--mobile-safe-right, 0px) + 16px) 8px
+    calc(var(--mobile-safe-left, 0px) + 16px);
+}
+.mobile-workbench .flow-drawer-content {
+  padding: 20px calc(var(--mobile-safe-right, 0px) + 18px)
+    calc(var(--mobile-safe-bottom, 0px) + 20px)
+    calc(var(--mobile-safe-left, 0px) + 18px);
+}
+.mobile-workbench .flow-drawer[data-wide="true"] .flow-drawer-content {
+  padding: 0;
+}
+.mobile-workbench .flow-drawer[data-wide="true"] .flow-task-panel {
+  padding-inline: var(--mobile-safe-left, 0px) var(--mobile-safe-right, 0px);
+  padding-bottom: var(--mobile-safe-bottom, 0px);
+}
+.mobile-workbench .flow-drawer-content > .task-editor {
+  padding-inline: calc(var(--mobile-safe-left, 0px) + 18px)
+    calc(var(--mobile-safe-right, 0px) + 18px);
+  padding-bottom: calc(var(--mobile-safe-bottom, 0px) + 20px);
 }
 .mobile-workbench .flow-drawer-actions .icon-button {
   width: 44px;
