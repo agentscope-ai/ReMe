@@ -159,7 +159,7 @@ HTTP 204 停止重连，直到显式恢复或重启。SSE 单行及事件缓冲�
 提醒分支只读源记录，通过 `submit_chat_reply(action="send", content=...)` 或 `action="skip"` 提交；skip 不传 content。
 提交前重新检查源文件、前台轮次、原生会话版本及发送方设置，过期决定不能发送或确认。
 ChatOutbox 在调用原生写入前持久化 `dispatching`；结果不确定时，继续占用原批次，重启后也一样，直到历史确认原来的固定消息 ID。
-只有尚未开始投递的意图或原生会话保护明确拒绝的请求可以撤销并重新决策；一次空历史不能证明已开始投递的回复被拒绝。
+只有尚未开始投递的意图或原生会话保护、协议明确拒绝的请求可以撤销并重新决策；一次空历史不能证明已开始投递的回复被拒绝。
 
 `agent_manager_loop` 调度后台任务，`chat_notifications_loop` 调度提醒，二者均为 BackgroundJob。
 `run_chat_agent`、`run_proactive_agent`、`process_chat_notifications` 和 submit_chat_reply 均不对服务公开。

@@ -171,7 +171,7 @@ read_at means Remy processed a reminder, not that the user read it. A read-only 
 and content, or action=skip without content. Commit rechecks source versions, foreground activity, native session revisions
 and sender eligibility. ChatOutbox persists `dispatching` before calling the native writer. An uncertain native outcome
 keeps its notifications reserved, including after restart, until history confirms the original immutable message ID.
-An intention can be aborted for a new decision only before dispatch or after an explicit native guard rejection.
+An intention can be aborted for a new decision only before dispatch or after an explicit native guard or protocol rejection.
 An empty history read does not prove that a dispatched reply was rejected.
 
 agent_manager_loop schedules tasks; chat_notifications_loop schedules reminders. Both are private BackgroundJobs.

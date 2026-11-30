@@ -23,7 +23,7 @@ from agentscope.permission import PermissionContext, PermissionMode
 from agentscope.state import AgentState
 
 from ...constants import PROACTIVE_MESSAGE_ID_PREFIX
-from .session_append import SessionAppends, check_guard, check_identity, validate_append
+from .session_append import SessionAppendRejected, SessionAppends, check_guard, check_identity, validate_append
 
 from ...enumeration import ChunkEnum
 from ...schema import SessionMessage, SessionSnapshot, SessionStatus, StreamChunk
@@ -459,7 +459,10 @@ class AsSessionStore:
         if accepted is not None:
             check_identity(accepted, content, role)
             return None, accepted.model_copy(deep=True)
-        self._require_appendable(session)
+        try:
+            self._require_appendable(session)
+        except RuntimeError as exc:
+            raise SessionAppendRejected(str(exc)) from exc
         snapshot = SessionSnapshot(
             session_id=session.state.session_id,
             state=self.status(session),
