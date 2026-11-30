@@ -14,9 +14,11 @@ from agentscope.message import AssistantMsg, Base64Source, DataBlock, HintBlock,
 from agentscope.model import ChatResponse, ChatUsage
 
 from reme.components.agent_wrapper import AsAgentWrapper
+from reme.components.agent_wrapper.session_append import SessionAppendRejected
 from reme.core.context import ApplicationContext
 from reme.enumeration import ChunkEnum
 from reme.components.agent_wrapper.as_state_io import AsStateHandler
+from .proactive_helpers import emit_notification, running_system
 
 
 class OfflineModel:
@@ -291,8 +293,22 @@ async def test_parked_tool_calls_are_not_idle_after_restart(wrapper):
     await handler.dump(state)
     status = await wrapper.get_session_status(session_id)
     assert status.status == "active" and status.active_flags
-    with pytest.raises(RuntimeError, match="idle"):
-        await wrapper.append_session(session_id, "not yet", message_id="parked")
+    async with running_system(wrapper.workspace_path) as (manager, context, _):
+        reference = await emit_notification(manager, context, priority="P0")
+        chat = context.components["agent_runtime"]["Remy"]
+        chat.agent_wrapper = chat.outbox.wrapper = wrapper
+        await chat.sessions.record(session_id)
+        async with chat.notification_turn(
+            session_id,
+            "P0",
+            [reference.id],
+            format_item=lambda item: item["message"],
+        ) as turn:
+            with pytest.raises(SessionAppendRejected, match="idle"):
+                await chat.submit_reply(turn.id, "send", "not yet")
+        assert (await chat.outbox.entries())[0].status == "aborted"
+        assert not await chat.recover_deliveries()
+        assert await chat.inbox.pending_ids() == {reference.id}
 
 
 @pytest.mark.asyncio

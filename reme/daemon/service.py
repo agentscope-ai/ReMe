@@ -21,6 +21,7 @@ from ..constants import REME_DEFAULT_HOST, REME_DEFAULT_PORT
 from .config import SettingsRequest
 from .storage import write_private
 from .supervisor import OperationConflict, Supervisor, lock_directory
+from ..utils.async_utils import finish_cleanup
 
 _HOP_HEADERS = frozenset(
     (
@@ -50,6 +51,21 @@ def _loopback(host: str | None) -> bool:
         return ipaddress.ip_address(host).is_loopback
     except ValueError:
         return False
+
+
+class _UpstreamResponse(StreamingResponse):
+    """Release the upstream even when ASGI fails before consuming its body."""
+
+    def __init__(self, upstream: httpx.Response):
+        super().__init__(upstream.aiter_raw(), status_code=upstream.status_code)
+        self.upstream = upstream
+        self.raw_headers = _forward_headers(upstream.headers.raw)
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            await finish_cleanup(self.upstream.aclose())
 
 
 def build_gateway(
@@ -170,16 +186,7 @@ def build_gateway(
         except httpx.RequestError:
             raise unavailable from None
 
-        async def body():
-            try:
-                async for chunk in upstream.aiter_raw():
-                    yield chunk
-            finally:
-                await upstream.aclose()
-
-        response = StreamingResponse(body(), status_code=upstream.status_code)
-        response.raw_headers = _forward_headers(upstream.headers.raw)
-        return response
+        return _UpstreamResponse(upstream)
 
     return app
 

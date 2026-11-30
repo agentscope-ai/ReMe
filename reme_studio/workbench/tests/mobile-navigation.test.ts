@@ -1,0 +1,246 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createServer } from "vite";
+import { BrowserStorage } from "../../client/src/browser-host.ts";
+import { ClientController } from "../../client/src/controller.ts";
+import { ReMeClient } from "../../client/src/reme-client.ts";
+import type { StreamChunk } from "../../client/src/protocol.ts";
+import { agent, clientInfo, snapshot } from "../../client/tests/fixtures.ts";
+
+test("mobile pages share five bottom destinations, a central Remy and settings-owned updates", async (t) => {
+  const controller = new ClientController(new BrowserStorage(), () => {});
+  const server = await createServer({
+    configFile: false,
+    root: fileURLToPath(new URL("../../", import.meta.url)),
+    server: { middlewareMode: true, watch: null, hmr: false, ws: false },
+  });
+  t.after(async () => {
+    await server.close();
+    await controller.close();
+  });
+  const { default: Workbench } = await server.ssrLoadModule(
+    "/workbench/src/workspace.tsx",
+  );
+  const { HostContext } = await server.ssrLoadModule("/workbench/src/host.ts");
+  for (const language of ["zh", "en"] as const) {
+    for (const activePage of [
+      "remy",
+      "tasks",
+      "notebook",
+      "knowledge",
+      "settings",
+    ] as const) {
+      const state = {
+        ...controller.state,
+        settings: { ...controller.state.settings, language },
+        connection: "connected",
+        activePage,
+        clientInfo,
+        agents: [agent(), agent("proactive_memory")],
+      };
+      const html = renderToStaticMarkup(
+        createElement(
+          HostContext.Provider,
+          { value: {} },
+          createElement(Workbench, { state, version: "test", mobile: true }),
+        ),
+      );
+      const nav = html.match(
+        /<nav class="mobile-tabbar"[^>]*>(.*?)<\/nav>/s,
+      )?.[1];
+      assert.ok(nav);
+      assert.deepEqual(
+        [...nav.matchAll(/data-page="([^"]+)"/g)].map((match) => match[1]),
+        ["tasks", "notebook", "remy", "knowledge", "settings"],
+      );
+      assert.match(
+        nav,
+        new RegExp(`data-page="${activePage}"[^>]*aria-current="page"`),
+      );
+      assert.doesNotMatch(
+        html,
+        /mobile-drawer|mobile-modules|mobile-sidebar-host/,
+      );
+      assert.match(html, /data-mobile-view="navigation"/);
+      assert.match(
+        html,
+        language === "zh" ? /版本与更新/ : /Version &amp; updates/,
+      );
+      if (activePage === "remy") assert.match(html, /class="chat-composer"/);
+      if (activePage === "knowledge") {
+        assert.doesNotMatch(html, /knowledge-source-tabs/);
+        const label = language === "zh" ? "记忆" : "Memory";
+        const controls = [
+          ...html.matchAll(
+            new RegExp(
+              `<nav class="source-tabs mobile-sections" aria-label="${label}"`,
+              "g",
+            ),
+          ),
+        ];
+        assert.equal(
+          controls.length,
+          1,
+          "memory sources share one navigation control",
+        );
+      }
+    }
+  }
+});
+
+test("the recording field distinguishes sending, sliding to cancel and canceling transcription", async (t) => {
+  const server = await createServer({
+    configFile: false,
+    root: fileURLToPath(new URL("../../", import.meta.url)),
+    server: { middlewareMode: true, watch: null, hmr: false, ws: false },
+  });
+  t.after(() => server.close());
+  const { default: RecordingField } = await server.ssrLoadModule(
+    "/workbench/src/mobile/recording-field.tsx",
+  );
+  const render = (
+    phase: "starting" | "recording" | "transcribing",
+    canceling = false,
+    limited = false,
+  ) =>
+    renderToStaticMarkup(
+      createElement(RecordingField, {
+        phase,
+        canceling,
+        limited,
+        seconds: 3,
+        level: 0.5,
+        language: "zh",
+        onCancel() {},
+      }),
+    );
+  const recording = render("recording");
+  assert.match(recording, /松手发送/);
+  assert.match(recording, /上滑取消/);
+  assert.match(recording, /0:03/);
+  assert.doesNotMatch(recording, /取消发送/);
+  const canceling = render("recording", true);
+  assert.match(canceling, /松手取消/);
+  assert.doesNotMatch(canceling, /松手发送/);
+  const transcribing = render("transcribing");
+  assert.match(transcribing, /正在识别并发送/);
+  assert.match(transcribing, /aria-label="取消发送"/);
+  assert.doesNotMatch(transcribing, /松手发送/);
+  const starting = render("starting");
+  assert.match(starting, /aria-busy="true"/);
+  assert.match(starting, /松手发送/);
+  assert.match(starting, /上滑取消/);
+  assert.match(render("starting", true), /松手取消/);
+  const limited = render("recording", false, true);
+  assert.match(limited, /录音已达上限/);
+  assert.match(limited, /松手发送/);
+  assert.match(limited, /上滑取消/);
+  assert.match(render("recording", true, true), /松手取消/);
+  assert.match(render("recording", true, true), /移回输入框，松手发送/);
+});
+
+test("stopping a Remy reply keeps mobile voice input available during cleanup and afterward", async (t) => {
+  const storage = new BrowserStorage();
+  t.mock.method(storage, "flush", async () => {});
+  const controller = new ClientController(storage, () => {});
+  const server = await createServer({
+    configFile: false,
+    root: fileURLToPath(new URL("../../", import.meta.url)),
+    server: { middlewareMode: true, watch: null, hmr: false, ws: false },
+  });
+  let receive: (chunk: StreamChunk) => void = () => {};
+  let releaseReply = () => {};
+  let aborted = false;
+  t.after(async () => {
+    releaseReply();
+    await controller.close();
+    await server.close();
+  });
+  t.mock.method(ReMeClient.prototype, "call", async (job: string) => {
+    assert.equal(job, "get_client_info");
+    return { ...clientInfo, asr: true };
+  });
+  t.mock.method(
+    ReMeClient.prototype,
+    "stream",
+    async (
+      job: string,
+      _body: object,
+      signal: AbortSignal,
+      onChunk: (chunk: StreamChunk) => void,
+    ) => {
+      if (job === "watch_agent_session") {
+        receive = onChunk;
+        onChunk({ chunk_type: "data", chunk: snapshot() });
+        await new Promise<void>((resolve) =>
+          signal.addEventListener("abort", () => resolve(), { once: true }),
+        );
+      } else {
+        assert.equal(job, "ask_agent");
+        const active = snapshot();
+        active.agent.status = "active";
+        receive({ chunk_type: "data", chunk: active });
+        await new Promise<void>((resolve) => {
+          releaseReply = resolve;
+          signal.addEventListener("abort", () => (aborted = true), {
+            once: true,
+          });
+        });
+      }
+    },
+  );
+  const { default: Workbench } = await server.ssrLoadModule(
+    "/workbench/src/workspace.tsx",
+  );
+  const { HostContext } = await server.ssrLoadModule("/workbench/src/host.ts");
+  const render = () =>
+    renderToStaticMarkup(
+      createElement(
+        HostContext.Provider,
+        { value: {} },
+        createElement(Workbench, {
+          state: { ...controller.state },
+          version: "test",
+          mobile: true,
+        }),
+      ),
+    );
+  const assertVoiceInput = () => {
+    const composer = render().match(/<form[^>]*data-recording[^>]*>/)?.[0];
+    assert.match(composer ?? "Composer missing", /data-hold-to-talk="true"/);
+  };
+  controller.setChatVisible(true);
+  controller.start();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(controller.state.connection, "connected");
+  controller.speech.rendererReady(true, "test-renderer");
+  assertVoiceInput();
+
+  const sending = controller.send("Test interruption");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(controller.state.pending?.streaming, true);
+  controller.stopReply();
+  assert.equal(aborted, true);
+  assert.equal(controller.state.status, "active");
+  assertVoiceInput();
+  controller.speech.beginCapture("during-stop");
+  controller.speech.recording("during-stop");
+
+  releaseReply();
+  await sending;
+  receive({ chunk_type: "data", chunk: snapshot() });
+  assert.equal(controller.state.pending?.streaming, false);
+  assert.equal(controller.state.speech.capture?.id, "during-stop");
+  assert.equal(controller.state.speech.capture?.phase, "recording");
+  controller.speech.cancelCapture("during-stop");
+  assertVoiceInput();
+  controller.speech.beginCapture("after-stop");
+  controller.speech.recording("after-stop");
+  assert.equal(controller.state.speech.capture?.phase, "recording");
+  controller.speech.cancelCapture("after-stop");
+  controller.speech.beginCapture("next-recording");
+  assert.equal(controller.state.speech.capture?.id, "next-recording");
+});

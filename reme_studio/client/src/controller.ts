@@ -9,9 +9,11 @@ import { emptySpeech, SpeechController } from "./speech-controller.ts";
 import type { SystemNotice } from "./notifications.ts";
 import { delay, ReMeClient } from "./reme-client.ts";
 import { SessionModel } from "./session-model.ts";
+import { watchProactiveOverview } from "./proactive-overview.ts";
 import { normalizeEndpoint, type ClientStorage } from "./settings.ts";
 import { requestWorkspace } from "./workspace.ts";
-import { emptyReply, reduceReply } from "./transcript.ts";
+import { resolveWorkspaceFile } from "./links.ts";
+import { emptyReply, failureOutcome, reduceReply } from "./transcript.ts";
 import type { ReplyProgress } from "./transcript.ts";
 import type {
   StudioState,
@@ -106,6 +108,7 @@ export class ClientController {
   private readonly notificationPolicy = new NotificationPolicy();
   private readonly notified = new Set<string>();
   private generation = 0;
+  private documentRequest = 0;
   private endpoint: string;
   private settingsWrites: Promise<void> = Promise.resolve();
   private closed = false;
@@ -115,6 +118,9 @@ export class ClientController {
   private chatPending: PendingTurn | null = null;
   private selectedTask?: string;
   private childWatch: AbortController | null = null;
+  private overviewWatch: AbortController | null = null;
+  private overviewWatching: Promise<void> = Promise.resolve();
+  private overviewSequence = 0;
   private childWatching: Promise<void> = Promise.resolve();
   private children = new Map<
     string,
@@ -217,6 +223,9 @@ export class ClientController {
   }
 
   private restart(): void {
+    this.overviewWatch?.abort();
+    this.overviewWatch = null;
+    this.state.proactive = undefined;
     this.speech.reset();
     this.childWatch?.abort();
     for (const child of this.children.values()) child.stream?.abort();
@@ -652,11 +661,61 @@ export class ClientController {
   }
 
   private emit(): void {
+    this.syncOverview();
     this.state.revision++;
     this.synchronize();
     this.resolvePresentation();
     this.resolveBehavior();
     this.publish(this.state);
+  }
+
+  private syncOverview(): void {
+    const active =
+      this.state.activePage === "tasks" && this.ready && !this.closed;
+    if (!active) {
+      this.overviewWatch?.abort();
+      this.overviewWatch = null;
+      if (this.state.proactive?.live)
+        this.state.proactive = {
+          ...this.state.proactive,
+          live: false,
+          actions: [],
+        };
+      return;
+    }
+    if (
+      this.overviewWatch ||
+      !this.state.clientInfo?.jobs.includes("watch_proactive_overview")
+    )
+      return;
+    const controller = new AbortController();
+    this.overviewWatch = controller;
+    const signal = AbortSignal.any([controller.signal, this.lifecycle!.signal]);
+    let issue: string | null = null;
+    this.overviewWatching = watchProactiveOverview(this.client(), {
+      signal,
+      onError: (error) => {
+        issue = errorText(error, this.state.settings.language);
+      },
+      onChange: (model, actions) => {
+        if (signal.aborted || this.overviewWatch !== controller) return;
+        if (model.live) issue = null;
+        if (model.overview) this.state.agents = model.overview.agents;
+        const retained = this.state.proactive?.live
+          ? this.state.proactive.actions
+          : [];
+        this.state.proactive = {
+          overview: model.overview,
+          live: model.live,
+          asOf: model.asOf,
+          // Preserve short actions across batched React renders and desktop IPC patches.
+          actions: model.live ? [...retained, ...actions].slice(-48) : [],
+          error: issue,
+          sequence: ++this.overviewSequence,
+        };
+        this.emit();
+      },
+    });
   }
 
   private synchronize(): void {
@@ -943,6 +1002,7 @@ export class ClientController {
     this.state.chatVisible = visible;
     if (!visible) this.state.chatFocused = false;
     if (!visible) {
+      this.documentRequest++;
       this.speech.cancelCapture();
       if (this.state.speech.playback?.kind === "manual") this.speech.stop();
     }
@@ -960,7 +1020,7 @@ export class ClientController {
 
   setChatFocused(focused: boolean): void {
     this.state.chatFocused = focused;
-    if (!focused && this.state.speech.capture?.phase !== "transcribing")
+    if (!focused && this.state.speech.capture?.phase === "recording")
       this.speech.cancelCapture();
     if (focused) this.behavior?.touch();
     this.tick();
@@ -1137,6 +1197,7 @@ export class ClientController {
   }
 
   selectPage(page: StudioPage): void {
+    this.documentRequest++;
     this.state.activePage = page;
     this.syncAgentSelection();
     if (page !== "remy") this.speech.cancelCapture();
@@ -1153,12 +1214,32 @@ export class ClientController {
     this.readMessages(this.notificationMessages());
   }
 
-  openDocument(path: string): void {
-    this.state.documentTarget = {
+  async openDocument(path: string): Promise<boolean> {
+    if (typeof path !== "string" || path.length > 8192)
+      throw new UiError("invalidWorkspaceRequest");
+    const target = resolveWorkspaceFile(
       path,
+      this.state.clientInfo?.workspace_dir,
+    );
+    if (!target) throw new UiError("invalidWorkspaceRequest");
+    const request = ++this.documentRequest;
+    const generation = this.generation;
+    await this.workspace({
+      type: /\.(png|jpe?g|webp|gif|bmp)$/i.test(target) ? "image" : "load",
+      path: target,
+    });
+    if (
+      this.closed ||
+      generation !== this.generation ||
+      request !== this.documentRequest
+    )
+      return false;
+    this.state.documentTarget = {
+      path: target,
       request: (this.state.documentTarget?.request ?? 0) + 1,
     };
     this.selectPage("knowledge");
+    return true;
   }
 
   async item(target: ItemTarget): Promise<AgentMessage> {
@@ -1195,7 +1276,7 @@ export class ClientController {
       source: "proactive",
       content: mail.message,
       completed: true,
-      created_at: mail.delivered_at,
+      created_at: mail.delivered_at ?? mail.created_at,
       session_id: this.model.sessionId ?? "",
       turn_id: null,
       origin_session_id: null,
@@ -1327,6 +1408,7 @@ export class ClientController {
   }
 
   private openAgent(agentName: string): void {
+    this.documentRequest++;
     if (
       !(this.state.agents ?? []).some(
         (agent) => agent.agent_name === agentName,
@@ -1459,9 +1541,11 @@ export class ClientController {
         )
           throw new UiError("replyIncomplete");
       } catch (error) {
-        pending.outcome = controller.signal.aborted
-          ? "interrupted"
-          : (pending.outcome ?? "failed");
+        pending.outcome = failureOutcome(
+          pending.outcome,
+          error,
+          controller.signal.aborted,
+        );
         pending.error = errorText(
           controller.signal.aborted ? new UiError("interrupted") : error,
           this.state.settings.language,
@@ -1551,7 +1635,11 @@ export class ClientController {
         throw new UiError("replyIncomplete");
     } catch (error) {
       if (generation === this.generation && this.chatPending === pending) {
-        if (controller.signal.aborted) pending.outcome = "interrupted";
+        pending.outcome = failureOutcome(
+          pending.outcome,
+          error,
+          controller.signal.aborted,
+        );
         this.pendingIssue = controller.signal.aborted
           ? new UiError("interrupted")
           : error;
@@ -1603,15 +1691,18 @@ export class ClientController {
       model.status === "active"
     )
       return;
-    if (pending.error && pending.outcome && pending.outcome !== "completed")
-      return;
     const replies = model.messages.filter(
       (message) =>
         message.role === "assistant" && message.turn_id === pending.turnId,
     );
-    return replies.length && replies.every((message) => message.completed)
-      ? replies[0]
-      : undefined;
+    if (!replies.length || !replies.every((message) => message.completed))
+      return;
+    return replies.find(
+      (message) =>
+        message.error ||
+        (message.outcome &&
+          ["completed", "failed", "interrupted"].includes(message.outcome)),
+    );
   }
 
   stopReply(): void {
@@ -1630,12 +1721,14 @@ export class ClientController {
     for (const child of this.children.values()) child.stream?.abort();
     clearInterval(this.clock);
     this.lifecycle?.abort();
+    this.overviewWatch?.abort();
     this.stream?.abort();
     this.generation++;
     await this.speech.close();
     await this.settingsWrites;
     await this.running;
     await this.childWatching;
+    await this.overviewWatching;
     await Promise.allSettled(
       [...this.children.values()].map((child) => child.sending),
     );

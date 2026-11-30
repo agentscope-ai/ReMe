@@ -136,12 +136,16 @@ export default memo(function MessageBody({
   compact = false,
   showCompletion = true,
   onLink,
+  workspace,
+  onOpenFile,
 }: {
   message: DisplayMessage;
   language: Language;
   compact?: boolean;
   showCompletion?: boolean;
   onLink: (url: string) => void;
+  workspace?: string;
+  onOpenFile?: (path: string) => void;
 }) {
   const items = message.items ?? [];
   const content = compact
@@ -165,10 +169,14 @@ export default memo(function MessageBody({
                 items={item.items}
                 language={language}
                 onLink={onLink}
+                workspace={workspace}
+                onOpenFile={onOpenFile}
               />
             );
           if (item.type === "artifact")
-            return /^data:image\/(png|jpeg|gif|webp);base64,/.test(item.url) ? (
+            return /^data:image\/(png|jpeg|gif|webp|bmp);base64,/.test(
+              item.url,
+            ) ? (
               <figure key={item.id} className="attachment-image">
                 <img src={item.url} alt={item.label} />
               </figure>

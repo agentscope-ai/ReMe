@@ -52,16 +52,13 @@ window.remeHandleBack = () => {
   const dialog = [
     ...document.querySelectorAll<HTMLDialogElement>("dialog[open]"),
   ].at(-1);
-  if (dialog) {
-    if (dialog.dispatchEvent(new Event("cancel", { cancelable: true })))
-      dialog.close();
-    return true;
-  }
   const menu = Array.from(
     document.querySelectorAll<HTMLElement>(".context-menu"),
   ).find(
     (element) =>
-      !element.closest("[inert]") && element.getClientRects().length > 0,
+      !element.closest("[inert]") &&
+      element.getClientRects().length > 0 &&
+      (!dialog || element.matches(":popover-open")),
   );
   if (menu) {
     menu.dispatchEvent(
@@ -71,6 +68,11 @@ window.remeHandleBack = () => {
         cancelable: true,
       }),
     );
+    return true;
+  }
+  if (dialog) {
+    if (dialog.dispatchEvent(new Event("cancel", { cancelable: true })))
+      dialog.close();
     return true;
   }
   return !window.dispatchEvent(

@@ -117,6 +117,71 @@ def test_tool_semantics_are_normalized_at_the_backend(name, payload, kind, targe
     assert action["kind"] == kind and action.get("target") == target and action.get("query") == query
 
 
+@pytest.mark.parametrize(
+    "cwd,path,expected",
+    [
+        ("/work/reme/task", "note.md", "/work/reme/task/note.md"),
+        ("file:///work/my%20reme/task", "100%#.md", "/work/my reme/task/100%#.md"),
+        ("file:///C:/Work/ReMe/task", "note.md", r"C:\Work\ReMe\task\note.md"),
+        ("/work/reme/task", "/other/note.md", "/other/note.md"),
+        ("file://remote/work/reme", "note.md", "note.md"),
+        ("task", "note.md", "note.md"),
+    ],
+)
+def test_file_actions_keep_the_native_execution_directory_in_live_and_restored_history(cwd, path, expected):
+    payload = {
+        **COMMAND,
+        "cwd": cwd,
+        "commandActions": [{"type": "read", "path": path}],
+    }
+    start = {"chunk_type": "tool_call", "tool_call_id": "read", "chunk": payload}
+    end = {
+        **start,
+        "chunk_type": "tool_result",
+        "event": "end",
+        "chunk": {**payload, "aggregatedOutput": "Saved"},
+    }
+    assert project(start, end) == project(end)
+    assert project(end).items[0].actions[0].target == expected
+    assert (
+        tool_actions(
+            "fileChange",
+            {"type": "fileChange", "cwd": cwd, "changes": [{"path": path}]},
+        )[
+            0
+        ]["target"]
+        == expected
+    )
+    assert tool_actions("read_file", {"cwd": cwd, "arguments": {"path": path}})[0]["target"] == expected
+
+
+def test_display_names_do_not_become_invented_file_paths():
+    assert tool_actions("commandExecution", {"commandActions": [{"type": "read", "name": "SKILL.md"}]}) == [
+        {"kind": "read", "target": None, "query": None},
+    ]
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        ({"path": "resource/chart.png"}, "resource/chart.png"),
+        ({"path": "resource/100%#?.png"}, "resource/100%25%23%3F.png"),
+        (
+            {"path": "chart.png", "cwd": "file:///work/reme/task"},
+            "file:///work/reme/task/chart.png",
+        ),
+        ({"path": r"C:\Work\ReMe\100%#.png"}, "file:///C:/Work/ReMe/100%25%23.png"),
+        ({"url": "resource/chart.png"}, "resource/chart.png"),
+        ({"url": "https://example.com/chart.png"}, "https://example.com/chart.png"),
+        ("resource/chart.png", "resource/chart.png"),
+        ("aGVsbG8=", "data:image/png;base64,aGVsbG8="),
+    ],
+)
+def test_image_references_are_not_mistaken_for_base64(value, expected):
+    reply = project({"chunk_type": "data", "media_type": "image/png", "chunk": value})
+    assert reply.items[0].url == expected
+
+
 def test_patches_mcp_results_and_public_attachments_hide_native_diagnostics():
     reply = project(
         {

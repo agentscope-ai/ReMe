@@ -114,7 +114,7 @@ export class ReMeClient {
   }
 
   async stream(
-    job: "watch_agent_session" | "ask_agent",
+    job: "watch_agent_session" | "watch_proactive_overview" | "ask_agent",
     body: object,
     signal: AbortSignal,
     onChunk: (chunk: StreamChunk) => void,
@@ -123,8 +123,6 @@ export class ReMeClient {
     const joined = AbortSignal.any([signal, idle.signal]);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const touch = () => {
-      // Agent subscriptions promise heartbeats; a chat can wait on a long tool.
-      if (job !== "watch_agent_session") return;
       clearTimeout(timer);
       timer = setTimeout(
         () => idle.abort(new UiError("idleConnection")),
@@ -153,10 +151,9 @@ export class ReMeClient {
         await response.body.cancel();
         throw new UiError("expectedStream", { job });
       }
-      await readStream(response.body, (chunk) => {
-        touch();
-        onChunk(chunk);
-      });
+      await readStream(response.body, onChunk, touch);
+    } catch (error) {
+      throw joined.aborted ? joined.reason : error;
     } finally {
       clearTimeout(timer);
     }

@@ -5,6 +5,7 @@ import type { StreamChunk } from "./protocol.ts";
 export async function readStream(
   stream: ReadableStream<Uint8Array>,
   onChunk: (chunk: StreamChunk) => void,
+  onActivity?: () => void,
 ): Promise<void> {
   const reader = stream.getReader();
   const decoder = new TextDecoder();
@@ -17,10 +18,15 @@ export async function readStream(
       .map((line) => line.slice(5).trimStart())
       .join("\n");
     if (!data) return false;
-    const chunk: StreamChunk =
-      data === "[DONE]"
-        ? { chunk_type: "done", chunk: "", done: true }
-        : JSON.parse(data);
+    let chunk: StreamChunk;
+    try {
+      chunk =
+        data === "[DONE]"
+          ? { chunk_type: "done", chunk: "", done: true }
+          : JSON.parse(data);
+    } catch {
+      throw new UiError("invalidStream");
+    }
     if (!chunk || typeof chunk.chunk_type !== "string")
       throw new UiError("invalidStream");
     onChunk(chunk);
@@ -29,6 +35,7 @@ export async function readStream(
   try {
     while (true) {
       const { value, done } = await reader.read();
+      if (value?.byteLength) onActivity?.();
       buffer += decoder.decode(value, { stream: !done });
       const events = buffer.split(/\r?\n\r?\n/);
       buffer = events.pop() ?? "";

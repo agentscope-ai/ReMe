@@ -21,6 +21,20 @@ export const emptyReply = (): ReplyProgress => ({
   error: null,
 });
 
+/** Settle local progress after transport failure; native history can still replace it. */
+export function failureOutcome(
+  previous: ReplyProgress["outcome"] | undefined,
+  error: unknown,
+  stopped: boolean,
+): NonNullable<ReplyProgress["outcome"]> {
+  if (stopped) return "interrupted";
+  if (previous && previous !== "running") return previous;
+  return error instanceof UiError &&
+    ["streamInterrupted", "idleConnection"].includes(error.key)
+    ? "interrupted"
+    : "failed";
+}
+
 /** Reject malformed network data before it can replace a valid transcript. */
 export function readMessage(value: unknown): AgentMessage {
   const message = value as AgentMessage;

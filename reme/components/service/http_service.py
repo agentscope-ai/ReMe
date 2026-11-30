@@ -26,6 +26,7 @@ from ...constants import (
     SSE_MEDIA_TYPE,
 )
 from ...schema import Request, Response
+from ...utils.async_utils import finish_cleanup
 from ...utils.streaming import execute_stream_task
 from .web_static import resolve_web_static_dir
 from .mcp_tools import add_mcp_job
@@ -40,6 +41,7 @@ _WEBSOCKET_DEPRECATION_PATTERNS = (
     r".*websockets\.legacy is deprecated.*",
     r".*WebSocketServerProtocol is deprecated.*",
 )
+_SSE_HEARTBEAT_INTERVAL = 15
 
 
 @R.register("http")
@@ -255,16 +257,42 @@ class HttpService(BaseService):
 
         async def endpoint(request: Request) -> StreamingResponse:
             stream_queue: asyncio.Queue = asyncio.Queue(maxsize=job.stream_queue_size)
-            task = asyncio.create_task(
-                job(stream_queue=stream_queue, **request.model_dump(exclude_unset=True)),
-            )
 
             async def body() -> AsyncGenerator[bytes, None]:
+                task = asyncio.create_task(
+                    job(stream_queue=stream_queue, **request.model_dump(exclude_unset=True)),
+                )
                 async with aclosing(execute_stream_task(stream_queue, task, job.name)) as chunks:
-                    async for chunk in chunks:
-                        payload = REME_SSE_DONE_MARKER if chunk.done else chunk.model_dump_json()
-                        yield f"data:{payload}\n\n".encode()
+                    pending = None
+                    try:
+                        yield b": keep-alive\n\n"
+                        while True:
+                            pending = asyncio.create_task(anext(chunks))
+                            while not (await asyncio.wait({pending}, timeout=_SSE_HEARTBEAT_INTERVAL))[0]:
+                                yield b": keep-alive\n\n"
+                            try:
+                                chunk = pending.result()
+                            except StopAsyncIteration:
+                                return
+                            payload = REME_SSE_DONE_MARKER if chunk.done else chunk.model_dump_json()
+                            yield f"data:{payload}\n\n".encode()
+                            if chunk.done:
+                                return
+                    finally:
+                        if not task.done():
+                            self.logger.info(f"Stream job '{job.name}' connection closed before completion")
+                        if pending is not None and not pending.done():
+                            pending.cancel()
+                        if not task.done():
+                            task.cancel()
+                        await finish_cleanup(
+                            asyncio.gather(*([pending] if pending else []), task, return_exceptions=True),
+                        )
 
-            return StreamingResponse(body(), media_type=SSE_MEDIA_TYPE)
+            return StreamingResponse(
+                body(),
+                media_type=SSE_MEDIA_TYPE,
+                headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            )
 
         self.service.post(f"/{job.name}")(endpoint)

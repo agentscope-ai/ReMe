@@ -15,6 +15,10 @@ from typing import Any
 from ...schema import SessionMessage, SessionSnapshot
 
 
+class SessionAppendRejected(RuntimeError):
+    """A new append was definitively rejected before native acceptance."""
+
+
 def validate_append(content, message_id, role, timeout, delivery):
     """Keep the public append contract identical across all three backends."""
     if role not in ("user", "assistant"):
@@ -38,9 +42,9 @@ def check_identity(message, content, role):
 def check_guard(snapshot: SessionSnapshot, expected_turn_id, expected_revision):
     """Apply guards only to new appends, after recovering accepted retry IDs."""
     if expected_turn_id is not None and (snapshot.last_turn_id or "") != expected_turn_id:
-        raise RuntimeError("Session changed before appending")
+        raise SessionAppendRejected("Session changed before appending")
     if expected_revision is not None and snapshot.revision != expected_revision:
-        raise RuntimeError("Session changed before appending")
+        raise SessionAppendRejected("Session changed before appending")
 
 
 @dataclass
