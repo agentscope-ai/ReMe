@@ -273,20 +273,17 @@ class ChatAgentRuntime(BaseAgentRuntime):
         for delivery in await self.outbox.pending():
             try:
                 receipts = [await self.inbox.processed(identifier) for identifier in delivery.notification_ids]
-                if all(receipts):
-                    if delivery.status == "prepared":
-                        if await self.outbox.find_message(delivery) is None:
-                            await self.outbox.abort(delivery.id, "Inputs were processed by another decision")
-                            continue
-                        delivery = await self.outbox.deliver(delivery.id)
-                    if delivery.status == "sent":
-                        await self.outbox.acknowledge(delivery.id, self.now())
+                if all(receipts) and delivery.status == "sent":
+                    await self.outbox.acknowledge(delivery.id, self.now())
                     continue
                 message = await self.outbox.find_message(delivery)
                 if message is None:
-                    if delivery.status == "sent":
-                        raise RuntimeError("Sent Chat reply is unavailable in native history; recovery is pending")
-                    await self.outbox.abort(delivery.id, "Interrupted before native delivery; reassess notifications")
+                    if delivery.status != "prepared":
+                        raise RuntimeError("Chat reply has no confirmed native outcome; recovery is pending")
+                    await self.outbox.abort(
+                        delivery.id,
+                        "Interrupted before native delivery; reassess notifications",
+                    )
                     continue
                 if message.content != delivery.content:
                     raise ValueError("Native Chat reply conflicts with its saved intention")
@@ -300,7 +297,10 @@ class ChatAgentRuntime(BaseAgentRuntime):
                     try:
                         await self.inbox.ack(
                             batch["token"],
-                            metadata={"decision": "send", "chat_delivery_id": delivery.id},
+                            metadata={
+                                "decision": "send",
+                                "chat_delivery_id": delivery.id,
+                            },
                         )
                     finally:
                         await self.inbox.nack(batch["token"])

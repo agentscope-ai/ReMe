@@ -147,7 +147,9 @@ are retained under `{resource_dir}/cloudevents`; subscription definitions and de
 `{metadata_dir}/proactive/sources`. Event identity is CloudEvents source + id. Changed content under the same
 identity is an error. Successful configuration does not confirm connection, delivery or processing.
 The shared view separates enabled, available, connected, pending_delivery_count and last_error.
-Manual subscription definition edits require a restart; updates refuse to overwrite unloaded edits.
+Invalid subscription definitions are reported per source without stopping other subscriptions or the service.
+Repair the original file and restart to load it. Manual subscription definition edits require a restart;
+updates refuse to overwrite unloaded edits.
 
 Subscriptions reconnect with the committed Last-Event-ID after restart; replay depends on upstream support.
 Errors/rejections retain the pending event and block cursor advancement. HTTP 204 stops reconnect until explicitly
@@ -159,14 +161,18 @@ source=time is reserved. Time sources are projected from Runtime schedules. Icon
 
 Task EventInbox → NotificationOutbox → Remy NotificationInbox → decision fork → ChatOutbox → native user conversation.
 A round acknowledges inputs only after successful inference and validated output. Daily frontmatter contains reminder_priority
-(P0/P1/P2/skip) and reminder_message. Model failure or timeout preserves inputs and drafts. Invalid frontmatter gets one repair
-in the same session. Once an input receipt is durable, reminder handoff can recover after restart without another model call.
+(P0/P1/P2/skip) and reminder_message. The record skill asks the Agent to reread and correct its output before finishing.
+Model failure, timeout or invalid output removes this round's unchanged draft and preserves inputs for a fresh round.
+Once an input receipt is durable, reminder handoff can recover after restart without another model call.
 
 The notification queue persists source references; reminder priority and content come from daily Markdown.
 Receiver InboxReceipt owns send/skip processing facts, sender Outbox owns delivery facts, and ChatOutbox links native messages.
 read_at means Remy processed a reminder, not that the user read it. A read-only fork calls submit_chat_reply with action=send
 and content, or action=skip without content. Commit rechecks source versions, foreground activity, native session revisions
-and sender eligibility. Recovery probes a fixed native message ID before acknowledging a lost-response delivery.
+and sender eligibility. ChatOutbox persists `dispatching` before calling the native writer. An uncertain native outcome
+keeps its notifications reserved, including after restart, until history confirms the original immutable message ID.
+An intention can be aborted for a new decision only before dispatch or after an explicit native guard rejection.
+An empty history read does not prove that a dispatched reply was rejected.
 
 agent_manager_loop schedules tasks; chat_notifications_loop schedules reminders. Both are private BackgroundJobs.
 run_chat_agent, run_proactive_agent, process_chat_notifications and submit_chat_reply are private execution endpoints.
@@ -176,7 +182,8 @@ consuming inputs or replacing its primary session.
 Runtime components load built-in skill templates from `components/proactive/runtime/skills/`, localized through
 PromptHandler, or reference project skills by name. Chat and Proactive Runtimes configure their own skills and tools. Generated
 SKILL.md files are scoped to one invocation and cleaned up afterward. Wrapper skills use SkillSpec lists: name references
-an existing skill; name/description/content defines generated content. Native Wrapper protocols remain unchanged.
+a project skill; name/description/content defines generated content. Wrappers no longer copy packaged Markdown skills.
+Native Wrapper protocols remain unchanged.
 An OS lock protects each generated skill name; a later invocation recovers abandoned links after a process exits.
 Execution Jobs are fixed by the workflow. Runtime definitions no longer contain `run_job`, and notification loops no
 longer accept `process_job`; remove these fields when migrating an earlier configuration.

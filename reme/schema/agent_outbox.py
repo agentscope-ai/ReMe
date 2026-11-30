@@ -53,7 +53,7 @@ class ChatDelivery(BaseModel):
     session_turn_id: str | None = None
     content: str = Field(min_length=1, max_length=100000)
     message_id: ChatMessageId
-    status: Literal["prepared", "sent", "acknowledged", "aborted"] = "prepared"
+    status: Literal["prepared", "dispatching", "sent", "acknowledged", "aborted"] = "prepared"
     created_at: AwareDatetime
     delivered_at: AwareDatetime | None = None
     acknowledged_at: AwareDatetime | None = None

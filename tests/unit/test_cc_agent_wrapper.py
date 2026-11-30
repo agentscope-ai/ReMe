@@ -15,7 +15,6 @@ from reme.config import resolve_app_config
 from reme.core.context import ApplicationContext
 from reme.components.outbound_proxy import FixedHttpOutboundProxy
 from reme.enumeration import ChunkEnum, ComponentEnum
-from .skill_helpers import install_builtin
 
 # pylint: disable=protected-access
 
@@ -180,31 +179,6 @@ async def test_configured_skills_use_latest_sdk_allowlist(tmp_path):
     for root in _skill_roots(tmp_path):
         assert (root / "one").resolve() == (project_skills / "one").resolve()
         assert not (root / "two").exists()
-
-
-@pytest.mark.parametrize("scope", ["user", "project"])
-@pytest.mark.asyncio
-async def test_builtin_skill_uses_active_claude_discovery_directory(tmp_path, monkeypatch, scope):
-    """The active Claude settings source decides where ReMe publishes built-ins."""
-    workspace = tmp_path / "workspace"
-    config_dir = tmp_path / "configured"
-    wrapper = _wrapper(workspace)
-    name = "unit-builtin"
-    install_builtin(monkeypatch, tmp_path, name)
-
-    opts = await _publish_claude(
-        wrapper,
-        skills=[{"name": name}],
-        env={"CLAUDE_CONFIG_DIR": str(config_dir)},
-        setting_sources=[scope],
-    )
-
-    root = {"user": config_dir, "project": workspace / ".claude"}[scope]
-    path = root / "skills" / name / "SKILL.md"
-    assert opts.skills == [name]
-    assert f"name: {name}" in path.read_text(encoding="utf-8")
-    assert not path.parent.is_symlink()
-    assert not (workspace / "mem_session" / "claude_config" / "skills").exists()
 
 
 @pytest.mark.asyncio

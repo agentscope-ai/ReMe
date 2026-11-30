@@ -248,3 +248,96 @@ test("a disconnected reply stops its spinner and can recover from a later sessio
     await controller.close();
   }
 });
+
+for (const outcome of ["completed", "failed", "interrupted"] as const) {
+  test(`a partial native reply retains the provider error until an authoritative ${outcome} outcome`, async (t) => {
+    const storage = new BrowserStorage();
+    t.mock.method(storage, "flush", async () => {});
+    const controller = new ClientController(storage, () => {});
+    let receive!: (chunk: StreamChunk) => void;
+    t.mock.method(ReMeClient.prototype, "call", async () => clientInfo);
+    t.mock.method(
+      ReMeClient.prototype,
+      "stream",
+      async (
+        job: string,
+        _body: object,
+        signal: AbortSignal,
+        onChunk: (chunk: StreamChunk) => void,
+      ) => {
+        if (job === "watch_agent_session") {
+          receive = onChunk;
+          onChunk({ chunk_type: "data", chunk: snapshot() });
+          await new Promise<void>((resolve) =>
+            signal.addEventListener("abort", () => resolve(), { once: true }),
+          );
+        } else {
+          onChunk({
+            chunk_type: "data",
+            chunk: message({
+              id: "partial",
+              turn_id: "turn",
+              completed: false,
+              outcome: "running",
+            }),
+          });
+          throw new Error("Provider rejected the request");
+        }
+      },
+    );
+    controller.start();
+    try {
+      await until(() => controller.state.connection === "connected");
+      await controller.send("hello");
+      assert.match(
+        controller.state.messages.at(-1)?.error ?? "",
+        /Provider rejected/,
+      );
+      const partial = message({
+        id: "partial",
+        turn_id: "turn",
+        completed: true,
+        content: "Partial output",
+        outcome: null,
+        error: null,
+      });
+      const input = message({
+        id: "input",
+        role: "user",
+        turn_id: "turn",
+        content: "hello",
+        outcome: null,
+      });
+      const native = snapshot([input, partial]);
+      native.activities = {
+        Remy: {
+          session_id: "session",
+          turn_id: "turn",
+          source: "chat",
+          phase: "failed",
+          tool: null,
+          started_at: null,
+        },
+      };
+      receive({ chunk_type: "data", chunk: native });
+      assert.equal(controller.state.pending?.outcome, "failed");
+      assert.match(
+        controller.state.messages.at(-1)?.error ?? "",
+        /Provider rejected/,
+      );
+      const error = outcome === "completed" ? null : "Native terminal error";
+      receive({
+        chunk_type: "data",
+        chunk: snapshot([
+          input,
+          message({ ...partial, content: "Final result", outcome, error }),
+        ]),
+      });
+      assert.equal(controller.state.pending, null);
+      assert.equal(controller.state.messages.at(-1)?.content, "Final result");
+      assert.equal(controller.state.messages.at(-1)?.error, error ?? undefined);
+    } finally {
+      await controller.close();
+    }
+  });
+}

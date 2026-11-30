@@ -82,6 +82,7 @@ class ConnectorManager(BaseComponent):
         metadata = self.app_context.app_config.metadata_dir if self.app_context else "metadata"
         self.controls = ConnectorControls(self.workspace_path, metadata)
         self.sources = {}
+        self.issues = {}
         self.statuses = {}
         self.tasks = {}
         self.client = None
@@ -117,17 +118,19 @@ class ConnectorManager(BaseComponent):
         return source
 
     def _load_sources(self):
-        if not self.directory.exists():
-            return {}
-        sources = {}
+        sources, issues = {}, {}
         for path in sorted(self.directory.glob("*/config.json")):
-            source = self._load_source(path.parent.name)
-            sources[source.source_id] = source
-        return sources
+            try:
+                source = self._load_source(path.parent.name)
+                sources[source.source_id] = source
+            except (OSError, ValueError) as exc:
+                issues[path.parent.name] = str(exc)[:2000]
+                self.logger.error(f"Invalid Connector source {path.parent.name}: {exc}")
+        return sources, issues
 
     async def _start(self):
         self.files.checked(self.resource_root)
-        self.sources = await asyncio.to_thread(self._load_sources)
+        self.sources, self.issues = await asyncio.to_thread(self._load_sources)
         self.client = httpx.AsyncClient(timeout=httpx.Timeout(30, read=90), follow_redirects=True)
         self.closed = False
         for source in self.sources.values():
@@ -215,6 +218,14 @@ class ConnectorManager(BaseComponent):
 
     async def status(self, source_id):
         """Report saved configuration separately from connection and pending handoff state."""
+        if source_id in self.issues:
+            return ConnectorView(
+                source_id=source_id,
+                name=source_id,
+                trigger_type="event",
+                available=False,
+                last_error=self.issues[source_id],
+            ).model_dump(mode="json")
         preset = self.presets().get(source_id)
         if preset is not None:
             control = await self.controls.read(preset["job"])
@@ -245,7 +256,7 @@ class ConnectorManager(BaseComponent):
     async def list_sources(self):
         """List subscriptions without starting collectors or changing their files."""
         items = []
-        for source_id in [*self.presets(), *self.sources]:
+        for source_id in [*self.presets(), *self.sources, *self.issues]:
             try:
                 item = await self.status(source_id)
             except (OSError, ValueError, RuntimeError) as exc:

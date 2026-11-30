@@ -1,6 +1,7 @@
 """Reminder references and their receiver-owned processing facts."""
 
 from hashlib import sha256
+from copy import deepcopy
 
 from .base import BaseInbox
 from ....core.registry import R
@@ -43,10 +44,34 @@ class NotificationInbox(BaseInbox):
 
     async def processed(self, identifier):
         """Return the durable receiver receipt for one notification."""
-        for receipt in reversed(await self.receipts()):
-            if identifier in receipt.item_ids:
-                return receipt
+        async with self.changed:
+            self._check_open()
+            for _, receipt in reversed(self._history):
+                if identifier in receipt.item_ids:
+                    return receipt.model_copy(deep=True)
         return None
+
+    async def entries(self):
+        """Snapshot references, processing state and receipts under one queue lock."""
+        async with self.changed:
+            self._check_open()
+            claimed = set(self._claim[1]) if self._claim else set()
+            values = {
+                item["id"]: (NotificationRef.model_validate(item), "processed", receipt)
+                for batch, receipt in self._history
+                for item in batch
+            }
+            values.update(
+                {
+                    key: (
+                        NotificationRef.model_validate(item),
+                        "processing" if key in claimed else "pending",
+                        None,
+                    )
+                    for key, item in self._pending.items()
+                },
+            )
+            return deepcopy(values)
 
     async def pending_references(self):
         """The scheduler chooses priority from source records, without claiming inputs."""

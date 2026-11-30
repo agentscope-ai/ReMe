@@ -1,6 +1,5 @@
 """Run-owned generated skills and shared native skill publication."""
 
-from hashlib import sha256
 import os
 from pathlib import Path
 import re
@@ -13,7 +12,6 @@ import yaml
 from ...schema.agent_skill import SkillSpec
 from ...utils.files.workspace_files import WorkspaceFiles
 
-BUILTIN_SKILLS_ROOT = Path(__file__).resolve().parents[2] / "skills"
 _SKILLS = TypeAdapter(list[SkillSpec])
 
 
@@ -105,16 +103,12 @@ class SkillScope:
             raise ValueError("Duplicate skill name")
         for spec in self.specs:
             source = self.project / spec.name
-            builtin = BUILTIN_SKILLS_ROOT / spec.name
             if spec.content is None:
-                if not (source / "SKILL.md").is_file() and (builtin / "SKILL.md").is_file():
-                    source = builtin
                 if not (source / "SKILL.md").is_file():
                     raise FileNotFoundError(f"Skill is missing SKILL.md: {source}")
             else:
-                for existing in (source, builtin):
-                    if existing.exists() or existing.is_symlink():
-                        raise FileExistsError(f"Skill name already exists: {existing}")
+                if source.exists() or source.is_symlink():
+                    raise FileExistsError(f"Skill name already exists: {source}")
                 self._lock(spec.name)
                 files = WorkspaceFiles(self.generated.parent)
                 token = uuid4().hex
@@ -147,9 +141,6 @@ class SkillScope:
             if root.resolve() != root:
                 raise FileExistsError(f"Skill discovery directory contains a symlink: {root}")
             root.mkdir(parents=True, exist_ok=True)
-            if source.parent == BUILTIN_SKILLS_ROOT:
-                self._publish_builtin(root, source)
-                continue
             if target.is_symlink() and target.resolve() == source.resolve():
                 if name not in self.temporary or target in self._links:
                     continue
@@ -167,37 +158,14 @@ class SkillScope:
                     self._remove_generated(previous, token)
             if target.exists() or target.is_symlink():
                 raise FileExistsError(f"Skill name already exists: {target}")
-            target.symlink_to(os.path.relpath(source.resolve(), target.parent), target_is_directory=True)
+            target.symlink_to(
+                os.path.relpath(source.resolve(), target.parent),
+                target_is_directory=True,
+            )
             if name in self.temporary:
                 self._links[target] = source
         self._published.add(root)
         return True
-
-    @staticmethod
-    def _publish_builtin(root: Path, source: Path) -> None:
-        """Refresh only regular built-in copies still owned by ReMe."""
-        files = WorkspaceFiles(root)
-        target = root / source.name
-        if target.is_symlink() or (target.exists() and not target.is_dir()):
-            raise FileExistsError(f"Skill name already exists: {target}")
-        manifest, receipt = target / "SKILL.md", target / ".reme-skill"
-        if manifest.is_symlink() or receipt.is_symlink():
-            raise FileExistsError(f"Skill name already exists: {target}")
-        content = (source / "SKILL.md").read_text(encoding="utf-8")
-        digest = sha256(content.encode("utf-8")).hexdigest()
-        if manifest.exists():
-            if not manifest.is_file() or not receipt.is_file():
-                return
-            current = files.read(manifest)
-            if current == content:
-                return
-            previous = sha256(current.encode("utf-8")).hexdigest()
-            if previous not in files.read(receipt).splitlines():
-                return
-            files.write(receipt, f"{previous}\n{digest}\n")
-        else:
-            files.write(receipt, f"{digest}\n")
-        files.write(manifest, content)
 
     def close(self) -> None:
         """Remove only resources created by this scope, in reverse order."""

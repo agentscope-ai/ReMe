@@ -3,6 +3,7 @@
 from datetime import datetime, timezone
 
 from .base import BaseOutbox
+from ...agent_wrapper.session_append import SessionAppendRejected
 from ..overview_events import notify_overview
 from ....constants import PROACTIVE_MESSAGE_ID_PREFIX
 from ....core.registry import R
@@ -39,15 +40,23 @@ class ChatOutbox(BaseOutbox):
             if message is None:
                 if validate is not None:
                     await validate()
-                message = await self.wrapper.append_session(
-                    delivery.session_id,
-                    delivery.content,
-                    message_id=delivery.message_id,
-                    role="assistant",
-                    expected_turn_id=delivery.session_turn_id,
-                    expected_revision=delivery.session_revision if delivery.session_turn_id is None else None,
-                    delivery="immediate" if delivery.session_turn_id is not None else "idle",
-                )
+                first_attempt = delivery.status == "prepared"
+                if first_attempt:
+                    delivery = await self.save(delivery.model_copy(update={"status": "dispatching"}))
+                try:
+                    message = await self.wrapper.append_session(
+                        delivery.session_id,
+                        delivery.content,
+                        message_id=delivery.message_id,
+                        role="assistant",
+                        expected_turn_id=delivery.session_turn_id,
+                        expected_revision=delivery.session_revision if delivery.session_turn_id is None else None,
+                        delivery="immediate" if delivery.session_turn_id is not None else "idle",
+                    )
+                except SessionAppendRejected as exc:
+                    if first_attempt:
+                        await self.save(delivery.model_copy(update={"status": "aborted", "last_error": str(exc)}))
+                    raise
             if message.content != delivery.content:
                 raise ValueError("Native message conflicts with the prepared Chat reply")
             saved = await self.save(

@@ -89,6 +89,38 @@ async def cursor_is(connectors, source_id, cursor):
 
 
 @pytest.mark.asyncio
+async def test_invalid_source_definitions_are_isolated_and_repairable_after_restart(
+    tmp_path,
+):
+    async with running_system(tmp_path) as (agents, context, _):
+        connectors = ConnectorManager(app_context=context, agent_manager=agents)
+        good_id, bad_id = "source_" + "1" * 32, "source_" + "2" * 32
+        good = {
+            "source_id": good_id,
+            "name": "Valid subscription",
+            "runtime_names": [],
+            "binding": {"url": "https://example.com/events"},
+            "enabled": False,
+        }
+        good_path = connectors.source_directory(good_id) / "config.json"
+        bad_path = connectors.source_directory(bad_id) / "config.json"
+        connectors.files.write_json(good_path, good)
+        connectors.files.write(bad_path, "{")
+        original = {path: path.read_bytes() for path in (good_path, bad_path)}
+        async with connectors:
+            listed = {item["source_id"]: item for item in await connectors.list_sources()}
+            assert listed[good_id]["available"] and not listed[good_id]["enabled"]
+            assert listed[bad_id]["available"] is False and listed[bad_id]["last_error"]
+            assert bad_id not in connectors.tasks
+            assert original == {path: path.read_bytes() for path in original}
+        connectors.files.write_json(bad_path, {**good, "source_id": bad_id, "name": "Repaired subscription"})
+        async with connectors:
+            listed = {item["source_id"]: item for item in await connectors.list_sources()}
+            assert listed[bad_id]["name"] == "Repaired subscription"
+            assert listed[bad_id]["available"] and not listed[bad_id]["last_error"]
+
+
+@pytest.mark.asyncio
 async def test_sse_decoder_handles_fragmented_utf8_multiline_crlf_and_controls():
     body = (
         '\ufeff: heartbeat\r\nid: 游标\r\nretry: 1500\r\ndata: {"text":\r\ndata: "中文\u2028text"}\r\n\r\nid:\r\n\r\n'
