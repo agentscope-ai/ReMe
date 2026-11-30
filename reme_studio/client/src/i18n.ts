@@ -100,6 +100,7 @@ export const messages = {
   flowOilSource: ["原油行情", "Oil quotes"],
   flowNasdaqSource: ["纳斯达克指数", "Nasdaq index"],
   flowBtcSource: ["比特币行情", "Bitcoin quotes"],
+  flowDailyMemorySource: ["日常记忆", "Daily memory"],
   flowScrollBack: ["向左滚动{name}", "Scroll {name} left"],
   flowScrollForward: ["向右滚动{name}", "Scroll {name} right"],
   flowScrollHint: ["横向滑动查看更多", "Scroll horizontally to see more"],

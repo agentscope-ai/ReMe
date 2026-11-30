@@ -11,6 +11,10 @@ The [full illustrated guide is available in Chinese](../zh/proactive_runtime.md)
 
 ## How a task keeps running
 
+The `proactive` configuration also includes Personal, Procedural, and Wiki memory tasks. Scheduled daily snapshot scans
+feed their separate event inboxes; agents organize digest files according to TASK.md and optionally submit system-assigned
+P2 change summaries. See [the three memory tasks](./auto_dream.md#three-memory-tasks-in-the-proactive-configuration).
+
 Start ReMe with `reme start config=proactive`. Collectors send observations to event-triggered Runtimes through `manage_connector(action="send", runtime_names=..., events=...)`. Time-triggered tasks use an explicit `agent_type: time` and `schedule` expression. Use an event-triggered task to check new experiment logs and a separate time-triggered task to summarize progress every day at 18:00.
 
 Each run opens a fresh native session and reads `TASK.md`. Inputs are selected by event time, then by event ID when times match. Observations can be processed together; each scheduled trigger gets its own run. The query retains the scheduled trigger's planned time; the record skill receives the actual run start time. A trigger planned for 08:00 and processed at 08:07 supplies those two times respectively.
@@ -22,9 +26,13 @@ inputs and the selected skills, then calls the Harness once. Its bilingual query
 and reliable result commitment. The Step fills each round's time, paths and search budget into a fresh copy of
 the record skill, leaving cached templates unchanged.
 
+The shared query supplies the actual workspace directory to both Codex and Claude Code. File paths in inputs and ReMe
+tool results are relative to that directory. Convert standard Markdown link targets to paths relative to the current
+file's directory; `[[...]]` keeps complete workspace-relative paths.
+
 Customize execution prompts through `jobs.run_proactive_agent.steps[0].prompt_dict`, using `query`,
 `record_instruction`, `event_input` and `time_input` or their `_zh` variants. Runtime `prompt_dict` configures role
-and initialization text.
+and initialization text. The `query` template can use `{workspace_dir}` for the actual workspace path.
 
 Preset `TASK.md` text keeps task-specific work, output requirements and reminder conditions. The shared query appends
 `record_instruction` only when `proactive-record` is enabled; the skill supplies the record format and paths.

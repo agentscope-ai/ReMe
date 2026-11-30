@@ -194,6 +194,24 @@ class SearchStep(_ToolContextMixin, BaseStep):
         }
         return search_filter, metadata, None
 
+    def _apply_runtime_scope(self, search_filter):
+        """Restrict a task's search before ranking, independently of the public workspace API."""
+        scope = self.context.get("_search_scope")
+        if scope is None:
+            return None
+        from ...utils.files.workspace_files import WorkspaceFiles
+
+        if scope not in {"digest", "personal", "procedure", "wiki"}:
+            raise ValueError("Invalid injected memory search scope")
+        files = WorkspaceFiles(self.workspace_path)
+        root = files.path(self.config_value("digest_dir"))
+        if scope != "digest":
+            root = files.checked(root / scope)
+        for key in ("path_prefix", "path_prefixes", "prefix", "prefixes"):
+            search_filter.pop(key, None)
+        search_filter["path_prefix"] = root.relative_to(files.workspace).as_posix().rstrip("/") + "/"
+        return search_filter["path_prefix"]
+
     async def execute(self):
         assert self.context is not None
         self.context.response.metadata.pop("empty_result", None)
@@ -303,6 +321,8 @@ class SearchStep(_ToolContextMixin, BaseStep):
                 self.context.response.metadata["tag_filter"] = tag_filter_metadata
             return self.context.response
 
+        scope_prefix = self._apply_runtime_scope(search_filter)
+
         text_weight = 1.0 - vector_weight
         use_vector = vector_weight > 0.0
         use_keyword = text_weight > 0.0
@@ -354,7 +374,9 @@ class SearchStep(_ToolContextMixin, BaseStep):
 
         unique_paths = list(dict.fromkeys(c.path for c in fused))
         link_expansion: dict[str, dict] = (
-            await expand_links(self.file_store, unique_paths, max_links_per_direction) if expand_links_enabled else {}
+            await expand_links(self.file_store, unique_paths, max_links_per_direction, path_prefix=scope_prefix)
+            if expand_links_enabled
+            else {}
         )
 
         answer_lines: list[str] = []

@@ -15,7 +15,7 @@ from .sse import read_sse
 from .controls import ConnectorControls
 from ...base import BaseComponent
 from ..manager import BaseAgentManager
-from ..overview_events import notify_overview
+from ....utils.proactive_overview import notify_overview
 from ....constants import SSE_MEDIA_TYPE
 from ....core.registry import R
 from ....enumeration import ComponentEnum

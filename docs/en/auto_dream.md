@@ -9,6 +9,38 @@ semantics of `digest/`, Sources sections, and wikilinks, see [Memory as File](./
 strategy used during Integrate, see [Auto Link](./auto_link.md). Proactive discovery is a separate flow; see
 [Proactive](./proactive.md).
 
+## Three memory tasks in the Proactive configuration
+
+`reme start config=proactive` runs three independent memory tasks: `dream_personal` maintains personal preferences and
+long-term requirements, `dream_procedural` maintains verified methods, and `dream_wiki` maintains knowledge and conclusions.
+Their directories are `digest/personal/`, `digest/procedure/`, and `digest/wiki/`, under the configured `digest_dir`.
+
+By default, `daily_memory_cron` scans all daily Markdown at 23:00 in the application timezone. It compares file paths and
+modification times with `{metadata_dir}/memory_dream.json`. The first scan queues existing material; later scans queue only
+added or modified versions. Each version is durably admitted to all three event inboxes before the snapshot advances.
+The scan or each recipient's inbox retries failures. This uses scheduled scans, without a file watcher or source copies;
+edits made during a scan remain detectable on the next scan.
+
+Initial TASK.md text lives in `proactive.yaml` as `initial_task`; startup creates only missing task files. All three tasks
+share the `memory-dream` Skill and use Codex / Claude Code Harness file tools. `list_digest_memory` reads the complete bound
+category, while `search_workspace` enables `expand_links` by default and restricts both search hits and expanded neighbors
+to the injected digest scope.
+Agents update existing subjects first, resolve conflicts by the original information's time, and use ordinary relative
+Markdown links for evidence and meaningful relationships.
+The shared execution prompt supplies the actual workspace. File paths in events and tool results are workspace-relative;
+convert them to paths relative to the current file's directory when writing Markdown links. For example, link from
+`digest/personal/preferences.md` to `digest/wiki/writing.md` as `[writing methods](../wiki/writing.md)`.
+
+After edits and verification, call `submit_summary(content=...)` once when a change is worth sharing. The tool writes the
+message directly to the task's outbox with system-assigned P2 priority. No call or empty content adds no reminder;
+repeating the same submission within a round is idempotent. Summaries create no Markdown files or new daily inputs.
+Queued reminders survive later model failures and are retried after delivery failures or restarts. Submission does not
+mean the user has seen the reminder. These three tasks use `memory-dream`; other tasks retain `proactive-record`.
+The scanner does not rewrite source notes, existing digest files, or Remy/MEMORY.md.
+
+The sections below describe the retained `auto_dream` / `dream_cron` workflow in the `default` configuration. Select the
+appropriate configuration and avoid running both writers over the same memory simultaneously.
+
 ## Configuration
 
 The default configuration is in `reme/config/default.yaml`:

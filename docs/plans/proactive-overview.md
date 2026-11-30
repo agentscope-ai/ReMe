@@ -114,7 +114,7 @@ Inbox 持久化事件、真实 received_at 和来源快照；幂等重试保持�
 ## 实现入口
 
 - [总览公共模型](../../reme/schema/proactive_overview.py)、[来源模型](../../reme/schema/proactive_connector.py)
-- [总览订阅](../../reme/steps/proactive/overview.py)、[有界动作日志](../../reme/components/proactive/overview_events.py)
+- [总览订阅](../../reme/steps/proactive/overview.py)、[总览共享状态](../../reme/utils/proactive_overview.py)
 - [来源管理](../../reme/components/proactive/connector/manager.py)、[Inbox](../../reme/components/proactive/inbox/base.py)
 - [共享客户端](../../reme_studio/client/src/proactive-overview.ts)、[共享界面](../../reme_studio/workbench/src/proactive/index.tsx)
 

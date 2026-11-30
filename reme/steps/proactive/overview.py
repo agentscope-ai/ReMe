@@ -66,7 +66,7 @@ class ProactiveOverviewViews:
         self.manager = step.agent_manager
         self.chat = step.agent_runtime
         self.views = AgentViews(step)
-        self.journal = self.manager.overview_events
+        self.journal = self.manager.overview_state
 
     async def sources(self, errors):
         """Use the same source catalog as manage_connector."""
@@ -126,6 +126,8 @@ class ProactiveOverviewViews:
         event_inbox, remy_inbox = OverviewInbox(), OverviewInbox()
 
         def add_file(path, role, agent_name=None, run_id=None):
+            if path is None:
+                return
             try:
                 absolute = self.manager.files.path(path)
                 self.step.require_paths(absolute)
@@ -292,7 +294,7 @@ class ProactiveOverviewViews:
                     state=row["state"],
                     received_at=row["received_at"],
                     consume_ts=row["consume_ts"],
-                    record_paths=[reference.record_path],
+                    record_paths=[reference.record_path] if reference.record_path else [],
                     delivery=deliveries.get(reference.id),
                     **merge_traces([reference.trace]),
                     chat_message_ids=[
@@ -332,7 +334,7 @@ class ProactiveOverviewViews:
                     status=delivery.status,
                     delivered_at=delivery.delivered_at.isoformat(),
                     notification_ids=delivery.notification_ids,
-                    record_paths=list(delivery.record_versions),
+                    record_paths=[key for key in delivery.record_versions if key not in delivery.notification_ids],
                     **merge_traces(ref.trace for ref in linked),
                 ),
             )

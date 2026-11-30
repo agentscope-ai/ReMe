@@ -9,7 +9,7 @@ from ....enumeration import ComponentEnum
 from ....utils.async_utils import complete_in_thread
 from ....utils.files.path_lock import get_path_lock
 from ....utils.files.workspace_files import WorkspaceFiles
-from ..overview_events import notify_overview
+from ....utils.proactive_overview import notify_overview
 
 
 class BaseOutbox(BaseComponent):
@@ -79,7 +79,7 @@ class BaseOutbox(BaseComponent):
                 run_ids=[trace.run_id] if trace else [],
                 source_id=trace.source_refs[0].source_id if trace and len(trace.source_refs) == 1 else None,
                 event_ids=trace.event_ids if trace else [],
-                paths=[notification.record_path],
+                paths=[notification.record_path] if notification.record_path else [],
                 occurred_at=(delivery.delivered_at or delivery.created_at).isoformat(),
             )
         notify_overview(self)

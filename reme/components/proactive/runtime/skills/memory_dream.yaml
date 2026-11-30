@@ -1,0 +1,91 @@
+name: memory-dream
+description: Organize incoming materials into the memory directory specified by TASK.md, merge duplicates, replace outdated facts, add source and related links, verify edits, and optionally submit a change summary.
+description_zh: 按 TASK.md 将本轮材料整理进指定记忆目录，合并重复、替换过时信息、补充来源与关联链接，回读检查后按需提交修改摘要。
+content: |
+  # Organize long-term memory
+
+  Follow TASK.md and the execution prompt to organize this run's source materials. The system supplies the directory and search scope; do not choose or override tool directories.
+
+  ## 1. Extract relevant information
+
+  Read TASK.md for the collection criteria, target directory, editing scope and reminder requirements. Read the original files referenced by this run's events. Combine evidence about the same subject across files; distinguish explicit facts, attempts, inferences and verified results.
+  Keep necessary sources and times. The time a fact was stated or became effective is separate from a file's modification time and this run's processing time.
+  If nothing is relevant to the task, finish without editing memory or calling submit_summary. Report read failures as failures, not as an absence of new information.
+
+  ## 2. Check existing memory
+
+  Call list_digest_memory to see the complete list of paths, names and descriptions in the assigned directory. Resolve any reported read or metadata errors before concluding that a matching entry does not exist.
+  Use the Harness's keyword and regular-expression search and search_workspace to find the same subject, alternate wording, and related knowledge. Review the results and their related information, then read likely matches in full to decide whether an entry should be updated and which connections are useful. Search hits supplement the directory list; no hits do not prove there is no existing entry.
+  If more context is needed to understand the background, prerequisites or subsequent relationships, follow relevant topics and upstream or downstream links from the results, reading those entries as needed. Search further when a question remains. Once you have enough information to organize the memory, proceed without repeated searches or unrelated exploration.
+
+  ## 3. Decide what to change
+
+  - Update an existing entry for the same subject. Create one only when no suitable entry exists.
+  - Add new information without repeating existing facts in different words. Merge useful conditions, scope and details into the existing structure.
+  - For the same subject and scope, replace an explicitly superseded statement with the newer information. Remove the conflicting old wording and retain other valid content. Judge recency by the original statement or effective time, not by filesystem modification time.
+  - Different scopes or additional conditions do not automatically supersede each other. Do not turn uncertain material into a confirmed fact.
+  - Repeated evidence may add a useful source without duplicating the body. Keep each entry focused on one clear subject.
+  - Respect the latest user instructions and requests to forget information. If there is nothing to add or correct, leave files unchanged.
+
+  ## 4. Write memory and links
+
+  Use the Harness's file tools. A new Markdown file starts with YAML name and description, followed by a concise, useful body. Keep the description accurate after updates and preserve other valid metadata.
+  Explain the reusable information in plain language; leave the original details in their source files. Edit only the directory allowed by TASK.md.
+  Use standard Markdown links [label](relative/path.md). Input and tool-result paths are workspace-relative: locate the target from the workspace in the execution prompt, then convert its path to be relative to the file containing the link. For example, link from digest/personal/preferences.md to digest/wiki/writing.md as [writing](../wiki/writing.md). Keep links portable without local absolute paths.
+  Cite original evidence in a Sources section and explain what each source supports. Connect related topics, prerequisites, subsequent steps or applications in sentences that explain the relationship.
+  Read other digest categories when useful, but verify that a target exists and is relevant before linking. Do not invent relationships or require every entry to have upstream, downstream or reciprocal links.
+
+  ## 5. Reread and verify
+
+  Reread every changed file. Check facts, duplicates, scope, conflicting old wording, YAML name and description, source evidence and relative links. Ensure valid existing information was preserved.
+  If someone edited a file during processing, reread and merge instead of overwriting their work. Do not report success while reads or writes remain unresolved.
+
+  ## 6. Summarize
+
+  Briefly say what was created, supplemented, corrected or linked, with paths to the changed files. If nothing changed, say so.
+  Follow TASK.md when deciding whether to remind the user. Finish the memory edits and verification first. If a change warrants a reminder, call submit_summary once with one plain sentence describing the most useful change. Do not call it when nothing changed.
+  Calling the tool writes the summary directly to the outbox with a system-assigned P2 priority; no submitted summary means no reminder. You do not write a separate summary file, select a priority, or maintain delivery or read state. Submission does not mean the user has seen it.
+content_zh: |
+  # 整理长期记忆
+
+  按 TASK.md 和本轮执行提示，整理输入材料。目录和搜索范围由系统绑定，不需要自己选择或覆盖工具目录。
+
+  ## 1. 提炼关键信息
+
+  阅读 TASK.md，确认收录要求、目标目录、修改范围和提醒要求。阅读本轮事件引用的原文，同一件事分散在几份材料中时合起来看，分清明确事实、尝试、推测和已经验证的结果。
+  保留必要的来源和时间，区分信息提出或生效的时间、文件修改时间和本轮处理时间。
+  没有与任务相关的信息时，不修改记忆、不调用 submit_summary，正常结束。读取失败要说明失败，不能说成没有新信息。
+
+  ## 2. 查询已有记忆
+
+  调用 list_digest_memory，完整查看绑定目录中条目的路径、name 和 description。若工具报告读取或文件头错误，先处理问题，不能因此认定旧条目不存在。
+  使用 Harness 内置关键词、正则搜索和 search_workspace，查找同一件事、不同说法及相关内容。先看搜索结果及其关联信息，再阅读可能匹配条目的完整正文，判断是否需要更新，以及有哪些值得建立的关联。搜索结果补充目录清单，没命中不代表没有旧条目。
+  如果还需要理解背景、前提或后续关系，可以沿搜索结果中的相关内容、上下游链接继续展开，按需读取对应条目；有疑点时再补充搜索。已有信息足够支持整理时，就进入下一步，避免重复搜索或无关扩展。
+
+  ## 3. 决定如何整理
+
+  - 同一个主题优先更新已有条目，没有合适位置再新建。
+  - 只加入新信息，已有事实不要换个说法重复写；把有用的条件、范围和细节融入原来的结构。
+  - 同一对象、同一适用范围内，新信息明确替代旧信息时，删除冲突的旧表述，写入新表述，保留其余有效内容。新旧按原始信息提出或生效的时间判断，不按文件修改时间判断。
+  - 范围不同或只是补充条件的，不直接视为替代。不能确认的内容不写成确定事实。
+  - 重复证据可以补充有价值的新来源，正文不必重复。保持一个条目一个清楚的主题。
+  - 遵循用户最新要求和遗忘要求。没有值得补充或修正的内容时，保持文件不变。
+
+  ## 4. 写入记忆和链接
+
+  使用 Harness 内置文件工具。新 Markdown 开头写 YAML name 和 description，后面写简洁、有用的正文。更新后让 description 仍准确概括正文，保留其他有效字段。
+  用大白话写清可复用的信息，原始细节留在来源文件中。只修改 TASK.md 允许的目录。
+  使用标准 Markdown 链接 [说明文字](相对路径.md)。输入和工具结果中的文件路径相对于工作区：先按执行提示中的工作区定位目标，再换算为相对于当前文件所在目录的链接。例如，从 digest/personal/preferences.md 关联 digest/wiki/writing.md，写成 [写作方法](../wiki/writing.md)。链接中不写本机绝对路径，便于整个工作区迁移。
+  用 Sources 章节引用原始证据，说明每份来源支持什么；在有意义的句子中关联相关主题、前提、后续步骤或应用场景。
+  可以读取其他 digest 类别寻找关联，但先确认目标存在且相关。不为凑链接制造关系，不要求每条记忆都有上下游或双向链接。
+
+  ## 5. 回读校验
+
+  重新读取每个修改过的文件，检查事实、重复内容、适用范围、冲突旧表述、YAML name 和 description、来源证据与相对链接，确认有效旧信息没有被误删。
+  文件在处理中被别人修改时，先重读再合并，不能直接覆盖。读取或写入问题尚未解决时，不报告整理成功。
+
+  ## 6. 总结结果
+
+  简要说明新增、补充、纠正或关联了什么，附修改文件的路径；没有修改时如实说明。
+  按 TASK.md 判断是否提醒，先完成记忆修改和回读校验。有值得告知的修改时，调用一次 submit_summary，用一句大白话说清最有用的变化；没有内容修改时不调用。
+  调用工具即将摘要写入发件箱，系统固定赋予 P2；不提交摘要就不提醒。不需要另写摘要文件、自己选择等级或维护投递、已读状态。提交不代表用户已经看到。

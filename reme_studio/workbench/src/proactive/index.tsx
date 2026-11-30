@@ -401,12 +401,18 @@ export default function ProactiveOverview({
                     const phase = live
                       ? runtimePhase(agent, t)
                       : t("flowStaleStatus");
+                    const tool = live ? agent.active_run?.tool : null;
                     return (
                       <article
                         key={name}
                         className="flow-runtime-card"
                         data-working={working}
                         data-paused={!agent.enabled}
+                        data-error={Boolean(
+                          live &&
+                          agent.enabled &&
+                          (agent.error || agent.status === "error"),
+                        )}
                         data-dim={dimmed(name, false)}
                         {...hover(name)}
                       >
@@ -423,7 +429,7 @@ export default function ProactiveOverview({
                             <Bot size={18} />
                           </span>
                           <span>
-                            <strong>{name}</strong>
+                            <strong title={name}>{name}</strong>
                             <small>{phase}</small>
                           </span>
                           <ArrowUpRight size={14} />
@@ -487,18 +493,22 @@ export default function ProactiveOverview({
                             </>,
                           )}
                         </div>
-                        <div className="flow-runtime-foot">
-                          <span>
-                            <i data-working={working} />
-                            {agent.active_run?.tool || phase}
-                          </span>
-                          {agent.schedule && (
-                            <span title={agent.schedule}>
-                              <Clock3 size={11} />
-                              {t("taskTimeTrigger")}
-                            </span>
-                          )}
-                        </div>
+                        {(tool || agent.schedule) && (
+                          <div className="flow-runtime-foot">
+                            {tool && (
+                              <span title={tool}>
+                                <i data-working={working} />
+                                {tool}
+                              </span>
+                            )}
+                            {agent.schedule && (
+                              <span title={agent.schedule}>
+                                <Clock3 size={11} />
+                                {t("taskTimeTrigger")}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </article>
                     );
                   })}

@@ -141,7 +141,9 @@ export type NotificationRef = {
   schema_version?: number;
   id: string;
   source_agent: string;
-  record_path: string;
+  record_path?: string | null;
+  message?: string | null;
+  priority?: "P0" | "P1" | "P2" | null;
   created_at: string;
   trace?: InputTrace | null;
 };

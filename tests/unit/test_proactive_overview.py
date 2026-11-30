@@ -15,7 +15,7 @@ from pydantic import ValidationError
 from reme.components.job import BaseJob, StreamJob
 from reme.components.proactive.connector import ConnectorManager
 from reme.components.proactive.inbox import BaseInbox, EventInbox
-from reme.components.proactive.overview_events import OverviewEvents
+from reme.utils.proactive_overview import OverviewState
 from reme.core.context import ApplicationContext, RuntimeContext
 from reme.schema import Event
 from reme.schema.application_config import JobConfig
@@ -72,7 +72,7 @@ async def test_snapshot_covers_all_sections_without_model_calls_or_consumption(t
             assert not await manager.runtimes["monitor"].inbox.receipts()
         finally:
             await events.aclose()
-        assert not manager.overview_events.listeners
+        assert not manager.overview_state.listeners
         assert not manager.notification_target.live_turns.listeners
 
 
@@ -125,12 +125,12 @@ async def test_epoch_reset_during_refresh_discards_the_previous_projection(tmp_p
                 value = await read(names)
                 if not reset:
                     reset = True
-                    manager.overview_events.reset()
+                    manager.overview_state.reset()
                     stamp = task.stat().st_mtime + 10
                     os.utime(task, (stamp, stamp))
                 return value
 
-            manager.overview_events.projections.clear()
+            manager.overview_state.projections.clear()
             monkeypatch.setattr(views, "read", reset_during_read)
             refreshed = await anext(events)
             assert refreshed["type"] == "snapshot" and refreshed["epoch"] != initial["epoch"]
@@ -417,7 +417,7 @@ async def test_snapshot_boundary_retains_concurrent_admission(tmp_path, monkeypa
         events = views.events()
         try:
             snapshot = await anext(events)
-            assert snapshot["revision"] < manager.overview_events.revision
+            assert snapshot["revision"] < manager.overview_state.revision
             assert snapshot["overview"]["event_inbox"]["waiting_count"] == 0
             concurrent = await anext(events)
             assert concurrent["previous_revision"] == snapshot["revision"]
@@ -473,12 +473,12 @@ async def test_slow_reader_resnapshots_and_duplicate_delivery_has_no_new_action(
         try:
             await anext(events)
             await queue_event(manager)
-            value = manager.overview_events.revision
+            value = manager.overview_state.revision
             item = (await manager.runtimes["monitor"].inbox.read())["items"][0]["item"]
             await manager.append_events("monitor", [item])
-            assert manager.overview_events.revision == value
-            for _ in range(manager.overview_events.capacity + 1):
-                manager.overview_events.publish()
+            assert manager.overview_state.revision == value
+            for _ in range(manager.overview_state.capacity + 1):
+                manager.overview_state.publish()
             event = await anext(events)
             assert event["type"] == "snapshot" and event["overview"]["event_inbox"]["waiting_count"] == 1
             assert "transitions" not in event
@@ -553,9 +553,9 @@ async def test_only_sent_messages_appear_and_merged_message_keeps_all_inputs(tmp
         assert not (await views.read())["reminders"]
         if recovered:
             await chat.agent_wrapper.append_session(session_id, delivery.content, message_id=delivery.message_id)
-        before = manager.overview_events.revision
+        before = manager.overview_state.revision
         await chat.outbox.deliver(delivery.id)
-        actions = [value for value in manager.overview_events.since(before) if value["type"] == "reminder_sent"]
+        actions = [value for value in manager.overview_state.since(before) if value["type"] == "reminder_sent"]
         assert len(actions) == (0 if recovered else 1)
         snapshot = await views.read()
         assert len(snapshot["reminders"]) == 1
@@ -584,7 +584,7 @@ async def test_delivery_failure_keeps_record_and_reports_error_until_transport_r
         assert agent["deliveries"][0]["last_error"] == "receiver full"
         assert snapshot["remy_inbox"]["waiting_count"] == 0
         assert any(row["path"] == reference.record_path for row in snapshot["workspace"])
-        assert not any(value["type"] == "notification_delivered" for value in manager.overview_events.since(0))
+        assert not any(value["type"] == "notification_delivered" for value in manager.overview_state.since(0))
         monkeypatch.setattr(chat.inbox, "append", append)
         await manager.runtimes["monitor"].recover_handoffs()
         assert (await views.read())["remy_inbox"]["waiting_count"] == 1
@@ -607,7 +607,7 @@ async def test_receiver_admission_is_observed_when_sender_confirmation_fails(tmp
 
         monkeypatch.setattr(runtime.outbox, "save", fail_confirmation)
         reference = await emit_notification(manager, context)
-        actions = [value for value in manager.overview_events.since(0) if value["type"] == "notification_delivered"]
+        actions = [value for value in manager.overview_state.since(0) if value["type"] == "notification_delivered"]
         assert len(actions) == 1
         value = await overview_views(manager, context).read()
         row = value["remy_inbox"]["items"][0]
@@ -615,7 +615,7 @@ async def test_receiver_admission_is_observed_when_sender_confirmation_fails(tmp
         assert actions[0]["occurred_at"] == row["received_at"]
         monkeypatch.setattr(runtime.outbox, "save", save)
         await runtime.recover_handoffs()
-        actions = [value for value in manager.overview_events.since(0) if value["type"] == "notification_delivered"]
+        actions = [value for value in manager.overview_state.since(0) if value["type"] == "notification_delivered"]
         assert len(actions) == 1
 
 
@@ -640,9 +640,9 @@ async def test_record_without_reminder_and_restart_preserve_execution_provenance
         assert relative in await runtime.receipt_record_paths()
         value = await overview_views(manager, context).read()
         assert not value["reminders"] and value["remy_inbox"]["waiting_count"] == 0
-        old_epoch = manager.overview_events.epoch
+        old_epoch = manager.overview_state.epoch
     async with running_system(tmp_path) as (manager, context, wrapper):
-        assert manager.overview_events.epoch != old_epoch
+        assert manager.overview_state.epoch != old_epoch
         value = await overview_views(manager, context).read()
         agent = next(item for item in value["agents"] if item["agent_name"] == "monitor")
         assert agent["last_run"]["record_paths"] == [relative]
@@ -674,7 +674,7 @@ async def test_public_stream_job_emits_snapshot_updates_done_and_honors_permissi
                 await queue_event(manager)
                 update = await asyncio.wait_for(queue.get(), 2)
                 assert update.chunk_type == "data" and update.chunk["type"] == "update"
-                manager.overview_events.close()
+                manager.overview_state.close()
                 assert (await asyncio.wait_for(queue.get(), 2)).chunk_type == "done"
                 await task
             finally:
@@ -685,7 +685,7 @@ async def test_public_stream_job_emits_snapshot_updates_done_and_honors_permissi
             assert (await asyncio.wait_for(queue.get(), 2)).chunk_type == "done"
             await task
         assert not wrapper.created and not wrapper.turns
-        assert not manager.overview_events.listeners
+        assert not manager.overview_state.listeners
 
 
 @pytest.mark.asyncio
@@ -694,10 +694,10 @@ async def test_heartbeat_shutdown_and_stream_job_terminal_contract(tmp_path):
         events = overview_views(manager, context).events(interval=0.01, heartbeat=0.01)
         await anext(events)
         assert (await anext(events)) == {"type": "heartbeat"}
-        manager.overview_events.close()
+        manager.overview_state.close()
         with pytest.raises(StopAsyncIteration):
             await anext(events)
-        assert not manager.overview_events.listeners
+        assert not manager.overview_state.listeners
         context.components.setdefault(
             "connector_manager",
             {"default": ConnectorManager(app_context=context, agent_manager=manager)},
@@ -781,7 +781,7 @@ def test_request_validation_and_bounded_journal():
     ):
         with pytest.raises((ValidationError, ValueError)):
             WatchProactiveOverviewRequest.model_validate(value)
-    journal = OverviewEvents(capacity=2)
+    journal = OverviewState(capacity=2)
     old_epoch = journal.epoch
     for index in range(10):
         journal.publish("event_admitted", identity=str(index), agent_name="one", event_ids=[str(index)])

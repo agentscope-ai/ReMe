@@ -13,6 +13,9 @@ ReMe 的主动智能运行时（Proactive Runtime）把本地长期记忆用于�
 
 ## 为什么需要持续跟进
 
+`proactive` 配置也包含 Personal、Procedural、Wiki 三个记忆整理任务：定时对比 daily snapshot，变化进入各自收件箱，
+Agent 按 TASK.md 整理 digest，按需提交系统赋予 P2 的修改摘要。详见 [三个记忆任务](./auto_dream.md#proactive-配置中的三个记忆任务)。
+
 一次回答可以帮你解决眼前的问题。持续跟进还要处理回答之后发生的事：实验什么时候结束，昨天卡住的问题有没有解决，新发布的论文和手头项目有没有关系。
 
 你可以这样交代：
@@ -71,9 +74,11 @@ AgentWrapper 提供对应后端的基础指令和运行环境；Remy 的角色�
 [执行 Step](../../reme/steps/proactive/agent.py) 根据 `TASK.md`、触发输入和所选技能组装每轮后台任务，由 Harness 执行一次。
 本轮 query 和输入展示的中英文模板位于相邻的 [`agent.yaml`](../../reme/steps/proactive/agent.yaml)。Runtime 管理稳定的能力绑定、
 原生会话和可靠提交；Step 将本轮时间、路径和搜索预算填入记录技能的独立副本，保持缓存模板不变。
+公共 query 统一提供实际工作区目录，Codex 和 Claude Code 都能看到；输入和 ReMe 工具返回的文件路径均相对此目录。
+写入标准 Markdown 链接时，按当前文件所在目录换算路径；`[[...]]` 仍使用完整的工作区相对路径。
 
 执行提示通过 `jobs.run_proactive_agent.steps[0].prompt_dict` 定制，使用 `query`、`record_instruction`、`event_input`、`time_input`
-及对应的 `_zh` 键。Runtime 的 `prompt_dict` 用于角色和初始化文本。
+及对应的 `_zh` 键。`query` 可使用 `{workspace_dir}` 获取实际工作区路径。Runtime 的 `prompt_dict` 用于角色和初始化文本。
 
 预设 `TASK.md` 只写业务、结果要求和提醒条件。启用 `proactive-record` 时，统一 query 追加 `record_instruction`；记录格式和路径由技能提供。
 

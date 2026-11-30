@@ -2,6 +2,7 @@
 
 from .base import BaseConnectorStep
 from .screen_capture import ScreenCaptureStep
+from .daily_memory import DailyMemoryStep
 from .harness import (
     BaseHarnessConnectorStep,
     CodexDialogueStep,
@@ -15,6 +16,7 @@ __all__ = [
     "BaseConnectorStep",
     "BaseHarnessConnectorStep",
     "ScreenCaptureStep",
+    "DailyMemoryStep",
     "CodexDialogueStep",
     "CodexDialogueInitStep",
     "ClaudeCodeDialogueStep",

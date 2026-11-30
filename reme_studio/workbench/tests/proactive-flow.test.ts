@@ -188,6 +188,7 @@ test("preset sources retain distinct icons with a default for custom subscriptio
     "oil_quotes_cron",
     "btc_quotes_cron",
     "nasdaq_quotes_cron",
+    "daily_memory_cron",
   ];
   assert.equal(
     new Set(
@@ -205,6 +206,13 @@ test("preset sources retain distinct icons with a default for custom subscriptio
     sourceIcon({ source_id: "time:briefing", trigger_type: "time" }),
     Clock,
   );
+  const daily = {
+    source_id: "preset:daily_memory_cron",
+    name: "Scan changed daily Markdown and deliver it to the three memory tasks.",
+  };
+  assert.equal(sourceLabel(daily, "zh"), "日常记忆");
+  assert.equal(sourceLabel(daily, "en"), "Daily memory");
+  assert.equal(sourceLabel({ ...daily, name: "我的日记" }, "en"), "我的日记");
 });
 
 test("three-layer overview and grouped navigation preserve queue and liveness facts", async (t) => {
@@ -245,11 +253,55 @@ test("three-layer overview and grouped navigation preserve queue and liveness fa
   );
   assert.match(page, /收件箱与提醒/);
   assert.match(page, /web_search/);
+  assert.equal(
+    (page.match(/class="flow-runtime-foot"/g) ?? []).length,
+    2,
+    "only current tools and schedules add a runtime footer",
+  );
+  const expanded = structuredClone(state);
+  const overview = expanded.proactive!.overview!;
+  const dreams = ["dream_personal", "dream_procedural", "dream_wiki"];
+  for (const name of dreams)
+    overview.agents.push({ ...overview.agents[0], agent_name: name });
+  overview.sources.push({
+    ...overview.sources[0],
+    source_id: "preset:daily_memory_cron",
+    name: "Scan changed daily Markdown and deliver it to the three memory tasks.",
+    runtime_names: dreams,
+  });
+  overview.agents[0].status = "error";
+  overview.agents[0].error = "Execution failed";
+  overview.agents[1].error = "Earlier failure";
+  const expandedPage = render(Overview, { state: expanded, onSelect() {} });
+  assert.equal(
+    (expandedPage.match(/class="flow-runtime-card"/g) ?? []).length,
+    7,
+  );
+  assert.equal(
+    connections(overview).filter(
+      (route) => route.sourceId === "preset:daily_memory_cron",
+    ).length,
+    3,
+  );
+  const failedCard = expandedPage.match(
+    /<article[^>]*data-error="true"[\s\S]*?<\/article>/,
+  )?.[0];
+  assert.ok(failedCard);
+  assert.equal((failedCard.match(/>异常</g) ?? []).length, 1);
+  assert.doesNotMatch(failedCard, /flow-runtime-foot/);
+  assert.match(expandedPage, /data-paused="true" data-error="false"/);
+  expanded.proactive!.live = false;
+  assert.doesNotMatch(
+    render(Overview, { state: expanded, onSelect() {} }),
+    /data-error="true"/,
+    "a disconnected snapshot does not present a historical error as live",
+  );
   state.proactive!.live = false;
   const stale = render(Overview, { state, onSelect() {} });
   assert.doesNotMatch(stale, /data-working="true"/);
   assert.match(stale, /data-animate="false"/);
   assert.match(stale, /保留最后状态/);
+  assert.doesNotMatch(stale, /web_search/);
   state.proactive!.overview!.errors.sources = "Collection unavailable";
   assert.match(
     render(Overview, { state, onSelect() {} }),

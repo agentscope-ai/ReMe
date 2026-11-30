@@ -85,7 +85,9 @@ async def test_list_is_readonly_and_includes_defaults_and_availability(tmp_path)
     async with preset(tmp_path) as (_, context, job, tool):
         before = {path: path.read_bytes() for path in tmp_path.rglob("*.json")}
         result = (await tool(action="list")).answer
-        assert result["total"] == 8
+        assert result["total"] == 9
+        memory = next(item for item in result["items"] if item["source_id"] == "preset:daily_memory_cron")
+        assert memory["runtime_names"] == ["dream_personal", "dream_procedural", "dream_wiki"]
         item = next(item for item in result["items"] if item["source_id"] == "preset:" + job.name)
         assert item["name"] == job.description
         assert item["available"] and item["enabled"] and item["runtime_names"] == ["first"]
@@ -280,7 +282,7 @@ async def test_http_and_mcp_expose_list_and_empty_recipient_updates(tmp_path):
         ) as client:
             response = await client.post("/manage_connector", json={"action": "list"})
             assert response.status_code == 200 and response.json()["success"]
-            assert response.json()["answer"]["total"] == 8
+            assert response.json()["answer"]["total"] == 9
             response = await client.post(
                 "/manage_connector",
                 json={

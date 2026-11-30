@@ -7,6 +7,32 @@
 和 wikilink 的文件语义见 [Memory as File](./memory_as_file.md)；Integrate 阶段的链接策略详见 [Auto Link](./auto_link.md)。
 主动发现是独立流程，见 [Proactive](./proactive.md)。
 
+## Proactive 配置中的三个记忆任务
+
+`reme start config=proactive` 使用三个独立任务整理长期记忆：`dream_personal` 写个人偏好与长期要求，
+`dream_procedural` 写经过验证的方法，`dream_wiki` 写知识与结论。目录分别是 `digest/personal/`、
+`digest/procedure/` 和 `digest/wiki/`，实际根路径遵循 `digest_dir` 配置。
+
+`daily_memory_cron` 默认按应用时区每天 23:00 扫描 daily 下的全部 Markdown，用路径和修改时间对比
+`{metadata_dir}/memory_dream.json`。首次运行会投递已有材料；以后只投递新增或修改的版本。
+变化先持久投递到三个任务各自的事件收件箱，再更新 snapshot；失败由扫描任务或各自的收件箱重试。
+这是定时扫描，不使用文件 watcher，也不需要复制来源正文。扫描期间发生的新修改留到下一轮发现。
+
+三个 Runtime 的初始 TASK.md 写在 `proactive.yaml` 的 `initial_task`，启动只创建缺失文件。
+它们共用 `memory-dream` Skill，文件搜索、读取和编辑使用 Codex / Claude Code Harness 内置能力。
+`list_digest_memory` 按注入类别读取完整目录；`search_workspace` 默认开启 `expand_links`，搜索结果与展开的上下游条目均限定在注入目录范围内。
+同主题优先更新，冲突按原始信息的时间修正旧表述，使用标准相对 Markdown 链接保留来源和有意义的关联。
+公共执行提示提供实际工作区；事件和工具返回的文件路径相对于工作区，写入 Markdown 链接时换算为相对于当前文件所在目录的路径。
+例如，从 `digest/personal/偏好.md` 关联 `digest/wiki/写作.md`，写成 `[写作方法](../wiki/写作.md)`。
+
+完成修改和校验后，有值得告知的变化就调用一次 `submit_summary(content=...)`，直接将正文写入任务发件箱，系统固定赋予 P2。
+未调用或内容为空时不新增提醒；同轮重复提交相同正文不会重复入箱。摘要不另外生成 Markdown，也不会成为新的 daily 输入。
+已入箱的提醒由系统投递，失败或重启后继续重试；后续模型出错不撤销已经入箱的提醒。提交不代表用户已经看到。
+这三个任务使用 `memory-dream`，其他任务保留原来的 `proactive-record` 流程。
+原始 daily、已有 digest 和 Remy/MEMORY.md 不由扫描任务改写。
+
+以下章节描述 `default` 配置中保留的 `auto_dream` / `dream_cron` 工作流。运行时选择相应配置，避免两条整理链同时改写同一批记忆。
+
 ## 配置入口
 
 默认配置在 `reme/config/default.yaml`：

@@ -65,7 +65,7 @@ content: |
   New information worth keeping, with sources.
   ```
 
-  For local file links in the body and reminder, use paths relative to the directory containing this record, for example `[xxx](xxx.md)`.
+  Input and ReMe tool-result paths are relative to the workspace in the execution prompt. For local Markdown links in the body and reminder, convert target paths to be relative to the directory containing this record, for example `[xxx](xxx.md)`. Keep links portable without local absolute paths.
   Leave out `delivered_at`, `read_at`, and `chat_message_ids`. The system maintains these fields.
 
   After the round commits, the system puts a `P0`, `P1`, or `P2` reminder in the user's inbox. The user may not have seen it yet.
@@ -155,7 +155,7 @@ content_zh: |
   值得保留的新信息及其来源。
   ```
 
-  正文和提醒中的本地文件链接都使用相对路径，以该记录文件所在目录为基准，例如 `[xxx](xxx.md)`。
+  输入和 ReMe 工具返回的文件路径相对于执行提示中的工作区。正文和提醒使用标准 Markdown 本地链接时，将目标路径换算为相对于该记录文件所在目录的路径，例如 `[xxx](xxx.md)`。链接中不写本机绝对路径，便于整个工作区迁移。
   不要写 `delivered_at`、`read_at` 或 `chat_message_ids`，系统会维护这些字段。
 
   本轮提交后，系统会把 `P0`、`P1` 或 `P2` 提醒放进用户的收件箱。用户可能还没看到。

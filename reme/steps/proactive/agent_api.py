@@ -268,7 +268,10 @@ class AgentViews:
             "state": state,
             "processed_at": receipt.consume_ts.isoformat() if receipt else None,
         }
-        item["trace"] = {**merge_traces([reference.trace]), "record_paths": [reference.record_path]}
+        item["trace"] = {
+            **merge_traces([reference.trace]),
+            "record_paths": [reference.record_path] if reference.record_path else [],
+        }
         item["chat_message_ids"] = chat_message_ids.get(reference.id, [])
         item.pop("notification_id", None)
         return item
@@ -296,7 +299,7 @@ class AgentViews:
                 )
                 rows.append({**item, "state": status})
             except (OSError, ValueError) as exc:
-                errors[reference.record_path] = str(exc)
+                errors[reference.version_key] = str(exc)
         rows.sort(key=lambda value: (value["created_at"], value["id"]), reverse=True)
         if errors:
             self.chat.error = "; ".join(errors.values())[:2000]
@@ -332,7 +335,7 @@ class AgentViews:
                 },
                 "trace": {
                     **merge_traces(reference.trace for reference in references),
-                    "record_paths": [reference.record_path for reference in references],
+                    "record_paths": [reference.record_path for reference in references if reference.record_path],
                 },
                 "items": [
                     await self.reminder(reference, inbox=inbox, chat_message_ids=chat_message_ids)
@@ -341,11 +344,17 @@ class AgentViews:
             }
         delivery = None
         if agent_name == CHAT_AGENT_NAME:
-            reference = inbox.get(NotificationRef.identity(identifier), (None, None, None))[0]
+            reference = (inbox.get(identifier) or inbox.get(NotificationRef.identity(identifier), (None, None, None)))[
+                0
+            ]
         else:
             runtime = await self.manager.resolve(agent_name)
             delivery = next(
-                (row for row in await runtime.outbox.entries() if row.notification.record_path == identifier),
+                (
+                    row
+                    for row in await runtime.outbox.entries()
+                    if identifier in {row.notification.id, row.notification.record_path}
+                ),
                 None,
             )
             reference = delivery.notification if delivery else None

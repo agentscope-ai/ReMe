@@ -1,4 +1,4 @@
-"""Manager-owned bounded invalidation journal; durable owners remain authoritative."""
+"""Manager-owned transient overview state; durable owners remain authoritative."""
 
 from collections import OrderedDict, deque
 import asyncio
@@ -8,36 +8,21 @@ from hashlib import sha256
 from uuid import uuid4
 from time import monotonic
 
-from ...schema.proactive_overview import OverviewTransition
-from ...schema.proactive_trace import SourceRef
+from ..schema.proactive_overview import OverviewTransition
 
 _METADATA_KEY = "reme.proactive.overview"
-
-
-def source_ref(event, agent_name):
-    """Reuse Event.source; time source identity also includes its owning Runtime."""
-    source = event["source"]
-    display = event.get("metadata", {}).get("source_ref", {})
-    if not isinstance(display, dict):
-        display = {}
-    display = {key: value for key, value in display.items() if isinstance(value, str) and value}
-    return SourceRef(
-        source_id=display.get("source_id") or (f"time:{agent_name}" if source == "time" else source),
-        name=display.get("name") or source,
-        trigger_type="time" if source == "time" else "event",
-    )
 
 
 def notify_overview(owner, kind=None, *, identity=None, **values):
     """Publish synchronously after success, without owning tasks or doing I/O."""
     context = owner.app_context
-    journal = context.metadata.get(_METADATA_KEY) if context is not None else None
-    if journal is not None:
-        journal.publish(kind, identity=identity, **values)
+    state = context.metadata.get(_METADATA_KEY) if context is not None else None
+    if state is not None:
+        state.publish(kind, identity=identity, **values)
 
 
-class OverviewEvents:
-    """Slow readers resnapshot instead of accumulating an unbounded action backlog."""
+class OverviewState:
+    """Share bounded projections and change notifications across overview subscribers."""
 
     def __init__(self, capacity=512):
         self.capacity = capacity
@@ -69,7 +54,7 @@ class OverviewEvents:
             return deepcopy(self.projections[key][2])
 
     def attach(self, context):
-        """Application context borrows this journal; the Manager owns its lifetime."""
+        """Application context borrows this state; the Manager owns its lifetime."""
         if context is not None:
             context.metadata[_METADATA_KEY] = self
 

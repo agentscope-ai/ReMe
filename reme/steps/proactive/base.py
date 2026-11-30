@@ -40,7 +40,17 @@ class BaseAgentStep(BaseStep):
 
     def parameters(self):
         """Exclude trusted framework context from public tool request validation."""
-        injected = {"metadata", "_allowed_paths", "_agent_name", "_inbox_turn", "_automatic_notebook", "_on_chunk"}
+        injected = {
+            "metadata",
+            "_allowed_paths",
+            "_agent_name",
+            "_inbox_turn",
+            "_automatic_notebook",
+            "_on_chunk",
+            "_digest_bucket",
+            "_search_scope",
+            "_run_id",
+        }
         return {key: value for key, value in self.context.data.items() if key not in injected}
 
 

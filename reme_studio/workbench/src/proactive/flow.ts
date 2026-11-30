@@ -1,5 +1,6 @@
 import {
   Bitcoin,
+  BookOpen,
   Clock,
   Code,
   Droplet,
@@ -40,6 +41,7 @@ export function sourceIcon(
   if (id.includes("screen")) return Monitor;
   if (id.includes("codex")) return MessageSquare;
   if (id.includes("claude")) return Code;
+  if (id === "preset:daily_memory_cron") return BookOpen;
   if (id.includes("news")) return Newspaper;
   if (id.includes("gold_quotes")) return Gem;
   if (id.includes("oil_quotes")) return Droplet;
@@ -80,6 +82,10 @@ export function sourceLabel(
       "flowNasdaqSource",
     ],
     "preset:btc_quotes_cron": ["Download BTC/USDT quotes.", "flowBtcSource"],
+    "preset:daily_memory_cron": [
+      "Scan changed daily Markdown and deliver it to the three memory tasks.",
+      "flowDailyMemorySource",
+    ],
   } as const;
   const preset = presets[source.source_id as keyof typeof presets];
   return preset && source.name === preset[0]

@@ -23,7 +23,8 @@ Wikilink targets are taken **literally** — ``[[X]]`` →
 no folder-note expansion. Anchor and alias survive a rewrite
 verbatim. Text outside ``[[...]]`` is ignored. Recommended form: full
 path relative to the workspace with extension (``[[topics/x.md]]``).
-Ordinary Markdown links such as ``[label](path.md)`` are ignored.
+This handler ignores ordinary Markdown links such as ``[label](path.md)``;
+the Markdown chunker resolves those separately into the same graph.
 
 Stale graph entries are harmless (``scan_and_rewrite`` returns
 count=0 and the file is skipped), but a graph missing recent writes

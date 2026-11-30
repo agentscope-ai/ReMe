@@ -17,7 +17,7 @@ from ....schema.proactive_runtime import validate_agent_name
 from ....components.proactive.manager import BaseAgentManager
 from ....components.proactive.connector.controls import ConnectorControls
 from ....schema.proactive_trace import SourceRef
-from ....components.proactive.overview_events import notify_overview
+from ....utils.proactive_overview import notify_overview
 from ....enumeration import ComponentEnum
 from ...base_step import BaseStep, Ref
 from ...file_io import check_path_permission, resolve_path

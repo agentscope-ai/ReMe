@@ -19,7 +19,7 @@ from .proactive_helpers import running_system, queue_event, runtime_config
 
 
 @pytest.mark.parametrize("name", ["proactive", "proactive_cc", "demo"])
-def test_builtin_configuration_has_five_runtimes_and_private_execution_jobs(name):
+def test_builtin_configuration_has_domain_and_memory_runtimes_and_private_execution_jobs(name):
     config = resolve_app_config(config=name, log_config=False)
     components, jobs = config["components"], config["jobs"]
     assert set(components["agent_runtime"]) == {
@@ -28,6 +28,9 @@ def test_builtin_configuration_has_five_runtimes_and_private_execution_jobs(name
         "proactive_note",
         "proactive_fin",
         "proactive_news",
+        "dream_personal",
+        "dream_procedural",
+        "dream_wiki",
     }
     assert not {"agent_inbox", "proactive_manager"} & components.keys()
     manager = components["agent_manager"]["default"]
@@ -42,8 +45,19 @@ def test_builtin_configuration_has_five_runtimes_and_private_execution_jobs(name
         "agent_manager_loop",
         "run_proactive_agent",
         "submit_chat_reply",
+        "list_digest_memory",
+        "submit_summary",
     ]:
         assert jobs[job]["enable_serve"] is False
+    for agent_name, bucket in (
+        ("dream_personal", "personal"),
+        ("dream_procedural", "procedure"),
+        ("dream_wiki", "wiki"),
+    ):
+        runtime = components["agent_runtime"][agent_name]
+        assert runtime["agent_type"] == "event" and runtime["skills"] == ["memory-dream"]
+        assert runtime["injected_job_kwargs"] == {"_digest_bucket": bucket, "_search_scope": "digest"}
+        assert set(runtime["job_tools"]) == {"list_digest_memory", "search_workspace", "submit_summary"}
     assert (
         not {
             "todo",

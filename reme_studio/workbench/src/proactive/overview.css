@@ -174,8 +174,8 @@
   scroll-snap-align: start;
 }
 .flow-runtime-grid > * {
-  flex: 1 0 280px;
-  max-width: 430px;
+  flex: 1 0 240px;
+  max-width: 260px;
   scroll-snap-align: start;
 }
 
@@ -252,12 +252,12 @@
   box-shadow: 0 8px 22px color-mix(in srgb, var(--flow-green) 10%, transparent);
 }
 .flow-runtime-grid {
-  gap: 18px;
+  gap: 12px;
 }
 .flow-runtime-card {
   position: relative;
   min-width: 0;
-  padding: 17px 16px 12px;
+  padding: 12px;
   border: 1px solid color-mix(in srgb, var(--flow-blue) 13%, var(--line));
   border-radius: 17px;
   background: linear-gradient(
@@ -318,6 +318,9 @@
   font-size: 10px;
   color: var(--muted);
 }
+.flow-runtime-card[data-error="true"] .flow-runtime-title small {
+  color: var(--error);
+}
 .flow-runtime-title > svg {
   flex-shrink: 0;
   color: var(--muted);
@@ -325,8 +328,18 @@
 .flow-runtime-pipeline {
   display: grid;
   grid-template-columns: 1fr 1.05fr 1fr;
-  gap: 22px;
-  margin: 25px 0 17px;
+  gap: 12px;
+  margin-top: 14px;
+}
+.flow-runtime-pipeline .flow-mini-node {
+  gap: 2px;
+  min-height: 64px;
+  padding: 5px 4px;
+  line-height: 1.3;
+}
+.flow-runtime-pipeline .flow-agent-core {
+  width: 20px;
+  height: 20px;
 }
 .flow-mini-node {
   position: relative;
@@ -401,6 +414,7 @@
   justify-content: space-between;
   gap: 8px;
   min-height: 17px;
+  margin-top: 8px;
   font-size: 9px;
   color: var(--muted);
 }
@@ -835,9 +849,6 @@
   }
   .flow-source-grid > * {
     flex-basis: 160px;
-  }
-  .flow-runtime-grid > * {
-    flex-basis: 280px;
   }
   .flow-source-card {
     padding: 12px 10px;

@@ -2,11 +2,13 @@
 
 from hashlib import sha256
 from copy import deepcopy
+import json
 
 from .base import BaseInbox
 from ....core.registry import R
 from ....schema.agent_inbox import NotificationRef
 from ....schema.proactive_agent import ProactiveRecordDecision
+from ....schema.proactive_runtime import AgentReminder
 from ....utils.proactive_record import split_record
 
 
@@ -24,8 +26,12 @@ class NotificationInbox(BaseInbox):
         return NotificationRef.model_validate(value).model_dump(mode="json")
 
     def material(self, reference):
-        """Read reminder content and its version from the same file snapshot."""
+        """Resolve reminder content and its version together."""
         reference = NotificationRef.model_validate(reference)
+        if reference.record_path is None:
+            text = json.dumps(reference.model_dump(mode="json"), sort_keys=True, ensure_ascii=False)
+            reminder = AgentReminder(priority=reference.priority, message=reference.message, id=reference.id)
+            return reminder, sha256(text.encode()).hexdigest()
         text = self.files.read(self.files.path(reference.record_path))
         decision = ProactiveRecordDecision.parse(split_record(text)[0])
         return decision.reminder(reference.record_path), sha256(text.encode()).hexdigest()
@@ -74,7 +80,7 @@ class NotificationInbox(BaseInbox):
             return deepcopy(values)
 
     async def pending_references(self):
-        """The scheduler chooses priority from source records, without claiming inputs."""
+        """Read pending notification payloads without claiming inputs."""
         async with self.changed:
             self._check_open()
             return [NotificationRef.model_validate(item) for item in self._pending.values()]
