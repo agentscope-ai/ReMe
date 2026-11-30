@@ -20,18 +20,19 @@ import wave
 import httpx
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
-from .base import BaseConnectorStep, connector_enabled, update_connector_control
+from .base import BaseConnectorStep
 from ...base_step import Ref
 from ....components.asr import BaseASR
+from ....components.proactive.connector import ConnectorManager
 from ....core.registry import R
 from ....enumeration import ComponentEnum
 from ....components.proactive.overview_events import notify_overview
 from ....schema import ResourceMetadata
+from ....schema.proactive_trace import SourceRef
 from ....schema.resource_metadata import RESOURCE_METADATA_FILENAME
 from ....schema.speech import ASRResult
 from ....utils.async_utils import complete_in_thread, finish_cleanup
 from ....utils.files.file_sync import sync_directory, sync_file
-from ....utils.files.path_lock import get_path_lock
 from ....utils.files.workspace_files import WorkspaceFiles
 from ....utils.local_backend import LocalProcessBackend
 
@@ -598,7 +599,7 @@ class _CaptureOptions(BaseModel):
     reconnect_delay_seconds: float = Field(default=1, ge=0)
     headers: dict[HeaderName, HeaderValue] | None = Field(default=None, repr=False)
     sample_fps: float = Field(default=0.1, gt=0, le=60)
-    segment_seconds: float = Field(default=30, gt=0, le=300)
+    segment_seconds: float = Field(default=120, gt=0, le=300)
     max_segments: int = Field(default=0, ge=0)
     max_pending_segments: int = Field(default=2, ge=1, le=20)
     max_frame_bytes: int = Field(default=MAX_FRAME_BYTES, gt=0)
@@ -615,87 +616,47 @@ class StreamingLiveStep(BaseConnectorStep):
     source = "streaming_live"
     files: WorkspaceFiles
     asr: BaseASR = Ref(BaseASR, ComponentEnum.ASR)
+    connector_manager: ConnectorManager = Ref(ConnectorManager, ComponentEnum.CONNECTOR_MANAGER)
 
     def event_payloads(self, metadata):
         """The first payload describes the segment or the capture failure."""
         return [metadata.files[0].path]
 
-    async def _pause(self):
-        """Keep the failed preset stopped until the user explicitly resumes it."""
-        await update_connector_control(self, self.connector_job, enabled=False)
-        notify_overview(self)
+    async def delivery_enabled(self):
+        return self.connector_manager.sources[self.connector_job].enabled
+
+    def _snapshot_source(self):
+        """Freeze the room's current recipients and display name for the next window."""
+        source = self.connector_manager.sources[self.connector_job]
+        self.runtime_names = source.runtime_names
+        self.source_ref = SourceRef(source_id=source.source_id, name=source.name, trigger_type="event")
 
     async def deliver_batch(self, events, batch, save):
         delivered = await super().deliver_batch(events, batch, save)
-        if delivered and any(event.paths[-1].endswith("/failure.json") for event in events):
-            # A recovered terminal notice must pause the same source as a fresh one.
-            await self._pause()
+        if delivered and events[0].paths[-1].endswith("/failure.json"):
+            # A recovered terminal event stops the worker just like a newly delivered one.
+            self.context.response.answer["failure"] = events[0].description
             return False
         return delivered
 
     async def execute(self):
-        options = _CaptureOptions.model_validate({**self.kwargs, **self.context.data})
-        stop = self.context.stop_event
-        if stop is None:
-            if options.max_segments == 0:
-                raise ValueError("Continuous StreamingLive requires a BackgroundJob stop_event")
-            stop = asyncio.Event()
-        if not isinstance(stop, asyncio.Event):
-            raise ValueError("StreamingLive requires an asyncio stop_event")
+        options = _CaptureOptions.model_validate({**self.kwargs, **self.context.data, "source_id": self.connector_job})
         self.files = WorkspaceFiles(self.workspace_path)
         root = self.files.path(self.config_value("resource_dir"))
         if root == self.files.workspace:
             raise ValueError("resource_dir must be a workspace subdirectory")
         source = self.files.checked(root / self.source / options.source_id)
         self.require_paths(source)
-        count = 0
-
-        async def collect():
-            nonlocal count
-            if not await self.flush_deliveries(source.parent):
-                return False
+        result = self.context.response.answer = {"source_id": options.source_id, "segments": 0}
+        if await self.flush_deliveries(source, directories="*"):
             async with aclosing(self._resources(options, source)) as resources:
-                async for manifest, is_segment in resources:
-                    count += is_segment
-                    if not is_segment and not self.runtime_names:
-                        # A source without recipients has no delivery journal.
-                        await self._pause()
-                        return False
-                    if not await self.deliver_resource(manifest) or not await self.load_control():
-                        return False
-            return True
-
-        async with await get_path_lock(source):
-            stopping = asyncio.create_task(stop.wait())
-            try:
-                while not stop.is_set():
-                    if not await self.load_control():
-                        if options.max_segments:
-                            self.context.response.answer = {"skipped": "paused", "connector_job": self.connector_job}
-                            return self.context.response
-                        await asyncio.wait([stopping], timeout=1)
-                        continue
-                    if self.runtime_names:
-                        self.require_paths(self.files.path(self.config_value("reme_agent_dir")))
-                    working = asyncio.create_task(collect())
-                    try:
-                        while not stop.is_set():
-                            done, _ = await asyncio.wait(
-                                (working, stopping),
-                                timeout=1,
-                                return_when=asyncio.FIRST_COMPLETED,
-                            )
-                            if working in done or not await connector_enabled(self, self.connector_job):
-                                break
-                        if working.done() and await working:
-                            break
-                    finally:
-                        working.cancel()
-                        await finish_cleanup(asyncio.gather(working, return_exceptions=True))
-            finally:
-                stopping.cancel()
-                await finish_cleanup(asyncio.gather(stopping, return_exceptions=True))
-        self.context.response.answer = {"source_id": options.source_id, "segments": count}
+                async for manifest, failure in resources:
+                    if not await self.deliver_resource(manifest):
+                        break
+                    if failure:
+                        result["failure"] = failure
+                        break
+                    result["segments"] += 1
         return self.context.response
 
     async def _resources(self, options, source):
@@ -705,14 +666,17 @@ class StreamingLiveStep(BaseConnectorStep):
             try:
                 async with aclosing(self._packages(options, source)) as packages:
                     async for target, segment in packages:
+                        self.connector_manager.statuses[self.connector_job].update(connected=True, last_error=None)
+                        self._snapshot_source()
                         await self._publish(options, target, segment)
-                        yield target / RESOURCE_METADATA_FILENAME, True
+                        yield target / RESOURCE_METADATA_FILENAME, None
                         count += 1
                         reconnects = 0
                 if options.max_segments and count >= options.max_segments:
                     return
                 raise MediaDisconnectedError("Live media ended before the capture limit")
             except Exception as exc:
+                self.connector_manager.statuses[self.connector_job]["connected"] = False
                 if options.max_segments:
                     raise
                 disconnected = isinstance(exc, (SourceResolutionError, MediaDisconnectedError, MediaReadTimeout))
@@ -737,9 +701,10 @@ class StreamingLiveStep(BaseConnectorStep):
                     description=f"Live source {options.source_id} stopped: {reason} ({type(exc).__name__}).",
                     files=[{"path": "failure.json"}],
                 )
+                self._snapshot_source()
                 await complete_in_thread(self._save_resource, target, metadata)
                 notify_overview(self)
-                yield target / RESOURCE_METADATA_FILENAME, False
+                yield target / RESOURCE_METADATA_FILENAME, metadata.description
                 return
 
     def _save_resource(self, target, metadata):

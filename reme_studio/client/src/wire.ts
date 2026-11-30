@@ -100,7 +100,7 @@ export type ConnectorView = {
   available: boolean | null;
   last_event_id: string | null;
   connected: boolean | null;
-  binding: SSEConnectorBinding | null;
+  binding: SSEConnectorBinding | LivestreamConnectorBinding | null;
   schedule: string | null;
   next_trigger_at: string | null;
   last_collected_at: string | null;
@@ -125,6 +125,11 @@ export type InputTrace = {
 };
 
 export type JsonValue = unknown;
+
+export type LivestreamConnectorBinding = {
+  type: "livestream";
+  url: string;
+};
 
 export type NotificationDelivery = {
   schema_version?: 1;

@@ -7,7 +7,7 @@ export type ConnectorRequest = { type: "connector" } & (
       action: "create";
       name: string;
       runtime_names: string[];
-      binding: { url: string };
+      binding: { type?: "sse" | "livestream"; url: string };
     }
   | {
       action: "update";
@@ -41,7 +41,9 @@ export function connectorPayload(request: ConnectorRequest): object {
     const url = new URL(request.binding.url);
     if (!["http:", "https:"].includes(url.protocol))
       throw new Error("Invalid source URL");
-    result.binding = { url: url.href };
+    const { type } = request.binding;
+    result.binding =
+      type === undefined ? { url: url.href } : { type, url: url.href };
   } else {
     if (
       !/^(?:source_[0-9a-f]{32}|preset:[\p{L}\p{N}_-]{1,80})$/u.test(

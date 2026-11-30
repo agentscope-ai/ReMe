@@ -256,9 +256,13 @@ class BaseConnectorStep(BaseStep):
             },
         )
 
+    async def delivery_enabled(self):
+        """Read the gate owned by this source before each handoff."""
+        return await connector_enabled(self, self.connector_job)
+
     async def deliver_batch(self, events, batch, save):
         """Retry only unresolved recipients and persist each completed handoff."""
-        if not await connector_enabled(self, self.connector_job):
+        if not await self.delivery_enabled():
             return False
         targets = validate_runtime_names(batch["runtime_names"]) if batch["runtime_names"] else []
         rejected = batch.setdefault("rejected", {})
@@ -279,9 +283,9 @@ class BaseConnectorStep(BaseStep):
                 await save(batch)
         return True
 
-    async def flush_deliveries(self, root):
+    async def flush_deliveries(self, root, *, directories="*/*"):
         """Recover published batches before requesting new source data."""
-        for manifest in sorted(root.glob(f"*/*/{RESOURCE_METADATA_FILENAME}")):
+        for manifest in sorted(root.glob(f"{directories}/{RESOURCE_METADATA_FILENAME}")):
             try:
                 batch = await self._read_delivery(manifest)
             except (OSError, ValueError, KeyError, TypeError) as exc:

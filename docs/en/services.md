@@ -72,10 +72,9 @@ finance, technology news and livestream monitoring. Configure them under `compon
 Outbox resources. Jobs own execution and scheduling. Each call creates fresh Steps. The Application owns the shared
 AgentWrapper and App Server.
 
-`proactive_live` reports major international events and new developments from the configured CCTV News livestream on Bilibili.
-Capture requires FFmpeg. Set `jobs.streaming_live_loop.enabled=false` to turn it off.
-If capture cannot continue, the connector publishes one failure event and pauses. After fixing the cause, resume it with
-`reme manage_connector action=update source_id=preset:streaming_live_loop enabled=true`.
+`proactive_live` reports major international events from subscribed Bilibili rooms. A new workspace starts with
+no subscriptions. Ask Remy to monitor a room and include its URL. Capture uses FFmpeg. Each room can be paused or
+resumed independently. Set `components.connector_manager.default.allowed_providers` to `[]` to disable livestreams.
 
 For Claude Code, start `reme start config=proactive_cc`. This preset uses Claude Code's native system prompt and appends
 each Runtime's role instructions, including Remy's Chat prompt. Prompt snapshots are disabled so resumed calls use the
@@ -128,13 +127,13 @@ P0 can reach an active native foreground turn; P1/P2 wait for idle. The sender's
 ### Collection and Connector controls
 
 After starting `reme start config=proactive`, call `manage_connector` through HTTP or MCP.
-Configured collectors and custom SSE subscriptions share one source catalog and stable `source_id`.
+Configured collectors, SSE feeds and livestreams share one source catalog and stable source IDs.
 Preset IDs are `preset:<job-name>`; custom subscriptions use `source_<uuid>`.
 
 | Action | Inputs and behavior |
 | --- | --- |
 | `list` | Only action; returns a shared source view in `items/total`. |
-| `create` | `name`, nonempty `runtime_names`, `binding: {url: "https://example.com/events"}`. SSE/CloudEvents is fixed; no format or trigger_type parameter. |
+| `create` | `name`, nonempty `runtime_names`, and `binding`. Use `{url: "https://example.com/events"}` for SSE or `{type: "livestream", url: "https://live.bilibili.com/8178490"}` for a live room. |
 | `update` | `source_id` and any nonempty subset of `name`, `runtime_names`, `enabled`. Omitted fields are untouched; null patches are rejected. |
 | `send` | `runtime_names` and nonempty `events`; returns per-target deliveries, rejected and errors. |
 
@@ -155,7 +154,7 @@ identity is an error. Successful configuration does not confirm connection, deli
 The shared view separates enabled, available, connected, pending_delivery_count and last_error.
 Manual subscription definition edits require a restart; updates refuse to overwrite unloaded edits.
 
-Subscriptions reconnect with the committed Last-Event-ID after restart; replay depends on upstream support.
+SSE subscriptions reconnect with the committed Last-Event-ID after restart; replay depends on upstream support.
 Errors/rejections retain the pending event and block cursor advancement. HTTP 204 stops reconnect until explicitly
 resumed or restarted. SSE lines/events are limited to 1 MiB; custom authentication and provider-specific handshakes
 are not configured. Custom HTTP collectors continue to send workspace-relative Events through action=send;

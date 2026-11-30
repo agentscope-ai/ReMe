@@ -1,6 +1,7 @@
 """Connector configuration, management requests and shared source views."""
 
-from typing import Literal
+import re
+from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StrictBool, StrictStr, field_validator, model_validator
 
@@ -19,6 +20,33 @@ class SSEConnectorBinding(BaseModel):
     url: HttpUrl
 
 
+class LivestreamConnectorBinding(BaseModel):
+    """Identify a Bilibili livestream by its canonical room page."""
+
+    model_config = ConfigDict(extra="forbid")
+    provider: ClassVar[str] = "bilibili"
+    type: Literal["livestream"]
+    url: HttpUrl
+
+    @field_validator("url")
+    @classmethod
+    def room_url(cls, url: HttpUrl) -> HttpUrl:
+        """Strip share parameters and normalize equivalent room links before storage."""
+        room = re.fullmatch(r"/(?:blanc/)?([1-9][0-9]*)/?", url.path or "")
+        if (
+            url.host != "live.bilibili.com"
+            or url.username is not None
+            or url.password is not None
+            or url.port != {"http": 80, "https": 443}[url.scheme]
+            or not room
+        ):
+            raise ValueError("livestream URL must be a Bilibili live room page")
+        return HttpUrl(f"https://live.bilibili.com/{room[1]}")
+
+
+ConnectorBinding = SSEConnectorBinding | LivestreamConnectorBinding
+
+
 class ConnectorSource(BaseModel):
     """User-owned subscription definition, independent of delivery checkpoints."""
 
@@ -26,7 +54,7 @@ class ConnectorSource(BaseModel):
     source_id: str = Field(pattern=r"^source_[0-9a-f]{32}$")
     name: StrictStr = Field(min_length=1, max_length=80)
     runtime_names: list[AgentName]
-    binding: SSEConnectorBinding
+    binding: ConnectorBinding
     enabled: StrictBool = True
 
     @field_validator("runtime_names", mode="before")
@@ -45,7 +73,7 @@ class ConnectorView(SourceRef, ClientModel):
     available: bool | None = None
     last_event_id: str | None = None
     connected: bool | None = None
-    binding: SSEConnectorBinding | None = None
+    binding: ConnectorBinding | None = None
     schedule: str | None = None
     next_trigger_at: str | None = None
     last_collected_at: str | None = None
@@ -63,7 +91,7 @@ class ManageConnectorRequest(BaseModel):
     name: StrictStr | None = Field(default=None, min_length=1, max_length=80)
     runtime_names: list[AgentName] | None = None
     enabled: StrictBool | None = None
-    binding: SSEConnectorBinding | None = None
+    binding: ConnectorBinding | None = None
     events: list[Event] | None = Field(default=None, min_length=1)
 
     @model_validator(mode="after")

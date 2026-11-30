@@ -58,20 +58,6 @@ jobs:
       agent_manager: default
       connector_job: screen_capture_cron
 
-  streaming_live_loop:
-    backend: background
-    description: Collect segments from the configured livestream.
-    enabled: true
-    close_timeout: 15
-    uri: https://live.bilibili.com/8178490
-    source_id: cctv_news
-    segment_seconds: 120
-    steps:
-    - backend: streaming_live_step
-      runtime_names: [proactive_live]
-      agent_manager: default
-      connector_job: streaming_live_loop
-
   codex_dialogue_cron:
     backend: cron
     description: Collect new Codex user messages, progress and final answers.
@@ -752,7 +738,7 @@ jobs:
       agent_manager: default
   manage_connector:
     backend: base
-    description: List sources, create SSE subscriptions, update source names/targets/enabled, or send Events. Follow manage-connector.
+    description: List sources, subscribe to SSE feeds or livestreams, update sources, or send Events. Follow manage-connector.
     parameters:
       type: object
       additionalProperties: false
@@ -780,7 +766,7 @@ jobs:
           type: object
           additionalProperties: false
           properties:
-            type: {type: string, enum: [sse], default: sse}
+            type: {type: string, enum: [sse, livestream], default: sse}
             url: {type: string, format: uri}
           required: [url]
         events:
@@ -1122,8 +1108,8 @@ components:
       <<: *proactive_runtime
       max_batch_events: 1
       initial_task: |
-        关注央视直播中的重大国际事件，例如停火协议生效、新制裁公布或跨国救援启动。首次获悉或出现实质进展时提醒我，同一事实的重播、评论和背景回顾跳过。
-        根据口播或画面，用一两句话说清哪里发生了什么。跟进同一事件时点明这次的新进展，附上片段采集时间和清单链接。
+        关注订阅直播间报道的重大国际事件，例如停火协议生效、新制裁公布或跨国救援启动。首次获悉或出现实质进展时提醒我，同一事实在不同直播间播出时只提醒一次。
+        根据口播或画面，用一两句话说清哪里发生了什么。跟进同一事件时点明新进展，附上直播来源、片段采集时间和清单链接。重播、评论和背景回顾跳过。
     proactive_note:
       <<: *proactive_runtime
       skills: [proactive-record, manage-notebook]
@@ -1172,3 +1158,4 @@ components:
     default:
       backend: local
       agent_manager: default
+      allowed_providers: [bilibili]
