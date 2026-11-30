@@ -167,20 +167,24 @@ test("Remy keeps its navigation and proactive tasks retain a workflow overview a
       name,
     );
   assert.match(graph, /data-embedded="true"/);
-  assert.match(graph, /<h1>总览<\/h1>/);
+  assert.match(graph, /<h1>总览<span class="flow-live-badge"/);
   assert.doesNotMatch(graph, /class="workspace-titlebar"/);
+  for (const label of ["添加来源", "新建任务"])
+    assert.ok(taskPage.includes(`aria-label="${label}"`), label);
   for (const label of [
-    "添加来源",
-    "新建任务",
-    "管理 proactive_memory",
-    "管理 proactive_news",
+    "数据源",
+    "Proactive Runtime",
+    "收件箱",
+    "发件箱",
+    "Remy 收件箱",
+    "提醒",
   ])
-    assert.ok(graph.includes(`aria-label="${label}"`), label);
-  for (const label of ["事件收件箱", "任务", "Remy 收件箱", "提醒"])
     assert.ok(graph.includes(label), label);
-  assert.match(graph, /aria-label="数据流转流程"/);
-  assert.match(graph, />01<.*>02<.*>03<.*>04<.*>05</);
-  assert.match(graph, />全部任务<\/span>/);
+  assert.match(graph, />01<.*>02<.*>03</);
+  assert.equal((graph.match(/class="flow-layer"/g) ?? []).length, 3);
+  assert.equal((graph.match(/class="flow-runtime-card"/g) ?? []).length, 4);
+  assert.equal((graph.match(/data-flow-row="true"/g) ?? []).length, 2);
+  assert.doesNotMatch(graph, /flow-drawer|flow-stage-toggle/);
   assert.doesNotMatch(graph, /flow-workspace|aria-label="视图设置"/);
   assert.doesNotMatch(
     graph,
@@ -197,6 +201,7 @@ test("Remy keeps its navigation and proactive tasks retain a workflow overview a
       location: { agentName: "proactive_memory", section: "inbox" },
       onSelect() {},
       onToggle() {},
+      onToggleSource() {},
       onReveal() {},
       busy: false,
     }),
@@ -218,7 +223,7 @@ test("Remy keeps its navigation and proactive tasks retain a workflow overview a
     /role="switch" aria-checked="false"[^>]*aria-label="已暂停"/,
   );
   assert.ok(tasks.includes("打开任务目录</button>"));
-  assert.doesNotMatch(tasks, /管理任务|Remy 的页面|MEMORY\.md|>提醒<\/button>/);
+  assert.doesNotMatch(tasks, /管理任务|Remy 的页面|MEMORY\.md/);
 
   const { default: TaskEditor } = await server.ssrLoadModule(
     "/workbench/src/tasks/editor.tsx",

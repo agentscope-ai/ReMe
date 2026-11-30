@@ -34,27 +34,23 @@ content: |
 
   ### Reminder
 
-  Use the task requirements in TASK.md to decide which items warrant a reminder, then choose the priority. Do this even if the body is empty.
+  First use TASK.md to decide whether to remind the user, then choose the priority. New content in the body does not decide whether a reminder is needed.
 
-  - Skip the reminder if its condition has not been met or the user does not want it.
-  - If a reminder about the same development has already been written, skip it even if the user has yet to read it.
-  - Compare specific state changes when checking for duplicates: an issue appearing, its cause being corrected, a blocker being removed and a decision being settled are distinct developments.
-  - When the task leaves the reminder decision to you, you may skip new information confirmed by the user if no further action is needed. Explain that the user already knows and has no new action to take; do not describe a new correction as an old development that was already mentioned in a reminder.
-  - For scheduled reminders and reports, check for duplicates by scheduled time and write each occurrence only once. If the task requires sending every occurrence, send it as usual even if the result is unchanged.
-
-  Decide the values of these two fields.
+  - Follow any reminder time or condition the task specifies; skip if it has not been met. Only when neither is specified should you decide for yourself whether there is new information worth sharing. Also skip anything the user does not want to receive.
+  - Use past records to check facts and avoid duplicates, not to change this run's requirements based on what was done before.
+  - Skip a reminder already written about the same development, whether or not the user has read it. Check whether a correction, resolution or decision is a new development.
+  - When the task leaves the decision to you, you may skip information the user confirmed themselves if no further action is needed. Explain why; do not say it was already mentioned in a reminder.
+  - Check scheduled reminders for duplicates by scheduled time and send each occurrence once. If every occurrence must be sent, send it even when the result is unchanged.
 
   - `reminder_priority`
-    - If there is nothing to remind the user about, write `skip`.
-    - For items that warrant a reminder, use the priority specified by the task. If the task gives no priority, choose the first one that applies in the order below.
-      - `P0`: The agreed reminder time has arrived, an explicit reminder condition is met, or the user clearly needs to decide or act now.
-      - `P1`: There is important progress on something the task tracks, and you can tell the user later.
-      - `P2`: This run found useful new information related to the task.
-    - If several items warrant a reminder, use the highest priority.
+    - If a reminder is not warranted, write `skip`; do not use P1 or P2 to bypass the task's conditions.
+    - Once a reminder is warranted, use the task's specified priority first. Otherwise choose the first match below; for several items, use the highest priority.
+      - `P0`: The agreed time has arrived, the agreed condition is met, or the user needs to decide or act now.
+      - `P1`: There is important progress you can tell the user about later.
+      - `P2`: There is new information worth telling the user.
   - `reminder_message`
-    - For `P0`, `P1`, or `P2`, write one short sentence in plain language as if speaking directly to the user, covering only what warrants a reminder this run.
-    - Include the key new fact or decision needed. Put detailed evidence, test steps, internal source paths and explanations of items that do not warrant a reminder in the body.
-    - For `skip`, leave this empty or briefly say why.
+    - When a reminder is warranted, use one plain sentence to say what the user most needs to know or decide this run. Put detailed evidence, test steps, internal paths and anything that does not warrant a reminder in the body.
+    - For `skip`, leave it empty or briefly explain why.
 
   ## 4. Save the record
 
@@ -128,27 +124,23 @@ content_zh: |
 
   ### 提醒
 
-  根据 TASK.md 中的任务要求判断哪些事项需要提醒，再决定等级。正文留空时也一样。
+  先按 TASK.md 判断该不该提醒，再选等级。正文有没有新内容，不决定是否提醒。
 
-  - 条件还没满足，或者用户不想收到，就跳过。
-  - 同一进展的提醒写过就跳过，即使用户还没读。
-  - 去重时比较具体状态变化：问题出现、原因更正、阻塞解除和决策已定属于不同进展。
-  - 任务允许自行判断是否提醒时，若新信息由用户本人确认且无需后续行动，可以跳过，理由写清用户已知且无新增待办，不要把本轮新更正说成已提醒过的旧进展。
-  - 定时提醒和汇报按计划时间去重，同一次只写一次。任务要求每次都发送时，即使结果没变，也照常发送。
-
-  分别确定下面两个字段的值。
+  - 写了提醒时间或条件，就按约定来；没满足就跳过。没写，才自己判断有没有值得提醒的新信息。用户不想收到的也跳过。
+  - 历史记录用来核对事实和去重，不能拿过去的做法改变本轮要求。
+  - 同一进展已经写过提醒，就跳过，不管用户读没读。新的更正、问题解决和决定，要分清是不是新的进展。
+  - 允许自行判断时，用户自己确认、又不用继续处理的事可以跳过；理由写清楚，别说成以前已经提醒过。
+  - 定时提醒按计划时间去重，同一次只发一次。要求每次都发的，即使结果没变也照发。
 
   - `reminder_priority`
-    - 没有需要提醒的事项时，填 `skip`。
-    - 对需要提醒的事项，使用任务指定的等级。没指定时，按下面的顺序选第一个符合的等级。
-      - `P0`：到了约定的提醒时间、满足了明确的提醒条件，或用户明显需要马上决定或处理。
-      - `P1`：任务跟进的事情有重要进展，可以稍后告诉用户。
-      - `P2`：本轮发现了和任务相关的有用新信息。
-    - 有多项需要提醒时，用最高的等级。
+    - 不该提醒就填 `skip`，不能换成 P1 或 P2 来绕过任务条件。
+    - 确定该提醒后，先用任务指定的等级；没指定时，按下面顺序选，多项取最高等级。
+      - `P0`：约定时间已到、约定条件已满足，或用户需要马上决定或处理。
+      - `P1`：有重要进展，可以稍后告诉用户。
+      - `P2`：有值得告诉用户的新信息。
   - `reminder_message`
-    - 等级是 `P0`、`P1` 或 `P2` 时，像直接跟用户说话一样，用一句简短的大白话，只说本轮需要提醒的事。
-    - 只带最关键的新依据或需要用户决定的事项，详细证据、测试过程、内部资料路径和无需提醒事项的说明放正文。
-    - 等级是 `skip` 时，可以留空，也可以简短说明原因。
+    - 需要提醒时，用一句大白话说清本轮最需要用户知道或决定的事；详细证据、测试过程、内部路径和不用提醒的内容放正文。
+    - `skip` 时留空或简单说明原因。
 
   ## 4. 保存记录
 

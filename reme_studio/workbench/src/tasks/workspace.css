@@ -1,5 +1,44 @@
 .task-overview-link {
-  margin: 0 var(--sidebar-inset) 12px;
+  margin: 0 var(--sidebar-inset) 4px;
+}
+.task-overview-link > .agent-row,
+.task-category-heading > button:first-child {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 7px var(--sidebar-row-inset);
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--text-ui);
+  font-weight: var(--weight-strong);
+  text-align: start;
+}
+.task-category-heading > button:first-child:hover {
+  background: var(--soft);
+}
+.task-overview-link > .agent-row > svg,
+.task-category-heading > button:first-child > svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.task-sidebar .task-overview-link > .agent-row[aria-current] {
+  font-weight: var(--weight-strong);
+}
+.task-category-content {
+  margin: 2px var(--sidebar-inset) 8px
+    calc(var(--sidebar-inset) + var(--sidebar-row-inset));
+  padding-inline-start: 8px;
+  border-inline-start: 1px solid var(--line);
+}
+.task-category-content .agent-row {
+  gap: 8px;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-normal);
 }
 .task-sidebar .agent-list,
 .task-pages {
@@ -7,7 +46,7 @@
   gap: 3px;
   list-style: none;
   margin: 0;
-  padding: 0 var(--sidebar-inset);
+  padding: 0;
 }
 .task-sidebar .agent-row-wrapper:nth-child(3) {
   margin: 0;
@@ -15,7 +54,7 @@
   border: 0;
 }
 .task-sidebar .agent-list > .agent-row-wrapper > .agent-row {
-  min-height: 44px;
+  min-height: 40px;
 }
 .task-expand-indicator {
   flex-shrink: 0;
@@ -47,6 +86,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-normal);
+}
+.task-sidebar .agent-row[aria-current] .agent-name {
   font-weight: var(--weight-medium);
 }
 .task-sidebar [data-disabled] .agent-name {
@@ -113,7 +156,104 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .task-pages-panel,
-  .task-expand-indicator {
+  .task-expand-indicator,
+  .task-category-chevron {
     transition: none;
+  }
+}
+.task-category-heading {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 6px var(--sidebar-inset) 0;
+}
+.task-category-heading > button:first-child {
+  flex: 1;
+}
+.task-category-heading > button:first-child > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-category-heading small {
+  color: var(--muted);
+  font-size: calc(var(--text-caption) - 1px);
+  font-weight: var(--weight-normal);
+  font-variant-numeric: tabular-nums;
+}
+.task-category-heading > .icon-button {
+  width: 23px;
+  height: 23px;
+}
+.task-category-chevron {
+  transition: transform 200ms ease;
+}
+.task-category-heading [aria-expanded="true"] > .task-category-chevron {
+  transform: rotate(90deg);
+}
+.task-source-row {
+  position: relative;
+  min-width: 0;
+}
+.task-source-row > .agent-row {
+  padding-right: 48px;
+}
+.task-source-toggle {
+  position: absolute;
+  right: 22px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  opacity: 0;
+}
+.task-source-row:hover .task-source-toggle,
+.task-source-row:focus-within .task-source-toggle {
+  opacity: 1;
+}
+.task-source-toggle:hover {
+  background: var(--soft);
+}
+.task-source-status {
+  position: absolute;
+  right: 13px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--unread);
+}
+.task-source-status[data-status="error"] {
+  background: var(--error);
+}
+.task-source-status:is(
+  [data-status="paused"],
+  [data-status="unknown"],
+  [data-status="unavailable"]
+) {
+  background: var(--muted);
+  opacity: 0.45;
+}
+.task-delivery-links {
+  margin: 18px var(--sidebar-inset) 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.task-delivery-links .agent-row {
+  min-height: 36px;
+  color: var(--muted);
+  font-size: 12px;
+}
+@media (hover: none) {
+  .task-source-toggle {
+    opacity: 1;
   }
 }

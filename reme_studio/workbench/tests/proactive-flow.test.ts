@@ -5,23 +5,15 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Clock, Plug } from "lucide-react";
 import { createServer } from "vite";
-import { defaultSettings } from "../../client/src/settings.ts";
-import type { StudioState } from "../../client/src/protocol.ts";
+import { flowAnchor, sourceIcon, sourceLabel } from "../src/proactive/flow.ts";
 import {
-  filterAgents,
-  flowEdge,
-  isTimeAction,
-  matchesTransition,
-  sourceIcon,
-  transferOrigin,
-  executionStep,
-} from "../src/proactive/flow.ts";
-import type {
-  OverviewTransition,
-  OverviewInboxItem,
-  OverviewReminder,
-  ProactiveOverview,
-} from "../../client/src/wire.ts";
+  connections,
+  port,
+  sourceState,
+  transitionConnections,
+} from "../src/proactive/topology.ts";
+import type { OverviewTransition } from "../../client/src/wire.ts";
+import { overviewFixture, proactiveState } from "./proactive-fixtures.ts";
 
 const action = (
   type: OverviewTransition["type"],
@@ -29,9 +21,9 @@ const action = (
 ): OverviewTransition => ({
   id: "action",
   type,
-  occurred_at: "2026-11-28T08:00:00Z",
+  occurred_at: "2026-11-30T06:16:05Z",
   source_id: null,
-  agent_name: "notes",
+  agent_name: "proactive_memory",
   target_agent: null,
   event_ids: [],
   run_id: null,
@@ -42,140 +34,151 @@ const action = (
   ...fields,
 });
 
-test("motion distinguishes receipt, confirmed delivery and final reminder creation", () => {
+test("source wiring follows many-to-many subscriptions without inventing unknown recipients", () => {
+  const overview = overviewFixture();
+  overview.sources[0].runtime_names = [
+    "proactive_memory",
+    "proactive_fin",
+    "missing",
+    "proactive_memory",
+  ];
+  const routes = connections(overview);
+  const source = routes.filter(
+    (route) => route.sourceId === overview.sources[0].source_id,
+  );
+  assert.deepEqual(
+    source.map((route) => route.to),
+    [port("inbox", "proactive_memory"), port("inbox", "proactive_fin")],
+  );
+  assert.equal(new Set(routes.map((route) => route.id)).size, routes.length);
+  assert.equal(routes.filter((route) => route.kind === "delivery").length, 4);
+  assert.equal(routes.filter((route) => route.kind === "reminder").length, 1);
+  overview.sources[0].runtime_names = [];
   assert.equal(
-    flowEdge(
-      action("event_admitted", { source_id: "preset:screen_capture_cron" }),
+    connections(overview).filter(
+      (route) => route.sourceId === overview.sources[0].source_id,
+    ).length,
+    0,
+  );
+  assert.equal(
+    connections(overview).filter((route) => route.kind === "delivery").length,
+    4,
+    "disconnecting a source preserves runtime outboxes",
+  );
+});
+
+test("pausing preserves configured wiring and distinguishes unavailable sources", () => {
+  const overview = overviewFixture();
+  const source = overview.sources[0];
+  source.enabled = false;
+  assert.equal(sourceState(source), "paused");
+  assert.equal(
+    connections(overview).find((route) => route.sourceId === source.source_id)
+      ?.enabled,
+    false,
+  );
+  source.enabled = true;
+  source.available = false;
+  assert.equal(sourceState(source), "unavailable");
+  source.available = true;
+  source.last_error = "Connection failed";
+  assert.equal(sourceState(source), "error");
+  source.last_error = null;
+  assert.equal(sourceState(source), "enabled");
+  source.enabled = null;
+  assert.equal(sourceState(source), "unknown");
+});
+
+test("transfers target only the confirmed source, recipient and processing boundary", () => {
+  const overview = overviewFixture();
+  const routes = connections(overview);
+  const admitted = transitionConnections(
+    action("event_admitted", { source_id: overview.sources[1].source_id }),
+    routes,
+  );
+  assert.equal(
+    admitted.length,
+    1,
+    "a source's other subscriber must not flash",
+  );
+  assert.equal(admitted[0].agentName, "proactive_memory");
+  assert.deepEqual(transitionConnections(action("event_admitted"), routes), []);
+  assert.deepEqual(
+    transitionConnections(
+      action("event_admitted", { source_id: "unknown" }),
+      routes,
     ),
-    "source:preset:screen_capture_cron",
+    [],
   );
   assert.equal(
-    flowEdge(action("event_admitted")),
-    null,
-    "unknown sources cannot produce fictional wires",
+    transitionConnections(action("input_claimed"), routes)[0].kind,
+    "claim",
   );
-  assert.equal(flowEdge(action("input_claimed")), "claim");
-  assert.equal(flowEdge(action("input_claimed", { agent_name: "Remy" })), null);
-  assert.equal(flowEdge(action("notification_delivered")), "deliver");
-  assert.equal(flowEdge(action("reminder_sent")), "remind");
+  assert.equal(
+    transitionConnections(
+      action("input_claimed", { agent_name: "Remy" }),
+      routes,
+    )[0].kind,
+    "process",
+  );
+  assert.equal(
+    transitionConnections(action("notification_prepared"), routes)[0].kind,
+    "output",
+  );
+  assert.deepEqual(
+    transitionConnections(
+      action("notification_delivered", { target_agent: "other" }),
+      routes,
+    ),
+    [],
+  );
+  assert.equal(
+    transitionConnections(
+      action("notification_delivered", { target_agent: "Remy" }),
+      routes,
+    )[0].kind,
+    "delivery",
+  );
+  assert.equal(
+    transitionConnections(
+      action("reminder_sent", { agent_name: "Remy" }),
+      routes,
+    )[0].kind,
+    "reminder",
+  );
   for (const type of [
     "input_released",
     "input_processed",
-    "notification_prepared",
     "run_completed",
     "run_failed",
     "workspace_read",
     "record_committed",
   ] as const)
-    assert.equal(
-      flowEdge(action(type)),
-      null,
-      `${type} does not move data between the five visible stages`,
+    assert.deepEqual(
+      transitionConnections(action(type), routes),
+      [],
+      `${type} does not imply a notification or reminder`,
     );
 });
 
-test("time remains identifiable on downstream actions without a source ID", () => {
-  const overview = {
-    sources: [{ source_id: "time:briefing", trigger_type: "time" }],
-    agents: [
-      { agent_name: "briefing", agent_type: "time" },
-      { agent_name: "notes", agent_type: "event" },
-    ],
-  } as ProactiveOverview;
-  assert.equal(
-    isTimeAction(
-      action("notification_delivered", { agent_name: "briefing" }),
-      overview,
+test("port coordinates account for zoom and scrolled canvas origins", () => {
+  assert.deepEqual(
+    flowAnchor(
+      { left: 160, top: -20, width: 40, height: 20 },
+      { left: 100, top: -100, width: 400, height: 600 },
+      { width: 200, height: 300 },
     ),
-    true,
-  );
-  assert.equal(
-    isTimeAction(
-      action("event_admitted", { source_id: "time:briefing" }),
-      overview,
-    ),
-    true,
-  );
-  assert.equal(isTimeAction(action("record_committed"), overview), false);
-});
-
-test("relay highlights follow event, delivery, run and message identities", () => {
-  const item = {
-    agent_name: "notes",
-    event_ids: ["event"],
-    run_ids: ["run"],
-    chat_message_ids: ["message"],
-    delivery: { id: "delivery" },
-  } as OverviewInboxItem;
-  assert.equal(
-    matchesTransition(action("event_admitted", { event_ids: ["event"] }), item),
-    true,
-  );
-  assert.equal(
-    matchesTransition(
-      action("input_claimed", { event_ids: ["event"], agent_name: "other" }),
-      item,
-    ),
-    false,
-  );
-  assert.equal(
-    matchesTransition(action("input_claimed", { event_ids: ["other"] }), item),
-    false,
-  );
-  assert.equal(
-    matchesTransition(
-      action("notification_delivered", { delivery_id: "delivery" }),
-      item,
-    ),
-    true,
-  );
-  assert.equal(
-    matchesTransition(action("reminder_sent", { message_id: "message" }), item),
-    true,
-  );
-  const remy = { ...item, agent_name: "Remy" };
-  assert.equal(
-    matchesTransition(
-      action("notification_delivered", { run_id: "run" }),
-      remy,
-    ),
-    true,
-  );
-  assert.equal(
-    matchesTransition(
-      action("reminder_sent", { run_ids: ["run"], agent_name: "Remy" }),
-      remy,
-    ),
-    true,
-  );
-  assert.equal(
-    matchesTransition(
-      action("notification_delivered", {
-        run_id: "other",
-        event_ids: ["event"],
-      }),
-      remy,
-    ),
-    false,
-  );
-  const reminder = { id: "message", session_id: "session" } as OverviewReminder;
-  assert.equal(
-    matchesTransition(
-      action("reminder_sent", { message_id: "message" }),
-      reminder,
-    ),
-    true,
-  );
-  assert.equal(
-    matchesTransition(
-      action("reminder_sent", { message_id: "other" }),
-      reminder,
-    ),
-    false,
+    { x: 40, y: 45 },
   );
 });
 
-test("preset sources have distinct icons and custom sources have a local default", () => {
+test("preset sources retain distinct icons with a default for custom subscriptions", () => {
+  const source = {
+    source_id: "preset:screen_capture_cron",
+    name: "Collect desktop screenshots.",
+  };
+  assert.equal(sourceLabel(source, "zh"), "屏幕截图");
+  assert.equal(sourceLabel({ ...source, name: "我的屏幕" }, "en"), "我的屏幕");
   const ids = [
     "screen_capture_cron",
     "codex_dialogue_cron",
@@ -204,193 +207,94 @@ test("preset sources have distinct icons and custom sources have a local default
   );
 });
 
-test("task search matches original names within the selected trigger type", () => {
-  const agents = [
-    { agent_name: "proactive_memory", agent_type: "event" },
-    { agent_name: "proactive_news", agent_type: "time" },
-    { agent_name: "自定义任务_Custom", agent_type: "event" },
-  ];
-  assert.deepEqual(filterAgents(agents, " memory ", "all"), [agents[0]]);
-  assert.deepEqual(filterAgents(agents, "PROACTIVE", "time"), [agents[1]]);
-  assert.deepEqual(filterAgents(agents, "proactive_news", "event"), []);
-  assert.deepEqual(filterAgents(agents, "custom", "all"), [agents[2]]);
-  assert.deepEqual(filterAgents(agents, "自定义", "all"), [agents[2]]);
-  assert.deepEqual(filterAgents(agents, "", "all"), agents);
-});
-
-test("stage headers reflect confirmed transitions across the five pipeline stages", async (t) => {
+test("three-layer overview and grouped navigation preserve queue and liveness facts", async (t) => {
   const server = await createServer({
     configFile: false,
     root: fileURLToPath(new URL("../../", import.meta.url)),
     server: { middlewareMode: true, watch: null, hmr: false, ws: false },
   });
   t.after(() => server.close());
-  const { default: FlowStageHeader } = await server.ssrLoadModule(
-    "/workbench/src/proactive/stage-header.tsx",
-  );
-  const render = (transitions: OverviewTransition[], working = false) =>
-    renderToStaticMarkup(
-      createElement(
-        "div",
-        {},
-        [0, 1, 2, 3, 4].map((step) =>
-          createElement(FlowStageHeader, {
-            key: step,
-            step,
-            count: 0,
-            expanded: false,
-            bodyId: `stage-${step}`,
-            onToggle: () => {},
-            subtitle: "",
-            language: "zh",
-            working: step === 2 && working,
-            flights: transitions.flatMap((action, index) => {
-              const edge = flowEdge(action);
-              return edge
-                ? [
-                    {
-                      action,
-                      edge,
-                      delay: index * 140,
-                      expires: 2000,
-                      time: action.source_id === "time:briefing",
-                    },
-                  ]
-                : [];
-            }),
-          }),
-        ),
-      ),
-    );
-  const idle = render([]);
-  assert.equal((idle.match(/class="flow-node-header"/g) ?? []).length, 5);
-  assert.doesNotMatch(idle, /data-flowing|data-working/);
-  assert.match(idle, />01<.*>02<.*>03<.*>04<.*>05</);
-  const transitions = [
-    action("event_admitted", { id: "admit", source_id: "time:briefing" }),
-    action("input_claimed", { id: "claim" }),
-    action("notification_delivered", { id: "deliver", agent_name: "briefing" }),
-    action("reminder_sent", { id: "remind" }),
-    action("record_committed", { id: "record" }),
-  ];
-  assert.deepEqual(
-    transitions.flatMap((event) => {
-      const edge = flowEdge(event);
-      return edge ? [transferOrigin(edge)] : [];
-    }),
-    [0, 1, 2, 3],
-  );
-  const html = render(transitions, true);
-  const stages = html.match(/<header .*?<\/header>/g)!;
-  assert.equal(stages.length, 5);
-  for (const stage of stages.slice(0, 4))
-    assert.match(stage, /data-flowing="true"/);
-  assert.doesNotMatch(stages[4], /data-flowing|data-working/);
-  assert.match(stages[2], /data-working="true"/);
-  for (const index of [0, 1, 3])
-    assert.doesNotMatch(stages[index], /data-working/);
-
-  const { default: ProactiveOverview } = await server.ssrLoadModule(
+  const { default: Overview, runtimePhase } = await server.ssrLoadModule(
     "/workbench/src/proactive/index.tsx",
   );
+  const { default: Sidebar } = await server.ssrLoadModule(
+    "/workbench/src/tasks/sidebar.tsx",
+  );
+  const { default: SourceEditor } = await server.ssrLoadModule(
+    "/workbench/src/proactive/source-editor.tsx",
+  );
   const { HostContext } = await server.ssrLoadModule("/workbench/src/host.ts");
-  const inbox = {
-    waiting_count: 0,
-    processing_count: 0,
-    processed_count: 0,
-    queues: {},
-    items: [],
-  };
-  const page = renderToStaticMarkup(
-    createElement(
-      HostContext.Provider,
-      { value: {} },
-      createElement(ProactiveOverview, {
-        state: {
-          settings: { ...defaultSettings, language: "zh" },
-          activePage: "tasks",
-          proactive: {
-            live: true,
-            actions: [],
-            sequence: 1,
-            asOf: null,
-            error: null,
-            overview: {
-              sources: [],
-              agents: [],
-              event_inbox: inbox,
-              remy_inbox: inbox,
-              reminders: [],
-              workspace: [],
-              errors: { sources: "Collection unavailable" },
-            },
-          },
-        } as unknown as StudioState,
-        embedded: true,
-      }),
-    ),
-  );
-  assert.equal((page.match(/class="flow-node flow-/g) ?? []).length, 5);
-  assert.equal(
-    (page.match(/class="flow-panel-body" inert="" aria-hidden="true"/g) ?? [])
-      .length,
-    5,
-  );
-  assert.equal((page.match(/class="flow-stage-toggle"/g) ?? []).length, 5);
-  assert.equal((page.match(/data-expanded="false"/g) ?? []).length, 5);
-  for (const name of ["数据源", "事件收件箱", "任务", "Remy 收件箱", "提醒"])
-    assert.match(page, new RegExp(`aria-label="展开${name}"`));
-  const controls = [
-    ...page.matchAll(/class="flow-stage-toggle"[^>]+aria-controls="([^"]+)"/g),
-  ].map((match) => match[1]);
-  assert.equal(new Set(controls).size, 5);
-  for (const id of controls)
-    assert.ok(page.includes(`id="${id}" class="flow-panel-body"`));
-  assert.match(page, /data-animate="true"/);
-  assert.doesNotMatch(page, /flow-fold-control|data-collapsed/);
-  assert.doesNotMatch(page, /flow-workspace|flow-links|视图设置|02 \/ INPUT/);
-  assert.match(
+  const state = proactiveState();
+  const render = (component: unknown, props: Record<string, unknown>) =>
+    renderToStaticMarkup(
+      createElement(
+        HostContext.Provider,
+        { value: {} },
+        createElement(component as never, props),
+      ),
+    );
+  const page = render(Overview, { state, onSelect() {} });
+  assert.equal((page.match(/class="flow-layer"/g) ?? []).length, 3);
+  assert.equal((page.match(/class="flow-source-card"/g) ?? []).length, 9);
+  assert.equal((page.match(/class="flow-runtime-card"/g) ?? []).length, 4);
+  assert.equal((page.match(/class="flow-runtime-pipeline"/g) ?? []).length, 4);
+  assert.match(page, /data-working="true"/);
+  assert.doesNotMatch(
     page,
+    /flow-drawer|flow-stage-toggle|aria-hidden="true" inert/,
+  );
+  assert.match(page, /收件箱与提醒/);
+  assert.match(page, /web_search/);
+  state.proactive!.live = false;
+  const stale = render(Overview, { state, onSelect() {} });
+  assert.doesNotMatch(stale, /data-working="true"/);
+  assert.match(stale, /data-animate="false"/);
+  assert.match(stale, /保留最后状态/);
+  state.proactive!.overview!.errors.sources = "Collection unavailable";
+  assert.match(
+    render(Overview, { state, onSelect() {} }),
     /role="alert"><strong>sources<\/strong> Collection unavailable/,
   );
-
-  const { default: ExecutionSummary } = await server.ssrLoadModule(
-    "/workbench/src/proactive/execution-summary.tsx",
-  );
-  const summary = (live: boolean, phase: string | null) =>
-    renderToStaticMarkup(
-      createElement(ExecutionSummary, {
-        agent: { agent_name: "notes", active_run: phase ? { phase } : null },
-        status: live ? "正在执行" : "离线",
-        language: "zh",
-        live,
-        onOpen: () => {},
-      }),
-    );
-  const executing = summary(true, "working");
-  assert.equal((executing.match(/data-done="true"/g) ?? []).length, 1);
-  assert.equal((executing.match(/data-current="true"/g) ?? []).length, 1);
-  assert.equal((executing.match(/正在执行/g) ?? []).length, 1);
+  const props = {
+    state,
+    location: { section: "overview" },
+    onSelect() {},
+    onToggle() {},
+    onToggleSource() {},
+    onReveal() {},
+    busy: false,
+  };
+  const sidebar = render(Sidebar, props);
+  assert.match(sidebar, /aria-expanded="false"[^>]*>.*?数据源/);
+  assert.match(sidebar, /aria-expanded="true"[^>]*>.*?Proactive Runtime/);
+  const selected = render(Sidebar, {
+    ...props,
+    location: {
+      section: "source",
+      sourceId: state.proactive!.overview!.sources[0].source_id,
+    },
+  });
+  assert.match(selected, /aria-expanded="true"[^>]*>.*?数据源/);
+  assert.match(selected, /aria-current="page" title="屏幕截图"/);
+  const editor = render(SourceEditor, {
+    state,
+    source: state.proactive!.overview!.sources[0],
+    agents: state.agents,
+    onSave() {},
+    onTask() {},
+    onCreateTime() {},
+  });
+  assert.match(editor, /连接 Proactive Runtime/);
   assert.doesNotMatch(
-    summary(false, "working"),
-    /data-(?:current|done)="true"/,
+    editor,
+    />proactive_news<\/label>/,
+    "time-only runtimes are not offered as event recipients",
   );
-  assert.doesNotMatch(summary(true, null), /data-(?:current|done)="true"/);
-});
-
-test("task progress represents confirmed execution phases and leaves waiting states unfilled", () => {
-  assert.equal(executionStep("thinking"), 0);
-  for (const phase of ["working", "remembering", "answering"])
-    assert.equal(executionStep(phase), 1);
-  assert.equal(executionStep("committing"), 2);
-  assert.equal(executionStep("completed"), 3);
-  for (const phase of [
-    null,
-    undefined,
-    "waiting",
-    "interrupted",
-    "failed",
-    "unknown",
-  ])
-    assert.equal(executionStep(phase), null);
+  assert.equal(
+    runtimePhase(
+      { ...state.proactive!.overview!.agents[0], enabled: false },
+      (key: string) => key,
+    ),
+    "taskPausedStatus",
+  );
 });
