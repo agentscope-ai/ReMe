@@ -861,7 +861,8 @@ class StreamingLiveStep(BaseAgentStep):
             modified_at=segment.ended_at,
             description=(
                 f"Live source {segment.source_id}; media window {segment.media_start_ms}–{segment.media_end_ms}ms. "
-                "See segment.json for sampled frames, audio and transcript. Speech timestamps are relative to the audio."
+                "See segment.json for sampled frames, audio and transcript. "
+                "Speech timestamps are relative to the audio."
             ),
             files=[{"path": path} for path in segment.payload_paths],
         )

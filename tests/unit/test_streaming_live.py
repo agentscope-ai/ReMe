@@ -23,8 +23,8 @@ from .test_proactive_runtime import running_manager
 pytestmark = pytest.mark.asyncio
 
 
-@pytest_asyncio.fixture
-async def collector(tmp_path):
+@pytest_asyncio.fixture(name="collector")
+async def fixture_collector(tmp_path):
     runtimes = [{"agent_name": "proactive_live", "task_description": "Observe."}]
     async with running_manager(tmp_path, runtimes=runtimes) as (manager, context, _):
         step = live.StreamingLiveStep(app_context=context, uri="https://cdn.test/live.m3u8", source_id="demo")
