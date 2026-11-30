@@ -75,9 +75,6 @@ Studio 保存时提交完整原文，并将 `load_file` 返回的 `mtime` 作为
 Runtime 持有会话引用、执行锁、独立 Inbox 和 Outbox，Job 负责单轮执行和调度，Step 每次调用重新创建。
 共享的 AgentWrapper 和 App Server 仍由 Application 管理。
 
-`proactive_live` 在订阅的哔哩哔哩直播间首次报道重大国际事件或出现实质进展时提醒。新工作区的订阅为空。在聊天中告诉 Remy 要监控哪个直播间，并附上房间链接。
-采集使用 FFmpeg，每个直播间可独立暂停或恢复。将 `components.connector_manager.default.allowed_providers` 设为 `[]` 可关闭直播订阅。
-
 使用 Claude Code 时，启动 `reme start config=proactive_cc`。该配置使用 Claude Code 原生默认提示词，
 通过追加方式注入 Runtime 的角色指令，包括 Remy 的 Chat 提示词。关闭提示词快照，使续聊使用当前追加的指令。
 `proactive` 和 `proactive_cc` 共用 `LLM_API_KEY`、`LLM_BASE_URL`、`REME_MODEL_NAME`。
@@ -121,12 +118,15 @@ P0 可以进入正在执行的前台原生轮次；P1/P2 等待前台空闲。�
 ### 资料接入与采集控制
 
 先启动 `reme start config=proactive`，再通过 HTTP 或 MCP 调用 `manage_connector`。
-预设采集器、SSE 和直播订阅使用同一来源视图。预设 ID 为 `preset:<job-name>`，订阅 ID 为 `source_<uuid>`。
+预设采集器和自定义订阅使用同一来源视图；预设 ID 为 `preset:<job-name>`，订阅 ID 为 `source_<uuid>`。
+
+新工作区的直播订阅为空。在聊天中把直播间链接发给 Remy 即可订阅，支持的平台由 `components.connector_manager.default.allowed_providers` 指定。
+采集需要 FFmpeg，每个直播间可独立暂停或恢复。`proactive_live` 默认汇报重大国际事件的新进展。
 
 | 动作 | 输入和行为 |
 | --- | --- |
 | `list` | 只传 action；通过 items/total 返回统一来源视图。 |
-| `create` | name、非空 runtime_names 和 binding。SSE 使用 `{url: "https://example.com/events"}`，直播使用 `{type: "livestream", url: "https://live.bilibili.com/8178490"}`。 |
+| `create` | name、非空 runtime_names 和 `binding: {url: "https://example.com/events"}`（默认 SSE）。订阅直播间时将 `binding.type` 设为 `livestream`。 |
 | `update` | source_id，以及 name、runtime_names、enabled 中至少一项；未传字段保持原值，不接受 null 修改。 |
 | `send` | runtime_names 和非空 events；按目标返回 deliveries、rejected、errors。 |
 

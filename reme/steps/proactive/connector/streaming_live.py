@@ -18,7 +18,7 @@ from uuid import uuid4
 import wave
 
 import httpx
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, HttpUrl, model_validator
 
 from .base import BaseConnectorStep
 from ...base_step import Ref
@@ -185,31 +185,20 @@ def validate_uri(uri):
     """Accept HTTP media and supported room pages without credentials in the authority."""
     if not isinstance(uri, str) or not uri or any(character in uri for character in ("\r", "\n", "\0")):
         raise ValueError("media URI must be a non-empty HTTP(S) address")
-    try:
-        parsed = urlsplit(uri)
-    except ValueError:
-        raise ValueError("media URI has an invalid authority") from None
+    parsed = urlsplit(uri)
     if parsed.scheme not in {"http", "https"}:
         raise NotImplementedError("StreamingLive supports HLS/HTTP-FLV over HTTP(S)")
     if not parsed.hostname or parsed.fragment or parsed.username is not None or parsed.password is not None:
         raise ValueError("media URI requires a hostname and no fragment or userinfo")
-    try:
-        port = parsed.port
-    except ValueError:
-        raise ValueError("media URI has an invalid port") from None
-    if port == 0:
+    if parsed.port == 0:
         raise ValueError("media URI port must be positive")
     return parsed
 
 
-def bilibili_room(parsed):
-    """Return the room number shared by the platform's playback and sharing URLs."""
-    if parsed.hostname.lower() != "live.bilibili.com":
-        return None
-    match = re.fullmatch(r"/(?:blanc/)?([0-9]+)/?", parsed.path)
-    if match is None:
-        raise ValueError("Bilibili live sources require a numeric room page")
-    return match.group(1)
+def bilibili_room_url(url: HttpUrl) -> HttpUrl | None:
+    """Normalize room and share links to the same subscription identity."""
+    room = re.fullmatch(r"https?://live\.bilibili\.com/(?:blanc/)?([1-9][0-9]*)/?(?:[?#].*)?", str(url))
+    return HttpUrl(f"https://live.bilibili.com/{room[1]}") if room else None
 
 
 class SourceResolutionError(RuntimeError):
@@ -219,13 +208,14 @@ class SourceResolutionError(RuntimeError):
 async def resolve_source(options: "_CaptureOptions"):
     """Resolve a supported room on every connection; direct media uses the supplied address."""
     parsed = validate_uri(options.uri)
-    room = bilibili_room(parsed)
-    if room is None:
+    if parsed.hostname != "live.bilibili.com":
         return options
-    referer = f"https://live.bilibili.com/{room}"
-    request_headers = {"User-Agent": "Mozilla/5.0", "Referer": referer, **(options.headers or {})}
+    page = bilibili_room_url(HttpUrl(options.uri))
+    if page is None:
+        raise ValueError("Bilibili live sources require a numeric room page")
+    request_headers = {"User-Agent": "Mozilla/5.0", "Referer": str(page), **(options.headers or {})}
     parameters = {
-        "room_id": room,
+        "room_id": page.path.strip("/"),
         "no_playurl": 0,
         "mask": 1,
         "qn": 0,
@@ -526,7 +516,7 @@ async def capture_windows(*, options: "_CaptureOptions", directory: Path):
             active_at = time.monotonic()
             window_at = active_at
             try:
-                while not options.max_segments or number < options.max_segments:
+                while True:
                     path = root / f"window-{number:08d}.mkv"
                     try:
                         line = await asyncio.wait_for(process.stdout.readline(), min(1, options.read_timeout_seconds))
@@ -600,7 +590,6 @@ class _CaptureOptions(BaseModel):
     headers: dict[HeaderName, HeaderValue] | None = Field(default=None, repr=False)
     sample_fps: float = Field(default=0.1, gt=0, le=60)
     segment_seconds: float = Field(default=120, gt=0, le=300)
-    max_segments: int = Field(default=0, ge=0)
     max_pending_segments: int = Field(default=2, ge=1, le=20)
     max_frame_bytes: int = Field(default=MAX_FRAME_BYTES, gt=0)
     max_audio_bytes: int = Field(default=DEFAULT_AUDIO_BYTES, gt=0)
@@ -614,6 +603,7 @@ class StreamingLiveStep(BaseConnectorStep):
     """Publish completed windows through the configured Connector and its Runtime recipients."""
 
     source = "streaming_live"
+    providers = {"bilibili": bilibili_room_url}
     files: WorkspaceFiles
     asr: BaseASR = Ref(BaseASR, ComponentEnum.ASR)
     connector_manager: ConnectorManager = Ref(ConnectorManager, ComponentEnum.CONNECTOR_MANAGER)
@@ -647,21 +637,20 @@ class StreamingLiveStep(BaseConnectorStep):
             raise ValueError("resource_dir must be a workspace subdirectory")
         source = self.files.checked(root / self.source / options.source_id)
         self.require_paths(source)
-        result = self.context.response.answer = {"source_id": options.source_id, "segments": 0}
+        self.context.response.answer = {}
         if await self.flush_deliveries(source, directories="*"):
             async with aclosing(self._resources(options, source)) as resources:
                 async for manifest, failure in resources:
                     if not await self.deliver_resource(manifest):
                         break
                     if failure:
-                        result["failure"] = failure
+                        self.context.response.answer["failure"] = failure
                         break
-                    result["segments"] += 1
         return self.context.response
 
     async def _resources(self, options, source):
         """Publish resource manifests; inbox failures are retried independently of media failures."""
-        reconnects = count = 0
+        reconnects = 0
         while True:
             try:
                 async with aclosing(self._packages(options, source)) as packages:
@@ -670,15 +659,10 @@ class StreamingLiveStep(BaseConnectorStep):
                         self._snapshot_source()
                         await self._publish(options, target, segment)
                         yield target / RESOURCE_METADATA_FILENAME, None
-                        count += 1
                         reconnects = 0
-                if options.max_segments and count >= options.max_segments:
-                    return
-                raise MediaDisconnectedError("Live media ended before the capture limit")
+                raise MediaDisconnectedError("Live media ended")
             except Exception as exc:
                 self.connector_manager.statuses[self.connector_job]["connected"] = False
-                if options.max_segments:
-                    raise
                 disconnected = isinstance(exc, (SourceResolutionError, MediaDisconnectedError, MediaReadTimeout))
                 if disconnected and reconnects < _MAX_RECONNECT_ATTEMPTS:
                     reconnects += 1

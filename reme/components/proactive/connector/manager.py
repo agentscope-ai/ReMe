@@ -86,10 +86,16 @@ class ConnectorManager(BaseComponent):
         )
         self.reconnect_seconds = float(reconnect_seconds)
         self.max_event_bytes = max_event_bytes
-        if not isinstance(allowed_providers, (list, tuple)) or any(p != "bilibili" for p in allowed_providers):
-            raise ValueError("allowed_providers accepts only bilibili")
-        self.allowed_providers = frozenset(allowed_providers)
-        self.asr = self.bind("default", BaseASR) if self.allowed_providers else None
+        if not isinstance(allowed_providers, (list, tuple)):
+            raise ValueError("allowed_providers must be a list of livestream providers")
+        self.live_step = (
+            self.app_context.registry.get(ComponentEnum.STEP, "streaming_live_step") if allowed_providers else None
+        )
+        try:
+            self.room_url_resolvers = [self.live_step.providers[name] for name in allowed_providers]
+        except (KeyError, TypeError) as exc:
+            raise ValueError(f"Unknown livestream provider in allowed_providers: {exc}") from exc
+        self.asr = self.bind("default", BaseASR) if self.live_step else None
         self.files = WorkspaceFiles(self.workspace_path)
         metadata = self.app_context.app_config.metadata_dir if self.app_context else "metadata"
         self.controls = ConnectorControls(self.workspace_path, metadata)
@@ -126,6 +132,8 @@ class ConnectorManager(BaseComponent):
         source = ConnectorSource.model_validate(self.files.read_json(path, None))
         if source.source_id != source_id:
             raise ValueError("Connector source identity conflicts with its directory")
+        if source.binding.type == "livestream" and (url := self._source_url(source)):
+            source.binding.url = url
         return source
 
     def _load_sources(self):
@@ -163,11 +171,16 @@ class ConnectorManager(BaseComponent):
     def _spawn(self, source):
         self.statuses.setdefault(source.source_id, {"connected": False, "last_error": None})
         self.statuses[source.source_id]["connected"] = False
-        if source.enabled and self._provider_allowed(source):
+        if source.enabled and self._source_url(source):
             self.tasks[source.source_id] = asyncio.create_task(self._run(source), name=f"connector:{source.source_id}")
 
-    def _provider_allowed(self, source):
-        return source.binding.type == "sse" or source.binding.provider in self.allowed_providers
+    def _source_url(self, source):
+        if source.binding.type == "sse":
+            return source.binding.url
+        for room_url in self.room_url_resolvers:
+            if url := room_url(source.binding.url):
+                return url
+        return None
 
     async def _stop(self, source_id):
         task = self.tasks.pop(source_id, None)
@@ -204,8 +217,10 @@ class ConnectorManager(BaseComponent):
             self._check_open()
             await self._validate_targets(source.runtime_names)
             if source.binding.type == "livestream":
-                if not self._provider_allowed(source):
-                    raise ValueError("Livestream provider is not enabled in allowed_providers")
+                url = self._source_url(source)
+                if url is None:
+                    raise ValueError("Expected a room URL from a provider enabled in allowed_providers")
+                source.binding.url = url
                 for existing in self.sources.values():
                     if existing.binding == source.binding:
                         return await self.status(existing.source_id)
@@ -229,7 +244,7 @@ class ConnectorManager(BaseComponent):
             if source_id not in self.sources:
                 raise ValueError(f"Connector source not found: {source_id}")
             original = self.sources[source_id]
-            if changes.get("enabled") and not self._provider_allowed(original):
+            if changes.get("enabled") and not self._source_url(original):
                 raise ValueError("Livestream provider is not enabled in allowed_providers")
             source = ConnectorSource.model_validate({**original.model_dump(), **changes})
             await finish_cleanup(self._apply_source(source, original=original, start=changes.get("enabled") is True))
@@ -271,7 +286,7 @@ class ConnectorManager(BaseComponent):
             **{
                 **source.model_dump(mode="json"),
                 "trigger_type": "event",
-                "available": not self.closed and self._provider_allowed(source),
+                "available": not self.closed and bool(self._source_url(source)),
                 **facts,
             },
         ).model_dump(mode="json")
@@ -441,8 +456,7 @@ class ConnectorManager(BaseComponent):
         return state
 
     async def _run_livestream(self, source):
-        step_cls = self.app_context.registry.get(ComponentEnum.STEP, "streaming_live_step")
-        step = step_cls(
+        step = self.live_step(
             app_context=self.app_context,
             connector_job=source.source_id,
             connector_manager=self,

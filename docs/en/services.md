@@ -66,15 +66,10 @@ MCP does not expose Stream Jobs. Studio integration is separate from this backen
 
 ## Proactive Runtime
 
-The proactive preset starts the Remy Chat Runtime and five background Runtimes for project memory, Notebook follow-up,
-finance, technology news and livestream monitoring. Configure them under `components.agent_runtime`.
-`components.agent_manager.default` manages background identities only. Runtimes own sessions, execution locks, Inbox and
-Outbox resources. Jobs own execution and scheduling. Each call creates fresh Steps. The Application owns the shared
-AgentWrapper and App Server.
-
-`proactive_live` reports major international events from subscribed Bilibili rooms. A new workspace starts with
-no subscriptions. Ask Remy to monitor a room and include its URL. Capture uses FFmpeg. Each room can be paused or
-resumed independently. Set `components.connector_manager.default.allowed_providers` to `[]` to disable livestreams.
+The proactive preset starts Remy and five background Runtimes for project memory, Notebook follow-up, finance,
+technology news and livestreams. Configure them under `components.agent_runtime`. `components.agent_manager.default` manages
+background identities only. Runtimes own sessions, execution locks, Inbox and Outbox resources. Jobs own execution and
+scheduling; each call creates fresh Steps. The Application owns the shared AgentWrapper and App Server.
 
 For Claude Code, start `reme start config=proactive_cc`. This preset uses Claude Code's native system prompt and appends
 each Runtime's role instructions, including Remy's Chat prompt. Prompt snapshots are disabled so resumed calls use the
@@ -127,13 +122,17 @@ P0 can reach an active native foreground turn; P1/P2 wait for idle. The sender's
 ### Collection and Connector controls
 
 After starting `reme start config=proactive`, call `manage_connector` through HTTP or MCP.
-Configured collectors, SSE feeds and livestreams share one source catalog and stable source IDs.
+Configured collectors and subscriptions share one source catalog and stable `source_id`.
 Preset IDs are `preset:<job-name>`; custom subscriptions use `source_<uuid>`.
+
+New workspaces start with no livestream subscriptions. To subscribe, give Remy a room URL from a provider in
+`components.connector_manager.default.allowed_providers`. Each room can be paused or resumed independently.
+Capture requires FFmpeg. The default `proactive_live` task reports major international developments.
 
 | Action | Inputs and behavior |
 | --- | --- |
 | `list` | Only action; returns a shared source view in `items/total`. |
-| `create` | `name`, nonempty `runtime_names`, and `binding`. Use `{url: "https://example.com/events"}` for SSE or `{type: "livestream", url: "https://live.bilibili.com/8178490"}` for a live room. |
+| `create` | `name`, nonempty `runtime_names`, and `binding: {url: "https://example.com/events"}` for SSE (default). For a room URL, set `binding.type` to `livestream`. |
 | `update` | `source_id` and any nonempty subset of `name`, `runtime_names`, `enabled`. Omitted fields are untouched; null patches are rejected. |
 | `send` | `runtime_names` and nonempty `events`; returns per-target deliveries, rejected and errors. |
 

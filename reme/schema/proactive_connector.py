@@ -1,7 +1,6 @@
 """Connector configuration, management requests and shared source views."""
 
-import re
-from typing import ClassVar, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StrictBool, StrictStr, field_validator, model_validator
 
@@ -21,27 +20,11 @@ class SSEConnectorBinding(BaseModel):
 
 
 class LivestreamConnectorBinding(BaseModel):
-    """Identify a Bilibili livestream by its canonical room page."""
+    """A room URL resolved by the configured livestream provider."""
 
     model_config = ConfigDict(extra="forbid")
-    provider: ClassVar[str] = "bilibili"
     type: Literal["livestream"]
     url: HttpUrl
-
-    @field_validator("url")
-    @classmethod
-    def room_url(cls, url: HttpUrl) -> HttpUrl:
-        """Strip share parameters and normalize equivalent room links before storage."""
-        room = re.fullmatch(r"/(?:blanc/)?([1-9][0-9]*)/?", url.path or "")
-        if (
-            url.host != "live.bilibili.com"
-            or url.username is not None
-            or url.password is not None
-            or url.port != {"http": 80, "https": 443}[url.scheme]
-            or not room
-        ):
-            raise ValueError("livestream URL must be a Bilibili live room page")
-        return HttpUrl(f"https://live.bilibili.com/{room[1]}")
 
 
 ConnectorBinding = SSEConnectorBinding | LivestreamConnectorBinding
