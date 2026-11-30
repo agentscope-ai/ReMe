@@ -25,7 +25,7 @@ pytestmark = pytest.mark.asyncio
 
 @pytest_asyncio.fixture
 async def collector(tmp_path):
-    runtimes = [{"agent_name": "proactive_memory", "task_description": "Observe."}]
+    runtimes = [{"agent_name": "proactive_live", "task_description": "Observe."}]
     async with running_manager(tmp_path, runtimes=runtimes) as (manager, context, _):
         step = live.StreamingLiveStep(app_context=context, uri="https://cdn.test/live.m3u8", source_id="demo")
         yield step, manager.inbox
@@ -79,7 +79,7 @@ async def test_capture_continues_during_asr_and_publishes_both_windows(collector
     asr.transcribe.side_effect = transcribe
     async with asyncio.timeout(5):
         assert (await step(max_segments=2, asr=asr)).answer["segments"] == 2
-    entries = (await inbox.read("proactive_memory", state="pending"))["items"]
+    entries = (await inbox.read("proactive_live", state="pending"))["items"]
     assert len(entries) == asr.transcribe.await_count == 2
     for index, entry in enumerate(reversed(entries)):
         event = entry["item"]
@@ -132,7 +132,7 @@ async def test_disconnect_notice_survives_full_inbox(collector, tmp_path, monkey
             patch.setattr(inbox, "append", full)
             await step(RuntimeContext(stop_event=stop), reconnect_delay_seconds=0)
         assert resolve.await_count > 1
-        (pending,) = tmp_path.rglob("pending-failure-proactive_memory.json")
+        (pending,) = tmp_path.rglob("pending-failure-proactive_live.json")
         saved = json.loads(pending.read_text())
         stop.clear()
 
@@ -143,6 +143,6 @@ async def test_disconnect_notice_survives_full_inbox(collector, tmp_path, monkey
         monkeypatch.setattr(live, "resolve_source", reconnect)
         await step(RuntimeContext(stop_event=stop))
 
-    (entry,) = (await inbox.read("proactive_memory", state="pending"))["items"]
+    (entry,) = (await inbox.read("proactive_live", state="pending"))["items"]
     assert entry["item"]["id"] == saved["id"] and entry["item"]["source"] == "streaming_live_status"
     assert not pending.exists()

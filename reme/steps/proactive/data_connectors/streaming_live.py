@@ -594,7 +594,7 @@ class _CaptureOptions(BaseModel):
 
     source_id: LiveSourceId
     uri: str = Field(min_length=1, repr=False)
-    agent_name: AgentName = "proactive_memory"
+    agent_name: AgentName = "proactive_live"
     reconnect_delay_seconds: float = Field(default=1, ge=0)
     headers: dict[HeaderName, HeaderValue] | None = Field(default=None, repr=False)
     sample_fps: float = Field(default=0.1, gt=0, le=60)
@@ -667,10 +667,7 @@ class StreamingLiveStep(BaseAgentStep):
                             source="streaming_live_status",
                             event_ts=self.proactive_manager.now(),
                             metadata={"streaming_live": "failure"},
-                            description=(
-                                f"Live source {options.source_id} stopped: {reason} ({type(exc).__name__}). "
-                                "Record the failure and send a P0, P1 or P2 reminder."
-                            ),
+                            description=f"Live source {options.source_id} stopped: {reason} ({type(exc).__name__}).",
                         )
                         await self._deliver_failure(options, source, event)
                         return
@@ -864,10 +861,7 @@ class StreamingLiveStep(BaseAgentStep):
             modified_at=segment.ended_at,
             description=(
                 f"Live source {segment.source_id}; media window {segment.media_start_ms}–{segment.media_end_ms}ms. "
-                "Open segment.json and inspect its frames in order. Read transcript.json if present. "
-                "Speech timestamps are relative to the start of the audio. Even when skipping a reminder, "
-                "record a caption and the capture interval. Link the manifest, a supporting frame and any audio "
-                "and transcript from the daily record. Write other events separately."
+                "See segment.json for sampled frames, audio and transcript. Speech timestamps are relative to the audio."
             ),
             files=[{"path": path} for path in segment.payload_paths],
         )

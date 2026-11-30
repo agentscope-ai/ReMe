@@ -130,7 +130,7 @@ jobs:
     backend: background
     enabled: true
     close_timeout: 15
-    agent_name: proactive_memory
+    agent_name: proactive_live
     uri: https://live.bilibili.com/8178490
     source_id: cctv_news
     segment_seconds: 120
@@ -660,6 +660,12 @@ components:
           enabled: true
           task_description: |
             帮我梳理目前在做的项目，跟进各个项目的进展和难点，整理需要进一步讨论的问题。
+        - agent_name: proactive_live
+          enabled: true
+          max_batch_events: 1
+          task_description: |
+            每收到一个有内容的央视直播片段，就发一条 P1 提醒告诉我这段在播什么。同一话题延续时也按片段汇报一次。
+            从片段清单中选一帧画面，结合口播转写，用一句话概括，附上采集时间和清单链接。采集中断时也提醒我一次。
         - agent_name: proactive_note
           step_backend: proactive_notebook_step
           enabled: true

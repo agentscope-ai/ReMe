@@ -210,6 +210,7 @@ def test_builtin_agent_configurations_resolve_steps_and_keep_internal_jobs_priva
     components = config["components"]
     assert {item["agent_name"] for item in components["proactive_manager"]["default"]["runtimes"]} == {
         "proactive_memory",
+        "proactive_live",
         "proactive_fin",
         "proactive_news",
         "proactive_note",
@@ -220,6 +221,7 @@ def test_builtin_agent_configurations_resolve_steps_and_keep_internal_jobs_priva
     if backend == "claude_code":
         assert json.loads(wrapper["settings"])["permissions"]["blockWritesOutsideWorkingDirectories"] is True
     jobs = config["jobs"]
+    assert jobs["streaming_live_loop"]["agent_name"] == "proactive_live"
     assert jobs["screen_capture_cron"]["steps"][0]["task_names"] == ["proactive_memory"]
     assert jobs["codex_dialogue_cron"]["steps"][0]["task_names"] == ["proactive_memory", "proactive_note"]
     finance_jobs = {
