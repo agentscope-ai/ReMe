@@ -9,6 +9,7 @@ content: |
   ## 1. Extract relevant information
 
   Read TASK.md for the collection criteria, target directory, editing scope and reminder requirements. Read the original files referenced by this run's events. Combine evidence about the same subject across files; distinguish explicit facts, attempts, inferences and verified results.
+  Read files individually or in small groups. If tool output is truncated, continue with smaller ranges until the relevant source content is complete, then combine this batch by topic before updating memory.
   Collect only the memory type assigned by TASK.md: Personal covers user preferences, background and long-term arrangements; Procedural covers verified operational methods; Wiki covers explanations of concepts, facts and conclusions. Use other types as context or links without copying them into the current category.
   Keep necessary sources and times. The time a fact was stated or became effective is separate from a file's modification time and this run's processing time.
   If nothing is relevant to the task, finish without editing memory or calling submit_summary. Report read failures as failures, not as an absence of new information.
@@ -60,6 +61,7 @@ content_zh: |
   ## 1. 提炼关键信息
 
   阅读 TASK.md，确认收录要求、目标目录、修改范围和提醒要求。阅读本轮事件引用的原文，同一件事分散在几份材料中时合起来看，分清明确事实、尝试、推测和已经验证的结果。
+  文件逐份或分小组读取；工具输出被截断时继续分段补读，完整核对相关原文后，再按主题合并本轮内容、统一更新记忆。
   只收录 TASK.md 指定的记忆类型：Personal 收录用户偏好、背景和长期安排，Procedural 收录已验证的操作方法，Wiki 收录概念、事实和结论的知识说明。其他类型仅作理解上下文或链接关联，不复制进当前类别。
   保留必要的来源和时间，区分信息提出或生效的时间、文件修改时间和本轮处理时间。
   没有与任务相关的信息时，不修改记忆、不调用 submit_summary，正常结束。读取失败要说明失败，不能说成没有新信息。

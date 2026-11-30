@@ -13,10 +13,21 @@
 `dream_procedural` 写经过验证的方法，`dream_wiki` 写知识与结论。目录分别是 `digest/personal/`、
 `digest/procedure/` 和 `digest/wiki/`，实际根路径遵循 `digest_dir` 配置。
 
-`daily_memory_cron` 默认按应用时区每天 23:00 扫描 daily 下的全部 Markdown，用路径和修改时间对比
-`{metadata_dir}/memory_dream.json`。首次运行会投递已有材料；以后只投递新增或修改的版本。
-变化先持久投递到三个任务各自的事件收件箱，再更新 snapshot；失败由扫描任务或各自的收件箱重试。
-这是定时扫描，不使用文件 watcher，也不需要复制来源正文。扫描期间发生的新修改留到下一轮发现。
+三个定时入口默认按 `Asia/Shanghai` 时区错开 15 分钟，只扫描 `proactive_memory` 生成的 daily 记录：
+
+| 入口 | 时间 | 接收任务 |
+| --- | --- | --- |
+| dream_personal_cron | 23:00 | dream_personal |
+| dream_procedural_cron | 23:15 | dream_procedural |
+| dream_wiki_cron | 23:30 | dream_wiki |
+
+来源由 Step 的 `source_runtime: proactive_memory` 绑定，沿用 Runtime 的记录路径规则，
+只选 `daily/YYYY-MM-DD/proactive_memory_HHMMSS.md` 及数字重名后缀，不接收其他任务或手写 daily。
+每个接收任务在 `{metadata_dir}/memory_dream/{runtime_name}.json` 独立记录路径和修改时间，避免先运行的任务抢走其他任务的进度。
+首次扫描投递已有材料，以后只投递新增或修改的版本；对应收件箱成功入箱后才更新自己的 snapshot。
+每个文件一条事件，每轮 Agent 最多领取 30 条，先按主题合并材料再统一整理，剩余输入继续分轮处理。
+文件按需逐份或分段读取，收件箱的条数与字节限制仍生效。失败由扫描任务或各自收件箱重试。
+定时扫描不使用文件 watcher、不复制正文；错开启动不保证严格串行，重试或超长执行仍可能重叠。
 
 三个 Runtime 的初始 TASK.md 写在 `proactive.yaml` 的 `initial_task`，启动只创建缺失文件。
 它们共用 `memory-dream` Skill，文件搜索、读取和编辑使用 Codex / Claude Code Harness 内置能力。
@@ -33,6 +44,21 @@
 已入箱的提醒由系统投递，失败或重启后继续重试；后续模型出错不撤销已经入箱的提醒。提交不代表用户已经看到。
 这三个任务使用 `memory-dream`，其他任务保留原来的 `proactive-record` 流程。
 原始 daily、已有 digest 和 Remy/MEMORY.md 不由扫描任务改写。
+
+`proactive_memory` 先记录用户明确要求、项目进展、方法和验证结果、知识结论及原始来源，三个 dream 再做长期归类。
+默认 TASK 的变更只影响新工作区；已有 TASK.md 仍由用户控制。
+
+已有工作区升级时，从仓库根目录先预览迁移：
+
+```bash
+python -m scripts.migrate_memory_dream .reme
+```
+
+停止旧 ReMe 服务后执行 `python -m scripts.migrate_memory_dream .reme --apply`，再启动
+`reme start config=proactive` 或 `config=proactive_cc`。工具会备份原始状态，保留合法来源进度，
+只将旧扫描器投递的非目标来源待处理事件标记为跳过，并将三个任务的批量配置更新为 30。
+旧默认 `proactive_memory/TASK.md` 会更新，自定义版本保留并在报告中提示需要合并；daily、digest 和旧 snapshot 保留。
+迁移工具拒绝与运行中的收件箱共同写入，重复执行不会覆盖已有的新 snapshot 进度。
 
 以下章节描述 `default` 配置中保留的 `auto_dream` / `dream_cron` 工作流。运行时选择相应配置，避免两条整理链同时改写同一批记忆。
 

@@ -18,7 +18,9 @@ import uuid
 _OFFLINE_JOBS = {
     "default": ("dream_cron", "proactive_refresh_cron", "optimize_index_cron"),
     "proactive": (
-        "daily_memory_cron",
+        "dream_personal_cron",
+        "dream_procedural_cron",
+        "dream_wiki_cron",
         "codex_dialogue_cron",
         "claude_code_dialogue_cron",
         "screen_capture_cron",

@@ -22,6 +22,7 @@ from .proactive_helpers import running_system, queue_event, runtime_config
 def test_builtin_configuration_has_domain_and_memory_runtimes_and_private_execution_jobs(name):
     config = resolve_app_config(config=name, log_config=False)
     components, jobs = config["components"], config["jobs"]
+    assert config["timezone"] == "Asia/Shanghai"
     assert set(components["agent_runtime"]) == {
         "Remy",
         "proactive_memory",
@@ -60,6 +61,17 @@ def test_builtin_configuration_has_domain_and_memory_runtimes_and_private_execut
         assert runtime["agent_type"] == "event" and runtime["skills"] == ["memory-dream"]
         assert runtime["injected_job_kwargs"] == {"_digest_bucket": bucket, "_search_scope": "digest"}
         assert set(runtime["job_tools"]) == {"list_digest_memory", "search_workspace", "submit_summary"}
+        assert runtime["max_batch_events"] == 30
+    assert "daily_memory_cron" not in jobs
+    for agent_name, cron in (
+        ("dream_personal", "0 23 * * *"),
+        ("dream_procedural", "15 23 * * *"),
+        ("dream_wiki", "30 23 * * *"),
+    ):
+        job = jobs[f"{agent_name}_cron"]
+        assert job["cron"] == cron
+        assert job["steps"][0]["source_runtime"] == "proactive_memory"
+        assert job["steps"][0]["runtime_names"] == [agent_name]
     assert (
         not {
             "todo",

@@ -150,6 +150,7 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
         self.inbox = EventInbox(
             name=f"{self.name}_inbox",
             directory=self.to_workspace_relative(self.directory / "inbox"),
+            claim_max_items=self.initial_config.max_batch_events,
             app_context=self.app_context,
         )
         self.outbox = NotificationOutbox(

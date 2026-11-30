@@ -20,72 +20,141 @@ from .test_search_step import TaggedFakeSearchStore, _chunk
 NAMES = ["dream_personal", "dream_procedural", "dream_wiki"]
 
 
-def scanner(context, manager):
+def memory_runtimes():
+    return [
+        runtime_config("proactive_memory", name="proactive_memory"),
+        *[runtime_config(name, name=name) for name in NAMES],
+    ]
+
+
+def scanner(context, manager, name=NAMES[0], source="proactive_memory"):
     return DailyMemoryStep(
         app_context=context,
         agent_manager=manager,
-        connector_job="daily_memory_cron",
-        runtime_names=NAMES,
+        connector_job=f"{name}_cron",
+        source_runtime=source,
+        runtime_names=[name],
     )
 
 
+def source_note(tmp_path, suffix="120000", daily="daily"):
+    path = tmp_path / daily / "2026-12-01" / f"proactive_memory_{suffix}.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("Evidence", encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize("daily", ["daily", "journal"])
 @pytest.mark.asyncio
-async def test_daily_versions_fan_out_and_survive_restart(tmp_path):
-    note = tmp_path / "daily/2026-11-30/note.md"
-    note.parent.mkdir(parents=True)
-    note.write_text("First evidence", encoding="utf-8")
-    definitions = [runtime_config(name, name=name) for name in NAMES]
-    snapshot = tmp_path / "metadata/memory_dream.json"
-    async with running_system(tmp_path, runtimes=definitions) as (manager, context, _):
+async def test_source_filter_and_independent_checkpoints_survive_restart(tmp_path, daily):
+    note = source_note(tmp_path, daily=daily)
+    for path in (
+        note.with_name("proactive_fin_120000.md"),
+        note.with_name("manual.md"),
+        note.with_name("proactive_memory_invalid.md"),
+        note.with_name("proactive_memory_120000_extra.md"),
+        note.parent / "nested/proactive_memory_120000.md",
+        note.parent.parent / "not-a-date/proactive_memory_120000.md",
+    ):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("Not an upstream record", encoding="utf-8")
+    snapshots = tmp_path / "metadata/memory_dream"
+    relative = note.relative_to(tmp_path).as_posix()
+    observed = note.stat().st_mtime_ns
+    async with running_system(tmp_path, runtimes=memory_runtimes()) as (manager, context, _):
+        context.app_config.daily_dir = daily
         first = await scanner(context, manager)(RuntimeContext())
-        assert first.answer["queued"] == 1
-        observed = note.stat().st_mtime_ns
-        assert json.loads(snapshot.read_text()) == {"daily/2026-11-30/note.md": observed}
+        assert first.answer["scanned"] == first.answer["queued"] == 1
+        assert len(await (await manager.resolve(NAMES[0])).inbox.pending_ids()) == 1
+        assert not await (await manager.resolve(NAMES[1])).inbox.pending_ids()
+        assert not (snapshots / f"{NAMES[1]}.json").exists()
         for name in NAMES:
+            if name != NAMES[0]:
+                assert (await scanner(context, manager, name)(RuntimeContext())).answer["queued"] == 1
+            assert json.loads((snapshots / f"{name}.json").read_text()) == {relative: observed}
             runtime = await manager.resolve(name)
             batch = await runtime.inbox.claim()
-            assert batch["items"][0]["metadata"]["mtime_ns"] == observed
-            assert batch["items"][0]["paths"] == ["daily/2026-11-30/note.md"]
+            assert batch["items"][0]["paths"] == [relative]
             await runtime.inbox.ack(batch["token"])
-    # Admission persists independently of consumption and native Agent sessions.
-    async with running_system(tmp_path, runtimes=definitions) as (manager, context, _):
-        unchanged = await scanner(context, manager)(RuntimeContext())
-        assert unchanged.answer["queued"] == 0
+    async with running_system(tmp_path, runtimes=memory_runtimes()) as (manager, context, _):
+        context.app_config.daily_dir = daily
+        assert (await scanner(context, manager)(RuntimeContext())).answer["queued"] == 0
         note.write_text("New evidence", encoding="utf-8")
         os.utime(note, ns=(observed + 2_000_000_000, observed + 2_000_000_000))
-        changed = await scanner(context, manager)(RuntimeContext())
-        assert changed.answer["queued"] == 1
         for name in NAMES:
+            assert (await scanner(context, manager, name)(RuntimeContext())).answer["queued"] == 1
             assert len(await (await manager.resolve(name)).inbox.pending_ids()) == 1
         note.unlink()
-        removed = await scanner(context, manager)(RuntimeContext())
-        assert removed.answer["queued"] == 0
-        assert json.loads(snapshot.read_text()) == {}
-        assert len(await (await manager.resolve(NAMES[0])).inbox.pending_ids()) == 1
+        for name in NAMES:
+            assert (await scanner(context, manager, name)(RuntimeContext())).answer["queued"] == 0
+            assert json.loads((snapshots / f"{name}.json").read_text()) == {}
 
 
 @pytest.mark.asyncio
-async def test_failed_fanout_does_not_advance_snapshot_and_retry_is_idempotent(tmp_path, monkeypatch):
-    note = tmp_path / "daily/note.md"
-    note.parent.mkdir()
-    note.write_text("Evidence", encoding="utf-8")
-    async with running_system(tmp_path, runtimes=[runtime_config(n, name=n) for n in NAMES]) as (manager, context, _):
+async def test_failed_admission_keeps_checkpoint_and_other_recipients_independent(tmp_path, monkeypatch):
+    for index in range(32):
+        source_note(tmp_path, f"120000_{index}")
+    async with running_system(tmp_path, runtimes=memory_runtimes()) as (manager, context, _):
         append = manager.append_events
+        calls = 0
 
-        async def fail_second(name, events, **kwargs):
-            if name == NAMES[1]:
+        async def fail_after_first_batch(name, events, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
                 raise TimeoutError("Recipient queue is full")
             return await append(name, events, **kwargs)
 
-        monkeypatch.setattr(manager, "append_events", fail_second)
+        monkeypatch.setattr(manager, "append_events", fail_after_first_batch)
         with pytest.raises(TimeoutError):
             await scanner(context, manager)(RuntimeContext())
-        assert not (tmp_path / "metadata/memory_dream.json").exists()
-        assert len(await (await manager.resolve(NAMES[0])).inbox.pending_ids()) == 1
+        snapshot = tmp_path / f"metadata/memory_dream/{NAMES[0]}.json"
+        assert len(json.loads(snapshot.read_text())) == 20
+        assert not await (await manager.resolve(NAMES[1])).inbox.pending_ids()
+        monkeypatch.setattr(manager, "append_events", append)
+        assert (await scanner(context, manager)(RuntimeContext())).answer["queued"] == 12
+        runtime = await manager.resolve(NAMES[0])
+        assert len(await runtime.inbox.pending_ids()) == 32
+        for count in (30, 2):
+            response = await context.jobs["run_proactive_agent"](agent_name=NAMES[0])
+            assert response.success, response.answer
+            assert response.answer["processed"] == count
+            assert len((await runtime.inbox.receipts())[-1].item_ids) == count
+        assert not await runtime.inbox.pending_ids()
+        for name in NAMES[1:]:
+            assert (await scanner(context, manager, name)(RuntimeContext())).answer["queued"] == 32
+
+
+@pytest.mark.asyncio
+async def test_write_interruption_retries_the_same_file_event_without_duplication(tmp_path, monkeypatch):
+    source_note(tmp_path)
+    async with running_system(tmp_path, runtimes=memory_runtimes()) as (manager, context, _):
+        append = manager.append_events
+
+        async def queued_then_interrupted(name, events, **kwargs):
+            await append(name, events, **kwargs)
+            raise TimeoutError("Interrupted after admission")
+
+        monkeypatch.setattr(manager, "append_events", queued_then_interrupted)
+        with pytest.raises(TimeoutError):
+            await scanner(context, manager)(RuntimeContext())
+        assert not (tmp_path / f"metadata/memory_dream/{NAMES[0]}.json").exists()
         monkeypatch.setattr(manager, "append_events", append)
         await scanner(context, manager)(RuntimeContext())
-        for name in NAMES:
-            assert len(await (await manager.resolve(name)).inbox.pending_ids()) == 1
+        assert len(await (await manager.resolve(NAMES[0])).inbox.pending_ids()) == 1
+
+
+@pytest.mark.parametrize(
+    "source,target",
+    [("missing", NAMES[0]), (NAMES[0], NAMES[1]), ("proactive_memory", "proactive_memory")],
+)
+@pytest.mark.asyncio
+async def test_invalid_source_never_falls_back_to_scanning_everything(tmp_path, source, target):
+    source_note(tmp_path)
+    async with running_system(tmp_path, runtimes=memory_runtimes()) as (manager, context, _):
+        with pytest.raises(ValueError):
+            await scanner(context, manager, target, source)(RuntimeContext())
+        assert not (tmp_path / "metadata/memory_dream").exists()
 
 
 @pytest.mark.asyncio

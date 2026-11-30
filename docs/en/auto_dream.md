@@ -15,11 +15,23 @@ strategy used during Integrate, see [Auto Link](./auto_link.md). Proactive disco
 long-term requirements, `dream_procedural` maintains verified methods, and `dream_wiki` maintains knowledge and conclusions.
 Their directories are `digest/personal/`, `digest/procedure/`, and `digest/wiki/`, under the configured `digest_dir`.
 
-By default, `daily_memory_cron` scans all daily Markdown at 23:00 in the application timezone. It compares file paths and
-modification times with `{metadata_dir}/memory_dream.json`. The first scan queues existing material; later scans queue only
-added or modified versions. Each version is durably admitted to all three event inboxes before the snapshot advances.
-The scan or each recipient's inbox retries failures. This uses scheduled scans, without a file watcher or source copies;
-edits made during a scan remain detectable on the next scan.
+Three collectors run 15 minutes apart in the configured timezone, which defaults to `Asia/Shanghai`:
+
+| Collector | Time | Recipient |
+| --- | --- | --- |
+| dream_personal_cron | 23:00 | dream_personal |
+| dream_procedural_cron | 23:15 | dream_procedural |
+| dream_wiki_cron | 23:30 | dream_wiki |
+
+Each Step binds `source_runtime: proactive_memory` and uses that Runtime's record namespace:
+`daily/YYYY-MM-DD/proactive_memory_HHMMSS.md`, including numeric collision suffixes. Other tasks' notes and handwritten
+daily files are excluded. Each recipient keeps its own path/mtime checkpoint in
+`{metadata_dir}/memory_dream/{runtime_name}.json`, so one task cannot consume another task's scan progress.
+The first scan admits existing records; later scans admit only added or modified versions. A recipient's checkpoint
+advances only after durable admission. Each file is one event. Each Agent round claims up to 30 events, combines the
+materials by topic and updates memory; remaining inputs continue in later rounds. Read files individually or in ranges;
+the Inbox's item and byte limits still apply. The collector or recipient retries failures. Scans use no file watcher
+or source copies. Staggered starts do not guarantee serial execution when a round or retry runs long.
 
 Initial TASK.md text lives in `proactive.yaml` as `initial_task`; startup creates only missing task files. All three tasks
 share the `memory-dream` Skill and use Codex / Claude Code Harness file tools. `list_digest_memory` reads the complete bound
@@ -42,6 +54,22 @@ repeating the same submission within a round is idempotent. Summaries create no 
 Queued reminders survive later model failures and are retried after delivery failures or restarts. Submission does not
 mean the user has seen the reminder. These three tasks use `memory-dream`; other tasks retain `proactive-record`.
 The scanner does not rewrite source notes, existing digest files, or Remy/MEMORY.md.
+
+`proactive_memory` first records explicit user requirements, project progress, methods and verification results,
+knowledge conclusions and source links. The dream tasks then organize long-term memory. Updated default TASK text
+applies to new workspaces; existing TASK.md remains user-controlled.
+
+For an existing workspace, preview the migration from the repository root:
+
+```bash
+python -m scripts.migrate_memory_dream .reme
+```
+
+Stop the old ReMe service, run `python -m scripts.migrate_memory_dream .reme --apply`, then start
+`reme start config=proactive` or `config=proactive_cc`. The tool backs up original state, preserves eligible admission
+progress, marks only out-of-scope pending inputs from the old collector as skipped, and sets the three batch sizes to 30.
+It updates the old default `proactive_memory/TASK.md`, preserves custom task text and reports when it needs merging.
+Daily, digest and the legacy snapshot are retained. Applying refuses active Inbox owners; reruns preserve new checkpoints.
 
 The sections below describe the retained `auto_dream` / `dream_cron` workflow in the `default` configuration. Select the
 appropriate configuration and avoid running both writers over the same memory simultaneously.

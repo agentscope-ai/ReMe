@@ -11,9 +11,11 @@ The [full illustrated guide is available in Chinese](../zh/proactive_runtime.md)
 
 ## How a task keeps running
 
-The `proactive` configuration also includes Personal, Procedural, and Wiki memory tasks. Scheduled daily snapshot scans
-feed their separate event inboxes; agents organize digest files according to TASK.md and optionally submit system-assigned
-P2 change summaries. See [the three memory tasks](./auto_dream.md#three-memory-tasks-in-the-proactive-configuration).
+The `proactive` configuration also includes Personal, Procedural, and Wiki memory tasks. At 23:00, 23:15 and 23:30 in the
+application timezone (default `Asia/Shanghai`), separate collectors scan `proactive_memory` daily records against independent
+checkpoints and feed their event inboxes. Each Agent round claims up to 30 files, organizes digest memory according to TASK.md
+and optionally submits system-assigned P2 change summaries.
+See [the three memory tasks](./auto_dream.md#three-memory-tasks-in-the-proactive-configuration).
 
 Start ReMe with `reme start config=proactive`. Collectors send observations to event-triggered Runtimes through `manage_connector(action="send", runtime_names=..., events=...)`. Time-triggered tasks use an explicit `agent_type: time` and `schedule` expression. Use an event-triggered task to check new experiment logs and a separate time-triggered task to summarize progress every day at 18:00.
 

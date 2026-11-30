@@ -1,6 +1,6 @@
 # Auto Dream 三个记忆任务
 
-更新日期：2026-11-30。本文记录讨论后落地到 proactive.yaml 的结构与行为。
+更新日期：2026-12-01。本文记录讨论后落地到 proactive.yaml 的结构与行为。
 运行方式和稳定用法见 [Auto Dream](../zh/auto_dream.md#proactive-配置中的三个记忆任务)。
 
 ## 1. 职责和配置
@@ -16,28 +16,35 @@
 各自初始 TASK.md 写在 proactive.yaml 的 initial_task，启动只创建缺失文件，不覆盖用户修改。
 Personal 不自动改写或同步 Remy/MEMORY.md。
 
+上游 proactive_memory 保留用户明确的偏好、背景和长期要求、项目进展与更正、实际采用的方法及验证结果，以及有依据的知识结论。
+记录必要的时间、适用条件、验证状态和原始来源，供三个任务各自筛选。没有依据的内容不补写。
+
 ## 2. 扫描、snapshot 和事件收件箱
 
 ```text
-每天 23:00（应用时区）扫描 daily 下全部 Markdown
+23:00 Personal / 23:15 Procedural / 23:30 Wiki（应用时区，默认 Asia/Shanghai）
     ↓
-路径 + 修改时间，与 metadata/memory_dream.json 对比
+各自扫描 proactive_memory 的 daily Markdown
     ↓
-新增和修改版本 → 三个独立事件收件箱
+路径 + 修改时间，与 metadata/memory_dream/{runtime_name}.json 对比
     ↓
-全部目标成功入箱，再保存本轮扫描到的版本
+新增和修改版本 → 当前任务的事件收件箱 → 保存当前任务已投递的版本
     ↓
-各自 Agent 按 TASK.md 整理，成功后确认输入，失败保留重试
+每轮最多领取 30 个文件，按主题合并后统一整理；成功后确认输入，失败保留重试
 ```
 
 不用 file watch，不复制来源正文。首次扫描投递已有材料；没有新变化就不投递。
 事件 ID 由路径和扫描到的修改时间生成，同一版本的重试复用相同事件。
-每个文件版本一条事件，投递每批最多 20 条，各 Runtime 按自己的批量配置处理。
+三个独立 cron 入口分别绑定一个接收任务，共用扫描实现；用 source_runtime 配置来源，复用 Runtime 的记录归属规则。
+只接收 daily 日期目录下符合 proactive_memory 记录命名的 Markdown，其他任务和手工文件不进入这条链。
+每个文件版本一条事件，传输每批最多 20 条；每轮模型最多处理 30 条，余下的继续分轮。
+Agent 逐份或分小组阅读，输出截断时补读相关原文，再按主题统一更新记忆。Inbox 的字节上限仍然生效。
 文件在扫描之后被修改，新版本仍会在后续扫描发现。删除来源只清理 snapshot，不删除 digest 记忆。
 
 snapshot 记录“已投递”；收件箱回执记录“已处理”。不另外维护一套 Agent 待处理进度。
 路径和修改时间是变化标识，不是正文备份；Agent 阅读文件当前内容，不重建每个历史版本。
 
+三个 snapshot 独立推进，Personal 已投递不影响另外两个任务。错开 15 分钟只错开入口，不保证前一个任务已经完成。
 定时发生在扫描任务上，三个 Runtime 使用 event 类型消费文件事件。
 这取代最初“三个 time Runtime 各自扫描”的设想，复用现有事件消费、重试和生命周期。
 
@@ -54,7 +61,9 @@ reme/config/proactive.yaml
 工作区沿用既有目录布局：
 
 ```text
-metadata/memory_dream.json
+metadata/memory_dream/dream_personal.json
+metadata/memory_dream/dream_procedural.json
+metadata/memory_dream/dream_wiki.json
 reme_agents/dream_personal/TASK.md
 reme_agents/dream_personal/config.json
 reme_agents/dream_personal/inbox/
@@ -149,7 +158,13 @@ memory-dream 不绑定 proactive-record。普通 proactive-record 任务继续�
 default 配置的 auto_dream / dream_cron 保留；proactive 配置使用新的三个任务，不同时运行两条写入链。
 不删除旧 daily、digest、dream catalog 或用户工作区文件。新 snapshot 与旧 dream catalog 分开。
 
-单元测试覆盖：版本扫描、三路投递、失败不推进 snapshot、重试去重、重启后继续扫描、
+已有工作区先用 `python -m scripts.migrate_memory_dream .reme` 只读预览；停止旧服务后加 `--apply` 应用，再启动新配置。
+迁移会备份旧状态、保留合法来源的已投递进度，跳过旧扫描器投递的非目标来源待处理事件，并把持久化批量配置改为 30。
+上游 TASK.md 仅在仍等于旧默认内容时更新；自定义内容保留并提示手工合并。daily、digest 和旧 snapshot 保留。
+迁移拒绝活动收件箱的并发写入；再次运行不覆盖已有的新 snapshot。
+
+单元测试覆盖：来源过滤、三个独立 checkpoint、投递失败与重试、入箱后 checkpoint 中断、重启后继续扫描、30 + 2 分轮、
+只读迁移、旧状态保留、活动收件箱拒绝迁移、自定义 TASK 保留，
 完整目录与文件头诊断、注入搜索范围、无摘要静默、直接入箱、固定 P2、重复与过期提交、
 模型失败后保留已入箱提醒、重启恢复，以及标准 Markdown 链接与大文档处理。
 单元测试使用临时工作区和模型替身；Codex 真实模型的模拟测试见下方第 8 节，Claude Code 后端尚未实跑。
@@ -160,8 +175,11 @@ default 配置的 auto_dream / dream_cron 保留；proactive 配置使用新的�
 - [扫描投递](../../reme/steps/proactive/connector/daily_memory.py)、[目录工具](../../reme/steps/proactive/tools/list_digest_memory.py)
 - [摘要工具](../../reme/steps/proactive/tools/submit_summary.py)、[Runtime](../../reme/components/proactive/runtime/proactive.py)
 - [功能测试](../../tests/unit/test_memory_dream.py)
+- [升级脚本](../../scripts/migrate_memory_dream.py)、[升级测试](../../tests/unit/test_memory_dream_migration.py)
 
 ## 8. 2026-11-30 真实模型模拟测试
+
+本节及第 9 节是在来源过滤、独立定时入口和 30 条批量调整之前的历史验证，不能代替新链路测试。
 
 在独立临时工作区准备人造测试资料，使用真实 Codex / qwen4-max 执行三个 Runtime。
 9 个原生会话均确认推理等级为 low，9 次执行全部成功。手动触发原扫描 Step，索引在轮次边界刷新。
@@ -202,3 +220,31 @@ default 配置的 auto_dream / dream_cron 保留；proactive 配置使用新的�
 - 重复输入后 0 修改、0 新提醒；再次扫描投递 0 个新版本。daily、TASK.md 和 Remy/MEMORY.md 保持不变。
 
 134 项相关单元测试通过。以上是这批样例的实际结果；这些约束仍由 Agent 按 Prompt 执行，不是系统强制保证。
+
+## 10. 2026-12-01 来源过滤、独立入口与 30 份批量验证
+
+在隔离临时工作区，用真实 Codex / qwen4-max / low 跑通上游到三个 dream。上游先阅读 8 份人造原始资料，
+按新的 TASK.md 生成一份合法 proactive_memory daily，保留偏好更正与遗忘要求、方法验证与条件、知识结论及原始来源。
+再准备 28 份重复历史记录，以及最后一份包含三类独有新事实的记录，共 30 份、113,951 字节。
+另放金融任务和手写 daily 作为排除项。测试手动依次触发三个扫描入口，并行运行三个 dream；实际定时错开由配置测试覆盖。
+
+| 检查 | 实际结果 |
+| --- | --- |
+| 独立来源与入箱 | 各扫描入口只收 30 份 proactive_memory 记录；先扫 Personal 时其他两个仍为 0，随后各自收到同一批版本 |
+| 批量消费 | 三个 dream 各一轮处理 30 条，回执各含 30 个输入 ID，待处理均为 0 |
+| 最后一份新内容 | Personal 新建对外图表浅色背景要求；Procedural 新建 SHA256 备份核验方法；Wiki 新建 UTC 与夏令时知识 |
+| 合并与更正 | 更新 4 份已有条目，新建 3 份条目；重复历史未产生重复条目，旧冲突已更正，未验证设想未写成有效方法 |
+| 格式与链接 | name 与文件名一致；三个新文件均为英文下划线名称；description 解析为字符串，18 个本地 Markdown 链接均可定位 |
+| 提醒 | 每个 dream 提交一次内联 P2，共 3 条交付测试 Remy；没有额外生成摘要 daily |
+| 复扫与保护 | 三个入口复扫均投递 0；来源文件版本、原始资料、TASK.md 与 Remy/MEMORY.md 保持不变 |
+
+四个原生会话均核对实际模型与推理等级为 qwen4-max / low。工具返回出现截断，Agent 后续补读，末份资料中的三类独有事实均未漏收。
+这验证了这批约 111 KiB 资料的处理；30 是文件数上限，不能替代正文阅读或模型上下文预算。
+提醒仍由 Prompt 指导，Procedural 摘要保留了测试数字与失败边界，简短程度没有代码强制保证。
+
+临时检查脚本最初把回执字段 item_ids 写成 items，在四次模型执行成功后报错；修正后直接恢复产物检查与复扫，未重复模型调用。
+全量单元测试 4426 通过、41 跳过；之后补充收件箱字节限制的迁移回归，4 项迁移测试通过。
+本次涉及代码的 pre-commit、中英文文档测试与构建通过。Claude Code 未实跑；默认配置无向量库，语义召回质量未验证。
+
+正式 `.reme` 只做了只读预览，未停止服务或应用迁移。当时 325 份合法来源中，旧 snapshot 的 317 份进度可保留；
+旧来源范围留下的待处理项会在停服迁移时标记跳过。升级命令与备份行为见第 7 节。
