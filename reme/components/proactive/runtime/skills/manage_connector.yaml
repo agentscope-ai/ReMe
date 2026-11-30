@@ -5,6 +5,7 @@ content: |
   # Manage connectors
 
   First create or identify the receiving event-triggered Runtime with manage-proactive-runtime.
+  Use `list` to find and reuse suitable preset sources or existing subscriptions before creating a new feed.
   manage_connector has four actions:
 
   | Action | Inputs |
@@ -16,7 +17,8 @@ content: |
 
   Use the source_id returned by list or create for all updates. Preset identities are preset:<job-name>;
   custom subscriptions use source_<uuid>. Connector Job names are internal bindings, not request parameters.
-  Update only supplied fields. runtime_names replaces the complete target list; [] continues collecting
+  Update only supplied fields. runtime_names replaces the complete target list; read the current list and
+  retain other recipients that still need the source. [] continues collecting
   without delivering new events. enabled=false pauses collection; enabled=true resumes it. Existing files,
   admitted events, committed cursors and pending deliveries remain. Saved batches keep their original targets
   and source name; changes affect subsequent inputs. Source IDs stay stable when names change.
@@ -58,6 +60,9 @@ content: |
 
   ## Observe an experiment log
 
+  Arrange incremental log reading and the collector process's startup and shutdown; verify that it stays
+  running. `send` submits one batch of events and does not start collection.
+
   Custom collectors save files under the configured workspace resource directory, then use HTTP POST
   /manage_connector with action=send, runtime_names and Events. Each Event includes a stable id, an aware
   event_ts, source, description and optional workspace-relative paths. Preserve identical IDs and payloads
@@ -88,6 +93,7 @@ content_zh: |
   # 管理资料接入
 
   先通过 manage-proactive-runtime 创建或找到接收资料的事件型 Runtime。
+  接入前用 `list` 查找并复用合适的预设来源或已有订阅，再决定是否新建。
   manage_connector 只有四个动作：
 
   | 动作 | 输入 |
@@ -98,7 +104,8 @@ content_zh: |
   | send | runtime_names 和非空 events 数组 |
 
   更新统一使用 list/create 返回的 source_id。预设身份为 preset:<job-name>，自定义订阅为 source_<uuid>；
-  Connector Job 名只是内部绑定，不作为请求参数。只修改传入字段。runtime_names 完整替换目标名单；
+  Connector Job 名只是内部绑定，不作为请求参数。只修改传入字段。runtime_names 完整替换目标名单，
+  更新前读取当前名单，保留仍需接收该来源的其他任务；
   [] 表示继续采集、不投递新事件。enabled=false 暂停，enabled=true 恢复。文件、已入队事件、已提交游标和
   待投递批次保留；已保存批次保留原目标和来源名称，修改只影响后续输入。改名不改变来源身份。
   来源开关不修改目标 Runtime 的 enabled。
@@ -134,6 +141,8 @@ content_zh: |
   单行和事件缓冲上限为 1 MiB；不配置平台特有握手和自定义鉴权头。
 
   ## 观察实验日志
+
+  安排日志增量读取和采集进程的启动、停止，并核对持续运行状态；`send` 只投递一批事件，不启动采集。
 
   自建采集脚本先将文件保存到配置的工作区 resource 目录，再通过 HTTP POST /manage_connector 的 action=send
   投递。Event 包括稳定 id、带时区的 event_ts、source、description 和可选的工作区相对 paths。重试保留原 ID
