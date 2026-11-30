@@ -184,7 +184,7 @@ export type OverviewAgent = {
 export type OverviewChange = {
   collection: "sources" | "agents" | "event_inbox" | "remy_inbox" | "reminders" | "workspace" | "errors";
   id: string;
-  value: ConnectorView | OverviewAgent | OverviewInbox | OverviewReminder | OverviewFile | string | null;
+  value: ConnectorView | OverviewAgent | OverviewInbox | OverviewNotificationInbox | OverviewReminder | OverviewFile | string | null;
 };
 
 export type OverviewFile = {
@@ -222,6 +222,15 @@ export type OverviewInboxItem = {
   record_paths: Array<string>;
   delivery: NotificationDelivery | null;
   chat_message_ids: Array<string>;
+};
+
+export type OverviewNotificationInbox = {
+  waiting_count: number;
+  processing_count: number;
+  processed_count: number;
+  queues: Record<string, OverviewQueueCounts>;
+  items: Array<OverviewInboxItem>;
+  priority_counts: Record<string, number>;
 };
 
 export type OverviewQueueCounts = {
@@ -295,7 +304,7 @@ export type ProactiveOverview = {
   sources: Array<ConnectorView>;
   agents: Array<OverviewAgent>;
   event_inbox: OverviewInbox;
-  remy_inbox: OverviewInbox;
+  remy_inbox: OverviewNotificationInbox;
   reminders: Array<OverviewReminder>;
   workspace: Array<OverviewFile>;
   errors: Record<string, string>;

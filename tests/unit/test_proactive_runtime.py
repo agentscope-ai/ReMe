@@ -35,6 +35,8 @@ def test_builtin_configuration_has_domain_and_memory_runtimes_and_private_execut
     assert not {"agent_inbox", "proactive_manager"} & components.keys()
     manager = components["agent_manager"]["default"]
     assert set(manager["runtimes"]) == set(components["agent_runtime"]) - {"Remy"}
+    assert all(components["agent_runtime"][name]["effort"] == "low" for name in manager["runtimes"])
+    assert manager["runtime_defaults"]["effort"] == "low"
     for job in jobs.values():
         for step in job.get("steps", []) + job.get("init_steps", []):
             assert R.get(ComponentEnum.STEP, step["backend"]) is not None

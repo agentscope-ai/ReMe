@@ -8,6 +8,7 @@ import { createServer } from "vite";
 import { flowAnchor, sourceIcon, sourceLabel } from "../src/proactive/flow.ts";
 import {
   connections,
+  illustrativeConnections,
   port,
   sourceState,
   transitionConnections,
@@ -172,6 +173,38 @@ test("port coordinates account for zoom and scrolled canvas origins", () => {
   );
 });
 
+test("illustrative transfers follow one enabled subscription without changing workflow facts", () => {
+  const overview = overviewFixture();
+  const before = structuredClone(overview);
+  const routes = connections(overview);
+  const selected = illustrativeConnections(routes, 0);
+  assert.deepEqual(
+    selected.map((route) => route.kind),
+    ["source", "claim", "output", "delivery", "process", "reminder"],
+  );
+  assert.ok(selected.every((route) => route.enabled));
+  assert.ok(
+    selected
+      .filter((route) => route.agentName)
+      .every((route) => route.agentName === selected[0].agentName),
+  );
+  assert.deepEqual(
+    illustrativeConnections(
+      routes.filter((route) => route.kind !== "source"),
+      0,
+    ),
+    [],
+  );
+  assert.deepEqual(
+    illustrativeConnections(
+      routes.map((route) => ({ ...route, enabled: false })),
+      0,
+    ),
+    [],
+  );
+  assert.deepEqual(overview, before);
+});
+
 test("preset sources retain distinct icons with a default for custom subscriptions", () => {
   const source = {
     source_id: "preset:screen_capture_cron",
@@ -252,6 +285,10 @@ test("three-layer overview and grouped navigation preserve queue and liveness fa
     /flow-drawer|flow-stage-toggle|aria-hidden="true" inert/,
   );
   assert.match(page, /收件箱与提醒/);
+  assert.match(page, /示意动画 · 每 5 秒/);
+  assert.match(page, /data-priority="P0">P0<b>1<\/b>/);
+  assert.match(page, /data-priority="P1">P1<b>0<\/b>/);
+  assert.match(page, /data-priority="P2">P2<b>1<\/b>/);
   assert.match(page, /web_search/);
   assert.equal(
     (page.match(/class="flow-runtime-foot"/g) ?? []).length,

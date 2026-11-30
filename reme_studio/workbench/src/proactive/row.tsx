@@ -27,7 +27,7 @@ export function LayerHeading({
   );
 }
 
-/** Keep each layer on one row, with touch, keyboard and mouse navigation. */
+/** Keep overflowing layers navigable by touch, keyboard and mouse. */
 export default function FlowRow({
   children,
   className,

@@ -130,7 +130,7 @@ test("Remy keeps its navigation and proactive tasks retain a workflow overview a
           delivered_count: 0,
         })),
         event_inbox: inbox,
-        remy_inbox: inbox,
+        remy_inbox: { ...inbox, priority_counts: { P0: 0, P1: 0, P2: 0 } },
         workspace: [],
         reminders: [],
         errors: {},

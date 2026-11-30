@@ -27,6 +27,11 @@ category, while `search_workspace` enables `expand_links` by default and restric
 to the injected digest scope.
 Agents update existing subjects first, resolve conflicts by the original information's time, and use ordinary relative
 Markdown links for evidence and meaningful relationships.
+For new files, use lowercase English words joined with underscores to name one stable topic, such as
+`communication_preferences.md`; `name` matches the filename without `.md`. Use one concise, plain-language sentence for
+`description`, and structure the Markdown body around the valid information, conditions and evidence.
+Quote frontmatter strings and reread them with a YAML parser. Update existing topics in place and repair references
+when a rename is necessary. Keep paths and process details in the final reply; reminders only state the most useful change.
 The shared execution prompt supplies the actual workspace. File paths in events and tool results are workspace-relative;
 convert them to paths relative to the current file's directory when writing Markdown links. For example, link from
 `digest/personal/preferences.md` to `digest/wiki/writing.md` as `[writing methods](../wiki/writing.md)`.

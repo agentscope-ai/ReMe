@@ -9,6 +9,7 @@ content: |
   ## 1. Extract relevant information
 
   Read TASK.md for the collection criteria, target directory, editing scope and reminder requirements. Read the original files referenced by this run's events. Combine evidence about the same subject across files; distinguish explicit facts, attempts, inferences and verified results.
+  Collect only the memory type assigned by TASK.md: Personal covers user preferences, background and long-term arrangements; Procedural covers verified operational methods; Wiki covers explanations of concepts, facts and conclusions. Use other types as context or links without copying them into the current category.
   Keep necessary sources and times. The time a fact was stated or became effective is separate from a file's modification time and this run's processing time.
   If nothing is relevant to the task, finish without editing memory or calling submit_summary. Report read failures as failures, not as an absence of new information.
 
@@ -20,30 +21,36 @@ content: |
 
   ## 3. Decide what to change
 
-  - Update an existing entry for the same subject. Create one only when no suitable entry exists.
+  - Update an existing entry for the same subject in place, keeping its filename stable. Create one only when no suitable entry exists. If a rename is necessary, check and repair affected links.
   - Add new information without repeating existing facts in different words. Merge useful conditions, scope and details into the existing structure.
   - For the same subject and scope, replace an explicitly superseded statement with the newer information. Remove the conflicting old wording and retain other valid content. Judge recency by the original statement or effective time, not by filesystem modification time.
   - Different scopes or additional conditions do not automatically supersede each other. Do not turn uncertain material into a confirmed fact.
-  - Repeated evidence may add a useful source without duplicating the body. Keep each entry focused on one clear subject.
+  - Leave untested attempts or guesses in their source materials instead of recording them as effective methods or failed approaches. If they must be mentioned, say "unverified; effectiveness is unknown." Record a failure conclusion only with actual failed verification and its conditions.
+  - Repeated evidence may add a useful source without duplicating the body.
   - Respect the latest user instructions and requests to forget information. If there is nothing to add or correct, leave files unchanged.
 
   ## 4. Write memory and links
 
-  Use the Harness's file tools. A new Markdown file starts with YAML name and description, followed by a concise, useful body. Keep the description accurate after updates and preserve other valid metadata.
-  Explain the reusable information in plain language; leave the original details in their source files. Edit only the directory allowed by TASK.md.
+  Use the Harness's file tools and edit only the directory allowed by TASK.md. Start the Markdown file with YAML name and description, preserving other valid metadata.
+
+  - name: Match the filename without .md or directory components. For new files, use lowercase English words joined with underscores to express one clear, stable topic, for example communication_preferences.md with name communication_preferences.
+  - description: Summarize the body in one concise, plain-language sentence. Keep it accurate when the body changes.
+  - Body: Use Markdown headings, sections and lists as the content needs. Explain the current valid information, applicable conditions and necessary evidence in plain, concise but complete language. Leave original details in source files and avoid repeatedly restating superseded wording.
+
+  When creating or editing name and description, use quoted YAML strings and escape quotes and backslashes as needed.
   Use standard Markdown links [label](relative/path.md). Input and tool-result paths are workspace-relative: locate the target from the workspace in the execution prompt, then convert its path to be relative to the file containing the link. For example, link from digest/personal/preferences.md to digest/wiki/writing.md as [writing](../wiki/writing.md). Keep links portable without local absolute paths.
   Cite original evidence in a Sources section and explain what each source supports. Connect related topics, prerequisites, subsequent steps or applications in sentences that explain the relationship.
   Read other digest categories when useful, but verify that a target exists and is relevant before linking. Do not invent relationships or require every entry to have upstream, downstream or reciprocal links.
 
   ## 5. Reread and verify
 
-  Reread every changed file. Check facts, duplicates, scope, conflicting old wording, YAML name and description, source evidence and relative links. Ensure valid existing information was preserved.
+  Reread every changed file. Check facts, duplicates, scope, conflicting old wording, source evidence and relative links. Ensure valid existing information was preserved. Use a YAML parser to read the frontmatter and verify that name matches the filename stem and description is complete and accurately summarizes the body.
   If someone edited a file during processing, reread and merge instead of overwriting their work. Do not report success while reads or writes remain unresolved.
 
   ## 6. Summarize
 
-  Briefly say what was created, supplemented, corrected or linked, with paths to the changed files. If nothing changed, say so.
-  Follow TASK.md when deciding whether to remind the user. Finish the memory edits and verification first. If a change warrants a reminder, call submit_summary once with one plain sentence describing the most useful change. Do not call it when nothing changed.
+  In the final reply, briefly say what was created, supplemented, corrected or linked, with paths to the changed files. If nothing changed, say so.
+  Follow TASK.md when deciding whether to remind the user. Finish the memory edits and verification first. If a change warrants a reminder, call submit_summary once. Its content is a short, plain sentence about the change, for example "Updated the testing method with its required environment and failure boundaries." Keep paths, commands, test figures and process details only in the final reply. Do not call the tool when nothing changed.
   Calling the tool writes the summary directly to the outbox with a system-assigned P2 priority; no submitted summary means no reminder. You do not write a separate summary file, select a priority, or maintain delivery or read state. Submission does not mean the user has seen it.
 content_zh: |
   # 整理长期记忆
@@ -53,6 +60,7 @@ content_zh: |
   ## 1. 提炼关键信息
 
   阅读 TASK.md，确认收录要求、目标目录、修改范围和提醒要求。阅读本轮事件引用的原文，同一件事分散在几份材料中时合起来看，分清明确事实、尝试、推测和已经验证的结果。
+  只收录 TASK.md 指定的记忆类型：Personal 收录用户偏好、背景和长期安排，Procedural 收录已验证的操作方法，Wiki 收录概念、事实和结论的知识说明。其他类型仅作理解上下文或链接关联，不复制进当前类别。
   保留必要的来源和时间，区分信息提出或生效的时间、文件修改时间和本轮处理时间。
   没有与任务相关的信息时，不修改记忆、不调用 submit_summary，正常结束。读取失败要说明失败，不能说成没有新信息。
 
@@ -64,28 +72,34 @@ content_zh: |
 
   ## 3. 决定如何整理
 
-  - 同一个主题优先更新已有条目，没有合适位置再新建。
+  - 同一个主题优先原地更新已有条目，保持文件名稳定；没有合适位置再新建。确需更名时，检查并修复受影响的链接。
   - 只加入新信息，已有事实不要换个说法重复写；把有用的条件、范围和细节融入原来的结构。
   - 同一对象、同一适用范围内，新信息明确替代旧信息时，删除冲突的旧表述，写入新表述，保留其余有效内容。新旧按原始信息提出或生效的时间判断，不按文件修改时间判断。
   - 范围不同或只是补充条件的，不直接视为替代。不能确认的内容不写成确定事实。
-  - 重复证据可以补充有价值的新来源，正文不必重复。保持一个条目一个清楚的主题。
+  - 未验证的尝试或猜测留在来源材料，不作为有效方法或失败结论收录。确需提及时写“尚未验证，不能确认是否有效”；只有实际验证失败时，才能记录失败结论并写明条件。
+  - 重复证据可以补充有价值的新来源，正文不必重复。
   - 遵循用户最新要求和遗忘要求。没有值得补充或修正的内容时，保持文件不变。
 
   ## 4. 写入记忆和链接
 
-  使用 Harness 内置文件工具。新 Markdown 开头写 YAML name 和 description，后面写简洁、有用的正文。更新后让 description 仍准确概括正文，保留其他有效字段。
-  用大白话写清可复用的信息，原始细节留在来源文件中。只修改 TASK.md 允许的目录。
+  使用 Harness 内置文件工具，只修改 TASK.md 允许的目录。Markdown 开头写 YAML name 和 description，保留其他有效字段。
+
+  - name：与去掉 .md 的文件名一致，不含目录。新建文件用小写英文，多个单词以下划线连接，表达一个清楚、稳定的主题，例如文件 communication_preferences.md，name 为 communication_preferences。
+  - description：用一句大白话简洁概括正文，正文变化后同步更新，保持准确。
+  - 正文：使用 Markdown 标题、分节和列表，按内容组织层次。用大白话简洁完整地写清当前有效信息、适用条件和必要依据。原始细节留在来源文件中，避免反复复述已被替代的旧说法。
+
+  新建或修改 name 和 description 时，使用带引号的 YAML 字符串，必要时转义引号和反斜杠。
   使用标准 Markdown 链接 [说明文字](相对路径.md)。输入和工具结果中的文件路径相对于工作区：先按执行提示中的工作区定位目标，再换算为相对于当前文件所在目录的链接。例如，从 digest/personal/preferences.md 关联 digest/wiki/writing.md，写成 [写作方法](../wiki/writing.md)。链接中不写本机绝对路径，便于整个工作区迁移。
   用 Sources 章节引用原始证据，说明每份来源支持什么；在有意义的句子中关联相关主题、前提、后续步骤或应用场景。
   可以读取其他 digest 类别寻找关联，但先确认目标存在且相关。不为凑链接制造关系，不要求每条记忆都有上下游或双向链接。
 
   ## 5. 回读校验
 
-  重新读取每个修改过的文件，检查事实、重复内容、适用范围、冲突旧表述、YAML name 和 description、来源证据与相对链接，确认有效旧信息没有被误删。
+  重新读取每个修改过的文件，检查事实、重复内容、适用范围、冲突旧表述、来源证据与相对链接，确认有效旧信息没有被误删。用 YAML 解析器读取文件头，核对 name 与文件名去掉扩展名后一致，description 完整且准确概括正文。
   文件在处理中被别人修改时，先重读再合并，不能直接覆盖。读取或写入问题尚未解决时，不报告整理成功。
 
   ## 6. 总结结果
 
-  简要说明新增、补充、纠正或关联了什么，附修改文件的路径；没有修改时如实说明。
-  按 TASK.md 判断是否提醒，先完成记忆修改和回读校验。有值得告知的修改时，调用一次 submit_summary，用一句大白话说清最有用的变化；没有内容修改时不调用。
+  在最终回复中，简要说明新增、补充、纠正或关联了什么，附修改文件的路径；没有修改时如实说明。
+  按 TASK.md 判断是否提醒，先完成记忆修改和回读校验。有值得告知的修改时，调用一次 submit_summary，content 只用简短的一句大白话概括实际变化，例如“已更新测试方法，明确了运行环境和失败边界。”文件路径、命令、测试数字和过程细节只放最终回复。没有内容修改时不调用。
   调用工具即将摘要写入发件箱，系统固定赋予 P2；不提交摘要就不提醒。不需要另写摘要文件、自己选择等级或维护投递、已读状态。提交不代表用户已经看到。

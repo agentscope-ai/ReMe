@@ -103,7 +103,12 @@ export const messages = {
   flowDailyMemorySource: ["日常记忆", "Daily memory"],
   flowScrollBack: ["向左滚动{name}", "Scroll {name} left"],
   flowScrollForward: ["向右滚动{name}", "Scroll {name} right"],
-  flowScrollHint: ["横向滑动查看更多", "Scroll horizontally to see more"],
+  flowScrollHint: ["滚动查看更多", "Scroll to see more"],
+  flowDemoLegend: ["示意动画 · 每 5 秒", "Illustrative flow · every 5s"],
+  flowPriorityCounts: [
+    "按优先级统计的待处理提醒",
+    "Waiting reminders by priority",
+  ],
   flowOverviewHint: [
     "从数据到行动，让每一次主动发生都有迹可循。",
     "Follow the flow from incoming data to thoughtful action.",

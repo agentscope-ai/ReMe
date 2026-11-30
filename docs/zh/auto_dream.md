@@ -22,6 +22,9 @@
 它们共用 `memory-dream` Skill，文件搜索、读取和编辑使用 Codex / Claude Code Harness 内置能力。
 `list_digest_memory` 按注入类别读取完整目录；`search_workspace` 默认开启 `expand_links`，搜索结果与展开的上下游条目均限定在注入目录范围内。
 同主题优先更新，冲突按原始信息的时间修正旧表述，使用标准相对 Markdown 链接保留来源和有意义的关联。
+新建文件用小写英文、下划线连接单词，表达一个稳定主题，例如 `communication_preferences.md`；`name` 与不含 `.md` 的文件名一致。
+`description` 用一句大白话概括正文；正文使用 Markdown 按内容组织层次，简洁完整地保留有效信息、条件和依据。
+文件头字符串加引号并用 YAML 解析器回读核对。已有主题原地更新，确需更名时修复引用；最终回复保留路径和过程，提醒只概括最有用的变化。
 公共执行提示提供实际工作区；事件和工具返回的文件路径相对于工作区，写入 Markdown 链接时换算为相对于当前文件所在目录的路径。
 例如，从 `digest/personal/偏好.md` 关联 `digest/wiki/写作.md`，写成 `[写作方法](../wiki/写作.md)`。
 

@@ -20,7 +20,12 @@ from reme.core.context import ApplicationContext, RuntimeContext
 from reme.schema import Event
 from reme.schema.application_config import JobConfig
 from reme.schema.agent_outbox import ChatDelivery
-from reme.schema.proactive_overview import OverviewSnapshot, OverviewUpdate, WatchProactiveOverviewRequest
+from reme.schema.proactive_overview import (
+    OverviewChange,
+    OverviewSnapshot,
+    OverviewUpdate,
+    WatchProactiveOverviewRequest,
+)
 from reme.schema.proactive_trace import SourceRef
 from reme.steps.proactive.overview import ProactiveOverviewViews, WatchProactiveOverviewStep
 from reme.steps.proactive.connector.base import BaseConnectorStep, update_connector_control
@@ -38,6 +43,35 @@ def overview_views(manager, context):
     )
     step.context = RuntimeContext()
     return ProactiveOverviewViews(step)
+
+
+@pytest.mark.asyncio
+async def test_notification_priorities_cover_all_waiting_items_and_exclude_processing(tmp_path):
+    async with running_system(tmp_path) as (manager, context, wrapper):
+        references = [
+            await emit_notification(manager, context, suffix=index, priority=priority)
+            for index, priority in enumerate(("P0", "P0", "P1", "P1", "P2", "P2"))
+        ]
+        await emit_notification(manager, context, name="other", suffix=10, priority="P0")
+        chat = manager.notification_target
+        batch = await chat.inbox.claim(item_ids=[references[2].id])
+        try:
+            views = overview_views(manager, context)
+            inbox = (await views.read())["remy_inbox"]
+            assert len(inbox["items"]) == 3
+            assert inbox["waiting_count"] == 6 and inbox["processing_count"] == 1
+            assert inbox["priority_counts"] == {"P0": 3, "P1": 1, "P2": 2}
+            change = OverviewChange(collection="remy_inbox", id="remy_inbox", value=inbox)
+            assert change.model_dump(mode="json")["value"]["priority_counts"] == inbox["priority_counts"]
+            filtered = (await views.read(["monitor"]))["remy_inbox"]
+            assert filtered["priority_counts"] == {"P0": 2, "P1": 1, "P2": 2}
+            path = chat.files.path(references[-1].record_path)
+            path.write_text(path.read_text().replace("reminder_priority: P2", "reminder_priority: P0"))
+            assert (await views.read(["monitor"]))["remy_inbox"]["priority_counts"] == {"P0": 3, "P1": 1, "P2": 1}
+            assert len(await chat.inbox.pending_ids()) == 7
+            assert not wrapper.turns
+        finally:
+            await chat.inbox.nack(batch["token"])
 
 
 @pytest.mark.asyncio

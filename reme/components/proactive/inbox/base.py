@@ -506,7 +506,7 @@ class BaseInbox(BaseComponent):
                 row["source_ref"] = self._source_for(row["item"])
         return rows
 
-    async def overview(self, limit=3, *, source_agents=None):
+    async def overview(self, limit=3, *, source_agents=None, include_waiting=False):
         """Read recent admissions, provenance and disjoint counts under one queue lock."""
         async with self.changed:
             self._check_open()
@@ -543,6 +543,11 @@ class BaseInbox(BaseComponent):
                     "processing_count": sum(row["state"] == "processing" for row in rows),
                     "processed_count": sum(row["state"] == "processed" for row in rows),
                     "receipt": self._history[-1][1] if self._history else None,
+                    **(
+                        {"waiting_items": [row["item"] for row in rows if row["state"] == "pending"]}
+                        if include_waiting
+                        else {}
+                    ),
                 },
             )
 

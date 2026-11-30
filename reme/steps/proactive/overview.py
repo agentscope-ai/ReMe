@@ -24,6 +24,7 @@ from ...schema.proactive_overview import (
     OverviewAgent,
     OverviewRun,
     OverviewInbox,
+    OverviewNotificationInbox,
     OverviewInboxItem,
     OverviewQueueCounts,
     OverviewReminder,
@@ -123,7 +124,7 @@ class ProactiveOverviewViews:
         configured_sources = set(sources)
         if names is not None:
             sources = {key: value for key, value in sources.items() if set(value.runtime_names).intersection(names)}
-        event_inbox, remy_inbox = OverviewInbox(), OverviewInbox()
+        event_inbox, remy_inbox = OverviewInbox(), OverviewNotificationInbox()
 
         def add_file(path, role, agent_name=None, run_id=None):
             if path is None:
@@ -265,8 +266,15 @@ class ProactiveOverviewViews:
         agents.append(OverviewAgent(**(await self.views.view(CHAT_AGENT_NAME)).model_dump(mode="json")))
         chat_deliveries = await self.chat.outbox.entries()
         errors.update({f"chat_delivery:{key}": value[:2000] for key, value in self.chat.outbox.issues.items()})
-        snapshot = await self.chat.inbox.overview(limit=_RECENT_ITEMS, source_agents=names)
+        snapshot = await self.chat.inbox.overview(limit=_RECENT_ITEMS, source_agents=names, include_waiting=True)
         self._counts(remy_inbox, CHAT_AGENT_NAME, snapshot)
+        for item in snapshot["waiting_items"]:
+            try:
+                reminder, _ = await asyncio.to_thread(self.chat.inbox.material, item)
+                if reminder is not None:
+                    remy_inbox.priority_counts[reminder.priority] += 1
+            except (OSError, ValueError) as exc:
+                errors[f"notification:{item['id']}"] = str(exc)[:2000]
         for row in snapshot["items"]:
             reference = NotificationRef.model_validate(row["item"])
             references[reference.id] = reference

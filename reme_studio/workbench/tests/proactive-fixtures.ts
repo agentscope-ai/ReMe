@@ -105,6 +105,7 @@ export function overviewFixture(): ProactiveOverview {
       items: [],
     },
     remy_inbox: {
+      priority_counts: { P0: 1, P1: 0, P2: 1 },
       waiting_count: 2,
       processing_count: 0,
       processed_count: 5,

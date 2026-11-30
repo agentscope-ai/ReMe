@@ -119,6 +119,27 @@ export function transitionConnections(
   });
 }
 
+/** Illustrate one configured, enabled path without inventing a business event. */
+export function illustrativeConnections(
+  routes: Connection[],
+  index: number,
+): Connection[] {
+  const sources = routes.filter(
+    (route) => route.kind === "source" && route.enabled,
+  );
+  if (!sources.length) return [];
+  const source = sources[index % sources.length];
+  if (!source) return [];
+  return routes.filter(
+    (route) =>
+      route.enabled &&
+      (route.id === source.id ||
+        (["claim", "output", "delivery"].includes(route.kind) &&
+          route.agentName === source.agentName) ||
+        ["process", "reminder"].includes(route.kind)),
+  );
+}
+
 export function sourceState(source: ProactiveOverview["sources"][number]) {
   if (source.enabled === false) return "paused";
   if (source.available === false) return "unavailable";

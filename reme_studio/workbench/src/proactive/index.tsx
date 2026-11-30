@@ -18,6 +18,7 @@ import { plainText } from "../resources.ts";
 import { sourceIcon, sourceLabel } from "./flow.ts";
 import {
   connections,
+  illustrativeConnections,
   port,
   sourceState,
   transitionConnections,
@@ -126,6 +127,9 @@ function useFlowPlayback(
     Boolean(packet?.live) &&
     visible &&
     !reduced;
+  const routeKey = JSON.stringify(
+    routes.map((route) => [route.id, route.enabled]),
+  );
   useEffect(() => {
     const media = matchMedia("(prefers-reduced-motion: reduce)");
     const motion = () => setReduced(media.matches);
@@ -176,6 +180,26 @@ function useFlowPlayback(
         ),
       );
   }, [packet?.sequence, enabled, scope]);
+  useEffect(() => {
+    if (!enabled) return;
+    let sequence = 0;
+    const timer = setInterval(() => {
+      const now = Date.now();
+      const next = illustrativeConnections(routes, sequence++).map(
+        (route, index) => ({
+          id: `demo:${now}:${route.id}`,
+          route: route.id,
+          demo: true,
+          delay: index * 400,
+          expires: now + 2000 + index * 400,
+        }),
+      );
+      setPulses((value) =>
+        [...value.filter((pulse) => pulse.expires > now), ...next].slice(-24),
+      );
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [enabled, scope, routeKey]);
   useEffect(() => {
     if (!pulses.length) return;
     const timer = setTimeout(
@@ -248,6 +272,7 @@ export default function ProactiveOverview({
     value: ReactNode,
     location: TaskLocation,
     ports: ReactNode,
+    detail?: ReactNode,
   ) => (
     <button
       type="button"
@@ -259,6 +284,7 @@ export default function ProactiveOverview({
       {icon}
       <span>{label}</span>
       <strong>{value}</strong>
+      {detail}
     </button>
   );
   return (
@@ -276,6 +302,12 @@ export default function ProactiveOverview({
                 <i aria-hidden />
                 {status}
               </span>
+              {enabled && (
+                <span className="flow-demo-badge">
+                  <i aria-hidden />
+                  {t("flowDemoLegend")}
+                </span>
+              )}
             </h1>
             <p>{t("flowOverviewHint")}</p>
           </div>
@@ -553,6 +585,20 @@ export default function ProactiveOverview({
                       <FlowPort kind="remy-inbox" side="top" />
                       <FlowPort kind="remy-inbox-out" side="right" />
                     </>,
+                    <span
+                      className="flow-priority-counts"
+                      title={t("flowPriorityCounts")}
+                    >
+                      {(["P0", "P1", "P2"] as const).map((priority) => (
+                        <span key={priority} data-priority={priority}>
+                          {priority}
+                          <b>
+                            {overview.remy_inbox.priority_counts?.[priority] ??
+                              "—"}
+                          </b>
+                        </span>
+                      ))}
+                    </span>,
                   )}
                   <div className="flow-remy-agent">
                     <FlowPort kind="remy-agent-in" side="left" />

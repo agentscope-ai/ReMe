@@ -7,6 +7,7 @@ export type Pulse = {
   route: string;
   expires: number;
   delay: number;
+  demo?: boolean;
 };
 type Point = { x: number; y: number };
 
@@ -23,6 +24,7 @@ export default function FlowConnections({
   const root = useRef<SVGSVGElement>(null);
   const markerId = useId().replace(/:/g, "");
   const [points, setPoints] = useState<Record<string, Point>>({});
+  const [horizontal, setHorizontal] = useState(false);
   const key = JSON.stringify(routes.map(({ id }) => id));
   useEffect(() => {
     const canvas = root.current!.parentElement!;
@@ -34,6 +36,16 @@ export default function FlowConnections({
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         const origin = canvas.getBoundingClientRect();
+        const sources = canvas.querySelector('[data-layer="sources"]');
+        const runtimes = canvas.querySelector('[data-layer="runtimes"]');
+        setHorizontal(
+          Boolean(
+            sources &&
+            runtimes &&
+            sources.getBoundingClientRect().right <
+              runtimes.getBoundingClientRect().left,
+          ),
+        );
         const next = Object.fromEntries(
           markers.flatMap((marker) => {
             const bounds = marker.getBoundingClientRect();
@@ -59,7 +71,7 @@ export default function FlowConnections({
     };
     const observer = new ResizeObserver(measure);
     observer.observe(canvas);
-    markers.forEach((marker) => observer.observe(marker));
+    markers.forEach((marker) => observer.observe(marker.parentElement!));
     const entered = (event: AnimationEvent) => {
       if (event.animationName === "flow-node-enter") measure();
     };
@@ -79,6 +91,10 @@ export default function FlowConnections({
     if (!from || !to) return null;
     if (["claim", "output", "process", "reminder"].includes(route.kind)) {
       return `M ${from.x} ${from.y} L ${to.x} ${to.y}`;
+    }
+    if (horizontal) {
+      const mid = (from.x + to.x) / 2;
+      return `M ${from.x} ${from.y} C ${mid} ${from.y}, ${mid} ${to.y}, ${to.x} ${to.y}`;
     }
     const mid = (from.y + to.y) / 2;
     return `M ${from.x} ${from.y} C ${from.x} ${mid}, ${to.x} ${mid}, ${to.x} ${to.y}`;
@@ -125,6 +141,7 @@ export default function FlowConnections({
                 <path
                   key={pulse.id}
                   className="flow-wire-pulse"
+                  data-demo={pulse.demo || undefined}
                   d={d}
                   pathLength="1"
                   style={{ animationDelay: `${pulse.delay}ms` }}
