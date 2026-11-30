@@ -307,23 +307,12 @@ html[data-view] .workspace-titlebar {
   border-inline-start: 1px solid var(--line);
   padding-inline-start: 6px;
 }
-.workspace-content,
-.settings-page {
-  grid-area: 1 / 2 / -1 / -1;
-}
 .workspace-content {
+  grid-area: 1 / 2 / -1 / -1;
   display: flex;
   min-width: 0;
   flex: 1;
   min-height: 0;
-}
-.settings-page {
-  display: flex;
-  min-width: 0;
-}
-.workspace-content[hidden],
-.settings-page[hidden] {
-  display: none;
 }
 .workspace-page {
   flex: 1;

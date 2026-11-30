@@ -109,6 +109,15 @@ export default function TaskSidebar({
           <Workflow size={16} aria-hidden />
           {t("proactiveOverview")}
         </button>
+        <button
+          type="button"
+          className="agent-row"
+          aria-current={location.section === "list" ? "page" : undefined}
+          onClick={() => onSelect({ section: "list" })}
+        >
+          <Bot size={16} aria-hidden />
+          {t("flowAllAgents")}
+        </button>
       </div>
       <div className="agent-navigation">
         <div className="task-category-heading">

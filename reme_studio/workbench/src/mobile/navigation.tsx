@@ -1,49 +1,148 @@
-import { useEffect } from "react";
-import { BookOpen, Leaf, Settings, Sparkles } from "lucide-react";
+import { useContext, useEffect, useState, type RefObject } from "react";
+import { Bell, BookOpen, Inbox, Leaf, Settings, Sparkles } from "lucide-react";
+import { errorText, translator } from "../../../client/src/i18n.ts";
 import type { StudioPage, StudioState } from "../../../client/src/protocol.ts";
-import { translator } from "../../../client/src/i18n.ts";
-import { useNavigation } from "../navigation.tsx";
+import type { NavigationGuard } from "../../../client/src/backend.ts";
+import { useHost } from "../host.ts";
+import { useNavigation, useNavigationState } from "../navigation.tsx";
+import { WorkspaceLayout } from "../workspace-titlebar.tsx";
+import MobileDrawer from "./drawer.tsx";
+import { useMobilePageMotion } from "./motion.ts";
 
-export function MobileTabBar({
+export function MobileNavigation({
   state,
-  onSelect,
+  pages,
+  navigate,
 }: {
   state: StudioState;
-  onSelect: (page: StudioPage) => void;
+  pages: RefObject<HTMLElement | null>;
+  navigate: NavigationGuard;
 }) {
+  const { action } = useHost();
+  const menu = useContext(WorkspaceLayout)!.mobileNavigation!;
+  const navigation = useNavigation();
+  const [, setSection] = useNavigationState("remy", "section", "chat");
+  const [error, setError] = useState<unknown>(null);
   const t = translator(state.settings.language);
-  const tabs = [
-    ["tasks", t("proactiveAi"), Sparkles],
-    ["notebook", t("notebook"), Leaf],
-    ["remy", "Remy", null],
-    ["knowledge", t("memory"), BookOpen],
-    ["settings", t("settings"), Settings],
-  ] as const;
+  useEffect(() => {
+    const animations = new Set<Animation>();
+    const feedback = (event: MouseEvent) => {
+      if (
+        !(event.target instanceof Element) ||
+        matchMedia("(prefers-reduced-motion: reduce)").matches
+      )
+        return;
+      const control = event.target.closest<HTMLElement>(
+        'button, input, textarea, select, summary, [role="switch"]',
+      );
+      if (!control || control.matches(':disabled, [aria-disabled="true"]'))
+        return;
+      const animation = control.animate(
+        [{ scale: "1" }, { scale: ".97", offset: 0.35 }, { scale: "1" }],
+        { duration: 150, easing: "ease-out" },
+      );
+      animations.add(animation);
+      void animation.finished.then(
+        () => animations.delete(animation),
+        () => animations.delete(animation),
+      );
+    };
+    document.addEventListener("click", feedback, true);
+    return () => {
+      document.removeEventListener("click", feedback, true);
+      animations.forEach((animation) => animation.cancel());
+    };
+  }, []);
+  useMobilePageMotion(
+    pages,
+    state.activePage,
+    true,
+    navigation?.direction ?? 1,
+  );
+  const select = (page: StudioPage, section?: string) => {
+    if (navigation?.blocked) return;
+    navigate(() => {
+      setError(null);
+      setSection(section ?? "chat");
+      const move = async () => {
+        if (state.activePage !== page)
+          await action({ type: "page.select", page });
+        menu.setOpen(false);
+      };
+      void move().catch(setError);
+    });
+  };
   return (
-    <nav className="mobile-tabbar" aria-label={t("navigation")}>
-      {tabs.map(([page, label, Icon]) => (
+    <MobileDrawer
+      id="mobile-navigation"
+      title="ReMe"
+      language={state.settings.language}
+      open={menu.open}
+      onClose={() => menu.setOpen(false)}
+    >
+      <nav className="mobile-global-navigation" aria-label={t("navigation")}>
+        <div className="mobile-global-shortcuts">
+          {(
+            [
+              ["tasks", "proactiveAi", Sparkles],
+              ["notebook", "notebook", Leaf],
+              ["knowledge", "memory", BookOpen],
+            ] as const
+          ).map(([page, label, Icon]) => (
+            <button
+              key={page}
+              type="button"
+              data-page={page}
+              disabled={navigation?.blocked}
+              onClick={() => select(page)}
+            >
+              <Icon size={23} aria-hidden />
+              <span>{t(label)}</span>
+            </button>
+          ))}
+        </div>
         <button
           type="button"
-          key={page}
-          data-page={page}
-          aria-label={label}
-          aria-current={state.activePage === page ? "page" : undefined}
-          onClick={() => onSelect(page)}
+          className="mobile-global-row"
+          disabled={navigation?.blocked}
+          onClick={() => select("remy", "reminders")}
         >
-          <span className="mobile-tab-icon" aria-hidden>
-            {Icon ? <Icon size={22} /> : <span className="mobile-remy-mark" />}
-            {page === "remy" && state.unread > 0 && (
-              <i className="mobile-unread" />
-            )}
-          </span>
-          <span>{label}</span>
+          <Bell size={21} aria-hidden />
+          {t("reminders")}
+          {state.unread > 0 && (
+            <span className="mobile-global-count">{state.unread}</span>
+          )}
         </button>
-      ))}
-    </nav>
+        <button
+          type="button"
+          className="mobile-global-row"
+          disabled={navigation?.blocked}
+          onClick={() => select("remy", "inbox")}
+        >
+          <Inbox size={21} aria-hidden />
+          {t("inbox")}
+        </button>
+        <button
+          type="button"
+          className="mobile-global-row mobile-global-settings"
+          data-page="settings"
+          disabled={navigation?.blocked}
+          onClick={() => select("settings")}
+        >
+          <Settings size={21} aria-hidden />
+          {t("settings")}
+        </button>
+      </nav>
+      {error != null && (
+        <p className="action-error" role="alert">
+          {errorText(error, state.settings.language)}
+        </p>
+      )}
+    </MobileDrawer>
   );
 }
 
-/** More specific handlers (dialogs, timelines, recording) consume Back first. */
+/** Dialogs, editors and recording consume Back before workspace history. */
 export function MobileBackNavigation() {
   const navigation = useNavigation();
   useEffect(() => {
@@ -51,6 +150,14 @@ export function MobileBackNavigation() {
       if (event.defaultPrevented) return;
       if (navigation?.blocked) {
         event.preventDefault();
+        return;
+      }
+      const parent = document.querySelector<HTMLButtonElement>(
+        '.workspace-page[data-state="active"] [data-mobile-back]',
+      );
+      if (parent) {
+        event.preventDefault();
+        if (!parent.disabled) parent.click();
         return;
       }
       if (!navigation?.canBack) return;

@@ -33,6 +33,7 @@ export const WorkspaceLayout = createContext<{
   platform?: string;
   setSidebarCollapsed: (collapsed: boolean) => void;
   mobile?: boolean;
+  mobileNavigation?: { open: boolean; setOpen: (open: boolean) => void };
 } | null>(null);
 
 export const githubUrl = "https://github.com/agentscope-ai/ReMe";
@@ -53,6 +54,9 @@ export type TitlebarProps = NonNullable<
   collapsed?: boolean;
   children?: ReactNode;
   status?: ReactNode;
+  onBack?: () => void;
+  home?: boolean;
+  mobileTitle?: string;
 };
 
 export default function WorkspaceTitlebar(props: TitlebarProps) {

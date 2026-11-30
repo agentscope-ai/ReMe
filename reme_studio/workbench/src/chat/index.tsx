@@ -368,7 +368,7 @@ export default function Chat({
   };
 
   const home = isRemy && messages.length === 0;
-  const quickPrompts = home && (
+  const quickPrompts = home && !mobile && (
     <div className="conversation-prompts">
       {(
         [
@@ -928,11 +928,6 @@ export default function Chat({
             </button>
           )}
         </form>
-        {mobile && state.speech.asr && (
-          <p className="mobile-composer-hint">
-            {t(busy ? "draftWhileBusy" : "mobileComposerHint")}
-          </p>
-        )}
         <div className="composer-meta">
           <span className="composer-location">
             <span

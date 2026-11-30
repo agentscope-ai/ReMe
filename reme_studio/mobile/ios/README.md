@@ -9,11 +9,11 @@ ReMe Studio for iOS 默认连接 `http://127.0.0.1:2333`。在「设置 → 连�
 | 位置 | 复用范围 |
 | --- | --- |
 | `client/` | Web 和移动端共用 `BrowserHost`、服务连接、HTTP/SSE、会话恢复、已读状态、文件操作和语音请求。 [共享客户端](../../client/src/reme-client.ts) · [BrowserHost](../../client/src/browser-host.ts) |
-| `workbench/` | 共用页面、五个底部入口、次级导航面板、Remy 首页、`/clear` 确认和长按录音交互。 [Workbench](../../workbench/src/workspace.tsx) · [移动样式](../../workbench/src/mobile.css) |
+| `workbench/` | 共用页面、全局侧栏、独立子页面和页内分类、Remy 首页、`/clear` 确认和长按录音交互。 [Workbench](../../workbench/src/workspace.tsx) · [移动样式](../../workbench/src/mobile.css) |
 | `mobile/` | 两端共用 HTML/React 入口、Vite 配置和原生桥接口。 [移动入口](../src/main.tsx) · [原生桥](../src/native-bridge.ts) · [Vite 配置](../vite.config.mts) |
 | `android/` 与 `ios/` | 各自打包 WebView 资源，处理系统权限、安全区、键盘和生命周期。 [Android 开发文档](../android/README.md) |
 
-底部入口依次为「主动智能、随记、Remy、记忆、设置」，Remy 居中。版本与更新放在设置中。轻点输入框输入文字，长按空白输入框录音，输入框显示「松手发送、上滑取消」。松手后识别并发送，上滑后松手取消；达到 24 秒时停止采集，仍由松手决定发送或取消。已有草稿保留原生文本选择。点按话筒录音仍遵循自动发送设置。键盘出现时隐藏底部导航。
+Remy 是首页，左上角打开全局侧栏，集中提供主动智能、随记、记忆、提醒、收件箱和设置。子页面逐级返回，分类在页面内切换，每个功能只保留一个入口。所有可用控件提供点击反馈，侧栏、页面和分类切换有过渡，并遵循系统减少动态效果设置；保留草稿和阅读位置。版本与更新放在设置中。轻点输入框输入文字，长按空白输入框录音，输入框显示「松手发送、上滑取消」。松手后识别并发送，上滑后松手取消；达到 24 秒时停止采集，仍由松手决定发送或取消。已有草稿保留原生文本选择。点按话筒录音仍遵循自动发送设置。输入框跟随键盘上沿。
 
 ## iOS 宿主
 
@@ -51,5 +51,5 @@ xcodebuild -project reme_studio/mobile/ios/ReMeStudio.xcodeproj \
 | 环境 | 验收内容 |
 | --- | --- |
 | iPhone Simulator | 无服务时仍能打开内置页面。连接后验证分段显示流式回复、停止生成、`/clear` 确认、任务总览与全部任务、随记写入和记忆文件。 |
-| iPhone Simulator | 验证五个底部入口、次级导航面板、长按录音与取消、深浅色、安全区和软键盘。重启或暂时断开网络后确认自动重连和会话同步。 |
+| iPhone Simulator | 验证全局侧栏、子页面前进与返回、分类切换和点击反馈、草稿与阅读位置、长按录音与取消、深浅色、安全区和软键盘。重启或暂时断开网络后确认自动重连和会话同步。 |
 | Android 回归 | 修改共享移动入口或样式后，检查 APK 打包和关键交互。 [Android 构建与验收](../android/README.md#构建与验收) |

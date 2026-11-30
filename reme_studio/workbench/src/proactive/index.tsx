@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowUpRight,
   Bell,
@@ -14,6 +14,7 @@ import type { StudioState } from "../../../client/src/protocol.ts";
 import type { ConnectorView, OverviewAgent } from "../../../client/src/wire.ts";
 import { translator } from "../../../client/src/i18n.ts";
 import type { TaskLocation } from "../tasks/sidebar.tsx";
+import { WorkspaceLayout } from "../workspace-titlebar.tsx";
 import { plainText } from "../resources.ts";
 import { sourceIcon, sourceLabel } from "./flow.ts";
 import {
@@ -225,6 +226,7 @@ export default function ProactiveOverview({
   onSelect: (location: TaskLocation) => void;
 }) {
   const t = translator(state.settings.language);
+  const mobile = useContext(WorkspaceLayout)?.mobile;
   const overview = state.proactive?.overview;
   const live = Boolean(state.proactive?.live);
   const routes = overview ? connections(overview) : [];
@@ -297,7 +299,7 @@ export default function ProactiveOverview({
               PROACTIVE FLOW
             </span>
             <h1>
-              {t("proactiveOverview")}
+              {!mobile && t("proactiveOverview")}
               <span className="flow-live-badge" data-live={live}>
                 <i aria-hidden />
                 {status}

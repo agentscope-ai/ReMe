@@ -41,7 +41,7 @@ final class LocalServiceTests: XCTestCase {
         app.launch()
         let endpoint = ProcessInfo.processInfo.environment["REME_TEST_ENDPOINT"] ?? "http://127.0.0.1:2333"
         let web = openConnection(app, endpoint: endpoint)
-        labeled(web.buttons, "Remy", "Remy").tap()
+        goHome(web)
         let actions = labeled(web.descendants(matching: .any), "对话操作", "Conversation actions")
         XCTAssertTrue(actions.waitForExistence(timeout: 10), web.debugDescription)
         actions.tap()
@@ -59,50 +59,49 @@ final class LocalServiceTests: XCTestCase {
         cancel.tap()
     }
 
-    func testBottomNavigationKeepsRemyCentralAndUpdatesInSettings() {
+    func testGlobalNavigationPreservesDraftsAndOpensIndependentPages() {
         let app = XCUIApplication()
         continueAfterFailure = false
         app.launch()
         let endpoint = ProcessInfo.processInfo.environment["REME_TEST_ENDPOINT"] ?? "http://127.0.0.1:2333"
         let web = openConnection(app, endpoint: endpoint)
-        let names = [("主动智能", "Proactive AI"), ("随记", "Notebook"), ("Remy", "Remy"),
-                     ("记忆", "Memory"), ("设置", "Settings")]
-        let tabs = names.map { labeled(web.buttons, $0.0, $0.1) }
-        for tab in tabs { XCTAssertTrue(tab.exists, web.debugDescription) }
-        let positions = tabs.map { $0.frame.midX }
-        XCTAssertEqual(positions, positions.sorted())
-        XCTAssertEqual(positions[2], web.frame.midX, accuracy: 8)
-
-        tabs[0].tap()
-        let allTasks = labeled(web.buttons, "全部任务", "All tasks")
-        XCTAssertTrue(allTasks.waitForExistence(timeout: 10), web.debugDescription)
-        XCTAssertTrue(labeled(web.staticTexts, "数据源", "Sources").waitForExistence(timeout: 20), web.debugDescription)
-        capture(app, "active-overview")
-        allTasks.tap()
-        capture(app, "all-tasks")
-        tabs[1].tap()
-        XCTAssertTrue(labeled(web.switches, "待办", "Todos").waitForExistence(timeout: 10), web.debugDescription)
-        tabs[3].tap()
-        XCTAssertTrue(labeled(web.buttons, "工作区", "Workspace").waitForExistence(timeout: 10), web.debugDescription)
-        tabs[4].tap()
-        labeled(web.buttons, "后退", "Back").tap()
-        let updates = labeled(web.buttons, "版本与更新", "Version & updates")
-        XCTAssertTrue(updates.waitForExistence(timeout: 10), web.debugDescription)
-        capture(app, "settings-home")
-        updates.tap()
+        openNavigation(web)
+        let names = [("主动智能", "Proactive AI"), ("随记", "Notebook"), ("记忆", "Memory")]
+        let entries = names.map { labeled(web.buttons, $0.0, $0.1) }
+        for entry in entries { XCTAssertTrue(entry.isHittable, web.debugDescription) }
+        XCTAssertEqual(entries.map { $0.frame.midX }, entries.map { $0.frame.midX }.sorted())
+        capture(app, "global-navigation")
+        entries[0].tap()
+        labeled(web.buttons, "全部任务", "All tasks").tap()
+        XCTAssertTrue(labeled(web.buttons, "新建任务", "New task").waitForExistence(timeout: 10))
+        openDestination(web, "随记", "Notebook")
+        labeled(web.buttons, "想法", "Ideas").tap()
+        capture(app, "notebook-ideas")
+        openDestination(web, "记忆", "Memory")
+        labeled(web.buttons, "每日记忆", "Daily").tap()
+        capture(app, "memory-daily")
+        openDestination(web, "设置", "Settings")
+        labeled(web.buttons, "版本与更新", "Version & updates").tap()
         XCTAssertTrue(labeled(web.buttons, "查看发行版本", "View releases").waitForExistence(timeout: 10))
-        tabs[2].tap()
-        XCTAssertTrue(web.textViews.firstMatch.waitForExistence(timeout: 10), web.debugDescription)
-        capture(app, "remy-chat")
+        capture(app, "settings-about")
+        goHome(web)
+        let input = web.textViews.firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout: 10), web.debugDescription)
+        input.tap()
+        input.typeText("navigation draft")
+        openDestination(web, "随记", "Notebook")
+        goHome(web)
+        XCTAssertEqual(input.value as? String, "navigation draft")
+        capture(app, "remy-preserved-draft")
     }
 
-    func testKeyboardKeepsTheComposerAboveItAndHidesPrimaryNavigation() throws {
+    func testKeyboardKeepsTheComposerAboveIt() throws {
         let app = XCUIApplication()
         continueAfterFailure = false
         app.launch()
         let endpoint = ProcessInfo.processInfo.environment["REME_TEST_ENDPOINT"] ?? "http://127.0.0.1:2333"
         let web = openConnection(app, endpoint: endpoint)
-        labeled(web.buttons, "Remy", "Remy").tap()
+        goHome(web)
         let input = web.textViews.firstMatch
         XCTAssertTrue(input.waitForExistence(timeout: 10), web.debugDescription)
         input.tap()
@@ -120,7 +119,7 @@ final class LocalServiceTests: XCTestCase {
         app.launch()
         let endpoint = ProcessInfo.processInfo.environment["REME_TEST_ENDPOINT"] ?? "http://127.0.0.1:2333"
         let web = openConnection(app, endpoint: endpoint)
-        labeled(web.buttons, "Remy", "Remy").tap()
+        goHome(web)
         for attempt in 1...2 {
             let start = labeled(web.switches, "开始录音", "Start recording")
             XCTAssertTrue(start.waitForExistence(timeout: 10), web.debugDescription)
@@ -150,7 +149,7 @@ final class LocalServiceTests: XCTestCase {
         app.launch()
         let endpoint = ProcessInfo.processInfo.environment["REME_TEST_ENDPOINT"] ?? "http://127.0.0.1:2333"
         let web = openConnection(app, endpoint: endpoint)
-        labeled(web.buttons, "主动智能", "Proactive AI").tap()
+        openDestination(web, "主动智能", "Proactive AI")
         let names = [("数据源", "Sources"), ("事件收件箱", "Event inbox"), ("任务", "Tasks"),
                      ("Remy 收件箱", "Remy inbox"), ("提醒", "Reminders")]
         let stages = names.map { labeled(web.staticTexts, $0.0, $0.1) }
@@ -190,33 +189,25 @@ final class LocalServiceTests: XCTestCase {
         XCTAssertTrue(labeled(web.buttons, "全部任务", "All tasks").waitForExistence(timeout: 10))
     }
 
-    func testMemoryKeepsOneStableSourceControl() {
+    func testMemoryCategoriesStayInsideThePage() {
         let app = XCUIApplication()
         continueAfterFailure = false
         app.launch()
         let endpoint = ProcessInfo.processInfo.environment["REME_TEST_ENDPOINT"] ?? "http://127.0.0.1:2333"
         let web = openConnection(app, endpoint: endpoint)
-        labeled(web.buttons, "记忆", "Memory").tap()
+        openDestination(web, "记忆", "Memory")
         let names = [("工作区", "Workspace"), ("每日记忆", "Daily"), ("知识库", "Knowledge"), ("记忆标签", "Tags")]
-        let first = labeled(web.buttons, names[0].0, names[0].1)
-        XCTAssertTrue(first.waitForExistence(timeout: 15), web.debugDescription)
-        let initialY = first.frame.midY
-        capture(app, "memory-workspace-navigation")
+        let controls = names.map { labeled(web.buttons, $0.0, $0.1) }
+        for control in controls {
+            XCTAssertTrue(control.waitForExistence(timeout: 10), web.debugDescription)
+            XCTAssertGreaterThanOrEqual(control.frame.height, 44)
+            XCTAssertLessThanOrEqual(control.frame.maxX, web.frame.maxX)
+        }
+        XCTAssertEqual(controls.map { $0.frame.midX }, controls.map { $0.frame.midX }.sorted())
         for index in [1, 2, 3, 0] {
-            labeled(web.buttons, names[index].0, names[index].1).tap()
-            XCTAssertTrue(first.waitForExistence(timeout: 10), web.debugDescription)
-            var right: CGFloat = 0
-            for name in names {
-                let matches = web.buttons.matching(NSPredicate(format: "label IN %@", [name.0, name.1]))
-                XCTAssertEqual(matches.count, 1)
-                let button = matches.firstMatch
-                XCTAssertEqual(button.frame.midY, initialY, accuracy: 1)
-                XCTAssertGreaterThanOrEqual(button.frame.height, 44)
-                XCTAssertGreaterThanOrEqual(button.frame.minX, right)
-                XCTAssertLessThanOrEqual(button.frame.maxX, web.frame.maxX)
-                right = button.frame.maxX
-            }
-            if index == 1 { capture(app, "memory-daily-navigation") }
+            controls[index].tap()
+            XCTAssertFalse(labeled(web.buttons, "收起侧栏", "Hide sidebar").exists)
+            capture(app, "memory-category-\(index)")
         }
     }
 
@@ -226,7 +217,7 @@ final class LocalServiceTests: XCTestCase {
         app.launch()
         let endpoint = ProcessInfo.processInfo.environment["REME_TEST_ENDPOINT"] ?? "http://127.0.0.1:2333"
         let web = openConnection(app, endpoint: endpoint)
-        labeled(web.buttons, "Remy", "Remy").tap()
+        goHome(web)
         let menu = labeled(web.descendants(matching: .any), "对话操作", "Conversation actions")
         XCTAssertTrue(menu.waitForExistence(timeout: 10), web.debugDescription)
         menu.tap()
@@ -256,7 +247,8 @@ final class LocalServiceTests: XCTestCase {
         continueAfterFailure = false
         app.launch()
         let web = openConnection(app, endpoint: endpoint)
-        labeled(web.buttons, "后退", "Back").tap()
+        goHome(web)
+        openDestination(web, "设置", "Settings")
         labeled(web.buttons, "工作区", "Workspace").tap()
         let workspace = labeled(web.textFields, "工作区路径", "Workspace path")
         XCTAssertTrue(workspace.waitForExistence(timeout: 15), web.debugDescription)
@@ -269,18 +261,16 @@ final class LocalServiceTests: XCTestCase {
 
     private func openConnection(_ app: XCUIApplication, endpoint: String? = nil) -> XCUIElement {
         let web = app.webViews.firstMatch
-        let settings = labeled(web.buttons, "设置", "Settings")
+        let menu = labeled(web.descendants(matching: .any), "展开侧栏", "Show sidebar")
         let address = labeled(web.textFields, "ReMe 服务地址", "ReMe service URL")
         XCTAssertTrue(web.waitForExistence(timeout: 30), app.debugDescription)
-        let loaded = XCTNSPredicateExpectation(
-            predicate: NSPredicate { _, _ in settings.exists || address.exists }, object: nil
-        )
-        XCTAssertEqual(XCTWaiter.wait(for: [loaded], timeout: 30), .completed, web.debugDescription)
-        if !settings.exists, let endpoint, address.exists, address.value as? String != endpoint {
+        // Wait for automatic connection before touching the setup form: it may
+        // disappear between an accessibility existence check and reading value.
+        if !menu.waitForExistence(timeout: 30), let endpoint {
+            XCTAssertTrue(address.waitForExistence(timeout: 10), web.debugDescription)
             connect(web, address: address, endpoint: endpoint)
         }
-        XCTAssertTrue(settings.waitForExistence(timeout: 30), app.debugDescription)
-        settings.tap()
+        openDestination(web, "设置", "Settings")
         let connection = labeled(web.buttons, "连接", "Connection")
         XCTAssertTrue(connection.waitForExistence(timeout: 10), app.debugDescription)
         connection.tap()
@@ -289,6 +279,34 @@ final class LocalServiceTests: XCTestCase {
             connect(web, address: address, endpoint: endpoint)
         }
         return web
+    }
+
+    private func goHome(_ web: XCUIElement) {
+        let menu = labeled(web.descendants(matching: .any), "展开侧栏", "Show sidebar")
+        for _ in 0..<12 {
+            if menu.waitForExistence(timeout: 2) && menu.isHittable { return }
+            let back = labeled(web.buttons, "后退", "Back")
+            XCTAssertTrue(back.waitForExistence(timeout: 5), web.debugDescription)
+            back.tap()
+        }
+        XCTAssertTrue(menu.waitForExistence(timeout: 5), web.debugDescription)
+    }
+
+    private func openNavigation(_ web: XCUIElement) {
+        goHome(web)
+        let menu = labeled(web.descendants(matching: .any), "展开侧栏", "Show sidebar")
+        menu.tap()
+        let close = labeled(web.buttons, "收起侧栏", "Hide sidebar")
+        XCTAssertTrue(close.waitForExistence(timeout: 10), web.debugDescription)
+        XCTAssertGreaterThanOrEqual(close.frame.height, 44)
+    }
+
+    private func openDestination(_ web: XCUIElement, _ chinese: String, _ english: String) {
+        openNavigation(web)
+        let entry = labeled(web.buttons, chinese, english)
+        XCTAssertTrue(entry.waitForExistence(timeout: 10), web.debugDescription)
+        entry.tap()
+        XCTAssertTrue(labeled(web.buttons, "后退", "Back").waitForExistence(timeout: 10), web.debugDescription)
     }
 
     private func connect(_ web: XCUIElement, address: XCUIElement, endpoint: String) {

@@ -12,15 +12,11 @@ import Reminders from "../reminders.tsx";
 import type { ConnectorView } from "../../../client/src/wire.ts";
 import { useResource } from "../resources.ts";
 import SplitPane from "../split-pane.tsx";
+import MobileMenu from "../mobile/menu.tsx";
 import { WorkspaceLayout } from "../workspace-titlebar.tsx";
-import MobileSections from "../mobile/sections.tsx";
 import TaskEditor from "./editor.tsx";
 import TaskDocument from "./document.tsx";
-import TaskSidebar, {
-  taskSections,
-  type TaskLocation,
-  type TaskSection,
-} from "./sidebar.tsx";
+import TaskSidebar, { taskSections, type TaskLocation } from "./sidebar.tsx";
 import "./workspace.css";
 
 export default function Tasks({
@@ -192,19 +188,63 @@ export default function Tasks({
       language={state.settings.language}
       collapsed={collapsed}
       path={path}
+      mobileTitle={name ?? undefined}
+      mobileNavigation={
+        name ? (
+          <MobileMenu
+            label={name}
+            value={section}
+            disabled={editing}
+            items={taskSections.map(([value, key]) => ({
+              value,
+              label: t(key),
+            }))}
+            onSelect={(section) =>
+              select({
+                agentName: name,
+                section: section as (typeof taskSections)[number][0],
+              })
+            }
+          />
+        ) : ["overview", "list"].includes(section) ? (
+          <MobileMenu
+            label={t("proactiveAi")}
+            value={section}
+            disabled={editing}
+            items={[
+              {
+                value: "overview",
+                label: t("proactiveOverview"),
+              },
+              { value: "list", label: t("flowAllAgents") },
+            ]}
+            onSelect={(section) =>
+              select({ section: section as "overview" | "list" })
+            }
+          />
+        ) : undefined
+      }
+      onBack={
+        name || !["overview", "list"].includes(section)
+          ? () => select({ section: "overview" })
+          : undefined
+      }
       actions={
         <>
-          {mobile && (
-            <button
-              type="button"
-              className="titlebar-button"
-              aria-label={t("taskCreate")}
-              disabled={!connected || busy || editing}
-              onClick={() => select({ section: "create" })}
-            >
-              <Plus size={22} aria-hidden />
-            </button>
-          )}
+          {mobile &&
+            (section === "list" ||
+              (section === "overview" &&
+                state.agents?.some((item) => item.agent_type !== "chat"))) && (
+              <button
+                type="button"
+                className="titlebar-button"
+                aria-label={t("taskCreate")}
+                disabled={!connected || busy || editing}
+                onClick={() => select({ section: "create" })}
+              >
+                <Plus size={22} aria-hidden />
+              </button>
+            )}
           {section === "document" && agent?.task_path && (
             <button
               type="button"
@@ -253,30 +293,6 @@ export default function Tasks({
       }
     >
       <section className="agent-workspace tasks-workspace">
-        {section === "overview" || section === "list" ? (
-          <MobileSections
-            label={t("proactiveAi")}
-            value={section}
-            items={[
-              { value: "overview", label: t("proactiveOverview") },
-              { value: "list", label: t("flowAllAgents") },
-            ]}
-            onSelect={(section) => select({ section })}
-          />
-        ) : agent ? (
-          <MobileSections<TaskSection>
-            label={t("agentPages", { name: agent.agent_name })}
-            value={"agentName" in location ? location.section : "chat"}
-            items={taskSections.map(([value, label]) => ({
-              value,
-              label: t(label),
-            }))}
-            disabled={editing}
-            onSelect={(section) =>
-              select({ agentName: agent.agent_name, section })
-            }
-          />
-        ) : null}
         {error != null && (
           <p className="action-error" role="alert">
             {errorText(error, state.settings.language)}

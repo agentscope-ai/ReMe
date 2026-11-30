@@ -17,7 +17,10 @@ import type { StudioState, StudioPage } from "../../client/src/protocol.ts";
 import { WORKBENCH_PAGES } from "../../client/src/protocol.ts";
 import { useHost } from "./host.ts";
 import { useSpeechPlayback } from "./speech/playback.ts";
-import { MobileBackNavigation, MobileTabBar } from "./mobile/navigation.tsx";
+import {
+  MobileBackNavigation,
+  MobileNavigation,
+} from "./mobile/navigation.tsx";
 import AgentWorkspace from "./agent-workspace.tsx";
 import Tasks from "./tasks/index.tsx";
 import Settings from "./settings.tsx";
@@ -47,6 +50,8 @@ export default function Workbench({
   const { action, onCommand } = useHost();
   const desktop = !mobile && platform !== undefined;
   const t = translator(state.settings.language);
+  const pages = useRef<HTMLDivElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [setupBlocking, setSetupBlocking] = useState(true);
   const [backendAccess, setBackendAccess] = useState<{
     endpoint: string;
@@ -57,6 +62,7 @@ export default function Workbench({
     state.settings.endpoint,
     state.clientInfo?.workspace_dir,
   ]);
+  useEffect(() => setMenuOpen(false), [state.activePage, scope]);
   const [collapsed, setCollapsed] = useState<
     Partial<Record<StudioPage, boolean>>
   >(() => {
@@ -158,7 +164,7 @@ export default function Workbench({
   const content = (
     <Tabs.Root
       inert={setupBlocking}
-      orientation="vertical"
+      orientation={mobile ? "horizontal" : "vertical"}
       value={state.activePage}
       onValueChange={(value) => select(value as StudioPage)}
       className="workspace-shell"
@@ -228,12 +234,21 @@ export default function Workbench({
           </div>
         </div>
       )}
-      <div
-        className="workspace-content"
-        hidden={settingsOpen}
-        inert={settingsOpen}
-      >
-        <Tabs.Content value="remy" forceMount className="workspace-page">
+      <div className="workspace-content" ref={pages}>
+        <Tabs.Content
+          value="remy"
+          data-workspace-page="remy"
+          {...(mobile
+            ? {
+                role: "region",
+                "aria-labelledby": undefined,
+                "aria-label": "Remy",
+              }
+            : {})}
+          inert={state.activePage !== "remy"}
+          forceMount
+          className="workspace-page"
+        >
           <AgentWorkspace
             key={scope}
             state={state}
@@ -241,7 +256,20 @@ export default function Workbench({
             onNavigate={closeCompactSidebar}
           />
         </Tabs.Content>
-        <Tabs.Content value="tasks" forceMount className="workspace-page">
+        <Tabs.Content
+          value="tasks"
+          data-workspace-page="tasks"
+          {...(mobile
+            ? {
+                role: "region",
+                "aria-labelledby": undefined,
+                "aria-label": t("proactiveAi"),
+              }
+            : {})}
+          inert={state.activePage !== "tasks"}
+          forceMount
+          className="workspace-page"
+        >
           <Tasks
             key={scope}
             state={state}
@@ -249,7 +277,20 @@ export default function Workbench({
             onNavigate={closeCompactSidebar}
           />
         </Tabs.Content>
-        <Tabs.Content value="notebook" forceMount className="workspace-page">
+        <Tabs.Content
+          value="notebook"
+          data-workspace-page="notebook"
+          {...(mobile
+            ? {
+                role: "region",
+                "aria-labelledby": undefined,
+                "aria-label": t("notebook"),
+              }
+            : {})}
+          inert={state.activePage !== "notebook"}
+          forceMount
+          className="workspace-page"
+        >
           <Notebook
             key={scope}
             state={state}
@@ -257,7 +298,20 @@ export default function Workbench({
             onNavigate={closeCompactSidebar}
           />
         </Tabs.Content>
-        <Tabs.Content value="knowledge" forceMount className="workspace-page">
+        <Tabs.Content
+          value="knowledge"
+          data-workspace-page="knowledge"
+          {...(mobile
+            ? {
+                role: "region",
+                "aria-labelledby": undefined,
+                "aria-label": t("memory"),
+              }
+            : {})}
+          inert={state.activePage !== "knowledge"}
+          forceMount
+          className="workspace-page"
+        >
           <Knowledge
             key={scope}
             state={state}
@@ -265,28 +319,39 @@ export default function Workbench({
             onNavigate={closeCompactSidebar}
           />
         </Tabs.Content>
+        <Tabs.Content
+          value="settings"
+          data-workspace-page="settings"
+          {...(mobile
+            ? {
+                role: "region",
+                "aria-labelledby": undefined,
+                "aria-label": t("settings"),
+              }
+            : {})}
+          id="desktop-settings"
+          inert={!settingsOpen}
+          forceMount
+          className="workspace-page"
+        >
+          <Settings
+            state={state}
+            version={version}
+            companionVisible={companionVisible}
+            desktop={desktop}
+            windowTransparency={platform === "darwin"}
+            open={settingsOpen}
+            editableEndpoint
+            navigate={navigate}
+            registerGuard={registerGuard}
+            collapsed={sidebarCollapsed("settings")}
+            onNavigate={closeCompactSidebar}
+          />
+        </Tabs.Content>
       </div>
-      <div
-        id="desktop-settings"
-        className="workspace-page settings-page"
-        hidden={!settingsOpen}
-        inert={!settingsOpen}
-      >
-        <Settings
-          state={state}
-          version={version}
-          companionVisible={companionVisible}
-          desktop={desktop}
-          windowTransparency={platform === "darwin"}
-          open={settingsOpen}
-          editableEndpoint
-          navigate={navigate}
-          registerGuard={registerGuard}
-          collapsed={sidebarCollapsed("settings")}
-          onNavigate={closeCompactSidebar}
-        />
-      </div>
-      {mobile && <MobileTabBar state={state} onSelect={select} />}
+      {mobile && (
+        <MobileNavigation state={state} pages={pages} navigate={navigate} />
+      )}
     </Tabs.Root>
   );
   const layout = (
@@ -296,6 +361,7 @@ export default function Workbench({
         platform,
         setSidebarCollapsed,
         mobile,
+        mobileNavigation: { open: menuOpen, setOpen: setMenuOpen },
       }}
     >
       <BackendSetup
