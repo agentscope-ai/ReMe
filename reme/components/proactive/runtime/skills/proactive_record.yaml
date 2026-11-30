@@ -12,6 +12,7 @@ content: |
   - For an event trigger, extract relevant facts, progress, corrections and questions from the analysis of this run's events and their source materials according to TASK.md.
 
   Keep the relevant times and sources, and distinguish facts from inferences and uncertainty. An agreed reminder time, a met reminder condition or a requirement to send this occurrence's results also counts as key information, even when the result is unchanged.
+  Preserve what each timestamp means: event, quotation, collection, record and reminder delivery times are separate; do not substitute one for another.
   For an event trigger with no key information, reply only `NO_KEY_INFORMATION` and finish the run. A time trigger continues through the workflow and always produces a record.
 
   ## 2. Search past records
@@ -37,6 +38,8 @@ content: |
 
   - Skip the reminder if its condition has not been met or the user does not want it.
   - If a reminder about the same development has already been written, skip it even if the user has yet to read it.
+  - Compare specific state changes when checking for duplicates: an issue appearing, its cause being corrected, a blocker being removed and a decision being settled are distinct developments.
+  - When the task leaves the reminder decision to you, you may skip new information confirmed by the user if no further action is needed. Explain that the user already knows and has no new action to take; do not describe a new correction as an old development that was already mentioned in a reminder.
   - For scheduled reminders and reports, check for duplicates by scheduled time and write each occurrence only once. If the task requires sending every occurrence, send it as usual even if the result is unchanged.
 
   Decide the values of these two fields.
@@ -50,6 +53,7 @@ content: |
     - If several items warrant a reminder, use the highest priority.
   - `reminder_message`
     - For `P0`, `P1`, or `P2`, write one short sentence in plain language as if speaking directly to the user, covering only what warrants a reminder this run.
+    - Include the key new fact or decision needed. Put detailed evidence, test steps, internal source paths and explanations of items that do not warrant a reminder in the body.
     - For `skip`, leave this empty or briefly say why.
 
   ## 4. Save the record
@@ -72,7 +76,8 @@ content: |
 
   ## 5. Reread and verify
 
-  After saving, reread the body and frontmatter, and check that the content, reminder decision and local links meet the requirements above. When the Python environment has PyYAML, run the following check with the saved file's path as the first argument; fix any errors it reports.
+  After saving, reread the body and frontmatter, and check that the content, reminder decision and local links meet the requirements above. Compare the reminder and body against the original sources and relevant history, checking facts, numbers, timestamp meanings and state changes for consistency.
+  When the Python environment has PyYAML, run the following frontmatter format check with the saved file's path as the first argument; fix any errors it reports.
 
   ```python
   import sys
@@ -101,6 +106,7 @@ content_zh: |
   - 事件触发：从按 TASK.md 分析本轮事件及来源材料的结果中，提炼相关事实、进展、更正和待讨论事项。
 
   保留必要的时间和来源，区分事实、推断和未确认信息。到了约定提醒时间、满足提醒条件，或任务要求本次发送结果，也算关键信息，即使业务结果没有变化。
+  保留各时间字段的原意，区分事件发生、报价、采集、记录和提醒投递时间，不要将其中一种写成另一种。
   事件触发没有关键信息时，只回复 `NO_KEY_INFORMATION`，结束本轮。时间触发继续后续步骤，每轮都写记录。
 
   ## 2. 查询历史记录
@@ -126,6 +132,8 @@ content_zh: |
 
   - 条件还没满足，或者用户不想收到，就跳过。
   - 同一进展的提醒写过就跳过，即使用户还没读。
+  - 去重时比较具体状态变化：问题出现、原因更正、阻塞解除和决策已定属于不同进展。
+  - 任务允许自行判断是否提醒时，若新信息由用户本人确认且无需后续行动，可以跳过，理由写清用户已知且无新增待办，不要把本轮新更正说成已提醒过的旧进展。
   - 定时提醒和汇报按计划时间去重，同一次只写一次。任务要求每次都发送时，即使结果没变，也照常发送。
 
   分别确定下面两个字段的值。
@@ -139,6 +147,7 @@ content_zh: |
     - 有多项需要提醒时，用最高的等级。
   - `reminder_message`
     - 等级是 `P0`、`P1` 或 `P2` 时，像直接跟用户说话一样，用一句简短的大白话，只说本轮需要提醒的事。
+    - 只带最关键的新依据或需要用户决定的事项，详细证据、测试过程、内部资料路径和无需提醒事项的说明放正文。
     - 等级是 `skip` 时，可以留空，也可以简短说明原因。
 
   ## 4. 保存记录
@@ -161,7 +170,8 @@ content_zh: |
 
   ## 5. 回读校验
 
-  保存后，回读正文和文件头，核对内容、提醒决策和本地链接是否符合上述要求。如果当前 Python 环境有 PyYAML，将刚保存的文件路径作为第一个参数执行下面的校验，有报错就修正。
+  保存后，回读正文和文件头，核对内容、提醒决策和本地链接是否符合上述要求。对照原始来源和相关历史，核对提醒与正文中的事实、数字、时间含义和状态变化是否一致。
+  如果当前 Python 环境有 PyYAML，将刚保存的文件路径作为第一个参数执行下面的文件头格式校验，有报错就修正。
 
   ```python
   import sys

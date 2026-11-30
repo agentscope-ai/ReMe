@@ -31,7 +31,7 @@ record_instruction_zh: 完成任务后，使用 proactive-record 技能记录结
 event_input: |-
   ### Event {number}
   - ID: `{event_id}`
-  - Time: {event_ts}
+  - Event time: {event_ts}
   - Source: {source}
   - Description: {description}
   [has_files] Files:
@@ -40,7 +40,7 @@ event_input: |-
 event_input_zh: |-
   ### 事件 {number}
   - ID：`{event_id}`
-  - 时间：{event_ts}
+  - 事件时间：{event_ts}
   - 来源：{source}
   - 描述：{description}
   [has_files] 文件：

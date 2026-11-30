@@ -126,15 +126,16 @@ Markdown 层次、JSONL 消息字段和图片文件。Event 仅来源及资源�
 | 任务 | 数据源和文件 |
 | --- | --- |
 | `finance_news_cron` | [财联社电报](https://www.cls.cn/telegraph)写入 `news.md`，`news.jsonl` 用于去重 |
-| `gold_quotes_cron` | 腾讯现货黄金（XAU/USD），写入 `gold.jsonl`，单位为美元/金衡盎司 |
-| `oil_quotes_cron` | 腾讯 WTI 原油期货（CL），写入 `oil.jsonl`，单位为美元/桶 |
-| `nasdaq_quotes_cron` | 腾讯纳斯达克综合指数（IXIC），写入 `nasdaq.jsonl`，单位为指数点 |
-| `btc_quotes_cron` | [Binance BTC/USDT 现货行情](https://developers.binance.com/en/docs/products/spot/faqs/market_data_only)，写入 `btc.jsonl` |
+| `gold_quotes_cron` | 腾讯现货黄金（XAU/USD），写入 `gold.md` 和 `gold.jsonl`，单位为美元/金衡盎司 |
+| `oil_quotes_cron` | 腾讯 WTI 原油期货（CL），写入 `oil.md` 和 `oil.jsonl`，单位为美元/桶 |
+| `nasdaq_quotes_cron` | 腾讯纳斯达克综合指数（IXIC），写入 `nasdaq.md` 和 `nasdaq.jsonl`，单位为指数点 |
+| `btc_quotes_cron` | [Binance BTC/USDT 现货行情](https://developers.binance.com/en/docs/products/spot/faqs/market_data_only)，写入 `btc.md` 和 `btc.jsonl` |
 
 黄金、原油和纳指按相对昨收的涨跌幅判断，BTC 使用滚动 24 小时涨跌幅。默认 `proactive_fin` 任务在绝对涨跌幅达到 3% 时
 提醒，相关财联社电报用于补充背景。
 
-新增电报或行情有变化时，在 `resource/<source>/YYYY-MM-DD/hhmmss_<suffix>/` 发布资源包。行情保留报价时间和采集时间。
+新增电报或行情有变化时，在 `resource/<source>/YYYY-MM-DD/hhmmss_<suffix>/` 发布资源包。行情事件引用 Markdown，JSONL 保留用于历史恢复和去重。
+Markdown 明确列出价格、单位、比较基准和采集时间；腾讯行情标注报价时间，BTC 标注滚动统计的起止时间。
 电报回看最多 24 小时，按新闻 ID 去重。已发布但投递未完成的事件会重试。
 
 在一个终端运行 `reme start config=proactive`，在另一个终端运行 `reme manage_proactive_runtime action=status agent_name=proactive_fin`

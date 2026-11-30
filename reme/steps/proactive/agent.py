@@ -115,8 +115,8 @@ class ProactiveAgentStep(BaseAgentStep):
     @staticmethod
     def _lookup_type(call):
         """Count named tools, native searches and explicit rg/grep shell commands."""
-        name = (call.get("name") or "").rsplit("__", 1)[-1]
-        if name in {"webSearch", "web_search", "web_extract"}:
+        name = (call.get("name") or "").rsplit("__", 1)[-1].casefold()
+        if name in {"websearch", "web_search", "web_extract"}:
             return "web_lookup_calls"
         if name in {"rg", "grep", "search", "file_search", "search_files"} or any(
             action.get("type") == "search" for action in call.get("actions", [])

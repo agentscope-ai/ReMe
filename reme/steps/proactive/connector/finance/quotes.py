@@ -17,6 +17,15 @@ class QuoteCollectorStep(FinanceCollectorStep):
     filename: str
     quote_model: type
 
+    @property
+    def markdown_filename(self):
+        """Name the readable view alongside its structured source record."""
+        return Path(self.filename).with_suffix(".md").name
+
+    def event_payloads(self, _metadata):
+        """Give the Agent the readable view while retaining JSONL for recovery."""
+        return [self.markdown_filename]
+
     def _already_collected(self):
         """Use published packages to avoid duplicate quote snapshots in the same minute."""
         minute = self.collected_at.replace(second=0, microsecond=0)
@@ -41,6 +50,10 @@ class QuoteCollectorStep(FinanceCollectorStep):
     def fetch_quote(self, client: httpx.Client):
         """Read and validate the provider's quote."""
 
+    @abstractmethod
+    def render_markdown(self, quote) -> str:
+        """Describe the validated prices, comparison basis and timestamp meanings."""
+
     @staticmethod
     @abstractmethod
     def changed(quote, previous):
@@ -58,4 +71,10 @@ class QuoteCollectorStep(FinanceCollectorStep):
         previous = max(self._saved_quotes(), key=lambda item: item.collected_at, default=None)
         if previous is not None and not self.changed(quote, previous):
             return []
-        return self.write_records(directory, self.filename, [quote])
+        files = self.write_records(directory, self.filename, [quote])
+        markdown = self.render_markdown(quote)
+        if len(markdown.encode("utf-8")) > self.max_file_bytes():
+            raise ValueError("Quote Markdown exceeds max_file_bytes")
+        self.check_stopped()
+        self.files.write(directory / self.markdown_filename, markdown)
+        return [*files, {"path": self.markdown_filename}]
