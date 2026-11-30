@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resolveWorkspaceLink } from "../src/links.ts";
+import { resolveWorkspaceFile, resolveWorkspaceLink } from "../src/links.ts";
 import { requestWorkspace } from "../src/workspace.ts";
 import type { ReMeClient } from "../src/reme-client.ts";
 
@@ -65,6 +65,42 @@ test("workspace links resolve documents, wikilinks and contained native paths", 
     "%E0%A4%A",
   ]) {
     assert.equal(resolveWorkspaceLink(url, "", "/work/reme"), undefined, url);
+  }
+});
+
+test("literal file paths preserve URL punctuation and extensionless names inside the workspace", () => {
+  for (const path of [
+    "daily/100%#?.md",
+    "report%20.md",
+    "LICENSE",
+    "#notes",
+    "%E0%A4%A.md",
+  ]) {
+    assert.equal(resolveWorkspaceFile(path, "/work/reme"), path);
+    assert.equal(
+      resolveWorkspaceFile(`/work/reme/${path}`, "/work/reme"),
+      path,
+    );
+  }
+  assert.equal(
+    resolveWorkspaceFile("C:\\Work\\ReMe\\100%#.md", "c:/work/reme"),
+    "100%#.md",
+  );
+  assert.equal(resolveWorkspaceFile("/note.md", "/"), "note.md");
+  assert.equal(
+    resolveWorkspaceFile("daily/../note.md", "/work/reme"),
+    "note.md",
+  );
+  for (const path of [
+    "../outside.md",
+    "/work/reme-other/file.md",
+    "/work/reme/../outside.md",
+    "file:///work/reme/note.md",
+    "https://example.com",
+    "~/.env",
+    "a\0.md",
+  ]) {
+    assert.equal(resolveWorkspaceFile(path, "/work/reme"), undefined, path);
   }
 });
 

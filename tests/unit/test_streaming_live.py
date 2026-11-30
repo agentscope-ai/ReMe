@@ -13,22 +13,32 @@ from PIL import Image
 import pytest
 import pytest_asyncio
 
+from reme.components.proactive.connector import ConnectorManager
 from reme.config import resolve_app_config
 from reme.core.context import RuntimeContext
 from reme.core.registry import R
 from reme.schema.speech import ASRResult
-from reme.steps.proactive.data_connectors import streaming_live as live
-from .test_proactive_runtime import running_manager
+from reme.steps.proactive.connector import streaming_live as live
+from .proactive_helpers import running_system
 
 pytestmark = pytest.mark.asyncio
+
+PRESET = "preset:streaming_live_loop"
 
 
 @pytest_asyncio.fixture(name="collector")
 async def fixture_collector(tmp_path):
-    runtimes = [{"agent_name": "proactive_live", "task_description": "Observe."}]
-    async with running_manager(tmp_path, runtimes=runtimes) as (manager, context, _):
-        step = live.StreamingLiveStep(app_context=context, uri="https://cdn.test/live.m3u8", source_id="demo")
-        yield step, manager.inbox
+    runtimes = [{"agent_type": "event", "agent_name": "proactive_live"}]
+    async with running_system(tmp_path, runtimes=runtimes) as (manager, context, _):
+        options = context.app_config.jobs["streaming_live_loop"].steps[0].model_dump()
+        step = live.StreamingLiveStep(
+            app_context=context,
+            uri="https://cdn.test/live.m3u8",
+            source_id="demo",
+            **options,
+        )
+        async with ConnectorManager(app_context=context, agent_manager=manager) as connectors:
+            yield step, manager, connectors
 
 
 @pytest.mark.parametrize("expected", ["ts", "flv"])
@@ -54,7 +64,8 @@ async def test_configured_room_prefers_hls_with_flv_fallback(monkeypatch, expect
 
 
 async def test_capture_continues_during_asr_and_publishes_both_windows(collector, tmp_path, monkeypatch):
-    step, inbox = collector
+    step, manager, connectors = collector
+    await manager.create({"agent_type": "event", "agent_name": "alternate"})
     second_window = asyncio.Event()
 
     async def capture(*, directory, options):
@@ -66,6 +77,7 @@ async def test_capture_continues_during_asr_and_publishes_both_windows(collector
                 audio.setparams((1, 2, 16000, 0, "NONE", ""))
                 audio.writeframes(bytes(32000))
             if start == 1:
+                await connectors.update(PRESET, runtime_names=["alternate"])
                 second_window.set()
             yield live.CapturedWindow(stage, [0], start, start + 1, datetime.now(timezone.utc))
 
@@ -79,13 +91,13 @@ async def test_capture_continues_during_asr_and_publishes_both_windows(collector
     asr.transcribe.side_effect = transcribe
     async with asyncio.timeout(5):
         assert (await step(max_segments=2, asr=asr)).answer["segments"] == 2
-    entries = (await inbox.read("proactive_live", state="pending"))["items"]
-    assert len(entries) == asr.transcribe.await_count == 2
-    for index, entry in enumerate(reversed(entries)):
+    assert asr.transcribe.await_count == 2
+    for index, name in enumerate(("proactive_live", "alternate")):
+        (entry,) = (await manager.runtimes[name].inbox.read(state="pending"))["items"]
         event = entry["item"]
-        assert event["source"] == "streaming_live" and event["metadata"]["streaming_live"] == "segment"
-        (relative,) = event["paths"]
-        manifest = tmp_path / relative
+        assert event["source"] == "streaming_live" and entry["source_ref"]["source_id"] == PRESET
+        metadata, manifest = (tmp_path / path for path in event["paths"])
+        assert manifest.name == "segment.json" and metadata == manifest.with_name("metadata.json")
         assert manifest.parent.parent == tmp_path / "resource/streaming_live/demo"
         segment = live.StreamingLiveSegment.model_validate_json(manifest.read_text())
         assert (segment.media_start_ms, segment.media_end_ms) == (index * 1000, (index + 1) * 1000)
@@ -96,53 +108,74 @@ async def test_capture_continues_during_asr_and_publishes_both_windows(collector
         assert transcript["text"] == "News" and transcript["cues"] == [{"start_ms": 10, "end_ms": 500, "text": "News"}]
 
 
-async def test_stop_reaps_ffmpeg(collector, tmp_path, monkeypatch):
-    step, _ = collector
-    stop = asyncio.Event()
-    process = Mock(returncode=None, stdout=asyncio.StreamReader(), stderr=asyncio.StreamReader(), wait=AsyncMock())
+async def test_pause_reaps_ffmpeg_and_resume_restarts_capture(collector, tmp_path, monkeypatch):
+    step, _, connectors = collector
+    stop, started, killed = asyncio.Event(), asyncio.Queue(), asyncio.Queue()
 
     async def start(*_args, **_kwargs):
-        stop.set()
+        process = Mock(returncode=None, stdout=asyncio.StreamReader(), stderr=asyncio.StreamReader(), wait=AsyncMock())
+        started.put_nowait(process)
         return process
 
-    def kill(target):
-        target.stdout.feed_eof()
-        target.stderr.feed_eof()
+    def kill(process):
+        process.stdout.feed_eof()
+        process.stderr.feed_eof()
+        killed.put_nowait(process)
 
     monkeypatch.setattr(live.LocalProcessBackend, "_start_process", start)
     monkeypatch.setattr(live.LocalProcessBackend, "_kill_process", staticmethod(kill))
-    async with asyncio.timeout(3):
-        assert (await step(RuntimeContext(stop_event=stop))).answer["segments"] == 0
-    process.wait.assert_awaited_once()
+    async with asyncio.timeout(8):
+        run = asyncio.create_task(step(RuntimeContext(stop_event=stop)))
+        try:
+            first = await started.get()
+            await connectors.update(PRESET, enabled=False)
+            assert await killed.get() is first
+            await connectors.update(PRESET, enabled=True)
+            second = await started.get()
+        finally:
+            stop.set()
+            await run
+        assert await killed.get() is second
+    first.wait.assert_awaited_once()
+    second.wait.assert_awaited_once()
     assert not list(tmp_path.rglob(".capture-*"))
 
 
-async def test_disconnect_notice_survives_full_inbox(collector, tmp_path, monkeypatch):
-    step, inbox = collector
+async def test_disconnect_notice_recovers_original_recipient_and_source(collector, monkeypatch):
+    step, manager, connectors = collector
     stop = asyncio.Event()
     resolve = AsyncMock(side_effect=live.SourceResolutionError("offline"))
     monkeypatch.setattr(live, "resolve_source", resolve)
-
-    async def full(*_args, **_kwargs):
-        stop.set()
-        raise TimeoutError
-
-    async with asyncio.timeout(3):
+    full = AsyncMock(return_value={"deliveries": {}, "rejected": {}, "errors": {"proactive_live": "inbox full"}})
+    async with asyncio.timeout(5):
         with monkeypatch.context() as patch:
-            patch.setattr(inbox, "append", full)
-            await step(RuntimeContext(stop_event=stop), reconnect_delay_seconds=0)
+            patch.setattr(manager, "deliver_events", full)
+            with pytest.raises(RuntimeError, match="inbox full"):
+                await step(RuntimeContext(stop_event=stop), reconnect_delay_seconds=0)
         assert resolve.await_count > 1
-        (pending,) = tmp_path.rglob("pending-failure-proactive_live.json")
-        saved = json.loads(pending.read_text())
-        stop.clear()
+        (event,) = full.await_args.kwargs["events"]
+        await connectors.update(PRESET, runtime_names=[], name="Renamed")
 
-        async def reconnect(_options):
+        async def stop_on_reconnect(_options):
             stop.set()
             await asyncio.Event().wait()
 
+        reconnect = AsyncMock(side_effect=stop_on_reconnect)
         monkeypatch.setattr(live, "resolve_source", reconnect)
-        await step(RuntimeContext(stop_event=stop))
+        run = asyncio.create_task(step(RuntimeContext(stop_event=stop)))
+        try:
+            while (await connectors.status(PRESET))["enabled"]:
+                await asyncio.sleep(0.01)
+            reconnect.assert_not_awaited()
+            assert not run.done()
+            await connectors.update(PRESET, enabled=True)
+            await run
+            reconnect.assert_awaited_once()
+        finally:
+            stop.set()
+            await run
 
-    (entry,) = (await inbox.read("proactive_live", state="pending"))["items"]
-    assert entry["item"]["id"] == saved["id"] and entry["item"]["source"] == "streaming_live_status"
-    assert not pending.exists()
+    (entry,) = (await manager.runtimes["proactive_live"].inbox.read(state="pending"))["items"]
+    assert entry["item"]["id"] == event.id and "reconnect_exhausted" in entry["item"]["description"]
+    assert entry["source_ref"]["source_id"] == PRESET and entry["source_ref"]["name"] != "Renamed"
+    assert (await connectors.status(PRESET))["pending_delivery_count"] == 0

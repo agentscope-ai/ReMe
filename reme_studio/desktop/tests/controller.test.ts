@@ -33,6 +33,70 @@ const snapshot = (
   agents,
 });
 
+test("document navigation checks current files before leaving the page and ignores stale clicks", async (t) => {
+  const directory = await mkdtemp(
+    path.join(tmpdir(), "reme-document-navigation-"),
+  );
+  const controller = new ClientController(new Storage(directory), () => {});
+  controller.state.clientInfo = { ...clientInfo, workspace_dir: "/work/reme" };
+  t.after(async () => {
+    await controller.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+  const calls: unknown[] = [];
+  const pending = new Map<string, () => void>();
+  t.mock.method(
+    controller,
+    "workspace",
+    async (request: { type: string; path: string }) => {
+      calls.push(request);
+      if (request.path === "deleted.md") throw new Error("file does not exist");
+      if (request.path.startsWith("slow"))
+        await new Promise<void>((resolve) =>
+          pending.set(request.path, resolve),
+        );
+      return { success: true, answer: {}, metadata: {} };
+    },
+  );
+  controller.selectPage("remy");
+  await assert.rejects(
+    controller.openDocument("deleted.md"),
+    /file does not exist/,
+  );
+  assert.equal(controller.state.activePage, "remy");
+  assert.equal(controller.state.documentTarget, null);
+  await assert.rejects(controller.openDocument("/outside/file.md"), UiError);
+  assert.equal(calls.length, 1);
+  await controller.openDocument("/work/reme/daily/100%#?.md");
+  assert.deepEqual(calls.at(-1), { type: "load", path: "daily/100%#?.md" });
+  assert.equal(controller.state.activePage, "knowledge");
+  assert.equal(controller.state.documentTarget?.path, "daily/100%#?.md");
+  await assert.rejects(controller.openDocument("deleted.md"));
+  assert.equal(controller.state.documentTarget?.path, "daily/100%#?.md");
+  await controller.openDocument("chart.PNG");
+  assert.deepEqual(calls.at(-1), { type: "image", path: "chart.PNG" });
+  const slower = controller.openDocument("slow.md");
+  await controller.openDocument("LICENSE");
+  pending.get("slow.md")!();
+  assert.equal(await slower, false);
+  assert.equal(controller.state.documentTarget?.path, "LICENSE");
+  const abandoned = controller.openDocument("slow-other.md");
+  controller.selectPage("remy");
+  pending.get("slow-other.md")!();
+  assert.equal(await abandoned, false);
+  assert.equal(controller.state.activePage, "remy");
+  for (const navigate of [
+    () => controller.selectAgent("Remy"),
+    () => controller.setChatVisible(false),
+  ]) {
+    const loading = controller.openDocument("slow-navigation.md");
+    navigate();
+    pending.get("slow-navigation.md")!();
+    assert.equal(await loading, false);
+    assert.equal(controller.state.activePage, "remy");
+  }
+});
+
 test("background transparency defaults off, persists both choices and rejects invalid updates", async (t) => {
   const directory = await mkdtemp(path.join(tmpdir(), "reme-appearance-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -311,7 +375,13 @@ test("authoritative subscriptions reconcile replies and endpoint changes respect
   assert.equal(controller.state.sessionId, "Remy-session");
   controller.selectPage("tasks");
   assert.equal(controller.state.selectedAgentName, "monitor");
-  controller.openDocument("notes.md");
+  const load = t.mock.method(controller, "workspace", async () => ({
+    success: true,
+    answer: {},
+    metadata: {},
+  }));
+  await controller.openDocument("notes.md");
+  load.mock.restore();
   assert.equal(controller.state.activePage, "knowledge");
   controller.setChatVisible(true, {
     kind: "mail",

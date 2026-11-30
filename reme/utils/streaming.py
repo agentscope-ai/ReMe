@@ -6,6 +6,7 @@ from typing import Any
 
 from ..enumeration import ChunkEnum
 from ..schema import StreamChunk
+from .async_utils import finish_cleanup
 from .logger_utils import get_logger
 
 
@@ -37,10 +38,7 @@ async def execute_stream_task(
                 pending_chunk = get_chunk.result()
             else:
                 get_chunk.cancel()
-                try:
-                    await get_chunk
-                except asyncio.CancelledError:
-                    pass
+                await finish_cleanup(asyncio.gather(get_chunk, return_exceptions=True))
 
             # Surface task failure first — an exception trumps trailing data.
             if task.cancelled():
@@ -68,17 +66,8 @@ async def execute_stream_task(
             return
 
     finally:
-        # Cancel consumer wait if still pending (e.g. on consumer aclose).
-        if consumer is not None and not consumer.done():
-            consumer.cancel()
-            try:
-                await consumer
-            except asyncio.CancelledError:
-                pass
-        # Cancel producer task if still running to avoid resource leaks.
-        if not task.done():
-            task.cancel()
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
+        owned = [task, *([consumer] if consumer is not None else [])]
+        for pending in owned:
+            if not pending.done():
+                pending.cancel()
+        await finish_cleanup(asyncio.gather(*owned, return_exceptions=True))

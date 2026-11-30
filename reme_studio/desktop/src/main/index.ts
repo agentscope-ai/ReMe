@@ -629,15 +629,18 @@ else {
                 throw new UiError("invalidAction");
               await shell.openExternal(url.toString());
             } else {
-              const target = resolveWorkspaceLink(
-                href,
-                action.type === "link.open" ? action.sourcePath : "",
-                controller!.state.clientInfo?.workspace_dir,
-              );
+              const target =
+                action.type === "document.open"
+                  ? href
+                  : resolveWorkspaceLink(
+                      href,
+                      action.sourcePath,
+                      controller!.state.clientInfo?.workspace_dir,
+                    );
               if (!target) throw new UiError("invalidWorkspaceRequest");
+              if (!(await controller!.openDocument(target))) return;
               windows!.openChat();
               controller!.setChatVisible(true);
-              controller!.openDocument(target);
             }
             return;
           }

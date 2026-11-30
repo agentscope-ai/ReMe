@@ -1,7 +1,10 @@
 """One projection of provider events for live replies and restored client history."""
 
+import base64
 import json
 import re
+from pathlib import PurePosixPath, PureWindowsPath
+from urllib.parse import quote, unquote, urlsplit
 
 from ..schema.agent_message import AgentMessage
 from ..schema.stream_chunk import StreamChunk
@@ -33,9 +36,46 @@ def _printable(value):
     return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, indent=2)
 
 
+def _file_target(target, cwd):
+    """Keep native file identity, including the execution directory, without accessing disk."""
+    if not target or not cwd or target.startswith("~"):
+        return target
+    if cwd.startswith("file:"):
+        url = urlsplit(cwd)
+        if url.netloc not in {"", "localhost"}:
+            return target
+        cwd = unquote(url.path)
+        if re.match(r"^/[a-z]:/", cwd, re.I):
+            cwd = cwd[1:]
+    path_type = PureWindowsPath if re.match(r"^[a-z]:[/\\]", cwd, re.I) else PurePosixPath
+    path, directory = path_type(target), path_type(cwd)
+    if path.is_absolute() or not directory.is_absolute() or re.match(r"^[a-z][a-z\d+.-]*:", target, re.I):
+        return target
+    return str(directory / path)
+
+
+def _artifact_url(chunk, payload):
+    if url := _text(payload.get("url")):
+        return url
+    if path := _text(payload.get("path")):
+        path = _file_target(path, _text(payload.get("cwd")))
+        native = PureWindowsPath(path) if re.match(r"^[a-z]:[/\\]", path, re.I) else PurePosixPath(path)
+        return native.as_uri() if native.is_absolute() else quote(path, safe="/")
+    value = _text(chunk.chunk)
+    if value and chunk.media_type and chunk.media_type.startswith("image/"):
+        try:
+            base64.b64decode(value, validate=True)
+        except ValueError:
+            pass
+        else:
+            return f"data:{chunk.media_type};base64,{value}"
+    return value
+
+
 def tool_actions(name, value):
     """Interpret native tool semantics once, before exposing provider-independent blocks."""
     payload = _record(value)
+    cwd = _text(payload.get("cwd"))
     if payload.get("commandActions"):
         result = []
         for action in payload["commandActions"]:
@@ -44,14 +84,23 @@ def tool_actions(name, value):
             result.append(
                 {
                     "kind": kind,
-                    "target": _text(action.get("path"))
-                    or _text(action.get("command" if kind == "command" else "name")),
+                    "target": (
+                        _text(action.get("command"))
+                        if kind == "command"
+                        else _file_target(_text(action.get("path")), cwd)
+                    ),
                     "query": _text(action.get("query")),
                 },
             )
         return result
     if payload.get("type") == "fileChange" and payload.get("changes"):
-        return [{"kind": "edit", "target": _text(_record(change).get("path"))} for change in payload["changes"]]
+        return [
+            {
+                "kind": "edit",
+                "target": _file_target(_text(_record(change).get("path")), cwd),
+            }
+            for change in payload["changes"]
+        ]
     if payload.get("type") == "webSearch":
         action = _record(payload.get("action"))
         if action.get("type") == "search":
@@ -61,7 +110,13 @@ def tool_actions(name, value):
         if action.get("type") == "openPage":
             return [{"kind": "browse", "target": _text(action.get("url"))}]
         if action.get("type") == "findInPage":
-            return [{"kind": "search", "target": _text(action.get("url")), "query": _text(action.get("pattern"))}]
+            return [
+                {
+                    "kind": "search",
+                    "target": _text(action.get("url")),
+                    "query": _text(action.get("pattern")),
+                },
+            ]
     words = re.sub(r"[_./:]+", " ", re.sub(r"([a-z])([A-Z])", r"\1 \2", name)).lower()
     kind = next((kind for pattern, kind in _ACTIONS if re.search(pattern, words)), "tool")
     arguments = payload.get("arguments", payload.get("input", payload))
@@ -76,6 +131,8 @@ def tool_actions(name, value):
         if kind == "command"
         else _text(arguments.get("path")) or _text(arguments.get("file_path")) or _text(arguments.get("url"))
     )
+    if kind in {"read", "edit", "image", "list", "search"}:
+        target = _file_target(target, _text(arguments.get("cwd")) or cwd)
     return [
         {
             "kind": kind,
@@ -197,14 +254,7 @@ class TranscriptProjector:
             and metadata.get("visibility") != "diagnostic"
             and (chunk.media_type or payload.get("url") or payload.get("type") == "imageView")
         ):
-            url = payload.get("url") or payload.get("path") or (chunk.chunk if isinstance(chunk.chunk, str) else "")
-            if (
-                url
-                and chunk.media_type
-                and chunk.media_type.startswith("image/")
-                and not re.match(r"^(data:|https?:|file:|/)", url)
-            ):
-                url = f"data:{chunk.media_type};base64,{url}"
+            url = _artifact_url(chunk, payload)
             if url:
                 item = {
                     "id": identifier,

@@ -1,5 +1,6 @@
 import { memo, useState } from "react";
 import {
+  ArrowUpRight,
   BookOpen,
   ChevronRight,
   Folder,
@@ -17,9 +18,19 @@ import type {
   ToolAction,
   ToolItem,
 } from "../../client/src/protocol.ts";
+import { resolveWorkspaceFile } from "../../client/src/links.ts";
 import MarkdownText from "./markdown.tsx";
 
 export type ProcessItem = ToolItem | SummaryItem;
+
+type FileNavigation = {
+  workspace?: string;
+  onOpenFile?: (path: string) => void;
+};
+
+function isFileAction(action: ToolAction): boolean {
+  return ["read", "edit", "image"].includes(action.kind);
+}
 
 const kinds = {
   read: {
@@ -124,11 +135,13 @@ function ActionLabel({
   language,
   status,
   onLink,
+  onRecord,
 }: {
   action: ToolAction;
   language: Language;
   status: ToolItem["status"];
   onLink: (url: string) => void;
+  onRecord: () => void;
 }) {
   const t = translator(language);
   const { kind, target, query } = action;
@@ -138,6 +151,9 @@ function ActionLabel({
       ? target.split(/[\\/]/).at(-1) || target
       : target;
   const link = target && ["read", "edit", "image", "browse"].includes(kind);
+  const recorded =
+    isFileAction(action) ||
+    (kind === "browse" && !/^https?:\/\//i.test(target ?? ""));
   if (kind === "search" && target && query) {
     const [before, after] = t(
       status === "running" ? "actionSearchInRunning" : "actionSearchIn",
@@ -162,8 +178,15 @@ function ActionLabel({
           {link ? (
             <button
               className="action-target"
-              title={target}
-              onClick={() => onLink(target)}
+              title={
+                recorded ? t("viewExecutionRecord", { path: target }) : target
+              }
+              onClick={(event) => {
+                if (recorded) {
+                  event.preventDefault();
+                  onRecord();
+                } else onLink(target);
+              }}
             >
               {displayTarget}
             </button>
@@ -184,11 +207,13 @@ const ExecutionDetails = memo(function ExecutionDetails({
   items,
   language,
   onLink,
+  workspace,
+  onOpenFile,
 }: {
   items: ProcessItem[];
   language: Language;
   onLink: (url: string) => void;
-}) {
+} & FileNavigation) {
   const t = translator(language);
   return (
     <div className="activity-details">
@@ -199,6 +224,8 @@ const ExecutionDetails = memo(function ExecutionDetails({
             tool={item}
             language={language}
             onLink={onLink}
+            workspace={workspace}
+            onOpenFile={onOpenFile}
           />
         ) : (
           <details key={item.id} className="reasoning-details">
@@ -222,17 +249,27 @@ const ToolDetail = memo(function ToolDetail({
   tool,
   language,
   onLink,
+  workspace,
+  onOpenFile,
 }: {
   tool: ToolItem;
   language: Language;
   onLink: (url: string) => void;
-}) {
+} & FileNavigation) {
   const [expanded, setExpanded] = useState(false);
   const t = translator(language);
+  const files = [
+    ...new Set(
+      tool.actions.filter(isFileAction).map((action) => action.target),
+    ),
+  ].filter((path): path is string =>
+    Boolean(path && resolveWorkspaceFile(path, workspace)),
+  );
   return (
     <details
       className="tool-detail"
       data-status={tool.status}
+      open={expanded}
       onToggle={(event) => setExpanded(event.currentTarget.open)}
     >
       <summary>
@@ -246,6 +283,7 @@ const ToolDetail = memo(function ToolDetail({
                 language={language}
                 status={tool.status}
                 onLink={onLink}
+                onRecord={() => setExpanded(true)}
               />
             </span>
           );
@@ -257,6 +295,20 @@ const ToolDetail = memo(function ToolDetail({
             <span>{t("executionDetails")}</span>
             <span>{t(tool.status)}</span>
           </header>
+          {onOpenFile && files.length > 0 && (
+            <div className="tool-file-links">
+              {files.map((path) => (
+                <button
+                  key={path}
+                  title={path}
+                  onClick={() => onOpenFile(path)}
+                >
+                  <ArrowUpRight size={14} />
+                  {t("openCurrentFile")} · {path.split(/[\\/]/).at(-1)}
+                </button>
+              ))}
+            </div>
+          )}
           {tool.input && (
             <section aria-label={t("toolInput")}>
               <h4>{t("toolInput")}</h4>
@@ -265,7 +317,13 @@ const ToolDetail = memo(function ToolDetail({
           )}
           {tool.output && (
             <section aria-label={t("toolOutput")}>
-              <h4>{t("toolOutput")}</h4>
+              <h4>
+                {t(
+                  tool.actions.some(isFileAction)
+                    ? "recordedOutput"
+                    : "toolOutput",
+                )}
+              </h4>
               <ToolOutput text={tool.output} language={language} />
             </section>
           )}
@@ -282,11 +340,13 @@ export const Activity = memo(function Activity({
   items,
   language,
   onLink,
+  workspace,
+  onOpenFile,
 }: {
   items: ProcessItem[];
   language: Language;
   onLink: (url: string) => void;
-}) {
+} & FileNavigation) {
   const [expanded, setExpanded] = useState(false);
   const t = translator(language);
   const tools = items.filter((item): item is ToolItem => item.type === "tool");
@@ -322,7 +382,13 @@ export const Activity = memo(function Activity({
         <ChevronRight size={13} className="activity-chevron" />
       </summary>
       {expanded && (
-        <ExecutionDetails items={items} language={language} onLink={onLink} />
+        <ExecutionDetails
+          items={items}
+          language={language}
+          onLink={onLink}
+          workspace={workspace}
+          onOpenFile={onOpenFile}
+        />
       )}
     </details>
   );

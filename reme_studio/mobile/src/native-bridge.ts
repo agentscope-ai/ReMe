@@ -42,7 +42,6 @@ declare global {
       right: number,
       bottom: number,
       left: number,
-      backGesture: number,
       keyboard: boolean,
     ) => void;
   }
@@ -61,6 +60,7 @@ type NativeMessage =
     };
 type NativeReply = {
   success: boolean;
+  cancelled?: boolean;
   denied?: boolean;
   audio?: string;
   seconds?: number;
@@ -173,7 +173,13 @@ async function openAndroidRecorder(
   signal.throwIfAborted();
   if (!response.success) {
     cancel();
-    throw new UiError(response.denied ? "speechMicDenied" : "speechMicFailed");
+    throw new UiError(
+      response.cancelled
+        ? "speechCancelled"
+        : response.denied
+          ? "speechMicDenied"
+          : "speechMicFailed",
+    );
   }
   polling = setInterval(async () => {
     const state = await nativeRequest({ action: "recording.progress" });
@@ -234,19 +240,11 @@ export const openNativeRecorder = android ? openAndroidRecorder : undefined;
 if (android) {
   const root = document.documentElement;
   root.dataset.androidInsets = "pending";
-  window.remeSetWindowInsets = (
-    top,
-    right,
-    bottom,
-    left,
-    backGesture,
-    keyboard,
-  ) => {
+  window.remeSetWindowInsets = (top, right, bottom, left, keyboard) => {
     root.style.setProperty("--mobile-safe-top", `${top}px`);
     root.style.setProperty("--mobile-safe-right", `${right}px`);
     root.style.setProperty("--mobile-safe-bottom", `${bottom}px`);
     root.style.setProperty("--mobile-safe-left", `${left}px`);
-    root.style.setProperty("--mobile-back-gesture", `${backGesture}px`);
     root.dataset.keyboard = String(keyboard);
     root.dataset.androidInsets = "ready";
   };
