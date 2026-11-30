@@ -1,28 +1,22 @@
 name: manage-connector
-description: Manage collection sources and deliver custom events with manage_connector.
-description_zh: 通过 manage_connector 管理采集来源并投递自建事件。
+description: Reuse collection sources, subscribe to CloudEvents SSE and send custom events.
+description_zh: 复用采集来源、订阅 CloudEvents SSE、投递自建事件。
 content: |
-  # Manage connectors
+  # Connect task inputs
 
-  First create or identify the receiving event-triggered Runtime with manage-proactive-runtime.
-  Use `list` to find and reuse suitable preset sources or existing subscriptions before creating a new feed.
-  manage_connector has four actions:
+  First use manage-proactive-runtime to find or create the receiving event task. Use list to check sources:
+  reuse a suitable preset or subscription, subscribe to an existing CloudEvents SSE endpoint, or write a collector if neither fits.
 
-  | Action | Inputs |
+  | action | Parameters |
   | --- | --- |
-  | list | action only; returns items and total |
-  | create | name, runtime_names, binding with an HTTP(S) SSE url |
-  | update | source_id and any nonempty subset of name, runtime_names, enabled |
-  | send | runtime_names and a nonempty events array |
+  | list | action only; returns sources and their state |
+  | create | name, nonempty runtime_names, binding with an HTTP(S) SSE url |
+  | update | source_id and at least one of name, runtime_names, enabled |
+  | send | nonempty runtime_names and events |
 
-  Use the source_id returned by list or create for all updates. Preset identities are preset:<job-name>;
-  custom subscriptions use source_<uuid>. Connector Job names are internal bindings, not request parameters.
-  Update only supplied fields. runtime_names replaces the complete target list; read the current list and
-  retain other recipients that still need the source. [] continues collecting
-  without delivering new events. enabled=false pauses collection; enabled=true resumes it. Existing files,
-  admitted events, committed cursors and pending deliveries remain. Saved batches keep their original targets
-  and source name; changes affect subsequent inputs. Source IDs stay stable when names change.
-  Preset controls do not alter the target Runtime's enabled setting.
+  Use the source_id returned by list/create. runtime_names is the whole recipient list: keep other tasks
+  that still need the source; [] saves material without new delivery. enabled=false pauses collection,
+  enabled=true resumes it, retaining files and progress. Task schedules and execution are managed through manage_proactive_runtime.
 
   Examples:
   - {"action":"list"}
@@ -31,11 +25,8 @@ content: |
 
   ## Subscribe to CloudEvents SSE
 
-  Targets must exist, be event-triggered and be unique ignoring case. Creation requires a nonempty target list.
-  SSE GET endpoints return text/event-stream; each data field contains one CloudEvents 1.0 JSON envelope.
-  The protocol is fixed: no trigger_type or format parameter is needed. URL and binding type are immutable.
-
-  Subscribe through manage_connector using the actual source URL and receiving task:
+  The URL must return text/event-stream, with one CloudEvents 1.0 JSON object per data field.
+  Receiving tasks must exist, be event-triggered and have distinct names ignoring case.
 
   ```json
   {
@@ -46,30 +37,20 @@ content: |
   }
   ```
 
-  Definition success does not confirm a network connection, delivery or Agent processing. enabled is the
-  configured gate; available means the owner is available; connected describes the SSE connection only.
-  Inspect last_error, pending_delivery_count and actual receiving queues before reporting success.
-  Manual subscription definition edits require a restart; updates refuse to overwrite unloaded edits.
+  The URL is fixed after creation. This connection does not configure custom headers or platform handshakes.
+  CloudEvents source + id identifies an event; changed content needs a new id. Reconnects use Last-Event-ID;
+  upstream support determines replay. HTTP 204 stops the stream; enabled=true resumes it.
 
-  CloudEvents source + id identifies an event. Original envelopes are saved in resource/cloudevents;
-  definitions and cursor/pending checkpoints are saved in metadata/proactive/sources. Retry only unresolved
-  recipients. A rejected or failed handoff blocks the cursor; restore the receiver to allow automatic recovery.
-  SSE resumes with Last-Event-ID after restart; historical replay depends on the upstream server. HTTP 204
-  stops the stream until enabled again or the service restarts. Lines and event buffers are limited to 1 MiB.
-  This supports SSE framing with CloudEvents JSON, not provider-specific subscription handshakes or custom auth headers.
+  Renaming or changing recipients affects new inputs only. Earlier batches keep their original recipients.
+  If delivery fails or is rejected, fix the receiving task and check again.
 
   ## Observe an experiment log
 
-  Arrange incremental log reading and the collector process's startup and shutdown; verify that it stays
-  running. `send` submits one batch of events and does not start collection.
+  The custom script handles reading new log output and starting/stopping collection. Save each chunk under
+  the configured resource directory, then send its workspace-relative path. send submits a batch; it does not start monitoring.
 
-  Custom collectors save files under the configured workspace resource directory, then use HTTP POST
-  /manage_connector with action=send, runtime_names and Events. Each Event includes a stable id, an aware
-  event_ts, source, description and optional workspace-relative paths. Preserve identical IDs and payloads
-  when retrying; inspect deliveries, rejected and errors per receiver. source=time is reserved for the scheduler.
-
-  After saving a new log chunk, deliver its workspace-relative path as below. Here client is an httpx.Client
-  using the current ReMe service as base_url. Replace the example ID, timestamp and path for each new chunk.
+  Here client is an httpx.Client connected to the current ReMe service. Replace the example ID, time and path
+  for each new chunk. Keep the same event on retries, use a timezone-aware time, and leave source=time to the scheduler.
 
   ```python
   result = client.post("/manage_connector", json={
@@ -87,28 +68,29 @@ content: |
       raise RuntimeError(result["answer"])
   ```
 
-  Time sources are projected from time-triggered Runtimes; edit their schedule and enabled through
-  manage_proactive_runtime. Icons and emoji belong to the frontend.
+  Check deliveries, rejected and errors for each receiver; retry only failed targets with the original events.
+
+  ## Check the result
+
+  Creation confirms saved settings. Use list to check enabled, available, connected, last_error and
+  pending_delivery_count. connected only describes the SSE connection. Check the task's status and records
+  to confirm processing and reminders. State what has actually been verified.
 content_zh: |
-  # 管理资料接入
+  # 接入任务资料
 
-  先通过 manage-proactive-runtime 创建或找到接收资料的事件型 Runtime。
-  接入前用 `list` 查找并复用合适的预设来源或已有订阅，再决定是否新建。
-  manage_connector 只有四个动作：
+  先用 manage-proactive-runtime 找到或创建收资料的事件任务，再用 list 看已有来源：
+  能复用就复用；有合适的 CloudEvents SSE 地址就订阅；都不合适时再写采集脚本。
 
-  | 动作 | 输入 |
+  | action | 参数 |
   | --- | --- |
-  | list | 只传 action，返回 items 和 total |
-  | create | name、runtime_names，以及包含 HTTP(S) SSE url 的 binding |
+  | list | 只传 action，返回来源和运行情况 |
+  | create | name、非空 runtime_names，以及带 HTTP(S) SSE url 的 binding |
   | update | source_id，以及 name、runtime_names、enabled 中至少一项 |
-  | send | runtime_names 和非空 events 数组 |
+  | send | 非空 runtime_names 和 events |
 
-  更新统一使用 list/create 返回的 source_id。预设身份为 preset:<job-name>，自定义订阅为 source_<uuid>；
-  Connector Job 名只是内部绑定，不作为请求参数。只修改传入字段。runtime_names 完整替换目标名单，
-  更新前读取当前名单，保留仍需接收该来源的其他任务；
-  [] 表示继续采集、不投递新事件。enabled=false 暂停，enabled=true 恢复。文件、已入队事件、已提交游标和
-  待投递批次保留；已保存批次保留原目标和来源名称，修改只影响后续输入。改名不改变来源身份。
-  来源开关不修改目标 Runtime 的 enabled。
+  source_id 用 list/create 的返回值。runtime_names 是完整接收名单，修改时保留其他仍需接收的任务；
+  [] 表示只保存资料、不新投递。enabled=false 暂停采集，true 恢复，文件和进度保留。
+  定时任务的时间和执行开关用 manage_proactive_runtime 改。
 
   示例：
   - {"action":"list"}
@@ -117,10 +99,8 @@ content_zh: |
 
   ## 订阅 CloudEvents SSE
 
-  目标必须已存在、为事件型，忽略大小写不能重复；创建要求非空目标名单。SSE GET 接口返回 text/event-stream，
-  每条 data 是一个 CloudEvents 1.0 JSON 对象。协议固定，不需要 trigger_type 和 format 参数；地址和绑定类型不可修改。
-
-  使用实际来源地址和接收任务，通过 manage_connector 创建订阅：
+  地址要返回 text/event-stream，每条 data 是一个 CloudEvents 1.0 JSON 对象。
+  接收任务要已存在、是事件型，名单忽略大小写不能重复。
 
   ```json
   {
@@ -131,25 +111,18 @@ content_zh: |
   }
   ```
 
-  配置成功不等于已连接、投递成功或 Agent 已处理。enabled 是配置开关，available 是所属组件是否可用，connected
-  只表示 SSE 连接。报告成功前检查 last_error、pending_delivery_count 和实际接收队列。
-  手工修改订阅定义后需重启加载，更新接口会拒绝覆盖尚未加载的改动。
+  地址创建后固定，这里不配置自定义请求头或平台握手。CloudEvents 的 source + id 标识同一事件，内容变了就用新 id。
+  断线重连带 Last-Event-ID，能否补发看上游支持；HTTP 204 会停止连接，用 enabled=true 恢复。
 
-  CloudEvents 的 source + id 决定事件身份。原文保存在 resource/cloudevents；定义、游标和待投递检查点保存在
-  metadata/proactive/sources。只重试尚未接受的目标，错误或拒绝会阻止游标推进，恢复接收方后自动重试。
-  重启携带 Last-Event-ID 恢复，历史补发仍依赖上游。HTTP 204 停止连接，可再次 enabled=true 或重启服务恢复。
-  单行和事件缓冲上限为 1 MiB；不配置平台特有握手和自定义鉴权头。
+  改名或改接收名单只影响新资料，旧批次仍发给原来的任务。投递报错或被拒绝时，先修好接收任务，再核对结果。
 
   ## 观察实验日志
 
-  安排日志增量读取和采集进程的启动、停止，并核对持续运行状态；`send` 只投递一批事件，不启动采集。
+  自建脚本负责持续读取新增日志和采集进程的启停。每段先保存到配置的资源目录，再用 send 投递文件的工作区相对路径；
+  send 只送一批事件，不启动监控。
 
-  自建采集脚本先将文件保存到配置的工作区 resource 目录，再通过 HTTP POST /manage_connector 的 action=send
-  投递。Event 包括稳定 id、带时区的 event_ts、source、description 和可选的工作区相对 paths。重试保留原 ID
-  和原始内容，按接收方检查 deliveries、rejected、errors。source=time 由调度器保留。
-
-  观察到日志新增内容并保存后，按下面的方式投递文件的工作区相对路径。client 是以当前 ReMe 服务地址为
-  base_url 的 httpx.Client；每段新日志替换示例中的 ID、时间和文件路径。
+  下面的 client 是连到当前 ReMe 服务的 httpx.Client。每段新日志替换示例的 ID、时间和路径；
+  重试时保持原事件不变，时间要带时区，source=time 留给调度器。
 
   ```python
   result = client.post("/manage_connector", json={
@@ -167,4 +140,9 @@ content_zh: |
       raise RuntimeError(result["answer"])
   ```
 
-  时间来源直接从时间型 Runtime 投影，通过 manage_proactive_runtime 修改计划和启停；图标与 emoji 由前端管理。
+  按任务查看 deliveries、rejected 和 errors，只向失败目标重试原事件。
+
+  ## 核对结果
+
+  创建成功只说明设置已保存。用 list 看 enabled、available、connected、last_error 和 pending_delivery_count；
+  connected 只说明 SSE 连上了。是否处理、是否提醒，再看任务的 status 和记录，只汇报确认过的结果。
