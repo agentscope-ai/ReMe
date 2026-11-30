@@ -101,7 +101,7 @@ export default function AgentWorkspace({
         {
           label: "Remy",
           revealSidebar: true,
-          onSelect: mobile ? () => navigate("chat") : undefined,
+          onSelect: () => navigate("chat"),
         },
         { label: t(label) },
       ]}

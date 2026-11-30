@@ -101,12 +101,11 @@ html[data-view] .workspace-titlebar {
   color: var(--ink);
   font-weight: var(--weight-medium);
 }
-.workspace-breadcrumb ol :is(button, span[aria-current="page"]),
-.workspace-root > span {
+.workspace-breadcrumb ol :is(button, span) {
   display: block;
   min-width: 0;
   overflow: hidden;
-  padding: 5px 0;
+  padding: 5px 6px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -117,7 +116,7 @@ html[data-view] .workspace-titlebar {
   background: transparent;
   color: var(--muted);
 }
-.workspace-breadcrumb button:hover,
+.workspace-breadcrumb button:hover:enabled,
 .titlebar-button:hover {
   background: var(--soft);
   color: var(--ink);
@@ -2302,12 +2301,6 @@ html[data-view] .workspace-titlebar {
   }
   .workspace-titlebar-side {
     padding-inline: max(8px, var(--titlebar-native-inset)) 8px;
-  }
-  .workspace-breadcrumb .workspace-root {
-    display: none;
-  }
-  .workspace-breadcrumb li:nth-child(2) > .path-divider {
-    display: none;
   }
   .workspace-breadcrumb {
     gap: 6px;

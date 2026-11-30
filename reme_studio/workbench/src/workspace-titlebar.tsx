@@ -170,25 +170,24 @@ function DesktopTitlebar({
       <nav className="workspace-breadcrumb" aria-label={t("workspacePath")}>
         {historyControls}
         <ol>
-          <li className="workspace-root">
-            <span>{t("workspaceTab")}</span>
-          </li>
           {path.map(({ label, title, onSelect, revealSidebar }, index) => {
             const current = index === path.length - 1;
             return (
               <li key={index}>
-                <ChevronRight
-                  className="path-divider"
-                  size={15}
-                  strokeWidth={1.5}
-                  aria-hidden
-                />
-                {(onSelect || revealSidebar) && !current ? (
+                {index > 0 && (
+                  <ChevronRight
+                    className="path-divider"
+                    size={15}
+                    strokeWidth={1.5}
+                    aria-hidden
+                  />
+                )}
+                {onSelect && !current ? (
                   <button
                     type="button"
                     title={title ?? label}
                     onClick={() => {
-                      onSelect?.();
+                      onSelect();
                       if (revealSidebar && sidebar) {
                         setSidebarCollapsed(false);
                         requestAnimationFrame(() =>
