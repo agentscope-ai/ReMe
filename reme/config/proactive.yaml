@@ -664,8 +664,8 @@ components:
           enabled: true
           max_batch_events: 1
           task_description: |
-            每收到一个有内容的央视直播片段，就发一条 P1 提醒告诉我这段在播什么。同一话题延续时也按片段汇报一次。
-            从片段清单中选一帧画面，结合口播转写，用一句话概括，附上采集时间和清单链接。采集中断时也提醒我一次。
+            关注央视直播中的重大国际事件，例如停火协议生效、新制裁公布或跨国救援启动。首次获悉或出现实质进展时提醒我，同一事实的重播、评论和背景回顾跳过。
+            根据口播或画面，用一两句话说清哪里发生了什么。跟进同一事件时点明这次的新进展，附上片段采集时间和清单链接。
         - agent_name: proactive_note
           step_backend: proactive_notebook_step
           enabled: true
