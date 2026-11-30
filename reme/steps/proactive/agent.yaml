@@ -26,8 +26,8 @@ query_zh: |-
   {event_batch}
 
   {record_instruction}
-record_instruction: After completing the task, use the proactive-record skill to record the results and decide whether to remind the user.
-record_instruction_zh: 完成任务后，使用 proactive-record 技能记录结果，并判断是否需要提醒用户。
+record_instruction: Use the `{record_skill}` skill for this run to decide what to record and whether to remind the user. If you write a daily record, write it only to `{record_path}`.
+record_instruction_zh: 使用本轮绑定的 `{record_skill}` 技能判断要记录哪些结果、是否提醒用户。需要写日报时，只写入 `{record_path}`。
 event_input: |-
   ### Event {number}
   - ID: `{event_id}`

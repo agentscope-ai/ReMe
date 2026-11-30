@@ -300,10 +300,12 @@ async def test_record_skill_refreshes_context_each_round_without_changing_cached
             calls = install_round(wrapper, runtime, record, monkeypatch, text=SKIP)
             response = await context.jobs["run_proactive_agent"](agent_name="monitor")
             assert response.success, response.answer
-            skills = calls[0][1]["skills"]
+            query, options = calls[0]
+            skills = options["skills"]
             content = skills[0]["content"]
             directory = runtime.to_workspace_relative(runtime.daily_directory)
             relative = runtime.to_workspace_relative(record)
+            assert f"`{skills[0]['name']}`" in query and f"`{relative}`" in query
             expected = [now.isoformat(), "Asia/Shanghai", f"`{directory}`", f"`{relative}`"]
             if language == "zh":
                 expected.extend(["最近 36 小时", "用了 7 次本地搜索工具"])

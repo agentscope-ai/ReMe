@@ -55,7 +55,7 @@ class ProactiveAgentStep(BaseAgentStep):
                 )
         return options
 
-    def build_query(self, events, paths, task_content, *, is_time):
+    def build_query(self, events, paths, task_content, *, is_time, record_skill):
         """Render the task requirements and claimed inputs for this invocation."""
         sections = []
         for number, event in enumerate(events, 1):
@@ -80,6 +80,7 @@ class ProactiveAgentStep(BaseAgentStep):
             )
         record_context = {
             "has_record": "record_path" in paths,
+            "record_skill": record_skill,
             "daily_dir": self.to_workspace_relative(paths["daily_dir"]) if "daily_dir" in paths else "",
             "record_path": self.to_workspace_relative(paths["record_path"]) if "record_path" in paths else "",
         }
@@ -336,7 +337,8 @@ class ProactiveAgentStep(BaseAgentStep):
         if not task_content.strip():
             raise ValueError("TASK.md must not be blank")
         options = self.round_options(paths, now=now)
-        query = self.build_query(events, paths, task_content, is_time=is_time)
+        record_skill = options["skills"][agent.skills.index("proactive-record")]["name"] if record is not None else ""
+        query = self.build_query(events, paths, task_content, is_time=is_time, record_skill=record_skill)
         started = monotonic()
         label = f"Proactive agent={agent.agent_name} agent_type={agent_type}"
         session_id = turn_id = None
