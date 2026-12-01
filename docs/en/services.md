@@ -129,16 +129,16 @@ New workspaces start with no livestream subscriptions. To subscribe, give Remy a
 `components.connector_manager.default.allowed_providers`. Each room can be paused or resumed independently.
 The default `proactive_live` task reports major international developments.
 
-Both livestreams and local cameras use FFmpeg. To monitor a camera, choose an event task with your observation
-criteria and create a `camera` binding with its `device` on the ReMe host. Use `"default"` or the video device name
-on macOS, a path such as `"/dev/video0"` on Linux, or the DirectShow video device name on Windows.
-Creating the subscription starts video-only capture. Enabled subscriptions resume after a ReMe restart.
-Pause the source to release the device and keep it paused across restarts.
+Livestreams and local camera capture require FFmpeg. The camera is a single preset source,
+`preset:streaming_camera_loop`, initially paused with no receiving task. Use `update` to set
+`runtime_names` and `enabled: true` to start monitoring. Pausing releases the device, and its saved state
+survives a restart. The Job's Step accepts a `device` on the ReMe host. It defaults to `default` on macOS
+and `/dev/video0` on Linux. On Windows, configure the DirectShow video device name.
 
 | Action | Inputs and behavior |
 | --- | --- |
 | `list` | Only action; returns a shared source view in `items/total`. |
-| `create` | `name`, nonempty `runtime_names`, and `binding: {url: "https://example.com/events"}` for SSE (default). For a room URL use `{type: "livestream", url}`. For a local camera use `{type: "camera", device}`. |
+| `create` | `name`, nonempty `runtime_names`, and `binding: {url: "https://example.com/events"}` for SSE (default). For a room URL use `{type: "livestream", url}`. |
 | `update` | `source_id` and any nonempty subset of `name`, `runtime_names`, `enabled`. Omitted fields are untouched; null patches are rejected. |
 | `send` | `runtime_names` and nonempty `events`; returns per-target deliveries, rejected and errors. |
 

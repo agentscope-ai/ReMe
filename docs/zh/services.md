@@ -123,14 +123,14 @@ P0 可以进入正在执行的前台原生轮次；P1/P2 等待前台空闲。�
 新工作区的直播订阅为空。在聊天中把直播间链接发给 Remy 即可订阅，支持的平台由 `components.connector_manager.default.allowed_providers` 指定。
 每个直播间可独立暂停或恢复。`proactive_live` 默认汇报重大国际事件的新进展。
 
-直播和本机摄像头均需要 FFmpeg。监控摄像头时，先选定带有观察条件的事件任务，再创建 `camera` 订阅。
-`device` 指运行 ReMe 的主机上的视频设备，macOS 填 `"default"` 或摄像头名称，Linux 填设备路径（如 `"/dev/video0"`），Windows 填 DirectShow 视频设备名称。
-创建订阅后开始采集画面。重启 ReMe 时，已启用的订阅会自动恢复；已暂停的订阅继续保持暂停。暂停来源即可释放设备。新工作区默认没有摄像头订阅。
+直播和本机摄像头采集均需要 FFmpeg。摄像头使用固定来源 `preset:streaming_camera_loop`，新工作区默认暂停，接收任务为空。
+开始监控时，用 `update` 设置接收资料的 `runtime_names` 和 `enabled: true`。暂停即可释放设备，重启后保留开关状态。
+该 Job 的 Step 配置项 `device` 指向 ReMe 主机上的摄像头。macOS 默认为 `default`，Linux 默认为 `/dev/video0`，Windows 需填写 DirectShow 视频设备名称。
 
 | 动作 | 输入和行为 |
 | --- | --- |
 | `list` | 只传 action；通过 items/total 返回统一来源视图。 |
-| `create` | name、非空 runtime_names 和 `binding: {url: "https://example.com/events"}`（默认 SSE）。直播间用 `{type: "livestream", url}`，本机摄像头用 `{type: "camera", device}`。 |
+| `create` | name、非空 runtime_names 和 `binding: {url: "https://example.com/events"}`（默认 SSE）。直播间用 `{type: "livestream", url}`。 |
 | `update` | source_id，以及 name、runtime_names、enabled 中至少一项；未传字段保持原值，不接受 null 修改。 |
 | `send` | runtime_names 和非空 events；按目标返回 deliveries、rejected、errors。 |
 

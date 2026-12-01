@@ -69,11 +69,6 @@ export type ArtifactItem = {
   media_type: string;
 };
 
-export type CameraConnectorBinding = {
-  type: "camera";
-  device: string;
-};
-
 export type ClientActivity = {
   session_id: string;
   turn_id: string;
@@ -105,7 +100,7 @@ export type ConnectorView = {
   available: boolean | null;
   last_event_id: string | null;
   connected: boolean | null;
-  binding: SSEConnectorBinding | LivestreamConnectorBinding | CameraConnectorBinding | null;
+  binding: SSEConnectorBinding | LivestreamConnectorBinding | null;
   schedule: string | null;
   next_trigger_at: string | null;
   last_collected_at: string | null;

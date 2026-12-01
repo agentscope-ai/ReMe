@@ -88,7 +88,7 @@ class ConnectorManager(BaseComponent):
         self.max_event_bytes = max_event_bytes
         self.allowed_providers = allowed_providers
         if not isinstance(allowed_providers, (list, tuple)) or any(
-            name not in self.media_step.providers for name in allowed_providers
+            name not in self.livestream_step.providers for name in allowed_providers
         ):
             raise ValueError("allowed_providers must list registered livestream providers")
         self.asr = self.bind("default", BaseASR) if allowed_providers else None
@@ -173,14 +173,14 @@ class ConnectorManager(BaseComponent):
             self.tasks[source.source_id] = asyncio.create_task(self._run(source), name=f"connector:{source.source_id}")
 
     @property
-    def media_step(self):
-        """Resolve the media collector through the application registry."""
+    def livestream_step(self):
+        """Resolve the livestream collector through the application registry."""
         return self.app_context.registry.get(ComponentEnum.STEP, "streaming_live_step")
 
     def _binding(self, source):
         if source.binding.type == "sse":
             return source.binding
-        return self.media_step.normalize_binding(source.binding, self.allowed_providers)
+        return self.livestream_step.normalize_binding(source.binding, self.allowed_providers)
 
     async def _stop(self, source_id):
         task = self.tasks.pop(source_id, None)
@@ -216,12 +216,10 @@ class ConnectorManager(BaseComponent):
         async with self.operations:
             self._check_open()
             await self._validate_targets(source.runtime_names)
-            if source.binding.type != "sse":
+            if source.binding.type == "livestream":
                 binding = self._binding(source)
                 if binding is None:
-                    raise ValueError(
-                        "Unsupported media source; check the local video device or the room URL and allowed_providers",
-                    )
+                    raise ValueError("Expected a room URL from a provider enabled in allowed_providers")
                 source.binding = binding
                 for existing in self.sources.values():
                     if existing.binding == binding:
@@ -241,7 +239,7 @@ class ConnectorManager(BaseComponent):
                 await self._validate_targets(changes["runtime_names"])
             preset = self.presets().get(source_id)
             if preset is not None:
-                await self.controls.update(preset["job"], **changes)
+                await finish_cleanup(self._update_preset(preset, changes))
                 notify_overview(self)
                 return await self.status(source_id)
             self.source_directory(source_id)
@@ -249,10 +247,22 @@ class ConnectorManager(BaseComponent):
                 raise ValueError(f"Connector source not found: {source_id}")
             original = self.sources[source_id]
             if changes.get("enabled") and not self._binding(original):
-                raise ValueError("Media binding is unavailable on this host or excluded by allowed_providers")
+                raise ValueError("Livestream provider is not enabled in allowed_providers")
             source = ConnectorSource.model_validate({**original.model_dump(), **changes})
             await finish_cleanup(self._apply_source(source, original=original, start=changes.get("enabled") is True))
             return await self.status(source_id)
+
+    async def _update_preset(self, preset, changes):
+        name, default = preset["job"], preset["enabled_by_default"]
+        job = self.app_context.jobs.get(name)
+        restart = False
+        if "enabled" in changes and getattr(job, "restart_on_toggle", False) is True:
+            previous = await self.controls.read(name, default_enabled=default)
+            restart = previous["enabled"] != changes["enabled"]
+        await self.controls.update(name, default_enabled=default, **changes)
+        if restart:
+            # A continuous collector reads its gate on entry; a cron collector reads it at each tick.
+            await job.restart_worker()
 
     async def status(self, source_id):
         """Report saved configuration separately from connection and pending handoff state."""
@@ -266,7 +276,7 @@ class ConnectorManager(BaseComponent):
             ).model_dump(mode="json")
         preset = self.presets().get(source_id)
         if preset is not None:
-            control = await self.controls.read(preset["job"])
+            control = await self.controls.read(preset["job"], default_enabled=preset["enabled_by_default"])
             job = self.app_context.jobs.get(preset["job"])
             return ConnectorView(
                 source_id=source_id,
@@ -280,10 +290,10 @@ class ConnectorManager(BaseComponent):
             ).model_dump(mode="json")
         source = self.sources[source_id]
         facts = self.statuses.get(source_id, {"connected": False, "last_error": None}).copy()
-        if source.binding.type != "sse":
+        if source.binding.type == "livestream":
             media = await asyncio.to_thread(
                 self._collector_facts,
-                self.media_step.source,
+                self.livestream_step.source,
                 source_id,
                 f"{source_id}/*/metadata.json",
             )
@@ -337,6 +347,7 @@ class ConnectorManager(BaseComponent):
                 values[f"preset:{name}"] = {
                     "job": name,
                     "source": source,
+                    "enabled_by_default": getattr(implementation, "enabled_by_default", True),
                     "name": (live.description if live else job.description) or name,
                     "runtime_names": options.get("runtime_names") or [],
                     "schedule": getattr(job, "cron", None),
@@ -467,15 +478,15 @@ class ConnectorManager(BaseComponent):
         self.statuses[source.source_id]["last_error"] = None
         return state
 
-    async def _run_media(self, source):
-        step = self.media_step(
+    async def _run_livestream(self, source):
+        step = self.livestream_step(
             app_context=self.app_context,
             connector_job=source.source_id,
             connector_manager=self,
             agent_manager=self.agent_manager,
             asr=self.asr,
         )
-        result = await step(binding=source.binding)
+        result = await step(uri=str(source.binding.url))
         if failure := result.answer.get("failure"):
             async with self.operations:
                 current = self.sources[source.source_id]
@@ -487,8 +498,8 @@ class ConnectorManager(BaseComponent):
         status = self.statuses[source.source_id]
         while not self.closed:
             try:
-                if source.binding.type != "sse":
-                    await self._run_media(source)
+                if source.binding.type == "livestream":
+                    await self._run_livestream(source)
                     return
                 state = await self._deliver_pending(source, await self._read_state(source.source_id))
                 headers = {b"Accept": SSE_MEDIA_TYPE.encode(), b"Cache-Control": b"no-cache"}

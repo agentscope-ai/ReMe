@@ -116,6 +116,16 @@ jobs:
       agent_manager: default
       connector_job: screen_capture_cron
 
+  streaming_camera_loop:
+    backend: background
+    description: Monitor the configured local video camera.
+    restart_on_toggle: true
+    close_timeout: 0
+    steps:
+    - backend: streaming_camera_step
+      device: ""
+      connector_job: streaming_camera_loop
+
   codex_dialogue_cron:
     backend: cron
     description: Collect new Codex user messages, progress and final answers.
@@ -822,17 +832,11 @@ jobs:
           description: Existing event Runtime names. Update replaces the list; empty means collection without new delivery.
         binding:
           type: object
-          oneOf:
-            - properties:
-                type: {type: string, enum: [sse, livestream], default: sse}
-                url: {type: string, format: uri}
-              required: [url]
-              additionalProperties: false
-            - properties:
-                type: {const: camera}
-                device: {type: string, minLength: 1, maxLength: 256}
-              required: [type, device]
-              additionalProperties: false
+          additionalProperties: false
+          properties:
+            type: {type: string, enum: [sse, livestream], default: sse}
+            url: {type: string, format: uri}
+          required: [url]
         events:
           type: array
           minItems: 1

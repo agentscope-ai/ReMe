@@ -67,22 +67,17 @@ test("SSE is the default subscription binding for Unicode targets", async () => 
   ]);
 });
 
-test("room URLs and local camera devices use their selected binding", () => {
-  for (const binding of [
-    { type: "livestream", url: "https://example.com/room" },
-    { type: "camera", device: "USB Camera" },
-  ] as const) {
-    const request = {
-      action: "create" as const,
-      name: "Monitor",
-      runtime_names: ["monitor"],
-      binding,
-    };
-    assert.deepEqual(
-      connectorPayload({ type: "connector", ...request }),
-      request,
-    );
-  }
+test("room subscriptions preserve the livestream binding", () => {
+  const request = {
+    action: "create" as const,
+    name: "Monitor",
+    runtime_names: ["monitor"],
+    binding: { type: "livestream" as const, url: "https://example.com/room" },
+  };
+  assert.deepEqual(
+    connectorPayload({ type: "connector", ...request }),
+    request,
+  );
 });
 
 test("the host rejects presentation data, retired actions and malformed source operations", async () => {

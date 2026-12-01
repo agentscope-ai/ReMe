@@ -1,4 +1,4 @@
-"""Dynamic livestream sources, capture and delivery to the Proactive inbox."""
+"""Dynamic livestream subscriptions and the independent camera collection Job."""
 
 # pylint: disable=missing-function-docstring,protected-access
 
@@ -16,7 +16,10 @@ import pytest_asyncio
 from reme.components.proactive.connector import ConnectorManager
 from reme.config import resolve_app_config
 from reme.schema.speech import ASRResult
+from reme.steps.proactive.connector import streaming_camera as camera
 from reme.steps.proactive.connector import streaming_live as live
+from reme.steps.proactive.connector._video_capture import CapturedWindow
+from reme.utils.local_backend import LocalProcessBackend
 from .proactive_helpers import running_system
 
 pytestmark = pytest.mark.asyncio
@@ -76,7 +79,7 @@ async def test_capture_continues_during_asr_and_publishes_both_windows(collector
                 await transcribing.wait()
                 await connectors.update(options.source_id, runtime_names=["alternate"])
                 second_window.set()
-            yield live.CapturedWindow(stage, [0], start, start + 1, datetime.now(timezone.utc))
+            yield CapturedWindow(stage, [0], start, start + 1, datetime.now(timezone.utc))
 
         await asyncio.Event().wait()
 
@@ -127,8 +130,8 @@ async def test_two_rooms_can_pause_resume_and_restore_independently(collector, t
         process.stdout.feed_eof()
         process.stderr.feed_eof()
 
-    monkeypatch.setattr(live.LocalProcessBackend, "_start_process", start)
-    monkeypatch.setattr(live.LocalProcessBackend, "_kill_process", staticmethod(kill))
+    monkeypatch.setattr(LocalProcessBackend, "_start_process", start)
+    monkeypatch.setattr(LocalProcessBackend, "_kill_process", staticmethod(kill))
     async with asyncio.timeout(8):
         first = (await connectors.create(subscription()))["source_id"]
         _, first_process = await started.get()
@@ -210,49 +213,76 @@ async def test_disconnect_notice_recovers_original_recipient_and_source(collecto
     ],
 )
 async def test_camera_selects_only_video(monkeypatch, platform, device, driver, selector, invalid):
-    monkeypatch.setattr(live, "platform", platform)
-    options = live._CaptureOptions(source_id="test", device=device)
+    monkeypatch.setattr(camera, "platform", platform)
+    options = camera._CameraOptions(device=device)
     args = options.input_stream_args()
     assert args[args.index("-f") + 1] == driver and args[args.index("-i") + 1] == selector
     assert "-an" in args and args[args.index("-map") + 1] == "0:v:0"
-    with pytest.raises(ValueError, match="Invalid local video device"):
+    with pytest.raises(ValueError):
         options.model_copy(update={"device": invalid}).input_stream_args()
     if platform == "darwin":
-        assert live.camera_input("Capture screen 0") is None and live.camera_input("default:0") is None
+        for reserved in ("Capture screen 0", "default:0"):
+            with pytest.raises(ValueError):
+                camera.camera_input(reserved)
 
 
-async def test_explicit_camera_subscription_delivers_video_only(collector, monkeypatch, tmp_path):
+async def test_camera_job_opens_only_while_its_preset_is_enabled(collector, monkeypatch, tmp_path):
     manager, context, connectors = collector
-    monkeypatch.setattr(live, "platform", "darwin")
-    capture_calls = []
+    name = "streaming_camera_loop"
+    source_id = f"preset:{name}"
+    config = context.app_config.jobs[name].model_dump()
+    config["steps"][0]["device"] = "Fixture camera"
+    monkeypatch.setattr(camera, "platform", "darwin")
+    activity = []
 
-    async def camera_window(*, options, directory):
-        capture_calls.append(options.device)
-        stage = directory / ".synthetic"
-        (stage / "frames").mkdir(parents=True)
-        Image.new("RGB", (8, 8)).save(stage / "frames/000001.png")
-        yield live.CapturedWindow(stage, [0], 0, 1, datetime.now(timezone.utc))
-        await asyncio.Event().wait()
+    def camera_job():
+        job_type = context.registry.get("job", config["backend"])
+        job = job_type(name=name, app_context=context, **config)
+        context.jobs[name] = job
+        return job
 
-    monkeypatch.setattr(live, "capture_windows", camera_window)
-    subprocess = Mock(side_effect=AssertionError("unexpected process"))
-    monkeypatch.setattr(live.LocalProcessBackend, "_start_process", subprocess)
-    assert not connectors.sources and not connectors.tasks
-    result = await context.jobs["manage_connector"](
-        action="create",
-        name="Camera",
-        runtime_names=["proactive_live"],
-        binding={"type": "camera", "device": "default"},
-    )
-    assert result.success, result.answer
-    source_id = result.answer["source_id"]
-    inbox = manager.runtimes["proactive_live"].inbox
-    assert await inbox.wait(timeout=5)
-    await connectors.update(source_id, enabled=False)
-    (entry,) = (await inbox.read(state="pending"))["items"]
-    package = (tmp_path / entry["item"]["paths"][-1]).parent
-    segment = json.loads((package / "segment.json").read_text())
-    subprocess.assert_not_called()
-    assert capture_calls == ["default"] and entry["source_ref"]["source_id"] == source_id
-    assert (package / segment["frames"][0]["path"]).is_file() and segment["audio"] is None
-    assert json.loads((package / segment["transcript_path"]).read_text())["status"] == "no_audio"
+    async def capture(*, options, directory):
+        assert options.device == "Fixture camera"
+        activity.append("open")
+        try:
+            stage = directory / f".synthetic-{len(activity)}"
+            (stage / "frames").mkdir(parents=True)
+            Image.new("RGB", (8, 8)).save(stage / "frames/000001.png")
+            yield CapturedWindow(stage, [0], 0, 1, datetime.now(timezone.utc))
+            await asyncio.Event().wait()
+        finally:
+            activity.append("close")
+
+    monkeypatch.setattr(camera, "capture_windows", capture)
+    process = Mock(side_effect=AssertionError("unexpected process"))
+    monkeypatch.setattr(LocalProcessBackend, "_start_process", process)
+    async with asyncio.timeout(12):
+        async with camera_job():
+            item = next(item for item in await connectors.list_sources() if item["source_id"] == source_id)
+            assert item["available"] and not item["enabled"] and item["runtime_names"] == []
+            updated = await connectors.update(source_id, name="Local video", runtime_names=["proactive_live"])
+            assert not updated["enabled"] and not activity
+            await connectors.update(source_id, enabled=True)
+            inbox = manager.runtimes["proactive_live"].inbox
+            assert await inbox.wait(timeout=3)
+            (entry,) = (await inbox.read(state="pending"))["items"]
+            assert entry["source_ref"] == {"source_id": source_id, "name": "Local video", "trigger_type": "event"}
+            manifest = tmp_path / entry["item"]["paths"][0]
+            assert manifest.parent.parent.parent == tmp_path / "resource/streaming_camera"
+            metadata = json.loads(manifest.read_text())
+            assert metadata["source"] == "streaming_camera"
+            (frame,) = metadata["files"]
+            assert frame["offset_ms"] == 0 and (manifest.parent / frame["path"]).is_file()
+            await connectors.update(source_id, enabled=True)
+            await connectors.update(source_id, name="Renamed")
+            assert activity == ["open"] and not connectors.tasks
+        assert activity == ["open", "close"]
+        async with camera_job():
+            while len(activity) != 3:
+                await asyncio.sleep(0.01)
+            await connectors.update(source_id, enabled=False)
+            assert activity == ["open", "close", "open", "close"]
+        async with camera_job():
+            assert not (await connectors.status(source_id))["enabled"]
+            assert activity == ["open", "close", "open", "close"]
+    process.assert_not_called()

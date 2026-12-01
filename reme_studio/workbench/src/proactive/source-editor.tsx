@@ -11,7 +11,6 @@ import { parseScheduleTime } from "../tasks/settings-draft.ts";
 const sourceKinds = [
   ["sse", "flowEventType"],
   ["livestream", "flowLivestreamType"],
-  ["camera", "flowCameraType"],
   ["time", "flowTimeType"],
 ] as const;
 
@@ -39,17 +38,9 @@ export default function SourceEditor({
   const [kind, setKind] = useState<(typeof sourceKinds)[number][0]>(
     source?.trigger_type === "time" ? "time" : (source?.binding?.type ?? "sse"),
   );
-  const addressLabel = t(
-    kind === "camera"
-      ? "flowCameraDevice"
-      : kind === "livestream"
-        ? "flowRoomUrl"
-        : "flowSourceUrl",
-  );
+  const urlLabel = t(kind === "livestream" ? "flowRoomUrl" : "flowSourceUrl");
   const [name, setName] = useState(source?.name ?? "");
   const [url, setUrl] = useState("");
-  const [device, setDevice] = useState("");
-  const address = kind === "camera" ? device : url;
   const [targets, setTargets] = useState(source?.runtime_names ?? []);
   const [baseline, setBaseline] = useState({
     name: source?.name ?? "",
@@ -66,7 +57,7 @@ export default function SourceEditor({
   }, []);
   const save = async (event: FormEvent) => {
     event.preventDefault();
-    if (busy || kind === "time") return;
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -77,13 +68,10 @@ export default function SourceEditor({
           action: "create",
           name,
           runtime_names: targets,
-          binding:
-            kind === "camera"
-              ? { type: kind, device: address }
-              : { type: kind === "sse" ? undefined : kind, url: address },
+          binding: kind === "livestream" ? { type: kind, url } : { url },
         });
         id = value.source_id;
-      } else {
+      } else if (kind !== "time") {
         const patch: Extract<ConnectorRequest, { action: "update" }> = {
           type: "connector",
           action: "update",
@@ -112,7 +100,7 @@ export default function SourceEditor({
         JSON.stringify(targets) !== JSON.stringify(baseline.targets)));
   const dirty = source
     ? remoteChanged
-    : Boolean(name.trim() || url || device || targets.length);
+    : Boolean(name.trim() || url || targets.length);
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
@@ -222,10 +210,8 @@ export default function SourceEditor({
         </>
       ) : (
         <>
-          {!source && (kind === "sse" || kind === "camera") && (
-            <p className="flow-hint">
-              {t(kind === "camera" ? "flowCameraHint" : "flowSourceHint")}
-            </p>
+          {!source && kind === "sse" && (
+            <p className="flow-hint">{t("flowSourceHint")}</p>
           )}
           <label>
             {t("flowSourceName")}
@@ -238,17 +224,15 @@ export default function SourceEditor({
           </label>
           {!source && (
             <label>
-              {addressLabel}
+              {urlLabel}
               <input
-                type={kind === "camera" ? "text" : "url"}
+                type="url"
                 placeholder={
                   kind === "sse" ? "https://example.com/events" : undefined
                 }
-                value={address}
+                value={url}
                 required
-                onChange={(event) =>
-                  (kind === "camera" ? setDevice : setUrl)(event.target.value)
-                }
+                onChange={(event) => setUrl(event.target.value)}
               />
             </label>
           )}
@@ -285,12 +269,7 @@ export default function SourceEditor({
               label={t("originalInformation")}
               values={[
                 [t("flowSourceId"), source.source_id],
-                [
-                  addressLabel,
-                  source.binding?.type === "camera"
-                    ? source.binding.device
-                    : source.binding?.url,
-                ],
+                [urlLabel, source.binding?.url],
                 [t("taskScheduleExpression"), source.schedule],
                 [
                   t("flowCollectedAt"),
@@ -324,8 +303,7 @@ export default function SourceEditor({
                 (Boolean(source) && !remoteChanged) ||
                 (remoteChanged &&
                   (!state.proactive?.live || source?.available === false)) ||
-                (!source &&
-                  (!targets.length || !name.trim() || !address.trim()))
+                (!source && (!targets.length || !name.trim() || !url))
               }
             >
               {busy && <LoaderCircle size={14} className="flow-spin" />}

@@ -25,8 +25,8 @@ content: |
 
   To monitor a livestream, subscribe its room URL with `{"type":"livestream","url":"…"}` to proactive_live.
   Each room has its own source_id. The service accepts room URLs from allowed_providers.
-  When the user asks to monitor a local camera, use an event task with their monitoring criteria and
-  `{"type":"camera","device":"…"}`. Use the video device on the ReMe host specified by the user.
+  When the user asks to monitor the local camera, use update on the preset:streaming_camera_loop source
+  to select the receiving event task and enable capture. This preset starts paused in new workspaces.
   If a media source already exists, use update to resume it or add the task to its recipients.
 
   ## Subscribe to CloudEvents SSE
@@ -105,7 +105,7 @@ content_zh: |
 
   监控直播时，将用户提供的房间链接以 `{"type":"livestream","url":"…"}` 订阅到 proactive_live。
   每个房间有独立的 source_id。可订阅的平台由 allowed_providers 指定。
-  用户要求监控本机摄像头时，按用户的观察条件复用或创建事件任务，以 `{"type":"camera","device":"…"}` 订阅用户指定的 ReMe 主机视频设备。
+  用户要求监控本机摄像头时，按观察条件选定接收资料的事件任务，用 update 更新预设来源 preset:streaming_camera_loop 的接收任务并启用采集。新工作区的摄像头默认暂停。
   已有来源可通过 update 恢复采集或追加接收任务。
 
   ## 订阅 CloudEvents SSE
