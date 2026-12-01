@@ -4,6 +4,7 @@ import asyncio
 from collections import OrderedDict
 from copy import deepcopy
 from datetime import datetime, timezone
+from errno import EACCES, EAGAIN
 import json
 import math
 import os
@@ -132,9 +133,13 @@ class BaseInbox(BaseComponent):
             if os.name == "nt":
                 import msvcrt
 
-                os.write(fd, b"\0")
-                os.lseek(fd, 0, os.SEEK_SET)
-                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                # A Windows byte-range lock can start at byte zero even when the file is empty.
+                try:
+                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                except OSError as exc:
+                    if exc.errno != EACCES:
+                        raise
+                    raise BlockingIOError(EAGAIN, "Inbox already has an active owner", lock) from exc
             else:
                 import fcntl
 

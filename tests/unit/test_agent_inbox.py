@@ -175,14 +175,32 @@ async def test_cancellation_finishes_durable_append_before_releasing_lock(tmp_pa
         assert await inbox.pending_ids() == {"event-1"}
 
 
+@pytest.mark.parametrize("lock_contents", [None, b"\0"], ids=["new-lock", "legacy-lock"])
 @pytest.mark.asyncio
-async def test_single_writer_and_symlink_containment(tmp_path, tmp_path_factory):
-    async with make_inbox(tmp_path):
-        with pytest.raises((OSError, RuntimeError, ValueError)):
+async def test_inbox_rejects_second_owner_and_reopens_after_release(tmp_path, lock_contents):
+    lock_path = tmp_path / "inbox/.lock"
+    if lock_contents is not None:
+        lock_path.parent.mkdir()
+        lock_path.write_bytes(lock_contents)
+
+    async with make_inbox(tmp_path) as owner:
+        await owner.append(event())
+        with pytest.raises(BlockingIOError):
             async with make_inbox(tmp_path):
                 pass
+        assert await owner.pending_ids() == {"event-1"}
+    assert lock_path.read_bytes() == (lock_contents or b"")
+
+    async with make_inbox(tmp_path) as reopened:
+        assert await reopened.pending_ids() == {"event-1"}
+
+
+def test_inbox_directory_rejects_symlinks(tmp_path, tmp_path_factory):
     outside = tmp_path_factory.mktemp("outside-inbox")
-    (tmp_path / "escape").symlink_to(outside, target_is_directory=True)
+    try:
+        (tmp_path / "escape").symlink_to(outside, target_is_directory=True)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"Symlinks unavailable: {exc}")
     with pytest.raises(ValueError):
         EventInbox(directory="escape", app_context=ApplicationContext(workspace_dir=str(tmp_path)))
     assert not list(outside.iterdir())
