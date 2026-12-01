@@ -46,7 +46,6 @@ class BackgroundJob(BaseJob):
         close_timeout: float = 5.0,
         attempt_reset_after: float = 60.0,
         use_thread_pool: bool = False,
-        restart_on_toggle: bool = False,
         **kwargs,
     ):
         # Background jobs are long-running loops, not request-shaped callables —
@@ -59,15 +58,11 @@ class BackgroundJob(BaseJob):
         self.close_timeout: float = close_timeout
         self.attempt_reset_after: float = attempt_reset_after
         self.use_thread_pool: bool = use_thread_pool
-        self.restart_on_toggle = restart_on_toggle
         self._stop_event: asyncio.Event | threading.Event | None = None
         self._task: asyncio.Task | None = None
 
     async def _start(self) -> None:
         await super()._start()
-        self._start_worker()
-
-    def _start_worker(self):
         if self.use_thread_pool and self.app_context.thread_pool:
             self._stop_event = threading.Event()
             self._task = asyncio.get_event_loop().run_in_executor(
@@ -77,14 +72,6 @@ class BackgroundJob(BaseJob):
         else:
             self._stop_event = asyncio.Event()
             self._task = asyncio.create_task(self._run_with_supervisor())
-
-    async def restart_worker(self):
-        """Re-read runtime controls without reopening a Job during application shutdown."""
-        async with self._lock:
-            if self.is_started:
-                self._stop_event.set()
-                await self._shutdown_task()
-                self._start_worker()
 
     async def _close(self) -> None:
         if self._stop_event is not None:

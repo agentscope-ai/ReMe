@@ -4,7 +4,6 @@ from .base import BaseConnectorStep
 from .screen_capture import ScreenCaptureStep
 from .daily_memory import DailyMemoryStep
 from .streaming_live import StreamingLiveStep
-from .streaming_camera import StreamingCameraStep
 from .harness import (
     BaseHarnessConnectorStep,
     CodexDialogueStep,
@@ -20,7 +19,6 @@ __all__ = [
     "ScreenCaptureStep",
     "DailyMemoryStep",
     "StreamingLiveStep",
-    "StreamingCameraStep",
     "CodexDialogueStep",
     "CodexDialogueInitStep",
     "ClaudeCodeDialogueStep",

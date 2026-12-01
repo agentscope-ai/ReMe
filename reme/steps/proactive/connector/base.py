@@ -51,14 +51,11 @@ def connector_control_path(step, connector_job):
 async def read_connector_control(step, connector_job):
     """Read the same control store used by ConnectorManager."""
     connector_control_path(step, connector_job)
-    return await ConnectorControls(step.workspace_path, step.config_value("metadata_dir")).read(
-        connector_job,
-        default_enabled=getattr(step, "enabled_by_default", True),
-    )
+    return await ConnectorControls(step.workspace_path, step.config_value("metadata_dir")).read(connector_job)
 
 
 async def connector_enabled(step, connector_job):
-    """Read the durable collection gate or its preset default."""
+    """Read the durable collection gate; absent gates default to enabled."""
     return (await read_connector_control(step, connector_job))["enabled"]
 
 
@@ -67,7 +64,6 @@ async def update_connector_control(step, connector_job, **changes):
     connector_control_path(step, connector_job)
     return await ConnectorControls(step.workspace_path, step.config_value("metadata_dir")).update(
         connector_job,
-        default_enabled=getattr(step, "enabled_by_default", True),
         **changes,
     )
 

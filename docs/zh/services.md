@@ -121,11 +121,7 @@ P0 可以进入正在执行的前台原生轮次；P1/P2 等待前台空闲。�
 预设采集器和自定义订阅使用同一来源视图；预设 ID 为 `preset:<job-name>`，订阅 ID 为 `source_<uuid>`。
 
 新工作区的直播订阅为空。在聊天中把直播间链接发给 Remy 即可订阅，支持的平台由 `components.connector_manager.default.allowed_providers` 指定。
-每个直播间可独立暂停或恢复。`proactive_live` 默认汇报重大国际事件的新进展。
-
-直播和本机摄像头采集均需要 FFmpeg。摄像头使用固定来源 `preset:streaming_camera_loop`，新工作区默认暂停，接收任务为空。
-开始监控时，用 `update` 设置接收资料的 `runtime_names` 和 `enabled: true`。暂停即可释放设备，重启后保留开关状态。
-该 Job 的 Step 配置项 `device` 指向 ReMe 主机上的摄像头。macOS 默认为 `default`，Linux 默认为 `/dev/video0`，Windows 需填写 DirectShow 视频设备名称。
+采集需要 FFmpeg，每个直播间可独立暂停或恢复。`proactive_live` 默认汇报重大国际事件的新进展。
 
 | 动作 | 输入和行为 |
 | --- | --- |

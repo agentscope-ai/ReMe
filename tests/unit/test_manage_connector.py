@@ -13,7 +13,7 @@ from fastmcp import Client
 import httpx
 import pytest
 
-from reme.components.job import BackgroundJob, BaseJob
+from reme.components.job import BaseJob
 from reme.components.proactive.connector import ConnectorManager
 from reme.components.service import HttpService
 from reme.core.context import RuntimeContext
@@ -85,7 +85,7 @@ async def test_list_is_readonly_and_includes_defaults_and_availability(tmp_path)
     async with preset(tmp_path) as (_, context, job, tool):
         before = {path: path.read_bytes() for path in tmp_path.rglob("*.json")}
         result = (await tool(action="list")).answer
-        assert result["total"] == 12
+        assert result["total"] == 11
         for name, cron in (
             ("dream_personal", "0 23 * * *"),
             ("dream_procedural", "15 23 * * *"),
@@ -127,27 +127,6 @@ async def test_targets_and_gate_survive_restart_and_apply_to_collection(tmp_path
         assert (await collector(context, job)()).success
         assert len(await (await manager.resolve("second")).inbox.pending_ids()) == 2
         assert not await (await manager.resolve("first")).inbox.pending_ids()
-
-
-@pytest.mark.asyncio
-async def test_background_preset_without_restart_on_toggle_keeps_its_worker(tmp_path, monkeypatch):
-    async with preset(tmp_path) as (_, context, original, tool):
-        name = original.name
-        context.app_config.jobs[name].backend = "background"
-        job = BackgroundJob(name=name, backend="background", app_context=context, steps=original.step_configs)
-        context.jobs[name] = job
-        started = asyncio.Event()
-
-        async def work():
-            started.set()
-            await job._stop_event.wait()
-
-        monkeypatch.setattr(job, "_run_once", work)
-        async with job:
-            await asyncio.wait_for(started.wait(), timeout=3)
-            worker = job._task
-            result = await tool(action="update", source_id=f"preset:{name}", enabled=False)
-            assert not result.answer["enabled"] and job._task is worker and not worker.done()
 
 
 @pytest.mark.asyncio
@@ -308,7 +287,7 @@ async def test_http_and_mcp_expose_list_and_empty_recipient_updates(tmp_path):
         ) as client:
             response = await client.post("/manage_connector", json={"action": "list"})
             assert response.status_code == 200 and response.json()["success"]
-            assert response.json()["answer"]["total"] == expected
+            assert response.json()["answer"]["total"] == 11
             response = await client.post(
                 "/manage_connector",
                 json={

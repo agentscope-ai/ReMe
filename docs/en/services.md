@@ -127,13 +127,7 @@ Preset IDs are `preset:<job-name>`; custom subscriptions use `source_<uuid>`.
 
 New workspaces start with no livestream subscriptions. To subscribe, give Remy a room URL from a provider in
 `components.connector_manager.default.allowed_providers`. Each room can be paused or resumed independently.
-The default `proactive_live` task reports major international developments.
-
-Livestreams and local camera capture require FFmpeg. The camera is a single preset source,
-`preset:streaming_camera_loop`, initially paused with no receiving task. Use `update` to set
-`runtime_names` and `enabled: true` to start monitoring. Pausing releases the device, and its saved state
-survives a restart. The Job's Step accepts a `device` on the ReMe host. It defaults to `default` on macOS
-and `/dev/video0` on Linux. On Windows, configure the DirectShow video device name.
+Capture requires FFmpeg. The default `proactive_live` task reports major international developments.
 
 | Action | Inputs and behavior |
 | --- | --- |
