@@ -239,13 +239,13 @@ class BaseConnectorStep(BaseStep):
             if not published:
                 shutil.rmtree(store.checked(target))
 
-    def prepare_delivery(self, directory, metadata):
-        """Freeze recipients and Event content before publishing a manifest."""
+    def prepare_delivery(self, directory, metadata, *, staging=None):
+        """Freeze recipients and final Event paths before publishing a resource directory."""
         files = WorkspaceFiles(self.workspace_path)
         paths = [directory / name for name in self.event_payloads(metadata)]
         event = resource_event(files.workspace, directory, metadata, paths, self.source_ref)
         files.write_json(
-            directory / ".delivery.json",
+            (staging or directory) / ".delivery.json",
             {
                 "connector_job": self.connector_job,
                 "runtime_names": self.runtime_names,

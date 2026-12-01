@@ -127,7 +127,8 @@ Preset IDs are `preset:<job-name>`; custom subscriptions use `source_<uuid>`.
 
 New workspaces start with no livestream subscriptions. To subscribe, give Remy a room URL from a provider in
 `components.connector_manager.default.allowed_providers`. Each room can be paused or resumed independently.
-Capture requires FFmpeg. The default `proactive_live` task reports major international developments.
+Capture requires FFmpeg. The configured ASR service transcribes audio. If transcription fails, the task still receives the frames and recording.
+The default `proactive_live` task reports major international developments.
 
 | Action | Inputs and behavior |
 | --- | --- |

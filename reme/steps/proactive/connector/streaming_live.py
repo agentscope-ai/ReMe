@@ -41,10 +41,12 @@ _IMAGE_INPUT_PIXELS = 40_000_000
 MAX_AUDIO_BYTES = 16 * 1024 * 1024
 _MAX_MEDIA_BYTES = 128 * 1024 * 1024
 _PTS = re.compile(r"\bn:\s*\d+\s+pts:\s*-?\d+\s+pts_time:\s*(-?[0-9.eE+]+)")
+_FINITE_DURATION = re.compile(r"^  Duration: \d+:", re.MULTILINE)
 
 
 DEFAULT_AUDIO_BYTES = 10 * 1024 * 1024
 _ASR_MAX_SECONDS = 150
+_PENDING_MANIFEST = ".pending.json"
 _MAX_RECONNECT_ATTEMPTS = 3
 _BILIBILI_API = "https://api.live.bilibili.com/xlive/web-room/v2/index/getRoomPlayInfo"
 
@@ -94,7 +96,7 @@ class StreamingLiveTranscript(ASRResult):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    status: Literal["transcribed", "no_speech", "no_audio", "disabled"]
+    status: Literal["transcribed", "no_speech", "no_audio", "disabled", "failed"]
     text: str = ""
     model: str = ""
     cues: list[StreamingLiveCue] = Field(default_factory=list)
@@ -316,6 +318,10 @@ class MediaDisconnectedError(MediaCaptureError):
     """A continuous media source ended before its owner asked it to stop."""
 
 
+class PlaylistEnded(MediaCaptureError):
+    """An HLS playlist finished normally and would replay if reopened."""
+
+
 class MediaReadTimeout(TimeoutError):
     """A media deadline, distinct from ASR provider or other processing timeouts."""
 
@@ -331,7 +337,7 @@ class CapturedWindow:
     captured_at: datetime
 
 
-def _closed_window(line, path):
+def _closed_window(line, path, session_start):
     """FFmpeg emits the expected local filename and its media interval after closing it."""
     try:
         name, start, end = line.decode("ascii").split(",")
@@ -344,7 +350,7 @@ def _closed_window(line, path):
         raise MediaCaptureError("Invalid media segment interval")
     if path.stat().st_size > _MAX_MEDIA_BYTES:
         raise MediaCaptureError("Live-media window byte limit exceeded")
-    return path, start, end, datetime.now(timezone.utc)
+    return path, start, end, session_start + timedelta(milliseconds=round(end * 1000))
 
 
 async def _discard(reader):
@@ -353,13 +359,15 @@ async def _discard(reader):
 
 
 async def _watch_input(reader, state):
-    """Keep only container and HTTP status codes, discarding addresses and request headers."""
+    """Keep media and HTTP status diagnostics without retaining addresses or headers."""
     fragment = ""
     while chunk := await reader.read(65536):
         fragment = (fragment + chunk.decode(errors="replace"))[-16384:]
         match = re.search(r"Input #0, ([A-Za-z0-9_]+)", fragment)
         if match:
             state["format"] = match.group(1)
+        if _FINITE_DURATION.search(fragment):
+            state["finite"] = True
         match = re.search(r"HTTP error ([0-9]{3})\b", fragment)
         if match:
             state["http_status"] = match.group(1)
@@ -416,7 +424,7 @@ async def capture_windows(*, options: "_CaptureOptions", directory: Path):
         tempfile.TemporaryDirectory(prefix=".capture-", dir=directory) as staging,
     ):
         root = Path(temporary)
-        command = [
+        input_args = [
             options.ffmpeg,
             "-nostdin",
             "-hide_banner",
@@ -428,12 +436,10 @@ async def capture_windows(*, options: "_CaptureOptions", directory: Path):
             "http,https,tcp,tls,crypto",
         ]
         if options.headers:
-            command += ["-headers", "".join(f"{name}: {value}\r\n" for name, value in options.headers.items())]
-        command += [
-            "-copyts",
-            "-start_at_zero",
-            "-i",
-            options.uri,
+            input_args += ["-headers", "".join(f"{name}: {value}\r\n" for name, value in options.headers.items())]
+        input_args += ["-copyts", "-start_at_zero", "-re", "-i", options.uri]
+        command = [
+            *input_args,
             "-map",
             "0:v:0",
             "-map",
@@ -463,6 +469,7 @@ async def capture_windows(*, options: "_CaptureOptions", directory: Path):
             )
             input_state = {}
             diagnostics = asyncio.create_task(_watch_input(process.stderr, input_state))
+            session_start = datetime.now(timezone.utc)
             number = 0
             last_size = 0
             active_at = time.monotonic()
@@ -495,14 +502,26 @@ async def capture_windows(*, options: "_CaptureOptions", directory: Path):
                             code, _ = await asyncio.wait_for(ended, options.read_timeout_seconds)
                         except TimeoutError:
                             raise MediaReadTimeout("Live-media input did not finish after closing its index") from None
-                        if code:
-                            status = input_state.get("http_status")
+                        status = input_state.get("http_status")
+                        if not code and number and input_state.get("format") == "hls":
+                            # A live playlist can gain ENDLIST or stall; both produce a clean FFmpeg EOF.
+                            if not input_state.get("finite"):
+                                probe = await runner.exec_shell(
+                                    [*input_args, "-t", "0", "-c", "copy", "-f", "null", "-"],
+                                    timeout=options.read_timeout_seconds,
+                                )
+                                input_state["finite"] = not probe.exit_code and _FINITE_DURATION.search(
+                                    probe.stderr.decode(errors="replace"),
+                                )
+                            if input_state.get("finite"):
+                                raise PlaylistEnded("HLS playlist ended")
+                        if code or status:
                             detail = f" (HTTP {status})" if status else ""
                             raise MediaDisconnectedError(f"Live-media input exited unsuccessfully{detail}")
                         return
                     if queue.qsize() >= options.max_pending_segments:
                         raise MediaCaptureError("Live-media processing backlog exceeded")
-                    queue.put_nowait(_closed_window(line, path))
+                    queue.put_nowait(_closed_window(line, path, session_start))
                     number += 1
                     last_size = 0
                     active_at = window_at = time.monotonic()
@@ -524,6 +543,8 @@ async def capture_windows(*, options: "_CaptureOptions", directory: Path):
                     raise MediaCaptureError("Local media decoding timed out") from None
                 finally:
                     path.unlink(missing_ok=True)
+                # The muxer can close a GOP before its final presentation time.
+                await asyncio.sleep((captured_at - datetime.now(timezone.utc)).total_seconds())
                 yield window
             await producer
         finally:
@@ -599,13 +620,23 @@ class StreamingLiveStep(BaseConnectorStep):
 
     async def _resources(self, options, source):
         """Publish resource manifests; inbox failures are retried independently of media failures."""
+
+        def pending_windows():
+            windows = []
+            for pending in source.glob(f"*/{_PENDING_MANIFEST}"):
+                segment = StreamingLiveSegment.model_validate_json(self.files.read(pending.with_name("segment.json")))
+                windows.append((pending.parent, segment))
+            return sorted(windows, key=lambda item: item[1].started_at)
+
+        for target, segment in await asyncio.to_thread(pending_windows):
+            await self._publish(options, target, segment)
+            yield target / RESOURCE_METADATA_FILENAME
         reconnects = 0
         while True:
             try:
                 async with aclosing(self._packages(options, source)) as packages:
                     async for target, segment in packages:
                         self.connector_manager.statuses[self.connector_job].update(connected=True, last_error=None)
-                        self._snapshot_source()
                         await self._publish(options, target, segment)
                         yield target / RESOURCE_METADATA_FILENAME
                         reconnects = 0
@@ -618,6 +649,8 @@ class StreamingLiveStep(BaseConnectorStep):
                     await asyncio.sleep(options.reconnect_delay_seconds)
                     continue
                 reason = "reconnect_exhausted" if disconnected else "processing_failed"
+                if isinstance(exc, PlaylistEnded):
+                    reason = "stream_ended"
                 target = self.files.checked(source / uuid4().hex)
                 now = datetime.now(timezone.utc)
                 self.require_paths(target)
@@ -641,13 +674,15 @@ class StreamingLiveStep(BaseConnectorStep):
                 yield target / RESOURCE_METADATA_FILENAME
                 return
 
-    def _save_resource(self, target, metadata):
-        """Seal the collected payloads and their frozen delivery record before exposing the manifest."""
-        self.require_paths(target / RESOURCE_METADATA_FILENAME, *(target / item.path for item in metadata.files))
-        self.files.write_json(target / ".collection.json", {"collected_at": datetime.now(timezone.utc).isoformat()})
+    def _save_resource(self, target, metadata, *, staging=None):
+        """Stage the final paths and recipients with the media, before ASR or delivery."""
+        directory = staging or target
+        self.require_paths(target / RESOURCE_METADATA_FILENAME, *(directory / item.path for item in metadata.files))
+        self.files.write_json(directory / ".collection.json", {"collected_at": datetime.now(timezone.utc).isoformat()})
         if self.runtime_names:
-            self.prepare_delivery(target, metadata)
-        self.files.write_json(target / RESOURCE_METADATA_FILENAME, metadata.model_dump(mode="json"))
+            self.prepare_delivery(target, metadata, staging=staging)
+        filename = _PENDING_MANIFEST if staging else RESOURCE_METADATA_FILENAME
+        self.files.write_json(directory / filename, metadata.model_dump(mode="json"))
 
     async def _packages(self, options, source):
         """Commit the next closed window while the caller publishes the preceding one."""
@@ -662,6 +697,7 @@ class StreamingLiveStep(BaseConnectorStep):
                 window = await anext(windows, None)
                 if window is None:
                     return None
+                self._snapshot_source()
                 return await complete_in_thread(self._commit_window, source, options, window, session)
 
             incoming = asyncio.create_task(next_package())
@@ -726,6 +762,19 @@ class StreamingLiveStep(BaseConnectorStep):
         )
         sync_directory(frames_dir)
         files.write_json(stage / "segment.json", segment.model_dump(mode="json"))
+        metadata = ResourceMetadata(
+            dataclass=type(self).__name__,
+            source=self.source,
+            created_at=segment.started_at,
+            modified_at=segment.ended_at,
+            description=(
+                f"Live source {segment.source_id}; media window {segment.media_start_ms}–{segment.media_end_ms}ms. "
+                "See segment.json for sampled frames, audio and transcript. "
+                "Speech timestamps are relative to the audio."
+            ),
+            files=[{"path": path} for path in segment.payload_paths],
+        )
+        self._save_resource(target, metadata, staging=stage)
         stage.rename(target)
         sync_directory(source)
         return target, segment
@@ -777,38 +826,25 @@ class StreamingLiveStep(BaseConnectorStep):
     async def _publish(self, options, target, segment):
         """Complete the resource before submitting its ordinary observation event."""
         files = self.files
-        try:
-            if segment.audio is None:
-                transcript = StreamingLiveTranscript(status="no_audio")
-            elif not options.transcribe_audio:
-                transcript = StreamingLiveTranscript(status="disabled")
-            else:
-                path = target / segment.audio.path
-                limit = min(options.max_audio_bytes, MAX_AUDIO_BYTES)
-                audio = await complete_in_thread(_read_media, files, path, limit)
-                duration_ms = segment.audio.end_offset_ms - segment.audio.start_offset_ms
+        if segment.audio is None:
+            transcript = StreamingLiveTranscript(status="no_audio")
+        elif not options.transcribe_audio:
+            transcript = StreamingLiveTranscript(status="disabled")
+        else:
+            path = target / segment.audio.path
+            limit = min(options.max_audio_bytes, MAX_AUDIO_BYTES)
+            audio = await complete_in_thread(_read_media, files, path, limit)
+            duration_ms = segment.audio.end_offset_ms - segment.audio.start_offset_ms
+            try:
                 transcript = await self._transcribe_audio(audio, duration_ms)
-            await complete_in_thread(files.write_json, target / segment.transcript_path, transcript.model_dump())
-        except Exception as exc:
-            # Keep captured evidence; an incomplete package is never published as an event.
-            await complete_in_thread(
-                files.write_json,
-                target / "failure.json",
-                {"stage": "transcribe", "error": type(exc).__name__},
-            )
-            raise
+            except Exception as exc:
+                transcript = StreamingLiveTranscript(status="failed", raw={"error": type(exc).__name__})
+                self.logger.warning(f"Transcription failed for {segment.segment_id}: {type(exc).__name__}")
 
-        metadata = ResourceMetadata(
-            dataclass=type(self).__name__,
-            source=self.source,
-            created_at=segment.started_at,
-            modified_at=segment.ended_at,
-            description=(
-                f"Live source {segment.source_id}; media window {segment.media_start_ms}–{segment.media_end_ms}ms. "
-                "See segment.json for sampled frames, audio and transcript. "
-                "Speech timestamps are relative to the audio."
-            ),
-            files=[{"path": path} for path in segment.payload_paths],
-        )
-        await complete_in_thread(self._save_resource, target, metadata)
+        def publish():
+            files.write_json(target / segment.transcript_path, transcript.model_dump())
+            files.checked(target / _PENDING_MANIFEST).replace(files.checked(target / RESOURCE_METADATA_FILENAME))
+            sync_directory(target)
+
+        await complete_in_thread(publish)
         notify_overview(self)

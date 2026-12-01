@@ -286,7 +286,7 @@ class ConnectorManager(BaseComponent):
                 self._collector_facts,
                 "streaming_live",
                 source_id,
-                f"{source_id}/*/metadata.json",
+                f"{source_id}/*/.collection.json",
             )
             facts.update(media, last_error=media["last_error"] or facts.get("last_error"))
         else:

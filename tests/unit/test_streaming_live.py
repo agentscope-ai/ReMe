@@ -5,6 +5,7 @@
 import asyncio
 from datetime import datetime, timezone
 import json
+from pathlib import Path
 from unittest.mock import AsyncMock, Mock
 import wave
 
@@ -23,6 +24,43 @@ pytestmark = pytest.mark.asyncio
 
 ROOM = "https://live.bilibili.com/123"
 SECOND_ROOM = "https://live.bilibili.com/456"
+
+
+@pytest.mark.parametrize(
+    "initial,current,ended",
+    [("00:01:00", "", True), ("N/A", "00:01:00", True), ("N/A", "N/A", False)],
+)
+async def test_hls_eof_only_stops_finished_playlists(tmp_path, monkeypatch, initial, current, ended):
+    process = Mock(
+        returncode=0,
+        wait=AsyncMock(return_value=0),
+        stdout=asyncio.StreamReader(),
+        stderr=asyncio.StreamReader(),
+    )
+
+    async def start(_runner, _command, cwd, **_kwargs):
+        for i in range(2):
+            name = f"window-{i:08d}.mkv"
+            (Path(cwd) / name).touch()
+            process.stdout.feed_data(f"{name},{i / 100},{(i + 1) / 100}\n".encode())
+        process.stdout.feed_eof()
+        return process
+
+    process.stderr.feed_data(f"Input #0, hls, from 'live':\n  Duration: {initial}, start: 0\n".encode())
+    if initial != "N/A":
+        process.stderr.feed_data(b"HTTP error 404 Not Found\n")  # A skipped segment in a completed playlist.
+    process.stderr.feed_eof()
+    monkeypatch.setattr(live.LocalProcessBackend, "_start_process", start)
+    monkeypatch.setattr(live, "_decode_window", AsyncMock(side_effect=lambda *args: args[-1]))
+    probe = AsyncMock(return_value=Mock(exit_code=0, stderr=f"  Duration: {current}, start: 0\n".encode()))
+    monkeypatch.setattr(live.LocalProcessBackend, "exec_shell", probe)
+    options = live._CaptureOptions(uri=ROOM, source_id="room")
+    windows = live.capture_windows(options=options, directory=tmp_path)
+    first, last = await anext(windows), await anext(windows)
+    assert (last - first).total_seconds() == 0.01 and last <= datetime.now(timezone.utc)
+    with pytest.raises(live.PlaylistEnded if ended else StopAsyncIteration):
+        await anext(windows)
+    assert probe.await_count == (initial == "N/A")
 
 
 def subscription(url=ROOM):
@@ -59,6 +97,16 @@ async def test_room_prefers_hls_with_flv_fallback(monkeypatch, expected):
     assert source.headers["Referer"] == ROOM
 
 
+def audio_window(directory, index):
+    stage = directory / ".capture-test" / str(index)
+    (stage / "frames").mkdir(parents=True)
+    Image.new("RGB", (8, 8), color=(index, 0, 0)).save(stage / "frames/000001.png")
+    with wave.open(str(stage / "audio.wav"), "wb") as audio:
+        audio.setparams((1, 2, 16000, 0, "NONE", ""))
+        audio.writeframes(bytes([index]) * 32000)
+    return live.CapturedWindow(stage, [0], index, index + 1, datetime.now(timezone.utc))
+
+
 async def test_capture_continues_during_asr_and_publishes_both_windows(collector, tmp_path, monkeypatch):
     manager, context, connectors = collector
     await manager.create({"agent_type": "event", "agent_name": "alternate"})
@@ -66,17 +114,11 @@ async def test_capture_continues_during_asr_and_publishes_both_windows(collector
 
     async def capture(*, directory, options):
         for start in range(2):
-            stage = directory / f".capture-{start}"
-            (stage / "frames").mkdir(parents=True)
-            Image.new("RGB", (8, 8), color=(start, 0, 0)).save(stage / "frames/000001.png")
-            with wave.open(str(stage / "audio.wav"), "wb") as audio:
-                audio.setparams((1, 2, 16000, 0, "NONE", ""))
-                audio.writeframes(bytes([start]) * 32000)
             if start == 1:
                 await transcribing.wait()
                 await connectors.update(options.source_id, runtime_names=["alternate"])
                 second_window.set()
-            yield live.CapturedWindow(stage, [0], start, start + 1, datetime.now(timezone.utc))
+            yield audio_window(directory, start)
 
         await asyncio.Event().wait()
 
@@ -199,3 +241,44 @@ async def test_disconnect_notice_recovers_original_recipient_and_source(collecto
     await connectors.update(source_id, enabled=True)
     await asyncio.wait_for(connectors.tasks[source_id], timeout=3)
     assert not (await connectors.status(source_id))["enabled"]
+
+
+async def test_committed_windows_recover_after_asr_is_interrupted(collector, tmp_path, monkeypatch):
+    manager, context, connectors = collector
+    transcribing = asyncio.Event()
+
+    async def capture(*, directory, **_kwargs):
+        if not transcribing.is_set():
+            for index in range(2):
+                yield audio_window(directory, index)
+        await asyncio.Event().wait()
+
+    async def block(*_args, **_kwargs):
+        transcribing.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(live, "capture_windows", capture)
+    asr = Mock(spec=live.BaseASR)
+    asr.transcribe.side_effect = block
+    context.components["asr"] = {"default": asr}
+    inbox = manager.runtimes["proactive_live"].inbox
+    async with asyncio.timeout(5):
+        source_id = (await connectors.create(subscription()))["source_id"]
+        await transcribing.wait()
+        while (await connectors.status(source_id))["pending_delivery_count"] != 2:
+            await asyncio.sleep(0.01)
+        await connectors.update(source_id, name="Renamed", runtime_names=[], enabled=False)
+        await connectors.close()
+        asr.transcribe.side_effect = [ValueError("ASR unavailable"), ASRResult(text="News", model="test")]
+        await connectors.start()
+        await connectors.update(source_id, enabled=True)
+        while len(entries := (await inbox.read(state="pending"))["items"]) < 2:
+            await asyncio.sleep(0.01)
+    assert len(entries) == 2 and (await connectors.status(source_id))["enabled"]
+    statuses = []
+    for entry in entries:
+        assert entry["source_ref"]["name"] == "Live room"
+        segment = tmp_path / entry["item"]["paths"][-1]
+        assert (segment.parent / "audio.wav").is_file() and (segment.parent / "frames/000001.png").is_file()
+        statuses.append(json.loads((segment.parent / "transcript.json").read_text())["status"])
+    assert sorted(statuses) == ["failed", "transcribed"]
