@@ -8,7 +8,7 @@ import subprocess
 import sys
 from contextlib import contextmanager
 
-from ..constants import REME_DEFAULT_HOST, REME_DEFAULT_PORT
+from ..constants import REME_API_TOKEN, REME_DEFAULT_HOST, REME_DEFAULT_PORT
 from ..schema.launch import LAUNCH_ENV_FIELDS
 
 
@@ -26,8 +26,8 @@ def _stop(_signum, _frame):
 def run_supervised(arguments: dict, service: dict, inherited: dict, dotenv: dict) -> None:
     """Capture the initial environment once and replace the child only on request."""
     baseline = {**dotenv, **inherited}
-    token = baseline.pop("REME_ADMIN_TOKEN", "").strip()
-    dotenv = {key: value for key, value in dotenv.items() if key != "REME_ADMIN_TOKEN"}
+    token = baseline.pop(REME_API_TOKEN, "").strip()
+    dotenv = {key: value for key, value in dotenv.items() if key != REME_API_TOKEN}
     sources = {key: "system" if key in inherited else "dotenv" for key in LAUNCH_ENV_FIELDS if key in baseline}
     run_id = None
     launch = {"cli_args": arguments, "env": {}}

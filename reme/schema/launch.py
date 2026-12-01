@@ -15,8 +15,6 @@ LAUNCH_ENV_FIELDS = {
     "REME_MODEL_EFFORT": "text",
 }
 
-MANAGEMENT_JOBS = frozenset({"get_launch_config", "restart_service"})
-
 
 def _validate_cli_values(value):
     if isinstance(value, dict):

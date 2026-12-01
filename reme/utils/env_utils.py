@@ -3,8 +3,16 @@
 import os
 from pathlib import Path
 
+from ..constants import REME_API_TOKEN, REME_API_TOKEN_HEADER
+
 _LOADED = False
 _LOADED_VALUES: dict[str, str] = {}
+
+
+def api_token_headers() -> dict[str, str]:
+    """Request headers for a client of the configured ReMe instance."""
+    token = os.getenv(REME_API_TOKEN, "").strip()
+    return {REME_API_TOKEN_HEADER: token} if token else {}
 
 
 def parse_env_file(path: str | Path) -> dict[str, str]:

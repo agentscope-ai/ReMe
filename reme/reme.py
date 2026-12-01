@@ -1,6 +1,7 @@
 """ReMe memory management application entry point."""
 
 import asyncio
+import json
 import os
 import socket
 import sys
@@ -10,7 +11,7 @@ import psutil
 from yaml import YAMLError
 
 from .core.application import Application
-from .constants import REME_DEFAULT_HOST, REME_DEFAULT_PORT, normalize_connect_host
+from .constants import REME_API_CHALLENGE, REME_API_TOKEN, REME_DEFAULT_HOST, REME_DEFAULT_PORT, normalize_connect_host
 from .components.service.cli_service import (
     prepare_start_config,
     prepare_start_service,
@@ -33,14 +34,25 @@ def _parse_cli_invocation(argv: Sequence[str]) -> tuple[str, tuple[str, ...]]:
 
 
 async def find_reme(host: str, port: int) -> str:
-    """Probe host:port. Returns 'reme', 'occupied', or 'free'."""
+    """Identify a ReMe listener without sending the instance token to an unknown port."""
+    from httpx import HTTPStatusError
+
     from .components.client.http_client import HttpClient
 
     try:
-        async with HttpClient(host=normalize_connect_host(host), port=port, timeout=2.0) as client:
-            async for _ in client(action="health_check"):
-                break
-        return "reme"
+        async with HttpClient(
+            host=normalize_connect_host(host),
+            port=port,
+            timeout=2.0,
+            send_api_token=False,
+        ) as client:
+            async for chunk in client.stream_chunks("health_check"):
+                health = json.loads(chunk.chunk)["metadata"]["health"]
+                if isinstance(health.get("healthy"), bool):
+                    return "reme"
+    except HTTPStatusError as error:
+        if error.response.status_code == 401 and error.response.headers.get("www-authenticate") == REME_API_CHALLENGE:
+            return "reme"
     except Exception:
         pass
     family = socket.AF_INET6 if ":" in host else socket.AF_INET
@@ -274,9 +286,17 @@ def _start_application(arguments: dict, environment: dict, inherited: dict[str, 
 
         run_supervised(arguments, service, inherited, environment)
         return
-    kwargs = prepare_start_config(arguments)
-    kwargs["environment"] = environment
-    Application(**kwargs).run_app()
+    token = os.environ.pop(REME_API_TOKEN, None)
+    try:
+        kwargs = prepare_start_config(arguments)
+        kwargs["environment"] = {key: value for key, value in environment.items() if key != REME_API_TOKEN}
+        app = Application(**kwargs)
+        if service.get("backend") == "mcp":
+            app.context.service.api_token = token or ""
+        app.run_app()
+    finally:
+        if token is not None:
+            os.environ[REME_API_TOKEN] = token
 
 
 def main() -> None:

@@ -70,6 +70,41 @@ def test_http_service_serves_workspace_without_shadowing_jobs(tmp_path: Path) ->
     assert app.closed is True
 
 
+@pytest.mark.parametrize("token", [None, "", "   ", " secret "])
+def test_instance_token_protects_api_before_dispatch_and_leaves_studio_public(tmp_path, monkeypatch, token):
+    """Cover the optional credential on data routes and the public Studio shell."""
+    if token is None:
+        monkeypatch.delenv("REME_API_TOKEN", raising=False)
+    else:
+        monkeypatch.setenv("REME_API_TOKEN", token)
+    service = HttpService(web_enabled=True, web_static_dir=str(_static_build(tmp_path)))
+    app = _FakeApplication()
+    service.build_service(app)
+    calls = []
+
+    @service.service.post("/work")
+    async def work():
+        calls.append(True)
+        return {"ok": True}
+
+    service.add_job(StreamJob(name="stream"))
+    service.finalize_service(app)
+    with TestClient(service.service) as client:
+        assert client.get("/").status_code == client.get("/assets/app.js").status_code == 200
+        expected = 401 if token and token.strip() else 200
+        for headers in ({}, {"X-ReMe-API-Token": "wrong"}):
+            assert client.post("/work", headers=headers).status_code == expected
+            assert client.get("/docs", headers=headers).status_code == expected
+            assert client.get("/openapi.json", headers=headers).status_code == expected
+        if expected == 401:
+            assert not calls
+            assert client.post("/stream", json={}).status_code == 401
+        headers = {"X-ReMe-API-Token": "secret"}
+        assert client.post("/work", headers=headers).json() == {"ok": True}
+        stream = client.post("/stream", headers=headers, json={})
+        assert stream.status_code == 200 and "data:[DONE]" in stream.text
+
+
 def test_http_service_can_disable_workspace(tmp_path: Path) -> None:
     """Leave the root route unregistered when workspace serving is disabled."""
     app = _FakeApplication()

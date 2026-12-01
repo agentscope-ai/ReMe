@@ -17,7 +17,7 @@ def test_launch_preserves_native_configuration(preset, tmp_path):
         "jobs": {"asr": {"enabled": False}},
     }
     environment = {"LLM_BASE_URL": "https://example.test/v1", "REME_MODEL_NAME": "shared-model"}
-    manager = LaunchManagement({"cli_args": args, "env": {}}, environment, {}, [], "")
+    manager = LaunchManagement({"cli_args": args, "env": {}}, environment, {}, [])
     native = resolve_app_config(log_config=False, _environment=environment, **args)
     assert manager.config == {**native, "environment": environment}
     assert manager.config["components"]["agent_wrapper"]["default"]["model"] == "shared-model"
@@ -47,7 +47,7 @@ def test_custom_launch_keeps_local_model_endpoint_and_declared_jobs(tmp_path):
     config.write_text("service: {backend: http}\njobs: {}\n")
     args = {"cli_args": {"config": str(config)}, "env": {}}
     password = "fixture-url-password"
-    manager = LaunchManagement(args, {"LLM_BASE_URL": f"https://user:{password}@remote.test"}, {}, [], "")
+    manager = LaunchManagement(args, {"LLM_BASE_URL": f"https://user:{password}@remote.test"}, {}, [])
     assert manager.describe().metadata["env_fields"]["LLM_BASE_URL"]["value"] is None
     assert password not in manager.describe().model_dump_json()
     assert manager.config["jobs"] == {}

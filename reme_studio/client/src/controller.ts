@@ -110,6 +110,7 @@ export class ClientController {
   private generation = 0;
   private documentRequest = 0;
   private endpoint: string;
+  private apiToken: string;
   private settingsWrites: Promise<void> = Promise.resolve();
   private closed = false;
   private flushedAt = 0;
@@ -149,6 +150,7 @@ export class ClientController {
   ) {
     this.companionVisible = Boolean(behavior);
     this.endpoint = storage.settings.endpoint;
+    this.apiToken = storage.readApiToken?.(this.endpoint) ?? "";
     this.state = {
       revision: 0,
       connection: "connecting",
@@ -222,7 +224,7 @@ export class ClientController {
     }, 100);
   }
 
-  private restart(): void {
+  private restart(locked = false): void {
     this.overviewWatch?.abort();
     this.overviewWatch = null;
     this.state.proactive = undefined;
@@ -236,6 +238,9 @@ export class ClientController {
     this.lifecycle?.abort();
     this.stream?.abort();
     this.generation++;
+    if (this.endpoint !== this.storage.settings.endpoint)
+      this.apiToken =
+        this.storage.readApiToken?.(this.storage.settings.endpoint) ?? "";
     this.endpoint = this.storage.settings.endpoint;
     this.ready = false;
     this.model.clear();
@@ -256,20 +261,29 @@ export class ClientController {
     this.state.clientInfo = null;
     this.state.documentTarget = null;
     this.scope = "";
-    this.state.connection = "connecting";
-    this.connectionIssue = null;
+    this.state.connection = locked ? "locked" : "connecting";
+    this.connectionIssue = locked ? new UiError("apiTokenRequired") : null;
     this.lifecycle = new AbortController();
     const previous = this.running;
     const generation = this.generation;
     const signal = this.lifecycle.signal;
-    this.running = previous
-      .catch(() => {})
-      .then(() => this.connect(generation, signal));
+    if (!locked)
+      this.running = previous
+        .catch(() => {})
+        .then(() => this.connect(generation, signal));
     this.emit();
   }
 
   private client(): ReMeClient {
-    return new ReMeClient(this.endpoint, this.fetchRequest);
+    const generation = this.generation;
+    return new ReMeClient(
+      this.endpoint,
+      this.fetchRequest,
+      this.apiToken,
+      () => {
+        if (!this.closed && generation === this.generation) this.restart(true);
+      },
+    );
   }
 
   private async connect(
@@ -1207,6 +1221,21 @@ export class ClientController {
 
   async workspace(request: WorkspaceRequest) {
     if (!this.lifecycle || this.closed) throw new UiError("closed");
+    if (request?.type === "unlock") {
+      const token = request.token.trim();
+      if (!token || request.endpoint !== this.endpoint)
+        throw new UiError("invalidWorkspaceRequest");
+      const signal = this.lifecycle.signal;
+      const client = new ReMeClient(this.endpoint, this.fetchRequest, token);
+      await client.call("get_client_info", {}, signal);
+      signal.throwIfAborted();
+      this.apiToken = token;
+      this.storage.saveApiToken?.(this.endpoint, token);
+      this.restart();
+      return { success: true, answer: null, metadata: {} };
+    }
+    if (this.state.connection === "locked")
+      throw new UiError("apiTokenRequired");
     return requestWorkspace(this.client(), request, this.lifecycle.signal);
   }
 

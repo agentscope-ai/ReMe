@@ -17,8 +17,8 @@ for (const endpoint of [
   "http://192.168.1.10:2333",
   "http://reme.internal:2333",
 ]) {
-  test(`administrator credentials stay scoped to ${endpoint}`, async () => {
-    const credentials = { endpoint, token: "test-admin" };
+  test(`API credentials stay scoped to ${endpoint}`, async () => {
+    const token = "test-token";
     const signal = new AbortController().signal;
     const requests: RequestInit[] = [];
     const fetchRequest: typeof fetch = async (_url, options) => {
@@ -29,26 +29,25 @@ for (const endpoint of [
       );
     };
 
-    await new ReMeClient(endpoint, fetchRequest).manage(
-      { type: "backend", action: "get_launch_config", credentials },
+    await new ReMeClient(endpoint, fetchRequest, token).manage(
+      { type: "backend", action: "get_launch_config" },
       signal,
     );
     assert.equal(
-      new Headers(requests[0].headers).get("x-reme-admin-token"),
-      "test-admin",
+      new Headers(requests[0].headers).get("x-reme-api-token"),
+      "test-token",
     );
     assert.equal(new Headers(requests[0].headers).get("authorization"), null);
     assert.equal(requests[0].redirect, "error");
     await assert.rejects(
       new ReMeClient("https://different.example", fetchRequest).manage(
-        { type: "backend", action: "get_launch_config", credentials },
+        { type: "backend", action: "get_launch_config" },
         signal,
       ),
-      (error) =>
-        error instanceof UiError && error.key === "backendAuthRequired",
+      (error) => error instanceof UiError && error.key === "apiTokenRequired",
     );
     assert.equal(
-      new Headers(requests[1].headers).get("x-reme-admin-token"),
+      new Headers(requests[1].headers).get("x-reme-api-token"),
       null,
     );
     assert.equal(new Headers(requests[1].headers).get("authorization"), null);
@@ -101,23 +100,27 @@ test("the launch submitted by Studio preserves nested CLI overrides and secret r
 test("health checks follow the replacement listener without forwarding credentials", async () => {
   const endpoint = "https://reme.example";
   const changed = "https://reme.example:2444";
-  const client = new ReMeClient(endpoint, async (url, options) => {
-    assert.equal(String(url), changed + "/health_check");
-    assert.equal(new Headers(options?.headers).get("x-reme-admin-token"), null);
-    return Response.json({
-      success: true,
-      metadata: { health: { healthy: true, run_id: "next" } },
-    });
-  });
-  await client.manage(
+  const client = new ReMeClient(
+    endpoint,
+    async (url, options) => {
+      assert.equal(String(url), changed + "/health_check");
+      assert.equal(new Headers(options?.headers).get("x-reme-api-token"), null);
+      assert.equal(new Headers(options?.headers).get("if-match"), "next");
+      assert.equal(options?.credentials, "omit");
+      return Response.json({ run_id: "next" });
+    },
+    "private",
+  );
+  const ready = await client.manage(
     {
       type: "backend",
       action: "health_check",
+      runId: "next",
       endpoint: changed,
-      credentials: { endpoint, token: "private" },
     },
     new AbortController().signal,
   );
+  assert.equal(ready, true);
 });
 
 test("Studio maps preset fields and explicit custom speech bindings into CLI arguments", () => {

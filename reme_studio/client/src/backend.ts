@@ -34,10 +34,9 @@ export type LaunchConfig = {
 };
 export type BackendRequest = {
   type: "backend";
-  credentials?: { endpoint: string; token: string };
 } & (
   | { action: "get_launch_config" }
-  | { action: "health_check"; endpoint: string }
+  | { action: "health_check"; endpoint: string; runId: string }
   | { action: "restart_service"; settings: LaunchInput; runId: string }
 );
 

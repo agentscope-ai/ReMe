@@ -7,14 +7,16 @@ import socket
 import subprocess
 import sys
 import time
+from types import SimpleNamespace
 
 import httpx
 import pytest
-from fastapi import FastAPI
 
-from reme.core.context import ApplicationContext
+from reme.components.service.http_service import HttpService
 from reme.components.service.launch_management import LaunchManagement
 from reme.reme import running_http_workers
+
+HEADERS = {"X-ReMe-API-Token": "test-instance-key"}
 
 
 def free_port():
@@ -29,7 +31,13 @@ def wait_launch(process, port, log, old=None):
     deadline = time.monotonic() + 45
     while process.poll() is None and time.monotonic() < deadline:
         try:
-            response = httpx.post(f"http://127.0.0.1:{port}/get_launch_config", json={}, timeout=1, trust_env=False)
+            response = httpx.post(
+                f"http://127.0.0.1:{port}/get_launch_config",
+                json={},
+                headers=HEADERS,
+                timeout=1,
+                trust_env=False,
+            )
             response.raise_for_status()
             launch = response.json()
             if launch["metadata"]["run_id"] != old:
@@ -46,9 +54,9 @@ def test_complete_restart_uses_cold_environment(tmp_path):
     work = tmp_path / "work"
     args = {"config": "setup", "workspace_dir": str(work), "service": {"port": port}, "log_to_file": False}
     dotenv = tmp_path / ".env"
-    dotenv.write_text("LLM_BASE_URL=https://a.example\nLLM_API_KEY=cold-key\n")
+    dotenv.write_text("REME_API_TOKEN=test-instance-key\nLLM_BASE_URL=https://a.example\nLLM_API_KEY=cold-key\n")
     env = {**os.environ, "HOME": str(tmp_path), "PYTHONPATH": str(Path(__file__).resolve().parents[2])}
-    for key in ("LLM_BASE_URL", "LLM_API_KEY", "REME_ADMIN_TOKEN"):
+    for key in ("LLM_BASE_URL", "LLM_API_KEY", "REME_API_TOKEN"):
         env.pop(key, None)
     command = [sys.executable, "-m", "reme.reme", "start", *(f"{k}={json.dumps(v)}" for k, v in args.items())]
     log = tmp_path / "process.log"
@@ -63,11 +71,13 @@ def test_complete_restart_uses_cold_environment(tmp_path):
                 assert field["value"] == ("https://a.example" if cold else "https://c.example")
                 assert field["source"] == "dotenv"
                 assert current["answer"] == {"cli_args": args, "env": {}}
-                assert "cold-key" not in json.dumps(current)
+                assert "cold-key" not in json.dumps(current) and "test-instance-key" not in json.dumps(current)
                 if not cold:
                     break
-                dotenv.write_text("LLM_BASE_URL=https://c.example\nLLM_API_KEY=new-cold-key\n")
-                with httpx.Client(trust_env=False, timeout=15) as client:
+                dotenv.write_text(
+                    "REME_API_TOKEN=test-instance-key\nLLM_BASE_URL=https://c.example\nLLM_API_KEY=new-cold-key\n",
+                )
+                with httpx.Client(trust_env=False, timeout=15, headers=HEADERS) as client:
 
                     def submit(at, payload, run_id, transport=client):
                         return transport.post(
@@ -127,24 +137,29 @@ def test_complete_restart_uses_cold_environment(tmp_path):
         ("127.0.0.1", "127.0.0.1", "", {"Origin": "http://127.0.0.1"}, 200),
         ("127.0.0.1", "127.0.0.1", "", {"Origin": "https://unrelated.example"}, 403),
         ("127.0.0.1", "127.0.0.1", "", {"Sec-Fetch-Site": "cross-site"}, 403),
-        ("0.0.0.0", "10.0.0.1", "", {}, 403),
+        ("127.0.0.1", "127.0.0.1", "", {"Host": "remote.example", "Origin": "http://remote.example"}, 403),
+        ("0.0.0.0", "10.0.0.1", "", {}, 200),
         ("0.0.0.0", "10.0.0.1", "admin", {"Authorization": "Bearer admin"}, 401),
-        ("0.0.0.0", "10.0.0.1", "admin", {"X-ReMe-Admin-Token": "admin"}, 200),
+        ("0.0.0.0", "10.0.0.1", "admin", {"X-ReMe-API-Token": "admin"}, 200),
     ],
 )
 async def test_management_access(host, peer, token, headers, status):
     """Authorize each request against its listener, peer and credentials."""
-    app = FastAPI()
-    management = LaunchManagement(
-        {"cli_args": {"config": "setup", "service": {"host": host}}, "env": {}},
-        {},
-        {},
-        [],
-        token,
-    )
-    context = ApplicationContext()
-    management.register(app, context, lambda *_: None)
-    assert not (await context.jobs["restart_service"](data={}, expected=None)).success
-    transport = httpx.ASGITransport(app=app, client=(peer, 123), root_path="/reme")
+    service = HttpService(host=host)
+    app = SimpleNamespace(config=SimpleNamespace(app_name="access test"))
+    service.build_service(app, api_token=token)
+    management = LaunchManagement({"cli_args": {"config": "setup", "service": {"host": host}}, "env": {}}, {}, {}, [])
+    management.register(service, lambda *_: None)
+    transport = httpx.ASGITransport(app=service.service, client=(peer, 123), root_path="/reme")
     async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
         assert (await client.post("/get_launch_config", headers=headers)).status_code == status
+        assert (await client.get("/openapi.json", headers=headers)).status_code == status
+        previous_origin = {"Origin": "http://127.0.0.1:8123"}
+        for expected in ("", "previous"):
+            probe = await client.get("/health_check", headers={**previous_origin, "If-Match": expected})
+            assert probe.status_code == 412
+        probe = await client.get("/health_check", headers={**previous_origin, "If-Match": management.run_id})
+        assert probe.json() == {"run_id": management.run_id}
+        if status != 200:
+            for path in ("/restart_service", "/mcp"):
+                assert (await client.post(path, headers=headers)).status_code == status

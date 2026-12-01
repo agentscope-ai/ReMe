@@ -55,10 +55,6 @@ export default function Workbench({
   const [menuOpen, setMenuOpen] = useState(false);
   const [setupBlocking, setSetupBlocking] = useState(true);
   const [launch, setLaunch] = useState<LaunchConfig>();
-  const [backendAccess, setBackendAccess] = useState<{
-    endpoint: string;
-    token: string;
-  }>();
   // File-backed pages own their drafts and requests for exactly one workspace.
   const scope = JSON.stringify([
     state.settings.endpoint,
@@ -318,7 +314,8 @@ export default function Workbench({
         editableEndpoint
         onBlockingChange={setSetupBlocking}
       />
-      {mobile ? <div className="mobile-workbench">{content}</div> : content}
+      {state.connection !== "locked" &&
+        (mobile ? <div className="mobile-workbench">{content}</div> : content)}
     </WorkspaceLayout.Provider>
   );
   const endpoint = state.settings.endpoint;
@@ -326,10 +323,8 @@ export default function Workbench({
     <BackendAccess.Provider
       value={{
         endpoint,
-        token: backendAccess?.endpoint === endpoint ? backendAccess.token : "",
         launch,
         setLaunch,
-        setToken: (token) => setBackendAccess({ endpoint, token }),
       }}
     >
       <NavigationProvider

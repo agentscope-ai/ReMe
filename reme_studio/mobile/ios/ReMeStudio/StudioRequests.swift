@@ -29,7 +29,7 @@ final class StudioRequests {
 
     deinit { session.invalidateAndCancel() }
 
-    func open(id: Int, url: URL, method: String, body: String, accept: String, adminToken: String, ifMatch: String,
+    func open(id: Int, url: URL, method: String, body: String, accept: String, apiToken: String, ifMatch: String,
               followRedirects: Bool,
               reply: @escaping (Any?, String?) -> Void) {
         cancel(id: id)
@@ -41,14 +41,14 @@ final class StudioRequests {
         }
         if !accept.isEmpty { request.setValue(accept, forHTTPHeaderField: "Accept") }
         if !ifMatch.isEmpty { request.setValue(ifMatch, forHTTPHeaderField: "If-Match") }
-        if !adminToken.isEmpty { request.setValue(adminToken, forHTTPHeaderField: "X-ReMe-Admin-Token") }
+        if !apiToken.isEmpty { request.setValue(apiToken, forHTTPHeaderField: "X-ReMe-API-Token") }
 
         let entry = Request()
         active[id] = entry
         entry.opening = Task {
             defer { entry.opening = nil }
             do {
-                let delegate = followRedirects && adminToken.isEmpty ? nil : BlockRedirects()
+                let delegate = followRedirects && apiToken.isEmpty ? nil : BlockRedirects()
                 let (bytes, response) = try await session.bytes(for: request, delegate: delegate)
                 entry.task = bytes.task
                 try Task.checkCancellation()

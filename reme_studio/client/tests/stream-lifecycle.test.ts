@@ -121,6 +121,69 @@ test("malformed SSE is reported as a protocol error without exposing its payload
   );
 });
 
+test("a locked instance resumes JSON and SSE calls only after a valid token", async (t) => {
+  const endpoint = "https://reme.example";
+  const storage = new BrowserStorage(endpoint);
+  t.mock.method(storage, "flush", async () => {});
+  const saved = t.mock.method(storage, "saveApiToken", () => {});
+  const calls: string[] = [];
+  const fetchRequest: typeof fetch = async (url, init) => {
+    const path = new URL(String(url)).pathname;
+    calls.push(path);
+    if (new Headers(init?.headers).get("X-ReMe-API-Token") !== "valid")
+      return new Response(null, { status: 401 });
+    if (path === "/get_client_info")
+      return Response.json({ success: true, answer: clientInfo });
+    if (path === "/watch_agent_session")
+      return new Response(
+        new ReadableStream({
+          start(stream) {
+            stream.enqueue(
+              new TextEncoder().encode(
+                `data:${JSON.stringify({ chunk_type: "data", chunk: snapshot() })}\n\n`,
+              ),
+            );
+            init!.signal!.addEventListener("abort", () => stream.close(), {
+              once: true,
+            });
+          },
+        }),
+        { headers: { "Content-Type": "text/event-stream" } },
+      );
+    assert.equal(path, "/load_file");
+    return Response.json({ success: true, answer: "note" });
+  };
+  const controller = new ClientController(
+    storage,
+    () => {},
+    undefined,
+    undefined,
+    undefined,
+    fetchRequest,
+  );
+  controller.start();
+  try {
+    await until(() => controller.state.connection === "locked");
+    await assert.rejects(
+      controller.workspace({ type: "load", path: "note.md" }),
+    );
+    assert.deepEqual(calls, ["/get_client_info"]);
+    await assert.rejects(
+      controller.workspace({ type: "unlock", endpoint, token: "wrong" }),
+    );
+    assert.equal(saved.mock.callCount(), 0);
+    await controller.workspace({ type: "unlock", endpoint, token: "valid" });
+    await until(() => controller.state.connection === "connected");
+    assert.deepEqual(saved.mock.calls[0].arguments, [endpoint, "valid"]);
+    assert.equal(
+      (await controller.workspace({ type: "load", path: "note.md" })).answer,
+      "note",
+    );
+  } finally {
+    await controller.close();
+  }
+});
+
 test("a completed authoritative reply wins a race with local stop and transport cleanup", async (t) => {
   const storage = new BrowserStorage();
   t.mock.method(storage, "flush", async () => {});

@@ -1132,7 +1132,7 @@ async def test_http_service_mounts_scoped_tools_without_another_listener(tmp_pat
         },
     )
     service = app.context.service
-    service.build_service(app)
+    service.build_service(app, api_token="owner-token")
     server = app.context.components["codex_app_server"]["default"]
     writer = SimpleNamespace(close=lambda: None, wait_closed=AsyncMock())
     monkeypatch.setattr(asyncio, "open_connection", AsyncMock(return_value=(None, writer)))
@@ -1144,6 +1144,9 @@ async def test_http_service_mounts_scoped_tools_without_another_listener(tmp_pat
 
     async with service.service.router.lifespan_context(service.service):
         url = await server._mcp_url()
+        async with factory(base_url="http://127.0.0.1") as http:
+            assert (await http.post("/mcp", headers={"Authorization": f"Bearer {token}"})).status_code == 401
+            assert (await http.post(url, headers={"X-ReMe-API-Token": "owner-token"})).status_code == 403
         async with Client(
             StreamableHttpTransport(
                 url,

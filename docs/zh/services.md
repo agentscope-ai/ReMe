@@ -278,13 +278,13 @@ service:
 
 Studio 将表单转换为 CLI 和环境覆盖。自定义服务端 YAML 的组件可通过完整 CLI 参数编辑。ReMe 按常规 YAML 与 CLI 合并规则启动，语音 Job 的启用状态由配置决定。自定义配置需提供 `health_check` 才能让 Studio 确认重启就绪。
 
-省略覆盖项会恢复首次环境或 YAML 默认值。已覆盖的密钥可用 `{"keep":true}` 保留，也可输入新值替换。使用 `If-Match` 携带当前 run ID 可检测过期编辑。HTTP 202 表示已接受重启。Studio 等待新的 run ID 和 `POST /health_check` 返回健康状态，整个过程不调用模型。
+省略覆盖项会恢复首次环境或 YAML 默认值。已覆盖的密钥可用 `{"keep":true}` 保留，也可输入新值替换。使用 `If-Match` 携带当前 run ID 可检测过期编辑。HTTP 202 表示已接受重启。Studio 用 `If-Match` 携带重启返回的 run ID，轮询 `GET /health_check`。新进程就绪后返回匹配的 ID，缺少 ID 或值不符时返回 HTTP 412。切换端口时无需转发 API 令牌。需要详细健康信息时，按实例的鉴权设置调用 `POST /health_check`。
 
-ReMe 子进程直接提供 Studio 和 Job，替换进程期间监听会短暂中断。如果校验通过后启动仍失败，请查看服务日志并重新启动。远程管理在启动前设置 `REME_ADMIN_TOKEN`，通过 `X-ReMe-Admin-Token` 传递。跨不可信网络使用 HTTPS。两个管理 Job 只向管理客户端开放。
+ReMe 子进程直接提供 Studio 和 Job，替换进程期间监听会短暂中断。如果校验通过后启动仍失败，请查看服务日志并重新启动。两个接口使用统一的 HTTP 实例鉴权。Agent 工具无法调用这两个操作。
 
-由代理终止 HTTPS 时，保留公网 `Host` 并设置 `X-Forwarded-Proto: https`。启用 `service.proxy_headers=true`，将 `service.forwarded_allow_ips` 限定为可信代理的 IP 或 CIDR；仅在监听端口只能由可信代理访问时使用 `*`。
+由代理终止 HTTPS 时，保留公网 `Host` 并设置 `X-Forwarded-Proto: https`。启用 `service.proxy_headers=true`，将 `service.forwarded_allow_ips` 限定为可信代理的 IP 或 CIDR；仅在监听端口只能由可信代理访问时使用 `*`。 浏览器通过公网域名访问回环监听器时，需要配置实例令牌。
 
-[魔搭 Docker 创空间](https://github.com/modelscope/modelscope-skills/blob/main/skills/ms-studio-deploy/SKILL.md#docker-studio-reference)保留 `Authorization` 请求头并要求使用 `7860` 端口。设置 `REME_PORT=7860`、`REME_CONFIG=proactive` 及上述代理配置，将 `REME_ADMIN_TOKEN` 存入平台 Secrets。
+[魔搭 Docker 创空间](https://github.com/modelscope/modelscope-skills/blob/main/skills/ms-studio-deploy/SKILL.md#docker-studio-reference)保留 `Authorization` 请求头并要求使用 `7860` 端口。设置 `REME_PORT=7860`、`REME_CONFIG=proactive` 及上述代理配置，将 `REME_API_TOKEN` 存入平台 Secrets。
 
 ## 随记项目
 
@@ -330,15 +330,13 @@ ReMe 会记录本机运行服务的启动参数。普通 `reme <action>` 优先�
 
 ## 安全边界
 
-ReMe 默认定位为本地服务：
+HTTP 服务默认绑定 `127.0.0.1`。可在环境变量或 `.env` 中设置 `REME_API_TOKEN` 来启用实例鉴权，进程环境变量优先。未设置或值仅含空白时关闭令牌校验，包括重启接口。更换令牌时，修改部署配置并重启整个服务。
 
-- 默认绑定 `127.0.0.1`；
-- HTTP CORS 配置允许任意 origin；
-- Job 可进行文件写入、移动和删除；
-- 当前服务层不提供通用用户认证。
+启用鉴权后，HTTP 客户端通过 `X-ReMe-API-Token` 请求头访问 Job、SSE、启动配置、重启、健康检查、OpenAPI 和公共 MCP 端点。令牌缺失或错误时返回 HTTP 401。独立 MCP 服务的网络传输也校验这个请求头。Studio 可以直接加载登录页，输入正确令牌后，当前浏览器标签页会按服务地址记住它。
 
-远程访问必须通过 `reme start service.host=0.0.0.0` 显式启用。不要直接把服务暴露到公网。请在受控网络或带
-身份认证、TLS、访问控制和请求大小限制的反向代理后部署，并通过 `service.jobs` 只开放必要 Job。
+Codex 调用内部工具时自动携带会话凭据，模型无需填写令牌。本地 MCP 的 stdio 传输无需 API 令牌。
+
+Web 与 API 使用同源部署。远程使用时启用 HTTPS，并通过平台入口限制访问或设置实例令牌。Job 可读写工作区文件，可用 `service.jobs` 限制对外开放的 Job。
 
 ## OpenAPI
 

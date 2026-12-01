@@ -1,32 +1,22 @@
-"""Authenticated HTTP-only management jobs for a supervised ReMe application."""
+"""HTTP launch configuration and restart operations for a supervised ReMe application."""
 
-import ipaddress
-import secrets
 import socket
 from uuid import uuid4
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
+from starlette.routing import Route
 from pydantic import ValidationError
 from yaml import YAMLError
 
-from ..job import BaseJob
 from ...config.config_parser import resolve_app_config
-from ...constants import REME_DEFAULT_HOST, REME_DEFAULT_PORT
-from ...core.context import RuntimeContext
+from ...constants import REME_API_TOKEN, REME_DEFAULT_HOST, REME_DEFAULT_PORT
 from ...enumeration import ComponentEnum
 from ...plugin import resolve_plugin_runtime
 from ...schema import ApplicationConfig, Response
-from ...schema.launch import LaunchArgs, LAUNCH_ENV_FIELDS, MANAGEMENT_JOBS, is_public_url
+from ...schema.launch import LaunchArgs, LAUNCH_ENV_FIELDS, is_public_url
 
-
-def _loopback(host):
-    if host == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
+_LAUNCH_ENDPOINTS = {"get_launch_config", "restart_service"}
 
 
 def _check_bind_address(host: str, port: int) -> None:
@@ -44,30 +34,14 @@ def _check_bind_address(host: str, port: int) -> None:
         raise ValueError("The requested HTTP listener is unavailable") from None
 
 
-class LaunchJob(BaseJob):
-    """A private job whose authority can only be provided by the HTTP adapter."""
-
-    def __init__(self, handler, **kwargs):
-        super().__init__(enable_serve=False, **kwargs)
-        self.handler = handler
-
-    async def _run_steps(self, context: RuntimeContext) -> Response:
-        if context.data.pop("_authority", None) is not self:
-            context.response = Response(success=False, answer="Management authorization required")
-        else:
-            context.response = self.handler(**context.data)
-        return context.response
-
-
 class LaunchManagement:
     """Hold one child's immutable inputs, environment provenance and restart handoff."""
 
-    def __init__(self, launch, baseline, sources, dotenv, token, run_id=None):
+    def __init__(self, launch, baseline, sources, dotenv, run_id=None):
         self.launch = LaunchArgs.model_validate(launch).model_dump()
         self.baseline = baseline
         self.sources = sources
         self.dotenv = dotenv
-        self.token = token
         self.config, self.listener = self.resolve(launch)
         self.run_id = run_id or uuid4().hex
         self.pending = None
@@ -78,14 +52,16 @@ class LaunchManagement:
         forwarded = {key: environment[key] for key in (*self.dotenv, *LAUNCH_ENV_FIELDS) if key in environment}
         config = resolve_app_config(log_config=False, _environment=environment, **launch["cli_args"])
         config["environment"] = {**forwarded, **config.get("environment", {}), **launch["env"]}
-        config["environment"].pop("REME_ADMIN_TOKEN", None)
+        config["environment"].pop(REME_API_TOKEN, None)
         runtime = resolve_plugin_runtime(config)
         typed = ApplicationConfig.model_validate(runtime.config)
         service = typed.service
         if service.backend != "http":
             raise ValueError("Managed launches require the HTTP service")
-        if MANAGEMENT_JOBS.intersection(typed.jobs) or getattr(service, "mcp_path", "").strip("/") in MANAGEMENT_JOBS:
-            raise ValueError("Launch management job names are reserved")
+        if _LAUNCH_ENDPOINTS.intersection(typed.jobs) or getattr(service, "mcp_path", "").strip("/") in (
+            _LAUNCH_ENDPOINTS | {"health_check"}
+        ):
+            raise ValueError("Launch endpoint names are reserved")
         if any(getattr(service, key, None) for key in ("reload", "uds", "fd")) or getattr(service, "workers", 1) != 1:
             raise ValueError("Managed launches require one HTTP listener")
         host = getattr(service, "host", REME_DEFAULT_HOST)
@@ -137,24 +113,6 @@ class LaunchManagement:
             },
         )
 
-    async def _authorize(self, request: Request):
-        local = (
-            _loopback(self.listener["host"])
-            and _loopback(request.url.hostname)
-            and _loopback(request.client.host if request.client else None)
-        )
-        if not local and not self.token:
-            raise HTTPException(403, "Remote management requires REME_ADMIN_TOKEN")
-        supplied = request.headers.get("x-reme-admin-token", "")
-        if self.token and not secrets.compare_digest(self.token.encode(), supplied.encode()):
-            raise HTTPException(401, "Administrator token required")
-        origin = request.headers.get("origin")
-        service_origin = f"{request.url.scheme}://{request.url.netloc}"
-        if (origin and origin not in {service_origin, "https://appassets.androidplatform.net"}) or (
-            not origin and request.headers.get("sec-fetch-site") == "cross-site"
-        ):
-            raise HTTPException(403, "Cross-origin management request")
-
     def _prepare(self, data, expected):
         if self.pending is not None or (expected is not None and expected != self.run_id):
             return Response(
@@ -179,13 +137,19 @@ class LaunchManagement:
         self.pending = (launch, listener, next_run)
         return Response(answer={"accepted": True, "run_id": next_run, **listener})
 
-    def register(self, api, context, handoff):
-        """Install both jobs before the static application is mounted."""
-        read = LaunchJob(self.describe, name="get_launch_config", app_context=context)
-        restart = LaunchJob(self._prepare, name="restart_service", app_context=context)
-        context.jobs.update({job.name: job for job in (read, restart)})
-        protected = [Depends(self._authorize)]
+    def register(self, service, handoff):
+        """Register the launch endpoints on the HTTP service."""
+        api = service.service
         owner = self
+
+        async def ready(request: Request):
+            # A browser on the previous port knows the acknowledged run ID but cannot
+            # send credentials to a new origin. Only a fully started worker can reply.
+            if request.headers.get("if-match") != self.run_id:
+                raise HTTPException(412, "Worker does not match the requested run")
+            return JSONResponse({"run_id": self.run_id}, headers={"Cache-Control": "no-store"})
+
+        service.add_public_route(Route("/health_check", endpoint=ready, methods=["GET"]))
 
         class AcceptedRestart(JSONResponse):
             """Deliver the acknowledgement before handing the launch to the parent."""
@@ -198,18 +162,18 @@ class LaunchManagement:
                     owner.pending = None
                     raise
 
-        @api.post("/get_launch_config", dependencies=protected)
+        @api.post("/get_launch_config")
         async def get_launch_config():
-            result = await read(_authority=read)
+            result = self.describe()
             return JSONResponse(result.model_dump(), headers={"Cache-Control": "no-store"})
 
-        @api.post("/restart_service", dependencies=protected)
+        @api.post("/restart_service")
         async def restart_service(request: Request):
             try:
                 data = await request.json()
             except ValueError:
                 raise HTTPException(422, "Expected JSON launch parameters") from None
-            result = await restart(_authority=restart, data=data, expected=request.headers.get("if-match"))
+            result = self._prepare(data, request.headers.get("if-match"))
             if not result.success:
                 raise HTTPException(result.metadata.get("status", 400), result.answer)
             return AcceptedRestart(result.model_dump(), status_code=202)

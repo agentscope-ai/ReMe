@@ -43,7 +43,7 @@ mkdir -p "$HOME/.reme"
 docker run -d --name reme \
   --user "$(id -u):$(id -g)" \
   -p 127.0.0.1:2333:2333 \
-  -e REME_ADMIN_TOKEN \
+  -e REME_API_TOKEN \
   --mount "type=bind,source=$HOME/.reme,target=/data" \
   --restart unless-stopped \
   ghcr.io/agentscope-ai/reme:main
@@ -53,7 +53,7 @@ docker run -d --name reme \
 镜像 digest。使用 Compose 拉取镜像时，设置 `REME_IMAGE`，再运行 `docker compose pull` 和
 `docker compose up -d --no-build`。
 
-需要使用 Studio 管理后端时，在启动容器前导出随机的 `REME_ADMIN_TOKEN`。
+可在启动容器前导出随机的 `REME_API_TOKEN` 来保护 API。未设置或值为空白时，实例关闭令牌鉴权。
 
 ## 路径、配置和端口
 
@@ -118,8 +118,7 @@ docker compose exec reme reme status
 `host.docker.internal`。在 Linux 上，可为服务添加 `extra_hosts: ["host.docker.internal:host-gateway"]`，再配置模型 URL。
 另一个 Compose 服务可以通过其服务名访问。
 
-HTTP action API 没有内置认证，并包含写入和删除操作。保留默认的回环地址端口映射。需要跨主机访问时，在服务前配置
-带认证的 TLS 代理，并限制服务端口的直接访问；Studio、HTTP Job 和 MCP 都应受到同样的访问限制。
+HTTP API 包含写入和删除操作。本地使用时保留默认的回环端口映射。远程部署时使用 HTTPS，并配置 `REME_API_TOKEN` 或通过平台入口限制访问。Studio 会提示输入令牌，容器健康检查和 CLI 会自动读取环境变量。
 
 镜像包含配置使用的 Agent SDK 依赖，但不会自动获取宿主机 OAuth 文件、对话记录、插件、外部 MCP 可执行程序或宿主机
 工作区路径。需要的数据应显式挂载，额外插件和工具应安装在派生镜像中，使重建容器后仍能保留安装内容。

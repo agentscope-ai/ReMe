@@ -1,17 +1,16 @@
 """HTTP client for ReMe services."""
 
 import json
-import os
 from collections.abc import AsyncGenerator
 
 import httpx
 
 from ...constants import OPENAPI_SCHEMA_PATH, REME_SSE_DONE_MARKER, SSE_MEDIA_TYPE
 from .base_client import BaseClient
+from ...utils.env_utils import api_token_headers
 from ...core.registry import R
 from ...enumeration import ChunkEnum
 from ...schema import StreamChunk
-from ...schema.launch import MANAGEMENT_JOBS
 
 
 @R.register("http")
@@ -24,6 +23,7 @@ class HttpClient(BaseClient):
         port: int | None = None,
         timeout: float = 3600.0,
         show_metadata: bool = False,
+        send_api_token: bool = True,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -32,11 +32,16 @@ class HttpClient(BaseClient):
         self.base_url = self._build_service_url(host, port)
         self.timeout = timeout
         self.show_metadata = show_metadata
+        self.send_api_token = send_api_token
 
     async def _start(self) -> None:
         """Initialize the HTTP client."""
         if self.client is None:
-            self.client = httpx.AsyncClient(base_url=self.base_url, timeout=self.timeout)
+            self.client = httpx.AsyncClient(
+                base_url=self.base_url,
+                timeout=self.timeout,
+                headers=api_token_headers() if self.send_api_token else {},
+            )
 
     async def _iter_stream_chunks(self, action: str, payload: dict) -> AsyncGenerator[StreamChunk, None]:
         """Send request and yield raw StreamChunks; auto-detects JSON vs SSE via Content-Type.
@@ -47,9 +52,7 @@ class HttpClient(BaseClient):
         if self.client is None:
             raise RuntimeError("Client not initialized. Call _start() first.")
 
-        token = os.getenv("REME_ADMIN_TOKEN") if action in MANAGEMENT_JOBS else None
-        headers = {"X-ReMe-Admin-Token": token.strip()} if token else None
-        async with self.client.stream("POST", f"/{action}", json=payload, headers=headers) as resp:
+        async with self.client.stream("POST", f"/{action}", json=payload) as resp:
             resp.raise_for_status()
             ctype = resp.headers.get("content-type", "")
 

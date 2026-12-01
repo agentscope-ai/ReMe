@@ -23,7 +23,7 @@ declare global {
             method: string;
             body: string;
             accept: string;
-            adminToken: string;
+            apiToken: string;
             ifMatch: string;
             followRedirects: boolean;
           }): Promise<{ status: number; contentType: string }>;
@@ -112,7 +112,7 @@ export const iosFetch: typeof fetch | undefined =
         method: init?.method ?? "GET",
         body: init?.body ?? "",
         accept: incoming.get("accept") ?? "",
-        adminToken: incoming.get("x-reme-admin-token") ?? "",
+        apiToken: incoming.get("x-reme-api-token") ?? "",
         ifMatch: incoming.get("if-match") ?? "",
         followRedirects: !init?.redirect || init.redirect === "follow",
       });

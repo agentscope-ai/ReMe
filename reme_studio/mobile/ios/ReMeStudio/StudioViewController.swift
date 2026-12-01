@@ -213,12 +213,12 @@ final class StudioViewController: UIViewController, WKNavigationDelegate, WKUIDe
                   let url = URL(string: urlString), Self.validWebURL(url),
                   let method = payload["method"] as? String, ["GET", "POST"].contains(method),
                   let body = payload["body"] as? String, let accept = payload["accept"] as? String,
-                  let adminToken = payload["adminToken"] as? String else {
+                  let apiToken = payload["apiToken"] as? String else {
                 reply(nil, "Invalid ReMe request")
                 return
             }
             requests.open(id: id, url: url, method: method, body: body, accept: accept,
-                          adminToken: adminToken, ifMatch: payload["ifMatch"] as? String ?? "",
+                          apiToken: apiToken, ifMatch: payload["ifMatch"] as? String ?? "",
                           followRedirects: payload["followRedirects"] as? Bool ?? false, reply: reply)
         case "request.read":
             guard let id else {

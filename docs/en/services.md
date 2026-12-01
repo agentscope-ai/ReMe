@@ -294,13 +294,13 @@ The supervisor reads the first project `.env` once at cold start. System environ
 
 Studio converts form fields into CLI and environment overrides. For a custom server-side YAML file, use the complete CLI arguments editor to configure its components. ReMe applies the normal YAML and CLI merge rules, including the enabled flags for speech jobs. A custom configuration needs a served `health_check` job for Studio to confirm readiness.
 
-Include every override you intend to keep. Omitting an env override restores the cold-start value. A secret override can be retained with `{"keep":true}` or replaced with a new value. Include `If-Match` with the current run ID to detect stale edits. HTTP 202 acknowledges a restart. Studio waits for a new run ID and a healthy `POST /health_check`. This checks service readiness without calling the model.
+Include every override you intend to keep. Omitting an env override restores the cold-start value. A secret override can be retained with `{"keep":true}` or replaced with a new value. Include `If-Match` with the current run ID to detect stale edits. HTTP 202 acknowledges a restart. Studio polls `GET /health_check` with the acknowledged run ID in `If-Match`. Once the worker has started, it returns the matching ID. A stale or missing ID returns HTTP 412. This probe works across a port change without forwarding the API token. The detailed `POST /health_check` job uses the normal instance access policy.
 
-The ReMe child serves Studio and jobs directly. Restarting briefly interrupts the listener. If startup fails after validation, consult the service logs and relaunch. For management outside a local loopback listener, set `REME_ADMIN_TOKEN` and supply it in `X-ReMe-Admin-Token`. Use HTTPS over untrusted networks. Agent tools cannot invoke either management job.
+The ReMe child serves Studio and jobs directly. Restarting briefly interrupts the listener. If startup fails after validation, consult the service logs and relaunch. Both routes use the HTTP service’s instance authentication. Agent tools cannot invoke either operation.
 
-When a proxy terminates HTTPS, preserve the public `Host` and set `X-Forwarded-Proto: https`. Enable `service.proxy_headers=true` and restrict `service.forwarded_allow_ips` to trusted proxy IPs or CIDRs. Use `*` only when the listener is reachable exclusively through trusted proxies.
+When a proxy terminates HTTPS, preserve the public `Host` and set `X-Forwarded-Proto: https`. Enable `service.proxy_headers=true` and restrict `service.forwarded_allow_ips` to trusted proxy IPs or CIDRs. Use `*` only when the listener is reachable exclusively through trusted proxies. For a browser connecting through a public hostname to a loopback listener, configure an instance token.
 
-[ModelScope Docker Studios](https://github.com/modelscope/modelscope-skills/blob/main/skills/ms-studio-deploy/SKILL.md#docker-studio-reference) reserve `Authorization` and require port `7860`. Use `REME_PORT=7860`, `REME_CONFIG=proactive`, and the proxy settings above. Store `REME_ADMIN_TOKEN` in platform Secrets.
+[ModelScope Docker Studios](https://github.com/modelscope/modelscope-skills/blob/main/skills/ms-studio-deploy/SKILL.md#docker-studio-reference) reserve `Authorization` and require port `7860`. Use `REME_PORT=7860`, `REME_CONFIG=proactive`, and the proxy settings above. Store `REME_API_TOKEN` in platform Secrets.
 
 ## Notebook projects
 
@@ -348,16 +348,13 @@ Ordinary `reme <action>` commands prefer the running service's actual backend, h
 
 ## Security boundary
 
-ReMe is local-first:
+The HTTP service binds to `127.0.0.1` by default. Set `REME_API_TOKEN` in the environment or in `.env` to enable instance authentication. The process environment takes precedence. An unset or whitespace-only token disables this check, including for restart. To rotate the token, change the secret and restart the entire service.
 
-- the default binds to `127.0.0.1`;
-- HTTP CORS allows any origin;
-- Jobs may write, move, or delete files;
-- the service layer has no general-purpose user authentication.
+When authentication is enabled, HTTP clients send the token in `X-ReMe-API-Token` for Jobs, SSE, launch settings, restart, health checks, OpenAPI and public MCP. A missing or incorrect token returns HTTP 401. The standalone MCP service also checks this header on its network transports. Studio loads its sign-in page and remembers the token for that endpoint in the current browser tab.
 
-Remote access must be enabled explicitly with `reme start service.host=0.0.0.0`. Do not expose the service directly to
-the public internet. Place it on a controlled network or behind an authenticated TLS reverse proxy, apply access
-controls and request-size limits, and expose only necessary Jobs.
+Codex supplies its own session credential automatically when calling internal tools. Local MCP over stdio requires no API token.
+
+Serve the Web UI and API on the same origin. For remote access, use HTTPS and restrict the platform ingress or enable the instance token. Jobs can read and modify workspace files. Limit exposed Jobs with `service.jobs`.
 
 ## OpenAPI
 

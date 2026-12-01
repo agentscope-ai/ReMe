@@ -13,11 +13,7 @@ import {
 } from "../../client/src/backend.ts";
 import type { StudioState } from "../../client/src/protocol.ts";
 import { errorText, translator, type Language } from "../../client/src/i18n.ts";
-import {
-  BackendUnlock,
-  needsBackendToken,
-  useBackendRequest,
-} from "./backend-access.tsx";
+import { useBackendRequest } from "./backend-access.tsx";
 import { useHost } from "./host.ts";
 import TextField from "./backend-field.tsx";
 import SpeechServiceSettings from "./speech/service-settings.tsx";
@@ -43,12 +39,7 @@ export default function BackendSettingsPanel({
   clientInfo: StudioState["clientInfo"];
 }) {
   const t = translator(language);
-  const {
-    request,
-    token,
-    endpoint,
-    setLaunch: publishLaunch,
-  } = useBackendRequest();
+  const { request, endpoint, setLaunch: publishLaunch } = useBackendRequest();
   const { action } = useHost();
   const [launch, setLaunch] = useState<LaunchConfig>();
   const [draft, setDraft] = useState<LaunchInput>();
@@ -86,7 +77,7 @@ export default function BackendSettingsPanel({
     return () => {
       live = false;
     };
-  }, [active, endpoint, token, setup]);
+  }, [active, endpoint, setup]);
   useEffect(() => {
     if (!dirty || busy) return;
     const guard: NavigationGuard = (next) => {
@@ -103,15 +94,9 @@ export default function BackendSettingsPanel({
 
   if (!launch || !draft)
     return (
-      <>
-        {needsBackendToken(error) ? (
-          <BackendUnlock language={language} />
-        ) : (
-          <p role="status">
-            {error ? errorText(error, language) : t("backendLoading")}
-          </p>
-        )}
-      </>
+      <p role="status">
+        {error ? errorText(error, language) : t("backendLoading")}
+      </p>
     );
 
   const { env_fields: envFields } = launch.metadata;
@@ -152,18 +137,13 @@ export default function BackendSettingsPanel({
         await new Promise((resolve) => setTimeout(resolve, 700));
         if (!mounted.current) return;
         try {
-          const response = await request<{
-            metadata: { health: { healthy: boolean; run_id: string } };
-          }>({
+          const ready = await request<boolean>({
             type: "backend",
             action: "health_check",
             endpoint: address.href,
+            runId: reply.answer.run_id,
           });
-          if (
-            !response.metadata.health.healthy ||
-            response.metadata.health.run_id !== reply.answer.run_id
-          )
-            continue;
+          if (!ready) continue;
         } catch {
           continue;
         }

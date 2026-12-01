@@ -18,6 +18,7 @@ import socket
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import psutil
 import pytest
 
@@ -181,6 +182,25 @@ def test_connect_host_converts_wildcard_bind_address():
     assert normalize_connect_host("0.0.0.0") == "127.0.0.1"
     assert normalize_connect_host("::") == "::1"
     assert normalize_connect_host("192.0.2.10") == "192.0.2.10"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("challenge,expected", [('ReMe realm="ReMe"', "reme"), ('Basic realm="other"', "occupied")])
+async def test_discovery_identifies_protected_service_without_credentials(monkeypatch, challenge, expected):
+    monkeypatch.setenv("REME_API_TOKEN", "discovery-fixture")
+    seen = []
+
+    def health(request):
+        seen.append(request.headers.get("X-ReMe-API-Token"))
+        return httpx.Response(401, headers={"WWW-Authenticate": challenge})
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(health), **kw))
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        assert await su.find_reme("127.0.0.1", listener.getsockname()[1]) == expected
+    assert seen == [None]
 
 
 @pytest.mark.asyncio

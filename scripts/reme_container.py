@@ -35,6 +35,7 @@ def healthcheck() -> int:
     """Probe the currently running child's listener, including after a port change."""
     from reme.reme import running_http_workers
     from reme.constants import normalize_connect_host
+    from reme.utils.env_utils import api_token_headers, load_env
 
     try:
         _, _, host, port = next(running_http_workers())
@@ -42,7 +43,10 @@ def healthcheck() -> int:
         if ":" in host:
             host = f"[{host}]"
         url = f"http://{host}:{port}/health_check"
+        load_env()
         request = Request(url, data=b"{}", headers={"Content-Type": "application/json"}, method="POST")
+        for name, value in api_token_headers().items():
+            request.add_unredirected_header(name, value)
         # A deployment's outbound proxy must not intercept its local probe.
         with build_opener(ProxyHandler({})).open(request, timeout=4) as response:
             payload = json.load(response)

@@ -45,7 +45,7 @@ mkdir -p "$HOME/.reme"
 docker run -d --name reme \
   --user "$(id -u):$(id -g)" \
   -p 127.0.0.1:2333:2333 \
-  -e REME_ADMIN_TOKEN \
+  -e REME_API_TOKEN \
   --mount "type=bind,source=$HOME/.reme,target=/data" \
   --restart unless-stopped \
   ghcr.io/agentscope-ai/reme:main
@@ -55,7 +55,7 @@ Add `--env-file /path/to/model.env` before the image name when using model crede
 replace `main` with a released version or image digest. To use the image with Compose, set `REME_IMAGE`, then run
 `docker compose pull` and `docker compose up -d --no-build`.
 
-Export a random `REME_ADMIN_TOKEN` before starting the container to enable Studio management.
+Optionally export a random `REME_API_TOKEN` before starting the container to protect the API. An unset or blank value leaves token authentication disabled.
 
 ## Paths, configuration, and ports
 
@@ -125,9 +125,9 @@ Set `REME_CONFIG=proactive` in the container environment to use the shared Studi
 `host.docker.internal` on Docker Desktop. On Linux, add `extra_hosts: ["host.docker.internal:host-gateway"]` to the service
 and configure the model URL accordingly. Another Compose service is reachable by its service name.
 
-The HTTP action API has no built-in authentication and includes write/delete operations. Keep the default loopback port
-publication. For access from another machine, place an authenticated TLS proxy in front of the service and restrict direct
-access to its port; the same restriction must cover Studio, HTTP Jobs, and MCP.
+The HTTP API includes write and delete operations. Keep the default loopback publication for local use.
+For remote deployments use HTTPS and set `REME_API_TOKEN` or restrict access at the platform ingress.
+Studio prompts for the token. The container health check and CLI use the environment automatically.
 
 The image includes the configured agent SDK dependencies, but host OAuth files, transcripts, plugins, external MCP
 executables, and host workspace paths are not automatically available. Mount required data explicitly and install extra

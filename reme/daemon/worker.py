@@ -21,11 +21,11 @@ async def serve(channel: socket.socket, inputs: dict):
     for key in launch["env"]:
         baseline.pop(key, None)
     baseline.update(inputs["baseline"])
-    manager = LaunchManagement(launch, baseline, inputs["sources"], inputs["dotenv"], inputs["token"], inputs["run_id"])
+    manager = LaunchManagement(launch, baseline, inputs["sources"], inputs["dotenv"], inputs["run_id"])
     app = Application(**manager.config)
     app.context.metadata["launch.run_id"] = manager.run_id
     service = app.context.service
-    service.build_service(app)
+    service.build_service(app, api_token=inputs["token"])
     service.add_jobs(app)
     options = {"timeout_graceful_shutdown": 5, **service.kwargs}
     server = uvicorn.Server(uvicorn.Config(service.service, host=service.host, port=service.port, **options))
@@ -43,7 +43,7 @@ async def serve(channel: socket.socket, inputs: dict):
         channel.sendall((json.dumps([candidate, listener, run_id]) + "\n").encode())
         server.should_exit = True
 
-    manager.register(service.service, app.context, restart)
+    manager.register(service, restart)
     service.finalize_service(app)
     threading.Thread(target=stop_with_parent, daemon=True).start()
     await server.serve()

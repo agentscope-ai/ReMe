@@ -476,11 +476,11 @@ export const messages = {
     "Follow gold prices and let me know about significant changes.",
   ],
   general: ["通用", "General"],
-  backendAuthRequired: [
-    "请输入有效的 ReMe 管理令牌。",
-    "Enter a valid ReMe administrator token.",
+  apiTokenRequired: [
+    "请输入有效的 ReMe API 令牌。",
+    "Enter a valid ReMe API token.",
   ],
-  backendAdminToken: ["管理令牌", "Administrator token"],
+  apiToken: ["API 令牌", "API token"],
   backendRequired: ["必填", "Required"],
   backendOptional: ["选填", "Optional"],
   backendTimezone: ["时区", "Time zone"],
