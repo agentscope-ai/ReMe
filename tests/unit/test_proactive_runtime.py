@@ -13,6 +13,7 @@ from reme.config import resolve_app_config
 from reme.core.registry import R
 from reme.enumeration import ComponentEnum
 from reme.schema.proactive_agent import ManageProactiveRuntimeRequest
+from reme.schema.application_config import ApplicationConfig
 from reme.steps.proactive.agent_api import AgentListStep, AgentSessionStep, AskAgentStep, TaskDocumentStep
 from reme.steps.proactive.tools import ManageProactiveRuntimeStep
 from .proactive_helpers import running_system, queue_event, runtime_config
@@ -22,7 +23,6 @@ from .proactive_helpers import running_system, queue_event, runtime_config
 def test_builtin_configuration_has_domain_and_memory_runtimes_and_private_execution_jobs(name):
     config = resolve_app_config(config=name, log_config=False)
     components, jobs = config["components"], config["jobs"]
-    assert config["timezone"] == "Asia/Shanghai"
     assert set(components["agent_runtime"]) == {
         "Remy",
         "proactive_memory",
@@ -85,6 +85,15 @@ def test_builtin_configuration_has_domain_and_memory_runtimes_and_private_execut
         }
         & jobs.keys()
     )
+
+
+@pytest.mark.parametrize("name", ["proactive", "proactive_cc", "demo"])
+def test_builtin_proactive_timezone_respects_deployment_and_explicit_override(name, monkeypatch):
+    monkeypatch.setenv("TZ", "Europe/London")
+    config = resolve_app_config(config=name, log_config=False)
+    assert ApplicationConfig.model_validate(config).timezone == "Europe/London"
+    overridden = resolve_app_config(config=name, timezone="America/New_York", log_config=False)
+    assert ApplicationConfig.model_validate(overridden).timezone == "America/New_York"
 
 
 @pytest.mark.asyncio

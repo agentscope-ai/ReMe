@@ -15,7 +15,8 @@ strategy used during Integrate, see [Auto Link](./auto_link.md). Proactive disco
 long-term requirements, `dream_procedural` maintains verified methods, and `dream_wiki` maintains knowledge and conclusions.
 Their directories are `digest/personal/`, `digest/procedure/`, and `digest/wiki/`, under the configured `digest_dir`.
 
-Three collectors run 15 minutes apart in the configured timezone, which defaults to `Asia/Shanghai`:
+Three collectors run 15 minutes apart in the application timezone. This follows the system timezone (including `TZ`),
+falls back to `Asia/Shanghai` when unavailable, and can be overridden with `timezone=<IANA-name>`:
 
 | Collector | Time | Recipient |
 | --- | --- | --- |
@@ -27,6 +28,7 @@ Each Step binds `source_runtime: proactive_memory` and uses that Runtime's recor
 `daily/YYYY-MM-DD/proactive_memory_HHMMSS.md`, including numeric collision suffixes. Other tasks' notes and handwritten
 daily files are excluded. Each recipient keeps its own path/mtime checkpoint in
 `{metadata_dir}/memory_dream/{runtime_name}.json`, so one task cannot consume another task's scan progress.
+Scans wait for an active source round to finish, so a failed round's discarded draft is not admitted.
 The first scan admits existing records; later scans admit only added or modified versions. A recipient's checkpoint
 advances only after durable admission. Each file is one event. Each Agent round claims up to 30 events, combines the
 materials by topic and updates memory; remaining inputs continue in later rounds. Read files individually or in ranges;

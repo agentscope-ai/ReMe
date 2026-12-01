@@ -3,7 +3,6 @@
 # reme start config=proactive
 # Studio jobs and their runtime dependencies. Examples live in demo.yaml.
 language: zh
-timezone: Asia/Shanghai
 reme_agent_dir: reme_agents
 
 service:

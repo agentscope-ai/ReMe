@@ -15,7 +15,7 @@ ReMe 的主动智能运行时（Proactive Runtime）把本地长期记忆用于�
 
 `proactive` 配置也包含 Personal、Procedural、Wiki 三个记忆整理任务：分别在 23:00、23:15、23:30 扫描
 `proactive_memory` 的 daily 记录，独立对比 snapshot，变化进入各自收件箱，每轮最多领取 30 个文件。
-Agent 按 TASK.md 整理 digest，按需提交系统赋予 P2 的修改摘要。时间按应用时区，默认 Asia/Shanghai；
+Agent 按 TASK.md 整理 digest，按需提交系统赋予 P2 的修改摘要。时间按应用时区，默认跟随系统时区；
 详见 [三个记忆任务](./auto_dream.md#proactive-配置中的三个记忆任务)。
 
 一次回答可以帮你解决眼前的问题。持续跟进还要处理回答之后发生的事：实验什么时候结束，昨天卡住的问题有没有解决，新发布的论文和手头项目有没有关系。

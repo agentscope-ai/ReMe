@@ -398,18 +398,18 @@ export default function ProactiveOverview({
                       </button>
                     );
                   })}
-                  {!overview.sources.length && (
-                    <button
-                      type="button"
-                      className="flow-empty-card"
-                      onClick={() => onSelect({ section: "source-create" })}
-                    >
-                      {t("flowNoSources")}
-                      <span>
-                        {t("flowAddSource")} <ArrowUpRight size={14} />
-                      </span>
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="flow-empty-card"
+                    aria-label={t("flowAddSource")}
+                    disabled={!live}
+                    onClick={() => onSelect({ section: "source-create" })}
+                  >
+                    {!overview.sources.length && t("flowNoSources")}
+                    <span>
+                      {t("flowAddSource")} <ArrowUpRight size={14} />
+                    </span>
+                  </button>
                 </FlowRow>
               </section>
               <section

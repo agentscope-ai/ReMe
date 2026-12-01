@@ -24,6 +24,7 @@ class BaseOutbox(BaseComponent):
         self.files = WorkspaceFiles(self.workspace_path)
         self.directory = self.files.path(directory)
         self.issues = {}
+        self._pending_ids = set()
         self.agent_name = None
         self.inbox = None
 
@@ -54,7 +55,11 @@ class BaseOutbox(BaseComponent):
     async def save(self, delivery):
         """Callers hold the delivery lock across state transitions."""
         delivery = self.delivery_model.model_validate(delivery.model_dump())
+        # Keep it discoverable even if cancellation follows a completed disk write.
+        self._pending_ids.add(delivery.id)
         await complete_in_thread(self.files.write_json, self.path(delivery.id), delivery.model_dump(mode="json"))
+        if delivery.status in self.terminal_states:
+            self._pending_ids.discard(delivery.id)
         self.issues.pop(delivery.id, None)
         self._notify(delivery)
         return delivery
@@ -99,8 +104,20 @@ class BaseOutbox(BaseComponent):
         return values
 
     async def pending(self):
-        """Return sending intentions whose delivery is not terminal."""
-        return [value for value in await self.entries() if value.status not in self.terminal_states]
+        """Read only unfinished intentions; lifecycle recovery rebuilds their identities."""
+        values = []
+        for identifier in sorted(self._pending_ids):
+            try:
+                async with await get_path_lock(self.path(identifier)):
+                    value = await self.read(identifier)
+                    if value is None or value.status in self.terminal_states:
+                        self._pending_ids.discard(identifier)
+                    else:
+                        values.append(value)
+                    self.issues.pop(identifier, None)
+            except (OSError, ValueError) as exc:
+                self.issues[identifier] = str(exc)
+        return values
 
     async def prepare(self, delivery):
         """Return an existing identical intent, or publish a new one atomically."""
@@ -116,6 +133,7 @@ class BaseOutbox(BaseComponent):
 
     async def recover(self):
         """Load local intentions; workflows choose when to perform external I/O."""
+        self._pending_ids.update(path.stem for path in self.directory.glob("*.json"))
         return await self.pending()
 
     @abstractmethod

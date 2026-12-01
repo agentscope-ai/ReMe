@@ -12,7 +12,7 @@ The [full illustrated guide is available in Chinese](../zh/proactive_runtime.md)
 ## How a task keeps running
 
 The `proactive` configuration also includes Personal, Procedural, and Wiki memory tasks. At 23:00, 23:15 and 23:30 in the
-application timezone (default `Asia/Shanghai`), separate collectors scan `proactive_memory` daily records against independent
+application timezone (system timezone by default), separate collectors scan `proactive_memory` daily records against independent
 checkpoints and feed their event inboxes. Each Agent round claims up to 30 files, organizes digest memory according to TASK.md
 and optionally submits system-assigned P2 change summaries.
 See [the three memory tasks](./auto_dream.md#three-memory-tasks-in-the-proactive-configuration).

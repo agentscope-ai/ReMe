@@ -13,7 +13,8 @@
 `dream_procedural` 写经过验证的方法，`dream_wiki` 写知识与结论。目录分别是 `digest/personal/`、
 `digest/procedure/` 和 `digest/wiki/`，实际根路径遵循 `digest_dir` 配置。
 
-三个定时入口默认按 `Asia/Shanghai` 时区错开 15 分钟，只扫描 `proactive_memory` 生成的 daily 记录：
+三个定时入口按应用时区错开 15 分钟，只扫描 `proactive_memory` 生成的 daily 记录。
+应用默认使用系统时区（包括 `TZ`），无法解析时回退到 `Asia/Shanghai`；可用 `timezone=<IANA 时区名>` 显式覆盖：
 
 | 入口 | 时间 | 接收任务 |
 | --- | --- | --- |
@@ -24,6 +25,7 @@
 来源由 Step 的 `source_runtime: proactive_memory` 绑定，沿用 Runtime 的记录路径规则，
 只选 `daily/YYYY-MM-DD/proactive_memory_HHMMSS.md` 及数字重名后缀，不接收其他任务或手写 daily。
 每个接收任务在 `{metadata_dir}/memory_dream/{runtime_name}.json` 独立记录路径和修改时间，避免先运行的任务抢走其他任务的进度。
+扫描会等待正在执行的来源任务完成，失败轮次清理的草稿不会进入下游。
 首次扫描投递已有材料，以后只投递新增或修改的版本；对应收件箱成功入箱后才更新自己的 snapshot。
 每个文件一条事件，每轮 Agent 最多领取 30 条，先按主题合并材料再统一整理，剩余输入继续分轮处理。
 文件按需逐份或分段读取，收件箱的条数与字节限制仍生效。失败由扫描任务或各自收件箱重试。

@@ -62,7 +62,9 @@ class DailyMemoryStep(BaseAgentStep):
         for name in targets:
             snapshot_path = files.checked(snapshots / f"{name}.json")
             async with await get_path_lock(snapshot_path):
-                current = await asyncio.to_thread(self.scan, files, source_runtime)
+                # A failed source round removes its draft before releasing this lease.
+                async with source_runtime.execution():
+                    current = await asyncio.to_thread(self.scan, files, source_runtime)
                 scanned = len(current)
                 queued += await self.deliver(files, snapshot_path, current, name, source)
         self.context.response.answer = {

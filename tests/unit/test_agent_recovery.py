@@ -2,6 +2,7 @@
 
 # pylint: disable=missing-function-docstring,protected-access,redefined-outer-name
 
+import asyncio
 from unittest.mock import AsyncMock
 
 import pytest
@@ -10,9 +11,71 @@ from reme.steps.proactive.chat import ProcessChatNotificationsStep
 from reme.steps.proactive.agent_api import AgentSessionStep, AgentViews
 from reme.steps.proactive.tools import SubmitChatReplyStep
 from reme.schema import SessionMessage
+from reme.schema.agent_inbox import NotificationRef
 from reme.constants import PROACTIVE_MESSAGE_ID_PREFIX
 from reme.components.agent_wrapper.session_append import SessionAppendRejected
 from .proactive_helpers import running_system, emit_notification
+
+
+@pytest.mark.asyncio
+async def test_pending_outbox_reads_only_unfinished_deliveries(tmp_path, monkeypatch):
+    async with running_system(tmp_path) as (manager, context, _):
+        await emit_notification(manager, context)
+        runtime = await manager.resolve("monitor")
+        reference = NotificationRef.from_record("monitor", "daily/2026-12-01/monitor_120000.md", manager.now())
+        pending = await runtime.outbox.prepare_reference(reference)
+        read = AsyncMock(wraps=runtime.outbox.read)
+        monkeypatch.setattr(runtime.outbox, "read", read)
+        monkeypatch.setattr(runtime.outbox, "entries", AsyncMock(side_effect=AssertionError("Full history scan")))
+        for _ in range(2):
+            assert [row.id for row in await runtime.outbox.pending()] == [pending.id]
+        assert read.await_count == 2
+        assert all(call.args == (pending.id,) for call in read.await_args_list)
+        await runtime.outbox.deliver(pending.id)
+        read.reset_mock()
+        assert not await runtime.outbox.pending()
+        read.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_outbox_rebuild_retries_a_repaired_pending_file(tmp_path):
+    async with running_system(tmp_path) as (manager, context, _):
+        await emit_notification(manager, context)
+        runtime = await manager.resolve("monitor")
+        reference = NotificationRef.from_record("monitor", "daily/2026-12-01/monitor_120000.md", manager.now())
+        pending = await runtime.outbox.prepare_reference(reference)
+        path = runtime.outbox.path(pending.id)
+        original = path.read_bytes()
+        path.write_text("{")
+    async with running_system(tmp_path) as (manager, _, _):
+        runtime = await manager.resolve("monitor")
+        assert not await runtime.outbox.pending() and pending.id in runtime.outbox.issues
+        path.write_bytes(original)
+        assert [row.id for row in await runtime.outbox.pending()] == [pending.id]
+        assert not runtime.outbox.issues
+        path.unlink()
+        assert not await runtime.outbox.pending()
+
+
+@pytest.mark.asyncio
+async def test_cancelled_outbox_publication_remains_recoverable(tmp_path, monkeypatch):
+    async with running_system(tmp_path) as (manager, context, _):
+        await emit_notification(manager, context)
+        runtime = await manager.resolve("monitor")
+        reference = NotificationRef.from_record("monitor", "daily/2026-12-01/monitor_120000.md", manager.now())
+
+        async def persisted_then_cancelled(write, *args, **kwargs):
+            await asyncio.to_thread(write, *args, **kwargs)
+            raise asyncio.CancelledError
+
+        with monkeypatch.context() as patch:
+            patch.setattr("reme.components.proactive.outbox.base.complete_in_thread", persisted_then_cancelled)
+            with pytest.raises(asyncio.CancelledError):
+                await runtime.outbox.prepare_reference(reference)
+        pending = await runtime.outbox.pending()
+        assert len(pending) == 1 and pending[0].notification == reference
+        await runtime.outbox.deliver(pending[0].id)
+        assert not await runtime.outbox.pending()
 
 
 @pytest.mark.asyncio

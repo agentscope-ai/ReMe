@@ -2,6 +2,8 @@
 
 # pylint: disable=missing-function-docstring,protected-access,redefined-outer-name
 
+import asyncio
+from contextlib import asynccontextmanager
 import json
 import os
 
@@ -14,6 +16,7 @@ from reme.steps.index import SearchStep
 from reme.steps.proactive.connector.daily_memory import DailyMemoryStep
 from reme.steps.proactive.tools.list_digest_memory import ListDigestMemoryStep
 from reme.utils.documents.markdown_parser import markdown_file_links
+from reme.utils.proactive_record import RoundRecord
 from .proactive_helpers import queue_event, running_system, runtime_config
 from .test_search_step import TaggedFakeSearchStore, _chunk
 
@@ -142,6 +145,58 @@ async def test_write_interruption_retries_the_same_file_event_without_duplicatio
         monkeypatch.setattr(manager, "append_events", append)
         await scanner(context, manager)(RuntimeContext())
         assert len(await (await manager.resolve(NAMES[0])).inbox.pending_ids()) == 1
+
+
+@pytest.mark.parametrize("status", ["completed", "failed"])
+@pytest.mark.asyncio
+async def test_scan_waits_for_source_commit_or_failed_draft_cleanup(tmp_path, monkeypatch, status):
+    async with running_system(tmp_path, runtimes=memory_runtimes()) as (manager, context, wrapper):
+        source = await manager.resolve("proactive_memory")
+        target = await manager.resolve(NAMES[0])
+        written, release, waiting = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        prepare, execution = RoundRecord.prepare, source.execution
+        record_path = None
+
+        async def remember_path(record, path):
+            nonlocal record_path
+            await prepare(record, path)
+            record_path = path
+
+        @asynccontextmanager
+        async def observe_execution():
+            if source.execution_lock.locked():
+                waiting.set()
+            async with execution():
+                yield
+
+        async def generate(_query, **options):
+            source.files.write(
+                record_path,
+                '---\nreminder_priority: skip\nreminder_message: ""\n---\nVerified evidence.\n',
+            )
+            written.set()
+            await release.wait()
+            yield reply_end(options["resume"], status)
+
+        monkeypatch.setattr(RoundRecord, "prepare", remember_path)
+        monkeypatch.setattr(source, "execution", observe_execution)
+        monkeypatch.setattr(wrapper, "reply_stream", generate)
+        await queue_event(manager, name=source.name)
+        round_task = asyncio.create_task(context.jobs["run_proactive_agent"](agent_name=source.name))
+        await asyncio.wait_for(written.wait(), timeout=5)
+        scan_task = asyncio.create_task(scanner(context, manager)(RuntimeContext()))
+        try:
+            await asyncio.wait_for(waiting.wait(), timeout=5)
+            assert not scan_task.done() and not await target.inbox.pending_ids()
+        finally:
+            release.set()
+        response, scanned = await asyncio.gather(round_task, scan_task)
+        completed = status == "completed"
+        assert response.success is completed
+        assert scanned.answer["queued"] == int(completed)
+        assert record_path.exists() is completed
+        assert bool(await target.inbox.pending_ids()) is completed
+        assert len(await source.inbox.receipts()) == int(completed)
 
 
 @pytest.mark.parametrize(

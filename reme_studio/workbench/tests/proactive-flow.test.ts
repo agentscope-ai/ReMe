@@ -3,7 +3,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Clock, Plug } from "lucide-react";
+import { BookOpen, Clock, Plug } from "lucide-react";
 import { createServer } from "vite";
 import { flowAnchor, sourceIcon, sourceLabel } from "../src/proactive/flow.ts";
 import {
@@ -221,7 +221,7 @@ test("preset sources retain distinct icons with a default for custom subscriptio
     "oil_quotes_cron",
     "btc_quotes_cron",
     "nasdaq_quotes_cron",
-    "daily_memory_cron",
+    "dream_personal_cron",
   ];
   assert.equal(
     new Set(
@@ -239,13 +239,23 @@ test("preset sources retain distinct icons with a default for custom subscriptio
     sourceIcon({ source_id: "time:briefing", trigger_type: "time" }),
     Clock,
   );
-  const daily = {
-    source_id: "preset:daily_memory_cron",
-    name: "Scan changed daily Markdown and deliver it to the three memory tasks.",
-  };
-  assert.equal(sourceLabel(daily, "zh"), "日常记忆");
-  assert.equal(sourceLabel(daily, "en"), "Daily memory");
-  assert.equal(sourceLabel({ ...daily, name: "我的日记" }, "en"), "我的日记");
+  for (const [name, category, zh] of [
+    ["personal", "Personal", "个人记忆整理"],
+    ["procedural", "Procedural", "方法记忆整理"],
+    ["wiki", "Wiki", "知识记忆整理"],
+  ]) {
+    const source = {
+      source_id: `preset:dream_${name}_cron`,
+      name: `Deliver changed proactive_memory daily records to ${category} memory.`,
+    };
+    assert.equal(sourceIcon({ ...source, trigger_type: "event" }), BookOpen);
+    assert.equal(sourceLabel(source, "zh"), zh);
+    assert.equal(sourceLabel(source, "en"), `${category} memory`);
+    assert.equal(
+      sourceLabel({ ...source, name: "我的日记" }, "en"),
+      "我的日记",
+    );
+  }
 });
 
 test("three-layer overview and grouped navigation preserve queue and liveness facts", async (t) => {
@@ -263,6 +273,9 @@ test("three-layer overview and grouped navigation preserve queue and liveness fa
   );
   const { default: SourceEditor } = await server.ssrLoadModule(
     "/workbench/src/proactive/source-editor.tsx",
+  );
+  const { default: Workbench } = await server.ssrLoadModule(
+    "/workbench/src/workspace.tsx",
   );
   const { HostContext } = await server.ssrLoadModule("/workbench/src/host.ts");
   const state = proactiveState();
@@ -290,6 +303,17 @@ test("three-layer overview and grouped navigation preserve queue and liveness fa
   assert.match(page, /data-priority="P1">P1<b>0<\/b>/);
   assert.match(page, /data-priority="P2">P2<b>1<\/b>/);
   assert.match(page, /web_search/);
+  for (const empty of [false, true]) {
+    const mobile = structuredClone(state);
+    if (empty) mobile.proactive!.overview!.sources = [];
+    const html = render(Workbench, {
+      state: mobile,
+      mobile: true,
+      version: "test",
+    });
+    assert.doesNotMatch(html, /task-sidebar/);
+    assert.equal((html.match(/aria-label="添加来源"/g) ?? []).length, 1);
+  }
   assert.equal(
     (page.match(/class="flow-runtime-foot"/g) ?? []).length,
     2,
@@ -300,12 +324,13 @@ test("three-layer overview and grouped navigation preserve queue and liveness fa
   const dreams = ["dream_personal", "dream_procedural", "dream_wiki"];
   for (const name of dreams)
     overview.agents.push({ ...overview.agents[0], agent_name: name });
-  overview.sources.push({
-    ...overview.sources[0],
-    source_id: "preset:daily_memory_cron",
-    name: "Scan changed daily Markdown and deliver it to the three memory tasks.",
-    runtime_names: dreams,
-  });
+  for (const name of dreams)
+    overview.sources.push({
+      ...overview.sources[0],
+      source_id: `preset:${name}_cron`,
+      name,
+      runtime_names: [name],
+    });
   overview.agents[0].status = "error";
   overview.agents[0].error = "Execution failed";
   overview.agents[1].error = "Earlier failure";
@@ -315,8 +340,8 @@ test("three-layer overview and grouped navigation preserve queue and liveness fa
     7,
   );
   assert.equal(
-    connections(overview).filter(
-      (route) => route.sourceId === "preset:daily_memory_cron",
+    connections(overview).filter((route) =>
+      route.sourceId?.startsWith("preset:dream_"),
     ).length,
     3,
   );

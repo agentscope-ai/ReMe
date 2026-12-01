@@ -235,119 +235,65 @@ export default function Workbench({
         </div>
       )}
       <div className="workspace-content" ref={pages}>
-        <Tabs.Content
-          value="remy"
-          data-workspace-page="remy"
-          {...(mobile
-            ? {
-                role: "region",
-                "aria-labelledby": undefined,
-                "aria-label": "Remy",
-              }
-            : {})}
-          inert={state.activePage !== "remy"}
-          forceMount
-          className="workspace-page"
-        >
-          <AgentWorkspace
-            key={scope}
-            state={state}
-            collapsed={sidebarCollapsed("remy")}
-            onNavigate={closeCompactSidebar}
-          />
-        </Tabs.Content>
-        <Tabs.Content
-          value="tasks"
-          data-workspace-page="tasks"
-          {...(mobile
-            ? {
-                role: "region",
-                "aria-labelledby": undefined,
-                "aria-label": t("proactiveAi"),
-              }
-            : {})}
-          inert={state.activePage !== "tasks"}
-          forceMount
-          className="workspace-page"
-        >
-          <Tasks
-            key={scope}
-            state={state}
-            collapsed={sidebarCollapsed("tasks")}
-            onNavigate={closeCompactSidebar}
-          />
-        </Tabs.Content>
-        <Tabs.Content
-          value="notebook"
-          data-workspace-page="notebook"
-          {...(mobile
-            ? {
-                role: "region",
-                "aria-labelledby": undefined,
-                "aria-label": t("notebook"),
-              }
-            : {})}
-          inert={state.activePage !== "notebook"}
-          forceMount
-          className="workspace-page"
-        >
-          <Notebook
-            key={scope}
-            state={state}
-            collapsed={sidebarCollapsed("notebook")}
-            onNavigate={closeCompactSidebar}
-          />
-        </Tabs.Content>
-        <Tabs.Content
-          value="knowledge"
-          data-workspace-page="knowledge"
-          {...(mobile
-            ? {
-                role: "region",
-                "aria-labelledby": undefined,
-                "aria-label": t("memory"),
-              }
-            : {})}
-          inert={state.activePage !== "knowledge"}
-          forceMount
-          className="workspace-page"
-        >
-          <Knowledge
-            key={scope}
-            state={state}
-            collapsed={sidebarCollapsed("knowledge")}
-            onNavigate={closeCompactSidebar}
-          />
-        </Tabs.Content>
-        <Tabs.Content
-          value="settings"
-          data-workspace-page="settings"
-          {...(mobile
-            ? {
-                role: "region",
-                "aria-labelledby": undefined,
-                "aria-label": t("settings"),
-              }
-            : {})}
-          id="desktop-settings"
-          inert={!settingsOpen}
-          forceMount
-          className="workspace-page"
-        >
-          <Settings
-            state={state}
-            version={version}
-            companionVisible={companionVisible}
-            desktop={desktop}
-            windowTransparency={platform === "darwin"}
-            open={settingsOpen}
-            editableEndpoint
-            navigate={navigate}
-            registerGuard={registerGuard}
-            collapsed={sidebarCollapsed("settings")}
-            onNavigate={closeCompactSidebar}
-          />
-        </Tabs.Content>
+        {WORKBENCH_PAGES.map((page) => {
+          const Page =
+            page === "settings"
+              ? null
+              : {
+                  remy: AgentWorkspace,
+                  tasks: Tasks,
+                  notebook: Notebook,
+                  knowledge: Knowledge,
+                }[page];
+          const label = {
+            remy: "Remy",
+            tasks: t("proactiveAi"),
+            notebook: t("notebook"),
+            knowledge: t("memory"),
+            settings: t("settings"),
+          }[page];
+          return (
+            <Tabs.Content
+              key={page}
+              value={page}
+              data-workspace-page={page}
+              {...(mobile
+                ? {
+                    role: "region",
+                    "aria-labelledby": undefined,
+                    "aria-label": label,
+                  }
+                : {})}
+              id={page === "settings" ? "desktop-settings" : undefined}
+              inert={state.activePage !== page}
+              forceMount
+              className="workspace-page"
+            >
+              {Page ? (
+                <Page
+                  key={scope}
+                  state={state}
+                  collapsed={sidebarCollapsed(page)}
+                  onNavigate={closeCompactSidebar}
+                />
+              ) : (
+                <Settings
+                  state={state}
+                  version={version}
+                  companionVisible={companionVisible}
+                  desktop={desktop}
+                  windowTransparency={platform === "darwin"}
+                  open={settingsOpen}
+                  editableEndpoint
+                  navigate={navigate}
+                  registerGuard={registerGuard}
+                  collapsed={sidebarCollapsed(page)}
+                  onNavigate={closeCompactSidebar}
+                />
+              )}
+            </Tabs.Content>
+          );
+        })}
       </div>
       {mobile && (
         <MobileNavigation state={state} pages={pages} navigate={navigate} />

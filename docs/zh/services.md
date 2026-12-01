@@ -145,16 +145,19 @@ CloudEvents 1.0 JSON 对象。原文和首次接收时间保存在 `{resource_di
 重启携带已提交的 Last-Event-ID 恢复，历史补发依赖上游。错误或拒绝保留待投递事件并阻止游标推进。
 HTTP 204 停止重连，直到显式恢复或重启。SSE 单行及事件缓冲上限为 1 MiB；不配置自定义鉴权头或平台特有握手。
 自建采集脚本继续通过 action=send 投递工作区相对路径的 Event，source=time 保留给框架。
-时间来源直接从 Runtime 计划生成；图标和 emoji 属于前端配置。
+时间来源直接从 Runtime 计划生成；Studio 按来源类型显示默认图标。
 
 ### 提醒提交与恢复
 
 后台任务使用 EventInbox，输出经 NotificationOutbox 交给 Remy 的 NotificationInbox；Remy 用 ChatOutbox 向原生用户会话追加回复。
-任务成功完成且记录校验通过后才确认输入。文件头只包含提醒决策 reminder_priority（P0/P1/P2/skip）及 reminder_message；
+任务成功完成且输出校验通过后才确认输入。使用 proactive-record 时，文件头包含提醒决策 reminder_priority（P0/P1/P2/skip）及 reminder_message；
 记录技能要求 Agent 在结束前回读并修正输出。模型失败、超时或输出校验失败时，清理本轮未被外部修改的草稿，保留输入，下一轮重新执行。
 输入回执落盘后，通知交接可在重启后恢复，无需重新推理。
 
-通知队列持久化源记录引用，正文及等级始终来自 daily Markdown。接收方 InboxReceipt 保存 send/skip 处理事实，
+通知可以引用 daily 记录，也可以直接携带摘要。记录型通知从 daily Markdown 读取正文及等级；记忆整理任务使用私有
+submit_summary 工具将内联 P2 摘要直接写入发件箱，不创建 daily 文件。同一轮重复提交相同正文保持幂等，提交不同正文会报错。
+已入箱摘要在后续模型失败时保留，重启后继续恢复投递。AgentReminder.id 是源记录路径或内联通知 ID，读取详情时原样传入。
+接收方 InboxReceipt 保存 send/skip 处理事实，
 发送方 Outbox 只保存交付事实；ChatOutbox 关联原生消息。`read_at` 表示 Remy 已处理，不表示用户已读。
 提醒分支只读源记录，通过 `submit_chat_reply(action="send", content=...)` 或 `action="skip"` 提交；skip 不传 content。
 提交前重新检查源文件、前台轮次、原生会话版本及发送方设置，过期决定不能发送或确认。
@@ -162,7 +165,7 @@ ChatOutbox 在调用原生写入前持久化 `dispatching`；结果不确定时�
 只有尚未开始投递的意图或原生会话保护、协议明确拒绝的请求可以撤销并重新决策；一次空历史不能证明已开始投递的回复被拒绝。
 
 `agent_manager_loop` 调度后台任务，`chat_notifications_loop` 调度提醒，二者均为 BackgroundJob。
-`run_chat_agent`、`run_proactive_agent`、`process_chat_notifications` 和 submit_chat_reply 均不对服务公开。
+`run_chat_agent`、`run_proactive_agent`、`process_chat_notifications`、submit_chat_reply 和 submit_summary 均不对服务公开。
 前台 ask_agent 负责外层流的 DONE；后台任务问答使用最新任务会话的临时只读 fork，不消费队列，也不修改任务主会话。
 
 Runtime 组件从 `components/proactive/runtime/skills/` 加载内置技能模板，通过 PromptHandler 选择语言；也可按名称引用项目技能。
