@@ -3,6 +3,7 @@
 import asyncio
 from datetime import datetime, timezone
 from hashlib import sha256
+from stat import S_ISREG
 
 from .base import read_connector_control
 from ..base import BaseAgentStep
@@ -14,6 +15,7 @@ from ....schema.proactive_trace import SourceRef
 from ....utils.async_utils import complete_in_thread
 from ....utils.files.path_lock import get_path_lock
 from ....utils.files.workspace_files import WorkspaceFiles
+from ....utils.proactive_record import is_date_directory
 
 
 @R.register("daily_memory_step")
@@ -29,14 +31,32 @@ class DailyMemoryStep(BaseAgentStep):
         self.runtime_names = validate_runtime_names(runtime_names)
 
     def scan(self, files, source):
-        """Read versions without loading note bodies or following symlinks."""
+        """Read versions of regular source records without opening their contents."""
         root = files.path(self.config_value("daily_dir"))
         self.require_paths(root)
-        return {
-            path.relative_to(files.workspace).as_posix(): files.checked(path).stat().st_mtime_ns
-            for path in sorted(root.glob(f"*/{source.name}_*.md"))
-            if path.is_file() and source.owns_record(path.relative_to(files.workspace).as_posix())
-        }
+        versions = {}
+        for day in sorted(root.glob("*")):
+            if not is_date_directory(day) or day.is_symlink():
+                continue
+            try:
+                # Workspace containment also rejects Windows directory junctions.
+                files.checked(day)
+            except ValueError:
+                continue
+
+            for path in sorted(day.glob(f"{source.name}_*.md")):
+                if path.is_symlink():
+                    continue
+                relative = path.relative_to(files.workspace).as_posix()
+                try:
+                    if not source.owns_record(relative):
+                        continue
+                    info = path.stat(follow_symlinks=False)
+                except (FileNotFoundError, ValueError):
+                    continue
+                if S_ISREG(info.st_mode):
+                    versions[relative] = info.st_mtime_ns
+        return versions
 
     async def execute(self):
         files = WorkspaceFiles(self.workspace_path)

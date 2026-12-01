@@ -95,6 +95,49 @@ async def test_source_filter_and_independent_checkpoints_survive_restart(tmp_pat
 
 
 @pytest.mark.asyncio
+async def test_scanner_skips_a_record_removed_during_scan(tmp_path, monkeypatch):
+    removed = source_note(tmp_path)
+    kept = source_note(tmp_path, "120001")
+    async with running_system(tmp_path, runtimes=memory_runtimes()) as (manager, context, _):
+        source = await manager.resolve("proactive_memory")
+        owns_record = source.owns_record
+
+        def remove_after_match(relative):
+            owned = owns_record(relative)
+            if owned and relative == removed.relative_to(tmp_path).as_posix():
+                removed.unlink()
+            return owned
+
+        monkeypatch.setattr(source, "owns_record", remove_after_match)
+        result = await scanner(context, manager)()
+        assert result.answer["scanned"] == result.answer["queued"] == 1
+        kept_path = kept.relative_to(tmp_path).as_posix()
+        runtime = await manager.resolve(NAMES[0])
+        batch = await runtime.inbox.claim()
+        assert [event["paths"] for event in batch["items"]] == [[kept_path]]
+        snapshot = tmp_path / f"metadata/memory_dream/{NAMES[0]}.json"
+        assert json.loads(snapshot.read_text()) == {kept_path: kept.stat().st_mtime_ns}
+
+
+@pytest.mark.asyncio
+async def test_scanner_skips_linked_records_and_date_directories(tmp_path):
+    kept = source_note(tmp_path)
+    target = source_note(tmp_path, "120001", daily="archive")
+    try:
+        kept.with_name(target.name).symlink_to(target)
+        kept.parent.with_name("2026-12-02").symlink_to(target.parent, target_is_directory=True)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"Symlinks unavailable: {exc}")
+
+    async with running_system(tmp_path, runtimes=memory_runtimes()) as (manager, context, _):
+        result = await scanner(context, manager)()
+        assert result.answer["scanned"] == result.answer["queued"] == 1
+        runtime = await manager.resolve(NAMES[0])
+        batch = await runtime.inbox.claim()
+        assert [event["paths"] for event in batch["items"]] == [[kept.relative_to(tmp_path).as_posix()]]
+
+
+@pytest.mark.asyncio
 async def test_failed_admission_keeps_checkpoint_and_other_recipients_independent(tmp_path, monkeypatch):
     for index in range(32):
         source_note(tmp_path, f"120000_{index}")
