@@ -1,6 +1,7 @@
 """File-native subscriptions with independent workers and durable delivery."""
 
 import asyncio
+from collections import defaultdict
 from datetime import datetime
 from hashlib import sha256
 import json
@@ -88,24 +89,30 @@ class ConnectorManager(BaseComponent):
         self.max_event_bytes = max_event_bytes
         if not isinstance(allowed_providers, (list, tuple)):
             raise ValueError("allowed_providers must be a list of livestream providers")
-        self.live_step = (
-            self.app_context.registry.get(ComponentEnum.STEP, "streaming_live_step") if allowed_providers else None
-        )
         try:
             self.room_url_resolvers = [self.live_step.providers[name] for name in allowed_providers]
         except (KeyError, TypeError) as exc:
             raise ValueError(f"Unknown livestream provider in allowed_providers: {exc}") from exc
-        self.asr = self.bind("default", BaseASR) if self.live_step else None
+        self.asr = self.bind("default", BaseASR) if allowed_providers else None
         self.files = WorkspaceFiles(self.workspace_path)
         metadata = self.app_context.app_config.metadata_dir if self.app_context else "metadata"
         self.controls = ConnectorControls(self.workspace_path, metadata)
         self.sources = {}
         self.issues = {}
         self.statuses = {}
+        self.live_collections = defaultdict(self._new_room_collection)
         self.tasks = {}
         self.client = None
         self.closed = True
         self.operations = asyncio.Lock()
+
+    @property
+    def live_step(self):
+        """Resolve the collector only when a livestream source is configured."""
+        return self.app_context.registry.get(ComponentEnum.STEP, "streaming_live_step")
+
+    def _new_room_collection(self):
+        return self.live_step.collection_type()
 
     @property
     def directory(self):
@@ -133,15 +140,16 @@ class ConnectorManager(BaseComponent):
         source = ConnectorSource.model_validate(self.files.read_json(path, None))
         if source.source_id != source_id:
             raise ValueError("Connector source identity conflicts with its directory")
-        if source.binding.type == "livestream" and (url := self._source_url(source)):
-            source.binding.url = url
         return source
 
     def _load_sources(self):
         sources, issues = {}, {}
+        self.live_collections.clear()
         for path in sorted(self.directory.glob("*/config.json")):
             try:
                 source = self._load_source(path.parent.name)
+                if source.binding.type == "livestream":
+                    self.live_collections[source.source_id].restore(self, source.source_id)
                 sources[source.source_id] = source
             except (OSError, ValueError) as exc:
                 issues[path.parent.name] = str(exc)[:2000]
@@ -196,21 +204,29 @@ class ConnectorManager(BaseComponent):
             if (await self.agent_manager.definition(name)).agent_type != "event":
                 raise ValueError("Connector targets must be event-triggered Runtimes")
 
-    async def _apply_source(self, source, *, original=None, start=False):
-        """Publish a definition and reconcile its worker without reconnecting for target changes."""
-        path = self.source_directory(source.source_id) / "config.json"
+    async def _save_source(self, source_id, **changes):
+        """Apply fields to the current subscription without changing its worker."""
+        original = self.sources.get(source_id)
+        values = original.model_dump() if original else {"source_id": source_id}
+        source = ConnectorSource.model_validate({**values, **changes})
+        path = self.source_directory(source_id) / "config.json"
         async with await get_path_lock(path):
-            if original is not None and await asyncio.to_thread(self._load_source, source.source_id) != original:
+            if original is not None and await asyncio.to_thread(self._load_source, source_id) != original:
                 raise ValueError("Connector definition changed on disk; restart to load the edited source")
             if source != original:
                 await complete_in_thread(self.files.write_json, path, source.model_dump(mode="json"))
-            self.sources[source.source_id] = source
+            self.sources[source_id] = source
             notify_overview(self)
-            task = self.tasks.get(source.source_id)
-            if not source.enabled and task is not asyncio.current_task():
-                await self._stop(source.source_id)
-            elif start and (task is None or task.done()):
-                self._spawn(source)
+        return source
+
+    async def _apply_source(self, source_id, **changes):
+        """An explicit enable or pause also controls the subscription's worker."""
+        source = await self._save_source(source_id, **changes)
+        task = self.tasks.get(source_id)
+        if changes.get("enabled") is False:
+            await self._stop(source_id)
+        elif changes.get("enabled") is True and (task is None or task.done()):
+            self._spawn(source)
 
     async def create(self, values):
         """Persist the definition before starting an enabled subscription."""
@@ -229,7 +245,7 @@ class ConnectorManager(BaseComponent):
                         if not set(source.runtime_names).issubset(existing.runtime_names):
                             raise ValueError(f"Source {existing.source_id} already exists; update its runtime_names")
                         return await self.status(existing.source_id)
-            await finish_cleanup(self._apply_source(source, start=True))
+            await finish_cleanup(self._apply_source(**source.model_dump()))
             return await self.status(source.source_id)
 
     async def update(self, source_id, **changes):
@@ -248,11 +264,9 @@ class ConnectorManager(BaseComponent):
             self.source_directory(source_id)
             if source_id not in self.sources:
                 raise ValueError(f"Connector source not found: {source_id}")
-            original = self.sources[source_id]
-            if changes.get("enabled") and not self._source_url(original):
+            if changes.get("enabled") and not self._source_url(self.sources[source_id]):
                 raise ValueError("Livestream provider is not enabled in allowed_providers")
-            source = ConnectorSource.model_validate({**original.model_dump(), **changes})
-            await finish_cleanup(self._apply_source(source, original=original, start=changes.get("enabled") is True))
+            await finish_cleanup(self._apply_source(source_id, **changes))
             return await self.status(source_id)
 
     async def status(self, source_id):
@@ -277,17 +291,12 @@ class ConnectorManager(BaseComponent):
                 enabled=control["enabled"],
                 available=bool(job and job.enabled and job.is_started),
                 schedule=preset["schedule"],
-                **await asyncio.to_thread(self._collector_facts, preset["source"], preset["job"]),
+                **await asyncio.to_thread(self._collector_facts, preset),
             ).model_dump(mode="json")
         source = self.sources[source_id]
         facts = self.statuses.get(source_id, {"connected": False, "last_error": None}).copy()
         if source.binding.type == "livestream":
-            media = await asyncio.to_thread(
-                self._collector_facts,
-                "streaming_live",
-                source_id,
-                f"{source_id}/*/.collection.json",
-            )
+            media = self.live_collections[source_id].view()
             facts.update(media, last_error=media["last_error"] or facts.get("last_error"))
         else:
             state = await self._read_state(source_id)
@@ -344,33 +353,43 @@ class ConnectorManager(BaseComponent):
                 }
         return values
 
-    def _collector_facts(self, identifier, connector_job, pattern="*/*/metadata.json"):
+    def collection_journal(self, path, connector_job):
+        """Read one package's collection time and frozen delivery state."""
+        files = self.files
+        files.checked(path)
+        value = files.read_json(files.checked(path.parent / ".delivery.json"), {})
+        if not isinstance(value, dict):
+            raise ValueError("Invalid collection delivery journal")
+        if value and value.get("connector_job") != connector_job:
+            return None
+        for key in ("runtime_names", "delivered_to"):
+            if not isinstance(value.get(key, []), list) or any(
+                not isinstance(item, str) for item in value.get(key, [])
+            ):
+                raise ValueError("Invalid collection delivery targets")
+        if not isinstance(value.get("rejected", {}), dict):
+            raise ValueError("Invalid collection delivery rejections")
+        collection = files.read_json(files.checked(path.parent / ".collection.json"), {})
+        if not isinstance(collection, dict):
+            raise ValueError("Invalid collection status journal")
+        stamp = collection.get("collected_at") or value.get("collected_at")
+        if stamp and (not isinstance(stamp, str) or datetime.fromisoformat(stamp).tzinfo is None):
+            raise ValueError("Collection time must include a timezone")
+        return stamp, value
+
+    def _collector_facts(self, preset):
         """Rebuild collection and delivery facts from the existing package journals."""
         files = self.files
         resource_dir = self.app_context.app_config.resource_dir
+        identifier, connector_job = preset["source"], preset["job"]
         collected, pending, errors, found = None, 0, [], False
         root = files.path(f"{resource_dir}/{identifier}")
-        for path in root.glob(pattern):
-            files.checked(path)
-            value = files.read_json(files.checked(path.parent / ".delivery.json"), {})
-            if not isinstance(value, dict):
-                raise ValueError("Invalid collection delivery journal")
-            if value and value.get("connector_job") != connector_job:
+        for path in root.glob("*/*/metadata.json"):
+            journal = self.collection_journal(path, connector_job)
+            if journal is None:
                 continue
-            for key in ("runtime_names", "delivered_to"):
-                if not isinstance(value.get(key, []), list) or any(
-                    not isinstance(item, str) for item in value.get(key, [])
-                ):
-                    raise ValueError("Invalid collection delivery targets")
-            if not isinstance(value.get("rejected", {}), dict):
-                raise ValueError("Invalid collection delivery rejections")
+            stamp, value = journal
             found = True
-            collection = files.read_json(files.checked(path.parent / ".collection.json"), {})
-            if not isinstance(collection, dict):
-                raise ValueError("Invalid collection status journal")
-            stamp = collection.get("collected_at") or value.get("collected_at")
-            if stamp and (not isinstance(stamp, str) or datetime.fromisoformat(stamp).tzinfo is None):
-                raise ValueError("Collection time must include a timezone")
             if stamp and (collected is None or datetime.fromisoformat(stamp) > datetime.fromisoformat(collected)):
                 collected = stamp
             pending += len(
@@ -479,9 +498,8 @@ class ConnectorManager(BaseComponent):
         result = await step(uri=str(source.binding.url))
         if failure := result.answer.get("failure"):
             async with self.operations:
-                current = self.sources[source.source_id]
                 self.statuses[source.source_id]["last_error"] = failure
-                await self._apply_source(current.model_copy(update={"enabled": False}), original=current)
+                await self._save_source(source.source_id, enabled=False)
 
     async def _run(self, source):
         delay = self.reconnect_seconds

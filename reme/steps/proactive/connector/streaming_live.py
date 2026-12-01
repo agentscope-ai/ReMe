@@ -571,13 +571,64 @@ class _CaptureOptions(BaseModel):
     ffmpeg: str = Field(default="ffmpeg", min_length=1)
 
 
+class _RoomCollection:
+    """Rebuild from the room journals once, then track only outstanding deliveries."""
+
+    def __init__(self):
+        self.collected = None
+        self.pending = None
+        self.remaining = {}
+        self.errors = {}
+        self.rejection = None
+
+    def restore(self, manager, source_id):
+        """Read each committed window, including windows still awaiting ASR."""
+        resource_dir = manager.app_context.app_config.resource_dir
+        root = manager.files.path(f"{resource_dir}/{StreamingLiveStep.source}/{source_id}")
+        for path in root.glob("*/.collection.json"):
+            try:
+                journal = manager.collection_journal(path, source_id)
+                if journal is not None:
+                    stamp, batch = journal
+                    self.observe(path.parent, batch, stamp)
+            except (OSError, ValueError) as exc:
+                self.errors[path.parent] = str(exc)[:2000]
+
+    def observe(self, package, batch, stamp=None):
+        """Replace one window's pending recipients after its journal is committed."""
+        if stamp and (self.collected is None or datetime.fromisoformat(stamp) > datetime.fromisoformat(self.collected)):
+            self.collected = stamp
+        rejected = batch.get("rejected", {})
+        remaining = len(set(batch.get("runtime_names", ())) - set(batch.get("delivered_to", ())) - set(rejected))
+        previous = self.remaining.pop(package, 0)
+        if remaining:
+            self.remaining[package] = remaining
+        self.pending = (self.pending or 0) + remaining - previous
+        self.errors.pop(package, None)
+        if remaining and batch.get("last_error"):
+            self.errors[package] = str(batch["last_error"])[:2000]
+        if rejected:
+            self.rejection = str(rejected)[:2000]
+
+    def view(self):
+        """Read the projection without visiting packages already on disk."""
+        return {
+            "last_collected_at": self.collected,
+            "pending_delivery_count": self.pending,
+            "last_error": next(reversed(self.errors.values()), self.rejection),
+        }
+
+
 @R.register("streaming_live_step")
 class StreamingLiveStep(BaseConnectorStep):
     """Publish completed windows through the configured Connector and its Runtime recipients."""
 
     source = "streaming_live"
+    collection_type = _RoomCollection
     providers = {"bilibili": bilibili_room_url}
     files: WorkspaceFiles
+    collection: _RoomCollection
+    loop: asyncio.AbstractEventLoop
     asr: BaseASR = Ref(BaseASR, ComponentEnum.ASR)
     connector_manager: ConnectorManager = Ref(ConnectorManager, ComponentEnum.CONNECTOR_MANAGER)
 
@@ -595,7 +646,13 @@ class StreamingLiveStep(BaseConnectorStep):
         self.source_ref = SourceRef(source_id=source.source_id, name=source.name, trigger_type="event")
 
     async def deliver_batch(self, events, batch, save):
-        delivered = await super().deliver_batch(events, batch, save)
+        package = self.files.path(events[0].paths[-1]).parent
+
+        async def persist(value):
+            await save(value)
+            self.collection.observe(package, value)
+
+        delivered = await super().deliver_batch(events, batch, lambda value: finish_cleanup(persist(value)))
         if delivered and events[0].paths[-1].endswith("/failure.json"):
             # A recovered terminal event stops the worker just like a newly delivered one.
             self.context.response.answer["failure"] = events[0].description
@@ -605,6 +662,8 @@ class StreamingLiveStep(BaseConnectorStep):
     async def execute(self):
         options = _CaptureOptions.model_validate({**self.kwargs, **self.context.data, "source_id": self.connector_job})
         self.files = WorkspaceFiles(self.workspace_path)
+        self.collection = self.connector_manager.live_collections[self.connector_job]
+        self.loop = asyncio.get_running_loop()
         root = self.files.path(self.config_value("resource_dir"))
         if root == self.files.workspace:
             raise ValueError("resource_dir must be a workspace subdirectory")
@@ -678,11 +737,16 @@ class StreamingLiveStep(BaseConnectorStep):
         """Stage the final paths and recipients with the media, before ASR or delivery."""
         directory = staging or target
         self.require_paths(target / RESOURCE_METADATA_FILENAME, *(directory / item.path for item in metadata.files))
-        self.files.write_json(directory / ".collection.json", {"collected_at": datetime.now(timezone.utc).isoformat()})
+        stamp = datetime.now(timezone.utc).isoformat()
+        self.files.write_json(directory / ".collection.json", {"collected_at": stamp})
         if self.runtime_names:
             self.prepare_delivery(target, metadata, staging=staging)
         filename = _PENDING_MANIFEST if staging else RESOURCE_METADATA_FILENAME
         self.files.write_json(directory / filename, metadata.model_dump(mode="json"))
+        if staging:
+            staging.rename(target)
+            sync_directory(target.parent)
+        self.loop.call_soon_threadsafe(self.collection.observe, target, {"runtime_names": self.runtime_names}, stamp)
 
     async def _packages(self, options, source):
         """Commit the next closed window while the caller publishes the preceding one."""
@@ -775,8 +839,6 @@ class StreamingLiveStep(BaseConnectorStep):
             files=[{"path": path} for path in segment.payload_paths],
         )
         self._save_resource(target, metadata, staging=stage)
-        stage.rename(target)
-        sync_directory(source)
         return target, segment
 
     async def _transcribe_audio(self, audio, duration_ms):

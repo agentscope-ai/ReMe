@@ -23,9 +23,9 @@ content: |
   - {"action":"update","source_id":"preset:screen_capture_cron","enabled":false}
   - {"action":"update","source_id":"preset:screen_capture_cron","name":"Project observations","runtime_names":["project_watch"],"enabled":true}
 
-  To monitor a livestream, subscribe its room URL with `{"type":"livestream","url":"…"}` to proactive_live.
-  Each room has its own source_id. The service accepts room URLs from allowed_providers.
-  If a room is already subscribed, use update to resume it or add the task to its recipients.
+  Subscribe a room URL from allowed_providers with `{"type":"livestream","url":"…"}`.
+  Use the event task the user names, or proactive_live by default. Use manage-proactive-runtime to record the user's reminder conditions for each room in that task's TASK.md.
+  Each room has its own source_id. Use update to resume it. To add a recipient, send the full runtime_names list including the existing recipients.
 
   ## Subscribe to CloudEvents SSE
 
@@ -101,9 +101,9 @@ content_zh: |
   - {"action":"update","source_id":"preset:screen_capture_cron","enabled":false}
   - {"action":"update","source_id":"preset:screen_capture_cron","name":"项目观察","runtime_names":["project_watch"],"enabled":true}
 
-  监控直播时，将用户提供的房间链接以 `{"type":"livestream","url":"…"}` 订阅到 proactive_live。
-  每个房间有独立的 source_id。可订阅的平台由 allowed_providers 指定。
-  直播间已订阅时，用 update 恢复采集或追加接收任务。
+  用 `{"type":"livestream","url":"…"}` 订阅 allowed_providers 支持的直播间链接。
+  接入用户指定的事件任务，默认使用 proactive_live。按 manage-proactive-runtime 的指引，将用户为各房间设定的提醒条件写入接收任务的 TASK.md。
+  每个房间有独立的 source_id。用 update 恢复采集。新增接收任务时，发送包含原接收方的完整 runtime_names 名单。
 
   ## 订阅 CloudEvents SSE
 

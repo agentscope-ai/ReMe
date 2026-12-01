@@ -1165,10 +1165,8 @@ components:
         根据进展的重要性和待讨论、待决策事项判断是否提醒。
     proactive_live:
       <<: *proactive_runtime
-      max_batch_events: 1
       initial_task: |
-        关注订阅直播间报道的重大国际事件，例如停火协议生效、新制裁公布或跨国救援启动。首次获悉或出现实质进展时提醒我，同一事实在不同直播间播出时只提醒一次。
-        根据口播或画面，用一两句话说清哪里发生了什么。跟进同一事件时点明新进展，附上直播来源、片段采集时间和清单链接。重播、评论和背景回顾跳过。
+        按用户为各直播间设定的关注事项查看口播和画面。符合提醒条件时，简述片段里的相关内容，附上直播来源、片段采集时间和清单链接。
     proactive_note:
       <<: *proactive_runtime
       skills: [proactive-record, manage-notebook]

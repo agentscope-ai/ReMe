@@ -121,7 +121,8 @@ P0 可以进入正在执行的前台原生轮次；P1/P2 等待前台空闲。�
 预设采集器和自定义订阅使用同一来源视图；预设 ID 为 `preset:<job-name>`，订阅 ID 为 `source_<uuid>`。
 
 新工作区的直播订阅为空。在聊天中把直播间链接发给 Remy 即可订阅，支持的平台由 `components.connector_manager.default.allowed_providers` 指定。
-每个直播间可独立暂停或恢复。采集需要 FFmpeg，转写使用已配置的 ASR 服务。转写失败时仍投递画面和录音。`proactive_live` 默认汇报重大国际事件的新进展。
+每个直播间可独立暂停或恢复。采集需要 FFmpeg，转写使用已配置的 ASR 服务。转写失败时仍投递画面和录音。
+Remy 默认将各直播间的片段交给 `proactive_live`。可以告诉 Remy 每个房间要关注什么，也可以指定其他事件任务接收片段。
 
 | 动作 | 输入和行为 |
 | --- | --- |

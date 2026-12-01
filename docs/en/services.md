@@ -67,7 +67,7 @@ MCP does not expose Stream Jobs. Studio integration is separate from this backen
 ## Proactive Runtime
 
 The proactive preset starts Remy and background Runtimes including project memory, Notebook follow-up, finance,
-technology news and livestream monitoring. Configure them under `components.agent_runtime`. The AgentManager manages
+technology news and livestream monitoring. Configure them under `components.agent_runtime`. `components.agent_manager.default` manages
 background identities only. Runtimes own sessions, execution locks, Inbox and Outbox resources. Jobs own execution and
 scheduling; each call creates fresh Steps. The Application owns the shared AgentWrapper and App Server.
 
@@ -128,7 +128,7 @@ Preset IDs are `preset:<job-name>`; custom subscriptions use `source_<uuid>`.
 New workspaces start with no livestream subscriptions. To subscribe, give Remy a room URL from a provider in
 `components.connector_manager.default.allowed_providers`. Each room can be paused or resumed independently.
 Capture requires FFmpeg. The configured ASR service transcribes audio. If transcription fails, the task still receives the frames and recording.
-The default `proactive_live` task reports major international developments.
+Remy sends clips to `proactive_live` by default. You can specify what to watch for in each room and choose another event task to receive its clips.
 
 | Action | Inputs and behavior |
 | --- | --- |
