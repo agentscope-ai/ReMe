@@ -244,13 +244,14 @@ class AgentViews:
     def _chat_message_ids(deliveries):
         values = {}
         for delivery in deliveries:
-            if delivery.status != "aborted":
+            if delivery.status in {"sent", "acknowledged"}:
                 for identifier in delivery.notification_ids:
                     values.setdefault(identifier, []).append(PROACTIVE_MESSAGE_ID_PREFIX + delivery.message_id)
         return values
 
-    async def reminder(self, reference, *, receipt=None, delivery=None, chat_message_ids=None):
+    async def reminder(self, reference, *, inbox, chat_message_ids, delivery=None):
         """Join canonical content with sender delivery and receiver processing facts."""
+        _, state, receipt = inbox.get(reference.id, (None, None, None))
         item = await self.chat.reminder_item(reference)
         if delivery is None:
             delivery = await NotificationOutbox.read_reference(
@@ -259,32 +260,18 @@ class AgentViews:
                 reference.id,
                 self.chat.name,
             )
-        if receipt is None:
-            receipt = await self.chat.inbox.processed(reference.id)
         item["read_at"] = receipt.consume_ts.isoformat() if receipt else None
         item["created_at"] = reference.created_at.isoformat()
         item["delivered_at"] = delivery.delivered_at.isoformat() if delivery and delivery.delivered_at else None
         item["delivery"] = delivery.model_dump(mode="json") if delivery else None
-        admitted = await self.chat.inbox.reference(reference.id)
         item["remy_processing"] = {
-            "state": (
-                None
-                if admitted is None
-                else (
-                    "processed"
-                    if receipt
-                    else (
-                        "processing"
-                        if self.chat.active_turn and reference.id in self.chat.active_turn.ids
-                        else "pending"
-                    )
-                )
-            ),
+            "state": state,
             "processed_at": receipt.consume_ts.isoformat() if receipt else None,
         }
-        item["trace"] = {**merge_traces([reference.trace]), "record_paths": [reference.record_path]}
-        if chat_message_ids is None:
-            chat_message_ids = self._chat_message_ids(await self.chat.outbox.entries())
+        item["trace"] = {
+            **merge_traces([reference.trace]),
+            "record_paths": [reference.record_path] if reference.record_path else [],
+        }
         item["chat_message_ids"] = chat_message_ids.get(reference.id, [])
         item.pop("notification_id", None)
         return item
@@ -292,34 +279,27 @@ class AgentViews:
     async def reminders(self, *, agent_name=None, state="all", offset=0, limit=20):
         """Page reminder views without consuming or claiming references."""
         rows, errors = [], {}
-        processing = set(self.chat.active_turn.ids) if self.chat.active_turn else set()
+        inbox = await self.chat.inbox.entries()
         if agent_name is None:
-            references = {item.id: item for item in await self.chat.inbox.pending_references()}
-            for receipt in await self.chat.inbox.receipts():
-                for identifier in receipt.item_ids:
-                    reference = await self.chat.inbox.reference(identifier)
-                    if reference is not None:
-                        references[identifier] = reference
-            deliveries = [(reference, None) for reference in references.values()]
+            deliveries = [(reference, None) for reference, _, _ in inbox.values()]
         else:
             runtime = await self.manager.resolve(agent_name)
             deliveries = [(row.notification, row) for row in await runtime.outbox.entries()]
         chat_message_ids = self._chat_message_ids(await self.chat.outbox.entries()) if deliveries else {}
         for reference, delivery in deliveries:
             try:
-                receipt = await self.chat.inbox.processed(reference.id)
-                status = "processed" if receipt else "processing" if reference.id in processing else "pending"
+                status = inbox.get(reference.id, (None, "pending", None))[1]
                 if state not in {"all", status}:
                     continue
                 item = await self.reminder(
                     reference,
-                    receipt=receipt,
+                    inbox=inbox,
                     delivery=delivery,
                     chat_message_ids=chat_message_ids,
                 )
                 rows.append({**item, "state": status})
             except (OSError, ValueError) as exc:
-                errors[reference.record_path] = str(exc)
+                errors[reference.version_key] = str(exc)
         rows.sort(key=lambda value: (value["created_at"], value["id"]), reverse=True)
         if errors:
             self.chat.error = "; ".join(errors.values())[:2000]
@@ -327,19 +307,24 @@ class AgentViews:
 
     async def read_reminder(self, agent_name, identifier):
         """Resolve a source path or delivered Chat message to retained references."""
+        inbox = await self.chat.inbox.entries()
+        chat_deliveries = await self.chat.outbox.entries()
+        chat_message_ids = self._chat_message_ids(chat_deliveries)
         if identifier.startswith(PROACTIVE_MESSAGE_ID_PREFIX) and agent_name == CHAT_AGENT_NAME:
             native_id = identifier[len(PROACTIVE_MESSAGE_ID_PREFIX) :]
-            chat_deliveries = await self.chat.outbox.entries()
             delivery = next(
-                (row for row in chat_deliveries if row.message_id == native_id and row.status != "aborted"),
+                (
+                    row
+                    for row in chat_deliveries
+                    if row.message_id == native_id and row.status in {"sent", "acknowledged"}
+                ),
                 None,
             )
             if delivery is None:
                 raise ValueError("Chat reminder has no retained source messages")
-            references = [await self.chat.inbox.reference(value) for value in delivery.notification_ids]
+            references = [inbox.get(value, (None, None, None))[0] for value in delivery.notification_ids]
             if any(reference is None for reference in references):
                 raise ValueError("Chat reminder source reference is unavailable")
-            chat_message_ids = self._chat_message_ids(chat_deliveries)
             return {
                 "id": identifier,
                 "message": {
@@ -350,25 +335,32 @@ class AgentViews:
                 },
                 "trace": {
                     **merge_traces(reference.trace for reference in references),
-                    "record_paths": [reference.record_path for reference in references],
+                    "record_paths": [reference.record_path for reference in references if reference.record_path],
                 },
                 "items": [
-                    await self.reminder(reference, chat_message_ids=chat_message_ids) for reference in references
+                    await self.reminder(reference, inbox=inbox, chat_message_ids=chat_message_ids)
+                    for reference in references
                 ],
             }
         delivery = None
         if agent_name == CHAT_AGENT_NAME:
-            reference = await self.chat.inbox.reference(NotificationRef.identity(identifier))
+            reference = (inbox.get(identifier) or inbox.get(NotificationRef.identity(identifier), (None, None, None)))[
+                0
+            ]
         else:
             runtime = await self.manager.resolve(agent_name)
             delivery = next(
-                (row for row in await runtime.outbox.entries() if row.notification.record_path == identifier),
+                (
+                    row
+                    for row in await runtime.outbox.entries()
+                    if identifier in {row.notification.id, row.notification.record_path}
+                ),
                 None,
             )
             reference = delivery.notification if delivery else None
         if reference is None:
             raise ValueError("Message not found in this mailbox")
-        return await self.reminder(reference, delivery=delivery)
+        return await self.reminder(reference, inbox=inbox, delivery=delivery, chat_message_ids=chat_message_ids)
 
 
 class _AgentViewStep(BaseAgentStep):

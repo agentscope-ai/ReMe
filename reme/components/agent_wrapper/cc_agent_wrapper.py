@@ -18,7 +18,7 @@ from .base_agent_wrapper import BaseAgentWrapper
 from .skills import SkillScope, skill_specs
 from .cc_sessions import AppendRecord, CcSessions, SessionData, input_frame, native_id
 from . import cc_session_history
-from .session_append import check_guard, check_identity, validate_append
+from .session_append import SessionAppendRejected, check_guard, check_identity, validate_append
 from ..anthropic_relay import BaseAnthropicRelay
 from ...core.registry import R
 from ...enumeration import ChunkEnum
@@ -357,6 +357,8 @@ class CcAgentWrapper(BaseAgentWrapper):
             if record.accepted:
                 raise RuntimeError("Accepted Claude message is missing from native history")
         if data.waiting or runtime.state == "requires_action":
+            if record is None:
+                raise SessionAppendRejected("Session must be idle before appending")
             raise RuntimeError("Session must be idle before appending")
         if record is None:
             snapshot = await self.read_session(session_id)

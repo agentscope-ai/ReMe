@@ -1,5 +1,4 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { X } from "lucide-react";
 import { translator, type Language } from "../../client/src/i18n.ts";
 import { useMobileContentMotion } from "./mobile/motion.ts";
 import WorkspaceTitlebar, {
@@ -48,7 +47,10 @@ export default function SplitPane({
   actions,
   mobileView = "content",
   mobileNavigation,
+  home,
+  mobileTitle,
   contentKey,
+  onBack,
 }: {
   name: string;
   sidebar: ReactNode;
@@ -66,13 +68,15 @@ export default function SplitPane({
   actions?: ReactNode;
   mobileView?: "navigation" | "content";
   mobileNavigation?: ReactNode;
+  home?: boolean;
+  mobileTitle?: string;
   contentKey?: string;
+  onBack?: () => void;
 }) {
   const layout = useContext(WorkspaceLayout);
   const hasTitlebar = Boolean(layout && path);
   const mobile = Boolean(hasTitlebar && layout?.mobile);
   const inlineNavigation = mobile && mobileView === "navigation";
-  const menu = useRef<HTMLDialogElement>(null);
   const sidebarId = `sidebar-${name}`;
   const root = useRef<HTMLDivElement>(null);
   const main = useRef<HTMLDivElement>(null);
@@ -106,12 +110,6 @@ export default function SplitPane({
     observer.observe(root.current!);
     return () => observer.disconnect();
   }, [mobile]);
-  useEffect(() => {
-    const dialog = menu.current;
-    if (!dialog) return;
-    if (!collapsed && !dialog.open) dialog.showModal();
-    else if (collapsed && dialog.open) dialog.close();
-  }, [collapsed, mobile, inlineNavigation]);
   const availableWidth =
     available || (defaultRatio ? defaultWidth / defaultRatio : Infinity);
   const maximum = Math.max(
@@ -137,7 +135,7 @@ export default function SplitPane({
   const panel = (
     <aside
       ref={sidebarRoot}
-      id={sidebarId}
+      id={mobile ? undefined : sidebarId}
       className="workspace-sidebar"
       hidden={!mobile && collapsed}
       inert={!mobile && collapsed}
@@ -158,41 +156,19 @@ export default function SplitPane({
         <WorkspaceTitlebar
           {...layout}
           path={path}
-          sidebar={inlineNavigation || sidebar == null ? undefined : sidebarId}
+          sidebar={sidebar == null ? undefined : sidebarId}
           collapsed={collapsed}
+          onBack={onBack}
+          home={home}
+          mobileTitle={mobileTitle}
         >
           {actions}
         </WorkspaceTitlebar>
       )}
-      {mobile && mobileNavigation}
-      {mobile && !inlineNavigation ? (
-        <dialog
-          ref={menu}
-          className="mobile-page-menu"
-          aria-label={path?.[0]?.label}
-          onClose={() => layout?.setSidebarCollapsed(true)}
-          onClick={(event) => {
-            if (event.target === event.currentTarget) menu.current?.close();
-          }}
-        >
-          <div className="mobile-page-menu-content">
-            <header className="mobile-page-menu-heading">
-              <h2>{path?.[0]?.label}</h2>
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={translator(language)("hideSidebar")}
-                onClick={() => menu.current?.close()}
-              >
-                <X size={20} aria-hidden />
-              </button>
-            </header>
-            {panel}
-          </div>
-        </dialog>
-      ) : (
-        panel
+      {mobile && mobileNavigation && (
+        <div className="mobile-local-navigation">{mobileNavigation}</div>
       )}
+      {(!mobile || inlineNavigation) && panel}
       <div
         className="split-handle"
         hidden={collapsed || mobile}

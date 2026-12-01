@@ -26,7 +26,7 @@ from ....components.asr import BaseASR
 from ....components.proactive.connector import ConnectorManager
 from ....core.registry import R
 from ....enumeration import ComponentEnum
-from ....components.proactive.overview_events import notify_overview
+from ....utils.proactive_overview import notify_overview
 from ....schema import ResourceMetadata
 from ....schema.proactive_trace import SourceRef
 from ....schema.resource_metadata import RESOURCE_METADATA_FILENAME

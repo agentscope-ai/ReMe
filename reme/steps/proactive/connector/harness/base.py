@@ -11,7 +11,7 @@ from threading import Event as ThreadEvent
 
 from ._dialogue_index import BaseDialogueIndex
 from ..base import BaseConnectorStep, resource_package_id, resource_event, connector_enabled
-from .....components.proactive.overview_events import notify_overview
+from .....utils.proactive_overview import notify_overview
 from .....schema import ApplicationConfig, ResourceMetadata
 from .....schema.proactive_trace import SourceRef
 from .....schema.resource_metadata import RESOURCE_METADATA_FILENAME

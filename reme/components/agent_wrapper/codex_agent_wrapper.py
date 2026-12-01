@@ -14,7 +14,7 @@ from typing import Any, Literal, TYPE_CHECKING
 from ...constants import PROACTIVE_MESSAGE_ID_PREFIX
 from .base_agent_wrapper import BaseAgentWrapper
 from . import codex_session_history
-from .session_append import check_guard, check_identity, validate_append
+from .session_append import SessionAppendRejected, check_guard, check_identity, validate_append
 from ..codex_app_server._session_history import item_chunks
 from ..codex_app_server import BaseCodexAppServer, SdkCodexAppServer
 from ...core.registry import R
@@ -427,6 +427,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
                     # Protocol rejection is definitive; transport/internal failures may follow acceptance.
                     if getattr(exc, "code", None) in {-32600, -32601, -32602}:
                         pending.pop(identifier, None)
+                        raise SessionAppendRejected(str(exc)) from exc
                     raise
                 self.logger.info(
                     f"Codex append session={session_id} message={message_id} result=accepted delivery={delivery}",

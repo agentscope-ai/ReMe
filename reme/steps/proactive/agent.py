@@ -16,7 +16,7 @@ from ...enumeration import ChunkEnum
 from ...schema import AgentActivity, TokenUsage, collect_reply
 from ...schema.proactive_runtime import AgentReminder
 from ...schema.proactive_agent import ProactiveRecordDecision
-from ...components.proactive.overview_events import notify_overview
+from ...utils.proactive_overview import notify_overview
 from ...utils.async_utils import complete_in_thread, finish_cleanup
 from ...utils.counter import global_counter_add_many
 from ...utils.documents.markdown_parser import markdown_link_targets
@@ -42,6 +42,7 @@ class ProactiveAgentStep(BaseAgentStep):
         """Render invocation-owned skill content from the Runtime's stable binding."""
         runtime = self.runtime
         options = runtime.session_options(now=now)
+        options["injected_job_kwargs"]["_run_id"] = runtime.active_run["run_id"]
         timezone_name = self.app_context.app_config.timezone if self.app_context else None
         for name, skill in zip(runtime.binding.skills, options["skills"], strict=True):
             if name == "proactive-record":
@@ -88,6 +89,7 @@ class ProactiveAgentStep(BaseAgentStep):
         )
         return self.prompt_format(
             "query",
+            workspace_dir=self.workspace_path,
             event_batch="\n\n".join(sections),
             is_time=is_time,
             is_event=not is_time,
@@ -115,8 +117,8 @@ class ProactiveAgentStep(BaseAgentStep):
     @staticmethod
     def _lookup_type(call):
         """Count named tools, native searches and explicit rg/grep shell commands."""
-        name = (call.get("name") or "").rsplit("__", 1)[-1]
-        if name in {"webSearch", "web_search", "web_extract"}:
+        name = (call.get("name") or "").rsplit("__", 1)[-1].casefold()
+        if name in {"websearch", "web_search", "web_extract"}:
             return "web_lookup_calls"
         if name in {"rg", "grep", "search", "file_search", "search_files"} or any(
             action.get("type") == "search" for action in call.get("actions", [])
@@ -199,18 +201,6 @@ class ProactiveAgentStep(BaseAgentStep):
         async with self._timeout:
             return await self._execute_round()
 
-    async def _discard_uncommitted_record(self, record, batch):
-        # Accepted low-priority edge case: a hard exit after writing the record but before receipt commit
-        # bypasses cleanup. The orphan record may suppress a reminder during history deduplication after restart.
-        if record is None or record.path is None or record.written is None:
-            return
-        try:
-            if not await self.runtime.inbox.has_receipt(item["id"] for item in batch["items"]):
-                async with await get_path_lock(record.path):
-                    await complete_in_thread(record.discard)
-        except (OSError, ValueError, RuntimeError) as exc:
-            self.logger.warning(f"Could not clean up failed round record {record.path}: {exc}")
-
     async def _execute_round(self):
         arguments = self.parameters()
         if set(arguments) != {"agent_name"}:
@@ -259,7 +249,7 @@ class ProactiveAgentStep(BaseAgentStep):
                         update={"session_id": session_id, "phase": "completed"},
                     )
                 except BaseException:
-                    await finish_cleanup(self._discard_uncommitted_record(record, batch))
+                    await finish_cleanup(self.runtime.discard_round_record(record, batch))
                     raise
                 finally:
                     await finish_cleanup(self.runtime.inbox.nack(batch["token"]))

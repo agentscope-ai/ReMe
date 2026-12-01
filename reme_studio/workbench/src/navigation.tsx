@@ -42,6 +42,8 @@ const NavigationContext = createContext<{
   back: () => void;
   forward: () => void;
   error: unknown;
+  direction: -1 | 1;
+  returnTo: (next: () => void) => void;
 } | null>(null);
 
 export function NavigationProvider({
@@ -62,6 +64,7 @@ export function NavigationProvider({
   });
   const [pending, setPending] = useState<PendingNavigation | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [direction, setDirection] = useState<-1 | 1>(1);
   const [blocked, setBlocked] = useState<Record<string, StudioPage>>({});
   const current = useRef({ page, locations, history });
   current.current = { page, locations, history };
@@ -94,6 +97,7 @@ export function NavigationProvider({
       initial: unknown,
       apply: (value: unknown) => unknown,
     ) => {
+      setDirection(1);
       setLocations((previous) => {
         const values = previous[page] ?? {};
         const before = key in values ? values[key] : initial;
@@ -126,6 +130,7 @@ export function NavigationProvider({
       const next = travel(previous.history, delta);
       if (next === previous.history) return;
       const target = next.entries[next.index];
+      setDirection(delta);
       const operation = { source: previous.page, target, ready: false };
       request.current = operation;
       setPending(operation);
@@ -161,6 +166,12 @@ export function NavigationProvider({
         back: () => move(-1),
         forward: () => move(1),
         error,
+        direction,
+        returnTo: (next) =>
+          navigate(() => {
+            next();
+            setDirection(-1);
+          }),
       }}
     >
       {children}

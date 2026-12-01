@@ -2,1152 +2,655 @@ import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowUpRight,
   Bell,
-  Check,
-  FileText,
-  FolderOpen,
+  Bot,
+  Clock3,
   Inbox,
-  Plus,
   Radio,
   Send,
-  Ellipsis,
-  Pause,
-  Play,
-  X,
+  Sparkles,
+  Workflow,
 } from "lucide-react";
 import type { StudioState } from "../../../client/src/protocol.ts";
-import type {
-  ConnectorView,
-  OverviewAgent,
-  OverviewInboxItem,
-  OverviewReminder,
-} from "../../../client/src/wire.ts";
-import { errorText, translator } from "../../../client/src/i18n.ts";
-import { useHost } from "../host.ts";
+import type { ConnectorView, OverviewAgent } from "../../../client/src/wire.ts";
+import { translator } from "../../../client/src/i18n.ts";
+import type { TaskLocation } from "../tasks/sidebar.tsx";
+import { WorkspaceLayout } from "../workspace-titlebar.tsx";
+import { plainText } from "../resources.ts";
+import { sourceIcon, sourceLabel } from "./flow.ts";
 import {
-  useResource,
-  useWorkspace,
-  formatDate,
-  plainText,
-} from "../resources.ts";
-import SourceEditor from "./source-editor.tsx";
-import FlowStage from "./stage.tsx";
-import FlowTransfers from "./transfers.tsx";
-import ExecutionSummary from "./execution-summary.tsx";
-import FlowRelay from "./relay.tsx";
-import {
-  flowEdge,
-  isTimeAction,
-  matchesTransition,
-  relayTiming,
-  sourceIcon,
-  type Flight,
-} from "./flow.ts";
-import FlowDrawer from "./drawer.tsx";
-import { AgentDetail, EventDetail, ReminderDetail } from "./details.tsx";
-import {
-  TaskPanel,
-  TaskPicker,
-  type TaskView,
-  taskViews,
-} from "./task-panel.tsx";
-import TaskEditor from "../tasks/editor.tsx";
-import AgentResources from "../agent-resources.tsx";
-import WorkspaceTitlebar, { WorkspaceLayout } from "../workspace-titlebar.tsx";
-import { useNavigationState } from "../navigation.tsx";
-import ContextMenu, {
-  type MenuItem,
-  type MenuPosition,
-} from "../context-menu.tsx";
+  connections,
+  illustrativeConnections,
+  port,
+  sourceState,
+  transitionConnections,
+} from "./topology.ts";
+import FlowConnections, { type Pulse } from "./connections.tsx";
+import FlowRow, { LayerHeading } from "./row.tsx";
 import "./proactive.css";
+import "./overview.css";
 
 type T = ReturnType<typeof translator>;
-type Selection =
-  | { type: "source"; source?: ConnectorView }
-  | { type: "queues" }
-  | { type: "directory"; path: string }
-  | { type: "event"; item: OverviewInboxItem }
-  | { type: "agent"; agentName: string; view: TaskView }
-  | { type: "tasks" }
-  | { type: "create"; trigger: "event" | "time" }
-  | { type: "mail"; agentName: string; outbox: boolean }
-  | { type: "reminder"; item: OverviewReminder };
-function phase(agent: OverviewAgent, t: T): string {
+export function runtimePhase(agent: OverviewAgent, t: T): string {
+  if (!agent.enabled) return t("taskPausedStatus");
+  if (agent.error || agent.status === "error") return t("agentError");
   const phases = {
     thinking: "flowThinking",
     working: "flowWorking",
     remembering: "flowRemembering",
     answering: "flowAnswering",
     committing: "flowCommitting",
-    completed: "completed",
-    interrupted: "flowInterrupted",
-    failed: "agentError",
     waiting: "flowExecutionWait",
-  } as const;
-  const waiting = {
-    paused: "taskPause",
-    waiting_input: "flowWaitEvent",
-    waiting_schedule: "flowWaitTime",
-    cooldown: "flowCooldown",
-    retry_backoff: "flowRetry",
-    execution_wait: "flowExecutionWait",
-    stopped: "flowInterrupted",
   } as const;
   const current = agent.active_run?.phase;
   if (current && current in phases)
     return t(phases[current as keyof typeof phases]);
+  const waiting = {
+    cooldown: "flowCooldown",
+    retry_backoff: "flowRetry",
+    execution_wait: "flowExecutionWait",
+    waiting_input: "flowWaitEvent",
+    waiting_schedule: "flowWaitTime",
+    stopped: "flowInterrupted",
+  } as const;
   if (agent.waiting_reason && agent.waiting_reason in waiting)
     return t(waiting[agent.waiting_reason as keyof typeof waiting]);
-  return t(
-    agent.error
-      ? "agentError"
-      : agent.status === "active"
-        ? "agentRunning"
-        : "agentIdle",
-  );
+  return t(agent.status === "active" ? "agentRunning" : "agentIdle");
 }
-function clock(
-  value: string | null,
-  language: StudioState["settings"]["language"],
-) {
-  const date = value ? new Date(value) : null;
-  return date && Number.isFinite(date.getTime())
-    ? date.toLocaleTimeString(language === "zh" ? "zh-CN" : "en", {
-        hour12: false,
-      })
-    : "—";
-}
-export default function ProactiveOverview({
-  state,
-  embedded = false,
+
+export function SourceStatus({
+  source,
+  language,
 }: {
-  state: StudioState;
-  embedded?: boolean;
+  source: ConnectorView;
+  language: StudioState["settings"]["language"];
 }) {
-  const t = translator(state.settings.language);
-  const language = state.settings.language;
-  const host = useHost();
-  const layout = useContext(WorkspaceLayout);
-  const request = useResource();
-  const active = state.activePage === "tasks";
+  const t = translator(language);
+  const status = sourceState(source);
+  const labels = {
+    paused: "taskPausedStatus",
+    unavailable: "flowUnavailableSource",
+    error: "agentError",
+    enabled: "taskEnabledStatus",
+    unknown: "flowUnknownStatus",
+  } as const;
+  return (
+    <span className="flow-status" data-status={status}>
+      <i aria-hidden />
+      {t(labels[status])}
+    </span>
+  );
+}
+
+export function FlowPort({
+  kind,
+  name,
+  side,
+}: {
+  kind: string;
+  name?: string;
+  side: "top" | "bottom" | "left" | "right";
+}) {
+  return (
+    <i
+      className="flow-port"
+      data-flow-port={port(kind, name)}
+      data-side={side}
+      aria-hidden
+    />
+  );
+}
+
+/** Baseline on mount/resume; hidden, stale and historical snapshots never replay transfers. */
+function useFlowPlayback(
+  state: StudioState,
+  routes: ReturnType<typeof connections>,
+) {
   const packet = state.proactive;
-  const overview = packet?.overview;
-  const [selection, setSelection] = useNavigationState<Selection | null>(
-    "tasks",
-    "selection",
-    null,
+  const [visible, setVisible] = useState(
+    () => typeof document === "undefined" || !document.hidden,
   );
-  const [focus, setFocus] = useNavigationState("tasks", "focus", "");
-  const [focusSources, setFocusSources] = useNavigationState<string[]>(
-    "tasks",
-    "sources",
-    [],
-  );
-  const [menu, setMenu] = useState<{
-    position: MenuPosition;
-    items: MenuItem[];
-  } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-  useEffect(() => {
-    if (!active) {
-      setMenu(null);
-    }
-  }, [active]);
-  const lastFocus = useRef(0);
-  useEffect(() => {
-    if (
-      !active ||
-      !state.focusRequest ||
-      state.focusRequest === lastFocus.current ||
-      !state.focusTarget
-    )
-      return;
-    lastFocus.current = state.focusRequest;
-    const name = state.selectedAgentName;
-    if (!name || name === "Remy") return;
-    setFocus(name);
-    setFocusSources([]);
-    setSelection({
-      type: "agent",
-      agentName: name,
-      view: state.focusTarget.kind === "mail" ? "outbox" : "chat",
-    });
-  }, [active, state.focusRequest, state.focusTarget, state.selectedAgentName]);
   const [reduced, setReduced] = useState(
     () =>
       typeof matchMedia === "function" &&
       matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
-  const [visible, setVisible] = useState(
-    () => typeof document === "undefined" || !document.hidden,
-  );
-  const [flights, setFlights] = useState<Flight[]>([]);
+  const [pulses, setPulses] = useState<Pulse[]>([]);
   const playback = useRef({
     seen: new Set(packet?.actions.map((action) => action.id)),
     enabled: false,
   });
-  const [issue, setIssue] = useState<unknown>(null);
-  const iconKey = `reme:flow-icons:${JSON.stringify([state.settings.endpoint, state.clientInfo?.workspace_dir])}`;
-  const [iconState, setIcons] = useState<{
-    key: string;
-    values: Record<string, string>;
-  }>({ key: "", values: {} });
-  const icons = iconState.key === iconKey ? iconState.values : {};
+  const scope = JSON.stringify([
+    state.settings.endpoint,
+    state.clientInfo?.workspace_dir,
+  ]);
+  const enabled =
+    state.activePage === "tasks" &&
+    Boolean(packet?.live) &&
+    visible &&
+    !reduced;
+  const routeKey = JSON.stringify(
+    routes.map((route) => [route.id, route.enabled]),
+  );
+  useEffect(() => {
+    const media = matchMedia("(prefers-reduced-motion: reduce)");
+    const motion = () => setReduced(media.matches);
+    const visibility = () => setVisible(!document.hidden);
+    media.addEventListener("change", motion);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      media.removeEventListener("change", motion);
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, []);
   useEffect(() => {
     playback.current = {
       seen: new Set(packet?.actions.map((action) => action.id)),
       enabled: false,
     };
-    setFlights([]);
-  }, [iconKey]);
-  useEffect(() => {
-    try {
-      const saved: unknown = JSON.parse(localStorage.getItem(iconKey) ?? "{}");
-      setIcons({
-        key: iconKey,
-        values:
-          saved && typeof saved === "object" && !Array.isArray(saved)
-            ? Object.fromEntries(
-                Object.entries(saved).filter(
-                  ([, value]) =>
-                    typeof value === "string" && value.length <= 16,
-                ),
-              )
-            : {},
-      });
-    } catch {
-      setIcons({ key: iconKey, values: {} });
-    }
-  }, [iconKey]);
-  useEffect(() => {
-    const media = matchMedia("(prefers-reduced-motion: reduce)");
-    const changed = () => setReduced(media.matches);
-    const visibility = () => setVisible(!document.hidden);
-    media.addEventListener("change", changed);
-    document.addEventListener("visibilitychange", visibility);
-    return () => {
-      media.removeEventListener("change", changed);
-      document.removeEventListener("visibilitychange", visibility);
-    };
-  }, []);
+    setPulses([]);
+  }, [scope]);
   useEffect(() => {
     const recent =
       packet?.actions.filter((action) => {
         if (playback.current.seen.has(action.id)) return false;
         playback.current.seen.add(action.id);
-        if (playback.current.seen.size > 128)
+        if (playback.current.seen.size > 256)
           playback.current.seen.delete(
             playback.current.seen.values().next().value!,
           );
         return true;
       }) ?? [];
-    const enabled = Boolean(active && packet?.live && !reduced && visible);
     const resumed = enabled && !playback.current.enabled;
     playback.current.enabled = enabled;
     if (!enabled || resumed) {
-      setFlights([]);
+      setPulses([]);
       return;
     }
-    const actions = recent.flatMap((action, index) => {
-      const edge = flowEdge(action);
-      const delay = Math.min(index * 140, 700);
-      return edge
-        ? [
-            {
-              action,
-              edge,
-              delay,
-              time: Boolean(overview && isTimeAction(action, overview)),
-              expires: Date.now() + delay + relayTiming.duration,
-            },
-          ]
-        : [];
-    });
-    if (actions.length)
-      setFlights((value) =>
-        [
-          ...value.filter((item) => item.expires > Date.now()),
-          ...actions,
-        ].slice(-12),
+    const next = recent.flatMap((action, index) =>
+      transitionConnections(action, routes).map((route) => ({
+        id: `${action.id}:${route.id}`,
+        route: route.id,
+        delay: Math.min(index * 100, 500),
+        expires: Date.now() + 2000 + Math.min(index * 100, 500),
+      })),
+    );
+    if (next.length)
+      setPulses((value) =>
+        [...value.filter((pulse) => pulse.expires > Date.now()), ...next].slice(
+          -24,
+        ),
       );
-  }, [packet?.sequence, packet?.live, reduced, visible, active]);
+  }, [packet?.sequence, enabled, scope]);
   useEffect(() => {
-    if (!flights.length) return;
+    if (!enabled) return;
+    let sequence = 0;
+    const timer = setInterval(() => {
+      const now = Date.now();
+      const next = illustrativeConnections(routes, sequence++).map(
+        (route, index) => ({
+          id: `demo:${now}:${route.id}`,
+          route: route.id,
+          demo: true,
+          delay: index * 400,
+          expires: now + 2000 + index * 400,
+        }),
+      );
+      setPulses((value) =>
+        [...value.filter((pulse) => pulse.expires > now), ...next].slice(-24),
+      );
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [enabled, scope, routeKey]);
+  useEffect(() => {
+    if (!pulses.length) return;
     const timer = setTimeout(
       () =>
-        setFlights((value) =>
-          value.filter((item) => item.expires > Date.now()),
+        setPulses((value) =>
+          value.filter((pulse) => pulse.expires > Date.now()),
         ),
       Math.max(
         0,
-        Math.min(...flights.map((item) => item.expires)) - Date.now(),
+        Math.min(...pulses.map((pulse) => pulse.expires)) - Date.now(),
       ) + 10,
     );
     return () => clearTimeout(timer);
-  }, [flights]);
-  const agents =
-    overview?.agents.filter((agent) => agent.agent_type !== "chat") ?? [];
-  const icon = (source: Pick<ConnectorView, "source_id" | "trigger_type">) => {
-    const Icon = sourceIcon(source);
-    return icons[source.source_id] || <Icon size={17} strokeWidth={1.6} />;
-  };
-  const open = (path: string) => {
-    if (
-      [state.clientInfo?.resource_dir, state.clientInfo?.daily_dir].includes(
-        path,
-      )
-    ) {
-      setSelection({ type: "directory", path });
-      return;
-    }
-    setSelection(null);
-    void host.action({ type: "document.open", path }).catch(setIssue);
-  };
-  const linked = (paths: string[]) => (
-    <div className="flow-detail-files">
-      {[...new Set(paths)].map((path) => (
-        <button
-          type="button"
-          className="flow-file"
-          key={path}
-          onClick={() => open(path)}
-        >
-          <FileText size={15} />
-          <span title={path}>
-            <strong>{path.split("/").at(-1) || path}</strong>
-            <small>
-              {path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : null}
-            </small>
-          </span>
-          <ArrowUpRight size={14} />
-        </button>
-      ))}
-    </div>
-  );
-  const clearFocus = () => {
-    setFocus("");
-    setFocusSources([]);
-  };
-  const openTask = (name: string, view: TaskView = "overview") => {
-    setFocus(name);
-    setFocusSources([]);
-    setSelection({ type: "agent", agentName: name, view });
-  };
-  const focusAgent = (agent: OverviewAgent) => openTask(agent.agent_name);
-  const onAgent = (name: string) => openTask(name, "manage");
-  const onCreateTime = () => setSelection({ type: "create", trigger: "time" });
-  const onInbox = (name: string, outbox = false) => {
-    if (name === "Remy")
-      setSelection({ type: "mail", agentName: name, outbox });
-    else openTask(name, outbox ? "outbox" : "inbox");
-  };
-  const taskAgent =
-    selection?.type === "agent"
-      ? agents.find((agent) => agent.agent_name === selection.agentName)
-      : undefined;
-  const manageTask = async (agent: OverviewAgent) => {
-    if (busy) return;
-    setBusy(true);
-    setIssue(null);
-    try {
-      await request({
-        type: "task",
-        action: "update",
-        agent_name: agent.agent_name,
-        settings: { enabled: !agent.enabled },
-      });
-    } catch (error) {
-      setIssue(error);
-    } finally {
-      setBusy(false);
-    }
-  };
-  const showMenu = (button: HTMLButtonElement, items: MenuItem[]) => {
-    const rect = button.getBoundingClientRect();
-    setMenu({ position: { x: rect.right - 190, y: rect.bottom + 6 }, items });
-  };
-  const sourceName = (source: {
-    name: string;
-    source_id: string;
-    trigger_type: string;
-  }) => {
-    if (source.trigger_type !== "time") return source.name;
-    const name = overview?.sources.find(
-      (item) => item.source_id === source.source_id,
-    )?.runtime_names[0];
-    return name ?? (source.name === "time" ? t("flowTimeType") : source.name);
-  };
-  const selectEvent = (item: OverviewInboxItem) => {
-    const name = item.notification?.source_agent ?? item.agent_name;
-    setFocus(name === "Remy" ? "" : name);
-    setFocusSources(item.source_refs.map((source) => source.source_id));
-    setSelection({ type: "event", item });
-  };
-  const activeCount = agents.filter(
-    (agent) => agent.active_run || agent.status === "active",
-  ).length;
-  const pendingDeliveryCount = agents.reduce(
-    (count, agent) => count + agent.pending_delivery_count,
-    0,
-  );
-  const sourceActive = (source: ConnectorView) =>
-    focusSources.length
-      ? focusSources.includes(source.source_id)
-      : !focus || source.runtime_names.includes(focus);
-  const agentActive = (name: string) =>
-    focus
-      ? name === focus
-      : !focusSources.length ||
-        overview?.sources.some(
-          (source) =>
-            focusSources.includes(source.source_id) &&
-            source.runtime_names.includes(name),
-        );
-  const focused = Boolean(focus || focusSources.length);
-  const spotlight =
-    agents.find((agent) => agent.agent_name === focus) ??
-    agents.find(
-      (agent) =>
-        agentActive(agent.agent_name) &&
-        (agent.active_run || agent.status === "active"),
-    ) ??
-    agents.find((agent) => agentActive(agent.agent_name));
-  const focusLabel = focus
-    ? focus
-    : overview?.sources
-        .filter((source) => focusSources.includes(source.source_id))
-        .map(sourceName)
-        .join(" · ");
-  const connectionLabel = t(
-    packet?.live ? "flowLive" : overview ? "flowOffline" : "flowConnecting",
-  );
-  const status = (
-    <span
-      className="flow-connection"
-      data-live={packet?.live}
-      role="status"
-      aria-label={connectionLabel}
-      title={`${connectionLabel} · ${t("flowUpdated", { time: clock(packet?.asOf ?? null, language) })}`}
-    >
-      <i aria-hidden />
-      {layout?.mobile && <span>{connectionLabel}</span>}
-    </span>
-  );
-  const unsupported =
-    state.clientInfo &&
-    !state.clientInfo.jobs.includes("watch_proactive_overview");
-  const stateLabel = (value: OverviewInboxItem["state"]) =>
-    t(
-      value === "pending"
-        ? "flowPending"
-        : value === "processing"
-          ? "flowProcessing"
-          : "flowHandled",
-    );
-  const inboxRows = (items: OverviewInboxItem[], empty: string, step: 1 | 3) =>
-    items.length ? (
-      <div className="flow-entries">
-        {items.map((item) => (
-          <button
-            type="button"
-            className="flow-entry"
-            key={`${item.agent_name}:${item.id}`}
-            data-dim={Boolean(
-              focus && item.agent_name !== "Remy" && item.agent_name !== focus,
-            )}
-            onClick={() => selectEvent(item)}
-          >
-            <FlowRelay
-              step={step}
-              flights={flights.filter((flight) =>
-                matchesTransition(flight.action, item),
-              )}
-            />
-            <div className="flow-entry-meta">
-              <time title={formatDate(item.received_at, language)}>
-                {item.received_at
-                  ? clock(item.received_at, language)
-                  : t("flowAdmissionUnknown")}
-              </time>
-              <span className="flow-state" data-state={item.state}>
-                {stateLabel(item.state)}
-              </span>
-            </div>
-            <div className="flow-entry-content">
-              <p>
-                {item.event?.description ??
-                  `${item.notification?.source_agent ?? item.agent_name} · ${t("flowRecordReady")}`}
-              </p>
-            </div>
-            <div className="flow-entry-source">
-              <span>
-                {item.source_refs.map(sourceName).join(" · ") ||
-                  t("flowUnknownSource")}
-              </span>
-              {item.source_refs.length > 0 && (
-                <span
-                  className="flow-type"
-                  data-time={item.source_refs.some(
-                    (ref) => ref.trigger_type === "time",
-                  )}
-                >
-                  {item.source_refs.some((ref) => ref.trigger_type === "time")
-                    ? "time"
-                    : "event"}
-                </span>
-              )}
-              <small>
-                {item.notification?.source_agent ?? item.agent_name}
-              </small>
-            </div>
-          </button>
-        ))}
-      </div>
-    ) : (
-      <div className="flow-empty">
-        <Inbox size={22} />
-        <p>{empty}</p>
-      </div>
-    );
-  return (
-    <div className="proactive-overview" data-embedded={embedded || undefined}>
-      {layout && !embedded ? (
-        <WorkspaceTitlebar
-          {...layout}
-          path={[{ label: t("proactiveAi") }]}
-          status={status}
-        />
-      ) : (
-        <header className="flow-page-title">
-          <h1>{t(embedded ? "proactiveOverview" : "proactiveAi")}</h1>
-          {status}
-        </header>
-      )}
-      {overview && !packet?.live && (
-        <p className="flow-disconnected" role="status">
-          {t("flowOffline")} ·{" "}
-          {t("flowUpdated", { time: clock(packet?.asOf ?? null, language) })}
-        </p>
-      )}
-      {(issue ?? packet?.error) != null && (
-        <p className="action-error" role="alert">
-          {errorText(issue ?? packet?.error, language)}
-        </p>
-      )}
-      {Object.entries(overview?.errors ?? {}).map(([owner, error]) => (
-        <p className="action-error" role="alert" key={owner}>
-          <strong>{owner}</strong> {error}
-        </p>
-      ))}
-      {!overview ? (
-        <div className="flow-loading">
-          <Radio size={25} />
-          <p>{t(unsupported ? "flowUnavailable" : "flowConnecting")}</p>
-        </div>
-      ) : (
-        <div className="flow-scroll">
-          {focused && (
-            <button
-              type="button"
-              className="flow-focus-chip"
-              onClick={clearFocus}
-              aria-label={t("flowClearFocus")}
-            >
-              <span>{focusLabel}</span>
-              <X size={13} />
-            </button>
-          )}
-          <div
-            className="flow-stage"
-            role="group"
-            aria-label={t("flowTimeline")}
-            data-live={packet?.live}
-            data-animate={active && packet?.live && visible && !reduced}
-            onClick={(event) => {
-              if (
-                !(event.target as HTMLElement).closest(
-                  "button, a, input, select, label",
-                )
-              )
-                clearFocus();
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") clearFocus();
-            }}
-          >
-            <FlowStage
-              className="flow-sources"
-              step={0}
-              count={overview.sources.length}
-              subtitle={t("flowSourcesHint")}
-              language={language}
-              flights={flights}
-              action={
-                <button
-                  type="button"
-                  className="flow-node-action"
-                  disabled={!packet?.live}
-                  aria-label={t("flowAddSource")}
-                  title={t("flowAddSource")}
-                  onClick={() => setSelection({ type: "source" })}
-                >
-                  <Plus size={15} />
-                </button>
-              }
-            >
-              <div className="flow-source-list">
-                {overview.sources.map((source) => (
-                  <div
-                    key={source.source_id}
-                    className="flow-source"
-                    data-time={source.trigger_type === "time"}
-                    data-dim={!sourceActive(source)}
-                    data-enabled={source.enabled !== false}
-                  >
-                    <FlowRelay
-                      step={0}
-                      flights={flights.filter(
-                        (flight) =>
-                          flight.edge === `source:${source.source_id}`,
-                      )}
-                    />
-                    <button
-                      type="button"
-                      title={`${source.name} · ${t("flowCollectedAt")} ${formatDate(source.last_collected_at, language)}`}
-                      onClick={() => {
-                        setFocus("");
-                        setFocusSources([source.source_id]);
-                        setSelection({ type: "source", source });
-                      }}
-                    >
-                      <span className="flow-source-icon" aria-hidden>
-                        {icon(source)}
-                      </span>
-                      <span className="flow-source-body">
-                        <strong>{sourceName(source)}</strong>
-                        <span>
-                          <span
-                            className="flow-type"
-                            data-time={source.trigger_type === "time"}
-                          >
-                            {source.trigger_type}
-                          </span>
-                          <i
-                            className="flow-source-dot"
-                            data-error={Boolean(
-                              source.last_error ||
-                              (source.connected === false && source.enabled),
-                            )}
-                            data-paused={
-                              source.enabled !== true ||
-                              source.available !== true
-                            }
-                          />
-                        </span>
-                      </span>
-                    </button>
-                  </div>
-                ))}
-                {!overview.sources.length && (
-                  <p className="flow-hint">{t("flowNoSources")}</p>
-                )}
-              </div>
-            </FlowStage>
-            <FlowStage
-              className="flow-inbox"
-              step={1}
-              count={overview.event_inbox.waiting_count}
-              language={language}
-              flights={flights}
-              subtitle={
-                <>
-                  {t("flowRecentInputs")}
-                  {overview.event_inbox.processing_count > 0 && (
-                    <span>
-                      {overview.event_inbox.processing_count}{" "}
-                      {t("flowProcessing")}
-                    </span>
-                  )}
-                </>
-              }
-            >
-              {inboxRows(overview.event_inbox.items, t("flowNoEvents"), 1)}
-              <button
-                className="flow-node-footer"
-                disabled={!agents.length}
-                onClick={() =>
-                  focus ? onInbox(focus) : setSelection({ type: "queues" })
-                }
-              >
-                {t("flowViewAll")}
-                <ArrowUpRight size={13} />
-              </button>
-            </FlowStage>
-            <FlowStage
-              className="flow-runtime"
-              step={2}
-              count={agents.length}
-              language={language}
-              flights={flights}
-              working={Boolean(packet?.live && activeCount)}
-              action={
-                <button
-                  type="button"
-                  className="flow-node-action"
-                  aria-label={t("taskCreate")}
-                  title={t("taskCreate")}
-                  disabled={!packet?.live}
-                  onClick={() =>
-                    setSelection({ type: "create", trigger: "event" })
-                  }
-                >
-                  <Plus size={15} />
-                </button>
-              }
-              subtitle={
-                <span
-                  className="flow-active-count"
-                  data-working={Boolean(activeCount && packet?.live)}
-                >
-                  <i />
-                  {activeCount
-                    ? `${activeCount} ${t("agentRunning")}`
-                    : t("agentIdle")}
-                </span>
-              }
-            >
-              <div className="flow-agent-list">
-                {agents.map((agent) => (
-                  <div
-                    className="flow-agent-row"
-                    key={agent.agent_name}
-                    data-dim={!agentActive(agent.agent_name)}
-                  >
-                    <FlowRelay
-                      step={2}
-                      flights={flights.filter(
-                        (flight) =>
-                          flight.action.agent_name === agent.agent_name,
-                      )}
-                    />
-                    <button
-                      type="button"
-                      className="flow-agent"
-                      data-working={Boolean(
-                        packet?.live &&
-                        (agent.active_run || agent.status === "active"),
-                      )}
-                      data-error={Boolean(agent.error)}
-                      data-focused={focus === agent.agent_name}
-                      onClick={() => focusAgent(agent)}
-                    >
-                      <span className="flow-agent-dot" aria-hidden />
-                      <span>
-                        <strong>{agent.agent_name}</strong>
-                        <small>
-                          {packet?.live ? phase(agent, t) : t("flowOffline")}
-                        </small>
-                      </span>
-                      <span
-                        className="flow-type"
-                        data-time={agent.agent_type === "time"}
-                      >
-                        {agent.agent_type}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      className="flow-agent-menu"
-                      aria-label={t("taskMenu", {
-                        name: agent.agent_name,
-                      })}
-                      aria-haspopup="menu"
-                      onClick={(event) =>
-                        showMenu(event.currentTarget, [
-                          ...taskViews.map(([view, label]) => ({
-                            id: view,
-                            label: t(label),
-                            select: () => openTask(agent.agent_name, view),
-                          })),
-                          {
-                            id: "toggle",
-                            label: t(
-                              agent.enabled ? "taskPause" : "taskEnable",
-                            ),
-                            icon: agent.enabled ? Pause : Play,
-                            disabled: busy || !packet?.live,
-                            select: () => void manageTask(agent),
-                          },
-                          {
-                            id: "directory",
-                            label: t("taskOpenDirectory"),
-                            icon: FolderOpen,
-                            select: () => {
-                              void host
-                                .action({
-                                  type: "agent.reveal",
-                                  agentName: agent.agent_name,
-                                })
-                                .catch(setIssue);
-                            },
-                          },
-                        ])
-                      }
-                    >
-                      <Ellipsis size={15} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-              {pendingDeliveryCount > 0 && (
-                <div className="flow-runtime-deliveries">
-                  <span>
-                    <Send size={13} />
-                    {t("flowAwaitingDelivery")}
-                  </span>
-                  <strong>{pendingDeliveryCount}</strong>
-                </div>
-              )}
-              <button
-                className="flow-node-footer"
-                disabled={!agents.length}
-                onClick={() => setSelection({ type: "tasks" })}
-              >
-                <span>{t("flowAllAgents")}</span>
-                <ArrowUpRight size={13} />
-              </button>
-            </FlowStage>
-            <FlowStage
-              className="flow-remy"
-              step={3}
-              count={overview.remy_inbox.waiting_count}
-              subtitle={t("flowRemyHint")}
-              language={language}
-              flights={flights}
-              working={Boolean(
-                packet?.live &&
-                overview.agents.some(
-                  (agent) =>
-                    agent.agent_type === "chat" && agent.status === "active",
-                ),
-              )}
-            >
-              {inboxRows(
-                overview.remy_inbox.items,
-                t("flowNoNotifications"),
-                3,
-              )}
-              <button
-                className="flow-node-footer"
-                onClick={() => onInbox("Remy")}
-              >
-                {t("flowViewAll")}
-                <ArrowUpRight size={13} />
-              </button>
-            </FlowStage>
-            <FlowStage
-              className="flow-reminders"
-              step={4}
-              count={overview.reminders.length}
-              subtitle={t("flowRemindersHint")}
-              language={language}
-              flights={flights}
-            >
-              {overview.reminders.length ? (
-                <div className="flow-entries">
-                  {overview.reminders.map((item) => (
-                    <button
-                      className="flow-entry flow-reminder"
-                      type="button"
-                      key={item.id}
-                      onClick={() => setSelection({ type: "reminder", item })}
-                    >
-                      <FlowRelay
-                        step={4}
-                        flights={flights.filter((flight) =>
-                          matchesTransition(flight.action, item),
-                        )}
-                      />
-                      <div className="flow-entry-meta">
-                        <time>{clock(item.delivered_at, language)}</time>
-                        <span className="flow-state" data-state="sent">
-                          <Check size={10} />
-                          {t("flowSent")}
-                        </span>
-                      </div>
-                      <div className="flow-entry-content">
-                        <p>{plainText(item.summary)}</p>
-                      </div>
-                      <div className="flow-entry-source">
-                        {item.source_refs.map((ref) => (
-                          <span key={ref.source_id}>{sourceName(ref)}</span>
-                        ))}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <div className="flow-empty">
-                  <Bell size={23} />
-                  <p>{t("flowNoReminders")}</p>
-                </div>
-              )}
-            </FlowStage>
-            <FlowTransfers flights={flights} />
-          </div>
-          {spotlight && (
-            <ExecutionSummary
-              agent={spotlight}
-              status={packet?.live ? phase(spotlight, t) : t("flowOffline")}
-              language={language}
-              live={Boolean(packet?.live)}
-              onOpen={() => focusAgent(spotlight)}
-            />
-          )}
-          <footer className="flow-caption">
-            <span className="flow-legend">
-              <span>
-                <i aria-hidden />
-                {t("taskEventTrigger")}
-              </span>
-              <span>
-                <i data-time aria-hidden />
-                {t("taskTimeTrigger")}
-              </span>
-            </span>
-            {packet?.asOf && (
-              <time>
-                {t("flowUpdated", { time: clock(packet.asOf, language) })}
-              </time>
-            )}
-          </footer>
-        </div>
-      )}
-      {active && selection && (
-        <FlowDrawer
-          closeLabel={t("closeDetails")}
-          expandLabel={t("flowExpandDetails")}
-          collapseLabel={t("flowCollapseDetails")}
-          wide={
-            selection.type === "agent" ||
-            selection.type === "create" ||
-            selection.type === "mail"
-          }
-          title={
-            selection.type === "source"
-              ? selection.source?.trigger_type === "time"
-                ? sourceName(selection.source)
-                : t(selection.source ? "flowSourceSettings" : "flowAddSource")
-              : selection.type === "directory"
-                ? selection.path
-                : selection.type === "queues"
-                  ? t("flowEventInbox")
-                  : selection.type === "agent"
-                    ? selection.agentName
-                    : selection.type === "create"
-                      ? t("taskCreate")
-                      : selection.type === "tasks"
-                        ? t("flowAllAgents")
-                        : selection.type === "mail"
-                          ? t("flowRemyInbox")
-                          : selection.type === "event"
-                            ? t(
-                                selection.item.event
-                                  ? "flowEventInbox"
-                                  : "flowRemyInbox",
-                              )
-                            : t("flowReminders")
-          }
-          onClose={() => setSelection(null)}
-        >
-          {selection.type === "tasks" && (
-            <TaskPicker state={state} agents={agents} onSelect={openTask} />
-          )}
-          {selection.type === "create" && (
-            <TaskEditor
-              state={state}
-              initialTrigger={selection.trigger}
-              onCreated={(name) => openTask(name, "manage")}
-            />
-          )}
-          {selection.type === "mail" && (
-            <AgentResources
-              state={state}
-              agentName={selection.agentName}
-              active={active}
-              embedded
-              inbox={!selection.outbox}
-            />
-          )}
-          {selection.type === "directory" && (
-            <DirectoryDetail
-              path={selection.path}
-              state={state}
-              linked={linked}
-            />
-          )}
-          {selection.type === "queues" &&
-            agents.map((agent) => {
-              const counts = overview?.event_inbox.queues[agent.agent_name];
-              return (
-                <button
-                  className="flow-file"
-                  type="button"
-                  key={agent.agent_name}
-                  onClick={() => {
-                    setSelection(null);
-                    onInbox(agent.agent_name);
-                  }}
-                >
-                  <span>
-                    {agent.agent_name}
-                    <small>
-                      {t("flowPending")} {counts?.waiting_count ?? 0} ·{" "}
-                      {t("flowProcessing")} {counts?.processing_count ?? 0}
-                    </small>
-                  </span>
-                  <ArrowUpRight size={14} />
-                </button>
-              );
-            })}
-          {selection.type === "source" && (
-            <SourceEditor
-              key={selection.source?.source_id ?? "new"}
-              state={state}
-              source={selection.source}
-              agents={agents}
-              icon={
-                selection.source ? icons[selection.source.source_id] : undefined
-              }
-              onSave={(id, value) => {
-                const next = { ...icons };
-                if (value) next[id] = value;
-                else delete next[id];
-                setIcons({ key: iconKey, values: next });
-                try {
-                  localStorage.setItem(iconKey, JSON.stringify(next));
-                } catch {
-                  /* Display preferences remain available for this page. */
-                }
-                setSelection(null);
-              }}
-              onTask={(name) => {
-                setSelection(null);
-                onAgent(name);
-              }}
-              onCreateTime={() => {
-                setSelection(null);
-                onCreateTime();
-              }}
-            />
-          )}
-          {selection.type === "event" && (
-            <EventDetail
-              state={state}
-              item={selection.item}
-              linked={linked}
-              sourceLabel={sourceName}
-              onInbox={() => onInbox(selection.item.agent_name)}
-            />
-          )}
-          {selection.type === "agent" &&
-            (taskAgent ? (
-              <TaskPanel
-                key={taskAgent.agent_name}
-                state={state}
-                agent={taskAgent}
-                view={selection.view}
-                onView={(view) => setSelection({ ...selection, view })}
-                draft={drafts[taskAgent.agent_name] ?? ""}
-                onDraft={(draft) =>
-                  setDrafts((value) => ({
-                    ...value,
-                    [taskAgent.agent_name]: draft,
-                  }))
-                }
-              >
-                <AgentDetail
-                  agent={taskAgent}
-                  state={state}
-                  status={phase(taskAgent, t)}
-                  linked={linked}
-                  sourceLabel={sourceName}
-                  onOutbox={() => openTask(taskAgent.agent_name, "outbox")}
-                />
-              </TaskPanel>
-            ) : (
-              <p className="document-loading">{t("flowConnecting")}</p>
-            ))}
-          {selection.type === "reminder" && (
-            <ReminderDetail
-              state={state}
-              item={selection.item}
-              linked={linked}
-              sourceLabel={sourceName}
-            />
-          )}
-        </FlowDrawer>
-      )}
-      {active && menu && (
-        <ContextMenu
-          position={menu.position}
-          items={menu.items}
-          onClose={() => setMenu(null)}
-        />
-      )}
-    </div>
-  );
+  }, [pulses]);
+  return { pulses, enabled };
 }
 
-function DirectoryDetail({
-  path,
+export default function ProactiveOverview({
   state,
-  linked,
+  onSelect,
 }: {
-  path: string;
   state: StudioState;
-  linked: (paths: string[]) => ReactNode;
+  onSelect: (location: TaskLocation) => void;
 }) {
-  const request = useWorkspace();
   const t = translator(state.settings.language);
-  const [files, setFiles] = useState<string[] | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const [limit, setLimit] = useState(25);
-  useEffect(() => {
-    let live = true;
-    void request({ type: "list", path })
-      .then((value) => {
-        if (live)
-          setFiles((value.metadata.items as string[] | undefined) ?? []);
-      })
-      .catch((reason) => {
-        if (live) setError(reason);
-      });
-    return () => {
-      live = false;
-    };
-  }, [path]);
+  const mobile = useContext(WorkspaceLayout)?.mobile;
+  const overview = state.proactive?.overview;
+  const live = Boolean(state.proactive?.live);
+  const routes = overview ? connections(overview) : [];
+  const { pulses, enabled } = useFlowPlayback(state, routes);
+  const [focused, setFocused] = useState<string | null>(null);
+  const agents =
+    overview?.agents.filter((agent) => agent.agent_type !== "chat") ?? [];
+  const remy = overview?.agents.find((agent) => agent.agent_type === "chat");
+  const running = live
+    ? agents.filter(
+        (agent) =>
+          agent.enabled && (agent.active_run || agent.status === "active"),
+      ).length
+    : 0;
+  const unavailable =
+    state.clientInfo &&
+    !state.clientInfo.jobs.includes("watch_proactive_overview");
+  const hover = (id: string) => ({
+    onMouseEnter: () => setFocused(id),
+    onMouseLeave: () => setFocused(null),
+    onFocus: () => setFocused(id),
+    onBlur: () => setFocused(null),
+  });
+  const dimmed = (id: string, source: boolean) =>
+    focused !== null &&
+    focused !== id &&
+    !overview?.sources.some((item) =>
+      source
+        ? item.source_id === id && item.runtime_names.includes(focused)
+        : item.source_id === focused && item.runtime_names.includes(id),
+    );
+  const clock = state.proactive?.asOf
+    ? new Date(state.proactive.asOf).toLocaleTimeString(
+        state.settings.language === "zh" ? "zh-CN" : "en",
+        { hour12: false },
+      )
+    : null;
+  const status = t(
+    live ? "flowLive" : overview ? "flowOffline" : "flowConnecting",
+  );
+  const node = (
+    kind: string,
+    label: string,
+    icon: ReactNode,
+    value: ReactNode,
+    location: TaskLocation,
+    ports: ReactNode,
+    detail?: ReactNode,
+  ) => (
+    <button
+      type="button"
+      className="flow-mini-node"
+      data-kind={kind}
+      onClick={() => onSelect(location)}
+    >
+      {ports}
+      {icon}
+      <span>{label}</span>
+      <strong>{value}</strong>
+      {detail}
+    </button>
+  );
   return (
-    <>
-      {error != null ? (
-        <p className="action-error" role="alert">
-          {errorText(error, state.settings.language)}
-        </p>
-      ) : files === null ? (
-        <p className="flow-hint">{t("documentLoading")}</p>
-      ) : files.length ? (
-        linked(files.slice(0, limit))
-      ) : (
-        <p className="flow-hint">{t("flowNoFiles")}</p>
-      )}
-      {files && files.length > limit && (
-        <button
-          className="secondary"
-          onClick={() => setLimit((value) => value + 25)}
-        >
-          {t("flowViewAll")}
-        </button>
-      )}
-    </>
+    <div className="proactive-overview" data-embedded>
+      <div className="flow-overview-scroll">
+        <header className="flow-hero">
+          <div>
+            <span className="flow-eyebrow">
+              <Workflow size={13} />
+              PROACTIVE FLOW
+            </span>
+            <h1>
+              {!mobile && t("proactiveOverview")}
+              <span className="flow-live-badge" data-live={live}>
+                <i aria-hidden />
+                {status}
+              </span>
+              {enabled && (
+                <span className="flow-demo-badge">
+                  <i aria-hidden />
+                  {t("flowDemoLegend")}
+                </span>
+              )}
+            </h1>
+            <p>{t("flowOverviewHint")}</p>
+          </div>
+          <div className="flow-hero-stats">
+            <span>
+              <strong>{overview?.sources.length ?? "—"}</strong>
+              {t("flowSources")}
+            </span>
+            <span>
+              <strong>{agents.length}</strong>Runtimes
+            </span>
+            <span data-running={running > 0}>
+              <strong>{running}</strong>
+              {t("agentRunning")}
+            </span>
+          </div>
+        </header>
+        {Object.entries(overview?.errors ?? {}).map(([owner, error]) => (
+          <p className="flow-resource-error" role="alert" key={owner}>
+            <strong>{owner}</strong> {error}
+          </p>
+        ))}
+        {!overview ? (
+          <div className="flow-loading">
+            <Radio size={28} />
+            <p>{t(unavailable ? "flowUnavailable" : "flowConnecting")}</p>
+          </div>
+        ) : (
+          <>
+            <div className="flow-canvas" data-animate={enabled}>
+              <FlowConnections
+                routes={routes}
+                pulses={pulses}
+                focused={focused}
+              />
+              <section
+                className="flow-layer"
+                data-layer="sources"
+                aria-label={t("flowSources")}
+              >
+                <FlowRow
+                  number="01"
+                  title={t("flowSources")}
+                  caption={t("flowSourceLayerHint")}
+                  count={overview.sources.length}
+                  className="flow-source-grid"
+                  language={state.settings.language}
+                >
+                  {overview.sources.map((source) => {
+                    const Icon = sourceIcon(source);
+                    return (
+                      <button
+                        type="button"
+                        key={source.source_id}
+                        className="flow-source-card"
+                        data-dim={dimmed(source.source_id, true)}
+                        data-status={sourceState(source)}
+                        {...hover(source.source_id)}
+                        onClick={() =>
+                          onSelect({
+                            section: "source",
+                            sourceId: source.source_id,
+                          })
+                        }
+                      >
+                        <span className="flow-source-symbol">
+                          <Icon size={20} strokeWidth={1.6} />
+                        </span>
+                        <span className="flow-source-copy">
+                          <strong
+                            title={sourceLabel(source, state.settings.language)}
+                          >
+                            {sourceLabel(source, state.settings.language)}
+                          </strong>
+                          <SourceStatus
+                            source={source}
+                            language={state.settings.language}
+                          />
+                        </span>
+                        <ArrowUpRight className="flow-card-open" size={14} />
+                        <FlowPort
+                          kind="source"
+                          name={source.source_id}
+                          side="bottom"
+                        />
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    className="flow-empty-card"
+                    aria-label={t("flowAddSource")}
+                    disabled={!live}
+                    onClick={() => onSelect({ section: "source-create" })}
+                  >
+                    {!overview.sources.length && t("flowNoSources")}
+                    <span>
+                      {t("flowAddSource")} <ArrowUpRight size={14} />
+                    </span>
+                  </button>
+                </FlowRow>
+              </section>
+              <section
+                className="flow-layer"
+                data-layer="runtimes"
+                aria-label="Proactive Runtime"
+              >
+                <FlowRow
+                  number="02"
+                  title="Proactive Runtime"
+                  caption={t("flowRuntimeLayerHint")}
+                  count={agents.length}
+                  className="flow-runtime-grid"
+                  language={state.settings.language}
+                >
+                  {agents.map((agent) => {
+                    const name = agent.agent_name;
+                    const working =
+                      live &&
+                      agent.enabled &&
+                      Boolean(agent.active_run || agent.status === "active");
+                    const queue = overview.event_inbox.queues[name];
+                    const phase = live
+                      ? runtimePhase(agent, t)
+                      : t("flowStaleStatus");
+                    const tool = live ? agent.active_run?.tool : null;
+                    return (
+                      <article
+                        key={name}
+                        className="flow-runtime-card"
+                        data-working={working}
+                        data-paused={!agent.enabled}
+                        data-error={Boolean(
+                          live &&
+                          agent.enabled &&
+                          (agent.error || agent.status === "error"),
+                        )}
+                        data-dim={dimmed(name, false)}
+                        {...hover(name)}
+                      >
+                        <FlowPort kind="inbox" name={name} side="top" />
+                        <FlowPort kind="outbox" name={name} side="bottom" />
+                        <button
+                          type="button"
+                          className="flow-runtime-title"
+                          onClick={() =>
+                            onSelect({ agentName: name, section: "chat" })
+                          }
+                        >
+                          <span className="flow-runtime-symbol">
+                            <Bot size={18} />
+                          </span>
+                          <span>
+                            <strong title={name}>{name}</strong>
+                            <small>{phase}</small>
+                          </span>
+                          <ArrowUpRight size={14} />
+                        </button>
+                        <div className="flow-runtime-pipeline">
+                          {node(
+                            "inbox",
+                            t("inbox"),
+                            <Inbox size={17} />,
+                            queue?.waiting_count ?? agent.pending_events,
+                            { agentName: name, section: "inbox" },
+                            <>
+                              <FlowPort
+                                kind="inbox-out"
+                                name={name}
+                                side="right"
+                              />
+                            </>,
+                          )}
+                          {node(
+                            "agent",
+                            "Agent",
+                            <span className="flow-agent-core">
+                              <Sparkles size={19} />
+                            </span>,
+                            !live
+                              ? t("flowStaleStatus")
+                              : working
+                                ? t("agentRunning")
+                                : t(
+                                    agent.enabled
+                                      ? "agentIdle"
+                                      : "taskPausedStatus",
+                                  ),
+                            { agentName: name, section: "chat" },
+                            <>
+                              <FlowPort
+                                kind="agent-in"
+                                name={name}
+                                side="left"
+                              />
+                              <FlowPort
+                                kind="agent-out"
+                                name={name}
+                                side="right"
+                              />
+                            </>,
+                          )}
+                          {node(
+                            "outbox",
+                            t("outbox"),
+                            <Send size={17} />,
+                            agent.pending_delivery_count,
+                            { agentName: name, section: "outbox" },
+                            <>
+                              <FlowPort
+                                kind="outbox-in"
+                                name={name}
+                                side="left"
+                              />
+                            </>,
+                          )}
+                        </div>
+                        {(tool || agent.schedule) && (
+                          <div className="flow-runtime-foot">
+                            {tool && (
+                              <span title={tool}>
+                                <i data-working={working} />
+                                {tool}
+                              </span>
+                            )}
+                            {agent.schedule && (
+                              <span title={agent.schedule}>
+                                <Clock3 size={11} />
+                                {t("taskTimeTrigger")}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </article>
+                    );
+                  })}
+                  {!agents.length && (
+                    <button
+                      type="button"
+                      className="flow-empty-card"
+                      onClick={() => onSelect({ section: "create" })}
+                    >
+                      {t("noAgents")}
+                      <span>
+                        {t("taskCreate")} <ArrowUpRight size={14} />
+                      </span>
+                    </button>
+                  )}
+                </FlowRow>
+              </section>
+              <section
+                className="flow-layer"
+                data-layer="remy"
+                aria-label={t("flowDeliveryLayer")}
+              >
+                <LayerHeading
+                  number="03"
+                  title={t("flowDeliveryLayer")}
+                  caption={t("flowRemyHint")}
+                />
+                <div
+                  className="flow-remy-hub"
+                  data-working={live && remy?.status === "active"}
+                >
+                  {node(
+                    "remy-inbox",
+                    t("flowRemyInbox"),
+                    <Inbox size={21} />,
+                    <>
+                      {overview.remy_inbox.waiting_count}
+                      <small>{t("flowPending")}</small>
+                    </>,
+                    { section: "remy-inbox" },
+                    <>
+                      <FlowPort kind="remy-inbox" side="top" />
+                      <FlowPort kind="remy-inbox-out" side="right" />
+                    </>,
+                    <span
+                      className="flow-priority-counts"
+                      title={t("flowPriorityCounts")}
+                    >
+                      {(["P0", "P1", "P2"] as const).map((priority) => (
+                        <span key={priority} data-priority={priority}>
+                          {priority}
+                          <b>
+                            {overview.remy_inbox.priority_counts?.[priority] ??
+                              "—"}
+                          </b>
+                        </span>
+                      ))}
+                    </span>,
+                  )}
+                  <div className="flow-remy-agent">
+                    <FlowPort kind="remy-agent-in" side="left" />
+                    <div className="flow-remy-orbit">
+                      <Sparkles size={26} />
+                    </div>
+                    <strong>Remy</strong>
+                    <span>
+                      {t(
+                        live && remy?.status === "active"
+                          ? "flowThinking"
+                          : "flowRemyDecision",
+                      )}
+                    </span>
+                    <FlowPort kind="remy-agent-out" side="right" />
+                  </div>
+                  <button
+                    type="button"
+                    className="flow-reminder-node"
+                    onClick={() => onSelect({ section: "reminders" })}
+                  >
+                    <FlowPort kind="reminders-in" side="left" />
+                    <div>
+                      <Bell size={19} />
+                      <strong>{t("flowReminders")}</strong>
+                      <span>{overview.reminders.length}</span>
+                      <ArrowUpRight size={14} />
+                    </div>
+                    <p>
+                      {overview.reminders[0]
+                        ? plainText(overview.reminders[0].summary)
+                        : t("flowNoReminders")}
+                    </p>
+                    <small>{t("flowRemindersHint")}</small>
+                  </button>
+                </div>
+              </section>
+            </div>
+            <footer className="flow-overview-footer">
+              <span>
+                <i />
+                {t("flowConnectionLegend")}
+                <i data-pulse />
+                {t("flowPulseLegend")}
+              </span>
+              {clock && <time>{t("flowUpdated", { time: clock })}</time>}
+            </footer>
+          </>
+        )}
+      </div>
+    </div>
   );
 }

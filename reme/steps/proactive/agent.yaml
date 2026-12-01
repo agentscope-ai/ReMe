@@ -2,6 +2,8 @@ query: |-
   Follow the task requirements below to process this run's inputs.
 
   # This run
+  Workspace directory: `{workspace_dir}`
+  File paths in this run's inputs and ReMe tool results are relative to this directory. Resolve file reads and edits against it.
   [is_event] Trigger type: event
   [is_time] Trigger type: time
 
@@ -16,6 +18,8 @@ query_zh: |-
   按下面的任务要求，处理本轮输入。
 
   # 本轮任务
+  工作区目录：`{workspace_dir}`
+  本轮输入和 ReMe 工具返回的文件路径均相对于工作区，读取和编辑时以此目录为根。
   [is_event] 触发类型：event
   [is_time] 触发类型：time
 
@@ -31,7 +35,7 @@ record_instruction_zh: 完成任务后，使用 proactive-record 技能记录结
 event_input: |-
   ### Event {number}
   - ID: `{event_id}`
-  - Time: {event_ts}
+  - Event time: {event_ts}
   - Source: {source}
   - Description: {description}
   [has_files] Files:
@@ -40,7 +44,7 @@ event_input: |-
 event_input_zh: |-
   ### 事件 {number}
   - ID：`{event_id}`
-  - 时间：{event_ts}
+  - 事件时间：{event_ts}
   - 来源：{source}
   - 描述：{description}
   [has_files] 文件：

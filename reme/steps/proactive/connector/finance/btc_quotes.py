@@ -20,8 +20,8 @@ class BtcQuotesStep(QuoteCollectorStep):
     filename = "btc.jsonl"
     quote_model = CryptoQuote
     description = (
-        "BTC/USDT spot statistics from Binance. Read btc.jsonl; change_24h_percent is the rolling 24-hour change, "
-        "and prices are in USDT. Use window_end and collected_at for freshness."
+        "BTC/USDT spot statistics from Binance. Read btc.md for prices in USDT, the rolling 24-hour comparison, "
+        "statistics window and collection time. The window end is not a last-trade timestamp."
     )
 
     def fetch_quote(self, client: httpx.Client) -> CryptoQuote:
@@ -39,6 +39,22 @@ class BtcQuotesStep(QuoteCollectorStep):
             window_start=datetime.fromtimestamp(int(payload["openTime"]) / 1000, timezone.utc),
             window_end=datetime.fromtimestamp(int(payload["closeTime"]) / 1000, timezone.utc),
             collected_at=self.received_at(),
+        )
+
+    def render_markdown(self, quote: CryptoQuote) -> str:
+        """Describe the rolling window without inventing a last-trade timestamp."""
+        zone = quote.collected_at.tzinfo
+        return (
+            "# BTC/USDT 滚动 24 小时行情\n\n"
+            f"- 标的：{quote.symbol}\n"
+            "- 来源：Binance（binance）\n"
+            f"- 统计开始时间：{quote.window_start.astimezone(zone).isoformat()}\n"
+            f"- 统计截止时间：{quote.window_end.astimezone(zone).isoformat()}\n"
+            f"- 数据采集时间：{quote.collected_at.isoformat()}\n"
+            "- 最后成交时间：来源未提供\n"
+            f"- 最新价格：{quote.price} USDT/BTC\n"
+            f"- 比较基准：滚动 24 小时起始价 {quote.open_24h} USDT/BTC\n"
+            f"- 滚动 24 小时涨跌幅：{quote.change_24h_percent:+}%\n"
         )
 
     @staticmethod

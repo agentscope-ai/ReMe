@@ -1,11 +1,9 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
   CheckCheck,
   Ellipsis,
   Eraser,
-  Bell,
-  Inbox,
   RefreshCw,
 } from "lucide-react";
 import type { StudioState } from "../../client/src/protocol.ts";
@@ -22,7 +20,6 @@ import AgentDocument from "./agent-document.tsx";
 import AgentResources from "./agent-resources.tsx";
 import Reminders from "./reminders.tsx";
 import { useNavigationState } from "./navigation.tsx";
-import { WorkspaceLayout } from "./workspace-titlebar.tsx";
 
 /** Remy's conversation, document and mailbox navigation. */
 export default function AgentWorkspace({
@@ -35,7 +32,6 @@ export default function AgentWorkspace({
   onNavigate: () => void;
 }) {
   const { action } = useHost();
-  const mobile = useContext(WorkspaceLayout)?.mobile;
   const t = translator(state.settings.language);
   const active = state.activePage === "remy";
   const agent = state.agents?.find((item) => item.agent_name === "Remy");
@@ -95,41 +91,21 @@ export default function AgentWorkspace({
   return (
     <SplitPane
       name="remy"
+      home={section === "chat"}
+      mobileTitle={section === "chat" ? "Remy" : t(label)}
+      onBack={section !== "chat" ? () => navigate("chat") : undefined}
       language={state.settings.language}
       collapsed={collapsed}
       path={[
         {
           label: "Remy",
           revealSidebar: true,
-          onSelect: mobile ? () => navigate("chat") : undefined,
+          onSelect: () => navigate("chat"),
         },
         { label: t(label) },
       ]}
       actions={
         <div className="remy-page-actions">
-          {mobile && section === "chat" && (
-            <>
-              <button
-                type="button"
-                className="titlebar-button"
-                aria-label={t("inbox")}
-                onClick={() => navigate("inbox")}
-              >
-                <Inbox size={21} aria-hidden />
-              </button>
-              <button
-                type="button"
-                className="titlebar-button"
-                aria-label={t("reminders")}
-                onClick={() => navigate("reminders")}
-              >
-                <Bell size={21} aria-hidden />
-                {state.unread > 0 && (
-                  <i className="mobile-unread" aria-hidden />
-                )}
-              </button>
-            </>
-          )}
           {section === "chat" && (
             <button
               type="button"
@@ -205,7 +181,7 @@ export default function AgentWorkspace({
           </p>
         )}
         <div className="agent-content">
-          {section === "chat" && active && (
+          {section === "chat" && (
             <div className="agent-chat">
               <Chat
                 state={state}

@@ -17,7 +17,7 @@ from ....schema.proactive_trace import SourceRef
 from ....utils.async_utils import finish_cleanup
 from ....utils.files.file_sync import sync_directory, sync_file
 from ....utils.files.workspace_files import WorkspaceFiles
-from ..overview_events import notify_overview, source_ref as event_source_ref
+from ....utils.proactive_overview import notify_overview
 
 
 class InvalidInboxBatchError(ValueError):
@@ -200,7 +200,9 @@ class BaseInbox(BaseComponent):
         )
 
     def _source_for(self, item):
-        return self._received_sources.get(item["id"]) or event_source_ref(item, self.agent_name).model_dump(mode="json")
+        return self._received_sources.get(item["id"]) or SourceRef.from_event(item, self.agent_name).model_dump(
+            mode="json",
+        )
 
     def _notify(self, kind=None, *, identity=None, items=(), run_id=None):
         if self.agent_name is None or self.overview_kind is None:
@@ -368,7 +370,7 @@ class BaseInbox(BaseComponent):
                                     event_ids=trace.get("event_ids", []),
                                     source_id=refs[0]["source_id"] if len(refs) == 1 else None,
                                     occurred_at=received_at,
-                                    paths=[item["record_path"]],
+                                    paths=[item["record_path"]] if item.get("record_path") else [],
                                 )
                             else:
                                 self._notify()
@@ -504,7 +506,7 @@ class BaseInbox(BaseComponent):
                 row["source_ref"] = self._source_for(row["item"])
         return rows
 
-    async def overview(self, limit=3, *, source_agents=None):
+    async def overview(self, limit=3, *, source_agents=None, include_waiting=False):
         """Read recent admissions, provenance and disjoint counts under one queue lock."""
         async with self.changed:
             self._check_open()
@@ -541,6 +543,11 @@ class BaseInbox(BaseComponent):
                     "processing_count": sum(row["state"] == "processing" for row in rows),
                     "processed_count": sum(row["state"] == "processed" for row in rows),
                     "receipt": self._history[-1][1] if self._history else None,
+                    **(
+                        {"waiting_items": [row["item"] for row in rows if row["state"] == "pending"]}
+                        if include_waiting
+                        else {}
+                    ),
                 },
             )
 

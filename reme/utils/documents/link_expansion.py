@@ -1,4 +1,4 @@
-"""Expand a file's wikilink neighbors and render them as indented text.
+"""Expand a file's document-link neighbors and render them as indented text.
 
 Used by :class:`~reme.steps.index.search.SearchStep` for per-hit
 context expansion. Pure helper — no step state, only ``file_store`` is
@@ -17,14 +17,15 @@ Two-layer split so callers can pick what they need:
 import asyncio
 
 from ...schema import FileLink, FileNode
+from ..files.paths import canonical_index_path
 
 
-def _group_by_neighbor(links: list[FileLink], key_attr: str) -> dict[str, list[str]]:
+def _group_by_neighbor(links: list[FileLink], key_attr: str, path_prefix: str | None = None) -> dict[str, list[str]]:
     """Group anchors by neighbor path while preserving insertion order."""
     out: dict[str, list[str]] = {}
     for lnk in links:
         neighbor = getattr(lnk, key_attr)
-        if not neighbor:
+        if not neighbor or (path_prefix is not None and not canonical_index_path(neighbor).startswith(path_prefix)):
             continue
         anchors = out.setdefault(neighbor, [])
         if lnk.target_anchor:
@@ -59,6 +60,8 @@ async def expand_links(
     file_store,
     paths: list[str],
     max_per_direction: int = 10,
+    *,
+    path_prefix: str | None = None,
 ) -> dict[str, dict]:
     """Fetch out/in links for each path and attach neighbor meta.
 
@@ -66,7 +69,8 @@ async def expand_links(
     each list item is ``{"path": str, "meta": {...}, "anchors": [str, ...]}``.
     Empty input returns ``{}``. ``max_per_direction`` caps the neighbor
     list per direction *before* meta lookup so we don't fetch nodes
-    that won't be displayed.
+    that won't be displayed. An optional directory prefix filters neighbors
+    before the per-direction cap and metadata lookup.
     """
     if not paths:
         return {}
@@ -77,9 +81,12 @@ async def expand_links(
     )
 
     out_grouped = [
-        dict(list(_group_by_neighbor(outs, "target_path").items())[:max_per_direction]) for outs in out_lists
+        dict(list(_group_by_neighbor(outs, "target_path", path_prefix).items())[:max_per_direction])
+        for outs in out_lists
     ]
-    in_grouped = [dict(list(_group_by_neighbor(ins, "source_path").items())[:max_per_direction]) for ins in in_lists]
+    in_grouped = [
+        dict(list(_group_by_neighbor(ins, "source_path", path_prefix).items())[:max_per_direction]) for ins in in_lists
+    ]
 
     neighbor_paths = sorted({n for g in out_grouped for n in g} | {n for g in in_grouped for n in g})
     nodes = await file_store.get_nodes(neighbor_paths) if neighbor_paths else []

@@ -118,10 +118,6 @@ class ChatAgentRuntime(BaseAgentRuntime):
         """Queued user inputs take precedence over an automatic notification."""
         return bool(self.foreground_tasks - {self.foreground_task})
 
-    def record_version(self, path):
-        """Hash the exact source content used by a notification decision."""
-        return sha256(self.files.read(self.files.path(path)).encode()).hexdigest()
-
     async def reminder_item(self, reference):
         """Resolve a reference into the current canonical reminder view."""
         return (await asyncio.to_thread(self._reminder_material, reference))[0]
@@ -158,7 +154,7 @@ class ChatAgentRuntime(BaseAgentRuntime):
                     raise RuntimeError("Notification priority changed; reassess this batch")
                 items.append(item)
                 ids.append(reference.id)
-                versions[reference.record_path] = version
+                versions[reference.version_key] = version
             snapshot = await self.agent_wrapper.read_session(session_id)
             if self.chat_revision != revision or self.foreground_waiting:
                 raise RuntimeError("Chat conversation changed; reassess notifications")
@@ -197,8 +193,10 @@ class ChatAgentRuntime(BaseAgentRuntime):
             raise RuntimeError("Chat conversation changed; reassess notifications")
         if not set(turn.ids) <= await self.inbox.pending_ids():
             raise RuntimeError("Notification batch is no longer pending")
-        for path, version in turn.versions.items():
-            if await asyncio.to_thread(self.record_version, path) != version:
+        for identifier in turn.ids:
+            reference = await self.inbox.reference(identifier)
+            _, version = await asyncio.to_thread(self._reminder_material, reference)
+            if version != turn.versions.get(reference.version_key):
                 raise RuntimeError("Notification source changed; reassess notifications")
         if turn.eligible is not None and not await turn.eligible(turn.items):
             raise RuntimeError("Notifications are no longer eligible")
@@ -222,7 +220,8 @@ class ChatAgentRuntime(BaseAgentRuntime):
             async with nullcontext() if turn.active_delivery else self.execution_lock:
                 async with AsyncExitStack() as stack:
                     for path in sorted(turn.versions):
-                        await stack.enter_async_context(await get_path_lock(self.files.path(path)))
+                        if path not in turn.ids:
+                            await stack.enter_async_context(await get_path_lock(self.files.path(path)))
                     await self._validate_turn(turn)
                     if action == "skip":
                         await stack.enter_async_context(
@@ -273,20 +272,17 @@ class ChatAgentRuntime(BaseAgentRuntime):
         for delivery in await self.outbox.pending():
             try:
                 receipts = [await self.inbox.processed(identifier) for identifier in delivery.notification_ids]
-                if all(receipts):
-                    if delivery.status == "prepared":
-                        if await self.outbox.find_message(delivery) is None:
-                            await self.outbox.abort(delivery.id, "Inputs were processed by another decision")
-                            continue
-                        delivery = await self.outbox.deliver(delivery.id)
-                    if delivery.status == "sent":
-                        await self.outbox.acknowledge(delivery.id, self.now())
+                if all(receipts) and delivery.status == "sent":
+                    await self.outbox.acknowledge(delivery.id, self.now())
                     continue
                 message = await self.outbox.find_message(delivery)
                 if message is None:
-                    if delivery.status == "sent":
-                        raise RuntimeError("Sent Chat reply is unavailable in native history; recovery is pending")
-                    await self.outbox.abort(delivery.id, "Interrupted before native delivery; reassess notifications")
+                    if delivery.status != "prepared":
+                        raise RuntimeError("Chat reply has no confirmed native outcome; recovery is pending")
+                    await self.outbox.abort(
+                        delivery.id,
+                        "Interrupted before native delivery; reassess notifications",
+                    )
                     continue
                 if message.content != delivery.content:
                     raise ValueError("Native Chat reply conflicts with its saved intention")
@@ -300,7 +296,10 @@ class ChatAgentRuntime(BaseAgentRuntime):
                     try:
                         await self.inbox.ack(
                             batch["token"],
-                            metadata={"decision": "send", "chat_delivery_id": delivery.id},
+                            metadata={
+                                "decision": "send",
+                                "chat_delivery_id": delivery.id,
+                            },
                         )
                     finally:
                         await self.inbox.nack(batch["token"])

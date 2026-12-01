@@ -12,6 +12,7 @@ from .proactive_runtime import (
     NotificationConfig,
     AgentReminder,
     SubmitChatReplyRequest,
+    SubmitSummaryRequest,
 )
 from .agent_activity import AgentActivity
 from .agent_message import AgentMessage, ArtifactItem, SummaryItem, TextItem, ToolAction, ToolItem
@@ -150,6 +151,7 @@ __all__ = [
     "AgentType",
     "NotificationConfig",
     "SubmitChatReplyRequest",
+    "SubmitSummaryRequest",
     "FileChunk",
     "FileFrontMatter",
     "FileLink",

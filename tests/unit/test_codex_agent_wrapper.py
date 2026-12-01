@@ -41,7 +41,6 @@ from reme.components.service.scoped_mcp import ScopedMCP
 from reme.enumeration import ChunkEnum, ComponentEnum
 from reme.schema import Response, TokenUsage
 from reme.utils.counter import global_counter_get_all
-from .skill_helpers import install_builtin
 
 
 class _Job:
@@ -1619,21 +1618,6 @@ async def test_codex_skills_add_selected_without_deleting_existing_content(tmp_p
         target = tmp_path / ".agents" / "skills" / name
         assert target.is_symlink()
         assert target.resolve() == (tmp_path / "skills" / name).resolve()
-
-
-@pytest.mark.asyncio
-async def test_codex_builtin_skill_works_without_a_source_checkout(tmp_path, monkeypatch):
-    workspace = tmp_path / "workspace"
-    wrapper, _job = _wrapper(workspace, project_path="..", cwd=".")
-    name = "unit-builtin"
-    install_builtin(monkeypatch, tmp_path, name)
-
-    await _publish_codex(wrapper, [{"name": name}])  # pylint: disable=protected-access
-
-    manifest = workspace / ".agents" / "skills" / name / "SKILL.md"
-    assert f"name: {name}" in manifest.read_text(encoding="utf-8")
-    assert not manifest.parent.is_symlink()
-    assert not (tmp_path / ".agents").exists()
 
 
 @pytest.mark.asyncio

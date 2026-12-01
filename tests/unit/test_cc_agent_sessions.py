@@ -13,10 +13,12 @@ from claude_agent_sdk import AssistantMessage, ResultMessage, StreamEvent, TextB
 from claude_agent_sdk import project_key_for_directory
 
 from reme.components.agent_wrapper.cc_agent_wrapper import CcAgentWrapper
+from reme.components.agent_wrapper.session_append import SessionAppendRejected
 from reme.components.agent_wrapper.cc_session_store import CcFileSessionStore
 from reme.components.agent_wrapper.cc_sessions import native_id
 from reme.components.proactive import ChatAgentRuntime
 from reme.core.context import ApplicationContext
+from .proactive_helpers import emit_notification, running_system
 
 # pylint: disable=protected-access,redefined-outer-name
 
@@ -505,8 +507,38 @@ async def test_approval_wait_is_persisted_and_not_appendable(wrapper):
     data.waiting = True
     await wrapper._sessions.save(session_id, data)
     assert (await wrapper.get_session_status(session_id)).active_flags == ["waitingOnApprovalOrInput"]
-    with pytest.raises(RuntimeError, match="idle"):
-        await wrapper.append_session(session_id, "blocked", message_id="waiting")
+    async with running_system(wrapper.workspace_path) as (manager, context, _):
+        reference = await emit_notification(manager, context, priority="P0")
+        chat = context.components["agent_runtime"]["Remy"]
+        chat.agent_wrapper = chat.outbox.wrapper = wrapper
+        await chat.sessions.record(session_id)
+        async with chat.notification_turn(
+            session_id,
+            "P0",
+            [reference.id],
+            format_item=lambda item: item["message"],
+        ) as turn:
+            with pytest.raises(SessionAppendRejected, match="idle"):
+                await chat.submit_reply(turn.id, "send", "blocked")
+        assert (await chat.outbox.entries())[0].status == "aborted"
+        assert not await chat.recover_deliveries()
+        assert await chat.inbox.pending_ids() == {reference.id}
+
+
+@pytest.mark.asyncio
+async def test_approval_wait_does_not_reclassify_an_earlier_uncertain_append(wrapper):
+    """A later admission failure cannot prove that an older native write was rejected."""
+    session_id = await wrapper.create_session()
+    wrapper._inject.side_effect = OSError("lost native receipt")
+    with pytest.raises(OSError):
+        await wrapper.append_session(session_id, "uncertain", message_id="waiting")
+    data = await wrapper._sessions.load(session_id, wrapper._session_defaults())
+    data.waiting = True
+    await wrapper._sessions.save(session_id, data)
+    with pytest.raises(RuntimeError, match="idle") as error:
+        await wrapper.append_session(session_id, "uncertain", message_id="waiting")
+    assert not isinstance(error.value, SessionAppendRejected)
+    assert len(data.appends) == 1 and not data.appends[0].accepted
 
 
 @pytest.mark.asyncio

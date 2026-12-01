@@ -142,31 +142,38 @@ runtime_names 完整替换目标；[] 表示继续采集、不投递新事件。
 CloudEvents 1.0 JSON 对象。原文和首次接收时间保存在 `{resource_dir}/cloudevents`，订阅定义和投递检查点
 保存在 `{metadata_dir}/proactive/sources`。事件身份由 CloudEvents source + id 决定，同身份内容变化会报错。
 配置成功不等于已连接、投递成功或已处理；统一来源视图区分 enabled、available、connected、待投递数和错误。
+单个订阅定义损坏时，按来源报告错误，不阻止其他订阅及服务启动；修复原文件后重启加载。
 手工修改订阅定义后需重启加载，更新接口会拒绝覆盖尚未加载的改动。
 
 SSE 订阅重启后携带已提交的 Last-Event-ID 恢复，历史补发依赖上游。错误或拒绝保留待投递事件并阻止游标推进。
 HTTP 204 停止重连，直到显式恢复或重启。SSE 单行及事件缓冲上限为 1 MiB；不配置自定义鉴权头或平台特有握手。
 自建采集脚本继续通过 action=send 投递工作区相对路径的 Event，source=time 保留给框架。
-时间来源直接从 Runtime 计划生成；图标和 emoji 属于前端配置。
+时间来源直接从 Runtime 计划生成；Studio 按来源类型显示默认图标。
 
 ### 提醒提交与恢复
 
 后台任务使用 EventInbox，输出经 NotificationOutbox 交给 Remy 的 NotificationInbox；Remy 用 ChatOutbox 向原生用户会话追加回复。
-任务成功完成且记录校验通过后才确认输入。文件头只包含提醒决策 reminder_priority（P0/P1/P2/skip）及 reminder_message；
-模型失败或超时保留输入和草稿。格式错误可在同一会话修复一次；输入回执落盘后，通知交接可在重启后恢复，无需重新推理。
+任务成功完成且输出校验通过后才确认输入。使用 proactive-record 时，文件头包含提醒决策 reminder_priority（P0/P1/P2/skip）及 reminder_message；
+记录技能要求 Agent 在结束前回读并修正输出。模型失败、超时或输出校验失败时，清理本轮未被外部修改的草稿，保留输入，下一轮重新执行。
+输入回执落盘后，通知交接可在重启后恢复，无需重新推理。
 
-通知队列持久化源记录引用，正文及等级始终来自 daily Markdown。接收方 InboxReceipt 保存 send/skip 处理事实，
+通知可以引用 daily 记录，也可以直接携带摘要。记录型通知从 daily Markdown 读取正文及等级；记忆整理任务使用私有
+submit_summary 工具将内联 P2 摘要直接写入发件箱，不创建 daily 文件。同一轮重复提交相同正文保持幂等，提交不同正文会报错。
+已入箱摘要在后续模型失败时保留，重启后继续恢复投递。AgentReminder.id 是源记录路径或内联通知 ID，读取详情时原样传入。
+接收方 InboxReceipt 保存 send/skip 处理事实，
 发送方 Outbox 只保存交付事实；ChatOutbox 关联原生消息。`read_at` 表示 Remy 已处理，不表示用户已读。
 提醒分支只读源记录，通过 `submit_chat_reply(action="send", content=...)` 或 `action="skip"` 提交；skip 不传 content。
-提交前重新检查源文件、前台轮次、原生会话版本及发送方设置，过期决定不能发送或确认。原生写入响应丢失时先查固定消息 ID，再恢复确认。
+提交前重新检查源文件、前台轮次、原生会话版本及发送方设置，过期决定不能发送或确认。
+ChatOutbox 在调用原生写入前持久化 `dispatching`；结果不确定时，继续占用原批次，重启后也一样，直到历史确认原来的固定消息 ID。
+只有尚未开始投递的意图或原生会话保护、协议明确拒绝的请求可以撤销并重新决策；一次空历史不能证明已开始投递的回复被拒绝。
 
 `agent_manager_loop` 调度后台任务，`chat_notifications_loop` 调度提醒，二者均为 BackgroundJob。
-`run_chat_agent`、`run_proactive_agent`、`process_chat_notifications` 和 submit_chat_reply 均不对服务公开。
+`run_chat_agent`、`run_proactive_agent`、`process_chat_notifications`、submit_chat_reply 和 submit_summary 均不对服务公开。
 前台 ask_agent 负责外层流的 DONE；后台任务问答使用最新任务会话的临时只读 fork，不消费队列，也不修改任务主会话。
 
 Runtime 组件从 `components/proactive/runtime/skills/` 加载内置技能模板，通过 PromptHandler 选择语言；也可按名称引用项目技能。
 Chat 与 Proactive Runtime 分别配置自己的 skills 和工具。生成的 SKILL.md 限于本次调用使用，结束后清理。
-Wrapper 的 skills 使用 SkillSpec 列表：已有技能用 name，生成技能使用 name、description、content；原生会话协议保持不变。
+Wrapper 的 skills 使用 SkillSpec 列表：项目技能用 name，生成技能使用 name、description、content；不再复制随包 Markdown 技能，原生会话协议保持不变。
 生成技能的名称由操作系统文件锁保护；进程异常退出后，下次调用会恢复遗留链接。
 执行 Job 由工作流固定。Runtime 定义不再包含 `run_job`，提醒循环不再接受 `process_job`；迁移旧配置时删除这些字段。
 公共提示词加载器位于 `reme/utils/prompt.py`，Runtime 初始化不再反查执行 Step。
@@ -272,7 +279,7 @@ HTTP 模式下，`reme start` 管理 Python 服务进程。重启期间，Studio
 
 首次从启动配置、系统环境变量及找到的最近一份 `.env` 导入用户设置。`.env` 从启动目录向上查找，最多检查五级父目录，导入时系统环境变量优先。之后统一读取实例目录的 `settings.json`。修改模型和语音参数通过设置页保存。Key 字段使用 Fernet 加密，主密钥保存在后端主机的系统凭据库。服务器或容器可以设置独立的 `REME_ENCRYPTION_KEY`，使用 `Fernet.generate_key()` 生成并在后续启动中保持一致。
 
-守护进程在 `~/.config/reme/instances/` 下保存各实例的配置、凭据和重启状态。默认实例由启动目录、配置、监听地址和端口确定。通过 `REME_DAEMON_DIR` 可指定工作区之外的私有目录。Docker Compose 分别挂载 `/state` 和 `/data`。本机回环监听可直接管理。启用远程管理时，设置随机的 `REME_ADMIN_TOKEN` 并通过 HTTPS 连接，在 Studio 提示时输入令牌。单独部署 Web 静态页面时，通过同源反向代理访问 `/admin/`。管理接口独立于 Job 和 MCP。
+守护进程在 `~/.config/reme/instances/` 下保存各实例的配置、凭据和重启状态。默认实例由启动目录、配置、监听地址和端口确定。通过 `REME_DAEMON_DIR` 可指定工作区之外的私有目录。Docker Compose 分别挂载 `/state` 和 `/data`。本机回环监听可直接管理。启用远程管理时，在后端启动前设置随机的 `REME_ADMIN_TOKEN`，在 Studio 提示时输入令牌。内网可使用 HTTP 读取和修改配置；HTTP 会明文传输令牌和配置，跨不可信网络时使用 HTTPS。单独部署 Web 静态页面时，通过同源反向代理访问 `/admin/`。管理接口独立于 Job 和 MCP。
 
 Studio 和所有管理客户端统一使用 `X-ReMe-Admin-Token: <token>`；不再接受 `Authorization: Bearer ...`，客户端须与后端一起升级。
 

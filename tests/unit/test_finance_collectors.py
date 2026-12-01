@@ -14,7 +14,7 @@ import pytest
 
 from reme.core.context import RuntimeContext
 from reme.utils.files.workspace_files import WorkspaceFiles
-from reme.schema import CryptoQuote, FinanceNewsItem, MarketQuote
+from reme.schema import CryptoQuote, FinanceNewsItem, MarketQuote, ResourceMetadata
 from reme.steps.proactive.connector import BtcQuotesStep, FinanceNewsStep, TencentQuotesStep
 from reme.steps.proactive.connector import base as connector_base
 from reme.steps.proactive.connector.finance import quotes as _finance
@@ -110,11 +110,20 @@ async def test_new_instruments_publish_the_right_quote_and_timestamp(
         await TencentQuotesStep(connector_job="quotes_time", instrument=instrument, app_context=context)()
         (event,) = (await inbox.claim())["items"]
         assert event["source"] == f"{instrument}_quotes"
-        quote = MarketQuote.model_validate_json((tmp_path / event["paths"][1]).read_text())
+        markdown = tmp_path / event["paths"][1]
+        assert markdown.name == f"{instrument}.md"
+        quote = MarketQuote.model_validate_json(markdown.with_suffix(".jsonl").read_text())
         assert quote.symbol == symbol
         assert (quote.price, quote.previous_close, quote.change_percent) == (97, 100, -3)
         assert quote.quoted_at == quoted_at
         assert quote.collected_at == clock.now.return_value
+        text = markdown.read_text()
+        unit = "USD/桶" if instrument == "oil" else "点"
+        assert f"最新价格：97.0 {unit}" in text
+        assert f"比较基准：昨收 100.0 {unit}" in text
+        assert "较昨收涨跌幅：-3.0%" in text
+        assert f"行情报价时间：{quoted_at.isoformat()}" in text
+        assert f"数据采集时间：{clock.now.return_value.isoformat()}" in text
 
     assert dict(requests[0].url.params) == {"q": ticker}
 
@@ -254,11 +263,23 @@ async def test_gold_saves_only_changed_xau_quotes(tmp_path, clock, mock_http):
         assert (await TencentQuotesStep(connector_job="quotes_time", instrument="gold", app_context=context)()).success
         event = (await inbox.claim())["items"][0]
         assert event["source"] == "gold_quotes"
-        quote = MarketQuote.model_validate_json((tmp_path / event["paths"][1]).read_text())
+        markdown = tmp_path / event["paths"][1]
+        assert markdown.name == "gold.md"
+        quote = MarketQuote.model_validate_json(markdown.with_suffix(".jsonl").read_text())
         assert (quote.symbol, quote.currency, quote.source) == ("XAUUSD", "USD", "tencent")
         assert (quote.price, quote.previous_close, quote.change_percent) == (2420, 2200, 10)
         assert quote.quoted_at == original_time
         assert quote.collected_at == clock.now.return_value
+        text = markdown.read_text()
+        assert "最新价格：2420.0 USD/金衡盎司" in text
+        assert "比较基准：昨收 2200.0 USD/金衡盎司" in text
+        assert "较昨收涨跌幅：+10.0%" in text
+        assert f"行情报价时间：{original_time.isoformat()}" in text
+        assert f"数据采集时间：{clock.now.return_value.isoformat()}" in text
+        assert "reminder" not in text and "提醒" not in text
+        manifest = ResourceMetadata.model_validate_json((tmp_path / event["paths"][0]).read_text())
+        assert {item.path for item in manifest.files} == {"gold.jsonl", "gold.md"}
+        assert len(event["paths"]) == 2 and "gold.md" in event["description"]
 
         clock.now.return_value += timedelta(minutes=5)
         quoted_at += timedelta(minutes=5)
@@ -305,6 +326,31 @@ async def test_invalid_gold_quotes_publish_nothing(tmp_path, clock, mock_http, k
     assert not list(tmp_path.glob("resource/**/metadata.json"))
 
 
+@pytest.mark.parametrize("kind", ["oversized_markdown", "failed_markdown_write"])
+@pytest.mark.asyncio
+async def test_quote_markdown_failure_publishes_no_partial_package(tmp_path, clock, mock_http, monkeypatch, kind):
+    mock_http(lambda _: gold_response(clock))
+    options = {"max_file_bytes": 250} if kind == "oversized_markdown" else {}
+    if kind == "failed_markdown_write":
+        original = WorkspaceFiles.write
+
+        def fail_markdown(files, path, content, **kwargs):
+            if path.name == "gold.md":
+                raise OSError("Markdown write failed")
+            return original(files, path, content, **kwargs)
+
+        monkeypatch.setattr(WorkspaceFiles, "write", fail_markdown)
+    async with collector_runtime(tmp_path) as (context, inbox, append):
+        error = ValueError if kind == "oversized_markdown" else OSError
+        message = "Quote Markdown exceeds max_file_bytes" if kind == "oversized_markdown" else "Markdown write failed"
+        with pytest.raises(error, match=message):
+            await TencentQuotesStep(connector_job="quotes_time", instrument="gold", app_context=context, **options)()
+        append.assert_not_awaited()
+        assert (await inbox.snapshot())["pending_count"] == 0
+    assert not list(tmp_path.glob("resource/**/metadata.json"))
+    assert not list(tmp_path.glob("resource/**/gold.*"))
+
+
 @pytest.mark.asyncio
 async def test_btc_collects_on_weekends_and_deduplicates_the_observed_minute(tmp_path, clock, mock_http):
     clock.now.return_value = datetime(2026, 11, 15, 10, 0, tzinfo=_SHANGHAI)
@@ -313,12 +359,26 @@ async def test_btc_collects_on_weekends_and_deduplicates_the_observed_minute(tmp
         await BtcQuotesStep(connector_job="btc_quotes_cron", app_context=context)()
         event = (await inbox.claim())["items"][0]
         assert event["source"] == "btc_quotes"
-        quote = CryptoQuote.model_validate_json((tmp_path / event["paths"][1]).read_text())
+        markdown = tmp_path / event["paths"][1]
+        assert markdown.name == "btc.md"
+        quote = CryptoQuote.model_validate_json(markdown.with_suffix(".jsonl").read_text())
         assert quote.symbol == "BTCUSDT" and quote.currency == "USDT"
         assert quote.price == 66000 and quote.change_24h_percent == 10
         assert quote.window_end - quote.window_start == timedelta(hours=24)
         assert quote.collected_at == clock.now.return_value
         assert "previous_close" not in quote.model_dump()
+        text = markdown.read_text()
+        assert "最新价格：66000.0 USDT/BTC" in text
+        assert "比较基准：滚动 24 小时起始价 60000.0 USDT/BTC" in text
+        assert "滚动 24 小时涨跌幅：+10.0%" in text
+        assert f"统计开始时间：{quote.window_start.astimezone(_SHANGHAI).isoformat()}" in text
+        assert f"统计截止时间：{quote.window_end.astimezone(_SHANGHAI).isoformat()}" in text
+        assert f"数据采集时间：{clock.now.return_value.isoformat()}" in text
+        assert "最后成交时间：来源未提供" in text
+        assert "报价时间" not in text and "昨收" not in text
+        manifest = ResourceMetadata.model_validate_json((tmp_path / event["paths"][0]).read_text())
+        assert {item.path for item in manifest.files} == {"btc.jsonl", "btc.md"}
+        assert len(event["paths"]) == 2 and "btc.md" in event["description"]
         assert (await BtcQuotesStep(connector_job="btc_quotes_cron", app_context=context)()).answer == {
             "skipped": "no_new_data",
         }

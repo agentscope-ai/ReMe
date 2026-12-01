@@ -149,8 +149,9 @@ async def test_restart_records_failed_cleanup_and_keeps_the_owned_worker(tmp_pat
     assert json.loads(supervisor.state_file.read_text())["operations"]["restart"] == operation
 
 
+@pytest.mark.parametrize("scheme", ["http", "https"])
 @pytest.mark.asyncio
-async def test_remote_administration_requires_explicit_token_and_tls(tmp_path):
+async def test_remote_administration_requires_explicit_token(tmp_path, scheme):
     """Verify the public authorization boundary and the authenticated Compose route."""
     supervisor = Supervisor(tmp_path, {}, {})
     fixture_token = "fixture-admin"
@@ -158,7 +159,7 @@ async def test_remote_administration_requires_explicit_token_and_tls(tmp_path):
     app = build_gateway(supervisor, None, local_listener=False)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app, client=("192.0.2.1", 1)),
-        base_url="https://reme.example",
+        base_url=f"{scheme}://reme.example",
     ) as client:
         assert (await client.get("/admin/config", headers=headers)).status_code == 403
     app = build_gateway(
@@ -171,7 +172,7 @@ async def test_remote_administration_requires_explicit_token_and_tls(tmp_path):
     )
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app, client=("192.0.2.1", 1)),
-        base_url="https://reme.example",
+        base_url=f"{scheme}://reme.example",
     ) as client:
         for method, endpoint in (
             ("GET", "config"),
@@ -182,7 +183,16 @@ async def test_remote_administration_requires_explicit_token_and_tls(tmp_path):
         ):
             assert (await client.request(method, f"/admin/{endpoint}")).status_code == 401
         assert (await client.get("/admin/config", headers=headers)).is_success
-        assert (await client.get("http://reme.example/admin/config", headers=headers)).status_code == 403
+        assert (
+            await client.get("/admin/config", headers={**headers, "Origin": "https://unrelated.example"})
+        ).status_code == 403
+        assert (
+            await client.get("/admin/config", headers={**headers, "Sec-Fetch-Site": "cross-site"})
+        ).status_code == 403
+        assert (
+            await client.get("/admin/config", headers={**headers, "Origin": "https://appassets.androidplatform.net"})
+        ).is_success
+        assert (await client.get("http://reme.example/admin/config", headers=headers)).is_success
         assert (await client.get("http://127.0.0.1/admin/config")).status_code == 401
         assert (await client.get("http://127.0.0.1/admin/config", headers=headers)).is_success
 
@@ -191,8 +201,9 @@ async def test_remote_administration_requires_explicit_token_and_tls(tmp_path):
     ("token", "status"),
     [("fixture-admin", 200), ("wrong-admin", 401), ("Bearer fixture-admin", 401), ("", 401), (None, 401)],
 )
+@pytest.mark.parametrize("scheme", ["http", "https"])
 @pytest.mark.asyncio
-async def test_only_admin_header_authenticates_management_requests(tmp_path, token, status):
+async def test_only_admin_header_authenticates_management_requests(tmp_path, token, status, scheme):
     """Platform Authorization headers never substitute for the dedicated management credential."""
     app = build_gateway(
         Supervisor(tmp_path, {}, {}),
@@ -201,7 +212,7 @@ async def test_only_admin_header_authenticates_management_requests(tmp_path, tok
         admin_token="fixture-admin",
         remote_management=True,
     )
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://reme.example") as client:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=f"{scheme}://reme.example") as client:
         for authorization in ("Bearer platform-token", "Bearer fixture-admin"):
             headers = {"Authorization": authorization}
             if token is not None:
@@ -216,13 +227,13 @@ async def test_only_admin_header_authenticates_management_requests(tmp_path, tok
     [
         ("192.0.2.10", "https", "https://reme.example", 200),
         ("192.0.2.11", "https", "https://reme.example", 403),
-        ("192.0.2.10", "http", "http://reme.example", 403),
+        ("192.0.2.10", "http", "http://reme.example", 200),
         ("192.0.2.10", "https", "https://unrelated.example", 403),
     ],
 )
 @pytest.mark.asyncio
-async def test_management_behind_proxy_checks_peer_https_and_origin(tmp_path, peer, scheme, origin, status):
-    """An HTTP listener accepts external HTTPS only through the configured trusted proxy."""
+async def test_management_behind_proxy_checks_trusted_forwarding_and_origin(tmp_path, peer, scheme, origin, status):
+    """Only trusted forwarding affects which browser origin matches the listener."""
     app = build_gateway(
         Supervisor(tmp_path, {}, {}),
         None,

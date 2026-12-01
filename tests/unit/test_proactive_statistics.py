@@ -7,6 +7,7 @@ from datetime import timedelta
 import pytest
 
 from reme.schema import StreamChunk
+from reme.steps.proactive.agent import ProactiveAgentStep
 from reme.utils.counter import global_counter_get
 from .proactive_helpers import running_system, queue_event
 from .test_proactive_agent import prepare_round, install_round, SKIP
@@ -14,8 +15,19 @@ from .test_proactive_agent import prepare_round, install_round, SKIP
 
 @pytest.mark.parametrize("status", ["completed", "failed"])
 @pytest.mark.parametrize("native", [False, True])
+@pytest.mark.parametrize(
+    "web_name,local_name",
+    [("webSearch", "commandExecution"), ("WebSearch", "Grep"), ("mcp__test__WebSearch", "mcp__test__Grep")],
+)
 @pytest.mark.asyncio
-async def test_round_statistics_and_counters_reflect_model_and_commit_outcomes(tmp_path, monkeypatch, status, native):
+async def test_round_statistics_and_counters_reflect_model_and_commit_outcomes(
+    tmp_path,
+    monkeypatch,
+    status,
+    native,
+    web_name,
+    local_name,
+):
     async with running_system(tmp_path, runtimes=[{"agent_type": "event", "agent_name": "monitor"}]) as (
         manager,
         context,
@@ -32,7 +44,7 @@ async def test_round_statistics_and_counters_reflect_model_and_commit_outcomes(t
                     chunk_type="tool_call",
                     turn_id="turn-1",
                     tool_call_id="lookup",
-                    tool_call_name="webSearch",
+                    tool_call_name=web_name,
                     event=event,
                 )
             for tokens in (10, 15):
@@ -45,8 +57,8 @@ async def test_round_statistics_and_counters_reflect_model_and_commit_outcomes(t
             async def tool_calls(_session_id, turn_id):
                 assert turn_id == "turn-1"
                 return [
-                    {"id": "lookup", "name": "webSearch"},
-                    {"id": "local", "name": "commandExecution", "arguments": {"cmd": "rg facts daily"}},
+                    {"id": "lookup", "name": web_name},
+                    {"id": "local", "name": local_name, "arguments": {"cmd": "rg facts daily"}},
                 ]
 
             monkeypatch.setattr(wrapper, "get_tool_calls", tool_calls)
@@ -69,6 +81,40 @@ async def test_round_statistics_and_counters_reflect_model_and_commit_outcomes(t
         assert global_counter_get(context.metadata, ["agent_runs", "event", "runs"]) == 1
         assert global_counter_get(context.metadata, ["agent_runs", "event", status]) == 1
         assert global_counter_get(context.metadata, ["agent_runs", "event", "total_tokens"]) == 22
+
+
+@pytest.mark.parametrize(
+    "call,expected",
+    [
+        ({"name": "rg"}, "local_search_calls"),
+        ({"name": "grep"}, "local_search_calls"),
+        ({"name": "Grep"}, "local_search_calls"),
+        ({"name": "mcp__test__Grep"}, "local_search_calls"),
+        ({"name": "file_search"}, "local_search_calls"),
+        ({"name": "webSearch"}, "web_lookup_calls"),
+        ({"name": "WebSearch"}, "web_lookup_calls"),
+        ({"name": "mcp__test__WebSearch"}, "web_lookup_calls"),
+        ({"name": "web_search"}, "web_lookup_calls"),
+        ({"name": "mcp__reme__web_extract"}, "web_lookup_calls"),
+        ({"actions": [{"type": "search"}]}, "local_search_calls"),
+        ({"name": "Read", "arguments": {"file_path": "daily/result.md"}}, None),
+        ({"name": "Glob", "arguments": {"pattern": "daily/*.md"}}, None),
+        ({"name": "mcp__test__Read"}, None),
+        ({"name": "Bash", "arguments": {"command": "rg facts daily"}}, "local_search_calls"),
+        ({"name": "exec_command", "arguments": '{"cmd":"grep facts daily/*.md"}'}, "local_search_calls"),
+        (
+            {"name": "commandExecution", "arguments": {"cmd": "ls daily; /usr/bin/grep facts daily/*.md"}},
+            "local_search_calls",
+        ),
+        ({"name": "Bash", "arguments": {"command": "rg --files daily"}}, None),
+        ({"name": "Bash", "arguments": {"command": "echo 'rg facts daily'"}}, None),
+        ({"name": "Bash", "arguments": {"command": "rg --files daily | grep facts"}}, "local_search_calls"),
+        ({"name": "Bash", "arguments": {"command": "rg 'unterminated"}}, None),
+        ({"name": "Bash", "arguments": "not json"}, None),
+    ],
+)
+def test_search_classification_preserves_content_search_semantics(call, expected):
+    assert ProactiveAgentStep._lookup_type(call) == expected
 
 
 @pytest.mark.asyncio

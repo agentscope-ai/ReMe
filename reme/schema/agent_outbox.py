@@ -11,7 +11,7 @@ from .proactive_runtime import AgentName, ChatMessageId
 
 
 class NotificationDelivery(BaseModel):
-    """A committed record awaiting durable admission to a receiver Inbox."""
+    """A reminder awaiting durable admission to a receiver Inbox."""
 
     model_config = ConfigDict(extra="forbid")
     schema_version: Literal[1] = 1
@@ -53,7 +53,7 @@ class ChatDelivery(BaseModel):
     session_turn_id: str | None = None
     content: str = Field(min_length=1, max_length=100000)
     message_id: ChatMessageId
-    status: Literal["prepared", "sent", "acknowledged", "aborted"] = "prepared"
+    status: Literal["prepared", "dispatching", "sent", "acknowledged", "aborted"] = "prepared"
     created_at: AwareDatetime
     delivered_at: AwareDatetime | None = None
     acknowledged_at: AwareDatetime | None = None
@@ -64,7 +64,9 @@ class ChatDelivery(BaseModel):
         """Require sending identities, payloads and terminal timestamps to agree."""
         if len(set(self.notification_ids)) != len(self.notification_ids):
             raise ValueError("Notification ids must be distinct")
-        if {NotificationRef.identity(path) for path in self.record_versions} != set(self.notification_ids):
+        if {
+            key if key in self.notification_ids else NotificationRef.identity(key) for key in self.record_versions
+        } != set(self.notification_ids):
             raise ValueError("Record versions must identify the selected notifications")
         key = "\0".join((self.session_id, *sorted(self.notification_ids)))
         if self.message_id != "reminder-" + sha256(key.encode()).hexdigest():

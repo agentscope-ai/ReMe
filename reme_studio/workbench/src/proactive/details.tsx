@@ -206,7 +206,7 @@ export function EventDetail({
     void request<{ message: string }>({
       type: "reminder",
       agentName: "Remy",
-      id: item.notification.record_path,
+      id: item.notification.record_path ?? item.notification.id,
     })
       .then((value) => {
         if (live) setMessage(value.message);
@@ -223,7 +223,9 @@ export function EventDetail({
     ...new Set([
       ...(item.event?.paths ?? []),
       ...item.record_paths,
-      ...(item.notification ? [item.notification.record_path] : []),
+      ...(item.notification?.record_path
+        ? [item.notification.record_path]
+        : []),
     ]),
   ];
   return (

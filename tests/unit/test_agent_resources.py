@@ -52,23 +52,42 @@ async def test_reminder_pages_and_combined_detail_share_one_chat_outbox_read(tmp
         message_id = PROACTIVE_MESSAGE_ID_PREFIX + delivery.message_id
         entries = AsyncMock(wraps=chat.outbox.entries)
         monkeypatch.setattr(chat.outbox, "entries", entries)
+        inbox_entries = AsyncMock(wraps=chat.inbox.entries)
+        monkeypatch.setattr(chat.inbox, "entries", inbox_entries)
+        monkeypatch.setattr(
+            chat.inbox,
+            "receipts",
+            AsyncMock(side_effect=AssertionError("Use the queue snapshot")),
+        )
+        monkeypatch.setattr(
+            chat.inbox,
+            "reference",
+            AsyncMock(side_effect=AssertionError("Use the queue snapshot")),
+        )
+        monkeypatch.setattr(
+            chat.inbox,
+            "processed",
+            AsyncMock(side_effect=AssertionError("Use the queue snapshot")),
+        )
         step_class = ListTaskRemindersStep if agent_name else AgentInboxStep
         step = step_class(app_context=context, agent_runtime="Remy")
         values = {"agent_name": agent_name} if agent_name else {}
         page = (await step(**values, limit=1)).answer
         assert page["total"] == 3 and len(page["items"]) == 1
-        assert entries.await_count == 1
+        assert entries.await_count == inbox_entries.await_count == 1
         entries.reset_mock()
+        inbox_entries.reset_mock()
         full = (await step(**values)).answer
-        assert page["items"] == full["items"][:1] and entries.await_count == 1
+        assert page["items"] == full["items"][:1] and entries.await_count == inbox_entries.await_count == 1
         for item in full["items"]:
             expected = [message_id] if item["id"] in {ref.record_path for ref in references[:2]} else []
             assert item["chat_message_ids"] == expected
         entries.reset_mock()
+        inbox_entries.reset_mock()
         detail = (await AgentReminderStep(app_context=context, agent_runtime="Remy")(message_id=message_id)).answer
         assert {item["id"] for item in detail["items"]} == {ref.record_path for ref in references[:2]}
         assert all(item["chat_message_ids"] == [message_id] for item in detail["items"])
-        assert entries.await_count == 1
+        assert entries.await_count == inbox_entries.await_count == 1
 
 
 @pytest.mark.parametrize("missing_definition", [False, True])

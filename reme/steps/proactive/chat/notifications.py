@@ -148,7 +148,7 @@ class ChatNotificationsLoopStep(BaseChatNotificationsStep):
                     continue
                 size = len(self.format_item(item).encode())
                 if size > runtime.inbox.claim_max_bytes:
-                    runtime.error = f"Reminder is too large for one batch: {reference.record_path}"
+                    runtime.error = f"Reminder is too large for one batch: {reference.version_key}"
                     continue
                 choices.setdefault(priority, []).append((reference.created_at, reference.id, size))
             except (OSError, ValueError) as exc:

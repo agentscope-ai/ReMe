@@ -145,16 +145,18 @@ Each source keeps its own `progress.jsonl` and `pending.json`; pending batches r
 | Job | Source and payload |
 | --- | --- |
 | `finance_news_cron` | [CLS telegraphs](https://www.cls.cn/telegraph) in `news.md`, with `news.jsonl` for deduplication |
-| `gold_quotes_cron` | Tencent XAU/USD spot gold in `gold.jsonl`, in USD per troy ounce |
-| `oil_quotes_cron` | Tencent WTI crude oil futures (CL) in `oil.jsonl`, in USD per barrel |
-| `nasdaq_quotes_cron` | Tencent Nasdaq Composite (IXIC) in `nasdaq.jsonl`, in index points |
-| `btc_quotes_cron` | [Binance BTC/USDT spot data](https://developers.binance.com/en/docs/products/spot/faqs/market_data_only) in `btc.jsonl` |
+| `gold_quotes_cron` | Tencent XAU/USD spot gold in `gold.md` and `gold.jsonl`, in USD per troy ounce |
+| `oil_quotes_cron` | Tencent WTI crude oil futures (CL) in `oil.md` and `oil.jsonl`, in USD per barrel |
+| `nasdaq_quotes_cron` | Tencent Nasdaq Composite (IXIC) in `nasdaq.md` and `nasdaq.jsonl`, in index points |
+| `btc_quotes_cron` | [Binance BTC/USDT spot data](https://developers.binance.com/en/docs/products/spot/faqs/market_data_only) in `btc.md` and `btc.jsonl` |
 
 Gold, WTI, and Nasdaq use the change from the previous close. BTC uses a rolling 24-hour window. The default `proactive_fin`
 task alerts when the absolute change reaches 3% and uses relevant CLS news for context.
 
 New news and changed quotes become resource packages under `resource/<source>/YYYY-MM-DD/hhmmss_<suffix>/`.
-Quote records preserve provider and collection times. CLS looks back up to 24 hours and deduplicates by news ID.
+Quote events reference Markdown; JSONL remains the structured source for history recovery and deduplication.
+Markdown labels prices, units, comparison bases and collection times. Tencent quotes include quotation times;
+BTC includes the rolling window's start and end. CLS looks back up to 24 hours and deduplicates by news ID.
 Pending deliveries are retried from published packages.
 
 Start the service with `reme start config=proactive`. In another terminal, run

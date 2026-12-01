@@ -14,9 +14,9 @@ _URL = "https://qt.gtimg.cn/"
 _SHANGHAI = ZoneInfo("Asia/Shanghai")
 _NEW_YORK = ZoneInfo("America/New_York")
 _INSTRUMENTS = {
-    "gold": ("hf_XAU", "XAUUSD", "XAU/USD spot gold in USD per troy ounce"),
-    "oil": ("hf_CL", "CL", "WTI crude oil futures in USD per barrel"),
-    "nasdaq": ("us.IXIC", "IXIC", "Nasdaq Composite in index points"),
+    "gold": ("hf_XAU", "XAUUSD", "XAU/USD spot gold", "USD/金衡盎司"),
+    "oil": ("hf_CL", "CL", "WTI crude oil futures", "USD/桶"),
+    "nasdaq": ("us.IXIC", "IXIC", "Nasdaq Composite", "点"),
 }
 
 
@@ -28,12 +28,12 @@ class TencentQuotesStep(QuoteCollectorStep):
 
     def __init__(self, instrument: str, **kwargs):
         super().__init__(**kwargs)
-        self.ticker, self.symbol, label = _INSTRUMENTS[instrument]
+        self.ticker, self.symbol, self.label, self.unit = _INSTRUMENTS[instrument]
         self.source = f"{instrument}_quotes"
         self.filename = f"{instrument}.jsonl"
         self.description = (
-            f"{label} from Tencent. Read {self.filename}; change_percent is relative to previous close. "
-            "Use quoted_at and collected_at for freshness."
+            f"{self.label} from Tencent. Read {self.markdown_filename} for prices, the previous-close comparison, "
+            "quotation time and collection time."
         )
 
     def fetch_quote(self, client: httpx.Client) -> MarketQuote:
@@ -65,6 +65,20 @@ class TencentQuotesStep(QuoteCollectorStep):
             change_percent=round((price - previous_close) / abs(previous_close) * 100, 4),
             quoted_at=quoted_at,
             collected_at=received_at,
+        )
+
+    def render_markdown(self, quote: MarketQuote) -> str:
+        """Separate provider quotation and collection times in the readable snapshot."""
+        zone = quote.collected_at.tzinfo
+        return (
+            f"# {self.label}\n\n"
+            f"- 标的：{quote.symbol}\n"
+            "- 来源：腾讯财经（tencent）\n"
+            f"- 行情报价时间：{quote.quoted_at.astimezone(zone).isoformat()}\n"
+            f"- 数据采集时间：{quote.collected_at.isoformat()}\n"
+            f"- 最新价格：{quote.price} {self.unit}\n"
+            f"- 比较基准：昨收 {quote.previous_close} {self.unit}\n"
+            f"- 较昨收涨跌幅：{quote.change_percent:+}%\n"
         )
 
     @staticmethod

@@ -1695,9 +1695,14 @@ export class ClientController {
       (message) =>
         message.role === "assistant" && message.turn_id === pending.turnId,
     );
-    return replies.length && replies.every((message) => message.completed)
-      ? replies[0]
-      : undefined;
+    if (!replies.length || !replies.every((message) => message.completed))
+      return;
+    return replies.find(
+      (message) =>
+        message.error ||
+        (message.outcome &&
+          ["completed", "failed", "interrupted"].includes(message.outcome)),
+    );
   }
 
   stopReply(): void {

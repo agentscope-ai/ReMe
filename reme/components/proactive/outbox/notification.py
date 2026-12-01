@@ -1,4 +1,4 @@
-"""Transfer committed record references to Remy's NotificationInbox."""
+"""Transfer durable reminders to Remy's NotificationInbox."""
 
 import asyncio
 
@@ -43,17 +43,26 @@ class NotificationOutbox(BaseOutbox):
         return delivery
 
     async def prepare_reference(self, reference):
-        """Freeze a stable record reference and its destination before handoff."""
+        """Freeze a reminder and its destination before handoff."""
         reference = NotificationRef.model_validate(reference)
         identifier = NotificationDelivery.identity(reference.id, self.target.name)
-        return await self.prepare(
-            NotificationDelivery(
-                id=identifier,
-                notification=reference,
-                target_agent=self.target.name,
-                created_at=reference.created_at,
-            ),
+        delivery = NotificationDelivery(
+            id=identifier,
+            notification=reference,
+            target_agent=self.target.name,
+            created_at=reference.created_at,
         )
+        if reference.record_path is not None:
+            return await self.prepare(delivery)
+        async with await get_path_lock(self.path(identifier)):
+            previous = await self.read(identifier)
+            if previous is not None:
+                if previous.notification.model_dump(exclude={"created_at", "trace"}) != reference.model_dump(
+                    exclude={"created_at", "trace"},
+                ):
+                    raise ValueError("A different summary was already submitted for this round")
+                return previous
+            return await self.save(delivery)
 
     async def deliver(self, delivery_id):
         async with await get_path_lock(self.path(delivery_id)):

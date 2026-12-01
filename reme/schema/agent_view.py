@@ -144,6 +144,6 @@ class ListTaskRemindersRequest(AgentPageRequest):
 
 
 class AgentReminderRequest(AgentRequest):
-    """Read a reminder by its workspace-relative path or Chat message ID."""
+    """Read a reminder by record path, notification ID or Chat message ID."""
 
     message_id: str = Field(min_length=1)

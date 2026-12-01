@@ -24,7 +24,7 @@ import DocumentPreview from "./DocumentPreview.tsx";
 import DocumentEditor from "./DocumentEditor.tsx";
 import { useNavigationBlocker, useNavigationState } from "../navigation.tsx";
 import { WorkspaceLayout } from "../workspace-titlebar.tsx";
-import MobileSections from "../mobile/sections.tsx";
+import MobileMenu from "../mobile/menu.tsx";
 import {
   TimelineHeading,
   TimelineList,
@@ -447,7 +447,7 @@ export default function Knowledge({
       setNavigationBlocked(true);
       return;
     }
-    if (next === "daily" || source === "daily" || next === "tags")
+    if (mobile || next === "daily" || source === "daily" || next === "tags")
       setSelected("");
     setDailyPage(1);
     setSource(next);
@@ -575,21 +575,25 @@ export default function Knowledge({
                 title: selected,
               },
             ]
-          : [{ label: t("memory") }]
+          : [
+              { label: t("memory") },
+              { label: t(sources.find(([id]) => id === source)![2]) },
+            ]
       }
       collapsed={collapsed}
       mobileView={
         mobile && !selected && !showTimeline ? "navigation" : "content"
       }
       contentKey={JSON.stringify([source, selected, editorOpen])}
+      onBack={selected ? () => selectDocument("") : undefined}
+      mobileTitle={selected ? selected.split(/[\\/]/).at(-1) : undefined}
       mobileNavigation={
         !selected && (
-          <MobileSections
+          <MobileMenu
             label={t("memory")}
             value={source}
-            items={sources.map(([value, icon, key]) => ({
+            items={sources.map(([value, , key]) => ({
               value,
-              icon,
               label: t(key),
             }))}
             disabled={editorOpen}

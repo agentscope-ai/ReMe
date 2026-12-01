@@ -2,6 +2,7 @@
 
 # pylint: disable=missing-function-docstring,protected-access,redefined-outer-name
 
+import asyncio
 from unittest.mock import AsyncMock
 
 import pytest
@@ -9,7 +10,72 @@ import pytest
 from reme.steps.proactive.chat import ProcessChatNotificationsStep
 from reme.steps.proactive.agent_api import AgentSessionStep, AgentViews
 from reme.steps.proactive.tools import SubmitChatReplyStep
+from reme.schema import SessionMessage
+from reme.schema.agent_inbox import NotificationRef
+from reme.constants import PROACTIVE_MESSAGE_ID_PREFIX
+from reme.components.agent_wrapper.session_append import SessionAppendRejected
 from .proactive_helpers import running_system, emit_notification
+
+
+@pytest.mark.asyncio
+async def test_pending_outbox_reads_only_unfinished_deliveries(tmp_path, monkeypatch):
+    async with running_system(tmp_path) as (manager, context, _):
+        await emit_notification(manager, context)
+        runtime = await manager.resolve("monitor")
+        reference = NotificationRef.from_record("monitor", "daily/2026-12-01/monitor_120000.md", manager.now())
+        pending = await runtime.outbox.prepare_reference(reference)
+        read = AsyncMock(wraps=runtime.outbox.read)
+        monkeypatch.setattr(runtime.outbox, "read", read)
+        monkeypatch.setattr(runtime.outbox, "entries", AsyncMock(side_effect=AssertionError("Full history scan")))
+        for _ in range(2):
+            assert [row.id for row in await runtime.outbox.pending()] == [pending.id]
+        assert read.await_count == 2
+        assert all(call.args == (pending.id,) for call in read.await_args_list)
+        await runtime.outbox.deliver(pending.id)
+        read.reset_mock()
+        assert not await runtime.outbox.pending()
+        read.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_outbox_rebuild_retries_a_repaired_pending_file(tmp_path):
+    async with running_system(tmp_path) as (manager, context, _):
+        await emit_notification(manager, context)
+        runtime = await manager.resolve("monitor")
+        reference = NotificationRef.from_record("monitor", "daily/2026-12-01/monitor_120000.md", manager.now())
+        pending = await runtime.outbox.prepare_reference(reference)
+        path = runtime.outbox.path(pending.id)
+        original = path.read_bytes()
+        path.write_text("{")
+    async with running_system(tmp_path) as (manager, _, _):
+        runtime = await manager.resolve("monitor")
+        assert not await runtime.outbox.pending() and pending.id in runtime.outbox.issues
+        path.write_bytes(original)
+        assert [row.id for row in await runtime.outbox.pending()] == [pending.id]
+        assert not runtime.outbox.issues
+        path.unlink()
+        assert not await runtime.outbox.pending()
+
+
+@pytest.mark.asyncio
+async def test_cancelled_outbox_publication_remains_recoverable(tmp_path, monkeypatch):
+    async with running_system(tmp_path) as (manager, context, _):
+        await emit_notification(manager, context)
+        runtime = await manager.resolve("monitor")
+        reference = NotificationRef.from_record("monitor", "daily/2026-12-01/monitor_120000.md", manager.now())
+
+        async def persisted_then_cancelled(write, *args, **kwargs):
+            await asyncio.to_thread(write, *args, **kwargs)
+            raise asyncio.CancelledError
+
+        with monkeypatch.context() as patch:
+            patch.setattr("reme.components.proactive.outbox.base.complete_in_thread", persisted_then_cancelled)
+            with pytest.raises(asyncio.CancelledError):
+                await runtime.outbox.prepare_reference(reference)
+        pending = await runtime.outbox.pending()
+        assert len(pending) == 1 and pending[0].notification == reference
+        await runtime.outbox.deliver(pending[0].id)
+        assert not await runtime.outbox.pending()
 
 
 @pytest.mark.asyncio
@@ -82,6 +148,142 @@ async def test_native_side_effect_recovers_before_another_model_decision(tmp_pat
         assert (await chat.inbox.processed(ref.id)).metadata["decision"] == "send"
         assert (await chat.outbox.entries())[0].status == "acknowledged"
         assert sum(len(rows) for rows in wrapper.messages.values()) == 1 and not wrapper.turns
+
+
+@pytest.mark.parametrize("restart", [False, True])
+@pytest.mark.parametrize("priority", ["P0", "P1"])
+@pytest.mark.asyncio
+async def test_uncertain_dispatch_stays_reserved_until_the_original_native_message_appears(
+    tmp_path,
+    monkeypatch,
+    restart,
+    priority,
+):
+    async def reconcile(context, wrapper, references, accepted):
+        chat = context.components["agent_runtime"]["Remy"]
+        identifiers = {reference.id for reference in references}
+        inference = AsyncMock()
+        monkeypatch.setattr(wrapper, "reply", inference)
+        assert await chat.recover_deliveries() == identifiers
+        delivery = (await chat.outbox.entries())[0]
+        assert delivery.status == "dispatching"
+        views = AgentViews(AgentSessionStep(app_context=context, agent_runtime="Remy"))
+        assert (await views.read_reminder("Remy", references[0].record_path))["chat_message_ids"] == []
+        with pytest.raises(ValueError, match="no retained source"):
+            await views.read_reminder("Remy", PROACTIVE_MESSAGE_ID_PREFIX + delivery.message_id)
+        monkeypatch.setattr(
+            wrapper,
+            "append_session",
+            AsyncMock(side_effect=SessionAppendRejected("Session changed before appending")),
+        )
+        with pytest.raises(SessionAppendRejected):
+            await chat.outbox.deliver(delivery.id)
+        assert (await chat.outbox.entries())[0].status == "dispatching"
+        with pytest.raises(RuntimeError, match="recovery"):
+            await ProcessChatNotificationsStep(app_context=context, agent_runtime="Remy")(
+                priority=priority,
+                msg_ids=[references[0].id],
+            )
+        inference.assert_not_awaited()
+        session = (await chat.current_session()).session_id
+        wrapper.messages[session].extend(accepted)
+        assert not await chat.recover_deliveries()
+        assert not await chat.inbox.pending_ids()
+        assert (await chat.outbox.entries())[0].status == "acknowledged"
+        assert len(wrapper.messages[session]) == 1
+
+    async with running_system(tmp_path) as (manager, context, wrapper):
+        references = [await emit_notification(manager, context, suffix=index, priority=priority) for index in range(2)]
+        chat = context.components["agent_runtime"]["Remy"]
+        session = await chat.ensure_session(chat.session_options())
+        if priority == "P0":
+            read = wrapper.read_session
+
+            async def active(identifier):
+                return (await read(identifier)).model_copy(update={"last_turn_id": "foreground"})
+
+            monkeypatch.setattr(wrapper, "read_session", active)
+            wrapper.states[session] = "active"
+        accepted = []
+
+        async def accept_then_timeout(_session_id, content, *, message_id, role, **options):
+            assert options["delivery"] == ("immediate" if priority == "P0" else "idle")
+            assert (await chat.outbox.entries())[0].status == "dispatching"
+            accepted.append(SessionMessage(id=message_id, role=role, content=content))
+            raise TimeoutError("Native queue accepted the reply; persistence is not visible yet")
+
+        monkeypatch.setattr(wrapper, "append_session", accept_then_timeout)
+        async with chat.notification_turn(
+            session,
+            priority,
+            [reference.id for reference in references],
+            format_item=lambda item: item["message"],
+        ) as turn:
+            with pytest.raises(TimeoutError):
+                await chat.submit_reply(turn.id, "send", "Combined reminder")
+        messages = {name: list(rows) for name, rows in wrapper.messages.items()}
+        if not restart:
+            await reconcile(context, wrapper, references, accepted)
+    if restart:
+        async with running_system(tmp_path) as (_, context, wrapper):
+            wrapper.messages = messages
+            await reconcile(context, wrapper, references, accepted)
+
+
+@pytest.mark.asyncio
+async def test_native_guard_rejection_releases_the_batch_for_a_new_decision(tmp_path, monkeypatch):
+    async with running_system(tmp_path) as (manager, context, wrapper):
+        reference = await emit_notification(manager, context)
+        chat = context.components["agent_runtime"]["Remy"]
+        monkeypatch.setattr(
+            wrapper,
+            "append_session",
+            AsyncMock(side_effect=SessionAppendRejected("Session changed before appending")),
+        )
+        async with chat.notification_turn(
+            await chat.ensure_session(chat.session_options()),
+            "P1",
+            [reference.id],
+            format_item=lambda item: item["message"],
+        ) as turn:
+            with pytest.raises(SessionAppendRejected):
+                await chat.submit_reply(turn.id, "send", "Stale reply")
+        assert (await chat.outbox.entries())[0].status == "aborted"
+        assert not await chat.recover_deliveries()
+        assert await chat.inbox.pending_ids() == {reference.id}
+
+
+@pytest.mark.asyncio
+async def test_validation_failure_before_dispatch_can_be_reassessed(tmp_path, monkeypatch):
+    async with running_system(tmp_path) as (manager, context, wrapper):
+        reference = await emit_notification(manager, context)
+        chat = context.components["agent_runtime"]["Remy"]
+        append = AsyncMock()
+        monkeypatch.setattr(wrapper, "append_session", append)
+        validate = chat._validate_turn
+        checks = 0
+
+        async def invalidate(turn):
+            nonlocal checks
+            checks += 1
+            if checks == 2:
+                raise RuntimeError("Decision expired before native dispatch")
+            await validate(turn)
+
+        monkeypatch.setattr(chat, "_validate_turn", invalidate)
+        async with chat.notification_turn(
+            await chat.ensure_session(chat.session_options()),
+            "P1",
+            [reference.id],
+            format_item=lambda item: item["message"],
+        ) as turn:
+            with pytest.raises(RuntimeError, match="expired"):
+                await chat.submit_reply(turn.id, "send", "Unsent reply")
+        append.assert_not_awaited()
+        assert (await chat.outbox.entries())[0].status == "prepared"
+        assert not await chat.recover_deliveries()
+        assert (await chat.outbox.entries())[0].status == "aborted"
+        assert await chat.inbox.pending_ids() == {reference.id}
 
 
 @pytest.mark.asyncio
