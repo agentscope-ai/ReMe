@@ -1,7 +1,8 @@
 """``daily_list`` — list daily notes with optional date ranges and pagination (pure read).
 
-Returns one row per ``daily/<date>/<name>.md`` note file. The human answer
-contains the workspace-relative ``path`` plus every frontmatter key/value.
+Returns one row per ``daily/<date>/<name>.md`` note file. The answer reports
+the date scope and returned count, followed by the workspace-relative ``path``
+and frontmatter key/value pairs for each note.
 Response metadata includes ``notes`` as the original list of flat dicts:
 ``{"path": ..., "name": ..., "description": ..., "session_id": ...,
 "source_conversation": ..., ...}``.
@@ -11,7 +12,7 @@ explicitly when the index page needs to be rebuilt. Decoupling
 read from write keeps each step's effect predictable.
 
 Without range or pagination parameters, the optional ``date`` defaults to today
-and the original response shape is preserved. Ranges are inclusive and ordered
+and the original metadata shape is preserved. Ranges are inclusive and ordered
 newest day first, then by path. Pagination limits output, not scan I/O.
 """
 
@@ -100,7 +101,7 @@ class DailyListStep(BaseStep):
         return " ".join(parts)
 
     async def execute(self):
-        """List authorized notes, preserving the legacy single-day response by default."""
+        """List authorized notes with dates and counts in the answer."""
         assert self.context is not None
         try:
             scope, page, page_size = self._collect_params()
@@ -137,8 +138,11 @@ class DailyListStep(BaseStep):
         if metadata.get("total_notes") and not notes:
             empty = f"No notes on page {page} (total notes: {metadata['total_notes']})"
         answer = "\n".join(lines) if lines else empty
+        header_keys = (*scope, "count")
         if page is not None:
-            header = " ".join(f"{key}: {metadata[key]}" for key in ("page", "page_size", "total_notes", "total_pages"))
+            header_keys = ("page", "page_size", "total_notes", "total_pages", *header_keys)
+        if lines or page is not None:
+            header = " ".join(f"{key}: {metadata[key]}" for key in header_keys)
             answer = f"{header}\n{answer}"
         self.context.response.answer = answer
         self.context.response.metadata.update(metadata)
