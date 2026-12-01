@@ -194,10 +194,17 @@ export const messages = {
   flowSourceName: ["来源名称", "Source name"],
   flowSourceId: ["来源 ID", "Source ID"],
   flowSourceUrl: ["SSE 订阅地址", "SSE subscription URL"],
+  flowRoomUrl: ["直播间地址", "Room URL"],
+  flowCameraDevice: [
+    "ReMe 所在电脑的视频设备",
+    "Video device on the ReMe host",
+  ],
   flowSourceTargets: ["连接 Proactive Runtime", "Connect Proactive Runtime"],
   flowSourceEnabled: ["启用采集", "Collection enabled"],
   flowSourceType: ["来源类型", "Source type"],
-  flowEventType: ["事件来源", "Event source"],
+  flowEventType: ["SSE", "SSE"],
+  flowLivestreamType: ["直播间", "Livestream"],
+  flowCameraType: ["摄像头", "Camera"],
   flowTimeType: ["时间来源", "Time source"],
   flowTimeHint: [
     "时间来源随任务计划自动生成，不需要重复登记。",
@@ -208,6 +215,10 @@ export const messages = {
   flowSourceHint: [
     "连接提供 CloudEvents 的 SSE 地址，事件会进入所选任务的收件箱。",
     "Connect a CloudEvents SSE endpoint to the selected tasks.",
+  ],
+  flowCameraHint: [
+    "macOS 可填 default 或摄像头名称，Linux 填 /dev/videoN，Windows 填摄像头名称。添加后开始采集画面。",
+    "On macOS, enter default or a camera name. On Linux, enter /dev/videoN. On Windows, enter a camera name. Adding the source starts video capture.",
   ],
   flowTargetHint: [
     "取消全部目标后仍会采集，但不投递新事件。",

@@ -70,7 +70,7 @@ Studio 保存时提交完整原文，并将 `load_file` 返回的 `mtime` 作为
 
 ## 主动智能运行时 {#proactive-runtime}
 
-`proactive` 启动 Remy 和五个后台 Runtime，后者分别负责项目记忆、随记跟进、金融、科技早报和直播监控。
+`proactive` 启动 Remy 和后台 Runtime，任务包括项目记忆、随记跟进、金融、科技早报和直播监控。
 它们位于 `components.agent_runtime`；`components.agent_manager.default` 只管理后台任务。
 Runtime 持有会话引用、执行锁、独立 Inbox 和 Outbox，Job 负责单轮执行和调度，Step 每次调用重新创建。
 共享的 AgentWrapper 和 App Server 仍由 Application 管理。
@@ -121,12 +121,16 @@ P0 可以进入正在执行的前台原生轮次；P1/P2 等待前台空闲。�
 预设采集器和自定义订阅使用同一来源视图；预设 ID 为 `preset:<job-name>`，订阅 ID 为 `source_<uuid>`。
 
 新工作区的直播订阅为空。在聊天中把直播间链接发给 Remy 即可订阅，支持的平台由 `components.connector_manager.default.allowed_providers` 指定。
-采集需要 FFmpeg，每个直播间可独立暂停或恢复。`proactive_live` 默认汇报重大国际事件的新进展。
+每个直播间可独立暂停或恢复。`proactive_live` 默认汇报重大国际事件的新进展。
+
+直播和本机摄像头均需要 FFmpeg。监控摄像头时，先选定带有观察条件的事件任务，再创建 `camera` 订阅。
+`device` 指运行 ReMe 的主机上的视频设备，macOS 填 `"default"` 或摄像头名称，Linux 填设备路径（如 `"/dev/video0"`），Windows 填 DirectShow 视频设备名称。
+创建订阅后开始采集画面。重启 ReMe 时，已启用的订阅会自动恢复；已暂停的订阅继续保持暂停。暂停来源即可释放设备。新工作区默认没有摄像头订阅。
 
 | 动作 | 输入和行为 |
 | --- | --- |
 | `list` | 只传 action；通过 items/total 返回统一来源视图。 |
-| `create` | name、非空 runtime_names 和 `binding: {url: "https://example.com/events"}`（默认 SSE）。订阅直播间时将 `binding.type` 设为 `livestream`。 |
+| `create` | name、非空 runtime_names 和 `binding: {url: "https://example.com/events"}`（默认 SSE）。直播间用 `{type: "livestream", url}`，本机摄像头用 `{type: "camera", device}`。 |
 | `update` | source_id，以及 name、runtime_names、enabled 中至少一项；未传字段保持原值，不接受 null 修改。 |
 | `send` | runtime_names 和非空 events；按目标返回 deliveries、rejected、errors。 |
 

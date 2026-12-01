@@ -27,7 +27,15 @@ class LivestreamConnectorBinding(BaseModel):
     url: HttpUrl
 
 
-ConnectorBinding = SSEConnectorBinding | LivestreamConnectorBinding
+class CameraConnectorBinding(BaseModel):
+    """A video device attached to the machine running ReMe."""
+
+    model_config = ConfigDict(extra="forbid")
+    type: Literal["camera"]
+    device: StrictStr = Field(min_length=1, max_length=256)
+
+
+ConnectorBinding = SSEConnectorBinding | LivestreamConnectorBinding | CameraConnectorBinding
 
 
 class ConnectorSource(BaseModel):

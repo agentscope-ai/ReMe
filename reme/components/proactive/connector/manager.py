@@ -86,16 +86,12 @@ class ConnectorManager(BaseComponent):
         )
         self.reconnect_seconds = float(reconnect_seconds)
         self.max_event_bytes = max_event_bytes
-        if not isinstance(allowed_providers, (list, tuple)):
-            raise ValueError("allowed_providers must be a list of livestream providers")
-        self.live_step = (
-            self.app_context.registry.get(ComponentEnum.STEP, "streaming_live_step") if allowed_providers else None
-        )
-        try:
-            self.room_url_resolvers = [self.live_step.providers[name] for name in allowed_providers]
-        except (KeyError, TypeError) as exc:
-            raise ValueError(f"Unknown livestream provider in allowed_providers: {exc}") from exc
-        self.asr = self.bind("default", BaseASR) if self.live_step else None
+        self.allowed_providers = allowed_providers
+        if not isinstance(allowed_providers, (list, tuple)) or any(
+            name not in self.media_step.providers for name in allowed_providers
+        ):
+            raise ValueError("allowed_providers must list registered livestream providers")
+        self.asr = self.bind("default", BaseASR) if allowed_providers else None
         self.files = WorkspaceFiles(self.workspace_path)
         metadata = self.app_context.app_config.metadata_dir if self.app_context else "metadata"
         self.controls = ConnectorControls(self.workspace_path, metadata)
@@ -133,8 +129,7 @@ class ConnectorManager(BaseComponent):
         source = ConnectorSource.model_validate(self.files.read_json(path, None))
         if source.source_id != source_id:
             raise ValueError("Connector source identity conflicts with its directory")
-        if source.binding.type == "livestream" and (url := self._source_url(source)):
-            source.binding.url = url
+        source.binding = self._binding(source) or source.binding
         return source
 
     def _load_sources(self):
@@ -174,16 +169,18 @@ class ConnectorManager(BaseComponent):
     def _spawn(self, source):
         self.statuses.setdefault(source.source_id, {"connected": False, "last_error": None})
         self.statuses[source.source_id]["connected"] = False
-        if source.enabled and self._source_url(source):
+        if source.enabled and self._binding(source):
             self.tasks[source.source_id] = asyncio.create_task(self._run(source), name=f"connector:{source.source_id}")
 
-    def _source_url(self, source):
+    @property
+    def media_step(self):
+        """Resolve the media collector through the application registry."""
+        return self.app_context.registry.get(ComponentEnum.STEP, "streaming_live_step")
+
+    def _binding(self, source):
         if source.binding.type == "sse":
-            return source.binding.url
-        for room_url in self.room_url_resolvers:
-            if url := room_url(source.binding.url):
-                return url
-        return None
+            return source.binding
+        return self.media_step.normalize_binding(source.binding, self.allowed_providers)
 
     async def _stop(self, source_id):
         task = self.tasks.pop(source_id, None)
@@ -219,13 +216,17 @@ class ConnectorManager(BaseComponent):
         async with self.operations:
             self._check_open()
             await self._validate_targets(source.runtime_names)
-            if source.binding.type == "livestream":
-                url = self._source_url(source)
-                if url is None:
-                    raise ValueError("Expected a room URL from a provider enabled in allowed_providers")
-                source.binding.url = url
+            if source.binding.type != "sse":
+                binding = self._binding(source)
+                if binding is None:
+                    raise ValueError(
+                        "Unsupported media source; check the local video device or the room URL and allowed_providers",
+                    )
+                source.binding = binding
                 for existing in self.sources.values():
-                    if existing.binding == source.binding:
+                    if existing.binding == binding:
+                        if not set(source.runtime_names).issubset(existing.runtime_names):
+                            raise ValueError(f"Source {existing.source_id} already exists; update its runtime_names")
                         return await self.status(existing.source_id)
             await finish_cleanup(self._apply_source(source, start=True))
             return await self.status(source.source_id)
@@ -247,8 +248,8 @@ class ConnectorManager(BaseComponent):
             if source_id not in self.sources:
                 raise ValueError(f"Connector source not found: {source_id}")
             original = self.sources[source_id]
-            if changes.get("enabled") and not self._source_url(original):
-                raise ValueError("Livestream provider is not enabled in allowed_providers")
+            if changes.get("enabled") and not self._binding(original):
+                raise ValueError("Media binding is unavailable on this host or excluded by allowed_providers")
             source = ConnectorSource.model_validate({**original.model_dump(), **changes})
             await finish_cleanup(self._apply_source(source, original=original, start=changes.get("enabled") is True))
             return await self.status(source_id)
@@ -279,10 +280,10 @@ class ConnectorManager(BaseComponent):
             ).model_dump(mode="json")
         source = self.sources[source_id]
         facts = self.statuses.get(source_id, {"connected": False, "last_error": None}).copy()
-        if source.binding.type == "livestream":
+        if source.binding.type != "sse":
             media = await asyncio.to_thread(
                 self._collector_facts,
-                "streaming_live",
+                self.media_step.source,
                 source_id,
                 f"{source_id}/*/metadata.json",
             )
@@ -297,7 +298,7 @@ class ConnectorManager(BaseComponent):
             **{
                 **source.model_dump(mode="json"),
                 "trigger_type": "event",
-                "available": not self.closed and bool(self._source_url(source)),
+                "available": not self.closed and bool(self._binding(source)),
                 **facts,
             },
         ).model_dump(mode="json")
@@ -466,15 +467,15 @@ class ConnectorManager(BaseComponent):
         self.statuses[source.source_id]["last_error"] = None
         return state
 
-    async def _run_livestream(self, source):
-        step = self.live_step(
+    async def _run_media(self, source):
+        step = self.media_step(
             app_context=self.app_context,
             connector_job=source.source_id,
             connector_manager=self,
             agent_manager=self.agent_manager,
             asr=self.asr,
         )
-        result = await step(uri=str(source.binding.url))
+        result = await step(binding=source.binding)
         if failure := result.answer.get("failure"):
             async with self.operations:
                 current = self.sources[source.source_id]
@@ -486,8 +487,8 @@ class ConnectorManager(BaseComponent):
         status = self.statuses[source.source_id]
         while not self.closed:
             try:
-                if source.binding.type == "livestream":
-                    await self._run_livestream(source)
+                if source.binding.type != "sse":
+                    await self._run_media(source)
                     return
                 state = await self._deliver_pending(source, await self._read_state(source.source_id))
                 headers = {b"Accept": SSE_MEDIA_TYPE.encode(), b"Cache-Control": b"no-cache"}

@@ -796,7 +796,7 @@ jobs:
       agent_manager: default
   manage_connector:
     backend: base
-    description: List sources, subscribe to SSE feeds or livestreams, update sources, or send Events. Follow manage-connector.
+    description: List, create or update collection sources, or send Events. Follow manage-connector.
     parameters:
       type: object
       additionalProperties: false
@@ -822,11 +822,17 @@ jobs:
           description: Existing event Runtime names. Update replaces the list; empty means collection without new delivery.
         binding:
           type: object
-          additionalProperties: false
-          properties:
-            type: {type: string, enum: [sse, livestream], default: sse}
-            url: {type: string, format: uri}
-          required: [url]
+          oneOf:
+            - properties:
+                type: {type: string, enum: [sse, livestream], default: sse}
+                url: {type: string, format: uri}
+              required: [url]
+              additionalProperties: false
+            - properties:
+                type: {const: camera}
+                device: {type: string, minLength: 1, maxLength: 256}
+              required: [type, device]
+              additionalProperties: false
         events:
           type: array
           minItems: 1

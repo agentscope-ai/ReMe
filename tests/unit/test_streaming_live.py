@@ -93,6 +93,8 @@ async def test_capture_continues_during_asr_and_publishes_both_windows(collector
     result = await context.jobs["manage_connector"](action="create", **subscription())
     assert result.success, result.answer
     source_id = result.answer["source_id"]
+    with pytest.raises(ValueError, match=source_id):
+        await connectors.create({**subscription(), "runtime_names": ["proactive_live", "alternate"]})
     assert await manager.runtimes["alternate"].inbox.wait(timeout=5)
     for index, name in enumerate(("proactive_live", "alternate")):
         (entry,) = (await manager.runtimes[name].inbox.read(state="pending"))["items"]
@@ -146,6 +148,10 @@ async def test_two_rooms_can_pause_resume_and_restore_independently(collector, t
                 await restricted.create(subscription())
             with pytest.raises(ValueError):
                 await restricted.update(first, enabled=True)
+        config_path = connectors.source_directory(second) / "config.json"
+        saved = json.loads(config_path.read_text())
+        saved["binding"]["url"] = f"{SECOND_ROOM}#share"
+        config_path.write_text(json.dumps(saved))
         await connectors.start()
         assert (await started.get())[0] == SECOND_ROOM and not (await connectors.status(first))["enabled"]
         await connectors.update(first, enabled=True)
@@ -189,3 +195,64 @@ async def test_disconnect_notice_recovers_original_recipient_and_source(collecto
     assert entry["item"]["id"] == event.id and "reconnect_exhausted" in entry["item"]["description"]
     assert entry["source_ref"]["source_id"] == source_id and entry["source_ref"]["name"] == "Live room"
     assert (await connectors.status(source_id))["pending_delivery_count"] == 0
+    monkeypatch.setattr(live, "_MAX_RECONNECT_ATTEMPTS", 0)
+    await connectors.update(source_id, enabled=True)
+    await asyncio.wait_for(connectors.tasks[source_id], timeout=3)
+    assert not (await connectors.status(source_id))["enabled"]
+
+
+@pytest.mark.parametrize(
+    ("platform", "device", "driver", "selector", "invalid"),
+    [
+        ("darwin", "default", "avfoundation", "default:none", "0"),
+        ("linux", "/dev/video1", "v4l2", "/dev/video1", "/dev/video1/../../etc/passwd"),
+        ("win32", "USB Camera", "dshow", "video=USB Camera", "Camera:audio=Microphone"),
+    ],
+)
+async def test_camera_selects_only_video(monkeypatch, platform, device, driver, selector, invalid):
+    monkeypatch.setattr(live, "platform", platform)
+    options = live._CaptureOptions(source_id="test", device=device)
+    args = options.input_stream_args()
+    assert args[args.index("-f") + 1] == driver and args[args.index("-i") + 1] == selector
+    assert "-an" in args and args[args.index("-map") + 1] == "0:v:0"
+    with pytest.raises(ValueError, match="Invalid local video device"):
+        options.model_copy(update={"device": invalid}).input_stream_args()
+    if platform == "darwin":
+        assert live.camera_input("Capture screen 0") is None and live.camera_input("default:0") is None
+
+
+async def test_explicit_camera_subscription_delivers_video_only(collector, monkeypatch, tmp_path):
+    manager, context, connectors = collector
+    monkeypatch.setattr(live, "platform", "darwin")
+    capture_calls = []
+
+    async def camera_window(*, options, directory):
+        capture_calls.append(options.device)
+        stage = directory / ".synthetic"
+        (stage / "frames").mkdir(parents=True)
+        Image.new("RGB", (8, 8)).save(stage / "frames/000001.png")
+        yield live.CapturedWindow(stage, [0], 0, 1, datetime.now(timezone.utc))
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(live, "capture_windows", camera_window)
+    subprocess = Mock(side_effect=AssertionError("unexpected process"))
+    monkeypatch.setattr(live.LocalProcessBackend, "_start_process", subprocess)
+    assert not connectors.sources and not connectors.tasks
+    result = await context.jobs["manage_connector"](
+        action="create",
+        name="Camera",
+        runtime_names=["proactive_live"],
+        binding={"type": "camera", "device": "default"},
+    )
+    assert result.success, result.answer
+    source_id = result.answer["source_id"]
+    inbox = manager.runtimes["proactive_live"].inbox
+    assert await inbox.wait(timeout=5)
+    await connectors.update(source_id, enabled=False)
+    (entry,) = (await inbox.read(state="pending"))["items"]
+    package = (tmp_path / entry["item"]["paths"][-1]).parent
+    segment = json.loads((package / "segment.json").read_text())
+    subprocess.assert_not_called()
+    assert capture_calls == ["default"] and entry["source_ref"]["source_id"] == source_id
+    assert (package / segment["frames"][0]["path"]).is_file() and segment["audio"] is None
+    assert json.loads((package / segment["transcript_path"]).read_text())["status"] == "no_audio"

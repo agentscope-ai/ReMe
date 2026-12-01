@@ -66,8 +66,8 @@ MCP does not expose Stream Jobs. Studio integration is separate from this backen
 
 ## Proactive Runtime
 
-The proactive preset starts Remy and five background Runtimes for project memory, Notebook follow-up, finance,
-technology news and livestreams. Configure them under `components.agent_runtime`. `components.agent_manager.default` manages
+The proactive preset starts Remy and background Runtimes including project memory, Notebook follow-up, finance,
+technology news and livestream monitoring. Configure them under `components.agent_runtime`. The AgentManager manages
 background identities only. Runtimes own sessions, execution locks, Inbox and Outbox resources. Jobs own execution and
 scheduling; each call creates fresh Steps. The Application owns the shared AgentWrapper and App Server.
 
@@ -127,12 +127,18 @@ Preset IDs are `preset:<job-name>`; custom subscriptions use `source_<uuid>`.
 
 New workspaces start with no livestream subscriptions. To subscribe, give Remy a room URL from a provider in
 `components.connector_manager.default.allowed_providers`. Each room can be paused or resumed independently.
-Capture requires FFmpeg. The default `proactive_live` task reports major international developments.
+The default `proactive_live` task reports major international developments.
+
+Both livestreams and local cameras use FFmpeg. To monitor a camera, choose an event task with your observation
+criteria and create a `camera` binding with its `device` on the ReMe host. Use `"default"` or the video device name
+on macOS, a path such as `"/dev/video0"` on Linux, or the DirectShow video device name on Windows.
+Creating the subscription starts video-only capture. Enabled subscriptions resume after a ReMe restart.
+Pause the source to release the device and keep it paused across restarts.
 
 | Action | Inputs and behavior |
 | --- | --- |
 | `list` | Only action; returns a shared source view in `items/total`. |
-| `create` | `name`, nonempty `runtime_names`, and `binding: {url: "https://example.com/events"}` for SSE (default). For a room URL, set `binding.type` to `livestream`. |
+| `create` | `name`, nonempty `runtime_names`, and `binding: {url: "https://example.com/events"}` for SSE (default). For a room URL use `{type: "livestream", url}`. For a local camera use `{type: "camera", device}`. |
 | `update` | `source_id` and any nonempty subset of `name`, `runtime_names`, `enabled`. Omitted fields are untouched; null patches are rejected. |
 | `send` | `runtime_names` and nonempty `events`; returns per-target deliveries, rejected and errors. |
 

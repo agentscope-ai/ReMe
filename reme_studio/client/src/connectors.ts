@@ -7,7 +7,7 @@ export type ConnectorRequest = { type: "connector" } & (
       action: "create";
       name: string;
       runtime_names: string[];
-      binding: { type?: "sse" | "livestream"; url: string };
+      binding: NonNullable<ConnectorView["binding"]>;
     }
   | {
       action: "update";
@@ -38,12 +38,19 @@ export function connectorPayload(request: ConnectorRequest): object {
   if (action === "list") return { action };
   const result: Record<string, unknown> = { action };
   if (action === "create") {
-    const url = new URL(request.binding.url);
-    if (!["http:", "https:"].includes(url.protocol))
-      throw new Error("Invalid source URL");
-    const { type } = request.binding;
-    result.binding =
-      type === undefined ? { url: url.href } : { type, url: url.href };
+    const { binding } = request;
+    if (binding.type === "camera") {
+      if (!binding.device?.trim()) throw new Error("Missing camera device");
+      result.binding = { type: binding.type, device: binding.device };
+    } else {
+      const url = new URL(binding.url);
+      if (!["http:", "https:"].includes(url.protocol))
+        throw new Error("Invalid source URL");
+      result.binding =
+        binding.type === undefined
+          ? { url: url.href }
+          : { type: binding.type, url: url.href };
+    }
   } else {
     if (
       !/^(?:source_[0-9a-f]{32}|preset:[\p{L}\p{N}_-]{1,80})$/u.test(

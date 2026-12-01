@@ -1,6 +1,6 @@
 name: manage-connector
-description: Reuse collection sources, subscribe to CloudEvents SSE and send custom events.
-description_zh: 复用采集来源、订阅 CloudEvents SSE、投递自建事件。
+description: Manage collection sources for event tasks, including SSE feeds, livestreams and local cameras, and send custom events.
+description_zh: 管理事件任务的采集来源，包括 SSE 订阅、直播间、本机摄像头，也可投递自建事件。
 content: |
   # Connect task inputs
 
@@ -25,6 +25,9 @@ content: |
 
   To monitor a livestream, subscribe its room URL with `{"type":"livestream","url":"…"}` to proactive_live.
   Each room has its own source_id. The service accepts room URLs from allowed_providers.
+  When the user asks to monitor a local camera, use an event task with their monitoring criteria and
+  `{"type":"camera","device":"…"}`. Use the video device on the ReMe host specified by the user.
+  If a media source already exists, use update to resume it or add the task to its recipients.
 
   ## Subscribe to CloudEvents SSE
 
@@ -102,6 +105,8 @@ content_zh: |
 
   监控直播时，将用户提供的房间链接以 `{"type":"livestream","url":"…"}` 订阅到 proactive_live。
   每个房间有独立的 source_id。可订阅的平台由 allowed_providers 指定。
+  用户要求监控本机摄像头时，按用户的观察条件复用或创建事件任务，以 `{"type":"camera","device":"…"}` 订阅用户指定的 ReMe 主机视频设备。
+  已有来源可通过 update 恢复采集或追加接收任务。
 
   ## 订阅 CloudEvents SSE
 

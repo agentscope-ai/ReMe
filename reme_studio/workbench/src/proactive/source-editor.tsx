@@ -8,6 +8,13 @@ import { formatDate, useResource } from "../resources.ts";
 import { Facts, TraceDetails } from "./details.tsx";
 import { parseScheduleTime } from "../tasks/settings-draft.ts";
 
+const sourceKinds = [
+  ["sse", "flowEventType"],
+  ["livestream", "flowLivestreamType"],
+  ["camera", "flowCameraType"],
+  ["time", "flowTimeType"],
+] as const;
+
 export default function SourceEditor({
   state,
   source,
@@ -29,11 +36,20 @@ export default function SourceEditor({
 }) {
   const t = translator(state.settings.language);
   const request = useResource();
-  const [kind, setKind] = useState<"event" | "time">(
-    source?.trigger_type ?? "event",
+  const [kind, setKind] = useState<(typeof sourceKinds)[number][0]>(
+    source?.trigger_type === "time" ? "time" : (source?.binding?.type ?? "sse"),
+  );
+  const addressLabel = t(
+    kind === "camera"
+      ? "flowCameraDevice"
+      : kind === "livestream"
+        ? "flowRoomUrl"
+        : "flowSourceUrl",
   );
   const [name, setName] = useState(source?.name ?? "");
   const [url, setUrl] = useState("");
+  const [device, setDevice] = useState("");
+  const address = kind === "camera" ? device : url;
   const [targets, setTargets] = useState(source?.runtime_names ?? []);
   const [baseline, setBaseline] = useState({
     name: source?.name ?? "",
@@ -50,7 +66,7 @@ export default function SourceEditor({
   }, []);
   const save = async (event: FormEvent) => {
     event.preventDefault();
-    if (busy) return;
+    if (busy || kind === "time") return;
     setBusy(true);
     setError(null);
     try {
@@ -61,10 +77,13 @@ export default function SourceEditor({
           action: "create",
           name,
           runtime_names: targets,
-          binding: { url },
+          binding:
+            kind === "camera"
+              ? { type: kind, device: address }
+              : { type: kind === "sse" ? undefined : kind, url: address },
         });
         id = value.source_id;
-      } else if (kind !== "time") {
+      } else {
         const patch: Extract<ConnectorRequest, { action: "update" }> = {
           type: "connector",
           action: "update",
@@ -93,7 +112,7 @@ export default function SourceEditor({
         JSON.stringify(targets) !== JSON.stringify(baseline.targets)));
   const dirty = source
     ? remoteChanged
-    : Boolean(name.trim() || url || targets.length);
+    : Boolean(name.trim() || url || device || targets.length);
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
@@ -115,7 +134,7 @@ export default function SourceEditor({
         <>
           <div className="flow-detail-meta">
             <span className="flow-type" data-time={kind === "time"}>
-              {kind}
+              {source.trigger_type}
             </span>
           </div>
           <Facts
@@ -147,14 +166,14 @@ export default function SourceEditor({
           role="group"
           aria-label={t("flowSourceType")}
         >
-          {(["event", "time"] as const).map((value) => (
+          {sourceKinds.map(([value, label]) => (
             <button
               key={value}
               type="button"
               aria-pressed={kind === value}
               onClick={() => setKind(value)}
             >
-              {t(value === "event" ? "flowEventType" : "flowTimeType")}
+              {t(label)}
             </button>
           ))}
         </div>
@@ -203,7 +222,11 @@ export default function SourceEditor({
         </>
       ) : (
         <>
-          {!source && <p className="flow-hint">{t("flowSourceHint")}</p>}
+          {!source && (kind === "sse" || kind === "camera") && (
+            <p className="flow-hint">
+              {t(kind === "camera" ? "flowCameraHint" : "flowSourceHint")}
+            </p>
+          )}
           <label>
             {t("flowSourceName")}
             <input
@@ -215,13 +238,17 @@ export default function SourceEditor({
           </label>
           {!source && (
             <label>
-              {t("flowSourceUrl")}
+              {addressLabel}
               <input
-                type="url"
-                placeholder="https://example.com/events"
-                value={url}
+                type={kind === "camera" ? "text" : "url"}
+                placeholder={
+                  kind === "sse" ? "https://example.com/events" : undefined
+                }
+                value={address}
                 required
-                onChange={(event) => setUrl(event.target.value)}
+                onChange={(event) =>
+                  (kind === "camera" ? setDevice : setUrl)(event.target.value)
+                }
               />
             </label>
           )}
@@ -251,14 +278,19 @@ export default function SourceEditor({
           </fieldset>
         </>
       )}
-      {(source || kind === "event") && (
+      {(source || kind !== "time") && (
         <>
           {source && (
             <TraceDetails
               label={t("originalInformation")}
               values={[
                 [t("flowSourceId"), source.source_id],
-                [t("flowSourceUrl"), source.binding?.url],
+                [
+                  addressLabel,
+                  source.binding?.type === "camera"
+                    ? source.binding.device
+                    : source.binding?.url,
+                ],
                 [t("taskScheduleExpression"), source.schedule],
                 [
                   t("flowCollectedAt"),
@@ -292,7 +324,8 @@ export default function SourceEditor({
                 (Boolean(source) && !remoteChanged) ||
                 (remoteChanged &&
                   (!state.proactive?.live || source?.available === false)) ||
-                (!source && (!targets.length || !name.trim() || !url))
+                (!source &&
+                  (!targets.length || !name.trim() || !address.trim()))
               }
             >
               {busy && <LoaderCircle size={14} className="flow-spin" />}

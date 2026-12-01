@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 from stat import S_ISREG
+from sys import platform
 import tempfile
 import time
 from typing import Annotated, Literal
@@ -65,13 +66,6 @@ class StreamingLiveFrame(BaseModel):
     offset_ms: int = Field(ge=0, strict=True)
     captured_at: AwareDatetime
 
-    @model_validator(mode="after")
-    def validate_path(self):
-        """Frame identifiers select exactly one file inside the resource package."""
-        if self.path != f"frames/{self.id}.png":
-            raise ValueError("frame path must be frames/<id>.png")
-        return self
-
 
 class StreamingLiveAudio(BaseModel):
     """The complete normalized WAV submitted to ASR, relative to one media window."""
@@ -85,13 +79,6 @@ class StreamingLiveAudio(BaseModel):
     start_offset_ms: int = Field(default=0, ge=0, strict=True)
     end_offset_ms: int = Field(gt=0, strict=True)
 
-    @model_validator(mode="after")
-    def validate_interval(self):
-        """Reject empty and reversed audio intervals."""
-        if self.end_offset_ms <= self.start_offset_ms:
-            raise ValueError("audio end must follow its start")
-        return self
-
 
 class StreamingLiveCue(BaseModel):
     """A provider-timed speech interval, in milliseconds from the saved WAV's start."""
@@ -101,13 +88,6 @@ class StreamingLiveCue(BaseModel):
     start_ms: int = Field(ge=0, strict=True)
     end_ms: int = Field(gt=0, strict=True)
     text: str = Field(min_length=1)
-
-    @model_validator(mode="after")
-    def validate_interval(self):
-        """Retain only increasing, nonempty recognized intervals."""
-        if self.end_ms <= self.start_ms or not self.text.strip():
-            raise ValueError("speech cues require increasing times and nonempty text")
-        return self
 
 
 class StreamingLiveTranscript(ASRResult):
@@ -119,15 +99,6 @@ class StreamingLiveTranscript(ASRResult):
     text: str = ""
     model: str = ""
     cues: list[StreamingLiveCue] = Field(default_factory=list)
-
-    @model_validator(mode="after")
-    def validate_text(self):
-        """Silence and missing audio are explicit outcomes rather than guessed words."""
-        if self.status == "transcribed" and not self.text.strip():
-            raise ValueError("a transcribed segment requires non-empty text")
-        if self.status != "transcribed" and self.text:
-            raise ValueError("no_speech, no_audio and disabled transcripts must contain empty text")
-        return self
 
 
 class StreamingLiveSegment(BaseModel):
@@ -158,28 +129,6 @@ class StreamingLiveSegment(BaseModel):
             paths.append(self.transcript_path)
         return tuple(paths)
 
-    @model_validator(mode="after")
-    def validate_timeline(self):
-        """Keep frame order and capture bounds explicit for consumers."""
-        if self.ended_at < self.started_at:
-            raise ValueError("segment end must not precede its start")
-        if len({frame.id for frame in self.frames}) != len(self.frames):
-            raise ValueError("frame identifiers must be unique")
-        offsets = [frame.offset_ms for frame in self.frames]
-        if offsets != sorted(set(offsets)):
-            raise ValueError("frame offsets must be strictly increasing")
-        if any(not self.started_at <= frame.captured_at <= self.ended_at for frame in self.frames):
-            raise ValueError("frame capture times must stay within the segment")
-        duration = self.media_end_ms - self.media_start_ms
-        if duration <= 0 or offsets[-1] > duration:
-            raise ValueError("frame offsets must stay within an increasing media window")
-        if self.audio is not None:
-            if self.audio.end_offset_ms > duration:
-                raise ValueError("audio must stay within its media window")
-            if self.transcript_path is None:
-                raise ValueError("published audio requires a completed transcript outcome")
-        return self
-
 
 def validate_uri(uri):
     """Accept HTTP media and supported room pages without credentials in the authority."""
@@ -195,6 +144,20 @@ def validate_uri(uri):
     return parsed
 
 
+def camera_input(device):
+    """Translate one video device selector into FFmpeg input arguments without opening it."""
+    if platform == "linux" and re.fullmatch(r"/dev/video(?:0|[1-9][0-9]*)", device):
+        return ["-f", "v4l2", "-i", device]
+    if not device.isprintable() or device != device.strip() or re.search(r"[:=/\\]", device):
+        return None
+    if platform == "win32":
+        return ["-f", "dshow", "-i", f"video={device}"]
+    # AVFoundation also assigns video indices to screens; select a camera by name or "default".
+    if platform == "darwin" and not re.match(r"[+-]?[0-9]|Capture\s*screen|none|default.", device):
+        return ["-f", "avfoundation", "-framerate", "30", "-i", f"{device}:none"]
+    return None
+
+
 def bilibili_room_url(url: HttpUrl) -> HttpUrl | None:
     """Normalize room and share links to the same subscription identity."""
     room = re.fullmatch(r"https?://live\.bilibili\.com/(?:blanc/)?([1-9][0-9]*)/?(?:[?#].*)?", str(url))
@@ -207,6 +170,8 @@ class SourceResolutionError(RuntimeError):
 
 async def resolve_source(options: "_CaptureOptions"):
     """Resolve a supported room on every connection; direct media uses the supplied address."""
+    if options.device is not None:
+        return options
     parsed = validate_uri(options.uri)
     if parsed.hostname != "live.bilibili.com":
         return options
@@ -434,13 +399,17 @@ async def _decode_window(runner, options, path, output, start, end, captured_at)
     sample = f"select='isnan(prev_selected_t)+gte(t-prev_selected_t,{1 / options.sample_fps})',showinfo"
     diagnostics = await decode("v", sample, "-fps_mode", "vfr", str(frames / "%06d.png"))
     offsets = []
+    duration_ms = round(end * 1000) - round(start * 1000)
     for timestamp in _PTS.findall(diagnostics):
         position = float(timestamp)
         offset = round((position - start) * 1000)
         # Container time bases may round a boundary by a fraction of one millisecond.
-        if offset < -1 or position > end + 0.001:
+        if offset < -1 or offset > duration_ms:
             raise MediaCaptureError("Sampled frame lies outside its media window")
-        offsets.append(max(0, offset))
+        offset = max(0, offset)
+        if offsets and offset <= offsets[-1]:
+            raise MediaCaptureError("Sampled frame timestamps must increase")
+        offsets.append(offset)
     if re.search(r"Stream #0:\d+[^\n]*Audio:", diagnostics):
         duration = end - start
         audio = output / "audio.wav"
@@ -468,26 +437,9 @@ async def capture_windows(*, options: "_CaptureOptions", directory: Path):
             options.ffmpeg,
             "-nostdin",
             "-hide_banner",
-            "-loglevel",
-            "info",
-            "-rw_timeout",
-            str(round(options.read_timeout_seconds * 1_000_000)),
-            "-protocol_whitelist",
-            "http,https,tcp,tls,crypto",
-        ]
-        if options.headers:
-            command += ["-headers", "".join(f"{name}: {value}\r\n" for name, value in options.headers.items())]
-        command += [
             "-copyts",
             "-start_at_zero",
-            "-i",
-            options.uri,
-            "-map",
-            "0:v:0",
-            "-map",
-            "0:a:0?",
-            "-c",
-            "copy",
+            *options.input_stream_args(),
             "-f",
             "segment",
             "-segment_format",
@@ -522,7 +474,7 @@ async def capture_windows(*, options: "_CaptureOptions", directory: Path):
                         line = await asyncio.wait_for(process.stdout.readline(), min(1, options.read_timeout_seconds))
                     except TimeoutError:
                         line = None
-                    if input_state.get("format") not in (None, "hls", "flv", "live_flv"):
+                    if options.uri and input_state.get("format") not in (None, "hls", "flv", "live_flv"):
                         raise MediaCaptureError("Unsupported live-media container; use HLS/HTTP-FLV")
                     if line is None:
                         # The open window can grow between close notifications, even without a keyframe.
@@ -585,7 +537,8 @@ class _CaptureOptions(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False, strict=True, hide_input_in_errors=True)
 
     source_id: LiveSourceId
-    uri: str = Field(min_length=1, repr=False)
+    uri: str | None = Field(default=None, min_length=1, repr=False)
+    device: str | None = Field(default=None, min_length=1)
     reconnect_delay_seconds: float = Field(default=1, ge=0)
     headers: dict[HeaderName, HeaderValue] | None = Field(default=None, repr=False)
     sample_fps: float = Field(default=0.1, gt=0, le=60)
@@ -597,6 +550,31 @@ class _CaptureOptions(BaseModel):
     read_timeout_seconds: float = Field(default=20, gt=0)
     ffmpeg: str = Field(default="ffmpeg", min_length=1)
 
+    @model_validator(mode="after")
+    def select_input(self):
+        """A source opens either a room address or a local video device."""
+        if (self.device is None) == (self.uri is None):
+            raise ValueError("Specify exactly one of uri or device")
+        return self
+
+    def input_stream_args(self):
+        """Choose the local input driver or the HTTP transport before the shared segment muxer."""
+        if self.device is not None:
+            args = camera_input(self.device)
+            if args is None:
+                raise ValueError("Invalid local video device for this platform")
+            # Independent JPEG frames can be segmented on time even for raw camera input.
+            return [*args, "-map", "0:v:0", "-an", "-vf", f"fps={max(1, self.sample_fps)}", "-c:v", "mjpeg"]
+        args = [
+            "-rw_timeout",
+            str(round(self.read_timeout_seconds * 1_000_000)),
+            "-protocol_whitelist",
+            "http,https,tcp,tls,crypto",
+        ]
+        if self.headers:
+            args += ["-headers", "".join(f"{name}: {value}\r\n" for name, value in self.headers.items())]
+        return [*args, "-i", self.uri, "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy"]
+
 
 @R.register("streaming_live_step")
 class StreamingLiveStep(BaseConnectorStep):
@@ -607,6 +585,16 @@ class StreamingLiveStep(BaseConnectorStep):
     files: WorkspaceFiles
     asr: BaseASR = Ref(BaseASR, ComponentEnum.ASR)
     connector_manager: ConnectorManager = Ref(ConnectorManager, ComponentEnum.CONNECTOR_MANAGER)
+
+    @classmethod
+    def normalize_binding(cls, binding, allowed_providers):
+        """Check a device selector or canonicalize a room URL using the enabled providers."""
+        if binding.type == "camera":
+            return binding if camera_input(binding.device) else None
+        for name in allowed_providers:
+            if url := cls.providers[name](binding.url):
+                return binding.model_copy(update={"url": url})
+        return None
 
     def event_payloads(self, metadata):
         """The first payload describes the segment or the capture failure."""
@@ -630,7 +618,10 @@ class StreamingLiveStep(BaseConnectorStep):
         return delivered
 
     async def execute(self):
-        options = _CaptureOptions.model_validate({**self.kwargs, **self.context.data, "source_id": self.connector_job})
+        inputs = {**self.kwargs, **self.context.data, "source_id": self.connector_job}
+        if binding := inputs.get("binding"):
+            inputs.update({"device": binding.device} if binding.type == "camera" else {"uri": str(binding.url)})
+        options = _CaptureOptions.model_validate(inputs)
         self.files = WorkspaceFiles(self.workspace_path)
         root = self.files.path(self.config_value("resource_dir"))
         if root == self.files.workspace:
@@ -640,11 +631,8 @@ class StreamingLiveStep(BaseConnectorStep):
         self.context.response.answer = {}
         if await self.flush_deliveries(source, directories="*"):
             async with aclosing(self._resources(options, source)) as resources:
-                async for manifest, failure in resources:
+                async for manifest in resources:
                     if not await self.deliver_resource(manifest):
-                        break
-                    if failure:
-                        self.context.response.answer["failure"] = failure
                         break
         return self.context.response
 
@@ -658,7 +646,7 @@ class StreamingLiveStep(BaseConnectorStep):
                         self.connector_manager.statuses[self.connector_job].update(connected=True, last_error=None)
                         self._snapshot_source()
                         await self._publish(options, target, segment)
-                        yield target / RESOURCE_METADATA_FILENAME, None
+                        yield target / RESOURCE_METADATA_FILENAME
                         reconnects = 0
                 raise MediaDisconnectedError("Live media ended")
             except Exception as exc:
@@ -688,7 +676,8 @@ class StreamingLiveStep(BaseConnectorStep):
                 self._snapshot_source()
                 await complete_in_thread(self._save_resource, target, metadata)
                 notify_overview(self)
-                yield target / RESOURCE_METADATA_FILENAME, metadata.description
+                self.context.response.answer["failure"] = metadata.description
+                yield target / RESOURCE_METADATA_FILENAME
                 return
 
     def _save_resource(self, target, metadata):
