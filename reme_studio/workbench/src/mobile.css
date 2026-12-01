@@ -453,11 +453,12 @@ html:is([data-platform="ios"], [data-platform="android"])
 .mobile-workbench .empty-chat::before {
   content: "";
   display: block;
-  width: 90px;
-  height: 112px;
+  width: 72px;
+  height: 72px;
   flex: none;
   margin: 0 0 20px;
-  background: url("./assets/remy-avatar.png") center / contain no-repeat;
+  background: var(--ink);
+  mask: url("../public/reme-icon.svg") center / contain no-repeat;
 }
 .mobile-workbench .conversation-pane[data-home="true"] .empty-chat h2 {
   margin: 0;
