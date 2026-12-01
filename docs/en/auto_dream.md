@@ -29,6 +29,8 @@ Each Step binds `source_runtime: proactive_memory` and uses that Runtime's recor
 daily files are excluded. Each recipient keeps its own path/mtime checkpoint in
 `{metadata_dir}/memory_dream/{runtime_name}.json`, so one task cannot consume another task's scan progress.
 Scans wait for an active source round to finish, so a failed round's discarded draft is not admitted.
+When a collector has several recipients, a failed recipient does not prevent attempts to the others. Failures are
+reported together after all recipients are attempted, and successful checkpoints remain available for retries.
 The first scan admits existing records; later scans admit only added or modified versions. A recipient's checkpoint
 advances only after durable admission. Each file is one event. Each Agent round claims up to 30 events, combines the
 materials by topic and updates memory; remaining inputs continue in later rounds. Read files individually or in ranges;

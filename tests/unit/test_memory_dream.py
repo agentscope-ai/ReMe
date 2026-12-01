@@ -10,6 +10,7 @@ import os
 import pytest
 
 from reme.core.context import ApplicationContext, RuntimeContext
+from reme.components.proactive.connector.controls import ConnectorControls
 from reme.constants import PROACTIVE_MESSAGE_ID_PREFIX
 from reme.schema import FileLink, StreamChunk
 from reme.steps.index import SearchStep
@@ -109,7 +110,7 @@ async def test_failed_admission_keeps_checkpoint_and_other_recipients_independen
             return await append(name, events, **kwargs)
 
         monkeypatch.setattr(manager, "append_events", fail_after_first_batch)
-        with pytest.raises(TimeoutError):
+        with pytest.raises(RuntimeError, match="Daily memory delivery failed"):
             await scanner(context, manager)(RuntimeContext())
         snapshot = tmp_path / f"metadata/memory_dream/{NAMES[0]}.json"
         assert len(json.loads(snapshot.read_text())) == 20
@@ -139,12 +140,85 @@ async def test_write_interruption_retries_the_same_file_event_without_duplicatio
             raise TimeoutError("Interrupted after admission")
 
         monkeypatch.setattr(manager, "append_events", queued_then_interrupted)
-        with pytest.raises(TimeoutError):
+        with pytest.raises(RuntimeError, match="Interrupted after admission"):
             await scanner(context, manager)(RuntimeContext())
         assert not (tmp_path / f"metadata/memory_dream/{NAMES[0]}.json").exists()
         monkeypatch.setattr(manager, "append_events", append)
         await scanner(context, manager)(RuntimeContext())
         assert len(await (await manager.resolve(NAMES[0])).inbox.pending_ids()) == 1
+
+
+@pytest.mark.parametrize("order", [NAMES, NAMES[::-1], [NAMES[1], NAMES[0], NAMES[2]]])
+@pytest.mark.asyncio
+async def test_shared_collector_attempts_all_recipients_and_preserves_successful_checkpoints(tmp_path, order):
+    note = source_note(tmp_path)
+    expected = {note.relative_to(tmp_path).as_posix(): note.stat().st_mtime_ns}
+    async with running_system(tmp_path, runtimes=memory_runtimes()) as (manager, context, _):
+        blocked = [await manager.resolve(name) for name in (NAMES[0], NAMES[2])]
+        for runtime in blocked:
+            runtime.inbox.max_pending_items = 1
+            await queue_event(manager, name=runtime.name, identifier="occupied")
+        await ConnectorControls(tmp_path, "metadata").update(f"{NAMES[0]}_cron", runtime_names=order)
+        for _ in range(2):
+            with pytest.raises(RuntimeError) as failure:
+                await scanner(context, manager)(RuntimeContext())
+            assert "Daily memory delivery failed" in str(failure.value)
+            for runtime in blocked:
+                assert runtime.name in str(failure.value) and "capacity" in str(failure.value)
+                assert await runtime.inbox.pending_ids() == {"occupied"}
+                assert not (tmp_path / f"metadata/memory_dream/{runtime.name}.json").exists()
+            healthy = await manager.resolve(NAMES[1])
+            assert len(await healthy.inbox.pending_ids()) == 1
+            checkpoint = tmp_path / f"metadata/memory_dream/{NAMES[1]}.json"
+            assert json.loads(checkpoint.read_text()) == expected
+        for runtime in blocked:
+            batch = await runtime.inbox.claim()
+            await runtime.inbox.ack(batch["token"])
+        assert (await scanner(context, manager)(RuntimeContext())).answer["queued"] == 2
+        for name in NAMES:
+            assert len(await (await manager.resolve(name)).inbox.pending_ids()) == 1
+            assert json.loads((tmp_path / f"metadata/memory_dream/{name}.json").read_text()) == expected
+    async with running_system(tmp_path, runtimes=memory_runtimes()) as (manager, context, _):
+        assert (await scanner(context, manager)(RuntimeContext())).answer["queued"] == 0
+        for name in NAMES:
+            assert len(await (await manager.resolve(name)).inbox.pending_ids()) == 1
+
+
+@pytest.mark.parametrize("invalid", ["missing", "proactive_memory", "clock"])
+@pytest.mark.asyncio
+async def test_invalid_recipient_does_not_block_another_subscriber(tmp_path, invalid):
+    source_note(tmp_path)
+    async with running_system(tmp_path, runtimes=memory_runtimes()) as (manager, context, _):
+        if invalid == "clock":
+            await manager.create({"agent_name": "clock", "agent_type": "time", "schedule": "0 8 * * *"})
+        await ConnectorControls(tmp_path, "metadata").update(
+            f"{NAMES[0]}_cron",
+            runtime_names=[invalid, NAMES[1]],
+        )
+        with pytest.raises(RuntimeError, match=invalid):
+            await scanner(context, manager)(RuntimeContext())
+        assert len(await (await manager.resolve(NAMES[1])).inbox.pending_ids()) == 1
+        assert (tmp_path / f"metadata/memory_dream/{NAMES[1]}.json").exists()
+        assert not (tmp_path / f"metadata/memory_dream/{invalid}.json").exists()
+
+
+@pytest.mark.asyncio
+async def test_collector_cancellation_stops_the_remaining_fanout(tmp_path, monkeypatch):
+    source_note(tmp_path)
+    async with running_system(tmp_path, runtimes=memory_runtimes()) as (manager, context, _):
+        await ConnectorControls(tmp_path, "metadata").update(f"{NAMES[0]}_cron", runtime_names=NAMES[:2])
+        append = manager.append_events
+
+        async def interrupted(name, *args, **kwargs):
+            if name == NAMES[0]:
+                raise asyncio.CancelledError
+            return await append(name, *args, **kwargs)
+
+        monkeypatch.setattr(manager, "append_events", interrupted)
+        with pytest.raises(asyncio.CancelledError):
+            await scanner(context, manager)(RuntimeContext())
+        assert not await (await manager.resolve(NAMES[1])).inbox.pending_ids()
+        assert not (tmp_path / "metadata/memory_dream").exists()
 
 
 @pytest.mark.parametrize("status", ["completed", "failed"])
@@ -200,14 +274,18 @@ async def test_scan_waits_for_source_commit_or_failed_draft_cleanup(tmp_path, mo
 
 
 @pytest.mark.parametrize(
-    "source,target",
-    [("missing", NAMES[0]), (NAMES[0], NAMES[1]), ("proactive_memory", "proactive_memory")],
+    "source,target,error",
+    [
+        ("missing", NAMES[0], ValueError),
+        (NAMES[0], NAMES[1], ValueError),
+        ("proactive_memory", "proactive_memory", RuntimeError),
+    ],
 )
 @pytest.mark.asyncio
-async def test_invalid_source_never_falls_back_to_scanning_everything(tmp_path, source, target):
+async def test_invalid_source_never_falls_back_to_scanning_everything(tmp_path, source, target, error):
     source_note(tmp_path)
     async with running_system(tmp_path, runtimes=memory_runtimes()) as (manager, context, _):
-        with pytest.raises(ValueError):
+        with pytest.raises(error):
             await scanner(context, manager, target, source)(RuntimeContext())
         assert not (tmp_path / "metadata/memory_dream").exists()
 

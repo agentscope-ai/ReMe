@@ -50,23 +50,28 @@ class DailyMemoryStep(BaseAgentStep):
         source_runtime = await self.agent_manager.resolve(self.source_runtime)
         if "proactive-record" not in source_runtime.binding.skills:
             raise ValueError("Daily memory source must produce proactive-record daily files")
-        for name in targets:
-            if name == self.source_runtime or (await self.agent_manager.definition(name)).agent_type != "event":
-                raise ValueError("Daily memory recipients must be separate event-triggered tasks")
         source = SourceRef(
             source_id=f"preset:{self.connector_job}",
             name=control.get("name", "Daily memory"),
             trigger_type="event",
         )
         queued = scanned = 0
+        errors = {}
         for name in targets:
-            snapshot_path = files.checked(snapshots / f"{name}.json")
-            async with await get_path_lock(snapshot_path):
-                # A failed source round removes its draft before releasing this lease.
-                async with source_runtime.execution():
-                    current = await asyncio.to_thread(self.scan, files, source_runtime)
-                scanned = len(current)
-                queued += await self.deliver(files, snapshot_path, current, name, source)
+            try:
+                if name == self.source_runtime or (await self.agent_manager.definition(name)).agent_type != "event":
+                    raise ValueError("Daily memory recipients must be separate event-triggered tasks")
+                snapshot_path = files.checked(snapshots / f"{name}.json")
+                async with await get_path_lock(snapshot_path):
+                    # A failed source round removes its draft before releasing this lease.
+                    async with source_runtime.execution():
+                        current = await asyncio.to_thread(self.scan, files, source_runtime)
+                    scanned = len(current)
+                    queued += await self.deliver(files, snapshot_path, current, name, source)
+            except (OSError, ValueError, RuntimeError) as exc:
+                errors[name] = str(exc) or type(exc).__name__
+        if errors:
+            raise RuntimeError(f"Daily memory delivery failed: {errors}")
         self.context.response.answer = {
             "scanned": scanned,
             "queued": queued,
