@@ -382,23 +382,6 @@ html[data-android-insets="pending"] :is(.mobile-workbench, .backend-setup) {
   min-width: 150px;
 }
 
-.mobile-task-list {
-  --sidebar-inset: 16px;
-  --sidebar-row-inset: 10px;
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-}
-.mobile-task-list .module-sidebar-heading,
-.mobile-task-list .task-overview-link {
-  display: none;
-}
-.mobile-task-list .task-sidebar {
-  height: auto;
-}
-.mobile-task-list .task-sidebar .agent-row {
-  min-height: 62px;
-}
 .mobile-workbench .task-sidebar .agent-trigger {
   font-size: 11px;
 }
@@ -438,6 +421,9 @@ html:is([data-platform="ios"], [data-platform="android"])
 }
 .mobile-workbench .notebook-kind-tabs button {
   min-height: 44px;
+}
+.mobile-workbench .notebook-browser .timeline-controls {
+  margin-top: 0;
 }
 .mobile-workbench .timeline-list {
   padding-top: 14px;
@@ -1003,10 +989,7 @@ html[data-keyboard="true"] .mobile-workbench .chat-composer {
   }
 }
 
-.mobile-workbench
-  .notebook-browser
-  .timeline-heading-title
-  > :is(h1, .timeline-heading-icon),
+.mobile-workbench .notebook-browser .timeline-heading-title,
 .mobile-workbench
   [data-workspace-page="knowledge"]
   .timeline-heading-title

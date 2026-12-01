@@ -34,8 +34,7 @@ export const taskSections = [
 export type TaskSection = (typeof taskSections)[number][0];
 export type TaskLocation =
   | {
-      section:
-        "overview" | "list" | "source-create" | "remy-inbox" | "reminders";
+      section: "overview" | "source-create" | "remy-inbox" | "reminders";
     }
   | { section: "create"; trigger?: "event" | "time" }
   | { section: "source"; sourceId: string }
@@ -108,15 +107,6 @@ export default function TaskSidebar({
         >
           <Workflow size={16} aria-hidden />
           {t("proactiveOverview")}
-        </button>
-        <button
-          type="button"
-          className="agent-row"
-          aria-current={location.section === "list" ? "page" : undefined}
-          onClick={() => onSelect({ section: "list" })}
-        >
-          <Bot size={16} aria-hidden />
-          {t("flowAllAgents")}
         </button>
       </div>
       <div className="agent-navigation">
@@ -243,7 +233,7 @@ export default function TaskSidebar({
           hidden={!runtimesExpanded}
         >
           {tasks.length ? (
-            <ul className="agent-list" aria-label={t("flowAllAgents")}>
+            <ul className="agent-list" aria-label="Proactive Runtime">
               {tasks.map((agent) => {
                 const name = agent.agent_name;
                 const selected = selectedName === name;

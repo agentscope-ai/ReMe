@@ -99,8 +99,6 @@ def build_gateway(
         local_host = _loopback(request.url.hostname)
         local = local_host and local_listener and _loopback(peer)
         if not local and not (published_loopback and local_host):
-            if request.url.scheme != "https":
-                raise HTTPException(403, "Remote ReMe management requires HTTPS")
             if not remote_management or not admin_token:
                 raise HTTPException(403, "Remote ReMe management is disabled")
         if admin_token or not local:

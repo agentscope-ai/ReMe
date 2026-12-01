@@ -396,6 +396,22 @@ export default function Notebook({
       collapsed={collapsed}
       onBack={item && !editor ? openList : undefined}
       language={language}
+      actions={
+        mobile &&
+        !selected &&
+        !editor && (
+          <button
+            type="button"
+            className="titlebar-button"
+            aria-label={newLabel}
+            title={newLabel}
+            disabled={disabled}
+            onClick={() => openEditor()}
+          >
+            <Plus size={22} aria-hidden />
+          </button>
+        )
+      }
       mobileNavigation={
         !item &&
         !editor && (
@@ -589,14 +605,16 @@ export default function Notebook({
                 title={listHeading}
                 icon={archived ? <Archive size={21} /> : <KindIcon size={22} />}
                 action={
-                  <button
-                    className="primary notebook-new"
-                    disabled={disabled || editing}
-                    onClick={() => openEditor()}
-                  >
-                    <Plus size={16} aria-hidden />
-                    {newLabel}
-                  </button>
+                  !mobile && (
+                    <button
+                      className="primary notebook-new"
+                      disabled={disabled || editing}
+                      onClick={() => openEditor()}
+                    >
+                      <Plus size={16} aria-hidden />
+                      {newLabel}
+                    </button>
+                  )
                 }
                 controls={
                   <>

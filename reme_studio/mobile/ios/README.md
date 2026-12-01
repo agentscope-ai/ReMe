@@ -4,6 +4,8 @@ ReMe Studio for iOS 默认连接 `http://127.0.0.1:2333`。在「设置 → 连�
 `http://203.0.113.10:2333`（将 IP 替换为你的服务地址）。点击「连接」后应用会保存地址，重启时自动连接。部署目标为 iOS 18.0 及以上。
 [Apple 兼容机型](https://support.apple.com/en-us/104985)
 
+内网 HTTP 支持读取和修改后端设置。后端需同步更新，并在启动前设置随机的 `REME_ADMIN_TOKEN`，在 App 提示时输入该令牌。跨不可信网络时使用 HTTPS。
+
 ## Android 与 iOS 共用的基建
 
 | 位置 | 复用范围 |
@@ -50,6 +52,6 @@ xcodebuild -project reme_studio/mobile/ios/ReMeStudio.xcodeproj \
 
 | 环境 | 验收内容 |
 | --- | --- |
-| iPhone Simulator | 无服务时仍能打开内置页面。连接后验证分段显示流式回复、停止生成、`/clear` 确认、任务总览与全部任务、随记写入和记忆文件。 |
+| iPhone Simulator | 无服务时仍能打开内置页面。连接后验证分段显示流式回复、停止生成、`/clear` 确认、任务总览与详情、随记写入和记忆文件。 |
 | iPhone Simulator | 验证全局侧栏、子页面前进与返回、分类切换和点击反馈、草稿与阅读位置、长按录音与取消、深浅色、安全区和软键盘。重启或暂时断开网络后确认自动重连和会话同步。 |
 | Android 回归 | 修改共享移动入口或样式后，检查 APK 打包和关键交互。 [Android 构建与验收](../android/README.md#构建与验收) |

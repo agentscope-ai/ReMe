@@ -150,24 +150,22 @@ export default function Tasks({
   const sectionLabel =
     section === "overview"
       ? "proactiveOverview"
-      : section === "list"
-        ? "flowAllAgents"
-        : section === "create"
-          ? "taskCreate"
-          : section === "source-create"
-            ? "flowAddSource"
-            : section === "source"
-              ? "flowSourceSettings"
-              : section === "remy-inbox"
-                ? "flowRemyInbox"
-                : section === "reminders"
-                  ? "flowReminders"
-                  : taskSections.find(([id]) => id === section)![1];
+      : section === "create"
+        ? "taskCreate"
+        : section === "source-create"
+          ? "flowAddSource"
+          : section === "source"
+            ? "flowSourceSettings"
+            : section === "remy-inbox"
+              ? "flowRemyInbox"
+              : section === "reminders"
+                ? "flowReminders"
+                : taskSections.find(([id]) => id === section)![1];
   const path = [
     {
       label: t("proactiveAi"),
       revealSidebar: true,
-      onSelect: () => select({ section: mobile ? "list" : "overview" }),
+      onSelect: () => select({ section: "overview" }),
     },
     ...(name
       ? [
@@ -206,35 +204,18 @@ export default function Tasks({
               })
             }
           />
-        ) : ["overview", "list"].includes(section) ? (
-          <MobileMenu
-            label={t("proactiveAi")}
-            value={section}
-            disabled={editing}
-            items={[
-              {
-                value: "overview",
-                label: t("proactiveOverview"),
-              },
-              { value: "list", label: t("flowAllAgents") },
-            ]}
-            onSelect={(section) =>
-              select({ section: section as "overview" | "list" })
-            }
-          />
         ) : undefined
       }
       onBack={
-        name || !["overview", "list"].includes(section)
+        section !== "overview"
           ? () => select({ section: "overview" })
           : undefined
       }
       actions={
         <>
           {mobile &&
-            (section === "list" ||
-              (section === "overview" &&
-                state.agents?.some((item) => item.agent_type !== "chat"))) && (
+            section === "overview" &&
+            state.agents?.some((item) => item.agent_type !== "chat") && (
               <button
                 type="button"
                 className="titlebar-button"
@@ -300,20 +281,6 @@ export default function Tasks({
         )}
         {section === "overview" ? (
           <ProactiveOverview state={state} onSelect={select} />
-        ) : section === "list" ? (
-          <div className="mobile-task-list">
-            <TaskSidebar
-              state={state}
-              location={location}
-              onSelect={select}
-              onToggle={toggle}
-              onToggleSource={toggleSource}
-              onReveal={(agentName) =>
-                void manage(() => action({ type: "agent.reveal", agentName }))
-              }
-              busy={busy}
-            />
-          </div>
         ) : section === "source" || section === "source-create" ? (
           <SourcePage
             key={sourceId ?? "new"}

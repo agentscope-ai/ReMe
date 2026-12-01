@@ -150,7 +150,7 @@ test("Remy keeps its navigation and proactive tasks retain a workflow overview a
   assert.match(taskPage, /id="sidebar-tasks"/);
   assert.match(taskPage, /data-has-sidebar="true"/);
   assert.match(taskPage, /aria-current="page"[^>]*>总览<\/span>/);
-  assert.match(taskPage, /class="agent-list" aria-label="全部任务"/);
+  assert.match(taskPage, /class="agent-list" aria-label="Proactive Runtime"/);
   assert.match(taskPage, /class="agent-row"[^>]*>.*总览<\/button>/);
   assert.doesNotMatch(
     taskPage,

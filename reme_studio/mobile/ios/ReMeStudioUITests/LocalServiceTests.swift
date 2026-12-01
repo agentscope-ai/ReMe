@@ -72,7 +72,6 @@ final class LocalServiceTests: XCTestCase {
         XCTAssertEqual(entries.map { $0.frame.midX }, entries.map { $0.frame.midX }.sorted())
         capture(app, "global-navigation")
         entries[0].tap()
-        labeled(web.buttons, "全部任务", "All tasks").tap()
         XCTAssertTrue(labeled(web.buttons, "新建任务", "New task").waitForExistence(timeout: 10))
         openDestination(web, "随记", "Notebook")
         labeled(web.buttons, "想法", "Ideas").tap()
@@ -186,7 +185,7 @@ final class LocalServiceTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(close.frame.height, 44)
         capture(app, "proactive-source-details")
         close.tap()
-        XCTAssertTrue(labeled(web.buttons, "全部任务", "All tasks").waitForExistence(timeout: 10))
+        XCTAssertTrue(labeled(web.staticTexts, "数据源", "Sources").waitForExistence(timeout: 10))
     }
 
     func testMemoryCategoriesStayInsideThePage() {

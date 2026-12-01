@@ -4,6 +4,8 @@ Android 默认连接 `http://127.0.0.1:2333`。在「设置 → 连接」可填�
 `http://203.0.113.10:2333`（将 IP 替换为你的服务地址）。点击「连接」后应用会保存地址，重启时自动连接。
 在 Android 17 上连接局域网服务时，允许系统弹窗请求的局域网访问权限。
 
+内网 HTTP 支持读取和修改后端设置。后端需同步更新，并在启动前设置随机的 `REME_ADMIN_TOKEN`，在 App 提示时输入该令牌。跨不可信网络时使用 HTTPS。
+
 ## 开发方案
 
 - Android 宿主使用 Kotlin、Android Gradle Plugin 9.5.2、AndroidX WebKit 1.18 和 Android SDK Platform 37.2。应用最低支持 Android 10，目标 API 为 37。APK 内置 Vite 构建的 Studio 页面，通过 WebViewAssetLoader 的 HTTPS origin 加载。
@@ -37,6 +39,6 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n io.agentscope.reme.studio/.MainActivity
 ```
 
-启动后在「设置 → 连接」确认服务显示「已连接」。验收也覆盖重启后自动连接、流式对话、`/clear`、任务总览与全部任务、随记、记忆文件、长按录音与取消、Android 返回和软键盘。输入框跟随键盘上沿，导航不占用底部空间。
+启动后在「设置 → 连接」确认服务显示「已连接」。验收也覆盖重启后自动连接、流式对话、`/clear`、任务总览与详情、随记、记忆文件、长按录音与取消、Android 返回和软键盘。输入框跟随键盘上沿，导航不占用底部空间。
 
 平台参考见 [Android Gradle Plugin](https://developer.android.com/build/releases/about-agp) 和 [WebViewAssetLoader](https://developer.android.com/develop/ui/views/layout/webapps/load-local-content)。

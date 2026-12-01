@@ -255,7 +255,6 @@ export const messages = {
   flowCooldown: ["等待下一轮间隔", "Cooling down"],
   flowRetry: ["等待自动重试", "Waiting to retry"],
   flowExecutionWait: ["执行等待中", "Execution waiting"],
-  flowAllAgents: ["全部任务", "All tasks"],
   flowViewAll: ["查看更多", "View more"],
   flowUnavailable: [
     "当前服务未启用运行总览",
@@ -594,10 +593,6 @@ export const messages = {
   backendDiscard: ["放弃修改", "Discard changes"],
   backendResetSpeech: ["恢复语音默认值", "Reset speech defaults"],
   backendLoading: ["正在读取后端配置…", "Loading backend settings…"],
-  backendHttpsRequired: [
-    "远程后端管理需要 HTTPS。",
-    "Remote backend management requires HTTPS.",
-  ],
   backendWorkspace: ["工作区路径", "Workspace path"],
   backendWorkspaceChange: [
     "切换工作区会重新加载会话和文档。请先保存其他页面或设备上的草稿。",
