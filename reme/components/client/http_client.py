@@ -1,6 +1,7 @@
 """HTTP client for ReMe services."""
 
 import json
+import os
 from collections.abc import AsyncGenerator
 
 import httpx
@@ -10,6 +11,7 @@ from .base_client import BaseClient
 from ...core.registry import R
 from ...enumeration import ChunkEnum
 from ...schema import StreamChunk
+from ...schema.launch import MANAGEMENT_JOBS
 
 
 @R.register("http")
@@ -45,7 +47,9 @@ class HttpClient(BaseClient):
         if self.client is None:
             raise RuntimeError("Client not initialized. Call _start() first.")
 
-        async with self.client.stream("POST", f"/{action}", json=payload) as resp:
+        token = os.getenv("REME_ADMIN_TOKEN") if action in MANAGEMENT_JOBS else None
+        headers = {"X-ReMe-Admin-Token": token.strip()} if token else None
+        async with self.client.stream("POST", f"/{action}", json=payload, headers=headers) as resp:
             resp.raise_for_status()
             ctype = resp.headers.get("content-type", "")
 

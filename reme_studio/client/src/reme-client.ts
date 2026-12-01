@@ -1,3 +1,4 @@
+import { normalizeEndpoint } from "./settings.ts";
 import { UiError } from "./i18n.ts";
 import { readStream } from "./stream.ts";
 import type { JobResponse, StreamChunk } from "./protocol.ts";
@@ -74,25 +75,27 @@ export class ReMeClient {
   async manage(request: BackendRequest, signal: AbortSignal): Promise<unknown> {
     const { action } = request;
     if (
-      !["config", "status", "apply", "restart", "test_model"].includes(action)
+      !["get_launch_config", "restart_service", "health_check"].includes(action)
     )
       throw new UiError("invalidWorkspaceRequest");
-    const query =
-      action === "status" && request.operationId
-        ? `?${new URLSearchParams({ operation_id: request.operationId })}`
-        : "";
     const headers = new Headers({ "Content-Type": "application/json" });
-    if (request.credentials?.endpoint === this.endpoint)
+    if (
+      action !== "health_check" &&
+      request.credentials?.endpoint === this.endpoint
+    )
       headers.set("X-ReMe-Admin-Token", request.credentials.token);
+    if ("runId" in request) headers.set("If-Match", request.runId);
     const response = await this.fetchRequest(
-      `${this.endpoint}/admin/${action}${query}`,
+      `${action === "health_check" ? normalizeEndpoint(request.endpoint) : this.endpoint}/${action}`,
       {
-        method: action === "config" || action === "status" ? "GET" : "POST",
+        method: "POST",
         headers,
-        body:
-          "settings" in request ? JSON.stringify(request.settings) : undefined,
+        body: JSON.stringify("settings" in request ? request.settings : {}),
         redirect: "error",
-        signal: AbortSignal.any([signal, AbortSignal.timeout(130_000)]),
+        signal: AbortSignal.any([
+          signal,
+          AbortSignal.timeout(action === "health_check" ? 4000 : 130_000),
+        ]),
       },
     );
     if (response.status === 401) {
@@ -104,6 +107,8 @@ export class ReMeClient {
       throw typeof payload?.detail === "string"
         ? new Error(payload.detail)
         : new UiError("httpError", { job: action, status: response.status });
+    if (payload?.success !== true)
+      throw new UiError("jobFailed", { job: action });
     return payload;
   }
 

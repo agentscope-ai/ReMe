@@ -14,6 +14,7 @@ from ..base import BaseComponent
 from ..outbound_proxy import BaseOutboundProxy
 from ...enumeration import ChunkEnum, ComponentEnum
 from ...schema import AgentReply, SessionMessage, SessionSnapshot, SessionStatus, SkillSpec, StreamChunk, TokenUsage
+from ...schema.launch import MANAGEMENT_JOBS
 from ...schema.agent_reply import AgentReplyStatus, collect_reply
 from ...utils.counter import global_counter_add_many
 from ...utils.files.workspace_files import WorkspaceFiles
@@ -250,6 +251,8 @@ class BaseAgentWrapper(BaseComponent):
             raise RuntimeError("Cannot resolve job_tools without an app_context")
         resolved: list["BaseJob"] = []
         for name in job_tools:
+            if name in MANAGEMENT_JOBS:
+                raise ValueError(f"Management job '{name}' cannot be bound as an agent tool")
             if (job := self.app_context.jobs.get(name)) is None:
                 raise KeyError(f"Job '{name}' not found in app_context.jobs")
             resolved.append(job)

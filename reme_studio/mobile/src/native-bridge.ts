@@ -24,6 +24,8 @@ declare global {
             body: string;
             accept: string;
             adminToken: string;
+            ifMatch: string;
+            followRedirects: boolean;
           }): Promise<{ status: number; contentType: string }>;
           postMessage(message: {
             action: "request.read";
@@ -111,8 +113,17 @@ export const iosFetch: typeof fetch | undefined =
         body: init?.body ?? "",
         accept: incoming.get("accept") ?? "",
         adminToken: incoming.get("x-reme-admin-token") ?? "",
+        ifMatch: incoming.get("if-match") ?? "",
+        followRedirects: !init?.redirect || init.redirect === "follow",
       });
       signal?.throwIfAborted();
+      if (
+        status >= 300 &&
+        status < 400 &&
+        status !== 304 &&
+        init?.redirect === "error"
+      )
+        throw new TypeError("Unexpected redirect from ReMe");
       const headers = contentType ? { "Content-Type": contentType } : undefined;
       if (status === 204 || status === 205 || status === 304) {
         cancel();

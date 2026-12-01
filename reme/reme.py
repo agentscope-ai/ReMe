@@ -101,11 +101,28 @@ def _start_arguments(cmdline: list[str]) -> list[str] | None:
     return [argument for argument in cmdline[action_index + 1 :] if "=" in argument]
 
 
+def running_http_workers():
+    """Read the public listener advertised by each current worker, excluding its cold-start parent."""
+    for proc in psutil.process_iter(["pid", "ppid", "cmdline"]):
+        try:
+            cmd = proc.info["cmdline"] or []
+            if len(cmd) == 5 and cmd[1:3] == ["-m", "reme.daemon.worker"]:
+                yield proc.info["pid"], proc.info["ppid"], cmd[3], int(cmd[4])
+        except (psutil.NoSuchProcess, psutil.AccessDenied, ValueError):
+            continue
+
+
 def _iter_running_configs(*, allow_partial: bool = False) -> Iterator[tuple[int, dict]]:
     """Replay running ReMe configurations and allow startup overrides for port probes."""
+    parents = set()
+    for pid, parent, host, port in running_http_workers():
+        parents.add(parent)
+        yield pid, {"service": {"backend": "http", "host": host, "port": port}}
     for proc in psutil.process_iter(["pid", "cmdline"]):
         try:
             info = proc.info
+            if info["pid"] in parents:
+                continue
             cmdline = info["cmdline"] or []
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             continue
@@ -253,9 +270,9 @@ def _start_application(arguments: dict, environment: dict, inherited: dict[str, 
     if service.get("backend") != "cli" and not precheck_start(service):
         return
     if service.get("backend") == "http":
-        from .daemon.service import run_supervised  # pylint: disable=import-outside-toplevel
+        from .daemon.supervisor import run_supervised  # pylint: disable=import-outside-toplevel
 
-        run_supervised(arguments, service, inherited)
+        run_supervised(arguments, service, inherited, environment)
         return
     kwargs = prepare_start_config(arguments)
     kwargs["environment"] = environment

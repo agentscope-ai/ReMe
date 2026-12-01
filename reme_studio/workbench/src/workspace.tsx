@@ -13,6 +13,7 @@ import {
   Settings as SettingsIcon,
 } from "lucide-react";
 import { translator } from "../../client/src/i18n.ts";
+import type { LaunchConfig } from "../../client/src/backend.ts";
 import type { StudioState, StudioPage } from "../../client/src/protocol.ts";
 import { WORKBENCH_PAGES } from "../../client/src/protocol.ts";
 import { useHost } from "./host.ts";
@@ -53,6 +54,7 @@ export default function Workbench({
   const pages = useRef<HTMLDivElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [setupBlocking, setSetupBlocking] = useState(true);
+  const [launch, setLaunch] = useState<LaunchConfig>();
   const [backendAccess, setBackendAccess] = useState<{
     endpoint: string;
     token: string;
@@ -325,6 +327,8 @@ export default function Workbench({
       value={{
         endpoint,
         token: backendAccess?.endpoint === endpoint ? backendAccess.token : "",
+        launch,
+        setLaunch,
         setToken: (token) => setBackendAccess({ endpoint, token }),
       }}
     >

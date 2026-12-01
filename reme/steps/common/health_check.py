@@ -198,6 +198,8 @@ class HealthCheckStep(BaseStep):
             components, healthy = {}, True
 
         health = {"version": __version__, "healthy": healthy, "components": components}
+        if self.app_context and (run_id := self.app_context.metadata.get("launch.run_id")):
+            health["run_id"] = run_id
         self.logger.info(f"[{self.name}] health collected: {health}")
 
         emoji = "✅" if healthy else "❌"

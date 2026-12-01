@@ -31,8 +31,7 @@ docker compose up --build -d
 ```
 
 For model-powered memory evolution, copy the repository's `example.env` to `.env` if you do not already have one, then
-fill in your model credentials. Set `REME_ENCRYPTION_KEY` in the container's runtime environment before saving model
-or speech credentials. Generate a Fernet key once and retain it across restarts. Compose injects the optional `.env`
+fill in your model credentials. Compose injects the optional `.env`
 file at runtime. `--env-file` controls variable interpolation, and `REME_ENV_FILE` selects the file injected into the container.
 
 ## Use a published image
@@ -42,13 +41,12 @@ publish their package version and `latest`; prereleases do not update `latest`. 
 before their combined tags are published. Publication starts when the workflow is enabled in the repository.
 
 ```bash
-mkdir -p "$HOME/.reme" "$HOME/.reme-state"
+mkdir -p "$HOME/.reme"
 docker run -d --name reme \
   --user "$(id -u):$(id -g)" \
   -p 127.0.0.1:2333:2333 \
-  -e REME_ADMIN_PUBLISHED_HOST=127.0.0.1 \
+  -e REME_ADMIN_TOKEN \
   --mount "type=bind,source=$HOME/.reme,target=/data" \
-  --mount "type=bind,source=$HOME/.reme-state,target=/state" \
   --restart unless-stopped \
   ghcr.io/agentscope-ai/reme:main
 ```
@@ -57,7 +55,7 @@ Add `--env-file /path/to/model.env` before the image name when using model crede
 replace `main` with a released version or image digest. To use the image with Compose, set `REME_IMAGE`, then run
 `docker compose pull` and `docker compose up -d --no-build`.
 
-For this container, read the local management token with `docker exec reme cat /state/admin-token`.
+Export a random `REME_ADMIN_TOKEN` before starting the container to enable Studio management.
 
 ## Paths, configuration, and ports
 
@@ -86,9 +84,9 @@ in the configuration or startup arguments takes precedence over `TZ`. To overrid
 
 The image writes logs to the container output by default. `log_to_file=true` enables file logs under `/app/logs`, which
 requires a separate mount to persist them.
-The temporary home directory `/tmp/reme-home` and probe address file are disposable, not workspace storage.
+The temporary home directory `/tmp/reme-home` are disposable, not workspace storage.
 
-Compose stores backend settings in the `reme-state` volume. The entrypoint assigns the volume to the configured UID/GID before starting ReMe as that user. On the default published loopback address, unlock **Settings → Backend** with the instance token from `docker compose exec reme cat /state/admin-token`. When `REME_ADMIN_TOKEN` is set, use that value. Remote management requires the explicitly configured token and HTTPS.
+Studio launch overrides live in memory until the container stops. Set durable values in the deployment environment or mounted config file. Docker health checks discover the running ReMe listener.
 
 To customize the full job/component configuration, copy `reme/config/default.yaml` to `reme.yaml`, edit it, set
 `REME_CONFIG=/etc/reme/config.yaml` in `.env`, and add `compose.override.yaml`:

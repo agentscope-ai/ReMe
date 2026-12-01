@@ -24,18 +24,16 @@ def parse_env_file(path: str | Path) -> dict[str, str]:
 
 
 def _load_values(values: dict[str, str], *, override: bool) -> dict[str, str]:
-    loaded: dict[str, str] = {}
     for key, value in values.items():
         if override or key not in os.environ:
             os.environ[key] = value
-            loaded[key] = value
-    return loaded
+    return {key: os.environ[key] for key in values}
 
 
-def load_env(path: str | Path | None = None, *, override: bool = True) -> dict[str, str]:
-    """Load .env from given path, or search cwd and up to 5 parents.
+def load_env(path: str | Path | None = None, *, override: bool = False) -> dict[str, str]:
+    """Load .env from the given path or search cwd and up to 5 parents, preserving shell values by default.
 
-    Returns the key/value pairs loaded into ``os.environ``. Repeated calls without
+    Returns the effective values for keys declared in the file. Repeated calls without
     an explicit path are idempotent and return the values loaded by the first
     successful call.
     """

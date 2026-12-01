@@ -1000,6 +1000,7 @@ def test_server_config_authentication_environment_and_home(tmp_path):
         base_url="https://proxy.test/v1",
     )
     config = server._client_config()
+    assert 'cli_auth_credentials_store="ephemeral"' in config.config_overrides
     assert config.env["CUSTOM"] == "preserved"
     assert config.env["CODEX_HOME"] == str(tmp_path / ".codex")
     assert 'forced_login_method="api"' in config.config_overrides
@@ -1022,10 +1023,11 @@ def test_custom_provider_websocket_support_and_explicit_overrides_are_preserved(
         api_key="key",
         base_url="https://proxy.test/v1",
         supports_websockets=True,
-        config_overrides=['model_provider="custom"'],
+        config_overrides=['model_provider="custom"', 'cli_auth_credentials_store="keyring"'],
     )
     overrides = server._client_config().config_overrides
     assert "model_providers.reme.supports_websockets=true" in overrides
+    assert 'cli_auth_credentials_store="ephemeral"' not in overrides
     assert overrides.index('model_provider="custom"') > overrides.index('model_provider="reme"')
 
 

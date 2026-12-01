@@ -21,7 +21,12 @@ test("iOS management preserves administrator tokens and their endpoint scope", a
                   requests.push(message);
                   unread.add(id);
                   return {
-                    status: message.adminToken === "test-admin" ? 200 : 401,
+                    status:
+                      message.url === endpoint + "/redirect"
+                        ? 307
+                        : message.adminToken === "test-admin"
+                          ? 200
+                          : 401,
                     contentType: "application/json",
                   };
                 case "request.read":
@@ -46,22 +51,31 @@ test("iOS management preserves administrator tokens and their endpoint scope", a
     const client = new ReMeClient(endpoint, iosFetch);
     const signal = new AbortController().signal;
     const credentials = { endpoint, token: "test-admin" };
-    for (const action of ["config", "status", "restart"] as const) {
-      assert.deepEqual(
-        await client.manage({ type: "backend", action, credentials }, signal),
-        { success: true },
-      );
-    }
-    assert.equal(requests[0].url, `${endpoint}/admin/config`);
-    assert.equal(requests[0].method, "GET");
-    assert.equal(requests[2].method, "POST");
+    await client.manage(
+      { type: "backend", action: "get_launch_config", credentials },
+      signal,
+    );
+    await client.manage(
+      {
+        type: "backend",
+        action: "restart_service",
+        credentials,
+        settings: { cli_args: {}, env: {} },
+        runId: "first",
+      },
+      signal,
+    );
+    assert.equal(requests[0].url, endpoint + "/get_launch_config");
+    assert.equal(requests[0].method, "POST");
+    assert.equal(requests[1].ifMatch, "first");
     for (const request of requests) {
       assert.equal(request.adminToken, credentials.token);
+      assert.equal(request.followRedirects, false);
       assert.equal(Object.hasOwn(request, "authorization"), false);
     }
     await assert.rejects(
       new ReMeClient("https://different.example", iosFetch).manage(
-        { type: "backend", action: "status", credentials },
+        { type: "backend", action: "get_launch_config", credentials },
         signal,
       ),
       (error) =>
@@ -69,7 +83,12 @@ test("iOS management preserves administrator tokens and their endpoint scope", a
     );
     assert.equal(requests.at(-1)?.adminToken, "");
 
-    const legacy = await iosFetch(`${endpoint}/admin/config`, {
+    await assert.rejects(
+      iosFetch(endpoint + "/redirect", { redirect: "error" }),
+      /Unexpected redirect/,
+    );
+    assert.equal(requests.at(-1)?.followRedirects, false);
+    const legacy = await iosFetch(`${endpoint}/get_launch_config`, {
       headers: { Authorization: "Bearer test-admin" },
     });
     assert.equal(legacy.status, 401);

@@ -8,6 +8,7 @@ export default function TextField({
   hint,
   type = "text",
   configured = false,
+  placeholder,
   language,
 }: {
   label: string;
@@ -17,6 +18,7 @@ export default function TextField({
   hint?: string;
   type?: string;
   configured?: boolean;
+  placeholder?: string;
   language: Language;
 }) {
   const t = translator(language);
@@ -29,11 +31,12 @@ export default function TextField({
         </span>
       </span>
       <input
+        aria-label={label}
         type={type}
         value={value ?? ""}
         required={required && !configured}
         autoComplete={type === "password" ? "off" : undefined}
-        placeholder={configured ? t("backendKeySet") : undefined}
+        placeholder={configured ? t("backendKeySet") : placeholder}
         onChange={(event) => onChange(event.target.value)}
       />
       {hint && <span className="settings-note">{hint}</span>}

@@ -10,7 +10,7 @@ import {
   Sparkles,
   Terminal,
 } from "lucide-react";
-import type { BackendStatus } from "../../client/src/backend.ts";
+import type { LaunchConfig } from "../../client/src/backend.ts";
 import type { StudioState } from "../../client/src/protocol.ts";
 import { errorText, translator } from "../../client/src/i18n.ts";
 import {
@@ -33,10 +33,14 @@ export default function BackendSetup({
   editableEndpoint: boolean;
   onBlockingChange: (blocking: boolean) => void;
 }) {
-  const { request, token } = useBackendRequest();
+  const {
+    request,
+    token,
+    launch: status,
+    setLaunch: setStatus,
+  } = useBackendRequest();
   const { action } = useHost();
   const t = translator(state.settings.language);
-  const [status, setStatus] = useState<BackendStatus>();
   const [error, setError] = useState<unknown>(null);
   const [endpoint, setEndpoint] = useState(state.settings.endpoint);
   const [changing, setChanging] = useState(false);
@@ -48,18 +52,20 @@ export default function BackendSetup({
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
       try {
-        const next = await request<BackendStatus>({
+        const next = await request<LaunchConfig>({
           type: "backend",
-          action: "status",
+          action: "get_launch_config",
         });
         if (live) {
           setStatus(next);
           setError(null);
         }
       } catch (reason) {
-        if (live) setError(reason);
-      } finally {
-        if (live) timer = setTimeout(() => void poll(), 2000);
+        if (live) {
+          setError(reason);
+          if (!needsBackendToken(reason))
+            timer = setTimeout(() => void poll(), 2000);
+        }
       }
     };
     queueMicrotask(() => {
@@ -70,8 +76,8 @@ export default function BackendSetup({
       clearTimeout(timer);
     };
   }, [state.settings.endpoint, token]);
-  const setup = status?.needs_setup;
-  const connecting = !state.clientInfo && !status?.ready;
+  const setup = status?.answer.cli_args.config === "setup";
+  const connecting = !state.clientInfo && !status;
   useEffect(() => {
     onBlockingChange(Boolean(setup || connecting));
   }, [setup, connecting, onBlockingChange]);
@@ -239,6 +245,7 @@ export default function BackendSetup({
                   <p>{t("backendSetupHint")}</p>
                 </div>
                 <BackendSettingsPanel
+                  clientInfo={state.clientInfo}
                   language={state.settings.language}
                   active
                   setup
@@ -248,14 +255,13 @@ export default function BackendSetup({
             ) : (
               <div className="backend-setup-waiting">
                 <p role="status">
-                  {status?.error ??
-                    t(
-                      status
-                        ? "backendStarting"
-                        : error
-                          ? "backendConnectHelp"
-                          : "backendConnecting",
-                    )}
+                  {t(
+                    status
+                      ? "backendStarting"
+                      : error
+                        ? "backendConnectHelp"
+                        : "backendConnecting",
+                  )}
                 </p>
                 {!status && !needsBackendToken(error) && (
                   <div className="backend-start-command">
@@ -263,7 +269,7 @@ export default function BackendSetup({
                       <Terminal size={15} aria-hidden />
                       {t("backendStartCommand")}
                     </span>
-                    <code>reme start config=proactive</code>
+                    <code>reme start config=setup</code>
                   </div>
                 )}
               </div>

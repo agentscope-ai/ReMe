@@ -217,8 +217,9 @@ final class StudioViewController: UIViewController, WKNavigationDelegate, WKUIDe
                 reply(nil, "Invalid ReMe request")
                 return
             }
-            requests.open(id: id, url: url, method: method, body: body, accept: accept, adminToken: adminToken,
-                          reply: reply)
+            requests.open(id: id, url: url, method: method, body: body, accept: accept,
+                          adminToken: adminToken, ifMatch: payload["ifMatch"] as? String ?? "",
+                          followRedirects: payload["followRedirects"] as? Bool ?? false, reply: reply)
         case "request.read":
             guard let id else {
                 reply(nil, "Invalid ReMe request")

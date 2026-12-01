@@ -4,41 +4,23 @@ import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
-import type { BackendSettings } from "../../client/src/backend.ts";
+import type {
+  SpeechCapabilities,
+  SpeechValues,
+} from "../../client/src/backend.ts";
 import type { StudioState } from "../../client/src/protocol.ts";
 import { defaultSettings } from "../../client/src/settings.ts";
 
-const config: BackendSettings = {
-  workspace_dir: "/tmp/speech-settings-test",
-  timezone: "UTC",
-  language: "zh",
-  harness: "codex",
-  base_url: "https://model.example",
-  model: "model",
-  effort: null,
+const config: SpeechCapabilities & SpeechValues = {
   asr_enabled: false,
   tts_enabled: false,
   speech_base_url: "https://speech.example/api/v1",
   asr_model: "recognition-model",
   tts_model: "synthesis-model",
   tts_voice: "voice-1",
-  revision: 1,
-  initialized: true,
-  settings_error: null,
-  model_editable: true,
-  available_harnesses: ["codex"],
-  api_key_set: true,
   dashscope_api_key_set: true,
-  dashscope_editable: true,
   asr_available: true,
   tts_available: true,
-  missing_fields: [],
-  defaults: {
-    speech_base_url: "https://speech.example/api/v1",
-    asr_model: "recognition-model",
-    tts_model: "synthesis-model",
-    tts_voice: "voice-1",
-  },
 };
 
 test("speech settings separate service capabilities from device playback preferences", async (t) => {
@@ -55,7 +37,7 @@ test("speech settings separate service capabilities from device playback prefere
     "/workbench/src/speech/settings.tsx",
   );
   const { HostContext } = await server.ssrLoadModule("/workbench/src/host.ts");
-  const service = (changes: Partial<BackendSettings>) =>
+  const service = (changes: Partial<SpeechCapabilities & SpeechValues>) =>
     renderToStaticMarkup(
       createElement(
         "fieldset",
@@ -116,16 +98,18 @@ test("speech settings separate service capabilities from device playback prefere
     },
   );
   await t.test(
-    "each service requires only its enabled model and voice fields",
+    "enabled services can inherit their model, voice and URL from the server config",
     () => {
-      const recognition = service({ asr_enabled: true });
-      assert.match(input(recognition, "recognition-model"), /required=/);
-      assert.doesNotMatch(input(recognition, "synthesis-model"), /required=/);
-      assert.doesNotMatch(input(recognition, "voice-1"), /required=/);
-      const synthesis = service({ tts_enabled: true });
-      assert.match(input(synthesis, "synthesis-model"), /required=/);
-      assert.match(input(synthesis, "voice-1"), /required=/);
-      assert.doesNotMatch(input(synthesis, "recognition-model"), /required=/);
+      const html = service({ asr_enabled: true, tts_enabled: true });
+      for (const value of [
+        "recognition-model",
+        "synthesis-model",
+        "voice-1",
+        config.speech_base_url,
+      ]) {
+        assert.doesNotMatch(input(html, value), /required=/);
+        assert.match(input(html, value), /placeholder="使用配置文件默认值"/);
+      }
     },
   );
   await t.test(
@@ -137,7 +121,7 @@ test("speech settings separate service capabilities from device playback prefere
       assert.match(key, /value=""/);
       assert.doesNotMatch(key, /required=/);
       assert.equal((html.match(/已设置，留空以保留/g) ?? []).length, 1);
-      assert.match(input(html, config.speech_base_url!), /required=/);
+      assert.doesNotMatch(input(html, config.speech_base_url!), /required=/);
       assert.doesNotMatch(html, /<details\b|<summary\b/);
       const missingKey = service({
         asr_enabled: true,

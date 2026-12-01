@@ -1,8 +1,5 @@
 import { createContext, useContext, useState } from "react";
-import type {
-  BackendRequest,
-  BackendStatus,
-} from "../../client/src/backend.ts";
+import type { BackendRequest, LaunchConfig } from "../../client/src/backend.ts";
 import {
   errorText,
   translator,
@@ -15,6 +12,8 @@ export const BackendAccess = createContext({
   endpoint: "",
   token: "",
   setToken: (_token: string) => {},
+  launch: undefined as LaunchConfig | undefined,
+  setLaunch: (_launch: LaunchConfig | undefined) => {},
 });
 
 export function needsBackendToken(error: unknown) {
@@ -22,10 +21,13 @@ export function needsBackendToken(error: unknown) {
 }
 
 export function useBackendRequest() {
-  const { endpoint, token } = useContext(BackendAccess);
+  const { endpoint, token, launch, setLaunch } = useContext(BackendAccess);
   const request = useResource();
   return {
     token,
+    endpoint,
+    launch,
+    setLaunch,
     request: <T,>(value: BackendRequest) =>
       request<T>({
         ...value,
@@ -51,9 +53,9 @@ export function BackendUnlock({ language }: { language: Language }) {
         setPending(true);
         setError(null);
         try {
-          await request<BackendStatus>({
+          await request<LaunchConfig>({
             type: "backend",
-            action: "status",
+            action: "get_launch_config",
             credentials: { endpoint, token },
           });
           setToken(token);

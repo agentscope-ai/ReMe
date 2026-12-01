@@ -6,7 +6,7 @@ description: Run ReMe through HTTP, SSE, MCP, the CLI, and ReMe Studio while res
 # Services and Deployment
 
 ReMe can run as a local HTTP service, a standalone MCP server, or a one-shot CLI Job. By default HTTP binds to
-`127.0.0.1:2333`; one process serves JSON, SSE, streamable HTTP MCP, and optional ReMe Studio.
+`127.0.0.1:2333`; one public port serves JSON, SSE, streamable HTTP MCP, and optional ReMe Studio.
 
 ## HTTP API
 
@@ -76,11 +76,7 @@ each Runtime's role instructions, including Remy's Chat prompt. Prompt snapshots
 current appended instructions.
 Both `proactive` and `proactive_cc` use `LLM_API_KEY`, `LLM_BASE_URL`, and `REME_MODEL_NAME`.
 Claude Code requires an Anthropic-compatible endpoint; its preset defaults to
-`https://dashscope.aliyuncs.com/apps/anthropic`. Codex uses the Responses API. Environment variables initialize a new
-instance; saved server settings take precedence afterward.
-In either preset, select Codex or Claude Code under **Settings → Model**, test the connection, then save and restart.
-Chat and proactive tasks share the selected model. Switching execution backends starts a new conversation and retains
-existing session files.
+`https://dashscope.aliyuncs.com/apps/anthropic`. Codex uses the Responses API. Select the agent preset in the launch command or Studio. Studio submits the launch and waits for the replacement service to become ready.
 
 ```bash
 # Terminal one
@@ -286,21 +282,25 @@ Disable it with `service.web_enabled=false` or select a build with `service.web_
 
 ### Backend settings
 
-The HTTP `reme start` process supervises the Python service. Studio remains available on the same address during a service restart. Open **Settings → Backend** to edit the workspace or, with the Codex preset, the LLM URL, API key, model, and reasoning effort. Select **Save and restart** to apply the changes. The model connection test runs in a temporary workspace. When a change fails to start, the supervisor tries the previous configuration.
+Run `reme start config=setup` to open Studio before configuring a model. In a second terminal, run `reme get_launch_config` to inspect the current launch. Studio can select the Codex preset (`proactive`), Claude Code preset (`proactive_cc`), or a server-side config file.
 
-Instances with default DashScope speech components or enabled DashScope search steps also accept a DashScope API key. The separate credential takes effect after saving and restarting and is shared by the configured speech recognition, speech synthesis, and search. Settings only displays whether a key is configured.
+The supervisor reads the first project `.env` once at cold start. System environment values take precedence over the file. Each restart rereads YAML, expands it against that initial environment plus the submitted overrides, and applies the explicit CLI arguments. Store durable changes in your launch command, YAML or deployment environment. Studio overrides last for this supervisor session.
 
-Backend settings are grouped into Workspace, Harness and model, and Speech. Studio opens setup when core settings are missing. Speech can be enabled later. Its API base URL uses the native DashScope protocol and defaults to `https://dashscope.aliyuncs.com/api/v1`. Enter model and voice IDs supported by that service. Select **Reset speech defaults** to restore the default speech parameters.
+`POST /get_launch_config` returns the complete restart input in `answer`. Its metadata contains the current `run_id`, editable environment field types and credential presence. `POST /restart_service` accepts both required objects. For example:
 
-User settings are imported once from startup configuration, system environment variables, and the nearest `.env` in the startup directory or up to five parent directories. System environment variables take precedence over `.env` when importing settings. Subsequent starts read the instance's `settings.json`. Change model and speech parameters through Settings. API keys are encrypted with Fernet, using a master key in the server host's system credential store. Servers and containers may supply a separate `REME_ENCRYPTION_KEY`, generated with `Fernet.generate_key()` and retained across restarts.
+```json
+{"cli_args":{"config":"proactive","workspace_dir":"/data/reme"},"env":{"LLM_BASE_URL":"https://provider.example/v1"}}
+```
 
-The supervisor stores settings, credentials, and restart status under `~/.config/reme/instances/`. The startup directory, configuration, listen address, and port identify the default instance. Set `REME_DAEMON_DIR` to choose a private directory outside the workspace. Docker Compose keeps `/state` separate from `/data`. Management is available on a local loopback listener. To enable remote management, configure a random `REME_ADMIN_TOKEN` before starting the backend. LAN clients may read and update settings over HTTP; HTTP transmits tokens and settings in plaintext, so use HTTPS over untrusted networks. Enter the token in Studio when prompted. A separately hosted Web frontend must proxy `/admin/` through its own origin. Management has its own endpoints and is independent of Jobs and MCP.
+Studio converts form fields into CLI and environment overrides. For a custom server-side YAML file, use the complete CLI arguments editor to configure its components. ReMe applies the normal YAML and CLI merge rules, including the enabled flags for speech jobs. A custom configuration needs a served `health_check` job for Studio to confirm readiness.
 
-Studio and all management clients use `X-ReMe-Admin-Token: <token>`. `Authorization: Bearer ...` is no longer accepted; upgrade clients together with the backend.
+Include every override you intend to keep. Omitting an env override restores the cold-start value. A secret override can be retained with `{"keep":true}` or replaced with a new value. Include `If-Match` with the current run ID to detect stale edits. HTTP 202 acknowledges a restart. Studio waits for a new run ID and a healthy `POST /health_check`. This checks service readiness without calling the model.
+
+The ReMe child serves Studio and jobs directly. Restarting briefly interrupts the listener. If startup fails after validation, consult the service logs and relaunch. For management outside a local loopback listener, set `REME_ADMIN_TOKEN` and supply it in `X-ReMe-Admin-Token`. Use HTTPS over untrusted networks. Agent tools cannot invoke either management job.
 
 When a proxy terminates HTTPS, preserve the public `Host` and set `X-Forwarded-Proto: https`. Enable `service.proxy_headers=true` and restrict `service.forwarded_allow_ips` to trusted proxy IPs or CIDRs. Use `*` only when the listener is reachable exclusively through trusted proxies.
 
-[ModelScope Docker Studios](https://github.com/modelscope/modelscope-skills/blob/main/skills/ms-studio-deploy/SKILL.md#docker-studio-reference) reserve `Authorization` and require port `7860`. Use `REME_PORT=7860`, `REME_CONFIG=proactive`, and the proxy settings above. Store `REME_ADMIN_TOKEN` and a persistent `REME_ENCRYPTION_KEY` in platform Secrets.
+[ModelScope Docker Studios](https://github.com/modelscope/modelscope-skills/blob/main/skills/ms-studio-deploy/SKILL.md#docker-studio-reference) reserve `Authorization` and require port `7860`. Use `REME_PORT=7860`, `REME_CONFIG=proactive`, and the proxy settings above. Store `REME_ADMIN_TOKEN` in platform Secrets.
 
 ## Notebook projects
 
