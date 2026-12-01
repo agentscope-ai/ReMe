@@ -163,7 +163,7 @@ export default function Tasks({
                 : taskSections.find(([id]) => id === section)![1];
   const path = [
     {
-      label: t("proactiveAi"),
+      label: t("proactiveIntelligence"),
       revealSidebar: true,
       onSelect: () => select({ section: "overview" }),
     },

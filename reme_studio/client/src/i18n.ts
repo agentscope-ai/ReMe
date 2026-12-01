@@ -262,7 +262,7 @@ export const messages = {
     "当前服务未启用运行总览",
     "This service has not enabled the workflow overview",
   ],
-  proactiveAi: ["主动智能", "Proactive AI"],
+  proactiveIntelligence: ["主动智能", "Proactive Intelligence"],
   taskSearch: ["搜索任务", "Search tasks"],
   taskNoMatches: ["没有匹配的任务", "No matching tasks"],
   taskEventTrigger: ["事件触发", "Event-triggered"],
@@ -1042,7 +1042,7 @@ export const messages = {
   background: ["在整理一些信息…", "Organizing a few things…"],
   proactiveRunning: [
     "主动智能（{agent_name}）进行中",
-    "Proactive AI ({agent_name}) running",
+    "Proactive Intelligence ({agent_name}) running",
   ],
   sleeping: ["休息一会儿", "Resting for a while"],
   ambient: ["安静陪着你", "Quietly keeping you company"],

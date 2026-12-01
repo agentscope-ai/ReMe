@@ -84,7 +84,7 @@ export function MobileNavigation({
         <div className="mobile-global-shortcuts">
           {(
             [
-              ["tasks", "proactiveAi", Sparkles],
+              ["tasks", "proactiveIntelligence", Sparkles],
               ["notebook", "notebook", Leaf],
               ["knowledge", "memory", BookOpen],
             ] as const

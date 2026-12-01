@@ -186,11 +186,11 @@ export default function Workbench({
             <Tabs.Trigger
               className="rail-button"
               value="tasks"
-              aria-label={t("proactiveAi")}
+              aria-label={t("proactiveIntelligence")}
             >
               <Sparkles size={18} aria-hidden />
               <span className="rail-label" aria-hidden>
-                {t("proactiveAi")}
+                {t("proactiveIntelligence")}
               </span>
             </Tabs.Trigger>
             <Tabs.Trigger
@@ -247,7 +247,7 @@ export default function Workbench({
                 }[page];
           const label = {
             remy: "Remy",
-            tasks: t("proactiveAi"),
+            tasks: t("proactiveIntelligence"),
             notebook: t("notebook"),
             knowledge: t("memory"),
             settings: t("settings"),

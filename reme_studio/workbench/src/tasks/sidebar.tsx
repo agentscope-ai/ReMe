@@ -85,8 +85,11 @@ export default function TaskSidebar({
     }
   };
   return (
-    <nav className="agent-sidebar task-sidebar" aria-label={t("proactiveAi")}>
-      <SidebarHeading title={t("proactiveAi")}>
+    <nav
+      className="agent-sidebar task-sidebar"
+      aria-label={t("proactiveIntelligence")}
+    >
+      <SidebarHeading title={t("proactiveIntelligence")}>
         <button
           type="button"
           className="icon-button"

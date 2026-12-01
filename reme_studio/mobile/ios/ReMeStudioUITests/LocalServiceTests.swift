@@ -66,7 +66,7 @@ final class LocalServiceTests: XCTestCase {
         let endpoint = ProcessInfo.processInfo.environment["REME_TEST_ENDPOINT"] ?? "http://127.0.0.1:2333"
         let web = openConnection(app, endpoint: endpoint)
         openNavigation(web)
-        let names = [("主动智能", "Proactive AI"), ("随记", "Notebook"), ("记忆", "Memory")]
+        let names = [("主动智能", "Proactive Intelligence"), ("随记", "Notebook"), ("记忆", "Memory")]
         let entries = names.map { labeled(web.buttons, $0.0, $0.1) }
         for entry in entries { XCTAssertTrue(entry.isHittable, web.debugDescription) }
         XCTAssertEqual(entries.map { $0.frame.midX }, entries.map { $0.frame.midX }.sorted())
@@ -148,7 +148,7 @@ final class LocalServiceTests: XCTestCase {
         app.launch()
         let endpoint = ProcessInfo.processInfo.environment["REME_TEST_ENDPOINT"] ?? "http://127.0.0.1:2333"
         let web = openConnection(app, endpoint: endpoint)
-        openDestination(web, "主动智能", "Proactive AI")
+        openDestination(web, "主动智能", "Proactive Intelligence")
         let names = [("数据源", "Sources"), ("事件收件箱", "Event inbox"), ("任务", "Tasks"),
                      ("Remy 收件箱", "Remy inbox"), ("提醒", "Reminders")]
         let stages = names.map { labeled(web.staticTexts, $0.0, $0.1) }

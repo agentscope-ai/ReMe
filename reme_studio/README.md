@@ -2,8 +2,9 @@
 
 [中文](README_ZH.md)
 
-ReMe Studio shares one workbench across the web, desktop, Android and iOS, with Remy, Proactive AI, Notebook, and Knowledge.
-Use Proactive AI to manage background tasks and Notebook to capture todos and ideas.
+ReMe Studio shares one workbench across the web, desktop, Android and iOS, with Remy, Proactive Intelligence, Notebook,
+and Knowledge.
+Use Proactive Intelligence to manage background tasks and Notebook to capture todos and ideas.
 Desktop adds the Remy companion, tray, and native notifications. ReMe owns the sessions, task state, and workspace files.
 
 ## Run
