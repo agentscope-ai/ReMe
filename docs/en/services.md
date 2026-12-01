@@ -155,17 +155,21 @@ Subscriptions reconnect with the committed Last-Event-ID after restart; replay d
 Errors/rejections retain the pending event and block cursor advancement. HTTP 204 stops reconnect until explicitly
 resumed or restarted. SSE lines/events are limited to 1 MiB; custom authentication and provider-specific handshakes
 are not configured. Custom HTTP collectors continue to send workspace-relative Events through action=send;
-source=time is reserved. Time sources are projected from Runtime schedules. Icons and emoji are frontend settings.
+source=time is reserved. Time sources are projected from Runtime schedules. Studio assigns default icons by source type.
 
 ### Reminder commits and recovery
 
 Task EventInbox → NotificationOutbox → Remy NotificationInbox → decision fork → ChatOutbox → native user conversation.
-A round acknowledges inputs only after successful inference and validated output. Daily frontmatter contains reminder_priority
+A round acknowledges inputs only after successful inference and validated output. With `proactive-record`, daily frontmatter contains reminder_priority
 (P0/P1/P2/skip) and reminder_message. The record skill asks the Agent to reread and correct its output before finishing.
 Model failure, timeout or invalid output removes this round's unchanged draft and preserves inputs for a fresh round.
 Once an input receipt is durable, reminder handoff can recover after restart without another model call.
 
-The notification queue persists source references; reminder priority and content come from daily Markdown.
+Notifications either reference a daily record or contain an inline summary. Record references read priority and content
+from daily Markdown. Memory tasks use the private `submit_summary` tool to persist an inline P2 message directly in their
+Outbox, without creating a daily file. The same nonempty submission is idempotent within a round; a different submission
+is rejected. Queued summaries survive a later model failure and recover after restart.
+`AgentReminder.id` is the record path or inline notification ID; use it unchanged when reading reminder details.
 Receiver InboxReceipt owns send/skip processing facts, sender Outbox owns delivery facts, and ChatOutbox links native messages.
 read_at means Remy processed a reminder, not that the user read it. A read-only fork calls submit_chat_reply with action=send
 and content, or action=skip without content. Commit rechecks source versions, foreground activity, native session revisions
@@ -175,7 +179,7 @@ An intention can be aborted for a new decision only before dispatch or after an 
 An empty history read does not prove that a dispatched reply was rejected.
 
 agent_manager_loop schedules tasks; chat_notifications_loop schedules reminders. Both are private BackgroundJobs.
-run_chat_agent, run_proactive_agent, process_chat_notifications and submit_chat_reply are private execution endpoints.
+run_chat_agent, run_proactive_agent, process_chat_notifications, submit_chat_reply and submit_summary are private execution endpoints.
 The public ask_agent stream owns DONE. Task questions use temporary read-only forks of the latest task session without
 consuming inputs or replacing its primary session.
 
@@ -290,7 +294,7 @@ Backend settings are grouped into Workspace, Harness and model, and Speech. Stud
 
 User settings are imported once from startup configuration, system environment variables, and the nearest `.env` in the startup directory or up to five parent directories. System environment variables take precedence over `.env` when importing settings. Subsequent starts read the instance's `settings.json`. Change model and speech parameters through Settings. API keys are encrypted with Fernet, using a master key in the server host's system credential store. Servers and containers may supply a separate `REME_ENCRYPTION_KEY`, generated with `Fernet.generate_key()` and retained across restarts.
 
-The supervisor stores settings, credentials, and restart status under `~/.config/reme/instances/`. The startup directory, configuration, listen address, and port identify the default instance. Set `REME_DAEMON_DIR` to choose a private directory outside the workspace. Docker Compose keeps `/state` separate from `/data`. Management is available on a local loopback listener. To enable remote management, configure a random `REME_ADMIN_TOKEN` and connect over HTTPS. Enter the token in Studio when prompted. A separately hosted Web frontend must proxy `/admin/` through its own origin. Management has its own endpoints and is independent of Jobs and MCP.
+The supervisor stores settings, credentials, and restart status under `~/.config/reme/instances/`. The startup directory, configuration, listen address, and port identify the default instance. Set `REME_DAEMON_DIR` to choose a private directory outside the workspace. Docker Compose keeps `/state` separate from `/data`. Management is available on a local loopback listener. To enable remote management, configure a random `REME_ADMIN_TOKEN` before starting the backend. LAN clients may read and update settings over HTTP; HTTP transmits tokens and settings in plaintext, so use HTTPS over untrusted networks. Enter the token in Studio when prompted. A separately hosted Web frontend must proxy `/admin/` through its own origin. Management has its own endpoints and is independent of Jobs and MCP.
 
 Studio and all management clients use `X-ReMe-Admin-Token: <token>`. `Authorization: Bearer ...` is no longer accepted; upgrade clients together with the backend.
 

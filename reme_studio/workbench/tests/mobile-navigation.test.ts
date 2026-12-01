@@ -10,7 +10,7 @@ import { ReMeClient } from "../../client/src/reme-client.ts";
 import type { StreamChunk } from "../../client/src/protocol.ts";
 import { agent, clientInfo, snapshot } from "../../client/tests/fixtures.ts";
 
-test("mobile pages share five bottom destinations, a central Remy and settings-owned updates", async (t) => {
+test("mobile pages share one global drawer without repeated bottom navigation", async (t) => {
   const controller = new ClientController(new BrowserStorage(), () => {});
   const server = await createServer({
     configFile: false,
@@ -49,20 +49,24 @@ test("mobile pages share five bottom destinations, a central Remy and settings-o
         ),
       );
       const nav = html.match(
-        /<nav class="mobile-tabbar"[^>]*>(.*?)<\/nav>/s,
+        /<nav class="mobile-global-navigation"[^>]*>(.*?)<\/nav>/s,
       )?.[1];
       assert.ok(nav);
       assert.deepEqual(
         [...nav.matchAll(/data-page="([^"]+)"/g)].map((match) => match[1]),
-        ["tasks", "notebook", "remy", "knowledge", "settings"],
+        ["tasks", "notebook", "knowledge", "settings"],
       );
-      assert.match(
-        nav,
-        new RegExp(`data-page="${activePage}"[^>]*aria-current="page"`),
+      assert.doesNotMatch(nav, /data-page="remy"|MEMORY\.md/);
+      assert.equal([...html.matchAll(/class="mobile-drawer"/g)].length, 1);
+      assert.equal(
+        [...html.matchAll(/class="titlebar-button mobile-menu-toggle"/g)]
+          .length,
+        1,
       );
+      assert.equal([...html.matchAll(/data-workspace-page="/g)].length, 5);
       assert.doesNotMatch(
         html,
-        /mobile-drawer|mobile-modules|mobile-sidebar-host/,
+        /mobile-tabbar|mobile-page-picker|mobile-page-menu|mobile-sections|notebook-compact-tabs/,
       );
       assert.match(html, /data-mobile-view="navigation"/);
       assert.match(
@@ -72,20 +76,16 @@ test("mobile pages share five bottom destinations, a central Remy and settings-o
       if (activePage === "remy") assert.match(html, /class="chat-composer"/);
       if (activePage === "knowledge") {
         assert.doesNotMatch(html, /knowledge-source-tabs/);
-        const label = language === "zh" ? "记忆" : "Memory";
-        const controls = [
-          ...html.matchAll(
-            new RegExp(
-              `<nav class="source-tabs mobile-sections" aria-label="${label}"`,
-              "g",
-            ),
-          ),
-        ];
+        assert.doesNotMatch(html, /id="sidebar-knowledge"/);
+        const memory = html
+          .split('data-workspace-page="knowledge"')[1]
+          .split('data-workspace-page="settings"')[0];
+        assert.match(memory, /class="mobile-section-menu"/);
         assert.equal(
-          controls.length,
+          [...memory.matchAll(/<button[^>]*aria-current="page"/g)].length,
           1,
-          "memory sources share one navigation control",
         );
+        assert.match(memory, language === "zh" ? /每日记忆/ : /Daily/);
       }
     }
   }

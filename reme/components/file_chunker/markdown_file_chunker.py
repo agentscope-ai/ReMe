@@ -1,4 +1,4 @@
-"""Markdown file chunker — frontmatter + wikilink graph + AST tree chunks.
+"""Markdown file chunker — frontmatter + document link graph + AST tree chunks.
 
 When ``embed_toc`` is enabled, a chunk that starts inside a section carries
 only that section's ancestor heading breadcrumb. Sibling headings remain in
@@ -12,7 +12,8 @@ and merge adjacent small subtrees at their parent. Leaf blocks (table / code /
 list / paragraph) split on internal boundaries and each piece is annotated
 ``[Part X/N]``. Wikilink extraction is
 delegated to :class:`reme.utils.documents.wikilink_handler.WikilinkHandler` —
-the single source of truth for ``[[...]]`` syntax.
+the single source of truth for ``[[...]]`` syntax. Relative Markdown inline
+links are resolved separately into the same graph without a block AST.
 """
 
 import re
@@ -33,6 +34,7 @@ from ...schema import (
 )
 from ...utils.documents.markdown_parser import MARKDOWN_PARSE_LOCK
 from ...utils.documents.wikilink_handler import WikilinkHandler
+from ...utils.documents.markdown_parser import markdown_file_links
 
 # -- AST node + helpers ---------------------------------------------------
 
@@ -153,6 +155,11 @@ class MarkdownFileChunker(DefaultFileChunker):
                     chunk.metadata = chunk_metadata.copy()
 
         links = WikilinkHandler.extract_links(content, rel_path) if content else []
+        seen_links = {(link.target_path, link.target_anchor) for link in links}
+        for link in markdown_file_links(content, rel_path):
+            if (link.target_path, link.target_anchor) not in seen_links:
+                links.append(link)
+                seen_links.add((link.target_path, link.target_anchor))
 
         node = FileNode(
             path=rel_path,

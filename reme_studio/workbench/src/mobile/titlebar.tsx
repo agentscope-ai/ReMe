@@ -1,65 +1,72 @@
-import { ChevronDown, ChevronLeft } from "lucide-react";
+import { ChevronLeft, Menu } from "lucide-react";
+import { useState } from "react";
 import { errorText, translator } from "../../../client/src/i18n.ts";
-import { useNavigation } from "../navigation.tsx";
+import { useNavigation, useNavigationState } from "../navigation.tsx";
+import { useHost } from "../host.ts";
 import type { TitlebarProps } from "../workspace-titlebar.tsx";
 
 export default function MobileTitlebar({
   path,
-  sidebar,
-  collapsed,
   settings,
-  setSidebarCollapsed,
+  mobileNavigation,
   children,
   status,
+  onBack,
+  home = false,
+  mobileTitle,
 }: TitlebarProps) {
   const t = translator(settings.language);
   const navigation = useNavigation();
-  const current = path.at(-1);
+  const { action } = useHost();
+  const [error, setError] = useState<unknown>(null);
+  const [, setSection] = useNavigationState("remy", "section", "chat");
   const root = path[0];
-  const isList =
-    path.length === 1 ||
-    current?.onSelect ||
-    [t("conversationTab"), t("proactiveOverview"), t("flowAllAgents")].includes(
-      current?.label ?? "",
-    );
-  const back = !isList ? root?.onSelect : undefined;
-  const title = isList ? root?.label : current?.label;
   return (
     <header className="workspace-titlebar mobile-titlebar">
-      {back && (
+      {home ? (
+        <button
+          type="button"
+          className="titlebar-button mobile-menu-toggle"
+          aria-label={t("showSidebar")}
+          aria-controls="mobile-navigation"
+          aria-expanded={mobileNavigation?.open ?? false}
+          aria-haspopup="dialog"
+          onClick={() => mobileNavigation?.setOpen(true)}
+        >
+          <Menu size={23} aria-hidden />
+        </button>
+      ) : (
         <button
           type="button"
           className="titlebar-button"
           aria-label={t("goBack")}
-          onClick={back}
+          data-mobile-back
+          disabled={navigation?.blocked}
+          onClick={() => {
+            const back = () => {
+              if (onBack) onBack();
+              else {
+                setSection("chat");
+                void action({ type: "page.select", page: "remy" }).catch(
+                  setError,
+                );
+              }
+            };
+            if (navigation) navigation.returnTo(back);
+            else back();
+          }}
         >
           <ChevronLeft size={23} aria-hidden />
         </button>
       )}
-      <h1>
-        {sidebar ? (
-          <button
-            type="button"
-            className="mobile-page-picker"
-            aria-label={t("sectionActions", {
-              name: root?.label ?? title ?? "",
-            })}
-            aria-controls={sidebar}
-            aria-expanded={!collapsed}
-            onClick={() => setSidebarCollapsed(!collapsed)}
-          >
-            <span>{title}</span>
-            <ChevronDown size={15} aria-hidden />
-          </button>
-        ) : (
-          title
-        )}
-      </h1>
+      <div className="mobile-titlebar-title">
+        <h1>{mobileTitle ?? root?.label}</h1>
+      </div>
       {status}
       <div className="mobile-titlebar-actions">{children}</div>
-      {navigation?.error != null && (
+      {(navigation?.error ?? error) != null && (
         <p className="titlebar-error action-error" role="alert">
-          {errorText(navigation.error, settings.language)}
+          {errorText(navigation?.error ?? error, settings.language)}
         </p>
       )}
     </header>

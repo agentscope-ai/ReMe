@@ -236,7 +236,8 @@ Related: [[digest/wiki/memory-as-file.md]]
 ### ReMe Studio (Optional)
 
 The `core` installation includes Studio. Run `reme start config=proactive`, then open <http://127.0.0.1:2333/> for
-Remy, Proactive AI, Notebook, and Knowledge. To add Studio to a base installation, use `pip install "reme-ai[web]"`. See the
+Remy, Proactive Intelligence, Notebook, and Knowledge. To add Studio to a base installation, use
+`pip install "reme-ai[web]"`. See the
 [ReMe Studio guide](https://github.com/agentscope-ai/ReMe/blob/main/reme_studio/README.md) for source builds and development.
 
 ## 🤝 Use ReMe with Your Agent

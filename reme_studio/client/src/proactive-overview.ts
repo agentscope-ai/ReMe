@@ -47,7 +47,26 @@ function readOverview(value: unknown): ProactiveOverview {
     )
       throw new Error("Invalid proactive overview inbox");
   }
-  return overview;
+  const priorities = overview.remy_inbox.priority_counts;
+  if (
+    priorities !== undefined &&
+    (!priorities ||
+      typeof priorities !== "object" ||
+      Array.isArray(priorities) ||
+      (Object.keys(priorities).length > 0 &&
+        !["P0", "P1", "P2"].every(
+          (priority) =>
+            Number.isSafeInteger(priorities[priority]) &&
+            priorities[priority] >= 0,
+        )))
+  )
+    throw new Error("Invalid proactive overview priority counts");
+  return priorities === undefined
+    ? {
+        ...overview,
+        remy_inbox: { ...overview.remy_inbox, priority_counts: {} },
+      }
+    : overview;
 }
 
 /** One versioned state, with a bounded action identity cache across reconnects. */
@@ -133,7 +152,15 @@ export class ProactiveOverviewModel {
             !("items" in change.value)
           )
             throw new Error("Invalid proactive overview inbox update");
-          next[change.collection] = change.value;
+          if (change.collection === "remy_inbox") {
+            next.remy_inbox = {
+              ...change.value,
+              priority_counts:
+                "priority_counts" in change.value
+                  ? change.value.priority_counts
+                  : {},
+            };
+          } else next.event_inbox = change.value;
         } else if (change.collection === "errors") {
           if (change.value === null) delete next.errors[change.id];
           else if (typeof change.value === "string")

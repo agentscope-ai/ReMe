@@ -4,7 +4,7 @@ import { ReMeClient } from "../../client/src/reme-client.ts";
 import { UiError } from "../../client/src/i18n.ts";
 
 test("iOS management preserves administrator tokens and their endpoint scope", async () => {
-  const endpoint = "https://reme.example";
+  const endpoint = "http://192.168.1.10:2333";
   const requests: Record<string, unknown>[] = [];
   const unread = new Set<number>();
   const previous = Object.getOwnPropertyDescriptor(globalThis, "window");

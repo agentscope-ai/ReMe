@@ -10,10 +10,16 @@ import { TimelineBadge } from "./timeline.tsx";
 import { watchReadReceipt } from "./read-receipt.ts";
 import { useNavigationState } from "./navigation.tsx";
 
-export default function Reminders({ state }: { state: StudioState }) {
+export default function Reminders({
+  state,
+  page = "remy",
+}: {
+  state: StudioState;
+  page?: "remy" | "tasks";
+}) {
   const { action } = useHost();
   const t = translator(state.settings.language);
-  const [selected, setSelected] = useNavigationState("remy", "reminder", "");
+  const [selected, setSelected] = useNavigationState(page, "reminder", "");
   const [error, setError] = useState<unknown>(null);
   const message = state.reminders.find((item) => item.id === selected);
   const read = state.readMessageIds.includes(selected);
@@ -27,7 +33,7 @@ export default function Reminders({ state }: { state: StudioState }) {
       read ||
       !state.chatVisible ||
       !state.chatFocused ||
-      state.activePage !== "remy"
+      state.activePage !== page
     )
       return;
     const sessionId = message.originSessionId;
@@ -43,6 +49,7 @@ export default function Reminders({ state }: { state: StudioState }) {
     state.chatVisible,
     state.chatFocused,
     state.activePage,
+    page,
   ]);
   return (
     <>

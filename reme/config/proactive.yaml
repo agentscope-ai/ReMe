@@ -1,4 +1,4 @@
-# Remy and four domain Proactive Runtimes, managed by private workflow Jobs.
+# Remy and domain Proactive Runtimes, managed by private workflow Jobs.
 # Start with LLM_API_KEY, LLM_BASE_URL and optionally REME_MODEL_NAME.
 # reme start config=proactive
 # Studio jobs and their runtime dependencies. Examples live in demo.yaml.
@@ -16,6 +16,64 @@ jobs:
     description: "Return a health snapshot of ReMe components."
     steps:
       - backend: health_check_step
+
+  dream_personal_cron:
+    backend: cron
+    description: Deliver changed proactive_memory daily records to Personal memory.
+    cron: '0 23 * * *'
+    steps:
+      - backend: daily_memory_step
+        connector_job: dream_personal_cron
+        agent_manager: default
+        source_runtime: proactive_memory
+        runtime_names: [dream_personal]
+
+  dream_procedural_cron:
+    backend: cron
+    description: Deliver changed proactive_memory daily records to Procedural memory.
+    cron: '15 23 * * *'
+    steps:
+      - backend: daily_memory_step
+        connector_job: dream_procedural_cron
+        agent_manager: default
+        source_runtime: proactive_memory
+        runtime_names: [dream_procedural]
+
+  dream_wiki_cron:
+    backend: cron
+    description: Deliver changed proactive_memory daily records to Wiki memory.
+    cron: '30 23 * * *'
+    steps:
+      - backend: daily_memory_step
+        connector_job: dream_wiki_cron
+        agent_manager: default
+        source_runtime: proactive_memory
+        runtime_names: [dream_wiki]
+
+  list_digest_memory:
+    backend: base
+    enable_serve: false
+    description: List every digest entry's path, name and description in the Runtime-bound category.
+    parameters:
+      type: object
+      additionalProperties: false
+      properties: {}
+    steps:
+      - backend: list_digest_memory_step
+
+  submit_summary:
+    backend: base
+    enable_serve: false
+    description: Write a verified change summary directly to this task's outbox as a P2 reminder. Call once after edits and checks; no changes need no call. Empty content does nothing.
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        content: {type: string, maxLength: 100000}
+      required: [content]
+    steps:
+      - backend: submit_summary_step
+        agent_manager: default
 
   tts:
     backend: base
@@ -211,7 +269,7 @@ jobs:
         message_id:
           type: string
           minLength: 1
-          description: Workspace-relative reminder path or Chat message ID.
+          description: Workspace-relative record path, notification ID or Chat message ID.
       required:
       - message_id
     steps:
@@ -1102,7 +1160,8 @@ components:
       recent_history_hours: 24
       max_batch_events: 2
       initial_task: |
-        根据本轮输入及其引用的文件、图片，梳理目前在做的项目，跟进各个项目的进展、难点和更正，整理需要进一步讨论或决定的问题。
+        根据本轮输入及其引用的文件、图片，整理值得保留的新信息：用户明确的偏好、背景和长期要求，项目进展、更正和决定，实际采用的方法及验证结果，以及有依据的知识结论。
+        同一事项合并整理，保留必要的时间、适用条件、验证状态和原始来源，分清事实、推测与未验证尝试。保留足够的事实和条件，供后续长期记忆整理使用。
         根据进展的重要性和待讨论、待决策事项判断是否提醒。
     proactive_note:
       <<: *proactive_runtime
@@ -1118,11 +1177,7 @@ components:
       min_trigger_interval_seconds: 10
       max_batch_events: 20
       initial_task: |
-        关注现货黄金（XAU/USD）、WTI 原油期货（CL）、BTC/USDT 和纳斯达克综合指数（IXIC），用财联社电报补充直接相关的背景。
-        阅读相关报价、新闻及源材料，核对标的、单位、报价时间或统计区间、延迟和比较基准，以最新有效数据为准，不把过期或缺失的数据当成当前事实。黄金、原油和纳指以昨收为基准，BTC 使用滚动 24 小时涨跌幅。
-        正文包含标的、价格或点位、比较基准、涨跌幅、报价时间或统计区间、来源、相关背景及提醒判断，有延迟时注明。
-        涨跌幅绝对值达到 3% 才提醒，同一波变动只提醒一次。提醒只包含本轮达到阈值且尚未就同一波变动提醒过的标的；未触发、过期、数据缺失或同波已提醒的说明只放正文。
-        区分报价时间、统计区间、采集时间与历史提醒时间，非必要不在提醒中复述历史时间。
+        关注黄金、WTI 原油、BTC、纳斯达克综合指数，涨跌幅绝对值达到 5% 才提醒，同一波变动只提醒一次。
     proactive_news:
       <<: *proactive_runtime
       agent_type: time
@@ -1132,6 +1187,42 @@ components:
         整理一份 AI 与科技简报，以输入的计划时间和应用时区确定统计时段，汇总本轮计划时间之前 24 小时的重要新闻。
         阅读已有材料并按需补充检索，核对原始来源，区分发布时间和事件发生时间，合并同一事件的报道，简述事实和影响并附来源链接，资料不足时如实说明。
         每次整理好简报后，提醒我查看。
+    dream_personal: &memory_dream_runtime
+      <<: *proactive_runtime
+      skills: [memory-dream]
+      job_tools: [list_digest_memory, search_workspace, submit_summary]
+      max_batch_events: 30
+      injected_job_kwargs:
+        _digest_bucket: personal
+        _search_scope: digest
+      initial_task: |
+        使用 memory-dream 整理本轮 daily 材料中的长期个人记忆，目标目录以 list_digest_memory 返回的 personal 目录为准。
+        保留用户明确提供或确认的偏好、背景、协作方式和长期要求，写清适用范围，不把临时要求扩大成永久偏好，不把猜测写成事实。
+        同一对象、同一适用范围内，新要求明确替代旧要求时，删除冲突的旧表述，保留其他有效信息；新旧依据原始表态或生效时间，不依据文件修改时间。
+        遵循用户最新要求和遗忘要求。只修改绑定的 personal 目录，可以读取其他 digest 类别寻找有依据的关联；不改写 Remy/MEMORY.md。
+        回读检查后概括修改了什么。有值得告知的修改时调用 submit_summary；没有修改时不提交摘要。
+    dream_procedural:
+      <<: *memory_dream_runtime
+      injected_job_kwargs:
+        _digest_bucket: procedure
+        _search_scope: digest
+      initial_task: |
+        使用 memory-dream 将本轮 daily 材料中经过实际验证、可以重复使用的方法整理到 list_digest_memory 返回的 procedure 目录。
+        写清适用场景、前提、步骤和验证结果，保留关键条件与失败边界；没有验证的尝试不能写成已经有效的方法。
+        同一方法优先更新已有条目；新步骤明确替代旧步骤时，删除过时或冲突的部分，保留仍然有效的步骤。相似方法适用条件不同时，写清区别。
+        只修改绑定的 procedure 目录，可以读取其他 digest 类别，关联前提、相关方法和后续步骤，并保留原始验证来源。
+        回读检查后概括修改了什么。有值得告知的修改时调用 submit_summary；没有修改时不提交摘要。
+    dream_wiki:
+      <<: *memory_dream_runtime
+      injected_job_kwargs:
+        _digest_bucket: wiki
+        _search_scope: digest
+      initial_task: |
+        使用 memory-dream 将本轮 daily 材料中有依据、值得长期查阅的知识整理到 list_digest_memory 返回的 wiki 目录。
+        写清概念、事实、结论、必要背景和适用范围，区分事实、推断和未确认信息，不把单次经历扩大成普遍规律。
+        同一主题优先补充或纠正已有条目；新证据明确推翻旧结论时替换冲突部分，保留仍然有效的内容。不同时间或条件下的结论要写清范围。
+        只修改绑定的 wiki 目录，可以读取其他 digest 类别，关联相关概念、前提和应用场景，并保留原始证据。
+        回读检查后概括修改了什么。有值得告知的修改时调用 submit_summary；没有修改时不提交摘要。
   agent_manager:
     default:
       backend: local
@@ -1142,7 +1233,10 @@ components:
       - proactive_note
       - proactive_fin
       - proactive_news
-      allowed_job_tools: [manage_notebook]
+      - dream_personal
+      - dream_procedural
+      - dream_wiki
+      allowed_job_tools: [manage_notebook, list_digest_memory, search_workspace, submit_summary]
       runtime_defaults:
         skills: [proactive-record]
         effort: low

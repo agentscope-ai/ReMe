@@ -102,13 +102,13 @@ class ChatAgentConfig(BaseModel):
 
 
 class AgentReminder(BaseModel):
-    """A daily record reminder and its delivery and Chat processing state."""
+    """A reminder and its delivery and Chat processing state."""
 
     model_config = ConfigDict(extra="forbid")
 
     priority: InboxPriority
     message: str = Field(min_length=1, max_length=100000)
-    id: str = Field(description="Workspace-relative path to the source daily record.")
+    id: str = Field(description="Source record path or the id of an inline notification.")
     delivered_at: AwareDatetime | None = None
     read_at: AwareDatetime | None = None
     chat_message_ids: list[ChatMessageId] = Field(default_factory=list)
@@ -144,6 +144,14 @@ class ProcessChatNotificationsRequest(BaseModel):
         if len(set(value)) != len(value) or any(not item or len(item) > 128 for item in value):
             raise ValueError("msg_ids must contain distinct valid notification ids")
         return value
+
+
+class SubmitSummaryRequest(BaseModel):
+    """Verified summary text written directly to the caller's outbox."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    content: str = Field(max_length=100000)
 
 
 class SubmitChatReplyRequest(BaseModel):

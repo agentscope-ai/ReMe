@@ -293,9 +293,7 @@ export default function BackendSettingsPanel({
         {needsBackendToken(loadError) ? (
           <BackendUnlock language={language} />
         ) : !config || !draft ? (
-          <p role="status">
-            {t(loadError ? "backendOffline" : "backendLoading")}
-          </p>
+          issue == null && <p role="status">{t("backendLoading")}</p>
         ) : (
           <form
             ref={form}

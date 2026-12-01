@@ -29,7 +29,10 @@ function snapshot(revision = 0, epoch = "one"): OverviewSnapshot {
       sources: [],
       agents: [],
       event_inbox: structuredClone(inbox),
-      remy_inbox: structuredClone(inbox),
+      remy_inbox: {
+        ...structuredClone(inbox),
+        priority_counts: { P0: 0, P1: 0, P2: 0 },
+      },
       reminders: [],
       workspace: [],
       errors: {},
@@ -65,6 +68,64 @@ function update(previousRevision = 0, revision = 1): OverviewUpdate {
     transitions: [action()],
   };
 }
+
+test("older backends keep their overview with unknown priority counts", () => {
+  const model = new ProactiveOverviewModel();
+  const legacy = snapshot();
+  Reflect.deleteProperty(legacy.overview.remy_inbox, "priority_counts");
+  model.apply(legacy);
+  assert.deepEqual(model.overview?.remy_inbox.priority_counts, {});
+  assert.equal("priority_counts" in legacy.overview.remy_inbox, false);
+
+  const next = update();
+  next.changes = [
+    {
+      collection: "remy_inbox",
+      id: "remy_inbox",
+      value: { ...legacy.overview.remy_inbox, waiting_count: 3 },
+    },
+  ];
+  model.apply(next);
+  assert.equal(model.overview?.remy_inbox.waiting_count, 3);
+  assert.deepEqual(model.overview?.remy_inbox.priority_counts, {});
+  const unchanged = update(1, 2);
+  unchanged.changes = [];
+  model.apply(unchanged);
+  assert.equal(model.revision, 2);
+});
+
+test("priority counts update with the Remy queue and malformed totals preserve the last state", () => {
+  const model = new ProactiveOverviewModel();
+  const initial = snapshot();
+  model.apply(initial);
+  const inbox = {
+    ...initial.overview.remy_inbox,
+    waiting_count: 4,
+    priority_counts: { P0: 1, P1: 2, P2: 1 },
+  };
+  const next = update();
+  next.changes = [{ collection: "remy_inbox", id: "remy_inbox", value: inbox }];
+  model.apply(next);
+  assert.deepEqual(model.overview?.remy_inbox.priority_counts, {
+    P0: 1,
+    P1: 2,
+    P2: 1,
+  });
+  const invalid = update(1, 2);
+  invalid.changes = [
+    {
+      collection: "remy_inbox",
+      id: "remy_inbox",
+      value: {
+        ...inbox,
+        priority_counts: { ...inbox.priority_counts, P0: -1 },
+      },
+    },
+  ];
+  assert.throws(() => model.apply(invalid), /priority counts/);
+  assert.equal(model.revision, 1);
+  assert.equal(model.overview?.remy_inbox.priority_counts.P0, 1);
+});
 
 test("overview snapshots, entity replacements and removals apply atomically", () => {
   const model = new ProactiveOverviewModel();

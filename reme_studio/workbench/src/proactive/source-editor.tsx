@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowUpRight, LoaderCircle } from "lucide-react";
-import type { ConnectorView, OverviewAgent } from "../../../client/src/wire.ts";
+import type { ConnectorView, AgentView } from "../../../client/src/wire.ts";
 import type { StudioState } from "../../../client/src/protocol.ts";
 import type { ConnectorRequest } from "../../../client/src/connectors.ts";
 import { translator, errorText } from "../../../client/src/i18n.ts";
@@ -12,18 +12,20 @@ export default function SourceEditor({
   state,
   source,
   agents,
-  icon,
   onSave,
   onTask,
   onCreateTime,
+  onDirtyChange,
+  onDiscard,
 }: {
   state: StudioState;
   source?: ConnectorView;
-  agents: OverviewAgent[];
-  icon?: string;
-  onSave: (id: string, icon: string) => void;
+  agents: AgentView[];
+  onSave: (id: string) => void;
   onTask: (name: string) => void;
   onCreateTime: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
+  onDiscard?: () => void;
 }) {
   const t = translator(state.settings.language);
   const request = useResource();
@@ -32,9 +34,11 @@ export default function SourceEditor({
   );
   const [name, setName] = useState(source?.name ?? "");
   const [url, setUrl] = useState("");
-  const [emoji, setEmoji] = useState(icon ?? "");
   const [targets, setTargets] = useState(source?.runtime_names ?? []);
-  const [enabled, setEnabled] = useState(source?.enabled ?? true);
+  const [baseline, setBaseline] = useState({
+    name: source?.name ?? "",
+    targets: source?.runtime_names ?? [],
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const live = useRef(true);
@@ -66,13 +70,16 @@ export default function SourceEditor({
           action: "update",
           source_id: source.source_id,
         };
-        if (name.trim() !== source.name) patch.name = name.trim();
-        if (enabled !== (source.enabled ?? true)) patch.enabled = enabled;
-        if (JSON.stringify(targets) !== JSON.stringify(source.runtime_names))
+        if (name.trim() !== baseline.name) patch.name = name.trim();
+        if (JSON.stringify(targets) !== JSON.stringify(baseline.targets))
           patch.runtime_names = targets;
         if (Object.keys(patch).length > 3) await request(patch);
       }
-      if (id && live.current) onSave(id, emoji.trim());
+      if (id && live.current) {
+        setBaseline({ name: name.trim(), targets });
+        onDirtyChange?.(false);
+        onSave(id);
+      }
     } catch (reason) {
       if (live.current) setError(reason);
     } finally {
@@ -82,9 +89,15 @@ export default function SourceEditor({
   const remoteChanged =
     !source ||
     (kind !== "time" &&
-      (name.trim() !== source.name ||
-        enabled !== (source.enabled ?? true) ||
-        JSON.stringify(targets) !== JSON.stringify(source.runtime_names)));
+      (name.trim() !== baseline.name ||
+        JSON.stringify(targets) !== JSON.stringify(baseline.targets)));
+  const dirty = source
+    ? remoteChanged
+    : Boolean(name.trim() || url || targets.length);
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
   const parsedSchedule = source?.schedule
     ? parseScheduleTime(source.schedule)
     : undefined;
@@ -93,7 +106,6 @@ export default function SourceEditor({
     : source?.schedule === "0 * * * *"
       ? t("taskHourly")
       : t("taskCustomSchedule");
-  const initialIcon = icon ?? "";
   return (
     <form className="flow-source-form" onSubmit={(event) => void save(event)}>
       {source?.available === false && (
@@ -213,16 +225,6 @@ export default function SourceEditor({
               />
             </label>
           )}
-          {source && (
-            <label className="flow-check">
-              <input
-                type="checkbox"
-                checked={enabled}
-                onChange={(event) => setEnabled(event.target.checked)}
-              />
-              {t("flowSourceEnabled")}
-            </label>
-          )}
           <fieldset>
             <legend>{t("flowSourceTargets")}</legend>
             {agents
@@ -251,15 +253,6 @@ export default function SourceEditor({
       )}
       {(source || kind === "event") && (
         <>
-          <label>
-            <span title={t("flowIconHint")}>{t("flowIcon")}</span>
-            <input
-              className="flow-emoji-input"
-              value={emoji}
-              maxLength={16}
-              onChange={(event) => setEmoji(event.target.value)}
-            />
-          </label>
           {source && (
             <TraceDetails
               label={t("originalInformation")}
@@ -291,20 +284,31 @@ export default function SourceEditor({
               {errorText(error, state.settings.language)}
             </p>
           )}
-          <button
-            className="primary"
-            disabled={
-              busy ||
-              (Boolean(source) &&
-                !remoteChanged &&
-                emoji.trim() === initialIcon) ||
-              (remoteChanged && !state.proactive?.live) ||
-              (!source && (!targets.length || !name.trim() || !url))
-            }
-          >
-            {busy && <LoaderCircle size={14} className="flow-spin" />}
-            {t(source ? "taskSave" : "flowAddSource")}
-          </button>
+          {kind !== "time" && (
+            <button
+              className="primary"
+              disabled={
+                busy ||
+                (Boolean(source) && !remoteChanged) ||
+                (remoteChanged &&
+                  (!state.proactive?.live || source?.available === false)) ||
+                (!source && (!targets.length || !name.trim() || !url))
+              }
+            >
+              {busy && <LoaderCircle size={14} className="flow-spin" />}
+              {t(source ? "taskSave" : "flowAddSource")}
+            </button>
+          )}
+          {dirty && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={onDiscard}
+            >
+              {t("backendDiscard")}
+            </button>
+          )}
         </>
       )}
     </form>

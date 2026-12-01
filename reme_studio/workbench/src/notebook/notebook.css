@@ -19,8 +19,7 @@
   display: none;
   margin: 12px 16px 0;
 }
-.notebook-browser:has(> .workspace-sidebar[hidden]) .notebook-compact-tabs,
-.mobile-workbench .notebook-compact-tabs {
+.notebook-browser:has(> .workspace-sidebar[hidden]) .notebook-compact-tabs {
   display: flex;
 }
 .notebook-projects {

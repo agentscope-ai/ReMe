@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Plus, RefreshCw } from "lucide-react";
 import type { AgentView, StudioState } from "../../../client/src/protocol.ts";
 import { errorText, translator } from "../../../client/src/i18n.ts";
@@ -7,10 +7,13 @@ import Chat from "../chat/index.tsx";
 import { useHost } from "../host.ts";
 import { useNavigationBlocker, useNavigationState } from "../navigation.tsx";
 import ProactiveOverview from "../proactive/index.tsx";
+import SourcePage from "../proactive/sources.tsx";
+import Reminders from "../reminders.tsx";
+import type { ConnectorView } from "../../../client/src/wire.ts";
 import { useResource } from "../resources.ts";
 import SplitPane from "../split-pane.tsx";
+import MobileMenu from "../mobile/menu.tsx";
 import { WorkspaceLayout } from "../workspace-titlebar.tsx";
-import MobileSections from "../mobile/sections.tsx";
 import TaskEditor from "./editor.tsx";
 import TaskDocument from "./document.tsx";
 import TaskSidebar, { taskSections, type TaskLocation } from "./sidebar.tsx";
@@ -41,6 +44,10 @@ export default function Tasks({
   const [revision, setRevision] = useState(0);
   const [editing, setEditing] = useState(false);
   const [navigationBlocked, setNavigationBlocked] = useState(false);
+  const sourceEditing = useCallback((value: boolean) => {
+    setEditing(value);
+    if (!value) setNavigationBlocked(false);
+  }, []);
   useNavigationBlocker("tasks", active && editing);
   const name = "agentName" in location ? location.agentName : undefined;
   const agent = state.agents?.find((item) => item.agent_name === name);
@@ -126,19 +133,39 @@ export default function Tasks({
         settings: { enabled: !value.enabled },
       }),
     );
+  const sourceId =
+    location.section === "source" ? location.sourceId : undefined;
+  const source = state.proactive?.overview?.sources.find(
+    (value) => value.source_id === sourceId,
+  );
+  const toggleSource = (value: ConnectorView) =>
+    void manage(() =>
+      request({
+        type: "connector",
+        action: "update",
+        source_id: value.source_id,
+        enabled: !value.enabled,
+      }),
+    );
   const sectionLabel =
     section === "overview"
       ? "proactiveOverview"
-      : section === "list"
-        ? "flowAllAgents"
-        : section === "create"
-          ? "taskCreate"
-          : taskSections.find(([id]) => id === section)![1];
+      : section === "create"
+        ? "taskCreate"
+        : section === "source-create"
+          ? "flowAddSource"
+          : section === "source"
+            ? "flowSourceSettings"
+            : section === "remy-inbox"
+              ? "flowRemyInbox"
+              : section === "reminders"
+                ? "flowReminders"
+                : taskSections.find(([id]) => id === section)![1];
   const path = [
     {
-      label: t("proactiveAi"),
+      label: t("proactiveIntelligence"),
       revealSidebar: true,
-      onSelect: () => select({ section: mobile ? "list" : "overview" }),
+      onSelect: () => select({ section: "overview" }),
     },
     ...(name
       ? [
@@ -149,7 +176,7 @@ export default function Tasks({
           },
         ]
       : []),
-    { label: t(sectionLabel) },
+    { label: source?.name ?? t(sectionLabel) },
   ];
   const connected = state.connection === "connected";
   return (
@@ -159,19 +186,46 @@ export default function Tasks({
       language={state.settings.language}
       collapsed={collapsed}
       path={path}
+      mobileTitle={name ?? undefined}
+      mobileNavigation={
+        name ? (
+          <MobileMenu
+            label={name}
+            value={section}
+            disabled={editing}
+            items={taskSections.map(([value, key]) => ({
+              value,
+              label: t(key),
+            }))}
+            onSelect={(section) =>
+              select({
+                agentName: name,
+                section: section as (typeof taskSections)[number][0],
+              })
+            }
+          />
+        ) : undefined
+      }
+      onBack={
+        section !== "overview"
+          ? () => select({ section: "overview" })
+          : undefined
+      }
       actions={
         <>
-          {mobile && (
-            <button
-              type="button"
-              className="titlebar-button"
-              aria-label={t("taskCreate")}
-              disabled={!connected || busy || editing}
-              onClick={() => select({ section: "create" })}
-            >
-              <Plus size={22} aria-hidden />
-            </button>
-          )}
+          {mobile &&
+            section === "overview" &&
+            state.agents?.some((item) => item.agent_type !== "chat") && (
+              <button
+                type="button"
+                className="titlebar-button"
+                aria-label={t("taskCreate")}
+                disabled={!connected || busy || editing}
+                onClick={() => select({ section: "create" })}
+              >
+                <Plus size={22} aria-hidden />
+              </button>
+            )}
           {section === "document" && agent?.task_path && (
             <button
               type="button"
@@ -211,6 +265,7 @@ export default function Tasks({
           location={location}
           onSelect={select}
           onToggle={toggle}
+          onToggleSource={toggleSource}
           onReveal={(agentName) =>
             void manage(() => action({ type: "agent.reveal", agentName }))
           }
@@ -219,54 +274,47 @@ export default function Tasks({
       }
     >
       <section className="agent-workspace tasks-workspace">
-        {section === "overview" || section === "list" ? (
-          <MobileSections
-            label={t("proactiveAi")}
-            value={section}
-            items={[
-              { value: "overview", label: t("proactiveOverview") },
-              { value: "list", label: t("flowAllAgents") },
-            ]}
-            onSelect={(section) => select({ section })}
-          />
-        ) : agent ? (
-          <MobileSections
-            label={t("agentPages", { name: agent.agent_name })}
-            value={section}
-            items={taskSections.map(([value, label]) => ({
-              value,
-              label: t(label),
-            }))}
-            disabled={editing}
-            onSelect={(section) =>
-              select({ agentName: agent.agent_name, section })
-            }
-          />
-        ) : null}
         {error != null && (
           <p className="action-error" role="alert">
             {errorText(error, state.settings.language)}
           </p>
         )}
         {section === "overview" ? (
-          <ProactiveOverview state={state} embedded />
-        ) : section === "list" ? (
-          <div className="mobile-task-list">
-            <TaskSidebar
-              state={state}
-              location={location}
-              onSelect={select}
-              onToggle={toggle}
-              onReveal={(agentName) =>
-                void manage(() => action({ type: "agent.reveal", agentName }))
+          <ProactiveOverview state={state} onSelect={select} />
+        ) : section === "source" || section === "source-create" ? (
+          <SourcePage
+            key={sourceId ?? "new"}
+            state={state}
+            sourceId={sourceId}
+            onSelect={select}
+            onEditingChange={sourceEditing}
+            navigationBlocked={navigationBlocked}
+            onSaved={(id) => {
+              setEditing(false);
+              setNavigationBlocked(false);
+              if (!sourceId) {
+                setLocation({ section: "source", sourceId: id });
+                onNavigate();
               }
-              busy={busy}
-            />
-          </div>
+            }}
+          />
+        ) : section === "remy-inbox" ? (
+          <AgentResources
+            state={state}
+            agentName="Remy"
+            inbox
+            active={active}
+            embedded
+          />
+        ) : section === "reminders" ? (
+          <Reminders state={state} page="tasks" />
         ) : section === "create" ? (
           <section className="agent-resource-page" aria-label={t("taskCreate")}>
             <TaskEditor
               state={state}
+              initialTrigger={
+                location.section === "create" ? location.trigger : undefined
+              }
               onCreated={(agentName) => select({ agentName, section: "chat" })}
             />
           </section>

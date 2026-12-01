@@ -109,7 +109,10 @@ async def test_generic_job_uses_runtime_skills_and_tools(tmp_path, monkeypatch, 
             and delivery.notification.record_path == record.relative_to(tmp_path).as_posix()
         )
         options = calls[0][1]
+        receipt = (await runtime.inbox.receipts())[-1]
+        assert options["injected_job_kwargs"]["_run_id"] == receipt.metadata["run_id"]
         assert calls[0][0].count(task) == 1 and runtime.task_path.read_text() == task
+        assert f"`{tmp_path.resolve()}`" in calls[0][0]
         assert options["approval_mode"] == "deny_all" and "output_schema" not in options
         expected_skills = ["proactive-record"]
         expected_tools = []
@@ -158,6 +161,7 @@ async def test_tasks_without_record_skill_complete_without_a_record(
         assert receipt.metadata["session_id"] and receipt.metadata["record_paths"] == []
         assert receipt.metadata["notification"] is None
         query, options = calls[0]
+        assert options["injected_job_kwargs"]["_run_id"] == receipt.metadata["run_id"]
         assert runtime.task_path.read_text() in query
         assert "Record path for this run" not in query and "本轮记录路径" not in query
         assert [spec["name"].rsplit("-", 1)[0] for spec in options["skills"]] == skills

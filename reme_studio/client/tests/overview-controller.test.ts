@@ -47,6 +47,7 @@ test("overview subscriptions follow page, backend and controller lifecycles with
         items: [],
       },
       remy_inbox: {
+        priority_counts: { P0: 0, P1: 0, P2: 0 },
         waiting_count: 0,
         processing_count: 0,
         processed_count: 0,

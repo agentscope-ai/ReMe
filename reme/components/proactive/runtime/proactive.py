@@ -3,11 +3,10 @@
 import asyncio
 from contextlib import nullcontext
 from datetime import timedelta, timezone
-
 from .base import BaseAgentRuntime
 from ..inbox import EventInbox
 from ..outbox import NotificationOutbox
-from ..overview_events import notify_overview
+from ....utils.proactive_overview import notify_overview
 from ....core.registry import R
 from ....schema.agent_inbox import NotificationRef
 from ....schema.proactive_agent import (
@@ -151,6 +150,7 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
         self.inbox = EventInbox(
             name=f"{self.name}_inbox",
             directory=self.to_workspace_relative(self.directory / "inbox"),
+            claim_max_items=self.initial_config.max_batch_events,
             app_context=self.app_context,
         )
         self.outbox = NotificationOutbox(
@@ -239,7 +239,7 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
         await complete_in_thread(self.files.write, self.task_path, content, create_only=True)
 
     def owns_record(self, relative):
-        """Check that a source belongs to this Runtime's daily record namespace."""
+        """Accept this task's daily record namespace."""
         path = self.files.path(relative)
         return (
             path.parent.parent == self.daily_directory
@@ -267,6 +267,18 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
             raise TimeTriggeredTaskDeliveryError(f"Time-triggered task cannot receive observations: {self.name}")
         return await self.inbox.append(events, wait=False, source_ref=source_ref)
 
+    async def discard_round_record(self, record, batch):
+        """Remove only an unchanged draft without a durable input receipt."""
+        # A hard exit before receipt commit may leave an orphan; never remove a later external edit.
+        if record is None or record.path is None or record.written is None:
+            return
+        try:
+            if not await self.inbox.has_receipt(item["id"] for item in batch["items"]):
+                async with await get_path_lock(record.path):
+                    await complete_in_thread(record.discard)
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.logger.warning(f"Could not clean up failed round record {record.path}: {exc}")
+
     async def commit_round(self, batch, reminder, session_id, record):
         """The durable input receipt precedes asynchronous reminder transport."""
         if reminder is not None and record is None:
@@ -291,10 +303,13 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
             record_paths = (
                 [self.to_workspace_relative(record.path)] if record is not None and record.written is not None else []
             )
+            notification_requested = reference is not None or bool(
+                self.active_run and self.active_run.get("notification_requested"),
+            )
             metadata = {
                 "session_id": session_id,
                 "notification": reference.model_dump(mode="json") if reference else None,
-                "notification_requested": reference is not None,
+                "notification_requested": notification_requested,
                 **self.input_trace(batch).model_dump(mode="json"),
                 "record_paths": record_paths,
                 "started_at": self.last_started_at.isoformat() if self.last_started_at else None,
@@ -304,7 +319,7 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
                 self.active_run.update(
                     session_id=session_id,
                     record_paths=record_paths,
-                    notification_requested=reference is not None,
+                    notification_requested=notification_requested,
                 )
             if record_paths:
                 notify_overview(
@@ -341,6 +356,7 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
 
     async def recover_handoffs(self):
         """Retry committed results independently of model execution and input capacity."""
+        errors = []
         for receipt in list(self._handoffs.values()):
             value = receipt.metadata.get("notification")
             if value is None:
@@ -348,7 +364,11 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
             await self.inbox.retain(receipt.item_ids)
             try:
                 reference = NotificationRef.model_validate(value)
-                if reference.source_agent != self.name or not self.owns_record(reference.record_path):
+                if (
+                    reference.source_agent != self.name
+                    or reference.record_path is None
+                    or not self.owns_record(reference.record_path)
+                ):
                     raise ValueError("Invalid retained reminder reference")
                 delivery = await self.outbox.prepare_reference(reference)
                 if delivery.status != "delivered":
@@ -360,9 +380,15 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
                         await self.outbox.deliver(delivery.id)
                 await self.inbox.retain(receipt.item_ids, release=True)
                 self._handoffs.pop(reference.id, None)
-                self.delivery_error = None
             except (OSError, ValueError, RuntimeError, TimeoutError) as exc:
-                self.delivery_error = str(exc)
+                errors.append(str(exc))
+        for delivery in await self.outbox.pending():
+            if delivery.notification.record_path is None:
+                try:
+                    await self.outbox.deliver(delivery.id)
+                except (OSError, ValueError, RuntimeError, TimeoutError) as exc:
+                    errors.append(str(exc))
+        self.delivery_error = "; ".join(errors)[:2000] or None
         self.live_turns.notify()
 
     def next_trigger(self, definition):

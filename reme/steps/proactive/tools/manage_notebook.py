@@ -2,7 +2,7 @@
 
 from datetime import datetime, timezone
 
-from ...base_step import BaseStep
+from ..base import BaseAgentStep
 from ....utils.files.path_lock import get_path_lock
 from ....core.registry import R
 from ....schema import Idea, Todo, TodoProgress
@@ -11,19 +11,14 @@ from ._notebook_store import RecordStore
 
 
 @R.register("manage_notebook_step")
-class ManageNotebookStep(BaseStep):
+class ManageNotebookStep(BaseAgentStep):
     """Keep invocation state local; the filesystem owns all durable records."""
 
     kind = ""
     automatic_fields = frozenset()
 
     async def execute(self):
-        arguments = {
-            key: value
-            for key, value in self.context.data.items()
-            if key not in {"metadata", "_allowed_paths", "_agent_name", "_inbox_turn", "_automatic_notebook"}
-        }
-        request = NOTEBOOK_REQUEST.validate_python(arguments)
+        request = NOTEBOOK_REQUEST.validate_python(self.parameters())
         if isinstance(request, NotebookProjectsRequest):
             async with await get_path_lock(self.workspace_path.resolve() / ".notebook.lock"):
                 self.context.response.answer = await self._list_projects(request)

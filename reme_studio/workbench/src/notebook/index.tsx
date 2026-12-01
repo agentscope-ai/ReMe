@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 import { useNavigationBlocker, useNavigationState } from "../navigation.tsx";
 import {
   Archive,
@@ -33,6 +33,8 @@ import {
 } from "../../../client/src/notebook.ts";
 import { usePollingResource, useResource } from "../resources.ts";
 import SplitPane, { SidebarHeading } from "../split-pane.tsx";
+import { WorkspaceLayout } from "../workspace-titlebar.tsx";
+import MobileMenu from "../mobile/menu.tsx";
 import { TimelineHeading, TimelinePane } from "../timeline.tsx";
 import RecordDetail from "./detail.tsx";
 import RecordEditor, { type RecordDraft } from "./editor.tsx";
@@ -52,6 +54,7 @@ export default function Notebook({
   onNavigate?: () => void;
 }) {
   const requestResource = useResource();
+  const mobile = useContext(WorkspaceLayout)?.mobile;
   const language = state.settings.language;
   const t = translator(language);
   const active = state.activePage === "notebook";
@@ -337,6 +340,16 @@ export default function Notebook({
   const emptyLabel = todo
     ? t(archived ? "notebookEmptyClosed" : "notebookEmptyTodos")
     : t(archived ? "notebookEmptyArchive" : "notebookEmptyIdeas");
+  const selectKind = (value: NotebookKind) => {
+    if (kind !== value) {
+      setKind(value);
+      setScope("active");
+      setOffset(0);
+      setSelection({});
+      setActionError(null);
+    } else if (!editor) openList();
+    onNavigate?.();
+  };
   const kindTabs = (className = "") => (
     <div
       className={`source-tabs notebook-kind-tabs ${className}`}
@@ -350,16 +363,7 @@ export default function Notebook({
           type="button"
           aria-pressed={kind === value}
           className={kind === value ? "active" : ""}
-          onClick={() => {
-            if (kind !== value) {
-              setKind(value);
-              setScope("active");
-              setOffset(0);
-              setSelection({});
-              setActionError(null);
-            } else if (!editor) openList();
-            onNavigate?.();
-          }}
+          onClick={() => selectKind(value)}
         >
           {value === "todo" ? (
             <CheckSquare size={15} />
@@ -390,7 +394,81 @@ export default function Notebook({
           : []),
       ]}
       collapsed={collapsed}
+      onBack={item && !editor ? openList : undefined}
       language={language}
+      actions={
+        mobile &&
+        !selected &&
+        !editor && (
+          <button
+            type="button"
+            className="titlebar-button"
+            aria-label={newLabel}
+            title={newLabel}
+            disabled={disabled}
+            onClick={() => openEditor()}
+          >
+            <Plus size={22} aria-hidden />
+          </button>
+        )
+      }
+      mobileNavigation={
+        !item &&
+        !editor && (
+          <>
+            <MobileMenu
+              label={t("notebook")}
+              value={kind}
+              disabled={editing}
+              onSelect={selectKind}
+              items={[
+                { value: "todo", label: t("notebookTodos") },
+                { value: "idea", label: t("notebookIdeas") },
+              ]}
+            />
+            <div className="mobile-notebook-filters">
+              <select
+                aria-label={t("notebookProjectFilter")}
+                value={project}
+                disabled={editing}
+                onChange={(event) => {
+                  setProject(event.target.value);
+                  setOffset(0);
+                  openList();
+                }}
+              >
+                {projectNames.map((name) => (
+                  <option key={name} value={name}>
+                    {name
+                      ? projectLabel(name, language)
+                      : t("notebookAllProjects")}
+                  </option>
+                ))}
+              </select>
+              <form
+                className="sidebar-search"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  setQuery(queryDraft.trim());
+                  setOffset(0);
+                  setSelection({});
+                }}
+              >
+                <Search size={15} aria-hidden />
+                <input
+                  aria-label={t("notebookSearch")}
+                  placeholder={t("notebookSearch")}
+                  value={queryDraft}
+                  onChange={(event) => setQueryDraft(event.target.value)}
+                />
+                <button type="submit" aria-label={t("searchAction")}>
+                  <ArrowRight size={16} aria-hidden />
+                </button>
+              </form>
+            </div>
+          </>
+        )
+      }
       className={`notebook-browser notebook-${kind}`}
       sidebar={
         <>
@@ -522,19 +600,21 @@ export default function Notebook({
           onClose={editing ? undefined : openList}
           heading={
             <>
-              {kindTabs("notebook-compact-tabs")}
+              {!mobile && kindTabs("notebook-compact-tabs")}
               <TimelineHeading
                 title={listHeading}
                 icon={archived ? <Archive size={21} /> : <KindIcon size={22} />}
                 action={
-                  <button
-                    className="primary notebook-new"
-                    disabled={disabled || editing}
-                    onClick={() => openEditor()}
-                  >
-                    <Plus size={16} aria-hidden />
-                    {newLabel}
-                  </button>
+                  !mobile && (
+                    <button
+                      className="primary notebook-new"
+                      disabled={disabled || editing}
+                      onClick={() => openEditor()}
+                    >
+                      <Plus size={16} aria-hidden />
+                      {newLabel}
+                    </button>
+                  )
                 }
                 controls={
                   <>

@@ -10,7 +10,7 @@ from .agent_outbox import NotificationDelivery
 from .agent_view import AgentView
 from .event import Event
 from .proactive_agent import validate_runtime_names
-from .proactive_runtime import AgentName
+from .proactive_runtime import AgentName, InboxPriority
 from .proactive_trace import SourceRef
 from .proactive_connector import ConnectorView
 from ..constants import CHAT_AGENT_NAME
@@ -93,6 +93,12 @@ class OverviewInbox(OverviewQueueCounts):
     items: list[OverviewInboxItem] = Field(default_factory=list)
 
 
+class OverviewNotificationInbox(OverviewInbox):
+    """Priority totals cover every waiting notification, independently of recent items."""
+
+    priority_counts: dict[InboxPriority, int] = Field(default_factory=lambda: dict.fromkeys(("P0", "P1", "P2"), 0))
+
+
 class OverviewReminder(ClientModel):
     """A native user-facing message, never a prepared or aborted intention."""
 
@@ -125,7 +131,7 @@ class ProactiveOverview(ClientModel):
     sources: list[ConnectorView] = Field(default_factory=list)
     agents: list[OverviewAgent] = Field(default_factory=list)
     event_inbox: OverviewInbox = Field(default_factory=OverviewInbox)
-    remy_inbox: OverviewInbox = Field(default_factory=OverviewInbox)
+    remy_inbox: OverviewNotificationInbox = Field(default_factory=OverviewNotificationInbox)
     reminders: list[OverviewReminder] = Field(default_factory=list)
     workspace: list[OverviewFile] = Field(default_factory=list)
     errors: dict[str, str] = Field(default_factory=dict)
@@ -165,7 +171,16 @@ class OverviewChange(ClientModel):
 
     collection: Literal["sources", "agents", "event_inbox", "remy_inbox", "reminders", "workspace", "errors"]
     id: str
-    value: ConnectorView | OverviewAgent | OverviewInbox | OverviewReminder | OverviewFile | str | None
+    value: (
+        ConnectorView
+        | OverviewAgent
+        | OverviewInbox
+        | OverviewNotificationInbox
+        | OverviewReminder
+        | OverviewFile
+        | str
+        | None
+    )
 
 
 class OverviewSnapshot(ClientModel):

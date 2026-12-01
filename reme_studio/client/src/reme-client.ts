@@ -73,12 +73,6 @@ export class ReMeClient {
 
   async manage(request: BackendRequest, signal: AbortSignal): Promise<unknown> {
     const { action } = request;
-    const endpoint = new URL(this.endpoint);
-    if (
-      endpoint.protocol !== "https:" &&
-      !["localhost", "127.0.0.1", "[::1]"].includes(endpoint.hostname)
-    )
-      throw new UiError("backendHttpsRequired");
     if (
       !["config", "status", "apply", "restart", "test_model"].includes(action)
     )

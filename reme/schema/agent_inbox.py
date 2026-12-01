@@ -5,7 +5,7 @@ from hashlib import sha256
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from .event import Event
-from .proactive_runtime import AgentName
+from .proactive_runtime import AgentName, InboxPriority
 from .proactive_trace import InputTrace
 
 
@@ -29,14 +29,16 @@ class InboxReceipt(BaseModel):
 
 
 class NotificationRef(BaseModel):
-    """Stable delivery identity; reminder text and priority remain in the daily record."""
+    """A durable reminder, either inline or referencing a user-owned daily record."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     schema_version: int = Field(default=1, ge=1, le=1)
     id: str = Field(min_length=1, max_length=128)
     source_agent: AgentName
-    record_path: str
+    record_path: str | None = None
+    message: str | None = Field(default=None, min_length=1, max_length=100000)
+    priority: InboxPriority | None = None
     created_at: AwareDatetime
     trace: InputTrace | None = None
 
@@ -48,10 +50,28 @@ class NotificationRef(BaseModel):
 
     @model_validator(mode="after")
     def validate_identity(self):
-        """Prevent one path from being retried under a different queue identity."""
-        if self.id != self.identity(self.record_path):
-            raise ValueError("notification id must identify its source record")
+        """Keep record and inline identities stable across delivery retries."""
+        if self.record_path is None:
+            if self.trace is None or self.priority is None or self.message is None or not self.message.strip():
+                raise ValueError("Inline reminders require a message, priority and input trace")
+            expected = self.message_identity(self.source_agent, self.trace.run_id)
+        else:
+            if self.message is not None or self.priority is not None:
+                raise ValueError("Record reminders read their message and priority from the record")
+            expected = self.identity(self.record_path)
+        if self.id != expected:
+            raise ValueError("Notification id must identify its source record or task round")
         return self
+
+    @staticmethod
+    def message_identity(source_agent, run_id):
+        """One inline reminder per task round; repeated calls reuse its identity."""
+        return "notification-" + sha256(f"{source_agent}\0{run_id}".encode()).hexdigest()
+
+    @property
+    def version_key(self):
+        """Record paths remain editable; inline content is identified by its queue id."""
+        return self.record_path or self.id
 
     @classmethod
     def from_record(cls, source_agent, record_path, created_at, *, trace=None):

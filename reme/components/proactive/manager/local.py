@@ -6,12 +6,12 @@ from .base import BaseAgentManager, TaskNotFoundError
 from ._registry import RuntimeRegistry
 from ..runtime.base import BaseAgentRuntime
 from ..runtime.proactive import ProactiveAgentRuntime
-from ..overview_events import OverviewEvents
 from ...agent_wrapper import BaseAgentWrapper
 from ....core.registry import R
 from ....schema.event import Event
 from ....schema.proactive_agent import TIME_EVENT_SOURCE, ProactiveRuntimeDefaults, validate_runtime_names
 from ....schema.proactive_runtime import validate_binding_names
+from ....utils.proactive_overview import OverviewState
 from ....utils.async_utils import complete_in_thread, finish_cleanup
 from ....utils.files.workspace_files import WorkspaceFiles
 
@@ -55,15 +55,15 @@ class LocalAgentManager(BaseAgentManager):
         self._deleting = set()
         self.lock = asyncio.Lock()
         self.closed = True
-        self.overview_events = OverviewEvents()
+        self.overview_state = OverviewState()
 
     def now(self):
         """Return application-local time using the configured timezone rules."""
         return self.notification_target.now()
 
     async def _start(self):
-        self.overview_events.reset()
-        self.overview_events.attach(self.app_context)
+        self.overview_state.reset()
+        self.overview_state.attach(self.app_context)
         self.runtimes = {name: getattr(self, f"_static_{index}") for index, name in enumerate(self.static_names)}
         if any(not isinstance(value, ProactiveAgentRuntime) for value in self.runtimes.values()):
             raise ValueError("AgentManager can only manage background Runtimes")
@@ -76,7 +76,7 @@ class LocalAgentManager(BaseAgentManager):
 
     async def _close(self):
         self.closed = True
-        self.overview_events.close()
+        self.overview_state.close()
         errors = []
         for runtime in reversed(list(self._dynamic.values())):
             try:

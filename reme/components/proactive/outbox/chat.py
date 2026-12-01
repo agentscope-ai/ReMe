@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 from .base import BaseOutbox
 from ...agent_wrapper.session_append import SessionAppendRejected
-from ..overview_events import notify_overview
+from ....utils.proactive_overview import notify_overview
 from ....constants import PROACTIVE_MESSAGE_ID_PREFIX
 from ....core.registry import R
 from ....schema.agent_outbox import ChatDelivery
@@ -96,7 +96,7 @@ class ChatOutbox(BaseOutbox):
             run_ids=run_ids,
             source_id=next(iter(source_ids)) if len(source_ids) == 1 else None,
             event_ids=list(dict.fromkeys(identifier for trace in traces for identifier in trace.event_ids)),
-            paths=list(delivery.record_versions),
+            paths=[key for key in delivery.record_versions if key not in delivery.notification_ids],
             occurred_at=delivery.delivered_at.isoformat(),
         )
 

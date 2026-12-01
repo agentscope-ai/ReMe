@@ -148,7 +148,7 @@ source_conversation: [[session/dialog/abc.jsonl]]
 当前代码固定识别 `name` 和 `description`，其他字段会作为额外 metadata 保留。写入接口会把 `name`、`description` 和
 `metadata` 合并成 frontmatter。
 
-推荐把 frontmatter 当作“节点级摘要”，把正文当作“证据、解释和关系”。例如：
+推荐把 frontmatter 当作“节点级摘要”，把正文当作“证据、解释和关系”。例如，`digest/personal/文档说明风格.md`：
 
 ```markdown
 ---
@@ -160,20 +160,33 @@ confidence: observed
 
 用户多次要求文档补充动机、边界和例子，但避免营销式表述。
 
-执行 [[digest/procedure/技术文档写作.md]] 时应用这个偏好。
+执行[技术文档写作](../procedure/技术文档写作.md)时应用这个偏好。
 
 ## Sources
 
-该偏好记录于 [[daily/2026-06-20/文档说明风格.md]]，其中保留了用户多次提出的指导。
+该偏好记录于[原始指导](../../daily/2026-06-20/文档说明风格.md)，其中保留了用户多次提出的指导。
 ```
 
 这样做有三个好处：
 
 1. `name` 和 `description` 可以在列表、召回结果和 Agent 判断中作为轻量摘要。
 2. 正文可以承载更完整的事实、条件、反例和来源。
-3. 普通 Wikilink 可以被图谱解析，后续移动文件时也能被维护。
+3. Markdown 链接可以被图谱解析，便于检索相关记忆和追溯原始证据。
 
 Frontmatter 适合放稳定、短小、结构化的字段；正文适合放需要人读的解释。不要把大段正文塞进 YAML 字段。
+
+### Markdown 链接
+
+新建可读记忆优先使用标准 Markdown 内联链接 `[说明文字](相对路径.md)`，以当前文件所在目录为基准。
+例如，`digest/personal/偏好.md` 关联 `digest/wiki/写作.md`：
+
+```markdown
+参考[写作方法](../wiki/写作.md)。
+```
+
+正常摄取文件时，ReMe 会把指向工作区内 `.md` 文件的这类链接解析为 `FileLink`，统一保存工作区相对路径，
+因此可以展开出链和入链。链接可以带 `#锚点`；外部 URL 和代码示例不建立这类文件关系。
+move 或 retarget 目前只自动改写 `[[...]]`，移动文件后仍需检查普通 Markdown 链接。
 
 ### Wikilink
 
@@ -193,8 +206,6 @@ ReMe 的 wikilink 是 **字面路径语义**：
 ```
 
 它不会自动补 `.md`，不会按文件名搜索，也不会自动解析 folder note。推荐写完整的 workspace 相对路径，并带上扩展名。
-
-`[label](../wiki/example.md)` 这类普通 Markdown 链接不会建立 `FileLink`，move 或 retarget 操作也不会改写它们。
 
 `#L9`、`#L9-L10` 和 `#L9-L10,L15-L20` 这类锚点会作为普通 `target_anchor` 字符串保存在图谱中。图谱解析器不会校验行号锚点，因此
 `#L0`、`#L10-L9`、`#L9,` 也会被保存。`read` 不会解析追加在 `path` 后的锚点；读取指定范围时需要分别传入从 1 开始、首尾均包含的
@@ -230,21 +241,21 @@ FileLink
 
 ReMe 里最重要的两类链接是来源链接和概念关系链接。
 
-Sources 章节说明“这条长期记忆从哪里来”：
+Sources 章节说明“这条长期记忆从哪里来”。以下示例位于 `digest/personal/偏好.md`：
 
 ```markdown
 ## Sources
 
-该偏好观察自 [[daily/2026-06-20/文档说明风格.md]]，支撑它的报告证据保留在
-[[resource/2026-06-20/report.pdf]] 中。
+该偏好观察自[原始指导](../../daily/2026-06-20/文档说明风格.md)，支撑它的报告证据保留在
+[报告](../../resource/2026-06-20/report.pdf)中。
 ```
 
-概念关系链接说明“这个节点和哪些长期记忆有关”，并自然织入正文：
+概念关系链接说明“这个节点和哪些长期记忆有关”，并自然织入正文。例如，`digest/wiki/研究.md`：
 
 ```markdown
-这份分析扩展了 [[digest/wiki/光伏产业链.md]]，遵循
-[[digest/procedure/调研报告拆解流程.md]]，并与
-[[digest/wiki/集中式逆变器.md]] 对比。
+这份分析扩展了[光伏产业链](光伏产业链.md)，遵循
+[调研报告拆解流程](../procedure/调研报告拆解流程.md)，并与
+[集中式逆变器](集中式逆变器.md)对比。
 ```
 
 ## 人工编辑和 Agent 编辑
@@ -253,18 +264,18 @@ Sources 章节说明“这条长期记忆从哪里来”：
 
 | 操作       | 建议                                                                                |
 |------------|-------------------------------------------------------------------------------------|
-| 新增记忆   | 写入合适目录，Markdown 使用 frontmatter，并尽量写完整 workspace-relative wikilink。 |
-| 修改正文   | 保留已有来源和关键 wikilink；如果是修正旧结论，在正文里说明新材料如何改变旧判断。   |
-| 移动文件   | 使用 ReMe 的 move 工具时会默认改写入边中的旧路径；手工移动后建议重新检查入链。      |
+| 新增记忆   | 写入合适目录，Markdown 使用 frontmatter，优先写相对当前文件的标准 Markdown 链接。 |
+| 修改正文   | 保留已有来源和关键链接；如果是修正旧结论，在正文里说明新材料如何改变旧判断。       |
+| 移动文件   | ReMe 的 move 默认改写入边中的 wikilink；普通 Markdown 链接需另行检查。           |
 | 删除文件   | 删除前检查入链；ReMe 的 delete 会返回仍然指向目标的来源文件，方便清理悬空引用。     |
 | 修改元数据 | 用 frontmatter 表达短字段；正文发生实质变化时同步更新 `description`。               |
 
 一个实用规则是：**可以让 Agent 重写表达，但不要让它丢掉证据边**。尤其是 digest 节点中的 Sources 条目和已有
-digest-to-digest Wikilink，是长期记忆可追溯和可扩展的基础。
+digest-to-digest 链接，是长期记忆可追溯和可扩展的基础。
 
 ## 路径语义
 
-所有文件工具和 wikilink 都以 workspace-relative path 为基本单位：
+输入、ReMe 文件工具和搜索结果中的文件路径均相对于工作区根目录，例如：
 
 ```text
 digest/wiki/光伏.md
@@ -272,14 +283,25 @@ daily/2026-06-20/文档说明风格.md
 resource/2026-06-20/report.pdf
 ```
 
+写入文档的链接时，要区分格式：
+
+| 场景 | 路径基准 |
+| --- | --- |
+| 输入和 ReMe 工具返回的文件路径 | 工作区根目录 |
+| `[说明](../wiki/光伏.md)` | 当前 Markdown 文件所在目录 |
+| `[[digest/wiki/光伏.md]]` | 工作区根目录，按字面路径解析 |
+
+后台任务的公共执行提示提供实际工作区路径。Agent 先按工作区定位目标，再换算为文档中的相对链接；
+TASK.md 和记忆链接不需要写死本机绝对路径。
+
 这带来一个明确边界：ReMe 不把 `[[光伏]]` 当作全库标题搜索，也不假设 Obsidian 式的同名解析。`[[digest/wiki/光伏.md]]`
 就是指向这个具体路径。
 
 推荐习惯：
 
 1. 链接 Markdown 文件时带上 `.md`。
-2. 从 digest 指向 daily 或 resource 时写完整来源路径。
-3. 文件重命名或移动尽量通过 ReMe 的 move 工具完成，避免留下旧路径。
+2. 从 digest 指向 daily 或 resource 时，也以当前文件所在目录换算标准 Markdown 链接。
+3. 文件重命名或移动尽量通过 ReMe 的 move 工具完成，并检查普通 Markdown 链接，避免留下旧路径。
 4. 对外部资源使用 `resource/YYYY-MM-DD/...`，对长期抽象使用 `digest/...`，不要把原始资料直接塞进 digest。
 
 这种显式路径语义牺牲了一点手写便利性，但换来的是可预测、可迁移和可自动维护。
