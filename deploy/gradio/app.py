@@ -260,6 +260,7 @@ def private_server(inputs, baseline, restart):
         """Keep the platform's listener and trusted domains fixed across restarts."""
 
         def resolve(self, launch):
+            """Apply the Space defaults and validate its fixed HTTP settings."""
             args = {
                 "config": "proactive",
                 "workspace_dir": directory,
