@@ -463,18 +463,6 @@ export const messages = {
     "你的 Proactive Agent，记住偏好、执行任务，在合适的时候主动提醒。",
     "Your proactive agent: remembers you, handles tasks, and shares timely updates.",
   ],
-  promptScheduledQuery: [
-    "每天早上 8 点，帮我总结昨晚美股表现。",
-    "Every morning at 8, summarize the previous night's US stock market.",
-  ],
-  promptTemporaryQuery: [
-    "5 分钟后提醒我起来活动一下。",
-    "In 5 minutes, remind me to get up and stretch.",
-  ],
-  promptProactiveQuery: [
-    "帮我关注黄金价格，有重要变化时提醒我。",
-    "Follow gold prices and let me know about significant changes.",
-  ],
   general: ["通用", "General"],
   apiTokenRequired: [
     "请输入有效的 ReMe API 令牌。",
@@ -483,6 +471,21 @@ export const messages = {
   apiToken: ["ReMe API 令牌", "ReMe API token"],
   connectionMode: ["连接方式", "Connection method"],
   selectConnection: ["选择连接方式", "Choose a connection method"],
+  localDialogueSources: ["本机对话采集", "Local dialogue collection"],
+  localDialogueHint: [
+    "开启后，将这台电脑采集的新对话上传到当前 ReMe 工作区，并通知配置的 Agent。",
+    "Send new conversations from this computer to the connected ReMe workspace and notify the configured agents.",
+  ],
+  collectorUnavailable: [
+    "当前服务需开启资源上传并提供 manage_connector 才能接收本机对话。",
+    "Enable resource uploads and expose manage_connector on this service to receive local conversations.",
+  ],
+  collectorStarting: ["本机采集服务正在启动", "Starting the local collector"],
+  collectorRunning: ["本机采集服务已就绪", "Local collector ready"],
+  collectorRetrying: [
+    "本机采集服务启动失败，正在重试",
+    "Local collector unavailable, retrying",
+  ],
   localService: ["本机服务", "Local service"],
   customService: ["自建服务", "Self-hosted service"],
   modelScopeStudio: ["魔搭 Docker 创空间", "ModelScope Docker Studio"],
@@ -873,10 +876,10 @@ export const messages = {
     "This setting applies to tapped microphone recordings. Holding the message field and releasing transcribes and sends directly.",
   ],
   releaseToCancel: ["松手取消", "Release to cancel"],
-  mobileWelcomeTitle: [
-    "想聊什么，或者记点什么？",
-    "Let’s talk, or capture a thought.",
-  ],
+  mobileWelcomePlaceholder: ["给 Remy 发消息…", "Message Remy…"],
+  serviceDisconnected: ["服务未连接", "Service disconnected"],
+  serviceReconnecting: ["正在重连…", "Reconnecting…"],
+  openConnectionSettings: ["连接设置", "Connection settings"],
   startRecording: ["开始录音", "Start recording"],
   finishRecording: ["结束录音", "Finish recording"],
   cancelRecording: ["取消录音", "Cancel recording"],
@@ -1068,10 +1071,12 @@ export const messages = {
   openStatus: ["打开对话查看状态", "Open chat to view status"],
   opening: ["正在打开 Remy…", "Opening Remy…"],
   chatActions: ["对话操作", "Conversation actions"],
+  historyUnavailable: [
+    "无法读取当前会话的历史记录。",
+    "The current conversation history could not be read.",
+  ],
+  startNewSession: ["开始新会话", "Start a new conversation"],
   newConversation: ["新对话", "New conversation"],
-  quickSchedule: ["安排定时任务", "Schedule a task"],
-  quickReminder: ["设置提醒", "Set a reminder"],
-  quickWatch: ["持续关注", "Watch a topic"],
   welcomeTitle: ["今天想做点什么？", "What would you like to do today?"],
   clearContext: ["清空上下文", "Clear context"],
   clearContextTitle: [

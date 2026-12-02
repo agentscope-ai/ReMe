@@ -283,6 +283,7 @@ def test_private_http_lifecycle_and_visibility(tmp_path, monkeypatch, request, t
 def test_ambiguous_responses_do_not_confirm_a_private_gateway():
     """A network or routing failure is not proof of private access."""
     assert not space.private_space(CATALOG, httpx.Response(401))
+    assert not space.private_space("https://modelscope.cn/", httpx.Response(404, json=[]))
     assert not space.private_space(CATALOG, httpx.Response(200, json=[]))
     assert not space.private_space(CATALOG, httpx.Response(200, json={"data": None}))
     assert not space.gateway_denies(ORIGIN, httpx.Response(200))

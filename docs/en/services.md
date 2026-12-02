@@ -42,6 +42,42 @@ Job arguments live at the request body's top level. A regular response follows t
 
 Unhandled Step failures become unsuccessful responses.
 
+## Remote connectors
+
+On first launch, Desktop offers Local, Self-hosted, ModelScope, and Hugging Face. Local connects to the existing ReMe service. For a remote workspace, open **Settings → Connection** to enable Codex or Claude Code collection on this computer. Both sources start disabled. Desktop saves source choices and cursors per endpoint and workspace. First activation starts from the current position. Re-enabling a source resumes its saved cursor. Mobile connects directly to the selected service.
+
+Desktop runs the `collector` preset in a local process while at least one dialogue source is enabled. This preset shares the two dialogue cron definitions with `proactive`. Each job selects a named HTTP client through `remote_client`. Credentials come from the process environment. Desktop pins each request to the selected workspace. A standalone collector can set the HTTP client’s `expected_workspace` to the receiver’s `workspace_dir` for the same check. To run the same collector independently, save this configuration and run `reme start config=./desktop.yaml`.
+
+```yaml
+extends: collector
+workspace_dir: ~/.reme-desktop-collector
+components:
+  client:
+    cloud:
+      backend: http
+      base_url: https://example-reme.hf.space
+      api_token_env: REME_REMOTE_API_TOKEN
+      platform_token_env: REME_REMOTE_PLATFORM_TOKEN
+jobs:
+  codex_dialogue_cron:
+    enabled: true
+    remote_client: cloud
+```
+
+The `proactive` preset keeps its own collections in its workspace. Its `service.accept_resource_uploads: true` setting lets other devices send packages to this service. A connector sends files and events to another instance only when it has a `remote_client`. It makes two requests:
+
+1. `POST /files?action=resource` takes multipart fields. Set `path` to the **complete package directory relative to the receiving workspace**, including the package name. Send the native manifest JSON as the text field `metadata` and one binary `files` part per manifest entry, with its relative path as the filename. Success returns `{"path":"…"}`. Repeating an identical upload succeeds. Conflicting content returns HTTP 409.
+2. `POST /manage_connector` takes JSON with `action: send`, `runtime_names`, and `events`. A dialogue event references the remote manifest, Markdown and images. The upload also contains the full JSONL. An empty recipient list publishes only the resource.
+
+For a dialogue package containing two files, run this command from its directory with `REME_URL` set to the receiver:
+
+```bash
+curl --fail-with-body "$REME_URL/files?action=resource" \
+  -H "X-ReMe-API-Token: $REME_REMOTE_API_TOKEN" \
+  -F 'path=imports/codex/example' -F 'metadata=<metadata.json' \
+  -F 'files=@dialogue.md' -F 'files=@dialogue.jsonl'
+```
+
 ## Streaming and SSE
 
 The HTTP service sends SSE comments during silent waits to keep the connection active. Clients ignore these comments;
@@ -63,6 +99,8 @@ The `proactive` configuration exposes `ask_agent(query, agent_name=Remy)` for th
 native session; `create_chat_session` selects a fresh session. The `demo` preset inherits both Jobs and adds
 `list_chat_sessions`, `session_read` and `session_status` for history and native session inspection.
 MCP does not expose Stream Jobs. Studio integration is separate from this backend.
+
+If Codex history cannot be read, `watch_agent_session` emits `history_unavailable` with the affected `session_id`. Studio retains the old conversation. Choosing **Start a new conversation** calls `create_chat_session(expected_session_id=...)`. If another device has already switched, the service returns the current conversation.
 
 ## Proactive Runtime
 

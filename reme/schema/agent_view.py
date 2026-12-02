@@ -42,6 +42,14 @@ class AgentRequest(BaseModel):
     agent_name: AgentName = CHAT_AGENT_NAME
 
 
+class CreateChatSessionRequest(BaseModel):
+    """Rotate the named unreadable session once across clients, or start fresh explicitly."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    expected_session_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,128}$")
+
+
 class AskAgentRequest(AgentRequest):
     """A user message continues Chat or queries a fork of the latest task session."""
 
@@ -102,6 +110,13 @@ class AgentUpdate(AgentSessionView):
     agents: list[AgentView] | None = None
 
 
+class AgentHistoryUnavailable(ClientModel):
+    """Retain the last displayable transcript while this session's rollout is unreadable."""
+
+    type: Literal["history_unavailable"] = "history_unavailable"
+    session_id: str
+
+
 class AgentHeartbeat(ClientModel):
     """Transport liveness carries no application state."""
 
@@ -120,6 +135,7 @@ class ClientInfo(ClientModel):
     jobs: list[str]
     asr: bool
     tts: bool
+    accept_resource_uploads: bool = False
     speech_revision: str
 
 

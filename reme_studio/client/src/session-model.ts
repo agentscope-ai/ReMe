@@ -29,8 +29,18 @@ export class SessionModel {
 
   apply(value: unknown): AgentEvent {
     const event = value as AgentEvent;
-    if (!event || !["snapshot", "update", "heartbeat"].includes(event.type))
+    if (
+      !event ||
+      !["snapshot", "update", "heartbeat", "history_unavailable"].includes(
+        event.type,
+      )
+    )
       throw new UiError("invalidEvent");
+    if (event.type === "history_unavailable") {
+      if (typeof event.session_id !== "string" || !event.session_id)
+        throw new UiError("invalidEvent");
+      return event;
+    }
     if (event.type === "heartbeat") return event;
     if (
       !event.agent ||

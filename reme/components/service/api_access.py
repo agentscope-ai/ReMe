@@ -1,5 +1,6 @@
 """Instance-token authentication for the HTTP API."""
 
+from hashlib import sha256
 import ipaddress
 import secrets
 from collections.abc import Sequence
@@ -10,7 +11,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import BaseRoute, Match
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from ...constants import REME_API_CHALLENGE, REME_API_TOKEN_HEADER
+from ...constants import REME_API_CHALLENGE, REME_API_TOKEN_HEADER, REME_WORKSPACE_HEADER
 from ...schema.launch import is_public_url
 
 
@@ -40,12 +41,14 @@ class ApiAccess:
         *,
         token: str,
         host: str,
+        workspace: str | None = None,
         public_origins: Sequence[str] = (),
         routes: Sequence[BaseRoute] = (),
         public_routes: Sequence[BaseRoute] = (),
     ):
         self.app = app
         self.token = token.strip().encode()
+        self.workspace = sha256(workspace.encode()).hexdigest() if workspace else None
         self.bind_host = host.rstrip(".").lower()
         for origin in public_origins:
             if (
@@ -100,4 +103,7 @@ class ApiAccess:
             return 403, "Cross-origin API request"
         if not origin and fetch_site == "cross-site":
             return 403, "Cross-origin API request"
+        expected = request.headers.get(REME_WORKSPACE_HEADER)
+        if expected is not None and expected != self.workspace:
+            return 409, "ReMe workspace changed"
         return None

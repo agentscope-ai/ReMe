@@ -1,5 +1,13 @@
 import { useContext, useEffect, useState, type RefObject } from "react";
-import { Bell, BookOpen, Inbox, Leaf, Settings, Sparkles } from "lucide-react";
+import {
+  Bell,
+  BookOpen,
+  Eraser,
+  Inbox,
+  Leaf,
+  Settings,
+  Sparkles,
+} from "lucide-react";
 import { errorText, translator } from "../../../client/src/i18n.ts";
 import type { StudioPage, StudioState } from "../../../client/src/protocol.ts";
 import type { NavigationGuard } from "../../../client/src/backend.ts";
@@ -13,10 +21,14 @@ export function MobileNavigation({
   state,
   pages,
   navigate,
+  canClearContext,
+  onClearContext,
 }: {
   state: StudioState;
   pages: RefObject<HTMLElement | null>;
   navigate: NavigationGuard;
+  canClearContext: boolean;
+  onClearContext: () => void;
 }) {
   const { action } = useHost();
   const menu = useContext(WorkspaceLayout)!.mobileNavigation!;
@@ -121,6 +133,18 @@ export function MobileNavigation({
         >
           <Inbox size={21} aria-hidden />
           {t("inbox")}
+        </button>
+        <button
+          type="button"
+          className="mobile-global-row"
+          disabled={!canClearContext || navigation?.blocked}
+          onClick={() => {
+            menu.setOpen(false);
+            onClearContext();
+          }}
+        >
+          <Eraser size={21} aria-hidden />
+          {t("clearContext")}
         </button>
         <button
           type="button"

@@ -25,21 +25,19 @@ import { useCapture } from "../speech/use-capture.ts";
 import { messageKey } from "../../../client/src/message-key.ts";
 import { useChatScroll } from "./use-chat-scroll.ts";
 import {
-  Bell,
   BookOpenText,
-  CalendarClock,
   Check,
   ChevronRight,
   FileText,
   Headphones,
   List,
   LoaderCircle,
-  Radar,
   RotateCcw,
   Sparkle,
   Square,
 } from "lucide-react";
 import { WorkspaceLayout } from "../workspace-titlebar.tsx";
+import { useNavigationState } from "../navigation.tsx";
 import { useHoldToTalk } from "../mobile/hold-to-talk.ts";
 import RecordingField from "../mobile/recording-field.tsx";
 
@@ -69,6 +67,11 @@ export default function Chat({
 }) {
   const { action } = useHost();
   const mobile = Boolean(useContext(WorkspaceLayout)?.mobile);
+  const [, setSettingsSection] = useNavigationState<string | null>(
+    "settings",
+    "section",
+    null,
+  );
   const language = state.settings.language;
   const t = translator(language);
   const isRemy = (state.selectedAgentName ?? "Remy") === "Remy";
@@ -277,7 +280,10 @@ export default function Chat({
       input.current?.focus();
   }, [mobile, state.chatVisible, active, focusSession, clearing]);
   useEffect(() => {
-    if (active && isRemy && clearDialogOpen) clearDialog.current?.showModal();
+    const dialog = clearDialog.current;
+    if (!dialog || dialog.open === clearDialogOpen) return;
+    if (clearDialogOpen) dialog.showModal();
+    else dialog.close();
   }, [active, isRemy, clearDialogOpen]);
 
   useEffect(() => {
@@ -359,7 +365,13 @@ export default function Chat({
     sending.current = true;
     setClearing(true);
     setQuery("");
-    if (!(await run({ type: "session.new" })) && !queryRef.current) {
+    if (
+      !(await run({
+        type: "session.new",
+        expectedSessionId: state.unreadableSessionId,
+      })) &&
+      !queryRef.current
+    ) {
       setQuery(value);
       setCommandHidden(true);
     }
@@ -368,40 +380,33 @@ export default function Chat({
   };
 
   const home = isRemy && messages.length === 0;
-  const quickPrompts = home && !mobile && (
-    <div className="conversation-prompts">
-      {(
-        [
-          ["promptScheduledQuery", "quickSchedule", CalendarClock],
-          ["promptTemporaryQuery", "quickReminder", Bell],
-          ["promptProactiveQuery", "quickWatch", Radar],
-        ] as const
-      ).map(([query, label, Icon]) => (
-        <button
-          key={query}
-          type="button"
-          title={t(query)}
-          onClick={() => {
-            setQuery(t(query));
-            input.current?.focus();
-          }}
-        >
-          <Icon size={15} strokeWidth={1.75} aria-hidden />
-          <span>{t(label)}</span>
-        </button>
-      ))}
-    </div>
-  );
+  const mobileHome = mobile && home;
+  const mobileChat = mobile && isRemy;
+  const showConnectionNotice =
+    mobileHome &&
+    state.connection !== "connected" &&
+    !state.unreadableSessionId;
   return (
     <main className="conversation-pane" data-home={home}>
-      {state.connectionError && (
+      {state.connectionError && !showConnectionNotice && (
         <div className="connection-banner" role="status">
           <span>{state.connectionError}</span>
-          <button
-            onClick={() => void run({ type: "page.select", page: "settings" })}
-          >
-            {t("connectionSettings")}
-          </button>
+          {isRemy && state.unreadableSessionId ? (
+            <button
+              disabled={clearDisabled}
+              onClick={() => void clearContext()}
+            >
+              {t("startNewSession")}
+            </button>
+          ) : (
+            <button
+              onClick={() =>
+                void run({ type: "page.select", page: "settings" })
+              }
+            >
+              {t("connectionSettings")}
+            </button>
+          )}
         </div>
       )}
       {displayedError !== null && (
@@ -420,13 +425,18 @@ export default function Chat({
       )}
       {home && (
         <div className="empty-chat">
-          <h2>{t(mobile ? "mobileWelcomeTitle" : "welcomeTitle")}</h2>
-          <p>{t("welcomeHint")}</p>
-          {state.connection !== "connected" && (
-            <p className="start-hint">
-              {t("startService")}
-              <code>reme start config=proactive</code>
-            </p>
+          <h2>{t("welcomeTitle")}</h2>
+          {!mobile && (
+            <>
+              <p>{t("welcomeHint")}</p>
+              {state.connection !== "connected" &&
+                !state.unreadableSessionId && (
+                  <p className="start-hint">
+                    {t("startService")}
+                    <code>reme start config=proactive</code>
+                  </p>
+                )}
+            </>
           )}
         </div>
       )}
@@ -674,10 +684,35 @@ export default function Chat({
           </footer>
         </dialog>
       )}
-      {quickPrompts}
       <footer
         className={`chat-composer${home && !mobile ? " welcome-composer" : ""}`}
+        data-mobile-chat={mobileChat || undefined}
       >
+        {showConnectionNotice && (
+          <div className="mobile-connection-notice" role="status">
+            <span>
+              {t(
+                state.connection === "connecting"
+                  ? "backendConnecting"
+                  : state.connection === "reconnecting"
+                    ? "serviceReconnecting"
+                    : "serviceDisconnected",
+              )}
+            </span>
+            {state.connection !== "connecting" && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSettingsSection("connectionSettings");
+                  void run({ type: "page.select", page: "settings" });
+                }}
+              >
+                {t("openConnectionSettings")}
+                <ChevronRight size={14} aria-hidden />
+              </button>
+            )}
+          </div>
+        )}
         {capture.notice && (
           <div className="voice-notice" role="status">
             {t("speechNoInput")}
@@ -808,13 +843,16 @@ export default function Chat({
             placeholder={
               busy
                 ? t("draftWhileBusy")
-                : mobile && state.speech.asr
-                  ? t("mobileMessagePlaceholder")
-                  : isRemy
-                    ? t("agentMessagePlaceholder", { name: agentName })
-                    : t("taskQueryPlaceholder")
+                : mobileHome
+                  ? t("mobileWelcomePlaceholder")
+                  : mobile && state.speech.asr
+                    ? t("mobileMessagePlaceholder")
+                    : isRemy
+                      ? t("agentMessagePlaceholder", { name: agentName })
+                      : t("taskQueryPlaceholder")
             }
             aria-label={t("message")}
+            aria-description={holdEnabled ? t("mobileComposerHint") : undefined}
             aria-controls={selectedCommand && `${composerId}-commands`}
             aria-activedescendant={
               selectedCommand && commandId(selectedCommand.name)
@@ -861,6 +899,7 @@ export default function Chat({
           <button
             type="button"
             className={`mic-button ${capture.phase === "recording" ? "recording" : ""}`}
+            hidden={mobileChat && !!query.trim() && !capture.phase}
             aria-label={t(
               capture.phase === "recording"
                 ? "finishRecording"
@@ -921,6 +960,7 @@ export default function Chat({
             <button
               type="submit"
               className="send-button"
+              hidden={mobileChat && !query.trim()}
               aria-label={submitCommand?.label ?? t("sendMessage")}
               disabled={!submitCommand && (busy || !ready || !query.trim())}
             >

@@ -25,6 +25,8 @@ document.documentElement.dataset.view = view;
 const host: WorkbenchHost = {
   ...workbenchHost(window.desktop),
   desktop: {
+    setDialogueSource: (scope, source, enabled) =>
+      action({ type: "collector.source", scope, source, enabled }),
     companionAvatar: remyAvatar,
     minimize: () => action({ type: "window.minimize" }),
     toggleMaximize: () => action({ type: "window.maximize" }),

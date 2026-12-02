@@ -3,13 +3,15 @@
 # pylint: disable=missing-function-docstring,protected-access,redefined-outer-name
 
 import asyncio
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from reme.components.agent_wrapper.codex_session_history import read_appends
+from reme.components.codex_app_server import rollout_records
 from reme.core.context import RuntimeContext
 from reme.schema import SessionMessage, SessionSnapshot, SessionStatus, StreamChunk
-from reme.steps.proactive.agent_api import AskAgentStep, AgentSessionStep, AgentViews
+from reme.steps.proactive.agent_api import AskAgentStep, AgentNewSessionStep, AgentSessionStep, AgentViews
 from reme.steps.proactive.chat import ChatAgentStep
 from reme.steps.proactive.tools.manage_proactive_runtime import ManageProactiveRuntimeStep
 from .proactive_helpers import running_system, queue_event
@@ -219,5 +221,52 @@ async def test_remy_subscription_survives_damaged_task_history_and_definition(tm
                 and values["monitor"]["status"] == values["broken"]["status"] == "error"
             )
             assert broken.read_text() == "invalid definition\n"
+        finally:
+            await events.aclose()
+
+
+@pytest.mark.asyncio
+async def test_unreadable_history_recovers_only_on_user_rotation_and_keeps_old_rollout(tmp_path, monkeypatch):
+    async with running_system(tmp_path) as (_, context, wrapper):
+
+        audit = Mock()
+        monkeypatch.setattr(rollout_records, "get_logger", lambda: audit)
+
+        async def rotate(**kwargs):
+            step = AgentNewSessionStep(app_context=context, agent_runtime="Remy")
+            step.logger = audit
+            return (await step(**kwargs)).answer["agent"]["session_id"]
+
+        first = await rotate()
+        path = tmp_path / "broken.jsonl"
+        raw = b'\0\0{"type":"broken\x00value"}\n'
+        path.write_bytes(raw)
+        read_session = wrapper.read_session
+
+        async def read_with_rollout(session_id):
+            if session_id == first:
+                read_appends(str(path), tmp_path, session_id=first)
+            return await read_session(session_id)
+
+        wrapper.read_session = read_with_rollout
+        views = AgentViews(AgentSessionStep(app_context=context, agent_runtime="Remy"))
+        events = views.events("Remy", interval=0.01, heartbeat=0.02)
+        try:
+            unavailable = {"type": "history_unavailable", "session_id": first}
+            assert await asyncio.wait_for(anext(events), 1) == unavailable
+            assert await asyncio.wait_for(anext(events), 1) == unavailable
+            assert len(wrapper.created) == 1
+            second = await rotate(expected_session_id=first)
+            assert second != first
+            assert (await rotate(expected_session_id=first)) == second
+            assert len(wrapper.created) == 2 and path.read_bytes() == raw
+            audit.info.assert_any_call(f"Chat session rotated previous={first} new={second} reason=history_unavailable")
+            audit.warning.assert_called_once()
+            diagnostic = audit.warning.call_args.args[0]
+            assert f"session={first} file=broken.jsonl line=1 offset=0" in diagnostic
+            assert "retry=failed retry_error=JSONDecodeError" in diagnostic
+            assert "value" not in diagnostic
+            restored = await asyncio.wait_for(anext(events), 1)
+            assert restored["type"] == "snapshot" and restored["agent"]["session_id"] == second
         finally:
             await events.aclose()

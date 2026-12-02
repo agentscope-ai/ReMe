@@ -18,7 +18,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import type { StudioState, StudioAction } from "../../client/src/protocol.ts";
-import { sleepDurations } from "../../client/src/protocol.ts";
+import { dialogueSources, sleepDurations } from "../../client/src/protocol.ts";
 import { errorText, translator } from "../../client/src/i18n.ts";
 import { useHost } from "./host.ts";
 import ConnectionForm, { connectionOptions } from "./connection-form.tsx";
@@ -103,6 +103,8 @@ export default function Settings({
   const current = items.find(([id]) => id === section) ?? items[0];
   const selected = current[0];
   const backendSection = backendSections[selected];
+  const mode =
+    state.settings.connectionMode ?? connectionMode(state.settings.endpoint);
   const issue =
     error !== null
       ? errorText(error, state.settings.language)
@@ -252,13 +254,7 @@ export default function Settings({
                 <div className="setting-group">
                   <div className="setting-row">
                     <div>
-                      <h3>
-                        {t(
-                          connectionOptions[
-                            connectionMode(state.settings.endpoint)
-                          ].label,
-                        )}
-                      </h3>
+                      <h3>{t(connectionOptions[mode].label)}</h3>
                       <p className="workspace-path">
                         {state.settings.endpoint}
                       </p>
@@ -295,6 +291,62 @@ export default function Settings({
                       onClose={() => setEditingConnection(false)}
                     />
                   )}
+                  {desktopControls && state.collector && (
+                    <>
+                      <h3>{t("localDialogueSources")}</h3>
+                      <p>
+                        {t(
+                          state.collector.available
+                            ? "localDialogueHint"
+                            : "collectorUnavailable",
+                        )}
+                      </p>
+                      {state.collector.phase && (
+                        <p role="status">
+                          {t(
+                            (
+                              {
+                                starting: "collectorStarting",
+                                running: "collectorRunning",
+                                retrying: "collectorRetrying",
+                              } as const
+                            )[state.collector.phase],
+                          )}
+                        </p>
+                      )}
+                      {dialogueSources.map((source) => (
+                        <div className="setting-row" key={source}>
+                          <span>
+                            {source === "codex" ? "Codex" : "Claude Code"}
+                          </span>
+                          <Switch
+                            aria-label={
+                              source === "codex" ? "Codex" : "Claude Code"
+                            }
+                            checked={state.collector!.sources.includes(source)}
+                            disabled={saving || !state.collector!.available}
+                            onCheckedChange={(enabled) =>
+                              void run(() =>
+                                desktopControls.setDialogueSource(
+                                  state.collector!.scope,
+                                  source,
+                                  enabled,
+                                ),
+                              )
+                            }
+                          />
+                        </div>
+                      ))}
+                    </>
+                  )}
+                  {mobile &&
+                    state.connection !== "connected" &&
+                    (mode === "local" || mode === "selfHosted") && (
+                      <details className="backend-start-command">
+                        <summary>{t("backendStartCommand")}</summary>
+                        <code>reme start config=proactive</code>
+                      </details>
+                    )}
                 </div>
               )}
               {selected === "appearance" && (

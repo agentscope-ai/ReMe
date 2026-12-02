@@ -17,13 +17,21 @@ class BaseChatAgentStep(BaseAgentStep):
         """Prepare a primary session using the role's execution binding."""
         return await self.agent_runtime.ensure_session(self.agent_runtime.session_options(), new=new)
 
-    async def new_session(self):
+    async def new_session(self, *, expected_session_id=None):
         """Rotate the foreground conversation only while Chat is idle."""
         runtime = self.agent_runtime
         if runtime.busy:
             raise RuntimeError("Chat Agent is busy; retry after its turn completes")
         async with runtime.chat_turn():
-            return await self.ensure_session(new=True)
+            current = await runtime.current_session()
+            previous = current.session_id if current else None
+            if expected_session_id is not None and expected_session_id != previous:
+                self.logger.info(f"Chat session already changed expected={expected_session_id} current={previous}")
+                return previous
+            identifier = await self.ensure_session(new=True)
+            reason = "history_unavailable" if expected_session_id else "user_requested"
+            self.logger.info(f"Chat session rotated previous={previous} new={identifier} reason={reason}")
+            return identifier
 
     async def chat(self, query, *, on_chunk=None):
         """Run one foreground turn within a scoped set of native skills."""

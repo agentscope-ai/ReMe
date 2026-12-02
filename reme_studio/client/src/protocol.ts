@@ -100,7 +100,11 @@ export interface Presentation {
 export const activityLevels = ["calm", "normal", "lively"] as const;
 export const sleepDurations: readonly number[] = [5, 15, 30, 0];
 
+export const dialogueSources = ["codex", "claude_code"] as const;
+export type DialogueSource = (typeof dialogueSources)[number];
+
 export interface Settings {
+  connectionMode?: import("./settings.ts").ConnectionMode | null;
   language: Language;
   theme: "system" | "light" | "dark";
   transparentBackground: boolean;
@@ -121,7 +125,14 @@ export interface Settings {
 }
 
 export type SettingsUpdate = Partial<
-  Omit<Settings, "endpoint" | "anchor" | "windowBounds" | "companionVisible">
+  Omit<
+    Settings,
+    | "connectionMode"
+    | "endpoint"
+    | "anchor"
+    | "windowBounds"
+    | "companionVisible"
+  >
 >;
 export const WORKBENCH_PAGES = [
   "remy",
@@ -155,8 +166,21 @@ export interface StudioState {
     asOf: string | null;
     error: string | null;
   };
-  connection: "connecting" | "connected" | "reconnecting" | "locked" | "error";
+  collector?: {
+    scope: string;
+    sources: DialogueSource[];
+    available: boolean;
+    phase?: "starting" | "running" | "retrying";
+  };
+  connection:
+    | "unconfigured"
+    | "connecting"
+    | "connected"
+    | "reconnecting"
+    | "locked"
+    | "error";
   connectionError: string;
+  unreadableSessionId?: string;
   credentialRequired?: "instance" | "platform";
   settings: Settings;
   clientInfo: ClientInfo | null;
@@ -206,6 +230,7 @@ export interface SpeechAudio {
 }
 
 export interface ConnectionTarget {
+  mode?: import("./settings.ts").ConnectionMode;
   endpoint: string;
   token?: string;
   platformToken?: string;
@@ -229,7 +254,7 @@ export type StudioAction =
   | { type: "page.select"; page: StudioPage }
   | { type: "agent.select"; agentName: string }
   | { type: "agent.reveal"; agentName: string }
-  | { type: "session.new" }
+  | { type: "session.new"; expectedSessionId?: string }
   | { type: "messages.read"; sessionId: string; ids: string[] }
   | { type: "items.read" }
   | ({ type: "settings.update" } & SettingsUpdate)

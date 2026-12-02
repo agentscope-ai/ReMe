@@ -32,11 +32,12 @@ export default function BackendSetup({
   const { action } = useHost();
   const t = translator(state.settings.language);
   const [error, setError] = useState<unknown>(null);
+  const unconfigured = state.connection === "unconfigured";
   const locked = state.connection === "locked";
   useEffect(() => {
     setStatus(undefined);
     setError(null);
-    if (locked) return;
+    if (locked || unconfigured) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
@@ -64,7 +65,7 @@ export default function BackendSetup({
       live = false;
       clearTimeout(timer);
     };
-  }, [state.settings.endpoint, locked]);
+  }, [state.settings.endpoint, locked, unconfigured]);
   const setup = status?.answer.cli_args.config === "setup";
   const connecting = locked || (!state.clientInfo && !status);
   useEffect(() => {
@@ -162,7 +163,7 @@ export default function BackendSetup({
                   {t(
                     status && !error
                       ? "connected"
-                      : locked || error
+                      : unconfigured || locked || error
                         ? "backendNotConnected"
                         : "reconnecting",
                   )}
@@ -176,7 +177,7 @@ export default function BackendSetup({
                 </div>
               )}
             </section>
-            {locked ? null : setup ? (
+            {locked || unconfigured ? null : setup ? (
               <>
                 <div className="backend-setup-heading">
                   <h2>{t("backendSetupTitle")}</h2>

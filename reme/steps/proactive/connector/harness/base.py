@@ -121,9 +121,8 @@ class BaseHarnessConnectorStep(BaseConnectorStep):
         scan = index.scan(state, self.max_scan_bytes, self.max_file_bytes())
         batch = {
             "id": resource_package_id(now),
-            "runtime_names": self.runtime_names,
+            **self.delivery_state(),
             "source_ref": self.source_ref.model_dump(mode="json"),
-            "delivered_to": [],
             "resource": None,
             **{key: scan[key] for key in ("updates", "message_ids", "next_path", "scanned_bytes", "errors")},
         }
@@ -202,11 +201,12 @@ class BaseHarnessConnectorStep(BaseConnectorStep):
             SourceRef.model_validate(batch["source_ref"]),
         )
         delivery_path = directory / ".delivery.json"
-        if batch["runtime_names"] and not delivery_path.exists():
+        if (batch.get("destination") or batch["runtime_names"]) and not delivery_path.exists():
             index.files.write_json(
                 delivery_path,
                 {
                     "connector_job": self.connector_job,
+                    "destination": batch.get("destination"),
                     "runtime_names": batch["runtime_names"],
                     "delivered_to": batch["delivered_to"],
                     "rejected": batch.get("rejected", {}),
@@ -229,7 +229,7 @@ class BaseHarnessConnectorStep(BaseConnectorStep):
             if not await self.load_control():
                 self.context.response.answer = {"skipped": "paused"}
                 return self.context.response
-            if self.runtime_names:
+            if self.runtime_names and not self.remote_client:
                 self.require_paths(WorkspaceFiles(self.workspace_path).path(self.config_value("reme_agent_dir")))
             batch = await self._offload(self._prepare)
             events = await self._offload(self._publish, batch)
@@ -249,10 +249,12 @@ class BaseHarnessConnectorStep(BaseConnectorStep):
                             "delivered_to": value["delivered_to"],
                             "rejected": value.get("rejected", {}),
                             "last_error": value.get("last_error"),
+                            "uploaded_path": value.get("uploaded_path"),
                         },
                     )
 
-            if not await self.deliver_batch(events, batch, save):
+            manifest = index.files.path(batch["resource"]["path"]) / RESOURCE_METADATA_FILENAME if events else None
+            if not await self.deliver_batch(events, batch, save, manifest):
                 self.context.response.answer = {"skipped": "paused"}
                 return self.context.response
             await self._offload(self._commit, batch)

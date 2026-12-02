@@ -112,6 +112,7 @@ jobs:
           node-version: '22.22.3'
           cache: npm
           cache-dependency-path: reme_studio/package-lock.json
+      - run: python -m pip install uv
       - run: npm ci --prefix reme_studio
       - name: Package desktop installers
         shell: bash

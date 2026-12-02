@@ -6,6 +6,7 @@ from time import monotonic
 
 from .base import BaseAgentStep
 from .chat.agent import BaseChatAgentStep
+from ...components.codex_app_server.rollout_records import RolloutRecordError
 from ...components.proactive.outbox import NotificationOutbox
 from ...constants import CHAT_AGENT_NAME, PROACTIVE_MESSAGE_ID_PREFIX
 from ...core.registry import R
@@ -18,6 +19,8 @@ from ...schema.agent_view import (
     AgentSnapshot,
     AgentUpdate,
     AgentHeartbeat,
+    AgentHistoryUnavailable,
+    CreateChatSessionRequest,
     ClientActivity,
     AgentRequest,
     AskAgentRequest,
@@ -210,7 +213,16 @@ class AgentViews:
                         owner.live_turns.listeners.add(wake)
                         listeners.add(owner.live_turns)
                 if not value or monotonic() >= next_poll or epoch != runtime.live_turns.epoch:
-                    value = await self.native(name)
+                    try:
+                        value = await self.native(name)
+                    except RolloutRecordError as exc:
+                        unavailable = AgentHistoryUnavailable(session_id=exc.session_id).model_dump(mode="json")
+                        if previous != unavailable or monotonic() - last_emit >= heartbeat:
+                            previous, last_emit = unavailable, monotonic()
+                            yield unavailable
+                        value = None
+                        await asyncio.sleep(interval)
+                        continue
                     agents = (await self.list())["items"] if name == CHAT_AGENT_NAME else None
                     epoch, next_poll = runtime.live_turns.epoch, monotonic() + interval
                 current = {**self.project(runtime, value), "agents": agents}
@@ -218,7 +230,7 @@ class AgentViews:
                     old = {message["id"]: message for message in previous.get("messages", [])}
                     ids = [message["id"] for message in current["messages"]]
                     replace = (
-                        not previous
+                        "agent" not in previous
                         or previous["agent"]["session_id"] != current["agent"]["session_id"]
                         or list(old) != ids[: len(old)]
                     )
@@ -498,10 +510,8 @@ class AgentNewSessionStep(_AgentViewStep, BaseChatAgentStep):
     """Start a fresh Remy conversation using its formal Chat binding."""
 
     async def execute(self):
-        if self.parameters():
-            raise ValueError("create_chat_session accepts no arguments")
-        self.require_paths(self.workspace_path)
-        await self.new_session()
+        request = self.request(CreateChatSessionRequest)
+        await self.new_session(expected_session_id=request.expected_session_id)
         self.context.response.answer = await self.views.read(CHAT_AGENT_NAME)
         return self.context.response
 

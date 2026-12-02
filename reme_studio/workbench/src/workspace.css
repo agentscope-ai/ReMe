@@ -250,12 +250,15 @@ html[data-view] .workspace-titlebar {
   background: var(--surface-opaque);
   color: light-dark(#000, var(--ink));
 }
-.remy-mark::before {
+.remy-mark::before,
+.empty-chat h2::before {
   content: "";
-  width: 54%;
   aspect-ratio: 1;
   background: currentColor;
   mask: url("../public/reme-icon.svg") center / contain no-repeat;
+}
+.remy-mark::before {
+  width: 54%;
 }
 .rail-button.remy-mark:hover:not([data-state="active"]) {
   background: color-mix(in srgb, var(--ink) 8%, var(--soft));
@@ -2140,6 +2143,11 @@ html[data-view] .workspace-titlebar {
   line-height: 1.25;
   text-wrap: balance;
 }
+.empty-chat h2::before {
+  display: block;
+  width: 1.35em;
+  margin: 0 auto 0.5em;
+}
 .empty-chat p {
   max-width: 500px;
   margin: 0;
@@ -2156,41 +2164,6 @@ html[data-view] .workspace-titlebar {
   margin-top: 4px;
   overflow-wrap: anywhere;
 }
-.conversation-prompts {
-  display: flex;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  flex-shrink: 0;
-}
-.conversation-prompts button {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 36px;
-  padding: 5px 12px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  background: light-dark(#f1f4f2, #262b28);
-  color: var(--muted);
-  font-size: var(--text-ui);
-  line-height: 1.4;
-  white-space: nowrap;
-}
-.conversation-prompts button:hover {
-  background: color-mix(in srgb, var(--welcome-accent) 12%, var(--page-opaque));
-  color: var(--ink);
-}
-.conversation-prompts svg {
-  color: var(--welcome-accent);
-}
-.conversation-pane[data-home="true"]:not(.mobile-workbench *)
-  > .conversation-prompts {
-  width: var(--welcome-width);
-  gap: 10px 12px;
-  margin: clamp(22px, 4.5vh, 34px) auto 0;
-}
-
 .welcome-composer {
   width: var(--welcome-width);
   margin: clamp(20px, 5vh, 36px) auto 0;

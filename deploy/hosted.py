@@ -43,7 +43,10 @@ def private_space(url, response):
         return response.status_code == 401 and response.headers.get("www-authenticate", "").startswith(
             'Bearer realm="Authentication required"',
         )
-    return response.status_code == 404 and response.json().get("code") == "ResourceNotFound"
+    if response.status_code == 404:
+        data = response.json()
+        return isinstance(data, dict) and data.get("code") == "ResourceNotFound"
+    return False
 
 
 def gateway_denies(origin, response):

@@ -284,6 +284,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
                 path,
                 self.app_server.session_path,
                 turn_id,
+                session_id=session_id,
             )
 
     async def compact_session(self, session_id: str) -> None:
@@ -309,6 +310,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
                 codex_session_history.read_appends,
                 snapshot.path,
                 self.app_server.session_path,
+                session_id=session_id,
             )
             return codex_session_history.merge_appends(snapshot, messages)
 

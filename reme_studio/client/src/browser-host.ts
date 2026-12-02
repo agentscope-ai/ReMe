@@ -242,7 +242,7 @@ export class BrowserHost implements StudioApi {
       case "agent.select":
         return controller.selectAgent(action.agentName);
       case "session.new":
-        return controller.newSession();
+        return controller.newSession(action.expectedSessionId);
       case "messages.read":
         return controller.markRead(action.sessionId, action.ids);
       case "items.read":

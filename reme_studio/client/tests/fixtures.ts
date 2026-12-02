@@ -43,6 +43,7 @@ export const clientInfo: ClientInfo = {
   workspace_dir: "/test-workspace",
   timezone: "Asia/Shanghai",
   resource_dir: "resource",
+  accept_resource_uploads: false,
   daily_dir: "daily",
   digest_dir: "digest",
   tag_key: "memory_tags",

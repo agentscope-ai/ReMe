@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  connectionMode,
   defaultSettings,
   normalizeEndpoint,
   type ClientStorage,
@@ -9,9 +10,11 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   activityLevels,
+  dialogueSources,
   sleepDurations,
   type Presentation,
   type Settings,
+  type DialogueSource,
 } from "../../../client/src/protocol.ts";
 
 async function load<T>(file: string, fallback: T): Promise<T> {
@@ -38,6 +41,7 @@ export class Storage implements ClientStorage {
   }
 
   settings: Settings = { ...defaultSettings };
+  dialogueSources: Record<string, DialogueSource[]> = {};
   presentations: Record<string, Presentation> = {};
   private writing: Promise<void> = Promise.resolve();
   private dirty = false;
@@ -48,7 +52,30 @@ export class Storage implements ClientStorage {
       path.join(this.directory, "settings.json"),
       {},
     );
+    const choices = await load<Record<string, unknown> | null>(
+      path.join(this.directory, "dialogue-sources.json"),
+      {},
+    );
+    this.dialogueSources = Object.fromEntries(
+      Object.entries(choices ?? {}).map(([scope, sources]) => [
+        scope,
+        dialogueSources.filter(
+          (source) => Array.isArray(sources) && sources.includes(source),
+        ),
+      ]),
+    );
+    const endpoint = normalizeEndpoint(
+      settings.endpoint ?? defaultSettings.endpoint,
+    );
+    // Older settings stored just the endpoint. An explicit null preserves first-run setup.
+    const mode =
+      settings.connectionMode === "selfHosted"
+        ? "selfHosted"
+        : connectionMode(endpoint);
     this.settings = {
+      endpoint,
+      connectionMode:
+        settings.endpoint && settings.connectionMode !== null ? mode : null,
       language: settings.language === "en" ? "en" : defaultLanguage,
       theme:
         settings.theme === "light" || settings.theme === "dark"
@@ -56,9 +83,6 @@ export class Storage implements ClientStorage {
           : "system",
       transparentBackground: settings.transparentBackground === true,
       companionVisible: settings.companionVisible !== false,
-      endpoint: normalizeEndpoint(
-        settings.endpoint ?? defaultSettings.endpoint,
-      ),
       scale: Number.isFinite(settings.scale)
         ? Math.max(0.7, Math.min(1.5, settings.scale!))
         : 1,
@@ -145,6 +169,7 @@ export class Storage implements ClientStorage {
     if (!this.dirty) return this.writing;
     this.dirty = false;
     const files = [
+      ["dialogue-sources.json", JSON.stringify(this.dialogueSources) + "\n"],
       ["settings.json", JSON.stringify(this.settings, null, 2) + "\n"],
       ["presentation.json", JSON.stringify(this.presentations, null, 2) + "\n"],
     ];

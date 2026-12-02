@@ -1,6 +1,32 @@
 import XCTest
 
 final class LocalServiceTests: XCTestCase {
+    func testEmptyHomeAcceptsAMessageDraft() throws {
+        guard let endpoint = ProcessInfo.processInfo.environment["REME_TEST_EMPTY_CHAT_ENDPOINT"] else {
+            throw XCTSkip("Set REME_TEST_EMPTY_CHAT_ENDPOINT to a service with an empty Remy conversation.")
+        }
+        let app = XCUIApplication()
+        continueAfterFailure = false
+        app.launch()
+        let web = openConnection(app, endpoint: endpoint)
+        assertConnected(web, endpoint: endpoint)
+        goHome(web)
+
+        let greeting = labeled(web.descendants(matching: .any), "今天想做点什么？", "What would you like to do today?")
+        XCTAssertTrue(greeting.waitForExistence(timeout: 10), web.debugDescription)
+        let input = web.textViews.firstMatch
+        XCTAssertTrue(input.isHittable, web.debugDescription)
+        let send = labeled(web.buttons, "发送消息", "Send message")
+        XCTAssertFalse(send.exists)
+        capture(app, "mobile-chat-home")
+        input.tap()
+        let text = "Hello Remy"
+        input.typeText(text)
+        let draft = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: input)
+        XCTAssertEqual(XCTWaiter.wait(for: [draft], timeout: 10), .completed)
+        XCTAssertTrue(send.isHittable && send.isEnabled, web.debugDescription)
+    }
+
     func testFailedConnectionKeepsTheCurrentService() {
         let app = XCUIApplication()
         continueAfterFailure = false
@@ -38,10 +64,7 @@ final class LocalServiceTests: XCTestCase {
         app.launch()
         let endpoint = ProcessInfo.processInfo.environment["REME_TEST_ENDPOINT"] ?? "http://127.0.0.1:2333"
         let web = openConnection(app, endpoint: endpoint)
-        goHome(web)
-        let actions = labeled(web.descendants(matching: .any), "对话操作", "Conversation actions")
-        XCTAssertTrue(actions.waitForExistence(timeout: 10), web.debugDescription)
-        actions.tap()
+        openNavigation(web)
         let clear = labeled(web.descendants(matching: .any), "清空上下文", "Clear context")
         XCTAssertTrue(clear.waitForExistence(timeout: 10), web.debugDescription)
         XCTAssertGreaterThanOrEqual(clear.frame.height, 44)
@@ -213,10 +236,7 @@ final class LocalServiceTests: XCTestCase {
         app.launch()
         let endpoint = ProcessInfo.processInfo.environment["REME_TEST_ENDPOINT"] ?? "http://127.0.0.1:2333"
         let web = openConnection(app, endpoint: endpoint)
-        goHome(web)
-        let menu = labeled(web.descendants(matching: .any), "对话操作", "Conversation actions")
-        XCTAssertTrue(menu.waitForExistence(timeout: 10), web.debugDescription)
-        menu.tap()
+        openNavigation(web)
         let clear = labeled(web.descendants(matching: .any), "清空上下文", "Clear context")
         XCTAssertTrue(clear.waitForExistence(timeout: 10), web.debugDescription)
         clear.tap()
@@ -224,9 +244,9 @@ final class LocalServiceTests: XCTestCase {
         XCTAssertTrue(cancel.waitForExistence(timeout: 10), web.debugDescription)
         cancel.tap()
 
-        menu.tap()
+        openNavigation(web)
         XCTAssertTrue(clear.waitForExistence(timeout: 10), web.debugDescription)
-        web.textViews.firstMatch.tap()
+        web.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5)).tap()
         let dismissed = XCTNSPredicateExpectation(
             predicate: NSPredicate { _, _ in !clear.exists }, object: nil
         )
@@ -262,16 +282,27 @@ final class LocalServiceTests: XCTestCase {
         let web = app.webViews.firstMatch
         let menu = labeled(web.descendants(matching: .any), "展开侧栏", "Show sidebar")
         XCTAssertTrue(web.waitForExistence(timeout: 30), app.debugDescription)
-        if !menu.waitForExistence(timeout: 20), let endpoint {
-            connect(web, endpoint: endpoint)
+        let picker = labeled(web.descendants(matching: .any), "连接方式", "Connection method")
+        if let endpoint {
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                (menu.exists && menu.isHittable) || (picker.exists && picker.isHittable)
+            }, object: web)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 60), .completed, web.debugDescription)
+            if picker.exists && picker.isHittable { connect(web, endpoint: endpoint) }
         }
+        XCTAssertTrue(menu.waitForExistence(timeout: 60), web.debugDescription)
         openDestination(web, "设置", "Settings")
-        labeled(web.buttons, "连接", "Connection").tap()
+        let connection = labeled(web.buttons, "连接", "Connection")
+        connection.tap()
         let edit = labeled(web.buttons, "更改连接", "Change connection")
         XCTAssertTrue(edit.waitForExistence(timeout: 10), web.debugDescription)
         if let endpoint, !web.staticTexts[endpoint].exists {
             edit.tap()
             connect(web, endpoint: endpoint)
+            // Switching workspaces resets navigation to the settings root.
+            XCTAssertTrue(connection.waitForExistence(timeout: 20), web.debugDescription)
+            connection.tap()
+            XCTAssertTrue(edit.waitForExistence(timeout: 10), web.debugDescription)
         }
         return web
     }
@@ -325,10 +356,12 @@ final class LocalServiceTests: XCTestCase {
     private func fillAndConnect(_ web: XCUIElement, field: XCUIElement, value: String) {
         let current = field.value as? String ?? ""
         if current != value {
-            field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
-            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count) + value)
+            field.tap()
+            field.typeKey("a", modifierFlags: .command)
+            field.typeText(value)
+            let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: field)
+            XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 10), .completed)
         }
-        XCTAssertEqual(field.value as? String, value)
         labeled(web.buttons, "连接 ReMe 服务", "Connect to ReMe service").tap()
     }
 

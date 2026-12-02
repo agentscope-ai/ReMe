@@ -6,7 +6,7 @@ import asyncio
 import json
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 import pytest_asyncio
@@ -14,6 +14,7 @@ from openai_codex.generated.v2_all import ThreadItem
 
 from reme.components.agent_wrapper import AsAgentWrapper, BaseAgentWrapper, CodexAgentWrapper
 from reme.components.agent_wrapper import codex_session_history
+from reme.components.codex_app_server import rollout_records
 from reme.components.codex_app_server import _session_history as history
 from reme.core.context import ApplicationContext
 from reme.components.codex_app_server import SdkCodexAppServer
@@ -66,7 +67,7 @@ def test_read_native_usage_rejects_escaped_paths_and_complete_corruption(tmp_pat
         history.read_token_usage(SimpleNamespace(path=str(tmp_path.parent / "outside.jsonl")), tmp_path)
     path = tmp_path / "bad.jsonl"
     path.write_text("{broken}\n")
-    with pytest.raises(json.JSONDecodeError):
+    with pytest.raises(rollout_records.RolloutRecordError, match="bad.jsonl line=1 offset=0"):
         history.read_token_usage(SimpleNamespace(path=str(path)), tmp_path)
 
 
@@ -396,10 +397,54 @@ def test_codex_native_appends_tolerate_only_an_incomplete_tail(tmp_path):
     path.write_bytes((json.dumps(record) + "\n").encode() + b'{"type":"\xe4')
     assert codex_session_history.read_appends(str(path), tmp_path)[0].content == "native text"
     path.write_text(json.dumps(record) + "\n{broken}\n")
-    with pytest.raises(json.JSONDecodeError):
+    with pytest.raises(rollout_records.RolloutRecordError, match="rollout.jsonl line=2"):
         codex_session_history.read_appends(str(path), tmp_path)
     with pytest.raises(ValueError, match="outside"):
         codex_session_history.read_appends(str(tmp_path.parent / "outside.jsonl"), tmp_path)
+
+
+def test_padded_rollout_recovers_provenance_and_usage_without_rewriting(tmp_path, monkeypatch):
+    path = tmp_path / "rollout-test.jsonl"
+    logger = Mock()
+    monkeypatch.setattr(rollout_records, "get_logger", lambda: logger)
+    now = 100.0
+    monkeypatch.setattr(rollout_records, "monotonic", lambda: now)
+    payload = {
+        "type": "message",
+        "id": codex_session_history.item_id("s", "one", None, "idle"),
+        "role": "assistant",
+        "content": [{"type": "output_text", "text": "会话正文"}],
+    }
+    usage = {"type": "token_count", "info": {"total_token_usage": {"input_tokens": 7}}}
+    raw = (
+        b'{"type":"session_meta"}\n'
+        + b"\0" * 824
+        + json.dumps({"type": "response_item", "payload": payload}, ensure_ascii=False).encode()
+        + b"\n"
+        + json.dumps({"type": "event_msg", "payload": usage}).encode()
+        + b"\n"
+    )
+    path.write_bytes(raw)
+    for _ in range(2):
+        messages = codex_session_history.read_appends(str(path), tmp_path, session_id="s")
+        assert [(item.content, item.id) for item in messages] == [("会话正文", "reme-proactive-one")]
+    assert logger.warning.call_count == 1
+    now += 61
+    assert history.read_token_usage(SimpleNamespace(path=path, id="s"), tmp_path).input_tokens == 7
+    assert logger.warning.call_count == 2
+    message = logger.warning.call_args.args[0]
+    assert all(
+        part in message
+        for part in (
+            "session=s",
+            "line=2",
+            "offset=24",
+            "leading_nuls=824",
+            "retry=recovered",
+            "occurrences=2",
+        )
+    )
+    assert "会话正文" not in message and path.read_bytes() == raw
 
 
 def test_codex_append_projection_keeps_initial_and_missing_anchors():
@@ -430,7 +475,7 @@ def test_codex_native_fork_inherits_only_its_immutable_prefix(tmp_path, archived
         "role": "assistant",
         "content": [{"type": "output_text", "text": "已继承的消息"}],
     }
-    prefix = (json.dumps({"type": "response_item", "payload": payload}, ensure_ascii=False) + "\n").encode()
+    prefix = b"\0" * 8 + (json.dumps({"type": "response_item", "payload": payload}, ensure_ascii=False) + "\n").encode()
     source.write_bytes(prefix + b"{later malformed parent content}\n")
     child.write_text(
         json.dumps(

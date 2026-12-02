@@ -437,3 +437,78 @@ test("authoritative subscriptions reconcile replies and endpoint changes respect
   );
   assert.equal(controller.state.pending, pending);
 });
+
+test("unreadable Remy history waits for a user request and recovers on the same subscription", async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "reme-history-"));
+  const controller = new ClientController(new Storage(directory), () => {});
+  t.after(async () => {
+    await controller.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+  const rotations: unknown[] = [];
+  let publish!: (chunk: StreamChunk) => void;
+  t.mock.method(
+    ReMeClient.prototype,
+    "call",
+    async (job: string, body: unknown) => {
+      if (job === "get_client_info") return clientInfo;
+      assert.equal(job, "create_chat_session");
+      rotations.push(body);
+      return {};
+    },
+  );
+  t.mock.method(
+    ReMeClient.prototype,
+    "stream",
+    async (
+      job: string,
+      _body: unknown,
+      signal: AbortSignal,
+      receive: typeof publish,
+    ) => {
+      assert.equal(job, "watch_agent_session");
+      publish = receive;
+      receive({
+        chunk_type: "data",
+        chunk: { type: "history_unavailable", session_id: "old" },
+      });
+      await new Promise<void>((resolve) =>
+        signal.addEventListener("abort", () => resolve(), { once: true }),
+      );
+    },
+  );
+  controller.start();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(rotations, []);
+  publish({ chunk_type: "data", chunk: { type: "heartbeat" } });
+  assert.equal(controller.state.unreadableSessionId, "old");
+  assert.equal(controller.state.connection, "error");
+  await controller.newSession(controller.state.unreadableSessionId);
+  assert.deepEqual(rotations, [{ expected_session_id: "old" }]);
+  publish({ chunk_type: "data", chunk: makeSnapshot([], "new") });
+  assert.equal(controller.state.connection, "connected");
+  assert.equal(controller.state.sessionId, "new");
+  assert.equal(controller.state.unreadableSessionId, undefined);
+  assert.equal(controller.state.connectionError, "");
+});
+
+test("desktop restores saved endpoints and preserves an unfinished first setup", async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "reme-settings-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const fresh = new Storage(directory);
+  await fresh.load();
+  fresh.changed();
+  await fresh.flush();
+  const restored = new Storage(directory);
+  await restored.load();
+  assert.equal(restored.settings.connectionMode, null);
+
+  const endpoint = "https://owner-reme.hf.space";
+  await writeFile(
+    path.join(directory, "settings.json"),
+    JSON.stringify({ endpoint }),
+  );
+  await restored.load();
+  assert.equal(restored.settings.connectionMode, "huggingface");
+  assert.equal(restored.settings.endpoint, endpoint);
+});

@@ -2,12 +2,14 @@
 # Start with LLM_API_KEY, LLM_BASE_URL and optionally REME_MODEL_NAME.
 # reme start config=proactive
 # Studio jobs and their runtime dependencies. Examples live in demo.yaml.
+extends: collector
 language: zh
 reme_agent_dir: reme_agents
 
 service:
   backend: http
   web_enabled: true
+  accept_resource_uploads: true  # Serve incoming POST /files. Connector jobs send remotely only with remote_client.
   mcp_enabled: true
 
 jobs:
@@ -118,43 +120,8 @@ jobs:
       agent_manager: default
       connector_job: screen_capture_cron
 
-  codex_dialogue_cron:
-    backend: cron
-    description: Collect new Codex user messages, progress and final answers.
-    cron: '*/5 * * * *'
-    init_steps:
-    - backend: codex_dialogue_init_step
-      codex_home: ${CODEX_HOME:-~/.codex}
-      agent_manager: default
-      connector_job: codex_dialogue_cron
-    steps:
-    - backend: codex_dialogue_step
-      runtime_names:
-      - proactive_memory
-      - proactive_note
-      codex_home: ${CODEX_HOME:-~/.codex}
-      agent_manager: default
-      connector_job: codex_dialogue_cron
-    enabled: true
-
-  claude_code_dialogue_cron:
-    backend: cron
-    description: Collect new Claude Code user messages, progress and final answers.
-    cron: '*/5 * * * *'
-    init_steps:
-    - backend: claude_code_dialogue_init_step
-      claude_config_dir: ${CLAUDE_CONFIG_DIR:-~/.claude}
-      agent_manager: default
-      connector_job: claude_code_dialogue_cron
-    steps:
-    - backend: claude_code_dialogue_step
-      runtime_names:
-      - proactive_memory
-      - proactive_note
-      claude_config_dir: ${CLAUDE_CONFIG_DIR:-~/.claude}
-      agent_manager: default
-      connector_job: claude_code_dialogue_cron
-    enabled: true
+  codex_dialogue_cron: {enabled: true}
+  claude_code_dialogue_cron: {enabled: true}
 
   finance_news_cron:
     backend: cron

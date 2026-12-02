@@ -46,6 +46,42 @@ curl -s http://127.0.0.1:2333/search \
 
 未被 Step 捕获的错误会转换成 `success: false` 的响应。
 
+## 远端 Connector
+
+桌面端首次打开时选择本机、自建、魔搭或 Hugging Face。本机模式连接已有 ReMe 服务。选择远端后，打开「设置 → 连接」即可按来源开启本机 Codex 和 Claude Code 采集。两个开关默认关闭，按远端地址和工作区保存。首次开启从当前进度开始，暂停再开启会从上次游标继续。移动端只连接所选服务。
+
+启用至少一个对话源后，桌面端才会启动本机进程运行 `collector` 配置。该配置与 `proactive` 共享两个对话 Cron。每个 Job 通过 `remote_client` 选择目的地，凭据从进程环境读取。桌面端的每次请求都会校验接收方工作区。独立运行时，可将 HTTP 客户端的 `expected_workspace` 设为接收方的 `workspace_dir`，启用同样的校验。下面的配置也可以独立保存，用 `reme start config=./desktop.yaml` 运行。
+
+```yaml
+extends: collector
+workspace_dir: ~/.reme-desktop-collector
+components:
+  client:
+    cloud:
+      backend: http
+      base_url: https://example-reme.hf.space
+      api_token_env: REME_REMOTE_API_TOKEN
+      platform_token_env: REME_REMOTE_PLATFORM_TOKEN
+jobs:
+  codex_dialogue_cron:
+    enabled: true
+    remote_client: cloud
+```
+
+`proactive` 默认将本机采集结果写入自己的工作区。`service.accept_resource_uploads: true` 允许其他设备向此服务投放资源包。只有配置了 `remote_client` 的 Connector 才会向远端发送文件和事件，分两次投递：
+
+1. `POST /files?action=resource` 使用 multipart。`path` 是接收端工作区内**完整的资源包目录**，包含最后一级包名。`metadata` 是原生 `metadata.json` 的 JSON 文本，每个 `files` 部件的文件名对应清单里的一个相对路径。成功返回 `{"path":"…"}`。相同内容重试返回同一路径，已有不同内容返回 HTTP 409。
+2. `POST /manage_connector` 使用 JSON，包含 `action: send`、`runtime_names` 和 `events`。对话事件引用远端的清单、Markdown 和图片。完整 JSONL 随包上传。配置空的 `runtime_names` 可以只上传资源。
+
+例如，在已有资源包目录内运行下列命令，`REME_URL` 指向接收端：
+
+```bash
+curl --fail-with-body "$REME_URL/files?action=resource" \
+  -H "X-ReMe-API-Token: $REME_REMOTE_API_TOKEN" \
+  -F 'path=imports/codex/example' -F 'metadata=<metadata.json' \
+  -F 'files=@dialogue.md' -F 'files=@dialogue.jsonl'
+```
+
 ## Streaming 与 SSE
 
 HTTP 服务会在等待输出时发送 SSE 注释以保持连接。客户端忽略注释，以终止事件判断流结束；断开连接会取消本次请求的 Job。
@@ -67,6 +103,8 @@ Studio 保存时提交完整原文，并将 `load_file` 返回的 `mtime` 作为
 `proactive` 配置提供 `ask_agent(query, agent_name=Remy)`，使用固定 Chat Agent 的当前原生会话，
 `create_chat_session` 创建并选中新会话。`demo` 继承这两个 Job，并提供 `list_chat_sessions`、
 `session_read` 和 `session_status` 用于查看历史与原生会话。MCP 不暴露 Stream Job。
+
+Codex 会话历史无法读取时，`watch_agent_session` 发送 `history_unavailable` 和对应的 `session_id`。Studio 保留旧会话，用户选择「开始新会话」后才调用 `create_chat_session(expected_session_id=...)`。若另一台设备已经切换，服务返回当前会话。
 
 ## 主动智能运行时 {#proactive-runtime}
 

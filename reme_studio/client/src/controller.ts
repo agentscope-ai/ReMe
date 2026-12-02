@@ -12,6 +12,7 @@ import { SessionModel } from "./session-model.ts";
 import { watchProactiveOverview } from "./proactive-overview.ts";
 import {
   cloudProvider,
+  connectionMode,
   normalizeEndpoint,
   type ClientStorage,
 } from "./settings.ts";
@@ -234,8 +235,17 @@ export class ClientController {
     );
   }
 
-  start(): void {
-    this.restart();
+  get connectionCredentials() {
+    return { apiToken: this.apiToken, platformToken: this.platformToken };
+  }
+
+  start(connect = true): void {
+    if (connect) this.restart();
+    else {
+      this.lifecycle = new AbortController();
+      this.state.connection = "unconfigured";
+      this.emit();
+    }
     this.clock = setInterval(() => {
       this.tick();
       if (Date.now() - this.flushedAt < 1000) return;
@@ -253,6 +263,7 @@ export class ClientController {
     this.overviewWatch?.abort();
     this.overviewWatch = null;
     this.state.proactive = undefined;
+    this.state.clientInfo = null;
     this.speech.reset();
     this.childWatch?.abort();
     for (const child of this.children.values()) child.stream?.abort();
@@ -279,11 +290,11 @@ export class ClientController {
     this.state.surface = null;
     this.chatPending = null;
     this.pendingIssue = null;
-    this.state.clientInfo = null;
     this.state.documentTarget = null;
     this.scope = "";
     this.state.connection = authError ? "locked" : "connecting";
     this.state.credentialRequired = requiredCredential(authError);
+    this.state.unreadableSessionId = undefined;
     this.connectionIssue = authError ?? null;
     this.lifecycle = new AbortController();
     const previous = this.running;
@@ -355,16 +366,21 @@ export class ClientController {
             if (chunk.chunk_type !== "data" || !chunk.chunk) return;
             const previous = this.model.sessionId;
             const event = this.model.apply(chunk.chunk);
-            if (event.type !== "heartbeat" && event.agents) {
+            if (event.type === "heartbeat") return;
+            if (event.type === "history_unavailable") {
+              this.ready = false;
+              this.state.unreadableSessionId = event.session_id;
+              this.state.connection = "error";
+              this.connectionIssue = new UiError("historyUnavailable");
+              this.emit();
+              return;
+            }
+            this.state.unreadableSessionId = undefined;
+            if (event.agents) {
               this.state.agents = event.agents;
               this.syncAgentSelection();
             }
             const live = this.ready && previous === this.model.sessionId;
-            if (
-              event.type === "heartbeat" &&
-              this.state.connection === "connected"
-            )
-              return;
             if (previous !== this.model.sessionId) {
               this.speech.reset();
               this.behavior?.reset();
@@ -380,45 +396,39 @@ export class ClientController {
               this.visibleReminder = null;
               this.state.focusTarget = null;
             }
-            if (event.type !== "heartbeat") {
-              this.presentationController.observe(
-                this.model.activities.Remy,
-                live,
-              );
-              this.behavior?.observe(this.model.activities, live, Date.now());
-            }
+            this.presentationController.observe(
+              this.model.activities.Remy,
+              live,
+            );
+            this.behavior?.observe(this.model.activities, live, Date.now());
             this.ready = true;
             this.state.connection = "connected";
             this.connectionIssue = null;
-            if (event.type !== "heartbeat") {
-              const notice = this.notificationPolicy.observe(
-                this.model.activities.Remy,
-                live,
-                this.notificationEligible(),
-                Date.now(),
-                this.state.settings.language,
-              );
-              if (notice && this.model.sessionId)
-                this.notifyOnce({
-                  ...notice,
-                  scope: this.scope,
-                  sessionId: this.model.sessionId,
-                });
-            }
-            if (event.type !== "heartbeat") {
-              if (event.type === "snapshot") {
-                if (live) {
-                  for (const message of this.model.messages)
-                    this.speech.observe(message);
-                } else this.speech.baseline(this.model.messages);
-                this.observeMessages(this.model.messages, !live);
-              } else {
-                this.observeMessages(event.messages, false);
-                for (const message of event.messages)
+            const notice = this.notificationPolicy.observe(
+              this.model.activities.Remy,
+              live,
+              this.notificationEligible(),
+              Date.now(),
+              this.state.settings.language,
+            );
+            if (notice && this.model.sessionId)
+              this.notifyOnce({
+                ...notice,
+                scope: this.scope,
+                sessionId: this.model.sessionId,
+              });
+            if (event.type === "snapshot") {
+              if (live) {
+                for (const message of this.model.messages)
                   this.speech.observe(message);
-              }
-              if (live) this.speech.finish(this.model.activities.Remy);
+              } else this.speech.baseline(this.model.messages);
+              this.observeMessages(this.model.messages, !live);
+            } else {
+              this.observeMessages(event.messages, false);
+              for (const message of event.messages)
+                this.speech.observe(message);
             }
+            if (live) this.speech.finish(this.model.activities.Remy);
             this.syncPending(this.model, this.chatPending);
             this.reconcilePending();
             attempt = 0;
@@ -432,6 +442,7 @@ export class ClientController {
         console.warn("Remy subscription failed:", error);
         this.ready = false;
         this.speech.cancel();
+        this.state.unreadableSessionId = undefined;
         this.state.connection = "reconnecting";
         this.connectionIssue = error;
         this.emit();
@@ -1103,6 +1114,9 @@ export class ClientController {
       const signal = this.lifecycle.signal;
       this.requireIdleConnection();
       const endpoint = normalizeEndpoint(target.endpoint);
+      const mode = target.mode ?? connectionMode(endpoint);
+      if (mode !== "selfHosted" && mode !== connectionMode(endpoint))
+        throw new UiError("invalidEndpoint");
       const same = endpoint === this.state.settings.endpoint;
       const token = target.token?.trim() ?? (same ? this.apiToken : "");
       const platformToken =
@@ -1131,7 +1145,7 @@ export class ClientController {
           throw new UiError("missingJob", { job });
       }
       signal.throwIfAborted();
-      await this.useConnection(endpoint, token, platformToken);
+      await this.useConnection(endpoint, token, platformToken, mode);
     });
   }
 
@@ -1147,9 +1161,16 @@ export class ClientController {
     endpoint: string,
     token = "",
     platformToken = "",
+    mode = this.storage.settings.connectionMode === "selfHosted"
+      ? "selfHosted"
+      : connectionMode(endpoint),
   ) {
     this.requireIdleConnection();
-    await this.saveSettings({ ...this.storage.settings, endpoint });
+    await this.saveSettings({
+      ...this.storage.settings,
+      endpoint,
+      connectionMode: mode,
+    });
     if (this.closed) return;
     this.state.settings = this.storage.settings;
     this.apiToken = token;
@@ -1163,7 +1184,8 @@ export class ClientController {
 
   private async applySettings(update: SettingsUpdate): Promise<void> {
     if (this.closed) throw new UiError("closed");
-    if ("endpoint" in update) throw new UiError("invalidAction");
+    if ("endpoint" in update || "connectionMode" in update)
+      throw new UiError("invalidAction");
     if (
       update.scale !== undefined &&
       (!Number.isFinite(update.scale) ||
@@ -1286,6 +1308,8 @@ export class ClientController {
 
   async workspace(request: WorkspaceRequest) {
     if (!this.lifecycle || this.closed) throw new UiError("closed");
+    if (this.state.connection === "unconfigured")
+      throw new UiError("selectConnection");
     if (this.state.connection === "locked")
       throw new UiError("apiTokenRequired");
     const signal = this.lifecycle.signal;
@@ -1560,7 +1584,14 @@ export class ClientController {
               throw new Error(String(chunk.chunk));
             if (chunk.chunk_type !== "data") return;
             const previousSession = child.model.sessionId;
-            child.model.apply(chunk.chunk);
+            const event = child.model.apply(chunk.chunk);
+            if (event.type === "heartbeat") return;
+            if (event.type === "history_unavailable") {
+              child.connected = false;
+              child.error = new UiError("historyUnavailable");
+              this.emit();
+              return;
+            }
             if (
               child.pending &&
               !child.pending.streaming &&
@@ -1657,7 +1688,7 @@ export class ClientController {
     await sending;
   }
 
-  async newSession(): Promise<void> {
+  async newSession(expectedSessionId?: string): Promise<void> {
     const generation = this.generation;
     if ((this.state.selectedAgentName ?? "Remy") !== "Remy")
       throw new UiError("invalidAction");
@@ -1672,7 +1703,11 @@ export class ClientController {
       throw new UiError("sessionBusy");
     // Reported activity also includes reminder work. The service owns the Chat lock.
     this.speech.cancel();
-    await this.client().call("create_chat_session", {}, this.lifecycle!.signal);
+    await this.client().call(
+      "create_chat_session",
+      { expected_session_id: expectedSessionId },
+      this.lifecycle.signal,
+    );
     if (generation !== this.generation) throw new UiError("sessionUnavailable");
     this.chatPending = null;
     this.emit();

@@ -19,7 +19,10 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "pack": "npm run build && electron-builder --dir --publish never",
-    "dist": "npm run build && electron-builder --publish never"
+    "dist": "npm run build && electron-builder --publish never",
+    "bundle:backend": "python scripts/bundle-backend.py",
+    "prepack": "npm run bundle:backend",
+    "predist": "npm run bundle:backend"
   },
   "dependencies": {
     "@radix-ui/react-switch": "^1.4.1",
@@ -64,6 +67,10 @@
           "manifest.json",
           "frames/**/*.png"
         ]
+      },
+      {
+        "from": "backend.noindex",
+        "to": "backend"
       }
     ],
     "mac": {

@@ -64,14 +64,16 @@ export default function ConnectionForm({
   const t = translator(language);
   const { action } = useHost();
   const mobile = useContext(WorkspaceLayout)?.mobile;
-  const savedMode = connectionMode(endpoint);
+  const savedMode = state.settings.connectionMode ?? connectionMode(endpoint);
   const [selected, setSelected] = useState<ConnectionMode>();
-  const chooseOnMobile =
-    initialSetup &&
-    mobile &&
-    endpoint === defaultSettings.endpoint &&
-    state.connection !== "locked";
-  const mode = selected ?? (chooseOnMobile ? "" : savedMode);
+  const chooseMode =
+    state.connection === "unconfigured" ||
+    (initialSetup &&
+      mobile &&
+      !state.settings.connectionMode &&
+      endpoint === defaultSettings.endpoint &&
+      state.connection !== "locked");
+  const mode = selected ?? (chooseMode ? "" : savedMode);
   const [menuAnchor, setMenuAnchor] = useState<HTMLButtonElement | null>(null);
   const triggerId = useId();
   const option = mode ? connectionOptions[mode] : undefined;
@@ -148,6 +150,7 @@ export default function ConnectionForm({
             String(data.get("platformToken") || "").trim() || undefined;
           await action({
             type: "connection.connect",
+            mode,
             endpoint: connectionEndpoint(
               mode,
               value,
@@ -238,6 +241,12 @@ export default function ConnectionForm({
             {mode === "local" && (
               <p className="connection-note">
                 {mobile ? t("mobileLocalHint") : `http://127.0.0.1:${value}`}
+                {state.connection === "unconfigured" && (
+                  <>
+                    <br />
+                    <code>reme start config=setup</code>
+                  </>
+                )}
               </p>
             )}
             <div className="connection-credentials" key={mode + ":" + value}>
