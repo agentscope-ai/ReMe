@@ -85,6 +85,10 @@ def resource_event(workspace, directory, metadata, paths, source_ref=None):
     )
 
 
+class ResourceDeliveryError(RuntimeError):
+    """One or more recipients could not accept the published resource yet."""
+
+
 class BaseConnectorStep(BaseStep):
     """Subclasses write all payloads in ``collect`` and return their file entries."""
 
@@ -278,7 +282,7 @@ class BaseConnectorStep(BaseStep):
             if result["errors"]:
                 batch["last_error"] = str(result["errors"])[:2000]
                 await save(batch)
-                raise RuntimeError(f"Resource event delivery failed: {result['errors']}")
+                raise ResourceDeliveryError(f"Resource event delivery failed: {result['errors']}")
             if batch.pop("last_error", None) is not None:
                 await save(batch)
         return True

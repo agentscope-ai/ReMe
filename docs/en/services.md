@@ -125,10 +125,13 @@ After starting `reme start config=proactive`, call `manage_connector` through HT
 Configured collectors and subscriptions share one source catalog and stable `source_id`.
 Preset IDs are `preset:<job-name>`; custom subscriptions use `source_<uuid>`.
 
-New workspaces start with no livestream subscriptions. To subscribe, give Remy a room URL from a provider in
-`components.connector_manager.default.allowed_providers`. Each room can be paused or resumed independently.
-Capture requires FFmpeg. The configured ASR service transcribes audio. If transcription fails, the task still receives the frames and recording.
-Remy sends clips to `proactive_live` by default. You can specify what to watch for in each room and choose another event task to receive its clips.
+New workspaces start with no livestream subscriptions. To subscribe, send Remy a room URL. You can also tell Remy
+what to watch for in that room. Set the supported providers in `components.connector_manager.default.allowed_providers`.
+Each room can be paused or resumed independently.
+
+Remy sends clips to `proactive_live` by default. You can choose another event task to receive them. Capture requires
+FFmpeg. The configured ASR service transcribes the audio. If transcription fails, the task still receives the frames
+and audio.
 
 | Action | Inputs and behavior |
 | --- | --- |

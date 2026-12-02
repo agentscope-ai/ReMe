@@ -120,9 +120,11 @@ P0 可以进入正在执行的前台原生轮次；P1/P2 等待前台空闲。�
 先启动 `reme start config=proactive`，再通过 HTTP 或 MCP 调用 `manage_connector`。
 预设采集器和自定义订阅使用同一来源视图；预设 ID 为 `preset:<job-name>`，订阅 ID 为 `source_<uuid>`。
 
-新工作区的直播订阅为空。在聊天中把直播间链接发给 Remy 即可订阅，支持的平台由 `components.connector_manager.default.allowed_providers` 指定。
-每个直播间可独立暂停或恢复。采集需要 FFmpeg，转写使用已配置的 ASR 服务。转写失败时仍投递画面和录音。
-Remy 默认将各直播间的片段交给 `proactive_live`。可以告诉 Remy 每个房间要关注什么，也可以指定其他事件任务接收片段。
+新工作区默认没有直播订阅。把直播间链接发给 Remy 就能订阅，也可以告诉它这个房间要关注什么。
+支持的平台由 `components.connector_manager.default.allowed_providers` 指定。每个房间都可以单独暂停或恢复。
+
+直播片段默认发给 `proactive_live`，也可以指定其他事件任务接收。采集需要 FFmpeg，音频由配置的 ASR 服务转写。
+转写失败时，任务仍能收到画面和录音。
 
 | 动作 | 输入和行为 |
 | --- | --- |

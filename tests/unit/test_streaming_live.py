@@ -151,6 +151,28 @@ async def test_capture_continues_during_asr_and_publishes_both_windows(collector
         assert transcript["text"] == "News" and transcript["cues"] == [{"start_ms": 10, "end_ms": 500, "text": "News"}]
 
 
+async def test_full_inbox_retries_the_same_clip_without_reopening_the_room(collector, monkeypatch):
+    manager, _, connectors = collector
+    inbox = manager.runtimes["proactive_live"].inbox
+
+    async def finite_stream(*, directory, **_kwargs):
+        yield audio_window(directory, 0)
+        raise live.PlaylistEnded("end of playlist")
+
+    capture = Mock(side_effect=finite_stream)
+    monkeypatch.setattr(live, "capture_windows", capture)
+    async with asyncio.timeout(8):
+        with monkeypatch.context() as full:
+            full.setattr(inbox, "append", AsyncMock(side_effect=TimeoutError("inbox full")))
+            source_id = (await connectors.create(subscription()))["source_id"]
+            while "inbox full" not in ((await connectors.status(source_id))["last_error"] or ""):
+                await asyncio.sleep(0.01)
+        await connectors.tasks[source_id]
+    capture.assert_called_once()
+    items = (await inbox.read(state="pending"))["items"]
+    assert sorted(Path(entry["item"]["paths"][-1]).name for entry in items) == ["failure.json", "segment.json"]
+
+
 async def test_two_rooms_can_pause_resume_and_restore_independently(collector, tmp_path, monkeypatch):
     _, context, connectors = collector
     assert not connectors.sources and not connectors.tasks
@@ -200,54 +222,48 @@ async def test_two_rooms_can_pause_resume_and_restore_independently(collector, t
 
 async def test_disconnect_notice_recovers_original_recipient_and_source(collector, monkeypatch):
     manager, _, connectors = collector
-    blocked, edited = asyncio.Event(), asyncio.Event()
+    await manager.create({"agent_type": "event", "agent_name": "alternate"})
 
     async def resolve(options):
         if options.uri == SECOND_ROOM:
             await asyncio.Event().wait()
-        if blocked.is_set():
-            await edited.wait()
         raise live.SourceResolutionError("offline")
 
     resolve_source = AsyncMock(side_effect=resolve)
     monkeypatch.setattr(live, "resolve_source", resolve_source)
     sibling = (await connectors.create(subscription(SECOND_ROOM)))["source_id"]
 
-    async def full(**_kwargs):
-        blocked.set()
-        return {"deliveries": {}, "rejected": {}, "errors": {"proactive_live": "inbox full"}}
+    deliver = manager.deliver_events
+    delivery = AsyncMock(return_value={"deliveries": {}, "rejected": {}, "errors": {"proactive_live": "inbox full"}})
+    monkeypatch.setattr(manager, "deliver_events", delivery)
 
     async with asyncio.timeout(10):
-        with monkeypatch.context() as patch:
-            delivery = AsyncMock(side_effect=full)
-            patch.setattr(manager, "deliver_events", delivery)
-            source_id = (await connectors.create(subscription()))["source_id"]
-            await blocked.wait()
-            while "inbox full" not in ((status := await connectors.status(source_id))["last_error"] or ""):
-                await asyncio.sleep(0.01)
-            assert status["pending_delivery_count"] == 1
-            assert sum(call.args[0].uri == ROOM for call in resolve_source.await_args_list) > 1
-            (event,) = delivery.await_args.kwargs["events"]
-            await connectors.update(source_id, runtime_names=[], name="Renamed")
-            await connectors.close()
-        await connectors.start()
-        while (await connectors.status(source_id))["enabled"]:
+        source_id = (await connectors.create(subscription()))["source_id"]
+        while "inbox full" not in ((status := await connectors.status(source_id))["last_error"] or ""):
             await asyncio.sleep(0.01)
+        assert status["pending_delivery_count"] == 1
+        assert sum(call.args[0].uri == ROOM for call in resolve_source.await_args_list) > 1
+        (event,) = delivery.await_args.kwargs["events"]
+        await connectors.update(source_id, runtime_names=[], name="Renamed")
+        await connectors.close()
+
+        async def edit_during_recovery(**kwargs):
+            await connectors.update(source_id, name="After resume", runtime_names=["alternate"])
+            return await deliver(**kwargs)
+
+        delivery.side_effect = edit_during_recovery
+        await connectors.start()
+        await connectors.tasks[source_id]
     assert (await connectors.status(sibling))["enabled"] and not connectors.tasks[sibling].done()
     (entry,) = (await manager.runtimes["proactive_live"].inbox.read(state="pending"))["items"]
     assert entry["item"]["id"] == event.id and "reconnect_exhausted" in entry["item"]["description"]
     assert entry["source_ref"]["source_id"] == source_id and entry["source_ref"]["name"] == "Live room"
     status = await connectors.status(source_id)
     assert status["pending_delivery_count"] == 0 and "inbox full" not in (status["last_error"] or "")
-    monkeypatch.setattr(live, "_MAX_RECONNECT_ATTEMPTS", 0)
-    await connectors.update(source_id, enabled=True)
-    await connectors.update(source_id, name="After resume", runtime_names=["proactive_live"])
-    edited.set()
-    await asyncio.wait_for(connectors.tasks[source_id], timeout=3)
     await connectors.close()
     await connectors.start()
     status = await connectors.status(source_id)
-    assert status["name"] == "After resume" and status["runtime_names"] == ["proactive_live"]
+    assert status["name"] == "After resume" and status["runtime_names"] == ["alternate"]
     assert not status["enabled"] and source_id not in connectors.tasks
 
 
@@ -280,19 +296,19 @@ async def test_committed_windows_recover_after_asr_is_interrupted(collector, tmp
         await connectors.update(source_id, name="Renamed", runtime_names=[], enabled=False)
         await connectors.close()
         async with ConnectorManager(app_context=context, allowed_providers=[]) as restricted:
-            with monkeypatch.context() as patch:
-                patch.setattr(restricted, "collection_journal", Mock(side_effect=AssertionError("rescanned history")))
-                restored = await restricted.status(source_id)
-                assert restored in await restricted.list_sources()
-                assert not restored["enabled"] and restored["pending_delivery_count"] == 4
-                assert restored["last_collected_at"] == status["last_collected_at"]
+            monkeypatch.setattr(restricted, "collection_journal", Mock(side_effect=AssertionError("rescanned history")))
+            restored = await restricted.status(source_id)
+            assert restored in await restricted.list_sources()
+            assert not restored["enabled"] and restored["pending_delivery_count"] == 4
+            assert restored["last_collected_at"] == status["last_collected_at"]
         asr.transcribe.side_effect = [ValueError("ASR unavailable"), ASRResult(text="News", model="test")]
         await connectors.start()
         await connectors.update(source_id, enabled=True)
-        while (await connectors.status(source_id))["pending_delivery_count"]:
+        while (await connectors.status(source_id))["pending_delivery_count"] != 0:
             await asyncio.sleep(0.01)
     entries = (await inbox.read(state="pending"))["items"]
     assert len(entries) == 2 and (await connectors.status(source_id))["enabled"]
+    assert {entry["item"]["id"] for entry in entries} == await manager.runtimes["alternate"].inbox.pending_ids()
     statuses = []
     for entry in entries:
         assert entry["source_ref"]["name"] == "Live room"

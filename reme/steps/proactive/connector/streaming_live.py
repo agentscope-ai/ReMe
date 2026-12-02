@@ -20,7 +20,7 @@ import wave
 import httpx
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, HttpUrl
 
-from .base import BaseConnectorStep
+from .base import BaseConnectorStep, ResourceDeliveryError
 from ...base_step import Ref
 from ....components.asr import BaseASR
 from ....components.proactive.connector import ConnectorManager
@@ -118,7 +118,7 @@ class StreamingLiveSegment(BaseModel):
     media_start_ms: int = Field(ge=0, strict=True)
     media_end_ms: int = Field(gt=0, strict=True)
     audio: StreamingLiveAudio | None = None
-    transcript_path: Literal["transcript.json"] | None = None
+    transcript_path: Literal["transcript.json"] = "transcript.json"
 
     @property
     def payload_paths(self) -> tuple[str, ...]:
@@ -126,8 +126,7 @@ class StreamingLiveSegment(BaseModel):
         paths = ["segment.json", *(frame.path for frame in self.frames)]
         if self.audio is not None:
             paths.append(self.audio.path)
-        if self.transcript_path is not None:
-            paths.append(self.transcript_path)
+        paths.append(self.transcript_path)
         return tuple(paths)
 
 
@@ -652,7 +651,12 @@ class StreamingLiveStep(BaseConnectorStep):
             await save(value)
             self.collection.observe(package, value)
 
-        delivered = await super().deliver_batch(events, batch, lambda value: finish_cleanup(persist(value)))
+        while True:
+            try:
+                delivered = await super().deliver_batch(events, batch, lambda value: finish_cleanup(persist(value)))
+                break
+            except ResourceDeliveryError:
+                await asyncio.sleep(self.connector_manager.reconnect_seconds)
         if delivered and events[0].paths[-1].endswith("/failure.json"):
             # A recovered terminal event stops the worker just like a newly delivered one.
             self.context.response.answer["failure"] = events[0].description
@@ -822,7 +826,6 @@ class StreamingLiveStep(BaseConnectorStep):
             sample_fps=options.sample_fps,
             frames=frames,
             audio=audio,
-            transcript_path="transcript.json",
         )
         sync_directory(frames_dir)
         files.write_json(stage / "segment.json", segment.model_dump(mode="json"))
