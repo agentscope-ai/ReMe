@@ -163,7 +163,7 @@ export class ClientController {
   private readonly notified = new Set<string>();
   private generation = 0;
   private documentRequest = 0;
-  private apiToken: string;
+  private apiToken = "";
   private platformToken = "";
   private settingsWrites: Promise<void> = Promise.resolve();
   private closed = false;
@@ -203,7 +203,6 @@ export class ClientController {
       globalThis.fetch(...args),
   ) {
     this.companionVisible = Boolean(behavior);
-    this.apiToken = storage.readApiToken?.(storage.settings.endpoint) ?? "";
     this.state = initialStudioState(storage.settings, behavior?.value);
     this.bubbles = new BubbleQueue(
       10 * 60_000,
@@ -1105,10 +1104,7 @@ export class ClientController {
       this.requireIdleConnection();
       const endpoint = normalizeEndpoint(target.endpoint);
       const same = endpoint === this.state.settings.endpoint;
-      const token =
-        target.token?.trim() ??
-        (same ? this.apiToken : this.storage.readApiToken?.(endpoint)) ??
-        "";
+      const token = target.token?.trim() ?? (same ? this.apiToken : "");
       const platformToken =
         target.platformToken?.trim() ?? (same ? this.platformToken : "");
       if (platformToken && !cloudProvider(endpoint))
@@ -1149,8 +1145,8 @@ export class ClientController {
 
   private async useConnection(
     endpoint: string,
-    token: string,
-    platformToken: string,
+    token = "",
+    platformToken = "",
   ) {
     this.requireIdleConnection();
     await this.saveSettings({ ...this.storage.settings, endpoint });
@@ -1158,7 +1154,6 @@ export class ClientController {
     this.state.settings = this.storage.settings;
     this.apiToken = token;
     this.platformToken = platformToken;
-    this.storage.saveApiToken?.(endpoint, token);
     this.restart();
   }
 
@@ -1305,11 +1300,7 @@ export class ClientController {
       if (endpoint !== this.state.settings.endpoint)
         await this.queueSettings(async () => {
           signal.throwIfAborted();
-          await this.useConnection(
-            endpoint,
-            this.storage.readApiToken?.(endpoint) ?? "",
-            "",
-          );
+          await this.useConnection(endpoint);
         });
     }
     return response;

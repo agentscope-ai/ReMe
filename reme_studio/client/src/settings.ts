@@ -2,8 +2,6 @@ import { defaultLanguage, UiError } from "./i18n.ts";
 import type { Presentation, Settings } from "./protocol.ts";
 
 export interface ClientStorage {
-  readApiToken?(endpoint: string): string;
-  saveApiToken?(endpoint: string, token: string): void;
   settings: Settings;
   scope(endpoint: string, workspace: string): string;
   presentation(key: string): Presentation;

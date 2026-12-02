@@ -125,7 +125,6 @@ test("a locked instance resumes JSON and SSE calls only after a valid token", as
   const endpoint = "https://reme.example";
   const storage = new BrowserStorage(endpoint);
   t.mock.method(storage, "flush", async () => {});
-  const saved = t.mock.method(storage, "saveApiToken", () => {});
   const calls: string[] = [];
   const fetchRequest: typeof fetch = async (url, init) => {
     const path = new URL(String(url)).pathname;
@@ -174,14 +173,13 @@ test("a locked instance resumes JSON and SSE calls only after a valid token", as
     );
     assert.deepEqual(calls, ["/get_client_info"]);
     await assert.rejects(controller.connectTo({ endpoint, token: "wrong" }));
-    assert.equal(saved.mock.callCount(), 0);
+    assert.equal(controller.state.connection, "locked");
     await controller.connectTo({ endpoint, token: "valid" });
     await until(() => controller.state.connection === "connected");
     assert.deepEqual(calls.slice(1, 3), [
       "/get_client_info",
       "/get_client_info",
     ]);
-    assert.deepEqual(saved.mock.calls[0].arguments, [endpoint, "valid"]);
     assert.equal(
       (await controller.workspace({ type: "load", path: "note.md" })).answer,
       "note",
@@ -196,7 +194,6 @@ test("a rejected candidate leaves the current workspace, stream and credentials 
   const candidate = "https://other.hf.space";
   const storage = new BrowserStorage(endpoint);
   t.mock.method(storage, "flush", async () => {});
-  const saved = t.mock.method(storage, "saveApiToken", () => {});
   let currentStream: AbortSignal;
   const fetchRequest: typeof fetch = async (url, init) => {
     const headers = new Headers(init?.headers);
@@ -260,7 +257,6 @@ test("a rejected candidate leaves the current workspace, stream and credentials 
   assert.equal(storage.settings.endpoint, endpoint);
   assert.equal(controller.state.connection, "connected");
   assert.equal(activeStream.aborted, false);
-  assert.equal(saved.mock.callCount(), 1);
   assert.equal(
     (await controller.workspace({ type: "load", path: "note.md" })).answer,
     "still connected",
