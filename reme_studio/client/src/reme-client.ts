@@ -4,13 +4,20 @@ import { readStream } from "./stream.ts";
 import type { JobResponse, StreamChunk } from "./protocol.ts";
 import type { BackendRequest } from "./backend.ts";
 
+export function requiredCredential(error: unknown) {
+  if (error instanceof UiError) {
+    if (error.key === "apiTokenRequired") return "instance";
+    if (error.key === "cloudSpaceAccess") return "platform";
+  }
+}
+
 export class ReMeClient {
   constructor(
     readonly endpoint: string,
     private readonly fetchRequest: typeof fetch = (...args) =>
       globalThis.fetch(...args),
     private readonly token = "",
-    private readonly onUnauthorized?: () => void,
+    private readonly onUnauthorized?: (error: UiError) => void,
     private readonly platformToken = "",
   ) {}
 
@@ -38,13 +45,20 @@ export class ReMeClient {
       cloudProvider(this.endpoint) &&
       (response.status === 404 || response.status === 403);
     if (response.status === 401 || hiddenSpace) {
+      // Native transports expose the ReMe challenge through its JSON detail as well.
+      const cloud = cloudProvider(this.endpoint);
+      const instance =
+        !cloud ||
+        (response.status === 401 &&
+          (response.headers.get("WWW-Authenticate")?.startsWith("ReMe ") ||
+            (await response.json().catch(() => null))?.detail ===
+              "ReMe API token required"));
       await response.body?.cancel().catch(() => {});
-      this.onUnauthorized?.();
-      throw new UiError(
-        hiddenSpace && this.platformToken
-          ? "cloudSpaceAccess"
-          : "apiTokenRequired",
+      const error = new UiError(
+        instance ? "apiTokenRequired" : "cloudSpaceAccess",
       );
+      this.onUnauthorized?.(error);
+      throw error;
     }
     return response;
   }

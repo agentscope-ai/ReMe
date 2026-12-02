@@ -800,20 +800,8 @@ html[data-view] .workspace-titlebar {
   font-size: var(--text-caption);
   white-space: nowrap;
 }
-.setting-endpoint {
+.setting-group .connection-form {
   padding: 0 21px 22px;
-}
-.setting-endpoint > label {
-  font-size: var(--text-caption);
-  color: var(--muted);
-}
-.endpoint-row {
-  margin-top: 7px;
-}
-.endpoint-row input {
-  padding: 9px 11px;
-  border-radius: var(--radius-md);
-  background: var(--soft);
 }
 .primary,
 .secondary {

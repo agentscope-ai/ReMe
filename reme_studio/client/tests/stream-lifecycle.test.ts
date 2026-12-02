@@ -173,15 +173,13 @@ test("a locked instance resumes JSON and SSE calls only after a valid token", as
       controller.workspace({ type: "load", path: "note.md" }),
     );
     assert.deepEqual(calls, ["/get_client_info"]);
-    await assert.rejects(
-      controller.workspace({ type: "unlock", endpoint, token: "wrong" }),
-    );
+    await assert.rejects(controller.connectTo({ endpoint, token: "wrong" }));
     assert.equal(saved.mock.callCount(), 0);
-    await controller.workspace({ type: "unlock", endpoint, token: "valid" });
+    await controller.connectTo({ endpoint, token: "valid" });
     await until(() => controller.state.connection === "connected");
     assert.deepEqual(calls.slice(1, 3), [
-      "/get_launch_config",
-      "/get_launch_config",
+      "/get_client_info",
+      "/get_client_info",
     ]);
     assert.deepEqual(saved.mock.calls[0].arguments, [endpoint, "valid"]);
     assert.equal(
@@ -191,6 +189,82 @@ test("a locked instance resumes JSON and SSE calls only after a valid token", as
   } finally {
     await controller.close();
   }
+});
+
+test("a rejected candidate leaves the current workspace, stream and credentials usable", async (t) => {
+  const endpoint = "https://original.hf.space";
+  const candidate = "https://other.hf.space";
+  const storage = new BrowserStorage(endpoint);
+  t.mock.method(storage, "flush", async () => {});
+  const saved = t.mock.method(storage, "saveApiToken", () => {});
+  let currentStream: AbortSignal;
+  const fetchRequest: typeof fetch = async (url, init) => {
+    const headers = new Headers(init?.headers);
+    if (new URL(String(url)).origin === candidate) {
+      assert.equal(headers.get("Authorization"), "Bearer wrong");
+      assert.equal(headers.get("X-ReMe-API-Token"), null);
+      return new Response(null, { status: 403 });
+    }
+    if (
+      headers.get("Authorization") !== "Bearer first" ||
+      headers.get("X-ReMe-API-Token") !== "instance"
+    )
+      return new Response(null, { status: 404 });
+    if (String(url).endsWith("/get_client_info"))
+      return Response.json({ success: true, answer: clientInfo });
+    if (String(url).endsWith("/watch_agent_session")) {
+      currentStream = init!.signal!;
+      return new Response(
+        new ReadableStream({
+          start(stream) {
+            stream.enqueue(
+              new TextEncoder().encode(
+                "data:" +
+                  JSON.stringify({ chunk_type: "data", chunk: snapshot() }) +
+                  "\n\n",
+              ),
+            );
+            currentStream.addEventListener("abort", () => stream.close(), {
+              once: true,
+            });
+          },
+        }),
+        { headers: { "Content-Type": "text/event-stream" } },
+      );
+    }
+    return Response.json({ success: true, answer: "still connected" });
+  };
+  const controller = new ClientController(
+    storage,
+    () => {},
+    undefined,
+    undefined,
+    undefined,
+    fetchRequest,
+  );
+  t.after(() => controller.close());
+  controller.start();
+  await until(() => controller.state.connection === "locked");
+  await controller.connectTo({
+    endpoint,
+    platformToken: "first",
+    token: "instance",
+  });
+  await until(() => controller.state.connection === "connected");
+  const activeStream = currentStream!;
+  await assert.rejects(
+    controller.connectTo({ endpoint: candidate, platformToken: "wrong" }),
+    (error: unknown) =>
+      error instanceof UiError && error.key === "cloudSpaceAccess",
+  );
+  assert.equal(storage.settings.endpoint, endpoint);
+  assert.equal(controller.state.connection, "connected");
+  assert.equal(activeStream.aborted, false);
+  assert.equal(saved.mock.callCount(), 1);
+  assert.equal(
+    (await controller.workspace({ type: "load", path: "note.md" })).answer,
+    "still connected",
+  );
 });
 
 test("a completed authoritative reply wins a race with local stop and transport cleanup", async (t) => {
@@ -436,8 +510,7 @@ test("a private Space unlocks using only the platform token", async (t) => {
   controller.start();
   try {
     await until(() => controller.state.connection === "locked");
-    await controller.workspace({
-      type: "unlock",
+    await controller.connectTo({
       endpoint,
       token: "",
       platformToken: "reader",

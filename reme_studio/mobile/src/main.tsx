@@ -43,7 +43,7 @@ const host: WorkbenchHost = {
   ...workbench,
   openRecorder: openNativeRecorder,
   async action(action) {
-    if (action.type === "settings.update" && action.endpoint !== undefined)
+    if (action.type === "connection.connect")
       await requestLocalNetwork?.(normalizeEndpoint(action.endpoint));
     await workbench.action(action);
   },

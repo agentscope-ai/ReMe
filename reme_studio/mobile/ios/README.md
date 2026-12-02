@@ -1,7 +1,7 @@
 # ReMe Studio for iOS
 
-ReMe Studio for iOS 默认连接 `http://127.0.0.1:2333`。在「设置 → 连接」可填写手机能访问的 ReMe 地址，例如
-`http://203.0.113.10:2333`（将 IP 替换为你的服务地址）。点击「连接」后应用会保存地址，重启时自动连接。部署目标为 iOS 18.0 及以上。
+ReMe Studio for iOS 默认尝试连接本机端口 2333。在「设置 → 连接 → 更改连接」选择本机、自建服务、魔搭创空间或 Hugging Face Space。连接电脑时选自建服务并填写电脑的网络地址。验证成功后保存。[连接方式与鉴权](../../README_ZH.md)
+部署目标为 iOS 18.0 及以上。
 [Apple 兼容机型](https://support.apple.com/en-us/104985)
 
 内网 HTTP 支持读取和修改后端设置。后端可通过 `REME_API_TOKEN` 启用实例鉴权。启用后，在 App 提示时输入该令牌。跨不可信网络时使用 HTTPS。
@@ -33,10 +33,10 @@ xcodebuild -version
 xcrun simctl list devices available
 ```
 
-在 Mac 上启动 ReMe 服务，或使用已经运行在 `2333` 上的服务。需要模型回复或语音时，在后端配置对应供应商。
+在 Mac 上启动 ReMe 服务，或使用已经运行在 `2333` 上的服务。下面的启动命令开启语音识别，供录音 UI 测试使用。需要模型回复或实际转写时，在后端配置对应供应商。
 
 ```bash
-reme start config=proactive
+reme start config=proactive jobs.asr.enabled=true
 ```
 
 在 Xcode 打开 `reme_studio/mobile/ios/ReMeStudio.xcodeproj`，选择 `ReMeStudio` scheme 和 iPhone Simulator 后运行。在「设置 → 连接」确认服务显示「已连接」。也可从仓库根目录运行 UI 测试，验证地址保存和重启后自动连接。

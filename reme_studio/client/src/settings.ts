@@ -47,6 +47,35 @@ export function normalizeEndpoint(value: string): string {
   return url.toString().replace(/\/+$/, "");
 }
 
+export type ConnectionMode = "local" | "custom" | "modelscope" | "huggingface";
+
+export function connectionMode(endpoint: string): ConnectionMode {
+  if (!URL.canParse(endpoint)) return "custom";
+  const url = new URL(endpoint);
+  if (url.href !== url.origin + "/") return "custom";
+  if (url.protocol === "http:" && url.hostname === "127.0.0.1") return "local";
+  return cloudProvider(endpoint) ?? "custom";
+}
+
+export function connectionEndpoint(
+  mode: ConnectionMode,
+  value: string,
+): string {
+  if (mode === "local") {
+    if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 65535)
+      throw new UiError("invalidPort");
+    return normalizeEndpoint(`http://127.0.0.1:${Number(value)}`);
+  }
+  const endpoint = normalizeEndpoint(value);
+  if (mode !== "custom" && connectionMode(endpoint) !== mode)
+    throw new UiError(
+      mode === "modelscope"
+        ? "modelScopeEndpointHint"
+        : "huggingFaceEndpointHint",
+    );
+  return endpoint;
+}
+
 /** Recognize the HTTPS application domains on which the client may use a platform token. */
 export function cloudProvider(
   value: string,

@@ -21,6 +21,8 @@ import type { StudioState, StudioAction } from "../../client/src/protocol.ts";
 import { sleepDurations } from "../../client/src/protocol.ts";
 import { errorText, translator } from "../../client/src/i18n.ts";
 import { useHost } from "./host.ts";
+import ConnectionForm, { modeLabels } from "./connection-form.tsx";
+import { connectionMode } from "../../client/src/settings.ts";
 import { Switch } from "./ui.tsx";
 import VoiceSettings from "./speech/settings.tsx";
 import SplitPane, { SidebarHeading } from "./split-pane.tsx";
@@ -55,7 +57,6 @@ export default function Settings({
   desktop,
   windowTransparency,
   open,
-  editableEndpoint,
   navigate = (next) => next(),
   registerGuard,
   collapsed,
@@ -67,7 +68,6 @@ export default function Settings({
   desktop: boolean;
   windowTransparency: boolean;
   open: boolean;
-  editableEndpoint: boolean;
   navigate?: NavigationGuard;
   registerGuard?: (guard: NavigationGuard | null) => void;
   collapsed?: boolean;
@@ -81,14 +81,10 @@ export default function Settings({
     "section",
     null,
   );
-  const [endpoint, setEndpoint] = useState(state.settings.endpoint);
+  const [editingConnection, setEditingConnection] = useState(false);
   const [scale, setScale] = useState(state.settings.scale);
   const [error, setError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
-  useEffect(
-    () => setEndpoint(state.settings.endpoint),
-    [state.settings.endpoint],
-  );
   useEffect(() => setScale(state.settings.scale), [state.settings.scale]);
   const run = async (value: StudioAction | (() => Promise<void>)) => {
     setError(null);
@@ -256,63 +252,44 @@ export default function Settings({
                 <div className="setting-group">
                   <div className="setting-row">
                     <div>
-                      <h3>{t("serviceConnection")}</h3>
-                      <p>ReMe HTTP / SSE</p>
+                      <h3>
+                        {t(modeLabels[connectionMode(state.settings.endpoint)])}
+                      </h3>
+                      <p className="workspace-path">
+                        {state.settings.endpoint}
+                      </p>
                     </div>
                     <span className="status-pill">
                       <i
-                        className={`connection-dot ${state.connection === "connected" ? "online" : ""}`}
+                        className={
+                          state.connection === "connected"
+                            ? "connection-dot online"
+                            : "connection-dot"
+                        }
                       />
                       {t(
                         state.connection === "connected"
                           ? "connected"
-                          : "reconnecting",
+                          : state.connection === "error"
+                            ? "backendNotConnected"
+                            : "reconnecting",
                       )}
                     </span>
+                    {!editingConnection && (
+                      <button
+                        className="secondary"
+                        onClick={() => setEditingConnection(true)}
+                      >
+                        {t("changeConnection")}
+                      </button>
+                    )}
                   </div>
-                  {!editableEndpoint && (
-                    <div className="setting-row">
-                      <div>
-                        <h3>{t("endpoint")}</h3>
-                        <p className="workspace-path">
-                          {state.settings.endpoint}
-                        </p>
-                      </div>
-                    </div>
-                  )}
-                  {editableEndpoint && (
-                    <form
-                      className="setting-endpoint"
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        navigate(
-                          () => void run({ type: "settings.update", endpoint }),
-                        );
-                      }}
-                    >
-                      <label htmlFor="service-endpoint">{t("endpoint")}</label>
-                      <div className="endpoint-row">
-                        <input
-                          id="service-endpoint"
-                          type="url"
-                          required
-                          aria-label={t("endpoint")}
-                          value={endpoint}
-                          onChange={(event) => setEndpoint(event.target.value)}
-                          inputMode="url"
-                          autoCapitalize="none"
-                          autoCorrect="off"
-                          spellCheck={false}
-                        />
-                        <button
-                          className="primary"
-                          aria-label={t("connectService")}
-                          disabled={saving || Boolean(state.pending?.streaming)}
-                        >
-                          {t("connect")}
-                        </button>
-                      </div>
-                    </form>
+                  {editingConnection && (
+                    <ConnectionForm
+                      key={state.settings.endpoint}
+                      state={state}
+                      onClose={() => setEditingConnection(false)}
+                    />
                   )}
                 </div>
               )}

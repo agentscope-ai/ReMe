@@ -121,7 +121,7 @@ export interface Settings {
 }
 
 export type SettingsUpdate = Partial<
-  Omit<Settings, "anchor" | "windowBounds" | "companionVisible">
+  Omit<Settings, "endpoint" | "anchor" | "windowBounds" | "companionVisible">
 >;
 export const WORKBENCH_PAGES = [
   "remy",
@@ -157,6 +157,7 @@ export interface StudioState {
   };
   connection: "connecting" | "connected" | "reconnecting" | "locked" | "error";
   connectionError: string;
+  credentialRequired?: "instance" | "platform";
   settings: Settings;
   clientInfo: ClientInfo | null;
   sessionId: string | null;
@@ -204,7 +205,14 @@ export interface SpeechAudio {
   sample_rate: number;
 }
 
+export interface ConnectionTarget {
+  endpoint: string;
+  token?: string;
+  platformToken?: string;
+}
+
 export type StudioAction =
+  | ({ type: "connection.connect" } & ConnectionTarget)
   | { type: "speech.ready"; ready: boolean; token: string }
   | { type: "speech.capture"; id: string }
   | { type: "speech.recording"; id: string }
@@ -255,12 +263,6 @@ export interface JobResponse<T = unknown> {
 }
 
 export type WorkspaceRequest =
-  | {
-      type: "unlock";
-      endpoint: string;
-      token: string;
-      platformToken?: string;
-    }
   | import("./connectors.ts").ConnectorRequest
   | import("./backend.ts").BackendRequest
   | import("./tasks.ts").TaskRequest

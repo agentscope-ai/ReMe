@@ -36,7 +36,12 @@ export type BackendRequest = {
   type: "backend";
 } & (
   | { action: "get_launch_config" }
-  | { action: "health_check"; endpoint: string; runId: string }
+  | {
+      action: "health_check";
+      endpoint: string;
+      runId: string;
+      followReplacement?: boolean;
+    }
   | { action: "restart_service"; settings: LaunchInput; runId: string }
 );
 

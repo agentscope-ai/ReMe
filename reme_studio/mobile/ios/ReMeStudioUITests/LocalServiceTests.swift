@@ -1,27 +1,24 @@
 import XCTest
 
 final class LocalServiceTests: XCTestCase {
-    func testConnectionSetupKeepsLanguageAndAddressAccessible() {
+    func testFailedConnectionKeepsTheCurrentService() {
         let app = XCUIApplication()
         continueAfterFailure = false
         app.launch()
         let endpoint = ProcessInfo.processInfo.environment["REME_TEST_ENDPOINT"] ?? "http://127.0.0.1:2333"
         let web = openConnection(app, endpoint: endpoint)
-        let address = labeled(web.textFields, "ReMe 服务地址", "ReMe service URL")
-        connect(web, address: address, endpoint: "http://127.0.0.1:23339")
-        defer { connect(web, address: address, endpoint: endpoint) }
-
-        let english = web.switches["English"]
-        XCTAssertTrue(english.waitForExistence(timeout: 15), web.debugDescription)
-        XCTAssertGreaterThanOrEqual(english.frame.minY, web.frame.minY + 16)
-        XCTAssertGreaterThanOrEqual(english.frame.height, 44)
-        english.tap()
-        XCTAssertTrue(web.staticTexts["Make room for Remy"].waitForExistence(timeout: 10), web.debugDescription)
-        web.switches["简体中文"].tap()
-        XCTAssertTrue(web.staticTexts["和 Remy，一起开始"].waitForExistence(timeout: 10), web.debugDescription)
-        XCTAssertTrue(address.isHittable, "The failed connection must keep the address editable")
-        XCTAssertTrue(labeled(web.buttons, "连接 ReMe 服务", "Connect to ReMe service").exists)
-        capture(app, "connection-setup-safe-area")
+        labeled(web.buttons, "更改连接", "Change connection").tap()
+        let address = connectionField(web)
+        let badValue = address.label == "端口" || address.label == "Port" ? "23339" : "http://127.0.0.1:23339"
+        fillAndConnect(web, field: address, value: badValue)
+        let cancel = labeled(web.buttons, "取消", "Cancel")
+        let finished = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in cancel.isEnabled }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [finished], timeout: 40), .completed)
+        XCTAssertTrue(address.isHittable, web.debugDescription)
+        XCTAssertTrue(web.staticTexts[endpoint].exists)
+        capture(app, "connection-failed-with-current-service")
+        cancel.tap()
+        assertConnected(web, endpoint: endpoint)
     }
 
     func testConnectsOnLaunchAndAfterRestart() {
@@ -264,21 +261,17 @@ final class LocalServiceTests: XCTestCase {
     private func openConnection(_ app: XCUIApplication, endpoint: String? = nil) -> XCUIElement {
         let web = app.webViews.firstMatch
         let menu = labeled(web.descendants(matching: .any), "展开侧栏", "Show sidebar")
-        let address = labeled(web.textFields, "ReMe 服务地址", "ReMe service URL")
         XCTAssertTrue(web.waitForExistence(timeout: 30), app.debugDescription)
-        // Wait for automatic connection before touching the setup form: it may
-        // disappear between an accessibility existence check and reading value.
-        if !menu.waitForExistence(timeout: 30), let endpoint {
-            XCTAssertTrue(address.waitForExistence(timeout: 10), web.debugDescription)
-            connect(web, address: address, endpoint: endpoint)
+        if !menu.waitForExistence(timeout: 20), let endpoint {
+            connect(web, endpoint: endpoint)
         }
         openDestination(web, "设置", "Settings")
-        let connection = labeled(web.buttons, "连接", "Connection")
-        XCTAssertTrue(connection.waitForExistence(timeout: 10), app.debugDescription)
-        connection.tap()
-        XCTAssertTrue(address.waitForExistence(timeout: 10), app.debugDescription)
-        if let endpoint, address.value as? String != endpoint {
-            connect(web, address: address, endpoint: endpoint)
+        labeled(web.buttons, "连接", "Connection").tap()
+        let edit = labeled(web.buttons, "更改连接", "Change connection")
+        XCTAssertTrue(edit.waitForExistence(timeout: 10), web.debugDescription)
+        if let endpoint, !web.staticTexts[endpoint].exists {
+            edit.tap()
+            connect(web, endpoint: endpoint)
         }
         return web
     }
@@ -311,21 +304,37 @@ final class LocalServiceTests: XCTestCase {
         XCTAssertTrue(labeled(web.buttons, "后退", "Back").waitForExistence(timeout: 10), web.debugDescription)
     }
 
-    private func connect(_ web: XCUIElement, address: XCUIElement, endpoint: String) {
-        let current = address.value as? String ?? ""
-        if current != endpoint {
-            address.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
-            address.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count) + endpoint)
+    private func connectionField(_ web: XCUIElement) -> XCUIElement {
+        let port = labeled(web.textFields, "端口", "Port")
+        return port.exists ? port : labeled(web.textFields, "ReMe 服务地址", "ReMe service URL")
+    }
+
+    private func connect(_ web: XCUIElement, endpoint: String) {
+        let url = URL(string: endpoint)!
+        let local = url.scheme == "http" && url.host == "127.0.0.1" && url.path.isEmpty
+        let names = local ? ("本机服务", "Local service") : ("自建服务", "Self-hosted service")
+        let field = labeled(web.textFields, local ? "端口" : "ReMe 服务地址", local ? "Port" : "ReMe service URL")
+        if !field.exists {
+            labeled(web.descendants(matching: .any), "连接方式", "Connection method").tap()
+            labeled(XCUIApplication().descendants(matching: .any), names.0, names.1).tap()
         }
-        XCTAssertEqual(address.value as? String, endpoint)
-        let submit = labeled(web.buttons, "连接 ReMe 服务", "Connect to ReMe service")
-        XCTAssertTrue(submit.waitForExistence(timeout: 10), web.debugDescription)
-        submit.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5), web.debugDescription)
+        fillAndConnect(web, field: field, value: local ? String(url.port ?? 80) : endpoint)
+    }
+
+    private func fillAndConnect(_ web: XCUIElement, field: XCUIElement, value: String) {
+        let current = field.value as? String ?? ""
+        if current != value {
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count) + value)
+        }
+        XCTAssertEqual(field.value as? String, value)
+        labeled(web.buttons, "连接 ReMe 服务", "Connect to ReMe service").tap()
     }
 
     private func assertConnected(_ web: XCUIElement, endpoint: String) {
         XCTAssertTrue(labeled(web.staticTexts, "已连接", "Connected").waitForExistence(timeout: 20), web.debugDescription)
-        XCTAssertEqual(labeled(web.textFields, "ReMe 服务地址", "ReMe service URL").value as? String, endpoint)
+        XCTAssertTrue(web.staticTexts[endpoint].exists, web.debugDescription)
     }
 
     private func capture(_ app: XCUIApplication, _ name: String) {

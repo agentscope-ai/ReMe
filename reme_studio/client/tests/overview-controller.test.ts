@@ -193,7 +193,7 @@ test("overview subscriptions follow page, backend and controller lifecycles with
       [],
       "returning to a page only calibrates its snapshot",
     );
-    await controller.settings({ endpoint: "http://127.0.0.1:2444" });
+    await controller.connectTo({ endpoint: "http://127.0.0.1:2444" });
     assert.equal(
       controller.state.proactive,
       undefined,

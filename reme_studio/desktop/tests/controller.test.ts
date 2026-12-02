@@ -143,6 +143,15 @@ test("background transparency defaults off, persists both choices and rejects in
       error instanceof UiError && error.key === "invalidTransparency",
   );
   assert.equal(controller.state.settings.transparentBackground, false);
+  const endpoint = controller.state.settings.endpoint;
+  await assert.rejects(
+    controller.settings({
+      endpoint: "http://localhost:2444",
+    } as SettingsUpdate),
+    (error: unknown) =>
+      error instanceof UiError && error.key === "invalidAction",
+  );
+  assert.equal(controller.state.settings.endpoint, endpoint);
 });
 
 test("animation playback waits for the companion renderer before starting its timeout", async (t) => {
@@ -363,7 +372,7 @@ test("authoritative subscriptions reconcile replies and endpoint changes respect
     (error: unknown) => error instanceof UiError && error.key === "busy",
   );
   await assert.rejects(
-    controller.settings({ endpoint: "http://127.0.0.1:2444" }),
+    controller.connectTo({ endpoint: "http://127.0.0.1:2444" }),
     (error: unknown) =>
       error instanceof UiError && error.key === "stopBeforeEndpoint",
   );
@@ -413,7 +422,7 @@ test("authoritative subscriptions reconcile replies and endpoint changes respect
     workspace_dir: "/new-workspace",
     timezone: "UTC",
   };
-  await controller.settings({ endpoint: "http://127.0.0.1:2444" });
+  await controller.connectTo({ endpoint: "http://127.0.0.1:2444" });
   assert.equal(controller.state.clientInfo, null);
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(controller.state.clientInfo, backendInfo);

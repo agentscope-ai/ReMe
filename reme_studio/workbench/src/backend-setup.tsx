@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import {
-  ArrowRight,
   AlertCircle,
   Cable,
   Check,
@@ -13,12 +12,10 @@ import {
 import type { LaunchConfig } from "../../client/src/backend.ts";
 import type { StudioState } from "../../client/src/protocol.ts";
 import { errorText, translator } from "../../client/src/i18n.ts";
-import {
-  BackendUnlock,
-  needsBackendToken,
-  useBackendRequest,
-} from "./backend-access.tsx";
+import { requiredCredential } from "../../client/src/reme-client.ts";
+import { useBackendRequest } from "./backend-access.tsx";
 import { useHost } from "./host.ts";
+import ConnectionForm from "./connection-form.tsx";
 import BackendSettingsPanel from "./backend-settings.tsx";
 import studioIcon from "../public/reme-app-icon.png";
 import "./backend-setup.css";
@@ -26,22 +23,17 @@ import "./backend-setup.css";
 /** Keep model-dependent pages behind setup while the management service stays reachable. */
 export default function BackendSetup({
   state,
-  editableEndpoint,
   onBlockingChange,
 }: {
   state: StudioState;
-  editableEndpoint: boolean;
   onBlockingChange: (blocking: boolean) => void;
 }) {
   const { request, launch: status, setLaunch: setStatus } = useBackendRequest();
   const { action } = useHost();
   const t = translator(state.settings.language);
   const [error, setError] = useState<unknown>(null);
-  const [endpoint, setEndpoint] = useState(state.settings.endpoint);
-  const [changing, setChanging] = useState(false);
   const locked = state.connection === "locked";
   useEffect(() => {
-    setEndpoint(state.settings.endpoint);
     setStatus(undefined);
     setError(null);
     if (locked) return;
@@ -60,7 +52,7 @@ export default function BackendSetup({
       } catch (reason) {
         if (live) {
           setError(reason);
-          if (!needsBackendToken(reason))
+          if (!requiredCredential(reason))
             timer = setTimeout(() => void poll(), 2000);
         }
       }
@@ -150,7 +142,7 @@ export default function BackendSetup({
           </aside>
           <main className="backend-setup-content">
             <section
-              className="backend-connection backend-setup-connection"
+              className="backend-setup-connection"
               aria-labelledby="backend-connect-title"
             >
               <div className="backend-connection-heading">
@@ -170,68 +162,14 @@ export default function BackendSetup({
                   {t(
                     status && !error
                       ? "connected"
-                      : error
+                      : locked || error
                         ? "backendNotConnected"
                         : "reconnecting",
                   )}
                 </span>
               </div>
-              <p className="backend-connection-hint">
-                {t("backendConnectHint")}
-              </p>
-              {editableEndpoint ? (
-                <form
-                  className="backend-endpoint-form"
-                  onSubmit={async (event) => {
-                    event.preventDefault();
-                    setChanging(true);
-                    setError(null);
-                    try {
-                      await action({ type: "settings.update", endpoint });
-                    } catch (reason) {
-                      setError(reason);
-                    } finally {
-                      setChanging(false);
-                    }
-                  }}
-                >
-                  <label className="backend-field">
-                    <span>{t("endpoint")}</span>
-                    <input
-                      type="url"
-                      inputMode="url"
-                      autoCapitalize="none"
-                      autoComplete="url"
-                      spellCheck={false}
-                      aria-label={t("endpoint")}
-                      required
-                      placeholder="http://127.0.0.1:2333"
-                      value={endpoint}
-                      onChange={(event) => setEndpoint(event.target.value)}
-                    />
-                  </label>
-                  <button
-                    type="submit"
-                    className="primary"
-                    aria-label={t("connectService")}
-                    disabled={changing || !endpoint.trim()}
-                  >
-                    {t("connect")}
-                    <ArrowRight size={14} aria-hidden />
-                  </button>
-                </form>
-              ) : (
-                <p className="backend-current-endpoint">
-                  {state.settings.endpoint}
-                </p>
-              )}
-              {locked && (
-                <BackendUnlock
-                  key={state.settings.endpoint}
-                  language={state.settings.language}
-                />
-              )}
-              {!locked && error != null && !needsBackendToken(error) && (
+              <ConnectionForm state={state} initialSetup={!setup} />
+              {!locked && error != null && !requiredCredential(error) && (
                 <div role="alert" className="backend-setup-error">
                   <AlertCircle size={17} aria-hidden />
                   <p>{errorText(error, state.settings.language)}</p>
@@ -264,7 +202,7 @@ export default function BackendSetup({
                         : "backendConnecting",
                   )}
                 </p>
-                {!locked && !status && !needsBackendToken(error) && (
+                {!status && !requiredCredential(error) && (
                   <div className="backend-start-command">
                     <span>
                       <Terminal size={15} aria-hidden />

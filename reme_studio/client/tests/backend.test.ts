@@ -9,6 +9,7 @@ import {
   type LaunchInput,
 } from "../src/backend.ts";
 import { UiError } from "../src/i18n.ts";
+import { connectionEndpoint, connectionMode } from "../src/settings.ts";
 import { ReMeClient } from "../src/reme-client.ts";
 
 for (const endpoint of [
@@ -295,5 +296,40 @@ test("restart polling retains same-origin platform cookies and scopes platform t
       ),
       true,
     );
+  }
+});
+
+test("connection modes preserve custom URLs and restrict cloud tokens to platform roots", () => {
+  for (const [port, url] of [
+    ["2333", "http://127.0.0.1:2333"],
+    ["80", "http://127.0.0.1"],
+  ]) {
+    assert.equal(connectionEndpoint("local", port), url);
+    assert.equal(connectionMode(url), "local");
+  }
+  for (const value of ["0", "65536", "1e2", "2.5", ""])
+    assert.throws(() => connectionEndpoint("local", value));
+  for (const url of [
+    "https://127.0.0.1",
+    "http://127.0.0.1:2333/api",
+    "http://[::1]:2333",
+    "https://team-demo.hf.space/api",
+  ]) {
+    assert.equal(connectionMode(url), "custom");
+    assert.equal(connectionEndpoint("custom", url), url);
+  }
+  for (const [mode, url] of [
+    ["modelscope", "https://studio-test.api-inference.modelscope.net"],
+    ["huggingface", "https://team-demo.hf.space"],
+  ] as const) {
+    assert.equal(connectionMode(url), mode);
+    assert.equal(connectionEndpoint(mode, url + "/"), url);
+    for (const bad of [
+      url + "/v1",
+      url + ".example",
+      "https://owner-demo.ms.show",
+      "http://127.0.0.1",
+    ])
+      assert.throws(() => connectionEndpoint(mode, bad));
   }
 });

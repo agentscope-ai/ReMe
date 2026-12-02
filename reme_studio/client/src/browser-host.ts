@@ -290,6 +290,8 @@ export class BrowserHost implements StudioApi {
         if (action.sessionId !== controller.state.sessionId)
           throw new UiError("sessionUnavailable");
         return controller.speakMessage(action.messageId);
+      case "connection.connect":
+        return controller.connectTo(action);
       case "settings.update": {
         const { type: _, ...update } = action;
         if (update.notifications && "Notification" in globalThis)

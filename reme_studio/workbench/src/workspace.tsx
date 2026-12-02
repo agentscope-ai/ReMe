@@ -285,7 +285,6 @@ export default function Workbench({
                   desktop={desktop}
                   windowTransparency={platform === "darwin"}
                   open={settingsOpen}
-                  editableEndpoint
                   navigate={navigate}
                   registerGuard={registerGuard}
                   collapsed={sidebarCollapsed(page)}
@@ -315,7 +314,6 @@ export default function Workbench({
         <BackendSetup
           key={state.settings.endpoint}
           state={state}
-          editableEndpoint
           onBlockingChange={setSetupBlocking}
         />
       )}

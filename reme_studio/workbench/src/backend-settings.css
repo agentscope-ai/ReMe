@@ -41,8 +41,8 @@
   color: var(--muted);
 }
 .backend-settings .backend-field input,
-.backend-settings .setting-endpoint input,
-.backend-connection input {
+.connection-form input,
+.connection-form .connection-picker {
   width: 100%;
   min-width: 0;
   padding: 10px 12px;
@@ -54,6 +54,71 @@
   box-sizing: border-box;
   font: inherit;
 }
+.connection-form .connection-picker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  border-radius: var(--radius-md);
+  font-size: var(--text-body);
+  text-align: start;
+}
+.connection-picker > span {
+  flex: 1;
+}
+.connection-picker > svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.connection-form .connection-picker[aria-expanded="true"] {
+  border-color: var(--unread);
+}
+.connection-picker[aria-expanded="true"] > svg {
+  color: var(--unread);
+}
+.connection-picker[aria-expanded="true"] > svg:last-child {
+  rotate: 180deg;
+}
+.backend-cli {
+  min-width: 0;
+}
+.backend-cli summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  min-height: 32px;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+.backend-cli summary::-webkit-details-marker {
+  display: none;
+}
+.backend-cli summary:hover,
+.backend-cli[open] summary {
+  color: var(--ink);
+}
+.backend-cli[open] summary svg {
+  transform: rotate(90deg);
+}
+.backend-cli textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 4px;
+  padding: 12px 14px;
+  resize: vertical;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font:
+    var(--text-body) / 1.6 ui-monospace,
+    SFMono-Regular,
+    monospace;
+  tab-size: 2;
+}
 .backend-settings footer {
   display: flex;
   justify-content: flex-end;
@@ -63,21 +128,51 @@
 .backend-settings p {
   margin: 0;
 }
-.backend-connection {
-  margin-top: 24px;
+.connection-form fieldset {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+  border: 0;
+  margin: 0;
+  padding: 0;
 }
-.backend-connection summary {
-  cursor: pointer;
+.connection-form small,
+.connection-note,
+.connection-form summary {
   font-size: var(--text-caption);
   color: var(--muted);
 }
-.backend-connection form {
-  display: grid;
-  gap: 12px;
-  margin-top: 16px;
+.connection-form summary {
+  cursor: pointer;
 }
-.backend-connection button {
-  justify-self: end;
+.connection-form details[open] summary {
+  margin-bottom: 8px;
+}
+.connection-form .connection-note {
+  margin: -6px 0 0;
+}
+.connection-credentials {
+  display: grid;
+  gap: 14px;
+}
+.connection-credentials:empty {
+  display: none;
+}
+.connection-form footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+@media (max-width: 640px) {
+  .connection-form footer button {
+    flex: 1;
+    min-height: 44px;
+  }
+  .connection-form input,
+  .connection-form .connection-picker {
+    font-size: 16px;
+    min-height: 44px;
+  }
 }
 @media (max-width: 640px) {
   .backend-settings .backend-section {

@@ -16,8 +16,8 @@ reme start config=proactive
 ```
 
 Open <http://127.0.0.1:2333/> for Studio. Desktop, Android, and iOS use that address by default.
-To use a different service, open **Settings → Connection**, enter the complete HTTP or HTTPS URL, and select **Connect**.
-The app remembers the address on restart.
+Open **Settings → Connection → Change connection**. Choose a local port (default 2333), a self-hosted HTTP(S) URL, a ModelScope Studio API root, or an HF Space app URL. Private cloud deployments require a platform token. If the instance sets `REME_API_TOKEN`, enter it in the ReMe API token field. On a phone, choose Self-hosted service to connect to a computer. Web defaults to the current site.
+Studio saves the new address after verification and reconnects on restart.
 
 ## Develop
 

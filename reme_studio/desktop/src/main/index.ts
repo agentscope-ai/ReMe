@@ -567,6 +567,10 @@ else {
               action.paused === true,
             );
             return;
+          case "connection.connect":
+            if (event.sender.id !== windows!.chat.webContents.id)
+              throw new UiError("invalidSender");
+            return controller!.connectTo(action);
           case "settings.update":
             if (event.sender.id !== windows!.chat.webContents.id)
               throw new UiError("invalidSender");
@@ -577,9 +581,6 @@ else {
                 : {}),
               ...(action.language !== undefined
                 ? { language: action.language }
-                : {}),
-              ...(action.endpoint !== undefined
-                ? { endpoint: action.endpoint }
                 : {}),
               ...(action.scale !== undefined ? { scale: action.scale } : {}),
               ...(action.activityLevel !== undefined

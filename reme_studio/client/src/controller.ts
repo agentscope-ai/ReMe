@@ -7,7 +7,7 @@ import { surfaceKey, replyText } from "./surface.ts";
 import { NotificationPolicy } from "./notifications.ts";
 import { emptySpeech, SpeechController } from "./speech-controller.ts";
 import type { SystemNotice } from "./notifications.ts";
-import { delay, ReMeClient } from "./reme-client.ts";
+import { delay, ReMeClient, requiredCredential } from "./reme-client.ts";
 import { SessionModel } from "./session-model.ts";
 import { watchProactiveOverview } from "./proactive-overview.ts";
 import {
@@ -15,6 +15,7 @@ import {
   normalizeEndpoint,
   type ClientStorage,
 } from "./settings.ts";
+import type { LaunchConfig } from "./backend.ts";
 import { requestWorkspace } from "./workspace.ts";
 import { resolveWorkspaceFile } from "./links.ts";
 import { emptyReply, failureOutcome, reduceReply } from "./transcript.ts";
@@ -23,6 +24,8 @@ import type {
   StudioState,
   PendingTurn,
   ClientInfo,
+  ConnectionTarget,
+  Settings,
   Presentation,
   Receipt,
   AgentMessage,
@@ -70,6 +73,19 @@ export interface CompanionBehavior {
     state: StudioState & { reminderId: string | null },
     visible: boolean,
   ): Behavior;
+}
+
+function missingStudioJob(info: ClientInfo) {
+  if (!Array.isArray(info?.jobs) || typeof info.workspace_dir !== "string")
+    throw new UiError("invalidReMeService");
+  return [
+    "watch_agent_session",
+    "ask_agent",
+    "create_chat_session",
+    "list_task_reminders",
+    "read_agent_reminder",
+    "list_agent_inbox",
+  ].find((job) => !info.jobs.includes(job));
 }
 
 export function initialStudioState(
@@ -147,7 +163,6 @@ export class ClientController {
   private readonly notified = new Set<string>();
   private generation = 0;
   private documentRequest = 0;
-  private endpoint: string;
   private apiToken: string;
   private platformToken = "";
   private settingsWrites: Promise<void> = Promise.resolve();
@@ -188,8 +203,7 @@ export class ClientController {
       globalThis.fetch(...args),
   ) {
     this.companionVisible = Boolean(behavior);
-    this.endpoint = storage.settings.endpoint;
-    this.apiToken = storage.readApiToken?.(this.endpoint) ?? "";
+    this.apiToken = storage.readApiToken?.(storage.settings.endpoint) ?? "";
     this.state = initialStudioState(storage.settings, behavior?.value);
     this.bubbles = new BubbleQueue(
       10 * 60_000,
@@ -236,7 +250,7 @@ export class ClientController {
     }, 100);
   }
 
-  private restart(locked = false): void {
+  private restart(authError?: UiError): void {
     this.overviewWatch?.abort();
     this.overviewWatch = null;
     this.state.proactive = undefined;
@@ -250,12 +264,6 @@ export class ClientController {
     this.lifecycle?.abort();
     this.stream?.abort();
     this.generation++;
-    if (this.endpoint !== this.storage.settings.endpoint) {
-      this.platformToken = "";
-      this.apiToken =
-        this.storage.readApiToken?.(this.storage.settings.endpoint) ?? "";
-    }
-    this.endpoint = this.storage.settings.endpoint;
     this.ready = false;
     this.model.clear();
     this.behavior?.reset();
@@ -275,13 +283,14 @@ export class ClientController {
     this.state.clientInfo = null;
     this.state.documentTarget = null;
     this.scope = "";
-    this.state.connection = locked ? "locked" : "connecting";
-    this.connectionIssue = locked ? new UiError("apiTokenRequired") : null;
+    this.state.connection = authError ? "locked" : "connecting";
+    this.state.credentialRequired = requiredCredential(authError);
+    this.connectionIssue = authError ?? null;
     this.lifecycle = new AbortController();
     const previous = this.running;
     const generation = this.generation;
     const signal = this.lifecycle.signal;
-    if (!locked)
+    if (!authError)
       this.running = previous
         .catch(() => {})
         .then(() => this.connect(generation, signal));
@@ -291,11 +300,11 @@ export class ClientController {
   private client(): ReMeClient {
     const generation = this.generation;
     return new ReMeClient(
-      this.endpoint,
+      this.state.settings.endpoint,
       this.fetchRequest,
       this.apiToken,
-      () => {
-        if (!this.closed && generation === this.generation) this.restart(true);
+      (error) => {
+        if (!this.closed && generation === this.generation) this.restart(error);
       },
       this.platformToken,
     );
@@ -315,17 +324,8 @@ export class ClientController {
           signal,
         );
         if (signal.aborted) return;
-        for (const job of [
-          "watch_agent_session",
-          "ask_agent",
-          "create_chat_session",
-          "list_task_reminders",
-          "read_agent_reminder",
-          "list_agent_inbox",
-        ]) {
-          if (!config.jobs.includes(job))
-            throw new UiError("missingJob", { job });
-        }
+        const job = missingStudioJob(config);
+        if (job) throw new UiError("missingJob", { job });
         this.speech.configure(
           config.asr,
           config.tts,
@@ -1092,25 +1092,83 @@ export class ClientController {
     this.tick();
   }
 
-  settings(update: SettingsUpdate): Promise<void> {
-    const write = this.settingsWrites.then(() => this.applySettings(update));
+  private queueSettings(operation: () => Promise<void>): Promise<void> {
+    const write = this.settingsWrites.then(operation);
     this.settingsWrites = write.catch(() => {});
     return write;
   }
 
-  private async applySettings(update: SettingsUpdate): Promise<void> {
-    if (this.closed) throw new UiError("closed");
+  connectTo(target: ConnectionTarget): Promise<void> {
+    return this.queueSettings(async () => {
+      if (!this.lifecycle || this.closed) throw new UiError("closed");
+      const signal = this.lifecycle.signal;
+      this.requireIdleConnection();
+      const endpoint = normalizeEndpoint(target.endpoint);
+      const same = endpoint === this.state.settings.endpoint;
+      const token =
+        target.token?.trim() ??
+        (same ? this.apiToken : this.storage.readApiToken?.(endpoint)) ??
+        "";
+      const platformToken =
+        target.platformToken?.trim() ?? (same ? this.platformToken : "");
+      if (platformToken && !cloudProvider(endpoint))
+        throw new UiError("invalidEndpoint");
+      const candidate = new ReMeClient(
+        endpoint,
+        this.fetchRequest,
+        token,
+        undefined,
+        platformToken,
+      );
+      const info = await candidate.call<ClientInfo>(
+        "get_client_info",
+        {},
+        signal,
+      );
+      const job = missingStudioJob(info);
+      if (job) {
+        const launch = (await candidate.manage(
+          { type: "backend", action: "get_launch_config" },
+          signal,
+        )) as LaunchConfig;
+        if (launch?.answer?.cli_args?.config !== "setup")
+          throw new UiError("missingJob", { job });
+      }
+      signal.throwIfAborted();
+      await this.useConnection(endpoint, token, platformToken);
+    });
+  }
+
+  private requireIdleConnection() {
     if (
-      update.endpoint !== undefined &&
-      (this.chatPending?.streaming ||
-        [...this.children.values()].some((child) => child.pending?.streaming))
+      this.chatPending?.streaming ||
+      [...this.children.values()].some((child) => child.pending?.streaming)
     )
       throw new UiError("stopBeforeEndpoint");
-    const settings = this.storage.settings;
-    const endpoint =
-      update.endpoint === undefined
-        ? settings.endpoint
-        : normalizeEndpoint(update.endpoint);
+  }
+
+  private async useConnection(
+    endpoint: string,
+    token: string,
+    platformToken: string,
+  ) {
+    this.requireIdleConnection();
+    await this.saveSettings({ ...this.storage.settings, endpoint });
+    if (this.closed) return;
+    this.state.settings = this.storage.settings;
+    this.apiToken = token;
+    this.platformToken = platformToken;
+    this.storage.saveApiToken?.(endpoint, token);
+    this.restart();
+  }
+
+  settings(update: SettingsUpdate): Promise<void> {
+    return this.queueSettings(() => this.applySettings(update));
+  }
+
+  private async applySettings(update: SettingsUpdate): Promise<void> {
+    if (this.closed) throw new UiError("closed");
+    if ("endpoint" in update) throw new UiError("invalidAction");
     if (
       update.scale !== undefined &&
       (!Number.isFinite(update.scale) ||
@@ -1125,7 +1183,6 @@ export class ClientController {
         update.quietUntil > Date.now() + 86_400_000)
     )
       throw new UiError("invalidQuiet");
-    const changedEndpoint = endpoint !== settings.endpoint;
     if (
       (update.activityLevel !== undefined &&
         !activityLevels.includes(update.activityLevel)) ||
@@ -1165,7 +1222,16 @@ export class ClientController {
         update.voiceVolume > 1)
     )
       throw new UiError("invalidVoiceSettings");
-    this.storage.settings = { ...settings, ...update, endpoint };
+    await this.saveSettings({ ...this.storage.settings, ...update });
+    if (this.closed) return;
+    this.state.settings = this.storage.settings;
+    this.tick();
+    this.emit();
+  }
+
+  private async saveSettings(next: Settings) {
+    const settings = this.storage.settings;
+    this.storage.settings = next;
     this.storage.changed();
     try {
       await this.storage.flush();
@@ -1173,17 +1239,6 @@ export class ClientController {
       this.storage.settings = settings;
       this.storage.changed();
       throw error;
-    }
-    if (this.closed) return;
-    this.state.settings = this.storage.settings;
-    if (
-      changedEndpoint ||
-      (update.endpoint !== undefined && this.state.connection !== "connected")
-    )
-      this.restart();
-    else {
-      this.tick();
-      this.emit();
     }
   }
 
@@ -1236,36 +1291,28 @@ export class ClientController {
 
   async workspace(request: WorkspaceRequest) {
     if (!this.lifecycle || this.closed) throw new UiError("closed");
-    if (request?.type === "unlock") {
-      const token = request.token.trim();
-      const platformToken = request.platformToken?.trim() ?? "";
-      if (
-        request.endpoint !== this.endpoint ||
-        !(token || (platformToken && cloudProvider(this.endpoint)))
-      )
-        throw new UiError("invalidWorkspaceRequest");
-      const signal = this.lifecycle.signal;
-      const client = new ReMeClient(
-        this.endpoint,
-        this.fetchRequest,
-        token,
-        undefined,
-        platformToken,
-      );
-      await client.manage(
-        { type: "backend", action: "get_launch_config" },
-        signal,
-      );
-      signal.throwIfAborted();
-      this.platformToken = platformToken;
-      this.apiToken = token;
-      this.storage.saveApiToken?.(this.endpoint, token);
-      this.restart();
-      return { success: true, answer: null, metadata: {} };
-    }
     if (this.state.connection === "locked")
       throw new UiError("apiTokenRequired");
-    return requestWorkspace(this.client(), request, this.lifecycle.signal);
+    const signal = this.lifecycle.signal;
+    const response = await requestWorkspace(this.client(), request, signal);
+    if (
+      request.type === "backend" &&
+      request.action === "health_check" &&
+      request.followReplacement &&
+      response.answer === true
+    ) {
+      const endpoint = normalizeEndpoint(request.endpoint);
+      if (endpoint !== this.state.settings.endpoint)
+        await this.queueSettings(async () => {
+          signal.throwIfAborted();
+          await this.useConnection(
+            endpoint,
+            this.storage.readApiToken?.(endpoint) ?? "",
+            "",
+          );
+        });
+    }
+    return response;
   }
 
   markAllRead(): void {
@@ -1642,10 +1689,10 @@ export class ClientController {
 
   async send(query: string): Promise<void> {
     const agentName = this.state.selectedAgentName ?? "Remy";
-    if (agentName !== "Remy") return this.sendChild(agentName, query);
     const generation = this.generation;
     await this.settingsWrites;
     if (generation !== this.generation) throw new UiError("sessionUnavailable");
+    if (agentName !== "Remy") return this.sendChild(agentName, query);
     query = query.trim();
     if (!query || query.length > 100_000) throw new UiError("invalidQuery");
     if (this.closed || !this.ready || this.model.status === "error")

@@ -480,7 +480,38 @@ export const messages = {
     "请输入有效的 ReMe API 令牌。",
     "Enter a valid ReMe API token.",
   ],
-  apiToken: ["API 令牌", "API token"],
+  apiToken: ["ReMe API 令牌", "ReMe API token"],
+  connectionMode: ["连接方式", "Connection method"],
+  selectConnection: ["选择连接方式", "Choose a connection method"],
+  localService: ["本机服务", "Local service"],
+  customService: ["自建服务", "Self-hosted service"],
+  modelScopeStudio: ["魔搭创空间", "ModelScope Studio"],
+  huggingFaceSpace: ["Hugging Face Space", "Hugging Face Space"],
+  connectionPort: ["端口", "Port"],
+  invalidPort: [
+    "请输入 1 到 65535 之间的整数端口。",
+    "Enter a port between 1 and 65535.",
+  ],
+  mobileLocalHint: [
+    "本机指这台手机。连接电脑请选择「自建服务」。",
+    "Local means this phone. To connect to a computer, choose Self-hosted service.",
+  ],
+  modelScopeEndpoint: ["创空间 API 根地址", "Studio API root URL"],
+  huggingFaceEndpoint: ["Space 应用地址", "Space app URL"],
+  modelScopeEndpointHint: [
+    "请复制以 .api-inference.modelscope.net 结尾的 HTTPS 创空间 API 根地址。",
+    "Enter the HTTPS Studio API root ending in .api-inference.modelscope.net.",
+  ],
+  huggingFaceEndpointHint: [
+    "请复制以 .hf.space 结尾的 HTTPS 应用根地址。",
+    "Enter the HTTPS app root ending in .hf.space.",
+  ],
+  changeConnection: ["更改连接", "Change connection"],
+  extraApiToken: ["添加 ReMe API 令牌", "Add a ReMe API token"],
+  invalidReMeService: [
+    "此地址未返回有效的 ReMe 服务信息。",
+    "This address did not return valid ReMe service information.",
+  ],
   cloudSpaceAccess: [
     "请核对空间 API 地址，并填写有权访问此副本的平台令牌。",
     "Check the Space API URL and enter a platform token with access to this copy.",
@@ -570,10 +601,6 @@ export const messages = {
   ],
   backendFinishSetup: ["保存并进入", "Save and continue"],
   backendConnectTitle: ["连接 ReMe", "Connect to ReMe"],
-  backendConnectHint: [
-    "连接你的 ReMe 服务，工作区和模型配置会从服务中读取。",
-    "Connect to your ReMe service to load its workspace and model settings.",
-  ],
   backendUnsavedHint: ["你有尚未保存的修改。", "You have unsaved settings."],
   backendDiscard: ["放弃修改", "Discard changes"],
   backendResetSpeech: ["恢复语音默认值", "Reset speech defaults"],
@@ -647,7 +674,6 @@ export const messages = {
   lightTheme: ["浅色", "Light"],
   darkTheme: ["深色", "Dark"],
   interfaceLanguage: ["界面语言", "Interface language"],
-  serviceConnection: ["服务连接", "Service connection"],
   workspaceLocation: ["工作区位置", "Workspace location"],
   localNetworkDenied: [
     "请在 Android 设置中允许 ReMe Studio 访问局域网，然后重试。",

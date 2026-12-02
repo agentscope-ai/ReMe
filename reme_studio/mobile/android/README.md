@@ -1,7 +1,6 @@
 # ReMe Studio for Android
 
-Android 默认连接 `http://127.0.0.1:2333`。在「设置 → 连接」可填写手机能访问的 ReMe 地址，例如
-`http://203.0.113.10:2333`（将 IP 替换为你的服务地址）。点击「连接」后应用会保存地址，重启时自动连接。
+Android 默认尝试连接本机端口 2333。在「设置 → 连接 → 更改连接」选择本机、自建服务、魔搭创空间或 Hugging Face Space。连接电脑时选自建服务并填写电脑的网络地址。验证成功后保存。[连接方式与鉴权](../../README_ZH.md)
 在 Android 17 上连接局域网服务时，允许系统弹窗请求的局域网访问权限。
 
 内网 HTTP 支持读取和修改后端设置。后端可通过 `REME_API_TOKEN` 启用实例鉴权。启用后，在 App 提示时输入该令牌。跨不可信网络时使用 HTTPS。
@@ -25,10 +24,10 @@ cd reme_studio/mobile/android
 
 Gradle 会构建 Android 和 iOS 共用的 `reme_studio/mobile` 入口，并将 Workbench 打包进 APK。调试 APK 位于 `app/build/outputs/apk/debug/app-debug.apk`，使用开发设备的调试密钥签名，可直接安装。 [iOS 开发文档](../ios/README.md)
 
-在 Mac 上启动 ReMe 服务，或使用已经运行在 `2333` 上的服务。需要模型回复时，按 `proactive` 配置设置后端供应商凭据。
+在 Mac 上启动 ReMe 服务，或使用已经运行在 `2333` 上的服务。以下命令为录音验收开启语音识别。需要实际转写或模型回复时，配置对应供应商凭据。
 
 ```bash
-reme start config=proactive
+reme start config=proactive jobs.asr.enabled=true
 ```
 
 启动 Android 模拟器，在另一个终端从 `reme_studio/mobile/android` 安装并运行。`adb reverse` 把 Android 的环回端口 `2333` 转发到 Mac 的同一个端口。连接多台设备时，用 `adb -s <设备序列号>` 选择目标。
