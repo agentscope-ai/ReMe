@@ -18,6 +18,7 @@ import socket
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import psutil
 import pytest
 
@@ -184,6 +185,25 @@ def test_connect_host_converts_wildcard_bind_address():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("challenge,expected", [('ReMe realm="ReMe"', "reme"), ('Basic realm="other"', "occupied")])
+async def test_discovery_identifies_protected_service_without_credentials(monkeypatch, challenge, expected):
+    monkeypatch.setenv("REME_API_TOKEN", "discovery-fixture")
+    seen = []
+
+    def health(request):
+        seen.append(request.headers.get("X-ReMe-API-Token"))
+        return httpx.Response(401, headers={"WWW-Authenticate": challenge})
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(health), **kw))
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        assert await su.find_reme("127.0.0.1", listener.getsockname()[1]) == expected
+    assert seen == [None]
+
+
+@pytest.mark.asyncio
 async def test_find_reme_uses_ipv6_for_wildcard_listener_probe(monkeypatch):
     """IPv6 listener probes use IPv6 sockets and clients connect through loopback."""
     probed_hosts = []
@@ -287,6 +307,16 @@ def test_running_app_config_preserves_plugins(monkeypatch):
         "plugins": ["example"],
         "service": {"backend": "plugin-client", "port": 9911},
     }
+
+
+def test_running_app_config_uses_current_worker_plugins(monkeypatch):
+    parent = _FakeProc(10, cmdline=["reme", "start", 'plugins=["initial"]'])
+    worker = _FakeProc(11, cmdline=["python", "-m", "reme.daemon.worker", "127.0.0.1", "8127", "current", "extra"])
+    worker.info["ppid"] = 10
+    _patch_iter(monkeypatch, [parent, worker])
+    assert list(su._iter_running_configs()) == [
+        (11, {"service": {"backend": "http", "host": "127.0.0.1", "port": 8127}, "plugins": ["current", "extra"]}),
+    ]
 
 
 def test_discovery_ignores_container_init_and_replays_real_cli(monkeypatch):

@@ -12,12 +12,13 @@ from reme.steps.common.app_config import ClientInfoStep
 
 
 @pytest.mark.asyncio
-async def test_client_info_respects_service_jobs_and_exposes_no_component_configuration(tmp_path):
+async def test_client_info_respects_service_jobs_and_exposes_no_component_configuration(tmp_path, monkeypatch):
+    monkeypatch.delenv("DASHSCOPE_API_KEY", raising=False)
     context = ApplicationContext(
         workspace_dir=str(tmp_path),
         jobs={
             "ask_agent": {"backend": "stream"},
-            "asr": {"backend": "base"},
+            "asr": {"backend": "base", "steps": [{"backend": "asr_step", "asr": "default"}]},
             "tts": {"backend": "base"},
             "disabled": {"enabled": False},
             "private": {"enable_serve": False},
@@ -26,6 +27,7 @@ async def test_client_info_respects_service_jobs_and_exposes_no_component_config
         components={
             "file_store": {"default": {"tag_index": "custom"}},
             "tag_index": {"custom": {"tag_key": "topics"}},
+            "asr": {"default": {"backend": "dashscope"}},
             "tts": {"default": {"model": "voice-model", "voice": "voice-1", "api_key": "secret"}},
         },
     )

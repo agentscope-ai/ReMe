@@ -7,6 +7,7 @@ import httpx
 
 from ...constants import OPENAPI_SCHEMA_PATH, REME_SSE_DONE_MARKER, SSE_MEDIA_TYPE
 from .base_client import BaseClient
+from ...utils.env_utils import api_token_headers
 from ...core.registry import R
 from ...enumeration import ChunkEnum
 from ...schema import StreamChunk
@@ -22,6 +23,7 @@ class HttpClient(BaseClient):
         port: int | None = None,
         timeout: float = 3600.0,
         show_metadata: bool = False,
+        send_api_token: bool = True,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -30,11 +32,16 @@ class HttpClient(BaseClient):
         self.base_url = self._build_service_url(host, port)
         self.timeout = timeout
         self.show_metadata = show_metadata
+        self.send_api_token = send_api_token
 
     async def _start(self) -> None:
         """Initialize the HTTP client."""
         if self.client is None:
-            self.client = httpx.AsyncClient(base_url=self.base_url, timeout=self.timeout)
+            self.client = httpx.AsyncClient(
+                base_url=self.base_url,
+                timeout=self.timeout,
+                headers=api_token_headers() if self.send_api_token else {},
+            )
 
     async def _iter_stream_chunks(self, action: str, payload: dict) -> AsyncGenerator[StreamChunk, None]:
         """Send request and yield raw StreamChunks; auto-detects JSON vs SSE via Content-Type.

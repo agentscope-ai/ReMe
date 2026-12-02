@@ -1,11 +1,15 @@
 """MCP service: expose jobs as MCP tools."""
 
+import os
 from typing import TYPE_CHECKING, Any
 
+from starlette.middleware import Middleware
+
+from .api_access import ApiAccess
 from .base_service import BaseService
 from ...core.registry import R
 from ..job import BaseJob
-from ...constants import REME_DEFAULT_HOST, REME_DEFAULT_PORT
+from ...constants import REME_API_TOKEN, REME_DEFAULT_HOST, REME_DEFAULT_PORT
 from .mcp_tools import add_mcp_job
 
 if TYPE_CHECKING:
@@ -27,6 +31,7 @@ class MCPService(BaseService):
         **kwargs,
     ):
         super().__init__(**kwargs)
+        self.api_token = os.getenv(REME_API_TOKEN, "")
         self.transport: Transport = transport
         self.host: str = host
         self.port: int = port
@@ -59,6 +64,7 @@ class MCPService(BaseService):
         if self.transport != "stdio":
             transport_kwargs["host"] = self.host
             transport_kwargs["port"] = self.port
+            transport_kwargs["middleware"] = [Middleware(ApiAccess, token=self.api_token, host=self.host)]
         self.service.run(
             transport=self.transport,
             show_banner=False,

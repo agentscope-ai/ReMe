@@ -253,6 +253,10 @@ class SdkCodexAppServer(BaseCodexAppServer):
             catalog_path = self.session_path / "reme-model-catalog.json"
             catalog_path.write_text(json.dumps(self._model_catalog, ensure_ascii=False), encoding="utf-8")
             overrides.append(f"model_catalog_json={json.dumps(str(catalog_path))}")
+        if api_login and not any(
+            option.partition("=")[0].strip() == "cli_auth_credentials_store" for option in overrides
+        ):
+            overrides.append('cli_auth_credentials_store="ephemeral"')
         if api_login and self._base_url:
             # Custom endpoints must not inherit the built-in OpenAI provider's WebSocket capability.
             overrides = [

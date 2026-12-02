@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any
 
 from ...constants import DEFAULT_MCP_PATH, DEFAULT_MCP_SSE_PATH
 from .base_client import BaseClient
+from ...utils.env_utils import api_token_headers
 from ...core.registry import R
 
 if TYPE_CHECKING:
@@ -74,7 +75,20 @@ class MCPClient(BaseClient):
 
         path = DEFAULT_MCP_SSE_PATH if self.transport == "sse" else DEFAULT_MCP_PATH
         url = self._build_service_url(self.host, self.port, path)
-        return cls(url=url)
+        headers = api_token_headers()
+        if not headers:
+            return cls(url=url)
+
+        def token_client(**options):
+            # MCP SDK releases use different HTTP clients. Keep their timeout and auth defaults.
+            from mcp.shared._httpx_utils import create_mcp_http_client
+
+            options.pop("follow_redirects", None)
+            client = create_mcp_http_client(**options)
+            client.follow_redirects = False
+            return client
+
+        return cls(url=url, headers=headers, httpx_client_factory=token_client)
 
     # pylint: disable=unnecessary-dunder-call
     async def _start(self) -> None:
