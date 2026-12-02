@@ -25,7 +25,7 @@ The AgentWrapper supplies backend instructions and environment context. Remy's r
 The [execution Step](../../reme/steps/proactive/agent.py) assembles each background run from `TASK.md`, the trigger
 inputs and the selected skills, then calls the Harness once. Its bilingual query and input templates live in
 [`agent.yaml`](../../reme/steps/proactive/agent.yaml). The Runtime owns the stable capability binding, native sessions
-and reliable result commitment. The Step fills each round's time, paths and search budget into a fresh copy of
+and reliable result commitment. The Step fills each round's time, history directory and search budget into a fresh copy of
 the record skill, leaving cached templates unchanged.
 
 The shared query supplies the actual workspace directory to both Codex and Claude Code. File paths in inputs and ReMe
@@ -36,8 +36,8 @@ Customize execution prompts through `jobs.run_proactive_agent.steps[0].prompt_di
 `record_instruction`, `event_input` and `time_input` or their `_zh` variants. Runtime `prompt_dict` configures role
 and initialization text. The `query` template can use `{workspace_dir}` for the actual workspace path.
 
-Preset `TASK.md` text keeps task-specific work, output requirements and reminder conditions. The shared query appends
-`record_instruction` only when `proactive-record` is enabled; the skill supplies the record format and paths.
+Preset `TASK.md` text keeps task-specific work, output requirements and reminder conditions. When `proactive-record`
+is enabled, the execution prompt supplies the output path for this run. The skill describes the record format.
 
 Background Agents load the shared `proactive-record` skill by default. After completing the task work, they use it
 for history, duplicate records and reminders, reminder priority and content, and Markdown output. A task whose

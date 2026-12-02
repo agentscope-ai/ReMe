@@ -50,7 +50,6 @@ class ProactiveAgentStep(BaseAgentStep):
                     now=now.isoformat(),
                     app_timezone=timezone_name or str(now.tzinfo),
                     daily_dir=self.to_workspace_relative(paths["daily_dir"]),
-                    record_path=self.to_workspace_relative(paths["record_path"]),
                     recent_history_hours=runtime.initial_config.recent_history_hours,
                     max_local_search_calls=runtime.initial_config.max_local_search_calls,
                 )
@@ -80,6 +79,7 @@ class ProactiveAgentStep(BaseAgentStep):
                 ),
             )
         record_context = {
+            "agent_name": self.runtime.name,
             "has_record": "record_path" in paths,
             "daily_dir": self.to_workspace_relative(paths["daily_dir"]) if "daily_dir" in paths else "",
             "record_path": self.to_workspace_relative(paths["record_path"]) if "record_path" in paths else "",
@@ -87,7 +87,7 @@ class ProactiveAgentStep(BaseAgentStep):
         record_instruction = (
             self.prompt_format("record_instruction", **record_context) if record_context["has_record"] else ""
         )
-        return self.prompt_format(
+        query = self.prompt_format(
             "query",
             workspace_dir=self.workspace_path,
             event_batch="\n\n".join(sections),
@@ -97,6 +97,10 @@ class ProactiveAgentStep(BaseAgentStep):
             record_instruction=record_instruction,
             **record_context,
         )
+        record_path = record_context["record_path"]
+        if record_path and record_path not in query:
+            query += f"\n\nrecord_path: `{record_path}`"
+        return query
 
     def _paths(self, agent, now: datetime, receipt_paths: frozenset[str] = frozenset()) -> dict[str, Path]:
         runtime = self.runtime

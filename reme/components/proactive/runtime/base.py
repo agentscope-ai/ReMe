@@ -102,6 +102,7 @@ class BaseAgentRuntime(BaseComponent):
             if re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", identity) is None:
                 identity = f"{name}-{sha256(self.name.encode()).hexdigest()[:16]}"
             spec["name"] = identity
+            spec["description"] = spec["description"].replace("{agent_name}", self.name)
             values.append(SkillSpec.model_validate(spec).model_dump())
         return values
 
