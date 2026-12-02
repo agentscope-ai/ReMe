@@ -1,6 +1,6 @@
 name: proactive-record
-description: After completing a background task, organize key information, check history, avoid duplicate records and reminders, decide reminder priority and content, and write and verify this run's Markdown.
-description_zh: 完成后台任务的业务处理后，整理关键信息、检索历史、避免重复记录和提醒，决定提醒等级与内容，写入并校验本轮 Markdown。
+description: Use this skill after processing inputs for the {agent_name} task to record the results and decide whether to send a reminder.
+description_zh: 供 {agent_name} 任务处理完本轮输入后使用，用于记录结果并判断是否需要提醒用户。
 content: |
   # Proactive records and reminders
 
@@ -54,7 +54,7 @@ content: |
 
   ## 4. Save the record
 
-  Save the body and reminder fields to `{record_path}`. Start the file with YAML frontmatter, followed by the Markdown body. This example shows the format for a record without a reminder; use the values and body decided in step 3. The body may be empty.
+  Save the body and reminder fields to the record path in this run's prompt. Start the file with YAML frontmatter, followed by the Markdown body. This example shows the format for a record without a reminder; use the values and body decided in step 3. The body may be empty.
 
   ```markdown
   ---
@@ -144,7 +144,7 @@ content_zh: |
 
   ## 4. 保存记录
 
-  将正文和提醒字段保存到 `{record_path}`。文件开头使用 YAML frontmatter，后面是 Markdown 正文。下面是无提醒时的格式示例，实际字段和正文使用第 3 步的判断结果，正文允许为空。
+  将正文和提醒字段保存到本轮执行提示指定的记录路径。文件开头使用 YAML frontmatter，后面是 Markdown 正文。下面是无提醒时的格式示例，实际字段和正文使用第 3 步的判断结果，正文允许为空。
 
   ```markdown
   ---

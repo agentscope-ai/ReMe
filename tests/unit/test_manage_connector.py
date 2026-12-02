@@ -283,7 +283,7 @@ async def test_http_and_mcp_expose_list_and_empty_recipient_updates(tmp_path):
         service.add_jobs(app)
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=service.service),
-            base_url="http://test",
+            base_url="http://localhost",
         ) as client:
             response = await client.post("/manage_connector", json={"action": "list"})
             assert response.status_code == 200 and response.json()["success"]

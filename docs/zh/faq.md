@@ -54,7 +54,7 @@ reme start plugins='["auto-fin"]'
 
 ## 可以把服务暴露到公网吗？
 
-默认配置不适合直接公网暴露。服务包含写入和删除 Job，HTTP CORS 宽松，且没有通用认证层。请使用受控网络或带 TLS、认证、访问控制的反向代理，并限制 `service.jobs`。
+远程部署可使用 HTTPS，并配置 `REME_API_TOKEN` 或通过平台入口认证。Job 可修改工作区文件，使用 `service.jobs` 可以限制开放的操作。
 
 ## 怎样备份和迁移？
 

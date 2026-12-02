@@ -6,7 +6,7 @@ description: 使用 ReMe 的 HTTP、SSE、MCP 和 Studio 服务，并理解默�
 # 服务与部署
 
 ReMe 可以作为本地 HTTP 服务、独立 MCP Server 或一次性 CLI Job 运行。默认 HTTP 服务监听
-`127.0.0.1:2333`；同一进程提供 JSON API、SSE、MCP 与可选的 ReMe Studio。
+`127.0.0.1:2333`；JSON API、SSE、MCP 与可选的 ReMe Studio 使用同一个对外端口。
 
 ## HTTP 服务
 
@@ -79,9 +79,7 @@ Runtime 持有会话引用、执行锁、独立 Inbox 和 Outbox，Job 负责单
 通过追加方式注入 Runtime 的角色指令，包括 Remy 的 Chat 提示词。关闭提示词快照，使续聊使用当前追加的指令。
 `proactive` 和 `proactive_cc` 共用 `LLM_API_KEY`、`LLM_BASE_URL`、`REME_MODEL_NAME`。
 Claude Code 的地址需要支持 Anthropic API，预设默认使用 `https://dashscope.aliyuncs.com/apps/anthropic`；
-Codex 使用 Responses API。环境变量用于首次导入，之后使用服务端保存的配置。
-这两种预设可在 Studio「设置 → 模型」选择 Codex 或 Claude Code，测试连接后保存并重启。
-Chat 和主动任务共用所选模型。切换执行后端会开始新的会话，原有会话文件保留。
+Codex 使用 Responses API。在启动命令或 Studio 中选择执行器预设。Studio 提交启动参数并等待新的服务就绪。
 
 ```bash
 # 终端一：启动服务
@@ -274,21 +272,25 @@ service:
 
 ### 后端设置
 
-HTTP 模式下，`reme start` 管理 Python 服务进程。重启期间，Studio 仍可通过原地址打开。在「设置 → 后端」可以直接更换工作区。Codex 预设还支持设置 LLM URL、API Key、模型和推理级别。点击「保存并重启」应用配置。模型连接测试在临时工作区运行。新配置启动失败时，守护进程会尝试恢复上一次生效配置。
+首次配置模型时，先运行 `reme start config=setup` 打开 Studio，再在另一终端运行 `reme get_launch_config` 查看启动输入。Studio 可以选择 Codex 预设 `proactive`、Claude Code 预设 `proactive_cc`，或服务端的配置文件路径。
 
-启用了默认 DashScope 语音组件或 DashScope 搜索步骤的实例还可以设置 DashScope API Key。这项凭据独立于 LLM API Key，保存并重启后供已配置的语音识别、语音合成和搜索使用。设置页只显示凭据是否已配置。
+父进程在冷启动时读取一次项目的 `.env`，同名系统环境变量优先。每次重启重新读取 YAML，用初始环境和本次环境覆盖展开变量，再合并显式 CLI 参数。Studio 修改仅在当前父进程生命周期内有效。需要持久保留的设置写入启动命令、YAML 或部署环境。
 
-后端设置分为工作区、Harness 与模型、语音三组。缺少核心配置时，Studio 显示首次配置引导，补齐后才能进入。语音可以稍后启用。语音地址使用 DashScope 原生协议，默认是 `https://dashscope.aliyuncs.com/api/v1`，模型和音色填写服务支持的 ID，点击「恢复语音默认值」可重新填入默认值。
+`POST /get_launch_config` 的 `answer` 可直接作为重启请求。元数据包含 `run_id`、可管理的环境变量类型和凭据是否已设置。`POST /restart_service` 要求完整提交两个对象，例如
 
-首次从启动配置、系统环境变量及找到的最近一份 `.env` 导入用户设置。`.env` 从启动目录向上查找，最多检查五级父目录，导入时系统环境变量优先。之后统一读取实例目录的 `settings.json`。修改模型和语音参数通过设置页保存。Key 字段使用 Fernet 加密，主密钥保存在后端主机的系统凭据库。服务器或容器可以设置独立的 `REME_ENCRYPTION_KEY`，使用 `Fernet.generate_key()` 生成并在后续启动中保持一致。
+```json
+{"cli_args":{"config":"proactive","workspace_dir":"/data/reme"},"env":{"LLM_BASE_URL":"https://provider.example/v1"}}
+```
 
-守护进程在 `~/.config/reme/instances/` 下保存各实例的配置、凭据和重启状态。默认实例由启动目录、配置、监听地址和端口确定。通过 `REME_DAEMON_DIR` 可指定工作区之外的私有目录。Docker Compose 分别挂载 `/state` 和 `/data`。本机回环监听可直接管理。启用远程管理时，在后端启动前设置随机的 `REME_ADMIN_TOKEN`，在 Studio 提示时输入令牌。内网可使用 HTTP 读取和修改配置；HTTP 会明文传输令牌和配置，跨不可信网络时使用 HTTPS。单独部署 Web 静态页面时，通过同源反向代理访问 `/admin/`。管理接口独立于 Job 和 MCP。
+Studio 将表单转换为 CLI 和环境覆盖。自定义服务端 YAML 的组件可通过完整 CLI 参数编辑。ReMe 按常规 YAML 与 CLI 合并规则启动，语音 Job 的启用状态由配置决定。Studio 通过 `get_launch_config` 解锁，重启就绪探针独立于配置的 Job。
 
-Studio 和所有管理客户端统一使用 `X-ReMe-Admin-Token: <token>`；不再接受 `Authorization: Bearer ...`，客户端须与后端一起升级。
+省略覆盖项会恢复首次环境或 YAML 默认值。已覆盖的密钥可用 `{"keep":true}` 保留，也可输入新值替换。使用 `If-Match` 携带当前 run ID 可检测过期编辑。HTTP 202 表示已接受重启。Studio 用 `If-Match` 携带重启返回的 run ID，轮询 `GET /health_check`。新进程就绪后返回匹配的 ID，缺少 ID 或值不符时返回 HTTP 412。切换端口时无需转发 API 令牌。需要详细健康信息时，按实例的鉴权设置调用 `POST /health_check`。
 
-由代理终止 HTTPS 时，保留公网 `Host` 并设置 `X-Forwarded-Proto: https`。启用 `service.proxy_headers=true`，将 `service.forwarded_allow_ips` 限定为可信代理的 IP 或 CIDR；仅在监听端口只能由可信代理访问时使用 `*`。
+ReMe 子进程直接提供 Studio 和 Job，替换进程期间监听会短暂中断。如果校验通过后启动仍失败，请查看服务日志并重新启动。两个接口使用统一的 HTTP 实例鉴权。Agent 工具无法调用这两个操作。
 
-[魔搭 Docker 创空间](https://github.com/modelscope/modelscope-skills/blob/main/skills/ms-studio-deploy/SKILL.md#docker-studio-reference)保留 `Authorization` 请求头并要求使用 `7860` 端口。设置 `REME_PORT=7860`、`REME_CONFIG=proactive` 及上述代理配置，将 `REME_ADMIN_TOKEN` 和持久使用的 `REME_ENCRYPTION_KEY` 存入平台 Secrets。
+由代理终止 HTTPS 时，保留公网 `Host` 并设置 `X-Forwarded-Proto: https`。启用 `service.proxy_headers=true`，将 `service.forwarded_allow_ips` 限定为可信代理的 IP 或 CIDR。仅在监听端口只能由可信代理访问时使用 `*`。
+
+[魔搭 Docker 创空间](https://github.com/modelscope/modelscope-skills/blob/main/skills/ms-studio-deploy/SKILL.md#docker-studio-reference)保留 `Authorization` 请求头并要求使用 `7860` 端口。设置 `REME_PORT=7860`、`REME_CONFIG=proactive` 及上述代理配置，将 `REME_API_TOKEN` 存入平台 Secrets。
 
 ## 随记项目
 
@@ -334,15 +336,15 @@ ReMe 会记录本机运行服务的启动参数。普通 `reme <action>` 优先�
 
 ## 安全边界
 
-ReMe 默认定位为本地服务：
+HTTP 服务默认绑定 `127.0.0.1`。可在环境变量或 `.env` 中设置 `REME_API_TOKEN` 来启用实例鉴权，进程环境变量优先。未设置或值仅含空白时关闭令牌校验，包括重启接口。更换令牌时，修改部署配置并重启整个服务。
 
-- 默认绑定 `127.0.0.1`；
-- HTTP CORS 配置允许任意 origin；
-- Job 可进行文件写入、移动和删除；
-- 当前服务层不提供通用用户认证。
+未设置令牌时，API 客户端可通过 `localhost`、回环 IP 或监听配置中的主机名或 IP 访问。通配监听（`0.0.0.0` 和 `::`）也接受网络 IP 地址。通过其他主机名访问时需要设置 `REME_API_TOKEN`，包括公网代理域名和 Docker Compose 服务名。
 
-远程访问必须通过 `reme start service.host=0.0.0.0` 显式启用。不要直接把服务暴露到公网。请在受控网络或带
-身份认证、TLS、访问控制和请求大小限制的反向代理后部署，并通过 `service.jobs` 只开放必要 Job。
+启用鉴权后，HTTP 客户端通过 `X-ReMe-API-Token` 请求头访问 Job、SSE、启动配置、重启、健康检查、OpenAPI 和公共 MCP 端点。令牌缺失或错误时返回 HTTP 401。独立 MCP 服务的网络传输也校验这个请求头。Studio 可以直接加载登录页，输入正确令牌后，当前浏览器标签页会按服务地址记住它。
+
+Codex 调用内部工具时自动携带会话凭据，模型无需填写令牌。本地 MCP 的 stdio 传输无需 API 令牌。
+
+Web 与 API 使用同源部署。远程使用时启用 HTTPS，并通过平台入口限制访问或设置实例令牌。Job 可读写工作区文件，可用 `service.jobs` 限制对外开放的 Job。
 
 ## OpenAPI
 

@@ -169,12 +169,14 @@ async def test_tasks_without_record_skill_complete_without_a_record(
 
 @pytest.mark.parametrize("agent_type", ["event", "time"])
 @pytest.mark.parametrize("language", ["en", "zh"])
+@pytest.mark.parametrize("instruction", ["Record this run.", "Record this run in {record_path}."])
 @pytest.mark.asyncio
 async def test_job_step_prompt_overrides_render_inputs_without_changing_runtime_binding(
     tmp_path,
     monkeypatch,
     agent_type,
     language,
+    instruction,
 ):
     definition = {"agent_name": "monitor", "agent_type": agent_type}
     if agent_type == "time":
@@ -197,7 +199,7 @@ async def test_job_step_prompt_overrides_render_inputs_without_changing_runtime_
         suffix = "_zh" if language == "zh" else ""
         context.jobs["run_proactive_agent"].step_specs[0][1]["prompt_dict"] = {
             f"query{suffix}": "Job task: {task_description}\nInputs: {event_batch}\n{record_instruction}",
-            f"record_instruction{suffix}": "Record after completing the task: {record_path}",
+            f"record_instruction{suffix}": instruction,
             f"event_input{suffix}": "Observation: {description}\nAttachments: {paths}",
             f"time_input{suffix}": "Scheduled: {event_ts}",
         }
@@ -205,7 +207,7 @@ async def test_job_step_prompt_overrides_render_inputs_without_changing_runtime_
         response = await context.jobs["run_proactive_agent"](agent_name="monitor")
         assert response.success, response.answer
         query = calls[0][0]
-        assert task in query and runtime.to_workspace_relative(record) in query
+        assert task in query and query.count(runtime.to_workspace_relative(record)) == 1
         if agent_type == "time":
             assert f"Scheduled: {event.event_ts.isoformat()}" in query
         else:
@@ -308,7 +310,10 @@ async def test_record_skill_refreshes_context_each_round_without_changing_cached
             content = skills[0]["content"]
             directory = runtime.to_workspace_relative(runtime.daily_directory)
             relative = runtime.to_workspace_relative(record)
-            expected = [now.isoformat(), "Asia/Shanghai", f"`{directory}`", f"`{relative}`"]
+            assert runtime.name in skills[0]["description"]
+            assert f"`{runtime.name}`" in calls[0][0] and f"`{relative}`" in calls[0][0]
+            assert relative not in content
+            expected = [now.isoformat(), "Asia/Shanghai", f"`{directory}`"]
             if language == "zh":
                 expected.extend(["最近 36 小时", "用了 7 次本地搜索工具"])
             else:
