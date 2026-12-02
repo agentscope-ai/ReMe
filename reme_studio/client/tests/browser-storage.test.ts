@@ -66,6 +66,16 @@ test("browser tabs save only their own settings and receipt changes", async (t) 
   });
 });
 
+test("a saved language takes precedence over the cloud default", async (t) => {
+  useLocalStorage(t);
+  const storage = new BrowserStorage(undefined, "en");
+  assert.equal(storage.settings.language, "en");
+  storage.settings.language = "zh";
+  storage.changed();
+  await storage.flush();
+  assert.equal(new BrowserStorage(undefined, "en").settings.language, "zh");
+});
+
 test("saved service addresses override web and mobile defaults after restart", async (t) => {
   useLocalStorage(t);
   const initial = "http://127.0.0.1:2333";

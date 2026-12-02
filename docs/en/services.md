@@ -300,7 +300,7 @@ The ReMe child serves Studio and jobs directly. Restarting briefly interrupts th
 
 When a proxy terminates HTTPS, preserve the public `Host` and set `X-Forwarded-Proto: https`. Enable `service.proxy_headers=true` and restrict `service.forwarded_allow_ips` to trusted proxy IPs or CIDRs. Use `*` only when the listener is reachable exclusively through trusted proxies.
 
-[ModelScope Docker Studios](https://github.com/modelscope/modelscope-skills/blob/main/skills/ms-studio-deploy/SKILL.md#docker-studio-reference) reserve `Authorization` and require port `7860`. Use `REME_PORT=7860`, `REME_CONFIG=proactive`, and the proxy settings above. Store `REME_API_TOKEN` in platform Secrets.
+For a private ModelScope Studio or Hugging Face Space, follow the [shared Gradio deployment guide](cloud_reme.md).
 
 ## Notebook projects
 

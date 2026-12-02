@@ -218,7 +218,8 @@ final class StudioViewController: UIViewController, WKNavigationDelegate, WKUIDe
                 return
             }
             requests.open(id: id, url: url, method: method, body: body, accept: accept,
-                          apiToken: apiToken, ifMatch: payload["ifMatch"] as? String ?? "",
+                          apiToken: apiToken, platformAuthorization: payload["platformAuthorization"] as? String ?? "",
+                          ifMatch: payload["ifMatch"] as? String ?? "",
                           followRedirects: payload["followRedirects"] as? Bool ?? false, reply: reply)
         case "request.read":
             guard let id else {

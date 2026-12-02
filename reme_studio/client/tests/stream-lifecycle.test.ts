@@ -413,3 +413,36 @@ for (const outcome of ["completed", "failed", "interrupted"] as const) {
     }
   });
 }
+
+test("a private Space unlocks using only the platform token", async (t) => {
+  const endpoint = "https://owner-reme.hf.space";
+  const storage = new BrowserStorage(endpoint);
+  t.mock.method(storage, "flush", async () => {});
+  const fetchRequest: typeof fetch = async (_url, init) => {
+    const headers = new Headers(init?.headers);
+    assert.equal(headers.has("X-ReMe-API-Token"), false);
+    if (headers.get("Authorization") !== "Bearer reader")
+      return new Response(null, { status: 404 });
+    return Response.json({ success: true, answer: clientInfo });
+  };
+  const controller = new ClientController(
+    storage,
+    () => {},
+    undefined,
+    undefined,
+    undefined,
+    fetchRequest,
+  );
+  controller.start();
+  try {
+    await until(() => controller.state.connection === "locked");
+    await controller.workspace({
+      type: "unlock",
+      endpoint,
+      token: "",
+      platformToken: "reader",
+    });
+  } finally {
+    await controller.close();
+  }
+});

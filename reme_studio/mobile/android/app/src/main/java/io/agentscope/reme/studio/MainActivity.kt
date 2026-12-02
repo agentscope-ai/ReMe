@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
     private var rendererExited = false
     private var studioLoaded = false
     private val recorder = AndroidRecorder()
+    private val requests = StudioRequests()
     private var microphoneRequest: MicrophoneRequest? = null
     private var microphonePending = false
     private var pendingNetwork: ((Boolean) -> Unit)? = null
@@ -202,6 +203,9 @@ class MainActivity : ComponentActivity() {
             }
         }
         when (message.optString("action")) {
+            "request.open", "request.read", "request.cancel" -> requests.handle(message) { ok, payload ->
+                runOnUiThread { if (!isDestroyed && !rendererExited) complete(ok, payload) }
+            }
             "openExternal" -> complete(openExternal(Uri.parse(message.optString("value"))))
             "network.access" -> requestNetworkAccess(Uri.parse(message.optString("value")).host) { granted ->
                 complete(granted)
@@ -297,6 +301,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         microphoneRequest = null
         pendingNetwork = null
+        requests.close()
         recorder.close()
         if (!rendererExited) disposeWebView(webView)
         super.onDestroy()

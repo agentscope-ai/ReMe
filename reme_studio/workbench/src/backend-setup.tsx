@@ -225,7 +225,12 @@ export default function BackendSetup({
                   {state.settings.endpoint}
                 </p>
               )}
-              {locked && <BackendUnlock language={state.settings.language} />}
+              {locked && (
+                <BackendUnlock
+                  key={state.settings.endpoint}
+                  language={state.settings.language}
+                />
+              )}
               {!locked && error != null && !needsBackendToken(error) && (
                 <div role="alert" className="backend-setup-error">
                   <AlertCircle size={17} aria-hidden />

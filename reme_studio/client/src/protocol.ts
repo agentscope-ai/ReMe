@@ -255,7 +255,12 @@ export interface JobResponse<T = unknown> {
 }
 
 export type WorkspaceRequest =
-  | { type: "unlock"; endpoint: string; token: string }
+  | {
+      type: "unlock";
+      endpoint: string;
+      token: string;
+      platformToken?: string;
+    }
   | import("./connectors.ts").ConnectorRequest
   | import("./backend.ts").BackendRequest
   | import("./tasks.ts").TaskRequest

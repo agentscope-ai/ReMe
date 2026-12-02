@@ -172,3 +172,128 @@ test("replacement listeners support direct IPv6 access and reverse proxy URLs", 
     "https://reme.example/app",
   );
 });
+
+test("ModelScope credentials are restricted to one HTTPS Studio API endpoint", async () => {
+  const requests: {
+    url: string;
+    headers: Headers;
+    redirect?: RequestRedirect;
+  }[] = [];
+  const fetchRequest: typeof fetch = async (input, init) => {
+    requests.push({
+      url: String(input),
+      headers: new Headers(init?.headers),
+      redirect: init?.redirect,
+    });
+    return Response.json({ success: true });
+  };
+  const signal = new AbortController().signal;
+  const cloud = "https://studio-owner-reme.api-inference.modelscope.net";
+  const client = new ReMeClient(
+    cloud,
+    fetchRequest,
+    "reme-key",
+    undefined,
+    "platform-key",
+  );
+  await client.call("get_client_info", {}, signal);
+  assert.equal(requests[0].headers.get("Authorization"), "Bearer platform-key");
+  assert.equal(requests[0].headers.get("X-ReMe-API-Token"), "reme-key");
+  assert.equal(requests[0].redirect, "error");
+  for (const endpoint of [
+    "http://studio-owner-reme.api-inference.modelscope.net",
+    cloud + ".example",
+    cloud + ":8443",
+    "https://owner-reme.ms.show",
+    "https://owner-reme.hf.space.example.org",
+    "http://owner-reme.hf.space",
+    "https://user@owner-reme.hf.space",
+  ]) {
+    await new ReMeClient(
+      endpoint,
+      fetchRequest,
+      "reme-key",
+      undefined,
+      "platform-key",
+    ).call("get_client_info", {}, signal);
+    assert.equal(requests.at(-1)?.headers.has("authorization"), false);
+  }
+  await client.manage(
+    {
+      type: "backend",
+      action: "health_check",
+      endpoint: "https://studio-other.api-inference.modelscope.net",
+      runId: "new",
+    },
+    signal,
+  );
+  assert.equal(requests.at(-1)?.headers.has("authorization"), false);
+});
+
+test("private HF lookup prompts for credentials; public Spaces use only the instance token", async () => {
+  const endpoint = "https://owner-reme.hf.space";
+  let locked = false;
+  const gate = new ReMeClient(
+    endpoint,
+    async () => new Response(null, { status: 404 }),
+    "",
+    () => {
+      locked = true;
+    },
+  );
+  const signal = new AbortController().signal;
+  await assert.rejects(gate.call("get_client_info", {}, signal));
+  assert.equal(locked, true);
+  for (const token of ["", "private-read"]) {
+    const client = new ReMeClient(
+      endpoint,
+      async (_url, init) => {
+        const headers = new Headers(init?.headers);
+        assert.equal(headers.get("X-ReMe-API-Token"), "instance");
+        assert.equal(
+          headers.get("Authorization"),
+          token ? "Bearer private-read" : null,
+        );
+        assert.equal(init?.redirect, "error");
+        return Response.json({ success: true, answer: 42 });
+      },
+      "instance",
+      undefined,
+      token,
+    );
+    assert.equal(await client.call("get_client_info", {}, signal), 42);
+  }
+});
+
+test("restart polling retains same-origin platform cookies and scopes platform tokens", async () => {
+  const endpoint = "https://owner-reme.hf.space";
+  const client = new ReMeClient(
+    endpoint,
+    async (url, init) => {
+      const current = String(url).startsWith(endpoint + "/");
+      assert.equal(init?.credentials, current ? "same-origin" : "omit");
+      assert.equal(
+        new Headers(init?.headers).get("Authorization"),
+        current ? "Bearer reader" : null,
+      );
+      return Response.json({ run_id: "new" });
+    },
+    "",
+    undefined,
+    "reader",
+  );
+  for (const target of [endpoint, "https://other.hf.space"]) {
+    assert.equal(
+      await client.manage(
+        {
+          type: "backend",
+          action: "health_check",
+          endpoint: target,
+          runId: "new",
+        },
+        new AbortController().signal,
+      ),
+      true,
+    );
+  }
+});

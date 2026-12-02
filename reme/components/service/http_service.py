@@ -62,10 +62,12 @@ class HttpService(BaseService):
         mcp_stateless_http: bool = False,
         injected_job_kwargs: dict[str, Any] | None = None,
         tool_error_on_failure: bool = False,
+        public_origins: list[str] | None = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
         self.host: str = host
+        self.public_origins = public_origins or []
         self.port: int = port
         self.web_enabled = web_enabled
         self.web_static_dir = web_static_dir
@@ -109,6 +111,7 @@ class HttpService(BaseService):
         self.service.add_middleware(
             ApiAccess,
             host=self.host,
+            public_origins=self.public_origins,
             token=os.getenv(REME_API_TOKEN, "") if api_token is None else api_token,
             routes=self.service.routes,
             public_routes=self._public_routes,

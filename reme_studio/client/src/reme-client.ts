@@ -1,4 +1,4 @@
-import { normalizeEndpoint } from "./settings.ts";
+import { cloudProvider, normalizeEndpoint } from "./settings.ts";
 import { UiError } from "./i18n.ts";
 import { readStream } from "./stream.ts";
 import type { JobResponse, StreamChunk } from "./protocol.ts";
@@ -11,6 +11,7 @@ export class ReMeClient {
       globalThis.fetch(...args),
     private readonly token = "",
     private readonly onUnauthorized?: () => void,
+    private readonly platformToken = "",
   ) {}
 
   private async post(
@@ -21,6 +22,9 @@ export class ReMeClient {
   ): Promise<Response> {
     headers.set("Content-Type", "application/json");
     if (this.token) headers.set("X-ReMe-API-Token", this.token);
+    if (this.platformToken && cloudProvider(this.endpoint)) {
+      headers.set("Authorization", `Bearer ${this.platformToken}`);
+    }
     const response = await this.fetchRequest(`${this.endpoint}/${job}`, {
       method: "POST",
       headers,
@@ -28,10 +32,19 @@ export class ReMeClient {
       signal,
       redirect: "error",
     });
-    if (response.status === 401) {
+    // A private gateway may conceal its existence until the client supplies a platform token.
+    const hiddenSpace =
+      job === "get_client_info" &&
+      cloudProvider(this.endpoint) &&
+      (response.status === 404 || response.status === 403);
+    if (response.status === 401 || hiddenSpace) {
       await response.body?.cancel().catch(() => {});
       this.onUnauthorized?.();
-      throw new UiError("apiTokenRequired");
+      throw new UiError(
+        hiddenSpace && this.platformToken
+          ? "cloudSpaceAccess"
+          : "apiTokenRequired",
+      );
     }
     return response;
   }
@@ -110,10 +123,16 @@ export class ReMeClient {
     ]);
     if (action === "health_check") {
       const target = normalizeEndpoint(request.endpoint);
+      if (
+        target === this.endpoint &&
+        this.platformToken &&
+        cloudProvider(target)
+      )
+        headers.set("Authorization", `Bearer ${this.platformToken}`);
       const response = await this.fetchRequest(`${target}/health_check`, {
         headers,
         signal: timeout,
-        credentials: "omit",
+        credentials: target === this.endpoint ? "same-origin" : "omit",
         redirect: "error",
       });
       if (!response.ok) {

@@ -8,6 +8,8 @@ import {
 } from "../../client/src/i18n.ts";
 import { useResource } from "./resources.ts";
 
+import { cloudProvider } from "../../client/src/settings.ts";
+
 export const BackendAccess = createContext({
   endpoint: "",
   launch: undefined as LaunchConfig | undefined,
@@ -27,6 +29,9 @@ export function BackendUnlock({ language }: { language: Language }) {
   const request = useResource();
   const t = translator(language);
   const [draft, setDraft] = useState("");
+  const [platformToken, setPlatformToken] = useState("");
+  const provider =
+    endpoint === window.location.origin ? undefined : cloudProvider(endpoint);
   const [error, setError] = useState<unknown>(null);
   const [pending, setPending] = useState(false);
   return (
@@ -35,11 +40,17 @@ export function BackendUnlock({ language }: { language: Language }) {
       onSubmit={async (event) => {
         event.preventDefault();
         const token = draft.trim();
-        if (!token || pending) return;
+        if (pending || !(token || (provider && platformToken.trim()))) return;
         setPending(true);
         setError(null);
         try {
-          await request({ type: "unlock", endpoint, token });
+          await request({
+            type: "unlock",
+            endpoint,
+            token,
+            ...(provider && { platformToken }),
+          });
+          setPlatformToken("");
           setDraft("");
         } catch (reason) {
           setError(reason);
@@ -53,11 +64,28 @@ export function BackendUnlock({ language }: { language: Language }) {
         <input
           type="password"
           autoComplete="off"
-          required
+          required={!provider || !platformToken.trim()}
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
         />
       </label>
+      {provider && (
+        <label className="backend-field">
+          <span>
+            {t(
+              provider === "huggingface"
+                ? "huggingFaceToken"
+                : "modelScopeToken",
+            )}
+          </span>
+          <input
+            type="password"
+            autoComplete="off"
+            value={platformToken}
+            onChange={(event) => setPlatformToken(event.target.value)}
+          />
+        </label>
+      )}
       <button type="submit" className="secondary" disabled={pending}>
         {t("connect")}
       </button>

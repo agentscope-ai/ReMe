@@ -49,10 +49,11 @@ export class BrowserStorage implements ClientStorage {
   private readonly presentations = structuredClone(this.savedPresentations);
   private dirty = false;
 
-  constructor(defaultEndpoint?: string) {
+  constructor(defaultEndpoint?: string, language = defaultSettings.language) {
     const saved = read<Partial<Settings>>(settingsKey, {});
     this.settings = {
       ...defaultSettings,
+      language,
       ...saved,
       endpoint: saved.endpoint ?? defaultEndpoint ?? defaultSettings.endpoint,
       transparentBackground: false,
@@ -143,12 +144,13 @@ export class BrowserHost implements StudioApi {
   constructor(
     private readonly options: {
       defaultEndpoint?: string;
+      defaultLanguage?: Settings["language"];
       fetchRequest?: typeof fetch;
       openExternal?: (url: string) => Promise<void>;
     } = {},
   ) {
     this.controller = new ClientController(
-      new BrowserStorage(options.defaultEndpoint),
+      new BrowserStorage(options.defaultEndpoint, options.defaultLanguage),
       (state) => {
         this.state = { ...state };
         for (const listener of this.listeners) listener();

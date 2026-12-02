@@ -46,3 +46,22 @@ export function normalizeEndpoint(value: string): string {
   }
   return url.toString().replace(/\/+$/, "");
 }
+
+/** Recognize the HTTPS application domains on which the client may use a platform token. */
+export function cloudProvider(
+  value: string,
+): "modelscope" | "huggingface" | undefined {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.port || url.username || url.password)
+      return undefined;
+    if (
+      /^studio-[a-z0-9-]+\.api-inference\.modelscope\.net$/.test(url.hostname)
+    )
+      return "modelscope";
+    if (/^[a-z0-9-]+\.hf\.space$/.test(url.hostname)) return "huggingface";
+  } catch {
+    // Incomplete addresses are also passed here while the user edits settings.
+  }
+  return undefined;
+}

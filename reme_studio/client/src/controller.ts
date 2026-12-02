@@ -10,7 +10,11 @@ import type { SystemNotice } from "./notifications.ts";
 import { delay, ReMeClient } from "./reme-client.ts";
 import { SessionModel } from "./session-model.ts";
 import { watchProactiveOverview } from "./proactive-overview.ts";
-import { normalizeEndpoint, type ClientStorage } from "./settings.ts";
+import {
+  cloudProvider,
+  normalizeEndpoint,
+  type ClientStorage,
+} from "./settings.ts";
 import { requestWorkspace } from "./workspace.ts";
 import { resolveWorkspaceFile } from "./links.ts";
 import { emptyReply, failureOutcome, reduceReply } from "./transcript.ts";
@@ -111,6 +115,7 @@ export class ClientController {
   private documentRequest = 0;
   private endpoint: string;
   private apiToken: string;
+  private platformToken = "";
   private settingsWrites: Promise<void> = Promise.resolve();
   private closed = false;
   private flushedAt = 0;
@@ -238,9 +243,11 @@ export class ClientController {
     this.lifecycle?.abort();
     this.stream?.abort();
     this.generation++;
-    if (this.endpoint !== this.storage.settings.endpoint)
+    if (this.endpoint !== this.storage.settings.endpoint) {
+      this.platformToken = "";
       this.apiToken =
         this.storage.readApiToken?.(this.storage.settings.endpoint) ?? "";
+    }
     this.endpoint = this.storage.settings.endpoint;
     this.ready = false;
     this.model.clear();
@@ -283,6 +290,7 @@ export class ClientController {
       () => {
         if (!this.closed && generation === this.generation) this.restart(true);
       },
+      this.platformToken,
     );
   }
 
@@ -1223,15 +1231,26 @@ export class ClientController {
     if (!this.lifecycle || this.closed) throw new UiError("closed");
     if (request?.type === "unlock") {
       const token = request.token.trim();
-      if (!token || request.endpoint !== this.endpoint)
+      const platformToken = request.platformToken?.trim() ?? "";
+      if (
+        request.endpoint !== this.endpoint ||
+        !(token || (platformToken && cloudProvider(this.endpoint)))
+      )
         throw new UiError("invalidWorkspaceRequest");
       const signal = this.lifecycle.signal;
-      const client = new ReMeClient(this.endpoint, this.fetchRequest, token);
+      const client = new ReMeClient(
+        this.endpoint,
+        this.fetchRequest,
+        token,
+        undefined,
+        platformToken,
+      );
       await client.manage(
         { type: "backend", action: "get_launch_config" },
         signal,
       );
       signal.throwIfAborted();
+      this.platformToken = platformToken;
       this.apiToken = token;
       this.storage.saveApiToken?.(this.endpoint, token);
       this.restart();

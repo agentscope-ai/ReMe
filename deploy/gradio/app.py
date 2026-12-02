@@ -1,0 +1,360 @@
+"""Gradio entry point for the ReMe template and its private copies."""
+
+from contextlib import asynccontextmanager
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import site
+import tempfile
+import time
+import venv
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import gradio as gr
+import httpx
+import uvicorn
+from fastapi import FastAPI
+from starlette.concurrency import run_in_threadpool
+from starlette.responses import JSONResponse, PlainTextResponse
+from starlette.routing import Route
+
+HERE = Path(__file__).resolve().parent
+PORT = int(os.getenv("GRADIO_SERVER_PORT", "7860"))
+SPACE_ID = re.compile(r"[\w-][\w.-]*/[\w-][\w.-]*", re.ASCII)
+
+
+def instance():
+    """Identify this checkout from its platform environment, independently of incoming requests."""
+    hf = os.getenv("HF_SPACE_ID")
+    if hf:
+        host = os.getenv("HF_SPACE_HOST", "").split(",")[0].strip()
+        # HF reserves the unprefixed identity even when an owner overrides the HF_SPACE_* variables.
+        if os.getenv("SPACE_ID", hf) != hf or os.getenv("SPACE_HOST", host).split(",")[0].strip() != host:
+            return None
+        if SPACE_ID.fullmatch(hf) and re.fullmatch(r"[a-z0-9-]+\.hf\.space", host):
+            volume = Path("/data")
+            directory = (
+                volume / "reme" if volume.is_dir() and os.access(volume, os.W_OK) else Path.home() / ".local/share/reme"
+            )
+            return (
+                f"https://huggingface.co/api/spaces/{hf}",
+                f"https://{host}",
+                str(directory),
+            )
+        return None
+    return modelscope_instance()
+
+
+def modelscope_instance():
+    """Use the Studio identifier or the platform checkout to locate its gateway."""
+    studio = os.getenv("STUDIO_ID", "")
+    host = os.getenv("STUDIO_HOST", "").removeprefix("https://").rstrip("/")
+    if not SPACE_ID.fullmatch(studio):
+        # Some ModelScope images only supply the checkout's Git origin.
+        try:
+            origin = subprocess.check_output(
+                ["git", "remote", "get-url", "origin"],
+                cwd=HERE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+            ).strip()
+        except (OSError, subprocess.CalledProcessError):
+            return None
+        url = urlsplit(origin)
+        if url.hostname not in {
+            "modelscope.cn",
+            "www.modelscope.cn",
+        } or not url.path.startswith("/studios/"):
+            return None
+        studio = url.path.removeprefix("/studios/").removesuffix(".git")
+    if SPACE_ID.fullmatch(studio):
+        expected = studio.lower().replace("/", "-").replace("_", "-") + ".ms.show"
+        if host and host != expected:
+            return None
+        return (
+            f"https://modelscope.cn/openapi/v1/studios/{studio}",
+            f"https://{host or expected}",
+            "/mnt/workspace/reme-data",
+        )
+    return None
+
+
+def private_space(url, response):
+    """Interpret the anonymous catalog response for the platform-assigned, running repository."""
+    if response.status_code == 200:
+        data = response.json()
+        info = data.get("data", data) if isinstance(data, dict) else None
+        return (
+            isinstance(info, dict)
+            and info.get("private") is True
+            and not info.get("protected")
+            and info.get("visibility", "private") == "private"
+        )
+    if url.startswith("https://huggingface.co/"):
+        return response.status_code == 401 and response.headers.get("www-authenticate", "").startswith(
+            'Bearer realm="Authentication required"',
+        )
+    return response.status_code == 404 and response.json().get("code") == "ResourceNotFound"
+
+
+def gateway_denies(origin, response):
+    """The public release probe always returns 200 on our app. Require an independent edge denial."""
+    if response.is_redirect:
+        login = urlsplit(response.headers.get("location", ""))
+        return (
+            login.scheme == "https"
+            and login.hostname in {"huggingface.co", "modelscope.cn", "www.modelscope.cn"}
+            and ("/login" in login.path or "/oauth/" in login.path)
+        )
+    if response.status_code in {401, 403}:
+        # ModelScope also returns 403 to a non-browser on a public web domain.
+        if origin.endswith(".ms.show") and "10010101007" in response.text:
+            return False
+        return True
+    # HF deliberately masks private apps with its own 404 page.
+    return origin.endswith(".hf.space") and response.status_code == 404 and "huggingface.co" in response.text
+
+
+def verify_private(catalog, origin):
+    """Public and protected repositories, open app gateways and unknown responses all fail closed."""
+    try:
+        with httpx.Client(timeout=5, headers={"Cache-Control": "no-cache"}) as client:
+            if not private_space(catalog, client.get(catalog)):
+                return False
+            probe = "/reme-release"
+            browser = {
+                "User-Agent": "Mozilla/5.0",
+                "Accept": "text/html",
+                "Sec-Fetch-Mode": "navigate",
+            }
+            if not gateway_denies(origin, client.get(origin + probe, headers=browser)):
+                return False
+            if origin.endswith(".ms.show"):
+                slug = urlsplit(origin).hostname.removesuffix(".ms.show")
+                api = f"https://studio-{slug}.api-inference.modelscope.net"
+                return client.get(api + probe).status_code in {401, 403}
+            return True
+    except (httpx.HTTPError, ValueError):
+        return False
+
+
+def gradio_page(target):
+    """The public template has no workspace, model client or user files."""
+    with gr.Blocks(analytics_enabled=False) as page:
+        gr.Markdown(
+            "# ReMe Studio\nDuplicate this Space as **Private**, select free hardware and set "
+            "`LLM_API_KEY` in your copy's Secrets. Restart the copy to open your workspace.\n\n"
+            "将此模板复制为私有空间，选择免费资源，在密钥中填写 `LLM_API_KEY` 后重启。",
+        )
+        if target:
+            catalog = target[0]
+            if catalog.startswith("https://huggingface.co/"):
+                label, url = (
+                    "Duplicate this Space",
+                    catalog.replace("/api/", "/") + "?duplicate=true",
+                )
+            else:
+                label, url = "打开魔搭模板并选择「复制创空间」", catalog.replace("/openapi/v1/", "/")
+            gr.Button(label, link=url, link_target="_blank")
+        if os.getenv("ACCELERATOR") == "zero" or os.getenv("SPACES_ZERO_GPU") == "1":
+            import spaces
+
+            @spaces.GPU
+            def check_gpu():
+                return "Ready"
+
+            gr.Button(visible=False).click(check_gpu, outputs=gr.Textbox(visible=False), api_visibility="private")
+    return page
+
+
+def release_route():
+    """Expose the bundle fingerprint for deployment and anonymous gateway checks."""
+    marker = HERE / "reme-space.json"
+    fingerprint = hashlib.sha256(marker.read_bytes()).hexdigest() if marker.exists() else "development"
+
+    async def release(_request):
+        return PlainTextResponse(fingerprint, headers={"Cache-Control": "no-store"})
+
+    return Route("/reme-release", release, methods=["GET"]), fingerprint
+
+
+def report_ready(api, fingerprint):
+    """Report the serving bundle only after application startup completes."""
+    startup = api.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(application):
+        async with startup(application) as state:
+            print(f"ReMe Space ready {int(time.time())} {fingerprint}", flush=True)
+            yield state
+
+    api.router.lifespan_context = lifespan
+
+
+def public_app(target):
+    """Serve only the public setup page and bundle probe."""
+    route, fingerprint = release_route()
+    page = gradio_page(target)
+    api = gr.mount_gradio_app(FastAPI(routes=[route]), page, path="/", ssr_mode=False)
+    report_ready(api, fingerprint)
+    return api
+
+
+def mount_private(service, target):
+    """Keep Studio, management routes and jobs under the platform's privacy boundary."""
+    catalog, origin, _ = target
+    route, fingerprint = release_route()
+    service.add_public_route(route)
+    # The Spaces SDK patches the mount function when the page registers its first GPU handler.
+    page = gradio_page(target)
+    api = gr.mount_gradio_app(service.service, page, path="/gradio", ssr_mode=False)
+    report_ready(api, fingerprint)
+
+    def private_gateway(app):
+        async def guard(scope, receive, send):
+            probe = scope.get("method") == "GET" and scope.get("path") == "/reme-release"
+            if scope["type"] == "lifespan" or probe or await run_in_threadpool(verify_private, catalog, origin):
+                return await app(scope, receive, send)
+            if scope["type"] == "websocket":
+                return await send({"type": "websocket.close", "code": 1008})
+            response = JSONResponse({"detail": "A private Space is required"}, status_code=403)
+            return await response(scope, receive, send)
+
+        return guard
+
+    api.add_middleware(private_gateway)
+
+
+def private_server(inputs, baseline, restart):
+    """Use the same supervised HTTP worker and restart protocol as local Studio."""
+    from reme.components.service.launch_management import LaunchManagement
+    from reme.daemon.worker import managed_server
+
+    target = instance()
+    if not target:
+        raise RuntimeError("Missing Space identity")
+    _, origin, directory = target
+    origins = [origin]
+    if origin.endswith(".ms.show"):
+        slug = urlsplit(origin).hostname.removesuffix(".ms.show")
+        origins.append(f"https://studio-{slug}.api-inference.modelscope.net")
+    listener = {
+        "host": "0.0.0.0",
+        "port": PORT,
+        "public_origins": origins,
+        "web_enabled": True,
+    }
+
+    class SpaceLaunch(LaunchManagement):
+        """Keep the platform's listener and trusted domains fixed across restarts."""
+
+        def resolve(self, launch):
+            args = {
+                "config": "proactive",
+                "workspace_dir": directory,
+                "log_to_file": False,
+                **launch["cli_args"],
+            }
+            if args["config"] == "proactive":
+                args["config"] = str(HERE / "reme.yaml")
+            service = args.get("service", {})
+            if not isinstance(service, dict) or any(service.get(k, v) != v for k, v in listener.items()):
+                raise ValueError("The Space manages its HTTP listener and Studio URL")
+            args["service"] = {**service, **listener}
+            return super().resolve({**launch, "cli_args": args})
+
+    manager = SpaceLaunch(
+        inputs["launch"],
+        baseline,
+        inputs["sources"],
+        inputs["dotenv"],
+        inputs["run_id"],
+    )
+    return managed_server(
+        manager,
+        inputs["token"],
+        restart,
+        mount=lambda service: mount_private(service, target),
+        access_log=False,
+        log_level="warning",
+    )
+
+
+def workspace_python(release, directory):
+    """Install the workspace wheels in their own environment and reuse the platform's Gradio SDK."""
+    metadata = json.loads(release.read_bytes())
+    wheels = [HERE / f"{name}-{metadata['version']}-py3-none-any.whl" for name in ("reme_ai", "reme_studio")]
+    for wheel in wheels:
+        if hashlib.sha256(wheel.read_bytes()).hexdigest() != metadata["files"][wheel.name]:
+            raise ValueError(f"Release checksum mismatch for {wheel.name}")
+    python = directory / "bin" / "python"
+    venv.EnvBuilder(with_pip=True, system_site_packages=True).create(directory)
+    # Some platforms install Gradio, torch and spaces in a virtual environment of their own.
+    library = directory / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
+    (library / "host-gradio.pth").write_text("\n".join(site.getsitepackages()) + "\n", encoding="utf-8")
+    subprocess.run(
+        [
+            python,
+            "-m",
+            "pip",
+            "install",
+            "--disable-pip-version-check",
+            str(wheels[0]) + "[as,web]",
+            wheels[1],
+        ],
+        check=True,
+    )
+    return python
+
+
+def serve():
+    """Start the public template directly, or the private Studio under its package versions."""
+    release = HERE / "reme-space.json"
+    target = instance()
+    if target and os.getenv("LLM_API_KEY", "").strip() and verify_private(target[0], target[1]):
+        if release.is_file():
+            digest = hashlib.sha256(release.read_bytes()).hexdigest()
+            directory = Path(tempfile.gettempdir()) / f"reme-space-{os.getuid()}-{digest}"
+            if Path(sys.prefix) != directory:
+                python = workspace_python(release, directory)
+                env = {
+                    **os.environ,
+                    "VIRTUAL_ENV": str(directory),
+                    "PATH": f"{python.parent}:{os.environ['PATH']}",
+                }
+                os.execve(python, [str(python), str(HERE / "app.py")], env)
+        from reme.daemon.supervisor import run_supervised
+
+        inherited = {
+            "LLM_BASE_URL": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            **os.environ,
+        }
+        run_supervised(
+            {"config": "proactive", "workspace_dir": target[2]},
+            {"service": {"host": "0.0.0.0", "port": PORT}, "plugins": []},
+            inherited,
+            {},
+            worker=(str(HERE / "app.py"), "--worker"),
+        )
+        return
+    # HF puts its private Space signature in the URL. HTTP and WebSocket request logs include the query.
+    uvicorn.run(
+        public_app(target),
+        host="0.0.0.0",
+        port=PORT,
+        access_log=False,
+        log_level="warning",
+    )
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["--worker"]:
+        from reme.daemon.worker import main
+
+        main(private_server)
+    else:
+        serve()

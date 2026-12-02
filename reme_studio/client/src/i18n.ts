@@ -481,6 +481,15 @@ export const messages = {
     "Enter a valid ReMe API token.",
   ],
   apiToken: ["API 令牌", "API token"],
+  cloudSpaceAccess: [
+    "请核对空间 API 地址，并填写有权访问此副本的平台令牌。",
+    "Check the Space API URL and enter a platform token with access to this copy.",
+  ],
+  huggingFaceToken: [
+    "Hugging Face 只读令牌（仅私有 Space）",
+    "Hugging Face read token (private Spaces only)",
+  ],
+  modelScopeToken: ["魔搭访问令牌", "ModelScope access token"],
   backendRequired: ["必填", "Required"],
   backendOptional: ["选填", "Optional"],
   backendTimezone: ["时区", "Time zone"],

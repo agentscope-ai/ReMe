@@ -10,7 +10,7 @@ import {
   type WorkbenchHost,
 } from "../../workbench/src/host.ts";
 import {
-  iosFetch,
+  mobileFetch,
   nativeRequest,
   openNativeRecorder,
   platform,
@@ -27,7 +27,7 @@ declare const __REME_VERSION__: string;
 document.documentElement.dataset.platform = platform;
 
 const browser = new BrowserHost({
-  fetchRequest: iosFetch,
+  fetchRequest: mobileFetch,
   async openExternal(url) {
     if (!(await nativeRequest({ action: "openExternal", value: url })).success)
       throw new Error(
