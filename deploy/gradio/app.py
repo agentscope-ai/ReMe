@@ -149,8 +149,8 @@ def gradio_page(target):
         if catalog.startswith("https://modelscope.cn/"):
             studio = catalog.replace("/openapi/v1/", "/")
             gr.Markdown(
-                "# ReMe Studio\n点击页面右上角的 **复制**，按提示登录，将副本设为"
-                "**私有**，选择免费 CPU。在副本的密钥中添加 `LLM_API_KEY`，然后重启副本。\n\n"
+                "# ReMe Studio\n点击页面右上角的 **复制**，按提示登录。在「是否公开」中选择"
+                "**非公开**，选择免费 CPU。在副本的密钥中添加 `LLM_API_KEY`，然后重启副本。\n\n"
                 "Use **Copy** at the top right of the ModelScope Studio page. Sign in, select **Private** "
                 "and free CPU, add `LLM_API_KEY` to your copy's Secrets, then restart it.\n\n"
                 f"如果看不到右上角的「复制」，请[打开魔搭创空间页面]({studio})。",

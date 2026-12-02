@@ -97,6 +97,7 @@ def test_modelscope_copy_uses_the_native_page_control(monkeypatch):
         components = client.get("/config").json()["components"]
         instructions = next(c["props"]["value"] for c in components if c["type"] == "markdown")
         assert "右上角的 **复制**" in instructions
+        assert "「是否公开」中选择**非公开**" in instructions
         assert "(https://modelscope.cn/studios/owner/reme)" in instructions
         assert not any(c["type"] == "button" and c["props"].get("link") for c in components)
 
