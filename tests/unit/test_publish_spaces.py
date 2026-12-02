@@ -43,14 +43,12 @@ def test_upgrade_retires_only_unmodified_screenshot_assets(tmp_path):
     manifest = json.loads(files[publish.MANIFEST])
     old_assets = {"studio-preview.jpg": b"old image", "preview.css": b"old style"}
     manifest["files"].update({name: publish.sha(content) for name, content in old_assets.items()})
-    legacy = tmp_path / "legacy.zip"
-    with ZipFile(legacy, "w") as archive:
-        for name, data in {**files, **old_assets, publish.MANIFEST: json.dumps(manifest).encode()}.items():
-            archive.writestr(name, data)
-
     repo = tmp_path / "space"
     repo.mkdir()
-    publish.update_files(repo, publish.read_bundle(legacy))
+    publish.update_files(repo, files)
+    for name, data in old_assets.items():
+        (repo / name).write_bytes(data)
+    (repo / publish.MANIFEST).write_text(json.dumps(manifest))
     image = repo / "studio-preview.jpg"
     image.write_bytes(b"custom preview")
     with pytest.raises(ValueError, match="local change to studio-preview.jpg"):

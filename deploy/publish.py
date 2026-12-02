@@ -19,7 +19,7 @@ else:
 
 TEMPLATE = Path(__file__).resolve().parent / "gradio"
 FILES = ("app.py", "reme.yaml", "requirements.txt", "README.md")
-LEGACY_PREVIEW = {"preview.css", "studio-preview.jpg"}
+RETIRED_FILES = {"preview.css", "studio-preview.jpg"}
 MANIFEST = "reme-space.json"
 PROVIDERS = {"huggingface": huggingface, "modelscope": modelscope}
 
@@ -57,8 +57,6 @@ def read_bundle(path):
     with ZipFile(path) as archive:
         manifest = json.loads(archive.read(MANIFEST))
         names = release_files(manifest["version"])
-        if LEGACY_PREVIEW <= manifest["files"].keys():
-            names = (*names, *sorted(LEGACY_PREVIEW))
         if sorted(archive.namelist()) != sorted((*names, MANIFEST)):
             raise ValueError("Unexpected Space bundle contents")
         files = {name: archive.read(name) for name in archive.namelist()}
@@ -76,7 +74,7 @@ def update_files(repo, files):
     if marker.is_file():
         manifest = json.loads(marker.read_bytes())
         previous = manifest["files"]
-        if not previous or not previous.keys() <= set(release_files(manifest["version"])) | LEGACY_PREVIEW:
+        if not previous or not previous.keys() <= set(release_files(manifest["version"])) | RETIRED_FILES:
             raise ValueError("Unrecognized ReMe Space manifest")
         obsolete = previous.keys() - files.keys()
         for name in previous.keys() | (files.keys() - {MANIFEST}):
