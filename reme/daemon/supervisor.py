@@ -6,7 +6,9 @@ import signal
 import socket
 import subprocess
 import sys
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
+
+import psutil
 
 from ..constants import REME_API_TOKEN, REME_DEFAULT_HOST, REME_DEFAULT_PORT
 from ..schema.launch import LAUNCH_ENV_FIELDS
@@ -21,6 +23,26 @@ def _channel():
 
 def _stop(_signum, _frame):
     raise KeyboardInterrupt
+
+
+def _kill_tree(process: psutil.Process) -> None:
+    with suppress(psutil.NoSuchProcess):
+        # Freeze each parent before enumerating its children, including detached process groups.
+        process.suspend()
+        try:
+            for child in process.children():
+                _kill_tree(child)
+        finally:
+            process.kill()
+
+
+def _wait_for_worker(process: subprocess.Popen, timeout: float = 10) -> None:
+    try:
+        process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        with suppress(psutil.NoSuchProcess):
+            _kill_tree(psutil.Process(process.pid))
+        process.wait()
 
 
 def run_supervised(arguments: dict, connection: dict, inherited: dict, dotenv: dict) -> None:
@@ -63,12 +85,7 @@ def run_supervised(arguments: dict, connection: dict, inherited: dict, dotenv: d
                             message = reader.readline()
                     finally:
                         parent.close()
-                        if process.poll() is None:
-                            try:
-                                process.wait(timeout=10)
-                            except subprocess.TimeoutExpired:
-                                process.kill()
-                                process.wait()
+                        _wait_for_worker(process)
                 if process.returncode and not message:
                     raise SystemExit(process.returncode)
                 if not message:

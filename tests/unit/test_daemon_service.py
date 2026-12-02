@@ -10,13 +10,54 @@ import time
 from types import SimpleNamespace
 
 import httpx
+import psutil
 import pytest
 
+from reme.components.service.api_access import _allows_tokenless_host
 from reme.components.service.http_service import HttpService
 from reme.components.service.launch_management import LaunchManagement
+from reme.daemon.supervisor import _wait_for_worker
 from reme.reme import running_http_workers
 
 HEADERS = {"X-ReMe-API-Token": "test-instance-key"}
+
+
+@pytest.mark.parametrize(
+    "bind_host,hostname,allowed",
+    [
+        ("0.0.0.0", "localhost", True),
+        ("0.0.0.0", "192.0.2.4", True),
+        ("::", "2001:db8::4", True),
+        ("2001:0db8::4", "2001:db8::4", True),
+        ("::", "studio.example", False),
+        ("0.0.0.0", "studio.example", False),
+        ("127.0.0.1", "192.0.2.4", False),
+        ("studio.example", "studio.example", True),
+    ],
+)
+def test_tokenless_listener_hostnames(bind_host, hostname, allowed):
+    """Check the host policy independently of browser metadata and DNS."""
+    assert _allows_tokenless_host(bind_host, hostname) is allowed
+
+
+def test_forced_worker_shutdown_stops_detached_child():
+    """A worker that misses its deadline must release its entire process tree."""
+    command = """
+import os, subprocess, sys
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=os.name == "posix")
+print(child.pid, flush=True)
+child.wait()
+"""
+    with subprocess.Popen([sys.executable, "-c", command], stdout=subprocess.PIPE, text=True) as worker:
+        child = psutil.Process(int(worker.stdout.readline()))
+        try:
+            _wait_for_worker(worker, timeout=0.05)
+            assert worker.returncode
+            _, alive = psutil.wait_procs([child], timeout=3)
+            assert all(proc.status() == psutil.STATUS_ZOMBIE for proc in alive)
+        finally:
+            if child.is_running():
+                child.kill()
 
 
 def free_port():

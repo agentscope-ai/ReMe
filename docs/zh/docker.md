@@ -118,7 +118,7 @@ docker compose exec reme reme status
 `host.docker.internal`。在 Linux 上，可为服务添加 `extra_hosts: ["host.docker.internal:host-gateway"]`，再配置模型 URL。
 另一个 Compose 服务可以通过其服务名访问。
 
-HTTP API 包含写入和删除操作。本地使用时保留默认的回环端口映射。远程部署时使用 HTTPS，并配置 `REME_API_TOKEN` 或通过平台入口限制访问。Studio 会提示输入令牌，容器健康检查和 CLI 会自动读取环境变量。
+HTTP API 包含写入和删除操作。本地使用时保留默认的回环端口映射。远程部署时使用 HTTPS，并在平台入口限制访问。通过公网域名或 Compose 服务名访问 API 时需要设置 `REME_API_TOKEN`。Studio 会提示输入令牌，容器健康检查和 CLI 会自动读取环境变量。
 
 镜像包含配置使用的 Agent SDK 依赖，但不会自动获取宿主机 OAuth 文件、对话记录、插件、外部 MCP 可执行程序或宿主机
 工作区路径。需要的数据应显式挂载，额外插件和工具应安装在派生镜像中，使重建容器后仍能保留安装内容。

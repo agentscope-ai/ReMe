@@ -12,11 +12,19 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from ...constants import REME_API_CHALLENGE, REME_API_TOKEN_HEADER
 
 
-def _is_loopback(host: str | None) -> bool:
-    if host and host.rstrip(".").lower() == "localhost":
+def _allows_tokenless_host(bind_host: str, hostname: str | None) -> bool:
+    """Accept an explicit listener name or an IP address appropriate for its bind."""
+    if not hostname:
+        return False
+    hostname = hostname.rstrip(".").lower()
+    if hostname in {"localhost", bind_host}:
         return True
     try:
-        return ipaddress.ip_address(host).is_loopback
+        address = ipaddress.ip_address(hostname)
+        if address.is_loopback:
+            return True
+        listener = ipaddress.ip_address(bind_host)
+        return listener.is_unspecified or listener == address
     except ValueError:
         return False
 
@@ -35,7 +43,7 @@ class ApiAccess:
     ):
         self.app = app
         self.token = token.strip().encode()
-        self.loopback = _is_loopback(host)
+        self.bind_host = host.rstrip(".").lower()
         self.routes = routes
         self.public_routes = public_routes
 
@@ -63,10 +71,10 @@ class ApiAccess:
             request.headers.get(REME_API_TOKEN_HEADER, "").encode(),
         ):
             return 401, "ReMe API token required"
+        if not self.token and not _allows_tokenless_host(self.bind_host, request.url.hostname):
+            return 403, "Untrusted Host for tokenless API access"
         origin = request.headers.get("origin")
         fetch_site = request.headers.get("sec-fetch-site")
-        if (origin or fetch_site) and self.loopback and not self.token and not _is_loopback(request.url.hostname):
-            return 403, "A loopback browser request requires a local Host"
         if origin and origin not in {
             f"{request.url.scheme}://{request.url.netloc}",
             "https://appassets.androidplatform.net",

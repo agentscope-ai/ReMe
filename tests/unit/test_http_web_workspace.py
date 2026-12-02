@@ -56,7 +56,7 @@ def test_http_service_serves_workspace_without_shadowing_jobs(tmp_path: Path) ->
 
     service.finalize_service(app)  # type: ignore[arg-type]
 
-    with TestClient(service.service) as client:
+    with TestClient(service.service, base_url="http://localhost") as client:
         assert client.get("/").text == "<main>ReMe workspace</main>"
         assert client.get("/memory/topic").text == "<main>ReMe workspace</main>"
         assert client.get("/favicon.svg").text == "<svg></svg>"
@@ -89,7 +89,7 @@ def test_instance_token_protects_api_before_dispatch_and_leaves_studio_public(tm
 
     service.add_job(StreamJob(name="stream"))
     service.finalize_service(app)
-    with TestClient(service.service) as client:
+    with TestClient(service.service, base_url="http://localhost") as client:
         assert client.get("/").status_code == client.get("/assets/app.js").status_code == 200
         expected = 401 if token and token.strip() else 200
         for headers in ({}, {"X-ReMe-API-Token": "wrong"}):
@@ -115,7 +115,7 @@ def test_http_service_can_disable_workspace(tmp_path: Path) -> None:
     service.build_service(app)  # type: ignore[arg-type]
     service.finalize_service(app)  # type: ignore[arg-type]
 
-    with TestClient(service.service) as client:
+    with TestClient(service.service, base_url="http://localhost") as client:
         assert client.get("/").status_code == 404
 
 
@@ -184,7 +184,7 @@ def test_http_service_uses_exact_mcp_path_and_runs_one_application_lifespan() ->
 
     service.mcp_app.add_middleware(VerifyFastMCPAppMiddleware)
 
-    with TestClient(service.service, follow_redirects=False) as client:
+    with TestClient(service.service, base_url="http://localhost", follow_redirects=False) as client:
         response = client.post(
             "/mcp",
             headers={
@@ -216,7 +216,7 @@ def test_http_service_can_disable_mcp() -> None:
     service = HttpService(web_enabled=False, mcp_enabled=False)
     service.build_service(_FakeApplication())  # type: ignore[arg-type]
 
-    with TestClient(service.service) as client:
+    with TestClient(service.service, base_url="http://localhost") as client:
         assert client.post("/mcp", json={}).status_code == 404
 
 
@@ -284,7 +284,7 @@ def test_http_service_does_not_serve_symlinks_outside_static_dir(
     service.build_service(app)  # type: ignore[arg-type]
     service.finalize_service(app)  # type: ignore[arg-type]
 
-    with TestClient(service.service) as client:
+    with TestClient(service.service, base_url="http://localhost") as client:
         assert client.get("/escape.txt").text == "<main>ReMe workspace</main>"
 
 

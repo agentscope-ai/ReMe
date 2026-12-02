@@ -501,7 +501,7 @@ async def test_http_speech_contract_for_desktop(provider, tmp_path, monkeypatch,
         service = app.context.service
         service.build_service(app)
         service.add_jobs(app)
-        async with AsyncClient(transport=ASGITransport(app=service.service), base_url="http://reme.test") as client:
+        async with AsyncClient(transport=ASGITransport(app=service.service), base_url="http://localhost") as client:
             payload = (await client.post("/get_client_info", json={})).json()["answer"]
             assert payload["asr"] and payload["tts"]
             assert payload["jobs"] == ["asr", "get_client_info", "tts"]

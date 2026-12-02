@@ -298,7 +298,7 @@ Include every override you intend to keep. Omitting an env override restores the
 
 The ReMe child serves Studio and jobs directly. Restarting briefly interrupts the listener. If startup fails after validation, consult the service logs and relaunch. Both routes use the HTTP service’s instance authentication. Agent tools cannot invoke either operation.
 
-When a proxy terminates HTTPS, preserve the public `Host` and set `X-Forwarded-Proto: https`. Enable `service.proxy_headers=true` and restrict `service.forwarded_allow_ips` to trusted proxy IPs or CIDRs. Use `*` only when the listener is reachable exclusively through trusted proxies. For a browser connecting through a public hostname to a loopback listener, configure an instance token.
+When a proxy terminates HTTPS, preserve the public `Host` and set `X-Forwarded-Proto: https`. Enable `service.proxy_headers=true` and restrict `service.forwarded_allow_ips` to trusted proxy IPs or CIDRs. Use `*` only when the listener is reachable exclusively through trusted proxies.
 
 [ModelScope Docker Studios](https://github.com/modelscope/modelscope-skills/blob/main/skills/ms-studio-deploy/SKILL.md#docker-studio-reference) reserve `Authorization` and require port `7860`. Use `REME_PORT=7860`, `REME_CONFIG=proactive`, and the proxy settings above. Store `REME_API_TOKEN` in platform Secrets.
 
@@ -349,6 +349,8 @@ Ordinary `reme <action>` commands prefer the running service's actual backend, h
 ## Security boundary
 
 The HTTP service binds to `127.0.0.1` by default. Set `REME_API_TOKEN` in the environment or in `.env` to enable instance authentication. The process environment takes precedence. An unset or whitespace-only token disables this check, including for restart. To rotate the token, change the secret and restart the entire service.
+
+Without a token, API clients can use `localhost`, a loopback IP, or the configured listener hostname or IP. Wildcard listeners (`0.0.0.0` and `::`) also accept IP addresses on the network. Set `REME_API_TOKEN` when clients use another hostname, including a public proxy domain or a Docker Compose service name.
 
 When authentication is enabled, HTTP clients send the token in `X-ReMe-API-Token` for Jobs, SSE, launch settings, restart, health checks, OpenAPI and public MCP. A missing or incorrect token returns HTTP 401. The standalone MCP service also checks this header on its network transports. Studio loads its sign-in page and remembers the token for that endpoint in the current browser tab.
 

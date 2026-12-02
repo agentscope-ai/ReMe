@@ -126,7 +126,7 @@ Set `REME_CONFIG=proactive` in the container environment to use the shared Studi
 and configure the model URL accordingly. Another Compose service is reachable by its service name.
 
 The HTTP API includes write and delete operations. Keep the default loopback publication for local use.
-For remote deployments use HTTPS and set `REME_API_TOKEN` or restrict access at the platform ingress.
+For remote deployments, use HTTPS and restrict access at the platform ingress. Set `REME_API_TOKEN` when accessing the API through a public hostname or a Compose service name.
 Studio prompts for the token. The container health check and CLI use the environment automatically.
 
 The image includes the configured agent SDK dependencies, but host OAuth files, transcripts, plugins, external MCP

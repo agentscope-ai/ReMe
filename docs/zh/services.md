@@ -282,7 +282,7 @@ Studio 将表单转换为 CLI 和环境覆盖。自定义服务端 YAML 的组�
 
 ReMe 子进程直接提供 Studio 和 Job，替换进程期间监听会短暂中断。如果校验通过后启动仍失败，请查看服务日志并重新启动。两个接口使用统一的 HTTP 实例鉴权。Agent 工具无法调用这两个操作。
 
-由代理终止 HTTPS 时，保留公网 `Host` 并设置 `X-Forwarded-Proto: https`。启用 `service.proxy_headers=true`，将 `service.forwarded_allow_ips` 限定为可信代理的 IP 或 CIDR；仅在监听端口只能由可信代理访问时使用 `*`。 浏览器通过公网域名访问回环监听器时，需要配置实例令牌。
+由代理终止 HTTPS 时，保留公网 `Host` 并设置 `X-Forwarded-Proto: https`。启用 `service.proxy_headers=true`，将 `service.forwarded_allow_ips` 限定为可信代理的 IP 或 CIDR。仅在监听端口只能由可信代理访问时使用 `*`。
 
 [魔搭 Docker 创空间](https://github.com/modelscope/modelscope-skills/blob/main/skills/ms-studio-deploy/SKILL.md#docker-studio-reference)保留 `Authorization` 请求头并要求使用 `7860` 端口。设置 `REME_PORT=7860`、`REME_CONFIG=proactive` 及上述代理配置，将 `REME_API_TOKEN` 存入平台 Secrets。
 
@@ -331,6 +331,8 @@ ReMe 会记录本机运行服务的启动参数。普通 `reme <action>` 优先�
 ## 安全边界
 
 HTTP 服务默认绑定 `127.0.0.1`。可在环境变量或 `.env` 中设置 `REME_API_TOKEN` 来启用实例鉴权，进程环境变量优先。未设置或值仅含空白时关闭令牌校验，包括重启接口。更换令牌时，修改部署配置并重启整个服务。
+
+未设置令牌时，API 客户端可通过 `localhost`、回环 IP 或监听配置中的主机名或 IP 访问。通配监听（`0.0.0.0` 和 `::`）也接受网络 IP 地址。通过其他主机名访问时需要设置 `REME_API_TOKEN`，包括公网代理域名和 Docker Compose 服务名。
 
 启用鉴权后，HTTP 客户端通过 `X-ReMe-API-Token` 请求头访问 Job、SSE、启动配置、重启、健康检查、OpenAPI 和公共 MCP 端点。令牌缺失或错误时返回 HTTP 401。独立 MCP 服务的网络传输也校验这个请求头。Studio 可以直接加载登录页，输入正确令牌后，当前浏览器标签页会按服务地址记住它。
 
