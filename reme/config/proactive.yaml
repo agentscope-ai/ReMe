@@ -77,6 +77,7 @@ jobs:
 
   tts:
     backend: base
+    enabled: false
     description: "Synthesize text; returns Base64 audio, format and sample rate; requires DASHSCOPE_API_KEY."
     parameters:
       type: object
@@ -90,6 +91,7 @@ jobs:
 
   asr:
     backend: base
+    enabled: false
     description: "Transcribe Base64-encoded audio; requires DASHSCOPE_API_KEY."
     parameters:
       type: object
