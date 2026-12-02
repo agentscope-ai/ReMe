@@ -37,7 +37,8 @@ Customize execution prompts through `jobs.run_proactive_agent.steps[0].prompt_di
 and initialization text. The `query` template can use `{workspace_dir}` for the actual workspace path.
 
 Preset `TASK.md` text keeps task-specific work, output requirements and reminder conditions. The shared query appends
-`record_instruction` only when `proactive-record` is enabled; the skill supplies the record format and paths.
+`record_instruction` only when `proactive-record` is enabled. It names the bound skill (`{record_skill_name}`)
+and the workspace-relative output file for this run (`{record_path}`). The skill defines the record format.
 
 Background Agents load the shared `proactive-record` skill by default. After completing the task work, they use it
 for history, duplicate records and reminders, reminder priority and content, and Markdown output. A task whose

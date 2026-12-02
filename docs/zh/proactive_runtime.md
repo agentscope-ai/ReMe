@@ -82,7 +82,7 @@ AgentWrapper 提供对应后端的基础指令和运行环境；Remy 的角色�
 执行提示通过 `jobs.run_proactive_agent.steps[0].prompt_dict` 定制，使用 `query`、`record_instruction`、`event_input`、`time_input`
 及对应的 `_zh` 键。`query` 可使用 `{workspace_dir}` 获取实际工作区路径。Runtime 的 `prompt_dict` 用于角色和初始化文本。
 
-预设 `TASK.md` 只写业务、结果要求和提醒条件。启用 `proactive-record` 时，统一 query 追加 `record_instruction`；记录格式和路径由技能提供。
+预设 `TASK.md` 只写业务、结果要求和提醒条件。启用 `proactive-record` 时，执行提示会给出当前任务绑定的技能名（`{record_skill_name}`）和本轮输出文件的工作区相对路径（`{record_path}`）。记录格式由该技能定义。
 
 后台 Agent 默认加载共用的 `proactive-record` 技能，先完成本轮业务，再由技能处理历史检索、记录和提醒去重、
 提醒等级与内容，以及 Markdown 产出。任务的 `skills` 不包含 `proactive-record`（包括 `skills=[]`）时，可以不写每日记录正常完成，也不通过记录生成提醒。Notebook 额外使用 `manage-notebook`；Runtime 管理由 Remy 的

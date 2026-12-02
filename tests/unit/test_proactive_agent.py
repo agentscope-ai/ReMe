@@ -4,6 +4,7 @@
 
 import asyncio
 from datetime import timedelta
+import re
 from unittest.mock import AsyncMock
 
 import pytest
@@ -120,12 +121,48 @@ async def test_generic_job_uses_runtime_skills_and_tools(tmp_path, monkeypatch, 
             expected_skills.append("manage-notebook")
             expected_tools.append("manage_notebook")
         assert [spec["name"].rsplit("-", 1)[0] for spec in options["skills"]] == expected_skills
+        assert f"`{options['skills'][0]['name']}`" in calls[0][0]
+        assert f"`{runtime.to_workspace_relative(record)}`" in calls[0][0]
         assert options["job_tools"] == expected_tools
         assert len(calls) == len(wrapper.created) == 1
         assert "system_prompt" not in options
         if preset == "proactive_note":
             assert "sandbox" not in options and options["injected_job_kwargs"]["_automatic_notebook"]
         assert all(not source.exists() for source in options["_skills"].sources.values())
+
+
+@pytest.mark.asyncio
+async def test_concurrent_tasks_select_their_own_record_skill_and_file(tmp_path, monkeypatch):
+    names = ("proactive_memory", "proactive_note")
+    definitions = [{"agent_name": name, "agent_type": "event"} for name in names]
+    async with running_system(tmp_path, runtimes=definitions) as (manager, context, wrapper):
+        native_skills = tmp_path / ".agents" / "skills"
+        ready = asyncio.Barrier(len(names))
+        reply = wrapper.reply_stream
+
+        async def generate(query, **options):
+            options["_skills"].publish(native_skills)
+            await asyncio.wait_for(ready.wait(), timeout=5)
+            name = options["injected_job_kwargs"]["_agent_name"]
+            (skill,) = [path for path in native_skills.iterdir() if f"`{path.name}`" in query]
+            (path,) = re.findall(r"`(daily/[^`]+\.md)`", query)
+            assert skill.name == f"proactive-record-{name}"
+            assert f"`{path}`" in (skill / "SKILL.md").read_text()
+            runtime = await manager.resolve(name)
+            runtime.files.write(runtime.files.path(path), SKIP + name)
+            async for chunk in reply(query, **options):
+                yield chunk
+
+        monkeypatch.setattr(wrapper, "reply_stream", generate)
+        for name in names:
+            await queue_event(manager, name)
+        results = await asyncio.gather(*(context.jobs["run_proactive_agent"](agent_name=name) for name in names))
+        for name, result in zip(names, results, strict=True):
+            assert result.success, result.answer
+            runtime = await manager.resolve(name)
+            (receipt,) = await runtime.inbox.receipts()
+            (path,) = receipt.metadata["record_paths"]
+            assert (tmp_path / path).read_text() == SKIP + name
 
 
 @pytest.mark.parametrize("skills", [[], ["manage-notebook"]])
