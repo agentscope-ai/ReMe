@@ -225,11 +225,7 @@ class BaseConnectorStep(BaseStep):
             if cancelled.is_set() or (self.context.stop_event is not None and self.context.stop_event.is_set()):
                 raise RuntimeError("Resource collection stopped before publication")
             result = metadata.model_dump(mode="json", exclude_none=True)
-            store.write(
-                target / ".collection.json",
-                json.dumps({"collected_at": datetime.now(timezone.utc).isoformat()}) + "\n",
-                create_only=True,
-            )
+            self.write_collection(store, target)
             if self.runtime_names:
                 self.prepare_delivery(target, metadata)
             store.write_json(target / RESOURCE_METADATA_FILENAME, result)
@@ -238,6 +234,11 @@ class BaseConnectorStep(BaseStep):
         finally:
             if not published:
                 shutil.rmtree(store.checked(target))
+
+    def write_collection(self, files, directory):
+        """Record which job collected this package before publishing its manifest."""
+        journal = {"connector_job": self.connector_job, "collected_at": datetime.now(timezone.utc).isoformat()}
+        files.write(directory / ".collection.json", json.dumps(journal) + "\n", create_only=True)
 
     def prepare_delivery(self, directory, metadata):
         """Freeze recipients and Event content before publishing a manifest."""

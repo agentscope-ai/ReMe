@@ -2,7 +2,7 @@
 
 import asyncio
 from contextlib import suppress
-from datetime import datetime, timezone
+from datetime import datetime
 from itertools import groupby
 from pathlib import Path
 import os
@@ -188,7 +188,10 @@ class BaseHarnessConnectorStep(BaseConnectorStep):
         if saved is not None and saved != resource["metadata"]:
             raise ValueError("Harness dialogue conflicts with its saved manifest")
         self._check_stopped()
+        collection_path = directory / ".collection.json"
         if saved is None:
+            if not collection_path.exists():
+                self.write_collection(index.files, directory)
             index.files.write_json(manifest, resource["metadata"])
         payloads = [path for path in paths[1:] if path.name != "dialogue.jsonl"]
         event = resource_event(
@@ -198,9 +201,6 @@ class BaseHarnessConnectorStep(BaseConnectorStep):
             payloads,
             SourceRef.model_validate(batch["source_ref"]),
         )
-        collection_path = directory / ".collection.json"
-        if saved is None and not collection_path.exists():
-            index.files.write_json(collection_path, {"collected_at": datetime.now(timezone.utc).isoformat()})
         delivery_path = directory / ".delivery.json"
         if batch["runtime_names"] and not delivery_path.exists():
             index.files.write_json(
