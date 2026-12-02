@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   spaces:
-    name: Gradio Space and release bundle
+    name: Hosted workspaces and release bundles
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -31,11 +31,11 @@ jobs:
         env:
           GRADIO_ANALYTICS_ENABLED: 'False'
         run: |
-          sdk=$(awk '/^sdk_version:/ { print $2 }' deploy/gradio/README.md)
-          python -m pip install --dry-run -r deploy/gradio/requirements.txt "gradio[oauth,mcp]==$sdk"
-          python -m pip install reme_studio/web/python ".[as,web]" -r deploy/gradio/requirements.txt "gradio==$sdk" pytest pytest-asyncio
+          sdk=$(awk '/^sdk_version:/ { print $2 }' deploy/huggingface/README.md)
+          python -m pip install --dry-run -r deploy/huggingface/requirements.txt "gradio[oauth,mcp]==$sdk"
+          python -m pip install reme_studio/web/python ".[as,web]" -r deploy/huggingface/requirements.txt "gradio==$sdk" pytest pytest-asyncio
           python -m pip check
-          python -m pytest -q tests/unit/test_gradio_app.py tests/unit/test_publish_spaces.py
+          python -m pytest -q tests/unit/test_hosted_app.py tests/unit/test_publish_spaces.py
 
   unit-tests:
     name: Unit Tests - py${{ matrix.python-version }}

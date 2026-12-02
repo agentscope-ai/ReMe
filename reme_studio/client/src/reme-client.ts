@@ -1,4 +1,8 @@
-import { cloudProvider, normalizeEndpoint } from "./settings.ts";
+import {
+  cloudProvider,
+  connectionMode,
+  normalizeEndpoint,
+} from "./settings.ts";
 import { UiError } from "./i18n.ts";
 import { readStream } from "./stream.ts";
 import type { JobResponse, StreamChunk } from "./protocol.ts";
@@ -40,19 +44,29 @@ export class ReMeClient {
       redirect: "error",
     });
     // A private gateway may conceal its existence until the client supplies a platform token.
+    const mode = connectionMode(this.endpoint);
+    const hosted = mode === "modelscope" || mode === "huggingface";
     const hiddenSpace =
+      hosted &&
       job === "get_client_info" &&
-      cloudProvider(this.endpoint) &&
-      (response.status === 404 || response.status === 403);
+      [403, 404].includes(response.status);
     if (response.status === 401 || hiddenSpace) {
-      // Native transports expose the ReMe challenge through its JSON detail as well.
-      const cloud = cloudProvider(this.endpoint);
+      const detail = (await response.json().catch(() => null))?.detail;
+      if (
+        response.status === 403 &&
+        [
+          "Untrusted Host for tokenless API access",
+          "Cross-origin API request",
+          "A private Space is required",
+        ].includes(detail)
+      ) {
+        throw new Error(detail);
+      }
       const instance =
-        !cloud ||
+        !hosted ||
         (response.status === 401 &&
           (response.headers.get("WWW-Authenticate")?.startsWith("ReMe ") ||
-            (await response.json().catch(() => null))?.detail ===
-              "ReMe API token required"));
+            detail === "ReMe API token required"));
       await response.body?.cancel().catch(() => {});
       const error = new UiError(
         instance ? "apiTokenRequired" : "cloudSpaceAccess",

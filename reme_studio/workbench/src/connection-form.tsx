@@ -21,28 +21,35 @@ import {
 import { useHost } from "./host.ts";
 import { WorkspaceLayout } from "./workspace-titlebar.tsx";
 
-export const modeLabels = {
-  local: "localService",
-  custom: "customService",
-  modelscope: "modelScopeStudio",
-  huggingface: "huggingFaceSpace",
-} as const satisfies Record<ConnectionMode, string>;
-
-const modeIcons = {
-  local: Monitor,
-  custom: Server,
-  modelscope: Layers3,
-  huggingface: Cloud,
-} as const;
-
-const addressFields = {
-  custom: ["endpoint", "http://192.168.1.20:2333"],
-  modelscope: [
-    "modelScopeEndpoint",
-    "https://studio-xxx.api-inference.modelscope.net",
-  ],
-  huggingface: ["huggingFaceEndpoint", "https://xxx.hf.space"],
-} as const;
+export const connectionOptions = {
+  local: {
+    label: "localService",
+    icon: Monitor,
+    field: "connectionPort",
+    placeholder: "2333",
+  },
+  modelscope: {
+    label: "modelScopeStudio",
+    icon: Layers3,
+    field: "modelScopeEndpoint",
+    placeholder: "https://owner-reme.ms.show",
+  },
+  huggingface: {
+    label: "huggingFaceSpace",
+    icon: Cloud,
+    field: "huggingFaceEndpoint",
+    placeholder: "https://owner-reme.hf.space",
+  },
+  selfHosted: {
+    label: "customService",
+    icon: Server,
+    field: "endpoint",
+    placeholder: "http://192.168.1.20:2333",
+  },
+} as const satisfies Record<
+  ConnectionMode,
+  { label: string; icon: typeof Monitor; field: string; placeholder: string }
+>;
 
 export default function ConnectionForm({
   state,
@@ -67,7 +74,8 @@ export default function ConnectionForm({
   const mode = selected ?? (chooseOnMobile ? "" : savedMode);
   const [menuAnchor, setMenuAnchor] = useState<HTMLButtonElement | null>(null);
   const triggerId = useId();
-  const ModeIcon = mode ? modeIcons[mode] : Cable;
+  const option = mode ? connectionOptions[mode] : undefined;
+  const ModeIcon = option?.icon ?? Cable;
   const initialValue = (kind: ConnectionMode) =>
     kind === "local"
       ? new URL(savedMode === "local" ? endpoint : defaultSettings.endpoint)
@@ -82,7 +90,7 @@ export default function ConnectionForm({
   const provider =
     mode === "modelscope" || mode === "huggingface"
       ? mode
-      : mode === "custom"
+      : mode === "selfHosted"
         ? cloudProvider(value)
         : undefined;
   const sameSite =
@@ -92,7 +100,7 @@ export default function ConnectionForm({
   const credentialError = requiredCredential(error);
   const required =
     credentialError ?? (current ? state.credentialRequired : undefined);
-  const showPlatform = provider && (!sameSite || Boolean(required));
+  const showPlatform = provider && (!sameSite || required === "platform");
   const message =
     error != null
       ? errorText(error, language)
@@ -102,7 +110,7 @@ export default function ConnectionForm({
       {message}
     </p>
   );
-  const showToken = mode === "custom" || required === "instance";
+  const showToken = mode === "selfHosted" || required === "instance";
   useEffect(() => {
     if (required)
       form.current
@@ -136,12 +144,17 @@ export default function ConnectionForm({
         const data = new FormData(event.currentTarget);
         setBusy(true);
         try {
+          const platformToken =
+            String(data.get("platformToken") || "").trim() || undefined;
           await action({
             type: "connection.connect",
-            endpoint: connectionEndpoint(mode, value),
+            endpoint: connectionEndpoint(
+              mode,
+              value,
+              platformToken ? undefined : globalThis.location?.origin,
+            ),
             token: String(data.get("token") || "").trim() || undefined,
-            platformToken:
-              String(data.get("platformToken") || "").trim() || undefined,
+            platformToken,
           });
           form.current?.reset();
           setError(null);
@@ -175,7 +188,7 @@ export default function ConnectionForm({
           >
             <ModeIcon size={17} strokeWidth={1.7} aria-hidden />
             <span id={triggerId + "-value"}>
-              {t(mode ? modeLabels[mode] : "selectConnection")}
+              {t(option?.label ?? "selectConnection")}
             </span>
             <ChevronDown size={15} aria-hidden />
           </button>
@@ -184,11 +197,11 @@ export default function ConnectionForm({
               anchor={menuAnchor}
               choiceLabel={t("connectionMode")}
               onClose={() => setMenuAnchor(null)}
-              items={(Object.keys(modeLabels) as ConnectionMode[]).map(
+              items={(Object.keys(connectionOptions) as ConnectionMode[]).map(
                 (kind) => ({
                   id: kind,
-                  label: t(modeLabels[kind]),
-                  icon: modeIcons[kind],
+                  label: t(connectionOptions[kind].label),
+                  icon: connectionOptions[kind].icon,
                   checked: kind === mode,
                   select: () => {
                     if (kind === mode) return;
@@ -201,14 +214,10 @@ export default function ConnectionForm({
             />
           )}
         </div>
-        {mode && (
+        {mode && option && (
           <>
             <label className="backend-field">
-              <span>
-                {t(
-                  mode === "local" ? "connectionPort" : addressFields[mode][0],
-                )}
-              </span>
+              <span>{t(option.field)}</span>
               <input
                 key={mode}
                 type={mode === "local" ? "text" : "url"}
@@ -217,7 +226,7 @@ export default function ConnectionForm({
                 autoCorrect="off"
                 spellCheck={false}
                 required
-                placeholder={mode === "local" ? "2333" : addressFields[mode][1]}
+                placeholder={option.placeholder}
                 value={value}
                 onChange={(event) => {
                   setValue(event.target.value);

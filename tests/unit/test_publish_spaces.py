@@ -1,6 +1,5 @@
-"""The same release payload updates both providers without touching user-owned data."""
+"""Each platform release updates its managed files without touching user-owned data."""
 
-import json
 import subprocess
 from types import SimpleNamespace
 from zipfile import ZipFile, ZipInfo
@@ -11,54 +10,34 @@ import pytest
 from deploy import publish
 
 
-def build_bundle(output, version, revision):
+def build_bundle(output, version, revision, platform="huggingface"):
     """Supply stand-in wheel bytes for file ownership and release transport tests."""
     (output.parent / f"reme_ai-{version}-py3-none-any.whl").write_bytes(b"reme")
     with ZipFile(output.parent / f"reme_studio-{version}-py3-none-any.whl", "w") as wheel:
         wheel.writestr(ZipInfo("reme_studio/static/space-preview.html"), b"<html><!--space-setup--></html>")
-    publish.build(version, revision, output, output.parent)
+    publish.build(platform, version, revision, output, output.parent)
 
 
-def test_bundle_reproducible_and_verified(tmp_path):
+@pytest.mark.parametrize("platform", ["modelscope", "huggingface"])
+def test_bundle_reproducible_and_verified(tmp_path, platform):
     """Build the same archive twice and reject a changed payload."""
     one, two = tmp_path / "one.zip", tmp_path / "two.zip"
     for output in (one, two):
-        build_bundle(output, "1.2.3", "a" * 40)
+        build_bundle(output, "1.2.3", "a" * 40, platform)
     assert one.read_bytes() == two.read_bytes()
-    files = publish.read_bundle(one)
-    assert b".whl" not in files["requirements.txt"]
+    with ZipFile(one) as archive:
+        assert all(entry.external_attr >> 16 == 0o100644 for entry in archive.infolist())
+    files = publish.read_bundle(one, platform)
+    assert ("Dockerfile" in files) == (platform == "modelscope")
+    assert ("requirements.txt" in files) == (platform == "huggingface")
+    with pytest.raises(ValueError, match="release bundle"):
+        publish.read_bundle(one, "huggingface" if platform == "modelscope" else "modelscope")
     assert "reme_ai-1.2.3-py3-none-any.whl" in files
     with ZipFile(two, "w") as archive:
         for name, data in files.items():
             archive.writestr(name, b"changed" if name == "app.py" else data)
     with pytest.raises(ValueError, match="checksum"):
-        publish.read_bundle(two)
-
-
-def test_upgrade_retires_only_unmodified_screenshot_assets(tmp_path):
-    """A previous screenshot release can be upgraded without overwriting a customized copy."""
-    bundle = tmp_path / "release.zip"
-    build_bundle(bundle, "1.2.3", "a" * 40)
-    files = publish.read_bundle(bundle)
-    manifest = json.loads(files[publish.MANIFEST])
-    old_assets = {"studio-preview.jpg": b"old image", "preview.css": b"old style"}
-    manifest["files"].update({name: publish.sha(content) for name, content in old_assets.items()})
-    repo = tmp_path / "space"
-    repo.mkdir()
-    publish.update_files(repo, files)
-    for name, data in old_assets.items():
-        (repo / name).write_bytes(data)
-    (repo / publish.MANIFEST).write_text(json.dumps(manifest))
-    image = repo / "studio-preview.jpg"
-    image.write_bytes(b"custom preview")
-    with pytest.raises(ValueError, match="local change to studio-preview.jpg"):
-        publish.update_files(repo, files)
-    assert image.read_bytes() == b"custom preview"
-    assert (repo / "preview.css").is_file()
-    image.write_bytes(old_assets[image.name])
-    publish.update_files(repo, files)
-    assert not image.exists()
-    assert not (repo / "preview.css").exists()
+        publish.read_bundle(two, platform)
 
 
 def test_conflict_checked_before_install(tmp_path):
@@ -67,22 +46,22 @@ def test_conflict_checked_before_install(tmp_path):
     build_bundle(bundle, "1.0.0", "a" * 40)
     repo = tmp_path / "repo"
     repo.mkdir()
-    publish.update_files(repo, publish.read_bundle(bundle))
+    publish.update_files(repo, publish.read_bundle(bundle, "huggingface"))
     (repo / "reme.yaml").write_text("custom")
     build_bundle(bundle, "1.0.1", "b" * 40)
     before = {p.name: p.read_bytes() for p in repo.iterdir()}
     with pytest.raises(ValueError, match="reme.yaml"):
-        publish.update_files(repo, publish.read_bundle(bundle))
+        publish.update_files(repo, publish.read_bundle(bundle, "huggingface"))
     assert before == {p.name: p.read_bytes() for p in repo.iterdir()}
-    (repo / "reme.yaml").write_bytes((publish.TEMPLATE / "reme.yaml").read_bytes())
+    (repo / "reme.yaml").write_bytes((publish.ROOT / "reme.yaml").read_bytes())
     (repo / "notes.md").write_text("private")
-    publish.update_files(repo, publish.read_bundle(bundle))
+    publish.update_files(repo, publish.read_bundle(bundle, "huggingface"))
     assert not (repo / "reme_ai-1.0.0-py3-none-any.whl").exists()
     assert (repo / "reme_ai-1.0.1-py3-none-any.whl").is_file()
     assert (repo / "notes.md").read_text() == "private"
 
 
-def test_publish_retry_reconciles_same_commit(tmp_path):
+def test_publish_retry_reconciles_same_commit(tmp_path, monkeypatch):
     """Resume after a successful push and a failed deployment request."""
     bare, seed = tmp_path / "remote", tmp_path / "seed"
 
@@ -105,14 +84,15 @@ def test_publish_retry_reconciles_same_commit(tmp_path):
 
     provider.start = start
     provider.ready = lambda *a: len(count) == 2
+    monkeypatch.setitem(publish.PROVIDERS, "huggingface", provider)
     path = tmp_path / "release.zip"
     build_bundle(path, "1.2.3", "a" * 40)
     with pytest.raises(ValueError, match="Duplicate"):
-        publish.publish(provider, "me/copy", "local-test", path)
+        publish.publish("huggingface", "me/copy", "local-test", path)
     with pytest.raises(RuntimeError, match="temporary"):
-        publish.publish(provider, "me/copy", "local-test", path, public=True)
-    publish.publish(provider, "me/copy", "local-test", path)
-    publish.publish(provider, "me/copy", "local-test", path)
+        publish.publish("huggingface", "me/copy", "local-test", path, public=True)
+    publish.publish("huggingface", "me/copy", "local-test", path)
+    publish.publish("huggingface", "me/copy", "local-test", path)
     assert count == [True, False]
 
 
@@ -135,16 +115,18 @@ def test_modelscope_free_hardware_and_runtime_proof(monkeypatch):
     monkeypatch.setattr(provider, "request", request)
     name = "AgentScope/ReMe"
     assert provider.OFFICIAL == name
-    assert provider.prepare(name, "test", public=True, sdk="6.29.1")[1] == "master"
-    provider.start(name, "test", changed=False, sdk="6.29.1")
+    assert provider.prepare(name, "test", public=True)[1] == "master"
+    provider.start(name, "test", changed=False)
+    assert calls[-2] == ("PATCH", f"/{name}/settings", {"json": {"sdk_type": "docker"}})
     assert calls[-1][:2] == ("POST", f"/{name}/deploy")
+    info["sdk_type"] = "docker"
     info.update(status="Running", host="https://example.ms.show")
     monkeypatch.setattr(httpx, "get", lambda *a, **kw: httpx.Response(200, text="previous image"))
     assert not provider.ready(name, "test", "revision", fingerprint, 25)
     monkeypatch.setattr(httpx, "get", lambda *a, **kw: httpx.Response(200, text=fingerprint))
     assert provider.ready(name, "test", "revision", fingerprint, 25)
     with pytest.raises(ValueError, match="private"):
-        provider.prepare(name, "test", public=False, sdk="6.29.1")
+        provider.prepare(name, "test", public=False)
     info["visibility"] = "private"
     assert provider.ready(name, "test", "revision", fingerprint, 25)
     assert not provider.ready(name, "test", "revision", fingerprint, 31)

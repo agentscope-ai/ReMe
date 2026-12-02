@@ -20,14 +20,14 @@ def request(method, path, token, **kwargs):
     return result.get("data")
 
 
-def prepare(name, token, *, public, sdk):
-    """Create or verify a Gradio Studio using a free CPU allocation."""
+def prepare(name, token, *, public):
+    """Create or verify a Docker Studio using a free CPU allocation."""
     try:
         info = request("GET", f"/{name}", token)
     except httpx.HTTPStatusError as error:
         if not public or error.response.status_code != 404:
             raise
-        choices = request("GET", "/hardware?sdk_type=gradio", token)["hardware"]
+        choices = request("GET", "/hardware?sdk_type=docker", token)["hardware"]
         hardware = next((h["name"] for h in choices if h["resource_type"] == "free" and "cpu" in h["name"]), None)
         if not hardware:
             raise ValueError("No free CPU Studio is available") from error
@@ -39,27 +39,25 @@ def prepare(name, token, *, public, sdk):
             json={
                 "owner": owner,
                 "repo_name": repo,
-                "sdk_type": "gradio",
-                "sdk_version": sdk,
+                "sdk_type": "docker",
                 "visibility": "public",
                 "hardware": hardware,
             },
         )
         info = request("GET", f"/{name}", token)
-    if info["sdk_type"] != "gradio" or info["visibility"] != ("public" if public else "private"):
-        raise ValueError("Expected a public Gradio template or a private Gradio copy")
-    choices = request("GET", "/hardware?sdk_type=gradio&studio=" + name, token)["hardware"]
+    if info["visibility"] != ("public" if public else "private"):
+        raise ValueError("Expected a public template or a private copy")
+    choices = request("GET", "/hardware?sdk_type=docker&studio=" + name, token)["hardware"]
     free = {item["name"] for item in choices if item["resource_type"] == "free" and "cpu" in item["name"]}
     if info["hardware"] not in free:
         raise ValueError("Select free CPU hardware on the target Studio")
     return f"https://www.modelscope.cn/studios/{name}.git", "master"
 
 
-def start(name, token, *, sdk, **_options):
-    """Redeploy the checked out release with its declared Gradio version."""
-    # A previous push might have succeeded before the deployment request reached the platform.
-    if request("GET", f"/{name}", token)["sdk_version"] != sdk:
-        request("PATCH", f"/{name}/settings", token, json={"sdk_version": sdk})
+def start(name, token, **_options):
+    """Activate the Docker SDK only after the verified bundle is in the target repository."""
+    if request("GET", f"/{name}", token)["sdk_type"] != "docker":
+        request("PATCH", f"/{name}/settings", token, json={"sdk_type": "docker"})
     request("POST", f"/{name}/deploy", token)
 
 
@@ -67,7 +65,7 @@ def ready(name, token, _revision, fingerprint, committed_at):
     """Require this bundle to have finished startup after the Git commit."""
     # Read the platform's runtime logs; the publishing token never enters the hosted application.
     info = request("GET", f"/{name}", token)
-    if info["status"].lower() != "running":
+    if info["sdk_type"] != "docker" or info["status"].lower() != "running":
         return False
     if info["visibility"] == "public":
         # The Studio can report the desired SDK while an older image still serves traffic.

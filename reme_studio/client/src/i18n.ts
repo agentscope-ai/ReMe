@@ -485,8 +485,8 @@ export const messages = {
   selectConnection: ["选择连接方式", "Choose a connection method"],
   localService: ["本机服务", "Local service"],
   customService: ["自建服务", "Self-hosted service"],
-  modelScopeStudio: ["魔搭创空间", "ModelScope Studio"],
-  huggingFaceSpace: ["Hugging Face Space", "Hugging Face Space"],
+  modelScopeStudio: ["魔搭 Docker 创空间", "ModelScope Docker Studio"],
+  huggingFaceSpace: ["Hugging Face Gradio Space", "Hugging Face Gradio Space"],
   connectionPort: ["端口", "Port"],
   invalidPort: [
     "请输入 1 到 65535 之间的整数端口。",
@@ -496,11 +496,11 @@ export const messages = {
     "本机指这台手机。连接电脑请选择「自建服务」。",
     "Local means this phone. To connect to a computer, choose Self-hosted service.",
   ],
-  modelScopeEndpoint: ["创空间 API 根地址", "Studio API root URL"],
+  modelScopeEndpoint: ["创空间应用或 API 地址", "Studio app or API URL"],
   huggingFaceEndpoint: ["Space 应用地址", "Space app URL"],
   modelScopeEndpointHint: [
-    "请复制以 .api-inference.modelscope.net 结尾的 HTTPS 创空间 API 根地址。",
-    "Enter the HTTPS Studio API root ending in .api-inference.modelscope.net.",
+    "请填写以 .ms.show 或 .api-inference.modelscope.net 结尾的 HTTPS 根地址。",
+    "Enter the HTTPS Studio root ending in .ms.show or .api-inference.modelscope.net.",
   ],
   huggingFaceEndpointHint: [
     "请复制以 .hf.space 结尾的 HTTPS 应用根地址。",

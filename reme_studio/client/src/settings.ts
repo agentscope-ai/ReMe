@@ -45,19 +45,29 @@ export function normalizeEndpoint(value: string): string {
   return url.toString().replace(/\/+$/, "");
 }
 
-export type ConnectionMode = "local" | "custom" | "modelscope" | "huggingface";
+export type ConnectionMode =
+  "local" | "selfHosted" | "modelscope" | "huggingface";
+
+const modelScopeWebHost = /^([a-z0-9-]+)\.ms\.show$/;
 
 export function connectionMode(endpoint: string): ConnectionMode {
-  if (!URL.canParse(endpoint)) return "custom";
+  if (!URL.canParse(endpoint)) return "selfHosted";
   const url = new URL(endpoint);
-  if (url.href !== url.origin + "/") return "custom";
+  if (url.href !== url.origin + "/") return "selfHosted";
   if (url.protocol === "http:" && url.hostname === "127.0.0.1") return "local";
-  return cloudProvider(endpoint) ?? "custom";
+  if (
+    url.protocol === "https:" &&
+    !url.port &&
+    modelScopeWebHost.test(url.hostname)
+  )
+    return "modelscope";
+  return cloudProvider(endpoint) ?? "selfHosted";
 }
 
 export function connectionEndpoint(
   mode: ConnectionMode,
   value: string,
+  browserOrigin?: string,
 ): string {
   if (mode === "local") {
     if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 65535)
@@ -65,12 +75,17 @@ export function connectionEndpoint(
     return normalizeEndpoint(`http://127.0.0.1:${Number(value)}`);
   }
   const endpoint = normalizeEndpoint(value);
-  if (mode !== "custom" && connectionMode(endpoint) !== mode)
+  if (mode !== "selfHosted" && connectionMode(endpoint) !== mode)
     throw new UiError(
       mode === "modelscope"
         ? "modelScopeEndpointHint"
         : "huggingFaceEndpointHint",
     );
+  if (mode === "modelscope" && endpoint !== browserOrigin) {
+    const webHost = modelScopeWebHost.exec(new URL(endpoint).hostname);
+    if (webHost)
+      return `https://studio-${webHost[1]}.api-inference.modelscope.net`;
+  }
   return endpoint;
 }
 

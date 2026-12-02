@@ -1,90 +1,31 @@
-"""Gradio entry point for the ReMe template and its private copies."""
+"""Shared read-only preview, privacy checks and supervised workspace for hosted ReMe."""
 
 from contextlib import asynccontextmanager
+from functools import partial
 import hashlib
 from html import escape
 import json
 import mimetypes
 import os
-import re
-import subprocess
-import sys
-import site
-import tempfile
-import time
-import venv
 from pathlib import Path
+import re
+import sys
+import time
 from urllib.parse import urlsplit
 from zipfile import ZipFile
 
-import gradio as gr
 import httpx
 import uvicorn
 from fastapi import FastAPI
-from starlette.middleware.gzip import GZipMiddleware
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from starlette.routing import Route
 
 HERE = Path(__file__).resolve().parent
-PORT = int(os.getenv("GRADIO_SERVER_PORT", "7860"))
+PORT = 7860
 SPACE_ID = re.compile(r"[\w-][\w.-]*/[\w-][\w.-]*", re.ASCII)
-
-
-def instance():
-    """Identify this checkout from its platform environment, independently of incoming requests."""
-    hf = os.getenv("HF_SPACE_ID")
-    if hf:
-        host = os.getenv("HF_SPACE_HOST", "").split(",")[0].strip()
-        # HF reserves the unprefixed identity even when an owner overrides the HF_SPACE_* variables.
-        if os.getenv("SPACE_ID", hf) != hf or os.getenv("SPACE_HOST", host).split(",")[0].strip() != host:
-            return None
-        if SPACE_ID.fullmatch(hf) and re.fullmatch(r"[a-z0-9-]+\.hf\.space", host):
-            volume = Path("/data")
-            directory = (
-                volume / "reme" if volume.is_dir() and os.access(volume, os.W_OK) else Path.home() / ".local/share/reme"
-            )
-            return (
-                f"https://huggingface.co/api/spaces/{hf}",
-                f"https://{host}",
-                str(directory),
-            )
-        return None
-    return modelscope_instance()
-
-
-def modelscope_instance():
-    """Use the Studio identifier or the platform checkout to locate its gateway."""
-    studio = os.getenv("STUDIO_ID", "")
-    host = os.getenv("STUDIO_HOST", "").removeprefix("https://").rstrip("/")
-    if not SPACE_ID.fullmatch(studio):
-        # Some ModelScope images only supply the checkout's Git origin.
-        try:
-            origin = subprocess.check_output(
-                ["git", "remote", "get-url", "origin"],
-                cwd=HERE,
-                stderr=subprocess.DEVNULL,
-                text=True,
-            ).strip()
-        except (OSError, subprocess.CalledProcessError):
-            return None
-        url = urlsplit(origin)
-        if url.hostname not in {
-            "modelscope.cn",
-            "www.modelscope.cn",
-        } or not url.path.startswith("/studios/"):
-            return None
-        studio = url.path.removeprefix("/studios/").removesuffix(".git")
-    if SPACE_ID.fullmatch(studio):
-        expected = studio.lower().replace("/", "-").replace("_", "-") + ".ms.show"
-        if host and host != expected:
-            return None
-        return (
-            f"https://modelscope.cn/openapi/v1/studios/{studio}",
-            f"https://{host or expected}",
-            "/mnt/workspace/reme-data",
-        )
-    return None
 
 
 def private_space(url, response):
@@ -146,9 +87,8 @@ def verify_private(catalog, origin):
         return False
 
 
-def setup_guide(target, needs_key):
+def setup_guide(catalog, needs_key):
     """Show the next step for this installation."""
-    catalog = target[0] if target else ""
     action = ""
     if catalog.startswith("https://modelscope.cn/"):
         language = "zh-CN"
@@ -183,7 +123,7 @@ def setup_guide(target, needs_key):
     )
 
 
-def preview_routes(target, stage):
+def preview_routes(catalog, needs_key):
     """Serve the compiled React preview and its static assets without starting a ReMe workspace."""
     marker = HERE / "reme-space.json"
     if marker.is_file():
@@ -196,11 +136,11 @@ def preview_routes(target, stage):
                 if name == prefix + "space-preview.html" or name.startswith(prefix + "assets/")
             }
     else:
-        directory = HERE.parents[1] / "reme_studio/web/dist-static"
+        directory = HERE.parent / "reme_studio/web/dist-static"
         assets = {f"assets/{p.name}": p.read_bytes() for p in (directory / "assets").glob("*") if p.is_file()}
         assets["space-preview.html"] = (directory / "space-preview.html").read_bytes()
 
-    guide = setup_guide(target, needs_key=stage == "configure")
+    guide = setup_guide(catalog, needs_key)
     html = assets.pop("space-preview.html").decode().replace("<!--space-setup-->", guide)
 
     async def homepage(_request):
@@ -210,31 +150,7 @@ def preview_routes(target, stage):
         path = request.url.path.lstrip("/")
         return Response(assets[path], media_type=mimetypes.guess_type(path)[0])
 
-    return [Route("/", homepage), Route("/studio-preview", homepage), *(Route(f"/{name}", asset) for name in assets)]
-
-
-def gradio_page(*, stage="copy"):
-    """Build the preview or the link back to a running workspace, and register the SDK hook."""
-    with gr.Blocks(analytics_enabled=False, fill_width=True, title="ReMe Studio") as page:
-        if stage == "ready":
-            gr.Button("Open ReMe Studio", link="/", link_target="_self")
-        else:
-            gr.HTML(
-                '<iframe src="/studio-preview" title="Remy Chat" data-iframe-height></iframe>',
-                css_template="iframe { display: block; width: 100%; height: 100dvh; border: 0; }",
-                elem_id="reme-hosted-preview",
-                apply_default_css=False,
-                js_on_load=None,
-            )
-        if os.getenv("ACCELERATOR") == "zero" or os.getenv("SPACES_ZERO_GPU") == "1":
-            import spaces
-
-            @spaces.GPU
-            def check_gpu():
-                return "Ready"
-
-            gr.Button(visible=False).click(check_gpu, outputs=gr.Textbox(visible=False), api_visibility="private")
-    return page
+    return [Route("/", homepage), *(Route(f"/{name}", asset) for name in assets)]
 
 
 def release_route():
@@ -261,38 +177,50 @@ def report_ready(api, fingerprint):
     api.router.lifespan_context = lifespan
 
 
-def public_app(target, *, stage="copy"):
-    """Serve only the public setup page and bundle probe."""
+def public_app(catalog, *, needs_key=False, mount=None):
+    """Render the public preview without creating a workspace or registering ReMe jobs."""
     route, fingerprint = release_route()
-    page = gradio_page(stage=stage)
-    preview = FastAPI(routes=[route, *preview_routes(target, stage)])
-    preview.add_middleware(GZipMiddleware, minimum_size=1024)
-    api = gr.mount_gradio_app(
-        preview,
-        page,
-        path="/",
-        ssr_mode=False,
-        footer_links=[],
-        css=".gradio-container .main.fill_width, #reme-hosted-preview .html-container { padding: 0 !important; }",
-    )
+    routes = preview_routes(catalog, needs_key)
+    api = FastAPI(routes=[route, *routes])
+    api.add_middleware(GZipMiddleware, minimum_size=1024)
+    if mount:
+        api.add_route("/studio-preview", routes[0].endpoint, methods=["GET"])
+        mount(api, preview=True)
     report_ready(api, fingerprint)
     return api
 
 
-def mount_private(service, target):
+def mount_private(service, target, mount):
     """Keep Studio, management routes and jobs under the platform's privacy boundary."""
     catalog, origin, _ = target
     route, fingerprint = release_route()
     service.add_public_route(route)
-    # The Spaces SDK patches the mount function when the page registers its first GPU handler.
-    page = gradio_page(stage="ready")
-    api = gr.mount_gradio_app(service.service, page, path="/gradio", ssr_mode=False)
+    api = service.service
+    if mount:
+        mount(api)
+    function = os.getenv("FC_FUNCTION_NAME") if origin.endswith(".ms.show") else None
+    region = os.getenv("FC_REGION")
+    gateway_host = urlsplit(origin).hostname
     report_ready(api, fingerprint)
 
     def private_gateway(app):
         async def guard(scope, receive, send):
             probe = scope.get("method") == "GET" and scope.get("path") == "/reme-release"
-            if scope["type"] == "lifespan" or probe or await run_in_threadpool(verify_private, catalog, origin):
+            if scope["type"] == "lifespan" or probe:
+                return await app(scope, receive, send)
+            if await run_in_threadpool(verify_private, catalog, origin):
+                if function and region:
+                    headers = Headers(scope=scope)
+                    # FC rotates the private ingress hostname on rebuild. It supplies the reserved function header.
+                    hosts = headers.getlist("host")
+                    if (
+                        headers.getlist("x-fc-function-name") == [function]
+                        and headers.getlist("x-forwarded-host") == [gateway_host]
+                        and len(hosts) == 1
+                        and re.fullmatch(r"[a-z0-9-]+\." + re.escape(region) + r"-vpc\.fcapp\.run", hosts[0])
+                    ):
+                        scope = {**scope, "headers": list(scope["headers"])}
+                        MutableHeaders(scope=scope)["host"] = gateway_host
                 return await app(scope, receive, send)
             if scope["type"] == "websocket":
                 return await send({"type": "websocket.close", "code": 1008})
@@ -304,12 +232,11 @@ def mount_private(service, target):
     api.add_middleware(private_gateway)
 
 
-def private_server(inputs, baseline, restart):
+def private_server(inputs, baseline, restart, *, target, mount=None):
     """Use the same supervised HTTP worker and restart protocol as local Studio."""
     from reme.components.service.launch_management import LaunchManagement
     from reme.daemon.worker import managed_server
 
-    target = instance()
     if not target:
         raise RuntimeError("Missing Space identity")
     _, origin, directory = target
@@ -354,56 +281,23 @@ def private_server(inputs, baseline, restart):
         manager,
         inputs["token"],
         restart,
-        mount=lambda service: mount_private(service, target),
+        mount=lambda service: mount_private(service, target, mount),
         access_log=False,
         log_level="warning",
     )
 
 
-def workspace_python(release, directory):
-    """Install the workspace wheels in their own environment and reuse the platform's Gradio SDK."""
-    metadata = json.loads(release.read_bytes())
-    wheels = [HERE / f"{name}-{metadata['version']}-py3-none-any.whl" for name in ("reme_ai", "reme_studio")]
-    for wheel in wheels:
-        if hashlib.sha256(wheel.read_bytes()).hexdigest() != metadata["files"][wheel.name]:
-            raise ValueError(f"Release checksum mismatch for {wheel.name}")
-    python = directory / "bin" / "python"
-    venv.EnvBuilder(with_pip=True, system_site_packages=True).create(directory)
-    # Some platforms install Gradio, torch and spaces in a virtual environment of their own.
-    library = directory / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
-    (library / "host-gradio.pth").write_text("\n".join(site.getsitepackages()) + "\n", encoding="utf-8")
-    subprocess.run(
-        [
-            python,
-            "-m",
-            "pip",
-            "install",
-            "--disable-pip-version-check",
-            str(wheels[0]) + "[as,web]",
-            wheels[1],
-        ],
-        check=True,
-    )
-    return python
-
-
-def serve():
+def serve(target, *, template, mount=None, prepare=None):
     """Start the public template directly, or the private Studio under its package versions."""
-    release = HERE / "reme-space.json"
-    target = instance()
+    if sys.argv[1:2] == ["--worker"]:
+        from reme.daemon.worker import main
+
+        main(partial(private_server, target=target, mount=mount))
+        return
     private = target is not None and verify_private(target[0], target[1])
     if private and os.getenv("LLM_API_KEY", "").strip():
-        if release.is_file():
-            digest = hashlib.sha256(release.read_bytes()).hexdigest()
-            directory = Path(tempfile.gettempdir()) / f"reme-space-{os.getuid()}-{digest}"
-            if Path(sys.prefix) != directory:
-                python = workspace_python(release, directory)
-                env = {
-                    **os.environ,
-                    "VIRTUAL_ENV": str(directory),
-                    "PATH": f"{python.parent}:{os.environ['PATH']}",
-                }
-                os.execve(python, [str(python), str(HERE / "app.py")], env)
+        if prepare:
+            prepare()
         from reme.daemon.supervisor import run_supervised
 
         inherited = {
@@ -420,18 +314,9 @@ def serve():
         return
     # HF puts its private Space signature in the URL. HTTP and WebSocket request logs include the query.
     uvicorn.run(
-        public_app(target, stage="configure" if private else "copy"),
+        public_app(target[0] if target else template, needs_key=private, mount=mount),
         host="0.0.0.0",
         port=PORT,
         access_log=False,
         log_level="warning",
     )
-
-
-if __name__ == "__main__":
-    if sys.argv[1:2] == ["--worker"]:
-        from reme.daemon.worker import main
-
-        main(private_server)
-    else:
-        serve()

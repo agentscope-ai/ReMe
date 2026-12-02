@@ -231,6 +231,17 @@ test("ModelScope credentials are restricted to one HTTPS Studio API endpoint", a
   assert.equal(requests.at(-1)?.headers.has("authorization"), false);
 });
 
+test("a hosted workspace reports a rejected API origin separately from a missing platform token", async () => {
+  const detail = "Cross-origin API request";
+  const client = new ReMeClient("https://owner-reme.ms.show", async () =>
+    Response.json({ detail }, { status: 403 }),
+  );
+  await assert.rejects(
+    client.call("get_client_info", {}, new AbortController().signal),
+    { message: detail },
+  );
+});
+
 test("private HF lookup prompts for credentials; public Spaces use only the instance token", async () => {
   const endpoint = "https://owner-reme.hf.space";
   let locked = false;
@@ -315,21 +326,25 @@ test("connection modes preserve custom URLs and restrict cloud tokens to platfor
     "http://[::1]:2333",
     "https://team-demo.hf.space/api",
   ]) {
-    assert.equal(connectionMode(url), "custom");
-    assert.equal(connectionEndpoint("custom", url), url);
+    assert.equal(connectionMode(url), "selfHosted");
+    assert.equal(connectionEndpoint("selfHosted", url), url);
   }
+  const web = "https://owner-demo.ms.show";
+  assert.equal(connectionMode(web), "modelscope");
+  assert.equal(connectionEndpoint("modelscope", web, web), web);
+  assert.equal(
+    connectionEndpoint("modelscope", web, ""),
+    "https://studio-owner-demo.api-inference.modelscope.net",
+  );
+  assert.throws(() => connectionEndpoint("huggingface", web));
+  assert.throws(() => connectionEndpoint("modelscope", web + ".example"));
   for (const [mode, url] of [
     ["modelscope", "https://studio-test.api-inference.modelscope.net"],
     ["huggingface", "https://team-demo.hf.space"],
   ] as const) {
     assert.equal(connectionMode(url), mode);
     assert.equal(connectionEndpoint(mode, url + "/"), url);
-    for (const bad of [
-      url + "/v1",
-      url + ".example",
-      "https://owner-demo.ms.show",
-      "http://127.0.0.1",
-    ])
+    for (const bad of [url + "/v1", url + ".example", "http://127.0.0.1"])
       assert.throws(() => connectionEndpoint(mode, bad));
   }
 });

@@ -284,7 +284,7 @@ ReMe 子进程直接提供 Studio 和 Job，替换进程期间监听会短暂中
 
 由代理终止 HTTPS 时，保留公网 `Host` 并设置 `X-Forwarded-Proto: https`。启用 `service.proxy_headers=true`，将 `service.forwarded_allow_ips` 限定为可信代理的 IP 或 CIDR。仅在监听端口只能由可信代理访问时使用 `*`。
 
-部署私有魔搭创空间或 Hugging Face Space 时，参见[统一 Gradio 部署指南](cloud_reme.md)。
+部署私有魔搭创空间或 Hugging Face Space 时，参见[云端部署指南](cloud_reme.md)。
 
 ## 随记项目
 

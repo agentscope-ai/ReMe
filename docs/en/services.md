@@ -300,7 +300,7 @@ The ReMe child serves Studio and jobs directly. Restarting briefly interrupts th
 
 When a proxy terminates HTTPS, preserve the public `Host` and set `X-Forwarded-Proto: https`. Enable `service.proxy_headers=true` and restrict `service.forwarded_allow_ips` to trusted proxy IPs or CIDRs. Use `*` only when the listener is reachable exclusively through trusted proxies.
 
-For a private ModelScope Studio or Hugging Face Space, follow the [shared Gradio deployment guide](cloud_reme.md).
+For a private ModelScope Studio or Hugging Face Space, follow the [cloud deployment guide](cloud_reme.md).
 
 ## Notebook projects
 

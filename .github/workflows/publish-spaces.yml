@@ -55,26 +55,28 @@ jobs:
           esac
           echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
 
-          asset=reme-spaces.zip
-          digest=$(gh release view "$TAG" --repo "$UPSTREAM" --json assets --jq '.assets[] | select(.name=="reme-spaces.zip") | .digest')
-          if [[ -z "$digest" ]]; then
-            [[ "$GITHUB_REPOSITORY" == "$UPSTREAM" && -z "$SPACE" ]]
-            git fetch --depth=1 origin "refs/tags/$TAG"
-            git checkout --detach FETCH_HEAD
-            python -m pip install httpx packaging
-            python scripts/bump_version.py --check --expected-version "$TAG"
-            python -m pip download --only-binary=:all: --no-deps --dest "$RUNNER_TEMP/wheels" "reme-ai==${TAG#v}" "reme-studio==${TAG#v}"
-            python deploy/publish.py build --wheels "$RUNNER_TEMP/wheels" --version "${TAG#v}" --revision "$(git rev-parse HEAD)" --output "$RUNNER_TEMP/$asset"
-            gh release upload "$TAG" "$RUNNER_TEMP/$asset" --repo "$UPSTREAM"
-            digest=$(gh release view "$TAG" --repo "$UPSTREAM" --json assets --jq '.assets[] | select(.name=="reme-spaces.zip") | .digest')
-          else
-            gh release download "$TAG" --repo "$UPSTREAM" --pattern "$asset" --dir "$RUNNER_TEMP"
-          fi
-          [[ "$digest" == "sha256:$(sha256sum "$RUNNER_TEMP/$asset" | cut -d' ' -f1)" ]]
+          for platform in $(jq -r '.[]' <<< "$platforms"); do
+            asset="reme-$platform.zip"
+            digest=$(gh release view "$TAG" --repo "$UPSTREAM" --json assets | jq -r --arg name "$asset" '.assets[] | select(.name == $name) | .digest')
+            if [[ -z "$digest" ]]; then
+              [[ "$GITHUB_REPOSITORY" == "$UPSTREAM" && -z "$SPACE" ]]
+              git fetch --depth=1 origin "refs/tags/$TAG"
+              git checkout --detach FETCH_HEAD
+              python -m pip install httpx packaging
+              python scripts/bump_version.py --check --expected-version "$TAG"
+              python -m pip download --only-binary=:all: --no-deps --dest "$RUNNER_TEMP/wheels" "reme-ai==${TAG#v}" "reme-studio==${TAG#v}"
+              python deploy/publish.py build "$platform" --wheels "$RUNNER_TEMP/wheels" --version "${TAG#v}" --revision "$(git rev-parse HEAD)" --output "$RUNNER_TEMP/$asset"
+              gh release upload "$TAG" "$RUNNER_TEMP/$asset" --repo "$UPSTREAM"
+              digest=$(gh release view "$TAG" --repo "$UPSTREAM" --json assets | jq -r --arg name "$asset" '.assets[] | select(.name == $name) | .digest')
+            else
+              gh release download "$TAG" --repo "$UPSTREAM" --pattern "$asset" --dir "$RUNNER_TEMP"
+            fi
+            [[ "$digest" == "sha256:$(sha256sum "$RUNNER_TEMP/$asset" | cut -d' ' -f1)" ]]
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: reme-spaces
-          path: ${{ runner.temp }}/reme-spaces.zip
+          path: ${{ runner.temp }}/reme-*.zip
 
   publish:
     needs: bundle
@@ -95,7 +97,7 @@ jobs:
         with:
           name: reme-spaces
           path: ${{ runner.temp }}
-      - run: python -m pip install 'httpx>=0.28,<1' 'huggingface_hub>=1.17,<3' pyyaml
+      - run: python -m pip install 'httpx>=0.28,<1' 'huggingface_hub>=1.17,<3'
       - env:
           SPACE: ${{ inputs.space }}
           PUBLIC: ${{ inputs.public_template }}
@@ -106,4 +108,4 @@ jobs:
           args=()
           if [[ -n "$SPACE" ]]; then args+=(--space "$SPACE"); fi
           if [[ "$PUBLIC" == true ]]; then args+=(--public); fi
-          python deploy/publish.py publish "$PLATFORM" --bundle "$RUNNER_TEMP/reme-spaces.zip" "${args[@]}"
+          python deploy/publish.py publish "$PLATFORM" --bundle "$RUNNER_TEMP/reme-$PLATFORM.zip" "${args[@]}"

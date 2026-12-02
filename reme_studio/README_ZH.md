@@ -21,8 +21,8 @@ reme start config=proactive
 | --- | --- | --- |
 | 本机服务 | 端口，默认 2333 | 服务要求时输入 ReMe API 令牌 |
 | 自建服务 | 完整的 HTTP 或 HTTPS 地址 | 服务器设置了 `REME_API_TOKEN` 时填写 |
-| 魔搭创空间 | 创空间的 HTTPS API 专用根地址 | 有访问权的魔搭令牌 |
-| Hugging Face Space | 副本的 `https://<子域名>.hf.space` | 私有 Space 的 HF 只读令牌 |
+| 魔搭 Docker 创空间 | HTTPS 应用根地址（`.ms.show`）或专用 API 根地址 | 网页使用同站登录，桌面和移动端通过专用 API 发送魔搭令牌 |
+| Hugging Face Gradio Space | 副本的 `https://<子域名>.hf.space` | 私有 Space 的 HF 只读令牌 |
 
 云端实例也配置了 `REME_API_TOKEN` 时，展开「添加 ReMe API 令牌」。真机上的本机服务指手机自身，连接电脑请选择「自建服务」。
 

@@ -1,7 +1,8 @@
-"""Exercise the public template and the private Studio through the real Gradio mount."""
+"""Exercise the Docker and Gradio templates through their public and private entry points."""
 
 from importlib import import_module
 import json
+import sys
 from zipfile import ZipFile
 
 import httpx
@@ -9,11 +10,18 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-pytest.importorskip("gradio", minversion="6.29.1")
-space = import_module("deploy.gradio.app")
+from deploy import hosted as space
 
 CATALOG = "https://huggingface.co/api/spaces/owner/reme"
 ORIGIN = "https://owner-reme.hf.space"
+
+
+@pytest.fixture(name="hf")
+def hf_entrypoint(monkeypatch):
+    """Import the standalone HF entry as it is laid out beside hosted.py in the release."""
+    pytest.importorskip("gradio", minversion="6.29.1")
+    monkeypatch.setitem(sys.modules, "hosted", space)
+    return import_module("deploy.huggingface.app")
 
 
 @pytest.fixture
@@ -28,27 +36,26 @@ def hosted_release(tmp_path, monkeypatch):
     monkeypatch.setattr(space, "HERE", tmp_path)
 
 
-def test_hf_identity_uses_platform_environment(monkeypatch):
+def test_hf_identity_uses_platform_environment(monkeypatch, hf):
     """Use the platform's canonical host even when a custom domain is also configured."""
     monkeypatch.setenv("HF_SPACE_ID", "owner/reme")
     monkeypatch.setenv("HF_SPACE_HOST", "owner-reme.hf.space,custom.example.org")
-    assert space.instance()[:2] == (CATALOG, ORIGIN)
+    assert hf.instance()[:2] == (CATALOG, ORIGIN)
     monkeypatch.setenv("SPACE_ID", "other/reme")
-    assert space.instance() is None
+    assert hf.instance() is None
     monkeypatch.delenv("SPACE_ID")
     monkeypatch.setenv("HF_SPACE_HOST", "unrelated.example.org")
-    assert space.instance() is None
+    assert hf.instance() is None
 
 
 def test_private_entry_preserves_the_supervisor_contract(tmp_path, monkeypatch):
     """A cloud worker uses the same listener and plugin handoff as local Studio."""
     monkeypatch.setattr(space, "HERE", tmp_path)
     monkeypatch.setenv("LLM_API_KEY", "test")
-    monkeypatch.setattr(space, "instance", lambda: (CATALOG, ORIGIN, str(tmp_path)))
     monkeypatch.setattr(space, "verify_private", lambda *_: True)
     calls = []
     monkeypatch.setattr("reme.daemon.supervisor.run_supervised", lambda *args, **kwargs: calls.append((args, kwargs)))
-    space.serve()
+    space.serve((CATALOG, ORIGIN, str(tmp_path)), template=CATALOG)
     args, kwargs = calls[0]
     assert args[1] == {"service": {"host": "0.0.0.0", "port": space.PORT}, "plugins": []}
     assert kwargs["worker"] == (str(tmp_path / "app.py"), "--worker")
@@ -70,17 +77,16 @@ def test_space_codex_mode_and_english_defaults(mode):
 
 def test_hosted_server_omits_signed_request_urls(monkeypatch):
     """Uvicorn's HTTP access and WebSocket handshake logs both include private query strings."""
-    monkeypatch.setattr(space, "instance", lambda: None)
     monkeypatch.setattr(space, "public_app", lambda target, **kw: None)
     options = {}
     monkeypatch.setattr(space.uvicorn, "run", lambda _app, **kwargs: options.update(kwargs))
-    space.serve()
+    space.serve(None, template=CATALOG)
     assert options["access_log"] is False
     assert options["log_level"] == "warning"
 
 
 @pytest.mark.usefixtures("hosted_release")
-def test_public_template_has_no_workspace(monkeypatch):
+def test_public_template_has_no_workspace(monkeypatch, hf):
     """Opening the public page must never construct an application."""
     monkeypatch.delenv("LLM_API_KEY", raising=False)
     monkeypatch.setenv("GRADIO_SSR_MODE", "True")
@@ -93,13 +99,13 @@ def test_public_template_has_no_workspace(monkeypatch):
     )
     apps = []
     monkeypatch.setattr(space.uvicorn, "run", lambda app, **kwargs: apps.append(app))
-    space.serve()
+    space.serve(hf.instance(), template=hf.TEMPLATE, mount=hf.mount)
     with TestClient(apps[0]) as client:
         assert client.get("/").status_code == 200
         preview = client.get("/").text
         assert 'id="root" inert' in preview
         assert client.get("/assets/preview.js").text == "/* preview */"
-        # ModelScope builds its outer page from Gradio config instead of the app's root HTML.
+        # The HF SDK can render the same preview from its Gradio config.
         component = next(c for c in client.get("/config").json()["components"] if c["type"] == "html")
         assert 'src="/studio-preview"' in component["props"]["value"]
         assert client.get("/studio-preview").text == preview
@@ -113,9 +119,18 @@ def test_public_template_has_no_workspace(monkeypatch):
 @pytest.mark.usefixtures("hosted_release")
 def test_modelscope_copy_uses_the_native_page_control(monkeypatch):
     """Standalone visitors can open the Studio page, where ModelScope handles copy and sign-in."""
-    monkeypatch.setenv("STUDIO_ID", "owner/reme")
+    monkeypatch.setitem(sys.modules, "hosted", space)
+    docker = import_module("deploy.modelscope.app")
+    monkeypatch.delenv("STUDIO_ID", raising=False)
+    monkeypatch.setenv("FC_FUNCTION_NAME", "studio_owner_reme_123_00ab")
     monkeypatch.delenv("STUDIO_HOST", raising=False)
-    with TestClient(space.public_app(space.modelscope_instance())) as client:
+    target = docker.instance()
+    assert target[1:] == ("https://owner-reme.ms.show", "/mnt/workspace/reme-data")
+    monkeypatch.setenv("STUDIO_ID", "somebody/else")
+    assert docker.instance() is None
+    with TestClient(space.public_app(target[0])) as client:
+        assert client.get("/config").status_code == 404
+        assert client.post("/health_check", json={}).status_code in (404, 405)
         preview = client.get("/").text
         assert "右上角点击<strong>「复制」</strong>" in preview
         assert "<strong>「非公开」</strong>" in preview
@@ -130,12 +145,11 @@ def test_modelscope_copy_uses_the_native_page_control(monkeypatch):
 @pytest.mark.usefixtures("hosted_release")
 def test_private_copy_without_key_shows_its_next_step(monkeypatch, catalog, heading):
     """A verified private copy without credentials only serves the setup preview."""
-    monkeypatch.setattr(space, "instance", lambda: (catalog, ORIGIN, "/unused"))
     monkeypatch.setattr(space, "verify_private", lambda *_: True)
     monkeypatch.delenv("LLM_API_KEY", raising=False)
     apps = []
     monkeypatch.setattr(space.uvicorn, "run", lambda app, **kwargs: apps.append(app))
-    space.serve()
+    space.serve((catalog, ORIGIN, "/unused"), template=catalog)
     with TestClient(apps[0]) as client:
         preview = client.get("/").text
         assert heading in preview and "LLM_API_KEY" in preview
@@ -144,11 +158,17 @@ def test_private_copy_without_key_shows_its_next_step(monkeypatch, catalog, head
 
 
 @pytest.mark.parametrize("token", ["", "my-instance"])
-def test_private_http_lifecycle_and_visibility(tmp_path, monkeypatch, token):
+@pytest.mark.parametrize("origin", [ORIGIN, "https://owner-reme.ms.show"])
+def test_private_http_lifecycle_and_visibility(tmp_path, monkeypatch, request, token, origin):
     """Exercise Studio and jobs through both token configurations and a visibility change."""
     monkeypatch.setenv("LLM_API_KEY", "test")
+    ingress = "studio-owner-reme.cn-beijing-vpc.fcapp.run"
+    function = "studio_owner_reme_123_abc0"
+    monkeypatch.setenv("FC_FUNCTION_NAME", function)
+    monkeypatch.setenv("FC_REGION", "cn-beijing")
+    catalog = CATALOG if origin == ORIGIN else "https://modelscope.cn/openapi/v1/studios/owner/reme"
     monkeypatch.setenv("REME_SERVICE_INFO", "{}")
-    monkeypatch.setattr(space, "instance", lambda: (CATALOG, ORIGIN, str(tmp_path)))
+    mount = request.getfixturevalue("hf").mount if origin == ORIGIN else None
     assets = tmp_path / "static"
     assets.mkdir()
     (assets / "index.html").write_text("<html>Studio</html>")
@@ -175,12 +195,14 @@ def test_private_http_lifecycle_and_visibility(tmp_path, monkeypatch, token):
             inputs,
             {"LLM_API_KEY": "inherited-secret"},
             lambda *args: handoffs.append(args),
+            target=(catalog, origin, str(tmp_path)),
+            mount=mount,
         )
 
     public = False
 
     def get(url):
-        if url == CATALOG:
+        if url == catalog:
             return httpx.Response(200, json={"private": not public})
         return httpx.Response(403 if not public else 200)
 
@@ -188,10 +210,31 @@ def test_private_http_lifecycle_and_visibility(tmp_path, monkeypatch, token):
 
     initial = server()
     assert not initial.config.access_log and initial.config.log_level == "warning"
-    with TestClient(initial.config.app, base_url=ORIGIN) as client:
+    with TestClient(initial.config.app, base_url=origin) as client:
         assert client.request("GET", "/").text == "<html>Studio</html>"
         assert client.request("GET", "/reme-release").text == "development"
         headers = {"X-ReMe-API-Token": token} if token else {}
+        if origin.endswith(".ms.show"):
+            proxy = {
+                **headers,
+                "host": ingress,
+                "x-fc-function-name": function,
+                "x-forwarded-host": "owner-reme.ms.show",
+                "origin": origin,
+            }
+            assert client.post("/health_check", json={}, headers=proxy).json()["success"]
+            assert (
+                client.post("/health_check", json={}, headers={**proxy, "origin": "https://other.test"}).status_code
+                == 403
+            )
+            if not token:
+                for overrides in (
+                    {"host": "unknown.test"},
+                    {"host": "studio-owner-reme.cn-shanghai-vpc.fcapp.run"},
+                    {"x-forwarded-host": "other.ms.show"},
+                    {"x-fc-function-name": "other"},
+                ):
+                    assert client.post("/health_check", json={}, headers={**proxy, **overrides}).status_code == 403
         if token:
             assert client.post("/health_check", json={}).status_code == 401
         assert client.post("/health_check", json={}, headers=headers).json()["metadata"]["health"]["healthy"]
@@ -220,6 +263,7 @@ def test_private_http_lifecycle_and_visibility(tmp_path, monkeypatch, token):
         assert handoffs == [(updated, {"service": {"host": "0.0.0.0", "port": space.PORT}, "plugins": []}, next_id)]
         assert client.request("GET", "/health_check", headers={"If-Match": next_id}).status_code == 412
         public = True
+        assert client.request("GET", "/").status_code == 403
         assert client.post("/get_launch_config", json={}, headers=headers).status_code == 403
         assert client.post("/health_check", json={}, headers=headers).status_code == 403
         with (
@@ -231,7 +275,7 @@ def test_private_http_lifecycle_and_visibility(tmp_path, monkeypatch, token):
 
     public = False
     inputs.update(launch=updated, run_id=next_id)
-    with TestClient(server().config.app, base_url=ORIGIN) as client:
+    with TestClient(server().config.app, base_url=origin) as client:
         assert client.request("GET", "/health_check", headers={"If-Match": next_id}).json() == {"run_id": next_id}
         assert client.post("/get_launch_config", json={}, headers=headers).json()["answer"] == updated
 
@@ -266,22 +310,22 @@ def test_modelscope_checks_both_anonymous_gateways(monkeypatch):
 
 
 @pytest.mark.usefixtures("hosted_release")
-def test_gradio_mount_uses_the_sdk_hook_installed_by_page_creation(monkeypatch):
-    """ZeroGPU registers its mount hook while the first GPU handler is created."""
-    create_page = space.gradio_page
-    mount = space.gr.mount_gradio_app
+def test_gradio_mount_uses_the_sdk_hook_installed_by_page_creation(monkeypatch, hf):
+    """ZeroGPU registers the mount hook while the first GPU handler is created."""
+    from types import SimpleNamespace
+
+    mount = hf.gr.mount_gradio_app
     calls = []
 
-    def page(**kwargs):
-        result = create_page(**kwargs)
-
+    def register(function):
         def patched_mount(*args, **kwargs):
             calls.append(True)
             return mount(*args, **kwargs)
 
-        monkeypatch.setattr(space.gr, "mount_gradio_app", patched_mount)
-        return result
+        monkeypatch.setattr(hf.gr, "mount_gradio_app", patched_mount)
+        return function
 
-    monkeypatch.setattr(space, "gradio_page", page)
-    space.public_app(None)
+    monkeypatch.setenv("SPACES_ZERO_GPU", "1")
+    monkeypatch.setitem(sys.modules, "spaces", SimpleNamespace(GPU=register))
+    space.public_app(CATALOG, mount=hf.mount)
     assert calls == [True]

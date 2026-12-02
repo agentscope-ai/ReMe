@@ -21,7 +21,7 @@ import type { StudioState, StudioAction } from "../../client/src/protocol.ts";
 import { sleepDurations } from "../../client/src/protocol.ts";
 import { errorText, translator } from "../../client/src/i18n.ts";
 import { useHost } from "./host.ts";
-import ConnectionForm, { modeLabels } from "./connection-form.tsx";
+import ConnectionForm, { connectionOptions } from "./connection-form.tsx";
 import { connectionMode } from "../../client/src/settings.ts";
 import { Switch } from "./ui.tsx";
 import VoiceSettings from "./speech/settings.tsx";
@@ -253,7 +253,11 @@ export default function Settings({
                   <div className="setting-row">
                     <div>
                       <h3>
-                        {t(modeLabels[connectionMode(state.settings.endpoint)])}
+                        {t(
+                          connectionOptions[
+                            connectionMode(state.settings.endpoint)
+                          ].label,
+                        )}
                       </h3>
                       <p className="workspace-path">
                         {state.settings.endpoint}
