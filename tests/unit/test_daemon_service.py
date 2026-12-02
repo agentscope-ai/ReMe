@@ -95,6 +95,23 @@ def test_complete_restart_uses_cold_environment(tmp_path):
                     unavailable = {**args, "service": {"host": ":::", "port": port}}
                     assert submit(port, {"cli_args": unavailable, "env": {}}, old).status_code == 400
                     assert submit(port, {"env": {}}, old).status_code == 422
+                    malformed = submit(port, {"env": {"LLM_API_KEY": ["private-fixture"]}, "cli_args": {}}, old)
+                    assert malformed.status_code == 422 and "private-fixture" not in malformed.text
+                    spec = client.get(f"http://127.0.0.1:{port}/openapi.json").json()
+                    operation = spec["paths"]["/restart_service"]["post"]
+                    schema = operation["requestBody"]["content"]["application/json"]["schema"]
+                    assert schema["$ref"].endswith("/LaunchArgs")
+                    assert "202" in operation["responses"]
+                    assert "If-Match" in {p["name"] for p in operation["parameters"]}
+                    invalid_root = tmp_path / "ordinary-file"
+                    invalid_root.touch()
+                    for directory in (invalid_root, invalid_root / "nested"):
+                        bad_launch = {"cli_args": {**args, "workspace_dir": str(directory)}, "env": {}}
+                        refused = submit(port, bad_launch, old)
+                        assert refused.status_code == 400 and "workspace" in refused.json()["detail"]
+                    assert client.get(f"http://127.0.0.1:{port}/health_check", headers={"If-Match": old}).json() == {
+                        "run_id": old,
+                    }
                     assert submit(port, current["answer"], "outdated").status_code == 409
                     assert submit(port, {"cli_args": {"config": "missing.yaml"}, "env": {}}, old).status_code == 400
                     changed = {
@@ -106,7 +123,7 @@ def test_complete_restart_uses_cold_environment(tmp_path):
                     current = wait_launch(process, changed_port, log, old)
                     assert accepted.json()["answer"]["run_id"] == current["metadata"]["run_id"]
                     assert any(
-                        parent == process.pid and p == changed_port for _, parent, _, p in running_http_workers()
+                        parent == process.pid and p == changed_port for _, parent, _, p, _ in running_http_workers()
                     )
                     assert current["answer"]["env"] == {
                         "LLM_BASE_URL": "https://b.example",

@@ -292,7 +292,7 @@ The supervisor reads the first project `.env` once at cold start. System environ
 {"cli_args":{"config":"proactive","workspace_dir":"/data/reme"},"env":{"LLM_BASE_URL":"https://provider.example/v1"}}
 ```
 
-Studio converts form fields into CLI and environment overrides. For a custom server-side YAML file, use the complete CLI arguments editor to configure its components. ReMe applies the normal YAML and CLI merge rules, including the enabled flags for speech jobs. A custom configuration needs a served `health_check` job for Studio to confirm readiness.
+Studio converts form fields into CLI and environment overrides. For a custom server-side YAML file, use the complete CLI arguments editor to configure its components. ReMe applies the normal YAML and CLI merge rules, including the enabled flags for speech jobs. Studio unlocks through `get_launch_config` and checks restart readiness independently of the configured jobs.
 
 Include every override you intend to keep. Omitting an env override restores the cold-start value. A secret override can be retained with `{"keep":true}` or replaced with a new value. Include `If-Match` with the current run ID to detect stale edits. HTTP 202 acknowledges a restart. Studio polls `GET /health_check` with the acknowledged run ID in `If-Match`. Once the worker has started, it returns the matching ID. A stale or missing ID returns HTTP 412. This probe works across a port change without forwarding the API token. The detailed `POST /health_check` job uses the normal instance access policy.
 

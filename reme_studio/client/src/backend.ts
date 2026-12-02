@@ -131,31 +131,6 @@ export function setupModelFields(input: LaunchInput): string[] {
     : ["LLM_API_KEY", "LLM_BASE_URL"];
 }
 
-export function validModelEffort(
-  input: LaunchInput,
-  fields: Record<string, EnvField>,
-): boolean {
-  const preset = input.cli_args.config;
-  if (preset !== "proactive" && preset !== "proactive_cc") return true;
-  const backend =
-    cliValue(input, "components.agent_wrapper.default.backend") ??
-    (preset === "proactive" ? "codex" : "claude_code");
-  if (backend !== "codex" && backend !== "claude_code") return true;
-  const effort =
-    cliValue(input, "components.agent_wrapper.default.effort") ??
-    input.env.REME_MODEL_EFFORT ??
-    fields.REME_MODEL_EFFORT?.default_value;
-  if (!effort) return true;
-  return [
-    "low",
-    "medium",
-    "high",
-    "xhigh",
-    "max",
-    ...(backend === "codex" ? ["none", "minimal"] : []),
-  ].includes(String(effort));
-}
-
 /** Studio knows the speech bindings of its bundled presets. A custom binding must be explicit in the CLI. */
 export function speechPaths(input: LaunchInput) {
   const builtin =

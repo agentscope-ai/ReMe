@@ -93,7 +93,7 @@ def test_container_preserves_file_config_port_and_quoted_paths(tmp_path):
 def test_healthcheck_validates_response_body(payload, expected, monkeypatch):
     """HTTP 200 alone cannot turn an unhealthy or malformed response into success."""
     monkeypatch.setenv("REME_API_TOKEN", "probe-token")
-    monkeypatch.setattr("reme.reme.running_http_workers", lambda: iter([(11, 10, "::", 3456)]))
+    monkeypatch.setattr("reme.reme.running_http_workers", lambda: iter([(11, 10, "::", 3456, [])]))
     opener = Mock()
     opener.open.return_value = BytesIO(json.dumps(payload).encode())
     monkeypatch.setattr(reme_container, "build_opener", Mock(return_value=opener))

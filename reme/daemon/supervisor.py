@@ -23,7 +23,7 @@ def _stop(_signum, _frame):
     raise KeyboardInterrupt
 
 
-def run_supervised(arguments: dict, service: dict, inherited: dict, dotenv: dict) -> None:
+def run_supervised(arguments: dict, connection: dict, inherited: dict, dotenv: dict) -> None:
     """Capture the initial environment once and replace the child only on request."""
     baseline = {**dotenv, **inherited}
     token = baseline.pop(REME_API_TOKEN, "").strip()
@@ -35,10 +35,11 @@ def run_supervised(arguments: dict, service: dict, inherited: dict, dotenv: dict
     try:
         while True:
             environment = {**baseline, **launch["env"]}
+            service = connection["service"]
             host = service.get("host") or REME_DEFAULT_HOST
             port = service.get("port") or REME_DEFAULT_PORT
             with _channel() as (parent, child):
-                command = [sys.executable, "-m", "reme.daemon.worker", str(host), str(port)]
+                command = [sys.executable, "-m", "reme.daemon.worker", str(host), str(port), *connection["plugins"]]
                 options = {} if os.name == "nt" else {"pass_fds": (child.fileno(),), "start_new_session": True}
                 with subprocess.Popen(command, stdin=subprocess.PIPE, env=environment, **options) as process:
                     try:
@@ -72,7 +73,7 @@ def run_supervised(arguments: dict, service: dict, inherited: dict, dotenv: dict
                     raise SystemExit(process.returncode)
                 if not message:
                     return
-                launch, service, run_id = json.loads(message)
+                launch, connection, run_id = json.loads(message)
     except KeyboardInterrupt:
         return
     finally:

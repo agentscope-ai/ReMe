@@ -4,7 +4,6 @@ import {
   replacementEndpoint,
   speechPaths,
   setupModelFields,
-  validModelEffort,
   withCliValue,
   withEnvValue,
   type LaunchConfig,
@@ -24,7 +23,7 @@ export type BackendSettingsSection = "workspace" | "model" | "speech";
 export default function BackendSettingsPanel({
   language,
   active,
-  setup = false,
+  setupLaunch,
   registerGuard,
   section = "workspace",
   speechPreferences,
@@ -32,7 +31,7 @@ export default function BackendSettingsPanel({
 }: {
   language: Language;
   active: boolean;
-  setup?: boolean;
+  setupLaunch?: LaunchConfig;
   registerGuard?: (guard: NavigationGuard | null) => void;
   section?: BackendSettingsSection;
   speechPreferences?: (disabled: boolean) => ReactNode;
@@ -41,8 +40,12 @@ export default function BackendSettingsPanel({
   const t = translator(language);
   const { request, endpoint, setLaunch: publishLaunch } = useBackendRequest();
   const { action } = useHost();
-  const [launch, setLaunch] = useState<LaunchConfig>();
-  const [draft, setDraft] = useState<LaunchInput>();
+  const setup = Boolean(setupLaunch);
+  const [launch, setLaunch] = useState(setupLaunch);
+  const [draft, setDraft] = useState<LaunchInput | undefined>(
+    () =>
+      setupLaunch && withCliValue(setupLaunch.answer, "config", "proactive"),
+  );
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
   const [advanced, setAdvanced] = useState<string>();
@@ -57,18 +60,14 @@ export default function BackendSettingsPanel({
     };
   }, []);
   useEffect(() => {
-    if (!active) return;
+    if (!active || setup) return;
     let live = true;
     setError(undefined);
     request<LaunchConfig>({ type: "backend", action: "get_launch_config" })
       .then((next) => {
         if (!live) return;
         setLaunch(next);
-        setDraft(
-          setup && next.answer.cli_args.config === "setup"
-            ? withCliValue(next.answer, "config", "proactive")
-            : next.answer,
-        );
+        setDraft(next.answer);
         setAdvanced(undefined);
       })
       .catch((reason) => {
@@ -117,8 +116,6 @@ export default function BackendSettingsPanel({
           throw Error(t("backendInvalidArgs"));
         settings = { ...draft, cli_args: parsed as Record<string, unknown> };
       }
-      if (!validModelEffort(settings, launch.metadata.env_fields))
-        throw Error(t("backendInvalidEffort"));
       const reply = await request<{
         answer: { host: string; port: number; run_id: string };
       }>({

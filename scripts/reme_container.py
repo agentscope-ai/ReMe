@@ -38,7 +38,7 @@ def healthcheck() -> int:
     from reme.utils.env_utils import api_token_headers, load_env
 
     try:
-        _, _, host, port = next(running_http_workers())
+        _, _, host, port, _ = next(running_http_workers())
         host = normalize_connect_host(host)
         if ":" in host:
             host = f"[{host}]"

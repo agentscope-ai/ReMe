@@ -132,6 +132,11 @@ test("a locked instance resumes JSON and SSE calls only after a valid token", as
     calls.push(path);
     if (new Headers(init?.headers).get("X-ReMe-API-Token") !== "valid")
       return new Response(null, { status: 401 });
+    if (path === "/get_launch_config")
+      return Response.json({
+        success: true,
+        answer: { cli_args: {}, env: {} },
+      });
     if (path === "/get_client_info")
       return Response.json({ success: true, answer: clientInfo });
     if (path === "/watch_agent_session")
@@ -174,6 +179,10 @@ test("a locked instance resumes JSON and SSE calls only after a valid token", as
     assert.equal(saved.mock.callCount(), 0);
     await controller.workspace({ type: "unlock", endpoint, token: "valid" });
     await until(() => controller.state.connection === "connected");
+    assert.deepEqual(calls.slice(1, 3), [
+      "/get_launch_config",
+      "/get_launch_config",
+    ]);
     assert.deepEqual(saved.mock.calls[0].arguments, [endpoint, "valid"]);
     assert.equal(
       (await controller.workspace({ type: "load", path: "note.md" })).answer,

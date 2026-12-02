@@ -276,7 +276,7 @@ service:
 {"cli_args":{"config":"proactive","workspace_dir":"/data/reme"},"env":{"LLM_BASE_URL":"https://provider.example/v1"}}
 ```
 
-Studio 将表单转换为 CLI 和环境覆盖。自定义服务端 YAML 的组件可通过完整 CLI 参数编辑。ReMe 按常规 YAML 与 CLI 合并规则启动，语音 Job 的启用状态由配置决定。自定义配置需提供 `health_check` 才能让 Studio 确认重启就绪。
+Studio 将表单转换为 CLI 和环境覆盖。自定义服务端 YAML 的组件可通过完整 CLI 参数编辑。ReMe 按常规 YAML 与 CLI 合并规则启动，语音 Job 的启用状态由配置决定。Studio 通过 `get_launch_config` 解锁，重启就绪探针独立于配置的 Job。
 
 省略覆盖项会恢复首次环境或 YAML 默认值。已覆盖的密钥可用 `{"keep":true}` 保留，也可输入新值替换。使用 `If-Match` 携带当前 run ID 可检测过期编辑。HTTP 202 表示已接受重启。Studio 用 `If-Match` 携带重启返回的 run ID，轮询 `GET /health_check`。新进程就绪后返回匹配的 ID，缺少 ID 或值不符时返回 HTTP 412。切换端口时无需转发 API 令牌。需要详细健康信息时，按实例的鉴权设置调用 `POST /health_check`。
 

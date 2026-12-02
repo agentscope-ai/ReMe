@@ -140,7 +140,7 @@ def test_main_saves_loaded_environment_in_start_config(monkeypatch):
         "load_env",
         lambda: {"TOOL_ENV": "configured", "REME_API_TOKEN": "private-api-value"},
     )
-    monkeypatch.setitem(main_globals, "prepare_start_service", lambda _kwargs: {"backend": "cli"})
+    monkeypatch.setitem(main_globals, "prepare_start_connection", lambda _kwargs: {"service": {"backend": "cli"}})
     monkeypatch.setitem(main_globals, "prepare_start_config", lambda _kwargs: {"service": {"backend": "cli"}})
     monkeypatch.setitem(main_globals, "Application", FakeApplication)
 

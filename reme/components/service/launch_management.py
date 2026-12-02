@@ -1,9 +1,13 @@
 """HTTP launch configuration and restart operations for a supervised ReMe application."""
 
+import os
 import socket
+from typing import get_args
 from uuid import uuid4
 
-from fastapi import HTTPException, Request
+from fastapi import Header, HTTPException, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.routing import Route
 from pydantic import ValidationError
@@ -17,6 +21,37 @@ from ...schema import ApplicationConfig, Response
 from ...schema.launch import LaunchArgs, LAUNCH_ENV_FIELDS, is_public_url
 
 _LAUNCH_ENDPOINTS = {"get_launch_config", "restart_service"}
+
+
+class _LaunchInputError(ValueError):
+    """A validation message that can be shown without exposing configuration values."""
+
+
+def _check_workspace(config: ApplicationConfig) -> None:
+    for path in config.workspace_directories:
+        while not os.path.lexists(path) and path != path.parent:
+            path = path.parent
+        if not path.is_dir() or not os.access(path, os.W_OK | os.X_OK):
+            raise _LaunchInputError("The workspace directories must be writable")
+
+
+def _check_model_effort(config: ApplicationConfig) -> None:
+    for wrapper in config.components.get("agent_wrapper", {}).values():
+        effort = getattr(wrapper, "effort", None)
+        if effort is None:
+            continue
+        if wrapper.backend == "codex":
+            from openai_codex.types import ReasoningEffort
+
+            allowed = [level.value for level in ReasoningEffort]
+        elif wrapper.backend == "claude_code":
+            from claude_agent_sdk.types import EffortLevel
+
+            allowed = get_args(EffortLevel)
+        else:
+            continue
+        if effort not in allowed:
+            raise _LaunchInputError(f"Supported {wrapper.backend} reasoning efforts: {', '.join(allowed)}")
 
 
 def _check_bind_address(host: str, port: int) -> None:
@@ -53,8 +88,10 @@ class LaunchManagement:
         config = resolve_app_config(log_config=False, _environment=environment, **launch["cli_args"])
         config["environment"] = {**forwarded, **config.get("environment", {}), **launch["env"]}
         config["environment"].pop(REME_API_TOKEN, None)
-        runtime = resolve_plugin_runtime(config)
+        runtime = resolve_plugin_runtime(config, environment=environment)
         typed = ApplicationConfig.model_validate(runtime.config)
+        _check_workspace(typed)
+        _check_model_effort(typed)
         service = typed.service
         if service.backend != "http":
             raise ValueError("Managed launches require the HTTP service")
@@ -113,28 +150,25 @@ class LaunchManagement:
             },
         )
 
-    def _prepare(self, data, expected):
+    def _prepare(self, args: LaunchArgs, expected: str | None):
         if self.pending is not None or (expected is not None and expected != self.run_id):
-            return Response(
-                success=False,
-                answer="Reload the current launch before restarting",
-                metadata={"status": 409},
-            )
+            raise HTTPException(409, "Reload the current launch before restarting")
         try:
-            args = LaunchArgs.model_validate(data)
             launch = {"cli_args": args.cli_args, "env": args.resolve_env(self.launch["env"])}
-            _, listener = self.resolve(launch)
+            config, listener = self.resolve(launch)
             if listener != self.listener:
                 # The current worker can still own this port when only the host changes.
                 port = listener["port"] if listener["port"] != self.listener["port"] else 0
                 _check_bind_address(listener["host"], port)
+        except _LaunchInputError as error:
+            raise HTTPException(400, str(error)) from None
         except ValidationError:
-            return Response(success=False, answer="Invalid launch parameters", metadata={"status": 422})
-        except (ValueError, TypeError, OSError, YAMLError):
+            raise HTTPException(422, "Invalid launch parameters") from None
+        except (ValueError, TypeError, OSError, ImportError, YAMLError):
             # Config and plugin errors can include values expanded from the cold environment.
-            return Response(success=False, answer="Invalid launch configuration or listener", metadata={"status": 400})
+            raise HTTPException(400, "Invalid launch configuration or listener") from None
         next_run = uuid4().hex
-        self.pending = (launch, listener, next_run)
+        self.pending = (launch, {"service": listener, "plugins": config.get("plugins", [])}, next_run)
         return Response(answer={"accepted": True, "run_id": next_run, **listener})
 
     def register(self, service, handoff):
@@ -167,13 +201,13 @@ class LaunchManagement:
             result = self.describe()
             return JSONResponse(result.model_dump(), headers={"Cache-Control": "no-store"})
 
-        @api.post("/restart_service")
-        async def restart_service(request: Request):
-            try:
-                data = await request.json()
-            except ValueError:
-                raise HTTPException(422, "Expected JSON launch parameters") from None
-            result = self._prepare(data, request.headers.get("if-match"))
-            if not result.success:
-                raise HTTPException(result.metadata.get("status", 400), result.answer)
+        @api.post("/restart_service", status_code=202, response_model=Response)
+        async def restart_service(args: LaunchArgs, if_match: str | None = Header(default=None, alias="If-Match")):
+            result = self._prepare(args, if_match)
             return AcceptedRestart(result.model_dump(), status_code=202)
+
+        @api.exception_handler(RequestValidationError)
+        async def validation_error(request: Request, error: RequestValidationError):
+            if request.scope.get("endpoint") is restart_service:
+                return JSONResponse({"detail": "Invalid launch parameters"}, status_code=422)
+            return await request_validation_exception_handler(request, error)

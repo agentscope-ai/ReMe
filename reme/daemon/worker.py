@@ -39,8 +39,8 @@ async def serve(channel: socket.socket, inputs: dict):
         if not loop.is_closed():
             loop.call_soon_threadsafe(setattr, server, "should_exit", True)
 
-    def restart(candidate, listener, run_id):
-        channel.sendall((json.dumps([candidate, listener, run_id]) + "\n").encode())
+    def restart(candidate, connection, run_id):
+        channel.sendall((json.dumps([candidate, connection, run_id]) + "\n").encode())
         server.should_exit = True
 
     manager.register(service, restart)

@@ -14,7 +14,7 @@ from .core.application import Application
 from .constants import REME_API_CHALLENGE, REME_API_TOKEN, REME_DEFAULT_HOST, REME_DEFAULT_PORT, normalize_connect_host
 from .components.service.cli_service import (
     prepare_start_config,
-    prepare_start_service,
+    prepare_start_connection,
     SERVICE_CONFIG_SECTIONS,
     should_precheck_start,
 )
@@ -114,12 +114,12 @@ def _start_arguments(cmdline: list[str]) -> list[str] | None:
 
 
 def running_http_workers():
-    """Read the public listener advertised by each current worker, excluding its cold-start parent."""
+    """Read each worker's listener and enabled plugin names from its public arguments."""
     for proc in psutil.process_iter(["pid", "ppid", "cmdline"]):
         try:
             cmd = proc.info["cmdline"] or []
-            if len(cmd) == 5 and cmd[1:3] == ["-m", "reme.daemon.worker"]:
-                yield proc.info["pid"], proc.info["ppid"], cmd[3], int(cmd[4])
+            if len(cmd) >= 5 and cmd[1:3] == ["-m", "reme.daemon.worker"]:
+                yield proc.info["pid"], proc.info["ppid"], cmd[3], int(cmd[4]), cmd[5:]
         except (psutil.NoSuchProcess, psutil.AccessDenied, ValueError):
             continue
 
@@ -127,9 +127,9 @@ def running_http_workers():
 def _iter_running_configs(*, allow_partial: bool = False) -> Iterator[tuple[int, dict]]:
     """Replay running ReMe configurations and allow startup overrides for port probes."""
     parents = set()
-    for pid, parent, host, port in running_http_workers():
+    for pid, parent, host, port, plugins in running_http_workers():
         parents.add(parent)
-        yield pid, {"service": {"backend": "http", "host": host, "port": port}}
+        yield pid, {"service": {"backend": "http", "host": host, "port": port}, "plugins": plugins}
     for proc in psutil.process_iter(["pid", "cmdline"]):
         try:
             info = proc.info
@@ -278,13 +278,14 @@ def cli_find_reme() -> None:
 
 def _start_application(arguments: dict, environment: dict, inherited: dict[str, str]) -> None:
     """Resolve startup configuration and run the application."""
-    service = prepare_start_service(arguments)
+    connection = prepare_start_connection(arguments)
+    service = connection["service"]
     if service.get("backend") != "cli" and not precheck_start(service):
         return
     if service.get("backend") == "http":
         from .daemon.supervisor import run_supervised  # pylint: disable=import-outside-toplevel
 
-        run_supervised(arguments, service, inherited, environment)
+        run_supervised(arguments, connection, inherited, environment)
         return
     token = os.environ.pop(REME_API_TOKEN, None)
     try:

@@ -4,7 +4,6 @@ import {
   speechPaths,
   replacementEndpoint,
   setupModelFields,
-  validModelEffort,
   withCliValue,
   withEnvValue,
   type LaunchInput,
@@ -129,18 +128,12 @@ test("Studio maps preset fields and explicit custom speech bindings into CLI arg
     env: { REME_MODEL_EFFORT: "minimal" },
   };
   assert.deepEqual(setupModelFields(preset), ["LLM_API_KEY"]);
-  assert.equal(validModelEffort(preset, {}), false);
-  assert.equal(
-    validModelEffort(withCliValue(preset, "config", "proactive"), {}),
-    true,
-  );
   assert.deepEqual(speechPaths(preset).tts_voice, [
     "components.tts.default.voice",
   ]);
   const custom = withCliValue(preset, "config", "/etc/reme/custom.yaml");
   assert.deepEqual(speechPaths(custom).tts_model, []);
   assert.deepEqual(setupModelFields(custom), []);
-  assert.equal(validModelEffort(custom, {}), true);
   const bound = withCliValue(
     withCliValue(custom, "jobs.tts.steps", [
       { backend: "tts_step", tts: "speaker" },

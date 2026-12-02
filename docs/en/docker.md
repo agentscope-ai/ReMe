@@ -55,7 +55,7 @@ Add `--env-file /path/to/model.env` before the image name when using model crede
 replace `main` with a released version or image digest. To use the image with Compose, set `REME_IMAGE`, then run
 `docker compose pull` and `docker compose up -d --no-build`.
 
-Optionally export a random `REME_API_TOKEN` before starting the container to protect the API. An unset or blank value leaves token authentication disabled.
+To enable instance authentication with the `docker run` command above, export a random `REME_API_TOKEN` in the shell. With Docker Compose, set `REME_API_TOKEN` in the runtime environment file selected by `REME_ENV_FILE` (default `.env`). An unset or blank value disables token authentication.
 
 ## Paths, configuration, and ports
 
@@ -84,7 +84,7 @@ in the configuration or startup arguments takes precedence over `TZ`. To overrid
 
 The image writes logs to the container output by default. `log_to_file=true` enables file logs under `/app/logs`, which
 requires a separate mount to persist them.
-The temporary home directory `/tmp/reme-home` are disposable, not workspace storage.
+The container uses `/tmp/reme-home` as its temporary home directory.
 
 Studio launch overrides live in memory until the container stops. Set durable values in the deployment environment or mounted config file. Docker health checks discover the running ReMe listener.
 

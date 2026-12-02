@@ -1227,7 +1227,10 @@ export class ClientController {
         throw new UiError("invalidWorkspaceRequest");
       const signal = this.lifecycle.signal;
       const client = new ReMeClient(this.endpoint, this.fetchRequest, token);
-      await client.call("get_client_info", {}, signal);
+      await client.manage(
+        { type: "backend", action: "get_launch_config" },
+        signal,
+      );
       signal.throwIfAborted();
       this.apiToken = token;
       this.storage.saveApiToken?.(this.endpoint, token);

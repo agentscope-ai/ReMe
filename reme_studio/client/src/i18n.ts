@@ -505,10 +505,6 @@ export const messages = {
     "Launch preset or server config path",
   ],
   backendCliArgs: ["完整 CLI 参数（JSON）", "Complete CLI arguments (JSON)"],
-  backendInvalidEffort: [
-    "所选执行器不支持这个推理强度。",
-    "The selected agent backend does not support this reasoning effort.",
-  ],
   backendInvalidArgs: [
     "CLI 参数必须是 JSON 对象。",
     "CLI arguments must be a JSON object.",

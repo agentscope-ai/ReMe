@@ -240,10 +240,11 @@ export default function BackendSetup({
                   <p>{t("backendSetupHint")}</p>
                 </div>
                 <BackendSettingsPanel
+                  key={status.metadata.run_id}
                   clientInfo={state.clientInfo}
                   language={state.settings.language}
                   active
-                  setup
+                  setupLaunch={status}
                 />
                 <p className="backend-setup-later">{t("backendSetupLater")}</p>
               </>

@@ -53,7 +53,7 @@ docker run -d --name reme \
 镜像 digest。使用 Compose 拉取镜像时，设置 `REME_IMAGE`，再运行 `docker compose pull` 和
 `docker compose up -d --no-build`。
 
-可在启动容器前导出随机的 `REME_API_TOKEN` 来保护 API。未设置或值为空白时，实例关闭令牌鉴权。
+使用上面的 `docker run` 命令时，在 shell 中导出随机的 `REME_API_TOKEN` 即可启用实例鉴权。使用 Docker Compose 时，将 `REME_API_TOKEN` 写入 `REME_ENV_FILE` 指定的运行时环境文件（默认 `.env`）。未设置或值为空白时关闭令牌鉴权。
 
 ## 路径、配置和端口
 
