@@ -42,8 +42,8 @@ def scanner(context, manager, name=NAMES[0], source="proactive_memory"):
     )
 
 
-def source_note(tmp_path, suffix="120000", daily="daily"):
-    path = tmp_path / daily / "2026-12-01" / f"proactive_memory_{suffix}.md"
+def source_note(tmp_path, suffix="120000", daily="daily", day="2026-12-01"):
+    path = tmp_path / daily / day / f"proactive_memory_{suffix}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("Evidence", encoding="utf-8")
     return path
@@ -95,10 +95,11 @@ async def test_source_filter_and_independent_checkpoints_survive_restart(tmp_pat
             assert json.loads((snapshots / f"{name}.json").read_text()) == {}
 
 
+@pytest.mark.parametrize("replace_date_with_file", [False, True], ids=["record-removed", "date-became-file"])
 @pytest.mark.asyncio
-async def test_scanner_skips_a_record_removed_during_scan(tmp_path, monkeypatch):
+async def test_scanner_skips_a_record_removed_during_scan(tmp_path, monkeypatch, replace_date_with_file):
     removed = source_note(tmp_path)
-    kept = source_note(tmp_path, "120001")
+    kept = source_note(tmp_path, "120001", day="2026-12-02" if replace_date_with_file else "2026-12-01")
     async with running_system(tmp_path, runtimes=memory_runtimes()) as (manager, context, _):
         source = await manager.resolve("proactive_memory")
         owns_record = source.owns_record
@@ -107,6 +108,9 @@ async def test_scanner_skips_a_record_removed_during_scan(tmp_path, monkeypatch)
             owned = owns_record(relative)
             if owned and relative == removed.relative_to(tmp_path).as_posix():
                 removed.unlink()
+                if replace_date_with_file:
+                    removed.parent.rmdir()
+                    removed.parent.touch()
             return owned
 
         monkeypatch.setattr(source, "owns_record", remove_after_match)
