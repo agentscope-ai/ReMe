@@ -40,6 +40,7 @@ export default function Workbench({
   companionVisible = false,
   railAccessory,
   mobile = false,
+  preview = false,
 }: {
   state: StudioState;
   version: string;
@@ -47,6 +48,7 @@ export default function Workbench({
   companionVisible?: boolean;
   railAccessory?: ReactNode;
   mobile?: boolean;
+  preview?: boolean;
 }) {
   const { action, onCommand } = useHost();
   const desktop = !mobile && platform !== undefined;
@@ -234,6 +236,7 @@ export default function Workbench({
       )}
       <div className="workspace-content" ref={pages}>
         {WORKBENCH_PAGES.map((page) => {
+          if (preview && page !== "remy") return null;
           const Page =
             page === "settings"
               ? null
@@ -308,12 +311,14 @@ export default function Workbench({
         mobileNavigation: { open: menuOpen, setOpen: setMenuOpen },
       }}
     >
-      <BackendSetup
-        key={state.settings.endpoint}
-        state={state}
-        editableEndpoint
-        onBlockingChange={setSetupBlocking}
-      />
+      {!preview && (
+        <BackendSetup
+          key={state.settings.endpoint}
+          state={state}
+          editableEndpoint
+          onBlockingChange={setSetupBlocking}
+        />
+      )}
       {state.connection !== "locked" &&
         (mobile ? <div className="mobile-workbench">{content}</div> : content)}
     </WorkspaceLayout.Provider>

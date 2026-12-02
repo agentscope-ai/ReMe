@@ -18,7 +18,8 @@ else:
     from providers import huggingface, modelscope
 
 TEMPLATE = Path(__file__).resolve().parent / "gradio"
-FILES = ("app.py", "reme.yaml", "requirements.txt", "README.md", "preview.css", "studio-preview.jpg")
+FILES = ("app.py", "reme.yaml", "requirements.txt", "README.md")
+LEGACY_PREVIEW = {"preview.css", "studio-preview.jpg"}
 MANIFEST = "reme-space.json"
 PROVIDERS = {"huggingface": huggingface, "modelscope": modelscope}
 
@@ -39,9 +40,11 @@ def build(version, revision, output, wheels):
     """Pack the template with the matching ReMe and Studio distributions."""
     if not re.fullmatch(r"[a-f0-9]{40}", revision):
         raise ValueError("Expected a release version and its full Git commit")
-    files = {
-        name: ((wheels if name.endswith(".whl") else TEMPLATE) / name).read_bytes() for name in release_files(version)
-    }
+    names = release_files(version)
+    with ZipFile(wheels / f"reme_studio-{version}-py3-none-any.whl") as studio:
+        if "reme_studio/static/space-preview.html" not in studio.namelist():
+            raise ValueError("Build the Studio wheel with the hosted preview before publishing")
+    files = {name: ((wheels if name.endswith(".whl") else TEMPLATE) / name).read_bytes() for name in names}
     manifest = {"version": version, "revision": revision, "files": {k: sha(v) for k, v in files.items()}}
     files[MANIFEST] = json.dumps(manifest, sort_keys=True, indent=2).encode() + b"\n"
     with ZipFile(output, "w") as archive:
@@ -54,6 +57,8 @@ def read_bundle(path):
     with ZipFile(path) as archive:
         manifest = json.loads(archive.read(MANIFEST))
         names = release_files(manifest["version"])
+        if LEGACY_PREVIEW <= manifest["files"].keys():
+            names = (*names, *sorted(LEGACY_PREVIEW))
         if sorted(archive.namelist()) != sorted((*names, MANIFEST)):
             raise ValueError("Unexpected Space bundle contents")
         files = {name: archive.read(name) for name in archive.namelist()}
@@ -71,7 +76,7 @@ def update_files(repo, files):
     if marker.is_file():
         manifest = json.loads(marker.read_bytes())
         previous = manifest["files"]
-        if not previous or not previous.keys() <= set(release_files(manifest["version"])):
+        if not previous or not previous.keys() <= set(release_files(manifest["version"])) | LEGACY_PREVIEW:
             raise ValueError("Unrecognized ReMe Space manifest")
         obsolete = previous.keys() - files.keys()
         for name in previous.keys() | (files.keys() - {MANIFEST}):
@@ -141,7 +146,7 @@ def publish(provider, name, token, bundle, *, public=False):
                 raise ValueError("Expected a regular .gitattributes file")
             git(repo, "lfs", "install", "--local", "--skip-repo")
             git(repo, "lfs", "pull", "--include=*.whl,studio-preview.jpg", "origin", remote=remote, token=token)
-            git(repo, "lfs", "track", "*.whl", "studio-preview.jpg")
+            git(repo, "lfs", "track", "*.whl")
         update_files(repo, files)
         git(repo, "add", "--all", "--", ".")
         changed = bool(git(repo, "diff", "--cached", "--name-only").stdout)

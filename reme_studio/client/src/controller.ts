@@ -72,6 +72,40 @@ export interface CompanionBehavior {
   ): Behavior;
 }
 
+export function initialStudioState(
+  settings: StudioState["settings"],
+  behavior?: Behavior,
+): StudioState {
+  return {
+    revision: 0,
+    connection: "connecting",
+    connectionError: "",
+    settings,
+    clientInfo: null,
+    selectedAgentName: "Remy",
+    agents: [],
+    sessionId: null,
+    status: null,
+    messages: [],
+    reminders: [],
+    pending: null,
+    surface: null,
+    unread: 0,
+    readMessageIds: [],
+    activePage: "remy",
+    documentTarget: null,
+    chatVisible: false,
+    chatFocused: false,
+    focusTarget: null,
+    focusRequest: 0,
+    behavior: behavior ?? {
+      animation: { id: 0, clip: "idle", mode: "hold" },
+      label: "",
+    },
+    speech: emptySpeech(),
+  };
+}
+
 export class ClientController {
   readonly model = new SessionModel();
   readonly bubbles: BubbleQueue;
@@ -156,34 +190,7 @@ export class ClientController {
     this.companionVisible = Boolean(behavior);
     this.endpoint = storage.settings.endpoint;
     this.apiToken = storage.readApiToken?.(this.endpoint) ?? "";
-    this.state = {
-      revision: 0,
-      connection: "connecting",
-      connectionError: "",
-      settings: storage.settings,
-      clientInfo: null,
-      selectedAgentName: "Remy",
-      agents: [],
-      sessionId: null,
-      status: null,
-      messages: [],
-      reminders: [],
-      pending: null,
-      surface: null,
-      unread: 0,
-      readMessageIds: [],
-      activePage: "remy",
-      documentTarget: null,
-      chatVisible: false,
-      chatFocused: false,
-      focusTarget: null,
-      focusRequest: 0,
-      behavior: behavior?.value ?? {
-        animation: { id: 0, clip: "idle", mode: "hold" },
-        label: "",
-      },
-      speech: emptySpeech(),
-    };
+    this.state = initialStudioState(storage.settings, behavior?.value);
     this.bubbles = new BubbleQueue(
       10 * 60_000,
       (id) => {

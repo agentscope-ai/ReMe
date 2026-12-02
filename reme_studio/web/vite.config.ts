@@ -15,6 +15,7 @@ export default defineConfig({
   define: { __REME_VERSION__: JSON.stringify(version) },
   build: {
     outDir: "dist-static",
+    rollupOptions: { input: ["index.html", "space-preview.html"] },
     target: "es2023",
     // Keep light-dark() tied to Studio's color-scheme setting.
     cssTarget: ["chrome123", "edge123", "firefox120", "safari17.5"],

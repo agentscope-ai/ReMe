@@ -1,6 +1,8 @@
 """Exercise the public template and the private Studio through the real Gradio mount."""
 
 from importlib import import_module
+import json
+from zipfile import ZipFile
 
 import httpx
 import pytest
@@ -12,6 +14,18 @@ space = import_module("deploy.gradio.app")
 
 CATALOG = "https://huggingface.co/api/spaces/owner/reme"
 ORIGIN = "https://owner-reme.hf.space"
+
+
+@pytest.fixture
+def hosted_release(tmp_path, monkeypatch):
+    """Mount the static assets from a packaged Studio, as the hosting platforms do."""
+    version = "1.2.3"
+    (tmp_path / "reme-space.json").write_text(json.dumps({"version": version}))
+    with ZipFile(tmp_path / f"reme_studio-{version}-py3-none-any.whl", "w") as wheel:
+        html = '<div id="root" inert></div><!--space-setup--><script src="/assets/preview.js"></script>'
+        wheel.writestr("reme_studio/static/space-preview.html", html)
+        wheel.writestr("reme_studio/static/assets/preview.js", "/* preview */")
+    monkeypatch.setattr(space, "HERE", tmp_path)
 
 
 def test_hf_identity_uses_platform_environment(monkeypatch):
@@ -65,6 +79,7 @@ def test_hosted_server_omits_signed_request_urls(monkeypatch):
     assert options["log_level"] == "warning"
 
 
+@pytest.mark.usefixtures("hosted_release")
 def test_public_template_has_no_workspace(monkeypatch):
     """Opening the public page must never construct an application."""
     monkeypatch.delenv("LLM_API_KEY", raising=False)
@@ -81,23 +96,23 @@ def test_public_template_has_no_workspace(monkeypatch):
     space.serve()
     with TestClient(apps[0]) as client:
         assert client.get("/").status_code == 200
-        component = next(c for c in client.get("/config").json()["components"] if c["type"] == "html")
-        preview = component["props"]["value"]
-        assert 'src="data:image/jpeg;base64,' in preview
+        preview = client.get("/").text
+        assert 'id="root" inert' in preview
+        assert client.get("/assets/preview.js").text == "/* preview */"
         assert 'href="https://huggingface.co/spaces/owner/reme?duplicate=true"' in preview
         assert 'target="_blank"' in preview and "LLM_API_KEY" in preview
-        assert client.get("/reme-release").text == "development"
+        assert len(client.get("/reme-release").text) == 64
         for path in ("/health_check", "/get_launch_config", "/restart_service"):
             assert client.post(path, json={}).status_code in (404, 405)
 
 
+@pytest.mark.usefixtures("hosted_release")
 def test_modelscope_copy_uses_the_native_page_control(monkeypatch):
     """Standalone visitors can open the Studio page, where ModelScope handles copy and sign-in."""
     monkeypatch.setenv("STUDIO_ID", "owner/reme")
     monkeypatch.delenv("STUDIO_HOST", raising=False)
     with TestClient(space.public_app(space.modelscope_instance())) as client:
-        components = client.get("/config").json()["components"]
-        preview = next(c["props"]["value"] for c in components if c["type"] == "html")
+        preview = client.get("/").text
         assert "右上角点击<strong>「复制」</strong>" in preview
         assert "<strong>「非公开」</strong>" in preview
         assert 'href="https://modelscope.cn/studios/owner/reme"' in preview
@@ -108,6 +123,7 @@ def test_modelscope_copy_uses_the_native_page_control(monkeypatch):
     ("catalog", "heading"),
     [(CATALOG, "Connect your model"), ("https://modelscope.cn/openapi/v1/studios/owner/reme", "添加密钥")],
 )
+@pytest.mark.usefixtures("hosted_release")
 def test_private_copy_without_key_shows_its_next_step(monkeypatch, catalog, heading):
     """A verified private copy without credentials only serves the setup preview."""
     monkeypatch.setattr(space, "instance", lambda: (catalog, ORIGIN, "/unused"))
@@ -117,10 +133,9 @@ def test_private_copy_without_key_shows_its_next_step(monkeypatch, catalog, head
     monkeypatch.setattr(space.uvicorn, "run", lambda app, **kwargs: apps.append(app))
     space.serve()
     with TestClient(apps[0]) as client:
-        component = next(c for c in client.get("/config").json()["components"] if c["type"] == "html")
-        preview = component["props"]["value"]
+        preview = client.get("/").text
         assert heading in preview and "LLM_API_KEY" in preview
-        assert "data:image/jpeg;base64," in preview and "<a " not in preview
+        assert 'id="root" inert' in preview and "<a " not in preview
         assert client.post("/health_check", json={}).status_code in (404, 405)
 
 
@@ -246,6 +261,7 @@ def test_modelscope_checks_both_anonymous_gateways(monkeypatch):
     assert not space.verify_private(catalog, origin)
 
 
+@pytest.mark.usefixtures("hosted_release")
 def test_gradio_mount_uses_the_sdk_hook_installed_by_page_creation(monkeypatch):
     """ZeroGPU registers its mount hook while the first GPU handler is created."""
     create_page = space.gradio_page

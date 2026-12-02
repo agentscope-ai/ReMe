@@ -3,7 +3,7 @@
 import json
 import subprocess
 from types import SimpleNamespace
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 import httpx
 import pytest
@@ -13,8 +13,9 @@ from deploy import publish
 
 def build_bundle(output, version, revision):
     """Supply stand-in wheel bytes for file ownership and release transport tests."""
-    for package in ("reme_ai", "reme_studio"):
-        (output.parent / f"{package}-{version}-py3-none-any.whl").write_bytes(package.encode())
+    (output.parent / f"reme_ai-{version}-py3-none-any.whl").write_bytes(b"reme")
+    with ZipFile(output.parent / f"reme_studio-{version}-py3-none-any.whl", "w") as wheel:
+        wheel.writestr(ZipInfo("reme_studio/static/space-preview.html"), b"<html><!--space-setup--></html>")
     publish.build(version, revision, output, output.parent)
 
 
@@ -34,30 +35,32 @@ def test_bundle_reproducible_and_verified(tmp_path):
         publish.read_bundle(two)
 
 
-def test_new_assets_preserve_unmanaged_files(tmp_path):
-    """Newly managed assets may be installed only when they do not overwrite a customization."""
+def test_upgrade_retires_only_unmodified_screenshot_assets(tmp_path):
+    """A previous screenshot release can be upgraded without overwriting a customized copy."""
     bundle = tmp_path / "release.zip"
     build_bundle(bundle, "1.2.3", "a" * 40)
     files = publish.read_bundle(bundle)
+    manifest = json.loads(files[publish.MANIFEST])
+    old_assets = {"studio-preview.jpg": b"old image", "preview.css": b"old style"}
+    manifest["files"].update({name: publish.sha(content) for name, content in old_assets.items()})
+    legacy = tmp_path / "legacy.zip"
+    with ZipFile(legacy, "w") as archive:
+        for name, data in {**files, **old_assets, publish.MANIFEST: json.dumps(manifest).encode()}.items():
+            archive.writestr(name, data)
+
     repo = tmp_path / "space"
     repo.mkdir()
-    publish.update_files(repo, files)
-    marker = repo / publish.MANIFEST
-    manifest = json.loads(marker.read_bytes())
-    for name in ("studio-preview.jpg", "preview.css"):
-        del manifest["files"][name]
-        (repo / name).unlink()
-    marker.write_text(json.dumps(manifest))
-
+    publish.update_files(repo, publish.read_bundle(legacy))
     image = repo / "studio-preview.jpg"
     image.write_bytes(b"custom preview")
     with pytest.raises(ValueError, match="local change to studio-preview.jpg"):
         publish.update_files(repo, files)
     assert image.read_bytes() == b"custom preview"
-    image.unlink()
+    assert (repo / "preview.css").is_file()
+    image.write_bytes(old_assets[image.name])
     publish.update_files(repo, files)
-    assert image.read_bytes() == files["studio-preview.jpg"]
-    assert (repo / "preview.css").read_bytes() == files["preview.css"]
+    assert not image.exists()
+    assert not (repo / "preview.css").exists()
 
 
 def test_conflict_checked_before_install(tmp_path):

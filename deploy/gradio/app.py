@@ -1,10 +1,10 @@
 """Gradio entry point for the ReMe template and its private copies."""
 
-import base64
 from contextlib import asynccontextmanager
 import hashlib
 from html import escape
 import json
+import mimetypes
 import os
 import re
 import subprocess
@@ -15,13 +15,14 @@ import time
 import venv
 from pathlib import Path
 from urllib.parse import urlsplit
+from zipfile import ZipFile
 
 import gradio as gr
 import httpx
 import uvicorn
 from fastapi import FastAPI
 from starlette.concurrency import run_in_threadpool
-from starlette.responses import JSONResponse, PlainTextResponse
+from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from starlette.routing import Route
 
 HERE = Path(__file__).resolve().parent
@@ -144,13 +145,12 @@ def verify_private(catalog, origin):
         return False
 
 
-def preview_html(target, needs_key):
-    """Render the read-only chat screenshot with the next step for this installation."""
+def setup_guide(target, needs_key):
+    """Show the next step for this installation."""
     catalog = target[0] if target else ""
     action = ""
     if catalog.startswith("https://modelscope.cn/"):
         language = "zh-CN"
-        alt = "Remy 聊天界面预览，左侧是工作区导航，右侧是聊天输入框。"
         title = "添加密钥，启动 Remy" if needs_key else "复制空间，开始使用 Remy"
         guide = "在此副本的密钥中添加 <code>LLM_API_KEY</code>，然后重启副本。"
         if not needs_key:
@@ -162,7 +162,6 @@ def preview_html(target, needs_key):
             )
     else:
         language = "en"
-        alt = "Preview of Remy Chat with its workspace navigation and message composer."
         title = "Connect your model to start chatting" if needs_key else "Start your own ReMe workspace"
         guide = "Add <code>LLM_API_KEY</code> in this copy’s Secrets, then restart it."
         if not needs_key:
@@ -177,12 +176,40 @@ def preview_html(target, needs_key):
                     'target="_blank" rel="noopener noreferrer">Duplicate this Space</a>'
                 )
 
-    image = base64.b64encode((HERE / "studio-preview.jpg").read_bytes()).decode("ascii")
     return (
-        f'<main class="reme-preview" lang="{language}"><div class="reme-scene">'
-        f'<img class="reme-screen" src="data:image/jpeg;base64,{image}" width="1900" height="838" alt="{alt}">'
-        f'<section class="reme-guide"><h1>{title}</h1><p>{guide}</p>{action}</section></div></main>'
+        f'<section class="reme-guide" lang="{language}" tabindex="-1" aria-labelledby="setup-heading">'
+        f'<h1 id="setup-heading">{title}</h1><p>{guide}</p>{action}</section>'
     )
+
+
+def preview_routes(target, stage):
+    """Serve the compiled React preview and its static assets without starting a ReMe workspace."""
+    marker = HERE / "reme-space.json"
+    if marker.is_file():
+        version = json.loads(marker.read_bytes())["version"]
+        with ZipFile(HERE / f"reme_studio-{version}-py3-none-any.whl") as wheel:
+            prefix = "reme_studio/static/"
+            assets = {
+                name.removeprefix(prefix): wheel.read(name)
+                for name in wheel.namelist()
+                if name == prefix + "space-preview.html" or name.startswith(prefix + "assets/")
+            }
+    else:
+        directory = HERE.parents[1] / "reme_studio/web/dist-static"
+        assets = {f"assets/{p.name}": p.read_bytes() for p in (directory / "assets").glob("*") if p.is_file()}
+        assets["space-preview.html"] = (directory / "space-preview.html").read_bytes()
+
+    guide = setup_guide(target, needs_key=stage == "configure")
+    html = assets.pop("space-preview.html").decode().replace("<!--space-setup-->", guide)
+
+    async def homepage(_request):
+        return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+
+    async def asset(request):
+        path = request.url.path.lstrip("/")
+        return Response(assets[path], media_type=mimetypes.guess_type(path)[0])
+
+    return [Route("/", homepage), *(Route(f"/{name}", asset) for name in assets)]
 
 
 def gradio_page(target, *, stage="copy"):
@@ -192,9 +219,8 @@ def gradio_page(target, *, stage="copy"):
             gr.Button("Open ReMe Studio", link="/", link_target="_self")
         else:
             gr.HTML(
-                preview_html(target, needs_key=stage == "configure"),
+                setup_guide(target, needs_key=stage == "configure"),
                 elem_id="reme-hosted-preview",
-                css_template=(HERE / "preview.css").read_text(encoding="utf-8"),
                 apply_default_css=False,
                 js_on_load=None,
             )
@@ -238,12 +264,11 @@ def public_app(target, *, stage="copy"):
     route, fingerprint = release_route()
     page = gradio_page(target, stage=stage)
     api = gr.mount_gradio_app(
-        FastAPI(routes=[route]),
+        FastAPI(routes=[route, *preview_routes(target, stage)]),
         page,
         path="/",
         ssr_mode=False,
         footer_links=[],
-        css=".gradio-container .main.fill_width, #reme-hosted-preview .html-container { padding: 0 !important; }",
     )
     report_ready(api, fingerprint)
     return api
