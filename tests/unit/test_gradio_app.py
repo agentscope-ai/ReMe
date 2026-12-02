@@ -99,6 +99,10 @@ def test_public_template_has_no_workspace(monkeypatch):
         preview = client.get("/").text
         assert 'id="root" inert' in preview
         assert client.get("/assets/preview.js").text == "/* preview */"
+        # ModelScope builds its outer page from Gradio config instead of the app's root HTML.
+        component = next(c for c in client.get("/config").json()["components"] if c["type"] == "html")
+        assert 'src="/studio-preview"' in component["props"]["value"]
+        assert client.get("/studio-preview").text == preview
         assert 'href="https://huggingface.co/spaces/owner/reme?duplicate=true"' in preview
         assert 'target="_blank"' in preview and "LLM_API_KEY" in preview
         assert len(client.get("/reme-release").text) == 64
@@ -268,8 +272,8 @@ def test_gradio_mount_uses_the_sdk_hook_installed_by_page_creation(monkeypatch):
     mount = space.gr.mount_gradio_app
     calls = []
 
-    def page(target, **kwargs):
-        result = create_page(target, **kwargs)
+    def page(**kwargs):
+        result = create_page(**kwargs)
 
         def patched_mount(*args, **kwargs):
             calls.append(True)

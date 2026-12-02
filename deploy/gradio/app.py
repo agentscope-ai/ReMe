@@ -21,6 +21,7 @@ import gradio as gr
 import httpx
 import uvicorn
 from fastapi import FastAPI
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from starlette.routing import Route
@@ -209,17 +210,18 @@ def preview_routes(target, stage):
         path = request.url.path.lstrip("/")
         return Response(assets[path], media_type=mimetypes.guess_type(path)[0])
 
-    return [Route("/", homepage), *(Route(f"/{name}", asset) for name in assets)]
+    return [Route("/", homepage), Route("/studio-preview", homepage), *(Route(f"/{name}", asset) for name in assets)]
 
 
-def gradio_page(target, *, stage="copy"):
+def gradio_page(*, stage="copy"):
     """Build the preview or the link back to a running workspace, and register the SDK hook."""
     with gr.Blocks(analytics_enabled=False, fill_width=True, title="ReMe Studio") as page:
         if stage == "ready":
             gr.Button("Open ReMe Studio", link="/", link_target="_self")
         else:
             gr.HTML(
-                setup_guide(target, needs_key=stage == "configure"),
+                '<iframe src="/studio-preview" title="Remy Chat" data-iframe-height></iframe>',
+                css_template="iframe { display: block; width: 100%; height: 100dvh; border: 0; }",
                 elem_id="reme-hosted-preview",
                 apply_default_css=False,
                 js_on_load=None,
@@ -262,13 +264,16 @@ def report_ready(api, fingerprint):
 def public_app(target, *, stage="copy"):
     """Serve only the public setup page and bundle probe."""
     route, fingerprint = release_route()
-    page = gradio_page(target, stage=stage)
+    page = gradio_page(stage=stage)
+    preview = FastAPI(routes=[route, *preview_routes(target, stage)])
+    preview.add_middleware(GZipMiddleware, minimum_size=1024)
     api = gr.mount_gradio_app(
-        FastAPI(routes=[route, *preview_routes(target, stage)]),
+        preview,
         page,
         path="/",
         ssr_mode=False,
         footer_links=[],
+        css=".gradio-container .main.fill_width, #reme-hosted-preview .html-container { padding: 0 !important; }",
     )
     report_ready(api, fingerprint)
     return api
@@ -280,7 +285,7 @@ def mount_private(service, target):
     route, fingerprint = release_route()
     service.add_public_route(route)
     # The Spaces SDK patches the mount function when the page registers its first GPU handler.
-    page = gradio_page(target, stage="ready")
+    page = gradio_page(stage="ready")
     api = gr.mount_gradio_app(service.service, page, path="/gradio", ssr_mode=False)
     report_ready(api, fingerprint)
 
