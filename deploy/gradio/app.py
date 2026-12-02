@@ -145,21 +145,28 @@ def verify_private(catalog, origin):
 def gradio_page(target):
     """The public template has no workspace, model client or user files."""
     with gr.Blocks(analytics_enabled=False) as page:
-        gr.Markdown(
-            "# ReMe Studio\nDuplicate this Space as **Private**, select free hardware and set "
-            "`LLM_API_KEY` in your copy's Secrets. Restart the copy to open your workspace.\n\n"
-            "将此模板复制为私有空间，选择免费资源，在密钥中填写 `LLM_API_KEY` 后重启。",
-        )
-        if target:
-            catalog = target[0]
+        catalog = target[0] if target else ""
+        if catalog.startswith("https://modelscope.cn/"):
+            studio = catalog.replace("/openapi/v1/", "/")
+            gr.Markdown(
+                "# ReMe Studio\n点击页面右上角的 **复制**，按提示登录，将副本设为"
+                "**私有**，选择免费 CPU。在副本的密钥中添加 `LLM_API_KEY`，然后重启副本。\n\n"
+                "Use **Copy** at the top right of the ModelScope Studio page. Sign in, select **Private** "
+                "and free CPU, add `LLM_API_KEY` to your copy's Secrets, then restart it.\n\n"
+                f"如果看不到右上角的「复制」，请[打开魔搭创空间页面]({studio})。",
+            )
+        else:
+            gr.Markdown(
+                "# ReMe Studio\nDuplicate this Space as **Private**, select free hardware and set "
+                "`LLM_API_KEY` in your copy's Secrets. Restart the copy to open your workspace.\n\n"
+                "将此模板复制为私有空间，选择免费资源，在密钥中填写 `LLM_API_KEY` 后重启。",
+            )
             if catalog.startswith("https://huggingface.co/"):
-                label, url = (
+                gr.Button(
                     "Duplicate this Space",
-                    catalog.replace("/api/", "/") + "?duplicate=true",
+                    link=catalog.replace("/api/", "/") + "?duplicate=true",
+                    link_target="_blank",
                 )
-            else:
-                label, url = "打开魔搭模板并选择「复制创空间」", catalog.replace("/openapi/v1/", "/")
-            gr.Button(label, link=url, link_target="_blank")
         if os.getenv("ACCELERATOR") == "zero" or os.getenv("SPACES_ZERO_GPU") == "1":
             import spaces
 

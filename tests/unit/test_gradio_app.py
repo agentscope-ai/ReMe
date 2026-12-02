@@ -89,6 +89,18 @@ def test_public_template_has_no_workspace(monkeypatch):
             assert client.post(path, json={}).status_code in (404, 405)
 
 
+def test_modelscope_copy_uses_the_native_page_control(monkeypatch):
+    """Standalone visitors can open the Studio page, where ModelScope handles copy and sign-in."""
+    monkeypatch.setenv("STUDIO_ID", "owner/reme")
+    monkeypatch.delenv("STUDIO_HOST", raising=False)
+    with TestClient(space.public_app(space.modelscope_instance())) as client:
+        components = client.get("/config").json()["components"]
+        instructions = next(c["props"]["value"] for c in components if c["type"] == "markdown")
+        assert "右上角的 **复制**" in instructions
+        assert "(https://modelscope.cn/studios/owner/reme)" in instructions
+        assert not any(c["type"] == "button" and c["props"].get("link") for c in components)
+
+
 @pytest.mark.parametrize("token", ["", "my-instance"])
 def test_private_http_lifecycle_and_visibility(tmp_path, monkeypatch, token):
     """Exercise Studio and jobs through both token configurations and a visibility change."""
