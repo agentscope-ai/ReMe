@@ -57,7 +57,7 @@ def test_space_codex_mode_and_english_defaults(mode):
 def test_hosted_server_omits_signed_request_urls(monkeypatch):
     """Uvicorn's HTTP access and WebSocket handshake logs both include private query strings."""
     monkeypatch.setattr(space, "instance", lambda: None)
-    monkeypatch.setattr(space, "public_app", lambda target: None)
+    monkeypatch.setattr(space, "public_app", lambda target, **kw: None)
     options = {}
     monkeypatch.setattr(space.uvicorn, "run", lambda _app, **kwargs: options.update(kwargs))
     space.serve()
@@ -69,6 +69,7 @@ def test_public_template_has_no_workspace(monkeypatch):
     """Opening the public page must never construct an application."""
     monkeypatch.delenv("LLM_API_KEY", raising=False)
     monkeypatch.setenv("GRADIO_SSR_MODE", "True")
+    monkeypatch.setattr(space, "verify_private", lambda *_: False)
     monkeypatch.setenv("HF_SPACE_ID", "owner/reme")
     monkeypatch.setenv("HF_SPACE_HOST", "owner-reme.hf.space")
     monkeypatch.setattr(
@@ -80,10 +81,11 @@ def test_public_template_has_no_workspace(monkeypatch):
     space.serve()
     with TestClient(apps[0]) as client:
         assert client.get("/").status_code == 200
-        links = [c["props"] for c in client.get("/config").json()["components"] if c["props"].get("link")]
-        assert [(link["link"], link["link_target"]) for link in links] == [
-            ("https://huggingface.co/spaces/owner/reme?duplicate=true", "_blank"),
-        ]
+        component = next(c for c in client.get("/config").json()["components"] if c["type"] == "html")
+        preview = component["props"]["value"]
+        assert 'src="data:image/jpeg;base64,' in preview
+        assert 'href="https://huggingface.co/spaces/owner/reme?duplicate=true"' in preview
+        assert 'target="_blank"' in preview and "LLM_API_KEY" in preview
         assert client.get("/reme-release").text == "development"
         for path in ("/health_check", "/get_launch_config", "/restart_service"):
             assert client.post(path, json={}).status_code in (404, 405)
@@ -95,11 +97,31 @@ def test_modelscope_copy_uses_the_native_page_control(monkeypatch):
     monkeypatch.delenv("STUDIO_HOST", raising=False)
     with TestClient(space.public_app(space.modelscope_instance())) as client:
         components = client.get("/config").json()["components"]
-        instructions = next(c["props"]["value"] for c in components if c["type"] == "markdown")
-        assert "右上角的 **复制**" in instructions
-        assert "「是否公开」中选择**非公开**" in instructions
-        assert "(https://modelscope.cn/studios/owner/reme)" in instructions
-        assert not any(c["type"] == "button" and c["props"].get("link") for c in components)
+        preview = next(c["props"]["value"] for c in components if c["type"] == "html")
+        assert "右上角点击<strong>「复制」</strong>" in preview
+        assert "<strong>「非公开」</strong>" in preview
+        assert 'href="https://modelscope.cn/studios/owner/reme"' in preview
+        assert "reme-action" not in preview
+
+
+@pytest.mark.parametrize(
+    ("catalog", "heading"),
+    [(CATALOG, "Connect your model"), ("https://modelscope.cn/openapi/v1/studios/owner/reme", "添加密钥")],
+)
+def test_private_copy_without_key_shows_its_next_step(monkeypatch, catalog, heading):
+    """A verified private copy without credentials only serves the setup preview."""
+    monkeypatch.setattr(space, "instance", lambda: (catalog, ORIGIN, "/unused"))
+    monkeypatch.setattr(space, "verify_private", lambda *_: True)
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    apps = []
+    monkeypatch.setattr(space.uvicorn, "run", lambda app, **kwargs: apps.append(app))
+    space.serve()
+    with TestClient(apps[0]) as client:
+        component = next(c for c in client.get("/config").json()["components"] if c["type"] == "html")
+        preview = component["props"]["value"]
+        assert heading in preview and "LLM_API_KEY" in preview
+        assert "data:image/jpeg;base64," in preview and "<a " not in preview
+        assert client.post("/health_check", json={}).status_code in (404, 405)
 
 
 @pytest.mark.parametrize("token", ["", "my-instance"])
@@ -230,8 +252,8 @@ def test_gradio_mount_uses_the_sdk_hook_installed_by_page_creation(monkeypatch):
     mount = space.gr.mount_gradio_app
     calls = []
 
-    def page(target):
-        result = create_page(target)
+    def page(target, **kwargs):
+        result = create_page(target, **kwargs)
 
         def patched_mount(*args, **kwargs):
             calls.append(True)

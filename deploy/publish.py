@@ -19,6 +19,7 @@ else:
 
 TEMPLATE = Path(__file__).resolve().parent / "gradio"
 FILES = ("app.py", "reme.yaml", "requirements.txt", "README.md")
+PREVIEW_FILES = ("preview.css", "studio-preview.jpg")
 MANIFEST = "reme-space.json"
 PROVIDERS = {"huggingface": huggingface, "modelscope": modelscope}
 
@@ -28,11 +29,14 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def release_files(version):
+def release_files(version, bundle_format=2):
     """Restrict managed paths to the template and its two versioned universal wheels."""
     if not isinstance(version, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
         raise ValueError("Invalid ReMe version")
-    return (*FILES, *(f"{name}-{version}-py3-none-any.whl" for name in ("reme_ai", "reme_studio")))
+    if bundle_format not in (1, 2):
+        raise ValueError("Unsupported Space bundle format")
+    assets = PREVIEW_FILES if bundle_format == 2 else ()
+    return (*FILES, *assets, *(f"{name}-{version}-py3-none-any.whl" for name in ("reme_ai", "reme_studio")))
 
 
 def build(version, revision, output, wheels):
@@ -42,7 +46,7 @@ def build(version, revision, output, wheels):
     files = {
         name: ((wheels if name.endswith(".whl") else TEMPLATE) / name).read_bytes() for name in release_files(version)
     }
-    manifest = {"version": version, "revision": revision, "files": {k: sha(v) for k, v in files.items()}}
+    manifest = {"format": 2, "version": version, "revision": revision, "files": {k: sha(v) for k, v in files.items()}}
     files[MANIFEST] = json.dumps(manifest, sort_keys=True, indent=2).encode() + b"\n"
     with ZipFile(output, "w") as archive:
         for name, data in files.items():
@@ -53,7 +57,7 @@ def read_bundle(path):
     """Read and verify the exact managed files before contacting a host."""
     with ZipFile(path) as archive:
         manifest = json.loads(archive.read(MANIFEST))
-        names = release_files(manifest["version"])
+        names = release_files(manifest["version"], manifest.get("format", 1))
         if sorted(archive.namelist()) != sorted((*names, MANIFEST)):
             raise ValueError("Unexpected Space bundle contents")
         files = {name: archive.read(name) for name in archive.namelist()}
@@ -71,7 +75,7 @@ def update_files(repo, files):
     if marker.is_file():
         manifest = json.loads(marker.read_bytes())
         previous = manifest["files"]
-        if set(previous) != set(release_files(manifest["version"])):
+        if set(previous) != set(release_files(manifest["version"], manifest.get("format", 1))):
             raise ValueError("Unrecognized ReMe Space manifest")
         obsolete = previous.keys() - files.keys()
         for name in previous.keys() | (files.keys() - {MANIFEST}):
@@ -140,8 +144,8 @@ def publish(provider, name, token, bundle, *, public=False):
             if (repo / ".gitattributes").is_symlink():
                 raise ValueError("Expected a regular .gitattributes file")
             git(repo, "lfs", "install", "--local", "--skip-repo")
-            git(repo, "lfs", "pull", "--include=*.whl", "origin", remote=remote, token=token)
-            git(repo, "lfs", "track", "*.whl")
+            git(repo, "lfs", "pull", "--include=*.whl,studio-preview.jpg", "origin", remote=remote, token=token)
+            git(repo, "lfs", "track", "*.whl", "studio-preview.jpg")
         update_files(repo, files)
         git(repo, "add", "--all", "--", ".")
         changed = bool(git(repo, "diff", "--cached", "--name-only").stdout)

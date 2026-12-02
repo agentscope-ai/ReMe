@@ -13,7 +13,7 @@ suggested_hardware: zero-a10g
 
 # ReMe Studio
 
-Duplicate this template into a **private** Space. Select ZeroGPU on Hugging Face or an available free CPU on ModelScope.
+The public homepage previews Remy Chat. Duplicate this template into a **private** Space. Select ZeroGPU on Hugging Face or an available free CPU on ModelScope.
 Set `LLM_API_KEY` in the copy's Secrets, restart it, then sign in to the hosting platform and open the app.
 The homepage serves ReMe Studio and the same instance serves the ReMe HTTP API.
 To change the default DashScope Responses provider, set `LLM_BASE_URL` and `REME_MODEL_NAME`.

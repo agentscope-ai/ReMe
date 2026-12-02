@@ -1,6 +1,6 @@
 # 在魔搭或 Hugging Face 部署 ReMe
 
-复制公开的 ReMe Gradio 模板到自己的账号，将副本设为 **Private**。魔搭选择免费 CPU；符合条件的 HF 免费个人账号选择 ZeroGPU。模型通过外部 API 调用。公开模板只展示复制说明。 [Hugging Face 模板](https://huggingface.co/spaces/jinliyl/ReMe) · [魔搭模板](https://modelscope.cn/studios/AgentScope/ReMe)
+复制公开的 ReMe Gradio 模板到自己的账号，将副本设为 **Private**。魔搭选择免费 CPU；符合条件的 HF 免费个人账号选择 ZeroGPU。模型通过外部 API 调用。公开模板展示 Remy 聊天界面的只读预览和复制提示。私有副本尚未设置模型密钥时，同一预览会提示添加密钥并重启。 [Hugging Face 模板](https://huggingface.co/spaces/jinliyl/ReMe) · [魔搭模板](https://modelscope.cn/studios/AgentScope/ReMe)
 
 在副本 Secrets 中填写 `LLM_API_KEY` 后重新启动。默认使用 DashScope 的 Responses API，如需切换，设置 `LLM_BASE_URL` 和 `REME_MODEL_NAME`。登录平台并打开副本首页即可使用 Studio。
 

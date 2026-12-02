@@ -1,6 +1,6 @@
 # Deploy ReMe on ModelScope or Hugging Face
 
-Duplicate the public ReMe Gradio template into your account and select **Private**. Choose free CPU on ModelScope or ZeroGPU on an eligible free personal Hugging Face account. ReMe calls an external model API. The public template displays the setup instructions. [Hugging Face template](https://huggingface.co/spaces/jinliyl/ReMe) · [ModelScope template](https://modelscope.cn/studios/AgentScope/ReMe)
+Duplicate the public ReMe Gradio template into your account and select **Private**. Choose free CPU on ModelScope or ZeroGPU on an eligible free personal Hugging Face account. ReMe calls an external model API. The public template shows a read-only preview of Remy Chat with the copy instructions. A private copy without a model key shows the setup step over the same preview. [Hugging Face template](https://huggingface.co/spaces/jinliyl/ReMe) · [ModelScope template](https://modelscope.cn/studios/AgentScope/ReMe)
 
 Set `LLM_API_KEY` in the copy's Secrets and restart it. DashScope Responses is the default provider. Use `LLM_BASE_URL` and `REME_MODEL_NAME` to select another compatible provider. Sign in to the platform and open the copy to use Studio.
 

@@ -1,7 +1,9 @@
 """Gradio entry point for the ReMe template and its private copies."""
 
+import base64
 from contextlib import asynccontextmanager
 import hashlib
+from html import escape
 import json
 import os
 import re
@@ -142,31 +144,60 @@ def verify_private(catalog, origin):
         return False
 
 
-def gradio_page(target):
-    """The public template has no workspace, model client or user files."""
-    with gr.Blocks(analytics_enabled=False) as page:
-        catalog = target[0] if target else ""
-        if catalog.startswith("https://modelscope.cn/"):
-            studio = catalog.replace("/openapi/v1/", "/")
-            gr.Markdown(
-                "# ReMe Studio\n点击页面右上角的 **复制**，按提示登录。在「是否公开」中选择"
-                "**非公开**，选择免费 CPU。在副本的密钥中添加 `LLM_API_KEY`，然后重启副本。\n\n"
-                "Use **Copy** at the top right of the ModelScope Studio page. Sign in, select **Private** "
-                "and free CPU, add `LLM_API_KEY` to your copy's Secrets, then restart it.\n\n"
-                f"如果看不到右上角的「复制」，请[打开魔搭创空间页面]({studio})。",
+def preview_html(target, needs_key):
+    """Render the read-only chat screenshot with the next step for this installation."""
+    catalog = target[0] if target else ""
+    action = ""
+    if catalog.startswith("https://modelscope.cn/"):
+        language = "zh-CN"
+        alt = "Remy 聊天界面预览，左侧是工作区导航，右侧是聊天输入框。"
+        title = "添加密钥，启动 Remy" if needs_key else "复制空间，开始使用 Remy"
+        guide = "在此副本的密钥中添加 <code>LLM_API_KEY</code>，然后重启副本。"
+        if not needs_key:
+            studio = escape(catalog.replace("/openapi/v1/", "/"), quote=True)
+            guide = (
+                f'在<a href="{studio}" target="_blank" rel="noopener noreferrer">魔搭创空间页面</a>'
+                "右上角点击<strong>「复制」</strong>，选择<strong>「非公开」</strong>和免费 CPU。"
+                "在副本的密钥中添加 <code>LLM_API_KEY</code>，重启后即可聊天。"
             )
-        else:
-            gr.Markdown(
-                "# ReMe Studio\nDuplicate this Space as **Private**, select free hardware and set "
-                "`LLM_API_KEY` in your copy's Secrets. Restart the copy to open your workspace.\n\n"
-                "将此模板复制为私有空间，选择免费资源，在密钥中填写 `LLM_API_KEY` 后重启。",
+    else:
+        language = "en"
+        alt = "Preview of Remy Chat with its workspace navigation and message composer."
+        title = "Connect your model to start chatting" if needs_key else "Start your own ReMe workspace"
+        guide = "Add <code>LLM_API_KEY</code> in this copy’s Secrets, then restart it."
+        if not needs_key:
+            guide = (
+                "Duplicate the Space as <strong>Private</strong>. Add <code>LLM_API_KEY</code> "
+                "in your copy’s Secrets, then restart to chat."
             )
             if catalog.startswith("https://huggingface.co/"):
-                gr.Button(
-                    "Duplicate this Space",
-                    link=catalog.replace("/api/", "/") + "?duplicate=true",
-                    link_target="_blank",
+                studio = escape(catalog.replace("/api/", "/"), quote=True)
+                action = (
+                    f'<a class="reme-action" href="{studio}?duplicate=true" '
+                    'target="_blank" rel="noopener noreferrer">Duplicate this Space</a>'
                 )
+
+    image = base64.b64encode((HERE / "studio-preview.jpg").read_bytes()).decode("ascii")
+    return (
+        f'<main class="reme-preview" lang="{language}"><div class="reme-scene">'
+        f'<img class="reme-screen" src="data:image/jpeg;base64,{image}" width="1900" height="838" alt="{alt}">'
+        f'<section class="reme-guide"><h1>{title}</h1><p>{guide}</p>{action}</section></div></main>'
+    )
+
+
+def gradio_page(target, *, stage="copy"):
+    """Build the preview or the link back to a running workspace, and register the SDK hook."""
+    with gr.Blocks(analytics_enabled=False, fill_width=True, title="ReMe Studio") as page:
+        if stage == "ready":
+            gr.Button("Open ReMe Studio", link="/", link_target="_self")
+        else:
+            gr.HTML(
+                preview_html(target, needs_key=stage == "configure"),
+                elem_id="reme-hosted-preview",
+                css_template=(HERE / "preview.css").read_text(encoding="utf-8"),
+                apply_default_css=False,
+                js_on_load=None,
+            )
         if os.getenv("ACCELERATOR") == "zero" or os.getenv("SPACES_ZERO_GPU") == "1":
             import spaces
 
@@ -202,11 +233,18 @@ def report_ready(api, fingerprint):
     api.router.lifespan_context = lifespan
 
 
-def public_app(target):
+def public_app(target, *, stage="copy"):
     """Serve only the public setup page and bundle probe."""
     route, fingerprint = release_route()
-    page = gradio_page(target)
-    api = gr.mount_gradio_app(FastAPI(routes=[route]), page, path="/", ssr_mode=False)
+    page = gradio_page(target, stage=stage)
+    api = gr.mount_gradio_app(
+        FastAPI(routes=[route]),
+        page,
+        path="/",
+        ssr_mode=False,
+        footer_links=[],
+        css=".gradio-container .main.fill_width, #reme-hosted-preview .html-container { padding: 0 !important; }",
+    )
     report_ready(api, fingerprint)
     return api
 
@@ -217,7 +255,7 @@ def mount_private(service, target):
     route, fingerprint = release_route()
     service.add_public_route(route)
     # The Spaces SDK patches the mount function when the page registers its first GPU handler.
-    page = gradio_page(target)
+    page = gradio_page(target, stage="ready")
     api = gr.mount_gradio_app(service.service, page, path="/gradio", ssr_mode=False)
     report_ready(api, fingerprint)
 
@@ -323,7 +361,8 @@ def serve():
     """Start the public template directly, or the private Studio under its package versions."""
     release = HERE / "reme-space.json"
     target = instance()
-    if target and os.getenv("LLM_API_KEY", "").strip() and verify_private(target[0], target[1]):
+    private = target is not None and verify_private(target[0], target[1])
+    if private and os.getenv("LLM_API_KEY", "").strip():
         if release.is_file():
             digest = hashlib.sha256(release.read_bytes()).hexdigest()
             directory = Path(tempfile.gettempdir()) / f"reme-space-{os.getuid()}-{digest}"
@@ -351,7 +390,7 @@ def serve():
         return
     # HF puts its private Space signature in the URL. HTTP and WebSocket request logs include the query.
     uvicorn.run(
-        public_app(target),
+        public_app(target, stage="configure" if private else "copy"),
         host="0.0.0.0",
         port=PORT,
         access_log=False,

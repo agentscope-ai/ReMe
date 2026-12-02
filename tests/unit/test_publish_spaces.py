@@ -1,5 +1,6 @@
 """The same release payload updates both providers without touching user-owned data."""
 
+import json
 import subprocess
 from types import SimpleNamespace
 from zipfile import ZipFile
@@ -31,6 +32,34 @@ def test_bundle_reproducible_and_verified(tmp_path):
             archive.writestr(name, b"changed" if name == "app.py" else data)
     with pytest.raises(ValueError, match="checksum"):
         publish.read_bundle(two)
+
+
+def test_preview_upgrade_from_original_bundle(tmp_path):
+    """Old release manifests remain readable, and an upgrade adds both preview assets."""
+    new, old = tmp_path / "new.zip", tmp_path / "old.zip"
+    build_bundle(new, "1.2.3", "a" * 40)
+    files = publish.read_bundle(new)
+    manifest = json.loads(files[publish.MANIFEST])
+    del manifest["format"]
+    for name in publish.PREVIEW_FILES:
+        del manifest["files"][name]
+    with ZipFile(old, "w") as archive:
+        for name in manifest["files"]:
+            archive.writestr(name, files[name])
+        archive.writestr(publish.MANIFEST, json.dumps(manifest))
+
+    repo = tmp_path / "space"
+    repo.mkdir()
+    publish.update_files(repo, publish.read_bundle(old))
+    image = repo / "studio-preview.jpg"
+    image.write_bytes(b"custom preview")
+    with pytest.raises(ValueError, match="local change to studio-preview.jpg"):
+        publish.update_files(repo, files)
+    assert image.read_bytes() == b"custom preview"
+    image.unlink()
+    publish.update_files(repo, files)
+    assert image.read_bytes() == files["studio-preview.jpg"]
+    assert (repo / "preview.css").read_bytes() == files["preview.css"]
 
 
 def test_conflict_checked_before_install(tmp_path):

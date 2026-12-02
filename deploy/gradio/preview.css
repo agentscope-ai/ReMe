@@ -1,0 +1,103 @@
+.reme-preview {
+    container-type: inline-size;
+    overflow: hidden;
+    background: #ecf0ee;
+    color: #182b24;
+    font-family: system-ui, -apple-system, sans-serif;
+    text-align: start;
+}
+
+.reme-scene {
+    position: relative;
+    isolation: isolate;
+    background: #1e352a;
+}
+
+.reme-screen {
+    display: block;
+    width: 100%;
+    height: auto;
+    opacity: 0.91;
+    pointer-events: none;
+    user-select: none;
+}
+
+.reme-guide {
+    position: absolute;
+    top: 8.5%;
+    right: 2.4%;
+    box-sizing: border-box;
+    width: clamp(17rem, 34%, 23rem);
+    padding: 0.9rem 1.15rem;
+    border: 1px solid rgb(255 255 255 / 90%);
+    border-radius: 14px;
+    background: rgb(255 255 255 / 90%);
+    box-shadow: 0 5px 22px rgb(29 51 42 / 14%);
+    backdrop-filter: blur(6px);
+    color-scheme: light;
+}
+
+.reme-guide h1 {
+    margin: 0 0 0.4rem;
+    color: #172d23;
+    font-size: clamp(1rem, 1.8cqw, 1.25rem);
+    font-weight: 650;
+    line-height: 1.25;
+}
+
+.reme-guide p {
+    margin: 0;
+    color: #34433d;
+    font-size: 0.875rem;
+    line-height: 1.55;
+}
+
+.reme-guide code {
+    padding: 0.06em 0.3em;
+    border-radius: 4px;
+    background: #e7efea;
+    color: #234230;
+    font: 0.92em ui-monospace, monospace;
+    white-space: nowrap;
+}
+
+.reme-guide a {
+    color: #245d4b;
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+}
+
+.reme-guide .reme-action {
+    display: inline-block;
+    margin-top: 0.65rem;
+    padding: 0.5rem 0.8rem;
+    border-radius: 7px;
+    background: #245d4b;
+    color: white;
+    font-size: 0.875rem;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.reme-guide .reme-action:hover { background: #184835; }
+.reme-guide a:focus-visible { outline: 2px solid #176146; outline-offset: 3px; }
+
+@container (min-width: 650px) and (max-width: 1050px) {
+    .reme-guide {
+        inset: auto auto 3% 2%;
+        width: 36%;
+        padding: 0.7rem 0.9rem;
+    }
+}
+
+@container (max-width: 649px) {
+    .reme-scene { background: #e7ece9; padding-bottom: 0.75rem; }
+    .reme-screen { filter: brightness(0.94); opacity: 1; }
+    .reme-guide {
+        position: relative;
+        inset: auto;
+        width: auto;
+        margin: -0.5rem 0.65rem 0;
+        padding: 1rem;
+    }
+}
