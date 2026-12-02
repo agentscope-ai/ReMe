@@ -51,8 +51,8 @@ class DailyMemoryStep(BaseAgentStep):
                 try:
                     if not source.owns_record(relative):
                         continue
-                    info = path.stat(follow_symlinks=False)
-                except (FileNotFoundError, ValueError):
+                    info = files.checked(path).stat(follow_symlinks=False)
+                except (FileNotFoundError, NotADirectoryError, ValueError):
                     continue
                 if S_ISREG(info.st_mode):
                     versions[relative] = info.st_mtime_ns

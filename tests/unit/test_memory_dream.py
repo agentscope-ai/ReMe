@@ -17,6 +17,7 @@ from reme.steps.index import SearchStep
 from reme.steps.proactive.connector.daily_memory import DailyMemoryStep
 from reme.steps.proactive.tools.list_digest_memory import ListDigestMemoryStep
 from reme.utils.documents.markdown_parser import markdown_file_links
+from reme.utils.files.workspace_files import WorkspaceFiles
 from reme.utils.proactive_record import RoundRecord
 from .proactive_helpers import queue_event, running_system, runtime_config
 from .test_search_step import TaggedFakeSearchStore, _chunk
@@ -117,6 +118,37 @@ async def test_scanner_skips_a_record_removed_during_scan(tmp_path, monkeypatch)
         assert [event["paths"] for event in batch["items"]] == [[kept_path]]
         snapshot = tmp_path / f"metadata/memory_dream/{NAMES[0]}.json"
         assert json.loads(snapshot.read_text()) == {kept_path: kept.stat().st_mtime_ns}
+
+
+@pytest.mark.parametrize("validation_error", [ValueError, NotADirectoryError])
+@pytest.mark.asyncio
+async def test_scanner_rechecks_each_matched_record_before_checkpointing(tmp_path, monkeypatch, validation_error):
+    stale = source_note(tmp_path)
+    kept = source_note(tmp_path, "120001")
+    async with running_system(tmp_path, runtimes=memory_runtimes()) as (manager, context, _):
+        source = await manager.resolve("proactive_memory")
+        owns_record = source.owns_record
+        checked = WorkspaceFiles.checked
+        matched = False
+
+        def track_match(relative):
+            nonlocal matched
+            owned = owns_record(relative)
+            if owned and relative == stale.relative_to(tmp_path).as_posix():
+                matched = True
+            return owned
+
+        def check_after_match(files, path, *args, **kwargs):
+            if matched and path == stale:
+                raise validation_error("record directory changed")
+            return checked(files, path, *args, **kwargs)
+
+        monkeypatch.setattr(source, "owns_record", track_match)
+        monkeypatch.setattr(WorkspaceFiles, "checked", check_after_match)
+        result = await scanner(context, manager)()
+        assert result.answer["scanned"] == result.answer["queued"] == 1
+        snapshot = tmp_path / f"metadata/memory_dream/{NAMES[0]}.json"
+        assert json.loads(snapshot.read_text()) == {kept.relative_to(tmp_path).as_posix(): kept.stat().st_mtime_ns}
 
 
 @pytest.mark.asyncio
