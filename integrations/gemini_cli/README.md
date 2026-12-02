@@ -1,14 +1,18 @@
 # ReMe for Gemini CLI
 
+[中文说明](./README_ZH.md)
+
 The extension searches ReMe before an agent turn and records completed user and assistant
 turns. ReMe stores the durable Markdown memory. The extension also exposes ReMe's MCP tools.
 
 ## Install
 
-Use a Gemini CLI build with extension hooks and put Python 3.11+ on its PATH as `python3`.
-Install `reme-ai` in that Python environment. The stdio bridge uses `fastmcp>=4.1.4,<5`.
+Installation was verified with Gemini CLI 0.55.1. Use a host with [extension hooks](https://geminicli.com/docs/hooks/)
+and Python 3.11+ available as `python3` on PATH. Install `fastmcp>=4.1.4,<5` in that environment for the stdio bridge.
 
-Start ReMe in one terminal with an isolated memory workspace:
+The ReMe service can run in a separate environment or on another machine. Follow the
+[Quick Start](https://reme.agentscope.io/en/quick_start) to install `reme-ai[core]` and configure the
+server-side model and provider credentials for `auto_memory`. Start the HTTP service:
 
 ~~~bash
 reme start workspace_dir=/absolute/path/to/workspace service.backend=http
@@ -37,3 +41,11 @@ delivery. The extension batches five completed turns by default. Session start r
 pending turns, and session end requests a short best-effort flush. A failed request leaves
 the turns queued for the same configured ReMe endpoint. Diagnostics in `hooks.log`
 contain status and error types; pending conversation text lives in `queue/`.
+If the server processes a batch but its acknowledgement is lost, a later session may submit it again.
+
+## Verify recording and recall
+
+Call ReMe's `health_check` and `version` in Gemini CLI. Set `memory_interval` to `1` and complete a turn
+containing a distinctive fictional fact in a test workspace. Check `hooks.log` for `memory_saved` and
+`queue/` for the corresponding `.done` receipt. In a fresh session, ask for the fact and check the
+Markdown source path in the recall result.

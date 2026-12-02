@@ -1,14 +1,17 @@
 # Gemini CLI 的 ReMe 扩展
 
+[English](./README.md)
+
 扩展在模型开始一轮对话前检索相关记忆，并记录已完成的用户提问和模型回复。长期记忆由 ReMe
 保存为 Markdown 文件。扩展同时提供 ReMe 的 MCP 工具。
 
 ## 安装
 
-使用支持扩展 Hook 的 Gemini CLI，并保证 PATH 中的 `python3` 为 Python 3.11 或以上版本。
-在同一个 Python 环境中安装 `reme-ai`。stdio 桥接使用 `fastmcp>=4.1.4,<5`。
+本扩展已在 Gemini CLI 0.55.1 上验证安装。宿主需要支持[扩展 Hook](https://geminicli.com/docs/hooks/)，
+并能通过 PATH 找到 Python 3.11+ 的 `python3`。在这个环境中安装 `fastmcp>=4.1.4,<5`，供 stdio 桥接使用。
 
-在一个终端启动 ReMe，并指定记忆工作区：
+ReMe 服务可以在独立的 Python 环境或另一台机器运行。按[快速开始](https://reme.agentscope.io/zh/quick_start)
+安装 `reme-ai[core]`，并在服务端为 `auto_memory` 配置模型和提供商凭据。然后启动 HTTP 服务：
 
 ~~~bash
 reme start workspace_dir=/absolute/path/to/workspace service.backend=http
@@ -35,3 +38,10 @@ Gemini CLI 以重连桥接。
 随后启动后台投递，默认每五轮提交一次。会话开始时重试积压，会话结束时在有限时间内尽量提交。
 请求失败后，内容留在队列中，供同一个 ReMe 服务重试。 `hooks.log` 记录状态和错误类型，
 待提交的会话正文保存在 `queue/`。
+如果服务已处理请求但客户端没有收到确认，后续会话可能再次提交同一批次。
+
+## 验证记录与召回
+
+在 Gemini CLI 调用 ReMe 的 `health_check` 和 `version`。将 `memory_interval` 设为 `1`，
+在测试工作区完成一轮包含可辨认虚构事实的对话。确认 `hooks.log` 出现 `memory_saved`，
+并在 `queue/` 下找到对应的 `.done` 回执。新开会话询问该事实，再核对召回结果的 Markdown 来源路径。

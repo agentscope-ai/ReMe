@@ -16,6 +16,8 @@ on:
       - "integrations/qoder/README_ZH.md"
       - "integrations/zcode/README.md"
       - "integrations/zcode/README_ZH.md"
+      - "integrations/gemini_cli/README.md"
+      - "integrations/gemini_cli/README_ZH.md"
       - "integrations/hermes_agent/README.md"
       - "integrations/hermes_agent/figures/**"
       - "README.md"
