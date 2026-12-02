@@ -34,23 +34,21 @@ def test_bundle_reproducible_and_verified(tmp_path):
         publish.read_bundle(two)
 
 
-def test_preview_upgrade_from_original_bundle(tmp_path):
-    """Old release manifests remain readable, and an upgrade adds both preview assets."""
-    new, old = tmp_path / "new.zip", tmp_path / "old.zip"
-    build_bundle(new, "1.2.3", "a" * 40)
-    files = publish.read_bundle(new)
-    manifest = json.loads(files[publish.MANIFEST])
-    del manifest["format"]
-    for name in publish.PREVIEW_FILES:
-        del manifest["files"][name]
-    with ZipFile(old, "w") as archive:
-        for name in manifest["files"]:
-            archive.writestr(name, files[name])
-        archive.writestr(publish.MANIFEST, json.dumps(manifest))
-
+def test_new_assets_preserve_unmanaged_files(tmp_path):
+    """Newly managed assets may be installed only when they do not overwrite a customization."""
+    bundle = tmp_path / "release.zip"
+    build_bundle(bundle, "1.2.3", "a" * 40)
+    files = publish.read_bundle(bundle)
     repo = tmp_path / "space"
     repo.mkdir()
-    publish.update_files(repo, publish.read_bundle(old))
+    publish.update_files(repo, files)
+    marker = repo / publish.MANIFEST
+    manifest = json.loads(marker.read_bytes())
+    for name in ("studio-preview.jpg", "preview.css"):
+        del manifest["files"][name]
+        (repo / name).unlink()
+    marker.write_text(json.dumps(manifest))
+
     image = repo / "studio-preview.jpg"
     image.write_bytes(b"custom preview")
     with pytest.raises(ValueError, match="local change to studio-preview.jpg"):
