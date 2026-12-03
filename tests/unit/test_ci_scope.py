@@ -53,7 +53,10 @@ def test_home_workflow_change_keeps_docker_separate():
     assert select_scopes(["plugins/home/src/reme_home/evaluation/docker/worker.py"])["home_docker"]
 
 
-@pytest.mark.parametrize("path", [".dockerignore", "plugins/home/pyproject.toml", "plugins/home/src/reme_home/plugin.yaml"])
+@pytest.mark.parametrize(
+    "path",
+    [".dockerignore", "plugins/home/pyproject.toml", "plugins/home/src/reme_home/plugin.yaml"],
+)
 def test_docker_build_and_installation_inputs_trigger_smoke(path):
     """Packaging inputs can break the image even without editing the Docker implementation."""
     assert select_scopes([path])["home_docker"]
