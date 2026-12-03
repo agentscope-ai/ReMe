@@ -17,8 +17,14 @@ from .proactive_helpers import running_system
 from .test_memory_dream import memory_runtimes, source_note, NAMES
 
 
-def snapshot(root):
-    return {path.relative_to(root).as_posix(): path.read_bytes() for path in root.rglob("*") if path.is_file()}
+def snapshot(root, *, read_owner_locks=True):
+    return {
+        path.relative_to(root).as_posix(): (
+            None if not read_owner_locks and path.name == ".lock" and path.parent.name == "inbox" else path.read_bytes()
+        )
+        for path in root.rglob("*")
+        if path.is_file()
+    }
 
 
 @pytest.mark.parametrize("custom_task", [False, True])
@@ -100,10 +106,11 @@ async def test_migration_is_readonly_by_default_and_preserves_existing_data(tmp_
 @pytest.mark.asyncio
 async def test_migration_refuses_running_inbox_owners_without_changing_files(tmp_path):
     async with running_system(tmp_path, runtimes=memory_runtimes()):
-        before = snapshot(tmp_path)
+        # Windows protects the locked byte from reads for as long as the Inbox is open.
+        before = snapshot(tmp_path, read_owner_locks=False)
         with pytest.raises(BlockingIOError):
             await migrate(tmp_path, apply=True)
-        assert snapshot(tmp_path) == before
+        assert snapshot(tmp_path, read_owner_locks=False) == before
 
 
 @pytest.mark.asyncio
