@@ -61,7 +61,7 @@ reme/
   plugin/                    # installed plugin contract and entry-point loader
   config/
     default.yaml             # default service / jobs / components
-    cookbook.yaml            # Auto Fin + Daily Paper + DingTalk composition
+    cookbook.yaml            # Auto Fin + DingTalk composition
     config_parser.py         # config=, dot notation, and env placeholder parsing
   components/
     base.py                  # ComponentMixin / BaseComponent / bind dependency declarations
@@ -267,9 +267,8 @@ reme start config=cookbook
 ```
 
 These management commands use the current Python interpreter's pip and never run through an HTTP or MCP service.
-The built-in `cookbook` configuration composes the three plugins, adds DingTalk delivery to the two report pipelines,
-and starts the DingTalk Agent bridge as a background Job. Enabling Auto Fin or Daily Paper alone keeps it independent
-from DingTalk.
+The built-in `cookbook` configuration delivers Auto Fin reports through DingTalk and starts its Agent bridge.
+Daily Paper runs as an event-driven task with `config=daily-paper`.
 
 ### 4.3 Component.bind
 

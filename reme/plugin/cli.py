@@ -294,7 +294,7 @@ def _validate_local(path: Path) -> list[str]:
         with R.preserve(allow_mutation=True):
             for name, manifest_path in manifests:
                 manifest = parse_plugin_manifest(manifest_path.read_text(encoding="utf-8"), plugin_name=name)
-                plugins.append(_plugin_from_manifest(name, manifest))
+                plugins.append(_plugin_from_manifest(name, manifest, manifest_path.parent / "skills"))
         _validate_plugins(PluginManager(plugins))
     finally:
         for source_root in inserted_roots:

@@ -10,6 +10,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from importlib import import_module
 from importlib.metadata import EntryPoint
+from importlib.resources import files
+from importlib.resources.abc import Traversable
 from typing import Any
 
 from pydantic import StrictStr, TypeAdapter, ValidationError
@@ -59,6 +61,7 @@ class Plugin:
     name: str
     backends: tuple[Backend, ...] = ()
     config: Mapping[str, Any] = field(default_factory=dict)
+    skills_dir: Traversable | None = None
 
 
 @dataclass(frozen=True)
@@ -67,6 +70,7 @@ class PluginRuntime:
 
     config: dict[str, Any]
     registry: ComponentRegistry
+    skill_dirs: tuple[Traversable, ...] = ()
 
 
 def _load_backend(target: str, *, plugin_name: str) -> type[ComponentMixin]:
@@ -85,13 +89,18 @@ def _load_backend(target: str, *, plugin_name: str) -> type[ComponentMixin]:
     return value
 
 
-def _plugin_from_manifest(name: str, manifest: PluginManifest) -> Plugin:
+def _plugin_from_manifest(name: str, manifest: PluginManifest, skills_dir: Traversable) -> Plugin:
     """Convert a parsed manifest into one runtime plugin descriptor."""
     backends = tuple(
         Backend(backend_name, _load_backend(target, plugin_name=name))
         for backend_name, target in manifest.backends.items()
     )
-    return Plugin(name=name, backends=backends, config=manifest.application_defaults)
+    return Plugin(
+        name=name,
+        backends=backends,
+        config=manifest.application_defaults,
+        skills_dir=skills_dir if skills_dir.is_dir() else None,
+    )
 
 
 def _load_plugin(name: str, entry: EntryPoint) -> Plugin:
@@ -100,7 +109,7 @@ def _load_plugin(name: str, entry: EntryPoint) -> Plugin:
         raise ValueError(f"Plugin '{name}' requires a package-only entry point and plugin.yaml")
     with R.preserve(allow_mutation=True):
         manifest = load_package_manifest(entry.value, plugin_name=name)
-        return _plugin_from_manifest(name, manifest)
+        return _plugin_from_manifest(name, manifest, files(entry.value).joinpath("skills"))
 
 
 class PluginManager:
@@ -164,7 +173,11 @@ class PluginManager:
         """Apply resolved plugins to an independent registry and config."""
         registry = create_application_registry()
         self.register(registry)
-        return PluginRuntime(config=self.merge_config(application_config, environment=environment), registry=registry)
+        return PluginRuntime(
+            config=self.merge_config(application_config, environment=environment),
+            registry=registry,
+            skill_dirs=tuple(plugin.skills_dir for plugin in self.plugins if plugin.skills_dir is not None),
+        )
 
 
 def resolve_plugin_runtime(

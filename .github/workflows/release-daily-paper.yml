@@ -72,12 +72,12 @@ jobs:
           DAILY_PAPER_WHEEL="$(pwd)/$(ls dist/daily-paper/reme_daily_paper-*.whl)"
           DAILY_PAPER_SDIST="$(pwd)/$(ls dist/daily-paper/reme_daily_paper-*.tar.gz)"
           python -m zipfile -l "${DAILY_PAPER_WHEEL}" | grep 'reme_daily_paper/plugin.yaml'
-          python -m zipfile -l "${DAILY_PAPER_WHEEL}" | grep 'reme_daily_paper/analyze.yaml'
+          python -m zipfile -l "${DAILY_PAPER_WHEEL}" | grep 'reme_daily_paper/skills/paper_review.yaml'
           python -m zipfile -l "${DAILY_PAPER_WHEEL}" | grep 'dist-info/licenses/LICENSE'
           python -m tarfile -l "${DAILY_PAPER_SDIST}" | grep '/LICENSE'
           python -m venv "${RUNNER_TEMP}/reme-daily-paper-smoke"
           "${RUNNER_TEMP}/reme-daily-paper-smoke/bin/python" -m pip install \
-            "reme-ai[as]" "${DAILY_PAPER_WHEEL}"
+            "${DAILY_PAPER_WHEEL}"
           cd "${RUNNER_TEMP}"
           "${RUNNER_TEMP}/reme-daily-paper-smoke/bin/python" - <<'PY'
           from importlib.metadata import distribution
@@ -89,13 +89,12 @@ jobs:
           assert plugins["daily-paper"].value == "reme_daily_paper"
           plugin, = PluginManager.discover(["daily-paper"]).plugins
           assert {backend.name for backend in plugin.backends} == {
-              "daily_paper_collect_step",
-              "daily_paper_rank_step",
-              "daily_paper_select_step",
-              "daily_paper_analyze_step",
-              "daily_paper_digest_step",
+              "paper_feed_step",
+              "read_paper_step",
+              "list_paper_records_step",
           }
-          assert set(plugin.config["jobs"]) == {"daily_paper", "daily_paper_cron"}
+          assert set(plugin.config["jobs"]) == {"read_paper"}
+          assert plugin.skills_dir.joinpath("paper_review.yaml").is_file()
           PY
 
       - name: Upload distributions

@@ -140,24 +140,17 @@ async def test_judges_do_not_score_incomplete_agent_replies(tmp_path, monkeypatc
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("plugin", ["auto-fin", "daily_paper"])
 @pytest.mark.parametrize("status", ["failed", "interrupted", "waiting"])
-async def test_structured_consumers_reject_incomplete_agent_outputs(tmp_path, monkeypatch, plugin, status):
+async def test_auto_fin_rejects_incomplete_agent_outputs(tmp_path, monkeypatch, status):
     """A valid-looking structured payload still requires a completed native invocation."""
-    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "plugins" / plugin / "src"))
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "plugins" / "auto-fin" / "src"))
     context = ApplicationContext(workspace_dir=str(tmp_path))
     wrapper = _Agent(status, app_context=context)
     wrapper.reply = AsyncMock(return_value=wrapper.result)
     wrapper.result["structured_output"] = {"title": "report", "description": "summary", "body": "body"}
     error = "provider failed" if status == "failed" else status
-    if plugin == "auto-fin":
-        module = import_module("reme_auto_fin.research")
-        schema = import_module("reme_auto_fin.schema").AutoFinReportOutput
-        step = module.AutoFinResearchStep(app_context=context, agent_wrapper=wrapper, prompt_dict={"test": "question"})
-        with pytest.raises(RuntimeError, match=error):
-            await step._reply("test", schema)
-    else:
-        module = import_module("reme_daily_paper.base")
-        schema = import_module("reme_daily_paper").DailyPaperMarkdownOutput
-        with pytest.raises(RuntimeError, match=error):
-            module.structured_output(wrapper.result, schema)
+    module = import_module("reme_auto_fin.research")
+    schema = import_module("reme_auto_fin.schema").AutoFinReportOutput
+    step = module.AutoFinResearchStep(app_context=context, agent_wrapper=wrapper, prompt_dict={"test": "question"})
+    with pytest.raises(RuntimeError, match=error):
+        await step._reply("test", schema)

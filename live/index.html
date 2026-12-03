@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="theme-color" content="#f8f7f3">
+    <title>论文推荐 · ReMe Proactive Live</title>
+    <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+    <link rel="stylesheet" href="/assets/live.css">
+    <script type="module" src="/assets/live.js"></script>
+  </head>
+  <body>
+    <header class="mast">
+      <div class="wrap mast-inner">
+        <a class="brand" href="#paper" aria-label="ReMe Proactive Live 首页"><img class="brand-mark" src="/assets/favicon.svg" alt=""><b>ReMe</b><span class="brand-divider"></span>Proactive Live</a>
+        <a class="repo" href="https://github.com/agentscope-ai/ReMe" target="_blank" rel="noreferrer">GitHub ↗</a>
+      </div>
+    </header>
+    <main class="wrap">
+      <nav class="tabs" aria-label="任务">
+        <a href="#paper" aria-current="page">论文推荐 <span>Paper Scout</span></a>
+        <a href="#news">新闻追踪 <small>模拟</small></a>
+        <a href="#btc">BTC 交易 <small>模拟</small></a>
+      </nav>
+      <section class="hero" data-view="paper">
+        <div class="hero-copy">
+          <div class="kicker" id="hero-label">PAPER SCOUT</div>
+          <h1 id="hero-title">论文观察站</h1>
+          <p id="hero-description">持续关注 Agent、长期记忆与推理研究，记录值得阅读的工作和原文依据。</p>
+        </div>
+      </section>
+      <section id="paper" class="columns" aria-label="论文推荐">
+        <section class="panel notes">
+          <header class="panel-head"><h2>阅读手记</h2><span class="muted">按提交时间</span></header>
+          <div id="records" aria-live="polite"><p class="empty">正在读取记录…</p></div>
+          <div class="pager">
+            <button type="button" id="newer" hidden>← 较新记录</button>
+            <button type="button" id="older" hidden>更早记录 →</button>
+            <button type="button" id="retry-records" hidden>重新读取</button>
+          </div>
+        </section>
+        <aside>
+          <section class="panel">
+            <header class="panel-head"><h2>任务状态</h2><span id="connection" class="connection" role="status">正在连接</span></header>
+            <strong class="runtime-state" id="activity">连接中</strong>
+            <dl class="metrics">
+              <div><dt>采集来源</dt><dd>Hugging Face Daily Papers</dd></div>
+              <div><dt>等待处理</dt><dd id="pending">—</dd></div>
+              <div><dt>最近完成</dt><dd id="completed">—</dd></div>
+              <div><dt>采集周期</dt><dd id="schedule">—</dd></div>
+            </dl>
+            <p id="runtime-error" class="error" hidden></p>
+          </section>
+          <section class="panel"><header class="panel-head"><h2>运行动态</h2></header><ol id="events" class="timeline"><li>等待运行状态…</li></ol></section>
+        </aside>
+      </section>
+      <section id="news" class="columns" aria-label="模拟新闻追踪" hidden>
+        <section class="panel"><header class="panel-head"><h2>事件进展</h2><span class="muted">模拟时间</span></header><div id="stories"></div></section>
+        <aside class="panel"><header class="panel-head"><h2>追踪主题</h2></header><ul class="topics"><li>人工智能与开源</li><li>能源与算力</li><li>宏观经济</li></ul></aside>
+      </section>
+      <section id="btc" class="columns" aria-label="模拟 BTC 交易" hidden>
+        <section class="panel"><header class="panel-head"><h2>模拟账户净值</h2><div class="ranges" aria-label="图表区间"><button data-days="1">1D</button><button data-days="7">7D</button><button data-days="30" aria-pressed="true">30D</button></div></header>
+          <div class="valuation"><strong id="equity"></strong> USDT <span id="return"></span></div>
+          <canvas id="chart" role="img" aria-label="所选区间的模拟账户净值曲线"></canvas><div class="chart-axis"><span id="chart-from"></span><span id="chart-to"></span></div>
+        </section>
+        <aside class="panel"><header class="panel-head"><h2>虚拟持仓</h2></header><dl class="metrics"><div><dt>BTC 数量</dt><dd id="holding"></dd></div><div><dt>现金余额</dt><dd id="cash"></dd></div><div><dt>最新模拟价</dt><dd id="mark"></dd></div></dl><h3>示例成交</h3><ol id="trades" class="timeline"></ol></aside>
+      </section>
+    </main>
+    <footer class="wrap"><span>ReMe Proactive Runtime</span><span id="footer-mode">论文采集随服务持续运行</span></footer>
+  </body>
+</html>

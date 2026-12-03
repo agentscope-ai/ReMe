@@ -1,0 +1,16 @@
+name: paper-review
+description: Review new and updated papers against the task and past recommendations.
+description_zh: 根据任务要求、原文证据和以往推荐，评估新增或更新的论文。
+content: |
+  Read the candidate records referenced by the event. Use TASK.md to choose what deserves attention.
+  Look for the arXiv ID and related work in previous daily records. Compare a revision with the last recommendation.
+  Use read_paper for claims that need primary evidence. Start at page 1 or specify the next relevant page.
+  Cite the pages you actually read. If only the abstract is available, label the reading scope.
+  Explain the method, a concrete result and a limitation. Distinguish the authors' claims from your assessment.
+  Keep the arXiv ID, paper link, and source package with your findings. Let proactive-record handle the round's record and reminder.
+content_zh: |
+  阅读事件引用的候选论文，依照 TASK.md 判断哪些值得关注。
+  在以往 daily 记录中查找 arXiv ID 及相关工作。如果是更新，说明与上次推荐相比发生了什么变化。
+  需要验证方法或实验时，使用 read_paper 阅读原文，可指定起始页。引用实际读到的页码。只看到摘要时注明阅读范围。
+  说明方法、一个有依据的结果和局限，区分作者的结论与自己的判断。
+  保留 arXiv ID、论文链接和输入资料引用，将本轮发现交给 proactive-record 整理记录与提醒。

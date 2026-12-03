@@ -2,6 +2,7 @@
 # Start with LLM_API_KEY, LLM_BASE_URL and optionally REME_MODEL_NAME.
 # reme start config=proactive
 # Studio jobs and their runtime dependencies. Examples live in demo.yaml.
+extends: includes/proactive_runtime.yaml
 language: zh
 reme_agent_dir: reme_agents
 
@@ -395,30 +396,6 @@ jobs:
       agent_manager: default
     stream_queue_size: 1
 
-  watch_proactive_overview:
-    backend: stream
-    description: Observe sources, Runtime executions, both inboxes, reminders and workspace references without running models.
-    parameters:
-      type: object
-      additionalProperties: false
-      properties:
-        agent_names:
-          type: array
-          minItems: 1
-          uniqueItems: true
-          items:
-            type: string
-            minLength: 1
-            maxLength: 80
-            pattern: ^[\w-]+$
-          description: Optional background Runtime filter; omit for all Runtimes and shared Remy.
-    steps:
-    - backend: watch_proactive_overview_step
-      connector_manager: default
-      agent_runtime: Remy
-      agent_manager: default
-    stream_queue_size: 1
-
   ask_agent:
     backend: stream
     parameters:
@@ -677,39 +654,6 @@ jobs:
       - backend: chat_agent_step
         agent_runtime: Remy
 
-  process_chat_notifications:
-    backend: base
-    enable_serve: false
-    steps:
-      - backend: process_chat_notifications_step
-        agent_runtime: Remy
-        agent_manager: default
-        timeout_seconds: 120
-
-  chat_notifications_loop:
-    backend: background
-    enable_serve: false
-    steps:
-      - backend: chat_notifications_loop_step
-        agent_runtime: Remy
-        agent_manager: default
-
-  run_proactive_agent:
-    backend: base
-    enable_serve: false
-    track_execution: true
-    steps:
-      - backend: proactive_agent_step
-        agent_manager: default
-        timeout_seconds: 1200
-
-  agent_manager_loop:
-    backend: background
-    enable_serve: false
-    steps:
-      - backend: agent_manager_loop_step
-        agent_manager: default
-
   manage_proactive_runtime:
     backend: base
     description: 'Manage background Runtimes: list/create/status/update/delete/query. Configure task text, skills and
@@ -846,29 +790,6 @@ jobs:
     - backend: manage_connector_step
       agent_manager: default
       connector_manager: default
-  submit_chat_reply:
-    backend: base
-    enable_serve: false
-    description: 提交当前提醒批次的 Chat 回复或静默决定。
-    steps:
-    - backend: submit_chat_reply_step
-      agent_runtime: Remy
-    parameters:
-      type: object
-      additionalProperties: false
-      properties:
-        action:
-          type: string
-          enum:
-          - send
-          - skip
-        content:
-          type: string
-          minLength: 1
-          maxLength: 100000
-          description: Required only for send; omitted for skip.
-      required:
-      - action
   manage_notebook:
     backend: base
     description: Manage Todo and Idea records using kind and action. list_projects is a common action and accepts
@@ -1004,102 +925,6 @@ components:
       audio_format: mp3
       sample_rate: 22050
       timeout: 60
-  codex_app_server:
-    default:
-      backend: sdk
-      auth_mode: api_key
-      api_key: ${LLM_API_KEY:-}
-      base_url: ${LLM_BASE_URL:-}
-      codex_home: .codex
-      supports_websockets: false
-      experimental_api: true
-      config_overrides:
-        # Disable automatic repository AGENTS.md loading for every Agent on this server.
-        - project_doc_max_bytes=0
-        # Keep the configured input budget; put safety headroom in the compaction threshold.
-        # At 95% usable context, 600000 leaves 334435 tokens below Codex's hard cap.
-        # Budget 128 KiB of new text at one token/byte, not Codex's byte/4 estimate of 32768.
-        # Planning allowances: 131072 output + 131072 new text + 32768 estimation/compaction overhead.
-        # This soft margin does not enforce request limits or guarantee room for arbitrary text/images.
-        - model_context_window=983616
-        - model_auto_compact_token_limit=600000
-        - 'model_auto_compact_token_limit_scope="total"'
-        # Zero disables extra compaction after a completed reply.
-        - model_post_turn_compact_threshold_percent=0
-        - features.async_compaction=false
-        # 2500 approximate tokens matches the fallback's 10000-byte tool-output limit.
-        - tool_output_token_limit=2500
-        # Leave compact_prompt / experimental_compact_prompt_file unset to use the built-in prompt.
-
-        - sandbox_workspace_write.network_access=false
-        - 'web_search="live"'
-        # Enable JavaScript tool orchestration and waiting.
-        - features.code_mode=true
-        - features.sleep_tool=true
-
-        # Keep review and inherited Agent defaults on the configured Qwen endpoint.
-        - 'model="${REME_MODEL_NAME:-qwen4-max}"'
-        - 'model_reasoning_effort="${REME_MODEL_EFFORT:-xhigh}"'
-        - 'review_model="${REME_MODEL_NAME:-qwen4-max}"'
-
-        # Long-term memory generation and injection are separate from context compaction.
-        - features.memories=true
-        - memories.generate_memories=true
-        - memories.use_memories=true
-        - 'memories.extract_model="${REME_MODEL_NAME:-qwen4-max}"'
-        - 'memories.consolidation_model="${REME_MODEL_NAME:-qwen4-max}"'
-
-      # Local Codex capability settings for the configured Qwen model.
-      model_catalog:
-        models:
-          - slug: ${REME_MODEL_NAME:-qwen4-max}
-            display_name: Qwen4 Max
-            description: Work and life assistant with text and image input
-            base_instructions: ""
-            default_reasoning_level: xhigh
-            supported_reasoning_levels:
-              - effort: none
-                description: Disable thinking
-              - effort: low
-                description: Light reasoning
-              - effort: medium
-                description: Balanced reasoning
-              - effort: xhigh
-                description: Maximum reasoning
-            context_window: 983616
-            max_context_window: 983616
-            effective_context_window_percent: 95
-            input_modalities: [text, image]
-            # The provider returns reasoning content without a reasoning.summary request parameter.
-            supports_reasoning_summary_parameter: false
-            supports_reasoning_summaries: false
-            supports_parallel_tool_calls: false
-            support_verbosity: false
-            shell_type: unified_exec
-            visibility: list
-            supported_in_api: true
-            priority: 0
-            experimental_supported_tools: [clock]
-            truncation_policy:
-              mode: bytes
-              limit: 10000
-            # Agent context comes from PromptHandler.
-            model_messages:
-              instructions_template: ""
-
-  agent_wrapper:
-    default:
-      backend: codex
-      app_server: default
-      project_path: ..  # Keep project skills separate from the default .reme workspace.
-      cwd: .
-      skills: []  # Each Runtime configures its own session skills and tools.
-      model: ${REME_MODEL_NAME:-qwen4-max}
-      # Preserve the SDK's literal "none" through environment expansion.
-      effort: '"${REME_MODEL_EFFORT:-xhigh}"'
-      approval_mode: deny_all  # SDK maps this to approval_policy=never; no approval requests.
-      sandbox: workspace-write
-
   file_graph:
     default:
       backend: local
@@ -1244,7 +1069,3 @@ components:
         sandbox: null
         injected_job_kwargs:
           _automatic_notebook: true
-  connector_manager:
-    default:
-      backend: local
-      agent_manager: default

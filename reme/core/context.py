@@ -4,6 +4,7 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
 from datetime import datetime, timezone
+from importlib.resources.abc import Traversable
 from threading import Lock
 from typing import TYPE_CHECKING, Any, get_args
 
@@ -31,6 +32,7 @@ class ApplicationContext:
         # Parse raw kwargs into a typed, validated config object.
         self.app_config: ApplicationConfig = ApplicationConfig(**kwargs)
         self.registry = registry or create_application_registry()
+        self.plugin_skill_dirs: tuple[Traversable, ...] = ()
 
         # Populated by Application during initialization.
         self.service: "BaseService | None" = None

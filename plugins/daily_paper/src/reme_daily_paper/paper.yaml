@@ -1,0 +1,30 @@
+extends: [proactive, paper_task.yaml]
+workspace_dir: .reme-paper
+
+jobs:
+  # This workspace only collects papers.
+  screen_capture_cron: {enabled: false}
+  codex_dialogue_cron: {enabled: false}
+  claude_code_dialogue_cron: {enabled: false}
+  finance_news_cron: {enabled: false}
+  btc_quotes_cron: {enabled: false}
+  nasdaq_quotes_cron: {enabled: false}
+  oil_quotes_cron: {enabled: false}
+  gold_quotes_cron: {enabled: false}
+  dream_personal_cron: {enabled: false}
+  dream_procedural_cron: {enabled: false}
+  dream_wiki_cron: {enabled: false}
+
+components:
+  agent_runtime:
+    proactive_memory: {enabled: false}
+    proactive_note: {enabled: false}
+    proactive_fin: {enabled: false}
+    proactive_news: {enabled: false}
+    dream_personal: {enabled: false}
+    dream_procedural: {enabled: false}
+    dream_wiki: {enabled: false}
+  agent_manager:
+    default:
+      runtimes: [paper, proactive_memory, proactive_note, proactive_fin, proactive_news, dream_personal, dream_procedural, dream_wiki]
+      allowed_job_tools: [read_paper, manage_notebook, list_digest_memory, search_workspace, submit_summary]

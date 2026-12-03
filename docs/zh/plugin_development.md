@@ -60,6 +60,14 @@ class MyStep(BaseStep):
 
 Step 实例属于单次 Job 调用。跨调用的内存状态应放在带命名空间的 `app_context.metadata`；需要生命周期、锁或持久化时，应升级为 Component 或 workspace 文件。
 
+## 插件内的动态 Skill
+
+事件型任务可以使用插件包内的动态 Skill。在 package 的 `skills/<name>.yaml` 中声明
+`name`、`description`、`content`，可用 `description_zh` 和 `content_zh` 提供中文。
+在构建配置中包含 `skills/*.yaml`，再在 Runtime 的 `skills` 中选择该名称。文件名中的下划线对应名称中的连字符。
+Runtime 为当前应用加载已启用插件中的模板，选中的名称与其他插件或内置模板重复时会报错。
+参见[论文插件的 Skill](../../plugins/daily_paper/src/reme_daily_paper/skills/paper_review.yaml)。
+
 ## 配置合并
 
 `application_defaults` 是不完整的 `ApplicationConfig`。合并顺序为：

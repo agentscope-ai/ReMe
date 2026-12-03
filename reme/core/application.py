@@ -31,6 +31,7 @@ class Application(BaseComponent):
     def __init__(self, **kwargs) -> None:
         runtime = resolve_plugin_runtime(kwargs)
         self.context = ApplicationContext(registry=runtime.registry, **runtime.config)
+        self.context.plugin_skill_dirs = runtime.skill_dirs
         self._started_components: list[BaseComponent] = []
         self._component_mutation_lock = asyncio.Lock()
 
