@@ -2144,11 +2144,11 @@ export class ClientController {
     if (agentName !== "Remy") return this.sendChild(agentName, query);
     query = query.trim();
     if (!query || query.length > 100_000) throw new UiError("invalidQuery");
+    // A readable Remy snapshot can also report errors from earlier background work.
     if (
       !this.state.clientInfo?.jobs.includes("ask_agent") ||
       this.closed ||
-      !this.ready ||
-      this.model.status === "error"
+      !this.ready
     )
       throw new UiError("sessionUnavailable");
     if (this.chatPending?.streaming || this.model.status === "active")

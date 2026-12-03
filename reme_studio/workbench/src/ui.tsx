@@ -1,5 +1,12 @@
 import * as SwitchPrimitive from "@radix-ui/react-switch";
-import { useContext, useId, type ComponentProps, type ReactNode } from "react";
+import {
+  useContext,
+  useId,
+  useLayoutEffect,
+  useRef,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import { ChevronRight } from "lucide-react";
 import { WorkspaceLayout } from "./workspace-titlebar.tsx";
 
@@ -67,5 +74,63 @@ export function Disclosure({
         open && <div id={id}>{children}</div>
       )}
     </div>
+  );
+}
+
+export function SettingsDialog({
+  title,
+  children,
+  close,
+  busy = false,
+  confirm,
+}: {
+  title: string;
+  children: ReactNode;
+  close: () => void;
+  busy?: boolean;
+  confirm?: { cancelLabel: string; disabled?: boolean; submit: () => void };
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const mobile = useContext(WorkspaceLayout)?.mobile;
+  useLayoutEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      className="settings-dialog"
+      data-mobile={mobile || undefined}
+      aria-label={title}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!busy && !event.currentTarget.querySelector("fieldset:disabled"))
+          close();
+      }}
+    >
+      <h2>{title}</h2>
+      {children}
+      {confirm && (
+        <footer>
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={close}
+          >
+            {confirm.cancelLabel}
+          </button>
+          <button
+            type="button"
+            className="primary destructive"
+            disabled={busy || confirm.disabled}
+            onClick={confirm.submit}
+          >
+            {title}
+          </button>
+        </footer>
+      )}
+    </dialog>
   );
 }

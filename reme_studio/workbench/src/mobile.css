@@ -590,6 +590,10 @@ html:is([data-platform="ios"], [data-platform="android"])
   min-width: 44px;
   border-radius: 50%;
 }
+.mobile-workbench .chat-composer .mic-button {
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
 .mobile-workbench .send-button {
   background: var(--mobile-accent);
   color: var(--mobile-accent-ink);
@@ -633,8 +637,7 @@ html:is([data-platform="ios"], [data-platform="android"])
   .chat-composer
   form[data-recording="true"]
   > :not(.mobile-recording-field) {
-  opacity: 0;
-  pointer-events: none;
+  visibility: hidden;
 }
 .mobile-recording-field {
   position: absolute;
@@ -1174,9 +1177,9 @@ html[data-keyboard="true"] .mobile-workbench .chat-composer {
   min-height: 44px;
 }
 
-/* The connection editor stays within the native safe area, above the keyboard. */
+/* Keep settings dialogs inside the native safe area, above the keyboard. */
 html:is([data-platform="ios"], [data-platform="android"])
-  dialog.connection-dialog[data-mobile] {
+  dialog.settings-dialog[data-mobile] {
   inset: auto 0 0;
   max-height: calc(100% - var(--mobile-safe-top, 0px) - 12px);
   width: 100%;

@@ -3,6 +3,8 @@ import { MAX_RECORD_MS, MIN_RECORD_MS } from "../../../client/src/speech.ts";
 import type { WorkbenchHost } from "../host.ts";
 import type { openRecorder, Recorder } from "./recorder.ts";
 
+export type ReleaseAction = "send" | "draft";
+
 type Capture = {
   id: string;
   controller: AbortController;
@@ -12,7 +14,7 @@ type Capture = {
   bound: boolean;
   held?: boolean;
   heldModifier?: "Meta" | "Control";
-  sendOnRelease?: boolean;
+  releaseAction?: ReleaseAction;
   timer?: ReturnType<typeof setTimeout>;
 };
 
@@ -22,7 +24,7 @@ export const emptyCapture = () => ({
   level: 0,
   limited: false,
   notice: null as "speechNoInput" | "speechTooShort" | null,
-  sendOnRelease: false,
+  releaseAction: undefined as ReleaseAction | undefined,
 });
 
 /** One recording owns its permission request, audio, transcript and cleanup. */
@@ -34,7 +36,7 @@ export class CaptureSession {
     private readonly callbacks: Pick<WorkbenchHost, "action" | "transcribe"> & {
       openRecorder: typeof openRecorder;
       change: (state: ReturnType<typeof emptyCapture>) => void;
-      insert: (text: string, sendOnRelease: boolean) => void;
+      insert: (text: string, releaseAction?: ReleaseAction) => void;
       fail: (error: unknown) => void;
     },
   ) {}
@@ -66,7 +68,7 @@ export class CaptureSession {
       phase: null,
       level: 0,
       limited: false,
-      sendOnRelease: false,
+      releaseAction: undefined,
     });
   }
 
@@ -122,7 +124,7 @@ export class CaptureSession {
       if (this.active !== capture) return;
       if (result.error) throw deserializeError(result.error);
       if (result.text.trim())
-        this.callbacks.insert(result.text, Boolean(capture.sendOnRelease));
+        this.callbacks.insert(result.text, capture.releaseAction);
       else this.update({ notice: "speechNoInput" });
     } catch (error) {
       this.failed(capture, error);
@@ -132,11 +134,7 @@ export class CaptureSession {
   }
 
   async start(
-    options: {
-      held?: boolean;
-      heldModifier?: Capture["heldModifier"];
-      sendOnRelease?: boolean;
-    } = {},
+    options: Pick<Capture, "held" | "heldModifier" | "releaseAction"> = {},
   ) {
     if (this.active) return;
     this.callbacks.fail(null);
@@ -151,7 +149,7 @@ export class CaptureSession {
     this.update({
       ...emptyCapture(),
       phase: "starting",
-      sendOnRelease: Boolean(capture.sendOnRelease),
+      releaseAction: capture.releaseAction,
     });
     try {
       await this.callbacks.action({ type: "speech.capture", id: capture.id });
@@ -174,7 +172,7 @@ export class CaptureSession {
       this.update({ phase: "recording" });
       capture.timer = setTimeout(() => {
         if (this.active !== capture || capture.phase !== "recording") return;
-        if (capture.held || capture.sendOnRelease) {
+        if (capture.held || capture.releaseAction) {
           // Stop the microphone at the limit; only release may submit a held recording.
           this.update({ limited: true, level: 0 });
           void this.clip(capture).catch((error) => this.failed(capture, error));

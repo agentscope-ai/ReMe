@@ -237,7 +237,7 @@
   color: var(--muted);
   font-size: var(--text-caption);
 }
-.connection-dialog {
+.settings-dialog {
   width: min(460px, calc(100vw - 32px));
   max-height: calc(100dvh - 40px);
   padding: 24px;
@@ -249,30 +249,30 @@
   color: var(--ink);
   box-shadow: 0 18px 70px #0002;
 }
-.connection-dialog::backdrop {
+.settings-dialog::backdrop {
   background: var(--scrim);
 }
-.connection-dialog h2 {
+.settings-dialog h2 {
   margin: 0 0 18px;
   font-size: 20px;
   line-height: 1.35;
   font-weight: var(--weight-medium);
 }
-.connection-dialog > .connection-address {
+.settings-dialog > .connection-address {
   margin: -10px 0 18px;
 }
-.setting-group .connection-dialog .connection-form,
-.backend-setup-connection .connection-dialog .connection-form {
+.setting-group .settings-dialog .connection-form,
+.backend-setup-connection .settings-dialog .connection-form {
   margin: 0;
   padding: 0;
 }
-.connection-dialog footer {
+.settings-dialog footer {
   display: flex;
   gap: 8px;
   justify-content: flex-end;
   margin-top: 6px;
 }
-.connection-dialog .primary {
+.settings-dialog .primary {
   background: var(--unread);
   color: var(--page-opaque);
 }
@@ -351,9 +351,34 @@
   }
 }
 
-.connection-recovery {
+.setup-recovery summary {
+  color: var(--muted);
+  font-size: var(--text-caption);
+  cursor: pointer;
+}
+.setup-recovery[open] summary {
+  margin-bottom: 8px;
+}
+.device-settings-reset {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 12px;
+}
+.device-reset-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  color: var(--error);
+}
+.device-reset-trigger:hover {
+  background: var(--error-soft);
+}
+.settings-dialog .destructive {
+  background: var(--error);
+  color: var(--page-opaque);
 }

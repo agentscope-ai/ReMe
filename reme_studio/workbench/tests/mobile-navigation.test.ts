@@ -160,13 +160,17 @@ test("the recording field distinguishes sending, sliding to cancel and canceling
   assert.match(render("recording", true, true), /松手取消/);
   assert.match(render("recording", true, true), /移回输入框，松手发送/);
   assert.match(render("recording", false, false, false), /松手转为草稿/);
+  const draft = render("transcribing", false, false, false);
+  assert.match(draft, /正在识别/);
+  assert.match(draft, /aria-label="取消"/);
+  assert.doesNotMatch(draft, /发送/);
   assert.match(
     render("recording", true, true, false),
     /移回输入框，松手转为草稿/,
   );
 });
 
-test("stopping a Remy reply keeps mobile voice input available during cleanup and afterward", async (t) => {
+test("a readable Remy session accepts input after a background error and keeps voice available when stopped", async (t) => {
   const storage = new BrowserStorage();
   t.mock.method(storage, "flush", async () => {});
   const controller = new ClientController(storage, () => {});
@@ -198,7 +202,10 @@ test("stopping a Remy reply keeps mobile voice input available during cleanup an
     ) => {
       if (job === "watch_agent_session") {
         receive = onChunk;
-        onChunk({ chunk_type: "data", chunk: snapshot() });
+        const current = snapshot();
+        current.agent.status = "error";
+        current.agent.error = "Unreadable Codex history: session=previous";
+        onChunk({ chunk_type: "data", chunk: current });
         await new Promise<void>((resolve) =>
           signal.addEventListener("abort", () => resolve(), { once: true }),
         );
@@ -240,6 +247,7 @@ test("stopping a Remy reply keeps mobile voice input available during cleanup an
   controller.start();
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(controller.state.connection, "connected");
+  assert.equal(controller.state.status, "error");
   controller.speech.rendererReady(true, "test-renderer");
   assertVoiceInput();
 

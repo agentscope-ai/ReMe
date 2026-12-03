@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { CaptureSession } from "../src/speech/capture-session.ts";
+import {
+  CaptureSession,
+  type ReleaseAction,
+} from "../src/speech/capture-session.ts";
 import { MAX_RECORD_MS } from "../../client/src/speech.ts";
 import { serializeError, UiError } from "../../client/src/i18n.ts";
 import type { Recorder } from "../src/speech/recorder.ts";
@@ -19,7 +22,7 @@ function deferred<T>() {
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 function recording(t: TestContext) {
-  const inserted: Array<[string, boolean]> = [];
+  const inserted: Array<[string, ReleaseAction | undefined]> = [];
   const errors: unknown[] = [];
   const actions: StudioAction[] = [];
   const clip = { audio: new Uint8Array([1, 2]), duration: 1200, audible: true };
@@ -65,15 +68,29 @@ function recording(t: TestContext) {
 
 test("repeated finish and cancel leave the next recording usable", async (t) => {
   const { session, recorder, transcribe, inserted, open } = recording(t);
-  await session.start({ sendOnRelease: true });
+  await session.start({ releaseAction: "send" });
   await Promise.all([session.finish(), session.finish()]);
   assert.equal(recorder.stop.mock.callCount(), 1);
   assert.equal(transcribe.mock.callCount(), 1);
-  assert.deepEqual(inserted, [["A new message", true]]);
+  assert.deepEqual(inserted, [["A new message", "send"]]);
   session.cancel();
   await session.start();
   assert.equal(open.mock.callCount(), 2);
   assert.equal(session.state.phase, "recording");
+});
+
+test("a draft recording keeps its release action through transcription", async (t) => {
+  const { session, transcribe, inserted } = recording(t);
+  const transcript = deferred<{ text: string }>();
+  transcribe.mock.mockImplementationOnce(() => transcript.promise);
+  await session.start({ releaseAction: "draft" });
+  const done = session.finish();
+  await flush();
+  assert.equal(session.state.releaseAction, "draft");
+  transcript.resolve({ text: "added text" });
+  await done;
+  assert.deepEqual(inserted, [["added text", "draft"]]);
+  assert.equal(session.state.releaseAction, undefined);
 });
 
 test("canceling while permission opens disposes late audio without disturbing a new recording", async (t) => {
@@ -81,7 +98,7 @@ test("canceling while permission opens disposes late audio without disturbing a 
   const permission = deferred<Recorder>();
   const late = { stop: t.mock.fn(recorder.stop), cancel: t.mock.fn() };
   open.mock.mockImplementationOnce(() => permission.promise);
-  const first = session.start({ sendOnRelease: true });
+  const first = session.start({ releaseAction: "send" });
   await flush();
   session.cancel();
   await session.start();
@@ -114,7 +131,7 @@ test("releasing before the microphone is ready cancels and permits an immediate 
   const { session, open, recorder, inserted } = recording(t);
   const permission = deferred<Recorder>();
   open.mock.mockImplementationOnce(() => permission.promise);
-  const first = session.start({ sendOnRelease: true });
+  const first = session.start({ releaseAction: "send" });
   await flush();
   await session.finish();
   assert.equal(session.state.phase, null);
@@ -129,7 +146,7 @@ test("canceling transcription ignores its late result and cannot cancel the next
   const { session, transcribe, inserted, errors } = recording(t);
   const transcript = deferred<{ text: string }>();
   transcribe.mock.mockImplementationOnce(() => transcript.promise);
-  await session.start({ sendOnRelease: true });
+  await session.start({ releaseAction: "send" });
   const finishing = session.finish();
   await flush();
   session.cancel();
@@ -156,7 +173,7 @@ test("canceling before stop runs cannot stop a later recording", async (t) => {
 test("the duration limit stops held audio but never transcribes or sends before release", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { session, recorder, transcribe, inserted } = recording(t);
-  await session.start({ sendOnRelease: true });
+  await session.start({ releaseAction: "send" });
   t.mock.timers.tick(MAX_RECORD_MS);
   await flush();
   assert.equal(session.state.limited, true);
@@ -166,20 +183,20 @@ test("the duration limit stops held audio but never transcribes or sends before 
   assert.deepEqual(inserted, []);
   await session.finish();
   assert.equal(recorder.stop.mock.callCount(), 1);
-  assert.deepEqual(inserted, [["A new message", true]]);
+  assert.deepEqual(inserted, [["A new message", "send"]]);
 });
 
 test("sliding to cancel at the duration limit discards the prepared recording", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { session, transcribe, inserted } = recording(t);
-  await session.start({ sendOnRelease: true });
+  await session.start({ releaseAction: "send" });
   t.mock.timers.tick(MAX_RECORD_MS);
   await flush();
   session.cancel();
   await session.finish();
   assert.equal(transcribe.mock.callCount(), 0);
   assert.deepEqual(inserted, []);
-  await session.start({ sendOnRelease: true });
+  await session.start({ releaseAction: "send" });
   assert.equal(session.state.limited, false);
   assert.equal(session.state.phase, "recording");
 });
@@ -191,7 +208,7 @@ test("tapped recordings still finish automatically at the duration limit", async
   t.mock.timers.tick(MAX_RECORD_MS);
   await flush();
   assert.equal(session.state.phase, null);
-  assert.deepEqual(inserted, [["A new message", false]]);
+  assert.deepEqual(inserted, [["A new message", undefined]]);
 });
 
 test("a failed transcript or microphone leaves recording ready for retry", async (t) => {
@@ -216,10 +233,10 @@ test("a failed transcript or microphone leaves recording ready for retry", async
 test("a short release explains why no message was sent, while sliding to cancel stays quiet", async (t) => {
   const { session, clip, transcribe, inserted } = recording(t);
   clip.duration = 100;
-  await session.start({ sendOnRelease: true });
+  await session.start({ releaseAction: "send" });
   await session.finish();
   assert.equal(session.state.notice, "speechTooShort");
-  await session.start({ sendOnRelease: true });
+  await session.start({ releaseAction: "send" });
   session.cancel();
   assert.equal(session.state.notice, null);
   assert.equal(transcribe.mock.callCount(), 0);
@@ -252,7 +269,7 @@ test("a keyboard hold reaches its limit without submitting until its own key is 
   assert.deepEqual(inserted, []);
   assert.equal(session.releaseKey("MetaLeft", "Meta"), true);
   await flush();
-  assert.deepEqual(inserted, [["A new message", false]]);
+  assert.deepEqual(inserted, [["A new message", undefined]]);
 });
 
 test("a pointer hold is not released by unrelated keyboard events", async (t) => {
@@ -264,7 +281,7 @@ test("a pointer hold is not released by unrelated keyboard events", async (t) =>
   await flush();
   assert.deepEqual(inserted, []);
   await session.finish();
-  assert.deepEqual(inserted, [["A new message", false]]);
+  assert.deepEqual(inserted, [["A new message", undefined]]);
 });
 
 test("a stop failure at the duration limit clears the hold and allows recording again", async (t) => {
@@ -273,12 +290,12 @@ test("a stop failure at the duration limit clears the hold and allows recording 
   recorder.stop.mock.mockImplementationOnce(async () => {
     throw new UiError("speechMicFailed");
   });
-  await session.start({ sendOnRelease: true });
+  await session.start({ releaseAction: "send" });
   t.mock.timers.tick(MAX_RECORD_MS);
   await flush();
   assert.equal(session.state.phase, null);
   assert.equal(session.state.limited, false);
   assert.equal(errors.length, 1);
-  await session.start({ sendOnRelease: true });
+  await session.start({ releaseAction: "send" });
   assert.equal(session.state.phase, "recording");
 });

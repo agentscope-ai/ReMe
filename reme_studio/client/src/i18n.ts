@@ -650,6 +650,7 @@ export const messages = {
   backendApply: ["保存并重启", "Save and restart"],
   backendRestarting: ["正在重启后端…", "Restarting backend…"],
   appearance: ["外观", "Appearance"],
+  advancedSettings: ["高级", "Advanced"],
   desktopCompanion: ["角色", "Companion"],
   workspaceSettings: ["工作区", "Workspace"],
   modelSettings: ["模型", "Model"],
@@ -900,8 +901,8 @@ export const messages = {
   speechSendingRecording: ["正在识别并发送…", "Transcribing and sending…"],
   cancelVoiceSend: ["取消发送", "Cancel sending"],
   speechMobileAutoSendHint: [
-    "此设置用于点按话筒录音；长按输入框后松手会直接识别并发送。",
-    "This setting applies to tapped microphone recordings. Holding the message field and releasing transcribes and sends directly.",
+    "点按话筒录音时使用此设置。长按空输入框后松手发送；已有草稿时，长按话筒可补充文字。",
+    "This setting applies when you tap the microphone. Hold the empty field and release to send. With a draft, hold the microphone to add text.",
   ],
   releaseToCancel: ["松手取消", "Release to cancel"],
   mobileWelcomePlaceholder: ["给 Remy 发消息…", "Message Remy…"],

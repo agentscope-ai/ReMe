@@ -15,6 +15,7 @@ import { useBackendRequest } from "./backend-access.tsx";
 import { useHost } from "./host.ts";
 import { WorkspaceLayout } from "./workspace-titlebar.tsx";
 import ConnectionList, { AddConnection } from "./connection-list.tsx";
+import DeviceSettingsReset from "./device-settings-reset.tsx";
 import BackendSettingsPanel from "./backend-settings.tsx";
 import studioIcon from "../public/reme-app-icon.png";
 import "./backend-setup.css";
@@ -31,6 +32,7 @@ export default function BackendSetup({
   const { action } = useHost();
   const t = translator(state.settings.language);
   const [adding, setAdding] = useState(false);
+  const [resetCount, setResetCount] = useState(0);
   const [error, setError] = useState<unknown>(null);
   const mobile = useContext(WorkspaceLayout)?.mobile;
   const unconfigured =
@@ -162,7 +164,7 @@ export default function BackendSetup({
                 )}
               </div>
               <ConnectionList
-                setup
+                key={resetCount}
                 state={state}
                 adding={adding}
                 setAdding={setAdding}
@@ -179,6 +181,18 @@ export default function BackendSetup({
                 </div>
               )}
             </section>
+            {(state.settingsRevision > 0 || state.settingsError) && (
+              <details className="setup-recovery">
+                <summary>{t("advancedSettings")}</summary>
+                <DeviceSettingsReset
+                  state={state}
+                  onReset={() => {
+                    setAdding(false);
+                    setResetCount((key) => key + 1);
+                  }}
+                />
+              </details>
+            )}
             {locked || unconfigured ? null : setup ? (
               <>
                 <div className="backend-setup-heading">

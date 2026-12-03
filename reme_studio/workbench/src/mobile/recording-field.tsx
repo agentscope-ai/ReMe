@@ -76,7 +76,7 @@ export default function RecordingField({
         <button
           type="button"
           className="icon-button"
-          aria-label={t("cancelVoiceSend")}
+          aria-label={t(canSend ? "cancelVoiceSend" : "cancel")}
           onClick={onCancel}
         >
           <X size={18} aria-hidden />
