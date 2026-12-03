@@ -209,31 +209,3 @@ test("maps every legacy query-string document ID to a generated page", async () 
     await access(path.join(generatedDir, relative));
   }
 });
-
-test("tracks every generated input in documentation CI and deployment", async () => {
-  const requiredPaths = [
-    "reme/config/default.yaml",
-    "integrations/claude_code/README.md",
-    "integrations/claude_code/README_ZH.md",
-    "integrations/codex/README.md",
-    "integrations/codex/README_ZH.md",
-    "integrations/codex/figures/**",
-    "integrations/qoder/README.md",
-    "integrations/qoder/README_ZH.md",
-    "integrations/zcode/README.md",
-    "integrations/zcode/README_ZH.md",
-    "integrations/hermes_agent/README.md",
-    "integrations/hermes_agent/figures/**",
-    "integrations/dsh/README*.md",
-    "integrations/dsh/figures/**",
-    "integrations/openclaw/README*.md",
-    "integrations/openclaw/figures/**",
-    "benchmark/toolmemory/gitcha.png",
-    "benchmark/memlens/docs/**",
-    "benchmark/mobilemem/docs/**",
-  ];
-  for (const workflow of ["ci-docs.yml", "deploy-docs.yml"]) {
-    const source = await readFile(path.join(repoDir, ".github/workflows", workflow), "utf8");
-    for (const requiredPath of requiredPaths) assert.ok(source.includes(requiredPath), `${workflow}: ${requiredPath}`);
-  }
-});

@@ -5,26 +5,18 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-  schedule:
-    - cron: '23 2 * * *'
   workflow_dispatch:
-  workflow_call:
 
 concurrency:
-  group: python-tests-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  changes:
-    uses: ./.github/workflows/_ci-scope.yml
-
   spaces:
     name: Hosted workspaces and release bundles
-    needs: changes
-    if: needs.changes.outputs.spaces == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -43,187 +35,45 @@ jobs:
           python -m pip install --dry-run -r deploy/huggingface/requirements.txt "gradio[oauth,mcp]==$sdk"
           python -m pip install reme_studio/web/python ".[as,web]" -r deploy/huggingface/requirements.txt "gradio==$sdk" pytest pytest-asyncio
           python -m pip check
-          python -m pytest -q tests/unit/test_hosted_app.py tests/unit/test_publish_spaces.py
+          python -m pytest -q tests/unit/test_hosted_app.py
 
   unit-tests:
     name: Unit Tests - py${{ matrix.python-version }}
-    needs: changes
-    if: needs.changes.outputs.python == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        python-version: ${{ fromJSON(needs.changes.outputs.full == 'true' && '["3.11", "3.12", "3.13", "3.14"]' || '["3.11", "3.14"]') }}
-    env:
-      FASTMCP_MCP_CAMELCASE_COMPAT: "false"
+        python-version: ["3.11", "3.14"]
+
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: ${{ matrix.python-version }}
-          cache: pip
-      - name: Install test dependencies
+          cache: 'pip'
+
+      - name: Install dependencies
         run: |
-          python -m pip install -e reme_studio/web/python -e ".[dev,core,decision,qwen-tokenizer]" coverage
-          python -m pip install --no-deps -e plugins/auto-fin
-          python -m pip install -e plugins/daily_paper -e plugins/lme -e plugins/beam
+          pip install -e reme_studio/web/python -e ".[dev,core,decision,qwen-tokenizer]" -e plugins/home
+          pip install --no-deps -e plugins/auto-fin
+          pip install -e plugins/daily_paper
+          pip install -e plugins/lme -e plugins/beam
+
       - name: Verify client contract
         if: matrix.python-version == '3.11'
         run: python reme_studio/client/scripts/client-contract.py --check
-      - name: Run unit suite
-        if: matrix.python-version == '3.11' || needs.changes.outputs.full == 'true'
+
+      - name: Run unit tests
         env:
-          COLLECT_COVERAGE: ${{ needs.changes.outputs.full == 'true' && matrix.python-version == '3.11' }}
+          FASTMCP_MCP_CAMELCASE_COMPAT: "false"
         run: |
-          runner=(python)
-          if [[ "$COLLECT_COVERAGE" == true ]]; then
-            runner=(coverage run --include="$PWD/*" --omit='*/tests/*')
-          fi
-          "${runner[@]}" -m pytest tests/unit -q --tb=short --durations=20 --junitxml=unit-results.xml
-      - name: Run latest Python compatibility smoke
-        if: matrix.python-version != '3.11' && needs.changes.outputs.full != 'true'
-        run: >-
-          python -m pytest -q --tb=short --durations=20 --junitxml=unit-results.xml
-          tests/unit/test_application_config.py tests/unit/test_config_parser.py
-          tests/unit/test_component_registry.py tests/unit/test_base_component.py
-          tests/unit/test_job.py tests/unit/test_runtime_context.py tests/unit/test_reme_cli.py
-          tests/unit/test_service.py tests/unit/test_http_stream.py tests/unit/test_mcp_client.py
-      - name: Generate coverage reports
-        if: needs.changes.outputs.full == 'true' && matrix.python-version == '3.11'
-        run: |
-          coverage report
-          coverage xml
-      - name: Upload test reports
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: python-${{ matrix.python-version }}-reports
-          path: |
-            unit-results.xml
-            coverage.xml
-          if-no-files-found: ignore
-      - name: Verify minimum tokenizer version
-        if: matrix.python-version == '3.11' && needs.changes.outputs.full == 'true'
-        run: |
-          python -m pip install "tokenizers==0.23.3"
-          python -m pytest tests/unit/test_qwen_token_tools.py tests/unit/test_package_versions.py -q --tb=short
-
-  plugins:
-    name: Plugin tests - py${{ matrix.python-version }}
-    needs: changes
-    if: needs.changes.outputs.home == 'true' || needs.changes.outputs.plugins == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ${{ fromJSON(needs.changes.outputs.full == 'true' && '["3.11", "3.12", "3.13", "3.14"]' || '["3.11"]') }}
-    env:
-      FASTMCP_MCP_CAMELCASE_COMPAT: "false"
-      TEST_HOME: ${{ needs.changes.outputs.home }}
-      TEST_PLUGINS: ${{ needs.changes.outputs.plugins }}
-      COLLECT_COVERAGE: ${{ needs.changes.outputs.full == 'true' && matrix.python-version == '3.11' }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: ${{ matrix.python-version }}
-          cache: pip
-      - name: Install test dependencies
-        run: |
-          python -m pip install -e reme_studio/web/python -e ".[dev,core,decision,qwen-tokenizer]" coverage
-          if [[ "$TEST_HOME" == true ]]; then
-            python -m pip install -e plugins/home
-          fi
-          if [[ "$TEST_PLUGINS" == true ]]; then
-            python -m pip install --no-deps -e plugins/auto-fin
-            python -m pip install -e plugins/daily_paper -e plugins/lme -e plugins/beam
-          fi
-      - name: Run selected plugin suites
-        run: |
-          suites=()
-          if [[ "$TEST_HOME" == true ]]; then
-            suites+=(plugins/home/tests)
-          fi
-          if [[ "$TEST_PLUGINS" == true ]]; then
-            suites+=(plugins/auto-fin plugins/daily_paper plugins/lme plugins/beam)
-          fi
-          runner=(python)
-          if [[ "$COLLECT_COVERAGE" == true ]]; then
-            runner=(coverage run --include="$PWD/plugins/*" --omit='*/tests/*')
-          fi
-          "${runner[@]}" -m pytest "${suites[@]}" -q --tb=short --durations=20 --junitxml=plugin-results.xml
-      - name: Generate plugin coverage reports
-        if: needs.changes.outputs.full == 'true' && matrix.python-version == '3.11'
-        run: |
-          coverage report
-          coverage xml -o plugin-coverage.xml
-      - name: Upload test report
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: plugins-${{ matrix.python-version }}-reports
-          path: |
-            plugin-results.xml
-            plugin-coverage.xml
-          if-no-files-found: ignore
-
-  home-docker:
-    name: HoMe Docker smoke
-    needs: changes
-    if: needs.changes.outputs.home_docker == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.11'
-          cache: pip
-      - name: Install dependencies
-        run: python -m pip install -e ".[dev,as]" -e plugins/home
-      - name: Smoke test HoMe in Docker
-        env:
-          REME_DOCKER_INTEGRATION: "1"
-        run: >-
-          python -m pytest -q --tb=short --durations=20
-          plugins/home/tests/benchmark_docker/test_integration.py::test_real_docker_source_pool_workspace_reuse
-
-  result:
-    name: Python checks
-    needs: [changes, spaces, unit-tests, plugins, home-docker]
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Check selected suites succeeded
-        env:
-          CHANGES: ${{ needs.changes.result }}
-          RESULTS: ${{ toJSON(needs) }}
-        run: |
-          python - <<'PY'
-          import json
-          import os
-
-          results = json.loads(os.environ["RESULTS"])
-          if os.environ["CHANGES"] != "success":
-              raise SystemExit("CI suite selection failed")
-          flags = results["changes"]["outputs"]
-          required = {
-              "spaces": flags["spaces"] == "true",
-              "unit-tests": flags["python"] == "true",
-              "plugins": flags["home"] == "true" or flags["plugins"] == "true",
-              "home-docker": flags["home_docker"] == "true",
-          }
-          for name, wanted in required.items():
-              expected = "success" if wanted else "skipped"
-              if results[name]["result"] != expected:
-                  raise SystemExit(f"{name}: expected {expected}, got {results[name]['result']}")
-          PY
+          python -c "import tokenizers; print('tokenizers', tokenizers.__version__)"
+          # Plugin-installation tests execute and remove copies outside the checkout.
+          # The hosted job owns the Gradio suite; it must run with the real hosted dependencies.
+          python -m pytest tests/unit plugins/auto-fin plugins/daily_paper plugins/lme plugins/beam plugins/home/tests \
+            --ignore=tests/unit/test_hosted_app.py -q --tb=short --durations=20

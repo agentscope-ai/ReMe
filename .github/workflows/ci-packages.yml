@@ -3,10 +3,34 @@ name: CI / Python packages
 on:
   push:
     branches: [main]
+    paths:
+      - '.github/workflows/ci-packages.yml'
+      - '.github/workflows/_build-python-packages.yml'
+      - '.github/workflows/release-python.yml'
+      - 'pyproject.toml'
+      - 'README.md'
+      - 'reme/**'
+      - 'plugins/home/**'
+      - 'plugins/memlens/**'
+      - 'plugins/mobilemem/**'
+      - 'scripts/bump_version.py'
+      - 'tests/unit/test_package_versions.py'
+      - 'LICENSE'
   pull_request:
     branches: [main]
-  schedule:
-    - cron: '43 2 * * *'
+    paths:
+      - '.github/workflows/ci-packages.yml'
+      - '.github/workflows/_build-python-packages.yml'
+      - '.github/workflows/release-python.yml'
+      - 'pyproject.toml'
+      - 'README.md'
+      - 'reme/**'
+      - 'plugins/home/**'
+      - 'plugins/memlens/**'
+      - 'plugins/mobilemem/**'
+      - 'scripts/bump_version.py'
+      - 'tests/unit/test_package_versions.py'
+      - 'LICENSE'
   workflow_dispatch:
 
 concurrency:
@@ -17,36 +41,6 @@ permissions:
   contents: read
 
 jobs:
-  changes:
-    uses: ./.github/workflows/_ci-scope.yml
-
   distributions:
     name: Build and verify distributions
-    needs: changes
-    if: needs.changes.outputs.packages == 'true'
     uses: ./.github/workflows/_build-python-packages.yml
-    with:
-      verify_home: ${{ needs.changes.outputs.package_home == 'true' }}
-      verify_benchmarks: ${{ needs.changes.outputs.package_benchmarks == 'true' }}
-      build_studio: ${{ needs.changes.outputs.package_studio == 'true' }}
-      full_compatibility: ${{ needs.changes.outputs.full == 'true' }}
-
-  result:
-    name: Package checks
-    needs: [changes, distributions]
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Check selected distributions succeeded
-        env:
-          CHANGES: ${{ needs.changes.result }}
-          REQUIRED: ${{ needs.changes.outputs.packages }}
-          RESULT: ${{ needs.distributions.result }}
-        run: |
-          test "$CHANGES" = success
-          if [[ "$REQUIRED" == true ]]; then
-            test "$RESULT" = success
-          else
-            test "$RESULT" = skipped
-          fi

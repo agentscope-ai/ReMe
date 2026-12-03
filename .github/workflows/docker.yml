@@ -43,8 +43,6 @@ on:
         description: Release commit to build
         required: true
         type: string
-  schedule:
-    - cron: '47 3 * * 1'
 
 permissions:
   contents: read
@@ -55,7 +53,7 @@ concurrency:
 
 env:
   RELEASE_TAG: ${{ inputs.release_tag }}
-  PUBLISH_IMAGE: ${{ inputs.release_tag != '' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+  PUBLISH_IMAGE: ${{ inputs.release_tag != '' || (github.event_name != 'pull_request' && github.ref == 'refs/heads/main') }}
 
 jobs:
   build:
@@ -67,7 +65,12 @@ jobs:
       packages: write
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(github.event_name == 'pull_request' && '{"include":[{"arch":"amd64","runner":"ubuntu-24.04"}]}' || '{"include":[{"arch":"amd64","runner":"ubuntu-24.04"},{"arch":"arm64","runner":"ubuntu-24.04-arm"}]}') }}
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -159,7 +162,7 @@ jobs:
   manifest:
     name: Publish multi-platform tags
     needs: build
-    if: inputs.release_tag != '' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: inputs.release_tag != '' || (github.event_name != 'pull_request' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
