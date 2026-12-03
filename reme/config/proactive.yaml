@@ -458,7 +458,11 @@ jobs:
     parameters:
       type: object
       additionalProperties: false
-      properties: {}
+      properties:
+        expected_session_id:
+          type: [string, 'null']
+          pattern: '^[A-Za-z0-9_-]{1,128}$'
+          description: Rotate only if this session is still current. Omit or pass null to start a new session.
     steps:
     - backend: agent_new_session_step
       agent_runtime: Remy
