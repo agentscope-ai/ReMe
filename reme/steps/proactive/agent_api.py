@@ -134,28 +134,31 @@ class AgentViews:
         definitions, runtimes, issues = await self.manager.discover()
         items = [(await self.view(CHAT_AGENT_NAME)).model_dump(mode="json")]
         names = sorted(set(definitions) | set(issues))
-        for name in names:
+        async def item(name):
             try:
                 if name in issues:
                     raise ValueError(issues[name])
                 agent = await self.view(name, runtime=runtimes[name], definition=definitions[name])
-                items.append(agent.model_dump(mode="json"))
             except (OSError, ValueError, RuntimeError) as exc:
                 try:
                     validate_agent_name(name)
                     directory = self.manager.files.checked(self.manager.registry.directory / name)
-                    items.append(
-                        AgentView(
-                            agent_name=name,
-                            agent_type="event",
-                            status="error",
-                            error=str(exc),
-                            directory=self.manager.to_workspace_relative(directory),
-                            task_path=self.manager.to_workspace_relative(directory / "TASK.md"),
-                        ).model_dump(mode="json"),
-                    )
                 except ValueError:
                     self.manager.logger.error(f"Invalid task directory {name!r}: {exc}")
+                    return None
+                agent = AgentView(
+                    agent_name=name,
+                    agent_type="event",
+                    status="error",
+                    error=str(exc),
+                    directory=self.manager.to_workspace_relative(directory),
+                    task_path=self.manager.to_workspace_relative(directory / "TASK.md"),
+                )
+            return agent.model_dump(mode="json")
+
+        for offset in range(0, len(names), 4):
+            batch = await asyncio.gather(*(item(name) for name in names[offset : offset + 4]))
+            items.extend(value for value in batch if value is not None)
         return {"items": items, "total": len(items)}
 
     async def native(self, name):

@@ -104,6 +104,7 @@ class RuntimeSessions:
                 await finish_cleanup(wrapper.release_session(identifier))
                 raise
             self.active_session_id = identifier
+            self.runtime.live_turns.clear()
             if previous is not None:
                 try:
                     await wrapper.release_session(previous.session_id)

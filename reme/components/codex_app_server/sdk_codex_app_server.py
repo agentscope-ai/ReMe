@@ -142,23 +142,27 @@ class SdkCodexAppServer(BaseCodexAppServer):
             if state and include_turns and getattr(response.thread, "turns", None):
                 state.history_observed = True
             return response.thread
-        except InvalidRequestError as exc:
-            message = f"invalid paginated history lineage for {session_id}: missing source rollout"
-            if exc.code != -32600 or exc.message != message:
+        except (InvalidRequestError, InternalRpcError) as exc:
+            fresh = state and state.initializing and not (state.history_observed or state.pending_has_history)
+            message = exc.message
+            if isinstance(exc, InvalidRequestError):
+                unavailable = (
+                    exc.code == -32600
+                    and message == f"invalid paginated history lineage for {session_id}: missing source rollout"
+                )
+            else:
+                if fresh and "rollout at " in message and message.endswith(" is empty"):
+                    return None
+                unavailable = (
+                    exc.code == -32603
+                    and "failed to read session metadata " in message
+                    and message.endswith(f"-{session_id}.jsonl: No such file or directory (os error 2)")
+                )
+            if not unavailable:
                 raise
-            if state and state.initializing and not (state.history_observed or state.pending_has_history):
+            if fresh:
                 return None
             raise SessionHistoryUnavailable(session_id, message) from exc
-        except InternalRpcError as exc:
-            if (
-                state is None
-                or not state.initializing
-                or state.history_observed
-                or "rollout at " not in str(exc)
-                or not str(exc).endswith(" is empty")
-            ):
-                raise
-            return None
 
     @asynccontextmanager
     async def append_lease(self, session_id: str) -> AsyncIterator[dict[str, SessionMessage]]:

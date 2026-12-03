@@ -599,8 +599,9 @@ async def test_optional_base_capabilities_fail_explicitly():
 
 
 @pytest.mark.asyncio
-async def test_missing_source_rollout_only_tolerated_before_first_history(runtime):
-    from openai_codex import InvalidRequestError
+@pytest.mark.parametrize("missing_metadata", [False, True])
+async def test_missing_source_rollout_only_tolerated_before_first_history(runtime, missing_metadata):
+    from openai_codex import InvalidRequestError, InternalRpcError
     from reme.schema.agent_session import SessionHistoryUnavailable
     from reme.components.codex_app_server.sdk_codex_app_server import _ThreadState
 
@@ -608,6 +609,11 @@ async def test_missing_source_rollout_only_tolerated_before_first_history(runtim
     server._threads["session-1"] = _ThreadState(initializing=True)
     read = native.client._client.thread_read
     missing = InvalidRequestError(-32600, "invalid paginated history lineage for session-1: missing source rollout")
+    if missing_metadata:
+        missing = InternalRpcError(
+            -32603, "failed to read thread: thread-store internal error: failed to read session metadata "
+            "/native/rollout-date-session-1.jsonl: No such file or directory (os error 2)",
+        )
     read.side_effect = missing
     assert not (await server.read_session("session-1")).messages
     read.side_effect = native.read
