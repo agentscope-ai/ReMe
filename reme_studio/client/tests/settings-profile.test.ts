@@ -81,11 +81,11 @@ test("verified tokens survive a cold start, stay scoped on switch, and disappear
   useLocalStorage(t);
   const disk = new MemorySettings();
   let expected = a;
-  const requests: string[] = [];
+  const origins = new Set<string>();
   const fetchRequest: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
     const headers = new Headers(init?.headers);
-    requests.push(url.origin);
+    origins.add(url.origin);
     assert.equal(url.origin, expected);
     const valid =
       headers.get("Authorization") ===
@@ -159,7 +159,7 @@ test("verified tokens survive a cold start, stay scoped on switch, and disappear
     assert.equal(second.state.connection, "unconfigured");
     assert.deepEqual(Object.keys(JSON.parse(disk.text!).connections), [b]);
     assert.equal(JSON.parse(disk.text!).activeEndpoint, undefined);
-    assert.ok(requests.includes(a) && requests.includes(b));
+    assert.deepEqual(origins, new Set([a, b]));
   } finally {
     await second.close();
   }
