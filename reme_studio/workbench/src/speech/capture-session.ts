@@ -21,7 +21,7 @@ export const emptyCapture = () => ({
   seconds: 0,
   level: 0,
   limited: false,
-  notice: false,
+  notice: null as "speechNoInput" | "speechTooShort" | null,
   sendOnRelease: false,
 });
 
@@ -49,7 +49,7 @@ export class CaptureSession {
   }
 
   clearNotice() {
-    if (this.state.notice) this.update({ notice: false });
+    if (this.state.notice) this.update({ notice: null });
   }
 
   cancel() {
@@ -107,9 +107,12 @@ export class CaptureSession {
     try {
       const clip = await this.clip(capture);
       if (this.active !== capture) return;
-      if (clip.duration < MIN_RECORD_MS) return;
+      if (clip.duration < MIN_RECORD_MS) {
+        this.update({ notice: "speechTooShort" });
+        return;
+      }
       if (!clip.audible) {
-        this.update({ notice: true });
+        this.update({ notice: "speechNoInput" });
         return;
       }
       const result = await this.callbacks.transcribe({
@@ -120,7 +123,7 @@ export class CaptureSession {
       if (result.error) throw deserializeError(result.error);
       if (result.text.trim())
         this.callbacks.insert(result.text, Boolean(capture.sendOnRelease));
-      else this.update({ notice: true });
+      else this.update({ notice: "speechNoInput" });
     } catch (error) {
       this.failed(capture, error);
     } finally {

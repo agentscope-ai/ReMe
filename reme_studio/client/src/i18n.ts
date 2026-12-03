@@ -889,9 +889,14 @@ export const messages = {
   mobileMessagePlaceholder: ["发消息，或按住说话", "Message or hold to talk"],
   mobileComposerHint: ["轻点输入 · 长按说话", "Tap to type · Hold to talk"],
   releaseToSend: ["松手发送", "Release to send"],
+  releaseToDraft: ["松手转为草稿", "Release to dictate a draft"],
   slideUpToCancel: ["上滑取消", "Slide up to cancel"],
   slideBackToRecord: ["移回输入框继续录音", "Slide back to keep recording"],
   slideBackToSend: ["移回输入框，松手发送", "Slide back and release to send"],
+  slideBackToDraft: [
+    "移回输入框，松手转为草稿",
+    "Slide back and release to dictate a draft",
+  ],
   speechSendingRecording: ["正在识别并发送…", "Transcribing and sending…"],
   cancelVoiceSend: ["取消发送", "Cancel sending"],
   speechMobileAutoSendHint: [
@@ -918,6 +923,10 @@ export const messages = {
   ],
   speechListening: ["我在听你说…", "Listening to you…"],
   speechRecordingLimit: ["录音已达上限", "Recording limit reached"],
+  speechTapRecording: [
+    "录音中 {seconds} / 24 秒 · 再点话筒结束",
+    "Recording {seconds} / 24 seconds · Tap the microphone again to finish",
+  ],
   speechRecording: [
     "录音中 {seconds} / 24 秒 · 可以说话，松开结束",
     "Recording {seconds} / 24 seconds · Speak now, release to finish",
@@ -950,6 +959,7 @@ export const messages = {
     "This reply has no text to read aloud",
   ],
   speechNoInput: ["未检测到语音", "No speech detected"],
+  speechTooShort: ["录音时间太短，请重试", "Recording too short. Try again."],
   speechMicDenied: [
     "无法使用麦克风。请在系统设置中允许 ReMe Studio 使用麦克风，再重试。",
     "Microphone access is unavailable. Allow ReMe Studio to use the microphone in system settings, then try again.",

@@ -213,19 +213,32 @@ test("a failed transcript or microphone leaves recording ready for retry", async
   assert.equal(session.state.phase, "recording");
 });
 
+test("a short release explains why no message was sent, while sliding to cancel stays quiet", async (t) => {
+  const { session, clip, transcribe, inserted } = recording(t);
+  clip.duration = 100;
+  await session.start({ sendOnRelease: true });
+  await session.finish();
+  assert.equal(session.state.notice, "speechTooShort");
+  await session.start({ sendOnRelease: true });
+  session.cancel();
+  assert.equal(session.state.notice, null);
+  assert.equal(transcribe.mock.callCount(), 0);
+  assert.deepEqual(inserted, []);
+});
+
 test("silence and empty recognition show a notice without submitting, and clear on retry", async (t) => {
   const { session, clip, transcribe, inserted } = recording(t);
   clip.audible = false;
   await session.start();
   await session.finish();
-  assert.equal(session.state.notice, true);
+  assert.equal(session.state.notice, "speechNoInput");
   assert.equal(transcribe.mock.callCount(), 0);
   clip.audible = true;
   transcribe.mock.mockImplementationOnce(async () => ({ text: " " }));
   await session.start();
-  assert.equal(session.state.notice, false);
+  assert.equal(session.state.notice, null);
   await session.finish();
-  assert.equal(session.state.notice, true);
+  assert.equal(session.state.notice, "speechNoInput");
   assert.deepEqual(inserted, []);
 });
 

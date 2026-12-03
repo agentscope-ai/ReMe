@@ -734,7 +734,7 @@ export default function Chat({
         )}
         {capture.notice && (
           <div className="voice-notice" role="status">
-            {t("speechNoInput")}
+            {t(capture.notice)}
           </div>
         )}
         {!capture.sendOnRelease && (capture.phase || voice) && (
@@ -748,7 +748,9 @@ export default function Chat({
                         ? "speechTranscribing"
                         : capture.limited
                           ? "speechRecordingLimit"
-                          : "speechRecording",
+                          : mobile
+                            ? "speechTapRecording"
+                            : "speechRecording",
                     { seconds: capture.seconds },
                   )
                 : t(
@@ -819,6 +821,7 @@ export default function Chat({
             <RecordingField
               phase={recordingField}
               canceling={hold.canceling}
+              canSend={ready && !busy}
               limited={capture.limited}
               seconds={capture.seconds}
               level={capture.level}

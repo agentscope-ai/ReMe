@@ -4,6 +4,7 @@ import { translator, type Language } from "../../../client/src/i18n.ts";
 export default function RecordingField({
   phase,
   canceling,
+  canSend,
   limited,
   seconds,
   level,
@@ -12,6 +13,7 @@ export default function RecordingField({
 }: {
   phase: "starting" | "recording" | "transcribing";
   canceling: boolean;
+  canSend: boolean;
   limited: boolean;
   seconds: number;
   level: number;
@@ -20,6 +22,12 @@ export default function RecordingField({
 }) {
   const t = translator(language);
   const transcribing = phase === "transcribing";
+  const instruction = {
+    starting: "speechOpeningMic",
+    recording: canSend ? "releaseToSend" : "releaseToDraft",
+    transcribing: canSend ? "speechSendingRecording" : "speechTranscribing",
+  } as const;
+  const releaseHint = canSend ? "slideBackToSend" : "slideBackToDraft";
   return (
     <div
       className="mobile-recording-field"
@@ -37,22 +45,14 @@ export default function RecordingField({
         className="mobile-recording-copy"
         key={`${phase}:${canceling}:${limited}`}
       >
-        <strong>
-          {t(
-            canceling
-              ? "releaseToCancel"
-              : transcribing
-                ? "speechSendingRecording"
-                : "releaseToSend",
-          )}
-        </strong>
+        <strong>{t(canceling ? "releaseToCancel" : instruction[phase])}</strong>
         {!transcribing && (
           <small>
             {limited && !canceling && `${t("speechRecordingLimit")} · `}
             {t(
               canceling
                 ? limited
-                  ? "slideBackToSend"
+                  ? releaseHint
                   : "slideBackToRecord"
                 : "slideUpToCancel",
             )}
