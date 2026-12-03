@@ -134,6 +134,7 @@ class AgentViews:
         definitions, runtimes, issues = await self.manager.discover()
         items = [(await self.view(CHAT_AGENT_NAME)).model_dump(mode="json")]
         names = sorted(set(definitions) | set(issues))
+
         async def item(name):
             try:
                 if name in issues:

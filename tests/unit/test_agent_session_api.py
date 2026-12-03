@@ -611,7 +611,8 @@ async def test_missing_source_rollout_only_tolerated_before_first_history(runtim
     missing = InvalidRequestError(-32600, "invalid paginated history lineage for session-1: missing source rollout")
     if missing_metadata:
         missing = InternalRpcError(
-            -32603, "failed to read thread: thread-store internal error: failed to read session metadata "
+            -32603,
+            "failed to read thread: thread-store internal error: failed to read session metadata "
             "/native/rollout-date-session-1.jsonl: No such file or directory (os error 2)",
         )
     read.side_effect = missing
