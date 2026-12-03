@@ -7,7 +7,7 @@ requires-python = ">=3.11"
 dependencies = [
     "reme-ai[as]>=0.4.3",
     "aiodocker>=0.27.0",
-    "safecmd>=0.1.16,<0.2",
+    "safecmd==0.1.17",
 ]
 
 [project.entry-points."reme.plugins"]
