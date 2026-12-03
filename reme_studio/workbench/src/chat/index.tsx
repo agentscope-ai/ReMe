@@ -93,7 +93,7 @@ export default function Chat({
     (item) => item.agent_name === state.selectedAgentName,
   );
   const agentName = agent?.agent_name ?? "Remy";
-  const automaticEvent = agent?.agent_type === "event" && !state.pending;
+  const taskTurn = state.messages.find((message) => message.taskInput)?.turnId;
   const [error, setError] = useState<unknown>(null);
   const {
     history,
@@ -135,8 +135,9 @@ export default function Chat({
   const busy = clearing || streaming || (isRemy && state.status === "active");
   const ready =
     state.connection === "connected" &&
+    !state.newerTaskRun &&
     state.status !== "error" &&
-    (isRemy || Boolean(state.sessionId));
+    (isRemy || Boolean(state.taskRunId));
   const capture = useCapture(
     { ...state, chatVisible: state.chatVisible && active },
     (text, sendOnRelease) => {
@@ -479,9 +480,12 @@ export default function Chat({
             const proactive = message.source === "proactive";
             const reminder = proactive && message.role === "assistant";
             const completed = isCompletedTurn(message);
-            const result = automaticEvent
-              ? formatTaskResult(message, language)
-              : undefined;
+            const result =
+              agent?.agent_type === "event" &&
+              taskTurn &&
+              message.turnId === taskTurn
+                ? formatTaskResult(message, language)
+                : undefined;
             const canAct =
               message.role === "assistant" &&
               message.completed &&
@@ -652,6 +656,14 @@ export default function Chat({
               )}
               {state.taskRunStatus.text}
             </div>
+          )}
+          {state.newerTaskRun && !streaming && (
+            <button
+              type="button"
+              onClick={() => void run({ type: "agent.select", agentName })}
+            >
+              {t("viewLatestTaskRun")}
+            </button>
           )}
         </div>
         {!following && messages.length > 0 && (

@@ -239,7 +239,8 @@ test("authoritative subscriptions reconcile replies and endpoint changes respect
         receive({
           chunk_type: "data",
           chunk: makeMessage({
-            session_id: agentName === "Remy" ? "Remy-session" : "query-fork",
+            session_id:
+              agentName === "Remy" ? "Remy-session" : "monitor-session",
             turn_id: "turn",
             content: "",
             completed: false,
@@ -253,7 +254,8 @@ test("authoritative subscriptions reconcile replies and endpoint changes respect
         receive({
           chunk_type: "data",
           chunk: makeMessage({
-            session_id: agentName === "Remy" ? "Remy-session" : "query-fork",
+            session_id:
+              agentName === "Remy" ? "Remy-session" : "monitor-session",
             turn_id: "turn",
             content: "Answer",
             outcome: waiting ? "waiting" : "completed",
@@ -345,31 +347,32 @@ test("authoritative subscriptions reconcile replies and endpoint changes respect
           : "error",
     );
   }
-  const active = snapshot("monitor");
+  const active = snapshot("monitor", [result]);
   active.agent.status = "active";
+  active.agent.run_id = "original-run";
   listeners.get("monitor")!({ chunk_type: "data", chunk: active });
   await controller.send("Current progress?");
   assert.equal(controller.state.sessionId, "monitor-session");
-  assert.equal(controller.state.pending?.sessionId, "query-fork");
+  assert.equal(controller.state.pending?.sessionId, "monitor-session");
   assert.deepEqual(
     controller.state.messages.map((message) => message.content),
-    ["Current progress?", "Answer"],
+    ["Task result", "Current progress?", "Answer"],
   );
-  assert.equal(controller.state.messages[1].completed, true);
+  assert.equal(controller.state.messages[2].completed, true);
   listeners.get("monitor")!({ chunk_type: "data", chunk: active });
-  assert.equal(controller.state.messages[1].content, "Answer");
+  assert.equal(controller.state.messages[2].content, "Answer");
   holdChild = true;
   const sending = controller.send("Check task");
   taskStream!({
     chunk_type: "data",
     chunk: makeMessage({
-      session_id: "query-fork",
+      session_id: "monitor-session",
       content: "Live progress",
       completed: false,
       outcome: null,
     }),
   });
-  assert.equal(controller.state.messages[1].content, "Live progress");
+  assert.equal(controller.state.messages[2].content, "Live progress");
   await assert.rejects(
     controller.send("Another question"),
     (error: unknown) => error instanceof UiError && error.key === "busy",
@@ -379,8 +382,18 @@ test("authoritative subscriptions reconcile replies and endpoint changes respect
     (error: unknown) =>
       error instanceof UiError && error.key === "stopBeforeEndpoint",
   );
+  const nextRun = makeSnapshot([], "next-session", "monitor");
+  nextRun.agent.run_id = "next-run";
+  listeners.get("monitor")!({ chunk_type: "data", chunk: nextRun });
+  assert.equal(controller.state.sessionId, "monitor-session");
+  assert.equal(controller.state.taskRunId, "original-run");
+  assert.equal(controller.state.messages[0].content, "Task result");
+  assert.equal(controller.state.newerTaskRun, true);
   controller.stopReply();
   await sending;
+  controller.selectAgent("monitor");
+  assert.equal(controller.state.taskRunId, "next-run");
+  assert.equal(controller.state.newerTaskRun, false);
 
   controller.selectPage("remy");
   assert.equal(controller.state.selectedAgentName, "Remy");
@@ -508,9 +521,62 @@ test("desktop restores saved endpoints and preserves an unfinished first setup",
   const endpoint = "https://owner-reme.hf.space";
   await writeFile(
     path.join(directory, "settings.json"),
-    JSON.stringify({ endpoint }),
+    JSON.stringify({
+      activeEndpoint: endpoint,
+      connections: { [endpoint]: { mode: "huggingface" } },
+    }),
   );
   await restored.load();
   assert.equal(restored.settings.connectionMode, "huggingface");
   assert.equal(restored.settings.endpoint, endpoint);
+});
+
+test("independent settings writers merge unrelated changes and reject conflicting values", async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "reme-writers-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const first = new Storage(directory).profile,
+    second = new Storage(directory).profile;
+  await Promise.all([
+    first.preferences({ theme: "dark" }),
+    second.preferences({ language: "en" }),
+  ]);
+  const read = async () =>
+    JSON.parse(await readFile(path.join(directory, "settings.json"), "utf8"));
+  assert.deepEqual(await read(), { theme: "dark", language: "en" });
+  await Promise.all([first.load(), second.load()]);
+  const edits = await Promise.allSettled([
+    first.preferences({ theme: "system" }),
+    second.preferences({ theme: "light" }),
+  ]);
+  assert.deepEqual(edits.map((e) => e.status).sort(), [
+    "fulfilled",
+    "rejected",
+  ]);
+  const rejected = edits.find((e) => e.status === "rejected");
+  assert.equal(rejected?.reason.key, "settingsConflict");
+});
+
+test("the existing desktop settings file restores the verified URL and preserves other fields", async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "reme-upgrade-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = path.join(directory, "settings.json");
+  const endpoint = "https://owner.hf.space";
+  await writeFile(
+    file,
+    JSON.stringify({
+      endpoint,
+      connectionMode: "selfHosted",
+      theme: "dark",
+      extension: 9,
+    }),
+  );
+  const storage = new Storage(directory);
+  await storage.load();
+  assert.equal(storage.settings.endpoint, endpoint);
+  assert.equal(storage.settings.connectionMode, "selfHosted");
+  await storage.profile.forget(endpoint);
+  await storage.load();
+  assert.equal(storage.settings.connectionMode, null);
+  assert.equal(storage.settings.theme, "dark");
+  assert.equal(JSON.parse(await readFile(file, "utf8")).extension, 9);
 });

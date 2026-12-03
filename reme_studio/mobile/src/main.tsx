@@ -12,6 +12,7 @@ import {
 import {
   mobileFetch,
   nativeRequest,
+  nativeSettings,
   openNativeRecorder,
   platform,
   requestLocalNetwork,
@@ -28,6 +29,7 @@ document.documentElement.dataset.platform = platform;
 
 const browser = new BrowserHost({
   fetchRequest: mobileFetch,
+  settingsBackend: nativeSettings,
   async openExternal(url) {
     if (!(await nativeRequest({ action: "openExternal", value: url })).success)
       throw new Error(

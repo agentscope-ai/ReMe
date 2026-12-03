@@ -45,6 +45,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var webView: WebView
     private var rendererExited = false
     private var studioLoaded = false
+    private val settingsWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val settingsStore by lazy { StudioSettings(filesDir) }
     private val recorder = AndroidRecorder()
     private val requests = StudioRequests()
     private var microphoneRequest: MicrophoneRequest? = null
@@ -203,6 +205,12 @@ class MainActivity : ComponentActivity() {
             }
         }
         when (message.optString("action")) {
+            "settings.read", "settings.replace", "settings.open", "settings.seal" -> {
+                settingsWorker.execute {
+                    val response = runCatching { settingsStore.handle(message) }.getOrNull()
+                    runOnUiThread { if (!isDestroyed) complete(response != null, response ?: JSONObject()) }
+                }
+            }
             "request.open", "request.read", "request.cancel" -> requests.handle(message) { ok, payload ->
                 runOnUiThread { if (!isDestroyed && !rendererExited) complete(ok, payload) }
             }
@@ -301,6 +309,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         microphoneRequest = null
         pendingNetwork = null
+        settingsWorker.shutdown()
         requests.close()
         recorder.close()
         if (!rendererExited) disposeWebView(webView)

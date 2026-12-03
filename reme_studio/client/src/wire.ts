@@ -49,6 +49,7 @@ export type AgentView = {
   agent_type: "chat" | "event" | "time";
   status: "active" | "idle" | "not_loaded" | "error";
   session_id: string | null;
+  run_id: string | null;
   memory_path: string | null;
   task_path: string | null;
   directory: string;
@@ -166,6 +167,7 @@ export type OverviewAgent = {
   agent_type: "chat" | "event" | "time";
   status: "active" | "idle" | "not_loaded" | "error";
   session_id: string | null;
+  run_id: string | null;
   memory_path: string | null;
   task_path: string | null;
   directory: string;

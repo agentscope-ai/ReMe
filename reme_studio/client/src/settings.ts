@@ -2,7 +2,9 @@ import { defaultLanguage, UiError } from "./i18n.ts";
 import type { Presentation, Settings } from "./protocol.ts";
 
 export interface ClientStorage {
-  settings: Settings;
+  readonly profile: import("./settings-profile.ts").SettingsProfile;
+  readonly settings: Settings;
+  load(): Promise<void>;
   scope(endpoint: string, workspace: string): string;
   presentation(key: string): Presentation;
   changed(): void;
@@ -13,6 +15,7 @@ export const defaultSettings: Settings = {
   language: defaultLanguage,
   theme: "system",
   transparentBackground: false,
+  companionVisible: true,
   endpoint: "http://127.0.0.1:2333",
   scale: 1,
   activityLevel: "normal",

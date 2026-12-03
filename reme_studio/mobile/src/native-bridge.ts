@@ -1,3 +1,4 @@
+import type { SettingsBackend } from "../../client/src/settings-profile.ts";
 import { cloudProvider } from "../../client/src/settings.ts";
 import { UiError } from "../../client/src/i18n.ts";
 import {
@@ -57,7 +58,17 @@ declare global {
 
 const android = window.RemeAndroid;
 const ios = window.webkit?.messageHandlers?.remeStudio;
+type SettingsMessage =
+  | { action: "settings.read" }
+  | { action: "settings.replace"; previous: string | null; value: string }
+  | {
+      action: "settings.seal" | "settings.open";
+      endpoint: string;
+      field: string;
+      value: string;
+    };
 type NativeMessage =
+  | SettingsMessage
   | { action: "openExternal" | "theme" | "network.access"; value: string }
   | {
       action:
@@ -68,6 +79,8 @@ type NativeMessage =
     };
 type NativeReply = {
   success: boolean;
+  value?: string | null;
+  replaced?: boolean;
   status?: number;
   contentType?: string;
   chunk?: string | null;
@@ -263,6 +276,46 @@ function sendAndroid(
     });
     android.postMessage(JSON.stringify({ ...message, id }));
   });
+}
+
+async function settingsRequest(message: SettingsMessage) {
+  const reply = await nativeRequest(message);
+  if (!reply.success) throw new UiError("nativeSettingsFailed");
+  return reply;
+}
+export const nativeSettings: SettingsBackend = {
+  async read() {
+    const { value } = await settingsRequest({ action: "settings.read" });
+    if (value !== null && typeof value !== "string")
+      throw new UiError("nativeSettingsFailed");
+    return value;
+  },
+  async replace(previous, value) {
+    const { replaced } = await settingsRequest({
+      action: "settings.replace",
+      previous,
+      value,
+    });
+    if (typeof replaced !== "boolean")
+      throw new UiError("nativeSettingsFailed");
+    return replaced;
+  },
+  seal: (endpoint, field, value) =>
+    settingsSecret("settings.seal", endpoint, field, value),
+  open: (endpoint, field, value) =>
+    settingsSecret("settings.open", endpoint, field, value),
+};
+
+async function settingsSecret(
+  action: "settings.open" | "settings.seal",
+  endpoint: string,
+  field: string,
+  value: string,
+) {
+  const reply = await settingsRequest({ action, endpoint, field, value });
+  if (typeof reply.value !== "string" || !reply.value)
+    throw new UiError("nativeSettingsFailed");
+  return reply.value;
 }
 
 export const platform = ios ? "ios" : "android";

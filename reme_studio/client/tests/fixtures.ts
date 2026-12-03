@@ -14,6 +14,7 @@ export function agent(
     ...contract.agent,
     agent_name: name,
     session_id: sessionId,
+    run_id: name !== "Remy" && sessionId ? `run-${sessionId}` : null,
     agent_type: name === "Remy" ? "chat" : "event",
     directory: `reme_agents/${name}`,
     memory_path: name === "Remy" ? `reme_agents/${name}/MEMORY.md` : null,

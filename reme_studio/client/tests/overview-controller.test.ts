@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ClientController } from "../src/controller.ts";
+import { SettingsProfile } from "../src/settings-profile.ts";
+import { MemorySettings } from "./storage-fixture.ts";
 import { defaultSettings, type ClientStorage } from "../src/settings.ts";
 import type { Presentation } from "../src/protocol.ts";
 import type { OverviewSnapshot, OverviewUpdate } from "../src/wire.ts";
@@ -18,7 +20,9 @@ async function until(condition: () => boolean) {
 test("overview subscriptions follow page, backend and controller lifecycles without acknowledging events", async () => {
   const presentations = new Map<string, Presentation>();
   const storage: ClientStorage = {
+    profile: new SettingsProfile(new MemorySettings()),
     settings: { ...defaultSettings },
+    load: async () => {},
     scope: (endpoint, workspace) => JSON.stringify([endpoint, workspace]),
     presentation: (key) => {
       if (!presentations.has(key))

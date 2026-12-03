@@ -1,17 +1,12 @@
 import { createHash } from "node:crypto";
-import {
-  connectionMode,
-  defaultSettings,
-  normalizeEndpoint,
-  type ClientStorage,
-} from "../../../client/src/settings.ts";
-import { defaultLanguage, UiError } from "../../../client/src/i18n.ts";
+import type { ClientStorage } from "../../../client/src/settings.ts";
+import { SettingsProfile } from "../../../client/src/settings-profile.ts";
+import { SettingsFile } from "./settings-file.ts";
+import { UiError } from "../../../client/src/i18n.ts";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
-  activityLevels,
   dialogueSources,
-  sleepDurations,
   type Presentation,
   type Settings,
   type DialogueSource,
@@ -40,18 +35,30 @@ export class Storage implements ClientStorage {
       .digest("hex");
   }
 
-  settings: Settings = { ...defaultSettings };
+  readonly profile: SettingsProfile;
+  get settings() {
+    return this.profile.settings;
+  }
+  private geometry: Partial<Settings> = {};
+  rememberWindow(
+    update: Pick<
+      Partial<Settings>,
+      "anchor" | "windowBounds" | "companionVisible"
+    >,
+  ) {
+    Object.assign(this.geometry, update);
+  }
   dialogueSources: Record<string, DialogueSource[]> = {};
   presentations: Record<string, Presentation> = {};
   private writing: Promise<void> = Promise.resolve();
   private dirty = false;
-  constructor(readonly directory: string) {}
+  constructor(readonly directory: string) {
+    this.profile = new SettingsProfile(
+      new SettingsFile(path.join(directory, "settings.json")),
+    );
+  }
 
   async load(): Promise<void> {
-    const settings = await load<Partial<Settings>>(
-      path.join(this.directory, "settings.json"),
-      {},
-    );
     const choices = await load<Record<string, unknown> | null>(
       path.join(this.directory, "dialogue-sources.json"),
       {},
@@ -64,65 +71,6 @@ export class Storage implements ClientStorage {
         ),
       ]),
     );
-    const endpoint = normalizeEndpoint(
-      settings.endpoint ?? defaultSettings.endpoint,
-    );
-    // Older settings stored just the endpoint. An explicit null preserves first-run setup.
-    const mode =
-      settings.connectionMode === "selfHosted"
-        ? "selfHosted"
-        : connectionMode(endpoint);
-    this.settings = {
-      endpoint,
-      connectionMode:
-        settings.endpoint && settings.connectionMode !== null ? mode : null,
-      language: settings.language === "en" ? "en" : defaultLanguage,
-      theme:
-        settings.theme === "light" || settings.theme === "dark"
-          ? settings.theme
-          : "system",
-      transparentBackground: settings.transparentBackground === true,
-      companionVisible: settings.companionVisible !== false,
-      scale: Number.isFinite(settings.scale)
-        ? Math.max(0.7, Math.min(1.5, settings.scale!))
-        : 1,
-      quietUntil: Number.isFinite(settings.quietUntil)
-        ? settings.quietUntil!
-        : 0,
-      activityLevel:
-        settings.activityLevel &&
-        activityLevels.includes(settings.activityLevel)
-          ? settings.activityLevel
-          : defaultSettings.activityLevel,
-      sleepMinutes: sleepDurations.includes(settings.sleepMinutes!)
-        ? settings.sleepMinutes!
-        : defaultSettings.sleepMinutes,
-      notifications: settings.notifications === true,
-      voiceAutoSend: settings.voiceAutoSend !== false,
-      voiceEnabled: settings.voiceEnabled !== false,
-      voiceReplies: settings.voiceReplies !== false,
-      voiceReminders: settings.voiceReminders === true,
-      voiceVolume: Number.isFinite(settings.voiceVolume)
-        ? Math.min(1, Math.max(0, settings.voiceVolume!))
-        : defaultSettings.voiceVolume,
-      ...(settings.anchor &&
-      Number.isFinite(settings.anchor.x) &&
-      Number.isFinite(settings.anchor.y)
-        ? { anchor: settings.anchor }
-        : {}),
-      ...(settings.windowBounds &&
-      Object.values(settings.windowBounds).length === 4 &&
-      [
-        settings.windowBounds.x,
-        settings.windowBounds.y,
-        settings.windowBounds.width,
-        settings.windowBounds.height,
-      ].every(Number.isFinite) &&
-      settings.windowBounds.width >= 500 &&
-      settings.windowBounds.height >= 400
-        ? { windowBounds: settings.windowBounds }
-        : {}),
-    };
     this.presentations = await load(
       path.join(this.directory, "presentation.json"),
       {},
@@ -155,6 +103,7 @@ export class Storage implements ClientStorage {
         }
       }
     }
+    await this.profile.load();
   }
 
   presentation(key: string): Presentation {
@@ -166,13 +115,22 @@ export class Storage implements ClientStorage {
   }
 
   async flush(): Promise<void> {
-    if (!this.dirty) return this.writing;
+    if (!this.dirty && !Object.keys(this.geometry).length) return this.writing;
+    const files = this.dirty
+      ? [
+          [
+            "dialogue-sources.json",
+            JSON.stringify(this.dialogueSources) + "\n",
+          ],
+          [
+            "presentation.json",
+            JSON.stringify(this.presentations, null, 2) + "\n",
+          ],
+        ]
+      : [];
     this.dirty = false;
-    const files = [
-      ["dialogue-sources.json", JSON.stringify(this.dialogueSources) + "\n"],
-      ["settings.json", JSON.stringify(this.settings, null, 2) + "\n"],
-      ["presentation.json", JSON.stringify(this.presentations, null, 2) + "\n"],
-    ];
+    const geometry = this.geometry;
+    this.geometry = {};
     const write = async () => {
       await mkdir(this.directory, { recursive: true });
       for (const [name, content] of files) {
@@ -180,10 +138,13 @@ export class Storage implements ClientStorage {
         await writeFile(file + ".tmp", content, { mode: 0o600 });
         await rename(file + ".tmp", file);
       }
+      await this.profile.preferences(geometry);
     };
     const result = this.writing.then(write);
-    this.writing = result.catch(() => {
-      this.dirty = true;
+    this.writing = result.catch((error) => {
+      if (files.length) this.dirty = true;
+      if (!(error instanceof UiError))
+        this.geometry = { ...geometry, ...this.geometry };
     });
     return result;
   }

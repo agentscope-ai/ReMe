@@ -20,6 +20,7 @@ export const contract = {
     "agent_type": "chat",
     "status": "idle",
     "session_id": "session",
+    "run_id": null,
     "memory_path": "reme_agents/Remy/MEMORY.md",
     "task_path": null,
     "directory": "reme_agents/Remy",

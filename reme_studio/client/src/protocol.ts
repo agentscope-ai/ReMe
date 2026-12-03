@@ -144,6 +144,7 @@ export const WORKBENCH_PAGES = [
 export type StudioPage = (typeof WORKBENCH_PAGES)[number];
 
 export interface PendingTurn {
+  runId?: string;
   id: string;
   query: string;
   outcome?: NonNullable<AgentMessage["outcome"]>;
@@ -182,12 +183,16 @@ export interface StudioState {
     | "error";
   connectionError: string;
   unreadableSessionId?: string;
+  settingsError?: string;
+  savedCredentials?: { apiToken: boolean; platformToken: boolean };
   credentialRequired?: "instance" | "platform";
   settings: Settings;
   clientInfo: ClientInfo | null;
   sessionId: string | null;
   status: SessionStatus | null;
   messages: DisplayMessage[];
+  taskRunId?: string;
+  newerTaskRun?: boolean;
   taskRunStatus?: StatusNotice;
   reminders: DisplayMessage[];
   pending: PendingTurn | null;
@@ -239,7 +244,7 @@ export interface ConnectionTarget {
 
 export type StudioAction =
   | ({ type: "connection.connect" } & ConnectionTarget)
-  | { type: "connection.retry" }
+  | { type: "connection.retry" | "connection.forget" }
   | { type: "speech.ready"; ready: boolean; token: string }
   | { type: "speech.capture"; id: string }
   | { type: "speech.recording"; id: string }

@@ -22,7 +22,7 @@ import {
   Tray,
 } from "electron";
 import { readFile, realpath, stat } from "node:fs/promises";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, watch } from "node:fs";
 import path from "node:path";
 import electronUpdater from "electron-updater";
 import { fileURLToPath } from "node:url";
@@ -34,10 +34,6 @@ import {
 import { loadAssets } from "./assets.ts";
 import { Storage } from "./storage.ts";
 import { DesktopCollector } from "./collector.ts";
-import {
-  connectionMode,
-  normalizeEndpoint,
-} from "../../../client/src/settings.ts";
 import { DesktopWindows } from "./windows.ts";
 import { desktopMenu } from "./menu.ts";
 import { SystemNotifications } from "./system-notifications.ts";
@@ -86,6 +82,7 @@ else {
   let companionMenu: Electron.Menu | undefined;
   let refreshTray = () => {};
   let quitting = false;
+  let stopSettingsWatch: (() => void) | undefined;
   let language = defaultLanguage;
   const closeCompanionMenu = () => {
     const menu = companionMenu;
@@ -103,6 +100,7 @@ else {
     if (quitting || !controller) return;
     event.preventDefault();
     quitting = true;
+    stopSettingsWatch?.();
     closeCompanionMenu();
     notifications?.close();
     globalShortcut.unregisterAll();
@@ -142,20 +140,23 @@ else {
       const storage = new Storage(
         path.join(app.getPath("userData"), "desktop"),
       );
+      let settingsError: unknown;
       try {
         await storage.load();
+      } catch (error) {
+        if (
+          !(error instanceof UiError) ||
+          error.key !== "invalidSettingsJson" ||
+          error.values.file !== "settings.json"
+        )
+          throw error;
+        settingsError = error;
       } finally {
         language = storage.settings.language;
       }
       nativeTheme.themeSource = storage.settings.theme;
-      if (process.env.REME_DESKTOP_API_URL) {
-        storage.settings.endpoint = normalizeEndpoint(
-          process.env.REME_DESKTOP_API_URL,
-        );
-        storage.settings.connectionMode = connectionMode(
-          storage.settings.endpoint,
-        );
-      }
+      if (process.env.REME_DESKTOP_API_URL)
+        storage.profile.useStartupEndpoint(process.env.REME_DESKTOP_API_URL);
       collector = new DesktopCollector(
         app.isPackaged
           ? path.join(process.resourcesPath, "backend")
@@ -657,6 +658,10 @@ else {
             if (event.sender.id !== windows!.chat.webContents.id)
               throw new UiError("invalidSender");
             return controller!.reconnect();
+          case "connection.forget":
+            if (event.sender.id !== windows!.chat.webContents.id)
+              throw new UiError("invalidSender");
+            return controller!.forgetConnection();
           case "connection.connect":
             if (event.sender.id !== windows!.chat.webContents.id)
               throw new UiError("invalidSender");
@@ -853,6 +858,30 @@ else {
         windows!.openChat(),
       );
       controller.start(Boolean(storage.settings.connectionMode));
+      if (settingsError || storage.profile.connectionError)
+        controller.reportSettingsError(
+          settingsError ?? storage.profile.connectionError,
+        );
+      mkdirSync(storage.directory, { recursive: true });
+      let timer: ReturnType<typeof setTimeout>;
+      const watcher = watch(storage.directory, (_, name) => {
+        if (name && name !== "settings.json") return;
+        clearTimeout(timer);
+        timer = setTimeout(async () => {
+          const previous = storage.settings;
+          try {
+            await controller!.refreshSettings();
+          } catch (error) {
+            controller!.reportSettingsError(error);
+          }
+          if (!quitting) windows?.restorePlacement(previous);
+        }, 120);
+      });
+      watcher.on("error", (error) => controller!.reportSettingsError(error));
+      stopSettingsWatch = () => {
+        clearTimeout(timer);
+        watcher.close();
+      };
       if (!storage.settings.connectionMode) windows.openChat();
     })
     .catch((error) => {

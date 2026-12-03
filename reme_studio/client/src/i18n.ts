@@ -268,7 +268,12 @@ export const messages = {
   taskEventTrigger: ["事件触发", "Event-triggered"],
   taskTimeTrigger: ["时间触发", "Time-triggered"],
   agentPages: ["{name} 的页面", "{name} pages"],
+  waitingForTaskRun: [
+    "等待本轮任务完成…",
+    "Waiting for this task run to finish…",
+  ],
   taskQueryPlaceholder: ["追问本轮结果…", "Ask about this result…"],
+  viewLatestTaskRun: ["查看最新一轮任务", "View latest task run"],
   taskInput: ["任务输入", "Task input"],
   taskNoUpdates: ["本轮没有重要更新。", "No significant updates this run."],
   backToList: ["返回列表", "Back to list"],
@@ -1157,6 +1162,24 @@ export const messages = {
     "Connection interrupted before completion; waiting for session sync",
   ],
   replyError: ["回复出错", "Reply failed"],
+  unsupportedPreferences: [
+    "暂不支持这些设置的值：{fields}",
+    "Unsupported values for {fields}",
+  ],
+  unreadableCredential: [
+    "无法读取保存的令牌，请重新输入。",
+    "Could not read the saved credential. Enter it again.",
+  ],
+  nativeSettingsFailed: [
+    "无法访问设备上的连接设置。",
+    "Could not access the connection settings on this device.",
+  ],
+  settingsConflict: [
+    "设置已被其他程序修改，请重新载入后再试。",
+    "Settings changed elsewhere. Reload and try again.",
+  ],
+  forgetConnection: ["忘记此连接", "Forget this connection"],
+  savedCredential: ["已保存，留空沿用", "Saved · leave blank to reuse"],
   saveSettingsFailed: [
     "保存桌面设置失败：{error}",
     "Could not save desktop settings: {error}",

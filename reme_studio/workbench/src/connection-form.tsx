@@ -131,7 +131,11 @@ export default function ConnectionForm({
       <input
         type="password"
         name="token"
-        placeholder="REME_API_TOKEN"
+        placeholder={
+          current && state.savedCredentials?.apiToken
+            ? t("savedCredential")
+            : "REME_API_TOKEN"
+        }
         autoComplete="off"
       />
     </label>
@@ -264,9 +268,11 @@ export default function ConnectionForm({
                     type="password"
                     autoComplete="off"
                     placeholder={
-                      provider === "huggingface"
-                        ? "HF_TOKEN"
-                        : "MODELSCOPE_API_KEY"
+                      current && state.savedCredentials?.platformToken
+                        ? t("savedCredential")
+                        : provider === "huggingface"
+                          ? "HF_TOKEN"
+                          : "MODELSCOPE_API_KEY"
                     }
                   />
                 </label>
@@ -284,7 +290,33 @@ export default function ConnectionForm({
             </div>
           </>
         )}
+        {state.settingsError && (
+          <p role="alert" className="action-error">
+            {state.settingsError}
+          </p>
+        )}
         <footer>
+          {current && state.settings.connectionMode && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy || Boolean(state.pending?.streaming)}
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  await action({ type: "connection.forget" });
+                  setError(null);
+                  onClose?.();
+                } catch (reason) {
+                  setError(reason);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              {t("forgetConnection")}
+            </button>
+          )}
           {onClose && (
             <button type="button" className="secondary" onClick={onClose}>
               {t("cancel")}

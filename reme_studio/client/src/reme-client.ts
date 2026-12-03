@@ -10,6 +10,8 @@ import type { BackendRequest } from "./backend.ts";
 
 export function requiredCredential(error: unknown) {
   if (error instanceof UiError) {
+    if (error.key === "unreadableCredential")
+      return error.values.field === "platformToken" ? "platform" : "instance";
     if (error.key === "apiTokenRequired") return "instance";
     if (error.key === "cloudSpaceAccess") return "platform";
   }

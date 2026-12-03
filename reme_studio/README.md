@@ -17,7 +17,7 @@ reme start config=proactive
 
 Open <http://127.0.0.1:2333/> for Studio. Desktop, Android, and iOS use that address by default.
 Open **Settings → Connection → Change connection**. Choose a local port (default 2333), a ModelScope Docker Studio, a Hugging Face Gradio Space, or a self-hosted HTTP(S) URL. For ModelScope, paste the HTTPS app root (`.ms.show`) or dedicated API root. The hosted web app uses its same-origin session. Desktop and mobile use the dedicated API and a ModelScope token. For a private Hugging Face Space, use its `.hf.space` root and a read token. If the instance sets `REME_API_TOKEN`, enter it in the ReMe API token field. On a phone, choose Self-hosted service to connect to a computer. Web defaults to the current site.
-Studio saves the address after verification. Enter the required tokens again when you reopen the app or reload the page.
+Studio remembers verified connections on this device, scoped to the full service URL. Reopening restores the active connection. Choose **Forget this connection** to remove it. Desktop watches `desktop/settings.json` for external edits and preserves unknown fields when saving. Web uses the current site’s IndexedDB. Desktop and mobile protect saved credentials using the operating system.
 
 ## Develop
 

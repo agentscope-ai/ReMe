@@ -1,30 +1,16 @@
 import assert from "node:assert/strict";
-import test, { type TestContext } from "node:test";
+import test from "node:test";
 import { BrowserHost, BrowserStorage } from "../src/browser-host.ts";
 import { clientInfo, snapshot } from "./fixtures.ts";
 
-function useLocalStorage(t: TestContext): Map<string, string> {
-  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-  const storage = new Map<string, string>();
-  Object.defineProperty(globalThis, "localStorage", {
-    configurable: true,
-    value: {
-      getItem: (key: string) => storage.get(key) ?? null,
-      setItem: (key: string, value: string) => storage.set(key, value),
-    },
-  });
-  t.after(() => {
-    if (original) Object.defineProperty(globalThis, "localStorage", original);
-    else Reflect.deleteProperty(globalThis, "localStorage");
-  });
-  return storage;
-}
+import { MemorySettings, useLocalStorage } from "./storage-fixture.ts";
 
 test("browser tabs save only their own settings and receipt changes", async (t) => {
   const storage = useLocalStorage(t);
   const endpoint = "http://127.0.0.1:2333";
+  const disk = new MemorySettings();
   const scope = "test-session";
-  const initial = new BrowserStorage(endpoint);
+  const initial = new BrowserStorage(endpoint, undefined, disk);
   initial.presentation(scope).receipts.first = {
     userRead: false,
     presented: false,
@@ -33,15 +19,15 @@ test("browser tabs save only their own settings and receipt changes", async (t) 
   initial.changed();
   await initial.flush();
 
-  const reader = new BrowserStorage(endpoint);
-  const other = new BrowserStorage(endpoint);
+  const reader = new BrowserStorage(endpoint, undefined, disk);
+  const other = new BrowserStorage(endpoint, undefined, disk);
   reader.presentation(scope).receipts.first.userRead = true;
   reader.changed();
   await reader.flush();
   const readerSnapshot = storage.get("reme:presentations");
-  assert.equal(storage.has("reme:settings"), false);
+  assert.equal(disk.text, null);
 
-  other.settings.theme = "dark";
+  await other.profile.preferences({ theme: "dark" });
   other.changed();
   await other.flush();
   assert.equal(storage.get("reme:presentations"), readerSnapshot);
@@ -53,11 +39,12 @@ test("browser tabs save only their own settings and receipt changes", async (t) 
   other.changed();
   await other.flush();
 
-  reader.settings.voiceEnabled = false;
+  await reader.profile.preferences({ voiceEnabled: false });
   reader.changed();
   await reader.flush();
 
-  const reloaded = new BrowserStorage(endpoint);
+  const reloaded = new BrowserStorage(endpoint, undefined, disk);
+  await reloaded.profile.load();
   assert.equal(reloaded.settings.theme, "dark");
   assert.equal(reloaded.settings.voiceEnabled, false);
   assert.deepEqual(reloaded.presentation(scope).receipts, {
@@ -68,31 +55,41 @@ test("browser tabs save only their own settings and receipt changes", async (t) 
 
 test("a saved language takes precedence over the cloud default", async (t) => {
   useLocalStorage(t);
-  const storage = new BrowserStorage(undefined, "en");
+  const disk = new MemorySettings();
+  const storage = new BrowserStorage(undefined, "en", disk);
   assert.equal(storage.settings.language, "en");
-  storage.settings.language = "zh";
+  await storage.profile.preferences({ language: "zh" });
   storage.changed();
   await storage.flush();
-  assert.equal(new BrowserStorage(undefined, "en").settings.language, "zh");
+  const next = new BrowserStorage(undefined, "en", disk);
+  await next.profile.load();
+  assert.equal(next.settings.language, "zh");
 });
 
 test("saved service addresses override web and mobile defaults after restart", async (t) => {
   useLocalStorage(t);
   const initial = "http://127.0.0.1:2333";
   const remote = "http://192.0.2.10:2444";
-  const mobile = new BrowserStorage();
+  const disk = new MemorySettings();
+  const mobile = new BrowserStorage(undefined, undefined, disk);
   assert.equal(mobile.settings.endpoint, initial);
-  mobile.settings.endpoint = remote;
+  await mobile.profile.remember(remote, "selfHosted", {});
   mobile.changed();
   await mobile.flush();
 
-  const web = new BrowserStorage("https://studio.example.test");
+  const web = new BrowserStorage(
+    "https://studio.example.test",
+    undefined,
+    disk,
+  );
+  await web.profile.load();
   assert.equal(web.settings.endpoint, remote);
-  web.settings.theme = "dark";
+  await web.profile.preferences({ theme: "dark" });
   web.changed();
   await web.flush();
 
-  const restarted = new BrowserStorage();
+  const restarted = new BrowserStorage(undefined, undefined, disk);
+  await restarted.profile.load();
   assert.equal(restarted.settings.endpoint, remote);
   assert.equal(restarted.settings.theme, "dark");
 });
@@ -100,13 +97,15 @@ test("saved service addresses override web and mobile defaults after restart", a
 test("web starts on its site default and persists an edited service address", async (t) => {
   useLocalStorage(t);
   const site = "https://studio.example.test";
-  const web = new BrowserStorage(site);
+  const disk = new MemorySettings();
+  const web = new BrowserStorage(site, undefined, disk);
   assert.equal(web.settings.endpoint, site);
-  web.settings.endpoint = "https://reme.example.test";
+  await web.profile.remember("https://reme.example.test", "selfHosted", {});
   web.changed();
   await web.flush();
 
-  const restarted = new BrowserStorage(site);
+  const restarted = new BrowserStorage(site, undefined, disk);
+  await restarted.profile.load();
   assert.equal(restarted.settings.endpoint, "https://reme.example.test");
 });
 
@@ -133,6 +132,7 @@ test("browser document and Markdown actions preserve file identity and stay on t
   }
   const files: [string, string][] = [];
   const host = new BrowserHost({
+    settingsBackend: new MemorySettings(),
     fetchRequest: async (url, init) => {
       const job = new URL(String(url)).pathname.slice(1);
       if (job === "get_client_info")
@@ -190,4 +190,25 @@ test("browser document and Markdown actions preserve file identity and stay on t
     ["read_image", "image#.png"],
     ["load_file", "LICENSE"],
   ]);
+});
+
+test("an upgrade transfers the previous browser profile once and keeps an explicit forget", async (t) => {
+  const local = useLocalStorage(t);
+  const disk = new MemorySettings();
+  const endpoint = "https://studio.example.test/custom";
+  local.set(
+    "reme:settings",
+    JSON.stringify({ endpoint, connectionMode: "selfHosted", theme: "dark" }),
+  );
+  const upgraded = new BrowserStorage(undefined, undefined, disk);
+  await upgraded.load();
+  assert.equal(upgraded.settings.endpoint, endpoint);
+  assert.equal(upgraded.settings.connectionMode, "selfHosted");
+  assert.equal(upgraded.settings.theme, "dark");
+  assert.equal(local.has("reme:settings"), false);
+  await upgraded.profile.forget(endpoint);
+  const restarted = new BrowserStorage(undefined, undefined, disk);
+  await restarted.load();
+  assert.equal(restarted.settings.connectionMode, null);
+  assert.equal(restarted.settings.theme, "dark");
 });

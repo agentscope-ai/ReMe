@@ -108,9 +108,11 @@ export default function Settings({
   const issue =
     error !== null
       ? errorText(error, state.settings.language)
-      : selected === "connectionSettings" && state.connection !== "connected"
-        ? state.connectionError
-        : "";
+      : state.settingsError && !editingConnection
+        ? state.settingsError
+        : selected === "connectionSettings" && state.connection !== "connected"
+          ? state.connectionError
+          : "";
   return (
     <section className="settings-layout" aria-label={t("desktopSettings")}>
       <SplitPane

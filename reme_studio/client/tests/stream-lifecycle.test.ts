@@ -1,3 +1,4 @@
+import { MemorySettings } from "./storage-fixture.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { translator, UiError } from "../src/i18n.ts";
@@ -123,7 +124,7 @@ test("malformed SSE is reported as a protocol error without exposing its payload
 
 test("a locked instance resumes JSON and SSE calls only after a valid token", async (t) => {
   const endpoint = "https://reme.example";
-  const storage = new BrowserStorage(endpoint);
+  const storage = new BrowserStorage(endpoint, undefined, new MemorySettings());
   t.mock.method(storage, "flush", async () => {});
   const calls: string[] = [];
   const fetchRequest: typeof fetch = async (url, init) => {
@@ -192,7 +193,7 @@ test("a locked instance resumes JSON and SSE calls only after a valid token", as
 test("a rejected candidate leaves the current workspace, stream and credentials usable", async (t) => {
   const endpoint = "https://original.hf.space";
   const candidate = "https://other.hf.space";
-  const storage = new BrowserStorage(endpoint);
+  const storage = new BrowserStorage(endpoint, undefined, new MemorySettings());
   t.mock.method(storage, "flush", async () => {});
   let currentStream: AbortSignal;
   const fetchRequest: typeof fetch = async (url, init) => {
@@ -486,7 +487,7 @@ for (const outcome of ["completed", "failed", "interrupted"] as const) {
 
 test("a private Space unlocks using only the platform token", async (t) => {
   const endpoint = "https://owner-reme.hf.space";
-  const storage = new BrowserStorage(endpoint);
+  const storage = new BrowserStorage(endpoint, undefined, new MemorySettings());
   t.mock.method(storage, "flush", async () => {});
   const fetchRequest: typeof fetch = async (_url, init) => {
     const headers = new Headers(init?.headers);
@@ -516,60 +517,104 @@ test("a private Space unlocks using only the platform token", async (t) => {
   }
 });
 
-test("a dropped ask resumes the original request even before the first model event", async (t) => {
-  const storage = new BrowserStorage();
-  t.mock.method(storage, "flush", async () => {});
-  const controller = new ClientController(storage, () => {});
-  const attempts: { request_id: string; resume: boolean }[] = [];
-  t.mock.method(ReMeClient.prototype, "call", async () => ({
-    ...clientInfo,
-    jobs: [...clientInfo.jobs, "cancel_agent_turn"],
-  }));
-  t.mock.method(
-    ReMeClient.prototype,
-    "stream",
-    async (
-      job: string,
-      body: { request_id: string; resume: boolean },
-      signal: AbortSignal,
-      receive: (chunk: StreamChunk) => void,
-    ) => {
-      if (job === "watch_agent_session") {
-        receive({ chunk_type: "data", chunk: snapshot() });
-        await new Promise<void>((resolve) =>
-          signal.addEventListener("abort", () => resolve(), { once: true }),
-        );
-        return;
-      }
-      attempts.push(body);
-      if (!body.resume) throw new UiError("streamInterrupted");
-      receive({
-        chunk_type: "data",
-        chunk: message({
-          turn_id: "restored",
-          content: "Done",
-          outcome: "completed",
-        }),
-      });
-    },
-  );
-  controller.start();
-  try {
-    await until(() => controller.state.connection === "connected");
-    const sending = controller.send("Hello");
-    await until(() => controller.state.pending?.reconnecting === true);
-    await sending;
-    assert.deepEqual(
-      attempts.map((a) => a.resume),
-      [false, true],
+for (const target of ["Remy", "monitor"]) {
+  test(`a dropped ask resumes the original request for ${target}`, async (t) => {
+    const storage = new BrowserStorage();
+    t.mock.method(storage, "flush", async () => {});
+    const controller = new ClientController(storage, () => {});
+    const task = snapshot([], "task-session", "monitor");
+    task.agent.session_id = null;
+    task.agent.status = "active";
+    type Ask = {
+      request_id: string;
+      resume: boolean;
+      agent_name?: string;
+      run_id?: string;
+      resume_turn_id?: string;
+    };
+    const attempts: Ask[] = [];
+    t.mock.method(ReMeClient.prototype, "call", async (job: string) =>
+      job === "list_agents"
+        ? { items: [snapshot().agent, task.agent] }
+        : {
+            ...clientInfo,
+            jobs: [...clientInfo.jobs, "cancel_agent_turn", "list_agents"],
+          },
     );
-    assert.ok(attempts[0].request_id);
-    assert.equal(attempts[1].request_id, attempts[0].request_id);
-    assert.equal(controller.state.pending?.outcome, "completed");
-  } finally {
-    await controller.close();
-  }
-});
+    t.mock.method(
+      ReMeClient.prototype,
+      "stream",
+      async (
+        job: string,
+        body: Ask,
+        signal: AbortSignal,
+        receive: (chunk: StreamChunk) => void,
+      ) => {
+        if (job === "watch_agent_session") {
+          receive({
+            chunk_type: "data",
+            chunk: body.agent_name === "monitor" ? task : snapshot(),
+          });
+          await new Promise<void>((resolve) =>
+            signal.addEventListener("abort", () => resolve(), { once: true }),
+          );
+          return;
+        }
+        attempts.push(body);
+        if (!body.resume) {
+          if (target === "monitor")
+            receive({
+              chunk_type: "data",
+              chunk: message({
+                session_id: "task-session",
+                turn_id: "restored",
+                content: "Partial",
+                completed: false,
+                outcome: null,
+              }),
+            });
+          throw new UiError("streamInterrupted");
+        }
+        receive({
+          chunk_type: "data",
+          chunk: message({
+            session_id: target === "monitor" ? "task-session" : "session",
+            turn_id: "restored",
+            content: "Done",
+            outcome: "completed",
+          }),
+        });
+      },
+    );
+    controller.start();
+    try {
+      await until(() => controller.state.connection === "connected");
+      if (target === "monitor") {
+        controller.selectAgent(target);
+        await until(() => controller.state.taskRunId === task.agent.run_id);
+        assert.equal(controller.state.sessionId, null);
+      }
+      const sending = controller.send("Hello");
+      await until(() => controller.state.pending?.reconnecting === true);
+      if (target === "monitor")
+        assert.equal(controller.state.messages.at(-1)?.content, "Partial");
+      await sending;
+      assert.deepEqual(
+        attempts.map((a) => a.resume),
+        [false, true],
+      );
+      assert.ok(attempts[0].request_id);
+      assert.equal(attempts[1].request_id, attempts[0].request_id);
+      if (target === "monitor") {
+        assert.ok(attempts.every((a) => a.run_id === task.agent.run_id));
+        assert.equal(attempts[1].resume_turn_id, "restored");
+      }
+      assert.equal(controller.state.pending?.outcome, "completed");
+    } finally {
+      await controller.close();
+    }
+  });
+}
 
 test("a stop acknowledged on the reply stream preserves the session and interruption", async (t) => {
   const storage = new BrowserStorage();

@@ -1,8 +1,9 @@
 import { errorText, languages, translate, UiError } from "./i18n.ts";
+import type { Credentials } from "./settings-profile.ts";
 import { BubbleQueue } from "./bubbles.ts";
 import type { Reminder } from "./bubbles.ts";
 import { PresentationController } from "./presentation.ts";
-import { activityNotice, displayMessages } from "./messages.ts";
+import { activityNotice, displayMessages, terminal } from "./messages.ts";
 import { surfaceKey, replyText } from "./surface.ts";
 import { NotificationPolicy } from "./notifications.ts";
 import { emptySpeech, SpeechController } from "./speech-controller.ts";
@@ -175,8 +176,7 @@ export class ClientController {
   private readonly notified = new Set<string>();
   private generation = 0;
   private documentRequest = 0;
-  private apiToken = "";
-  private platformToken = "";
+  private credentials: Credentials = { apiToken: "", platformToken: "" };
   private settingsWrites: Promise<void> = Promise.resolve();
   private closed = false;
   private flushedAt = 0;
@@ -194,6 +194,7 @@ export class ClientController {
     {
       model: SessionModel;
       pending: PendingTurn | null;
+      questionHistory?: AgentMessage[];
       reply: ReplyProgress;
       error: unknown;
       connected: boolean;
@@ -247,11 +248,52 @@ export class ClientController {
   }
 
   get connectionCredentials() {
-    return { apiToken: this.apiToken, platformToken: this.platformToken };
+    return { ...this.credentials };
+  }
+
+  async initialize() {
+    try {
+      await this.storage.load();
+      if (!this.closed) {
+        this.start(!this.storage.profile.connectionError);
+        if (this.storage.profile.connectionError)
+          this.reportSettingsError(this.storage.profile.connectionError);
+      }
+    } catch (error) {
+      if (!this.closed) {
+        this.start(false);
+        this.reportSettingsError(error);
+      }
+    }
+  }
+
+  reportSettingsError(error: unknown) {
+    this.state.settingsError = errorText(error, this.state.settings.language);
+    this.emit();
   }
 
   start(connect = true): void {
-    if (connect) this.restart();
+    this.state.settings = { ...this.storage.settings };
+    this.showPreferenceIssue();
+    if (connect && this.state.settings.connectionMode) {
+      this.lifecycle = new AbortController();
+      void this.queueSettings(async () => {
+        try {
+          const saved = await this.storage.profile.credentials(
+            this.state.settings.endpoint,
+          );
+          if (this.closed) return;
+          this.setCredentials(saved);
+          this.restart();
+        } catch (error) {
+          if (this.closed) return;
+          this.restart(
+            error instanceof UiError ? error : new UiError("apiTokenRequired"),
+          );
+          this.reportSettingsError(error);
+        }
+      });
+    } else if (connect) this.restart();
     else {
       this.lifecycle = new AbortController();
       this.state.connection = "unconfigured";
@@ -262,15 +304,16 @@ export class ClientController {
       if (Date.now() - this.flushedAt < 1000) return;
       this.flushedAt = Date.now();
       void this.storage.flush().catch((error) => {
-        this.connectionIssue = new UiError("saveSettingsFailed", {
-          error: errorText(error, this.state.settings.language),
-        });
-        this.emit();
+        this.reportSettingsError(
+          new UiError("saveSettingsFailed", {
+            error: errorText(error, this.state.settings.language),
+          }),
+        );
       });
     }, 100);
   }
 
-  private restart(authError?: UiError): void {
+  private restart(authError?: UiError, connect = true): void {
     this.overviewWatch?.abort();
     this.overviewWatch = null;
     this.state.proactive = undefined;
@@ -303,7 +346,11 @@ export class ClientController {
     this.pendingIssue = null;
     this.state.documentTarget = null;
     this.scope = "";
-    this.state.connection = authError ? "locked" : "connecting";
+    this.state.connection = authError
+      ? "locked"
+      : connect
+        ? "connecting"
+        : "unconfigured";
     this.state.credentialRequired = requiredCredential(authError);
     this.state.unreadableSessionId = undefined;
     this.connectionIssue = authError ?? null;
@@ -311,7 +358,7 @@ export class ClientController {
     const previous = this.running;
     const generation = this.generation;
     const signal = this.lifecycle.signal;
-    if (!authError)
+    if (connect && !authError)
       this.running = previous
         .catch(() => {})
         .then(() => this.connect(generation, signal));
@@ -323,11 +370,11 @@ export class ClientController {
     return new ReMeClient(
       this.state.settings.endpoint,
       this.fetchRequest,
-      this.apiToken,
+      this.credentials.apiToken,
       (error) => {
         if (!this.closed && generation === this.generation) this.restart(error);
       },
-      this.platformToken,
+      this.credentials.platformToken,
     );
   }
 
@@ -870,21 +917,47 @@ export class ClientController {
     const selected = this.state.selectedAgentName ?? "Remy";
     const child = this.children.get(selected);
     this.state.taskRunStatus = undefined;
+    this.state.taskRunId = undefined;
+    this.state.newerTaskRun = false;
     if (selected !== "Remy" && child) {
-      const activity = child.model.activities[selected];
+      const pending = child.pending;
+      const newerRun = Boolean(
+        pending?.runId && pending.runId !== child.model.agent?.run_id,
+      );
+      const activity = newerRun ? undefined : child.model.activities[selected];
       const taskRun = activity?.source === "task";
       if (taskRun && child.connected && activity.phase !== "completed")
         this.state.taskRunStatus = activityNotice(
           activity,
           this.state.settings.language,
         );
-      this.state.sessionId = child.model.sessionId;
+      this.state.newerTaskRun = newerRun;
+      this.state.taskRunId =
+        pending?.runId ?? child.model.agent?.run_id ?? undefined;
+      if (
+        child.pending?.streaming &&
+        !child.pending.turnId &&
+        taskRun &&
+        !terminal(activity.phase)
+      ) {
+        this.state.taskRunStatus = {
+          kind: "status",
+          id: child.pending.id,
+          tone: "waiting",
+          text: translate(this.state.settings.language, "waitingForTaskRun"),
+        };
+      }
+      this.state.sessionId = pending
+        ? pending.sessionId
+        : child.model.sessionId;
       this.state.status = child.connected ? child.model.status : "error";
       this.state.pending = child.pending;
       this.state.messages = displayMessages(
         {
-          sessionId: child.pending?.sessionId ?? child.model.sessionId,
-          messages: child.pending ? [] : child.model.messages,
+          sessionId: this.state.sessionId,
+          messages: newerRun
+            ? (child.questionHistory ?? [])
+            : child.model.messages,
           pending: child.pending,
           reply: child.reply,
           task: true,
@@ -1169,36 +1242,48 @@ export class ClientController {
       const mode = target.mode ?? connectionMode(endpoint);
       if (mode !== "selfHosted" && mode !== connectionMode(endpoint))
         throw new UiError("invalidEndpoint");
-      const same = endpoint === this.state.settings.endpoint;
-      const token = target.token?.trim() ?? (same ? this.apiToken : "");
-      const platformToken =
-        target.platformToken?.trim() ?? (same ? this.platformToken : "");
-      if (platformToken && !cloudProvider(endpoint))
-        throw new UiError("invalidEndpoint");
-      const candidate = new ReMeClient(
-        endpoint,
-        this.fetchRequest,
-        token,
-        undefined,
-        platformToken,
-      );
-      const info = await candidate.call<ClientInfo>(
-        "get_client_info",
-        {},
-        signal,
-      );
-      const job = missingStudioJob(info);
-      if (job) {
-        const launch = (await candidate.manage(
-          { type: "backend", action: "get_launch_config" },
-          signal,
-        )) as LaunchConfig;
-        if (launch?.answer?.cli_args?.config !== "setup")
-          throw new UiError("missingJob", { job });
-      }
-      signal.throwIfAborted();
-      await this.useConnection(endpoint, token, platformToken, mode);
+      const supplied = {
+        apiToken: target.token?.trim(),
+        platformToken: target.platformToken?.trim(),
+      };
+      const saved = await this.storage.profile.credentials(endpoint, supplied);
+      await this.verifyConnection(endpoint, saved, signal);
+      this.requireIdleConnection();
+      await this.storage.profile.remember(endpoint, mode, supplied);
+      if (!this.closed) this.activate(endpoint, mode, saved);
     });
+  }
+
+  private async verifyConnection(
+    endpoint: string,
+    saved: Credentials,
+    signal: AbortSignal,
+  ) {
+    const { apiToken: token, platformToken } = saved;
+    if (platformToken && !cloudProvider(endpoint))
+      throw new UiError("invalidEndpoint");
+    const candidate = new ReMeClient(
+      endpoint,
+      this.fetchRequest,
+      token,
+      undefined,
+      platformToken,
+    );
+    const info = await candidate.call<ClientInfo>(
+      "get_client_info",
+      {},
+      signal,
+    );
+    const job = missingStudioJob(info);
+    if (job) {
+      const launch = (await candidate.manage(
+        { type: "backend", action: "get_launch_config" },
+        signal,
+      )) as LaunchConfig;
+      if (launch?.answer?.cli_args?.config !== "setup")
+        throw new UiError("missingJob", { job });
+    }
+    signal.throwIfAborted();
   }
 
   private requireIdleConnection() {
@@ -1209,25 +1294,85 @@ export class ClientController {
       throw new UiError("stopBeforeEndpoint");
   }
 
-  private async useConnection(
+  private setCredentials(saved: Credentials) {
+    this.credentials = saved;
+    this.state.savedCredentials = {
+      apiToken: !!saved.apiToken,
+      platformToken: !!saved.platformToken,
+    };
+  }
+
+  private showPreferenceIssue() {
+    const issue =
+      this.storage.profile.connectionError ??
+      this.storage.profile.preferenceError;
+    this.state.settingsError =
+      issue && errorText(issue, this.state.settings.language);
+  }
+
+  private activate(
     endpoint: string,
-    token = "",
-    platformToken = "",
-    mode = this.storage.settings.connectionMode === "selfHosted"
-      ? "selfHosted"
-      : connectionMode(endpoint),
+    mode: Settings["connectionMode"],
+    saved: Credentials,
   ) {
-    this.requireIdleConnection();
-    await this.saveSettings({
+    this.state.settings = {
       ...this.storage.settings,
       endpoint,
       connectionMode: mode,
+    };
+    this.showPreferenceIssue();
+    this.setCredentials(saved);
+    this.restart(undefined, Boolean(mode));
+  }
+
+  forgetConnection() {
+    return this.queueSettings(async () => {
+      this.requireIdleConnection();
+      await this.storage.profile.forget(this.state.settings.endpoint);
+      this.activate(this.storage.profile.defaults.endpoint, null, {
+        apiToken: "",
+        platformToken: "",
+      });
     });
-    if (this.closed) return;
-    this.state.settings = this.storage.settings;
-    this.apiToken = token;
-    this.platformToken = platformToken;
-    this.restart();
+  }
+
+  refreshSettings() {
+    return this.queueSettings(async () => {
+      if (this.closed || !this.lifecycle) return;
+      const previous = this.state.settings;
+      const changed = await this.storage.profile.load();
+      const next = this.storage.settings;
+      const connectionChanged =
+        previous.endpoint !== next.endpoint ||
+        previous.connectionMode !== next.connectionMode;
+      if (!changed && !connectionChanged && !this.state.settingsError) return;
+      this.state.settings = {
+        ...next,
+        endpoint: previous.endpoint,
+        connectionMode: previous.connectionMode,
+      };
+      if (this.storage.profile.connectionError)
+        throw this.storage.profile.connectionError;
+      const credentials = await this.storage.profile.credentials(next.endpoint);
+      if (
+        connectionChanged ||
+        credentials.apiToken !== this.credentials.apiToken ||
+        credentials.platformToken !== this.credentials.platformToken
+      ) {
+        this.requireIdleConnection();
+        if (next.connectionMode) {
+          await this.verifyConnection(
+            next.endpoint,
+            credentials,
+            this.lifecycle.signal,
+          );
+        }
+        if (!this.closed)
+          this.activate(next.endpoint, next.connectionMode, credentials);
+      }
+      this.showPreferenceIssue();
+      this.emit();
+    });
   }
 
   settings(update: SettingsUpdate): Promise<void> {
@@ -1291,24 +1436,16 @@ export class ClientController {
         update.voiceVolume > 1)
     )
       throw new UiError("invalidVoiceSettings");
-    await this.saveSettings({ ...this.storage.settings, ...update });
+    await this.storage.profile.preferences(update);
     if (this.closed) return;
-    this.state.settings = this.storage.settings;
+    this.state.settings = {
+      ...this.storage.settings,
+      endpoint: this.state.settings.endpoint,
+      connectionMode: this.state.settings.connectionMode,
+    };
+    this.showPreferenceIssue();
     this.tick();
     this.emit();
-  }
-
-  private async saveSettings(next: Settings) {
-    const settings = this.storage.settings;
-    this.storage.settings = next;
-    this.storage.changed();
-    try {
-      await this.storage.flush();
-    } catch (error) {
-      this.storage.settings = settings;
-      this.storage.changed();
-      throw error;
-    }
   }
 
   markRead(sessionId: string, ids: string[]): void {
@@ -1376,7 +1513,14 @@ export class ClientController {
       if (endpoint !== this.state.settings.endpoint)
         await this.queueSettings(async () => {
           signal.throwIfAborted();
-          await this.useConnection(endpoint);
+          const mode =
+            this.state.settings.connectionMode === "selfHosted"
+              ? "selfHosted"
+              : connectionMode(endpoint);
+          const saved = await this.storage.profile.credentials(endpoint);
+          await this.verifyConnection(endpoint, saved, signal);
+          await this.storage.profile.remember(endpoint, mode, {});
+          this.activate(endpoint, mode, saved);
         });
     }
     return response;
@@ -1575,6 +1719,15 @@ export class ClientController {
   }
 
   selectAgent(agentName: string): void {
+    const child = this.children.get(agentName);
+    if (
+      child?.pending?.runId &&
+      !child.pending.streaming &&
+      child.pending.runId !== child.model.agent?.run_id
+    ) {
+      child.pending = null;
+      child.questionHistory = undefined;
+    }
     this.openAgent(agentName);
     this.emit();
   }
@@ -1635,7 +1788,7 @@ export class ClientController {
             if (chunk.chunk_type === "error")
               throw new Error(String(chunk.chunk));
             if (chunk.chunk_type !== "data") return;
-            const previousSession = child.model.sessionId;
+            const previousRun = child.model.agent?.run_id;
             const event = child.model.apply(chunk.chunk);
             if (event.type === "heartbeat") return;
             if (event.type === "history_unavailable") {
@@ -1645,11 +1798,24 @@ export class ClientController {
               return;
             }
             if (
+              child.pending?.runId &&
+              child.pending.runId === child.model.agent?.run_id
+            ) {
+              if (child.model.sessionId)
+                child.pending.sessionId = child.model.sessionId;
+              child.questionHistory = child.model.messages;
+            }
+            if (
               child.pending &&
               !child.pending.streaming &&
-              child.model.sessionId !== previousSession
-            )
+              ((child.model.agent?.run_id !== previousRun &&
+                child.pending.runId === previousRun) ||
+                (child.pending.outcome === "completed" &&
+                  this.acceptedReply(child.model, child.pending)))
+            ) {
               child.pending = null;
+              child.questionHistory = undefined;
+            }
             child.connected = true;
             child.error = null;
             this.emit();
@@ -1680,6 +1846,7 @@ export class ClientController {
     const body = {
       ...(agentName === "Remy" ? {} : { agent_name: agentName }),
       query: pending.query,
+      ...(pending.runId ? { run_id: pending.runId } : {}),
     };
     if (!this.state.clientInfo?.jobs.includes("cancel_agent_turn"))
       return client.stream("ask_agent", body, signal, onChunk);
@@ -1689,7 +1856,14 @@ export class ClientController {
       try {
         await client.stream(
           "ask_agent",
-          { ...body, request_id: pending.id, resume },
+          {
+            ...body,
+            request_id: pending.id,
+            resume,
+            ...(resume && pending.runId && pending.turnId
+              ? { resume_turn_id: pending.turnId }
+              : {}),
+          },
           signal,
           (chunk) => {
             pending.reconnecting = false;
@@ -1724,13 +1898,18 @@ export class ClientController {
     const child = this.children.get(agentName);
     if (
       !child?.connected ||
-      !child.model.sessionId ||
+      !child.model.agent?.run_id ||
       !this.lifecycle ||
       !query.trim() ||
       query.length > 100000
     )
       throw new UiError("sessionUnavailable");
     if (child.pending?.streaming) throw new UiError("busy");
+    if (
+      child.pending?.runId &&
+      child.pending.runId !== child.model.agent?.run_id
+    )
+      throw new UiError("sessionUnavailable");
     const generation = this.generation;
     const client = this.client();
     const lifecycle = this.lifecycle.signal;
@@ -1739,9 +1918,11 @@ export class ClientController {
       id: globalThis.crypto.randomUUID(),
       query: query.trim(),
       sessionId: child.model.sessionId,
+      runId: child.model.agent.run_id,
       streaming: true,
     };
     child.pending = pending;
+    child.questionHistory = child.model.messages;
     child.reply = emptyReply();
     const controller = new AbortController();
     child.stream = controller;

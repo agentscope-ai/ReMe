@@ -12,6 +12,9 @@ import type {
 } from "./protocol.ts";
 import { defaultSettings, type ClientStorage } from "./settings.ts";
 
+import { SettingsProfile, type SettingsBackend } from "./settings-profile.ts";
+import { IndexedSettings } from "./indexed-settings.ts";
+
 function read<T>(key: string, fallback: T): T {
   try {
     return JSON.parse(localStorage.getItem(key) ?? "null") ?? fallback;
@@ -20,7 +23,6 @@ function read<T>(key: string, fallback: T): T {
   }
 }
 
-const settingsKey = "reme:settings";
 const presentationsKey = "reme:presentations";
 const defaultReceipt: Receipt = { userRead: false, presented: false };
 
@@ -40,8 +42,10 @@ function applyChanges<T extends object>(
 }
 
 export class BrowserStorage implements ClientStorage {
-  settings: Settings;
-  private savedPreferences: Partial<Settings>;
+  readonly profile: SettingsProfile;
+  get settings() {
+    return this.profile.settings;
+  }
   private savedPresentations = read<Record<string, Presentation>>(
     presentationsKey,
     {},
@@ -49,16 +53,29 @@ export class BrowserStorage implements ClientStorage {
   private readonly presentations = structuredClone(this.savedPresentations);
   private dirty = false;
 
-  constructor(defaultEndpoint?: string, language = defaultSettings.language) {
-    const saved = read<Partial<Settings>>(settingsKey, {});
-    this.settings = {
+  constructor(
+    defaultEndpoint = defaultSettings.endpoint,
+    language = defaultSettings.language,
+    private readonly backend: SettingsBackend = new IndexedSettings(),
+  ) {
+    this.profile = new SettingsProfile(backend, {
       ...defaultSettings,
+      endpoint: defaultEndpoint,
       language,
-      ...saved,
-      endpoint: saved.endpoint ?? defaultEndpoint ?? defaultSettings.endpoint,
-      transparentBackground: false,
-    };
-    this.savedPreferences = { ...this.settings };
+    });
+  }
+
+  async load() {
+    const legacy = read<Partial<Settings> | null>("reme:settings", null);
+    if (legacy) {
+      const keys = [...Object.keys(defaultSettings), "connectionMode"];
+      const preferences = Object.fromEntries(
+        Object.entries(legacy).filter(([key]) => keys.includes(key)),
+      );
+      await this.backend.replace(null, JSON.stringify(preferences));
+    }
+    await this.profile.load();
+    if (legacy) localStorage.removeItem("reme:settings");
   }
 
   scope(endpoint: string, workspace: string): string {
@@ -85,13 +102,6 @@ export class BrowserStorage implements ClientStorage {
 
   private persist(): void {
     if (!this.dirty) return;
-    const preferences = { ...this.settings };
-    const storedPreferences = read<Partial<Settings>>(settingsKey, {});
-    if (applyChanges(storedPreferences, this.savedPreferences, preferences)) {
-      localStorage.setItem(settingsKey, JSON.stringify(storedPreferences));
-      this.savedPreferences = preferences;
-    }
-
     const stored = read<Record<string, Presentation>>(presentationsKey, {});
     let changed = false;
     for (const [key, current] of Object.entries(this.presentations)) {
@@ -127,6 +137,7 @@ export class BrowserHost implements StudioApi {
 
   constructor(
     private readonly options: {
+      settingsBackend?: SettingsBackend;
       defaultEndpoint?: string;
       defaultLanguage?: Settings["language"];
       fetchRequest?: typeof fetch;
@@ -134,7 +145,11 @@ export class BrowserHost implements StudioApi {
     } = {},
   ) {
     this.controller = new ClientController(
-      new BrowserStorage(options.defaultEndpoint, options.defaultLanguage),
+      new BrowserStorage(
+        options.defaultEndpoint,
+        options.defaultLanguage,
+        options.settingsBackend,
+      ),
       (state) => {
         this.state = { ...state };
         for (const listener of this.listeners) listener();
@@ -185,12 +200,19 @@ export class BrowserHost implements StudioApi {
 
   start(): () => void {
     this.updateVisibility();
-    this.controller.start();
+    void this.controller.initialize();
     document.addEventListener("visibilitychange", this.updateVisibility);
+    const refresh = () => {
+      void this.controller
+        .refreshSettings()
+        .catch((error) => this.controller.reportSettingsError(error));
+    };
+    window.addEventListener("focus", refresh);
     window.addEventListener("focus", this.updateVisibility);
     window.addEventListener("blur", this.updateVisibility);
     return () => {
       document.removeEventListener("visibilitychange", this.updateVisibility);
+      window.removeEventListener("focus", refresh);
       window.removeEventListener("focus", this.updateVisibility);
       window.removeEventListener("blur", this.updateVisibility);
       void this.controller.close().catch(console.error);
@@ -274,6 +296,8 @@ export class BrowserHost implements StudioApi {
         if (action.sessionId !== controller.state.sessionId)
           throw new UiError("sessionUnavailable");
         return controller.speakMessage(action.messageId);
+      case "connection.forget":
+        return controller.forgetConnection();
       case "connection.retry":
         return controller.reconnect();
       case "connection.connect":

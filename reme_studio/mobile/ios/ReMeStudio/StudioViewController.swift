@@ -5,6 +5,8 @@ import WebKit
 final class StudioViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private static let bridgeName = "remeStudio"
     private static let log = Logger(subsystem: "io.agentscope.reme.studio", category: "web")
+    private let settingsStore = StudioSettings()
+    private static let settingsQueue = DispatchQueue(label: "io.agentscope.reme.studio.settings", qos: .userInitiated)
     private static let pageURL = URL(string: "\(StudioAssets.origin)/index.html")!
 
     private var assets: StudioAssets?
@@ -209,6 +211,11 @@ final class StudioViewController: UIViewController, WKNavigationDelegate, WKUIDe
         let value = payload["value"] as? String
         let id = payload["id"] as? Int
         switch action {
+        case "settings.read", "settings.replace", "settings.seal", "settings.open":
+            Self.settingsQueue.async { [settingsStore] in
+                let result = (try? settingsStore.handle(action, payload)) ?? ["success": false]
+                DispatchQueue.main.async { reply(result, nil) }
+            }
         case "request.open":
             guard let id, let urlString = payload["url"] as? String,
                   let url = URL(string: urlString), Self.validWebURL(url),
