@@ -28,27 +28,12 @@ bump_version = _load_script("bump_version")
 package_studio = _load_script("package_studio")
 
 
-def test_hermes_text_runtime_requires_host_scheduler_upgrade() -> None:
-    """Identify the old host scheduler conflict while preserving the minimal runtime contract."""
+def test_mcp_dependencies_target_sdk_2_and_fastmcp_4() -> None:
+    """The published client uses native SDK 2 tool models and FastMCP 4 transports."""
     config = tomllib.loads((REPOSITORY / "pyproject.toml").read_text(encoding="utf-8"))
-    requirements = {Requirement(value).name: Requirement(value) for value in config["project"]["dependencies"]}
-    pins = (REPOSITORY / "tests" / "constraints" / "hermes-0.21.4.txt").read_text(encoding="utf-8")
-    conflicts = set()
-    for line in pins.splitlines():
-        if not line or line.startswith("#"):
-            continue
-        pin = Requirement(line)
-        assert not pin.extras, "pip constraint files cannot contain extras"
-        for specifier in pin.specifier:
-            if pin.name in requirements and specifier.operator == "==":
-                if Version(specifier.version) not in requirements[pin.name].specifier:
-                    conflicts.add(pin.name)
-    assert conflicts == {"croniter"}
-
-    embedded = [Requirement(value) for value in config["project"]["optional-dependencies"]["hermes"]]
-    assert {requirement.name for requirement in embedded} == {"agentscope"}
-    assert Version("2.0.10") in embedded[0].specifier
-    assert Version("2.0.11") not in embedded[0].specifier
+    requirements = {r.name: r.specifier for r in map(Requirement, config["project"]["dependencies"])}
+    assert "1.28.1" not in requirements["mcp"] and "2.3.0" in requirements["mcp"]
+    assert "3.4.4" not in requirements["fastmcp"] and "4.1.4" in requirements["fastmcp"]
 
 
 def test_home_requires_workflow_and_sandbox_release() -> None:
