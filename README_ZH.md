@@ -70,8 +70,7 @@
 <details>
 <summary>更多更新</summary>
 
-- [2026.09] - **[Hermes Agent 记忆 Provider](https://reme.agentscope.io/zh/integrations/hermes) 已可使用**：支持 HTTP 和 Embedded
-  两种模式，在模型调用前自动召回、每轮对话结束后异步执行 `auto_memory`。集成支持 Hermes Agent 0.21 及以上版本，后台任务也会继承当前 profile 上下文。
+- [2026.09] - **[Hermes Agent 记忆 Provider](https://reme.agentscope.io/zh/integrations/hermes) 已可使用**：通过独立的 ReMe HTTP 服务，在模型调用前自动召回、每轮对话结束后异步执行 `auto_memory`。集成支持 Hermes Agent 0.21 及以上版本，后台任务也会继承当前 profile 上下文。
 
 - [2026.09] - **[OpenClaw 插件](https://reme.agentscope.io/zh/integrations/openclaw) 发布**：可通过
   [ClawHub](https://clawhub.ai/agentscope-ai/plugins/reme-openclaw-plugin) 或
@@ -238,7 +237,7 @@ runtime 的能力，将记忆指引、召回和捕获接入 Agent 生命周期�
 | **Claude Code** | 启动 ReMe 服务后，安装 [Claude Code 插件](integrations/claude_code/README_ZH.md)。 | 自动召回、完成轮次分批记录，以及 MCP 查询工具。 |
 | **Qoder** | 启动 ReMe 服务后，安装 [Qoder 插件](integrations/qoder/README_ZH.md)。 | 自动召回、可重试的完成轮次记录、MCP 工具和内置 Skill。 |
 | **ZCode** | 启动 ReMe 服务后，安装 [ZCode 插件](integrations/zcode/README_ZH.md)。 | 自动召回、后台可重试记录、MCP 工具和内置 Skill。 |
-| **Hermes**                 | 安装 [ReMe provider](https://reme.agentscope.io/zh/integrations/hermes)，并选择 HTTP 或 Embedded 模式。                                  | 模型调用前召回，每轮对话完成后异步执行 `auto_memory`。                |
+| **Hermes**                 | 安装 [ReMe provider](https://reme.agentscope.io/zh/integrations/hermes)，并配置 ReMe HTTP 服务地址。                                  | 模型调用前召回，每轮对话完成后异步执行 `auto_memory`。                |
 | **Codex** | 启动 ReMe 服务后，安装 [Codex 插件](integrations/codex/README_ZH.md)。 | 原生 Hook 自动召回、分批记录，以及 MCP 查询工具。 |
 | **其他 CLI Agent** | 安装或复制 [ReMe Memory skill](skills/reme_memory/SKILL.md)。 | 通过 CLI 搜索、读取和写入记忆。 |
 

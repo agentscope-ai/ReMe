@@ -1,6 +1,6 @@
 name: reme
 version: 0.1.0
-description: "ReMe local-first, file-native long-term memory for Hermes Agent (HTTP or embedded)."
+description: "ReMe local-first, file-native long-term memory for Hermes Agent over HTTP."
 kind: exclusive
 requires_hermes: ">=0.21"
 author: agentscope-ai
