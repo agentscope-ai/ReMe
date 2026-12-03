@@ -71,12 +71,17 @@ def _wait_for_worker(process: subprocess.Popen, timeout: float) -> int:
 def _handoff(channel: socket.socket, stop: socket.socket) -> bytes:
     """Receive a complete restart request or stop as soon as the owner goes away."""
     message = bytearray()
-    while stop not in select.select([stop, channel], [], [])[0]:
-        part = channel.recv(65536)
-        if not part:
-            return bytes(message)
-        message.extend(part)
-    return b""
+    # Windows console signals are dispatched by Python when select returns.
+    poll = 0.25 if os.name == "nt" else None
+    while True:
+        ready, _, _ = select.select([stop, channel], [], [], poll)
+        if stop in ready:
+            return b""
+        if channel in ready:
+            part = channel.recv(65536)
+            if not part:
+                return bytes(message)
+            message.extend(part)
 
 
 def run_supervised(

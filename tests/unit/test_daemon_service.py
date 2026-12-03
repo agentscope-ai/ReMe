@@ -1,5 +1,6 @@
 """End-to-end lifecycle of the diskless HTTP supervisor."""
 
+import asyncio
 import json
 import os
 from contextlib import ExitStack
@@ -19,6 +20,7 @@ from reme.components.service.api_access import _allows_tokenless_host
 from reme.components.service.http_service import HttpService
 from reme.components.service.launch_management import LaunchManagement
 from reme.daemon.supervisor import _wait_for_worker
+from reme.daemon.worker import managed_server
 from reme.reme import running_http_workers
 
 HEADERS = {"X-ReMe-API-Token": "test-instance-key"}
@@ -89,6 +91,36 @@ def wait_launch(process, port, log, old=None):
             pass
         time.sleep(0.15)
     raise AssertionError(f"Worker did not become ready. {log.read_text()[-3000:]}")
+
+
+@pytest.mark.asyncio
+async def test_cancelled_request_releases_resources_before_application_close(tmp_path):
+    """Model the Uvicorn drain timeout with a request awaiting its asynchronous finalizer."""
+    manager = LaunchManagement({"cli_args": {"config": "setup", "workspace_dir": str(tmp_path)}, "env": {}}, {}, {}, [])
+    started = asyncio.Event()
+    resource = None
+
+    def mount(service):
+        nonlocal resource
+        resource = service.app_context.jobs["health_check"]
+
+    async def request():
+        started.set()
+        try:
+            await asyncio.Future()
+        finally:
+            await asyncio.sleep(0.01)
+            assert resource.is_started
+
+    server = managed_server(manager, "", AsyncMock(), mount=mount)
+    api = server.config.app
+    async with api.router.lifespan_context(api):
+        task = asyncio.create_task(request())
+        server.server_state.tasks.add(task)
+        await started.wait()
+        task.cancel()
+    assert task.cancelled()
+    assert not resource.is_started
 
 
 @pytest.mark.parametrize("case", ["idle", "stream", "restart", "stalled"])

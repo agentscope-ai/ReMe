@@ -5,6 +5,7 @@ import json
 import os
 import socket
 import sys
+from contextlib import asynccontextmanager
 
 import uvicorn
 
@@ -27,7 +28,21 @@ def managed_server(manager, token, restart, *, mount=None, **server_options):
     # HTTP draining shares the worker deadline with application cleanup on every launch.
     drain = options.get("timeout_graceful_shutdown")
     options["timeout_graceful_shutdown"] = 2 if drain is None else max(0, min(2, int(drain)))
-    return uvicorn.Server(uvicorn.Config(service.service, host=service.host, port=service.port, **options))
+    server = uvicorn.Server(uvicorn.Config(service.service, host=service.host, port=service.port, **options))
+    application_lifespan = service.service.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(api):
+        async with application_lifespan(api) as state:
+            try:
+                yield state
+            finally:
+                # Uvicorn cancels expired requests, then immediately starts lifespan shutdown.
+                # Their finalizers can still be using sessions and other Application resources.
+                await asyncio.gather(*server.server_state.tasks, return_exceptions=True)
+
+    service.service.router.lifespan_context = lifespan
+    return server
 
 
 def local_server(inputs, baseline, restart):
