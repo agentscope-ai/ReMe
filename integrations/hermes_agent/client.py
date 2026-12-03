@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-import socket
+from http.client import HTTPException
 import urllib.error
 import urllib.request
 
@@ -37,7 +37,7 @@ class ReMeHttpClient:
 
     def __init__(self, endpoint: str, *, timeout: float) -> None:
         self.endpoint = normalize_http_endpoint(endpoint)
-        self.timeout = max(0.1, float(timeout))
+        self.timeout = timeout
 
     def call(
         self,
@@ -57,7 +57,7 @@ class ReMeHttpClient:
             headers={"Accept": "application/json", "Content-Type": "application/json"},
             method="POST",
         )
-        request_timeout = self.timeout if timeout is None else max(0.1, float(timeout))
+        request_timeout = self.timeout if timeout is None else timeout
 
         try:
             with urllib.request.urlopen(request, timeout=request_timeout) as response:
@@ -65,7 +65,7 @@ class ReMeHttpClient:
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")[:500]
             raise ReMeServiceError(f"HTTP {exc.code}: {detail or exc.reason}") from exc
-        except (urllib.error.URLError, TimeoutError, socket.timeout, OSError) as exc:
+        except (HTTPException, OSError) as exc:
             reason = getattr(exc, "reason", exc)
             raise ReMeServiceError(str(reason)) from exc
 

@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import sys
 import types
-import asyncio
 import contextvars
 import http.server
 import importlib
@@ -47,39 +46,19 @@ except ImportError:
     sys.modules["agent.memory_provider"] = memory_provider_module
 
 PLUGIN_MODULE = importlib.import_module("hermes_agent")
-BACKEND_MODULE = importlib.import_module("hermes_agent.backend")
 CONFIG_MODULE = importlib.import_module("hermes_agent.config")
-EMBEDDED_MODULE = importlib.import_module("hermes_agent.embedded_backend")
-HTTP_BACKEND_MODULE = importlib.import_module("hermes_agent.http_backend")
 CLIENT_MODULE = importlib.import_module("hermes_agent.client")
 
 ReMeMemoryProvider = PLUGIN_MODULE.ReMeMemoryProvider
-ReMeBackendError = BACKEND_MODULE.ReMeBackendError
 ReMeConfig = CONFIG_MODULE.ReMeConfig
 ReMeConfigError = CONFIG_MODULE.ReMeConfigError
 config_path = CONFIG_MODULE.config_path
 load_config = CONFIG_MODULE.load_config
 parse_config = CONFIG_MODULE.parse_config
 save_config = CONFIG_MODULE.save_config
-EmbeddedReMeBackend = EMBEDDED_MODULE.EmbeddedReMeBackend
-HttpReMeBackend = HTTP_BACKEND_MODULE.HttpReMeBackend
 ReMeHttpClient = CLIENT_MODULE.ReMeHttpClient
 ReMeServiceError = CLIENT_MODULE.ReMeServiceError
 scoped_session_id = PLUGIN_MODULE._scoped_session_id
-
-
-def test_embedded_default_text_runtime_starts_without_optional_sdks(tmp_path):
-    """Exercise the real default Application in the minimal Hermes dependency environment."""
-    backend = EmbeddedReMeBackend(str(tmp_path), start_timeout=15)
-    try:
-        backend.start()
-        assert backend.health(timeout=5)["metadata"]["health"]["healthy"] is True
-        result = backend.search("unrecorded synthetic fact", limit=5, timeout=5)
-        assert result["success"] is True
-    finally:
-        backend.close(timeout=10)
-    assert backend.state == "closed"
-    assert not backend._thread.is_alive()
 
 
 @pytest.fixture
@@ -95,7 +74,7 @@ def reme_http_server():
 
             if action == "slow":
                 time.sleep(0.3)
-            if action == "server_error":
+            if action == "server_error" or self.path == "/server_error/health_check":
                 self.send_response(503)
                 self.end_headers()
                 self.wfile.write(b"temporarily unavailable")
@@ -108,10 +87,10 @@ def reme_http_server():
 
             responses = {
                 "health_check": {"success": True, "metadata": {"health": {"healthy": True}}},
-                "unhealthy": {"success": True, "metadata": {"health": {"healthy": False}}},
+                "auto_memory": {"success": True},
                 "failed": {"success": False, "answer": "search failed"},
                 "list": [],
-                "search": {"success": True, "answer": "remembered", "metadata": {}},
+                "search": {"success": True, "answer": "remembered", "metadata": {"counts": {"returned": 2}}},
                 "slow": {"success": True, "answer": "late", "metadata": {}},
             }
             payload = json.dumps(responses[action]).encode()
@@ -144,18 +123,14 @@ def reme_http_server():
 def test_config_defaults_to_http(tmp_path):
     config = load_config(tmp_path)
 
-    assert config.mode == "http"
     assert config.endpoint == "http://127.0.0.1:2333"
 
 
-def test_provider_schema_exposes_mode_specific_and_advanced_fields():
+def test_provider_schema_exposes_http_and_recall_settings():
     fields = {field["key"]: field for field in ReMeMemoryProvider().get_config_schema()}
 
     assert set(fields) == {
-        "mode",
         "endpoint",
-        "workspace_dir",
-        "reme_config",
         "recall_limit",
         "recall_timeout",
         "request_timeout",
@@ -163,8 +138,7 @@ def test_provider_schema_exposes_mode_specific_and_advanced_fields():
         "health_retry_seconds",
         "shutdown_timeout",
     }
-    assert fields["endpoint"]["when"] == {"mode": "http"}
-    assert fields["workspace_dir"]["when"] == {"mode": "embedded"}
+    assert fields["endpoint"]["required"]
 
 
 def test_current_config_precedes_legacy(tmp_path):
@@ -179,40 +153,50 @@ def test_current_config_precedes_legacy(tmp_path):
     assert load_config(tmp_path).endpoint == "http://current:2"
 
 
-def test_sparse_dashboard_config_inherits_legacy_values(tmp_path):
-    (tmp_path / "reme.json").write_text(
-        '{"endpoint": "http://legacy:2444", "recall_limit": 3}',
+def test_legacy_config_requires_an_explicit_endpoint(tmp_path):
+    (tmp_path / "reme.json").write_text('{"endpoint":"http://legacy:2444"}', encoding="utf-8")
+    with pytest.raises(ReMeConfigError, match="set 'endpoint'"):
+        load_config(tmp_path)
+
+
+def test_legacy_embedded_mode_cannot_redirect_a_partial_profile_to_http(tmp_path):
+    (tmp_path / "reme.json").write_text('{"mode":"embedded","workspace_dir":"memory"}', encoding="utf-8")
+    path = config_path(tmp_path)
+    path.parent.mkdir()
+    path.write_text('{"endpoint":"http://localhost:2444"}', encoding="utf-8")
+    with pytest.raises(ReMeConfigError, match="reme.json"):
+        load_config(tmp_path)
+
+
+def test_old_embedded_profile_requires_an_explicit_http_endpoint(tmp_path, reme_http_server):
+    endpoint, requests = reme_http_server
+    path = config_path(tmp_path)
+    path.parent.mkdir()
+    path.write_text(
+        json.dumps({"mode": "embedded", "workspace_dir": str(tmp_path), "endpoint": endpoint}),
         encoding="utf-8",
     )
-    current = config_path(tmp_path)
-    current.parent.mkdir()
-    current.write_text('{"recall_limit": 7}', encoding="utf-8")
+    provider = ReMeMemoryProvider()
+    provider.initialize("session", hermes_home=tmp_path)
+    assert "ReMe HTTP service" in provider.unavailable_reason()
+    assert provider.prefetch("query") == ""
+    provider.sync_turn("hello", "hi")
+    assert requests == []
 
-    config = load_config(tmp_path)
-
-    assert config.endpoint == "http://legacy:2444"
-    assert config.recall_limit == 7
-
-
-def test_embedded_config_normalizes_workspace(tmp_path):
-    config = parse_config(
-        {"mode": " EMBEDDED ", "workspace_dir": str(tmp_path / "workspace")},
-        hermes_home=tmp_path,
-    )
-
-    assert config.mode == "embedded"
-    assert config.workspace_dir == str((tmp_path / "workspace").absolute())
+    before = path.read_bytes()
+    with pytest.raises(ReMeServiceError, match="HTTP 503"):
+        provider.save_config({"endpoint": endpoint + "/server_error"}, tmp_path)
+    assert path.read_bytes() == before
+    provider.save_config({"endpoint": endpoint}, tmp_path)
+    assert "mode" not in json.loads(path.read_text(encoding="utf-8"))
+    assert load_config(tmp_path).endpoint == endpoint
+    assert [path for path, _ in requests] == ["/server_error/health_check", "/health_check"]
 
 
-def test_embedded_config_requires_workspace(tmp_path):
-    with pytest.raises(ReMeConfigError, match="workspace_dir"):
-        parse_config({"mode": "embedded"}, hermes_home=tmp_path)
-
-
-@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
-def test_config_rejects_non_finite_timeouts(tmp_path, value):
+@pytest.mark.parametrize("value", [True, float("nan"), float("inf"), float("-inf")])
+def test_config_rejects_invalid_timeouts(value):
     with pytest.raises(ReMeConfigError, match="positive number"):
-        parse_config({"request_timeout": value}, hermes_home=tmp_path)
+        parse_config({"request_timeout": value})
 
 
 @pytest.mark.parametrize(
@@ -224,9 +208,9 @@ def test_config_rejects_non_finite_timeouts(tmp_path, value):
         "http://127.0.0.1:invalid",
     ],
 )
-def test_config_and_client_reject_unsafe_endpoint_shapes(tmp_path, endpoint):
+def test_config_and_client_reject_unsafe_endpoint_shapes(endpoint):
     with pytest.raises(ReMeConfigError, match="absolute http"):
-        parse_config({"endpoint": endpoint}, hermes_home=tmp_path)
+        parse_config({"endpoint": endpoint})
     with pytest.raises(ValueError, match="absolute http"):
         ReMeHttpClient(endpoint, timeout=1)
 
@@ -266,20 +250,27 @@ def test_http_client_enforces_request_timeout(reme_http_server):
         ReMeHttpClient(endpoint, timeout=1).call("slow", timeout=0.1)
 
 
-def test_http_backend_requires_semantically_healthy_response(reme_http_server):
+def test_http_client_respects_remaining_recall_budget(monkeypatch):
+    def check_timeout(_request, *, timeout):
+        assert timeout == 0.012
+        raise TimeoutError("deadline")
+
+    monkeypatch.setattr(CLIENT_MODULE.urllib.request, "urlopen", check_timeout)
+    with pytest.raises(ReMeServiceError, match="deadline"):
+        ReMeHttpClient("http://localhost", timeout=2).call("search", timeout=0.012)
+
+
+def test_http_client_requires_semantically_healthy_response(reme_http_server):
     endpoint, _ = reme_http_server
-    backend = HttpReMeBackend(endpoint, request_timeout=1)
-    backend._client.call = lambda *args, **kwargs: {
-        "success": True,
-        "metadata": {"health": {"healthy": False}},
-    }
-
-    with pytest.raises(ReMeBackendError, match="healthy component snapshot"):
-        backend.health(timeout=1)
+    client = ReMeHttpClient(endpoint, timeout=1)
+    client.call = lambda *args, **kwargs: {"success": True, "metadata": {"health": {"healthy": False}}}
+    with pytest.raises(ReMeServiceError, match="healthy component snapshot"):
+        client.health(timeout=1)
 
 
-def test_save_config_uses_dashboard_layout_and_private_permissions(tmp_path):
-    saved = save_config({"mode": "http", "recall_limit": 7}, tmp_path)
+def test_save_config_uses_dashboard_layout_and_private_permissions(tmp_path, reme_http_server):
+    endpoint, _ = reme_http_server
+    saved = save_config({"endpoint": endpoint, "recall_limit": 7}, tmp_path)
     path = config_path(tmp_path)
 
     assert saved.recall_limit == 7
@@ -289,123 +280,26 @@ def test_save_config_uses_dashboard_layout_and_private_permissions(tmp_path):
         assert path.stat().st_mode & 0o777 == 0o600
 
 
-class _FakeResponse:
-    def __init__(self, answer="", metadata=None, success=True):
-        self.answer = answer
-        self.metadata = metadata or {}
-        self.success = success
-
-    def model_dump(self):
-        return {
-            "answer": self.answer,
-            "metadata": self.metadata,
-            "success": self.success,
-        }
-
-
-class _FakeApplication:
-    instances = []
-
-    def __init__(self, **config):
-        self.config = config
-        self.started = False
-        self.closed = False
-        self.calls = []
-        self.__class__.instances.append(self)
-
-    async def start(self):
-        self.started = True
-
-    async def close(self):
-        self.closed = True
-
-    async def run_job(self, name, **kwargs):
-        self.calls.append((name, kwargs))
-        if name == "health_check":
-            return _FakeResponse(metadata={"health": {"healthy": True}})
-        return _FakeResponse(answer=name, metadata={"counts": {"returned": 1}})
-
-
-def test_embedded_backend_owns_application_lifecycle(monkeypatch, tmp_path):
-    import reme
-    import reme.config
-
-    _FakeApplication.instances.clear()
-    monkeypatch.setattr(reme, "Application", _FakeApplication)
-    monkeypatch.setattr(
-        reme.config,
-        "resolve_app_config",
-        lambda **kwargs: {
-            "workspace_dir": kwargs["workspace_dir"],
-            "marker": kwargs["config"],
-        },
-    )
-    backend = EmbeddedReMeBackend(str(tmp_path), start_timeout=2)
-
-    backend.start()
-    assert backend.health(timeout=2)["success"] is True
-    assert backend.search("needle", limit=3, timeout=2)["answer"] == "search"
-    backend.auto_memory("session", [{"role": "user", "content": "hello"}], timeout=2)
-    backend.close(timeout=2)
-
-    app = _FakeApplication.instances[0]
-    assert app.started is True
-    assert app.closed is True
-    assert app.config == {
-        "workspace_dir": str(tmp_path),
-        "marker": "default",
-    }
-    assert [name for name, _ in app.calls] == ["health_check", "search", "auto_memory"]
-    assert backend.state == "closed"
-
-
-class _FakeBackend:
-    label = "fake"
-
-    def __init__(self):
-        self.writes = []
-        self.closed = False
-
-    def start(self):
-        return None
-
-    def health(self, *, timeout):
-        del timeout
-        return {"success": True, "metadata": {"health": {"healthy": True}}}
-
-    def search(self, query, *, limit, timeout):
-        del query, limit, timeout
-        return {
-            "success": True,
-            "answer": " remembered ",
-            "metadata": {"counts": {"returned": 2}},
-        }
-
-    def auto_memory(self, session_id, messages, *, timeout):
-        del timeout
-        self.writes.append((session_id, messages))
-        return {"success": True}
-
-    def close(self, *, timeout):
-        del timeout
-        self.closed = True
-
-
-def test_provider_selects_backend_recalls_and_writes(monkeypatch, tmp_path):
-    backend = _FakeBackend()
-    monkeypatch.setattr(PLUGIN_MODULE, "load_config", lambda home=None: ReMeConfig())
-    monkeypatch.setattr(PLUGIN_MODULE, "_backend_for", lambda config: backend)
+def test_provider_recalls_and_writes_over_http(tmp_path, reme_http_server):
+    endpoint, requests = reme_http_server
     provider = ReMeMemoryProvider()
+    provider.save_config({"endpoint": endpoint, "recall_limit": 3}, tmp_path)
     provider.initialize("session/one", hermes_home=tmp_path, agent_identity="work")
-
     assert provider.prefetch("project decision") == "remembered"
+    assert provider.recall_status().provider_label == "ReMe"
     assert provider.recall_status().count == 2
     provider.sync_turn("hello", "hi")
     provider.shutdown()
 
-    assert len(backend.writes) == 1
-    assert backend.writes[0][0].startswith("hermes-work-session-one-")
-    assert backend.closed is True
+    assert [path for path, _ in requests] == ["/health_check", "/health_check", "/search", "/auto_memory"]
+    assert requests[2][1] == {"query": "project decision", "limit": 3}
+    assert requests[3][1] == {
+        "session_id": scoped_session_id("work", "session/one"),
+        "messages": [
+            {"name": "user", "role": "user", "content": "hello"},
+            {"name": "assistant", "role": "assistant", "content": "hi"},
+        ],
+    }
 
 
 def test_session_scope_distinguishes_profiles_and_ambiguous_names():
@@ -419,156 +313,58 @@ def test_session_scope_distinguishes_profiles_and_ambiguous_names():
     )
 
 
-def test_reinitialize_closes_previous_backend(monkeypatch, tmp_path):
-    backends = [_FakeBackend(), _FakeBackend()]
-    monkeypatch.setattr(PLUGIN_MODULE, "load_config", lambda home=None: ReMeConfig())
-    monkeypatch.setattr(PLUGIN_MODULE, "_backend_for", lambda config: backends.pop(0))
+def test_reinitialize_replaces_endpoint_and_disables_writes_on_bad_config(tmp_path, reme_http_server):
+    endpoint, requests = reme_http_server
     provider = ReMeMemoryProvider()
-
+    path = config_path(tmp_path)
+    path.parent.mkdir()
+    path.write_text(json.dumps({"endpoint": endpoint}), encoding="utf-8")
     provider.initialize("first", hermes_home=tmp_path)
-    first = provider._backend
+    path.write_text(json.dumps({"endpoint": endpoint + "/next"}), encoding="utf-8")
     provider.initialize("second", hermes_home=tmp_path)
+    assert provider.prefetch("query") == "remembered"
 
-    assert first is not None and first.closed is True
-    assert provider._backend is not first
-    provider.shutdown()
-
-
-def test_invalid_reinitialize_closes_previous_backend_and_disables_writes(monkeypatch, tmp_path):
-    backend = _FakeBackend()
-    outcomes = iter([ReMeConfig(), ReMeConfigError("broken profile config")])
-
-    def load(_home=None):
-        outcome = next(outcomes)
-        if isinstance(outcome, Exception):
-            raise outcome
-        return outcome
-
-    monkeypatch.setattr(PLUGIN_MODULE, "load_config", load)
-    monkeypatch.setattr(PLUGIN_MODULE, "_backend_for", lambda config: backend)
-    provider = ReMeMemoryProvider()
-    provider.initialize("first", hermes_home=tmp_path, agent_identity="first-profile")
-
-    provider.initialize("second", hermes_home=tmp_path, agent_identity="second-profile")
+    path.write_bytes(b"\xff")
+    provider.initialize("third", hermes_home=tmp_path, agent_identity="third-profile")
     provider.sync_turn("user", "assistant")
-
-    assert backend.closed is True
-    assert provider._backend is None
-    assert provider._config is None
-    assert provider._session_id == "second"
-    assert provider._profile_id == "second-profile"
-    assert provider._accept_writes is False
-    assert provider.unavailable_reason() == "broken profile config"
     assert provider.prefetch("query") == ""
+    assert "Unable to read ReMe provider config" in provider.unavailable_reason()
     assert provider._write_thread is None
+    assert [path for path, _ in requests] == ["/health_check", "/next/health_check", "/next/search"]
 
 
-def test_provider_failure_does_not_escape_model_path(monkeypatch, tmp_path):
-    backend = _FakeBackend()
-    backend.search = lambda *args, **kwargs: (_ for _ in ()).throw(
-        ReMeBackendError("offline"),
-    )
-    monkeypatch.setattr(PLUGIN_MODULE, "load_config", lambda home=None: ReMeConfig())
-    monkeypatch.setattr(PLUGIN_MODULE, "_backend_for", lambda config: backend)
+def test_provider_failure_does_not_escape_model_path(monkeypatch, tmp_path, reme_http_server):
+    endpoint, _ = reme_http_server
+    monkeypatch.setattr(PLUGIN_MODULE, "load_config", lambda home: ReMeConfig(endpoint=endpoint))
     provider = ReMeMemoryProvider()
     provider.initialize("session", hermes_home=tmp_path)
 
+    def fail(*args, **kwargs):
+        raise ReMeServiceError("offline")
+
+    monkeypatch.setattr(provider._client, "call", fail)
     assert provider.prefetch("query") == ""
     assert provider.recall_status() is None
     provider.shutdown()
 
 
-def test_provider_reports_embedded_workspace_for_hermes_backup(monkeypatch, tmp_path):
-    workspace = tmp_path / "workspace"
-    monkeypatch.setattr(
-        PLUGIN_MODULE,
-        "load_config",
-        lambda home=None: ReMeConfig(mode="embedded", workspace_dir=str(workspace)),
-    )
-
-    assert ReMeMemoryProvider().backup_paths() == [str(workspace)]
-
-
-def test_backend_creation_is_serialized(monkeypatch):
-    provider = ReMeMemoryProvider()
-    provider._config = ReMeConfig()
-    created = []
-
-    def factory(config):
-        del config
-        time.sleep(0.05)
-        backend = _FakeBackend()
-        created.append(backend)
-        return backend
-
-    monkeypatch.setattr(PLUGIN_MODULE, "_backend_for", factory)
-    gate = threading.Barrier(3)
-    results = []
-
-    def ensure():
-        gate.wait()
-        results.append(provider._ensure_backend())
-
-    threads = [threading.Thread(target=ensure) for _ in range(2)]
-    for thread in threads:
-        thread.start()
-    gate.wait()
-    for thread in threads:
-        thread.join(timeout=2)
-
-    assert results == [True, True]
-    assert len(created) == 1
-    provider.shutdown()
-
-
-def test_shutdown_defers_close_until_inflight_recall_finishes():
+def test_shutdown_drains_all_accepted_http_writes():
     entered = threading.Event()
     release = threading.Event()
 
-    class BlockingBackend(_FakeBackend):
-        def search(self, query, *, limit, timeout):
-            del query, limit, timeout
+    writes = []
+
+    def record(action, payload):
+        assert action == "auto_memory"
+        writes.append(payload)
+        if len(writes) == 1:
             entered.set()
             release.wait(timeout=2)
-            return {"success": True, "answer": "remembered", "metadata": {}}
 
-    backend = BlockingBackend()
     provider = ReMeMemoryProvider()
-    provider._config = ReMeConfig()
-    provider._backend = backend
-    provider._backend_available = True
-    provider._shutdown_timeout = 0.05
-    recall = threading.Thread(target=provider.prefetch, args=("query",))
-    recall.start()
-    assert entered.wait(timeout=1)
-
-    provider.shutdown()
-    assert backend.closed is False
-    release.set()
-    recall.join(timeout=2)
-
-    assert recall.is_alive() is False
-    assert backend.closed is True
-
-
-def test_shutdown_drains_all_accepted_writes_before_closing_backend():
-    entered = threading.Event()
-    release = threading.Event()
-
-    class BlockingBackend(_FakeBackend):
-        def auto_memory(self, session_id, messages, *, timeout):
-            del timeout
-            self.writes.append((session_id, messages))
-            if len(self.writes) == 1:
-                entered.set()
-                release.wait(timeout=2)
-
-    backend = BlockingBackend()
-    provider = ReMeMemoryProvider()
-    provider._config = ReMeConfig()
-    provider._backend = backend
-    provider._backend_available = True
-    provider._shutdown_timeout = 1
+    provider._client = types.SimpleNamespace(call=record)
+    provider._healthy = True
+    provider._config = ReMeConfig(shutdown_timeout=1)
     for index in range(3):
         provider.sync_turn(f"user {index}", f"assistant {index}", session_id=f"session-{index}")
     assert entered.wait(timeout=1)
@@ -583,27 +379,21 @@ def test_shutdown_drains_all_accepted_writes_before_closing_backend():
     shutdown.join(timeout=2)
 
     assert shutdown.is_alive() is False
-    assert len(backend.writes) == 3
-    assert backend.closed is True
+    assert len(writes) == 3
+    assert provider.prefetch("query") == ""
 
 
 def test_writer_inherits_hermes_profile_context():
     profile = contextvars.ContextVar("test_hermes_profile", default="default")
 
-    class ContextBackend(_FakeBackend):
-        def __init__(self):
-            super().__init__()
-            self.profile = None
+    profiles = []
 
-        def auto_memory(self, session_id, messages, *, timeout):
-            super().auto_memory(session_id, messages, timeout=timeout)
-            self.profile = profile.get()
+    def record(*_args, **_kwargs):
+        profiles.append(profile.get())
 
-    backend = ContextBackend()
     provider = ReMeMemoryProvider()
-    provider._config = ReMeConfig()
-    provider._backend = backend
-    provider._backend_available = True
+    provider._client = types.SimpleNamespace(call=record)
+    provider._healthy = True
     token = profile.set("work")
     try:
         provider.sync_turn("user", "assistant", session_id="session")
@@ -611,7 +401,7 @@ def test_writer_inherits_hermes_profile_context():
         profile.reset(token)
     provider.shutdown()
 
-    assert backend.profile == "work"
+    assert profiles == ["work"]
 
 
 def test_recall_timeout_includes_waiting_for_background_write():
@@ -619,23 +409,19 @@ def test_recall_timeout_includes_waiting_for_background_write():
     write_release = threading.Event()
     search_entered = threading.Event()
 
-    class BlockingBackend(_FakeBackend):
-        def auto_memory(self, session_id, messages, *, timeout):
-            del session_id, messages, timeout
+    def call(action, _payload, *, timeout=None):
+        del timeout
+        if action == "auto_memory":
             write_entered.set()
             write_release.wait(timeout=2)
-
-        def search(self, query, *, limit, timeout):
-            del query, limit, timeout
+        else:
             search_entered.set()
-            return {"success": True, "answer": "remembered", "metadata": {}}
+        return {"success": True, "answer": "remembered", "metadata": {}}
 
-    backend = BlockingBackend()
     provider = ReMeMemoryProvider()
-    provider._config = ReMeConfig()
-    provider._backend = backend
-    provider._backend_available = True
-    provider._recall_timeout = 0.05
+    provider._client = types.SimpleNamespace(call=call)
+    provider._healthy = True
+    provider._config = ReMeConfig(recall_timeout=0.05)
     provider.sync_turn("user", "assistant", session_id="session")
     assert write_entered.wait(timeout=1)
 
@@ -649,105 +435,36 @@ def test_recall_timeout_includes_waiting_for_background_write():
     provider.shutdown()
 
 
-def test_recall_timeout_includes_embedded_startup_failure_cleanup(monkeypatch, tmp_path):
-    import reme
-    import reme.config
+def test_shutdown_timeout_drops_pending_writes_and_allows_reinitialize(tmp_path, reme_http_server):
+    endpoint, requests = reme_http_server
+    entered = threading.Event()
+    release = threading.Event()
+    writes = []
 
-    class SlowApplication:
-        instances = []
+    def record(_action, payload):
+        writes.append(payload)
+        entered.set()
+        release.wait(timeout=2)
 
-        def __init__(self, **config):
-            del config
-            self.closed = threading.Event()
-            self.thread_pool = object()
-            self.__class__.instances.append(self)
-
-        async def start(self):
-            time.sleep(0.25)
-
-        async def close(self):
-            await asyncio.sleep(0.4)
-            self.thread_pool = None
-            self.closed.set()
-
-    monkeypatch.setattr(reme, "Application", SlowApplication)
-    monkeypatch.setattr(reme.config, "resolve_app_config", lambda **kwargs: kwargs)
-    backend = EmbeddedReMeBackend(str(tmp_path), start_timeout=1)
-    monkeypatch.setattr(PLUGIN_MODULE, "_backend_for", lambda config: backend)
     provider = ReMeMemoryProvider()
-    provider._config = ReMeConfig(
-        mode="embedded",
-        workspace_dir=str(tmp_path),
-        request_timeout=1,
-        recall_timeout=0.15,
-        shutdown_timeout=0.6,
-    )
-    provider._recall_timeout = 0.15
-    provider._shutdown_timeout = 0.6
+    provider._config = ReMeConfig(shutdown_timeout=0.02)
+    provider._client = types.SimpleNamespace(call=record)
+    provider._healthy = True
+    provider.sync_turn("first", "", session_id="s")
+    assert entered.wait(timeout=1)
+    provider.sync_turn("pending", "", session_id="s")
+    provider.shutdown()
+    with pytest.raises(RuntimeError, match="writer is still running"):
+        provider.initialize("second", hermes_home=tmp_path)
+    release.set()
+    provider._write_thread.join(timeout=2)
+    assert not provider._write_thread.is_alive()
 
-    started = time.monotonic()
-    assert provider.prefetch("query") == ""
-    elapsed = time.monotonic() - started
-
-    assert elapsed < 0.25
-    assert backend._thread is not None
-    backend._thread.join(timeout=1)
-    assert backend._thread.is_alive() is False
-    app = SlowApplication.instances[0]
-    assert app.closed.is_set()
-    assert app.thread_pool is None
-
-
-def test_embedded_start_timeout_closes_real_application_resources(monkeypatch, tmp_path):
-    import reme
-    import reme.config
-
-    from reme import Application
-    from reme.components.base import BaseComponent
-
-    component_closed = threading.Event()
-
-    class SlowComponent(BaseComponent):
-        component_type = "slow_test"
-
-        async def _start(self):
-            time.sleep(0.25)
-
-        async def _close(self):
-            component_closed.set()
-
-    app = Application(
-        workspace_dir=str(tmp_path),
-        service={"backend": "cli"},
-        thread_pool_max_workers=1,
-        enable_logo=False,
-        log_to_console=False,
-        log_to_file=False,
-    )
-    component = SlowComponent(name="slow", app_context=app.context)
-    app.context.components["slow_test"] = {"slow": component}
-    monkeypatch.setattr(reme, "Application", lambda **config: app)
-    monkeypatch.setattr(reme.config, "resolve_app_config", lambda **kwargs: kwargs)
-    backend = EmbeddedReMeBackend(str(tmp_path), start_timeout=1)
-
-    started = time.monotonic()
-    with pytest.raises(ReMeBackendError, match="timed out"):
-        backend.start(deadline=started + 0.15)
-    elapsed = time.monotonic() - started
-
-    assert elapsed < 0.25
-    assert backend._thread is not None
-    backend._thread.join(timeout=1)
-    assert backend._thread.is_alive() is False
-    assert component_closed.is_set()
-    assert component.is_started is False
-    assert app.context.thread_pool is None
-
-
-def test_shutdown_discard_keeps_sentinel_for_inflight_writer():
-    provider = ReMeMemoryProvider()
-    provider._write_queue.put({"session_id": "queued"})
-    provider._write_queue.put(None)
-
-    assert provider._discard_queued_writes() == 1
-    assert provider._write_queue.get_nowait() is None
+    path = config_path(tmp_path)
+    path.parent.mkdir()
+    path.write_text(json.dumps({"endpoint": endpoint}), encoding="utf-8")
+    provider.initialize("second", hermes_home=tmp_path)
+    provider.sync_turn("new", "", session_id="s2")
+    provider.shutdown()
+    assert len(writes) == 1
+    assert [path for path, _ in requests] == ["/health_check", "/auto_memory"]
