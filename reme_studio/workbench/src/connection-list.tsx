@@ -85,12 +85,20 @@ export default function ConnectionList({
   const language = state.settings.language;
   const t = translator(language);
   const [editing, setEditing] = useState<string>();
-  const [removing, setRemoving] = useState<string>();
+  const [confirmation, setConfirmation] =
+    useState<
+      Extract<StudioAction, { type: "connection.forget" | "settings.reset" }>
+    >();
+  const removing =
+    confirmation?.type === "connection.forget"
+      ? confirmation.endpoint
+      : undefined;
+  const [formKey, setFormKey] = useState(0);
   const [menu, setMenu] = useState<{
     endpoint: string;
     anchor: HTMLButtonElement;
   }>();
-  const [issue, setIssue] = useState<{ endpoint: string; text: string }>();
+  const [issue, setIssue] = useState<{ endpoint?: string; text: string }>();
   const [busy, setBusy] = useState(false);
   const entries = Object.entries(state.connections);
   const active = state.settings.connectionMode
@@ -102,15 +110,30 @@ export default function ConnectionList({
     setEditing(endpoint);
     setIssue({ endpoint, text: t("connectionExists") });
   };
-  const run = async (request: Extract<StudioAction, { endpoint: string }>) => {
+  const run = async (
+    request: Extract<
+      StudioAction,
+      {
+        type:
+          | "connection.connect"
+          | "connection.forget"
+          | "settings.reset"
+          | "settings.reload";
+      }
+    >,
+  ) => {
     setBusy(true);
     setIssue(undefined);
     try {
       await action(request);
-      setRemoving(undefined);
+      if (request.type === "settings.reset") {
+        setFormKey((key) => key + 1);
+      }
+      setConfirmation(undefined);
     } catch (error) {
+      if (request.type === "settings.reset") setConfirmation(undefined);
       setIssue({
-        endpoint: request.endpoint,
+        endpoint: "endpoint" in request ? request.endpoint : undefined,
         text: errorText(error, language),
       });
     } finally {
@@ -120,17 +143,14 @@ export default function ConnectionList({
   const close = () => {
     setAdding(false);
     setEditing(undefined);
-    setRemoving(undefined);
+    setConfirmation(undefined);
     setIssue(undefined);
   };
   return (
     <div className="connection-list">
-      {empty &&
-        (setup ? (
-          <ConnectionForm state={state} onDuplicate={duplicate} />
-        ) : (
-          <p className="connection-empty">{t("noSavedConnections")}</p>
-        ))}
+      {empty && (
+        <ConnectionForm key={formKey} state={state} onDuplicate={duplicate} />
+      )}
       {(adding || (editing && state.connections[editing])) && (
         <ConnectionDialog
           title={t(adding ? "addConnection" : "editConnection")}
@@ -238,15 +258,54 @@ export default function ConnectionList({
           </div>
         );
       })}
-      {removing && !adding && (
+      {(!setup || !empty || state.settingsError) && (
+        <div className="connection-recovery">
+          {(state.settingsError || (issue && !issue.endpoint)) && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() => void run({ type: "settings.reload" })}
+            >
+              {t("reloadDeviceSettings")}
+            </button>
+          )}
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy || state.pending?.streaming}
+            onClick={() => {
+              setIssue(undefined);
+              setConfirmation({
+                type: "settings.reset",
+                revision: state.settingsRevision,
+              });
+            }}
+          >
+            {t("resetDeviceSettings")}
+          </button>
+        </div>
+      )}
+      {issue && !issue.endpoint && !confirmation && (
+        <p className="action-error" role="alert">
+          {issue.text}
+        </p>
+      )}
+      {confirmation && !adding && (
         <ConnectionDialog
-          title={t("forgetConnection")}
+          title={t(removing ? "forgetConnection" : "resetDeviceSettings")}
           close={close}
           busy={busy}
         >
-          <p className="connection-address">{removing}</p>
-          {removing === active && <p>{t("forgetActiveConnection")}</p>}
-          {issue?.endpoint === removing && (
+          {removing ? (
+            <>
+              <p className="connection-address">{removing}</p>
+              {removing === active && <p>{t("forgetActiveConnection")}</p>}
+            </>
+          ) : (
+            <p>{t("resetDeviceSettingsHint")}</p>
+          )}
+          {issue && issue.endpoint === removing && (
             <p className="action-error" role="alert">
               {issue.text}
             </p>
@@ -258,11 +317,9 @@ export default function ConnectionList({
             <button
               className="primary"
               disabled={busy}
-              onClick={() =>
-                void run({ type: "connection.forget", endpoint: removing })
-              }
+              onClick={() => void run(confirmation)}
             >
-              {t("forgetConnection")}
+              {t(removing ? "forgetConnection" : "resetDeviceSettings")}
             </button>
           </footer>
         </ConnectionDialog>
@@ -279,7 +336,7 @@ export default function ConnectionList({
               icon: Pencil,
               select: () => {
                 setAdding(false);
-                setRemoving(undefined);
+                setConfirmation(undefined);
                 setEditing(menu.endpoint);
                 setIssue(undefined);
               },
@@ -294,7 +351,10 @@ export default function ConnectionList({
               select: () => {
                 setAdding(false);
                 setEditing(undefined);
-                setRemoving(menu.endpoint);
+                setConfirmation({
+                  type: "connection.forget",
+                  endpoint: menu.endpoint,
+                });
                 setIssue(undefined);
               },
             },

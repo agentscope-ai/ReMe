@@ -118,7 +118,8 @@ export default function Settings({
       <SplitPane
         name="settings"
         actions={
-          selected === "connectionSettings" && (
+          selected === "connectionSettings" &&
+          Object.keys(state.connections).length > 0 && (
             <span className="connection-titlebar-action">
               <AddConnection
                 language={state.settings.language}

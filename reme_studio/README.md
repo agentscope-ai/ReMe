@@ -20,7 +20,7 @@ Open <http://127.0.0.1:2333/> for Studio. On first launch Desktop opens the work
 Open **Settings → Connection** and select **＋** to add a service. Choose a local port (default 2333), a ModelScope Docker Studio, a Hugging Face Gradio Space, or a self-hosted HTTP(S) URL. For ModelScope, paste the HTTPS app root (`.ms.show`) or dedicated API root. The hosted web app uses its same-origin session. Desktop and mobile use the dedicated API and a ModelScope token. For a private Hugging Face Space, use its `.hf.space` root and a read token. If the instance sets `REME_API_TOKEN`, enter it in the ReMe API token field. On a phone, choose Self-hosted service to connect to a computer. Web defaults to the current site.
 Give each connection an optional name. **Save and connect** selects the first service. With a service selected, **Save** adds a standby and **Connect** switches after verification. Each row has a menu to edit the name or credentials and to forget the connection. Forgetting the current service leaves the device disconnected across restarts.
 
-This release changes the local connection file format. If you used the earlier URL-keyed format, reset Studio’s local settings and add your connections again. The ReMe workspace is stored separately.
+If Studio finds an old or damaged settings file, it keeps the file and shows a warning. Saving a verified connection replaces the file. You can also choose **Settings → Connection → Reset device settings** to clear saved connections, credentials and preferences in that file while offline. ReMe stores workspace files and conversations on the service.
 
 ### Settings ownership
 

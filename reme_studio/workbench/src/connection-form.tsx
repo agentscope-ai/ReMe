@@ -301,7 +301,7 @@ export default function ConnectionForm({
             </div>
           </>
         )}
-        {state.settingsError && (
+        {onClose && state.settingsError && (
           <p role="alert" className="action-error">
             {state.settingsError}
           </p>

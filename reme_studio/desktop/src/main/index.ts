@@ -140,23 +140,10 @@ else {
       const storage = new Storage(
         path.join(app.getPath("userData"), "desktop"),
       );
-      let settingsError: unknown;
-      try {
-        await storage.load();
-      } catch (error) {
-        if (
-          !(error instanceof UiError) ||
-          error.key !== "invalidSettingsJson" ||
-          error.values.file !== "settings.json"
-        )
-          throw error;
-        settingsError = error;
-      } finally {
-        language = storage.settings.language;
-      }
+      await storage.load();
+      language = storage.settings.language;
       nativeTheme.themeSource = storage.settings.theme;
-      const firstLaunch =
-        !settingsError && !storage.profile.hasConnectionSelection;
+      const firstLaunch = !storage.profile.hasConnectionSelection;
       if (process.env.REME_DESKTOP_API_URL)
         storage.profile.useStartupEndpoint(process.env.REME_DESKTOP_API_URL);
       else if (firstLaunch)
@@ -668,6 +655,17 @@ else {
             if (event.sender.id !== windows!.chat.webContents.id)
               throw new UiError("invalidSender");
             return controller!.reconnect();
+          case "settings.reset":
+          case "settings.reload": {
+            if (event.sender.id !== windows!.chat.webContents.id)
+              throw new UiError("invalidSender");
+            const previous = storage.settings;
+            if (action.type === "settings.reset")
+              await controller!.resetSettings(action.revision);
+            else await controller!.refreshSettings();
+            if (!quitting) windows!.restorePlacement(previous);
+            return;
+          }
           case "connection.forget":
             if (event.sender.id !== windows!.chat.webContents.id)
               throw new UiError("invalidSender");
@@ -870,10 +868,8 @@ else {
         windows!.openChat(),
       );
       controller.start(Boolean(storage.settings.connectionMode));
-      if (settingsError || storage.profile.connectionError)
-        controller.reportSettingsError(
-          settingsError ?? storage.profile.connectionError,
-        );
+      if (storage.profile.connectionError)
+        controller.reportSettingsError(storage.profile.connectionError);
       mkdirSync(storage.directory, { recursive: true });
       let timer: ReturnType<typeof setTimeout>;
       const watcher = watch(storage.directory, (_, name) => {

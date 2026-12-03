@@ -102,6 +102,7 @@ export function initialStudioState(
     chatError: "",
     connectionError: "",
     connections: {},
+    settingsRevision: 0,
     settings,
     clientInfo: null,
     selectedAgentName: "Remy",
@@ -854,6 +855,7 @@ export class ClientController {
 
   private emit(): void {
     this.state.connections = this.storage.profile.connections;
+    this.state.settingsRevision = this.storage.profile.revision;
     this.syncOverview();
     this.state.revision++;
     this.synchronize();
@@ -1339,7 +1341,8 @@ export class ClientController {
         this.state.settings.connectionMode && this.state.settings.endpoint;
       const activate =
         target.type === "connection.connect" ||
-        (target.type === "connection.add" && !active) ||
+        (target.type === "connection.add" &&
+          (!active || !profile.settings.connectionMode)) ||
         active === endpoint;
       if (activate) this.requireIdleConnection();
       const supplied = {
@@ -1417,6 +1420,18 @@ export class ClientController {
     this.showPreferenceIssue();
     this.credentials = saved;
     this.restart(undefined, Boolean(mode), verified);
+  }
+
+  resetSettings(revision: number) {
+    return this.queueSettings(async () => {
+      if (this.closed) throw new UiError("closed");
+      this.requireIdleConnection();
+      await this.storage.profile.reset(revision);
+      this.activate(this.storage.profile.defaults.endpoint, null, {
+        apiToken: "",
+        platformToken: "",
+      });
+    });
   }
 
   forgetConnection(address: string) {

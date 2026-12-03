@@ -10,7 +10,7 @@ import { clientInfo, message, snapshot } from "./fixtures.ts";
 const a = "https://first.hf.space",
   b = "https://second.hf.space";
 
-test("patches preserve external leaves, detect conflicting edits and never repair malformed files", async () => {
+test("patches preserve external leaves and detect conflicting edits", async () => {
   const disk = new MemorySettings();
   disk.text = JSON.stringify({
     theme: "dark",
@@ -50,10 +50,9 @@ test("patches preserve external leaves, detect conflicting edits and never repai
   });
   const text = disk.text;
   disk.text = "{";
-  await assert.rejects(profile.load(), { key: "invalidSettingsJson" });
-  await assert.rejects(profile.preferences({ language: "en" }), {
-    key: "invalidSettingsJson",
-  });
+  await profile.load();
+  assert.equal(profile.preferenceError?.key, "reconfigureSettings");
+  await profile.preferences({ language: "en" });
   assert.equal(disk.text, "{");
   disk.text = text;
   await profile.load();
@@ -64,6 +63,118 @@ test("patches preserve external leaves, detect conflicting edits and never repai
   });
   await profile.load();
   assert.equal(profile.settings.connectionMode, null);
+});
+
+test("saving preferences on first launch preserves default connection discovery across restarts", async () => {
+  const disk = new MemorySettings();
+  const profile = new SettingsProfile(disk);
+  await profile.preferences({ language: "en", theme: "dark" });
+  assert.equal(profile.hasConnectionSelection, false);
+  const restarted = new SettingsProfile(disk);
+  await restarted.load();
+  assert.equal(restarted.settings.theme, "dark");
+  assert.equal(restarted.hasConnectionSelection, false);
+  assert.equal(restarted.preferenceError, undefined);
+});
+
+test("incompatible settings open offline setup and are replaced only by an explicit reset or a verified connection", async (t) => {
+  useLocalStorage(t);
+  for (const rejected of [
+    "{",
+    JSON.stringify({ endpoint: a, apiToken: "old" }),
+    JSON.stringify({
+      connections: { [a]: { mode: "huggingface", apiToken: "old" } },
+    }),
+    JSON.stringify({ connections: [{ endpoint: a }, { endpoint: a }] }),
+  ]) {
+    const disk = new MemorySettings();
+    disk.text = rejected;
+    const storage = new BrowserStorage(undefined, "en", disk);
+    const calls: string[] = [];
+    let reachable = false;
+    const controller = new ClientController(
+      storage,
+      () => {},
+      undefined,
+      undefined,
+      undefined,
+      async (url, init) => {
+        calls.push(String(url));
+        assert.equal(new Headers(init?.headers).get("X-ReMe-API-Token"), null);
+        return Response.json({
+          success: reachable,
+          answer: reachable ? { ...clientInfo, jobs: [] } : "offline",
+        });
+      },
+    );
+    try {
+      await controller.initialize();
+      assert.equal(controller.state.connection, "unconfigured");
+      assert.deepEqual(calls, []);
+      assert.deepEqual(controller.state.connections, {});
+      assert.equal(disk.text, rejected);
+      const target = {
+        type: "connection.add" as const,
+        endpoint: b,
+        platformToken: "replacement",
+      };
+      await assert.rejects(controller.updateConnection(target), /offline/);
+      assert.equal(disk.text, rejected);
+      reachable = true;
+      await controller.updateConnection(target);
+      assert.equal(controller.state.settings.endpoint, b);
+      assert.deepEqual(JSON.parse(disk.text!), {
+        activeEndpoint: b,
+        connections: [
+          { endpoint: b, mode: "huggingface", platformToken: "replacement" },
+        ],
+      });
+      const count = calls.length;
+      await controller.resetSettings(controller.state.settingsRevision);
+      assert.equal(calls.length, count);
+      assert.equal(controller.state.connection, "unconfigured");
+      assert.deepEqual(controller.connectionCredentials, {
+        apiToken: "",
+        platformToken: "",
+      });
+      assert.deepEqual(JSON.parse(disk.text!), { connections: [] });
+    } finally {
+      await controller.close();
+    }
+    const restarted = new SettingsProfile(disk);
+    await restarted.load();
+    assert.equal(restarted.hasConnectionSelection, true);
+    assert.equal(restarted.settings.connectionMode, null);
+  }
+});
+
+test("reset compares the settings shown on screen and never overwrites an external repair", async () => {
+  const disk = new MemorySettings();
+  disk.text = "{";
+  const profile = new SettingsProfile(disk);
+  await profile.load();
+  // A forget dialog may still be open when the desktop watcher sees a damaged file.
+  await assert.rejects(profile.forget(a), { key: "reconfigureSettings" });
+  assert.equal(disk.text, "{");
+  const version = profile.revision;
+  const repaired = JSON.stringify({
+    connections: [{ endpoint: a, mode: "huggingface" }],
+    activeEndpoint: a,
+  });
+  disk.text = repaired;
+  await assert.rejects(profile.reset(version), { key: "settingsConflict" });
+  await assert.rejects(profile.saveConnection(b, "huggingface", {}, true), {
+    key: "settingsConflict",
+  });
+  await profile.load();
+  await assert.rejects(profile.reset(version), { key: "settingsConflict" });
+  assert.equal(disk.text, repaired);
+  await profile.reset(profile.revision);
+  assert.deepEqual(JSON.parse(disk.text!), { connections: [] });
+  disk.text = "{";
+  await profile.load();
+  await profile.reset(profile.revision);
+  assert.deepEqual(JSON.parse(disk.text!), { connections: [] });
 });
 
 test("removing a connection in another window cannot resurrect it or erase a new selection", async () => {
@@ -283,6 +394,10 @@ test("forgetting the connection in another window preserves an in-flight Remy re
     assert.equal(controller.state.pending?.streaming, true);
     await assert.rejects(
       controller.updateConnection({ type: "connection.connect", endpoint: b }),
+      { key: "stopBeforeEndpoint" },
+    );
+    await assert.rejects(
+      controller.resetSettings(controller.state.settingsRevision),
       { key: "stopBeforeEndpoint" },
     );
     await assert.rejects(controller.forgetConnection(a), {

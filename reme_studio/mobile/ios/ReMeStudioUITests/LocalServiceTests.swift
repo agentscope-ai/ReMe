@@ -55,6 +55,29 @@ final class LocalServiceTests: XCTestCase {
         assertConnected(openConnection(app), endpoint: endpoint)
     }
 
+    func testResetDeviceSettingsRequiresConfirmationAndPersistsAcrossRestart() {
+        let app = XCUIApplication()
+        let endpoint = ProcessInfo.processInfo.environment["REME_TEST_ENDPOINT"] ?? "http://127.0.0.1:2333"
+        continueAfterFailure = false
+        app.launch()
+        let web = openConnection(app, endpoint: endpoint)
+        let reset = labeled(web.buttons, "重置本机设置", "Reset device settings")
+        reset.tap()
+        labeled(web.buttons, "取消", "Cancel").tap()
+        assertConnected(web, endpoint: endpoint)
+
+        reset.tap()
+        reset.tap()
+        let setup = labeled(web.buttons, "保存并连接", "Save and connect")
+        XCTAssertTrue(setup.waitForExistence(timeout: 15), web.debugDescription)
+        app.terminate()
+        app.launch()
+        let restarted = app.webViews.firstMatch
+        XCTAssertTrue(labeled(restarted.buttons, "保存并连接", "Save and connect").waitForExistence(timeout: 60),
+                      restarted.debugDescription)
+        XCTAssertFalse(restarted.staticTexts[endpoint].exists)
+    }
+
     func testFloatingMenusAndConfirmationsStayAccessible() {
         let app = XCUIApplication()
         continueAfterFailure = false

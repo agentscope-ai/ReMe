@@ -237,10 +237,6 @@
   color: var(--muted);
   font-size: var(--text-caption);
 }
-.connection-empty {
-  margin: 20px;
-  color: var(--muted);
-}
 .connection-dialog {
   width: min(460px, calc(100vw - 32px));
   max-height: calc(100dvh - 40px);
@@ -353,4 +349,11 @@
   .connection-selection button {
     min-height: 44px;
   }
+}
+
+.connection-recovery {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
 }

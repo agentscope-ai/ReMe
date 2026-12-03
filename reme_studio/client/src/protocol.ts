@@ -186,6 +186,7 @@ export interface StudioState {
   chatError: string;
   unreadableSessionId?: string;
   settingsError?: string;
+  settingsRevision: number;
   connections: Record<string, ConnectionSummary>;
   credentialRequired?: "instance" | "platform";
   settings: Settings;
@@ -259,6 +260,8 @@ export type ConnectionUpdate =
 export type StudioAction =
   | ConnectionUpdate
   | { type: "connection.forget"; endpoint: string }
+  | { type: "settings.reset"; revision: number }
+  | { type: "settings.reload" }
   | { type: "connection.retry" }
   | { type: "speech.ready"; ready: boolean; token: string }
   | { type: "speech.capture"; id: string }

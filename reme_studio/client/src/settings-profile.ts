@@ -39,7 +39,15 @@ function parse(text: string | null): Document {
     throw invalid();
   }
   if (!object(doc)) throw invalid();
-  if (!Object.hasOwn(doc, "connections")) return doc;
+  if (!Object.hasOwn(doc, "connections")) {
+    if (
+      ["activeEndpoint", "endpoint", "connectionMode", ...secrets].some((key) =>
+        Object.hasOwn(doc, key),
+      )
+    )
+      throw invalid();
+    return doc;
+  }
   if (!Array.isArray(doc.connections)) throw invalid();
   // Array order belongs to the file. Field-level edits address records by endpoint.
   const entries = new Map<string, Document>();
@@ -148,6 +156,9 @@ function apply(doc: Document, base: Document, edits: Edit[]) {
 
 export class SettingsProfile {
   private document: Document = {};
+  private observed: string | null = null;
+  private reconfigure = false;
+  revision = 0;
   private startupEndpoint?: string;
   private writing = Promise.resolve();
   connectionError?: UiError;
@@ -184,9 +195,11 @@ export class SettingsProfile {
         Object.hasOwn(doc, key) &&
         doc[key] !== this.settings[key as keyof Settings],
     );
-    this.preferenceError = invalid.length
-      ? new UiError("unsupportedPreferences", { fields: invalid.join(", ") })
-      : undefined;
+    this.preferenceError = this.reconfigure
+      ? new UiError("reconfigureSettings")
+      : invalid.length
+        ? new UiError("unsupportedPreferences", { fields: invalid.join(", ") })
+        : undefined;
     this.connectionError = undefined;
     this.connections = {};
     if (object(doc.connections)) {
@@ -225,6 +238,11 @@ export class SettingsProfile {
     }
   }
 
+  private observe(text: string | null) {
+    if (text !== this.observed) this.revision++;
+    this.observed = text;
+  }
+
   private serialize<T>(operation: () => Promise<T>) {
     const result = this.writing.then(operation);
     this.writing = result.then(
@@ -236,11 +254,44 @@ export class SettingsProfile {
 
   load() {
     return this.serialize(async () => {
-      const doc = parse(await this.backend.read());
-      const changed = !equal(doc, this.document);
+      const text = await this.backend.read();
+      const textChanged = text !== this.observed;
+      if (this.reconfigure && !textChanged) return false;
+      const recovering = this.reconfigure;
+      this.observe(text);
+      let doc: Document;
+      try {
+        doc = parse(text);
+      } catch (error) {
+        if (!(error instanceof UiError) || error.key !== "invalidSettingsJson")
+          throw error;
+        this.reconfigure = true;
+        this.startupEndpoint = undefined;
+        this.adopt({ connections: {} });
+        return true;
+      }
+      this.reconfigure = false;
+      const changed = recovering || !equal(doc, this.document);
       if (changed) this.adopt(doc);
-      return changed;
+      return changed || textChanged;
     });
+  }
+
+  reset(revision: number) {
+    return this.serialize(async () => {
+      if (revision !== this.revision) throw new UiError("settingsConflict");
+      await this.replaceObserved({ connections: {} });
+    });
+  }
+
+  private async replaceObserved(doc: Document) {
+    const next = serializeDocument(doc);
+    if (!(await this.backend.replace(this.observed, next)))
+      throw new UiError("settingsConflict");
+    this.observe(next);
+    this.reconfigure = false;
+    this.startupEndpoint = undefined;
+    this.adopt(doc);
   }
 
   async credentials(
@@ -308,7 +359,7 @@ export class SettingsProfile {
               : undefined,
       });
     }
-    await this.commit(edits, base);
+    await this.commit(edits, "verifiedConnection", base);
   }
 
   async forget(endpoint: string) {
@@ -336,15 +387,26 @@ export class SettingsProfile {
       } else if (Object.hasOwn(defaultSettings, key) && key !== "endpoint")
         edits.push({ path: [key], value });
     }
-    await this.commit(edits);
+    await this.commit(edits, "preferences");
   }
 
-  private commit(edits: Edit[], base = this.document) {
-    return this.serialize(() => this.write(base, edits));
+  private commit(
+    edits: Edit[],
+    recovery?: "preferences" | "verifiedConnection",
+    base = this.document,
+  ) {
+    return this.serialize(async () => {
+      if (!edits.length) return;
+      if (!this.reconfigure) return this.write(base, edits);
+      if (!recovery) throw new UiError("reconfigureSettings");
+      const own = structuredClone(this.document);
+      apply(own, base, edits);
+      if (recovery === "verifiedConnection") await this.replaceObserved(own);
+      else this.adopt(own);
+    });
   }
 
   private async write(base: Document, edits: Edit[]) {
-    if (!edits.length) return;
     for (let attempt = 0; attempt < 5; attempt++) {
       const previous = await this.backend.read();
       if (previous === null && Object.keys(base).length)
@@ -364,6 +426,8 @@ export class SettingsProfile {
       apply(doc, base, edits);
       const next = serializeDocument(doc);
       if (previous === next || (await this.backend.replace(previous, next))) {
+        // A later reset may only erase the exact document the user has seen.
+        if (previous === this.observed) this.observe(next);
         // Only adopt our own edits here. External connection changes must pass the controller's validation.
         const own = structuredClone(this.document);
         apply(own, base, edits);

@@ -514,7 +514,6 @@ export const messages = {
     "请复制以 .hf.space 结尾的 HTTPS 应用根地址。",
     "Enter the HTTPS app root ending in .hf.space.",
   ],
-  noSavedConnections: ["尚未保存连接", "No saved connections"],
   addConnection: ["添加连接", "Add connection"],
   editConnection: ["编辑连接", "Edit connection"],
   connectionName: ["连接名称", "Connection name"],
@@ -1193,6 +1192,16 @@ export const messages = {
     "设置已被其他程序修改，请重新载入后再试。",
     "Settings changed elsewhere. Reload and try again.",
   ],
+  resetDeviceSettings: ["重置本机设置", "Reset device settings"],
+  resetDeviceSettingsHint: [
+    "清除这台设备保存的连接、令牌和 Studio 偏好。ReMe 工作区中的随记、知识文件和会话记录会保留。",
+    "Clear saved connections, credentials and Studio preferences on this device. Your ReMe workspace keeps its notes, files and conversations.",
+  ],
+  reconfigureSettings: [
+    "本机设置格式无效。请重新添加连接，保存后将替换原设置。",
+    "Device settings could not be read. Add a connection to replace them.",
+  ],
+  reloadDeviceSettings: ["重新读取设置", "Reload device settings"],
   forgetConnection: ["忘记此连接", "Forget this connection"],
   saveSettingsFailed: [
     "保存桌面设置失败：{error}",
