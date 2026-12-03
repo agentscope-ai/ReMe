@@ -45,6 +45,13 @@ const releases = [
     schema: "3.18.6-alpha.1",
   },
 ];
+const currentOnly = process.argv.includes("--current");
+const selectedReleases = currentOnly
+  ? releases.filter(
+      (release) =>
+        release.dsh === manifest.devDependencies["@deepseek-ai/dsh-llm"],
+    )
+  : releases;
 
 // `npm` is `npm.cmd` on Windows, which execFile cannot launch directly; the
 // script runs the npm CLI through node instead, using the path npm exported to
@@ -93,6 +100,10 @@ function runNpm(args, cwd, label = "npm") {
 }
 
 try {
+  assert.ok(
+    selectedReleases.length > 0,
+    "the current DSH version must have a compatibility fixture",
+  );
   const { stdout } = await runNpm(
     [
       "pack",
@@ -118,23 +129,24 @@ try {
   }
   assert.ok(![...files].some((file) => file.includes("openclaw")));
 
-  for (const release of releases) {
+  for (const release of selectedReleases) {
     const consumer = path.join(temporaryDirectory, release.dsh);
     await mkdir(consumer);
     const dependencies = Object.fromEntries(
       Object.entries(manifest.devDependencies)
-        .filter(
-          ([name]) =>
-            name.startsWith("@deepseek-ai/") ||
-            [
-              "typescript",
-              "esbuild",
-              "react",
-              "react-test-renderer",
-              "semver",
-              "@types/react",
-              "@types/node",
-            ].includes(name),
+        .filter(([name]) =>
+          currentOnly
+            ? Object.hasOwn(manifest.peerDependencies, name)
+            : name.startsWith("@deepseek-ai/") ||
+              [
+                "typescript",
+                "esbuild",
+                "react",
+                "react-test-renderer",
+                "semver",
+                "@types/react",
+                "@types/node",
+              ].includes(name),
         )
         .map(([name, version]) => [
           name,
@@ -143,7 +155,9 @@ try {
     );
     Object.assign(dependencies, {
       "@deepseek-ai/cordis": release.cordis,
-      "@deepseek-ai/cordis-plugin-loader": release.loader,
+      ...(!currentOnly && {
+        "@deepseek-ai/cordis-plugin-loader": release.loader,
+      }),
       "@deepseek-ai/schemastery": release.schema,
       [manifest.name]: path.join(temporaryDirectory, result.filename),
     });
@@ -178,6 +192,11 @@ try {
       consumer,
       `import DSH ${release.dsh}`,
     );
+
+    if (currentOnly) {
+      process.stdout.write(`DSH ${release.dsh}: packed import passed\n`);
+      continue;
+    }
 
     const installed = path.join(consumer, "node_modules", manifest.name);
     for (const file of [

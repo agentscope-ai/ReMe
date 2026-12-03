@@ -181,7 +181,7 @@ pytest tests/unit/path/to/test_file.py -v
 Main unit suite:
 
 ```bash
-pytest tests/unit -v --tb=long -s --log-cli-level=WARNING
+pytest tests/unit -q --tb=short --durations=20
 ```
 
 Repository formatting and lint checks:
@@ -190,13 +190,20 @@ Repository formatting and lint checks:
 pre-commit run --all-files
 ```
 
-Black and Flake8 use a 120-character line limit and Python 3.11 formatting; Pylint is also run by pre-commit. If
+Black and Flake8 use a 120-character line limit and Python 3.11 formatting. Run the optional full Pylint review with
+`pre-commit run pylint --hook-stage manual --all-files`. If
 `reme_studio/` changes, use its Node 22.13+ scripts and run the proportionate checks from that directory, such as
 `npm run format:check`, `npm run typecheck`, or `npm test`.
 
 Integration tests may contact real model providers, services, or agent subprocesses and can require credentials. Do not
 run credentialed or externally mutating tests automatically; run them only when the task requires them and the necessary
 environment has been supplied or authorized. Mock network, model, and subprocess boundaries in unit tests.
+
+Plain `pytest` discovers only `tests/unit`; run integration files explicitly. CI selects suites using
+`scripts/ci_scope.py`: PRs run the full Python 3.11 unit suite, Python 3.14 compatibility smoke tests, and relevant plugin
+and Docker checks. Shared runtime changes also exercise plugins. Scheduled, manual, and release validation run all four
+Python versions; coverage is collected only on Python 3.11. Historical package upgrades and the full DSH compatibility matrix run in
+scheduled/manual or release checks. Keep these checks available when reducing PR work.
 
 If documentation or the documentation theme changes, run `npm test` and `npm run build` from `github-pages/`. The Job
 reference is generated from `reme/config/default.yaml`; do not edit generated pages directly.

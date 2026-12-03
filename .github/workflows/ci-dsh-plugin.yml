@@ -16,6 +16,8 @@ on:
       - ".github/workflows/release-dsh-plugin.yml"
       - "integrations/dsh/**"
   workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * 1'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -47,6 +49,11 @@ jobs:
       - run: npm ci
       - run: npm run format:check
       - run: npm run lint
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run test:package
+      # npm ci runs prepare (including tsc); do not rebuild in pretest.
+      - run: npm --ignore-scripts test
+      - name: Check current packed plugin
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        run: npm run test:package -- --current
+      - name: Check all supported DSH versions
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: npm run test:package

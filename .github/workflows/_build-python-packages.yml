@@ -17,6 +17,22 @@ on:
         required: false
         default: false
         type: boolean
+      verify_home:
+        description: Verify the HoMe distribution
+        default: true
+        type: boolean
+      verify_benchmarks:
+        description: Verify benchmark plugin distributions
+        default: true
+        type: boolean
+      build_studio:
+        description: Build and verify Studio distributions
+        default: true
+        type: boolean
+      full_compatibility:
+        description: Also test historical HoMe upgrades and the minimum supported ReMe
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -87,6 +103,9 @@ jobs:
           PY
 
       - name: Build and verify Home plugin distribution
+        if: inputs.verify_home
+        env:
+          FULL_COMPATIBILITY: ${{ inputs.full_compatibility }}
         run: |
           python -m build --outdir dist/home plugins/home
           python -m twine check dist/home/*
@@ -96,9 +115,11 @@ jobs:
           LEGACY_HOME="${RUNNER_TEMP}/legacy-home"
           # Use the last HoMe 0.1.0 source layout before the Docker runner moved.
           LEGACY_HOME_REF=b3a5eac4a8d56e9681312d608f241c7177eed359
-          mkdir -p "${LEGACY_HOME}"
-          git fetch --no-tags --depth=1 origin "${LEGACY_HOME_REF}"
-          git archive "${LEGACY_HOME_REF}" plugins/home | tar -x -C "${LEGACY_HOME}"
+          if [[ "$FULL_COMPATIBILITY" == true ]]; then
+            mkdir -p "${LEGACY_HOME}"
+            git fetch --no-tags --depth=1 origin "${LEGACY_HOME_REF}"
+            git archive "${LEGACY_HOME_REF}" plugins/home | tar -x -C "${LEGACY_HOME}"
+          fi
           verify_home_wheel() (
             local smoke_env="${RUNNER_TEMP}/reme-home-package-smoke-$1"
             python -m venv "${smoke_env}"
@@ -132,6 +153,10 @@ jobs:
             "${smoke_env}/bin/python" -I -m pytest -q -o pythonpath= \
               "${HOME_TESTS}/test_evaluation.py::test_all_cases_and_artifacts_via_real_job"
           )
+          if [[ "$FULL_COMPATIBILITY" != true ]]; then
+            verify_home_wheel current "${REME_WHEEL}"
+            exit 0
+          fi
           verify_home_wheel upgrade "${REME_WHEEL}"
           HOME_MINIMUM="$(python - <<'PY'
           import tomllib
@@ -149,6 +174,7 @@ jobs:
           verify_home_wheel minimum "${HOME_MINIMUM}"
 
       - name: Build and verify benchmark plugin distributions
+        if: inputs.verify_benchmarks
         run: |
           REPOSITORY="$(pwd)"
           REME_WHEEL="${REPOSITORY}/$(ls dist/reme/reme_ai-[0-9]*.whl)"
@@ -196,6 +222,7 @@ jobs:
           done
 
       - name: Set up Node for Studio
+        if: inputs.build_studio || inputs.upload_artifacts
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '22.22.3'
@@ -203,6 +230,7 @@ jobs:
           cache-dependency-path: reme_studio/package-lock.json
 
       - name: Build Studio distributions
+        if: inputs.build_studio || inputs.upload_artifacts
         run: |
           npm ci --prefix reme_studio --ignore-scripts
           npm run build:static --prefix reme_studio

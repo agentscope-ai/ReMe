@@ -61,10 +61,15 @@ jobs:
           python scripts/bump_version.py --check --expected-version "$GITHUB_REF_NAME"
           printf 'tag=%s\nsha=%s\n' "$GITHUB_REF_NAME" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
 
+  tests:
+    name: Full Python validation
+    needs: prepare
+    uses: ./.github/workflows/ci-python-tests.yml
+
   build:
     name: Build and verify distributions
     if: github.event_name == 'release' || inputs.publish_pypi || inputs.publish_npm
-    needs: prepare
+    needs: [prepare, tests]
     uses: ./.github/workflows/_build-python-packages.yml
     with:
       expected_version: ${{ needs.prepare.outputs.tag }}
@@ -95,7 +100,7 @@ jobs:
   desktop:
     name: Package Desktop (${{ matrix.os }})
     if: github.event_name == 'release' || inputs.publish_desktop
-    needs: prepare
+    needs: [prepare, tests]
     strategy:
       fail-fast: false
       matrix:
@@ -238,7 +243,7 @@ jobs:
 
   publish-docker:
     if: github.event_name == 'release' || inputs.publish_docker
-    needs: prepare
+    needs: [prepare, tests]
     permissions:
       contents: read
       packages: write
