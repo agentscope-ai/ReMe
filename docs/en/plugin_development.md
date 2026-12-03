@@ -60,6 +60,14 @@ class MyStep(BaseStep):
 
 Step instances belong to one Job invocation. Put shared in-memory state under a narrow `app_context.metadata` key. Promote state that needs lifecycle, locking, or persistence to a Component or workspace file.
 
+## Packaged dynamic skills
+
+Proactive tasks can load dynamic skills from an enabled plugin. Package
+`skills/<name>.yaml` with `name`, `description` and `content`, plus optional `description_zh` and `content_zh`.
+Include `skills/*.yaml` in your wheel and select the name in the Runtime's `skills` list. Underscores in the
+filename map to hyphens in the name. A selected name must be unique across built-in templates and enabled plugins.
+See the [paper review skill](../../plugins/daily_paper/src/reme_daily_paper/skills/paper_review.yaml).
+
 ## Configuration merge
 
 `application_defaults` is a partial `ApplicationConfig`:

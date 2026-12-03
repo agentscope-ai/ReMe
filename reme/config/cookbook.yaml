@@ -5,12 +5,11 @@ app_name: ReMe Cookbook
 # Quick start
 # ===========
 #
-# This configuration composes three independently installable plugins. Install
-# all three packages into the same Python environment as the `reme` command:
+# This configuration composes two independently installable plugins. Install
+# both packages into the same Python environment as the `reme` command:
 #
 #   reme plugins install plugins/dingtalk
 #   reme plugins install plugins/auto-fin
-#   reme plugins install plugins/daily_paper
 #
 # Create a `.env` file in the directory where `reme start` will run (or export
 # the variables in the shell). These DingTalk application credentials are
@@ -21,7 +20,7 @@ app_name: ReMe Cookbook
 #   DINGTALK_ROBOT_CODE=your-robot-code
 #
 # Configure one or more comma-separated group conversation IDs to enable the
-# Auto Fin and Daily Paper notifications. An empty value keeps report generation
+# Auto Fin notifications. An empty value keeps report generation
 # and the Agent bridge enabled but makes proactive group delivery a no-op:
 #
 #   DINGTALK_CONVERSATION_IDS=cid-group-one,cid-group-two
@@ -50,11 +49,9 @@ app_name: ReMe Cookbook
 #
 #   reme start config=cookbook
 #
-# Auto Fin and Daily Paper remain independently usable without DingTalk when
-# they are enabled outside this composed configuration.
+# Daily Paper runs separately with config=daily-paper.
 plugins:
   - auto-fin
-  - daily-paper
   - dingtalk
 
 components:
@@ -133,23 +130,6 @@ jobs:
 
   auto_fin_cron:
     steps: *auto_fin_steps
-
-  daily_paper:
-    steps: &daily_paper_steps
-      - backend: daily_paper_collect_step
-      - backend: daily_paper_rank_step
-      - backend: daily_paper_select_step
-      - backend: daily_paper_analyze_step
-      - backend: daily_paper_digest_step
-        job_tools: [search, read]
-      - backend: auto_tag_step
-      - <<: *dingtalk_send_defaults
-        input_mapping:
-          daily_paper_digest_path: markdown_path
-        title: ReMe Daily Paper
-
-  daily_paper_cron:
-    steps: *daily_paper_steps
 
   dingtalk_wait:
     backend: background

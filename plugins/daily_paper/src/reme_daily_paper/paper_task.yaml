@@ -1,0 +1,27 @@
+plugins: [daily-paper]
+
+jobs:
+  paper_feed:
+    backend: cron
+    cron: '0 * * * *'
+    description: Collect new and updated Hugging Face papers.
+    steps: &paper_steps
+      - backend: paper_feed_step
+        connector_job: paper_feed
+        runtime_names: [paper]
+        agent_manager: default
+    init_steps: *paper_steps
+
+components:
+  agent_runtime:
+    paper:
+      backend: proactive
+      agent_type: event
+      agent_wrapper: default
+      notification_target: Remy
+      skills: [paper-review, proactive-record]
+      job_tools: [read_paper]
+      initial_task: |
+        帮我持续关注 Agent、长期记忆和推理方向。优先推荐方法明确、有实验依据、对构建实际系统有启发的工作。
+        结合每轮新材料和过去的推荐，解释值得阅读的论文解决什么问题、与已有工作有什么区别、证据和局限在哪里。
+        论文实质更新时说明与上次判断的区别。一轮可以没有推荐。值得阅读时发 P2 提醒，附论文链接和推荐理由。

@@ -1,0 +1,33 @@
+# Run from the repository root: reme start config=live
+extends: [includes/proactive_runtime.yaml, daily-paper-task]
+app_name: ReMe Proactive Live
+language: zh
+workspace_dir: .reme-live
+
+service:
+  backend: http
+  web_enabled: true
+  web_static_dir: live
+  mcp_enabled: false
+  jobs: [watch_proactive_overview, list_paper_records]
+
+components:
+  agent_runtime:
+    Remy:
+      backend: chat
+      agent_wrapper: default
+  agent_manager:
+    default:
+      backend: local
+      agent_wrapper: default
+      notification_target: Remy
+      runtimes: [paper]
+      allowed_job_tools: [read_paper]
+
+jobs:
+  list_paper_records:
+    backend: base
+    description: Read recent committed paper research notes, newest first.
+    steps:
+      - backend: list_paper_records_step
+        agent_manager: default

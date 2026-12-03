@@ -5,6 +5,7 @@ from copy import deepcopy
 from contextlib import asynccontextmanager
 from datetime import datetime
 from hashlib import sha256
+from importlib.resources import as_file
 from pathlib import Path
 import re
 
@@ -83,15 +84,24 @@ class BaseAgentRuntime(BaseComponent):
         return deepcopy(self._skills)
 
     def _load_skills(self):
-        """Resolve built-in templates or project skill names for this Runtime."""
-        templates = {path.stem.replace("_", "-"): path for path in Path(__file__).with_name("skills").glob("*.yaml")}
+        """Resolve selected YAML skills from core and enabled packages, then project skills."""
+        templates = {}
+        directories = self.app_context.plugin_skill_dirs if self.app_context else ()
+        for directory in (Path(__file__).with_name("skills"), *directories):
+            for resource in directory.iterdir():
+                name = resource.name.removesuffix(".yaml").replace("_", "-")
+                if name not in self.binding.skills or not resource.name.endswith(".yaml") or not resource.is_file():
+                    continue
+                if name in templates:
+                    raise ValueError(f"Ambiguous skill '{name}': {templates[name]} and {resource}")
+                templates[name] = resource
         values = []
         for name in self.binding.skills:
             if name not in templates:
                 values.append(SkillSpec(name=name).model_dump(exclude_none=True))
                 continue
-            path = templates[name]
-            prompt = PromptHandler(language=self.prompt.language).load_prompt_by_file(path)
+            with as_file(templates[name]) as path:
+                prompt = PromptHandler(language=self.prompt.language).load_prompt_by_file(path)
             fields = {"name", "description", "content"}
             if not fields <= prompt.data.keys() <= fields | {"description_zh", "content_zh"}:
                 raise ValueError(f"Skill YAML requires name, description and content: {path}")

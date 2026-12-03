@@ -26,16 +26,15 @@ DINGTALK_ROBOT_CODE=your-robot-code
 DINGTALK_CONVERSATION_IDS=cid-group-one,cid-group-two
 ```
 
-仓库内置的 `cookbook` 配置会组合钉钉、Auto Fin 和 Daily Paper 三个独立安装的插件：
+仓库内置的 `cookbook` 配置会组合钉钉和 Auto Fin 两个独立安装的插件：
 
 ```bash
 reme plugins install plugins/auto-fin
-reme plugins install plugins/daily_paper
 reme start config=cookbook
 ```
 
 `cookbook.yaml` 负责跨插件路由：在自动标签之后追加通知 Step，让手动 Job 与 cron Job 复用同一 pipeline，并显式以
-background Job 启动钉钉 Agent bridge。两个业务插件仍可完全脱离钉钉使用。
+background Job 启动钉钉 Agent bridge。Auto Fin 也可以独立运行。
 
 ## Markdown 发送：无服务单次执行
 

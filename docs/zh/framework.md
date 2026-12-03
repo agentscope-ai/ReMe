@@ -56,7 +56,7 @@ reme/
   plugin/                    # 已安装插件契约与 entry-point loader
   config/
     default.yaml             # 默认 service / jobs / components
-    cookbook.yaml            # Auto Fin + Daily Paper + 钉钉组合配置
+    cookbook.yaml            # Auto Fin + 钉钉组合配置
     config_parser.py         # config=、dot notation、env 占位符解析
   components/
     base.py                  # ComponentMixin / BaseComponent / bind 依赖声明
@@ -256,8 +256,8 @@ reme start config=cookbook
 ```
 
 这些管理命令使用当前 Python 解释器对应的 pip，不通过 HTTP 或 MCP service 执行。
-内置 `cookbook` 配置负责组合三个插件：为两条报告 pipeline 增加钉钉发送，并以 background Job 启动钉钉 Agent bridge。
-单独启用 Auto Fin 或 Daily Paper 时，它们仍与钉钉完全独立。
+内置 `cookbook` 配置将 Auto Fin 报告送往钉钉，并启动钉钉 Agent bridge。
+每日论文使用 `config=daily-paper` 独立运行事件型任务。
 
 ### 4.3 Component.bind
 

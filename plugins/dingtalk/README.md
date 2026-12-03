@@ -26,17 +26,15 @@ DINGTALK_ROBOT_CODE=your-robot-code
 DINGTALK_CONVERSATION_IDS=cid-group-one,cid-group-two
 ```
 
-The repository's `cookbook` config composes DingTalk with the independently installed Auto Fin and Daily Paper plugins:
+The repository's `cookbook` config composes DingTalk with the independently installed Auto Fin plugin:
 
 ```bash
 reme plugins install plugins/auto-fin
-reme plugins install plugins/daily_paper
 reme start config=cookbook
 ```
 
 `cookbook.yaml` owns the cross-plugin routing: it adds notification Steps after automatic tagging, shares each pipeline
-with its cron Job, and explicitly starts the DingTalk Agent bridge as a background Job. The business plugins remain
-usable without DingTalk.
+with its cron Job, and explicitly starts the DingTalk Agent bridge as a background Job. Auto Fin also runs independently.
 
 ## Markdown Sending Without a Persistent Service
 

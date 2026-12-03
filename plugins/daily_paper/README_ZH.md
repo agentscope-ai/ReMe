@@ -1,138 +1,37 @@
-# 每日论文插件
+# 论文跟踪插件
 
 [English](README.md)
 
-每日论文从 Hugging Face Papers 的周榜和月榜中筛选三篇论文，下载 arXiv PDF，生成中文论文解读和一篇约五分钟可读完的
-中文简报。本目录是一个独立 Python distribution：单个 `reme.plugins` entry point 暴露 `plugin.yaml`，其中声明五个
-Step backend，并在 `application_defaults` 下提供 Job 配置；通过 `plugins=["daily-paper"]` 显式启用这个已安装插件。
+这个插件用事件型 Proactive Runtime 持续跟踪论文。Connector 启动时采集一次，随后每小时读取 Hugging Face Daily Papers 最近最多 100 个条目，仅将新增或有变化的资料投给 `paper`。任务根据用户的关注方向筛选，必要时阅读 arXiv 原文，再由 `proactive-record` 整理本轮发现和提醒。一轮可以推荐多篇，也可以没有推荐。
 
-## 快速开始
+## 启动服务
 
-### 1. 安装 ReMe 和每日论文插件
+使用当前包含插件 YAML Skill 加载能力的 ReMe 0.4.3 源码或包含此能力的发布版。在运行 ReMe 的 Python 环境安装插件。此配置继承 proactive 的 Codex Wrapper，需要设置 `LLM_API_KEY`、`LLM_BASE_URL` 和可选的 `REME_MODEL_NAME`，并能通过 HTTPS 访问 Hugging Face 与 arXiv。
 
 ```bash
-python -m pip install "reme-ai[core]>=0.4.2.3"
+python -m pip install -e reme_studio/web/python -e ".[core]"
 reme plugins install plugins/daily_paper
+reme start config=daily-paper
 ```
 
-### 2. 配置模型环境变量
-
-按照 ReMe README 的[可选模型配置说明](../../README_ZH.md#可选模型配置)配置 LLM 环境变量，也可以使用其他兼容的模型和
-服务商。工作流还需要能够访问 Hugging Face Papers 和 arXiv。
-
-### 3. 带插件启动 ReMe
+默认工作区为启动目录下的 `.reme-paper`。专用配置启用论文采集，关闭继承的个人、桌面及财经采集。关闭浏览器后，后台服务仍按小时采集。在另一个终端中可以查看进度。
 
 ```bash
-reme start plugins='["daily-paper"]'
+reme list_agent_inbox agent_name=paper
+reme manage_proactive_runtime action=status agent_name=paper
+reme list_task_reminders agent_name=paper
 ```
 
-未显式传入 `config` 时，ReMe 会加载 `default.yaml`，并将插件叠加到该服务上。插件随应用启动每天 08:00 运行的
-`daily_paper_cron`；在另一个终端中，也可以通过 ReMe CLI client 手动生成简报：
+修改工作区的 `reme_agents/paper/TASK.md` 可以调整兴趣和提醒条件，下一轮会读取最新要求。输入保存在 `resource/hf_papers/`，重启后从已发布资料包恢复比对。相同内容以及仅投票数变化的条目不会再次投递。标题、摘要、作者、发表时间或项目链接有变化时再交给任务判断。近期数据流的覆盖有限，长期停机可能错过论文。
 
-```bash
-reme daily_paper topics="Agent memory"
-```
+随包的 `paper-review` YAML Skill 说明怎样核对证据、比较以往推荐。私有工具 `read_paper` 接受 arXiv ID 和可选起始页，每次返回最多三页，每页最多 4,000 个字符，标明页码和截断情况。PDF 下载上限默认 20 MiB。只能读到摘要时，Skill 要求在结论中注明。值得保留的发现逐轮写入 `daily/YYYY-MM-DD/paper_*.md`，没有关键信息的事件可以直接完成。已有任务会话后可用 `reme ask_agent agent_name=paper 'query=刚才这篇论文为什么值得看？'` 追问。
 
-也可以直接调用 HTTP endpoint：
+## Live 展示
 
-```bash
-curl -s http://127.0.0.1:2333/daily_paper \
-  -H 'Content-Type: application/json' \
-  -d '{"topics":"Agent memory"}'
-```
+在仓库根目录完成上述安装后，运行 `reme start config=live`，在浏览器打开 `http://127.0.0.1:2333/`。ReMe 直接托管 `live/`，使用独立工作区 `.reme-live`。论文采集和阅读在浏览器关闭后继续执行。论文页按轮展示已提交的 Markdown，新闻和 BTC 标签页展示本地模拟场景。
 
-脚本需要无服务单次执行时，参见[一次性 Job](../../docs/zh/services.md#一次性-job)。常规使用采用上面的服务启动与客户端调用流程。
+页面通过 `POST /watch_proactive_overview` 订阅状态，通过 `POST /list_paper_records` 分页读取有运行回执的手记。后者默认每页 8 条，`before` 接受上一页返回的 `next_cursor`。回执随 Inbox 保留窗口滚动，原始手记继续保存在工作区的 `daily/`。公开部署时让同源入口仅转发首页、`/assets/` 和这两个只读 POST 接口。ReMe 服务的模型凭据和管理接口留在服务端。 设置 `REME_API_TOKEN` 时，由入口向这两个内部请求添加 `X-ReMe-API-Token`，浏览器只访问同源页面。
 
-自定义应用配置需要提供 `agent_wrapper.default`、启用 tag index 的 `file_store.default`，以及
-Daily Paper 和自动标签使用的 `search`、`read`、`list_tags`、`frontmatter_read` 和
-`frontmatter_update` Jobs。
+## 从 0.1 迁移
 
-## 流程
-
-```text
-Hugging Face 周榜/月榜
-          ↓
-合并排名并排除昨日及近期已推荐论文
-          ↓
-RRF 排序后由 Agent 精选三篇
-          ↓
-下载并解析 arXiv PDF，生成三篇中文解读
-          ↓
-使用 search + read 关联历史记忆并生成简报
-          ↓
-生成记忆标签，由后台文件 watcher 刷新索引
-```
-
-`daily_paper_collect_step` 并发读取运行日期所在周和所在月的榜单，以及严格前一日的 Daily Papers。候选按 arXiv ID
-合并，并排除昨日榜单和 `history_days` 窗口内已经推荐的论文。
-
-`daily_paper_rank_step` 使用 reciprocal-rank fusion 合并周榜和月榜排名，最多保留 `candidate_limit` 篇；
-`daily_paper_select_step` 再让无工具 Agent 精选三个唯一的候选 ID。非空 `topics` 只影响精选偏好，不改变固定数量。
-
-`daily_paper_analyze_step` 下载 PDF 到 `resource/papers/`，复用已有的有效文件，并在页数、字符数和文件大小限制内提取
-文本。三篇中文解读按精选顺序写入当天目录；扫描版或没有文本层的 PDF 会明确失败。
-
-`daily_paper_digest_step` 以本次生成的三篇解读为事实来源，只开放只读的 `search` 和 `read` 来关联较早记忆。
-代码会校验历史 wikilink、追加三篇源笔记链接，并重建当日索引。随后 `auto_tag_step` 会更新三篇解读及最终简报的
-记忆标签 frontmatter，常规后台文件 watcher 会观察这些源文件变化并刷新派生索引。
-
-## 参数
-
-| 参数            |  默认值 | 作用                                                                                         |
-|-----------------|--------:|----------------------------------------------------------------------------------------------|
-| `date`          |    `""` | 运行日期；空值使用应用时区当天，非空值必须为 `YYYY-MM-DD`                                    |
-| `force`         | `false` | 已有当日简报时仍重新生成                                                                     |
-| `use_hf_mirror` | `false` | 使用 `HF_MIRROR_URL`；未配置时使用 `https://hf-mirror.com`                                   |
-| `topics`        |    `""` | 精选论文时优先考虑的主题                                                                     |
-| `weekly_weight` |   `0.7` | RRF 中周榜权重                                                                               |
-| `history_days`  |    `30` | 历史推荐排重窗口                                                                             |
-
-步骤级默认值包括：`candidate_limit=20`、`rrf_k=60`、`hf_timeout=600`、`hf_max_retries=3`、
-`pdf_timeout=600`、`max_pdf_bytes=52428800`、`max_pdf_pages=35` 和 `max_pdf_chars=300000`。
-
-数据客户端自动使用 `HTTP_PROXY`、`HTTPS_PROXY` 和 `NO_PROXY`。手动任务通过 `use_hf_mirror=true` 启用 Hugging Face
-镜像；定时任务默认启用，可设置 `DAILY_PAPER_USE_HF_MIRROR=false` 改用官方服务。以下环境变量可覆盖数据源配置：
-
-```dotenv
-HF_MIRROR_URL=https://hf-mirror.com
-ARXIV_MIRROR_URL=https://export.arxiv.org
-```
-
-## 产物
-
-```text
-.reme/
-├── daily/
-│   ├── YYYY-MM-DD.md
-│   └── YYYY-MM-DD/
-│       ├── <中文论文标题>.md       # 三篇，kind: daily-paper-analysis
-│       └── <中文简报标题>.md       # 一篇，kind: daily-paper-brief
-└── resource/papers/
-    └── <arxiv-id>.pdf
-```
-
-Markdown 和 PDF 都通过同目录临时文件原子写入。`force=true` 会重新生成本次入选论文的解读和简报，并复用有效 PDF；
-不会删除当天已有的其他笔记。网络错误、候选不足、无效 Agent 输出和无法解析的 PDF 都会明确失败。
-
-## 验证
-
-```bash
-python -m pytest plugins/daily_paper -v
-```
-
-单元测试 mock Hugging Face、arXiv 和 AgentScope 边界，不访问外部服务。
-
-
-## 部分结果与恢复
-
-每篇论文独立处理，普通错误会被记录，后续论文仍会继续；任务取消会向上传播。结构化输出无效时，
-最多额外请求一次更短的笔记，不重复下载和 PDF 提取。这只是提示词中的长度目标，不是服务端输出 token
-限制；每次请求内部仍可能使用 SDK 的结构化输出策略回退。
-
-成功一篇或两篇时，仅根据成功的笔记生成部分简报，并列出失败的 arXiv ID。此时 `success=true`，
-`metadata.partial=true`；`analysis_count`、`failure_count`、`failed_papers`、`note_paths` 和 `pdf_paths`
-提供结果明细。全部失败时 `success=false`，不调用简报模型。若简报本身生成失败，已完成笔记的路径仍保留在响应元数据中。失败回答还会列出已完成笔记路径、失败的 arXiv ID 和简短错误原因，默认 CLI 和 MCP 调用方无需显示元数据即可获得恢复信息。
-
-已保存的部分简报沿用跳过策略；再次调用会返回 `partial=true` 和保存的失败 ID。使用
-`reme daily_paper date=YYYY-MM-DD force=true` 重新生成，会重新运行正常选题流程，而非仅恢复失败论文。
-调用方应检查 `partial`，不要把 `success=true` 理解为三篇论文全部成功。最终自动标签步骤仍可能报告自己的错误。
+新工作流使用 `config=daily-paper`。原来的 `daily_paper`、`daily_paper_cron`、固定篇数的排行和 Cookbook 钉钉论文简报链路均已移除。旧工作区中的 Markdown 笔记可以继续阅读。

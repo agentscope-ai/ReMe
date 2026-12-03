@@ -1,18 +1,22 @@
 [project]
 name = "reme-daily-paper"
-version = "0.1.4"
-description = "Daily Paper research and reading-note plugin for ReMe."
+version = "0.2.0"
+description = "Continuous paper discovery with ReMe Proactive Runtime."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
     "pypdf>=5.0.0",
-    "reme-ai>=0.4.2.3",
+    "reme-ai>=0.4.3",
 ]
 
 [project.entry-points."reme.plugins"]
 daily-paper = "reme_daily_paper"
+
+[project.entry-points."reme.configs"]
+daily-paper = "reme_daily_paper:CONFIG"
+daily-paper-task = "reme_daily_paper:TASK_CONFIG"
 
 [tool.setuptools]
 package-dir = { "" = "src" }
@@ -20,7 +24,7 @@ packages = ["reme_daily_paper"]
 include-package-data = true
 
 [tool.setuptools.package-data]
-reme_daily_paper = ["*.yaml"]
+reme_daily_paper = ["*.yaml", "skills/*.yaml"]
 
 [tool.pytest.ini_options]
 asyncio_default_fixture_loop_scope = "function"

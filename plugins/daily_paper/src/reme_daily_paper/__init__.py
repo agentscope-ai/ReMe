@@ -1,21 +1,6 @@
-"""Daily Paper plugin for ReMe."""
+"""Event-driven paper discovery for ReMe."""
 
-from .analyze import DailyPaperAnalyzeStep
-from .collect import DailyPaperCollectStep
-from .digest import DailyPaperDigestStep
-from .rank import DailyPaperRankStep
-from .schema import AnalyzedPaper, DailyPaperMarkdownOutput, PaperInfo, PaperPick, PaperPickList
-from .select import DailyPaperSelectStep
+from pathlib import Path
 
-__all__ = [
-    "DailyPaperAnalyzeStep",
-    "DailyPaperCollectStep",
-    "DailyPaperDigestStep",
-    "DailyPaperRankStep",
-    "DailyPaperSelectStep",
-    "AnalyzedPaper",
-    "DailyPaperMarkdownOutput",
-    "PaperInfo",
-    "PaperPick",
-    "PaperPickList",
-]
+CONFIG = Path(__file__).with_name("paper.yaml")
+TASK_CONFIG = Path(__file__).with_name("paper_task.yaml")

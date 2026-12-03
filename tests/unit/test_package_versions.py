@@ -247,7 +247,8 @@ def test_daily_paper_declares_runtime_dependencies() -> None:
     assert Version("0.4.1.12") not in by_name["reme-ai"].specifier
     for incompatible_version in ("0.4.2.0", "0.4.2.1", "0.4.2.2"):
         assert Version(incompatible_version) not in by_name["reme-ai"].specifier
-    assert Version("0.4.2.3") in by_name["reme-ai"].specifier
+    assert Version("0.4.2.3") not in by_name["reme-ai"].specifier
+    assert Version("0.4.3") in by_name["reme-ai"].specifier
     assert "pypdf" in by_name
 
 

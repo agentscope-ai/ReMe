@@ -384,7 +384,7 @@ ReMe 通过 Agent 多轮搜索与读取的方式，评测多会话和超长上�
 
 | 插件                                                       | 能力                                                                           |
 | ---------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| [每日论文](https://reme.agentscope.io/zh/plugins/daily-paper) | 发现并排序论文，使用 Agent 解读 PDF，生成文件化论文笔记和五分钟简报。          |
+| [每日论文](https://reme.agentscope.io/zh/plugins/daily-paper) | 持续关注新增或更新的论文，按需阅读 arXiv 原文，通过 Proactive Runtime 记录发现与提醒。          |
 | [Auto Fin](https://reme.agentscope.io/zh/plugins/auto-fin)    | 拉取主题相关财联社新闻，搜索 ReMe 历史材料并生成带 wikilink 的 Markdown 报告。 |
 
 安装、查看、校验、启用和卸载 ReMe 插件的方法见[插件管理](https://reme.agentscope.io/zh/plugin_management)。

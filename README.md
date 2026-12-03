@@ -408,7 +408,7 @@ plugins; see their documentation for [Daily Paper](https://reme.agentscope.io/en
 
 | Plugin                                                        | Capability                                                                                                    |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| [Daily Paper](https://reme.agentscope.io/en/plugins/daily-paper) | Discover and rank papers, analyze PDFs with an agent, and generate file-native notes and a five-minute brief. |
+| [Daily Paper](https://reme.agentscope.io/en/plugins/daily-paper) | Follow paper updates, read arXiv pages and record relevant findings with Proactive Runtime. |
 | [Auto Fin](https://reme.agentscope.io/en/plugins/auto-fin)       | Fetch topic-related CLS news, search ReMe history, and generate wikilink-backed Markdown reports.             |
 
 See [Plugin Management](https://reme.agentscope.io/en/plugin_management) to install, inspect, validate, enable, and uninstall ReMe plugins.
