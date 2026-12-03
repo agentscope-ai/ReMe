@@ -17,6 +17,7 @@ The public homepage previews Remy Chat. Duplicate this template into a **private
 Set `LLM_API_KEY` in the copy's Secrets, restart it, then sign in to the hosting platform and open the app.
 The homepage serves ReMe Studio and the same instance serves the ReMe HTTP API.
 To change the default DashScope Responses provider, set `LLM_BASE_URL` and `REME_MODEL_NAME`.
+For speech recognition and synthesis, add `DASHSCOPE_API_KEY` to Secrets and set the Variable `REME_SPEECH_ENABLED=true` before restarting.
 
 On a dedicated private copy where the host disallows nested sandboxes, the owner can set the Variable
 `REME_CODEX_SANDBOX=full-access`. Commands then run with the Space process's filesystem and network access.
@@ -24,5 +25,5 @@ The default is `workspace-write`.
 
 For API access, send your platform access token as `Authorization: Bearer <token>` to the private app.
 If you set the optional `REME_API_TOKEN` secret, also send `X-ReMe-API-Token`.
-The Hugging Face workspace uses `/data/reme`; mount private writable storage at `/data` for durable data. Without a writable volume, the ephemeral workspace uses `~/.local/share/reme`.
+Mount a private Hugging Face Storage Bucket read-write at `/data` before first use. ReMe stores its workspace under `/data/reme`. Without a writable volume, it uses temporary storage under `~/.local/share/reme`.
 Background tasks pause while the instance sleeps.

@@ -76,6 +76,17 @@ def test_space_codex_mode_and_english_defaults(mode):
     assert components["agent_manager"]["default"]["runtime_defaults"]["sandbox"] is None
 
 
+@pytest.mark.parametrize("value, enabled", [(None, False), ("true", True), ("false", False)])
+def test_hosted_speech_jobs_follow_platform_variable(value, enabled):
+    """Each private copy can persist its voice preference in platform settings."""
+    from reme.config import resolve_app_config
+
+    environment = {"REME_SPEECH_ENABLED": value} if value else {}
+    config = resolve_app_config(config=str(space.HERE / "reme.yaml"), _environment=environment, log_config=False)
+    assert config["jobs"]["asr"]["enabled"] is enabled
+    assert config["jobs"]["tts"]["enabled"] is enabled
+
+
 def test_hosted_server_omits_signed_request_urls(monkeypatch):
     """Uvicorn's HTTP access and WebSocket handshake logs both include private query strings."""
     monkeypatch.setattr(space, "public_app", lambda target, **kw: None)
@@ -133,21 +144,15 @@ def test_modelscope_copy_uses_the_native_page_control(monkeypatch):
         assert client.get("/config").status_code == 404
         assert client.post("/health_check", json={}).status_code in (404, 405)
         preview = client.get("/").text
-        assert "右上角点击<strong>「复制」</strong>" in preview
-        assert "<strong>「非公开」</strong>" in preview
+        assert 'lang="en"' in preview and "<strong>Duplicate</strong>" in preview
+        assert "<strong>Private</strong>" in preview and "free CPU" in preview
         assert 'href="https://modelscope.cn/studios/owner/reme"' in preview
         assert "reme-action" not in preview
 
 
-@pytest.mark.parametrize(
-    ("catalog", "heading"),
-    [
-        (CATALOG, "Connect your model"),
-        ("https://modelscope.cn/openapi/v1/studios/owner/reme", "添加密钥"),
-    ],
-)
+@pytest.mark.parametrize("catalog", [CATALOG, "https://modelscope.cn/openapi/v1/studios/owner/reme"])
 @pytest.mark.usefixtures("hosted_release")
-def test_private_copy_without_key_shows_its_next_step(monkeypatch, catalog, heading):
+def test_private_copy_without_key_shows_its_next_step(monkeypatch, catalog):
     """A verified private copy without credentials only serves the setup preview."""
     monkeypatch.setattr(space, "verify_private", AsyncMock(return_value=True))
     monkeypatch.delenv("LLM_API_KEY", raising=False)
@@ -156,7 +161,7 @@ def test_private_copy_without_key_shows_its_next_step(monkeypatch, catalog, head
     space.serve((catalog, ORIGIN, "/unused"), template=catalog)
     with TestClient(apps[0]) as client:
         preview = client.get("/").text
-        assert heading in preview and "LLM_API_KEY" in preview
+        assert 'lang="en"' in preview and "Connect your model" in preview and "LLM_API_KEY" in preview
         assert 'id="root" inert' in preview and "<a " not in preview
         assert client.post("/health_check", json={}).status_code in (404, 405)
 

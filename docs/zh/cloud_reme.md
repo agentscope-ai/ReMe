@@ -4,6 +4,8 @@
 
 在副本 Secrets 中填写 `LLM_API_KEY` 后重新启动。默认使用 DashScope 的 Responses API，如需切换，设置 `LLM_BASE_URL` 和 `REME_MODEL_NAME`。登录平台并打开副本首页即可使用 Studio。
 
+如需启用语音识别和语音合成，在密钥中添加 `DASHSCOPE_API_KEY`，并将普通变量 `REME_SPEECH_ENABLED` 设为 `true`，然后重启副本。
+
 脚本及原生客户端使用对副本有访问权的平台令牌。HF 的 API 根地址是副本的 `https://<子域名>.hf.space`；魔搭使用平台显示的 API 专用根地址。实例所有者若另外配置了 `REME_API_TOKEN`，客户端还需发送 `X-ReMe-API-Token`。
 
 ```sh
@@ -11,7 +13,16 @@ curl -fsS "$REME_URL/health_check" -H "Authorization: Bearer $PLATFORM_TOKEN" \
   -H 'Content-Type: application/json' -d '{}'
 ```
 
-HF 在 `/data/reme` 保存工作区；长期使用时先挂载私有可写卷，没有可写卷时使用临时目录 `~/.local/share/reme`。魔搭使用 `/mnt/workspace/reme-data`。若魔搭未自动识别 Docker 副本，将创空间变量 `STUDIO_ID` 设为此副本的 `所有者/空间名` 后重启。休眠期间后台任务暂停。模型调用与存储分别按提供方规则计费。
+首次使用新 HF 副本前，创建私有 Storage Bucket 并以读写方式挂载到 `/data`。将 `OWNER` 和 `SPACE` 换成自己的账号和空间名称。`volumes set` 会替换整个挂载列表。如果副本已有挂载，先运行 `hf spaces volumes ls OWNER/SPACE` 查看，再为每个要保留的挂载添加一个 `-v` 参数。[Hugging Face CLI 文档](https://huggingface.co/docs/huggingface_hub/en/package_reference/cli#hf-spaces-volumes-set)
+
+```sh
+hf buckets create OWNER/reme-data --private
+hf spaces volumes set OWNER/SPACE -v hf://buckets/OWNER/reme-data:/data
+```
+
+ReMe 在 `/data/reme` 保存工作区。没有可写卷时使用临时目录 `~/.local/share/reme`。
+
+魔搭工作区保存在持久化目录 `/mnt/workspace/reme-data`。重命名或转移创空间前，请先备份该目录。若魔搭未自动识别 Docker 副本，将创空间变量 `STUDIO_ID` 设为此副本的 `所有者/空间名` 后重启。休眠期间后台任务暂停。模型调用与存储分别按提供方规则计费。
 
 升级个人副本时，在自己的 GitHub fork 运行 **Publish ReMe Spaces**，填写发布标签、平台和私有副本 ID。HF 使用 Actions Secret `HF_TOKEN`，魔搭使用 `MODELSCOPE_API_KEY`，发布凭据需有目标仓库写权限。更新复用官方发布包并保留副本地址、Secrets 和持久存储；修改过的模板文件有冲突时会明确报告。
 

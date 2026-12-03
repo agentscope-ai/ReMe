@@ -96,36 +96,25 @@ async def verify_private(catalog, origin):
 
 def setup_guide(catalog, needs_key):
     """Show the next step for this installation."""
+    title = "Connect your model to start chatting" if needs_key else "Start your own ReMe workspace"
+    guide = "Add <code>LLM_API_KEY</code> to your copy’s Secrets, then restart it."
     action = ""
-    if catalog.startswith("https://modelscope.cn/"):
-        language = "zh-CN"
-        title = "添加密钥，启动 Remy" if needs_key else "复制空间，开始使用 Remy"
-        guide = "在此副本的密钥中添加 <code>LLM_API_KEY</code>，然后重启副本。"
-        if not needs_key:
-            studio = escape(catalog.replace("/openapi/v1/", "/"), quote=True)
-            guide = (
-                f'在<a href="{studio}" target="_blank" rel="noopener noreferrer">魔搭创空间页面</a>'
-                "右上角点击<strong>「复制」</strong>，选择<strong>「非公开」</strong>和免费 CPU。"
-                "在副本的密钥中添加 <code>LLM_API_KEY</code>，重启后即可聊天。"
-            )
-    else:
-        language = "en"
-        title = "Connect your model to start chatting" if needs_key else "Start your own ReMe workspace"
-        guide = "Add <code>LLM_API_KEY</code> in this copy’s Secrets, then restart it."
-        if not needs_key:
-            guide = (
-                "Duplicate the Space as <strong>Private</strong>. Add <code>LLM_API_KEY</code> "
-                "in your copy’s Secrets, then restart to chat."
-            )
-            if catalog.startswith("https://huggingface.co/"):
-                studio = escape(catalog.replace("/api/", "/"), quote=True)
-                action = (
-                    f'<a class="reme-action" href="{studio}?duplicate=true" '
-                    'target="_blank" rel="noopener noreferrer">Duplicate this Space</a>'
-                )
+    if not needs_key and catalog.startswith("https://modelscope.cn/"):
+        studio = escape(catalog.replace("/openapi/v1/", "/"), quote=True)
+        guide = (
+            f'On the <a href="{studio}" target="_blank" rel="noopener noreferrer">ModelScope Studio page</a>, '
+            "select <strong>Duplicate</strong>, choose <strong>Private</strong> and select free CPU. " + guide
+        )
+    elif not needs_key and catalog.startswith("https://huggingface.co/"):
+        studio = escape(catalog.replace("/api/", "/"), quote=True)
+        guide = "Duplicate the Space as <strong>Private</strong> and select ZeroGPU. " + guide
+        action = (
+            f'<a class="reme-action" href="{studio}?duplicate=true" '
+            'target="_blank" rel="noopener noreferrer">Duplicate this Space</a>'
+        )
 
     return (
-        f'<section class="reme-guide" lang="{language}" tabindex="-1" aria-labelledby="setup-heading">'
+        '<section class="reme-guide" lang="en" tabindex="-1" aria-labelledby="setup-heading">'
         f'<h1 id="setup-heading">{title}</h1><p>{guide}</p>{action}</section>'
     )
 
