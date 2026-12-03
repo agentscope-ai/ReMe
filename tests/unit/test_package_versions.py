@@ -87,7 +87,9 @@ def test_studio_packages_match_reme_release() -> None:
     assert agentscope_specifiers[0].operator == "=="
     assert not Version(agentscope_specifiers[0].version).is_prerelease
     assert main_config["project"]["optional-dependencies"]["web"] == [f"reme_studio=={bump_version.read_version()}"]
-    assert main_config["project"]["optional-dependencies"]["core"].count("reme-ai[as]") == 1
+    extras = main_config["project"]["optional-dependencies"]
+    assert extras["core"].count("reme-ai[proactive]") == 1
+    assert extras["proactive"].count("reme-ai[as]") == 1
     assert "reme-ai[web]" in main_config["project"]["optional-dependencies"]["core"]
     assert "qwenpaw" not in main_config["project"]["optional-dependencies"]
     assert "benchmark-docker" not in main_config["project"]["optional-dependencies"]

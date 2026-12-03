@@ -89,6 +89,50 @@ def wait_launch(process, port, log, old=None):
     raise AssertionError(f"Worker did not become ready. {log.read_text()[-3000:]}")
 
 
+@pytest.mark.parametrize("stalled", [False, True])
+def test_cli_http_service_closes_with_its_owner(tmp_path, stalled):
+    """Closing stdin drains a healthy worker and bounds a stuck worker's lifetime."""
+    port = free_port()
+    log = tmp_path / "service.log"
+    env = {
+        **os.environ,
+        "HOME": str(tmp_path),
+        "PYTHONPATH": str(Path(__file__).resolve().parents[2]),
+        "REME_API_TOKEN": "test-instance-key",
+    }
+    args = ["start", "config=setup", f"service.port={port}", "exit_on_stdin_eof=true"]
+    with (
+        log.open("w") as output,
+        subprocess.Popen(
+            [sys.executable, "-m", "reme.reme", *args],
+            stdin=subprocess.PIPE,
+            stdout=output,
+            stderr=output,
+            cwd=tmp_path,
+            env=env,
+        ) as process,
+    ):
+        worker = None
+        try:
+            process.stdin.write(b"\n")
+            process.stdin.flush()
+            current = wait_launch(process, port, log)
+            assert "exit_on_stdin_eof" not in current["answer"]["cli_args"]
+            (worker,) = psutil.Process(process.pid).children()
+            if stalled:
+                worker.suspend()
+            process.stdin.close()
+            assert process.wait(timeout=6) == 0
+            assert not worker.is_running()
+            with socket.socket() as probe:
+                assert probe.connect_ex(("127.0.0.1", port)) != 0
+        finally:
+            if process.poll() is None:
+                if worker and worker.is_running():
+                    worker.kill()
+                process.kill()
+
+
 def test_complete_restart_uses_cold_environment(tmp_path):
     """Exercise replacement, removal and cold reset across real processes."""
     port, changed_port = free_port(), free_port()

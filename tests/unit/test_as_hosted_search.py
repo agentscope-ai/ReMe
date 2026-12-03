@@ -2,13 +2,33 @@
 
 import json
 
-import httpx
 import pytest
+from aiohttp import web
+from aiohttp.test_utils import RawTestServer
 from agentscope.message import AssistantMsg, UserMsg
 
 from reme import Application
 from reme.components.as_llm import AnthropicAsLLM
 from reme.config import resolve_app_config
+
+
+def _demo_app(protocol, endpoint, workspace):
+    """Run the search wrapper and its local add job against the test provider."""
+    cfg = resolve_app_config(config="demo", workspace_dir=str(workspace), log_config=False)
+    provider = cfg["components"]["as_llm"]["default"]
+    provider.update(
+        backend=protocol,
+        stream=False,
+        credential={"api_key": "fixture", "base_url": endpoint},
+    )
+    provider["parameters"]["max_tokens"] = 1024
+    cfg["jobs"] = {"add": cfg["jobs"]["add"]}
+    cfg["components"] = {
+        "as_llm": {"default": provider},
+        "agent_wrapper": {"as": cfg["components"]["agent_wrapper"]["as"]},
+    }
+    cfg.update(service={"backend": "cli"}, enable_logo=False, log_to_console=False, log_to_file=False)
+    return Application(**cfg)
 
 
 @pytest.mark.asyncio
@@ -67,8 +87,8 @@ async def test_search_and_local_tool_in_same_inference_survive_session_reload(pr
         ]
     requests = []
 
-    def upstream(request):
-        body = json.loads(request.content)
+    async def upstream(request):
+        body = await request.json()
         requests.append(body)
         first = len(requests) == 1
         if protocol == "openai_response":
@@ -102,27 +122,13 @@ async def test_search_and_local_tool_in_same_inference_survive_session_reload(pr
                 "stop_reason": "tool_use" if first else "end_turn",
                 "usage": {"input_tokens": 12, "output_tokens": 3},
             }
-        return httpx.Response(200, json=response)
+        return web.json_response(response)
 
-    cfg = resolve_app_config(config="demo", workspace_dir=str(tmp_path), log_config=False)
-    provider = cfg["components"]["as_llm"]["default"]
-    provider.update(
-        backend=protocol,
-        stream=False,
-        credential={"api_key": "fixture", "base_url": "https://example.test"},
-    )
-    provider["parameters"]["max_tokens"] = 1024
-    cfg["jobs"] = {"add": cfg["jobs"]["add"]}
-    cfg["components"] = {
-        "as_llm": {"default": provider},
-        "agent_wrapper": {"as": cfg["components"]["agent_wrapper"]["as"]},
-    }
-    cfg.update(service={"backend": "cli"}, enable_logo=False, log_to_console=False, log_to_file=False)
-    async with Application(**cfg) as app:
+    async with (
+        RawTestServer(upstream, host="127.0.0.1") as server,
+        _demo_app(protocol, str(server.make_url("/")), tmp_path) as app,
+    ):
         wrapper = app.context.components["agent_wrapper"]["as"]
-        wrapper.as_llm.kwargs["client_kwargs"] = {
-            "http_client": httpx.AsyncClient(transport=httpx.MockTransport(upstream)),
-        }
         first = await wrapper.reply("Search and add", effort="xhigh")
         assert first["status"] == "completed", first["error"]
         assert [
@@ -161,9 +167,9 @@ async def test_anthropic_pause_turn_replays_text_before_search_results(stream):
         "usage": {"input_tokens": 2, "output_tokens": 1},
     }
 
-    def upstream(_):
+    async def upstream(_):
         if not stream:
-            return httpx.Response(200, json=message)
+            return web.json_response(message)
         events = [
             {"type": "message_start", "message": {**message, "content": [], "stop_reason": None}},
             {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
@@ -173,14 +179,16 @@ async def test_anthropic_pause_turn_replays_text_before_search_results(stream):
             {"type": "message_stop"},
         ]
         body = "".join(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in events)
-        return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=body)
+        return web.Response(content_type="text/event-stream", text=body)
 
-    async with AnthropicAsLLM(
-        model="fixture",
-        credential={"api_key": "fixture", "base_url": "https://example.test"},
-        client_kwargs={"http_client": httpx.AsyncClient(transport=httpx.MockTransport(upstream))},
-        stream=stream,
-    ) as provider:
+    async with (
+        RawTestServer(upstream, host="127.0.0.1") as server,
+        AnthropicAsLLM(
+            model="fixture",
+            credential={"api_key": "fixture", "base_url": str(server.make_url("/"))},
+            stream=stream,
+        ) as provider,
+    ):
         model = provider.model.for_turn(["web_search"], None)
         query = UserMsg(name="user", content="Search")
         result = await model([query])

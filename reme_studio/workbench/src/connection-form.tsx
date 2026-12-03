@@ -255,7 +255,7 @@ export default function ConnectionForm({
             {!existing && mode === "local" && (
               <p className="connection-note">
                 {mobile ? t("mobileLocalHint") : `http://127.0.0.1:${value}`}
-                {state.connection === "unconfigured" && (
+                {!mobile && state.connection === "unconfigured" && (
                   <>
                     <br />
                     <code>reme start config=setup</code>

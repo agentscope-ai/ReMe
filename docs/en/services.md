@@ -44,7 +44,7 @@ Unhandled Step failures become unsuccessful responses.
 
 ## Remote connectors
 
-On first launch, Desktop offers Local, Self-hosted, ModelScope, and Hugging Face. Local connects to the existing ReMe service. For a remote workspace, open **Settings → Connection** to enable Codex or Claude Code collection on this computer. Both sources start disabled. Desktop saves source choices and cursors per endpoint and workspace. First activation starts from the current position. Re-enabling a source resumes its saved cursor. Mobile connects directly to the selected service.
+Desktop opens Remy and restores the selected service, defaulting to local. It starts the bundled backend when the local port is free. Mobile opens the connection chooser until a service is selected. For a remote workspace, open **Settings → Connection** to enable Codex or Claude Code collection on this computer. Both sources start disabled. Desktop saves source choices and cursors per endpoint and workspace. First activation starts from the current position. Re-enabling a source resumes its saved cursor. Mobile connects directly to the selected service.
 
 Desktop runs the `collector` preset in a local process while at least one dialogue source is enabled. This preset shares the two dialogue cron definitions with `proactive`. Each job selects a named HTTP client through `remote_client`. Credentials come from the process environment. Desktop pins each request to the selected workspace. A standalone collector can set the HTTP client’s `expected_workspace` to the receiver’s `workspace_dir` for the same check. To run the same collector independently, save this configuration and run `reme start config=./desktop.yaml`.
 

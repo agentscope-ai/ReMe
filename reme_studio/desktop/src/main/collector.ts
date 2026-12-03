@@ -1,4 +1,5 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
+import { bundledPython } from "./backend.ts";
 import { once } from "node:events";
 import { mkdir } from "node:fs/promises";
 import { createInterface } from "node:readline";
@@ -24,6 +25,7 @@ export class DesktopCollector {
   private signature = "";
   private stop?: AbortController;
   private task = Promise.resolve();
+  private child?: ChildProcess;
   phase: Phase;
 
   constructor(
@@ -63,16 +65,15 @@ export class DesktopCollector {
     await this.task;
   }
 
+  forceClose() {
+    this.child?.kill("SIGKILL");
+  }
+
   private async run(target: Target, signal: AbortSignal) {
     await mkdir(target.workspace, { recursive: true });
     signal.throwIfAborted();
-    const executable = path.join(
-      this.backend,
-      "python",
-      process.platform === "win32" ? "python.exe" : "bin/python3",
-    );
     const child = spawn(
-      executable,
+      bundledPython(this.backend),
       [
         "-P",
         path.join(this.backend, "run-collector.py"),
@@ -94,10 +95,11 @@ export class DesktopCollector {
         },
       },
     );
+    this.child = child;
     let kill: ReturnType<typeof setTimeout> | undefined;
     const stop = () => {
       child.stdin.end();
-      kill ??= setTimeout(() => child.kill("SIGKILL"), 10000);
+      kill ??= setTimeout(() => child.kill("SIGKILL"), 5000);
     };
     const startup = setTimeout(stop, 60000);
     const output = createInterface({ input: child.stdout });
@@ -113,6 +115,7 @@ export class DesktopCollector {
       if (code !== 0 && !signal.aborted)
         throw new Error(`Collector exited with status ${code ?? termination}`);
     } finally {
+      this.child = undefined;
       clearTimeout(startup);
       clearTimeout(kill);
       output.close();

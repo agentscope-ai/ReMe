@@ -241,20 +241,16 @@ class AnthropicSearchModel(SearchModelMixin, AnthropicChatModel):
         return await super()._parse_anthropic_completion_response(start_datetime, response)
 
     async def _parse_anthropic_stream_completion_response(self, start_datetime, response):
-        from anthropic.lib.streaming._messages import accumulate_event
-
-        snapshot = None
+        from anthropic import NOT_GIVEN, AsyncMessageStream
 
         def observe(event):
-            nonlocal snapshot
-            snapshot = accumulate_event(event=event, current_snapshot=snapshot)
             if event.type == "content_block_stop":
-                self._report(snapshot.content[event.index].model_dump(exclude_none=True))
+                self._report(event.content_block.model_dump(exclude_none=True))
             elif event.type == "message_stop":
-                self._output(snapshot.content, pause=snapshot.stop_reason == "pause_turn")
+                self._output(event.message.content, pause=event.message.stop_reason == "pause_turn")
 
         if self._capture is not None:
-            response = ObservedStream(response, observe)
+            response = ObservedStream(AsyncMessageStream(response, output_format=NOT_GIVEN), observe)
         async with aclosing(super()._parse_anthropic_stream_completion_response(start_datetime, response)) as stream:
             async for chunk in stream:
                 yield chunk

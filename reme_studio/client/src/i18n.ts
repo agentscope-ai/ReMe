@@ -1024,6 +1024,7 @@ export const messages = {
   hideCharacter: ["隐藏角色", "Hide character"],
   showCharacter: ["显示角色", "Show character"],
   quit: ["退出 ReMe Studio", "Quit ReMe Studio"],
+  quitWithBackend: ["退出并关闭本机后端", "Quit and stop local backend"],
   operationFailed: ["桌面操作失败", "Desktop action failed"],
   startupFailed: ["ReMe Studio 启动失败", "ReMe Studio could not start"],
   trayTooltip: ["Remy · ReMe 桌面助手", "Remy · ReMe desktop companion"],

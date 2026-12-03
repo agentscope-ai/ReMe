@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import {
   AlertCircle,
   Cable,
@@ -13,6 +13,7 @@ import { errorText, translator } from "../../client/src/i18n.ts";
 import { requiredCredential } from "../../client/src/reme-client.ts";
 import { useBackendRequest } from "./backend-access.tsx";
 import { useHost } from "./host.ts";
+import { WorkspaceLayout } from "./workspace-titlebar.tsx";
 import ConnectionList, { AddConnection } from "./connection-list.tsx";
 import BackendSettingsPanel from "./backend-settings.tsx";
 import studioIcon from "../public/reme-app-icon.png";
@@ -31,7 +32,10 @@ export default function BackendSetup({
   const t = translator(state.settings.language);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const unconfigured = state.connection === "unconfigured";
+  const mobile = useContext(WorkspaceLayout)?.mobile;
+  const unconfigured =
+    state.connection === "unconfigured" ||
+    Boolean(mobile && !state.settings.connectionMode);
   const locked = state.connection === "locked";
   useEffect(() => {
     setStatus(undefined);

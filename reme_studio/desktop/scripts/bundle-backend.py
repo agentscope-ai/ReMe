@@ -1,4 +1,4 @@
-"""Bundle the ReMe collector and a relocatable CPython for this desktop platform."""
+"""Bundle the local ReMe service, dialogue collector, and a relocatable CPython."""
 
 import os
 from pathlib import Path
@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 
 
 def main():
-    """Use uv's standalone Python, and ReMe's import-time AgentScope dependencies."""
+    """Install the same ReMe wheel used by both local processes."""
     desktop = Path(__file__).resolve().parents[1]
     target = desktop / "backend.noindex"
     subprocess.run(["uv", "python", "install", "3.11"], check=True)
@@ -19,12 +19,22 @@ def main():
         shutil.rmtree(target)
     shutil.copytree(prefix, target / "python", symlinks=sys.platform != "win32")
     shutil.copyfile(desktop / "scripts/run-collector.py", target / "run-collector.py")
+    shutil.copytree(desktop.parent / "web/dist-static", target / "web")
     with TemporaryDirectory() as build:
         # Build the wheel from its sdist so stale build/lib modules never enter the installer.
         subprocess.run(["uv", "build", "--out-dir", build, str(desktop.parents[1])], check=True)
         wheel = next(Path(build).glob("reme_ai-*.whl"))
         subprocess.run(
-            ["uv", "pip", "install", "--python", executable, "--target", str(target / "packages"), f"{wheel}[as]"],
+            [
+                "uv",
+                "pip",
+                "install",
+                "--python",
+                executable,
+                "--target",
+                str(target / "packages"),
+                f"{wheel}[proactive]",
+            ],
             check=True,
         )
         python = target / "python" / ("python.exe" if sys.platform == "win32" else "bin/python3")

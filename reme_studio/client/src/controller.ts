@@ -256,11 +256,12 @@ export class ClientController {
     return { ...this.credentials };
   }
 
-  async initialize() {
+  async initialize(discoverDefault = true) {
     try {
       await this.storage.load();
       if (!this.closed) {
-        this.tryingDefault = !this.storage.profile.hasConnectionSelection;
+        this.tryingDefault =
+          discoverDefault && !this.storage.profile.hasConnectionSelection;
         this.start(
           !this.storage.profile.connectionError &&
             (this.tryingDefault ||

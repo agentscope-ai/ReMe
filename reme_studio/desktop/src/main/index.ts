@@ -34,6 +34,7 @@ import {
 import { loadAssets } from "./assets.ts";
 import { Storage } from "./storage.ts";
 import { DesktopCollector } from "./collector.ts";
+import { DesktopBackend } from "./backend.ts";
 import { DesktopWindows } from "./windows.ts";
 import { desktopMenu } from "./menu.ts";
 import { SystemNotifications } from "./system-notifications.ts";
@@ -76,12 +77,14 @@ if (!app.requestSingleInstanceLock()) app.quit();
 else {
   let windows: DesktopWindows | undefined;
   let collector: DesktopCollector | undefined;
+  let backend: DesktopBackend | undefined;
   let controller: ClientController | undefined;
   let tray: Tray | undefined;
   let notifications: SystemNotifications | undefined;
   let companionMenu: Electron.Menu | undefined;
   let refreshTray = () => {};
   let quitting = false;
+  let cleanupComplete = false;
   let stopSettingsWatch: (() => void) | undefined;
   let language = defaultLanguage;
   const closeCompanionMenu = () => {
@@ -97,20 +100,35 @@ else {
   });
   app.on("window-all-closed", () => {});
   app.on("before-quit", (event) => {
-    if (quitting || !controller) return;
+    if (cleanupComplete || !controller) return;
     event.preventDefault();
+    if (quitting) return;
     quitting = true;
     stopSettingsWatch?.();
     closeCompanionMenu();
     notifications?.close();
     globalShortcut.unregisterAll();
-    void Promise.all([controller.close(), collector?.close()])
-      .catch((error) => console.error(error))
-      .finally(() => {
-        windows?.destroy();
-        tray?.destroy();
-        app.quit();
-      });
+    const deadline = setTimeout(() => {
+      try {
+        backend?.forceClose();
+        collector?.forceClose();
+      } finally {
+        app.exit(0);
+      }
+    }, 5000);
+    void Promise.allSettled([
+      controller.close(),
+      collector?.close(),
+      backend?.close(),
+    ]).then((results) => {
+      clearTimeout(deadline);
+      for (const result of results)
+        if (result.status === "rejected") console.error(result.reason);
+      windows?.destroy();
+      tray?.destroy();
+      cleanupComplete = true;
+      app.quit();
+    });
   });
 
   void app
@@ -143,28 +161,38 @@ else {
       await storage.load();
       language = storage.settings.language;
       nativeTheme.themeSource = storage.settings.theme;
-      const firstLaunch = !storage.profile.hasConnectionSelection;
       if (process.env.REME_DESKTOP_API_URL)
         storage.profile.useStartupEndpoint(process.env.REME_DESKTOP_API_URL);
-      else if (firstLaunch)
+      else if (!storage.profile.hasConnectionSelection)
         await storage.profile.saveConnection(
           storage.profile.defaults.endpoint,
           "local",
           {},
           true,
         );
-      collector = new DesktopCollector(
-        app.isPackaged
-          ? path.join(process.resourcesPath, "backend")
-          : path.resolve(here, "../../backend.noindex"),
-        () => {
-          const state = controller?.state;
-          if (quitting || !state?.collector) return;
-          state.collector = { ...state.collector, phase: collector!.phase };
-          state.revision++;
-          windows?.update(state);
-        },
+      else if (
+        !storage.settings.connectionMode &&
+        !storage.profile.connectionError &&
+        storage.profile.preferenceError?.key !== "reconfigureSettings"
+      )
+        storage.profile.useStartupEndpoint(storage.profile.defaults.endpoint);
+      const bundle = app.isPackaged
+        ? path.join(process.resourcesPath, "backend")
+        : path.resolve(here, "../../backend.noindex");
+      backend = new DesktopBackend(
+        bundle,
+        path.join(storage.directory, "backend"),
+        storage.settings.connectionMode === "local"
+          ? storage.settings.endpoint
+          : storage.profile.defaults.endpoint,
       );
+      collector = new DesktopCollector(bundle, () => {
+        const state = controller?.state;
+        if (quitting || !state?.collector) return;
+        state.collector = { ...state.collector, phase: collector!.phase };
+        state.revision++;
+        windows?.update(state);
+      });
       function syncCollector() {
         const state = controller!.state;
         const info = state.clientInfo;
@@ -216,6 +244,7 @@ else {
         new BehaviorController(assets.manifest),
         (notice, shown) => notifications?.show(notice, shown),
         (command) => windows?.command(command),
+        backend.fetch,
       );
       windows = new DesktopWindows(
         storage,
@@ -437,6 +466,7 @@ else {
               assets.manifest,
               () => app.quit(),
               refreshTray,
+              backend!.owned,
             );
             controller!.setMenuOpen(true);
             const menu = companionMenu;
@@ -831,6 +861,7 @@ else {
           assets.manifest,
           () => app.quit(),
           refreshTray,
+          backend!.owned,
         );
       let menuState = "";
       refreshTray = () => {
@@ -853,6 +884,7 @@ else {
           Boolean(state.speech.playback || state.speech.capture),
           state.settings.quietUntil > Date.now(),
           state.status,
+          backend!.owned,
           Boolean(state.pending?.streaming),
           windows!.companionVisible,
         ]);
@@ -890,8 +922,7 @@ else {
         clearTimeout(timer);
         watcher.close();
       };
-      if (!storage.settings.connectionMode) controller.selectPage("settings");
-      if (firstLaunch || !storage.settings.connectionMode) windows.openChat();
+      windows.openChat();
     })
     .catch((error) => {
       console.error(error);

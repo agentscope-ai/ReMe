@@ -29,6 +29,7 @@ declare const __REME_VERSION__: string;
 document.documentElement.dataset.platform = platform;
 
 const browser = new BrowserHost({
+  discoverDefault: false,
   fetchRequest: mobileFetch,
   settingsBackend: nativeSettings,
   async openExternal(url) {

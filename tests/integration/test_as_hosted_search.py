@@ -2,7 +2,9 @@
 
 import os
 import random
+import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 from PIL import Image, ImageDraw
@@ -56,7 +58,9 @@ async def test_bailian_search_resume_and_workspace_image(protocol, tmp_path, mon
             resume=first["session_id"],
         )
         assert second["status"] == "completed", second["error"]
-        assert "42" in second["result"] and "python.org" in second["result"].lower()
+        assert "42" in second["result"]
+        urls = re.findall(r"https?://[^\s<>()\[\]]+", second["result"])
+        assert any(urlsplit(url.rstrip(".,")).hostname in {"python.org", "www.python.org"} for url in urls)
         assert any(event["tool_call_name"] == "add" for event in second["events"])
         if protocol == "openai_response":
             assert any(item.get("type") == "web_search_call" for item in requests[0]["input"])
