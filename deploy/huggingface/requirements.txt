@@ -1,4 +1,4 @@
 httpx>=0.28.1
 uvicorn>=0.34.0
-openai-codex>=0.172.0
+openai-codex>=0.173.0
 dashscope>=1.26.0
