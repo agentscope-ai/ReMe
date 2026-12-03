@@ -10,7 +10,7 @@ The preset enables scheduled screen capture and collection of local Codex and Cl
 [Proactive runtime jobs](../../docs/en/proactive_runtime.md)
 
 Closing the workbench window keeps the service running. Quitting Desktop closes the CLI’s input pipe so the HTTP worker
-can finish requests and close the application. Desktop gives its processes up to five seconds to exit. Services started
+can finish requests and close the application. Desktop gives its processes up to ten seconds to exit. Services started
 from a terminal keep running.
 
 The main process owns the service connection, notifications, and companion state. The sandboxed preload exposes typed

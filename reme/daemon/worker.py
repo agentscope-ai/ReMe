@@ -5,7 +5,6 @@ import json
 import os
 import socket
 import sys
-import threading
 
 import uvicorn
 
@@ -24,7 +23,7 @@ def managed_server(manager, token, restart, *, mount=None, **server_options):
     if mount:
         mount(service)
     service.finalize_service(app)
-    options = {"timeout_graceful_shutdown": 5, **service.kwargs, **server_options}
+    options = {"timeout_graceful_shutdown": 5, **service.kwargs, **server_options, "lifespan": "on"}
     return uvicorn.Server(uvicorn.Config(service.service, host=service.host, port=service.port, **options))
 
 
@@ -44,22 +43,27 @@ async def serve(channel: socket.socket, inputs: dict, server_factory=local_serve
     baseline.update(inputs["baseline"])
     loop = asyncio.get_running_loop()
 
-    def stop_with_parent():
+    channel.setblocking(False)
+
+    async def stop_with_parent():
         try:
-            channel.recv(1)
+            await loop.sock_recv(channel, 1)
         except OSError:
             pass
-        if not loop.is_closed():
-            loop.call_soon_threadsafe(setattr, server, "should_exit", True)
-
-    def restart(candidate, connection, run_id):
-        channel.sendall((json.dumps([candidate, connection, run_id]) + "\n").encode())
         server.should_exit = True
 
+    async def restart(candidate, connection, run_id):
+        message = json.dumps([candidate, connection, run_id]) + "\n"
+        await loop.sock_sendall(channel, message.encode())
+
     server = server_factory(inputs, baseline, restart)
-    threading.Thread(target=stop_with_parent, daemon=True).start()
-    await server.serve()
-    if not server.started:
+    async with asyncio.TaskGroup() as tasks:
+        watcher = tasks.create_task(stop_with_parent())
+        try:
+            await server.serve()
+        finally:
+            watcher.cancel()
+    if not server.started or server.lifespan.should_exit:
         raise SystemExit(1)
 
 

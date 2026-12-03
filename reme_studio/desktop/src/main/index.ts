@@ -84,7 +84,6 @@ else {
   let companionMenu: Electron.Menu | undefined;
   let refreshTray = () => {};
   let quitting = false;
-  let cleanupComplete = false;
   let stopSettingsWatch: (() => void) | undefined;
   let language = defaultLanguage;
   const closeCompanionMenu = () => {
@@ -99,37 +98,38 @@ else {
     if (controller?.state.surface?.kind !== "menu") windows?.openChat();
   });
   app.on("window-all-closed", () => {});
-  app.on("before-quit", (event) => {
-    if (cleanupComplete || !controller) return;
+  const beforeQuit = (event: Electron.Event) => {
+    if (!controller) {
+      quitting = true;
+      return;
+    }
     event.preventDefault();
     if (quitting) return;
     quitting = true;
+    const deadline = setTimeout(() => {
+      console.error("ReMe Studio exceeded its 10s shutdown deadline.");
+      app.exit(1);
+    }, 10000);
     stopSettingsWatch?.();
     closeCompanionMenu();
     notifications?.close();
     globalShortcut.unregisterAll();
-    const deadline = setTimeout(() => {
-      try {
-        backend?.forceClose();
-        collector?.forceClose();
-      } finally {
-        app.exit(0);
-      }
-    }, 5000);
     void Promise.allSettled([
       controller.close(),
       collector?.close(),
       backend?.close(),
     ]).then((results) => {
       clearTimeout(deadline);
-      for (const result of results)
-        if (result.status === "rejected") console.error(result.reason);
+      const failures = results.filter((result) => result.status === "rejected");
+      for (const failure of failures) console.error(failure.reason);
       windows?.destroy();
       tray?.destroy();
-      cleanupComplete = true;
-      app.quit();
+      app.off("before-quit", beforeQuit);
+      if (failures.length) app.exit(1);
+      else app.quit();
     });
-  });
+  };
+  app.on("before-quit", beforeQuit);
 
   void app
     .whenReady()
@@ -176,6 +176,7 @@ else {
         storage.profile.preferenceError?.key !== "reconfigureSettings"
       )
         storage.profile.useStartupEndpoint(storage.profile.defaults.endpoint);
+      if (quitting) return;
       const bundle = app.isPackaged
         ? path.join(process.resourcesPath, "backend")
         : path.resolve(here, "../../backend.noindex");
@@ -853,6 +854,7 @@ else {
           .createFromPath(studioIconPath)
           .resize({ width: 20, height: 20 });
       }
+      if (quitting) return;
       tray = new Tray(trayIcon);
       const menu = () =>
         desktopMenu(

@@ -194,11 +194,14 @@ def test_private_http_lifecycle_and_visibility(tmp_path, monkeypatch, request, t
     }
     handoffs = []
 
+    async def restart(*args):
+        handoffs.append(args)
+
     def server():
         return space.private_server(
             inputs,
             {"LLM_API_KEY": "inherited-secret"},
-            lambda *args: handoffs.append(args),
+            restart,
             target=(catalog, origin, str(tmp_path)),
             mount=mount,
         )

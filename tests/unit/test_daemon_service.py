@@ -2,12 +2,14 @@
 
 import json
 import os
+from contextlib import ExitStack
 from pathlib import Path
 import socket
 import subprocess
 import sys
 import time
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import httpx
 import psutil
@@ -89,9 +91,9 @@ def wait_launch(process, port, log, old=None):
     raise AssertionError(f"Worker did not become ready. {log.read_text()[-3000:]}")
 
 
-@pytest.mark.parametrize("stalled", [False, True])
-def test_cli_http_service_closes_with_its_owner(tmp_path, stalled):
-    """Closing stdin drains a healthy worker and bounds a stuck worker's lifetime."""
+@pytest.mark.parametrize("case", ["idle", "stream", "restart", "stalled"])
+def test_cli_http_service_closes_with_its_owner(tmp_path, case):
+    """Owner EOF releases the port within 10s, including with another subscriber or a stuck worker."""
     port = free_port()
     log = tmp_path / "service.log"
     env = {
@@ -100,7 +102,17 @@ def test_cli_http_service_closes_with_its_owner(tmp_path, stalled):
         "PYTHONPATH": str(Path(__file__).resolve().parents[2]),
         "REME_API_TOKEN": "test-instance-key",
     }
-    args = ["start", "config=setup", f"service.port={port}", "exit_on_stdin_eof=true"]
+    args = [
+        "start",
+        "config=setup",
+        f"service.port={port}",
+        "service.timeout_graceful_shutdown=2",
+        "exit_on_stdin_eof=true",
+    ]
+    if case == "stream":
+        args.append(
+            'jobs.feed={"backend":"stream","steps":[{"backend":"stream_demo_step1"},{"backend":"stream_demo_step2"}]}'
+        )
     with (
         log.open("w") as output,
         subprocess.Popen(
@@ -113,19 +125,52 @@ def test_cli_http_service_closes_with_its_owner(tmp_path, stalled):
         ) as process,
     ):
         worker = None
+        ports = [port]
         try:
             process.stdin.write(b"\n")
             process.stdin.flush()
             current = wait_launch(process, port, log)
             assert "exit_on_stdin_eof" not in current["answer"]["cli_args"]
             (worker,) = psutil.Process(process.pid).children()
-            if stalled:
-                worker.suspend()
-            process.stdin.close()
-            assert process.wait(timeout=6) == 0
+            with ExitStack() as connections:
+                if case == "stream":
+                    client = connections.enter_context(httpx.Client(headers=HEADERS, trust_env=False))
+                    response = connections.enter_context(
+                        client.stream(
+                            "POST",
+                            f"http://127.0.0.1:{port}/feed",
+                            json={"query": "x", "repeat": 60, "interval": 1},
+                        )
+                    )
+                    response.raise_for_status()
+                    lines = response.iter_lines()
+                    assert '"x"' in next(line for line in lines if line.startswith("data:"))
+                elif case == "restart":
+                    ports.append(free_port())
+                    launch = current["answer"]
+                    launch["cli_args"]["service"]["port"] = ports[-1]
+                    with httpx.Client(headers=HEADERS, trust_env=False) as client:
+                        accepted = client.post(
+                            f"http://127.0.0.1:{port}/restart_service",
+                            json=launch,
+                            headers={"If-Match": current["metadata"]["run_id"]},
+                        )
+                    assert accepted.status_code == 202
+                elif case == "stalled":
+                    worker.suspend()
+                process.stdin.close()
+                assert process.wait(timeout=10) == (1 if case == "stalled" else 0)
+            output_text = log.read_text()
+            if case == "stalled":
+                assert "Killing its process tree" in output_text
+            else:
+                assert "Application shutdown complete" in output_text
+                if case == "stream":
+                    assert "timeout graceful shutdown exceeded" in output_text
             assert not worker.is_running()
-            with socket.socket() as probe:
-                assert probe.connect_ex(("127.0.0.1", port)) != 0
+            for listener in ports:
+                with socket.socket() as probe:
+                    assert probe.connect_ex(("127.0.0.1", listener)) != 0
         finally:
             if process.poll() is None:
                 if worker and worker.is_running():
@@ -251,7 +296,7 @@ async def test_management_access(host, peer, token, headers, status):
     app = SimpleNamespace(config=SimpleNamespace(app_name="access test"))
     service.build_service(app, api_token=token)
     management = LaunchManagement({"cli_args": {"config": "setup", "service": {"host": host}}, "env": {}}, {}, {}, [])
-    management.register(service, lambda *_: None)
+    management.register(service, AsyncMock())
     transport = httpx.ASGITransport(app=service.service, client=(peer, 123), root_path="/reme")
     async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
         assert (await client.post("/get_launch_config", headers=headers)).status_code == status

@@ -191,7 +191,7 @@ class LaunchManagement:
             async def __call__(self, scope, receive, send):
                 try:
                     await super().__call__(scope, receive, send)
-                    handoff(*owner.pending)
+                    await handoff(*owner.pending)
                 except BaseException:
                     owner.pending = None
                     raise

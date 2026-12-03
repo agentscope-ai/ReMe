@@ -14,7 +14,7 @@ export function bundledPython(directory: string) {
 /** Only a refused connection on the local ReMe port can start a desktop-owned service. */
 export class DesktopBackend {
   private child?: ChildProcess;
-  private exited = Promise.resolve();
+  private exited = Promise.resolve<number | null>(0);
   private closing = false;
   private external = false;
 
@@ -69,6 +69,7 @@ export class DesktopBackend {
         "start",
         "config=proactive",
         "service.host=127.0.0.1",
+        "service.timeout_graceful_shutdown=2",
         `service.port=${new URL(this.endpoint).port || "80"}`,
         "workspace_dir=workspace",
         "exit_on_stdin_eof=true",
@@ -95,33 +96,50 @@ export class DesktopBackend {
     child.stdin?.on("error", () => {
       /* The child may already have closed the pipe. */
     });
-    this.exited = new Promise<void>((resolve) =>
-      child.once("close", () => {
+    this.exited = new Promise((resolve) =>
+      child.once("close", (code) => {
         this.child = undefined;
-        resolve();
+        resolve(code);
       }),
     );
   }
 
-  close() {
+  async close() {
     this.closing = true;
-    this.child?.stdin?.end();
-    return this.exited;
+    if (!this.child) return;
+    this.child.stdin?.end();
+    // The supervisor gets 8s to reap the worker. Intervene only if it also stalls.
+    const watchdog = setTimeout(() => this.forceClose(), 9000);
+    try {
+      const code = await this.exited;
+      if (code !== 0)
+        throw new Error(
+          `Local ReMe service exited with status ${code ?? "signal"}`,
+        );
+    } finally {
+      clearTimeout(watchdog);
+    }
   }
 
-  forceClose() {
+  private forceClose() {
     const pid = this.child?.pid;
     if (!pid) return;
+    console.error(
+      "Local ReMe supervisor did not exit. Terminating its process tree.",
+    );
     if (process.platform === "win32") {
       spawn("taskkill", ["/PID", String(pid), "/T", "/F"], {
         windowsHide: true,
         stdio: "ignore",
-      }).unref();
+      })
+        .on("error", console.error)
+        .unref();
     } else {
       try {
         process.kill(-pid, "SIGKILL");
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+        if ((error as NodeJS.ErrnoException).code !== "ESRCH")
+          console.error(error);
       }
     }
   }

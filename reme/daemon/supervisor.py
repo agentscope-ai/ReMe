@@ -1,4 +1,4 @@
-"""Own a single HTTP child. A private socket carries the next complete launch."""
+"""Own one HTTP worker at a time and reap it before exiting or replacing it."""
 
 import json
 import os
@@ -17,28 +17,29 @@ from ..schema.launch import LAUNCH_ENV_FIELDS
 
 
 @contextmanager
-def _channel():
-    parent, child = socket.socketpair()
-    with parent, child:
-        yield parent, child
-
-
-def _stop(_signum, _frame):
-    raise KeyboardInterrupt
-
-
-def _stdin_closed_socket() -> socket.socket:
-    """Signal owner exit on a socket selectable alongside the worker on all platforms."""
+def _stop_requests(watch_stdin: bool):
+    """Latch signals and owner EOF on the same selectable socket, including during a restart."""
     reader, writer = socket.socketpair()
-    stdin = sys.stdin.fileno()
 
-    def wait_for_eof():
-        with writer:
+    def stop(*_):
+        writer.close()
+
+    def watch_owner(stdin: int):
+        try:
             while os.read(stdin, 4096):
                 pass
+        finally:
+            stop()
 
-    threading.Thread(target=wait_for_eof, daemon=True).start()
-    return reader
+    with reader, writer:
+        previous = {sig: signal.signal(sig, stop) for sig in (signal.SIGINT, signal.SIGTERM)}
+        try:
+            if watch_stdin:
+                threading.Thread(target=watch_owner, args=(sys.stdin.fileno(),), daemon=True).start()
+            yield reader
+        finally:
+            for sig, handler in previous.items():
+                signal.signal(sig, handler)
 
 
 def _kill_tree(process: psutil.Process) -> None:
@@ -52,13 +53,32 @@ def _kill_tree(process: psutil.Process) -> None:
             process.kill()
 
 
-def _wait_for_worker(process: subprocess.Popen, timeout: float = 10) -> None:
+def _wait_for_worker(process: subprocess.Popen, timeout: float) -> int:
     try:
-        process.wait(timeout=timeout)
+        return process.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
+        print(
+            f"ReMe worker {process.pid} exceeded its {timeout:g}s shutdown deadline. Killing its process tree.",
+            file=sys.stderr,
+            flush=True,
+        )
         with suppress(psutil.NoSuchProcess):
             _kill_tree(psutil.Process(process.pid))
         process.wait()
+        return 1
+
+
+def _handoff(channel: socket.socket, stop: socket.socket) -> bytes:
+    """Receive a complete restart request or stop as soon as the owner goes away."""
+    message = bytearray()
+    while stop not in select.select([stop, channel], [], [])[0]:
+        part = channel.recv(65536)
+        if not part:
+            break
+        message.extend(part)
+        if message.endswith(b"\n"):
+            return bytes(message)
+    return b""
 
 
 def run_supervised(
@@ -77,21 +97,22 @@ def run_supervised(
     sources = {key: "system" if key in inherited else "dotenv" for key in LAUNCH_ENV_FIELDS if key in baseline}
     run_id = None
     launch = {"cli_args": arguments, "env": {}}
-    previous = signal.signal(signal.SIGTERM, _stop)
-    owner = _stdin_closed_socket() if exit_on_stdin_eof else None
-    try:
-        while True:
-            if owner is not None and select.select([owner], [], [], 0)[0]:
-                return
-            environment = {**baseline, **launch["env"]}
+    with _stop_requests(exit_on_stdin_eof) as stop:
+        while not select.select([stop], [], [], 0)[0]:
             service = connection["service"]
             host = service.get("host") or REME_DEFAULT_HOST
             port = service.get("port") or REME_DEFAULT_PORT
-            with _channel() as (parent, child):
+            parent, child = socket.socketpair()
+            with parent, child:
                 command = [sys.executable, *worker, str(host), str(port), *connection["plugins"]]
-                options = {} if os.name == "nt" else {"pass_fds": (child.fileno(),), "start_new_session": owner is None}
-                with subprocess.Popen(command, stdin=subprocess.PIPE, env=environment, **options) as process:
-                    shutdown_timeout = 10
+                options = (
+                    {}
+                    if os.name == "nt"
+                    else {"pass_fds": (child.fileno(),), "start_new_session": not exit_on_stdin_eof}
+                )
+                with subprocess.Popen(
+                    command, stdin=subprocess.PIPE, env={**baseline, **launch["env"]}, **options
+                ) as process:
                     try:
                         descriptor = child.share(process.pid).hex() if os.name == "nt" else child.fileno()
                         child.close()
@@ -109,23 +130,13 @@ def run_supervised(
                                     },
                                 ).encode(),
                             )
-                        if owner is not None and owner in select.select([owner, parent], [], [])[0]:
-                            # Closing our control socket asks the HTTP worker to run Application.close().
-                            shutdown_timeout = 4.5
-                            return
-                        with parent.makefile("rb") as reader:
-                            message = reader.readline()
+                        message = _handoff(parent, stop)
                     finally:
                         parent.close()
-                        _wait_for_worker(process, timeout=shutdown_timeout)
-                if process.returncode and not message:
-                    raise SystemExit(process.returncode)
+                        # Leave the desktop owner's watchdog time to reap the supervisor.
+                        status = _wait_for_worker(process, timeout=8 if exit_on_stdin_eof else 10)
+                if status and (not message or select.select([stop], [], [], 0)[0]):
+                    raise SystemExit(status if status > 0 else 128 - status)
                 if not message:
                     return
                 launch, connection, run_id = json.loads(message)
-    except KeyboardInterrupt:
-        return
-    finally:
-        if owner is not None:
-            owner.close()
-        signal.signal(signal.SIGTERM, previous)
