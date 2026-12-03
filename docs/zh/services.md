@@ -144,7 +144,7 @@ reme manage_proactive_runtime action=create agent_type=event agent_name=experime
 Runtime 只在 TASK.md 不存在时写入初始文本，每轮执行读取当前文档，保留用户修改。
 动态创建支持 `task_description`、`skills`、`job_tools`，由 AgentManager 应用 `runtime_defaults` 并检查
 `allowed_job_tools`；工具的可信注入约束由部署配置指定。触发类型和会话绑定创建后固定，同名恢复时保留。
-动态运行配置仍保存在工作区的每任务 config.json 中。旧领域 Job 名称和旧配置结构不再支持，升级时更新任务配置，保留 TASK.md 和历史文件。
+每个任务的动态运行配置保存在工作区内的 `config.json` 中。
 创建、状态和更新返回原始运行信息：运行设置在 `config`，`running` 表示正在执行；列表返回 `items/total`。
 客户端 Agent 视图仍由 `list_agents` 和会话接口提供。
 
@@ -176,7 +176,7 @@ P0 可以进入正在执行的前台原生轮次；P1/P2 等待前台空闲。�
 
 runtime_names 完整替换目标；[] 表示继续采集、不投递新事件。目标必须已存在、为事件型且忽略大小写不重复。
 `update enabled=false` 暂停，`enabled=true` 恢复；改名不改变身份。已保存批次保留原目标和来源名称，
-来源开关不修改 Runtime 执行开关。旧的 enable/pause 动作和 connector_job 请求参数已移除。
+来源开关与 Runtime 的执行开关相互独立。
 
 ```json
 {"action":"update","source_id":"preset:screen_capture_cron","name":"项目观察","enabled":false}

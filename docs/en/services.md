@@ -142,8 +142,7 @@ reme manage_proactive_runtime action=create agent_type=event agent_name=experime
 Dynamic creation accepts `task_description`, `skills` and `job_tools`; AgentManager applies `runtime_defaults` and checks
 `allowed_job_tools`. Trusted injected tool constraints are configured by the operator. Existing task files are preserved.
 Trigger type and session bindings are fixed after creation and retained on restoration. Dynamic settings remain in the
-workspace's per-task config.json. Older domain Job names and definitions are unsupported; update task configurations to
-the new binding schema while retaining TASK.md and history.
+workspace's per-task `config.json`.
 Management responses expose settings under config and execution through running; list returns items/total.
 Client Agent views remain available through list_agents and the session endpoints.
 
@@ -180,7 +179,7 @@ Preset IDs are `preset:<job-name>`; custom subscriptions use `source_<uuid>`.
 `runtime_names` replaces the full target list; [] collects without delivering new events. Targets must exist,
 be event-triggered and be unique ignoring case. Pause with `update enabled=false`; resume with `enabled=true`.
 Names do not change identities. Saved batches retain original recipients and source display names;
-source gates remain independent of Runtime enabled settings. No legacy enable/pause actions or connector_job request remain.
+source gates remain independent of Runtime enabled settings.
 
 ```json
 {"action":"update","source_id":"preset:screen_capture_cron","name":"Project observations","enabled":false}
