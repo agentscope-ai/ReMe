@@ -1,8 +1,17 @@
 # ReMe Studio for desktop
 
-See the [Studio guide](../README.md) to install dependencies and start the service.
-Desktop opens the Remy workbench on launch. With no selected connection it uses `http://127.0.0.1:2333`. A free local service port starts the bundled ReMe backend. Its workspace defaults to `desktop/backend/workspace` under Electron’s user data directory. Open **Settings → Connection** to add a service or switch the active connection.
-Enter `npm run dev:desktop` from `reme_studio/` to open the companion and workbench.
+Desktop opens Remy and restores the selected connection. The default is `http://127.0.0.1:2333`. Use
+**Settings → Connection** to add or switch services. To run the workbench from a checkout, use
+`npm run dev:desktop` in `reme_studio/`. See the [Studio guide](../README.md) for setup.
+
+When the local port is free, Desktop runs `reme start config=proactive exit_on_stdin_eof=true` with its bundled Python.
+The CLI reads `.env` from the backend directory and uses `desktop/backend/workspace` under Electron’s user-data directory.
+The preset enables scheduled screen capture and collection of local Codex and Claude Code dialogues.
+[Proactive runtime jobs](../../docs/en/proactive_runtime.md)
+
+Closing the workbench window keeps the service running. Quitting Desktop closes the CLI’s input pipe so the HTTP worker
+can finish requests and close the application. Desktop gives its processes up to five seconds to exit. Services started
+from a terminal keep running.
 
 The main process owns the service connection, notifications, and companion state. The sandboxed preload exposes typed
 IPC to the windows. Remy, Proactive Intelligence, Notebook, and Knowledge render through the shared workbench.
