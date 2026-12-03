@@ -9,9 +9,7 @@ The CLI reads `.env` from the backend directory and uses `desktop/backend/worksp
 The preset enables scheduled screen capture and collection of local Codex and Claude Code dialogues.
 [Proactive runtime jobs](../../docs/en/proactive_runtime.md)
 
-Closing the workbench window keeps the service running. Quitting Desktop closes the CLI’s input pipe so the HTTP worker
-can finish requests and close the application. Desktop gives its processes up to ten seconds to exit. Services started
-from a terminal keep running.
+Choose **Quit and stop local backend** from the tray or companion menu to stop a Desktop-owned service.
 
 The main process owns the service connection, notifications, and companion state. The sandboxed preload exposes typed
 IPC to the windows. Remy, Proactive Intelligence, Notebook, and Knowledge render through the shared workbench.

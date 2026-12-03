@@ -23,7 +23,10 @@ def managed_server(manager, token, restart, *, mount=None, **server_options):
     if mount:
         mount(service)
     service.finalize_service(app)
-    options = {"timeout_graceful_shutdown": 5, **service.kwargs, **server_options, "lifespan": "on"}
+    options = {**service.kwargs, **server_options, "lifespan": "on"}
+    # HTTP draining shares the worker deadline with application cleanup on every launch.
+    drain = options.get("timeout_graceful_shutdown")
+    options["timeout_graceful_shutdown"] = 2 if drain is None else max(0, min(2, int(drain)))
     return uvicorn.Server(uvicorn.Config(service.service, host=service.host, port=service.port, **options))
 
 
@@ -42,7 +45,6 @@ async def serve(channel: socket.socket, inputs: dict, server_factory=local_serve
         baseline.pop(key, None)
     baseline.update(inputs["baseline"])
     loop = asyncio.get_running_loop()
-
     channel.setblocking(False)
 
     async def stop_with_parent():
@@ -53,8 +55,8 @@ async def serve(channel: socket.socket, inputs: dict, server_factory=local_serve
         server.should_exit = True
 
     async def restart(candidate, connection, run_id):
-        message = json.dumps([candidate, connection, run_id]) + "\n"
-        await loop.sock_sendall(channel, message.encode())
+        await loop.sock_sendall(channel, json.dumps([candidate, connection, run_id]).encode())
+        channel.shutdown(socket.SHUT_WR)
 
     server = server_factory(inputs, baseline, restart)
     async with asyncio.TaskGroup() as tasks:

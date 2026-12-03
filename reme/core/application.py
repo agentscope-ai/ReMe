@@ -222,12 +222,12 @@ class Application(BaseComponent):
                     await component.close()
                 except (Exception, asyncio.CancelledError) as exc:
                     self.logger.exception(
-                        f"Failed to close {component_type_name(component.component_type)}:{component.name}"
+                        f"Failed to close {component_type_name(component.component_type)}:{component.name}",
                     )
                     if first_error is None:
                         first_error = exc
             if self.context.thread_pool is not None:
-                self.context.thread_pool.shutdown(wait=True)
+                await asyncio.to_thread(self.context.thread_pool.shutdown, wait=True)
                 self.context.thread_pool = None
             if first_error is not None:
                 raise first_error

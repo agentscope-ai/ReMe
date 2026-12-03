@@ -74,10 +74,8 @@ def _handoff(channel: socket.socket, stop: socket.socket) -> bytes:
     while stop not in select.select([stop, channel], [], [])[0]:
         part = channel.recv(65536)
         if not part:
-            break
-        message.extend(part)
-        if message.endswith(b"\n"):
             return bytes(message)
+        message.extend(part)
     return b""
 
 
@@ -111,7 +109,10 @@ def run_supervised(
                     else {"pass_fds": (child.fileno(),), "start_new_session": not exit_on_stdin_eof}
                 )
                 with subprocess.Popen(
-                    command, stdin=subprocess.PIPE, env={**baseline, **launch["env"]}, **options
+                    command,
+                    stdin=subprocess.PIPE,
+                    env={**baseline, **launch["env"]},
+                    **options,
                 ) as process:
                     try:
                         descriptor = child.share(process.pid).hex() if os.name == "nt" else child.fileno()
@@ -134,8 +135,8 @@ def run_supervised(
                     finally:
                         parent.close()
                         # Leave the desktop owner's watchdog time to reap the supervisor.
-                        status = _wait_for_worker(process, timeout=8 if exit_on_stdin_eof else 10)
-                if status and (not message or select.select([stop], [], [], 0)[0]):
+                        status = _wait_for_worker(process, timeout=8)
+                if status:
                     raise SystemExit(status if status > 0 else 128 - status)
                 if not message:
                     return

@@ -106,12 +106,12 @@ def test_cli_http_service_closes_with_its_owner(tmp_path, case):
         "start",
         "config=setup",
         f"service.port={port}",
-        "service.timeout_graceful_shutdown=2",
         "exit_on_stdin_eof=true",
     ]
     if case == "stream":
+        args.append("service.timeout_graceful_shutdown=30")
         args.append(
-            'jobs.feed={"backend":"stream","steps":[{"backend":"stream_demo_step1"},{"backend":"stream_demo_step2"}]}'
+            'jobs.feed={"backend":"stream","steps":[{"backend":"stream_demo_step1"},{"backend":"stream_demo_step2"}]}',
         )
     with (
         log.open("w") as output,
@@ -140,7 +140,7 @@ def test_cli_http_service_closes_with_its_owner(tmp_path, case):
                             "POST",
                             f"http://127.0.0.1:{port}/feed",
                             json={"query": "x", "repeat": 60, "interval": 1},
-                        )
+                        ),
                     )
                     response.raise_for_status()
                     lines = response.iter_lines()

@@ -42,6 +42,11 @@ Job arguments live at the request body's top level. A regular response follows t
 
 Unhandled Step failures become unsuccessful responses.
 
+On shutdown or restart, a supervised HTTP worker gives active requests up to two seconds to finish.
+`service.timeout_graceful_shutdown` can shorten that interval. The supervisor allows eight seconds in total for
+requests and application cleanup, then terminates a stalled worker and its descendants. A failed shutdown stops
+the restart and returns a nonzero exit status.
+
 ## Remote connectors
 
 Desktop opens Remy and restores the selected service, defaulting to local. It starts the bundled backend when the local port is free. Mobile opens the connection chooser until a service is selected. For a remote workspace, open **Settings → Connection** to enable Codex or Claude Code collection on this computer. Both sources start disabled. Desktop saves source choices and cursors per endpoint and workspace. First activation starts from the current position. Re-enabling a source resumes its saved cursor. Mobile connects directly to the selected service.

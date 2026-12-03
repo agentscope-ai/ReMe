@@ -69,7 +69,6 @@ export class DesktopBackend {
         "start",
         "config=proactive",
         "service.host=127.0.0.1",
-        "service.timeout_graceful_shutdown=2",
         `service.port=${new URL(this.endpoint).port || "80"}`,
         "workspace_dir=workspace",
         "exit_on_stdin_eof=true",
