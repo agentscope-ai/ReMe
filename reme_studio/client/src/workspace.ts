@@ -117,10 +117,18 @@ export async function requestWorkspace(
       };
       break;
     case "list":
+      if (
+        request.includeHidden !== undefined &&
+        typeof request.includeHidden !== "boolean"
+      )
+        throw new UiError("invalidWorkspaceRequest");
       job = "list_workspace";
       body = {
         path: relativePath(request.path),
         recursive: true,
+        ...(request.includeHidden !== undefined && {
+          include_hidden: request.includeHidden,
+        }),
         sort_by: "mtime",
         extensions: [
           "md",

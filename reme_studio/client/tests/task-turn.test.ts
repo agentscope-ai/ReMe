@@ -34,10 +34,17 @@ test("automatic task inputs are distinguished from ordinary chat and task follow
     messages: model.messages,
     pending: null,
   };
+  model.messages.push({
+    ...model.messages[0],
+    id: "follow-up:user",
+    turn_id: "second",
+    content: "Why?",
+  });
   const task = displayMessages({ ...base, task: true }, undefined, "zh");
   const chat = displayMessages(base, undefined, "zh");
   assert.equal(task[0].taskInput, true);
   assert.equal(task[1].taskInput, false);
+  assert.equal(task[2].taskInput, false);
   assert.equal(chat[0].taskInput, undefined);
   assert.equal(task[0].content, chat[0].content);
   const query = displayMessages(
@@ -108,6 +115,7 @@ test("automatic stages preserve query errors until the next task session", async
     id: "local",
     sessionId: "session",
     turnId: "old",
+    runId: "run-session",
     query: "old input",
     streaming: false,
     error: "Request failed",

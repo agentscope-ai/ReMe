@@ -13,6 +13,8 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from pydantic import BaseModel, Field
 
+from .cc_session_store import read_entries
+from ...schema.agent_session import SessionHistoryUnavailable
 from .session_append import SessionAppends
 
 from ...schema import SessionMessage, SessionStatus, StreamChunk
@@ -165,36 +167,22 @@ class CcSessions:
         if store is not None:
             from claude_agent_sdk import project_key_for_directory
 
-            return await store.load({"project_key": project_key_for_directory(data.cwd), "session_id": session_id})
-        path = self.native_path(session_id, data)
+            try:
+                return await store.load({"project_key": project_key_for_directory(data.cwd), "session_id": session_id})
+            except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+                raise SessionHistoryUnavailable(session_id, "Unreadable Claude session store history") from exc
 
         def read():
-            if not path.is_file():
-                return None
-            lines = path.read_text(encoding="utf-8").split("\n")
-            result = []
-            for index, line in enumerate(lines):
-                if not line.strip():
-                    continue
-                try:
-                    entry = json.loads(line)
-                except json.JSONDecodeError:
-                    if index == len(lines) - 1:
-                        break
-                    raise
-                if not isinstance(entry, dict):
-                    raise ValueError("Invalid Claude transcript entry")
-                result.append(entry)
-            return result
+            path = self.native_path(session_id, data)
+            return read_entries(path, session_id, allow_partial=True) if path.is_file() else None
 
         return await asyncio.to_thread(read)
 
     async def exists(self, session_id: str, data: SessionData, store: Any = None) -> bool:
         """Keep local existence/status probes independent of transcript size."""
         if store is not None:
-            return bool(await self.entries(session_id, data, store))
-        path = self.native_path(session_id, data)
-        return await asyncio.to_thread(path.is_file)
+            return await self.entries(session_id, data, store) is not None
+        return await asyncio.to_thread(lambda: self.native_path(session_id, data).is_file())
 
     async def latest(self, data: SessionData, store: Any = None) -> str | None:
         """Resolve native --continue to a main session before taking its writer lease."""

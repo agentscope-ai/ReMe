@@ -22,6 +22,7 @@ from .proactive_runtime import (
     AgentReminder,
     AgentRuntimeBinding,
     InboxPriority,
+    RequestId,
     validate_agent_name,
     validate_binding_names,
 )
@@ -200,6 +201,7 @@ class ManageProactiveRuntimeRequest(ProactiveRuntimeSettings):
     job_tools: list[str] | None = None
     task_description: str | None = Field(default=None, min_length=1, max_length=100000)
     question: str | None = Field(default=None, min_length=1, max_length=100000)
+    run_id: RequestId | None = None
 
     _valid_names = field_validator("skills", "job_tools", mode="before")(validate_binding_names)
 
@@ -224,7 +226,7 @@ class ManageProactiveRuntimeRequest(ProactiveRuntimeSettings):
             "status": ({"agent_name"}, {"agent_name"}),
             "update": ({"agent_name"}, settings | {"agent_name"}),
             "delete": ({"agent_name"}, {"agent_name"}),
-            "query": ({"agent_name", "question"}, {"agent_name", "question"}),
+            "query": ({"agent_name", "question"}, {"agent_name", "question", "run_id"}),
         }[self.action]
         supplied = self.model_fields_set - {"action"}
         if supplied - allowed:

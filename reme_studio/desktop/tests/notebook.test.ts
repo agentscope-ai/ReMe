@@ -315,7 +315,6 @@ test("Workspace modules share their default sidebar width and headings", async (
       version: "test",
       companionVisible: false,
       desktop: false,
-      editableEndpoint: false,
     }),
   );
   for (const [html, eyebrow] of [

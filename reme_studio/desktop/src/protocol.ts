@@ -1,5 +1,6 @@
 import type { ErrorData } from "../../client/src/i18n.ts";
 import type {
+  DialogueSource,
   ItemTarget,
   PlaybackStatus,
   StudioAction,
@@ -48,6 +49,12 @@ export interface Bootstrap {
 
 export type DesktopAction =
   | StudioAction
+  | {
+      type: "collector.source";
+      scope: string;
+      source: DialogueSource;
+      enabled: boolean;
+    }
   | { type: "playback.report"; id: number; status: PlaybackStatus }
   | {
       type: "bubble.shown";

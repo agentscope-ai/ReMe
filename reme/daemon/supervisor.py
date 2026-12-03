@@ -45,7 +45,14 @@ def _wait_for_worker(process: subprocess.Popen, timeout: float = 10) -> None:
         process.wait()
 
 
-def run_supervised(arguments: dict, connection: dict, inherited: dict, dotenv: dict) -> None:
+def run_supervised(
+    arguments: dict,
+    connection: dict,
+    inherited: dict,
+    dotenv: dict,
+    *,
+    worker=("-m", "reme.daemon.worker"),
+) -> None:
     """Capture the initial environment once and replace the child only on request."""
     baseline = {**dotenv, **inherited}
     token = baseline.pop(REME_API_TOKEN, "").strip()
@@ -61,7 +68,7 @@ def run_supervised(arguments: dict, connection: dict, inherited: dict, dotenv: d
             host = service.get("host") or REME_DEFAULT_HOST
             port = service.get("port") or REME_DEFAULT_PORT
             with _channel() as (parent, child):
-                command = [sys.executable, "-m", "reme.daemon.worker", str(host), str(port), *connection["plugins"]]
+                command = [sys.executable, *worker, str(host), str(port), *connection["plugins"]]
                 options = {} if os.name == "nt" else {"pass_fds": (child.fileno(),), "start_new_session": True}
                 with subprocess.Popen(command, stdin=subprocess.PIPE, env=environment, **options) as process:
                     try:

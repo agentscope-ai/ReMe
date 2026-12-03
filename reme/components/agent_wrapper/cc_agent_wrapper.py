@@ -165,7 +165,7 @@ class CcAgentWrapper(BaseAgentWrapper):
             raise ValueError("A fork must have a different session_id")
         async with self._sessions.lease(session_id):
             data = await self._fork_data(source, options) if source else self._sessions.location(options)
-            self._publish_skills(kwargs["_skills"], options, data)
+            await self._publish_skills(kwargs["_skills"], options, data)
             if source and "cwd" in kwargs and Path(options.cwd).resolve() != Path(data.cwd).resolve():
                 raise ValueError("resuming a Claude session requires its original cwd")
             if await self._sessions.exists(session_id, data, options.session_store):
@@ -219,7 +219,7 @@ class CcAgentWrapper(BaseAgentWrapper):
         if self.kwargs.get("session_store") is not None:
             return None
         data = await self._sessions.load(session_id, self._session_defaults())
-        return self._sessions.native_path(session_id, data)
+        return await asyncio.to_thread(self._sessions.native_path, session_id, data)
 
     async def read_session(self, session_id: str) -> SessionSnapshot:
         """Project native history and live partial output without acquiring the writer lease."""
@@ -237,7 +237,9 @@ class CcAgentWrapper(BaseAgentWrapper):
             state=self._sessions.status(session_id, data),
             messages=messages,
             path=(
-                str(self._sessions.native_path(session_id, data)) if self.kwargs.get("session_store") is None else None
+                str(await asyncio.to_thread(self._sessions.native_path, session_id, data))
+                if self.kwargs.get("session_store") is None
+                else None
             ),
             last_turn_id=(
                 runtime.input.turn_id
@@ -424,7 +426,7 @@ class CcAgentWrapper(BaseAgentWrapper):
                 self.logger.info(f"Claude append session={session_id} message={message.id} result=persisted")
 
     @staticmethod
-    def _publish_skills(skills: SkillScope, options, location: SessionData) -> None:
+    async def _publish_skills(skills: SkillScope, options, location: SessionData) -> None:
         """Choose one enabled discovery scope using the session's actual location."""
         if not skills.names:
             return
@@ -434,7 +436,7 @@ class CcAgentWrapper(BaseAgentWrapper):
             root = Path(location.cwd) / ".claude" / "skills"
         else:
             raise ValueError("Configured skills require user or project setting_sources")
-        skills.publish(root)
+        await skills.publish(root)
 
     @classmethod
     def _make_tool(
@@ -850,7 +852,7 @@ class CcAgentWrapper(BaseAgentWrapper):
                         if "cwd" in kwargs and Path(options.cwd).resolve() != Path(data.cwd).resolve():
                             raise ValueError("resuming a Claude session requires its original cwd")
                         options.cwd = data.cwd
-                    self._publish_skills(kwargs["_skills"], options, data)
+                    await self._publish_skills(kwargs["_skills"], options, data)
                     runtime.input = SessionMessage(id=turn_id, role="user", content=inputs, turn_id=turn_id)
                     await self._sessions.save(session_id, data)
                 async with aclosing(self._stream_reply(inputs, options, turn_id)) as stream:

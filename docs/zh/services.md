@@ -46,6 +46,42 @@ curl -s http://127.0.0.1:2333/search \
 
 未被 Step 捕获的错误会转换成 `success: false` 的响应。
 
+## 远端 Connector
+
+桌面端首次打开时选择本机、自建、魔搭或 Hugging Face。本机模式连接已有 ReMe 服务。选择远端后，打开「设置 → 连接」即可按来源开启本机 Codex 和 Claude Code 采集。两个开关默认关闭，按远端地址和工作区保存。首次开启从当前进度开始，暂停再开启会从上次游标继续。移动端只连接所选服务。
+
+启用至少一个对话源后，桌面端才会启动本机进程运行 `collector` 配置。该配置与 `proactive` 共享两个对话 Cron。每个 Job 通过 `remote_client` 选择目的地，凭据从进程环境读取。桌面端的每次请求都会校验接收方工作区。独立运行时，可将 HTTP 客户端的 `expected_workspace` 设为接收方的 `workspace_dir`，启用同样的校验。下面的配置也可以独立保存，用 `reme start config=./desktop.yaml` 运行。
+
+```yaml
+extends: collector
+workspace_dir: ~/.reme-desktop-collector
+components:
+  client:
+    cloud:
+      backend: http
+      base_url: https://example-reme.hf.space
+      api_token_env: REME_REMOTE_API_TOKEN
+      platform_token_env: REME_REMOTE_PLATFORM_TOKEN
+jobs:
+  codex_dialogue_cron:
+    enabled: true
+    remote_client: cloud
+```
+
+`proactive` 默认将本机采集结果写入自己的工作区。`service.accept_resource_uploads: true` 允许其他设备向此服务投放资源包。只有配置了 `remote_client` 的 Connector 才会向远端发送文件和事件，分两次投递：
+
+1. `POST /files?action=resource` 使用 multipart。`path` 是接收端工作区内**完整的资源包目录**，包含最后一级包名。`metadata` 是原生 `metadata.json` 的 JSON 文本，每个 `files` 部件的文件名对应清单里的一个相对路径。成功返回 `{"path":"…"}`。相同内容重试返回同一路径，已有不同内容返回 HTTP 409。
+2. `POST /manage_connector` 使用 JSON，包含 `action: send`、`runtime_names` 和 `events`。对话事件引用远端的清单、Markdown 和图片。完整 JSONL 随包上传。配置空的 `runtime_names` 可以只上传资源。
+
+例如，在已有资源包目录内运行下列命令，`REME_URL` 指向接收端：
+
+```bash
+curl --fail-with-body "$REME_URL/files?action=resource" \
+  -H "X-ReMe-API-Token: $REME_REMOTE_API_TOKEN" \
+  -F 'path=imports/codex/example' -F 'metadata=<metadata.json' \
+  -F 'files=@dialogue.md' -F 'files=@dialogue.jsonl'
+```
+
 ## Streaming 与 SSE
 
 HTTP 服务会在等待输出时发送 SSE 注释以保持连接。客户端忽略注释，以终止事件判断流结束；断开连接会取消本次请求的 Job。
@@ -67,6 +103,10 @@ Studio 保存时提交完整原文，并将 `load_file` 返回的 `mtime` 作为
 `proactive` 配置提供 `ask_agent(query, agent_name=Remy)`，使用固定 Chat Agent 的当前原生会话，
 `create_chat_session` 创建并选中新会话。`demo` 继承这两个 Job，并提供 `list_chat_sessions`、
 `session_read` 和 `session_status` 用于查看历史与原生会话。MCP 不暴露 Stream Job。
+
+Studio 通过 `list_agents` 独立读取 Agent 列表。`watch_agent_session` 只推送当前会话、活动与心跳。发送 `ask_agent` 时，客户端生成 `request_id`。连接中断后，以相同的 Agent、问题、目标运行和请求 ID 加上 `resume: true` 接回原回复。主动停止使用 `cancel_agent_turn(agent_name, request_id)`。服务在当前进程内保留运行中的请求和最近 128 个完成回执。服务重启或回执过期后，任务客户端可携带原 `run_id` 和已收到的 `resume_turn_id` 从原生会话恢复完成的回答。重新连接不会重复提问。
+
+Codex 或 Claude Code 会话历史无法读取时，`watch_agent_session` 发送 `history_unavailable` 和对应的 `session_id`。Studio 保留旧会话，用户选择「开始新会话」后才调用 `create_chat_session(expected_session_id=...)`。若另一台设备已经切换，服务返回当前会话。
 
 ## 主动智能运行时 {#proactive-runtime}
 
@@ -164,7 +204,7 @@ ChatOutbox 在调用原生写入前持久化 `dispatching`；结果不确定时�
 
 `agent_manager_loop` 调度后台任务，`chat_notifications_loop` 调度提醒，二者均为 BackgroundJob。
 `run_chat_agent`、`run_proactive_agent`、`process_chat_notifications`、submit_chat_reply 和 submit_summary 均不对服务公开。
-前台 ask_agent 负责外层流的 DONE；后台任务问答使用最新任务会话的临时只读 fork，不消费队列，也不修改任务主会话。
+前台 ask_agent 负责外层流的 DONE。任务页通过 `run_id` 指定正在查看的运行。缺省时选择正在执行的一轮，空闲时选择最近一次成功运行。目标运行成功提交后，问题和回答作为只读问答写入同一会话。目标运行失败或取消时返回错误。
 
 Runtime 组件从 `components/proactive/runtime/skills/` 加载内置技能模板，通过 PromptHandler 选择语言；也可按名称引用项目技能。
 Chat 与 Proactive Runtime 分别配置自己的 skills 和工具。生成的 SKILL.md 限于本次调用使用，结束后清理。
@@ -284,7 +324,7 @@ ReMe 子进程直接提供 Studio 和 Job，替换进程期间监听会短暂中
 
 由代理终止 HTTPS 时，保留公网 `Host` 并设置 `X-Forwarded-Proto: https`。启用 `service.proxy_headers=true`，将 `service.forwarded_allow_ips` 限定为可信代理的 IP 或 CIDR。仅在监听端口只能由可信代理访问时使用 `*`。
 
-[魔搭 Docker 创空间](https://github.com/modelscope/modelscope-skills/blob/main/skills/ms-studio-deploy/SKILL.md#docker-studio-reference)保留 `Authorization` 请求头并要求使用 `7860` 端口。设置 `REME_PORT=7860`、`REME_CONFIG=proactive` 及上述代理配置，将 `REME_API_TOKEN` 存入平台 Secrets。
+部署私有魔搭创空间或 Hugging Face Space 时，参见[云端部署指南](cloud_reme.md)。
 
 ## 随记项目
 

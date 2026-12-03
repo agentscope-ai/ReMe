@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from hashlib import sha256
 from uuid import uuid4
 
+from ._requests import ForegroundRequests
 from .base import BaseAgentRuntime
 from ..inbox import NotificationInbox
 from ..outbox import ChatOutbox
@@ -55,6 +56,7 @@ class ChatAgentRuntime(BaseAgentRuntime):
         self.notification_config = NotificationConfig.model_validate(notification_config or {})
         self.chat_revision = 0
         self.last_activity_at = self.now()
+        self.requests = ForegroundRequests()
         self.foreground_tasks = set()
         self.foreground_task = None
         self.notification_worker = None
@@ -71,7 +73,17 @@ class ChatAgentRuntime(BaseAgentRuntime):
     @property
     def current_tasks(self):
         """Include every owned active worker and queued invocation."""
-        return super().current_tasks | ({self.notification_worker} if self.notification_worker is not None else set())
+        return (
+            super().current_tasks
+            | self.requests.tasks
+            | ({self.notification_worker} if self.notification_worker else set())
+        )
+
+    async def _close(self):
+        try:
+            await super()._close()
+        finally:
+            self.requests.completed.clear()
 
     async def _start(self):
         self.inbox = NotificationInbox(

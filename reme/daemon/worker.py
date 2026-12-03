@@ -13,7 +13,28 @@ from ..components.service.launch_management import LaunchManagement
 from ..core.application import Application
 
 
-async def serve(channel: socket.socket, inputs: dict):
+def managed_server(manager, token, restart, *, mount=None, **server_options):
+    """Assemble Studio, jobs and launch management before installing the web fallback."""
+    app = Application(**manager.config)
+    app.context.metadata["launch.run_id"] = manager.run_id
+    service = app.context.service
+    service.build_service(app, api_token=token)
+    service.add_jobs(app)
+    manager.register(service, restart)
+    if mount:
+        mount(service)
+    service.finalize_service(app)
+    options = {"timeout_graceful_shutdown": 5, **service.kwargs, **server_options}
+    return uvicorn.Server(uvicorn.Config(service.service, host=service.host, port=service.port, **options))
+
+
+def local_server(inputs, baseline, restart):
+    """Build the normal supervised HTTP server from its complete launch inputs."""
+    manager = LaunchManagement(inputs["launch"], baseline, inputs["sources"], inputs["dotenv"], inputs["run_id"])
+    return managed_server(manager, inputs["token"], restart)
+
+
+async def serve(channel: socket.socket, inputs: dict, server_factory=local_server):
     """Run one application until shutdown or a restart handoff."""
     launch = inputs["launch"]
     # Reconstruct the cold environment for candidate validation, including removed overrides.
@@ -21,14 +42,6 @@ async def serve(channel: socket.socket, inputs: dict):
     for key in launch["env"]:
         baseline.pop(key, None)
     baseline.update(inputs["baseline"])
-    manager = LaunchManagement(launch, baseline, inputs["sources"], inputs["dotenv"], inputs["run_id"])
-    app = Application(**manager.config)
-    app.context.metadata["launch.run_id"] = manager.run_id
-    service = app.context.service
-    service.build_service(app, api_token=inputs["token"])
-    service.add_jobs(app)
-    options = {"timeout_graceful_shutdown": 5, **service.kwargs}
-    server = uvicorn.Server(uvicorn.Config(service.service, host=service.host, port=service.port, **options))
     loop = asyncio.get_running_loop()
 
     def stop_with_parent():
@@ -43,22 +56,21 @@ async def serve(channel: socket.socket, inputs: dict):
         channel.sendall((json.dumps([candidate, connection, run_id]) + "\n").encode())
         server.should_exit = True
 
-    manager.register(service, restart)
-    service.finalize_service(app)
+    server = server_factory(inputs, baseline, restart)
     threading.Thread(target=stop_with_parent, daemon=True).start()
     await server.serve()
     if not server.started:
         raise SystemExit(1)
 
 
-def main():
+def main(server_factory=local_server):
     """Receive the private channel and launch inputs without exposing them in argv."""
     inputs = json.load(sys.stdin.buffer)
     descriptor = inputs.pop("socket")
     channel = socket.fromshare(bytes.fromhex(descriptor)) if os.name == "nt" else socket.socket(fileno=descriptor)
     channel.set_inheritable(False)
     with channel:
-        asyncio.run(serve(channel, inputs))
+        asyncio.run(serve(channel, inputs, server_factory))
 
 
 if __name__ == "__main__":

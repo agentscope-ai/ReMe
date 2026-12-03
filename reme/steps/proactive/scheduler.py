@@ -59,13 +59,11 @@ class AgentManagerLoopStep(BaseAgentStep):
     async def tick(self):
         """Run one scheduling pass without storing state on the Step."""
         manager = self.agent_manager
-        definitions = await manager.discover()
-        for name, definition in definitions.items():
+        definitions, runtimes, _ = await manager.discover()
+        for name, runtime in runtimes.items():
             try:
-                runtime = await manager.resolve(name)
-                await self.tick_runtime(runtime, definition)
+                await self.tick_runtime(runtime, definitions[name])
             except (OSError, ValueError, RuntimeError) as exc:
-                manager.registry.issues[name] = str(exc)
                 self.logger.error(f"Task {name}: {exc}")
 
     async def execute(self):

@@ -29,6 +29,7 @@ outside the workspace are rejected.
 from contextlib import chdir as temp_chdir
 import os
 import tempfile
+import threading
 import warnings
 from pathlib import Path, PureWindowsPath
 from types import SimpleNamespace
@@ -222,8 +223,16 @@ async def test_stat_missing_reports_probed_md_path():
 
 
 @pytest.mark.asyncio
-async def test_list_lists_files():
-    """list returns paths relative to the workspace for files under the given directory."""
+async def test_list_lists_files(monkeypatch):
+    """List workspace-relative paths without blocking HTTP and SSE on the event loop."""
+    event_loop_thread = threading.get_ident()
+    walk = crud_list.ListStep._walk_files
+
+    def checked_walk(*args):
+        assert threading.get_ident() != event_loop_thread
+        return walk(*args)
+
+    monkeypatch.setattr(crud_list.ListStep, "_walk_files", staticmethod(checked_walk))
 
     with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
         store = await _make_store(
@@ -241,6 +250,12 @@ async def test_list_lists_files():
         answer = step.context.response.answer
         assert answer.startswith("Listed 3 file(s) under topics:\n")
         assert all(f"- {item}" in answer for item in payload["items"])
+        _seed_md(Path(tmp), "topics/.internal/agent.md", "metadata")
+        studio = crud_list.ListStep(file_store=store, include_hidden=False)
+        await studio(path="topics", recursive=True)
+        assert "topics/.internal/agent.md" not in _metadata(studio)["items"]
+        await studio(path="topics", recursive=True, include_hidden=True)
+        assert "topics/.internal/agent.md" in _metadata(studio)["items"]
         await store.close()
 
 
@@ -307,6 +322,18 @@ def test_list_can_sort_by_most_recent_modification():
         )
 
         assert [path.name for path in files] == ["newer.md", "older.md"]
+
+
+def test_studio_list_prunes_hidden_directories_before_limiting(tmp_path):
+    """Agent caches must not displace visible documents from the sorted list."""
+    shown = _seed_md(tmp_path, "notes/report.md", "visible")
+    hidden = _seed_md(tmp_path, "notes/.cache/cache.md", "internal")
+    _seed_md(tmp_path, ".codex/session.md", "internal")
+    _seed_md(tmp_path, "notes/.draft.md", "internal")
+    os.utime(hidden, (2_000_000_000, 2_000_000_000))
+    walk = crud_list.ListStep._walk_files
+    assert walk(tmp_path, True, 1, "mtime", include_hidden=False) == [shown]
+    assert walk(tmp_path, True, 1, "mtime") == [hidden]
 
 
 def test_list_mtime_sort_skips_files_deleted_during_scan(tmp_path):

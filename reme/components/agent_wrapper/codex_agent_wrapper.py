@@ -157,7 +157,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
         BaseCodexAppServer.validate_job_tools(jobs)
         refresh_skills = False
         if not compact and (skills := kwargs.get("_skills")) is not None:
-            refresh_skills = skills.publish(self.cwd.resolve() / ".agents" / "skills")
+            refresh_skills = await skills.publish(self.cwd.resolve() / ".agents" / "skills")
         await self.start()
         if refresh_skills:
             await self.app_server.refresh_skills(self.cwd.resolve())
@@ -284,6 +284,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
                 path,
                 self.app_server.session_path,
                 turn_id,
+                session_id=session_id,
             )
 
     async def compact_session(self, session_id: str) -> None:
@@ -309,6 +310,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
                 codex_session_history.read_appends,
                 snapshot.path,
                 self.app_server.session_path,
+                session_id=session_id,
             )
             return codex_session_history.merge_appends(snapshot, messages)
 

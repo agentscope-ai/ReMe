@@ -57,6 +57,7 @@ class ClientInfoStep(BaseStep):
             jobs=jobs,
             asr="asr" in jobs,
             tts="tts" in jobs,
+            accept_resource_uploads=getattr(self.app_context.service, "accept_resource_uploads", False),
             speech_revision=sha256(json.dumps(speech, sort_keys=True).encode()).hexdigest(),
         ).model_dump(mode="json")
         return self.context.response

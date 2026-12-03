@@ -18,9 +18,11 @@ import {
   ChevronRight,
 } from "lucide-react";
 import type { StudioState, StudioAction } from "../../client/src/protocol.ts";
-import { sleepDurations } from "../../client/src/protocol.ts";
+import { dialogueSources, sleepDurations } from "../../client/src/protocol.ts";
 import { errorText, translator } from "../../client/src/i18n.ts";
 import { useHost } from "./host.ts";
+import ConnectionForm, { connectionOptions } from "./connection-form.tsx";
+import { connectionMode } from "../../client/src/settings.ts";
 import { Switch } from "./ui.tsx";
 import VoiceSettings from "./speech/settings.tsx";
 import SplitPane, { SidebarHeading } from "./split-pane.tsx";
@@ -55,7 +57,6 @@ export default function Settings({
   desktop,
   windowTransparency,
   open,
-  editableEndpoint,
   navigate = (next) => next(),
   registerGuard,
   collapsed,
@@ -67,7 +68,6 @@ export default function Settings({
   desktop: boolean;
   windowTransparency: boolean;
   open: boolean;
-  editableEndpoint: boolean;
   navigate?: NavigationGuard;
   registerGuard?: (guard: NavigationGuard | null) => void;
   collapsed?: boolean;
@@ -81,14 +81,10 @@ export default function Settings({
     "section",
     null,
   );
-  const [endpoint, setEndpoint] = useState(state.settings.endpoint);
+  const [editingConnection, setEditingConnection] = useState(false);
   const [scale, setScale] = useState(state.settings.scale);
   const [error, setError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
-  useEffect(
-    () => setEndpoint(state.settings.endpoint),
-    [state.settings.endpoint],
-  );
   useEffect(() => setScale(state.settings.scale), [state.settings.scale]);
   const run = async (value: StudioAction | (() => Promise<void>)) => {
     setError(null);
@@ -107,12 +103,16 @@ export default function Settings({
   const current = items.find(([id]) => id === section) ?? items[0];
   const selected = current[0];
   const backendSection = backendSections[selected];
+  const mode =
+    state.settings.connectionMode ?? connectionMode(state.settings.endpoint);
   const issue =
     error !== null
       ? errorText(error, state.settings.language)
-      : selected === "connectionSettings" && state.connection !== "connected"
-        ? state.connectionError
-        : "";
+      : state.settingsError && !editingConnection
+        ? state.settingsError
+        : selected === "connectionSettings" && state.connection !== "connected"
+          ? state.connectionError
+          : "";
   return (
     <section className="settings-layout" aria-label={t("desktopSettings")}>
       <SplitPane
@@ -256,64 +256,99 @@ export default function Settings({
                 <div className="setting-group">
                   <div className="setting-row">
                     <div>
-                      <h3>{t("serviceConnection")}</h3>
-                      <p>ReMe HTTP / SSE</p>
+                      <h3>{t(connectionOptions[mode].label)}</h3>
+                      <p className="workspace-path">
+                        {state.settings.endpoint}
+                      </p>
                     </div>
                     <span className="status-pill">
                       <i
-                        className={`connection-dot ${state.connection === "connected" ? "online" : ""}`}
+                        className={
+                          state.connection === "connected"
+                            ? "connection-dot online"
+                            : "connection-dot"
+                        }
                       />
                       {t(
                         state.connection === "connected"
                           ? "connected"
-                          : "reconnecting",
+                          : state.connection === "error"
+                            ? "backendNotConnected"
+                            : "reconnecting",
                       )}
                     </span>
+                    {!editingConnection && (
+                      <button
+                        className="secondary"
+                        onClick={() => setEditingConnection(true)}
+                      >
+                        {t("changeConnection")}
+                      </button>
+                    )}
                   </div>
-                  {!editableEndpoint && (
-                    <div className="setting-row">
-                      <div>
-                        <h3>{t("endpoint")}</h3>
-                        <p className="workspace-path">
-                          {state.settings.endpoint}
+                  {editingConnection && (
+                    <ConnectionForm
+                      key={state.settings.endpoint}
+                      state={state}
+                      onClose={() => setEditingConnection(false)}
+                    />
+                  )}
+                  {desktopControls && state.collector && (
+                    <>
+                      <h3>{t("localDialogueSources")}</h3>
+                      <p>
+                        {t(
+                          state.collector.available
+                            ? "localDialogueHint"
+                            : "collectorUnavailable",
+                        )}
+                      </p>
+                      {state.collector.phase && (
+                        <p role="status">
+                          {t(
+                            (
+                              {
+                                starting: "collectorStarting",
+                                running: "collectorRunning",
+                                retrying: "collectorRetrying",
+                              } as const
+                            )[state.collector.phase],
+                          )}
                         </p>
-                      </div>
-                    </div>
+                      )}
+                      {dialogueSources.map((source) => (
+                        <div className="setting-row" key={source}>
+                          <span>
+                            {source === "codex" ? "Codex" : "Claude Code"}
+                          </span>
+                          <Switch
+                            aria-label={
+                              source === "codex" ? "Codex" : "Claude Code"
+                            }
+                            checked={state.collector!.sources.includes(source)}
+                            disabled={saving || !state.collector!.available}
+                            onCheckedChange={(enabled) =>
+                              void run(() =>
+                                desktopControls.setDialogueSource(
+                                  state.collector!.scope,
+                                  source,
+                                  enabled,
+                                ),
+                              )
+                            }
+                          />
+                        </div>
+                      ))}
+                    </>
                   )}
-                  {editableEndpoint && (
-                    <form
-                      className="setting-endpoint"
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        navigate(
-                          () => void run({ type: "settings.update", endpoint }),
-                        );
-                      }}
-                    >
-                      <label htmlFor="service-endpoint">{t("endpoint")}</label>
-                      <div className="endpoint-row">
-                        <input
-                          id="service-endpoint"
-                          type="url"
-                          required
-                          aria-label={t("endpoint")}
-                          value={endpoint}
-                          onChange={(event) => setEndpoint(event.target.value)}
-                          inputMode="url"
-                          autoCapitalize="none"
-                          autoCorrect="off"
-                          spellCheck={false}
-                        />
-                        <button
-                          className="primary"
-                          aria-label={t("connectService")}
-                          disabled={saving || Boolean(state.pending?.streaming)}
-                        >
-                          {t("connect")}
-                        </button>
-                      </div>
-                    </form>
-                  )}
+                  {mobile &&
+                    state.connection !== "connected" &&
+                    (mode === "local" || mode === "selfHosted") && (
+                      <details className="backend-start-command">
+                        <summary>{t("backendStartCommand")}</summary>
+                        <code>reme start config=proactive</code>
+                      </details>
+                    )}
                 </div>
               )}
               {selected === "appearance" && (

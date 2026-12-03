@@ -104,6 +104,9 @@ jobs:
       - backend: stream_demo_step1
       - backend: stream_demo_step2
 
+  asr: {enabled: true}
+  tts: {enabled: true}
+
   speech_demo:
     backend: base
     description: "Synthesize text, then transcribe the audio; requires DASHSCOPE_API_KEY."

@@ -2,12 +2,14 @@
 # Start with LLM_API_KEY, LLM_BASE_URL and optionally REME_MODEL_NAME.
 # reme start config=proactive
 # Studio jobs and their runtime dependencies. Examples live in demo.yaml.
+extends: collector
 language: zh
 reme_agent_dir: reme_agents
 
 service:
   backend: http
   web_enabled: true
+  accept_resource_uploads: true  # Serve incoming POST /files. Connector jobs send remotely only with remote_client.
   mcp_enabled: true
 
 jobs:
@@ -77,6 +79,7 @@ jobs:
 
   tts:
     backend: base
+    enabled: false
     description: "Synthesize text; returns Base64 audio, format and sample rate; requires DASHSCOPE_API_KEY."
     parameters:
       type: object
@@ -90,6 +93,7 @@ jobs:
 
   asr:
     backend: base
+    enabled: false
     description: "Transcribe Base64-encoded audio; requires DASHSCOPE_API_KEY."
     parameters:
       type: object
@@ -116,43 +120,8 @@ jobs:
       agent_manager: default
       connector_job: screen_capture_cron
 
-  codex_dialogue_cron:
-    backend: cron
-    description: Collect new Codex user messages, progress and final answers.
-    cron: '*/5 * * * *'
-    init_steps:
-    - backend: codex_dialogue_init_step
-      codex_home: ${CODEX_HOME:-~/.codex}
-      agent_manager: default
-      connector_job: codex_dialogue_cron
-    steps:
-    - backend: codex_dialogue_step
-      runtime_names:
-      - proactive_memory
-      - proactive_note
-      codex_home: ${CODEX_HOME:-~/.codex}
-      agent_manager: default
-      connector_job: codex_dialogue_cron
-    enabled: true
-
-  claude_code_dialogue_cron:
-    backend: cron
-    description: Collect new Claude Code user messages, progress and final answers.
-    cron: '*/5 * * * *'
-    init_steps:
-    - backend: claude_code_dialogue_init_step
-      claude_config_dir: ${CLAUDE_CONFIG_DIR:-~/.claude}
-      agent_manager: default
-      connector_job: claude_code_dialogue_cron
-    steps:
-    - backend: claude_code_dialogue_step
-      runtime_names:
-      - proactive_memory
-      - proactive_note
-      claude_config_dir: ${CLAUDE_CONFIG_DIR:-~/.claude}
-      agent_manager: default
-      connector_job: claude_code_dialogue_cron
-    enabled: true
+  codex_dialogue_cron: {enabled: true}
+  claude_code_dialogue_cron: {enabled: true}
 
   finance_news_cron:
     backend: cron
@@ -432,6 +401,24 @@ jobs:
           pattern: ^[\w-]+$
           description: Name of a visible Agent. Defaults to Remy.
           default: Remy
+        run_id:
+          type: string
+          pattern: ^[a-zA-Z0-9_-]+$
+          maxLength: 80
+          description: Target task run. Defaults to the active run or latest committed run.
+        request_id:
+          type: string
+          pattern: ^[a-zA-Z0-9_-]+$
+          minLength: 1
+          maxLength: 80
+        resume_turn_id:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: Last observed task turn when reconnecting to this run.
+        resume:
+          type: boolean
+          default: false
         query:
           type: string
           minLength: 1
@@ -443,12 +430,39 @@ jobs:
       agent_runtime: Remy
       agent_manager: default
 
+  cancel_agent_turn:
+    backend: base
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        agent_name:
+          type: string
+          pattern: ^[\w-]+$
+          minLength: 1
+          maxLength: 80
+          default: Remy
+        request_id:
+          type: string
+          pattern: ^[a-zA-Z0-9_-]+$
+          minLength: 1
+          maxLength: 80
+      required:
+      - request_id
+    steps:
+    - backend: cancel_agent_turn_step
+      agent_runtime: Remy
+
   create_chat_session:
     backend: base
     parameters:
       type: object
       additionalProperties: false
-      properties: {}
+      properties:
+        expected_session_id:
+          type: [string, 'null']
+          pattern: '^[A-Za-z0-9_-]{1,128}$'
+          description: Rotate only if this session is still current. Omit or pass null to start a new session.
     steps:
     - backend: agent_new_session_step
       agent_runtime: Remy
@@ -456,7 +470,7 @@ jobs:
 
   list_workspace:
     backend: base
-    description: List files under a workspace path.
+    description: List visible documents under a workspace path.
     parameters:
       type: object
       properties:
@@ -468,6 +482,10 @@ jobs:
           type: boolean
           description: recurse
           default: false
+        include_hidden:
+          type: boolean
+          default: false
+          description: include dot-prefixed files and directories
         sort_by:
           type: string
           enum:
@@ -484,6 +502,7 @@ jobs:
           default: 100
     steps:
     - backend: list_step
+      include_hidden: false
 
   load_file:
     backend: base
@@ -776,7 +795,12 @@ jobs:
           type: string
           minLength: 1
           maxLength: 100000
-          description: 'Query only: question for the latest task session.'
+          description: 'Query only: follow-up question for the selected task run.'
+        run_id:
+          type: string
+          pattern: ^[a-zA-Z0-9_-]+$
+          maxLength: 80
+          description: 'Query only: explicit run from status. Defaults to the active run or latest committed run.'
         skills:
           type: array
           items:
@@ -793,6 +817,7 @@ jobs:
       - action
     steps:
     - backend: manage_proactive_runtime_step
+      agent_runtime: Remy
       agent_manager: default
   manage_connector:
     backend: base

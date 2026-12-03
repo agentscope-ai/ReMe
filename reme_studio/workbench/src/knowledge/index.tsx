@@ -180,6 +180,12 @@ export default function Knowledge({
     1,
   );
   const [refresh, setRefresh] = useState(0);
+  const [showHidden, setShowHidden] = useNavigationState(
+    "knowledge",
+    "showHidden",
+    false,
+  );
+  const includeHidden = source === "workspace" && showHidden;
   const [loading, setLoading] = useState(false);
   const [fileLoading, setFileLoading] = useState(false);
   const [requestError, setError] = useState<unknown>(null);
@@ -337,7 +343,11 @@ export default function Knowledge({
           setLimited(false);
         }
       } else {
-        const result = await request<string>({ type: "list", path: root });
+        const result = await request<string>({
+          type: "list",
+          path: root,
+          includeHidden,
+        });
         next = (result.metadata.items as string[] | undefined) ?? [];
         if (live) {
           setLimited(next.length >= 5000);
@@ -373,6 +383,7 @@ export default function Knowledge({
     active,
     source,
     showFiles,
+    includeHidden,
     available,
     state.connection,
     root,
@@ -382,12 +393,18 @@ export default function Knowledge({
     refresh,
   ]);
   useEffect(() => {
-    if (!active || !config) return;
+    if (
+      !active ||
+      !config ||
+      loading ||
+      (browsingTags && supportsTags && tagsLoading)
+    )
+      return;
     const timer = window.setInterval(() => {
       if (!window.document.hidden) setRefresh((n) => n + 1);
     }, 30_000);
     return () => clearInterval(timer);
-  }, [active, config]);
+  }, [active, config, loading, browsingTags, supportsTags, tagsLoading]);
   useEffect(() => {
     if (!selected || editorOpen) return;
     let live = true;
@@ -440,7 +457,10 @@ export default function Knowledge({
     config?.jobs.includes("save_file") &&
     /\.(mdx?|txt|csv|jsonl?|ya?ml)$/i.test(selected),
   );
-  const tree = useMemo(() => buildTree(paths, root), [paths, root]);
+  const tree = useMemo(
+    () => buildTree(paths, root, includeHidden),
+    [paths, root, includeHidden],
+  );
   const selectSource = (next: KnowledgeSource) => {
     if (next === source) return;
     if (editorOpen) {
@@ -765,7 +785,21 @@ export default function Knowledge({
             <div className="knowledge-navigator">
               <div className="list-section-label">
                 <span>{t("files")}</span>
-                <span className="count-badge">{paths.length}</span>
+                {source === "workspace" && !query && (
+                  <label className="hidden-files-option">
+                    <input
+                      type="checkbox"
+                      checked={showHidden}
+                      onChange={(event) =>
+                        setShowHidden(event.currentTarget.checked)
+                      }
+                    />
+                    {t("showHiddenFiles")}
+                  </label>
+                )}
+                {(!loading || paths.length > 0) && (
+                  <span className="count-badge">{paths.length}</span>
+                )}
               </div>
               {error !== null && (
                 <div className="navigator-error" role="alert">

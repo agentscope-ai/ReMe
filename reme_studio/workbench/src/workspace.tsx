@@ -40,6 +40,7 @@ export default function Workbench({
   companionVisible = false,
   railAccessory,
   mobile = false,
+  preview = false,
 }: {
   state: StudioState;
   version: string;
@@ -47,12 +48,18 @@ export default function Workbench({
   companionVisible?: boolean;
   railAccessory?: ReactNode;
   mobile?: boolean;
+  preview?: boolean;
 }) {
   const { action, onCommand } = useHost();
   const desktop = !mobile && platform !== undefined;
   const t = translator(state.settings.language);
   const pages = useRef<HTMLDivElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [clearDialogOpen, setClearDialogOpen] = useState(false);
+  const canClearContext =
+    (state.connection === "connected" || !!state.unreadableSessionId) &&
+    !!state.clientInfo &&
+    !state.pending?.streaming;
   const [setupBlocking, setSetupBlocking] = useState(true);
   const [launch, setLaunch] = useState<LaunchConfig>();
   // File-backed pages own their drafts and requests for exactly one workspace.
@@ -60,7 +67,10 @@ export default function Workbench({
     state.settings.endpoint,
     state.clientInfo?.workspace_dir,
   ]);
-  useEffect(() => setMenuOpen(false), [state.activePage, scope]);
+  useEffect(() => {
+    setMenuOpen(false);
+    setClearDialogOpen(false);
+  }, [state.activePage, scope]);
   const [collapsed, setCollapsed] = useState<
     Partial<Record<StudioPage, boolean>>
   >(() => {
@@ -234,11 +244,11 @@ export default function Workbench({
       )}
       <div className="workspace-content" ref={pages}>
         {WORKBENCH_PAGES.map((page) => {
+          if (preview && page !== "remy") return null;
           const Page =
-            page === "settings"
+            page === "settings" || page === "remy"
               ? null
               : {
-                  remy: AgentWorkspace,
                   tasks: Tasks,
                   notebook: Notebook,
                   knowledge: Knowledge,
@@ -250,6 +260,11 @@ export default function Workbench({
             knowledge: t("memory"),
             settings: t("settings"),
           }[page];
+          const pageProps = {
+            state,
+            collapsed: sidebarCollapsed(page),
+            onNavigate: closeCompactSidebar,
+          };
           return (
             <Tabs.Content
               key={page}
@@ -267,13 +282,16 @@ export default function Workbench({
               forceMount
               className="workspace-page"
             >
-              {Page ? (
-                <Page
+              {page === "remy" ? (
+                <AgentWorkspace
                   key={scope}
-                  state={state}
-                  collapsed={sidebarCollapsed(page)}
-                  onNavigate={closeCompactSidebar}
+                  {...pageProps}
+                  canClearContext={canClearContext}
+                  clearDialogOpen={clearDialogOpen}
+                  onClearDialogChange={setClearDialogOpen}
                 />
+              ) : Page ? (
+                <Page key={scope} {...pageProps} />
               ) : (
                 <Settings
                   state={state}
@@ -282,7 +300,6 @@ export default function Workbench({
                   desktop={desktop}
                   windowTransparency={platform === "darwin"}
                   open={settingsOpen}
-                  editableEndpoint
                   navigate={navigate}
                   registerGuard={registerGuard}
                   collapsed={sidebarCollapsed(page)}
@@ -294,7 +311,13 @@ export default function Workbench({
         })}
       </div>
       {mobile && (
-        <MobileNavigation state={state} pages={pages} navigate={navigate} />
+        <MobileNavigation
+          state={state}
+          pages={pages}
+          navigate={navigate}
+          canClearContext={canClearContext}
+          onClearContext={() => setClearDialogOpen(true)}
+        />
       )}
     </Tabs.Root>
   );
@@ -308,12 +331,13 @@ export default function Workbench({
         mobileNavigation: { open: menuOpen, setOpen: setMenuOpen },
       }}
     >
-      <BackendSetup
-        key={state.settings.endpoint}
-        state={state}
-        editableEndpoint
-        onBlockingChange={setSetupBlocking}
-      />
+      {!preview && (
+        <BackendSetup
+          key={state.settings.endpoint}
+          state={state}
+          onBlockingChange={setSetupBlocking}
+        />
+      )}
       {state.connection !== "locked" &&
         (mobile ? <div className="mobile-workbench">{content}</div> : content)}
     </WorkspaceLayout.Provider>

@@ -22,7 +22,7 @@ import {
   Tray,
 } from "electron";
 import { readFile, realpath, stat } from "node:fs/promises";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, watch } from "node:fs";
 import path from "node:path";
 import electronUpdater from "electron-updater";
 import { fileURLToPath } from "node:url";
@@ -33,14 +33,17 @@ import {
 } from "../../../client/src/controller.ts";
 import { loadAssets } from "./assets.ts";
 import { Storage } from "./storage.ts";
-import { normalizeEndpoint } from "../../../client/src/settings.ts";
+import { DesktopCollector } from "./collector.ts";
 import { DesktopWindows } from "./windows.ts";
 import { desktopMenu } from "./menu.ts";
 import { SystemNotifications } from "./system-notifications.ts";
 import { isTrustedSender } from "./ipc.ts";
 import { viewState } from "./view-state.ts";
 import { DesktopUpdater } from "./updater.ts";
-import { WORKBENCH_PAGES } from "../../../client/src/protocol.ts";
+import {
+  dialogueSources,
+  WORKBENCH_PAGES,
+} from "../../../client/src/protocol.ts";
 import { channels } from "../protocol.ts";
 import type { DesktopAction } from "../protocol.ts";
 import studioIconPath from "../../../workbench/public/reme-app-icon.png?asset";
@@ -72,12 +75,14 @@ protocol.registerSchemesAsPrivileged([
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   let windows: DesktopWindows | undefined;
+  let collector: DesktopCollector | undefined;
   let controller: ClientController | undefined;
   let tray: Tray | undefined;
   let notifications: SystemNotifications | undefined;
   let companionMenu: Electron.Menu | undefined;
   let refreshTray = () => {};
   let quitting = false;
+  let stopSettingsWatch: (() => void) | undefined;
   let language = defaultLanguage;
   const closeCompanionMenu = () => {
     const menu = companionMenu;
@@ -95,11 +100,11 @@ else {
     if (quitting || !controller) return;
     event.preventDefault();
     quitting = true;
+    stopSettingsWatch?.();
     closeCompanionMenu();
     notifications?.close();
     globalShortcut.unregisterAll();
-    void controller
-      .close()
+    void Promise.all([controller.close(), collector?.close()])
       .catch((error) => console.error(error))
       .finally(() => {
         windows?.destroy();
@@ -135,22 +140,79 @@ else {
       const storage = new Storage(
         path.join(app.getPath("userData"), "desktop"),
       );
+      let settingsError: unknown;
       try {
         await storage.load();
+      } catch (error) {
+        if (
+          !(error instanceof UiError) ||
+          error.key !== "invalidSettingsJson" ||
+          error.values.file !== "settings.json"
+        )
+          throw error;
+        settingsError = error;
       } finally {
         language = storage.settings.language;
       }
       nativeTheme.themeSource = storage.settings.theme;
       if (process.env.REME_DESKTOP_API_URL)
-        storage.settings.endpoint = normalizeEndpoint(
-          process.env.REME_DESKTOP_API_URL,
+        storage.profile.useStartupEndpoint(process.env.REME_DESKTOP_API_URL);
+      collector = new DesktopCollector(
+        app.isPackaged
+          ? path.join(process.resourcesPath, "backend")
+          : path.resolve(here, "../../backend.noindex"),
+        () => {
+          const state = controller?.state;
+          if (quitting || !state?.collector) return;
+          state.collector = { ...state.collector, phase: collector!.phase };
+          state.revision++;
+          windows?.update(state);
+        },
+      );
+      function syncCollector() {
+        const state = controller!.state;
+        const info = state.clientInfo;
+        if (
+          quitting ||
+          !state.settings.connectionMode ||
+          state.settings.connectionMode === "local" ||
+          !info
+        ) {
+          collector!.configure(null);
+          state.collector = undefined;
+          return;
+        }
+        const endpoint = state.settings.endpoint;
+        const scope = storage.scope(endpoint, info.workspace_dir);
+        const available =
+          info.accept_resource_uploads === true &&
+          info.jobs.includes("manage_connector");
+        const sources = available ? (storage.dialogueSources[scope] ?? []) : [];
+        collector!.configure(
+          sources.length
+            ? {
+                endpoint,
+                workspace: path.join(storage.directory, "collectors", scope),
+                remoteWorkspace: info.workspace_dir,
+                sources,
+                ...controller!.connectionCredentials,
+              }
+            : null,
         );
+        state.collector = {
+          scope,
+          sources,
+          available,
+          phase: collector!.phase,
+        };
+      }
       controller = new ClientController(
         storage,
         (state) => {
           language = state.settings.language;
           if (nativeTheme.themeSource !== state.settings.theme)
             nativeTheme.themeSource = state.settings.theme;
+          syncCollector();
           windows?.update(state);
           notifications?.update(state);
           refreshTray();
@@ -476,8 +538,7 @@ else {
           case "chat.stop":
             if (event.sender.id !== windows!.chat.webContents.id)
               throw new UiError("invalidSender");
-            controller!.stopReply();
-            return;
+            return controller!.stopReply();
           case "page.select":
             if (
               event.sender.id !== windows!.chat.webContents.id ||
@@ -516,6 +577,12 @@ else {
             const workspace = controller!.state.clientInfo?.workspace_dir;
             if (!agent || agent.agent_type === "chat" || !workspace)
               throw new UiError("invalidAction");
+            if (controller!.state.settings.connectionMode !== "local") {
+              if (!agent.task_path)
+                throw new UiError("invalidWorkspaceRequest");
+              await controller!.openDocument(agent.task_path);
+              return;
+            }
             const root = await realpath(workspace);
             const directory = await realpath(
               path.resolve(root, agent.directory),
@@ -536,7 +603,7 @@ else {
           case "session.new":
             if (event.sender.id !== windows!.chat.webContents.id)
               throw new UiError("invalidSender");
-            return controller!.newSession();
+            return controller!.newSession(action.expectedSessionId);
           case "messages.read":
             if (
               event.sender.id !== windows!.chat.webContents.id ||
@@ -567,6 +634,38 @@ else {
               action.paused === true,
             );
             return;
+          case "collector.source": {
+            const state = controller!.state;
+            if (
+              event.sender.id !== windows!.chat.webContents.id ||
+              !state.collector?.available ||
+              action.scope !== state.collector.scope ||
+              !dialogueSources.includes(action.source) ||
+              typeof action.enabled !== "boolean"
+            )
+              throw new UiError("invalidAction");
+            const selected = new Set(state.collector.sources);
+            if (action.enabled) selected.add(action.source);
+            else selected.delete(action.source);
+            storage.dialogueSources[action.scope] = [...selected].sort();
+            storage.changed();
+            syncCollector();
+            state.revision++;
+            windows!.update(state);
+            return storage.flush();
+          }
+          case "connection.retry":
+            if (event.sender.id !== windows!.chat.webContents.id)
+              throw new UiError("invalidSender");
+            return controller!.reconnect();
+          case "connection.forget":
+            if (event.sender.id !== windows!.chat.webContents.id)
+              throw new UiError("invalidSender");
+            return controller!.forgetConnection();
+          case "connection.connect":
+            if (event.sender.id !== windows!.chat.webContents.id)
+              throw new UiError("invalidSender");
+            return controller!.connectTo(action);
           case "settings.update":
             if (event.sender.id !== windows!.chat.webContents.id)
               throw new UiError("invalidSender");
@@ -577,9 +676,6 @@ else {
                 : {}),
               ...(action.language !== undefined
                 ? { language: action.language }
-                : {}),
-              ...(action.endpoint !== undefined
-                ? { endpoint: action.endpoint }
                 : {}),
               ...(action.scale !== undefined ? { scale: action.scale } : {}),
               ...(action.activityLevel !== undefined
@@ -761,7 +857,32 @@ else {
       globalShortcut.register("CommandOrControl+Shift+Space", () =>
         windows!.openChat(),
       );
-      controller.start();
+      controller.start(Boolean(storage.settings.connectionMode));
+      if (settingsError || storage.profile.connectionError)
+        controller.reportSettingsError(
+          settingsError ?? storage.profile.connectionError,
+        );
+      mkdirSync(storage.directory, { recursive: true });
+      let timer: ReturnType<typeof setTimeout>;
+      const watcher = watch(storage.directory, (_, name) => {
+        if (name && name !== "settings.json") return;
+        clearTimeout(timer);
+        timer = setTimeout(async () => {
+          const previous = storage.settings;
+          try {
+            await controller!.refreshSettings();
+          } catch (error) {
+            controller!.reportSettingsError(error);
+          }
+          if (!quitting) windows?.restorePlacement(previous);
+        }, 120);
+      });
+      watcher.on("error", (error) => controller!.reportSettingsError(error));
+      stopSettingsWatch = () => {
+        clearTimeout(timer);
+        watcher.close();
+      };
+      if (!storage.settings.connectionMode) windows.openChat();
     })
     .catch((error) => {
       console.error(error);
