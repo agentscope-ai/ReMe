@@ -85,6 +85,20 @@ class ApplicationConfig(BaseModel):
         description="Component registry keyed by type then name",
     )
 
+    @property
+    def workspace_directories(self) -> tuple[Path, ...]:
+        """Directories materialized when this application starts."""
+        root = Path(self.workspace_dir)
+        subdirs = (
+            self.metadata_dir,
+            self.session_dir,
+            self.mem_session_dir,
+            self.resource_dir,
+            self.daily_dir,
+            self.digest_dir,
+        )
+        return (root, *(root / name for name in subdirs if name))
+
     @field_validator("timezone")
     @classmethod
     def validate_local_timezone(cls, value: str | None) -> str | None:

@@ -1,0 +1,14 @@
+service:
+  backend: http
+  web_enabled: true
+  mcp_enabled: false
+
+jobs:
+  health_check:
+    backend: base
+    steps:
+      - backend: health_check_step
+  get_client_info:
+    backend: base
+    steps:
+      - backend: client_info_step

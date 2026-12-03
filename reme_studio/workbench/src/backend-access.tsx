@@ -1,8 +1,5 @@
 import { createContext, useContext, useState } from "react";
-import type {
-  BackendRequest,
-  BackendStatus,
-} from "../../client/src/backend.ts";
+import type { LaunchConfig } from "../../client/src/backend.ts";
 import {
   errorText,
   translator,
@@ -13,29 +10,20 @@ import { useResource } from "./resources.ts";
 
 export const BackendAccess = createContext({
   endpoint: "",
-  token: "",
-  setToken: (_token: string) => {},
+  launch: undefined as LaunchConfig | undefined,
+  setLaunch: (_launch: LaunchConfig | undefined) => {},
 });
 
 export function needsBackendToken(error: unknown) {
-  return error instanceof UiError && error.key === "backendAuthRequired";
+  return error instanceof UiError && error.key === "apiTokenRequired";
 }
 
 export function useBackendRequest() {
-  const { endpoint, token } = useContext(BackendAccess);
-  const request = useResource();
-  return {
-    token,
-    request: <T,>(value: BackendRequest) =>
-      request<T>({
-        ...value,
-        credentials: token ? { endpoint, token } : undefined,
-      }),
-  };
+  return { ...useContext(BackendAccess), request: useResource() };
 }
 
 export function BackendUnlock({ language }: { language: Language }) {
-  const { endpoint, setToken } = useContext(BackendAccess);
+  const { endpoint } = useContext(BackendAccess);
   const request = useResource();
   const t = translator(language);
   const [draft, setDraft] = useState("");
@@ -51,12 +39,7 @@ export function BackendUnlock({ language }: { language: Language }) {
         setPending(true);
         setError(null);
         try {
-          await request<BackendStatus>({
-            type: "backend",
-            action: "status",
-            credentials: { endpoint, token },
-          });
-          setToken(token);
+          await request({ type: "unlock", endpoint, token });
           setDraft("");
         } catch (reason) {
           setError(reason);
@@ -66,7 +49,7 @@ export function BackendUnlock({ language }: { language: Language }) {
       }}
     >
       <label className="backend-field">
-        <span>{t("backendAdminToken")}</span>
+        <span>{t("apiToken")}</span>
         <input
           type="password"
           autoComplete="off"

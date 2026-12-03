@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import argparse
-from base64 import urlsafe_b64encode
 import json
 import os
 from pathlib import Path
 import subprocess
-from secrets import token_bytes
+from secrets import token_urlsafe
 import tempfile
 import time
 from urllib.error import HTTPError
@@ -57,12 +56,12 @@ def request(base_url: str, path: str, payload: dict | None = None, headers: dict
             return text, response_headers
 
 
-def wait_ready(container: str, base_url: str, port: int) -> None:
+def wait_ready(container: str, base_url: str, port: int, token: str) -> None:
     """Wait for initialization, checking the same health command Docker runs."""
     deadline = time.monotonic() + 180
     while time.monotonic() < deadline:
         try:
-            payload, _ = request(base_url, "/health_check", {})
+            payload, _ = request(base_url, "/health_check", {}, headers={"X-ReMe-API-Token": token})
             if payload["success"] and payload["metadata"]["health"]["healthy"]:
                 docker("exec", container, "python", "/usr/local/lib/reme_container.py", "--healthcheck")
                 assert " - healthy" in docker("exec", container, "reme", "health_check")
@@ -80,20 +79,18 @@ def start_container(
     image: str,
     container: str,
     data: Path,
-    state: Path,
+    token: str,
     port: int = 2432,
     cli_override: bool = False,
     config: str = "default",
 ) -> str:
-    """Launch with separate writable workspace and supervisor state mounts."""
+    """Launch with a writable workspace and an explicit API token."""
     model = (
         [
             "--env",
             "LLM_API_KEY=offline-smoke-fixture",
             "--env",
             "LLM_BASE_URL=http://127.0.0.1:1/v1",
-            "--env",
-            f"REME_ENCRYPTION_KEY={urlsafe_b64encode(token_bytes(32)).decode('ascii')}",
         ]
         if config == "proactive"
         else ["--env", "LLM_API_KEY="]
@@ -109,11 +106,9 @@ def start_container(
         f"127.0.0.1::{port}",
         "--mount",
         f"type=bind,source={data},target=/data",
-        "--mount",
-        f"type=bind,source={state},target=/state",
         *model,
         "--env",
-        "REME_ADMIN_PUBLISHED_HOST=127.0.0.1",
+        f"REME_API_TOKEN={token}",
         "--env",
         "TZ=Europe/London",
         "--env",
@@ -128,7 +123,7 @@ def start_container(
     mappings = json.loads(docker("inspect", "--format", "{{json .NetworkSettings.Ports}}", container))
     host_port = mappings[f"{port}/tcp"][0]["HostPort"]
     base_url = f"http://127.0.0.1:{host_port}"
-    wait_ready(container, base_url, port)
+    wait_ready(container, base_url, port, token)
     return base_url
 
 
@@ -143,24 +138,23 @@ def stop_container(container: str) -> None:
     docker("rm", container)
 
 
-def check_admin(base_url: str, state: Path) -> dict:
+def check_api_access(base_url: str, token: str) -> dict:
     """Verify that the published loopback requires the instance's private token."""
     try:
-        request(base_url, "/admin/config")
+        request(base_url, "/get_launch_config", {})
     except HTTPError as error:
         assert error.code == 401
     else:
         raise AssertionError("Container management accepted a request without its token")
 
-    token = (state / "admin-token").read_text().strip()
-    config, _ = request(base_url, "/admin/config", headers={"X-ReMe-Admin-Token": token})
-    assert config["initialized"]
+    config, _ = request(base_url, "/get_launch_config", {}, headers={"X-ReMe-API-Token": token})
+    assert config["success"] and config["metadata"]["run_id"]
     return config
 
 
-def check_mcp(base_url: str) -> None:
+def check_mcp(base_url: str, token: str) -> None:
     """Initialize streamable HTTP MCP and verify its tools remain available."""
-    headers = {"Accept": "application/json, text/event-stream"}
+    headers = {"Accept": "application/json, text/event-stream", "X-ReMe-API-Token": token}
     result, response_headers = request(
         base_url,
         "/mcp",
@@ -202,39 +196,36 @@ def run_smoke(image: str) -> None:
     )
     with tempfile.TemporaryDirectory(prefix="reme-docker-smoke-") as directory:
         data = Path(directory) / "data"
-        state = Path(directory) / "state"
-        proactive_state = Path(directory) / "proactive-state"
+        token = token_urlsafe(32)
         data.mkdir()
-        state.mkdir(mode=0o700)
-        proactive_state.mkdir(mode=0o700)
         container = f"reme-smoke-{uuid.uuid4().hex[:12]}"
+
+        def api_request(path: str, payload: dict):
+            return request(base_url, path, payload, headers={"X-ReMe-API-Token": token})
+
         try:
-            base_url = start_container(image, container, data, state)
-            check_admin(base_url, state)
-            original_token = (state / "admin-token").read_bytes()
-            original_settings = (state / "settings.json").read_bytes()
-            result, _ = request(base_url, "/version", {})
+            base_url = start_container(image, container, data, token)
+            check_api_access(base_url, token)
+            result, _ = api_request("/version", {})
             assert result["success"] and result["answer"] == version
-            check_mcp(base_url)
+            check_mcp(base_url, token)
             note = "# Docker persistence\n\nDurable quokka memory survives container replacement.\n"
-            result, _ = request(base_url, "/write", {"path": "daily/2026-09-30/smoke.md", "content": note})
+            result, _ = api_request("/write", {"path": "daily/2026-09-30/smoke.md", "content": note})
             assert result["success"], result
-            result, _ = request(base_url, "/write", {"path": "../escape.md", "content": "blocked"})
+            result, _ = api_request("/write", {"path": "../escape.md", "content": "blocked"})
             assert not result["success"], result
             note_file = data / "daily/2026-09-30/smoke.md"
             assert note_file.read_text() == note
             assert note_file.stat().st_uid == os.getuid()
             stop_container(container)
             # Recreate with a different CLI port to catch probes using stale ENV defaults.
-            base_url = start_container(image, container, data, state, port=2433, cli_override=True)
-            check_admin(base_url, state)
-            assert (state / "admin-token").read_bytes() == original_token
-            assert (state / "settings.json").read_bytes() == original_settings
-            result, _ = request(base_url, "/read", {"path": "daily/2026-09-30/smoke.md"})
+            base_url = start_container(image, container, data, token, port=2433, cli_override=True)
+            check_api_access(base_url, token)
+            result, _ = api_request("/read", {"path": "daily/2026-09-30/smoke.md"})
             assert result["success"] and "Durable quokka" in result["answer"]
             deadline = time.monotonic() + 30
             while True:
-                result, _ = request(base_url, "/search", {"query": "quokka"})
+                result, _ = api_request("/search", {"query": "quokka"})
                 assert result["success"], result
                 if "smoke.md" in json.dumps(result):
                     break
@@ -242,12 +233,13 @@ def run_smoke(image: str) -> None:
                     raise AssertionError(f"Persisted memory was not indexed: {result}")
                 time.sleep(1)
             stop_container(container)
-            base_url = start_container(image, container, data, proactive_state, config="proactive")
-            assert check_admin(base_url, proactive_state)["api_key_set"]
-            assert "offline-smoke-fixture" not in (proactive_state / "settings.json").read_text()
+            base_url = start_container(image, container, data, token, config="proactive")
+            launch = check_api_access(base_url, token)
+            assert launch["metadata"]["env_fields"]["LLM_API_KEY"]["is_set"]
+            assert "offline-smoke-fixture" not in json.dumps(launch)
             page, _ = request(base_url, "/")
             assert isinstance(page, str) and '<div id="root">' in page
-            result, _ = request(base_url, "/get_client_info", {})
+            result, _ = api_request("/get_client_info", {})
             assert result["success"] and "watch_agent_session" in result["answer"]["jobs"]
             assert result["answer"]["timezone"] == "Europe/London"
             stop_container(container)

@@ -55,7 +55,7 @@ curl -fsS -X POST http://127.0.0.1:3458/health_check \
   -H 'Content-Type: application/json' -d '{}'
 ```
 
-ReMe HTTP does not add API-key authentication. Keep it on loopback or place it behind a trusted authenticated proxy.
+When the service requires an instance token, point this adapter at a trusted proxy that adds `X-ReMe-API-Token` to its upstream requests. See the [HTTP service access settings](../../docs/en/services.md#security-boundary) for remote deployments.
 
 ## 2. Install the plugin
 

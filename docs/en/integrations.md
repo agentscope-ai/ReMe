@@ -114,7 +114,7 @@ writes remain in the endpoint-scoped local queue.
 
 ## Hermes Agent
 
-`integrations/hermes_agent/` provides a memory provider with HTTP and embedded modes. It recalls context before model calls and asynchronously invokes `auto_memory` after each turn. Its `config_schema.py` is rendered by Hermes' generic memory settings UI.
+`integrations/hermes_agent/` provides a memory provider that connects to an independent ReMe HTTP service. It recalls context before model calls and asynchronously invokes `auto_memory` after each turn. Its `config_schema.py` is rendered by Hermes' generic memory settings UI.
 
 ## Production guidance
 

@@ -476,50 +476,15 @@ export const messages = {
     "Follow gold prices and let me know about significant changes.",
   ],
   general: ["通用", "General"],
-  backendAuthRequired: [
-    "请输入有效的 ReMe 管理令牌。",
-    "Enter a valid ReMe administrator token.",
+  apiTokenRequired: [
+    "请输入有效的 ReMe API 令牌。",
+    "Enter a valid ReMe API token.",
   ],
-  backendAdminToken: ["管理令牌", "Administrator token"],
+  apiToken: ["API 令牌", "API token"],
   backendRequired: ["必填", "Required"],
   backendOptional: ["选填", "Optional"],
-  backendWorkspaceGroup: ["工作区", "Workspace"],
-  backendWorkspaceHint: [
-    "填写运行 ReMe 的机器上的目录。",
-    "A directory on the machine running ReMe.",
-  ],
   backendTimezone: ["时区", "Time zone"],
-  backendTimezoneHint: [
-    "影响定时任务，例如 Asia/Shanghai。",
-    "Used for scheduled tasks, for example Asia/Shanghai.",
-  ],
   backendLanguage: ["后端默认语言", "Backend language"],
-  backendHarnessGroup: ["模型", "Model"],
-  backendHarness: ["执行器", "Agent runtime"],
-  backendHarnessHint: [
-    "使用 Codex 运行对话和主动任务，共用下方的模型配置。",
-    "Use Codex for chat and proactive tasks with the model configured below.",
-  ],
-  backendClaudeHint: [
-    "使用 Claude Code 运行对话和主动任务，共用下方的模型配置。",
-    "Use Claude Code for chat and proactive tasks with the model configured below.",
-  ],
-  backendClaudeUrlHint: [
-    "填写 Anthropic 兼容 API 基础地址，例如 https://dashscope.aliyuncs.com/apps/anthropic。",
-    "Enter an Anthropic-compatible API base URL, for example https://dashscope.aliyuncs.com/apps/anthropic.",
-  ],
-  backendHarnessChange: [
-    "切换执行后端后会开始新的会话，已有会话文件会保留。",
-    "Switching execution backends starts a new conversation. Existing session files are kept.",
-  ],
-  backendUrlHint: [
-    "填写支持 Responses API 的模型服务基础地址，例如 https://dashscope.aliyuncs.com/compatible-mode/v1。",
-    "Enter the base URL of a model service that supports the Responses API, for example https://dashscope.aliyuncs.com/compatible-mode/v1.",
-  ],
-  backendKeyHint: [
-    "填写模型服务的 API Key。检测到的 Key 可直接使用。",
-    "Enter the model service API key. An imported key is ready to use.",
-  ],
   backendSpeechGroup: ["语音服务", "Speech service"],
   backendEnableAsr: ["启用语音识别", "Enable speech recognition"],
   backendEnableTts: ["启用语音合成", "Enable speech synthesis"],
@@ -532,8 +497,21 @@ export const messages = {
     "Requires the native DashScope speech protocol.",
   ],
   backendStorageHint: [
-    "配置保存在 ReMe 服务端，API Key 加密保存。",
-    "Settings are saved on the ReMe server. API keys are encrypted at rest.",
+    "更改在此次 ReMe 运行期间生效。恢复默认会移除对应的启动覆盖。",
+    "Changes apply for this supervisor session. Reset removes the explicit launch override.",
+  ],
+  backendLaunchConfig: [
+    "启动配置（预设名或服务端文件路径）",
+    "Launch preset or server config path",
+  ],
+  backendCliArgs: ["完整 CLI 参数（JSON）", "Complete CLI arguments (JSON)"],
+  backendInvalidArgs: [
+    "CLI 参数必须是 JSON 对象。",
+    "CLI arguments must be a JSON object.",
+  ],
+  backendRestartTimeout: [
+    "新服务未就绪，请查看服务日志。",
+    "The new service did not become ready. Check the service logs.",
   ],
   backendWelcomeTitle: ["和 Remy，一起开始", "Make room for Remy"],
   backendWelcomeHint: [
@@ -569,7 +547,6 @@ export const messages = {
     "Connecting to your ReMe service…",
   ],
   backendNotConnected: ["未连接", "Not connected"],
-  backendPreparing: ["正在准备工作区…", "Preparing your workspace…"],
   backendStarting: [
     "ReMe 正在启动，就绪后将自动进入。",
     "ReMe is starting. Your workspace will open when it is ready.",
@@ -582,26 +559,17 @@ export const messages = {
     "在运行 ReMe 的机器上启动服务",
     "Start the service on the machine running ReMe",
   ],
-  backendSetupNeeded: ["请补齐必填配置", "Complete the required settings"],
   backendFinishSetup: ["保存并进入", "Save and continue"],
   backendConnectTitle: ["连接 ReMe", "Connect to ReMe"],
   backendConnectHint: [
     "连接你的 ReMe 服务，工作区和模型配置会从服务中读取。",
     "Connect to your ReMe service to load its workspace and model settings.",
   ],
-  backendUnsaved: ["保存配置修改？", "Save your changes?"],
   backendUnsavedHint: ["你有尚未保存的修改。", "You have unsaved settings."],
-  backendKeepEditing: ["继续编辑", "Keep editing"],
   backendDiscard: ["放弃修改", "Discard changes"],
   backendResetSpeech: ["恢复语音默认值", "Reset speech defaults"],
   backendLoading: ["正在读取后端配置…", "Loading backend settings…"],
   backendWorkspace: ["工作区路径", "Workspace path"],
-  backendWorkspaceChange: [
-    "切换工作区会重新加载会话和文档。请先保存其他页面或设备上的草稿。",
-    "Switching workspaces reloads conversations and documents. Save drafts on other pages or devices first.",
-  ],
-  backendUrl: ["模型服务地址", "Model service URL"],
-  backendKey: ["API Key", "API key"],
   backendDashscopeKey: ["DashScope API Key", "DashScope API Key"],
   backendSpeechUrl: ["语音 API 地址", "Speech API base URL"],
   backendSpeechHint: [
@@ -612,21 +580,16 @@ export const messages = {
   backendTtsModel: ["合成模型", "Synthesis model"],
   backendTtsVoice: ["音色", "Voice"],
   backendKeySet: ["已设置，留空以保留", "Set. Leave blank to keep it."],
-  backendModel: ["模型名称", "Model name"],
-  backendEffort: ["推理级别", "Reasoning effort"],
+  backendOverride: ["启动覆盖", "Launch override"],
+  backendSpeechCli: [
+    "可在完整 CLI 参数中编辑此配置的语音 Job 和组件。",
+    "Edit the speech jobs and components for this configuration in the complete CLI arguments.",
+  ],
+  backendInherited: ["使用配置文件默认值", "Use config default"],
   backendDefault: ["使用默认值", "Use default"],
-  backendTest: ["测试模型连接", "Test model connection"],
-  backendTestPassed: ["模型连接正常", "Model connection succeeded"],
   backendRestart: ["重启后端", "Restart backend"],
   backendApply: ["保存并重启", "Save and restart"],
   backendRestarting: ["正在重启后端…", "Restarting backend…"],
-  backendReady: ["后端已就绪", "Backend ready"],
-  backendOffline: ["后端暂不可用", "Backend unavailable"],
-  backendSettingsChanged: [
-    "其他客户端已更新这份配置。",
-    "Another client updated these settings.",
-  ],
-  backendReload: ["放弃草稿并重新加载", "Discard draft and reload"],
   appearance: ["外观", "Appearance"],
   desktopCompanion: ["角色", "Companion"],
   workspaceSettings: ["工作区", "Workspace"],
@@ -646,10 +609,6 @@ export const messages = {
   speechSettingsHint: [
     "配置语音服务，设置语音输入和播放偏好。",
     "Configure speech services, voice input, and playback preferences.",
-  ],
-  backendConfigReadOnly: [
-    "此项服务参数由 ReMe 启动配置管理。",
-    "These service parameters are managed by the ReMe startup configuration.",
   ],
   about: ["关于", "About"],
   generalHint: [
@@ -814,10 +773,6 @@ export const messages = {
   ],
   speechConnection: ["服务连接", "Service connection"],
   speechApply: ["保存语音配置", "Save speech settings"],
-  speechApplyHint: [
-    "保存服务配置会短暂重连。",
-    "Saving service settings briefly reconnects ReMe.",
-  ],
   speechPreferences: ["使用偏好", "Usage preferences"],
   speechSendBehavior: ["发送方式", "Sending"],
   speechPlaybackBehavior: ["朗读方式", "Narration"],

@@ -28,9 +28,9 @@ The DSH adapter injects **usage guidance**, not every historical memory. Relevan
 - ReMe is installed and its configuration exposes the `search`, `auto_memory`, and `auto_dream` jobs.
 - DeepSeek Harness `0.1.7-rc.2`, `0.2.0-rc.2`, `0.2.1-alpha.2`, `0.2.1-alpha.4`, `0.2.1-rc.2`, or `0.2.2-alpha.2`.
 - Node.js `^22.19.0` or `>=24.0.0`, matching the current DSH engine range (DSH `0.2.2` needs Node 24.9 or newer).
-- The browser running DSH can reach the configured ReMe HTTP endpoint. Cross-machine deployments must also allow the DSH browser origin.
+- Expose ReMe through the DSH browser’s origin using a reverse proxy. When ReMe requires an instance token, configure the gateway to supply `X-ReMe-API-Token` on the upstream request.
 
-The default ReMe endpoint is `http://127.0.0.1:2333`. ReMe HTTP does not use API-key authentication, so do not expose it directly to an untrusted network.
+The default endpoint is `http://127.0.0.1:2333`. See the [HTTP service access settings](../../docs/en/services.md#security-boundary) for remote deployments.
 
 Peer ranges cover the tested prerelease lines and compatible stable `0.1.x` / `0.2.x` releases. Other prerelease lines require validation before being added; `0.3.x` is excluded.
 

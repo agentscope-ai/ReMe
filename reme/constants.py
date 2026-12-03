@@ -1,5 +1,8 @@
 """Shared ReMe protocol, workspace, and default values."""
 
+REME_API_TOKEN = "REME_API_TOKEN"
+REME_API_TOKEN_HEADER = "X-ReMe-API-Token"
+REME_API_CHALLENGE = 'ReMe realm="ReMe"'
 REME_SERVICE_INFO = "REME_SERVICE_INFO"
 
 REME_IPV4_LOOPBACK_HOST = "127.0.0.1"

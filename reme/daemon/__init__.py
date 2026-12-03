@@ -1,1 +1,1 @@
-"""Process supervision and deployment settings for the ReMe HTTP service."""
+"""In-memory process supervision for the ReMe HTTP service."""

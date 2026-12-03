@@ -1,3 +1,4 @@
+import { normalizeEndpoint } from "./settings.ts";
 import { UiError } from "./i18n.ts";
 import { readStream } from "./stream.ts";
 import type { JobResponse, StreamChunk } from "./protocol.ts";
@@ -8,7 +9,32 @@ export class ReMeClient {
     readonly endpoint: string,
     private readonly fetchRequest: typeof fetch = (...args) =>
       globalThis.fetch(...args),
+    private readonly token = "",
+    private readonly onUnauthorized?: () => void,
   ) {}
+
+  private async post(
+    job: string,
+    body: object,
+    signal: AbortSignal,
+    headers = new Headers(),
+  ): Promise<Response> {
+    headers.set("Content-Type", "application/json");
+    if (this.token) headers.set("X-ReMe-API-Token", this.token);
+    const response = await this.fetchRequest(`${this.endpoint}/${job}`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      signal,
+      redirect: "error",
+    });
+    if (response.status === 401) {
+      await response.body?.cancel().catch(() => {});
+      this.onUnauthorized?.();
+      throw new UiError("apiTokenRequired");
+    }
+    return response;
+  }
 
   async call<T>(
     job: string,
@@ -25,15 +51,14 @@ export class ReMeClient {
     signal: AbortSignal,
     options: { timeoutMs?: number; maxBytes?: number } = {},
   ): Promise<JobResponse<T>> {
-    const response = await this.fetchRequest(`${this.endpoint}/${job}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-      signal: AbortSignal.any([
+    const response = await this.post(
+      job,
+      body,
+      AbortSignal.any([
         signal,
         AbortSignal.timeout(options.timeoutMs ?? 30_000),
       ]),
-    });
+    );
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
       throw new UiError("httpError", { job, status: response.status });
@@ -74,36 +99,42 @@ export class ReMeClient {
   async manage(request: BackendRequest, signal: AbortSignal): Promise<unknown> {
     const { action } = request;
     if (
-      !["config", "status", "apply", "restart", "test_model"].includes(action)
+      !["get_launch_config", "restart_service", "health_check"].includes(action)
     )
       throw new UiError("invalidWorkspaceRequest");
-    const query =
-      action === "status" && request.operationId
-        ? `?${new URLSearchParams({ operation_id: request.operationId })}`
-        : "";
-    const headers = new Headers({ "Content-Type": "application/json" });
-    if (request.credentials?.endpoint === this.endpoint)
-      headers.set("X-ReMe-Admin-Token", request.credentials.token);
-    const response = await this.fetchRequest(
-      `${this.endpoint}/admin/${action}${query}`,
-      {
-        method: action === "config" || action === "status" ? "GET" : "POST",
+    const headers = new Headers();
+    if ("runId" in request) headers.set("If-Match", request.runId);
+    const timeout = AbortSignal.any([
+      signal,
+      AbortSignal.timeout(action === "health_check" ? 4000 : 130_000),
+    ]);
+    if (action === "health_check") {
+      const target = normalizeEndpoint(request.endpoint);
+      const response = await this.fetchRequest(`${target}/health_check`, {
         headers,
-        body:
-          "settings" in request ? JSON.stringify(request.settings) : undefined,
+        signal: timeout,
+        credentials: "omit",
         redirect: "error",
-        signal: AbortSignal.any([signal, AbortSignal.timeout(130_000)]),
-      },
-    );
-    if (response.status === 401) {
-      await response.body?.cancel().catch(() => {});
-      throw new UiError("backendAuthRequired");
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        return false;
+      }
+      return (await response.json()).run_id === request.runId;
     }
+    const response = await this.post(
+      action,
+      "settings" in request ? request.settings : {},
+      timeout,
+      headers,
+    );
     const payload = await response.json().catch(() => null);
     if (!response.ok)
       throw typeof payload?.detail === "string"
         ? new Error(payload.detail)
         : new UiError("httpError", { job: action, status: response.status });
+    if (payload?.success !== true)
+      throw new UiError("jobFailed", { job: action });
     return payload;
   }
 
@@ -125,15 +156,12 @@ export class ReMeClient {
     };
     touch();
     try {
-      const response = await this.fetchRequest(`${this.endpoint}/${job}`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "text/event-stream",
-        },
-        body: JSON.stringify(body),
-        signal: joined,
-      });
+      const response = await this.post(
+        job,
+        body,
+        joined,
+        new Headers({ Accept: "text/event-stream" }),
+      );
       if (!response.ok || !response.body) {
         await response.body?.cancel().catch(() => {});
         throw new UiError("httpError", { job, status: response.status });

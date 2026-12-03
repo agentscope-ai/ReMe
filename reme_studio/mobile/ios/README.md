@@ -4,7 +4,7 @@ ReMe Studio for iOS 默认连接 `http://127.0.0.1:2333`。在「设置 → 连�
 `http://203.0.113.10:2333`（将 IP 替换为你的服务地址）。点击「连接」后应用会保存地址，重启时自动连接。部署目标为 iOS 18.0 及以上。
 [Apple 兼容机型](https://support.apple.com/en-us/104985)
 
-内网 HTTP 支持读取和修改后端设置。后端需同步更新，并在启动前设置随机的 `REME_ADMIN_TOKEN`，在 App 提示时输入该令牌。跨不可信网络时使用 HTTPS。
+内网 HTTP 支持读取和修改后端设置。后端可通过 `REME_API_TOKEN` 启用实例鉴权。启用后，在 App 提示时输入该令牌。跨不可信网络时使用 HTTPS。
 
 ## Android 与 iOS 共用的基建
 

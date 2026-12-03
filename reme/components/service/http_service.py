@@ -1,6 +1,7 @@
 """HTTP service: expose jobs through JSON/SSE endpoints and MCP tools."""
 
 import asyncio
+import os
 import warnings
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
@@ -12,14 +13,16 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from starlette.routing import Route
+from starlette.routing import BaseRoute, Route
 
+from .api_access import ApiAccess
 from .base_service import BaseService
 from ...core.registry import R
 from ..job import BaseJob, StreamJob
 from ...constants import (
     DEFAULT_MCP_PATH,
     OPENAPI_SCHEMA_PATH,
+    REME_API_TOKEN,
     REME_DEFAULT_HOST,
     REME_DEFAULT_PORT,
     REME_SSE_DONE_MARKER,
@@ -73,10 +76,11 @@ class HttpService(BaseService):
         self.tool_error_on_failure = tool_error_on_failure
         self.mcp_server = None
         self.mcp_app = None
+        self._public_routes: list[BaseRoute] = []
 
     # ----- BaseService contract ------------------------------------------
 
-    def build_service(self, app: "Application") -> None:
+    def build_service(self, app: "Application", *, api_token: str | None = None) -> None:
         """Create one FastAPI app containing JSON/SSE and optional MCP routes."""
         from fastmcp.utilities.lifespan import combine_lifespans
 
@@ -101,13 +105,22 @@ class HttpService(BaseService):
             lifespan=lifespan,
             openapi_url=OPENAPI_SCHEMA_PATH,
         )
+        self._public_routes.clear()
+        self.service.add_middleware(
+            ApiAccess,
+            host=self.host,
+            token=os.getenv(REME_API_TOKEN, "") if api_token is None else api_token,
+            routes=self.service.routes,
+            public_routes=self._public_routes,
+        )
         for server in servers.values():
             gateway = server.jobs_mcp
             self.service.router.lifespan_context = combine_lifespans(
                 gateway.app.lifespan,
                 self.service.router.lifespan_context,
             )
-            self.service.router.routes.append(Route(gateway.path, endpoint=gateway, methods=["GET", "POST", "DELETE"]))
+            route = Route(gateway.path, endpoint=gateway, methods=["GET", "POST", "DELETE"])
+            self.add_public_route(route)
         cors_origins = ["*"]
         self.service.add_middleware(
             CORSMiddleware,  # type: ignore[arg-type]
@@ -127,6 +140,11 @@ class HttpService(BaseService):
                     include_in_schema=False,
                 ),
             )
+
+    def add_public_route(self, route: BaseRoute) -> None:
+        """Install a route that owns its own access check."""
+        self.service.router.routes.append(route)
+        self._public_routes.append(route)
 
     def add_jobs(self, app: "Application") -> None:
         """Validate reserved routes before the shared tolerant registration loop."""
@@ -186,6 +204,7 @@ class HttpService(BaseService):
             self.logger.info("Web workspace is unavailable; no static build was found")
             return
 
+        start = len(self.service.routes)
         index_file = static_dir / "index.html"
         assets_dir = static_dir / "assets"
         if assets_dir.is_dir():
@@ -220,6 +239,8 @@ class HttpService(BaseService):
                     return FileResponse(static_file)
 
             return FileResponse(index_file, headers=no_cache_headers)
+
+        self._public_routes.extend(self.service.routes[start:])
 
     # ----- Endpoint factories --------------------------------------------
 

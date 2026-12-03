@@ -3,8 +3,16 @@
 import os
 from pathlib import Path
 
+from ..constants import REME_API_TOKEN, REME_API_TOKEN_HEADER
+
 _LOADED = False
 _LOADED_VALUES: dict[str, str] = {}
+
+
+def api_token_headers() -> dict[str, str]:
+    """Request headers for a client of the configured ReMe instance."""
+    token = os.getenv(REME_API_TOKEN, "").strip()
+    return {REME_API_TOKEN_HEADER: token} if token else {}
 
 
 def parse_env_file(path: str | Path) -> dict[str, str]:
@@ -24,18 +32,16 @@ def parse_env_file(path: str | Path) -> dict[str, str]:
 
 
 def _load_values(values: dict[str, str], *, override: bool) -> dict[str, str]:
-    loaded: dict[str, str] = {}
     for key, value in values.items():
         if override or key not in os.environ:
             os.environ[key] = value
-            loaded[key] = value
-    return loaded
+    return {key: os.environ[key] for key in values}
 
 
-def load_env(path: str | Path | None = None, *, override: bool = True) -> dict[str, str]:
-    """Load .env from given path, or search cwd and up to 5 parents.
+def load_env(path: str | Path | None = None, *, override: bool = False) -> dict[str, str]:
+    """Load .env from the given path or search cwd and up to 5 parents, preserving shell values by default.
 
-    Returns the key/value pairs loaded into ``os.environ``. Repeated calls without
+    Returns the effective values for keys declared in the file. Repeated calls without
     an explicit path are idempotent and return the values loaded by the first
     successful call.
     """

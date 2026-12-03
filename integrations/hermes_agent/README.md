@@ -2,17 +2,7 @@
 
 [中文说明](README_ZH.md)
 
-This plugin gives Hermes Agent automatic ReMe recall and recording in either of
-two modes:
-
-- **HTTP** (default) connects to an independently managed ReMe service and does
-  not require the ReMe SDK in Hermes' Python environment.
-- **Embedded** creates a ReMe `Application` inside Hermes on a dedicated asyncio
-  loop thread. It needs `reme-ai` installed but no service process or port.
-
-Both modes search before a model call and queue each completed user/assistant
-turn for automatic memory extraction. ReMe remains local-first: workspace files
-are the durable source of truth.
+Hermes connects to an independent ReMe service over HTTP. The provider calls `search` before each model call and queues completed turns for `auto_memory` to record in the service workspace.
 
 ```text
 new Hermes turn
@@ -26,11 +16,6 @@ Unlike the DSH adapter, this provider does not add a model-visible search tool.
 Hermes calls `prefetch()` automatically before every relevant model call and
 adds the returned evidence to its protected memory context.
 
-| Mode | ReMe process | Hermes dependency | Best for |
-| --- | --- | --- | --- |
-| HTTP | Separate `reme start` service | No ReMe SDK required | Process isolation, shared or independently managed services |
-| Embedded | Inside Hermes on a dedicated event-loop thread | `reme-ai[hermes]` | Simple local setup with no extra service or port |
-
 ## Requirements
 
 - Python 3.11 or newer.
@@ -38,6 +23,30 @@ adds the returned evidence to its protected memory context.
 - A ReMe configuration with `health_check`, `search`, and `auto_memory` jobs.
 - A working ReMe model configuration for `auto_memory`; BM25 recall itself does
   not require an embedding model.
+
+## Start the ReMe service
+
+The Hermes plugin uses the Python standard library. Install ReMe in its own environment.
+
+Create and activate a dedicated ReMe environment (on Windows, use
+`.venv-reme\Scripts\Activate.ps1` instead of the activation command):
+
+```bash
+python -m venv .venv-reme
+source .venv-reme/bin/activate
+python -m pip install "reme-ai[core]"
+```
+
+Start the service and workspace in this environment. Keep this terminal running
+and launch Hermes from its own environment in another terminal:
+
+```bash
+reme start config=default \
+  workspace_dir="$HOME/.reme-hermes-default" \
+  service.backend=http \
+  service.host=127.0.0.1 \
+  service.port=3456
+```
 
 ## Install and configure
 
@@ -80,140 +89,29 @@ hermes plugins doctor /path/to/ReMe/integrations/hermes_agent --ci
 hermes memory status
 ```
 
-The Hermes Dashboard renders the provider's mode-specific fields and advanced
-recall, health, write, and shutdown controls. Select **Plugins → Runtime provider
-plugins → Memory provider → reme**. The active mode controls whether the HTTP
-endpoint or embedded workspace settings are shown.
-
-![ReMe selected as the active Hermes memory provider](figures/hermes-provider-settings.png)
-
-Configuration is profile-local at:
-
-```text
-$HERMES_HOME/reme/config.json
-```
-
-The earlier `$HERMES_HOME/reme.json` location remains a fallback for fields
-omitted from the current file. Current values take precedence, and the next CLI
-setup save writes a complete current config without deleting the legacy file.
-
-## HTTP mode
-
-Use a separate virtual environment for ReMe. The plugin declares
-`pip_dependencies: []` and its HTTP client uses the Python standard library;
-do not install the ReMe SDK into Hermes' environment for this mode.
-
-Create and activate a dedicated ReMe environment (on Windows, use
-`.venv-reme\Scripts\Activate.ps1` instead of the activation command):
-
-```bash
-python -m venv .venv-reme
-source .venv-reme/bin/activate
-python -m pip install "reme-ai[core]"
-```
-
-Start the service and workspace in this environment. Keep this terminal running
-and launch Hermes from its own environment in another terminal:
-
-```bash
-reme start \
-  workspace_dir="$HOME/.reme-hermes-default" \
-  service.backend=http \
-  service.host=127.0.0.1 \
-  service.port=3456
-```
+In the Hermes Dashboard, open **Plugins → Runtime provider plugins → Memory provider → reme** to set the endpoint, recall limit, and timeouts. Hermes stores these settings in `$HERMES_HOME/reme/config.json` for each profile.
 
 Use this configuration in Hermes:
 
 ```json
 {
-  "mode": "http",
   "endpoint": "http://127.0.0.1:3456"
 }
 ```
 
-Port `3456` is used in this guide so the verification service does not collide
-with another ReMe instance on the default `2333` port. It is not a new default.
+The setup wizard checks `health_check` before saving. For a token-protected ReMe service, set
+`endpoint` to a trusted proxy that supplies `X-ReMe-API-Token` to ReMe.
 
-The setup wizard checks `health_check` before replacing a valid configuration.
-The generic desktop settings endpoint validates field types and choices; a new
-Hermes session validates the URL and performs the live health check. ReMe's action HTTP service has no
-integration-specific authentication, so keep it on loopback or place it behind
-a trusted tunnel or authenticated proxy.
-
-## Embedded mode
-
-Embedded mode shares Hermes' Python environment and requires compatible
-package constraints. Hermes >=0.21 describes the plugin API requirement, not a
-verified embedded dependency compatibility range.
-
-Use `reme-ai[hermes]` for the text-memory runtime. It includes AgentScope but
-avoids core's unrelated Pillow, Claude Code/Codex SDKs, vector databases, and
-Studio. It selects AgentScope 2.0.10 to preserve Hermes 0.21.4's certifi pin.
-ReMe requires croniter 7.0 or newer for scheduling. Hermes 0.21.4 pins croniter 6.0.0,
-so use HTTP mode with that release. Check dependency constraints before using
-embedded mode with another Hermes version or additional plugins.
-Do not additionally install `reme-ai[core]` or `[as]` in this environment;
-those extras can reintroduce conflicts. This extra targets default text memory;
-image processing and optional model backends need their own dependencies and
-compatibility checks.
-
-Before installing, run `python -m pip check` in the exact environment that
-launches Hermes and resolve existing conflicts first. Then snapshot installed
-versions and check whether ReMe can be added without changing them. Save the
-constraints file outside the ReMe source repository:
-
-Use `pip list --format=freeze` so editable installations, including a Hermes
-source checkout, are recorded as package/version constraints rather than `-e` entries.
-
-```bash
-python -m pip list --format=freeze > hermes-constraints.txt
-python -m pip install --dry-run -c hermes-constraints.txt "reme-ai[hermes]"
-```
-
-If resolution fails, stop and use HTTP mode; do not remove constraints or force
-installation. A successful dry run checks dependency resolution, not runtime
-compatibility. Only proceed in an environment you can recreate, retaining the
-same constraints:
-
-```bash
-python -m pip install -c hermes-constraints.txt "reme-ai[hermes]"
-python -m pip check
-```
-
-An unconstrained install can upgrade packages pinned by Hermes; pip may warn
-about installed package conflicts and still complete. A successful `import reme`
-does not verify Hermes compatibility.
-
-Then configure a dedicated workspace:
-
-```json
-{
-  "mode": "embedded",
-  "workspace_dir": "~/.reme-hermes-default",
-  "reme_config": "default"
-}
-```
-
-Embedded mode resolves the named ReMe config, overrides its `workspace_dir`,
-constructs and starts `reme.Application` on one long-lived event loop, and calls
-the `health_check`, `search`, and `auto_memory` jobs directly. Shutdown drains
-the Hermes write queue, closes the Application, stops the loop, and joins its
-thread within the configured timeout. It never calls `Application.run_app()` and
-therefore never opens a service port.
-
-ReMe needs a working model configuration for automatic memory extraction. The
-default search includes BM25, so embedding credentials are optional unless the
-selected ReMe config enables vector retrieval that requires them.
+To migrate an in-process profile, start ReMe with `config=<previous reme_config>` and its existing
+`workspace_dir`, then run `hermes memory setup` and enter the service URL. For manual setup, replace
+`mode`, `workspace_dir`, and `reme_config` with `endpoint` in `$HERMES_HOME/reme/config.json`.
+If you used `$HERMES_HOME/reme.json`, move the settings you need to the current file and archive the old file.
 
 ## Full configuration
 
 ```json
 {
-  "mode": "http",
   "endpoint": "http://127.0.0.1:2333",
-  "workspace_dir": "",
-  "reme_config": "default",
   "request_timeout": 600.0,
   "recall_timeout": 5.0,
   "health_timeout": 2.0,
@@ -225,16 +123,13 @@ selected ReMe config enables vector retrieval that requires them.
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `mode` | `http` | `http` or `embedded`. Missing values preserve legacy HTTP behavior. |
 | `endpoint` | `http://127.0.0.1:2333` | Absolute HTTP(S) service URL; credentials, query strings, and fragments are rejected. |
-| `workspace_dir` | empty | Required in embedded mode and normalized to an absolute path. |
-| `reme_config` | `default` | Built-in ReMe config name or YAML/JSON path for embedded mode. |
 | `recall_limit` | `5` | Maximum number of search results requested before a model call. |
 | `recall_timeout` | `5` | Maximum foreground recall time in seconds. |
-| `request_timeout` | `600` | Embedded startup and `auto_memory` write timeout in seconds. |
+| `request_timeout` | `600` | `auto_memory` write timeout in seconds. |
 | `health_timeout` | `2` | Health-probe timeout in seconds. |
 | `health_retry_seconds` | `30` | Cooldown before retrying an unavailable backend. |
-| `shutdown_timeout` | `30` | Total queue-drain and backend-close budget in seconds. |
+| `shutdown_timeout` | `30` | Time in seconds to drain queued writes at shutdown. |
 
 All numeric values must be finite and positive.
 
@@ -253,8 +148,7 @@ use different ports as well.
 - Cron, flush, and subagent contexts do not record conversational memory.
 - Health, recall, and write cooldowns are independent. Backend failures log a
   warning and do not fail the main Hermes conversation.
-- The writer is FIFO and in-memory. A process crash can lose queued turns;
-  persistent spooling is intentionally outside this first dual-mode version.
+- The writer is FIFO and in-memory. A process crash can lose queued turns.
 
 Run `hermes memory status` after installation, then start a new Hermes session.
 
@@ -265,7 +159,7 @@ The screenshots below were captured with Computer Use from real English Hermes
 compatibility checks were run with Hermes 0.21.0 and the then-current `main`
 using the real provider contract and plugin loader; the plugin validator was
 also run against that `main`. These checks are not part of ReMe CI. The
-conversations used an OpenAI-compatible model endpoint. Each mode used an isolated temporary Hermes
+conversations used an OpenAI-compatible model endpoint. The HTTP test used an isolated temporary Hermes
 profile and ReMe workspace. The first session recorded a synthetic fact through
 `auto_memory`; a fresh session then recovered it through automatic `prefetch`.
 No API keys, `.env` contents, browser chrome, or personal memories appear in the
@@ -312,10 +206,6 @@ note exists under the selected ReMe workspace's `daily/` directory; do not use
 the ReMe repository's `.reme/` directory for this check. Never print the loaded
 variables or save the mapped credentials in Hermes configuration.
 
-### Provider configuration
-
-![ReMe selected as the active HTTP memory provider on port 3456](figures/hermes-provider-settings.png)
-
 ### Two independent Hermes sessions
 
 ![The write session and fresh recall session in the Hermes session overview](figures/hermes-http-sessions.png)
@@ -327,10 +217,6 @@ variables or save the mapped credentials in Hermes configuration.
 ### File-native durable result
 
 ![The generated Project Juniper Markdown in the English ReMe Studio interface](figures/hermes-reme-daily-note.png)
-
-### Embedded mode recall
-
-![A fresh Hermes session recalls the embedded-mode verification fact from ReMe](figures/hermes-embedded-recall.png)
 
 ## Troubleshooting
 
@@ -350,13 +236,6 @@ hermes memory status
 - Call `POST http://127.0.0.1:3456/health_check` and inspect ReMe service logs.
 - In containers or on another host, remember that `127.0.0.1` refers to the
   Hermes machine; use a trusted tunnel or authenticated proxy.
-
-### Embedded mode is unavailable
-
-- Follow the compatibility checks in [Embedded mode](#embedded-mode) before
-  installing into Hermes' environment. Use HTTP mode if constraints conflict.
-- Use an absolute, writable workspace outside the source repository.
-- Check that the selected ReMe config exposes all three required jobs.
 
 ### Recall works but completed turns are not written
 

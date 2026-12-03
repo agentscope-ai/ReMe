@@ -30,7 +30,6 @@ docker compose up --build -d
 ```
 
 需要模型驱动的记忆演化时，如果尚无 `.env`，将仓库根目录的 `example.env` 复制为 `.env`，再填写模型凭证。
-保存模型或语音凭证前，在容器的运行时环境中设置 `REME_ENCRYPTION_KEY`。生成一次 Fernet 密钥，并在后续启动中保持一致。
 Compose 在运行时注入可选的 `.env` 文件。`--env-file` 用于配置变量替换，`REME_ENV_FILE` 选择实际注入容器的文件。
 
 ## 使用发布镜像
@@ -40,13 +39,12 @@ Docker 工作流在 main 分支检查成功后发布 `ghcr.io/agentscope-ai/reme
 镜像发布从仓库启用该工作流后开始生效。
 
 ```bash
-mkdir -p "$HOME/.reme" "$HOME/.reme-state"
+mkdir -p "$HOME/.reme"
 docker run -d --name reme \
   --user "$(id -u):$(id -g)" \
   -p 127.0.0.1:2333:2333 \
-  -e REME_ADMIN_PUBLISHED_HOST=127.0.0.1 \
+  -e REME_API_TOKEN \
   --mount "type=bind,source=$HOME/.reme,target=/data" \
-  --mount "type=bind,source=$HOME/.reme-state,target=/state" \
   --restart unless-stopped \
   ghcr.io/agentscope-ai/reme:main
 ```
@@ -55,7 +53,7 @@ docker run -d --name reme \
 镜像 digest。使用 Compose 拉取镜像时，设置 `REME_IMAGE`，再运行 `docker compose pull` 和
 `docker compose up -d --no-build`。
 
-通过 `docker exec reme cat /state/admin-token` 读取此容器的本机管理令牌。
+使用上面的 `docker run` 命令时，在 shell 中导出随机的 `REME_API_TOKEN` 即可启用实例鉴权。使用 Docker Compose 时，将 `REME_API_TOKEN` 写入 `REME_ENV_FILE` 指定的运行时环境文件（默认 `.env`）。未设置或值为空白时关闭令牌鉴权。
 
 ## 路径、配置和端口
 
@@ -81,9 +79,9 @@ docker run -d --name reme \
 要覆盖配置文件中的时区，传入 `start timezone=America/New_York`。
 
 镜像默认将日志写到容器输出。传入 `log_to_file=true` 可启用 `/app/logs` 下的文件日志，需要另外挂载才能持久保存。
-临时 home `/tmp/reme-home` 和探针地址文件均为可丢弃数据，不承担工作区存储职责。
+临时 home `/tmp/reme-home` 为可丢弃数据，不承担工作区存储职责。
 
-Compose 将后端设置保存到 `reme-state` 卷。入口将状态卷交给配置的 UID/GID 后，以该用户运行 ReMe。使用默认回环映射时，通过 `docker compose exec reme cat /state/admin-token` 读取实例令牌并解锁「设置 → 后端」。设置了 `REME_ADMIN_TOKEN` 时使用其值。远程管理需要显式配置的令牌和 HTTPS。
+Studio 的启动覆盖保存在内存中，容器结束后释放。需要持久化的值写入部署环境或挂载的配置文件。Docker 健康检查会发现当前 ReMe 的监听地址。
 
 需要自定义完整的 Job/Component 配置时，将 `reme/config/default.yaml` 复制为 `reme.yaml` 并修改，在 `.env` 中设置
 `REME_CONFIG=/etc/reme/config.yaml`，再添加 `compose.override.yaml`：
@@ -120,8 +118,7 @@ docker compose exec reme reme status
 `host.docker.internal`。在 Linux 上，可为服务添加 `extra_hosts: ["host.docker.internal:host-gateway"]`，再配置模型 URL。
 另一个 Compose 服务可以通过其服务名访问。
 
-HTTP action API 没有内置认证，并包含写入和删除操作。保留默认的回环地址端口映射。需要跨主机访问时，在服务前配置
-带认证的 TLS 代理，并限制服务端口的直接访问；Studio、HTTP Job 和 MCP 都应受到同样的访问限制。
+HTTP API 包含写入和删除操作。本地使用时保留默认的回环端口映射。远程部署时使用 HTTPS，并在平台入口限制访问。通过公网域名或 Compose 服务名访问 API 时需要设置 `REME_API_TOKEN`。Studio 会提示输入令牌，容器健康检查和 CLI 会自动读取环境变量。
 
 镜像包含配置使用的 Agent SDK 依赖，但不会自动获取宿主机 OAuth 文件、对话记录、插件、外部 MCP 可执行程序或宿主机
 工作区路径。需要的数据应显式挂载，额外插件和工具应安装在派生镜像中，使重建容器后仍能保留安装内容。

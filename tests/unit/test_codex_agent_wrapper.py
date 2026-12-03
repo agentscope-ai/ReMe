@@ -1000,6 +1000,7 @@ def test_server_config_authentication_environment_and_home(tmp_path):
         base_url="https://proxy.test/v1",
     )
     config = server._client_config()
+    assert 'cli_auth_credentials_store="ephemeral"' in config.config_overrides
     assert config.env["CUSTOM"] == "preserved"
     assert config.env["CODEX_HOME"] == str(tmp_path / ".codex")
     assert 'forced_login_method="api"' in config.config_overrides
@@ -1022,10 +1023,11 @@ def test_custom_provider_websocket_support_and_explicit_overrides_are_preserved(
         api_key="key",
         base_url="https://proxy.test/v1",
         supports_websockets=True,
-        config_overrides=['model_provider="custom"'],
+        config_overrides=['model_provider="custom"', 'cli_auth_credentials_store="keyring"'],
     )
     overrides = server._client_config().config_overrides
     assert "model_providers.reme.supports_websockets=true" in overrides
+    assert 'cli_auth_credentials_store="ephemeral"' not in overrides
     assert overrides.index('model_provider="custom"') > overrides.index('model_provider="reme"')
 
 
@@ -1130,7 +1132,7 @@ async def test_http_service_mounts_scoped_tools_without_another_listener(tmp_pat
         },
     )
     service = app.context.service
-    service.build_service(app)
+    service.build_service(app, api_token="owner-token")
     server = app.context.components["codex_app_server"]["default"]
     writer = SimpleNamespace(close=lambda: None, wait_closed=AsyncMock())
     monkeypatch.setattr(asyncio, "open_connection", AsyncMock(return_value=(None, writer)))
@@ -1142,6 +1144,9 @@ async def test_http_service_mounts_scoped_tools_without_another_listener(tmp_pat
 
     async with service.service.router.lifespan_context(service.service):
         url = await server._mcp_url()
+        async with factory(base_url="http://127.0.0.1") as http:
+            assert (await http.post("/mcp", headers={"Authorization": f"Bearer {token}"})).status_code == 401
+            assert (await http.post(url, headers={"X-ReMe-API-Token": "owner-token"})).status_code == 403
         async with Client(
             StreamableHttpTransport(
                 url,

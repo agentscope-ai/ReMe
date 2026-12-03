@@ -60,6 +60,22 @@ export class BrowserStorage implements ClientStorage {
     this.savedPreferences = { ...this.settings };
   }
 
+  readApiToken(endpoint: string): string {
+    try {
+      return sessionStorage.getItem(`reme:api-token:${endpoint}`) ?? "";
+    } catch {
+      return "";
+    }
+  }
+
+  saveApiToken(endpoint: string, token: string): void {
+    try {
+      sessionStorage.setItem(`reme:api-token:${endpoint}`, token);
+    } catch {
+      // The controller can still use the token for this session.
+    }
+  }
+
   scope(endpoint: string, workspace: string): string {
     return JSON.stringify([endpoint, workspace]);
   }
