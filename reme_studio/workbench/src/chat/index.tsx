@@ -985,6 +985,10 @@ export default function Chat({
             <button
               type="submit"
               className="send-button"
+              onMouseDown={(event) => {
+                if (mobile && document.activeElement === input.current)
+                  event.preventDefault();
+              }}
               hidden={mobileChat && !query.trim()}
               aria-label={submitCommand?.label ?? t("sendMessage")}
               disabled={!submitCommand && (busy || !ready || !query.trim())}

@@ -121,12 +121,14 @@ test("the recording field distinguishes sending, sliding to cancel and canceling
     phase: "starting" | "recording" | "transcribing",
     canceling = false,
     limited = false,
+    canSend = true,
   ) =>
     renderToStaticMarkup(
       createElement(RecordingField, {
         phase,
         canceling,
         limited,
+        canSend,
         seconds: 3,
         level: 0.5,
         language: "zh",
@@ -147,7 +149,8 @@ test("the recording field distinguishes sending, sliding to cancel and canceling
   assert.doesNotMatch(transcribing, /松手发送/);
   const starting = render("starting");
   assert.match(starting, /aria-busy="true"/);
-  assert.match(starting, /松手发送/);
+  assert.match(starting, /正在准备麦克风/);
+  assert.doesNotMatch(starting, /松手发送/);
   assert.match(starting, /上滑取消/);
   assert.match(render("starting", true), /松手取消/);
   const limited = render("recording", false, true);
@@ -156,6 +159,11 @@ test("the recording field distinguishes sending, sliding to cancel and canceling
   assert.match(limited, /上滑取消/);
   assert.match(render("recording", true, true), /松手取消/);
   assert.match(render("recording", true, true), /移回输入框，松手发送/);
+  assert.match(render("recording", false, false, false), /松手转为草稿/);
+  assert.match(
+    render("recording", true, true, false),
+    /移回输入框，松手转为草稿/,
+  );
 });
 
 test("stopping a Remy reply keeps mobile voice input available during cleanup and afterward", async (t) => {

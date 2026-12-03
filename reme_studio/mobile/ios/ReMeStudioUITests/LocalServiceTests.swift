@@ -27,6 +27,24 @@ final class LocalServiceTests: XCTestCase {
         XCTAssertTrue(send.isHittable && send.isEnabled, web.debugDescription)
     }
 
+    func testSendButtonKeepsEditingReadyForAnotherMessage() throws {
+        guard let endpoint = ProcessInfo.processInfo.environment["REME_TEST_SEND_ENDPOINT"] else {
+            throw XCTSkip("Set REME_TEST_SEND_ENDPOINT to a test service that accepts chat messages.")
+        }
+        let app = XCUIApplication()
+        continueAfterFailure = false
+        app.launch()
+        let web = openConnection(app, endpoint: endpoint)
+        goHome(web)
+        let input = web.textViews.firstMatch
+        input.tap()
+        input.typeText("First mobile message")
+        labeled(web.buttons, "发送消息", "Send message").tap()
+        XCTAssertTrue(web.staticTexts["First mobile message"].waitForExistence(timeout: 10), web.debugDescription)
+        app.typeText("Next draft")
+        XCTAssertEqual(input.value as? String, "Next draft")
+    }
+
     func testFailedConnectionKeepsTheCurrentService() {
         let app = XCUIApplication()
         continueAfterFailure = false
