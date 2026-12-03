@@ -53,6 +53,12 @@ def test_home_workflow_change_keeps_docker_separate():
     assert select_scopes(["plugins/home/src/reme_home/evaluation/docker/worker.py"])["home_docker"]
 
 
+@pytest.mark.parametrize("path", [".dockerignore", "plugins/home/pyproject.toml", "plugins/home/src/reme_home/plugin.yaml"])
+def test_docker_build_and_installation_inputs_trigger_smoke(path):
+    """Packaging inputs can break the image even without editing the Docker implementation."""
+    assert select_scopes([path])["home_docker"]
+
+
 def test_studio_artifact_is_checked_without_running_benchmark_installations():
     """A frontend release cannot omit its Python/static package verification."""
     scope = select_scopes(["reme_studio/web/src/main.tsx"])

@@ -44,6 +44,10 @@ SCOPES = {
     "home_docker": (
         *CI_PATHS,
         "pyproject.toml",
+        ".dockerignore",
+        "plugins/home/pyproject.toml",
+        "plugins/home/src/reme_home/__init__.py",
+        "plugins/home/src/reme_home/plugin.yaml",
         "plugins/home/src/reme_home/evaluation/docker/**",
         "plugins/home/tests/benchmark_docker/**",
         "reme/core/**",
