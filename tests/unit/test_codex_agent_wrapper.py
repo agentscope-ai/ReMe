@@ -343,6 +343,36 @@ async def test_wrapper_locates_an_empty_session_before_its_rollout_exists(system
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", ["ready", "expired", "unrelated"])
+async def test_read_after_first_turn_retries_only_unmaterialized_history(system, monkeypatch, outcome):
+    from openai_codex import InvalidRequestError
+    from reme.schema.agent_session import SessionHistoryUnavailable
+
+    wrapper, _, server, _ = system
+    session_id = (await wrapper.reply("first"))["session_id"]
+    native = _Codex.instances[0]
+    message = f"thread {session_id} is not materialized yet; includeTurns is unavailable before first user message"
+    error = InvalidRequestError(-32600, "other error" if outcome == "unrelated" else message)
+    history = SimpleNamespace(turns=[object()])
+    read = AsyncMock(side_effect=[error, SimpleNamespace(thread=history)])
+    monkeypatch.setattr(native._client, "thread_read", read)
+    clock = iter([0, 4 if outcome == "expired" else 0])
+    monkeypatch.setattr("reme.components.codex_app_server.sdk_codex_app_server.monotonic", lambda: next(clock))
+    if outcome == "ready":
+        assert await server._read_thread(native, session_id, include_turns=True) is history
+        assert read.await_count == 2
+    elif outcome == "expired":
+        with pytest.raises(SessionHistoryUnavailable) as caught:
+            await server._read_thread(native, session_id, include_turns=True)
+        assert caught.value.session_id == session_id and read.await_count == 1
+    else:
+        with pytest.raises(InvalidRequestError) as caught:
+            await server._read_thread(native, session_id, include_turns=True)
+        assert caught.value is error and read.await_count == 1
+    assert native.threads[session_id].inputs == ["first"]
+
+
+@pytest.mark.asyncio
 async def test_tool_statistics_use_the_sdk_reported_rollout_path(system, monkeypatch):
     first, _, server, _ = system
     session_id = await first.create_session(job_tools=[])
@@ -1011,7 +1041,7 @@ def test_server_config_authentication_environment_and_home(tmp_path):
     oauth = SdkCodexAppServer(app_context=context, auth_mode="oauth", api_key="ignored", base_url="ignored")
     assert SdkCodexAppServer(codex_home="~/.codex").session_path == Path.home() / ".codex"
     assert SdkCodexAppServer(app_context=context, codex_home="other-home").session_path == tmp_path / "other-home"
-    assert oauth._client_config().config_overrides == ('forced_login_method="chatgpt"',)
+    assert oauth._client_config().config_overrides == ("thread_unload_delay_secs=0", 'forced_login_method="chatgpt"')
     with pytest.raises(ValueError, match="requires a non-empty"):
         SdkCodexAppServer(app_context=context, auth_mode="api_key")._client_config()
 
@@ -1578,7 +1608,7 @@ def test_event_to_chunks_preserves_new_turn_scoped_notifications():
 
 async def _publish_codex(wrapper, skills):
     async with wrapper.skill_scope(skills=skills) as options:
-        options["_skills"].publish(wrapper.cwd.resolve() / ".agents" / "skills")
+        await options["_skills"].publish(wrapper.cwd.resolve() / ".agents" / "skills")
 
 
 @pytest.mark.asyncio
@@ -1744,6 +1774,36 @@ async def test_fork_model_override_preserves_source_and_wrapper_defaults(system)
     assert native.threads[forked["session_id"]].options[-1]["model"] == "task-model"
     assert server._threads[source["session_id"]].turn_options["model"] == "chat-model"
     assert second.kwargs["model"] == "wrapper-default"
+
+
+@pytest.mark.asyncio
+async def test_transient_history_and_closing_errors_retry_only_native_setup(system, monkeypatch):
+    from openai_codex import InvalidRequestError
+
+    wrapper, _, _, _ = system
+    source = (await wrapper.reply("source"))["session_id"]
+    native = _Codex.instances[0]
+    thread = native.threads[source]
+    resume = AsyncMock(
+        side_effect=[
+            InvalidRequestError(-32600, f"invalid paginated history lineage for {source}: missing source rollout"),
+            InvalidRequestError(-32600, f"thread {source} is closing; retry thread/resume after the thread is closed"),
+            thread,
+        ],
+    )
+    monkeypatch.setattr(native, "thread_resume", resume)
+    await wrapper.reply("question", resume=source)
+    assert resume.await_count == 3
+    assert all(call.kwargs["include_turns"] is False for call in resume.await_args_list)
+    assert thread.inputs == ["source", "question"]
+
+
+@pytest.mark.asyncio
+async def test_resume_honors_explicit_native_options(system):
+    _, _, server, _ = system
+    native = SimpleNamespace(thread_resume=AsyncMock())
+    await server._resume(native, "session", {"include_turns": True})
+    native.thread_resume.assert_awaited_once_with("session", include_turns=True)
 
 
 @pytest.mark.asyncio

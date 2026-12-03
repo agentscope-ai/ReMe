@@ -63,8 +63,9 @@ export class HoldToTalk {
     }
   }
 
-  release(event: Pick<PointerPosition, "pointerId">) {
+  release(event: PointerPosition) {
     if (event.pointerId !== this.pointer?.id) return;
+    this.move(event);
     const phase = this.phase;
     this.releasePointer();
     clearTimeout(this.timer);
@@ -104,18 +105,19 @@ export function useHoldToTalk({
 }: {
   enabled: boolean;
   scope: string;
-  tap: () => void;
+  tap: (microphone: boolean) => void;
   start: () => void;
   finish: () => void;
   cancel: () => void;
 }) {
   const latest = useRef({ enabled, tap, start, finish, cancel });
   latest.current = { enabled, tap, start, finish, cancel };
+  const pressedMic = useRef<HTMLButtonElement | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
   const [gesture] = useState(
     () =>
       new HoldToTalk({
-        tap: () => latest.current.tap(),
+        tap: () => latest.current.tap(pressedMic.current !== null),
         start: () => latest.current.start(),
         finish: () => latest.current.finish(),
         cancel: () => latest.current.cancel(),
@@ -138,13 +140,33 @@ export function useHoldToTalk({
     canceling: phase === "canceling",
     handlers: {
       onPointerDown(event: PointerEvent<HTMLFormElement>) {
-        if (
-          !latest.current.enabled ||
-          (event.target instanceof Element &&
-            event.target.closest("button, a, input, select"))
-        )
-          return;
+        if (!event.isPrimary || event.button !== 0) return;
+        const control =
+          event.target instanceof Element
+            ? event.target.closest("button, a, input, select")
+            : null;
+        pressedMic.current =
+          latest.current.enabled &&
+          control instanceof HTMLButtonElement &&
+          control.matches(".mic-button:enabled")
+            ? control
+            : null;
+        if (!latest.current.enabled || (control && !pressedMic.current)) return;
         gesture.press(event);
+      },
+      onClickCapture(event: React.MouseEvent<HTMLFormElement>) {
+        // A touch on the mic has already resolved to a tap or a held recording.
+        if (
+          (event.detail > 0 ||
+            (event.nativeEvent instanceof window.PointerEvent &&
+              Boolean(event.nativeEvent.pointerType))) &&
+          event.target instanceof Node &&
+          pressedMic.current?.contains(event.target)
+        ) {
+          pressedMic.current = null;
+          event.preventDefault();
+          event.stopPropagation();
+        }
       },
       onPointerMove(event: PointerEvent<HTMLFormElement>) {
         gesture.move(event);

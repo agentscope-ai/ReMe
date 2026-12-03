@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
 import {
   cliValue,
   replacementEndpoint,
@@ -13,7 +14,6 @@ import {
 import type { StudioState } from "../../client/src/protocol.ts";
 import { errorText, translator, type Language } from "../../client/src/i18n.ts";
 import { useBackendRequest } from "./backend-access.tsx";
-import { useHost } from "./host.ts";
 import TextField from "./backend-field.tsx";
 import SpeechServiceSettings from "./speech/service-settings.tsx";
 import "./backend-settings.css";
@@ -39,7 +39,6 @@ export default function BackendSettingsPanel({
 }) {
   const t = translator(language);
   const { request, endpoint, setLaunch: publishLaunch } = useBackendRequest();
-  const { action } = useHost();
   const setup = Boolean(setupLaunch);
   const [launch, setLaunch] = useState(setupLaunch);
   const [draft, setDraft] = useState<LaunchInput | undefined>(
@@ -129,6 +128,9 @@ export default function BackendSettingsPanel({
         launch.metadata.listener,
         reply.answer,
       );
+      const previousOrigin = new URL(endpoint).origin;
+      const moved = address.origin !== previousOrigin;
+      const sameSite = window.location.origin === previousOrigin;
       const deadline = Date.now() + 120_000;
       while (mounted.current && Date.now() < deadline) {
         await new Promise((resolve) => setTimeout(resolve, 700));
@@ -139,23 +141,19 @@ export default function BackendSettingsPanel({
             action: "health_check",
             endpoint: address.href,
             runId: reply.answer.run_id,
+            followReplacement: moved && !sameSite,
           });
           if (!ready) continue;
         } catch {
           continue;
         }
         if (!mounted.current) return;
-        const previousOrigin = new URL(endpoint).origin;
-        if (address.origin !== previousOrigin) {
-          if (window.location.origin === previousOrigin) {
+        if (moved) {
+          if (sameSite) {
             const target = new URL(window.location.href);
             target.host = address.host;
             window.location.assign(target.href);
-          } else
-            await action({
-              type: "settings.update",
-              endpoint: address.href.replace(/\/$/, ""),
-            });
+          }
         } else {
           const next = await request<LaunchConfig>({
             type: "backend",
@@ -351,11 +349,18 @@ export default function BackendSettingsPanel({
             (section === "speech" &&
               !speech.asr_available &&
               !speech.tts_available)) && (
-            <details>
-              <summary>{t("backendCliArgs")}</summary>
+            <details className="backend-cli">
+              <summary>
+                <ChevronRight size={15} aria-hidden />
+                {t("backendCliArgs")}
+              </summary>
               <textarea
                 aria-label={t("backendCliArgs")}
-                rows={8}
+                rows={6}
+                wrap="off"
+                spellCheck={false}
+                autoCapitalize="off"
+                autoCorrect="off"
                 value={advanced ?? JSON.stringify(draft.cli_args, null, 2)}
                 onChange={(e) => {
                   const text = e.target.value;

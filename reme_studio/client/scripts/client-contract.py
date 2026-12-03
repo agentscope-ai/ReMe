@@ -8,7 +8,14 @@ from pydantic import TypeAdapter
 
 from reme.schema.agent_message import AgentMessage
 from reme.schema.proactive_agent import ProactiveRuntimeSettings
-from reme.schema.agent_view import AgentSnapshot, AgentUpdate, AgentHeartbeat, AgentView, ClientInfo
+from reme.schema.agent_view import (
+    AgentSnapshot,
+    AgentUpdate,
+    AgentHeartbeat,
+    AgentHistoryUnavailable,
+    AgentView,
+    ClientInfo,
+)
 from reme.schema.stream_chunk import StreamChunk
 from reme.schema.proactive_overview import OverviewSnapshot, OverviewUpdate, OverviewHeartbeat
 from reme.utils.agent_transcript import TranscriptProjector
@@ -54,6 +61,7 @@ def render():
         | AgentSnapshot
         | AgentUpdate
         | AgentHeartbeat
+        | AgentHistoryUnavailable
         | ClientInfo
         | ProactiveRuntimeSettings
         | OverviewSnapshot
@@ -62,7 +70,7 @@ def render():
     ).json_schema(mode="serialization")
     declarations = [f"export type {name} = {typescript(value)};" for name, value in sorted(schema["$defs"].items())]
     exports = [
-        "export type AgentEvent = AgentSnapshot | AgentUpdate | AgentHeartbeat;",
+        "export type AgentEvent = AgentSnapshot | AgentUpdate | AgentHeartbeat | AgentHistoryUnavailable;",
         "export type OverviewEvent = OverviewSnapshot | OverviewUpdate | OverviewHeartbeat;",
         'export type TranscriptItem = AgentMessage["items"][number];',
         "export type Activities = Record<string, ClientActivity>;",

@@ -21,7 +21,7 @@ from scripts.ci_scope import changed_paths, select_scopes
 def test_unrelated_changes_skip_python(paths):
     """Docs and frontend-only edits do not install the Python test environment."""
     scope = select_scopes(paths)
-    assert not any(scope[name] for name in ("full", "python", "home", "plugins", "home_docker"))
+    assert not any(scope[name] for name in ("full", "python", "spaces", "home", "plugins", "home_docker"))
 
 
 def test_runtime_and_test_markdown_fixtures_still_trigger_checks():
@@ -35,7 +35,27 @@ def test_runtime_and_test_markdown_fixtures_still_trigger_checks():
 def test_shared_changes_keep_core_and_plugin_regressions(path):
     """Shared contracts and the workflow itself must exercise every Python suite."""
     scope = select_scopes([path])
-    assert all(scope[name] for name in ("python", "home", "plugins", "home_docker"))
+    assert all(scope[name] for name in ("python", "spaces", "home", "plugins", "home_docker"))
+
+
+@pytest.mark.parametrize("path", ["deploy/hosted.py", "deploy/huggingface/requirements.txt"])
+def test_hosted_changes_run_real_dependencies_and_offline_contracts(path):
+    """Keep the hosted SDK environment and base-package coverage when templates change."""
+    scope = select_scopes([path])
+    assert scope["spaces"] and scope["python"]
+    assert not scope["home"] and not scope["plugins"]
+
+
+@pytest.mark.parametrize("path", ["deploy/huggingface/README.md", ".github/workflows/publish-spaces.yml"])
+def test_hosted_sdk_metadata_and_publishing_trigger_hosted_checks(path):
+    """The SDK pin lives in README frontmatter and must not be treated as ordinary prose."""
+    assert select_scopes([path])["spaces"]
+
+
+def test_hosted_contract_tests_trigger_the_hosted_environment():
+    """Gradio tests otherwise skip optional integration coverage in the core suite."""
+    assert select_scopes(["tests/unit/test_hosted_app.py"])["spaces"]
+    assert select_scopes(["tests/unit/test_publish_spaces.py"])["spaces"]
 
 
 def test_plugin_change_runs_its_suite_and_core_consumer_contracts():

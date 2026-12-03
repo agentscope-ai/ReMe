@@ -7,6 +7,8 @@ on:
         value: ${{ jobs.changes.outputs.full }}
       python:
         value: ${{ jobs.changes.outputs.python }}
+      spaces:
+        value: ${{ jobs.changes.outputs.spaces }}
       home:
         value: ${{ jobs.changes.outputs.home }}
       plugins:
@@ -32,6 +34,7 @@ jobs:
     outputs:
       full: ${{ steps.scope.outputs.full }}
       python: ${{ steps.scope.outputs.python }}
+      spaces: ${{ steps.scope.outputs.spaces }}
       home: ${{ steps.scope.outputs.home }}
       plugins: ${{ steps.scope.outputs.plugins }}
       home_docker: ${{ steps.scope.outputs.home_docker }}

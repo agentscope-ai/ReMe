@@ -34,6 +34,10 @@ export function useCapture(
     sendOnRelease = false,
   ) => {
     if (!latest.current.state.chatVisible) return;
+    if (!latest.current.state.speech.asr) {
+      latest.current.fail(new UiError("speechAsrUnavailable"));
+      return;
+    }
     if (
       !latest.current.state.speech.ready ||
       latest.current.state.connection !== "connected"

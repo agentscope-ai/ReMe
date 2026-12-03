@@ -29,7 +29,7 @@ final class StudioRequests {
 
     deinit { session.invalidateAndCancel() }
 
-    func open(id: Int, url: URL, method: String, body: String, accept: String, apiToken: String, ifMatch: String,
+    func open(id: Int, url: URL, method: String, body: String, accept: String, apiToken: String, platformAuthorization: String, ifMatch: String,
               followRedirects: Bool,
               reply: @escaping (Any?, String?) -> Void) {
         cancel(id: id)
@@ -43,12 +43,19 @@ final class StudioRequests {
         if !ifMatch.isEmpty { request.setValue(ifMatch, forHTTPHeaderField: "If-Match") }
         if !apiToken.isEmpty { request.setValue(apiToken, forHTTPHeaderField: "X-ReMe-API-Token") }
 
+        if url.scheme == "https", url.port == nil || url.port == 443,
+           url.user == nil, url.password == nil,
+           url.host?.range(of: #"^(?:studio-[a-z0-9-]+\.api-inference\.modelscope\.net|[a-z0-9-]+\.hf\.space)$"#, options: .regularExpression) != nil,
+           !platformAuthorization.isEmpty {
+            request.setValue(platformAuthorization, forHTTPHeaderField: "Authorization")
+        }
+
         let entry = Request()
         active[id] = entry
         entry.opening = Task {
             defer { entry.opening = nil }
             do {
-                let delegate = followRedirects && apiToken.isEmpty ? nil : BlockRedirects()
+                let delegate = followRedirects && apiToken.isEmpty && platformAuthorization.isEmpty ? nil : BlockRedirects()
                 let (bytes, response) = try await session.bytes(for: request, delegate: delegate)
                 entry.task = bytes.task
                 try Task.checkCancellation()

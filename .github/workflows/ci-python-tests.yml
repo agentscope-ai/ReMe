@@ -21,6 +21,30 @@ jobs:
   changes:
     uses: ./.github/workflows/_ci-scope.yml
 
+  spaces:
+    name: Hosted workspaces and release bundles
+    needs: changes
+    if: needs.changes.outputs.spaces == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Test the shared template with its hosted dependencies
+        env:
+          GRADIO_ANALYTICS_ENABLED: 'False'
+        run: |
+          sdk=$(awk '/^sdk_version:/ { print $2 }' deploy/huggingface/README.md)
+          python -m pip install --dry-run -r deploy/huggingface/requirements.txt "gradio[oauth,mcp]==$sdk"
+          python -m pip install reme_studio/web/python ".[as,web]" -r deploy/huggingface/requirements.txt "gradio==$sdk" pytest pytest-asyncio
+          python -m pip check
+          python -m pytest -q tests/unit/test_hosted_app.py tests/unit/test_publish_spaces.py
+
   unit-tests:
     name: Unit Tests - py${{ matrix.python-version }}
     needs: changes
@@ -174,7 +198,7 @@ jobs:
 
   result:
     name: Python checks
-    needs: [changes, unit-tests, plugins, home-docker]
+    needs: [changes, spaces, unit-tests, plugins, home-docker]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -193,6 +217,7 @@ jobs:
               raise SystemExit("CI suite selection failed")
           flags = results["changes"]["outputs"]
           required = {
+              "spaces": flags["spaces"] == "true",
               "unit-tests": flags["python"] == "true",
               "plugins": flags["home"] == "true" or flags["plugins"] == "true",
               "home-docker": flags["home_docker"] == "true",

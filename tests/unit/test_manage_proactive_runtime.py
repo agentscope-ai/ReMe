@@ -75,7 +75,7 @@ async def test_all_actions_expose_only_their_results_and_keep_task_files(tmp_pat
             "reme.components.proactive.runtime.base.datetime",
             type("Clock", (), {"now": staticmethod(lambda tz: now)}),
         )
-        tool = ManageProactiveRuntimeStep(app_context=context)
+        tool = ManageProactiveRuntimeStep(app_context=context, agent_runtime="Remy")
         arguments = {
             "agent_type": "time",
             "action": "create",
@@ -104,9 +104,9 @@ async def test_all_actions_expose_only_their_results_and_keep_task_files(tmp_pat
         query = AsyncMock(return_value={"status": "completed", "result": "今天的早报已经完成。"})
         monkeypatch.setattr(tool, "query_reply", query)
         assert (
-            await tool(action="query", agent_name="tech_news", question="进展如何？")
+            await tool(action="query", agent_name="tech_news", question="进展如何？", run_id="news-run")
         ).answer == "今天的早报已经完成。"
-        query.assert_awaited_once_with("tech_news", "进展如何？")
+        query.assert_awaited_once_with("tech_news", "进展如何？", run_id="news-run", wait_timeout=270)
         deleted = (await tool(action="delete", agent_name="tech_news")).answer
         assert deleted == {"agent_name": "tech_news", "deleted": True, "files_retained": True}
         assert (await tool(action="list")).answer == {"items": [], "total": 0}
@@ -123,7 +123,7 @@ async def test_all_actions_expose_only_their_results_and_keep_task_files(tmp_pat
 )
 async def test_trigger_type_is_fixed_after_creation_and_on_restore(tmp_path, schedule, other_time, agent_type):
     async with running_manager(tmp_path) as (runtime, context, _):
-        tool = ManageProactiveRuntimeStep(app_context=context)
+        tool = ManageProactiveRuntimeStep(app_context=context, agent_runtime="Remy")
         name = "experiment_watch"
         task = {
             "agent_type": ("time" if schedule is not None else "event"),
@@ -169,7 +169,7 @@ async def test_trigger_type_is_fixed_after_creation_and_on_restore(tmp_path, sch
 @pytest.mark.asyncio
 async def test_query_errors_remain_failed_tool_results(tmp_path, monkeypatch):
     async with running_manager(tmp_path) as (_, context, _):
-        tool = ManageProactiveRuntimeStep(app_context=context)
+        tool = ManageProactiveRuntimeStep(app_context=context, agent_runtime="Remy")
         monkeypatch.setattr(
             tool,
             "query_reply",
@@ -182,7 +182,7 @@ async def test_query_errors_remain_failed_tool_results(tmp_path, monkeypatch):
 @pytest.mark.asyncio
 async def test_time_task_restore_keeps_omitted_schedule_and_original_requirements(tmp_path):
     async with running_manager(tmp_path) as (_, context, _):
-        tool = ManageProactiveRuntimeStep(app_context=context)
+        tool = ManageProactiveRuntimeStep(app_context=context, agent_runtime="Remy")
         first = (
             await tool(
                 action="create",

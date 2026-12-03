@@ -53,6 +53,9 @@ export function displayMessages(
   const pending =
     state.pending?.sessionId === state.sessionId ? state.pending : null;
   const messages = state.messages;
+  const taskInput = state.task
+    ? messages.find((message) => message.role === "user")
+    : undefined;
   const result: DisplayMessage[] = messages.map((message) => {
     const live =
       pending?.turnId &&
@@ -69,7 +72,7 @@ export function displayMessages(
       originSessionId:
         message.origin_session_id ?? state.sessionId ?? undefined,
       role: message.role,
-      taskInput: state.task && message.role === "user",
+      taskInput: state.task && message === taskInput,
       content: message.content,
       items:
         message.completed || (live?.outcome && !live.streaming)
@@ -201,6 +204,14 @@ export function displayMessages(
           },
           language,
         ),
+        messageId: reply.id,
+      };
+    if (reply && pending.reconnecting)
+      reply.status = {
+        kind: "status",
+        id: `reconnect:${pending.id}`,
+        text: translator(language)("replyReconnecting"),
+        tone: "waiting",
         messageId: reply.id,
       };
     if (reply?.error)

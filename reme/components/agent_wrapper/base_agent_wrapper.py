@@ -9,6 +9,7 @@ from typing import Any, ClassVar, Literal, TYPE_CHECKING
 
 from pydantic import BaseModel
 
+from ...utils.async_utils import complete_in_thread
 from .skills import SkillScope, skill_specs
 from ..base import BaseComponent
 from ..outbound_proxy import BaseOutboundProxy
@@ -162,10 +163,10 @@ class BaseAgentWrapper(BaseComponent):
         )
         prepared["_skills"] = scope
         try:
-            scope.prepare()
+            await complete_in_thread(scope.prepare)
             yield prepared
         finally:
-            scope.close()
+            await complete_in_thread(scope.close)
 
     @property
     def subprocess_environment(self) -> dict[str, str]:

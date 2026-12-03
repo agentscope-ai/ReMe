@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ClientController } from "../src/controller.ts";
+import { SettingsProfile } from "../src/settings-profile.ts";
+import { MemorySettings } from "./storage-fixture.ts";
 import { defaultSettings, type ClientStorage } from "../src/settings.ts";
 import type { Presentation } from "../src/protocol.ts";
 import type { OverviewSnapshot, OverviewUpdate } from "../src/wire.ts";
@@ -18,7 +20,9 @@ async function until(condition: () => boolean) {
 test("overview subscriptions follow page, backend and controller lifecycles without acknowledging events", async () => {
   const presentations = new Map<string, Presentation>();
   const storage: ClientStorage = {
+    profile: new SettingsProfile(new MemorySettings()),
     settings: { ...defaultSettings },
+    load: async () => {},
     scope: (endpoint, workspace) => JSON.stringify([endpoint, workspace]),
     presentation: (key) => {
       if (!presentations.has(key))
@@ -82,9 +86,18 @@ test("overview subscriptions follow page, backend and controller lifecycles with
           success: true,
           answer: {
             ...clientInfo,
-            jobs: [...clientInfo.jobs, "watch_proactive_overview"],
+            jobs: [
+              ...clientInfo.jobs,
+              "watch_proactive_overview",
+              "list_agents",
+            ],
           },
           metadata: {},
+        });
+      if (url.endsWith("/list_agents"))
+        return Response.json({
+          success: true,
+          answer: { items: [agent(), agent("monitor")] },
         });
       const isOverview = url.endsWith("/watch_proactive_overview");
       assert.ok(
@@ -92,7 +105,6 @@ test("overview subscriptions follow page, backend and controller lifecycles with
         "only read-only jobs are needed",
       );
       const session = snapshot([], "session", String(body.agent_name));
-      session.agents = [agent(), agent("monitor")];
       return new Response(
         new ReadableStream<Uint8Array>({
           start(stream) {
@@ -193,7 +205,7 @@ test("overview subscriptions follow page, backend and controller lifecycles with
       [],
       "returning to a page only calibrates its snapshot",
     );
-    await controller.settings({ endpoint: "http://127.0.0.1:2444" });
+    await controller.connectTo({ endpoint: "http://127.0.0.1:2444" });
     assert.equal(
       controller.state.proactive,
       undefined,

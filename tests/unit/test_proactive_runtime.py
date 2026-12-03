@@ -364,7 +364,7 @@ async def test_retired_static_runtime_rejects_already_resolved_query_calls(tmp_p
             await manager.delete("monitor")
             assert runtime.is_started
             with pytest.raises(RuntimeError, match="retir"):
-                async with runtime.query_session({}):
+                async with runtime.query_session():
                     pytest.fail("A previously resolved static Runtime ran after deletion")
             assert len(wrapper.created) == 1
 

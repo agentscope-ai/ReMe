@@ -1,9 +1,9 @@
 """Codex native display-history projection."""
 
-import json
 from pathlib import Path
 import re
 
+from .rollout_records import read_records
 from ...enumeration import ChunkEnum
 from ...schema import SessionMessage, SessionSnapshot, SessionStatus, StreamChunk, TokenUsage
 from ...schema.stream_chunk import stream_status
@@ -37,18 +37,11 @@ def read_token_usage(thread, home: Path) -> TokenUsage:
     if not path.is_relative_to(home.resolve()):
         raise ValueError("Codex session path is outside its configured home")
     usage = TokenUsage()
-    with path.open(encoding="utf-8") as stream:
-        for line in stream:
-            try:
-                record = json.loads(line)
-            except json.JSONDecodeError:
-                if not line.endswith("\n"):
-                    break
-                raise
-            payload = record.get("payload", {})
-            if record.get("type") == "event_msg" and payload.get("type") == "token_count":
-                if info := payload.get("info"):
-                    usage = TokenUsage.from_provider(info["total_token_usage"])
+    for record in read_records(path, getattr(thread, "id", None) or path.stem):
+        payload = record.get("payload", {})
+        if record.get("type") == "event_msg" and payload.get("type") == "token_count":
+            if info := payload.get("info"):
+                usage = TokenUsage.from_provider(info["total_token_usage"])
     return usage
 
 

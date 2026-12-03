@@ -1,12 +1,21 @@
 import { createContext, useContext } from "react";
 import { deserializeError } from "../../client/src/i18n.ts";
-import type { StudioApi, StudioAction } from "../../client/src/protocol.ts";
+import type {
+  StudioApi,
+  StudioAction,
+  DialogueSource,
+} from "../../client/src/protocol.ts";
 import type { openRecorder } from "./speech/recorder.ts";
 
 export type WorkbenchHost = Omit<StudioApi, "action"> & {
   action(action: StudioAction): Promise<void>;
   openRecorder?: typeof openRecorder;
   desktop?: {
+    setDialogueSource(
+      scope: string,
+      source: DialogueSource,
+      enabled: boolean,
+    ): Promise<void>;
     companionAvatar: string;
     minimize(): Promise<void>;
     toggleMaximize(): Promise<void>;

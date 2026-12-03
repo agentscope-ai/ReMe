@@ -10,8 +10,9 @@ import {
   type WorkbenchHost,
 } from "../../workbench/src/host.ts";
 import {
-  iosFetch,
+  mobileFetch,
   nativeRequest,
+  nativeSettings,
   openNativeRecorder,
   platform,
   requestLocalNetwork,
@@ -27,7 +28,8 @@ declare const __REME_VERSION__: string;
 document.documentElement.dataset.platform = platform;
 
 const browser = new BrowserHost({
-  fetchRequest: iosFetch,
+  fetchRequest: mobileFetch,
+  settingsBackend: nativeSettings,
   async openExternal(url) {
     if (!(await nativeRequest({ action: "openExternal", value: url })).success)
       throw new Error(
@@ -43,7 +45,7 @@ const host: WorkbenchHost = {
   ...workbench,
   openRecorder: openNativeRecorder,
   async action(action) {
-    if (action.type === "settings.update" && action.endpoint !== undefined)
+    if (action.type === "connection.connect")
       await requestLocalNetwork?.(normalizeEndpoint(action.endpoint));
     await workbench.action(action);
   },

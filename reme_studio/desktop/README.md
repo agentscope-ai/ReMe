@@ -17,6 +17,8 @@ npm test -w desktop
 npm run dist -w desktop
 ```
 
+Packaging requires Python and uv on the build host. The installer includes the ReMe collector and its Python runtime for the target platform. For remote collection in a development checkout, run `npm run bundle:backend -w desktop` before `npm run dev:desktop`.
+
 Building a desktop installer requires the host platform. The Electron app uses the ReMe release version.
 
 `pack` and `dist` reuse `dist.noindex/`, keeping generated apps out of macOS Spotlight. Use `npm run dev:desktop`

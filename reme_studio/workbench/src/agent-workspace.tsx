@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
   CheckCheck,
@@ -20,18 +20,26 @@ import AgentDocument from "./agent-document.tsx";
 import AgentResources from "./agent-resources.tsx";
 import Reminders from "./reminders.tsx";
 import { useNavigationState } from "./navigation.tsx";
+import { WorkspaceLayout } from "./workspace-titlebar.tsx";
 
 /** Remy's conversation, document and mailbox navigation. */
 export default function AgentWorkspace({
   state,
   collapsed,
   onNavigate,
+  canClearContext,
+  clearDialogOpen,
+  onClearDialogChange,
 }: {
   state: StudioState;
   collapsed?: boolean;
   onNavigate: () => void;
+  canClearContext: boolean;
+  clearDialogOpen: boolean;
+  onClearDialogChange: (open: boolean) => void;
 }) {
   const { action } = useHost();
+  const mobile = useContext(WorkspaceLayout)?.mobile;
   const t = translator(state.settings.language);
   const active = state.activePage === "remy";
   const agent = state.agents?.find((item) => item.agent_name === "Remy");
@@ -44,15 +52,14 @@ export default function AgentWorkspace({
   const [error, setError] = useState<unknown>(null);
   const [inboxRevision, setInboxRevision] = useState(0);
   const [marking, setMarking] = useState(false);
-  const [clearDialogOpen, setClearDialogOpen] = useState(false);
   const [menu, setMenu] = useState<MenuPosition | null>(null);
   const focus = useRef(0);
   useEffect(() => {
     if (!active || section !== "chat") {
-      setClearDialogOpen(false);
+      onClearDialogChange(false);
       setMenu(null);
     }
-  }, [active, section]);
+  }, [active, section, onClearDialogChange]);
   useEffect(() => {
     if (
       !active ||
@@ -71,8 +78,6 @@ export default function AgentWorkspace({
     );
   }, [active, state.focusRequest, state.focusTarget]);
   const connected = state.connection === "connected";
-  const canClearContext =
-    connected && !!state.clientInfo && !state.pending?.streaming;
   const canMarkAllRead = connected && state.unread > 0 && !marking;
   const markAllRead = () => {
     if (!canMarkAllRead) return;
@@ -106,7 +111,7 @@ export default function AgentWorkspace({
       ]}
       actions={
         <div className="remy-page-actions">
-          {section === "chat" && (
+          {section === "chat" && !mobile && (
             <button
               type="button"
               className="titlebar-button"
@@ -188,7 +193,7 @@ export default function AgentWorkspace({
                 active={active}
                 canClearContext={canClearContext}
                 clearDialogOpen={clearDialogOpen}
-                onClearDialogChange={setClearDialogOpen}
+                onClearDialogChange={onClearDialogChange}
                 draft={draft}
                 onDraft={setDraft}
               />
@@ -230,7 +235,7 @@ export default function AgentWorkspace({
                 label: t("clearContext"),
                 icon: Eraser,
                 disabled: !canClearContext,
-                select: () => setClearDialogOpen(true),
+                select: () => onClearDialogChange(true),
               },
             ]}
           />

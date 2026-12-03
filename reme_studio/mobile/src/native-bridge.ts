@@ -1,3 +1,5 @@
+import type { SettingsBackend } from "../../client/src/settings-profile.ts";
+import { cloudProvider } from "../../client/src/settings.ts";
 import { UiError } from "../../client/src/i18n.ts";
 import {
   encodeWave,
@@ -5,6 +7,19 @@ import {
   SAMPLE_RATE,
 } from "../../client/src/speech.ts";
 import type { Recorder } from "../../workbench/src/speech/recorder.ts";
+
+type OpenRequest = {
+  action: "request.open";
+  id: number;
+  url: string;
+  method: string;
+  body: string;
+  accept: string;
+  apiToken: string;
+  platformAuthorization?: string;
+  ifMatch: string;
+  followRedirects: boolean;
+};
 
 declare global {
   interface Window {
@@ -16,17 +31,9 @@ declare global {
       messageHandlers?: {
         remeStudio?: {
           postMessage(message: NativeMessage): Promise<NativeReply>;
-          postMessage(message: {
-            action: "request.open";
-            id: number;
-            url: string;
-            method: string;
-            body: string;
-            accept: string;
-            apiToken: string;
-            ifMatch: string;
-            followRedirects: boolean;
-          }): Promise<{ status: number; contentType: string }>;
+          postMessage(
+            message: OpenRequest,
+          ): Promise<{ status: number; contentType: string }>;
           postMessage(message: {
             action: "request.read";
             id: number;
@@ -51,7 +58,17 @@ declare global {
 
 const android = window.RemeAndroid;
 const ios = window.webkit?.messageHandlers?.remeStudio;
+type SettingsMessage =
+  | { action: "settings.read" }
+  | { action: "settings.replace"; previous: string | null; value: string }
+  | {
+      action: "settings.seal" | "settings.open";
+      endpoint: string;
+      field: string;
+      value: string;
+    };
 type NativeMessage =
+  | SettingsMessage
   | { action: "openExternal" | "theme" | "network.access"; value: string }
   | {
       action:
@@ -62,6 +79,11 @@ type NativeMessage =
     };
 type NativeReply = {
   success: boolean;
+  value?: string | null;
+  replaced?: boolean;
+  status?: number;
+  contentType?: string;
+  chunk?: string | null;
   cancelled?: boolean;
   denied?: boolean;
   audio?: string;
@@ -81,14 +103,15 @@ function decodeBase64(encoded: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0));
 }
 
-export const iosFetch: typeof fetch | undefined =
-  ios &&
+export const mobileFetch: typeof fetch | undefined =
+  (ios || android) &&
   (async (url, init) => {
     if (
       typeof url !== "string" ||
       (init?.body != null && typeof init.body !== "string")
     )
       throw new TypeError("Expected a ReMe URL and optional JSON body");
+    if (!ios && !cloudProvider(url)) return fetch(url, init);
     const signal = init?.signal;
     signal?.throwIfAborted();
     const id = nextRequest++;
@@ -96,7 +119,9 @@ export const iosFetch: typeof fetch | undefined =
     const cleanup = () => signal?.removeEventListener("abort", abort);
     const cancel = () => {
       cleanup();
-      void ios.postMessage({ action: "request.cancel", id }).catch(() => {});
+      if (ios)
+        void ios.postMessage({ action: "request.cancel", id }).catch(() => {});
+      else void sendAndroid({ action: "request.cancel", requestId: id });
     };
     const abort = () => {
       cancel();
@@ -105,7 +130,7 @@ export const iosFetch: typeof fetch | undefined =
     signal?.addEventListener("abort", abort, { once: true });
     try {
       const incoming = new Headers(init?.headers);
-      const { status, contentType } = await ios.postMessage({
+      const open: OpenRequest = {
         action: "request.open",
         id,
         url,
@@ -113,9 +138,17 @@ export const iosFetch: typeof fetch | undefined =
         body: init?.body ?? "",
         accept: incoming.get("accept") ?? "",
         apiToken: incoming.get("x-reme-api-token") ?? "",
+        ...(cloudProvider(url) && {
+          platformAuthorization: incoming.get("authorization") ?? "",
+        }),
         ifMatch: incoming.get("if-match") ?? "",
         followRedirects: !init?.redirect || init.redirect === "follow",
-      });
+      };
+      const opened = ios
+        ? await ios.postMessage(open)
+        : await sendAndroid({ ...open, requestId: id });
+      const { status, contentType } = opened;
+      if (!status) throw new TypeError("Native request failed");
       signal?.throwIfAborted();
       if (
         status >= 300 &&
@@ -136,10 +169,12 @@ export const iosFetch: typeof fetch | undefined =
           },
           async pull(controller) {
             try {
-              const chunk = await ios.postMessage({
-                action: "request.read",
-                id,
-              });
+              const chunk = ios
+                ? await ios.postMessage({ action: "request.read", id })
+                : (await sendAndroid({ action: "request.read", requestId: id }))
+                    .chunk;
+              if (chunk === undefined)
+                throw new TypeError("Native response read failed");
               signal?.throwIfAborted();
               if (chunk === null) {
                 cleanup();
@@ -221,6 +256,12 @@ async function openAndroidRecorder(
 
 export function nativeRequest(message: NativeMessage): Promise<NativeReply> {
   if (ios) return ios.postMessage(message).catch(() => ({ success: false }));
+  return sendAndroid(message);
+}
+
+function sendAndroid(
+  message: NativeMessage | { action: string; requestId: number },
+): Promise<NativeReply> {
   if (!android) return Promise.resolve({ success: false });
   return new Promise((resolve) => {
     const id = nextRequest++;
@@ -233,8 +274,48 @@ export function nativeRequest(message: NativeMessage): Promise<NativeReply> {
       replies.delete(id);
       resolve(reply);
     });
-    android.postMessage(JSON.stringify({ id, ...message }));
+    android.postMessage(JSON.stringify({ ...message, id }));
   });
+}
+
+async function settingsRequest(message: SettingsMessage) {
+  const reply = await nativeRequest(message);
+  if (!reply.success) throw new UiError("nativeSettingsFailed");
+  return reply;
+}
+export const nativeSettings: SettingsBackend = {
+  async read() {
+    const { value } = await settingsRequest({ action: "settings.read" });
+    if (value !== null && typeof value !== "string")
+      throw new UiError("nativeSettingsFailed");
+    return value;
+  },
+  async replace(previous, value) {
+    const { replaced } = await settingsRequest({
+      action: "settings.replace",
+      previous,
+      value,
+    });
+    if (typeof replaced !== "boolean")
+      throw new UiError("nativeSettingsFailed");
+    return replaced;
+  },
+  seal: (endpoint, field, value) =>
+    settingsSecret("settings.seal", endpoint, field, value),
+  open: (endpoint, field, value) =>
+    settingsSecret("settings.open", endpoint, field, value),
+};
+
+async function settingsSecret(
+  action: "settings.open" | "settings.seal",
+  endpoint: string,
+  field: string,
+  value: string,
+) {
+  const reply = await settingsRequest({ action, endpoint, field, value });
+  if (typeof reply.value !== "string" || !reply.value)
+    throw new UiError("nativeSettingsFailed");
+  return reply.value;
 }
 
 export const platform = ios ? "ios" : "android";

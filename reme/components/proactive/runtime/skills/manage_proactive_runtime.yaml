@@ -21,7 +21,7 @@ content: |
   | list | action only |
   | create | agent_name, agent_type; optional task_description, skills, job_tools and settings below |
   | status, delete | agent_name |
-  | query | agent_name and question; asks through a read-only branch of the latest task session. If none exists, check status and TASK.md. |
+  | query | agent_name and question. Pass run_id from status to select a particular run. Otherwise continues the active run after it succeeds, or the most recent committed run, in its own session with read-only access. |
   | update | agent_name and at least one setting below; omitted settings stay unchanged |
 
   Type, skills and job_tools are fixed after creation. Defaults are skills=["proactive-record"] and job_tools=[].
@@ -89,7 +89,7 @@ content_zh: |
   | list | 只传 action |
   | create | agent_name、agent_type；可加 task_description、skills、job_tools 和下表设置 |
   | status、delete | agent_name |
-  | query | agent_name、question；从最新任务会话开只读分支回答。尚无会话时看 status 和 TASK.md。 |
+  | query | 提供 agent_name 和 question。在原会话只读追问。可用 status 返回的 run_id 指定某一轮。默认等待正在执行的一轮成功，空闲时询问最近一次成功运行。 |
   | update | agent_name，以及下表中至少一项设置；没传的保持原值 |
 
   类型、skills 和 job_tools 创建后固定。默认 skills=["proactive-record"]、job_tools=[]。

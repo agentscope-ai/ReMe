@@ -191,12 +191,6 @@
   font-weight: var(--weight-medium);
   line-height: 1.5;
 }
-.backend-connection-hint {
-  margin: 14px 0 0;
-  color: var(--muted);
-  font-size: var(--text-ui);
-  line-height: 1.8;
-}
 .backend-connection-state {
   display: inline-flex;
   align-items: center;
@@ -212,10 +206,8 @@
   color: var(--setup-accent);
   background: var(--setup-soft);
 }
-.backend-setup-connection .backend-endpoint-form {
-  display: grid;
-  gap: 14px;
-  margin: 22px 0 0;
+.backend-setup-connection .connection-form {
+  margin-top: 18px;
 }
 .backend-setup-connection input {
   height: 48px;
@@ -235,16 +227,6 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-}
-.backend-setup-connection > .backend-connection {
-  display: grid;
-  gap: 12px;
-  margin: 18px 0 0;
-}
-.backend-current-endpoint {
-  margin-bottom: 0;
-  color: var(--muted);
-  overflow-wrap: anywhere;
 }
 .backend-setup-error {
   display: flex;

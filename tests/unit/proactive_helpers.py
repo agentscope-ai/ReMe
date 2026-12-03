@@ -155,6 +155,23 @@ async def queue_event(manager, name="monitor", identifier="event-1"):
     )
 
 
+def restore_session_reference(runtime, session_id):
+    """Seed the same durable reference a previous Runtime wrote for an existing native session."""
+    runtime.files.append_jsonl(
+        runtime.sessions.path,
+        {"session_id": session_id, "created_at": runtime.now().isoformat()},
+    )
+
+
+async def completed_task_session(manager, runtime):
+    """Commit a real task receipt with a resumable session for follow-up questions."""
+    await queue_event(manager, runtime.name, identifier="completed-input")
+    batch = await runtime.inbox.claim(item_ids=["completed-input"])
+    session_id = await runtime.ensure_session({}, new=True)
+    await runtime.commit_round(batch, None, session_id, None)
+    return session_id
+
+
 async def emit_notification(manager, _context, *, name="monitor", suffix=0, priority="P1", message="Verified result"):
     """Commit a real source receipt and hand it off to Remy's notification queue."""
     from reme.schema import Event, AgentReminder
@@ -173,7 +190,9 @@ async def emit_notification(manager, _context, *, name="monitor", suffix=0, prio
     runtime.files.write(path, f"---\nreminder_priority: {priority}\nreminder_message: {message}\n---\nEvidence\n")
     record.capture()
     reminder = AgentReminder(priority=priority, message=message, id=runtime.to_workspace_relative(path))
-    await runtime.commit_round(batch, reminder, "source-session", record)
+    session_id = f"source-session-{suffix}"
+    runtime.agent_wrapper.messages[session_id] = []
+    await runtime.commit_round(batch, reminder, session_id, record)
     from reme.schema import NotificationRef
 
     return NotificationRef.model_validate((await runtime.inbox.receipts())[-1].metadata["notification"])

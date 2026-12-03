@@ -1,10 +1,7 @@
 """Packaged Codex skill protocol against a local Responses stub, without credentials."""
 
 import asyncio
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import json
 import sys
-from threading import Thread
 
 import pytest
 
@@ -16,6 +13,7 @@ from reme.core.context import ApplicationContext
 async def test_generated_skill_recovers_after_owner_process_exits(tmp_path):
     """OS locks release after a crash; the next run replaces only its abandoned link and files."""
     script = """
+import asyncio
 import os
 from pathlib import Path
 import sys
@@ -26,7 +24,7 @@ root = Path(sys.argv[1]).resolve()
 scope = SkillScope([SkillSpec(name="run-task", description="Task", content="Old task")],
                    root / "skills", root / "metadata/agent_skills")
 scope.prepare()
-scope.publish(root / ".agents/skills")
+asyncio.run(scope.publish(root / ".agents/skills"))
 os._exit(0)
 """
     process = await asyncio.create_subprocess_exec(sys.executable, "-c", script, str(tmp_path))
@@ -43,7 +41,7 @@ os._exit(0)
     wrapper = BaseAgentWrapper(app_context=ApplicationContext(workspace_dir=str(tmp_path)))
     definition = {"name": "run-task", "description": "Task", "content": "New task"}
     async with wrapper.skill_scope(skills=[definition]) as options:
-        options["_skills"].publish(tmp_path / ".agents/skills")
+        await options["_skills"].publish(tmp_path / ".agents/skills")
         current = target.resolve()
         assert current != previous and not previous.exists()
         assert "New task" in (current / "SKILL.md").read_text()
@@ -62,58 +60,12 @@ def _texts(value):
 
 
 @pytest.mark.asyncio
-async def test_generated_skill_uses_native_context_and_survives_follow_up(tmp_path):
+async def test_generated_skill_uses_native_context_and_survives_follow_up(tmp_path, local_responses):
     """Explicit selection loads the body once even with automatic skill instructions disabled."""
     from openai_codex import ApprovalMode, AsyncCodex, CodexConfig, Sandbox
     from openai_codex.generated.v2_all import SkillsListResponse
 
-    requests = []
-
-    class LocalResponses(BaseHTTPRequestHandler):
-        """Return deterministic model events and retain requests in memory."""
-
-        def log_message(self, *_args):
-            pass
-
-        def do_POST(self):  # pylint: disable=invalid-name
-            """Serve one deterministic Responses SSE stream."""
-            requests.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
-            index = len(requests)
-            item = {
-                "id": f"msg-{index}",
-                "type": "message",
-                "role": "assistant",
-                "phase": "final_answer",
-                "content": [{"type": "output_text", "text": "Done"}],
-            }
-            response = {
-                "id": f"resp-{index}",
-                "status": "completed",
-                "output": [item],
-                "usage": {
-                    "input_tokens": 10,
-                    "output_tokens": 1,
-                    "total_tokens": 11,
-                    "input_tokens_details": {"cached_tokens": 0},
-                },
-            }
-            events = [
-                ("response.created", {"response": {"id": f"resp-{index}"}}),
-                ("response.output_item.done", {"output_index": 0, "item": item}),
-                ("response.completed", {"response": response}),
-            ]
-            data = "".join(
-                f"event: {kind}\ndata: {json.dumps({'type': kind, **payload})}\n\n" for kind, payload in events
-            ).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), LocalResponses)
-    worker = Thread(target=server.serve_forever, daemon=True)
-    worker.start()
+    base_url, requests = local_responses
     root = tmp_path.resolve()
     (root / ".codex").mkdir()
     wrapper = BaseAgentWrapper(app_context=ApplicationContext(workspace_dir=str(root)))
@@ -129,7 +81,7 @@ async def test_generated_skill_uses_native_context_and_survives_follow_up(tmp_pa
             'model_provider="skill_probe"',
             'model="probe"',
             f'{provider}.name="Local skill probe"',
-            f'{provider}.base_url="http://127.0.0.1:{server.server_port}/v1"',
+            f'{provider}.base_url="{base_url}"',
             f'{provider}.wire_api="responses"',
             f"{provider}.requires_openai_auth=false",
             f"{provider}.supports_websockets=false",
@@ -143,35 +95,30 @@ async def test_generated_skill_uses_native_context_and_survives_follow_up(tmp_pa
             "no_proxy": "127.0.0.1,localhost",
         },
     )
-    try:
-        async with asyncio.timeout(45), AsyncCodex(config) as codex:
-            async with wrapper.skill_scope(skills=[definition]) as options:
-                options["_skills"].publish(root / ".agents/skills")
-                discovered = await codex._client.request(  # pylint: disable=protected-access
-                    "skills/list",
-                    {"cwds": [str(root)], "forceReload": True},
-                    response_model=SkillsListResponse,
-                )
-                assert any(skill.name == "run-task" for entry in discovered.data for skill in entry.skills)
-                thread = await codex.thread_start(
-                    cwd=str(root),
-                    model="probe",
-                    sandbox=Sandbox.workspace_write,
-                    approval_mode=ApprovalMode.deny_all,
-                    config={"skills.include_instructions": False},
-                )
-                await thread.run("Use $run-task to complete this run.")
-                await thread.run("Continue the same task.")
-                assert len(requests) == 2
-                for request in requests:
-                    assert "\n".join(_texts(request)).count(definition["content"]) == 1
-            removed = await codex._client.request(  # pylint: disable=protected-access
+    async with asyncio.timeout(45), AsyncCodex(config) as codex:
+        async with wrapper.skill_scope(skills=[definition]) as options:
+            await options["_skills"].publish(root / ".agents/skills")
+            discovered = await codex._client.request(  # pylint: disable=protected-access
                 "skills/list",
                 {"cwds": [str(root)], "forceReload": True},
                 response_model=SkillsListResponse,
             )
-            assert not any(skill.name == "run-task" for entry in removed.data for skill in entry.skills)
-    finally:
-        await asyncio.to_thread(server.shutdown)
-        server.server_close()
-        worker.join(timeout=5)
+            assert any(skill.name == "run-task" for entry in discovered.data for skill in entry.skills)
+            thread = await codex.thread_start(
+                cwd=str(root),
+                model="probe",
+                sandbox=Sandbox.workspace_write,
+                approval_mode=ApprovalMode.deny_all,
+                config={"skills.include_instructions": False},
+            )
+            await thread.run("Use $run-task to complete this run.")
+            await thread.run("Continue the same task.")
+            assert len(requests) == 2
+            for request in requests:
+                assert "\n".join(_texts(request)).count(definition["content"]) == 1
+        removed = await codex._client.request(  # pylint: disable=protected-access
+            "skills/list",
+            {"cwds": [str(root)], "forceReload": True},
+            response_model=SkillsListResponse,
+        )
+        assert not any(skill.name == "run-task" for entry in removed.data for skill in entry.skills)
