@@ -47,6 +47,8 @@ class ChatAgentRuntime(BaseAgentRuntime):
 
     def __init__(self, initial_memory="", notification_config=None, enabled=True, **kwargs):
         super().__init__(**kwargs)
+        self.reminder_validity = {}
+        self.reminder_validity_lock = asyncio.Lock()
         if self.name != CHAT_AGENT_NAME:
             raise ValueError(f"The Chat Runtime must be named {CHAT_AGENT_NAME}")
         if type(enabled) is not bool:
@@ -80,6 +82,8 @@ class ChatAgentRuntime(BaseAgentRuntime):
         )
 
     async def _close(self):
+        async with self.reminder_validity_lock:
+            self.reminder_validity.clear()
         try:
             await super()._close()
         finally:

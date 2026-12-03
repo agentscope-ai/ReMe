@@ -149,7 +149,8 @@ html[data-view] .workspace-titlebar {
 .workspace-titlebar-actions > .titlebar-button:hover {
   color: var(--muted);
 }
-.remy-page-actions {
+.remy-page-actions,
+.workspace-titlebar-actions > .connection-titlebar-action {
   display: flex;
   align-items: center;
   padding-inline-end: 8px;

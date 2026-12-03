@@ -42,7 +42,7 @@ export function desktopMenu(
     {
       id: "read-all",
       label: t("markAllRead"),
-      enabled: state.connection === "connected",
+      enabled: state.unread > 0,
       click: () => controller.markAllRead(),
     },
     { type: "separator" },

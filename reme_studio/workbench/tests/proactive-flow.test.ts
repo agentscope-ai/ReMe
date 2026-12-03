@@ -278,6 +278,9 @@ test("three-layer overview and grouped navigation preserve queue and liveness fa
     "/workbench/src/workspace.tsx",
   );
   const { HostContext } = await server.ssrLoadModule("/workbench/src/host.ts");
+  const { WorkspaceLayout } = await server.ssrLoadModule(
+    "/workbench/src/workspace-titlebar.tsx",
+  );
   const state = proactiveState();
   const render = (component: unknown, props: Record<string, unknown>) =>
     renderToStaticMarkup(
@@ -311,8 +314,20 @@ test("three-layer overview and grouped navigation preserve queue and liveness fa
       mobile: true,
       version: "test",
     });
-    assert.doesNotMatch(html, /task-sidebar/);
+    assert.match(html, /task-sidebar/);
+    assert.doesNotMatch(html, /class="proactive-overview"/);
     assert.equal((html.match(/aria-label="添加来源"/g) ?? []).length, 1);
+    const mobileOverview = renderToStaticMarkup(
+      createElement(
+        WorkspaceLayout.Provider,
+        { value: { mobile: true } },
+        createElement(Overview, { state: mobile, onSelect() {} }),
+      ),
+    );
+    assert.equal(
+      (mobileOverview.match(/aria-label="添加来源"/g) ?? []).length,
+      1,
+    );
   }
   assert.equal(
     (page.match(/class="flow-runtime-foot"/g) ?? []).length,

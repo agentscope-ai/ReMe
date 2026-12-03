@@ -150,7 +150,8 @@ export default function ContextMenu({
     element.style.maxWidth = `${width}px`;
     element.style.maxHeight = `${Math.min(size?.height ?? 380, height)}px`;
     const field = anchor?.getBoundingClientRect();
-    if (field) element.style.width = `${Math.min(width, field.width)}px`;
+    if (field)
+      element.style.width = `${Math.min(width, size?.width ?? field.width)}px`;
     const bounds = element.getBoundingClientRect();
     const below = field ? field.bottom + 6 : y;
     const top =
@@ -159,7 +160,9 @@ export default function ContextMenu({
       field.top - minY > minY + height - field.bottom
         ? field.top - bounds.height - 6
         : below;
-    element.style.left = `${Math.max(minX, Math.min(field?.left ?? x, minX + width - bounds.width))}px`;
+    const left =
+      field && size?.width ? field.right - bounds.width : (field?.left ?? x);
+    element.style.left = `${Math.max(minX, Math.min(left, minX + width - bounds.width))}px`;
     element.style.top = `${Math.max(minY, Math.min(top, minY + height - bounds.height))}px`;
   }, [anchor, inline, mobile, x, y, size?.width, size?.height, path, viewport]);
   useLayoutEffect(() => {

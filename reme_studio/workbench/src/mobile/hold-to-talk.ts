@@ -75,6 +75,11 @@ export class HoldToTalk {
     else if (phase === "canceling") this.callbacks.cancel();
   }
 
+  tapIfPending(event: PointerPosition) {
+    // WebKit can deliver a focus-producing click without a preceding pointerup.
+    if (this.phase === "pending") this.release(event);
+  }
+
   interrupt(event: Pick<PointerPosition, "pointerId">) {
     if (event.pointerId === this.pointer?.id) this.cancel();
   }
@@ -155,6 +160,8 @@ export function useHoldToTalk({
         gesture.press(event);
       },
       onClickCapture(event: React.MouseEvent<HTMLFormElement>) {
+        if (event.nativeEvent instanceof window.PointerEvent)
+          gesture.tapIfPending(event.nativeEvent);
         // A touch on the mic has already resolved to a tap or a held recording.
         if (
           (event.detail > 0 ||

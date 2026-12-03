@@ -16,26 +16,34 @@ test("patches preserve external leaves, detect conflicting edits and never repai
     theme: "dark",
     future: 1,
     activeEndpoint: a,
-    connections: {
-      [a]: { mode: "huggingface", label: "original", apiToken: "instance" },
-    },
+    connections: [
+      {
+        endpoint: a,
+        mode: "huggingface",
+        label: "original",
+        apiToken: "instance",
+      },
+    ],
     anchor: { x: 1, y: 2, monitor: "left" },
   });
   const profile = new SettingsProfile(disk);
   await profile.load();
   const edited = JSON.parse(disk.text);
-  edited.connections[a].label = "changed externally";
+  edited.connections[0].label = "changed externally";
   edited.theme = "light";
   disk.text = JSON.stringify(edited);
   await profile.preferences({ anchor: { x: 3, y: 4 } });
-  await profile.remember(a, "huggingface", { platformToken: "platform" });
+  await profile.saveConnection(
+    a,
+    "huggingface",
+    { platformToken: "platform" },
+    true,
+  );
   const result = JSON.parse(disk.text);
   assert.deepEqual(result, {
     ...edited,
     anchor: { x: 3, y: 4, monitor: "left" },
-    connections: {
-      [a]: { ...edited.connections[a], platformToken: "platform" },
-    },
+    connections: [{ ...edited.connections[0], platformToken: "platform" }],
   });
   await assert.rejects(profile.preferences({ theme: "system" }), {
     key: "settingsConflict",
@@ -58,19 +66,37 @@ test("patches preserve external leaves, detect conflicting edits and never repai
   assert.equal(profile.settings.connectionMode, null);
 });
 
+test("removing a connection in another window cannot resurrect it or erase a new selection", async () => {
+  const disk = new MemorySettings();
+  const first = new SettingsProfile(disk);
+  await first.saveConnection(a, "huggingface", {}, true);
+  await first.saveConnection(b, "huggingface", {}, false);
+  const other = new SettingsProfile(disk);
+  await other.load();
+  await other.saveConnection(b, "huggingface", {}, true);
+  await assert.rejects(first.forget(b), { key: "settingsConflict" });
+  await other.forget(a);
+  await assert.rejects(first.rename(a, ""), { key: "settingsConflict" });
+  assert.deepEqual(JSON.parse(disk.text!), {
+    connections: [{ endpoint: b, mode: "huggingface" }],
+    activeEndpoint: b,
+  });
+});
+
 test("an unsupported active connection leaves ordinary preferences and other records usable", async () => {
   const disk = new MemorySettings();
   disk.text = JSON.stringify({
     theme: "dark",
     activeEndpoint: b,
-    connections: { [b]: { mode: "future", extra: true } },
+    connections: [{ endpoint: b, mode: "future", extra: true }],
   });
   const profile = new SettingsProfile(disk);
   await profile.load();
   assert.equal(profile.settings.theme, "dark");
   assert.equal(profile.connectionError?.key, "invalidEndpoint");
-  await profile.remember(a, "huggingface", {});
-  assert.deepEqual(JSON.parse(disk.text).connections[b], {
+  await profile.saveConnection(a, "huggingface", {}, true);
+  assert.deepEqual(JSON.parse(disk.text).connections[0], {
+    endpoint: b,
     mode: "future",
     extra: true,
   });
@@ -126,7 +152,8 @@ test("verified tokens survive a cold start, stay scoped on switch, and disappear
     );
   const first = make();
   first.start(false);
-  await first.connectTo({
+  await first.updateConnection({
+    type: "connection.add",
     endpoint: a,
     platformToken: "first",
     token: "private",
@@ -138,27 +165,66 @@ test("verified tokens survive a cold start, stay scoped on switch, and disappear
     await second.initialize();
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(second.state.connection, "connected");
-    assert.deepEqual(second.state.savedCredentials, {
-      apiToken: true,
-      platformToken: true,
+    assert.deepEqual(second.state.connections[a], {
+      mode: "huggingface",
+      name: undefined,
+      hasApiToken: true,
+      hasPlatformToken: true,
     });
     assert.ok(!JSON.stringify(second.state).includes('"private"'));
     const before = disk.text;
     expected = b;
     await assert.rejects(
-      second.connectTo({ endpoint: b, platformToken: "wrong" }),
+      second.updateConnection({
+        type: "connection.add",
+        endpoint: b,
+        platformToken: "wrong",
+      }),
     );
     assert.equal(disk.text, before);
-    await second.connectTo({ endpoint: b, platformToken: "second" });
+    await second.updateConnection({
+      type: "connection.add",
+      endpoint: b,
+      platformToken: "second",
+    });
+    assert.equal(second.state.settings.endpoint, a);
+    assert.equal(second.state.connection, "connected");
+    assert.equal(JSON.parse(disk.text!).activeEndpoint, a);
+    await assert.rejects(
+      second.updateConnection({ type: "connection.add", endpoint: b + "/" }),
+      { key: "connectionExists" },
+    );
+    await second.updateConnection({
+      type: "connection.edit",
+      endpoint: b,
+      name: "Backup",
+    });
+    assert.equal(second.state.connections[b].name, "Backup");
+    await second.updateConnection({ type: "connection.connect", endpoint: b });
     await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(second.state.settings.endpoint, b);
     expected = a;
-    await second.connectTo({ endpoint: a });
+    await second.updateConnection({ type: "connection.connect", endpoint: a });
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(second.state.connection, "connected");
-    await second.forgetConnection();
+    await second.forgetConnection(a);
     assert.equal(second.state.connection, "unconfigured");
-    assert.deepEqual(Object.keys(JSON.parse(disk.text!).connections), [b]);
+    assert.deepEqual(
+      JSON.parse(disk.text!).connections.map(
+        (row: { endpoint: string }) => row.endpoint,
+      ),
+      [b],
+    );
     assert.equal(JSON.parse(disk.text!).activeEndpoint, undefined);
+    await second.close();
+    const restarted = make();
+    try {
+      await restarted.initialize();
+      assert.equal(restarted.state.connection, "unconfigured");
+      assert.equal(restarted.state.connections[b].name, "Backup");
+    } finally {
+      await restarted.close();
+    }
     assert.deepEqual(origins, new Set([a, b]));
   } finally {
     await second.close();
@@ -168,7 +234,10 @@ test("verified tokens survive a cold start, stay scoped on switch, and disappear
 test("forgetting the connection in another window preserves an in-flight Remy reply", async (t) => {
   useLocalStorage(t);
   const disk = new MemorySettings();
-  disk.text = JSON.stringify({ activeEndpoint: a });
+  disk.text = JSON.stringify({
+    activeEndpoint: a,
+    connections: [{ endpoint: a, mode: "huggingface" }],
+  });
   const opened = Promise.withResolvers<void>();
   const finish = Promise.withResolvers<void>();
   t.mock.method(ReMeClient.prototype, "call", async () => clientInfo);
@@ -205,6 +274,22 @@ test("forgetting the connection in another window preserves an in-flight Remy re
     await new Promise((resolve) => setImmediate(resolve));
     const reply = controller.send("hello");
     await opened.promise;
+    await controller.updateConnection({
+      type: "connection.add",
+      endpoint: b,
+      name: "Backup",
+    });
+    assert.equal(controller.state.settings.endpoint, a);
+    assert.equal(controller.state.pending?.streaming, true);
+    await assert.rejects(
+      controller.updateConnection({ type: "connection.connect", endpoint: b }),
+      { key: "stopBeforeEndpoint" },
+    );
+    await assert.rejects(controller.forgetConnection(a), {
+      key: "stopBeforeEndpoint",
+    });
+    await controller.forgetConnection(b);
+    assert.deepEqual(Object.keys(controller.state.connections), [a]);
     disk.text = null;
     await assert.rejects(controller.refreshSettings(), {
       key: "stopBeforeEndpoint",

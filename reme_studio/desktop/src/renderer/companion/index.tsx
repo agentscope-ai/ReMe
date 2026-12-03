@@ -321,7 +321,7 @@ export default function Companion({ state, manifest, layout }: Bootstrap) {
             {state.unread > 9 ? "9+" : state.unread}
           </button>
         )}
-        {state.connection !== "connected" && (
+        {state.chatConnection !== "connected" && (
           <button
             className="offline-dot"
             aria-label={t("offlineAction")}

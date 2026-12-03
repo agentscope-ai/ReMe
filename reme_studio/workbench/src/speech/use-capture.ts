@@ -40,7 +40,7 @@ export function useCapture(
     }
     if (
       !latest.current.state.speech.ready ||
-      latest.current.state.connection !== "connected"
+      latest.current.state.chatConnection !== "connected"
     ) {
       latest.current.fail(new UiError("speechNotReady"));
       return;
@@ -55,8 +55,8 @@ export function useCapture(
     session.clearNotice();
   }, [state.sessionId, state.settings.endpoint]);
   useLayoutEffect(() => {
-    if (!state.chatVisible || state.connection !== "connected") cancel();
-  }, [state.chatVisible, state.connection]);
+    if (!state.chatVisible || state.chatConnection !== "connected") cancel();
+  }, [state.chatVisible, state.chatConnection]);
   useEffect(() => {
     if (!capture.notice) return;
     const timer = setTimeout(() => session.clearNotice(), 3000);

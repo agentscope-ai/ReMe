@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from ...constants import DEFAULT_MAX_FILE_BYTES
 from .file_sync import sync_directory, sync_file
+from .file_version import stat_version
 
 
 class WorkspaceFiles:
@@ -33,6 +34,13 @@ class WorkspaceFiles:
         if path.resolve() != path or not path.is_relative_to(self.workspace):
             raise ValueError("agent runtime paths must stay inside the workspace without symlinks")
         return path
+
+    def version(self, path: Path) -> tuple[int, ...] | None:
+        """Read the current version of a workspace file, including atomic replacements."""
+        try:
+            return stat_version(self.checked(path).stat())
+        except FileNotFoundError:
+            return None
 
     def read(self, path: Path) -> str:
         """Read a complete regular UTF-8 file within the application byte limit."""

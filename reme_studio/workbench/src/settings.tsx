@@ -21,7 +21,7 @@ import type { StudioState, StudioAction } from "../../client/src/protocol.ts";
 import { dialogueSources, sleepDurations } from "../../client/src/protocol.ts";
 import { errorText, translator } from "../../client/src/i18n.ts";
 import { useHost } from "./host.ts";
-import ConnectionForm, { connectionOptions } from "./connection-form.tsx";
+import ConnectionList, { AddConnection } from "./connection-list.tsx";
 import { connectionMode } from "../../client/src/settings.ts";
 import { Switch } from "./ui.tsx";
 import VoiceSettings from "./speech/settings.tsx";
@@ -79,9 +79,9 @@ export default function Settings({
   const [section, setSection] = useNavigationState<string | null>(
     "settings",
     "section",
-    null,
+    desktop && !state.settings.connectionMode ? "connectionSettings" : null,
   );
-  const [editingConnection, setEditingConnection] = useState(false);
+  const [addingConnection, setAddingConnection] = useState(false);
   const [scale, setScale] = useState(state.settings.scale);
   const [error, setError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
@@ -108,7 +108,7 @@ export default function Settings({
   const issue =
     error !== null
       ? errorText(error, state.settings.language)
-      : state.settingsError && !editingConnection
+      : state.settingsError && !addingConnection
         ? state.settingsError
         : selected === "connectionSettings" && state.connection !== "connected"
           ? state.connectionError
@@ -117,6 +117,16 @@ export default function Settings({
     <section className="settings-layout" aria-label={t("desktopSettings")}>
       <SplitPane
         name="settings"
+        actions={
+          selected === "connectionSettings" && (
+            <span className="connection-titlebar-action">
+              <AddConnection
+                language={state.settings.language}
+                onClick={() => setAddingConnection(true)}
+              />
+            </span>
+          )
+        }
         mobileTitle={
           mobile && section
             ? t(selected === "about" ? "versionAndUpdates" : selected)
@@ -191,33 +201,37 @@ export default function Settings({
                         : "Service"}
                   </h2>
                 )}
-                {group.map((id) => {
-                  const item = items.find(([value]) => value === id)!;
-                  const Icon = item[1];
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      className="mobile-setting-link"
-                      onClick={() => setSection(id)}
-                    >
-                      <Icon size={22} aria-hidden />
-                      <span>
-                        {t(id === "about" ? "versionAndUpdates" : item[0])}
-                      </span>
-                      <ChevronRight size={17} aria-hidden />
-                    </button>
-                  );
-                })}
+                <div className="mobile-settings-links">
+                  {group.map((id) => {
+                    const item = items.find(([value]) => value === id)!;
+                    const Icon = item[1];
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        className="mobile-setting-link"
+                        onClick={() => setSection(id)}
+                      >
+                        <Icon size={22} aria-hidden />
+                        <span>
+                          {t(id === "about" ? "versionAndUpdates" : item[0])}
+                        </span>
+                        <ChevronRight size={17} aria-hidden />
+                      </button>
+                    );
+                  })}
+                </div>
               </section>
             ))}
           </div>
         ) : (
           <div className="settings-detail">
             <div className="settings-detail-inner">
-              {!mobile && selected !== "about" && (
-                <span className="eyebrow">PREFERENCES</span>
-              )}
+              {!mobile &&
+                selected !== "about" &&
+                selected !== "connectionSettings" && (
+                  <span className="eyebrow">PREFERENCES</span>
+                )}
               {!mobile && (
                 <h2>
                   {t(
@@ -253,48 +267,16 @@ export default function Settings({
                 />
               )}
               {selected === "connectionSettings" && (
-                <div className="setting-group">
-                  <div className="setting-row">
-                    <div>
-                      <h3>{t(connectionOptions[mode].label)}</h3>
-                      <p className="workspace-path">
-                        {state.settings.endpoint}
-                      </p>
-                    </div>
-                    <span className="status-pill">
-                      <i
-                        className={
-                          state.connection === "connected"
-                            ? "connection-dot online"
-                            : "connection-dot"
-                        }
-                      />
-                      {t(
-                        state.connection === "connected"
-                          ? "connected"
-                          : state.connection === "error"
-                            ? "backendNotConnected"
-                            : "reconnecting",
-                      )}
-                    </span>
-                    {!editingConnection && (
-                      <button
-                        className="secondary"
-                        onClick={() => setEditingConnection(true)}
-                      >
-                        {t("changeConnection")}
-                      </button>
-                    )}
-                  </div>
-                  {editingConnection && (
-                    <ConnectionForm
-                      key={state.settings.endpoint}
+                <>
+                  <div className="setting-group saved-connections">
+                    <ConnectionList
                       state={state}
-                      onClose={() => setEditingConnection(false)}
+                      adding={addingConnection}
+                      setAdding={setAddingConnection}
                     />
-                  )}
+                  </div>
                   {desktopControls && state.collector && (
-                    <>
+                    <div className="setting-group collector-settings">
                       <h3>{t("localDialogueSources")}</h3>
                       <p>
                         {t(
@@ -339,7 +321,7 @@ export default function Settings({
                           />
                         </div>
                       ))}
-                    </>
+                    </div>
                   )}
                   {mobile &&
                     state.connection !== "connected" &&
@@ -349,7 +331,7 @@ export default function Settings({
                         <code>reme start config=proactive</code>
                       </details>
                     )}
-                </div>
+                </>
               )}
               {selected === "appearance" && (
                 <>
@@ -449,7 +431,9 @@ export default function Settings({
                       </div>
                     </div>
                   )}
-                  <p className="settings-note">{t("shortcutHint")}</p>
+                  {!mobile && (
+                    <p className="settings-note">{t("shortcutHint")}</p>
+                  )}
                 </>
               )}
               {selected === "desktopCompanion" && desktopControls && (

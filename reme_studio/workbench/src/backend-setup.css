@@ -191,21 +191,6 @@
   font-weight: var(--weight-medium);
   line-height: 1.5;
 }
-.backend-connection-state {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 7px;
-  border-radius: 7px;
-  flex-shrink: 0;
-  color: var(--muted);
-  background: var(--soft);
-  font-size: 11px;
-}
-.backend-connection-state[data-connected="true"] {
-  color: var(--setup-accent);
-  background: var(--setup-soft);
-}
 .backend-setup-connection .connection-form {
   margin-top: 18px;
 }

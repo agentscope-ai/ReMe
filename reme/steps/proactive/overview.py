@@ -113,6 +113,7 @@ class ProactiveOverviewViews:
 
     async def read(self, names=None):
         """Assemble six bounded sections, isolating damaged owners in errors."""
+        started = monotonic()
         definitions, runtimes, issues = await self.manager.discover()
         if names is not None:
             missing = set(names) - definitions.keys() - issues.keys()
@@ -120,7 +121,9 @@ class ProactiveOverviewViews:
                 raise ValueError(f"Unknown background Agents: {', '.join(sorted(missing))}")
         selected = sorted(set(definitions) | set(issues)) if names is None else names
         errors, agents, workspace, references, deliveries = {}, [], {}, {}, {}
+        discovered = monotonic()
         sources = await self.sources(errors)
+        sources_read = monotonic()
         configured_sources = set(sources)
         if names is not None:
             sources = {key: value for key, value in sources.items() if set(value.runtime_names).intersection(names)}
@@ -261,6 +264,7 @@ class ProactiveOverviewViews:
         agents.append(OverviewAgent(**(await self.views.view(CHAT_AGENT_NAME)).model_dump(mode="json")))
         chat_deliveries = await self.chat.outbox.entries()
         errors.update({f"chat_delivery:{key}": value[:2000] for key, value in self.chat.outbox.issues.items()})
+        agents_read = monotonic()
         snapshot = await self.chat.inbox.overview(limit=_RECENT_ITEMS, source_agents=names, include_waiting=True)
         self._counts(remy_inbox, CHAT_AGENT_NAME, snapshot)
         for item in snapshot["waiting_items"]:
@@ -353,7 +357,7 @@ class ProactiveOverviewViews:
                 reverse=True,
             )
             queue.items = queue.items[:_RECENT_ITEMS]
-        return ProactiveOverview(
+        result = ProactiveOverview(
             sources=sorted(sources.values(), key=lambda value: value.source_id),
             agents=agents,
             event_inbox=event_inbox,
@@ -362,6 +366,15 @@ class ProactiveOverviewViews:
             workspace=sorted(workspace.values(), key=lambda value: value.id),
             errors=errors,
         ).model_dump(mode="json")
+
+        finished = monotonic()
+        if finished - started >= 1:
+            self.step.logger.info(
+                f"Proactive overview read {finished - started:.2f}s: discovery={discovered - started:.2f}s "
+                f"sources={sources_read - discovered:.2f}s agents={agents_read - sources_read:.2f}s "
+                f"reminders/workspace={finished - agents_read:.2f}s",
+            )
+        return result
 
     async def events(self, names=None, *, interval=1, heartbeat=15):
         """Connections always start with a snapshot; recovered actions never replay."""
@@ -403,7 +416,6 @@ class ProactiveOverviewViews:
                         ),
                     ),
                     lambda: self.read(names),
-                    force=previous is None,
                 )
                 if journal.epoch != observed_epoch:
                     continue

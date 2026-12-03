@@ -31,8 +31,10 @@ final class StudioSettings {
         guard let document else { return [] }
         guard let json = try JSONSerialization.jsonObject(with: Data(document.utf8)) as? [String: Any] else { throw CocoaError(.fileReadCorruptFile) }
         var result = Set<String>()
-        for (endpoint, value) in json["connections"] as? [String: Any] ?? [:] {
-            guard let record = value as? [String: Any] else { continue }
+        guard let value = json["connections"] else { return result }
+        guard let records = value as? [[String: Any]] else { throw CocoaError(.fileReadCorruptFile) }
+        for record in records {
+            guard let endpoint = record["endpoint"] as? String else { throw CocoaError(.fileReadCorruptFile) }
             for field in ["apiToken", "platformToken"] {
                 if let ref = record[field] as? String { result.insert(account(endpoint, field, ref)) }
             }

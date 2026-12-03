@@ -124,7 +124,7 @@ export class PresentationController {
     );
     if (this.pausedAt && now - this.pausedAt > 120_000) this.dismissed = true;
     const reply = !this.dismissed && this.remaining > 0 ? current : undefined;
-    this.visible = visible && !dragging && state.connection === "connected";
+    this.visible = visible && !dragging && state.chatConnection === "connected";
     if (!this.visible) return null;
     if (reply) {
       if (reply.content)

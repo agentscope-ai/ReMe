@@ -74,6 +74,22 @@ test("mobile pages share one global drawer without repeated bottom navigation", 
         language === "zh" ? /版本与更新/ : /Version &amp; updates/,
       );
       if (activePage === "remy") assert.match(html, /class="chat-composer"/);
+      if (activePage === "tasks") {
+        const tasks = html
+          .split('data-workspace-page="tasks"')[1]
+          .split('data-workspace-page="notebook"')[0];
+        assert.match(tasks, /data-mobile-view="navigation"/);
+        assert.match(tasks, /class="agent-sidebar task-sidebar"/);
+        assert.match(
+          tasks,
+          language === "zh" ? />总览<\/button>/ : />Overview<\/button>/,
+        );
+        assert.match(
+          tasks,
+          /class="agent-list" aria-label="Proactive Runtime"/,
+        );
+        assert.doesNotMatch(tasks, /class="proactive-overview"/);
+      }
       if (activePage === "knowledge") {
         assert.doesNotMatch(html, /knowledge-source-tabs/);
         assert.doesNotMatch(html, /id="sidebar-knowledge"/);

@@ -182,9 +182,11 @@ export interface StudioState {
     | "locked"
     | "error";
   connectionError: string;
+  chatConnection: StudioState["connection"];
+  chatError: string;
   unreadableSessionId?: string;
   settingsError?: string;
-  savedCredentials?: { apiToken: boolean; platformToken: boolean };
+  connections: Record<string, ConnectionSummary>;
   credentialRequired?: "instance" | "platform";
   settings: Settings;
   clientInfo: ClientInfo | null;
@@ -235,16 +237,29 @@ export interface SpeechAudio {
   sample_rate: number;
 }
 
-export interface ConnectionTarget {
-  mode?: import("./settings.ts").ConnectionMode;
-  endpoint: string;
-  token?: string;
-  platformToken?: string;
+/** Safe to send to the renderer. Credential values stay in the settings backend. */
+export interface ConnectionSummary {
+  mode: import("./settings.ts").ConnectionMode;
+  name?: string;
+  hasApiToken: boolean;
+  hasPlatformToken: boolean;
 }
 
+export type ConnectionUpdate =
+  | { type: "connection.connect"; endpoint: string }
+  | {
+      type: "connection.add" | "connection.edit";
+      name?: string;
+      mode?: import("./settings.ts").ConnectionMode;
+      endpoint: string;
+      token?: string;
+      platformToken?: string;
+    };
+
 export type StudioAction =
-  | ({ type: "connection.connect" } & ConnectionTarget)
-  | { type: "connection.retry" | "connection.forget" }
+  | ConnectionUpdate
+  | { type: "connection.forget"; endpoint: string }
+  | { type: "connection.retry" }
   | { type: "speech.ready"; ready: boolean; token: string }
   | { type: "speech.capture"; id: string }
   | { type: "speech.recording"; id: string }
@@ -259,7 +274,7 @@ export type StudioAction =
   | { type: "chat.send"; query: string }
   | { type: "chat.stop" }
   | { type: "page.select"; page: StudioPage }
-  | { type: "agent.select"; agentName: string }
+  | { type: "agent.select"; agentName: string | null }
   | { type: "agent.reveal"; agentName: string }
   | { type: "session.new"; expectedSessionId?: string }
   | { type: "messages.read"; sessionId: string; ids: string[] }

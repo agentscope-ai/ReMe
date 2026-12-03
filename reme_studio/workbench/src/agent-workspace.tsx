@@ -78,7 +78,7 @@ export default function AgentWorkspace({
     );
   }, [active, state.focusRequest, state.focusTarget]);
   const connected = state.connection === "connected";
-  const canMarkAllRead = connected && state.unread > 0 && !marking;
+  const canMarkAllRead = state.unread > 0 && !marking;
   const markAllRead = () => {
     if (!canMarkAllRead) return;
     setMarking(true);

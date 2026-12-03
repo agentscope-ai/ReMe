@@ -134,7 +134,8 @@ export default function Chat({
   const streaming = Boolean(state.pending?.streaming);
   const busy = clearing || streaming || (isRemy && state.status === "active");
   const ready =
-    state.connection === "connected" &&
+    state.chatConnection === "connected" &&
+    !!state.clientInfo?.jobs.includes("ask_agent") &&
     !state.newerTaskRun &&
     state.status !== "error" &&
     (isRemy || Boolean(state.taskRunId));
@@ -380,7 +381,7 @@ export default function Chat({
   const home = isRemy && messages.length === 0;
   const mobileHome = mobile && home;
   const mobileChat = mobile && isRemy;
-  const canReconnect = state.connection === "reconnecting";
+  const canReconnect = state.chatConnection === "reconnecting";
   const connectHere = () => {
     if (canReconnect) return void run({ type: "connection.retry" });
     setSettingsSection("connectionSettings");
@@ -388,13 +389,13 @@ export default function Chat({
   };
   const showConnectionNotice =
     mobileHome &&
-    state.connection !== "connected" &&
+    state.chatConnection !== "connected" &&
     !state.unreadableSessionId;
   return (
     <main className="conversation-pane" data-home={home}>
-      {state.connectionError && !showConnectionNotice && (
+      {(state.chatError || state.connectionError) && !showConnectionNotice && (
         <div className="connection-banner" role="status">
-          <span>{state.connectionError}</span>
+          <span>{state.chatError || state.connectionError}</span>
           {isRemy && state.unreadableSessionId ? (
             <button
               disabled={clearDisabled}
@@ -442,7 +443,7 @@ export default function Chat({
           {!mobile && (
             <>
               <p>{t("welcomeHint")}</p>
-              {state.connection !== "connected" &&
+              {state.chatConnection !== "connected" &&
                 !state.unreadableSessionId && (
                   <p className="start-hint">
                     {t("startService")}
@@ -716,14 +717,14 @@ export default function Chat({
           <div className="mobile-connection-notice" role="status">
             <span>
               {t(
-                state.connection === "connecting"
+                state.chatConnection === "connecting"
                   ? "backendConnecting"
-                  : state.connection === "reconnecting"
+                  : state.chatConnection === "reconnecting"
                     ? "serviceReconnecting"
                     : "serviceDisconnected",
               )}
             </span>
-            {state.connection !== "connecting" && (
+            {state.chatConnection !== "connecting" && (
               <button type="button" onClick={connectHere}>
                 {t(canReconnect ? "retryConnection" : "openConnectionSettings")}
                 <ChevronRight size={14} aria-hidden />
@@ -992,10 +993,10 @@ export default function Chat({
         <div className="composer-meta">
           <span className="composer-location">
             <span
-              className={`connection-dot ${state.connection === "connected" ? "online" : ""}`}
+              className={`connection-dot ${state.chatConnection === "connected" ? "online" : ""}`}
               aria-hidden
             />
-            {state.connection === "connected"
+            {state.chatConnection === "connected"
               ? t("memoryLocation")
               : t("waitingService")}
           </span>

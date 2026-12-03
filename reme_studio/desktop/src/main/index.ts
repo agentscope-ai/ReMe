@@ -155,8 +155,17 @@ else {
         language = storage.settings.language;
       }
       nativeTheme.themeSource = storage.settings.theme;
+      const firstLaunch =
+        !settingsError && !storage.profile.hasConnectionSelection;
       if (process.env.REME_DESKTOP_API_URL)
         storage.profile.useStartupEndpoint(process.env.REME_DESKTOP_API_URL);
+      else if (firstLaunch)
+        await storage.profile.saveConnection(
+          storage.profile.defaults.endpoint,
+          "local",
+          {},
+          true,
+        );
       collector = new DesktopCollector(
         app.isPackaged
           ? path.join(process.resourcesPath, "backend")
@@ -563,7 +572,8 @@ else {
           case "agent.select":
             if (
               event.sender.id !== windows!.chat.webContents.id ||
-              typeof action.agentName !== "string"
+              (action.agentName !== null &&
+                typeof action.agentName !== "string")
             )
               throw new UiError("invalidAction");
             controller!.selectAgent(action.agentName);
@@ -661,11 +671,13 @@ else {
           case "connection.forget":
             if (event.sender.id !== windows!.chat.webContents.id)
               throw new UiError("invalidSender");
-            return controller!.forgetConnection();
+            return controller!.forgetConnection(action.endpoint);
+          case "connection.edit":
+          case "connection.add":
           case "connection.connect":
             if (event.sender.id !== windows!.chat.webContents.id)
               throw new UiError("invalidSender");
-            return controller!.connectTo(action);
+            return controller!.updateConnection(action);
           case "settings.update":
             if (event.sender.id !== windows!.chat.webContents.id)
               throw new UiError("invalidSender");
@@ -882,7 +894,8 @@ else {
         clearTimeout(timer);
         watcher.close();
       };
-      if (!storage.settings.connectionMode) windows.openChat();
+      if (!storage.settings.connectionMode) controller.selectPage("settings");
+      if (firstLaunch || !storage.settings.connectionMode) windows.openChat();
     })
     .catch((error) => {
       console.error(error);

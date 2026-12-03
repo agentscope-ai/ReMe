@@ -514,7 +514,21 @@ export const messages = {
     "请复制以 .hf.space 结尾的 HTTPS 应用根地址。",
     "Enter the HTTPS app root ending in .hf.space.",
   ],
-  changeConnection: ["更改连接", "Change connection"],
+  noSavedConnections: ["尚未保存连接", "No saved connections"],
+  addConnection: ["添加连接", "Add connection"],
+  editConnection: ["编辑连接", "Edit connection"],
+  connectionName: ["连接名称", "Connection name"],
+  connectionActions: ["管理 {name}", "Manage {name}"],
+  connectToEndpoint: ["连接到 {endpoint}", "Connect to {endpoint}"],
+  connectionExists: ["该地址已保存。", "This address is already saved."],
+  saveConnection: ["保存", "Save"],
+  savingConnection: ["正在保存…", "Saving…"],
+  saveAndConnect: ["保存并连接", "Save and connect"],
+  forgetActiveConnection: [
+    "删除后将断开当前服务。",
+    "Removing this connection will disconnect the current service.",
+  ],
+  credentialNeeded: ["需要凭据", "Credentials required"],
   extraApiToken: ["添加 ReMe API 令牌", "Add a ReMe API token"],
   invalidReMeService: [
     "此地址未返回有效的 ReMe 服务信息。",
@@ -623,7 +637,9 @@ export const messages = {
   backendAsrModel: ["识别模型", "Recognition model"],
   backendTtsModel: ["合成模型", "Synthesis model"],
   backendTtsVoice: ["音色", "Voice"],
-  backendKeySet: ["已设置，留空以保留", "Set. Leave blank to keep it."],
+  savedSecretHint: ["已设置，留空以保留", "Set. Leave blank to keep it."],
+  showSecret: ["显示密钥", "Show secret"],
+  hideSecret: ["隐藏密钥", "Hide secret"],
   backendOverride: ["启动覆盖", "Launch override"],
   backendSpeechCli: [
     "可在完整 CLI 参数中编辑此配置的语音 Job 和组件。",
@@ -639,8 +655,8 @@ export const messages = {
   workspaceSettings: ["工作区", "Workspace"],
   modelSettings: ["模型", "Model"],
   connectionSettingsHint: [
-    "修改 ReMe 服务地址并查看连接状态。",
-    "Change your ReMe service URL and check the connection status.",
+    "管理此设备保存的服务，每次使用一个连接。",
+    "Manage saved services on this device and use one connection at a time.",
   ],
   workspaceSettingsHint: [
     "设置工作区路径、时区和默认语言。",
@@ -1100,7 +1116,6 @@ export const messages = {
   desktopSettings: ["桌面设置", "Desktop settings"],
   endpoint: ["ReMe 服务地址", "ReMe service URL"],
   connect: ["连接", "Connect"],
-  connectService: ["连接 ReMe 服务", "Connect to ReMe service"],
   notificationHint: [
     "长任务完成、需要处理或角色隐藏时提醒",
     "For long replies, attention requests, or hidden-character reminders",
@@ -1179,7 +1194,6 @@ export const messages = {
     "Settings changed elsewhere. Reload and try again.",
   ],
   forgetConnection: ["忘记此连接", "Forget this connection"],
-  savedCredential: ["已保存，留空沿用", "Saved · leave blank to reuse"],
   saveSettingsFailed: [
     "保存桌面设置失败：{error}",
     "Could not save desktop settings: {error}",

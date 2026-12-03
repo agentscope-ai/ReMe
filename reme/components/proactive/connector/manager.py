@@ -1,7 +1,6 @@
 """File-native SSE subscriptions with durable, independently retried delivery."""
 
 import asyncio
-from datetime import datetime
 from hashlib import sha256
 import json
 import math
@@ -13,6 +12,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, JsonValue
 
 from .sse import read_sse
 from .controls import ConnectorControls
+from .collector_facts import CollectorFacts
 from ...base import BaseComponent
 from ..manager import BaseAgentManager
 from ....utils.proactive_overview import notify_overview
@@ -61,7 +61,13 @@ class ConnectorManager(BaseComponent):
 
     component_type = ComponentEnum.CONNECTOR_MANAGER
 
-    def __init__(self, agent_manager="default", reconnect_seconds=1.0, max_event_bytes=1024 * 1024, **kwargs):
+    def __init__(
+        self,
+        agent_manager="default",
+        reconnect_seconds=1.0,
+        max_event_bytes=1024 * 1024,
+        **kwargs,
+    ):
         super().__init__(**kwargs)
         if (
             type(reconnect_seconds) not in (int, float)
@@ -80,6 +86,7 @@ class ConnectorManager(BaseComponent):
         self.max_event_bytes = max_event_bytes
         self.files = WorkspaceFiles(self.workspace_path)
         metadata = self.app_context.app_config.metadata_dir if self.app_context else "metadata"
+        self.collectors = {}
         self.controls = ConnectorControls(self.workspace_path, metadata)
         self.sources = {}
         self.issues = {}
@@ -139,6 +146,7 @@ class ConnectorManager(BaseComponent):
     async def _close(self):
         async with self.operations:
             self.closed = True
+            self.collectors.clear()
             for task in self.tasks.values():
                 task.cancel()
             await asyncio.gather(*self.tasks.values(), return_exceptions=True)
@@ -216,7 +224,7 @@ class ConnectorManager(BaseComponent):
             await finish_cleanup(self._apply_source(source, original=original, start=changes.get("enabled") is True))
             return await self.status(source_id)
 
-    async def status(self, source_id):
+    async def status(self, source_id, *, presets=None):
         """Report saved configuration separately from connection and pending handoff state."""
         if source_id in self.issues:
             return ConnectorView(
@@ -226,10 +234,13 @@ class ConnectorManager(BaseComponent):
                 available=False,
                 last_error=self.issues[source_id],
             ).model_dump(mode="json")
-        preset = self.presets().get(source_id)
+        preset = (self.presets() if presets is None else presets).get(source_id)
         if preset is not None:
             control = await self.controls.read(preset["job"])
             job = self.app_context.jobs.get(preset["job"])
+            if preset["job"] not in self.collectors:
+                root = self.files.path(f"{self.app_context.app_config.resource_dir}/{preset['source']}")
+                self.collectors[preset["job"]] = CollectorFacts(self.files, root, preset["job"], self.logger)
             return ConnectorView(
                 source_id=source_id,
                 name=control.get("name", preset["name"]),
@@ -238,7 +249,7 @@ class ConnectorManager(BaseComponent):
                 enabled=control["enabled"],
                 available=bool(job and job.enabled and job.is_started),
                 schedule=preset["schedule"],
-                **await asyncio.to_thread(self._collector_facts, preset),
+                **await self.collectors[preset["job"]].read(),
             ).model_dump(mode="json")
         source = self.sources[source_id]
         state = await self._read_state(source_id)
@@ -255,12 +266,13 @@ class ConnectorManager(BaseComponent):
 
     async def list_sources(self):
         """List subscriptions without starting collectors or changing their files."""
+        presets = self.presets()
         reads = asyncio.Semaphore(8)
 
         async def read_status(source_id):
             try:
                 async with reads:
-                    return await self.status(source_id)
+                    return await self.status(source_id, presets=presets)
             except (OSError, ValueError, RuntimeError) as exc:
                 return ConnectorView(
                     source_id=source_id,
@@ -269,7 +281,7 @@ class ConnectorManager(BaseComponent):
                     last_error=str(exc)[:2000],
                 ).model_dump(mode="json")
 
-        sources = [*self.presets(), *self.sources, *self.issues]
+        sources = [*presets, *self.sources, *self.issues]
         return await asyncio.gather(*(read_status(source_id) for source_id in sources))
 
     def presets(self):
@@ -296,53 +308,10 @@ class ConnectorManager(BaseComponent):
                 }
         return values
 
-    def _collector_facts(self, preset):
-        """Rebuild collection and delivery facts from the existing package journals."""
-        files = self.files
-        resource_dir = self.app_context.app_config.resource_dir
-        identifier, connector_job = preset["source"], preset["job"]
-        collected, pending, found = None, 0, False
-        pending_errors = set()
-        latest_rejections = {}
-        root = files.path(f"{resource_dir}/{identifier}")
-        for path in sorted(root.glob("*/*/metadata.json")):
-            files.checked(path)
-            value = files.read_json(files.checked(path.parent / ".delivery.json"), {})
-            if not isinstance(value, dict):
-                raise ValueError("Invalid collection delivery journal")
-            collection = files.read_json(files.checked(path.parent / ".collection.json"), {})
-            if not isinstance(collection, dict):
-                raise ValueError("Invalid collection status journal")
-            if collection.get("connector_job", value.get("connector_job")) != connector_job:
-                continue
-            for key in ("runtime_names", "delivered_to"):
-                if not isinstance(value.get(key, []), list) or any(
-                    not isinstance(item, str) for item in value.get(key, [])
-                ):
-                    raise ValueError("Invalid collection delivery targets")
-            rejected = value.get("rejected", {})
-            if not isinstance(rejected, dict):
-                raise ValueError("Invalid collection delivery rejections")
-            found = True
-            stamp = collection.get("collected_at") or value.get("collected_at")
-            instant = datetime.fromisoformat(stamp) if isinstance(stamp, str) else None
-            if stamp is not None and (instant is None or instant.tzinfo is None):
-                raise ValueError("Collection time must include a timezone")
-            if collected is None or (instant is not None and instant >= collected):
-                collected, latest_rejections = instant, rejected
-            remaining = set(value.get("runtime_names", [])) - set(value.get("delivered_to", [])) - rejected.keys()
-            pending += len(remaining)
-            if remaining and value.get("last_error"):
-                pending_errors.add(str(value["last_error"]))
-        errors = sorted(pending_errors)
-        if latest_rejections:
-            reasons = "; ".join(f"{target}: {reason}" for target, reason in sorted(latest_rejections.items()))
-            errors.insert(0, f"{collected.isoformat()} — {reasons}" if collected else reasons)
-        return {
-            "last_collected_at": collected.isoformat() if collected else None,
-            "pending_delivery_count": pending if found else None,
-            "last_error": "; ".join(errors)[:2000] or None,
-        }
+    def package_changed(self, job, directory):
+        """Invalidate the published package if this process already has a read view."""
+        if job in self.collectors:
+            self.collectors[job].changed(directory)
 
     async def _read_state(self, source_id):
         path = self.source_directory(source_id) / "state.json"
