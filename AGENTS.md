@@ -198,7 +198,7 @@ Integration tests may contact real model providers, services, or agent subproces
 run credentialed or externally mutating tests automatically; run them only when the task requires them and the necessary
 environment has been supplied or authorized. Mock network, model, and subprocess boundaries in unit tests.
 
-Plain `pytest` discovers only `tests/unit`. CI runs the unit suite on the oldest and newest supported Python versions;
+Plain `pytest` discovers only `tests/unit`. CI runs the full unit suite across the supported Python version matrix;
 the hosted Studio job includes its Gradio dependencies. Docker image smoke tests and isolated wheel installation
 checks validate packaged artifacts. Keep tests focused on behavior and avoid copying dependency pins, source text, or
 historical repository layouts into assertions.
