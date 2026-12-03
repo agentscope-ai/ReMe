@@ -276,3 +276,89 @@ test("a readable Remy session accepts input after a background error and keeps v
   controller.speech.beginCapture("next-recording");
   assert.equal(controller.state.speech.capture?.id, "next-recording");
 });
+
+test("mobile offers a new conversation only when the current Remy history is unreadable", async (t) => {
+  const storage = new BrowserStorage();
+  t.mock.method(storage, "flush", async () => {});
+  const controller = new ClientController(storage, () => {});
+  const server = await createServer({
+    configFile: false,
+    root: fileURLToPath(new URL("../../", import.meta.url)),
+    server: { middlewareMode: true, watch: null, hmr: false, ws: false },
+  });
+  t.after(async () => {
+    await controller.close();
+    await server.close();
+  });
+  const { default: Workbench } = await server.ssrLoadModule(
+    "/workbench/src/workspace.tsx",
+  );
+  const { HostContext } = await server.ssrLoadModule("/workbench/src/host.ts");
+  const recoveryButton = () =>
+    renderToStaticMarkup(
+      createElement(
+        HostContext.Provider,
+        { value: {} },
+        createElement(Workbench, {
+          state: {
+            ...controller.state,
+            settings: { ...controller.state.settings, language: "zh" },
+          },
+          version: "test",
+          mobile: true,
+        }),
+      ),
+    ).includes(">开始新会话</button>");
+
+  const calls = t.mock.method(
+    ReMeClient.prototype,
+    "call",
+    async () => clientInfo,
+  );
+  let publish!: (chunk: StreamChunk) => void;
+  let disconnect!: () => void;
+  t.mock.method(
+    ReMeClient.prototype,
+    "stream",
+    async (
+      job: string,
+      _body: object,
+      signal: AbortSignal,
+      receive: typeof publish,
+    ) => {
+      assert.equal(job, "watch_agent_session");
+      publish = receive;
+      await new Promise<void>((resolve) => {
+        disconnect = resolve;
+        signal.addEventListener("abort", () => resolve(), { once: true });
+      });
+    },
+  );
+  controller.start();
+  await new Promise((resolve) => setImmediate(resolve));
+  const current = snapshot([], "current");
+  current.agent.status = "error";
+  current.agent.error = "Unreadable Codex history: session=previous";
+  publish({ chunk_type: "data", chunk: current });
+  assert.equal(recoveryButton(), false);
+
+  const unavailable = () =>
+    publish({
+      chunk_type: "data",
+      chunk: { type: "history_unavailable", session_id: "current" },
+    });
+  unavailable();
+  assert.equal(recoveryButton(), true);
+  publish({ chunk_type: "data", chunk: current });
+  assert.equal(recoveryButton(), false);
+
+  unavailable();
+  disconnect();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(controller.state.chatConnection, "reconnecting");
+  assert.equal(recoveryButton(), false);
+  assert.deepEqual(
+    calls.mock.calls.map(({ arguments: args }) => args[0]),
+    ["get_client_info"],
+  );
+});
