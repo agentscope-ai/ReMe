@@ -260,10 +260,19 @@ async def test_unreadable_history_recovers_only_on_user_rotation_and_keeps_old_r
         wrapper.read_session = read_with_rollout
         views = AgentViews(AgentSessionStep(app_context=context, agent_runtime="Remy"))
         events = views.events("Remy", interval=0.01, heartbeat=0.02)
+
+        async def next_history_event():
+            # A slow native read may emit keepalives before either the damage report or the replacement snapshot.
+            async with asyncio.timeout(1):
+                async for event in events:
+                    if event["type"] != "heartbeat":
+                        return event
+            raise AssertionError("subscription ended before the next history event")
+
         try:
             unavailable = {"type": "history_unavailable", "session_id": first}
-            assert await asyncio.wait_for(anext(events), 1) == unavailable
-            assert await asyncio.wait_for(anext(events), 1) == unavailable
+            assert await next_history_event() == unavailable
+            assert await next_history_event() == unavailable
             assert len(wrapper.created) == 1
             second = await rotate(expected_session_id=first)
             assert second != first
@@ -275,7 +284,7 @@ async def test_unreadable_history_recovers_only_on_user_rotation_and_keeps_old_r
             assert f"session={first} file=broken.jsonl line=1 offset=0" in diagnostic
             assert "retry=failed retry_error=JSONDecodeError" in diagnostic
             assert "value" not in diagnostic
-            restored = await asyncio.wait_for(anext(events), 1)
+            restored = await next_history_event()
             assert restored["type"] == "snapshot" and restored["agent"]["session_id"] == second
         finally:
             await events.aclose()
