@@ -1,5 +1,6 @@
 """Bounded, workspace-contained persistence for agent configuration and receipts."""
 
+import errno
 import json
 import os
 from pathlib import Path, PureWindowsPath
@@ -86,7 +87,13 @@ class WorkspaceFiles:
                 sync_file(handle.fileno())
             if create_only:
                 try:
-                    os.link(temporary, path)
+                    try:
+                        os.link(temporary, path)
+                    except OSError as error:
+                        if error.errno not in {errno.ENOSYS, errno.ENOTSUP, errno.EOPNOTSUPP}:
+                            raise
+                        # Object-backed mounts can support exclusive creation but not hard links.
+                        self._create_exclusive(path, data)
                 except FileExistsError:
                     return
             else:
@@ -94,6 +101,19 @@ class WorkspaceFiles:
             sync_directory(path.parent)
         finally:
             temporary.unlink(missing_ok=True)
+
+    @staticmethod
+    def _create_exclusive(path: Path, data: bytes) -> None:
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "wb") as handle:
+            try:
+                handle.write(data)
+                handle.flush()
+                sync_file(descriptor)
+            except BaseException:
+                if path.exists() and os.path.samestat(path.lstat(), os.fstat(descriptor)):
+                    path.unlink()
+                raise
 
     def remove(self, path: Path) -> None:
         """Remove a workspace file and sync its parent directory."""

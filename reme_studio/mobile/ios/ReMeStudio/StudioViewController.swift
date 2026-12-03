@@ -5,6 +5,8 @@ import WebKit
 final class StudioViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private static let bridgeName = "remeStudio"
     private static let log = Logger(subsystem: "io.agentscope.reme.studio", category: "web")
+    private let settingsStore = StudioSettings()
+    private static let settingsQueue = DispatchQueue(label: "io.agentscope.reme.studio.settings", qos: .userInitiated)
     private static let pageURL = URL(string: "\(StudioAssets.origin)/index.html")!
 
     private var assets: StudioAssets?
@@ -22,6 +24,7 @@ final class StudioViewController: UIViewController, WKNavigationDelegate, WKUIDe
     override func viewDidLoad() {
         super.viewDidLoad()
         let configuration = WKWebViewConfiguration()
+        configuration.mediaTypesRequiringUserActionForPlayback = []
         configuration.userContentController.addScriptMessageHandler(
             StudioBridge(controller: self), contentWorld: .page, name: Self.bridgeName
         )
@@ -208,6 +211,11 @@ final class StudioViewController: UIViewController, WKNavigationDelegate, WKUIDe
         let value = payload["value"] as? String
         let id = payload["id"] as? Int
         switch action {
+        case "settings.read", "settings.replace", "settings.seal", "settings.open":
+            Self.settingsQueue.async { [settingsStore] in
+                let result = (try? settingsStore.handle(action, payload)) ?? ["success": false]
+                DispatchQueue.main.async { reply(result, nil) }
+            }
         case "request.open":
             guard let id, let urlString = payload["url"] as? String,
                   let url = URL(string: urlString), Self.validWebURL(url),
@@ -218,7 +226,8 @@ final class StudioViewController: UIViewController, WKNavigationDelegate, WKUIDe
                 return
             }
             requests.open(id: id, url: url, method: method, body: body, accept: accept,
-                          apiToken: apiToken, ifMatch: payload["ifMatch"] as? String ?? "",
+                          apiToken: apiToken, platformAuthorization: payload["platformAuthorization"] as? String ?? "",
+                          ifMatch: payload["ifMatch"] as? String ?? "",
                           followRedirects: payload["followRedirects"] as? Bool ?? false, reply: reply)
         case "request.read":
             guard let id else {

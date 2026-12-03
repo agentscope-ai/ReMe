@@ -315,19 +315,22 @@ class ConnectorManager(BaseComponent):
 
     async def list_sources(self):
         """List subscriptions without starting collectors or changing their files."""
-        items = []
-        for source_id in [*self.presets(), *self.sources, *self.issues]:
+        reads = asyncio.Semaphore(8)
+
+        async def read_status(source_id):
             try:
-                item = await self.status(source_id)
+                async with reads:
+                    return await self.status(source_id)
             except (OSError, ValueError, RuntimeError) as exc:
-                item = ConnectorView(
+                return ConnectorView(
                     source_id=source_id,
                     name=source_id,
                     trigger_type="event",
                     last_error=str(exc)[:2000],
                 ).model_dump(mode="json")
-            items.append(item)
-        return items
+
+        sources = [*self.presets(), *self.sources, *self.issues]
+        return await asyncio.gather(*(read_status(source_id) for source_id in sources))
 
     def presets(self):
         """Project configured collection Jobs without constructing or executing Steps."""
@@ -353,14 +356,18 @@ class ConnectorManager(BaseComponent):
                 }
         return values
 
-    def collection_journal(self, path, connector_job):
+    def collection_journal(self, path, connector_job, *, allow_unowned=False):
         """Read one package's collection time and frozen delivery state."""
         files = self.files
         files.checked(path)
         value = files.read_json(files.checked(path.parent / ".delivery.json"), {})
         if not isinstance(value, dict):
             raise ValueError("Invalid collection delivery journal")
-        if value and value.get("connector_job") != connector_job:
+        collection = files.read_json(files.checked(path.parent / ".collection.json"), {})
+        if not isinstance(collection, dict):
+            raise ValueError("Invalid collection status journal")
+        owner = collection.get("connector_job", value.get("connector_job"))
+        if owner != connector_job and not (allow_unowned and owner is None):
             return None
         for key in ("runtime_names", "delivered_to"):
             if not isinstance(value.get(key, []), list) or any(
@@ -369,42 +376,42 @@ class ConnectorManager(BaseComponent):
                 raise ValueError("Invalid collection delivery targets")
         if not isinstance(value.get("rejected", {}), dict):
             raise ValueError("Invalid collection delivery rejections")
-        collection = files.read_json(files.checked(path.parent / ".collection.json"), {})
-        if not isinstance(collection, dict):
-            raise ValueError("Invalid collection status journal")
         stamp = collection.get("collected_at") or value.get("collected_at")
-        if stamp and (not isinstance(stamp, str) or datetime.fromisoformat(stamp).tzinfo is None):
+        instant = datetime.fromisoformat(stamp) if isinstance(stamp, str) else None
+        if stamp is not None and (instant is None or instant.tzinfo is None):
             raise ValueError("Collection time must include a timezone")
-        return stamp, value
+        return instant, value
 
     def _collector_facts(self, preset):
         """Rebuild collection and delivery facts from the existing package journals."""
         files = self.files
         resource_dir = self.app_context.app_config.resource_dir
         identifier, connector_job = preset["source"], preset["job"]
-        collected, pending, errors, found = None, 0, [], False
+        collected, pending, found = None, 0, False
+        pending_errors = set()
+        latest_rejections = {}
         root = files.path(f"{resource_dir}/{identifier}")
-        for path in root.glob("*/*/metadata.json"):
+        for path in sorted(root.glob("*/*/metadata.json")):
             journal = self.collection_journal(path, connector_job)
             if journal is None:
                 continue
-            stamp, value = journal
+            instant, value = journal
+            rejected = value.get("rejected", {})
             found = True
-            if stamp and (collected is None or datetime.fromisoformat(stamp) > datetime.fromisoformat(collected)):
-                collected = stamp
-            pending += len(
-                set(value.get("runtime_names", []))
-                - set(value.get("delivered_to", []))
-                - set(value.get("rejected", {})),
-            )
-            if value.get("last_error"):
-                errors.append(str(value["last_error"]))
-            if value.get("rejected"):
-                errors.append(str(value["rejected"]))
+            if collected is None or (instant is not None and instant >= collected):
+                collected, latest_rejections = instant, rejected
+            remaining = set(value.get("runtime_names", [])) - set(value.get("delivered_to", [])) - rejected.keys()
+            pending += len(remaining)
+            if remaining and value.get("last_error"):
+                pending_errors.add(str(value["last_error"]))
+        errors = sorted(pending_errors)
+        if latest_rejections:
+            reasons = "; ".join(f"{target}: {reason}" for target, reason in sorted(latest_rejections.items()))
+            errors.insert(0, f"{collected.isoformat()} — {reasons}" if collected else reasons)
         return {
-            "last_collected_at": collected,
+            "last_collected_at": collected.isoformat() if collected else None,
             "pending_delivery_count": pending if found else None,
-            "last_error": "; ".join(errors)[-2000:] or None,
+            "last_error": "; ".join(errors)[:2000] or None,
         }
 
     async def _read_state(self, source_id):

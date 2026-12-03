@@ -196,10 +196,10 @@ class AutoBash(Bash):
         try:
             from safecmd.bashxtract import (  # pylint: disable=import-outside-toplevel
                 check_types,
+                collect_cmds,
                 collect_ops,
                 collect_redirects,
                 parse_bash,
-                visit_stmts,
             )
             from safecmd.core import normalize_dest, validate_cmd  # pylint: disable=import-outside-toplevel
 
@@ -207,7 +207,7 @@ class AutoBash(Bash):
             check_types(ast)
             if not _literal_shell(ast, command):
                 return False
-            commands = visit_stmts(ast.get("Stmts", []), command)
+            commands = collect_cmds(ast, command)
             specs = _read_specs()
             if any(not validate_cmd(tokens, specs) or not _allowed_arguments(tokens) for tokens in commands):
                 return False

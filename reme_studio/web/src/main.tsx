@@ -14,6 +14,9 @@ const endpoint = (
 ).replace(/\/$/, "");
 const browser = new BrowserHost({
   defaultEndpoint: endpoint,
+  defaultLanguage: /\.(hf\.space|ms\.show)$/.test(location.hostname)
+    ? "en"
+    : undefined,
   fetchRequest: import.meta.env.DEV
     ? (input, init) => {
         const url = new URL(

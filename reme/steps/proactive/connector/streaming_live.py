@@ -586,7 +586,7 @@ class _RoomCollection:
         root = manager.files.path(f"{resource_dir}/{StreamingLiveStep.source}/{source_id}")
         for path in root.glob("*/.collection.json"):
             try:
-                journal = manager.collection_journal(path, source_id)
+                journal = manager.collection_journal(path, source_id, allow_unowned=True)
                 if journal is not None:
                     stamp, batch = journal
                     self.observe(path.parent, batch, stamp)
@@ -595,7 +595,7 @@ class _RoomCollection:
 
     def observe(self, package, batch, stamp=None):
         """Replace one window's pending recipients after its journal is committed."""
-        if stamp and (self.collected is None or datetime.fromisoformat(stamp) > datetime.fromisoformat(self.collected)):
+        if stamp and (self.collected is None or stamp > self.collected):
             self.collected = stamp
         rejected = batch.get("rejected", {})
         remaining = len(set(batch.get("runtime_names", ())) - set(batch.get("delivered_to", ())) - set(rejected))
@@ -612,7 +612,7 @@ class _RoomCollection:
     def view(self):
         """Read the projection without visiting packages already on disk."""
         return {
-            "last_collected_at": self.collected,
+            "last_collected_at": self.collected.isoformat() if self.collected else None,
             "pending_delivery_count": self.pending,
             "last_error": next(reversed(self.errors.values()), self.rejection),
         }
@@ -644,16 +644,19 @@ class StreamingLiveStep(BaseConnectorStep):
         self.runtime_names = source.runtime_names
         self.source_ref = SourceRef(source_id=source.source_id, name=source.name, trigger_type="event")
 
-    async def deliver_batch(self, events, batch, save):
-        package = self.files.path(events[0].paths[-1]).parent
-
+    async def deliver_batch(self, events, batch, save, manifest):
         async def persist(value):
             await save(value)
-            self.collection.observe(package, value)
+            self.collection.observe(manifest.parent, value)
 
         while True:
             try:
-                delivered = await super().deliver_batch(events, batch, lambda value: finish_cleanup(persist(value)))
+                delivered = await super().deliver_batch(
+                    events,
+                    batch,
+                    lambda value: finish_cleanup(persist(value)),
+                    manifest,
+                )
                 break
             except ResourceDeliveryError:
                 await asyncio.sleep(self.connector_manager.reconnect_seconds)
@@ -741,9 +744,8 @@ class StreamingLiveStep(BaseConnectorStep):
         """Stage the final paths and recipients with the media, before ASR or delivery."""
         directory = staging or target
         self.require_paths(target / RESOURCE_METADATA_FILENAME, *(directory / item.path for item in metadata.files))
-        stamp = datetime.now(timezone.utc).isoformat()
-        self.files.write_json(directory / ".collection.json", {"collected_at": stamp})
-        if self.runtime_names:
+        stamp = self.write_collection(self.files, directory)
+        if self.remote_client or self.runtime_names:
             self.prepare_delivery(target, metadata, staging=staging)
         filename = _PENDING_MANIFEST if staging else RESOURCE_METADATA_FILENAME
         self.files.write_json(directory / filename, metadata.model_dump(mode="json"))

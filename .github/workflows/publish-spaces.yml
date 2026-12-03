@@ -1,0 +1,111 @@
+name: Publish ReMe Spaces
+
+on:
+  workflow_call:
+    inputs:
+      tag: {required: true, type: string}
+    secrets:
+      HF_TOKEN: {required: false}
+      MODELSCOPE_API_KEY: {required: false}
+  workflow_dispatch:
+    inputs:
+      tag: {description: 'Upstream release tag, for example v0.4.3', required: true, type: string}
+      platform:
+        description: Target platform
+        type: choice
+        options: [both, huggingface, modelscope]
+      public_template: {description: Publish a public template at the specified space ID, type: boolean, default: false}
+      space: {description: 'Private copy (owner/name); leave empty for official templates', type: string}
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      platforms: ${{ steps.bundle.outputs.platforms }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: bundle
+        env:
+          TAG: ${{ inputs.tag }}
+          PLATFORM: ${{ inputs.platform || 'both' }}
+          SPACE: ${{ inputs.space }}
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM: agentscope-ai/ReMe
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ -n "$SPACE" && "$PLATFORM" == both ]]; then
+            echo "::error::Choose one platform for a private copy"; exit 1
+          fi
+          if [[ "$GITHUB_REPOSITORY" != "$UPSTREAM" && -z "$SPACE" ]]; then
+            echo "::error::Specify your private copy"; exit 1
+          fi
+          case "$PLATFORM" in
+            both) platforms='["huggingface","modelscope"]' ;;
+            huggingface|modelscope) platforms=$(jq -cn --arg p "$PLATFORM" '[$p]') ;;
+            *) exit 1 ;;
+          esac
+          echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
+
+          for platform in $(jq -r '.[]' <<< "$platforms"); do
+            asset="reme-$platform.zip"
+            digest=$(gh release view "$TAG" --repo "$UPSTREAM" --json assets | jq -r --arg name "$asset" '.assets[] | select(.name == $name) | .digest')
+            if [[ -z "$digest" ]]; then
+              [[ "$GITHUB_REPOSITORY" == "$UPSTREAM" && -z "$SPACE" ]]
+              git fetch --depth=1 origin "refs/tags/$TAG"
+              git checkout --detach FETCH_HEAD
+              python -m pip install httpx packaging
+              python scripts/bump_version.py --check --expected-version "$TAG"
+              python -m pip download --only-binary=:all: --no-deps --dest "$RUNNER_TEMP/wheels" "reme-ai==${TAG#v}" "reme-studio==${TAG#v}"
+              python deploy/publish.py build "$platform" --wheels "$RUNNER_TEMP/wheels" --version "${TAG#v}" --revision "$(git rev-parse HEAD)" --output "$RUNNER_TEMP/$asset"
+              gh release upload "$TAG" "$RUNNER_TEMP/$asset" --repo "$UPSTREAM"
+              digest=$(gh release view "$TAG" --repo "$UPSTREAM" --json assets | jq -r --arg name "$asset" '.assets[] | select(.name == $name) | .digest')
+            else
+              gh release download "$TAG" --repo "$UPSTREAM" --pattern "$asset" --dir "$RUNNER_TEMP"
+            fi
+            [[ "$digest" == "sha256:$(sha256sum "$RUNNER_TEMP/$asset" | cut -d' ' -f1)" ]]
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: reme-spaces
+          path: ${{ runner.temp }}/reme-*.zip
+
+  publish:
+    needs: bundle
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(needs.bundle.outputs.platforms) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: space-${{ matrix.platform }}-${{ inputs.space || 'official' }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: reme-spaces
+          path: ${{ runner.temp }}
+      - run: python -m pip install 'httpx>=0.28,<1' 'huggingface_hub>=1.17,<3'
+      - env:
+          SPACE: ${{ inputs.space }}
+          PUBLIC: ${{ inputs.public_template }}
+          PLATFORM: ${{ matrix.platform }}
+          HF_TOKEN: ${{ matrix.platform == 'huggingface' && secrets.HF_TOKEN || '' }}
+          MODELSCOPE_API_KEY: ${{ matrix.platform == 'modelscope' && secrets.MODELSCOPE_API_KEY || '' }}
+        run: |
+          args=()
+          if [[ -n "$SPACE" ]]; then args+=(--space "$SPACE"); fi
+          if [[ "$PUBLIC" == true ]]; then args+=(--public); fi
+          python deploy/publish.py publish "$PLATFORM" --bundle "$RUNNER_TEMP/reme-$PLATFORM.zip" "${args[@]}"

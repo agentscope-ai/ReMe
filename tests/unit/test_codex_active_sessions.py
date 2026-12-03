@@ -12,7 +12,7 @@ from reme.components.agent_wrapper import CodexAgentWrapper
 from reme.components.agent_wrapper.session_append import SessionAppendRejected
 from . import test_agent_session_api
 from . import test_codex_agent_wrapper
-from .proactive_helpers import emit_notification, running_system
+from .proactive_helpers import emit_notification, restore_session_reference, running_system
 
 runtime = test_agent_session_api.runtime
 codex_wrapper = test_agent_session_api.codex_wrapper
@@ -149,7 +149,7 @@ async def test_native_rejection_releases_the_notification_for_a_new_decision(cod
         reference = await emit_notification(manager, context, priority=priority)
         chat = context.components["agent_runtime"]["Remy"]
         chat.agent_wrapper = chat.outbox.wrapper = wrapper
-        await chat.sessions.record("session-1")
+        restore_session_reference(chat, "session-1")
         native.thread.status.root.type = "active" if priority == "P0" else "idle"
         request = native.client._client.request.side_effect
 
@@ -200,7 +200,7 @@ async def test_uncertain_native_failure_keeps_the_notification_reserved_until_pe
         reference = await emit_notification(manager, context)
         chat = context.components["agent_runtime"]["Remy"]
         chat.agent_wrapper = chat.outbox.wrapper = wrapper
-        await chat.sessions.record("session-1")
+        restore_session_reference(chat, "session-1")
         request = native.client._client.request.side_effect
         queued = []
         error = InternalRpcError(-32603, "internal error") if failure == "internal" else OSError("lost receipt")

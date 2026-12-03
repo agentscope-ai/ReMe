@@ -42,6 +42,42 @@ Job arguments live at the request body's top level. A regular response follows t
 
 Unhandled Step failures become unsuccessful responses.
 
+## Remote connectors
+
+On first launch, Desktop offers Local, Self-hosted, ModelScope, and Hugging Face. Local connects to the existing ReMe service. For a remote workspace, open **Settings → Connection** to enable Codex or Claude Code collection on this computer. Both sources start disabled. Desktop saves source choices and cursors per endpoint and workspace. First activation starts from the current position. Re-enabling a source resumes its saved cursor. Mobile connects directly to the selected service.
+
+Desktop runs the `collector` preset in a local process while at least one dialogue source is enabled. This preset shares the two dialogue cron definitions with `proactive`. Each job selects a named HTTP client through `remote_client`. Credentials come from the process environment. Desktop pins each request to the selected workspace. A standalone collector can set the HTTP client’s `expected_workspace` to the receiver’s `workspace_dir` for the same check. To run the same collector independently, save this configuration and run `reme start config=./desktop.yaml`.
+
+```yaml
+extends: collector
+workspace_dir: ~/.reme-desktop-collector
+components:
+  client:
+    cloud:
+      backend: http
+      base_url: https://example-reme.hf.space
+      api_token_env: REME_REMOTE_API_TOKEN
+      platform_token_env: REME_REMOTE_PLATFORM_TOKEN
+jobs:
+  codex_dialogue_cron:
+    enabled: true
+    remote_client: cloud
+```
+
+The `proactive` preset keeps its own collections in its workspace. Its `service.accept_resource_uploads: true` setting lets other devices send packages to this service. A connector sends files and events to another instance only when it has a `remote_client`. It makes two requests:
+
+1. `POST /files?action=resource` takes multipart fields. Set `path` to the **complete package directory relative to the receiving workspace**, including the package name. Send the native manifest JSON as the text field `metadata` and one binary `files` part per manifest entry, with its relative path as the filename. Success returns `{"path":"…"}`. Repeating an identical upload succeeds. Conflicting content returns HTTP 409.
+2. `POST /manage_connector` takes JSON with `action: send`, `runtime_names`, and `events`. A dialogue event references the remote manifest, Markdown and images. The upload also contains the full JSONL. An empty recipient list publishes only the resource.
+
+For a dialogue package containing two files, run this command from its directory with `REME_URL` set to the receiver:
+
+```bash
+curl --fail-with-body "$REME_URL/files?action=resource" \
+  -H "X-ReMe-API-Token: $REME_REMOTE_API_TOKEN" \
+  -F 'path=imports/codex/example' -F 'metadata=<metadata.json' \
+  -F 'files=@dialogue.md' -F 'files=@dialogue.jsonl'
+```
+
 ## Streaming and SSE
 
 The HTTP service sends SSE comments during silent waits to keep the connection active. Clients ignore these comments;
@@ -63,6 +99,10 @@ The `proactive` configuration exposes `ask_agent(query, agent_name=Remy)` for th
 native session; `create_chat_session` selects a fresh session. The `demo` preset inherits both Jobs and adds
 `list_chat_sessions`, `session_read` and `session_status` for history and native session inspection.
 MCP does not expose Stream Jobs. Studio integration is separate from this backend.
+
+Studio loads the Agent list separately with `list_agents`. The `watch_agent_session` stream carries conversation changes, activity and heartbeats. Supply a client-generated `request_id` to `ask_agent`. After a disconnect, submit the same Agent, query, target run and request ID with `resume: true` to reattach. Use `cancel_agent_turn(agent_name, request_id)` to stop execution. The service retains active requests and the most recent 128 completed receipts in the current process. For a task, include the observed `resume_turn_id` and `run_id` to recover its completed answer from native history after a restart or eviction. A resume request never starts another model turn.
+
+If Codex or Claude Code history cannot be read, `watch_agent_session` emits `history_unavailable` with the affected `session_id`. Studio retains the old conversation. Choosing **Start a new conversation** calls `create_chat_session(expected_session_id=...)`. If another device has already switched, the service returns the current conversation.
 
 ## Proactive Runtime
 
@@ -184,8 +224,7 @@ An empty history read does not prove that a dispatched reply was rejected.
 
 agent_manager_loop schedules tasks; chat_notifications_loop schedules reminders. Both are private BackgroundJobs.
 run_chat_agent, run_proactive_agent, process_chat_notifications, submit_chat_reply and submit_summary are private execution endpoints.
-The public ask_agent stream owns DONE. Task questions use temporary read-only forks of the latest task session without
-consuming inputs or replacing its primary session.
+The public ask_agent stream owns DONE. For tasks, pass the displayed `run_id` to ask about that run. By default the request selects the active run or latest committed run. After a successful commit, each question adds a read-only turn to the selected session. A failed or interrupted target returns an error.
 
 Runtime components load built-in skill templates from `components/proactive/runtime/skills/`, localized through
 PromptHandler, or reference project skills by name. Chat and Proactive Runtimes configure their own skills and tools. Generated
@@ -308,7 +347,7 @@ The ReMe child serves Studio and jobs directly. Restarting briefly interrupts th
 
 When a proxy terminates HTTPS, preserve the public `Host` and set `X-Forwarded-Proto: https`. Enable `service.proxy_headers=true` and restrict `service.forwarded_allow_ips` to trusted proxy IPs or CIDRs. Use `*` only when the listener is reachable exclusively through trusted proxies.
 
-[ModelScope Docker Studios](https://github.com/modelscope/modelscope-skills/blob/main/skills/ms-studio-deploy/SKILL.md#docker-studio-reference) reserve `Authorization` and require port `7860`. Use `REME_PORT=7860`, `REME_CONFIG=proactive`, and the proxy settings above. Store `REME_API_TOKEN` in platform Secrets.
+For a private ModelScope Studio or Hugging Face Space, follow the [cloud deployment guide](cloud_reme.md).
 
 ## Notebook projects
 

@@ -15,6 +15,8 @@ No frontmatter is read. Callers needing frontmatter-based filtering
 should iterate the result and call ``frontmatter_read`` per candidate.
 """
 
+import asyncio
+import os
 from pathlib import Path
 from stat import S_ISREG
 from typing import Iterable
@@ -52,18 +54,33 @@ class ListStep(_FileIOStep):
         return path, recursive, limit if limit > 0 else DEFAULT_LIMIT, sort_by, extensions
 
     @staticmethod
+    def _visible_entries(directory: Path, recursive: bool) -> Iterable[Path]:
+        """Prune the same dot-prefixed entries that the Studio document tree hides."""
+        for root, directories, names in os.walk(directory):
+            directories[:] = [name for name in directories if not name.startswith(".")] if recursive else []
+            for name in names:
+                if not name.startswith("."):
+                    yield Path(root, name)
+
+    @staticmethod
     def _walk_files(
         target_dir: Path,
         recursive: bool,
         limit: int,
         sort_by: str = "",
         extensions: frozenset[str] = frozenset(),
+        include_hidden: bool = True,
     ) -> list[Path]:
         """Return up to ``limit`` regular files, scanning all entries only when sorting."""
-        entries: Iterable[Path] = target_dir.rglob("*") if recursive else target_dir.iterdir()
+        if include_hidden:
+            entries = target_dir.rglob("*") if recursive else target_dir.iterdir()
+        else:
+            entries = ListStep._visible_entries(target_dir, recursive)
         files: list[Path] = []
         mtimes: dict[Path, int] = {}
         for entry in entries:
+            if extensions and entry.suffix.lower().lstrip(".") not in extensions:
+                continue
             if sort_by == "mtime":
                 try:
                     entry_stat = entry.stat()
@@ -72,8 +89,6 @@ class ListStep(_FileIOStep):
                 if not S_ISREG(entry_stat.st_mode):
                     continue
             elif not entry.is_file():  # skip dirs, sockets, broken links, etc.
-                continue
-            if extensions and entry.suffix.lower().lstrip(".") not in extensions:
                 continue
             files.append(entry)
             if sort_by == "mtime":
@@ -111,10 +126,17 @@ class ListStep(_FileIOStep):
             self._fail(f"path {target_dir} is not a directory", path=str(target_dir))
             return None
 
-        items = self._format_relative(
-            self._walk_files(target_dir, recursive, limit, sort_by, extensions),
-            workspace_dir,
+        include_hidden = self.context.get("include_hidden", self.kwargs.get("include_hidden", True))
+        files = await asyncio.to_thread(
+            self._walk_files,
+            target_dir,
+            recursive,
+            limit,
+            sort_by,
+            extensions,
+            include_hidden,
         )
+        items = self._format_relative(files, workspace_dir)
 
         self.context.response.success = True
         location = path or "."

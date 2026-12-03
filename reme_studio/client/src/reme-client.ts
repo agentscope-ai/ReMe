@@ -1,8 +1,21 @@
-import { normalizeEndpoint } from "./settings.ts";
+import {
+  cloudProvider,
+  connectionMode,
+  normalizeEndpoint,
+} from "./settings.ts";
 import { UiError } from "./i18n.ts";
 import { readStream } from "./stream.ts";
 import type { JobResponse, StreamChunk } from "./protocol.ts";
 import type { BackendRequest } from "./backend.ts";
+
+export function requiredCredential(error: unknown) {
+  if (error instanceof UiError) {
+    if (error.key === "unreadableCredential")
+      return error.values.field === "platformToken" ? "platform" : "instance";
+    if (error.key === "apiTokenRequired") return "instance";
+    if (error.key === "cloudSpaceAccess") return "platform";
+  }
+}
 
 export class ReMeClient {
   constructor(
@@ -10,7 +23,8 @@ export class ReMeClient {
     private readonly fetchRequest: typeof fetch = (...args) =>
       globalThis.fetch(...args),
     private readonly token = "",
-    private readonly onUnauthorized?: () => void,
+    private readonly onUnauthorized?: (error: UiError) => void,
+    private readonly platformToken = "",
   ) {}
 
   private async post(
@@ -21,17 +35,50 @@ export class ReMeClient {
   ): Promise<Response> {
     headers.set("Content-Type", "application/json");
     if (this.token) headers.set("X-ReMe-API-Token", this.token);
+    if (this.platformToken && cloudProvider(this.endpoint)) {
+      headers.set("Authorization", `Bearer ${this.platformToken}`);
+    }
     const response = await this.fetchRequest(`${this.endpoint}/${job}`, {
       method: "POST",
       headers,
       body: JSON.stringify(body),
       signal,
       redirect: "error",
+    }).catch((error) => {
+      if (!signal.aborted && headers.get("Accept") === "text/event-stream")
+        throw new UiError("streamInterrupted");
+      throw error;
     });
-    if (response.status === 401) {
+    // A private gateway may conceal its existence until the client supplies a platform token.
+    const mode = connectionMode(this.endpoint);
+    const hosted = mode === "modelscope" || mode === "huggingface";
+    const hiddenSpace =
+      hosted &&
+      job === "get_client_info" &&
+      [403, 404].includes(response.status);
+    if (response.status === 401 || hiddenSpace) {
+      const detail = (await response.json().catch(() => null))?.detail;
+      if (
+        response.status === 403 &&
+        [
+          "Untrusted Host for tokenless API access",
+          "Cross-origin API request",
+          "A private Space is required",
+        ].includes(detail)
+      ) {
+        throw new Error(detail);
+      }
+      const instance =
+        !hosted ||
+        (response.status === 401 &&
+          (response.headers.get("WWW-Authenticate")?.startsWith("ReMe ") ||
+            detail === "ReMe API token required"));
       await response.body?.cancel().catch(() => {});
-      this.onUnauthorized?.();
-      throw new UiError("apiTokenRequired");
+      const error = new UiError(
+        instance ? "apiTokenRequired" : "cloudSpaceAccess",
+      );
+      this.onUnauthorized?.(error);
+      throw error;
     }
     return response;
   }
@@ -56,7 +103,7 @@ export class ReMeClient {
       body,
       AbortSignal.any([
         signal,
-        AbortSignal.timeout(options.timeoutMs ?? 30_000),
+        AbortSignal.timeout(options.timeoutMs ?? 60_000),
       ]),
     );
     if (!response.ok) {
@@ -110,10 +157,16 @@ export class ReMeClient {
     ]);
     if (action === "health_check") {
       const target = normalizeEndpoint(request.endpoint);
+      if (
+        target === this.endpoint &&
+        this.platformToken &&
+        cloudProvider(target)
+      )
+        headers.set("Authorization", `Bearer ${this.platformToken}`);
       const response = await this.fetchRequest(`${target}/health_check`, {
         headers,
         signal: timeout,
-        credentials: "omit",
+        credentials: target === this.endpoint ? "same-origin" : "omit",
         redirect: "error",
       });
       if (!response.ok) {

@@ -100,7 +100,11 @@ export interface Presentation {
 export const activityLevels = ["calm", "normal", "lively"] as const;
 export const sleepDurations: readonly number[] = [5, 15, 30, 0];
 
+export const dialogueSources = ["codex", "claude_code"] as const;
+export type DialogueSource = (typeof dialogueSources)[number];
+
 export interface Settings {
+  connectionMode?: import("./settings.ts").ConnectionMode | null;
   language: Language;
   theme: "system" | "light" | "dark";
   transparentBackground: boolean;
@@ -121,7 +125,14 @@ export interface Settings {
 }
 
 export type SettingsUpdate = Partial<
-  Omit<Settings, "anchor" | "windowBounds" | "companionVisible">
+  Omit<
+    Settings,
+    | "connectionMode"
+    | "endpoint"
+    | "anchor"
+    | "windowBounds"
+    | "companionVisible"
+  >
 >;
 export const WORKBENCH_PAGES = [
   "remy",
@@ -133,12 +144,14 @@ export const WORKBENCH_PAGES = [
 export type StudioPage = (typeof WORKBENCH_PAGES)[number];
 
 export interface PendingTurn {
+  runId?: string;
   id: string;
   query: string;
   outcome?: NonNullable<AgentMessage["outcome"]>;
   sessionId: string | null;
   turnId?: string;
   streaming: boolean;
+  reconnecting?: boolean;
   error?: string;
 }
 
@@ -155,13 +168,31 @@ export interface StudioState {
     asOf: string | null;
     error: string | null;
   };
-  connection: "connecting" | "connected" | "reconnecting" | "locked" | "error";
+  collector?: {
+    scope: string;
+    sources: DialogueSource[];
+    available: boolean;
+    phase?: "starting" | "running" | "retrying";
+  };
+  connection:
+    | "unconfigured"
+    | "connecting"
+    | "connected"
+    | "reconnecting"
+    | "locked"
+    | "error";
   connectionError: string;
+  unreadableSessionId?: string;
+  settingsError?: string;
+  savedCredentials?: { apiToken: boolean; platformToken: boolean };
+  credentialRequired?: "instance" | "platform";
   settings: Settings;
   clientInfo: ClientInfo | null;
   sessionId: string | null;
   status: SessionStatus | null;
   messages: DisplayMessage[];
+  taskRunId?: string;
+  newerTaskRun?: boolean;
   taskRunStatus?: StatusNotice;
   reminders: DisplayMessage[];
   pending: PendingTurn | null;
@@ -204,7 +235,16 @@ export interface SpeechAudio {
   sample_rate: number;
 }
 
+export interface ConnectionTarget {
+  mode?: import("./settings.ts").ConnectionMode;
+  endpoint: string;
+  token?: string;
+  platformToken?: string;
+}
+
 export type StudioAction =
+  | ({ type: "connection.connect" } & ConnectionTarget)
+  | { type: "connection.retry" | "connection.forget" }
   | { type: "speech.ready"; ready: boolean; token: string }
   | { type: "speech.capture"; id: string }
   | { type: "speech.recording"; id: string }
@@ -221,7 +261,7 @@ export type StudioAction =
   | { type: "page.select"; page: StudioPage }
   | { type: "agent.select"; agentName: string }
   | { type: "agent.reveal"; agentName: string }
-  | { type: "session.new" }
+  | { type: "session.new"; expectedSessionId?: string }
   | { type: "messages.read"; sessionId: string; ids: string[] }
   | { type: "items.read" }
   | ({ type: "settings.update" } & SettingsUpdate)
@@ -255,7 +295,6 @@ export interface JobResponse<T = unknown> {
 }
 
 export type WorkspaceRequest =
-  | { type: "unlock"; endpoint: string; token: string }
   | import("./connectors.ts").ConnectorRequest
   | import("./backend.ts").BackendRequest
   | import("./tasks.ts").TaskRequest
@@ -275,7 +314,7 @@ export type WorkspaceRequest =
       offset?: number;
       limit?: number;
     }
-  | { type: "list"; path: string }
+  | { type: "list"; path: string; includeHidden?: boolean }
   | { type: "load"; path: string }
   | { type: "save"; path: string; content: string; expectedMtime: string }
   | { type: "image"; path: string }

@@ -269,9 +269,11 @@ See [Context compaction with decision models](./context_compaction.md) for the s
 
 ## Speech recognition and synthesis
 
-The `proactive` configuration exposes `asr` and `tts` for Desktop voice input and playback.
-The `demo` preset extends it with the `speech_demo` TTS-to-ASR round trip.
-Set `DASHSCOPE_API_KEY`, then start the service:
+The `proactive` preset starts with speech recognition and synthesis off. To use either feature, set
+`DASHSCOPE_API_KEY` in **Settings → Voice**, enable the feature, and apply the settings.
+For a CLI launch, set the key in the environment and pass `jobs.asr.enabled=true` or `jobs.tts.enabled=true` independently.
+
+The `demo` preset enables both jobs for the `speech_demo` round trip. Set `DASHSCOPE_API_KEY` and start the service:
 
 ```bash
 reme start config=demo

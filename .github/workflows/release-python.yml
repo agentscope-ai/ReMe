@@ -112,6 +112,7 @@ jobs:
           node-version: '22.22.3'
           cache: npm
           cache-dependency-path: reme_studio/package-lock.json
+      - run: python -m pip install uv
       - run: npm ci --prefix reme_studio
       - name: Package desktop installers
         shell: bash
@@ -246,3 +247,15 @@ jobs:
     with:
       release_tag: ${{ needs.prepare.outputs.tag }}
       source_ref: ${{ needs.prepare.outputs.sha }}
+
+  publish-spaces:
+    needs: [prepare, publish-reme]
+    if: github.event_name == 'release' && github.repository == 'agentscope-ai/ReMe'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish-spaces.yml
+    with:
+      tag: ${{ needs.prepare.outputs.tag }}
+    secrets:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      MODELSCOPE_API_KEY: ${{ secrets.MODELSCOPE_API_KEY }}

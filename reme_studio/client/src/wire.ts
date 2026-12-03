@@ -4,6 +4,11 @@ export type AgentHeartbeat = {
   type: "heartbeat";
 };
 
+export type AgentHistoryUnavailable = {
+  type: "history_unavailable";
+  session_id: string;
+};
+
 export type AgentMessage = {
   id: string;
   session_id: string;
@@ -26,7 +31,6 @@ export type AgentSnapshot = {
   messages: Array<AgentMessage>;
   activities: Record<string, ClientActivity>;
   type: "snapshot";
-  agents: Array<AgentView> | null;
 };
 
 export type AgentUpdate = {
@@ -34,7 +38,6 @@ export type AgentUpdate = {
   messages: Array<AgentMessage>;
   activities: Record<string, ClientActivity>;
   type: "update";
-  agents: Array<AgentView> | null;
 };
 
 export type AgentView = {
@@ -46,6 +49,7 @@ export type AgentView = {
   agent_type: "chat" | "event" | "time";
   status: "active" | "idle" | "not_loaded" | "error";
   session_id: string | null;
+  run_id: string | null;
   memory_path: string | null;
   task_path: string | null;
   directory: string;
@@ -88,6 +92,7 @@ export type ClientInfo = {
   jobs: Array<string>;
   asr: boolean;
   tts: boolean;
+  accept_resource_uploads: boolean;
   speech_revision: string;
 };
 
@@ -167,6 +172,7 @@ export type OverviewAgent = {
   agent_type: "chat" | "event" | "time";
   status: "active" | "idle" | "not_loaded" | "error";
   session_id: string | null;
+  run_id: string | null;
   memory_path: string | null;
   task_path: string | null;
   directory: string;
@@ -365,7 +371,7 @@ export type ToolItem = {
   actions: Array<ToolAction>;
 };
 
-export type AgentEvent = AgentSnapshot | AgentUpdate | AgentHeartbeat;
+export type AgentEvent = AgentSnapshot | AgentUpdate | AgentHeartbeat | AgentHistoryUnavailable;
 export type OverviewEvent = OverviewSnapshot | OverviewUpdate | OverviewHeartbeat;
 export type TranscriptItem = AgentMessage["items"][number];
 export type Activities = Record<string, ClientActivity>;

@@ -18,7 +18,7 @@ from reme.components.agent_wrapper.session_append import SessionAppendRejected
 from reme.core.context import ApplicationContext
 from reme.enumeration import ChunkEnum
 from reme.components.agent_wrapper.as_state_io import AsStateHandler
-from .proactive_helpers import emit_notification, running_system
+from .proactive_helpers import emit_notification, restore_session_reference, running_system
 
 
 class OfflineModel:
@@ -297,7 +297,7 @@ async def test_parked_tool_calls_are_not_idle_after_restart(wrapper):
         reference = await emit_notification(manager, context, priority="P0")
         chat = context.components["agent_runtime"]["Remy"]
         chat.agent_wrapper = chat.outbox.wrapper = wrapper
-        await chat.sessions.record(session_id)
+        restore_session_reference(chat, session_id)
         async with chat.notification_turn(
             session_id,
             "P0",

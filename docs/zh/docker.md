@@ -8,6 +8,8 @@ description: 使用 Docker 运行 ReMe 和 Studio，并将持久记忆保存在�
 镜像包含 ReMe 的 `core`、HEIF 图片依赖和 Studio 静态前端。一个 HTTP 进程同时提供 API、根路径 `/` 上的 Studio 和
 `/mcp` 上的 MCP。默认配置关闭 embedding；基础文件操作和 BM25 检索不需要模型凭证。
 
+要让 Web、Mac 和安卓连接同一个个人云端实例，见[搭建自己的云端 ReMe](./cloud_reme.md)。
+
 ## 使用 Compose 构建并启动
 
 需要 Docker Engine 或 Docker Desktop，以及 **2.24.0 或更新版本**的 Compose。在仓库根目录运行：

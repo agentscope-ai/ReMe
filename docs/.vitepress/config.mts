@@ -131,6 +131,7 @@ function docsSidebar(language: "zh" | "en"): DefaultTheme.SidebarItem[] {
         { text: zh ? "基础配置" : "Configuration", link: `/${language}/configuration` },
         { text: zh ? "服务与部署" : "Services and Deployment", link: `/${language}/services` },
         { text: zh ? "Docker 部署" : "Docker Deployment", link: `/${language}/docker` },
+        { text: zh ? "搭建自己的云端 ReMe" : "Deploy your own cloud ReMe", link: `/${language}/cloud_reme` },
       ],
     },
     {

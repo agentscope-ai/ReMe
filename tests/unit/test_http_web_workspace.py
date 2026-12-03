@@ -323,3 +323,42 @@ def test_static_dir_uses_repository_build_from_another_directory(monkeypatch, tm
     monkeypatch.chdir(tmp_path)
 
     assert resolve_web_static_dir() == static_dir.resolve()
+
+
+def test_proxy_origin_accepts_only_the_configured_studio(monkeypatch):
+    """Only the configured public browser origin and the Android host can unlock the backend."""
+    monkeypatch.setenv("REME_API_TOKEN", "test")
+    service = HttpService(host="0.0.0.0", public_origins=["https://owner-reme.ms.show"], mcp_enabled=False)
+    service.build_service(_FakeApplication())
+    with TestClient(service.service, base_url="http://internal-proxy:7860") as client:
+        for origin, expected in [
+            ("https://owner-reme.ms.show", 200),
+            ("https://appassets.androidplatform.net", 200),
+            ("https://other.ms.show", 403),
+        ]:
+            assert (
+                client.get("/openapi.json", headers={"origin": origin, "X-ReMe-API-Token": "test"}).status_code
+                == expected
+            )
+        assert client.get("/openapi.json", headers={"origin": "https://owner-reme.ms.show"}).status_code == 401
+
+
+def test_tokenless_cloud_hosts_are_explicit(monkeypatch):
+    """Both cloud gateways work without trusting arbitrary Host names."""
+    monkeypatch.delenv("REME_API_TOKEN", raising=False)
+    origins = ["https://owner-reme.ms.show", "https://studio-owner-reme.api-inference.modelscope.net"]
+    service = HttpService(host="0.0.0.0", public_origins=origins, mcp_enabled=False)
+    service.build_service(_FakeApplication())
+    with TestClient(service.service) as client:
+        for origin in origins:
+            assert client.get("/openapi.json", headers={"host": origin.removeprefix("https://")}).status_code == 200
+        assert client.get("/openapi.json", headers={"host": "other.ms.show"}).status_code == 403
+
+
+@pytest.mark.parametrize("origin", ["http://example.org", "https://example.org/path", "https://user@example.org"])
+def test_invalid_proxy_origins_fail_before_serving(origin):
+    """Trusted origins must be complete HTTPS origins without credentials or paths."""
+    service = HttpService(public_origins=[origin], mcp_enabled=False)
+    service.build_service(_FakeApplication())
+    with pytest.raises(ValueError, match="public_origins"), TestClient(service.service):
+        pass

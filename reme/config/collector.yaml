@@ -1,0 +1,44 @@
+# Desktop collection uses a private local workspace and an explicitly configured remote HTTP client.
+service:
+  backend: http
+  host: 127.0.0.1
+  mcp_enabled: false
+
+jobs:
+  codex_dialogue_cron:
+    backend: cron
+    description: Collect new Codex user messages, progress and final answers.
+    cron: '*/5 * * * *'
+    init_steps:
+    - backend: codex_dialogue_init_step
+      codex_home: ${CODEX_HOME:-~/.codex}
+      agent_manager: default
+      connector_job: codex_dialogue_cron
+    steps:
+    - backend: codex_dialogue_step
+      runtime_names:
+      - proactive_memory
+      - proactive_note
+      codex_home: ${CODEX_HOME:-~/.codex}
+      agent_manager: default
+      connector_job: codex_dialogue_cron
+    enabled: false
+
+  claude_code_dialogue_cron:
+    backend: cron
+    description: Collect new Claude Code user messages, progress and final answers.
+    cron: '*/5 * * * *'
+    init_steps:
+    - backend: claude_code_dialogue_init_step
+      claude_config_dir: ${CLAUDE_CONFIG_DIR:-~/.claude}
+      agent_manager: default
+      connector_job: claude_code_dialogue_cron
+    steps:
+    - backend: claude_code_dialogue_step
+      runtime_names:
+      - proactive_memory
+      - proactive_note
+      claude_config_dir: ${CLAUDE_CONFIG_DIR:-~/.claude}
+      agent_manager: default
+      connector_job: claude_code_dialogue_cron
+    enabled: false

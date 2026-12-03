@@ -264,9 +264,10 @@ schema 定义问题与答案。接口见 `reme/components/as_decision_model/`。
 
 ## 语音识别与合成
 
-`proactive` 配置提供桌面语音输入和播放需要的 `asr`、`tts`。
-`demo` 继承它，并增加串联 TTS 与 ASR 的 `speech_demo`。
-设置 `DASHSCOPE_API_KEY` 后启动服务：
+`proactive` 默认关闭语音识别和语音合成。需要使用时，在 **设置 → 语音** 中填写 `DASHSCOPE_API_KEY`，
+打开需要的功能并应用设置。通过 CLI 启动时，可以在环境中设置密钥，分别传入 `jobs.asr.enabled=true` 或 `jobs.tts.enabled=true`。
+
+`demo` 预设为 `speech_demo` 示例开启了这两个 Job。设置 `DASHSCOPE_API_KEY` 后启动服务：
 
 ```bash
 reme start config=demo

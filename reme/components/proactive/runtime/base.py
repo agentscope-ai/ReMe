@@ -218,26 +218,6 @@ class BaseAgentRuntime(BaseComponent):
         """Prepare a primary session using the role's execution binding."""
         return await self.sessions.ensure(options, new=new)
 
-    @asynccontextmanager
-    async def query_session(self, options):
-        """Own a temporary read-only query branch without replacing primary history."""
-        async with self.track():
-            source = await self.current_session()
-            if source is None:
-                raise ValueError("Task has no queryable session yet")
-            identifier = None
-            try:
-                identifier = await self.agent_wrapper.create_session(
-                    resume=source.session_id,
-                    fork_session=True,
-                    **options,
-                )
-                await self.sessions.record(identifier, temporary=True)
-                yield identifier
-            finally:
-                if identifier is not None:
-                    await finish_cleanup(self.agent_wrapper.release_session(identifier))
-
     async def snapshot(self):
         """Read queue counts and the latest durable receipt without claiming."""
         return await self.inbox.snapshot()

@@ -67,6 +67,57 @@ def collector(context, job):
 
 
 @pytest.mark.asyncio
+async def test_preset_reports_pending_errors_and_only_the_latest_collection_rejection(tmp_path):
+    async with preset(tmp_path) as (_, _, job, tool):
+        source_id = "preset:" + job.name
+
+        def batch(hour, **delivery):
+            directory = tmp_path / "resource" / "screenshot" / "2026-11-28" / f"{hour:02}0000_abc123"
+            directory.mkdir(parents=True)
+            stamp = f"2026-11-28T{hour:02}:00:00+00:00"
+            (directory / "metadata.json").write_text(json.dumps({"created_at": "2026-11-29T00:00:00+00:00"}))
+            (directory / ".collection.json").write_text(json.dumps({"collected_at": stamp}))
+            journal = directory / ".delivery.json"
+            journal.write_text(json.dumps({"connector_job": job.name, "runtime_names": ["first"], **delivery}))
+            return journal
+
+        async def status():
+            sources = (await tool(action="list")).answer["items"]
+            return next(source for source in sources if source["source_id"] == source_id)
+
+        undated = batch(14, rejected={"first": "undated rejection"})
+        undated.with_name(".collection.json").unlink()
+        source = await status()
+        assert source["last_collected_at"] is None
+        assert source["last_error"] == "first: undated rejection"
+        batch(10, rejected={"first": "unknown agent"})
+        batch(9, rejected={"first": "unknown agent"})
+        source = await status()
+        assert source["pending_delivery_count"] == 0
+        assert source["last_error"].count("unknown agent") == 1
+        assert source["last_collected_at"] == "2026-11-28T10:00:00+00:00"
+        assert source["last_collected_at"] in source["last_error"]
+
+        foreign = batch(15)
+        foreign.unlink()
+        foreign.with_name(".collection.json").write_text(
+            json.dumps({"connector_job": "other", "collected_at": "2026-11-28T15:00:00+00:00"}),
+        )
+        assert (await status()) == source
+
+        pending = [batch(hour, last_error="offline") for hour in (11, 12)]
+        batch(13, delivered_to=["first"])
+        source = await status()
+        assert source["pending_delivery_count"] == 2 and source["last_error"] == "offline"
+        for journal in pending:
+            state = json.loads(journal.read_text())
+            state["delivered_to"] = ["first"]
+            journal.write_text(json.dumps(state))
+        source = await status()
+        assert source["pending_delivery_count"] == 0 and source["last_error"] is None
+
+
+@pytest.mark.asyncio
 async def test_preset_name_and_partial_updates_share_the_collection_source_identity(tmp_path):
     async with preset(tmp_path) as (manager, context, job, tool):
         source_id = "preset:" + job.name
@@ -140,6 +191,8 @@ async def test_multiple_targets_replacement_and_download_without_targets(tmp_pat
         manifests = list((tmp_path / "resource/connector_probe").glob("*/*/metadata.json"))
         assert len(manifests) == 3
         assert sum(path.with_name(".delivery.json").exists() for path in manifests) == 2
+        for path in manifests:
+            assert json.loads(path.with_name(".collection.json").read_text())["connector_job"] == job.name
         assert job.step_configs[0]["runtime_names"] == ["first"]
 
 

@@ -75,14 +75,14 @@ Codex 采集进度由自身管理：`resource/codex_dialogue/progress.jsonl` 保
 AgentWrapper 提供对应后端的基础指令和运行环境；Remy 的角色提示用于 Chat。
 [执行 Step](../../reme/steps/proactive/agent.py) 根据 `TASK.md`、触发输入和所选技能组装每轮后台任务，由 Harness 执行一次。
 本轮 query 和输入展示的中英文模板位于相邻的 [`agent.yaml`](../../reme/steps/proactive/agent.yaml)。Runtime 管理稳定的能力绑定、
-原生会话和可靠提交；Step 将本轮时间、历史记录目录和搜索预算填入记录技能的独立副本，保持缓存模板不变。
+原生会话和可靠提交；Step 将本轮时间、路径和搜索预算填入记录技能的独立副本，保持缓存模板不变。
 公共 query 统一提供实际工作区目录，Codex 和 Claude Code 都能看到；输入和 ReMe 工具返回的文件路径均相对此目录。
 写入标准 Markdown 链接时，按当前文件所在目录换算路径；`[[...]]` 仍使用完整的工作区相对路径。
 
 执行提示通过 `jobs.run_proactive_agent.steps[0].prompt_dict` 定制，使用 `query`、`record_instruction`、`event_input`、`time_input`
 及对应的 `_zh` 键。`query` 可使用 `{workspace_dir}` 获取实际工作区路径。Runtime 的 `prompt_dict` 用于角色和初始化文本。
 
-预设 `TASK.md` 只写业务、结果要求和提醒条件。启用 `proactive-record` 时，执行提示指定本轮记录的写入路径，技能说明记录格式。
+预设 `TASK.md` 只写业务、结果要求和提醒条件。启用 `proactive-record` 时，执行提示会给出当前任务绑定的技能名（`{record_skill_name}`）和本轮输出文件的工作区相对路径（`{record_path}`）。记录格式由该技能定义。
 
 后台 Agent 默认加载共用的 `proactive-record` 技能，先完成本轮业务，再由技能处理历史检索、记录和提醒去重、
 提醒等级与内容，以及 Markdown 产出。任务的 `skills` 不包含 `proactive-record`（包括 `skills=[]`）时，可以不写每日记录正常完成，也不通过记录生成提醒。Notebook 额外使用 `manage-notebook`；Runtime 管理由 Remy 的
@@ -119,11 +119,11 @@ ReMe 持有文件写锁，核对记录、确认输入并把需要投递的提醒
 正文仍从原始每日记录读取。Remy 在通知窗口及配置的条数和字节上限内按优先级和投递时间选择提醒。提交决定前会在文件写锁内重新核对提醒，
 源文件的编辑可以使旧决定失效。
 
-历史原生会话可用于回看。任务问答从最新会话创建临时只读分支，包括任务正在运行时。内置 Codex 配置设置 `project_doc_max_bytes=0`，默认关闭技能说明注入。`CODEX_HOME` 中的全局指令独立加载。
+历史原生会话可用于回看。每次自动执行创建独立会话。任务成功提交后，追问在该会话中按顺序回答。内置 Codex 配置设置 `project_doc_max_bytes=0`，默认关闭技能说明注入。`CODEX_HOME` 中的全局指令独立加载。
 
 ## Remy 对话与提醒 {#chat-and-reminders}
 
-各个 Runtime 通过 Outbox 把提醒交给 Remy，接入同一个对话。Remy 使用工作区中的个人记忆持续理解用户的偏好和反馈。
+各个 Runtime 通过 Outbox 把提醒交给 Remy，接入同一个对话。Remy 的工具或模型设置发生变化时，下一轮对话沿用原会话 ID 并使用新设置。Codex 会保留创建会话时的角色指令。修改 Remy 的系统提示词后，可调用 `create_chat_session` 在新对话中使用新指令。Remy 使用工作区中的个人记忆持续理解用户的偏好和反馈。
 
 你在同一个对话中交办事情，后台任务各自跟进；有需要关注的结果时，再结合当前对话决定怎样告诉你。收到提醒后，你可以直接继续追问。
 
@@ -139,7 +139,7 @@ Chat 通过 `manage-proactive-runtime` skill 按任务名称管理后台任务�
 
 例如，“以后每天九点运行”会调整日程；“以后只在失败时提醒”会更新任务要求。后续执行据此继续。
 
-查询运行状态可以查看上次完成时间、待处理输入和错误；追问任务进展统一从最新任务会话创建只读分支，直接发送问题；运行中使用当前会话，等待下次触发时使用最近一次会话，无需等任务完成。尚未建立任务会话时不能问答。这类查询分支会记入该任务的 `sessions.jsonl`，不替换后续执行使用的主会话。
+通过状态查询可以查看完成时间、待处理输入和错误。追问默认绑定当前运行，空闲时绑定最近一次成功运行。执行中的提问等待该轮成功提交。问答使用只读权限，问题和回答都保存在该轮会话里。
 
 ### 多个后台任务：分别记住各自的事
 

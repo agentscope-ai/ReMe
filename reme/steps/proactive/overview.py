@@ -113,12 +113,12 @@ class ProactiveOverviewViews:
 
     async def read(self, names=None):
         """Assemble six bounded sections, isolating damaged owners in errors."""
-        definitions = await self.manager.discover()
+        definitions, runtimes, issues = await self.manager.discover()
         if names is not None:
-            missing = set(names) - set(definitions)
+            missing = set(names) - definitions.keys() - issues.keys()
             if missing:
                 raise ValueError(f"Unknown background Agents: {', '.join(sorted(missing))}")
-        selected = sorted(set(definitions) | set(self.manager.registry.issues)) if names is None else names
+        selected = sorted(set(definitions) | set(issues)) if names is None else names
         errors, agents, workspace, references, deliveries = {}, [], {}, {}, {}
         sources = await self.sources(errors)
         configured_sources = set(sources)
@@ -151,8 +151,10 @@ class ProactiveOverviewViews:
         add_file(self.chat.to_workspace_relative(self.chat.memory_path), "memory", CHAT_AGENT_NAME)
         for name in selected:
             try:
-                runtime = await self.manager.resolve(name)
-                view = await self.views.view(name)
+                if name in issues:
+                    raise ValueError(issues[name])
+                runtime = runtimes[name]
+                view = await self.views.view(name, runtime=runtime, definition=definitions[name])
                 snapshot = await runtime.inbox.overview(limit=_RECENT_ITEMS)
                 entries = await runtime.outbox.entries()
                 for identifier, error in runtime.outbox.issues.items():
@@ -256,13 +258,6 @@ class ProactiveOverviewViews:
                         )
                     except ValueError:
                         pass
-        errors.update(
-            {
-                f"agent:{name}": error[:2000]
-                for name, error in self.manager.registry.issues.items()
-                if names is None or name in names
-            },
-        )
         agents.append(OverviewAgent(**(await self.views.view(CHAT_AGENT_NAME)).model_dump(mode="json")))
         chat_deliveries = await self.chat.outbox.entries()
         errors.update({f"chat_delivery:{key}": value[:2000] for key, value in self.chat.outbox.issues.items()})

@@ -39,23 +39,26 @@ class ProactiveAgentStep(BaseAgentStep):
         self.runtime = None
 
     def round_options(self, paths, *, now):
-        """Render invocation-owned skill content from the Runtime's stable binding."""
+        """Bind the record skill and the execution prompt to the same round."""
         runtime = self.runtime
         options = runtime.session_options(now=now)
         options["injected_job_kwargs"]["_run_id"] = runtime.active_run["run_id"]
-        timezone_name = self.app_context.app_config.timezone if self.app_context else None
-        for name, skill in zip(runtime.binding.skills, options["skills"], strict=True):
-            if name == "proactive-record":
-                skill["content"] = skill["content"].format(
-                    now=now.isoformat(),
-                    app_timezone=timezone_name or str(now.tzinfo),
-                    daily_dir=self.to_workspace_relative(paths["daily_dir"]),
-                    recent_history_hours=runtime.initial_config.recent_history_hours,
-                    max_local_search_calls=runtime.initial_config.max_local_search_calls,
-                )
-        return options
+        if "record_path" not in paths:
+            return options, {"has_record": False, "record_skill_name": "", "daily_dir": "", "record_path": ""}
 
-    def build_query(self, events, paths, task_content, *, is_time):
+        skill = options["skills"][runtime.binding.skills.index("proactive-record")]
+        record_paths = {key: self.to_workspace_relative(paths[key]) for key in ("daily_dir", "record_path")}
+        timezone_name = self.app_context.app_config.timezone if self.app_context else None
+        skill["content"] = skill["content"].format(
+            now=now.isoformat(),
+            app_timezone=timezone_name or str(now.tzinfo),
+            recent_history_hours=runtime.initial_config.recent_history_hours,
+            max_local_search_calls=runtime.initial_config.max_local_search_calls,
+            **record_paths,
+        )
+        return options, {"has_record": True, "record_skill_name": skill["name"], **record_paths}
+
+    def build_query(self, events, record_context, task_content, *, is_time):
         """Render the task requirements and claimed inputs for this invocation."""
         sections = []
         for number, event in enumerate(events, 1):
@@ -78,12 +81,7 @@ class ProactiveAgentStep(BaseAgentStep):
                     no_files=not attachments,
                 ),
             )
-        record_context = {
-            "agent_name": self.runtime.name,
-            "has_record": "record_path" in paths,
-            "daily_dir": self.to_workspace_relative(paths["daily_dir"]) if "daily_dir" in paths else "",
-            "record_path": self.to_workspace_relative(paths["record_path"]) if "record_path" in paths else "",
-        }
+        record_context = {"agent_name": self.runtime.name, **record_context}
         record_instruction = (
             self.prompt_format("record_instruction", **record_context) if record_context["has_record"] else ""
         )
@@ -329,8 +327,8 @@ class ProactiveAgentStep(BaseAgentStep):
         )
         if not task_content.strip():
             raise ValueError("TASK.md must not be blank")
-        options = self.round_options(paths, now=now)
-        query = self.build_query(events, paths, task_content, is_time=is_time)
+        options, record_context = self.round_options(paths, now=now)
+        query = self.build_query(events, record_context, task_content, is_time=is_time)
         started = monotonic()
         label = f"Proactive agent={agent.agent_name} agent_type={agent_type}"
         session_id = turn_id = None

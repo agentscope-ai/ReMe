@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import re
 
+from ..codex_app_server.rollout_records import read_records
 from ...constants import PROACTIVE_MESSAGE_ID_PREFIX
 from ...schema import SessionMessage, SessionSnapshot
 
@@ -32,7 +33,7 @@ def _history_path(home: Path, identifier: str) -> Path:
     return matches[0]
 
 
-def _entries(path: Path, home: Path, seen: set[Path], *, byte_limit: int | None = None):
+def _entries(path: Path, home: Path, seen: set[Path], session_id: str, *, byte_limit: int | None = None):
     """Follow native history_base prefixes without reading later writes in a parent."""
     resolved = path.resolve()
     if not resolved.is_relative_to(home):
@@ -40,32 +41,16 @@ def _entries(path: Path, home: Path, seen: set[Path], *, byte_limit: int | None 
     if resolved in seen:
         raise ValueError("Cyclic Codex history base")
     seen.add(resolved)
-    with resolved.open("rb") as stream:
-        while byte_limit is None or stream.tell() < byte_limit:
-            line = stream.readline()
-            if not line:
-                if byte_limit is not None and stream.tell() < byte_limit:
-                    raise ValueError("Codex history base is shorter than its recorded prefix")
-                break
-            if byte_limit is not None and stream.tell() > byte_limit:
-                raise ValueError("Codex history base prefix ends inside a record")
-            if not line.strip():
-                continue
-            try:
-                entry = json.loads(line)
-            except (json.JSONDecodeError, UnicodeDecodeError):
-                if byte_limit is None and not line.endswith(b"\n"):
-                    break
-                raise
-            if entry.get("type") == "session_meta" and (base := entry.get("payload", {}).get("history_base")):
-                limit = base["end_byte_offset"]
-                if not isinstance(limit, int) or limit < 0:
-                    raise ValueError("Invalid Codex history base prefix")
-                yield from _entries(_history_path(home, base["thread_id"]), home, seen, byte_limit=limit)
-            yield entry
+    for entry in read_records(resolved, session_id, byte_limit=byte_limit):
+        if entry.get("type") == "session_meta" and (base := entry.get("payload", {}).get("history_base")):
+            limit = base["end_byte_offset"]
+            if not isinstance(limit, int) or limit < 0:
+                raise ValueError("Invalid Codex history base prefix")
+            yield from _entries(_history_path(home, base["thread_id"]), home, seen, session_id, byte_limit=limit)
+        yield entry
 
 
-def read_appends(path: str | None, home: Path) -> list[SessionMessage]:
+def read_appends(path: str | None, home: Path, *, session_id: str | None = None) -> list[SessionMessage]:
     """Recover accepted appends from native files, including immutable fork prefixes."""
     if path is None:
         return []
@@ -75,7 +60,7 @@ def read_appends(path: str | None, home: Path) -> list[SessionMessage]:
     if not resolved.exists():
         return []
     messages: dict[str, SessionMessage] = {}
-    for entry in _entries(resolved, home, set()):
+    for entry in _entries(resolved, home, set(), session_id or resolved.stem):
         if entry.get("type") != "response_item":
             continue
         payload = entry.get("payload", {})
@@ -102,7 +87,13 @@ def read_appends(path: str | None, home: Path) -> list[SessionMessage]:
     return list(messages.values())
 
 
-def read_tool_calls(path: Path | None, home: Path, turn_id: str | None = None) -> list[dict] | None:
+def read_tool_calls(
+    path: Path | None,
+    home: Path,
+    turn_id: str | None = None,
+    *,
+    session_id: str | None = None,
+) -> list[dict] | None:
     """Include native calls rejected before the SDK emits a tool item."""
     if path is None:
         return None
@@ -113,7 +104,7 @@ def read_tool_calls(path: Path | None, home: Path, turn_id: str | None = None) -
     if not path.exists():
         return None
     current_turn, calls, details = None, {}, {}
-    for entry in _entries(path, home, set()):
+    for entry in _entries(path, home, set(), session_id or path.stem):
         payload = entry.get("payload", {})
         if entry.get("type") == "turn_context":
             current_turn = payload.get("turn_id")

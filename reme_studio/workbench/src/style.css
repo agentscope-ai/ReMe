@@ -238,21 +238,6 @@ button {
   color: var(--error);
   font-size: var(--text-caption);
 }
-.endpoint-row {
-  display: flex;
-  gap: 8px;
-  margin-top: 6px;
-}
-.endpoint-row input {
-  min-width: 0;
-  flex: 1;
-  background: var(--page);
-  color: var(--ink);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  padding: 7px 9px;
-  font-size: var(--text-caption);
-}
 .scale-row > span {
   margin-left: auto;
   font-variant-numeric: tabular-nums;
