@@ -1,13 +1,6 @@
 import { useContext, useEffect, useId, useRef, useState } from "react";
-import {
-  Cable,
-  ChevronDown,
-  Cloud,
-  Layers3,
-  Monitor,
-  Server,
-} from "lucide-react";
-import ContextMenu from "./context-menu.tsx";
+import { Cloud, Layers3, Monitor, Server } from "lucide-react";
+import SecretInput from "./secret-input.tsx";
 import { requiredCredential } from "../../client/src/reme-client.ts";
 import { errorText, translator } from "../../client/src/i18n.ts";
 import type { StudioState } from "../../client/src/protocol.ts";
@@ -53,42 +46,52 @@ export const connectionOptions = {
 
 export default function ConnectionForm({
   state,
-  initialSetup = false,
+  endpoint,
   onClose,
+  onDuplicate,
 }: {
   state: StudioState;
-  initialSetup?: boolean;
+  endpoint?: string;
   onClose?: () => void;
+  onDuplicate: (endpoint: string) => void;
 }) {
-  const { endpoint, language } = state.settings;
+  const { language } = state.settings;
   const t = translator(language);
   const { action } = useHost();
   const mobile = useContext(WorkspaceLayout)?.mobile;
-  const savedMode = state.settings.connectionMode ?? connectionMode(endpoint);
-  const [selected, setSelected] = useState<ConnectionMode>();
-  const chooseMode =
-    state.connection === "unconfigured" ||
-    (initialSetup &&
-      mobile &&
-      !state.settings.connectionMode &&
-      endpoint === defaultSettings.endpoint &&
-      state.connection !== "locked");
-  const mode = selected ?? (chooseMode ? "" : savedMode);
-  const [menuAnchor, setMenuAnchor] = useState<HTMLButtonElement | null>(null);
+  const existing = endpoint ? state.connections[endpoint] : undefined;
+  const lockedDefault =
+    !endpoint &&
+    !state.settings.connectionMode &&
+    state.connection === "locked";
+  const defaultAddress =
+    endpoint ?? (lockedDefault ? state.settings.endpoint : undefined);
+  const [selected, setSelected] = useState<ConnectionMode | undefined>(() =>
+    lockedDefault ? connectionMode(state.settings.endpoint) : undefined,
+  );
+  const mode = existing?.mode ?? selected;
   const triggerId = useId();
   const option = mode ? connectionOptions[mode] : undefined;
-  const ModeIcon = option?.icon ?? Cable;
-  const initialValue = (kind: ConnectionMode) =>
+  const initialValue = (kind?: ConnectionMode) =>
     kind === "local"
-      ? new URL(savedMode === "local" ? endpoint : defaultSettings.endpoint)
-          .port || "80"
-      : kind === savedMode
-        ? endpoint
-        : "";
-  const [value, setValue] = useState(initialValue(savedMode));
+      ? new URL(defaultAddress ?? defaultSettings.endpoint).port || "80"
+      : (defaultAddress ?? "");
+  const [value, setValue] = useState(initialValue(mode));
+  const [token, setToken] = useState("");
+  const [platformToken, setPlatformToken] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const form = useRef<HTMLFormElement>(null);
+  const clearSecrets = () => {
+    setToken("");
+    setPlatformToken("");
+  };
+  const changeTarget = (kind: ConnectionMode, address: string) => {
+    setSelected(kind);
+    setValue(address);
+    clearSecrets();
+    setError(null);
+  };
   const provider =
     mode === "modelscope" || mode === "huggingface"
       ? mode
@@ -98,7 +101,11 @@ export default function ConnectionForm({
   const sameSite =
     URL.canParse(value) &&
     new URL(value).origin === globalThis.location?.origin;
-  const current = mode === savedMode && value === initialValue(savedMode);
+  const current =
+    endpoint === state.settings.endpoint ||
+    (lockedDefault &&
+      selected === connectionMode(state.settings.endpoint) &&
+      value === initialValue(selected));
   const credentialError = requiredCredential(error);
   const required =
     credentialError ?? (current ? state.credentialRequired : undefined);
@@ -112,7 +119,8 @@ export default function ConnectionForm({
       {message}
     </p>
   );
-  const showToken = mode === "selfHosted" || required === "instance";
+  const showToken =
+    !showPlatform || required === "instance" || existing?.hasApiToken;
   useEffect(() => {
     if (required)
       form.current
@@ -123,45 +131,53 @@ export default function ConnectionForm({
   }, [required]);
 
   const tokenField = (
-    <label className="backend-field">
-      <span>
+    <div className="backend-field">
+      <label htmlFor={triggerId + "-token"}>
         {t("apiToken")}
         {required !== "instance" && <small>{t("backendOptional")}</small>}
-      </span>
-      <input
-        type="password"
+      </label>
+      <SecretInput
+        id={triggerId + "-token"}
         name="token"
-        placeholder={
-          current && state.savedCredentials?.apiToken
-            ? t("savedCredential")
-            : "REME_API_TOKEN"
-        }
-        autoComplete="off"
+        value={token}
+        onChange={setToken}
+        language={language}
+        configured={existing?.hasApiToken}
+        placeholder="REME_API_TOKEN"
       />
-    </label>
+    </div>
   );
   return (
     <form
       className="connection-form"
       ref={form}
+      onReset={clearSecrets}
       onSubmit={async (event) => {
         event.preventDefault();
         if (!mode || busy) return;
         const data = new FormData(event.currentTarget);
         setBusy(true);
         try {
-          const platformToken =
-            String(data.get("platformToken") || "").trim() || undefined;
-          await action({
-            type: "connection.connect",
-            mode,
-            endpoint: connectionEndpoint(
+          const platformCredential =
+            (showPlatform && platformToken.trim()) || undefined;
+          const address =
+            endpoint ??
+            connectionEndpoint(
               mode,
               value,
-              platformToken ? undefined : globalThis.location?.origin,
-            ),
-            token: String(data.get("token") || "").trim() || undefined,
-            platformToken,
+              platformCredential ? undefined : globalThis.location?.origin,
+            );
+          if (!existing && state.connections[address]) {
+            onDuplicate(address);
+            return;
+          }
+          await action({
+            type: existing ? "connection.edit" : "connection.add",
+            mode,
+            endpoint: address,
+            name: String(data.get("name") ?? "").trim(),
+            token: token.trim() || undefined,
+            platformToken: platformCredential,
           });
           form.current?.reset();
           setError(null);
@@ -174,75 +190,69 @@ export default function ConnectionForm({
       }}
     >
       <fieldset disabled={busy}>
-        <div className="backend-field">
-          <label htmlFor={triggerId}>{t("connectionMode")}</label>
-          <button
-            id={triggerId}
-            type="button"
-            className="connection-picker"
-            aria-haspopup="menu"
-            aria-expanded={Boolean(menuAnchor)}
-            aria-describedby={triggerId + "-value"}
-            onClick={(event) =>
-              setMenuAnchor(menuAnchor ? null : event.currentTarget)
-            }
-            onKeyDown={(event) => {
-              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                event.preventDefault();
-                setMenuAnchor(event.currentTarget);
-              }
-            }}
-          >
-            <ModeIcon size={17} strokeWidth={1.7} aria-hidden />
-            <span id={triggerId + "-value"}>
-              {t(option?.label ?? "selectConnection")}
-            </span>
-            <ChevronDown size={15} aria-hidden />
-          </button>
-          {menuAnchor && (
-            <ContextMenu
-              anchor={menuAnchor}
-              choiceLabel={t("connectionMode")}
-              onClose={() => setMenuAnchor(null)}
-              items={(Object.keys(connectionOptions) as ConnectionMode[]).map(
-                (kind) => ({
-                  id: kind,
-                  label: t(connectionOptions[kind].label),
-                  icon: connectionOptions[kind].icon,
-                  checked: kind === mode,
-                  select: () => {
-                    if (kind === mode) return;
-                    setSelected(kind);
-                    setValue(initialValue(kind));
-                    setError(null);
-                  },
-                }),
-              )}
-            />
-          )}
-        </div>
+        {!existing && (
+          <fieldset className="connection-methods">
+            <legend>{t("connectionMode")}</legend>
+            <div>
+              {(
+                ["local", "selfHosted", "modelscope", "huggingface"] as const
+              ).map((kind) => {
+                const { icon: Icon, label } = connectionOptions[kind];
+                return (
+                  <label key={kind}>
+                    <input
+                      type="radio"
+                      name="mode"
+                      aria-label={t(label)}
+                      value={kind}
+                      checked={mode === kind}
+                      onChange={() => changeTarget(kind, initialValue(kind))}
+                    />
+                    <Icon size={18} strokeWidth={1.6} aria-hidden />
+                    <span>
+                      {kind === "modelscope"
+                        ? "ModelScope"
+                        : kind === "huggingface"
+                          ? "Hugging Face"
+                          : t(label)}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+        )}
         {mode && option && (
           <>
+            {!existing && (
+              <label className="backend-field">
+                <span>{t(option.field)}</span>
+                <input
+                  key={mode}
+                  type={mode === "local" ? "text" : "url"}
+                  inputMode={mode === "local" ? "numeric" : "url"}
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  required
+                  placeholder={option.placeholder}
+                  value={value}
+                  onChange={(event) => changeTarget(mode, event.target.value)}
+                />
+              </label>
+            )}
             <label className="backend-field">
-              <span>{t(option.field)}</span>
+              <span>
+                {t("connectionName")} <small>{t("backendOptional")}</small>
+              </span>
               <input
-                key={mode}
-                type={mode === "local" ? "text" : "url"}
-                inputMode={mode === "local" ? "numeric" : "url"}
-                autoCapitalize="none"
-                autoCorrect="off"
-                spellCheck={false}
-                required
-                placeholder={option.placeholder}
-                value={value}
-                onChange={(event) => {
-                  setValue(event.target.value);
-                  setError(null);
-                }}
+                name="name"
+                defaultValue={existing?.name}
+                autoComplete="off"
               />
             </label>
             {!required && feedback}
-            {mode === "local" && (
+            {!existing && mode === "local" && (
               <p className="connection-note">
                 {mobile ? t("mobileLocalHint") : `http://127.0.0.1:${value}`}
                 {state.connection === "unconfigured" && (
@@ -255,27 +265,28 @@ export default function ConnectionForm({
             )}
             <div className="connection-credentials" key={mode + ":" + value}>
               {showPlatform && (
-                <label className="backend-field">
-                  <span>
+                <div className="backend-field">
+                  <label htmlFor={triggerId + "-platform-token"}>
                     {t(
                       provider === "huggingface"
                         ? "huggingFaceToken"
                         : "modelScopeToken",
                     )}
-                  </span>
-                  <input
+                  </label>
+                  <SecretInput
+                    id={triggerId + "-platform-token"}
                     name="platformToken"
-                    type="password"
-                    autoComplete="off"
+                    value={platformToken}
+                    onChange={setPlatformToken}
+                    language={language}
+                    configured={existing?.hasPlatformToken}
                     placeholder={
-                      current && state.savedCredentials?.platformToken
-                        ? t("savedCredential")
-                        : provider === "huggingface"
-                          ? "HF_TOKEN"
-                          : "MODELSCOPE_API_KEY"
+                      provider === "huggingface"
+                        ? "HF_TOKEN"
+                        : "MODELSCOPE_API_KEY"
                     }
                   />
-                </label>
+                </div>
               )}
               {required === "platform" && feedback}
               {showToken
@@ -290,45 +301,25 @@ export default function ConnectionForm({
             </div>
           </>
         )}
-        {state.settingsError && (
+        {onClose && state.settingsError && (
           <p role="alert" className="action-error">
             {state.settingsError}
           </p>
         )}
         <footer>
-          {current && state.settings.connectionMode && (
-            <button
-              type="button"
-              className="secondary"
-              disabled={busy || Boolean(state.pending?.streaming)}
-              onClick={async () => {
-                setBusy(true);
-                try {
-                  await action({ type: "connection.forget" });
-                  setError(null);
-                  onClose?.();
-                } catch (reason) {
-                  setError(reason);
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            >
-              {t("forgetConnection")}
-            </button>
-          )}
           {onClose && (
             <button type="button" className="secondary" onClick={onClose}>
               {t("cancel")}
             </button>
           )}
-          <button
-            className="primary"
-            type="submit"
-            aria-label={t("connectService")}
-            disabled={!mode || Boolean(state.pending?.streaming)}
-          >
-            {t(busy ? "reconnecting" : "connect")}
+          <button className="primary" type="submit" disabled={!mode}>
+            {t(
+              busy
+                ? "savingConnection"
+                : existing || state.settings.connectionMode
+                  ? "saveConnection"
+                  : "saveAndConnect",
+            )}
           </button>
         </footer>
       </fieldset>

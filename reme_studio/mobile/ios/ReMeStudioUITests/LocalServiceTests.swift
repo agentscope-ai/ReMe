@@ -33,15 +33,12 @@ final class LocalServiceTests: XCTestCase {
         app.launch()
         let endpoint = ProcessInfo.processInfo.environment["REME_TEST_ENDPOINT"] ?? "http://127.0.0.1:2333"
         let web = openConnection(app, endpoint: endpoint)
-        labeled(web.buttons, "更改连接", "Change connection").tap()
-        let address = connectionField(web)
-        let badValue = address.label == "端口" || address.label == "Port" ? "23339" : "http://127.0.0.1:23339"
-        fillAndConnect(web, field: address, value: badValue)
+        labeled(web.buttons, "添加连接", "Add connection").tap()
+        connect(web, endpoint: "http://127.0.0.1:23339")
         let cancel = labeled(web.buttons, "取消", "Cancel")
         let finished = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in cancel.isEnabled }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [finished], timeout: 40), .completed)
-        XCTAssertTrue(address.isHittable, web.debugDescription)
-        XCTAssertTrue(web.staticTexts[endpoint].exists)
+        XCTAssertTrue(connectionField(web).isHittable, web.debugDescription)
         capture(app, "connection-failed-with-current-service")
         cancel.tap()
         assertConnected(web, endpoint: endpoint)
@@ -56,6 +53,29 @@ final class LocalServiceTests: XCTestCase {
         app.terminate()
         app.launch()
         assertConnected(openConnection(app), endpoint: endpoint)
+    }
+
+    func testResetDeviceSettingsRequiresConfirmationAndPersistsAcrossRestart() {
+        let app = XCUIApplication()
+        let endpoint = ProcessInfo.processInfo.environment["REME_TEST_ENDPOINT"] ?? "http://127.0.0.1:2333"
+        continueAfterFailure = false
+        app.launch()
+        let web = openConnection(app, endpoint: endpoint)
+        let reset = labeled(web.buttons, "重置本机设置", "Reset device settings")
+        reset.tap()
+        labeled(web.buttons, "取消", "Cancel").tap()
+        assertConnected(web, endpoint: endpoint)
+
+        reset.tap()
+        reset.tap()
+        let setup = labeled(web.buttons, "保存并连接", "Save and connect")
+        XCTAssertTrue(setup.waitForExistence(timeout: 15), web.debugDescription)
+        app.terminate()
+        app.launch()
+        let restarted = app.webViews.firstMatch
+        XCTAssertTrue(labeled(restarted.buttons, "保存并连接", "Save and connect").waitForExistence(timeout: 60),
+                      restarted.debugDescription)
+        XCTAssertFalse(restarted.staticTexts[endpoint].exists)
     }
 
     func testFloatingMenusAndConfirmationsStayAccessible() {
@@ -192,9 +212,19 @@ final class LocalServiceTests: XCTestCase {
         let endpoint = ProcessInfo.processInfo.environment["REME_TEST_ENDPOINT"] ?? "http://127.0.0.1:2333"
         let web = openConnection(app, endpoint: endpoint)
         openDestination(web, "主动智能", "Proactive Intelligence")
-        let names = [("数据源", "Sources"), ("事件收件箱", "Event inbox"), ("任务", "Tasks"),
-                     ("Remy 收件箱", "Remy inbox"), ("提醒", "Reminders")]
-        let stages = names.map { labeled(web.staticTexts, $0.0, $0.1) }
+        let overview = labeled(web.buttons, "总览", "Overview")
+        XCTAssertTrue(overview.waitForExistence(timeout: 10))
+        capture(app, "proactive-directory")
+        let addFromDirectory = labeled(web.buttons, "添加来源", "Add source")
+        XCTAssertTrue(addFromDirectory.isHittable)
+        addFromDirectory.tap()
+        XCTAssertTrue(labeled(web.staticTexts, "添加来源", "Add source").waitForExistence(timeout: 10))
+        labeled(web.buttons, "后退", "Back").tap()
+        XCTAssertTrue(overview.waitForExistence(timeout: 10))
+        overview.tap()
+        let titles = [("数据源", "Sources"), ("Proactive Runtime", "Proactive Runtime"),
+                      ("收件箱与提醒", "Inbox & reminders")]
+        let stages = titles.map { labeled(web.staticTexts, $0.0, $0.1) }
         for stage in stages {
             XCTAssertTrue(stage.waitForExistence(timeout: 20), web.debugDescription)
             XCTAssertGreaterThanOrEqual(stage.frame.minX, web.frame.minX)
@@ -204,31 +234,32 @@ final class LocalServiceTests: XCTestCase {
         XCTAssertEqual(positions, positions.sorted())
         capture(app, "proactive-vertical-stages")
 
-        let expandSources = labeled(web.buttons, "展开数据源", "Expand Sources")
-        let expandInbox = labeled(web.buttons, "展开事件收件箱", "Expand Event inbox")
-        XCTAssertGreaterThanOrEqual(expandSources.frame.height, 44)
-        expandSources.tap()
-        let collapseSources = labeled(web.buttons, "收起数据源", "Collapse Sources")
-        XCTAssertTrue(collapseSources.waitForExistence(timeout: 10), web.debugDescription)
-        XCTAssertTrue(expandInbox.exists, "Opening sources must leave the inbox collapsed")
-        XCTAssertGreaterThan(stages[1].frame.midY, positions[1] + 40)
-        capture(app, "proactive-expanded-stages")
-        expandInbox.tap()
-        let collapseInbox = labeled(web.buttons, "收起事件收件箱", "Collapse Event inbox")
-        XCTAssertTrue(collapseInbox.waitForExistence(timeout: 10), web.debugDescription)
-        XCTAssertTrue(collapseSources.exists, "Opening the inbox must preserve source expansion")
-        collapseSources.tap()
-        XCTAssertTrue(collapseInbox.exists, "Closing sources must leave the inbox expanded")
-        XCTAssertTrue(expandSources.exists)
-        collapseInbox.tap()
+        let forward = labeled(web.buttons, "向右滚动数据源", "Scroll Sources right")
+        if forward.exists {
+            XCTAssertGreaterThanOrEqual(forward.frame.height, 44)
+            XCTAssertGreaterThanOrEqual(forward.frame.width, 44)
+            forward.tap()
+            let previous = labeled(web.buttons, "向左滚动数据源", "Scroll Sources left")
+            let scrolled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: previous)
+            XCTAssertEqual(XCTWaiter.wait(for: [scrolled], timeout: 5), .completed)
+            previous.tap()
+        }
 
-        labeled(web.buttons, "添加来源", "Add source").tap()
-        let close = labeled(web.buttons, "关闭详情", "Close details")
-        XCTAssertTrue(close.waitForExistence(timeout: 10), web.debugDescription)
-        XCTAssertGreaterThanOrEqual(close.frame.height, 44)
+        let add = labeled(web.buttons, "添加来源", "Add source")
+        let deadline = Date().addingTimeInterval(25)
+        while !add.isHittable && forward.exists && forward.isEnabled && Date() < deadline {
+            forward.tap()
+        }
+        XCTAssertTrue(add.isHittable, web.debugDescription)
+        add.tap()
+        XCTAssertTrue(labeled(web.staticTexts, "添加来源", "Add source").waitForExistence(timeout: 10))
         capture(app, "proactive-source-details")
-        close.tap()
-        XCTAssertTrue(labeled(web.staticTexts, "数据源", "Sources").waitForExistence(timeout: 10))
+        labeled(web.buttons, "后退", "Back").tap()
+        let newTask = labeled(web.buttons, "新建任务", "New task")
+        XCTAssertTrue(newTask.waitForExistence(timeout: 10))
+        newTask.tap()
+        XCTAssertTrue(labeled(web.staticTexts, "新建任务", "New task").waitForExistence(timeout: 10))
+        XCTAssertTrue(labeled(web.textFields, "任务名称", "Task name").isHittable, web.debugDescription)
     }
 
     func testMemoryCategoriesStayInsideThePage() {
@@ -318,7 +349,7 @@ final class LocalServiceTests: XCTestCase {
         let web = app.webViews.firstMatch
         let menu = labeled(web.descendants(matching: .any), "展开侧栏", "Show sidebar")
         XCTAssertTrue(web.waitForExistence(timeout: 30), app.debugDescription)
-        let connectButton = labeled(web.buttons, "连接 ReMe 服务", "Connect to ReMe service")
+        let connectButton = labeled(web.buttons, "保存并连接", "Save and connect")
         if let endpoint {
             let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 menu.exists || connectButton.exists
@@ -330,11 +361,17 @@ final class LocalServiceTests: XCTestCase {
         openDestination(web, "设置", "Settings")
         let connection = labeled(web.buttons, "连接", "Connection")
         connection.tap()
-        let edit = labeled(web.buttons, "更改连接", "Change connection")
+        let edit = labeled(web.buttons, "添加连接", "Add connection")
         XCTAssertTrue(edit.waitForExistence(timeout: 10), web.debugDescription)
-        if let endpoint, !web.staticTexts[endpoint].exists {
+        guard let endpoint else { return web }
+        if !web.staticTexts[endpoint].exists {
             edit.tap()
             connect(web, endpoint: endpoint)
+            XCTAssertTrue(web.staticTexts[endpoint].waitForExistence(timeout: 15), web.debugDescription)
+        }
+        let activate = labeled(web.buttons, "连接到 \(endpoint)", "Connect to \(endpoint)")
+        if activate.exists {
+            activate.tap()
             // Switching workspaces resets navigation to the settings root.
             XCTAssertTrue(connection.waitForExistence(timeout: 20), web.debugDescription)
             connection.tap()
@@ -382,7 +419,6 @@ final class LocalServiceTests: XCTestCase {
         let names = local ? ("本机服务", "Local service") : ("自建服务", "Self-hosted service")
         let field = labeled(web.textFields, local ? "端口" : "ReMe 服务地址", local ? "Port" : "ReMe service URL")
         if !field.exists {
-            labeled(web.descendants(matching: .any), "连接方式", "Connection method").tap()
             labeled(XCUIApplication().descendants(matching: .any), names.0, names.1).tap()
         }
         XCTAssertTrue(field.waitForExistence(timeout: 5), web.debugDescription)
@@ -392,18 +428,23 @@ final class LocalServiceTests: XCTestCase {
     private func fillAndConnect(_ web: XCUIElement, field: XCUIElement, value: String) {
         let current = field.value as? String ?? ""
         if current != value {
-            field.tap()
-            field.typeKey("a", modifierFlags: .command)
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+            if !current.isEmpty {
+                field.typeKey(.rightArrow, modifierFlags: .command)
+                field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count))
+            }
             field.typeText(value)
             let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: field)
             XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 10), .completed)
         }
-        labeled(web.buttons, "连接 ReMe 服务", "Connect to ReMe service").tap()
+        let save = labeled(web.buttons, "保存", "Save")
+        (save.exists ? save : labeled(web.buttons, "保存并连接", "Save and connect")).tap()
     }
 
     private func assertConnected(_ web: XCUIElement, endpoint: String) {
         XCTAssertTrue(labeled(web.staticTexts, "已连接", "Connected").waitForExistence(timeout: 20), web.debugDescription)
         XCTAssertTrue(web.staticTexts[endpoint].exists, web.debugDescription)
+        XCTAssertFalse(labeled(web.buttons, "连接到 \(endpoint)", "Connect to \(endpoint)").exists)
     }
 
     private func capture(_ app: XCUIApplication, _ name: String) {

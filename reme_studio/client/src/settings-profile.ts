@@ -1,5 +1,10 @@
 import { UiError } from "./i18n.ts";
-import { activityLevels, sleepDurations, type Settings } from "./protocol.ts";
+import {
+  activityLevels,
+  sleepDurations,
+  type ConnectionSummary,
+  type Settings,
+} from "./protocol.ts";
 import {
   connectionMode,
   defaultSettings,
@@ -25,35 +30,48 @@ function object(value: unknown): value is Document {
 
 function parse(text: string | null): Document {
   if (text === null) return {};
+  const invalid = () =>
+    new UiError("invalidSettingsJson", { file: "settings.json" });
+  let doc: unknown;
   try {
-    const value: unknown = JSON.parse(text);
-    if (object(value)) {
-      // Older desktop and browser profiles stored the active connection next to preferences.
-      if (
-        typeof value.endpoint === "string" &&
-        !("activeEndpoint" in value) &&
-        !("connections" in value)
-      ) {
-        const { endpoint, connectionMode: mode, ...preferences } = value;
-        if (mode === null || !endpoint) return preferences;
-        preferences.activeEndpoint = endpoint;
-        if (mode !== undefined) {
-          try {
-            preferences.connections = {
-              [normalizeEndpoint(endpoint)]: { mode },
-            };
-          } catch {
-            // adopt() reports the invalid address without hiding usable preferences.
-          }
-        }
-        return preferences;
-      }
-      return value;
-    }
+    doc = JSON.parse(text);
   } catch {
-    /* Report the same error for malformed JSON and an invalid root. */
+    throw invalid();
   }
-  throw new UiError("invalidSettingsJson", { file: "settings.json" });
+  if (!object(doc)) throw invalid();
+  if (!Object.hasOwn(doc, "connections")) {
+    if (
+      ["activeEndpoint", "endpoint", "connectionMode", ...secrets].some((key) =>
+        Object.hasOwn(doc, key),
+      )
+    )
+      throw invalid();
+    return doc;
+  }
+  if (!Array.isArray(doc.connections)) throw invalid();
+  // Array order belongs to the file. Field-level edits address records by endpoint.
+  const entries = new Map<string, Document>();
+  for (const row of doc.connections) {
+    if (
+      !object(row) ||
+      typeof row.endpoint !== "string" ||
+      entries.has(row.endpoint)
+    )
+      throw invalid();
+    const { endpoint, ...fields } = row;
+    entries.set(endpoint, fields);
+  }
+  return { ...doc, connections: Object.fromEntries(entries) };
+}
+
+function serializeDocument(doc: Document): string {
+  const connections = object(doc.connections)
+    ? Object.entries(doc.connections).map(([endpoint, fields]) => ({
+        endpoint,
+        ...(fields as Document),
+      }))
+    : undefined;
+  return JSON.stringify({ ...doc, connections }, null, 2) + "\n";
 }
 
 function record(doc: Document, endpoint: string): Document {
@@ -120,7 +138,7 @@ function apply(doc: Document, base: Document, edits: Edit[]) {
     for (const key of path.slice(0, -1)) {
       const child = target[key];
       if (
-        (child === undefined && object(original[key]) && value !== undefined) ||
+        (child === undefined && object(original[key])) ||
         (child !== undefined && !object(child))
       )
         throw new UiError("settingsConflict");
@@ -138,12 +156,20 @@ function apply(doc: Document, base: Document, edits: Edit[]) {
 
 export class SettingsProfile {
   private document: Document = {};
+  private observed: string | null = null;
+  private reconfigure = false;
+  revision = 0;
   private startupEndpoint?: string;
   private writing = Promise.resolve();
   connectionError?: UiError;
   preferenceError?: UiError;
   readonly defaults: Settings;
   settings: Settings;
+  connections: Record<string, ConnectionSummary> = {};
+
+  get hasConnectionSelection() {
+    return "connections" in this.document || "activeEndpoint" in this.document;
+  }
 
   constructor(
     private readonly backend: SettingsBackend,
@@ -169,28 +195,52 @@ export class SettingsProfile {
         Object.hasOwn(doc, key) &&
         doc[key] !== this.settings[key as keyof Settings],
     );
-    this.preferenceError = invalid.length
-      ? new UiError("unsupportedPreferences", { fields: invalid.join(", ") })
-      : undefined;
+    this.preferenceError = this.reconfigure
+      ? new UiError("reconfigureSettings")
+      : invalid.length
+        ? new UiError("unsupportedPreferences", { fields: invalid.join(", ") })
+        : undefined;
     this.connectionError = undefined;
-    if (this.startupEndpoint) {
-      this.settings.endpoint = this.startupEndpoint;
-      this.settings.connectionMode = connectionMode(this.startupEndpoint);
-      return;
+    this.connections = {};
+    if (object(doc.connections)) {
+      for (const [endpoint, item] of Object.entries(doc.connections)) {
+        try {
+          if (normalizeEndpoint(endpoint) !== endpoint || !object(item))
+            continue;
+          const mode = item.mode;
+          if (mode !== "selfHosted" && mode !== connectionMode(endpoint))
+            continue;
+          this.connections[endpoint] = {
+            mode: mode as ConnectionMode,
+            name: typeof item.name === "string" ? item.name : undefined,
+            hasApiToken: Boolean(item.apiToken),
+            hasPlatformToken: Boolean(item.platformToken),
+          };
+        } catch {
+          // One malformed address must not hide the other saved connections.
+        }
+      }
     }
-    if (doc.activeEndpoint === undefined) return;
-    try {
-      if (typeof doc.activeEndpoint !== "string")
-        throw new UiError("invalidEndpoint");
-      const endpoint = normalizeEndpoint(doc.activeEndpoint);
-      const mode = record(doc, endpoint).mode ?? connectionMode(endpoint);
-      if (mode !== "selfHosted" && mode !== connectionMode(endpoint))
-        throw new UiError("invalidEndpoint");
-      this.settings.endpoint = endpoint;
-      this.settings.connectionMode = mode as ConnectionMode;
-    } catch {
+    const active = this.startupEndpoint ?? doc.activeEndpoint;
+    if (active === undefined) return;
+    if (this.startupEndpoint && !this.connections[this.startupEndpoint]) {
+      this.connections[this.startupEndpoint] = {
+        mode: connectionMode(this.startupEndpoint),
+        hasApiToken: false,
+        hasPlatformToken: false,
+      };
+    }
+    if (typeof active === "string" && Object.hasOwn(this.connections, active)) {
+      this.settings.endpoint = active;
+      this.settings.connectionMode = this.connections[active].mode;
+    } else {
       this.connectionError = new UiError("invalidEndpoint");
     }
+  }
+
+  private observe(text: string | null) {
+    if (text !== this.observed) this.revision++;
+    this.observed = text;
   }
 
   private serialize<T>(operation: () => Promise<T>) {
@@ -204,11 +254,44 @@ export class SettingsProfile {
 
   load() {
     return this.serialize(async () => {
-      const doc = parse(await this.backend.read());
-      const changed = !equal(doc, this.document);
+      const text = await this.backend.read();
+      const textChanged = text !== this.observed;
+      if (this.reconfigure && !textChanged) return false;
+      const recovering = this.reconfigure;
+      this.observe(text);
+      let doc: Document;
+      try {
+        doc = parse(text);
+      } catch (error) {
+        if (!(error instanceof UiError) || error.key !== "invalidSettingsJson")
+          throw error;
+        this.reconfigure = true;
+        this.startupEndpoint = undefined;
+        this.adopt({ connections: {} });
+        return true;
+      }
+      this.reconfigure = false;
+      const changed = recovering || !equal(doc, this.document);
       if (changed) this.adopt(doc);
-      return changed;
+      return changed || textChanged;
     });
+  }
+
+  reset(revision: number) {
+    return this.serialize(async () => {
+      if (revision !== this.revision) throw new UiError("settingsConflict");
+      await this.replaceObserved({ connections: {} });
+    });
+  }
+
+  private async replaceObserved(doc: Document) {
+    const next = serializeDocument(doc);
+    if (!(await this.backend.replace(this.observed, next)))
+      throw new UiError("settingsConflict");
+    this.observe(next);
+    this.reconfigure = false;
+    this.startupEndpoint = undefined;
+    this.adopt(doc);
   }
 
   async credentials(
@@ -234,29 +317,49 @@ export class SettingsProfile {
     };
   }
 
-  async remember(
+  rename(endpoint: string, name: string) {
+    const existing = this.connections[endpoint];
+    if (!existing) return Promise.reject(new UiError("invalidEndpoint"));
+    return this.commit([
+      { path: ["connections", endpoint, "mode"], value: existing.mode },
+      {
+        path: ["connections", endpoint, "name"],
+        value: name.trim() || undefined,
+      },
+    ]);
+  }
+
+  async saveConnection(
     endpoint: string,
     mode: ConnectionMode,
     supplied: Partial<Credentials>,
+    activate: boolean,
+    name?: string,
   ) {
+    const base = this.document;
+    const stored = record(base, endpoint);
     const edits: Edit[] = [
-      { path: ["activeEndpoint"], value: endpoint },
       { path: ["connections", endpoint, "mode"], value: mode },
     ];
+    if (activate) edits.push({ path: ["activeEndpoint"], value: endpoint });
+    if (name !== undefined)
+      edits.push({
+        path: ["connections", endpoint, "name"],
+        value: name.trim() || undefined,
+      });
     for (const key of secrets) {
       const token = supplied[key];
-      const stored = record(this.document, endpoint)[key];
       edits.push({
         path: ["connections", endpoint, key],
         value:
           token === undefined
-            ? stored
+            ? stored[key]
             : token
               ? await this.backend.seal(endpoint, key, token)
               : undefined,
       });
     }
-    await this.commit(edits);
+    await this.commit(edits, "verifiedConnection", base);
   }
 
   async forget(endpoint: string) {
@@ -284,24 +387,47 @@ export class SettingsProfile {
       } else if (Object.hasOwn(defaultSettings, key) && key !== "endpoint")
         edits.push({ path: [key], value });
     }
-    await this.commit(edits);
+    await this.commit(edits, "preferences");
   }
 
-  private commit(edits: Edit[]) {
-    const base = this.document;
-    return this.serialize(() => this.write(base, edits));
+  private commit(
+    edits: Edit[],
+    recovery?: "preferences" | "verifiedConnection",
+    base = this.document,
+  ) {
+    return this.serialize(async () => {
+      if (!edits.length) return;
+      if (!this.reconfigure) return this.write(base, edits);
+      if (!recovery) throw new UiError("reconfigureSettings");
+      const own = structuredClone(this.document);
+      apply(own, base, edits);
+      if (recovery === "verifiedConnection") await this.replaceObserved(own);
+      else this.adopt(own);
+    });
   }
 
   private async write(base: Document, edits: Edit[]) {
-    if (!edits.length) return;
     for (let attempt = 0; attempt < 5; attempt++) {
       const previous = await this.backend.read();
       if (previous === null && Object.keys(base).length)
         throw new UiError("settingsConflict");
       const doc = parse(previous);
+      if (
+        edits.some(
+          ({ path, value }) =>
+            path.length === 2 &&
+            path[0] === "connections" &&
+            path[1] === doc.activeEndpoint &&
+            value === undefined,
+        ) &&
+        doc.activeEndpoint !== base.activeEndpoint
+      )
+        throw new UiError("settingsConflict");
       apply(doc, base, edits);
-      const next = JSON.stringify(doc, null, 2) + "\n";
+      const next = serializeDocument(doc);
       if (previous === next || (await this.backend.replace(previous, next))) {
+        // A later reset may only erase the exact document the user has seen.
+        if (previous === this.observed) this.observe(next);
         // Only adopt our own edits here. External connection changes must pass the controller's validation.
         const own = structuredClone(this.document);
         apply(own, base, edits);

@@ -2,6 +2,7 @@
 
 import asyncio
 from contextlib import contextmanager
+from time import monotonic
 
 from ....enumeration import ChunkEnum
 from ....schema import StreamChunk
@@ -95,6 +96,20 @@ class LiveTurns:
         self.turns = {}
         self.listeners = set()
         self.epoch = 0
+        self._history_lock = asyncio.Lock()
+        self._history = None
+        self._history_time = 0.0
+
+    async def history(self, read, max_age):
+        """Coalesce concurrent subscriptions to the same runtime and binding."""
+        async with self._history_lock:
+            if self._history is not None and monotonic() - self._history_time < max_age:
+                return self._history
+            epoch = self.epoch
+            value = await read()
+            if epoch == self.epoch:
+                self._history, self._history_time = value, monotonic()
+            return value
 
     def notify(self):
         """Wake every subscriber, coalescing pressure into one replaceable snapshot."""
@@ -173,6 +188,7 @@ class LiveTurns:
             and expected <= observed
         ):
             self.turns.pop(agent_name, None)
+            self._history = None
             self.epoch += 1
             self.notify()
             return value
@@ -196,5 +212,6 @@ class LiveTurns:
     def clear(self):
         """Release caches and wake request-owned subscribers during application shutdown."""
         self.turns.clear()
+        self._history = None
         self.epoch += 1
         self.notify()

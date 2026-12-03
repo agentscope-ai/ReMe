@@ -2,8 +2,6 @@ import { useEffect, useState } from "react";
 import {
   AlertCircle,
   Cable,
-  Check,
-  Circle,
   FolderOpen,
   MessageCircle,
   Sparkles,
@@ -15,7 +13,7 @@ import { errorText, translator } from "../../client/src/i18n.ts";
 import { requiredCredential } from "../../client/src/reme-client.ts";
 import { useBackendRequest } from "./backend-access.tsx";
 import { useHost } from "./host.ts";
-import ConnectionForm from "./connection-form.tsx";
+import ConnectionList, { AddConnection } from "./connection-list.tsx";
 import BackendSettingsPanel from "./backend-settings.tsx";
 import studioIcon from "../public/reme-app-icon.png";
 import "./backend-setup.css";
@@ -31,6 +29,7 @@ export default function BackendSetup({
   const { request, launch: status, setLaunch: setStatus } = useBackendRequest();
   const { action } = useHost();
   const t = translator(state.settings.language);
+  const [adding, setAdding] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const unconfigured = state.connection === "unconfigured";
   const locked = state.connection === "locked";
@@ -151,25 +150,24 @@ export default function BackendSetup({
                   <Cable size={20} />
                 </span>
                 <h2 id="backend-connect-title">{t("backendConnectTitle")}</h2>
-                <span
-                  className="backend-connection-state"
-                  data-connected={Boolean(status && !error)}
-                >
-                  {status && !error ? (
-                    <Check size={13} aria-hidden />
-                  ) : (
-                    <Circle size={10} aria-hidden />
-                  )}
-                  {t(
-                    status && !error
-                      ? "connected"
-                      : unconfigured || locked || error
-                        ? "backendNotConnected"
-                        : "reconnecting",
-                  )}
-                </span>
+                {Object.keys(state.connections).length > 0 && !adding && (
+                  <AddConnection
+                    language={state.settings.language}
+                    onClick={() => setAdding(true)}
+                  />
+                )}
               </div>
-              <ConnectionForm state={state} initialSetup={!setup} />
+              <ConnectionList
+                setup
+                state={state}
+                adding={adding}
+                setAdding={setAdding}
+              />
+              {state.settingsError && (
+                <p role="alert" className="action-error">
+                  {state.settingsError}
+                </p>
+              )}
               {!locked && error != null && !requiredCredential(error) && (
                 <div role="alert" className="backend-setup-error">
                   <AlertCircle size={17} aria-hidden />

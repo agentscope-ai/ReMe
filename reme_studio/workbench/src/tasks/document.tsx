@@ -88,7 +88,7 @@ export default function TaskDocument({
           language={state.settings.language}
           onCopy={(text) => action({ type: "clipboard.copy", text })}
           onEdit={
-            state.connection === "connected"
+            state.clientInfo?.jobs.includes("task_document")
               ? () => onEditingChange(true)
               : undefined
           }

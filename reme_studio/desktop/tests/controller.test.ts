@@ -377,8 +377,17 @@ test("authoritative subscriptions reconcile replies and endpoint changes respect
     controller.send("Another question"),
     (error: unknown) => error instanceof UiError && error.key === "busy",
   );
+  await controller.storage.profile.saveConnection(
+    "http://127.0.0.1:2444",
+    "local",
+    {},
+    false,
+  );
   await assert.rejects(
-    controller.connectTo({ endpoint: "http://127.0.0.1:2444" }),
+    controller.updateConnection({
+      type: "connection.connect",
+      endpoint: "http://127.0.0.1:2444",
+    }),
     (error: unknown) =>
       error instanceof UiError && error.key === "stopBeforeEndpoint",
   );
@@ -399,6 +408,8 @@ test("authoritative subscriptions reconcile replies and endpoint changes respect
   assert.equal(controller.state.selectedAgentName, "Remy");
   assert.equal(controller.state.sessionId, "Remy-session");
   controller.selectPage("tasks");
+  assert.equal(controller.state.selectedAgentName, "Remy");
+  controller.selectAgent("monitor");
   assert.equal(controller.state.selectedAgentName, "monitor");
   const load = t.mock.method(controller, "workspace", async () => ({
     success: true,
@@ -437,7 +448,10 @@ test("authoritative subscriptions reconcile replies and endpoint changes respect
     workspace_dir: "/new-workspace",
     timezone: "UTC",
   };
-  await controller.connectTo({ endpoint: "http://127.0.0.1:2444" });
+  await controller.updateConnection({
+    type: "connection.connect",
+    endpoint: "http://127.0.0.1:2444",
+  });
   assert.equal(controller.state.clientInfo, null);
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(controller.state.clientInfo, backendInfo);
@@ -497,7 +511,8 @@ test("unreadable Remy history waits for a user request and recovers on the same 
   assert.deepEqual(rotations, []);
   publish({ chunk_type: "data", chunk: { type: "heartbeat" } });
   assert.equal(controller.state.unreadableSessionId, "old");
-  assert.equal(controller.state.connection, "error");
+  assert.equal(controller.state.connection, "connected");
+  assert.equal(controller.state.chatConnection, "error");
   await controller.newSession(controller.state.unreadableSessionId);
   assert.deepEqual(rotations, [{ expected_session_id: "old" }]);
   publish({ chunk_type: "data", chunk: makeSnapshot([], "new") });
@@ -523,7 +538,7 @@ test("desktop restores saved endpoints and preserves an unfinished first setup",
     path.join(directory, "settings.json"),
     JSON.stringify({
       activeEndpoint: endpoint,
-      connections: { [endpoint]: { mode: "huggingface" } },
+      connections: [{ endpoint, mode: "huggingface" }],
     }),
   );
   await restored.load();
@@ -564,8 +579,8 @@ test("the existing desktop settings file restores the verified URL and preserves
   await writeFile(
     file,
     JSON.stringify({
-      endpoint,
-      connectionMode: "selfHosted",
+      activeEndpoint: endpoint,
+      connections: [{ endpoint, mode: "selfHosted" }],
       theme: "dark",
       extension: 9,
     }),

@@ -213,7 +213,7 @@ export default function ResourcePane({
             label: t(label),
             disabled:
               id === "explain" &&
-              (state.connection !== "connected" ||
+              (state.chatConnection !== "connected" ||
                 state.status === "active" ||
                 !!state.pending?.streaming),
             select: () =>
@@ -298,7 +298,7 @@ export function ResourceMessage({
             <button
               className="subtle"
               disabled={
-                state.connection !== "connected" ||
+                state.chatConnection !== "connected" ||
                 state.status === "active" ||
                 !!state.pending?.streaming
               }

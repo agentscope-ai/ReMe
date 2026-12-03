@@ -1,5 +1,6 @@
 """Shared read-only preview, privacy checks and supervised workspace for hosted ReMe."""
 
+import asyncio
 from contextlib import asynccontextmanager
 from functools import partial
 import hashlib
@@ -17,7 +18,6 @@ from zipfile import ZipFile
 import httpx
 import uvicorn
 from fastapi import FastAPI
-from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
@@ -67,25 +67,29 @@ def gateway_denies(origin, response):
     return origin.endswith(".hf.space") and response.status_code == 404 and "huggingface.co" in response.text
 
 
-def verify_private(catalog, origin):
-    """Public and protected repositories, open app gateways and unknown responses all fail closed."""
+async def verify_private(catalog, origin):
+    """Check the catalog and every anonymous ingress concurrently for this request."""
+    browser = {
+        "User-Agent": "Mozilla/5.0",
+        "Accept": "text/html",
+        "Sec-Fetch-Mode": "navigate",
+    }
     try:
-        with httpx.Client(timeout=5, headers={"Cache-Control": "no-cache"}) as client:
-            if not private_space(catalog, client.get(catalog)):
-                return False
-            probe = "/reme-release"
-            browser = {
-                "User-Agent": "Mozilla/5.0",
-                "Accept": "text/html",
-                "Sec-Fetch-Mode": "navigate",
-            }
-            if not gateway_denies(origin, client.get(origin + probe, headers=browser)):
-                return False
+        async with httpx.AsyncClient(timeout=5, headers={"Cache-Control": "no-cache"}) as client:
+            checks = [
+                client.get(catalog),
+                client.get(origin + "/reme-release", headers=browser),
+            ]
             if origin.endswith(".ms.show"):
                 slug = urlsplit(origin).hostname.removesuffix(".ms.show")
-                api = f"https://studio-{slug}.api-inference.modelscope.net"
-                return client.get(api + probe).status_code in {401, 403}
-            return True
+                checks.append(client.get(f"https://studio-{slug}.api-inference.modelscope.net/reme-release"))
+            responses = await asyncio.gather(*checks, return_exceptions=True)
+            return (
+                all(isinstance(response, httpx.Response) for response in responses)
+                and private_space(catalog, responses[0])
+                and gateway_denies(origin, responses[1])
+                and (len(responses) == 2 or responses[2].status_code in {401, 403})
+            )
     except (httpx.HTTPError, ValueError):
         return False
 
@@ -211,7 +215,16 @@ def mount_private(service, target, mount):
             probe = scope.get("method") == "GET" and scope.get("path") == "/reme-release"
             if scope["type"] == "lifespan" or probe:
                 return await app(scope, receive, send)
-            if await run_in_threadpool(verify_private, catalog, origin):
+            started = time.perf_counter()
+            verified = await verify_private(catalog, origin)
+            privacy_ms = (time.perf_counter() - started) * 1000
+
+            async def timed_send(message):
+                if message["type"] == "http.response.start":
+                    MutableHeaders(scope=message).append("Server-Timing", f"reme_privacy;dur={privacy_ms:.1f}")
+                await send(message)
+
+            if verified:
                 if function and region:
                     headers = Headers(scope=scope)
                     # FC rotates the private ingress hostname on rebuild. It supplies the reserved function header.
@@ -224,11 +237,11 @@ def mount_private(service, target, mount):
                     ):
                         scope = {**scope, "headers": list(scope["headers"])}
                         MutableHeaders(scope=scope)["host"] = gateway_host
-                return await app(scope, receive, send)
+                return await app(scope, receive, timed_send)
             if scope["type"] == "websocket":
                 return await send({"type": "websocket.close", "code": 1008})
             response = JSONResponse({"detail": "A private Space is required"}, status_code=403)
-            return await response(scope, receive, send)
+            return await response(scope, receive, timed_send)
 
         return guard
 
@@ -297,7 +310,7 @@ def serve(target, *, template, mount=None, prepare=None):
 
         main(partial(private_server, target=target, mount=mount))
         return
-    private = target is not None and verify_private(target[0], target[1])
+    private = target is not None and asyncio.run(verify_private(target[0], target[1]))
     if private and os.getenv("LLM_API_KEY", "").strip():
         if prepare:
             prepare()

@@ -74,6 +74,5 @@ jobs:
         run: |
           python -c "import tokenizers; print('tokenizers', tokenizers.__version__)"
           # Plugin-installation tests execute and remove copies outside the checkout.
-          # The hosted job owns the Gradio suite; it must run with the real hosted dependencies.
           python -m pytest tests/unit plugins/auto-fin plugins/daily_paper plugins/lme plugins/beam plugins/home/tests \
-            --ignore=tests/unit/test_hosted_app.py -q --tb=short --durations=20
+            -q --tb=short --durations=20

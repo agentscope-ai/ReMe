@@ -173,9 +173,19 @@ test("a locked instance resumes JSON and SSE calls only after a valid token", as
       controller.workspace({ type: "load", path: "note.md" }),
     );
     assert.deepEqual(calls, ["/get_client_info"]);
-    await assert.rejects(controller.connectTo({ endpoint, token: "wrong" }));
+    await assert.rejects(
+      controller.updateConnection({
+        type: "connection.add",
+        endpoint,
+        token: "wrong",
+      }),
+    );
     assert.equal(controller.state.connection, "locked");
-    await controller.connectTo({ endpoint, token: "valid" });
+    await controller.updateConnection({
+      type: "connection.add",
+      endpoint,
+      token: "valid",
+    });
     await until(() => controller.state.connection === "connected");
     assert.deepEqual(calls.slice(1, 3), [
       "/get_client_info",
@@ -243,7 +253,8 @@ test("a rejected candidate leaves the current workspace, stream and credentials 
   t.after(() => controller.close());
   controller.start();
   await until(() => controller.state.connection === "locked");
-  await controller.connectTo({
+  await controller.updateConnection({
+    type: "connection.add",
     endpoint,
     platformToken: "first",
     token: "instance",
@@ -251,7 +262,11 @@ test("a rejected candidate leaves the current workspace, stream and credentials 
   await until(() => controller.state.connection === "connected");
   const activeStream = currentStream!;
   await assert.rejects(
-    controller.connectTo({ endpoint: candidate, platformToken: "wrong" }),
+    controller.updateConnection({
+      type: "connection.add",
+      endpoint: candidate,
+      platformToken: "wrong",
+    }),
     (error: unknown) =>
       error instanceof UiError && error.key === "cloudSpaceAccess",
   );
@@ -507,7 +522,8 @@ test("a private Space unlocks using only the platform token", async (t) => {
   controller.start();
   try {
     await until(() => controller.state.connection === "locked");
-    await controller.connectTo({
+    await controller.updateConnection({
+      type: "connection.add",
       endpoint,
       token: "",
       platformToken: "reader",
@@ -729,16 +745,17 @@ test("manual reconnect wakes the subscription without replacing the conversation
   );
   controller.start();
   try {
-    await until(() => controller.state.connection === "connected");
+    await until(() => controller.state.chatConnection === "connected");
     disconnect();
-    await until(() => controller.state.connection === "reconnecting");
+    await until(() => controller.state.chatConnection === "reconnecting");
+    assert.equal(controller.state.connection, "connected");
     controller.reconnect();
     controller.reconnect();
     assert.equal(controller.state.activePage, "remy");
     assert.ok(
       controller.state.messages.some((m) => m.content === note.content),
     );
-    await until(() => controller.state.connection === "connected");
+    await until(() => controller.state.chatConnection === "connected");
     assert.equal(subscriptions, 2);
   } finally {
     await controller.close();

@@ -143,18 +143,22 @@ export default function Notebook({
     listRequest,
     ready,
     revision,
+    30_000,
   );
+  const [projectFilterUsed, setProjectFilterUsed] = useState(false);
   const projects = usePollingResource<NotebookProjects>(
     { type: "todo", action: "list_projects", scope: "all" },
-    ready,
+    ready && (!collapsed || projectFilterUsed || editing),
     revision,
+    60_000,
   );
   const projectNames = [
-    "",
-    DEFAULT_PROJECT,
-    ...(projects.data?.items
-      .map(({ project }) => project)
-      .filter((name) => name !== DEFAULT_PROJECT) ?? []),
+    ...new Set([
+      "",
+      DEFAULT_PROJECT,
+      project,
+      ...(projects.data?.items.map((item) => item.project) ?? []),
+    ]),
   ];
   const summary = JSON.stringify(
     page?.items.find((value) => value.id === selected),
@@ -429,6 +433,8 @@ export default function Notebook({
             <div className="mobile-notebook-filters">
               <select
                 aria-label={t("notebookProjectFilter")}
+                onFocus={() => setProjectFilterUsed(true)}
+                onPointerDown={() => setProjectFilterUsed(true)}
                 value={project}
                 disabled={editing}
                 onChange={(event) => {

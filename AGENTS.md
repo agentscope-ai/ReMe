@@ -199,7 +199,7 @@ run credentialed or externally mutating tests automatically; run them only when 
 environment has been supplied or authorized. Mock network, model, and subprocess boundaries in unit tests.
 
 Plain `pytest` discovers only `tests/unit`. CI runs the unit suite on the oldest and newest supported Python versions;
-the hosted Studio suite runs once with its Gradio dependencies. Docker image smoke tests and isolated wheel installation
+the hosted Studio job includes its Gradio dependencies. Docker image smoke tests and isolated wheel installation
 checks validate packaged artifacts. Keep tests focused on behavior and avoid copying dependency pins, source text, or
 historical repository layouts into assertions.
 

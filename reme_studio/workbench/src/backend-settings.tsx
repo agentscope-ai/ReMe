@@ -39,18 +39,20 @@ export default function BackendSettingsPanel({
 }) {
   const t = translator(language);
   const { request, endpoint, setLaunch: publishLaunch } = useBackendRequest();
-  const setup = Boolean(setupLaunch);
   const [launch, setLaunch] = useState(setupLaunch);
+  const setup = launch?.answer.cli_args.config === "setup";
   const [draft, setDraft] = useState<LaunchInput | undefined>(
     () =>
       setupLaunch && withCliValue(setupLaunch.answer, "config", "proactive"),
   );
+  const [secretEdits, setSecretEdits] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
   const [advanced, setAdvanced] = useState<string>();
   const mounted = useRef(false);
   const dirty =
     advanced !== undefined ||
+    Object.keys(secretEdits).length > 0 ||
     JSON.stringify(draft) !== JSON.stringify(launch?.answer);
   useEffect(() => {
     mounted.current = true;
@@ -59,14 +61,19 @@ export default function BackendSettingsPanel({
     };
   }, []);
   useEffect(() => {
-    if (!active || setup) return;
+    if (!active || setupLaunch) return;
     let live = true;
     setError(undefined);
     request<LaunchConfig>({ type: "backend", action: "get_launch_config" })
       .then((next) => {
         if (!live) return;
         setLaunch(next);
-        setDraft(next.answer);
+        setDraft(
+          next.answer.cli_args.config === "setup"
+            ? withCliValue(next.answer, "config", "proactive")
+            : next.answer,
+        );
+        setSecretEdits({});
         setAdvanced(undefined);
       })
       .catch((reason) => {
@@ -75,7 +82,7 @@ export default function BackendSettingsPanel({
     return () => {
       live = false;
     };
-  }, [active, endpoint, setup]);
+  }, [active, endpoint, setupLaunch]);
   useEffect(() => {
     if (!dirty || busy) return;
     const guard: NavigationGuard = (next) => {
@@ -103,17 +110,26 @@ export default function BackendSettingsPanel({
     setAdvanced(undefined);
     setError(undefined);
   }
+  function editSecret(name: string, value: string) {
+    setSecretEdits((previous) => {
+      const next = { ...previous };
+      if (value) next[name] = value;
+      else delete next[name];
+      return next;
+    });
+    setError(undefined);
+  }
   const submit = async () => {
     if (!launch || !draft || busy) return;
     setBusy(true);
     setError(undefined);
     try {
-      let settings = draft;
+      const settings = { ...draft, env: { ...draft.env, ...secretEdits } };
       if (advanced !== undefined) {
         const parsed: unknown = JSON.parse(advanced);
         if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
           throw Error(t("backendInvalidArgs"));
-        settings = { ...draft, cli_args: parsed as Record<string, unknown> };
+        settings.cli_args = parsed as Record<string, unknown>;
       }
       const reply = await request<{
         answer: { host: string; port: number; run_id: string };
@@ -161,6 +177,7 @@ export default function BackendSettingsPanel({
           });
           setLaunch(next);
           setDraft(next.answer);
+          setSecretEdits({});
           setAdvanced(undefined);
           publishLaunch(next);
         }
@@ -184,16 +201,19 @@ export default function BackendSettingsPanel({
       {t("backendDefault")}
     </button>
   );
+  const resetEnv = (name: string) =>
+    (draft.env[name] !== undefined || secretEdits[name] !== undefined) &&
+    reset(name, () => {
+      editSecret(name, "");
+      change(withEnvValue(draft, name));
+    });
   const envInput = (name: string) => {
     const field = envFields[name];
     const override = draft.env[name];
     const secret = field.type === "secret";
-    const value =
-      typeof override === "string"
-        ? override
-        : secret
-          ? ""
-          : String(field.default_value ?? "");
+    const value = secret
+      ? (secretEdits[name] ?? "")
+      : String(override ?? field.default_value ?? "");
     return (
       <div key={name}>
         <TextField
@@ -204,18 +224,19 @@ export default function BackendSettingsPanel({
           configured={secret && (override !== undefined || field.default_set)}
           language={language}
           hint={
-            override !== undefined
+            override !== undefined || secretEdits[name] !== undefined
               ? t("backendOverride")
               : field.source === "override"
                 ? undefined
                 : (field.source ?? undefined)
           }
           onChange={(value) =>
-            change(withEnvValue(draft, name, value || undefined))
+            secret
+              ? editSecret(name, value)
+              : change(withEnvValue(draft, name, value || undefined))
           }
         />
-        {override !== undefined &&
-          reset(name, () => change(withEnvValue(draft, name)))}
+        {resetEnv(name)}
       </div>
     );
   };
@@ -308,16 +329,8 @@ export default function BackendSettingsPanel({
                 language={language}
                 config={speech}
                 draft={speech}
-                apiKey={
-                  typeof draft.env.DASHSCOPE_API_KEY === "string"
-                    ? draft.env.DASHSCOPE_API_KEY
-                    : ""
-                }
-                onKeyChange={(v) =>
-                  change(
-                    withEnvValue(draft, "DASHSCOPE_API_KEY", v || undefined),
-                  )
-                }
+                apiKey={secretEdits.DASHSCOPE_API_KEY ?? ""}
+                onKeyChange={(value) => editSecret("DASHSCOPE_API_KEY", value)}
                 onChange={(field, v) =>
                   change(
                     paths[field].reduce(
@@ -338,10 +351,7 @@ export default function BackendSettingsPanel({
                   )
                 }
               />
-              {draft.env.DASHSCOPE_API_KEY !== undefined &&
-                reset("DASHSCOPE_API_KEY", () =>
-                  change(withEnvValue(draft, "DASHSCOPE_API_KEY")),
-                )}
+              {resetEnv("DASHSCOPE_API_KEY")}
             </>
           )}
           {(setup ||
