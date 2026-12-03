@@ -104,7 +104,7 @@ Studio 保存时提交完整原文，并将 `load_file` 返回的 `mtime` 作为
 `create_chat_session` 创建并选中新会话。`demo` 继承这两个 Job，并提供 `list_chat_sessions`、
 `session_read` 和 `session_status` 用于查看历史与原生会话。MCP 不暴露 Stream Job。
 
-Studio 通过 `list_agents` 独立读取 Agent 列表。`watch_agent_session` 只推送当前会话、活动与心跳。发送 `ask_agent` 时，客户端生成 `request_id`。连接中断后，以相同的 Agent、问题和 ID 加上 `resume: true` 接回原回复。主动停止使用 `cancel_agent_turn(agent_name, request_id)`。服务在当前进程内保留运行中的请求和最近 128 个完成回执。服务重启或回执过期后，客户端可以读取原生会话历史，恢复请求不会重新运行模型。
+Studio 通过 `list_agents` 独立读取 Agent 列表。`watch_agent_session` 只推送当前会话、活动与心跳。发送 `ask_agent` 时，客户端生成 `request_id`。连接中断后，以相同的 Agent、问题、目标运行和请求 ID 加上 `resume: true` 接回原回复。主动停止使用 `cancel_agent_turn(agent_name, request_id)`。服务在当前进程内保留运行中的请求和最近 128 个完成回执。服务重启或回执过期后，任务客户端可携带原 `run_id` 和已收到的 `resume_turn_id` 从原生会话恢复完成的回答。重新连接不会重复提问。
 
 Codex 或 Claude Code 会话历史无法读取时，`watch_agent_session` 发送 `history_unavailable` 和对应的 `session_id`。Studio 保留旧会话，用户选择「开始新会话」后才调用 `create_chat_session(expected_session_id=...)`。若另一台设备已经切换，服务返回当前会话。
 
@@ -204,7 +204,7 @@ ChatOutbox 在调用原生写入前持久化 `dispatching`；结果不确定时�
 
 `agent_manager_loop` 调度后台任务，`chat_notifications_loop` 调度提醒，二者均为 BackgroundJob。
 `run_chat_agent`、`run_proactive_agent`、`process_chat_notifications`、submit_chat_reply 和 submit_summary 均不对服务公开。
-前台 ask_agent 负责外层流的 DONE；后台任务问答使用最新任务会话的临时只读 fork，不消费队列，也不修改任务主会话。
+前台 ask_agent 负责外层流的 DONE。任务页通过 `run_id` 指定正在查看的运行。缺省时选择正在执行的一轮，空闲时选择最近一次成功运行。目标运行成功提交后，问题和回答作为只读问答写入同一会话。目标运行失败或取消时返回错误。
 
 Runtime 组件从 `components/proactive/runtime/skills/` 加载内置技能模板，通过 PromptHandler 选择语言；也可按名称引用项目技能。
 Chat 与 Proactive Runtime 分别配置自己的 skills 和工具。生成的 SKILL.md 限于本次调用使用，结束后清理。

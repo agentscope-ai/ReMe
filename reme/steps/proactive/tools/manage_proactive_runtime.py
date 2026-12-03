@@ -37,7 +37,15 @@ class ManageProactiveRuntimeStep(BaseAgentStep):
         elif request.action == "status":
             answer = await manager.status(request.agent_name)
         else:
-            reply = await self.query_reply(request.agent_name, request.question)
+            # Leave time for the synchronous tool to return its target if the task is still busy.
+            wrapper = self.agent_runtime.agent_wrapper
+            wait_timeout = wrapper.kwargs.get("mcp_tool_timeout", 300) * 0.9
+            reply = await self.query_reply(
+                request.agent_name,
+                request.question,
+                run_id=request.run_id,
+                wait_timeout=wait_timeout,
+            )
             self.context.response.success = reply["status"] == "completed" and self.context.stream_error is None
             answer = (
                 reply["result"]

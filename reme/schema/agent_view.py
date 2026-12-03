@@ -1,11 +1,11 @@
 """Read-only Agent workspaces and current conversation subscription contracts."""
 
-from typing import Annotated, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..constants import CHAT_AGENT_NAME
-from .proactive_runtime import AgentName, AgentType
+from .proactive_runtime import AgentName, AgentType, RequestId
 from .agent_activity import ActivityPhase, ActivitySource
 from .agent_message import AgentMessage, ClientModel
 from .proactive_agent import ProactiveRuntimeSettings
@@ -20,6 +20,7 @@ class AgentView(ProactiveRuntimeSettings):
     agent_type: AgentType
     status: Literal["active", "idle", "not_loaded", "error"] = "idle"
     session_id: str | None = None
+    run_id: str | None = None
     memory_path: str | None = None
     task_path: str | None = None
     directory: str
@@ -50,9 +51,6 @@ class CreateChatSessionRequest(BaseModel):
     expected_session_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,128}$")
 
 
-RequestId = Annotated[str, Field(min_length=1, max_length=80, pattern=r"^[a-zA-Z0-9_-]+$")]
-
-
 class CancelAgentTurnRequest(AgentRequest):
     """Stop the foreground execution identified by this client-generated ID."""
 
@@ -60,15 +58,21 @@ class CancelAgentTurnRequest(AgentRequest):
 
 
 class AskAgentRequest(AgentRequest):
-    """A user message continues Chat or queries a fork of the latest task session."""
+    """A user message continues Chat or a specific task run."""
 
+    run_id: RequestId | None = None
     query: str = Field(min_length=1, max_length=100000)
     request_id: RequestId | None = None
     resume: bool = False
+    resume_turn_id: str | None = Field(default=None, min_length=1, max_length=256)
 
     @model_validator(mode="after")
     def require_resume_id(self):
         """A reconnect can only attach to an identified request."""
+        if self.agent_name == CHAT_AGENT_NAME and self.run_id is not None:
+            raise ValueError("run_id is only valid for task questions")
+        if self.resume_turn_id is not None and not (self.resume and self.run_id):
+            raise ValueError("resume_turn_id requires a task run and resume")
         if self.resume and not self.request_id:
             raise ValueError("resume requires request_id")
         return self

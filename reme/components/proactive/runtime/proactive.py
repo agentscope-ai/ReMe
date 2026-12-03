@@ -1,7 +1,7 @@
 """One event- or time-triggered Agent Runtime and its reliable commit boundary."""
 
 import asyncio
-from contextlib import nullcontext
+from contextlib import asynccontextmanager, nullcontext
 from datetime import timedelta, timezone
 from .base import BaseAgentRuntime
 from ..inbox import EventInbox
@@ -74,9 +74,12 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
         self._handoffs = {}
         self.active_run = None
         self.last_run = None
+        self._run_finished = None
+        self._questions = asyncio.Lock()
 
     def begin_run(self, batch):
         """Expose the claimed attempt before preparing any native session."""
+        self._run_finished = asyncio.get_running_loop().create_future()
         self.active_run = {
             **self.input_trace(batch).model_dump(mode="json"),
             "phase": "working",
@@ -107,6 +110,8 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
             "error": error[:2000] if error else None,
         }
         self.active_run = None
+        self._run_finished.set_result(self.last_run)
+        self._run_finished = None
         notify_overview(
             self,
             "run_completed" if outcome == "completed" else "run_failed",
@@ -116,6 +121,42 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
             event_ids=self.last_run["event_ids"],
             paths=self.last_run.get("record_paths", []),
         )
+
+    @asynccontextmanager
+    async def query_session(self, run_id=None, *, wait_timeout=None):
+        """Pin the target before queuing and serialize successive questions about this task."""
+        async with self.track():
+            active = self.active_run
+            finished = self._run_finished if active and run_id in (None, active["run_id"]) else None
+            if finished is not None:
+                run_id, session_id = active["run_id"], None
+            else:
+                if (
+                    run_id
+                    and self.last_run
+                    and self.last_run["run_id"] == run_id
+                    and self.last_run["phase"] != "completed"
+                ):
+                    raise ValueError(f"Task run {run_id} {self.last_run['phase']}: {self.last_run['error']}")
+                run_id, session_id = await self.inbox.session_for_run(run_id)
+
+            deadline = asyncio.timeout(wait_timeout)
+            try:
+                async with deadline, self._questions:
+                    if finished is not None:
+                        result = await asyncio.shield(finished)
+                        if result["phase"] != "completed":
+                            raise ValueError(f"Task run {run_id} {result['phase']}: {result['error']}")
+                        session_id = result["session_id"]
+                    deadline.reschedule(None)
+                    self._check_open()
+                    yield session_id
+            except TimeoutError:
+                if deadline.expired():
+                    raise TimeoutError(
+                        f"Still waiting to ask about task run {run_id}. Check the task status.",
+                    ) from None
+                raise
 
     def _check_open(self):
         super()._check_open()
@@ -188,11 +229,14 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
         definition = definition or await self.definition()
         snapshot = await self.inbox.snapshot()
         receipt = snapshot["receipt"]
+        run = self.active_run or self.last_run or (receipt.metadata if receipt else {})
         next_trigger = self.next_trigger(definition)
         reason, until = self.waiting_state(definition, snapshot)
         return {
             "agent_name": self.name,
             "config": definition.model_dump(mode="json"),
+            "run_id": run.get("run_id"),
+            "session_id": run.get("session_id"),
             "task_path": self.to_workspace_relative(self.task_path),
             "running": self.worker is not None or self.execution_lock.locked(),
             "pending_events": snapshot["pending_count"],

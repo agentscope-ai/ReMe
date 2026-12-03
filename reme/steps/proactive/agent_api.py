@@ -8,6 +8,7 @@ from .base import BaseAgentStep
 from .chat.agent import BaseChatAgentStep
 from ...schema.agent_session import SessionHistoryUnavailable
 from ...components.proactive.outbox import NotificationOutbox
+from ...components.proactive.runtime._requests import ForegroundRequestUnavailable
 from ...constants import CHAT_AGENT_NAME, PROACTIVE_MESSAGE_ID_PREFIX
 from ...core.registry import R
 from ...enumeration import ChunkEnum
@@ -69,27 +70,31 @@ class AgentViews:
             agent_type = config["agent_type"]
             running = facts["running"]
             document = {"task_path": facts["task_path"]}
-        session, snapshot, status, error = None, None, "idle", facts.get("error")
+        session_id, snapshot, status, error = None, None, "idle", facts.get("error")
         if runtime.outbox.issues:
             await runtime.outbox.entries()
             error = "; ".join(filter(None, [error, *runtime.outbox.issues.values()]))[:2000]
         try:
-            session = await runtime.current_session()
-            if session is not None:
-                if not await runtime.agent_wrapper.session_exists(session.session_id):
+            if name == CHAT_AGENT_NAME or not facts.get("run_id"):
+                session = await runtime.current_session()
+                session_id = session.session_id if session else None
+            else:
+                session_id = facts["session_id"]
+            if session_id is not None:
+                if not await runtime.agent_wrapper.session_exists(session_id):
                     status = "not_loaded"
                     if history:
                         snapshot = SessionSnapshot(
-                            session_id=session.session_id,
-                            state=SessionStatus(session_id=session.session_id, status=status),
+                            session_id=session_id,
+                            state=SessionStatus(session_id=session_id, status=status),
                         )
                 elif history:
-                    snapshot = await runtime.agent_wrapper.read_session(session.session_id)
+                    snapshot = await runtime.agent_wrapper.read_session(session_id)
                     status = snapshot.state.status
                 else:
-                    status = (await runtime.agent_wrapper.get_session_status(session.session_id)).status
+                    status = (await runtime.agent_wrapper.get_session_status(session_id)).status
         except Exception as exc:
-            if history and (session is not None or isinstance(exc, SessionHistoryUnavailable)):
+            if history and (session_id is not None or isinstance(exc, SessionHistoryUnavailable)):
                 raise
             status, error = "error", str(exc)
         if running:
@@ -105,7 +110,8 @@ class AgentViews:
                 min_trigger_interval_seconds=config.get("min_trigger_interval_seconds", 0),
                 notify_windows=config.get("notify_windows", []),
                 status=status,
-                session_id=session.session_id if session else None,
+                session_id=session_id,
+                run_id=facts.get("run_id"),
                 directory=runtime.to_workspace_relative(runtime.directory),
                 pending_events=facts.get("pending_events", 0),
                 in_flight_events=facts.get("in_flight_events", 0),
@@ -155,19 +161,9 @@ class AgentViews:
         return {"items": items, "total": len(items)}
 
     async def native(self, name):
-        """Read native history and scope task output to its latest turn."""
+        """Read the complete transcript for the displayed session."""
         runtime = await self.runtime(name)
         agent, snapshot = await self._inspect(name, runtime, history=True)
-        if snapshot is not None and name != CHAT_AGENT_NAME:
-            snapshot = snapshot.model_copy(
-                update={
-                    "messages": [
-                        message
-                        for message in snapshot.messages
-                        if snapshot.last_turn_id and message.turn_id == snapshot.last_turn_id
-                    ],
-                },
-            )
         return {
             "agent": agent.model_dump(mode="json"),
             "session_id": agent.session_id,
@@ -496,6 +492,22 @@ class WatchAgentSessionStep(_AgentViewStep):
 class AskAgentStep(_AgentViewStep):
     """Route foreground turns and read-only task questions through their execution owners."""
 
+    async def _recover_turn(self, request):
+        """Recover an acknowledged native turn after a process restart or receipt eviction."""
+        runtime = await self.agent_manager.resolve(request.agent_name)
+        _, session_id = await runtime.inbox.session_for_run(request.run_id)
+        snapshot = await runtime.agent_wrapper.read_session(session_id)
+        messages = [m for m in snapshot.messages if m.turn_id == request.resume_turn_id]
+        if any(m.role == "user" and m.content == request.query for m in messages):
+            for message in project_messages(session_id, messages):
+                if message.role == "assistant" and message.completed:
+                    message.outcome = message.outcome or ("failed" if message.error else "completed")
+                    await self.context.add_stream_chunk(
+                        StreamChunk(chunk_type=ChunkEnum.DATA, chunk=message.model_dump(mode="json")),
+                    )
+                    return self.context.response
+        raise ForegroundRequestUnavailable("The task has no completed reply matching this question and turn.")
+
     async def execute(self):
         request = self.request(AskAgentRequest)
         if not request.query.strip():
@@ -511,6 +523,7 @@ class AskAgentStep(_AgentViewStep):
                 result = await worker(
                     agent_name=request.agent_name,
                     query=request.query,
+                    run_id=request.run_id,
                     _on_chunk=publish,
                     _allowed_paths=allowed_paths,
                 )
@@ -522,12 +535,17 @@ class AskAgentStep(_AgentViewStep):
                         or "Agent reply failed",
                     )
 
-            receipt = runtime.requests.attach(
-                (request.agent_name, request.request_id),
-                request.query,
-                resume=request.resume,
-                run=run,
-            )
+            try:
+                receipt = runtime.requests.attach(
+                    (request.agent_name, request.request_id),
+                    (request.run_id, request.query),
+                    resume=request.resume,
+                    run=run,
+                )
+            except ForegroundRequestUnavailable:
+                if request.resume_turn_id is None:
+                    raise
+                return await self._recover_turn(request)
             await self.context.add_stream_chunk(
                 StreamChunk(chunk_type=ChunkEnum.REPLY_START, chunk={"request_id": request.request_id}),
             )
@@ -560,7 +578,7 @@ class AskAgentStep(_AgentViewStep):
             )
             response.success = response.success and self.context.stream_error is None
             return response
-        reply = await self.query_reply(request.agent_name, request.query, on_chunk=publish)
+        reply = await self.query_reply(request.agent_name, request.query, run_id=request.run_id, on_chunk=publish)
         self.context.response.success = reply["status"] == "completed" and self.context.stream_error is None
         self.context.response.answer = reply["result"]
         self.context.response.metadata.update(reply, agent_name=request.agent_name)

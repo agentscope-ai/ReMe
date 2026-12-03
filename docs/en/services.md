@@ -100,7 +100,7 @@ native session; `create_chat_session` selects a fresh session. The `demo` preset
 `list_chat_sessions`, `session_read` and `session_status` for history and native session inspection.
 MCP does not expose Stream Jobs. Studio integration is separate from this backend.
 
-Studio loads the Agent list separately with `list_agents`. The `watch_agent_session` stream carries conversation changes, activity and heartbeats. Supply a client-generated `request_id` to `ask_agent`. After a disconnect, submit the same Agent, query and ID with `resume: true` to reattach. Use `cancel_agent_turn(agent_name, request_id)` to stop execution. The service retains active requests and the most recent 128 completed receipts in the current process. After a restart or eviction, callers can read native history. A resume request never starts another model turn.
+Studio loads the Agent list separately with `list_agents`. The `watch_agent_session` stream carries conversation changes, activity and heartbeats. Supply a client-generated `request_id` to `ask_agent`. After a disconnect, submit the same Agent, query, target run and request ID with `resume: true` to reattach. Use `cancel_agent_turn(agent_name, request_id)` to stop execution. The service retains active requests and the most recent 128 completed receipts in the current process. For a task, include the observed `resume_turn_id` and `run_id` to recover its completed answer from native history after a restart or eviction. A resume request never starts another model turn.
 
 If Codex or Claude Code history cannot be read, `watch_agent_session` emits `history_unavailable` with the affected `session_id`. Studio retains the old conversation. Choosing **Start a new conversation** calls `create_chat_session(expected_session_id=...)`. If another device has already switched, the service returns the current conversation.
 
@@ -216,8 +216,7 @@ An empty history read does not prove that a dispatched reply was rejected.
 
 agent_manager_loop schedules tasks; chat_notifications_loop schedules reminders. Both are private BackgroundJobs.
 run_chat_agent, run_proactive_agent, process_chat_notifications, submit_chat_reply and submit_summary are private execution endpoints.
-The public ask_agent stream owns DONE. Task questions use temporary read-only forks of the latest task session without
-consuming inputs or replacing its primary session.
+The public ask_agent stream owns DONE. For tasks, pass the displayed `run_id` to ask about that run. By default the request selects the active run or latest committed run. After a successful commit, each question adds a read-only turn to the selected session. A failed or interrupted target returns an error.
 
 Runtime components load built-in skill templates from `components/proactive/runtime/skills/`, localized through
 PromptHandler, or reference project skills by name. Chat and Proactive Runtimes configure their own skills and tools. Generated

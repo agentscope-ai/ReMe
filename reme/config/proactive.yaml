@@ -401,11 +401,21 @@ jobs:
           pattern: ^[\w-]+$
           description: Name of a visible Agent. Defaults to Remy.
           default: Remy
+        run_id:
+          type: string
+          pattern: ^[a-zA-Z0-9_-]+$
+          maxLength: 80
+          description: Target task run. Defaults to the active run or latest committed run.
         request_id:
           type: string
           pattern: ^[a-zA-Z0-9_-]+$
           minLength: 1
           maxLength: 80
+        resume_turn_id:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: Last observed task turn when reconnecting to this run.
         resume:
           type: boolean
           default: false
@@ -781,7 +791,12 @@ jobs:
           type: string
           minLength: 1
           maxLength: 100000
-          description: 'Query only: question for the latest task session.'
+          description: 'Query only: follow-up question for the selected task run.'
+        run_id:
+          type: string
+          pattern: ^[a-zA-Z0-9_-]+$
+          maxLength: 80
+          description: 'Query only: explicit run from status. Defaults to the active run or latest committed run.'
         skills:
           type: array
           items:
@@ -798,6 +813,7 @@ jobs:
       - action
     steps:
     - backend: manage_proactive_runtime_step
+      agent_runtime: Remy
       agent_manager: default
   manage_connector:
     backend: base

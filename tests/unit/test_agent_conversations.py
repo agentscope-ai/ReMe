@@ -22,7 +22,7 @@ from reme.steps.proactive.agent_api import (
 )
 from reme.steps.proactive.chat import ChatAgentStep
 from reme.steps.proactive.tools.manage_proactive_runtime import ManageProactiveRuntimeStep
-from .proactive_helpers import running_system, queue_event
+from .proactive_helpers import completed_task_session, running_system, queue_event
 
 
 @pytest.mark.parametrize("entrypoint", ["chat", "query"])
@@ -35,7 +35,7 @@ async def test_nonstream_execution_retains_provider_error_outcomes(tmp_path, mon
         wrapper,
     ):
         runtime = await manager.resolve("monitor")
-        await runtime.ensure_session({})
+        await completed_task_session(manager, runtime)
         original = wrapper.reply_stream
 
         async def reply(*args, **kwargs):
@@ -47,7 +47,7 @@ async def test_nonstream_execution_retains_provider_error_outcomes(tmp_path, mon
         if entrypoint == "chat":
             response = await ChatAgentStep(app_context=context, agent_runtime="Remy")(query="Hello")
         else:
-            response = await ManageProactiveRuntimeStep(app_context=context)(
+            response = await ManageProactiveRuntimeStep(app_context=context, agent_runtime="Remy")(
                 action="query",
                 agent_name="monitor",
                 question="Progress?",
@@ -76,7 +76,7 @@ async def test_conversation_preserves_outcome_metadata_inputs_and_one_transport(
         task = await manager.resolve("monitor")
         await queue_event(manager)
         if agent_name != "Remy":
-            await task.ensure_session({})
+            await completed_task_session(manager, task)
         chunks = []
 
         async def reply(_query, **options):
@@ -125,13 +125,13 @@ async def test_conversation_preserves_outcome_metadata_inputs_and_one_transport(
         if agent_name == "Remy":
             assert context.components["agent_runtime"]["Remy"].activity.phase == status
         else:
-            assert wrapper.created[-1]["fork_session"] and (await task.current_session()).session_id == "session-1"
+            assert len(wrapper.created) == 1 and response.metadata["session_id"] == "session-1"
 
 
 @pytest.mark.parametrize("agent_name", ["Remy", "monitor", "timer"])
 @pytest.mark.parametrize("completed", [True, False])
 @pytest.mark.asyncio
-async def test_only_latest_task_turn_is_projected_without_mutating_native_history(tmp_path, agent_name, completed):
+async def test_all_round_turns_are_projected_without_mutating_native_history(tmp_path, agent_name, completed):
     async with running_system(
         tmp_path,
         runtimes=[
@@ -164,17 +164,18 @@ async def test_only_latest_task_turn_is_projected_without_mutating_native_histor
         original = snapshot.model_dump()
         wrapper.read_session = AsyncMock(return_value=snapshot)
         value = (await AgentSessionStep(app_context=context, agent_runtime="Remy")(agent_name=agent_name)).answer
-        assert [row["id"] for row in value["messages"]] == (
-            ["old-user", "old:assistant", "latest-user", "latest:assistant"]
-            if agent_name == "Remy"
-            else ["latest-user", "latest:assistant"]
-        )
+        assert [row["id"] for row in value["messages"]] == [
+            "old-user",
+            "old:assistant",
+            "latest-user",
+            "latest:assistant",
+        ]
         assert value["messages"][-1]["completed"] is completed and snapshot.model_dump() == original
         assert (await runtime.current_session()).session_id == sid
 
 
 @pytest.mark.asyncio
-async def test_subscriptions_replace_turn_and_session_and_release_listeners(tmp_path):
+async def test_subscriptions_append_turns_replace_sessions_and_release_listeners(tmp_path):
     async with running_system(tmp_path, runtimes=[{"agent_type": "event", "agent_name": "monitor"}]) as (
         manager,
         context,
@@ -196,7 +197,7 @@ async def test_subscriptions_replace_turn_and_session_and_release_listeners(tmp_
             snapshot.last_turn_id = "two"
             snapshot.messages.append(SessionMessage(id="input-2", role="user", content="Second", turn_id="two"))
             changed = await asyncio.wait_for(anext(events), 1)
-            assert changed["type"] == "snapshot" and [row["id"] for row in changed["messages"]] == ["input-2"]
+            assert changed["type"] == "update" and [row["id"] for row in changed["messages"]] == ["input-2"]
             next_sid = await runtime.ensure_session({}, new=True)
             snapshot.session_id = next_sid
             snapshot.state.session_id = next_sid
@@ -232,6 +233,20 @@ async def test_remy_subscription_survives_damaged_task_history_and_definition(tm
             assert broken.read_text() == "invalid definition\n"
         finally:
             await events.aclose()
+
+
+@pytest.mark.asyncio
+async def test_chat_uses_its_recorded_id_when_the_native_path_is_temporarily_invisible(tmp_path, monkeypatch):
+    async with running_system(tmp_path) as (_, context, wrapper):
+        chat = context.components["agent_runtime"]["Remy"]
+        first = await ChatAgentStep(app_context=context, agent_runtime="Remy")(query="first")
+        assert first.success
+        session_id = (await chat.current_session()).session_id
+        monkeypatch.setattr(wrapper, "session_exists", AsyncMock(return_value=False))
+        second = await ChatAgentStep(app_context=context, agent_runtime="Remy")(query="second")
+        assert second.success
+        assert [options["resume"] for _, options in wrapper.turns] == [session_id, session_id]
+        assert (await chat.sessions.list())["total"] == 1
 
 
 @pytest.mark.asyncio
@@ -341,7 +356,7 @@ async def test_foreground_reconnect_and_cancel_use_one_execution(tmp_path, monke
         wrapper,
     ):
         if agent_name != "Remy":
-            await manager.runtimes[agent_name].ensure_session({})
+            await completed_task_session(manager, manager.runtimes[agent_name])
         started, release = asyncio.Event(), asyncio.Event()
         calls = []
         original = wrapper.reply_stream
@@ -395,6 +410,37 @@ async def test_foreground_reconnect_and_cancel_use_one_execution(tmp_path, monke
         await early
         assert list(queue._queue)[-1].chunk["outcome"] == "interrupted"
         assert calls == ["Hello", "Hello"]
+
+
+@pytest.mark.asyncio
+async def test_missing_request_receipt_recovers_only_its_committed_native_turn(tmp_path):
+    async with running_system(tmp_path, runtimes=[{"agent_name": "task", "agent_type": "event"}]) as (
+        manager,
+        context,
+        wrapper,
+    ):
+        runtime = await manager.resolve("task")
+        sid = await completed_task_session(manager, runtime)
+        receipt = (await runtime.inbox.snapshot())["receipt"]
+        wrapper.messages[sid] = [
+            SessionMessage(id="u", role="user", content="Question", turn_id="t"),
+            SessionMessage(id="a", role="assistant", content="Original answer", turn_id="t"),
+        ]
+        step = AskAgentStep(app_context=context, agent_runtime="Remy")
+        args = {
+            "request_id": "expired",
+            "resume": True,
+            "agent_name": "task",
+            "run_id": receipt.metadata["run_id"],
+            "resume_turn_id": "t",
+            "query": "Question",
+        }
+        queue = asyncio.Queue()
+        await step(RuntimeContext(stream_queue=queue), **args)
+        assert queue.get_nowait().chunk["content"] == "Original answer"
+        with pytest.raises(ValueError, match="matching"):
+            await step(RuntimeContext(), **{**args, "query": "Different"})
+        assert not wrapper.turns
 
 
 @pytest.mark.asyncio

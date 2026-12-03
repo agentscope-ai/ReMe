@@ -128,7 +128,13 @@ class ListStep(_FileIOStep):
 
         include_hidden = self.context.get("include_hidden", self.kwargs.get("include_hidden", True))
         files = await asyncio.to_thread(
-            self._walk_files, target_dir, recursive, limit, sort_by, extensions, include_hidden
+            self._walk_files,
+            target_dir,
+            recursive,
+            limit,
+            sort_by,
+            extensions,
+            include_hidden,
         )
         items = self._format_relative(files, workspace_dir)
 

@@ -2,11 +2,16 @@
 
 import asyncio
 from collections import OrderedDict
+import json
 from hashlib import sha256
 
 from ....enumeration import ChunkEnum
 from ....schema import StreamChunk
 from ....utils.agent_transcript import TranscriptProjector
+
+
+class ForegroundRequestUnavailable(ValueError):
+    """The producer and its terminal receipt are no longer in this process."""
 
 
 class TurnReceipt:
@@ -82,14 +87,14 @@ class ForegroundRequests:
 
     def attach(self, key, query, *, resume, run):
         """Claim or recover one execution synchronously on the owning event loop."""
-        fingerprint = sha256(query.encode()).digest()
+        fingerprint = sha256(json.dumps(query).encode()).digest()
         receipt = self.active.get(key) or self.completed.get(key)
         if receipt is not None:
             if receipt.query_hash is not None and receipt.query_hash != fingerprint:
                 raise ValueError("request_id already belongs to a different query")
             return receipt
         if resume:
-            raise ValueError("Foreground request is unavailable. Check the conversation history.")
+            raise ForegroundRequestUnavailable("Foreground request is unavailable. Check the conversation history.")
         receipt = TurnReceipt(fingerprint)
 
         def finished(task):

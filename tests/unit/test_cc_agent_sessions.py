@@ -19,7 +19,7 @@ from reme.components.agent_wrapper.cc_session_store import CcFileSessionStore
 from reme.components.agent_wrapper.cc_sessions import native_id
 from reme.components.proactive import ChatAgentRuntime
 from reme.core.context import ApplicationContext
-from .proactive_helpers import emit_notification, running_system
+from .proactive_helpers import emit_notification, restore_session_reference, running_system
 
 # pylint: disable=protected-access,redefined-outer-name
 
@@ -126,9 +126,10 @@ async def test_chat_role_reaches_creation_resume_and_read_only_fork(wrapper, mon
 
         chat.prompt.load_prompt_dict({"system_prompt": "Updated role.", "system_prompt_zh": "更新后的角色。"})
         updated = chat.session_options()
-        assert await chat.ensure_session(updated) != session_id
-        options = wrapper._inject.call_args.args[0]
-        assert options.resume == session_id and options.fork_session
+        assert await chat.ensure_session(updated) == session_id
+        await wrapper.reply("Use the updated role", resume=session_id, **updated)
+        options = observed[-1]
+        assert options.resume == session_id and not options.fork_session
         assert options.system_prompt == updated["system_prompt"]
         assert options.system_prompt["append"] != binding["system_prompt"]["append"]
         assert options.system_prompt["snapshot"] is False
@@ -512,7 +513,7 @@ async def test_approval_wait_is_persisted_and_not_appendable(wrapper):
         reference = await emit_notification(manager, context, priority="P0")
         chat = context.components["agent_runtime"]["Remy"]
         chat.agent_wrapper = chat.outbox.wrapper = wrapper
-        await chat.sessions.record(session_id)
+        restore_session_reference(chat, session_id)
         async with chat.notification_turn(
             session_id,
             "P0",

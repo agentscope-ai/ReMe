@@ -83,11 +83,11 @@ The workspace-relative record path is the reminder ID. The task outbox stores de
 Remy selects reminders by priority and delivery time within the configured limits and notification window. A Chat decision
 rechecks the current reminder under the file write lock so an edit can invalidate a stale decision.
 
-Earlier native sessions remain available as history. Task questions use a temporary read-only fork of the latest task session, including while a run is in progress. The built-in Codex configuration sets `project_doc_max_bytes=0` and disables automatic skill injection by default. Global instructions under `CODEX_HOME` load independently.
+Earlier native sessions remain available as history. Questions wait for the selected run to commit, then continue its native session as read-only turns. Successive questions share its history. Each new automatic run starts a fresh session. The built-in Codex configuration sets `project_doc_max_bytes=0` and disables automatic skill injection by default. Global instructions under `CODEX_HOME` load independently.
 
 ## Remy and reminders {#chat-and-reminders}
 
-Remy brings background tasks and reminders into the main Chat conversation. Users manage tasks through Chat and can change their requirements, inspect progress, pause execution, or end a task.
+Remy brings background tasks and reminders into the main Chat conversation. Changes to its tools or model settings take effect on subsequent turns in the same session. Codex keeps the role instructions it received when the session started. After editing Remy's system prompt, use `create_chat_session` to use the new instructions in a fresh conversation. Users manage tasks through Chat and can change their requirements, inspect progress, pause execution, or end a task.
 
 Each Agent has one stable `agent_name`. The trigger type of a background task is fixed at creation. `Remy` is reserved for the main Chat Agent. Creation writes `task_description` verbatim when `TASK.md` is absent. Use `task_document action=read/save` to edit requirements and pass the `mtime` returned by read as `expected_mtime` when saving. Use `manage_proactive_runtime action=update` to change execution settings.
 
@@ -114,7 +114,7 @@ Creation requires `agent_type: time` or `agent_type: event`. A time-triggered ta
 Time-triggered tasks can change their schedules. Events already in the queue keep their original planned time. The runtime processes each time trigger in its own round and can batch consecutive observations.
 The observation cooldown starts after the last successful receipt. Time-triggered and event-triggered inputs belong to separate task identities.
 
-Each task owns a directory under `reme_agent_dir`. Deleting a task stops its execution and preserves its files. Temporary query sessions are recorded as independent branches.
+Each task owns a directory under `reme_agent_dir`. Deleting a task stops its execution and preserves its files.
 
 Remy's inbox durably retains references and processing receipts, and applies count and byte limits to each active batch. A missing or invalid source record remains pending and reports an error without blocking other reminders. Task input inboxes use durable claim, acknowledgement and retry.
 
