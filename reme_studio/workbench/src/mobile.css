@@ -470,11 +470,10 @@ html:is([data-platform="ios"], [data-platform="android"])
   width: 100%;
 }
 .mobile-workbench .chat-composer[data-mobile-chat] form {
-  min-height: 54px;
   padding: 4px 6px 4px 18px;
   align-items: center;
   border-color: var(--line);
-  border-radius: 27px;
+  border-radius: 32px;
   box-shadow: none;
 }
 .mobile-workbench .chat-composer button[hidden] {
@@ -507,7 +506,7 @@ html:is([data-platform="ios"], [data-platform="android"])
 }
 .mobile-workbench .chat-composer form {
   position: relative;
-  min-height: 58px;
+  min-height: 68px;
   gap: 3px;
   padding: 6px 6px 6px 15px;
   border-radius: 23px;
@@ -527,10 +526,18 @@ html:is([data-platform="ios"], [data-platform="android"])
   line-height: 24px;
 }
 .mobile-workbench .chat-composer form[data-hold-to-talk="true"] {
+  isolation: isolate;
   touch-action: none;
   -webkit-touch-callout: none;
 }
+.mobile-workbench .chat-composer form[data-hold-to-talk="true"]::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  z-index: -1;
+}
 .mobile-workbench .chat-composer form[data-hold-to-talk="true"] textarea {
+  touch-action: none;
   -webkit-user-select: none;
   user-select: none;
 }

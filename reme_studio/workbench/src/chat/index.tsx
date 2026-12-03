@@ -12,6 +12,7 @@ import {
   deserializeError,
   errorText,
   translator,
+  UiError,
 } from "../../../client/src/i18n.ts";
 import { useHost } from "../host.ts";
 import { watchReadReceipt } from "../read-receipt.ts";
@@ -160,19 +161,15 @@ export default function Chat({
     setError,
   );
   const recordingField = mobile && capture.sendOnRelease ? capture.phase : null;
-  const holdEnabled = Boolean(
-    mobile &&
-    active &&
-    ready &&
-    !query &&
-    !capture.phase &&
-    state.speech.ready &&
-    state.speech.asr,
-  );
+  const holdEnabled = mobile && active && ready && !query && !capture.phase;
+  const voiceAvailable = state.speech.asr && state.speech.ready;
   const hold = useHoldToTalk({
     enabled: holdEnabled,
     scope: JSON.stringify([active, state.sessionId, state.settings.endpoint]),
-    tap: () => input.current?.focus(),
+    tap: (microphone) => {
+      if (microphone) capture.toggle();
+      else input.current?.focus();
+    },
     start: () => capture.start(true),
     finish: capture.finish,
     cancel: capture.cancel,
@@ -412,6 +409,19 @@ export default function Chat({
       {displayedError !== null && (
         <div className="action-error" role="alert">
           <span>{errorText(displayedError, language)}</span>
+          {mobile &&
+            displayedError instanceof UiError &&
+            displayedError.key === "speechAsrUnavailable" && (
+              <button
+                onClick={() => {
+                  setError(null);
+                  setSettingsSection("speechSettings");
+                  void run({ type: "page.select", page: "settings" });
+                }}
+              >
+                {t("speechSettings")}
+              </button>
+            )}
           <button
             aria-label={t("closeNotice")}
             onClick={() => {
@@ -843,16 +853,20 @@ export default function Chat({
             placeholder={
               busy
                 ? t("draftWhileBusy")
-                : mobileHome
-                  ? t("mobileWelcomePlaceholder")
-                  : mobile && state.speech.asr
-                    ? t("mobileMessagePlaceholder")
+                : mobile && ready && voiceAvailable
+                  ? t("mobileMessagePlaceholder")
+                  : mobileHome
+                    ? t("mobileWelcomePlaceholder")
                     : isRemy
                       ? t("agentMessagePlaceholder", { name: agentName })
                       : t("taskQueryPlaceholder")
             }
             aria-label={t("message")}
-            aria-description={holdEnabled ? t("mobileComposerHint") : undefined}
+            aria-description={
+              holdEnabled && voiceAvailable
+                ? t("mobileComposerHint")
+                : undefined
+            }
             aria-controls={selectedCommand && `${composerId}-commands`}
             aria-activedescendant={
               selectedCommand && commandId(selectedCommand.name)
@@ -917,8 +931,7 @@ export default function Chat({
             )}
             disabled={
               !ready ||
-              !state.speech.ready ||
-              !state.speech.asr ||
+              (!mobile && !voiceAvailable) ||
               capture.phase === "transcribing"
             }
             onPointerDown={(event) => {

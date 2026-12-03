@@ -144,15 +144,7 @@ final class LocalServiceTests: XCTestCase {
             XCTAssertTrue(start.waitForExistence(timeout: 10), web.debugDescription)
             XCTAssertTrue(start.isEnabled, web.debugDescription)
             start.tap()
-            for owner in [app, XCUIApplication(bundleIdentifier: "com.apple.springboard")] {
-                let alert = owner.alerts.firstMatch
-                if alert.waitForExistence(timeout: 1) {
-                    let allow = labeled(alert.buttons, "允许", "Allow")
-                    if allow.exists { allow.tap() }
-                }
-            }
-            let finish = labeled(web.switches, "结束录音", "Finish recording")
-            XCTAssertTrue(finish.waitForExistence(timeout: 35), web.debugDescription)
+            awaitRecording(app, web: web)
             capture(app, "microphone-attempt-\(attempt)")
             let cancel = labeled(web.buttons, "取消录音", "Cancel recording")
             XCTAssertTrue(cancel.exists, web.debugDescription)
@@ -160,6 +152,37 @@ final class LocalServiceTests: XCTestCase {
             XCTAssertTrue(start.waitForExistence(timeout: 10), web.debugDescription)
             XCTAssertFalse(cancel.exists, web.debugDescription)
         }
+    }
+
+    func testSlidingUpFromTheFieldOrMicrophoneDiscardsTheRecording() throws {
+        guard let endpoint = ProcessInfo.processInfo.environment["REME_TEST_EMPTY_CHAT_ENDPOINT"] else {
+            throw XCTSkip("Set REME_TEST_EMPTY_CHAT_ENDPOINT to a test service with voice input enabled.")
+        }
+        let app = XCUIApplication()
+        continueAfterFailure = false
+        app.launch()
+        let web = openConnection(app, endpoint: endpoint)
+        goHome(web)
+        let input = web.textViews.firstMatch
+        let mic = labeled(web.switches, "开始录音", "Start recording")
+        XCTAssertTrue(mic.waitForExistence(timeout: 10), web.debugDescription)
+        // Grant WebKit's microphone prompt before a drag so it cannot consume pointer-up.
+        mic.tap()
+        awaitRecording(app, web: web)
+        labeled(web.buttons, "取消录音", "Cancel recording").tap()
+        let origin = CGVector(dx: 0.5, dy: 0.5)
+        for control in [input, mic] {
+            let start = control.coordinate(withNormalizedOffset: origin)
+            let above = start.withOffset(CGVector(dx: 0, dy: -105))
+            start.press(forDuration: 1.0, thenDragTo: above, withVelocity: .slow, thenHoldForDuration: 0.3)
+            XCTAssertTrue(mic.isHittable && mic.isEnabled, web.debugDescription)
+            XCTAssertFalse(labeled(web.buttons, "发送消息", "Send message").exists)
+            XCTAssertFalse(labeled(web.buttons, "取消录音", "Cancel recording").exists)
+            XCTAssertFalse(app.keyboards.firstMatch.exists)
+        }
+        input.tap()
+        input.typeText("R")
+        XCTAssertTrue(labeled(web.buttons, "发送消息", "Send message").waitForExistence(timeout: 10))
     }
 
     func testProactiveOverviewUsesVerticalStagesAndSharedDetails() {
@@ -278,17 +301,30 @@ final class LocalServiceTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [completed], timeout: 45), .completed, web.debugDescription)
     }
 
+    private func awaitRecording(_ app: XCUIApplication, web: XCUIElement) {
+        let finish = labeled(web.switches, "结束录音", "Finish recording")
+        let owners = [app, XCUIApplication(bundleIdentifier: "com.apple.springboard")]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            for owner in owners {
+                let allow = self.labeled(owner.alerts.buttons, "允许", "Allow")
+                if allow.exists { allow.tap() }
+            }
+            return finish.exists
+        }, object: web)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 35), .completed, web.debugDescription)
+    }
+
     private func openConnection(_ app: XCUIApplication, endpoint: String? = nil) -> XCUIElement {
         let web = app.webViews.firstMatch
         let menu = labeled(web.descendants(matching: .any), "展开侧栏", "Show sidebar")
         XCTAssertTrue(web.waitForExistence(timeout: 30), app.debugDescription)
-        let picker = labeled(web.descendants(matching: .any), "连接方式", "Connection method")
+        let connectButton = labeled(web.buttons, "连接 ReMe 服务", "Connect to ReMe service")
         if let endpoint {
             let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                (menu.exists && menu.isHittable) || (picker.exists && picker.isHittable)
+                menu.exists || connectButton.exists
             }, object: web)
             XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 60), .completed, web.debugDescription)
-            if picker.exists && picker.isHittable { connect(web, endpoint: endpoint) }
+            if !menu.exists && connectButton.exists { connect(web, endpoint: endpoint) }
         }
         XCTAssertTrue(menu.waitForExistence(timeout: 60), web.debugDescription)
         openDestination(web, "设置", "Settings")
