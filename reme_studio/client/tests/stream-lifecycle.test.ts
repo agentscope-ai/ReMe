@@ -641,3 +641,61 @@ test("a stop acknowledged on the reply stream preserves the session and interrup
     await controller.close();
   }
 });
+
+test("manual reconnect wakes the subscription without replacing the conversation", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const storage = new BrowserStorage("https://reme.example");
+  t.mock.method(storage, "flush", async () => {});
+  const note = message({ content: "Keep the current conversation" });
+  let subscriptions = 0;
+  let disconnect = () => {};
+  const fetchRequest: typeof fetch = async (url, init) => {
+    if (new URL(String(url)).pathname === "/get_client_info")
+      return Response.json({ success: true, answer: clientInfo });
+    subscriptions++;
+    return new Response(
+      new ReadableStream({
+        start(stream) {
+          stream.enqueue(
+            new TextEncoder().encode(
+              `data:${JSON.stringify({ chunk_type: "data", chunk: snapshot([note]) })}\n\n`,
+            ),
+          );
+          const close = () => stream.close();
+          disconnect = () => {
+            init?.signal?.removeEventListener("abort", close);
+            stream.error(new Error("Offline"));
+          };
+          init?.signal?.addEventListener("abort", close, {
+            once: true,
+          });
+        },
+      }),
+      { headers: { "Content-Type": "text/event-stream" } },
+    );
+  };
+  const controller = new ClientController(
+    storage,
+    () => {},
+    undefined,
+    undefined,
+    undefined,
+    fetchRequest,
+  );
+  controller.start();
+  try {
+    await until(() => controller.state.connection === "connected");
+    disconnect();
+    await until(() => controller.state.connection === "reconnecting");
+    controller.reconnect();
+    controller.reconnect();
+    assert.equal(controller.state.activePage, "remy");
+    assert.ok(
+      controller.state.messages.some((m) => m.content === note.content),
+    );
+    await until(() => controller.state.connection === "connected");
+    assert.equal(subscriptions, 2);
+  } finally {
+    await controller.close();
+  }
+});

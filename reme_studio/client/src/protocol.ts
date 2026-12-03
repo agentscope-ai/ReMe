@@ -239,6 +239,7 @@ export interface ConnectionTarget {
 
 export type StudioAction =
   | ({ type: "connection.connect" } & ConnectionTarget)
+  | { type: "connection.retry" }
   | { type: "speech.ready"; ready: boolean; token: string }
   | { type: "speech.capture"; id: string }
   | { type: "speech.recording"; id: string }
@@ -308,7 +309,7 @@ export type WorkspaceRequest =
       offset?: number;
       limit?: number;
     }
-  | { type: "list"; path: string }
+  | { type: "list"; path: string; includeHidden?: boolean }
   | { type: "load"; path: string }
   | { type: "save"; path: string; content: string; expectedMtime: string }
   | { type: "image"; path: string }

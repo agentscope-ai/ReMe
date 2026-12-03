@@ -274,6 +274,8 @@ export class BrowserHost implements StudioApi {
         if (action.sessionId !== controller.state.sessionId)
           throw new UiError("sessionUnavailable");
         return controller.speakMessage(action.messageId);
+      case "connection.retry":
+        return controller.reconnect();
       case "connection.connect":
         return controller.connectTo(action);
       case "settings.update": {

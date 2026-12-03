@@ -653,6 +653,10 @@ else {
             windows!.update(state);
             return storage.flush();
           }
+          case "connection.retry":
+            if (event.sender.id !== windows!.chat.webContents.id)
+              throw new UiError("invalidSender");
+            return controller!.reconnect();
           case "connection.connect":
             if (event.sender.id !== windows!.chat.webContents.id)
               throw new UiError("invalidSender");

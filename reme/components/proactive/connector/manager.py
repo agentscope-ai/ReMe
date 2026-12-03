@@ -255,19 +255,22 @@ class ConnectorManager(BaseComponent):
 
     async def list_sources(self):
         """List subscriptions without starting collectors or changing their files."""
-        items = []
-        for source_id in [*self.presets(), *self.sources, *self.issues]:
+        reads = asyncio.Semaphore(8)
+
+        async def read_status(source_id):
             try:
-                item = await self.status(source_id)
+                async with reads:
+                    return await self.status(source_id)
             except (OSError, ValueError, RuntimeError) as exc:
-                item = ConnectorView(
+                return ConnectorView(
                     source_id=source_id,
                     name=source_id,
                     trigger_type="event",
                     last_error=str(exc)[:2000],
                 ).model_dump(mode="json")
-            items.append(item)
-        return items
+
+        sources = [*self.presets(), *self.sources, *self.issues]
+        return await asyncio.gather(*(read_status(source_id) for source_id in sources))
 
     def presets(self):
         """Project configured collection Jobs without constructing or executing Steps."""

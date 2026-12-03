@@ -379,6 +379,12 @@ export default function Chat({
   const home = isRemy && messages.length === 0;
   const mobileHome = mobile && home;
   const mobileChat = mobile && isRemy;
+  const canReconnect = state.connection === "reconnecting";
+  const connectHere = () => {
+    if (canReconnect) return void run({ type: "connection.retry" });
+    setSettingsSection("connectionSettings");
+    void run({ type: "page.select", page: "settings" });
+  };
   const showConnectionNotice =
     mobileHome &&
     state.connection !== "connected" &&
@@ -396,12 +402,8 @@ export default function Chat({
               {t("startNewSession")}
             </button>
           ) : (
-            <button
-              onClick={() =>
-                void run({ type: "page.select", page: "settings" })
-              }
-            >
-              {t("connectionSettings")}
+            <button onClick={connectHere}>
+              {t(canReconnect ? "retryConnection" : "openConnectionSettings")}
             </button>
           )}
         </div>
@@ -710,14 +712,8 @@ export default function Chat({
               )}
             </span>
             {state.connection !== "connecting" && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSettingsSection("connectionSettings");
-                  void run({ type: "page.select", page: "settings" });
-                }}
-              >
-                {t("openConnectionSettings")}
+              <button type="button" onClick={connectHere}>
+                {t(canReconnect ? "retryConnection" : "openConnectionSettings")}
                 <ChevronRight size={14} aria-hidden />
               </button>
             )}

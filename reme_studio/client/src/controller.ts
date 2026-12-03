@@ -164,6 +164,7 @@ export class ClientController {
   private visibleReminder: Reminder | null = null;
   private scope = "";
   private lifecycle: AbortController | null = null;
+  private subscriptionAttempt?: AbortController;
   private stream: AbortController | null = null;
   private running: Promise<void> = Promise.resolve();
   private clock: ReturnType<typeof setInterval> | undefined;
@@ -353,18 +354,29 @@ export class ClientController {
     }
   }
 
+  reconnect(): void {
+    if (this.state.connection !== "reconnecting") return;
+    this.state.connection = "connecting";
+    this.connectionIssue = null;
+    this.subscriptionAttempt?.abort();
+    this.emit();
+  }
+
   private async connect(
     generation: number,
     signal: AbortSignal,
   ): Promise<void> {
     let attempt = 0;
     while (!signal.aborted) {
+      const retry = new AbortController();
+      this.subscriptionAttempt = retry;
+      const subscription = AbortSignal.any([signal, retry.signal]);
       try {
         const client = this.client();
         const config = await client.call<ClientInfo>(
           "get_client_info",
           {},
-          signal,
+          subscription,
         );
         if (signal.aborted) return;
         const job = missingStudioJob(config);
@@ -390,9 +402,9 @@ export class ClientController {
         await client.stream(
           "watch_agent_session",
           { agent_name: "Remy" },
-          signal,
+          subscription,
           (chunk) => {
-            if (signal.aborted || generation !== this.generation) return;
+            if (subscription.aborted || generation !== this.generation) return;
             if (chunk.chunk_type === "error") {
               if (typeof chunk.chunk === "string") throw new Error(chunk.chunk);
               throw new UiError("subscriptionError");
@@ -412,7 +424,7 @@ export class ClientController {
             this.state.unreadableSessionId = undefined;
             if (loadAgents) {
               loadAgents = false;
-              void this.loadAgents(client, signal);
+              void this.loadAgents(client, subscription);
             }
             const live = this.ready && previous === this.model.sessionId;
             if (previous !== this.model.sessionId) {
@@ -473,6 +485,7 @@ export class ClientController {
         if (!signal.aborted) throw new UiError("subscriptionEnded");
       } catch (error) {
         if (signal.aborted) return;
+        if (retry.signal.aborted) continue;
         console.warn("Remy subscription failed:", error);
         this.ready = false;
         this.speech.cancel();
@@ -483,10 +496,10 @@ export class ClientController {
         try {
           await delay(
             Math.min(30_000, 1_000 * 2 ** Math.min(attempt++, 5)),
-            signal,
+            subscription,
           );
         } catch {
-          return;
+          if (signal.aborted) return;
         }
       }
     }

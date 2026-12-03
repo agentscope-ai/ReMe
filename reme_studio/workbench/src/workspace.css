@@ -434,6 +434,15 @@ html[data-view] .workspace-titlebar {
   height: 30px;
   margin-inline-start: auto;
 }
+.hidden-files-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-inline-start: auto;
+  font-weight: normal;
+  cursor: pointer;
+}
+
 .list-section-label {
   display: flex;
   align-items: center;

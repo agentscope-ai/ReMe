@@ -101,7 +101,7 @@ export class ReMeClient {
       body,
       AbortSignal.any([
         signal,
-        AbortSignal.timeout(options.timeoutMs ?? 30_000),
+        AbortSignal.timeout(options.timeoutMs ?? 60_000),
       ]),
     );
     if (!response.ok) {

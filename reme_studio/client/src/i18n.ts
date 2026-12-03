@@ -684,6 +684,7 @@ export const messages = {
   ],
   connected: ["已连接", "Connected"],
   replyReconnecting: ["正在重新连接这条回复…", "Reconnecting to this reply…"],
+  retryConnection: ["立即重连", "Reconnect now"],
   reconnecting: ["连接中", "Connecting"],
   showPet: ["显示桌面角色", "Show desktop companion"],
   quietHint: [
@@ -734,6 +735,7 @@ export const messages = {
   refreshMemory: ["刷新文档", "Refresh documents"],
   refreshFiles: ["刷新知识库", "Refresh knowledge"],
   refreshInbox: ["刷新收件箱", "Refresh inbox"],
+  showHiddenFiles: ["显示隐藏文件", "Show hidden files"],
   files: ["文档", "Documents"],
   memoryTags: ["记忆标签", "Memory tags"],
   tagsGlobalHint: [

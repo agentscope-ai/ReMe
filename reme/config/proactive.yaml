@@ -456,7 +456,7 @@ jobs:
 
   list_workspace:
     backend: base
-    description: List files under a workspace path.
+    description: List visible documents under a workspace path.
     parameters:
       type: object
       properties:
@@ -468,6 +468,10 @@ jobs:
           type: boolean
           description: recurse
           default: false
+        include_hidden:
+          type: boolean
+          default: false
+          description: include dot-prefixed files and directories
         sort_by:
           type: string
           enum:
@@ -484,6 +488,7 @@ jobs:
           default: 100
     steps:
     - backend: list_step
+      include_hidden: false
 
   load_file:
     backend: base
