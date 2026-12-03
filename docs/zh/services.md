@@ -104,7 +104,9 @@ Studio 保存时提交完整原文，并将 `load_file` 返回的 `mtime` 作为
 `create_chat_session` 创建并选中新会话。`demo` 继承这两个 Job，并提供 `list_chat_sessions`、
 `session_read` 和 `session_status` 用于查看历史与原生会话。MCP 不暴露 Stream Job。
 
-Codex 会话历史无法读取时，`watch_agent_session` 发送 `history_unavailable` 和对应的 `session_id`。Studio 保留旧会话，用户选择「开始新会话」后才调用 `create_chat_session(expected_session_id=...)`。若另一台设备已经切换，服务返回当前会话。
+Studio 通过 `list_agents` 独立读取 Agent 列表。`watch_agent_session` 只推送当前会话、活动与心跳。发送 `ask_agent` 时，客户端生成 `request_id`。连接中断后，以相同的 Agent、问题和 ID 加上 `resume: true` 接回原回复。主动停止使用 `cancel_agent_turn(agent_name, request_id)`。服务在当前进程内保留运行中的请求和最近 128 个完成回执。服务重启或回执过期后，客户端可以读取原生会话历史，恢复请求不会重新运行模型。
+
+Codex 或 Claude Code 会话历史无法读取时，`watch_agent_session` 发送 `history_unavailable` 和对应的 `session_id`。Studio 保留旧会话，用户选择「开始新会话」后才调用 `create_chat_session(expected_session_id=...)`。若另一台设备已经切换，服务返回当前会话。
 
 ## 主动智能运行时 {#proactive-runtime}
 

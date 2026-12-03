@@ -82,9 +82,18 @@ test("overview subscriptions follow page, backend and controller lifecycles with
           success: true,
           answer: {
             ...clientInfo,
-            jobs: [...clientInfo.jobs, "watch_proactive_overview"],
+            jobs: [
+              ...clientInfo.jobs,
+              "watch_proactive_overview",
+              "list_agents",
+            ],
           },
           metadata: {},
+        });
+      if (url.endsWith("/list_agents"))
+        return Response.json({
+          success: true,
+          answer: { items: [agent(), agent("monitor")] },
         });
       const isOverview = url.endsWith("/watch_proactive_overview");
       assert.ok(
@@ -92,7 +101,6 @@ test("overview subscriptions follow page, backend and controller lifecycles with
         "only read-only jobs are needed",
       );
       const session = snapshot([], "session", String(body.agent_name));
-      session.agents = [agent(), agent("monitor")];
       return new Response(
         new ReadableStream<Uint8Array>({
           start(stream) {

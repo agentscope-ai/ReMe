@@ -157,7 +157,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
         BaseCodexAppServer.validate_job_tools(jobs)
         refresh_skills = False
         if not compact and (skills := kwargs.get("_skills")) is not None:
-            refresh_skills = skills.publish(self.cwd.resolve() / ".agents" / "skills")
+            refresh_skills = await skills.publish(self.cwd.resolve() / ".agents" / "skills")
         await self.start()
         if refresh_skills:
             await self.app_server.refresh_skills(self.cwd.resolve())

@@ -60,6 +60,5 @@ export const contract = {
     }
   ],
   "activities": {},
-  "type": "snapshot",
-  "agents": null
+  "type": "snapshot"
 } satisfies AgentSnapshot;

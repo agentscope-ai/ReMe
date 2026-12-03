@@ -21,12 +21,12 @@ class ProbeWrapper(BaseAgentWrapper):
     """Exercise the shared entry points while replacing the SDK boundary."""
 
     async def _create_session(self, **kwargs):
-        kwargs["_skills"].publish(self.cwd / ".agents" / "skills")
+        await kwargs["_skills"].publish(self.cwd / ".agents" / "skills")
         return "probe"
 
     async def _reply_stream(self, inputs, **kwargs):
         scope = kwargs["_skills"]
-        scope.publish(self.cwd / ".agents" / "skills")
+        await scope.publish(self.cwd / ".agents" / "skills")
         assert Path(scope.directories[0], "SKILL.md").is_file()
         yield StreamChunk(chunk=inputs)
         if inputs == "fail":

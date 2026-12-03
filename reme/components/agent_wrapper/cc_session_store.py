@@ -1,14 +1,35 @@
 """File-backed session store for the Claude Agent SDK."""
 
+import asyncio
 import json
 import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ...schema.agent_session import SessionHistoryUnavailable
 from ...utils.files.file_sync import sync_directory, sync_file
 
 if TYPE_CHECKING:
     from claude_agent_sdk import SessionKey, SessionListSubkeysKey, SessionStoreEntry, SessionStoreListEntry
+
+
+def read_entries(path: Path, session_id: str, *, allow_partial=False) -> list[dict]:
+    """An incomplete native write can end in the middle of a UTF-8 character."""
+    entries = []
+    with path.open("rb") as source:
+        for number, line in enumerate(source, 1):
+            if not line.strip():
+                continue
+            try:
+                entry = json.loads(line)
+            except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+                if allow_partial and not line.endswith(b"\n"):
+                    break
+                raise SessionHistoryUnavailable(session_id, f"Unreadable Claude history at line {number}") from exc
+            if not isinstance(entry, dict):
+                raise SessionHistoryUnavailable(session_id, f"Invalid Claude transcript entry at line {number}")
+            entries.append(entry)
+    return entries
 
 
 class CcFileSessionStore:
@@ -45,21 +66,13 @@ class CcFileSessionStore:
             raise ValueError(f"Session store path escapes root: {path}")
         return path
 
-    @staticmethod
-    def _read_entries(path: Path) -> list["SessionStoreEntry"]:
-        entries = []
-        for line in path.read_text(encoding="utf-8").split("\n"):
-            if line.strip():
-                entries.append(json.loads(line))
-        return entries
-
     async def append(self, key: "SessionKey", entries: list["SessionStoreEntry"]) -> None:
         """Append entries while treating their UUIDs as idempotency keys."""
         if not entries:
             return
 
         path = self._path_for_key(key)
-        existing = self._read_entries(path) if path.exists() else []
+        existing = read_entries(path, key["session_id"]) if path.exists() else []
         seen = {entry.get("uuid") for entry in existing if entry.get("uuid")}
         new_entries = []
         for entry in entries:
@@ -82,8 +95,12 @@ class CcFileSessionStore:
 
     async def load(self, key: "SessionKey") -> list["SessionStoreEntry"] | None:
         """Load all entries for a session or subkey."""
-        path = self._path_for_key(key)
-        return self._read_entries(path) if path.exists() else None
+
+        def read():
+            path = self._path_for_key(key)
+            return read_entries(path, key["session_id"], allow_partial=True) if path.is_file() else None
+
+        return await asyncio.to_thread(read)
 
     async def list_sessions(self, project_key: str) -> list["SessionStoreListEntry"]:
         """List main sessions stored under a project key."""

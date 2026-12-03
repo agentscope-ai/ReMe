@@ -28,10 +28,7 @@ const agents: AgentView[] = ["Remy", "monitor"].map((name) =>
 const snapshot = (
   agentName: string,
   messages: AgentMessage[] = [],
-): AgentEvent => ({
-  ...makeSnapshot(messages, agentName + "-session", agentName),
-  agents,
-});
+): AgentEvent => makeSnapshot(messages, agentName + "-session", agentName);
 
 test("document navigation checks current files before leaving the page and ignores stale clicks", async (t) => {
   const directory = await mkdtemp(
@@ -203,9 +200,15 @@ test("authoritative subscriptions reconcile replies and endpoint changes respect
   let waiting = false;
   let completeClear: (() => void) | undefined;
   let taskStream: ((chunk: StreamChunk) => void) | undefined;
-  let backendInfo = { ...clientInfo, asr: true, tts: true };
+  let backendInfo = {
+    ...clientInfo,
+    jobs: [...clientInfo.jobs, "list_agents"],
+    asr: true,
+    tts: true,
+  };
   t.mock.method(ReMeClient.prototype, "call", async (job: string) => {
     calls.push(job);
+    if (job === "list_agents") return { items: agents };
     if (job === "create_chat_session")
       return new Promise<void>((resolve) => {
         completeClear = resolve;
@@ -292,7 +295,7 @@ test("authoritative subscriptions reconcile replies and endpoint changes respect
   assert.equal(controller.state.pending, null);
   assert.equal(controller.state.messages[0].id, "reply");
   assert.equal(observed.mock.calls.length, 1);
-  assert.deepEqual(calls, ["get_client_info"]);
+  assert.deepEqual(calls, ["get_client_info", "list_agents"]);
 
   waiting = true;
   await controller.send("Wait for confirmation");
@@ -408,7 +411,6 @@ test("authoritative subscriptions reconcile replies and endpoint changes respect
     chunk_type: "data",
     chunk: {
       ...chatSnapshot,
-      agents,
       agent: { ...chatSnapshot.agent, status: "active" },
     },
   });

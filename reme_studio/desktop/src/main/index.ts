@@ -537,8 +537,7 @@ else {
           case "chat.stop":
             if (event.sender.id !== windows!.chat.webContents.id)
               throw new UiError("invalidSender");
-            controller!.stopReply();
-            return;
+            return controller!.stopReply();
           case "page.select":
             if (
               event.sender.id !== windows!.chat.webContents.id ||

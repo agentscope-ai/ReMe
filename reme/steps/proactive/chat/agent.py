@@ -1,6 +1,7 @@
 """Remy's foreground conversation workflow and native output relay."""
 
 import asyncio
+from time import monotonic
 from uuid import uuid4
 
 from ..base import BaseAgentStep, ActivityTracker
@@ -36,10 +37,17 @@ class BaseChatAgentStep(BaseAgentStep):
     async def chat(self, query, *, on_chunk=None):
         """Run one foreground turn within a scoped set of native skills."""
         runtime = self.agent_runtime
+        started = monotonic()
         async with runtime.chat_turn():
+            acquired = monotonic()
             options = self.agent_runtime.session_options()
             async with runtime.agent_wrapper.skill_scope(**options) as options:
+                prepared = monotonic()
                 session_id = await runtime.ensure_session(options)
+                self.logger.debug(
+                    f"Chat setup session={session_id} lock_ms={(acquired - started) * 1000:.0f} "
+                    f"skills_ms={(prepared - acquired) * 1000:.0f} session_ms={(monotonic() - prepared) * 1000:.0f}",
+                )
                 return await self.stream_reply(query, session_id=session_id, on_chunk=on_chunk, **options)
 
     async def stream_reply(self, query, *, session_id, on_chunk=None, **options):
@@ -56,7 +64,15 @@ class BaseChatAgentStep(BaseAgentStep):
         )
         runtime.activity = tracker.activity
 
+        started = monotonic()
+        first = {ChunkEnum.REPLY_START, ChunkEnum.CONTENT}
+
         async def observe(chunk):
+            if chunk.chunk_type in first:
+                first.remove(chunk.chunk_type)
+                self.logger.debug(
+                    f"Chat session={session_id} {chunk.chunk_type}_ms={(monotonic() - started) * 1000:.0f}",
+                )
             if chunk.chunk_type == ChunkEnum.ERROR and chunk.metadata.get("will_retry") is not True:
                 self.context.stream_error = str(chunk.chunk)
             if chunk.turn_id:

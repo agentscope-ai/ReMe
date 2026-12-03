@@ -132,17 +132,20 @@ class LocalAgentManager(BaseAgentManager):
             return await self._resolve_locked(definition)
 
     async def discover(self):
-        """Resolve valid file-owned definitions while isolating damaged identities."""
-        definitions = await asyncio.to_thread(self.registry.load)
-        for name, definition in definitions.items():
-            if name in self._deleting:
-                continue
-            try:
-                async with self.lock:
-                    await self._resolve_locked(definition)
-            except (OSError, ValueError, RuntimeError) as exc:
-                self.registry.issues[name] = str(exc)
-        return definitions
+        """Resolve a single registry scan into request-scoped runtimes and errors."""
+        async with self.lock:
+            definitions = await asyncio.to_thread(self.registry.load)
+            issues = dict(self.registry.issues)
+            runtimes = {}
+            for name, definition in definitions.items():
+                try:
+                    if name in self._deleting:
+                        raise TaskNotFoundError(f"Task is being deleted: {name}")
+                    runtimes[name] = await self._resolve_locked(definition)
+                except (OSError, ValueError, RuntimeError) as exc:
+                    issues[name] = str(exc)
+            self.registry.issues = issues
+            return definitions, runtimes, issues
 
     async def create(self, config):
         async with self.lock:

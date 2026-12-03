@@ -100,7 +100,9 @@ native session; `create_chat_session` selects a fresh session. The `demo` preset
 `list_chat_sessions`, `session_read` and `session_status` for history and native session inspection.
 MCP does not expose Stream Jobs. Studio integration is separate from this backend.
 
-If Codex history cannot be read, `watch_agent_session` emits `history_unavailable` with the affected `session_id`. Studio retains the old conversation. Choosing **Start a new conversation** calls `create_chat_session(expected_session_id=...)`. If another device has already switched, the service returns the current conversation.
+Studio loads the Agent list separately with `list_agents`. The `watch_agent_session` stream carries conversation changes, activity and heartbeats. Supply a client-generated `request_id` to `ask_agent`. After a disconnect, submit the same Agent, query and ID with `resume: true` to reattach. Use `cancel_agent_turn(agent_name, request_id)` to stop execution. The service retains active requests and the most recent 128 completed receipts in the current process. After a restart or eviction, callers can read native history. A resume request never starts another model turn.
+
+If Codex or Claude Code history cannot be read, `watch_agent_session` emits `history_unavailable` with the affected `session_id`. Studio retains the old conversation. Choosing **Start a new conversation** calls `create_chat_session(expected_session_id=...)`. If another device has already switched, the service returns the current conversation.
 
 ## Proactive Runtime
 

@@ -203,6 +203,14 @@ export function displayMessages(
         ),
         messageId: reply.id,
       };
+    if (reply && pending.reconnecting)
+      reply.status = {
+        kind: "status",
+        id: `reconnect:${pending.id}`,
+        text: translator(language)("replyReconnecting"),
+        tone: "waiting",
+        messageId: reply.id,
+      };
     if (reply?.error)
       reply.status = {
         kind: "status",

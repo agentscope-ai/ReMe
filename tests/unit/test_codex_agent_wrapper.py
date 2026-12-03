@@ -1578,7 +1578,7 @@ def test_event_to_chunks_preserves_new_turn_scoped_notifications():
 
 async def _publish_codex(wrapper, skills):
     async with wrapper.skill_scope(skills=skills) as options:
-        options["_skills"].publish(wrapper.cwd.resolve() / ".agents" / "skills")
+        await options["_skills"].publish(wrapper.cwd.resolve() / ".agents" / "skills")
 
 
 @pytest.mark.asyncio

@@ -6,7 +6,7 @@ from time import monotonic
 
 from .base import BaseAgentStep
 from .chat.agent import BaseChatAgentStep
-from ...components.codex_app_server.rollout_records import RolloutRecordError
+from ...schema.agent_session import SessionHistoryUnavailable
 from ...components.proactive.outbox import NotificationOutbox
 from ...constants import CHAT_AGENT_NAME, PROACTIVE_MESSAGE_ID_PREFIX
 from ...core.registry import R
@@ -24,6 +24,7 @@ from ...schema.agent_view import (
     ClientActivity,
     AgentRequest,
     AskAgentRequest,
+    CancelAgentTurnRequest,
     AgentInboxRequest,
     ListTaskRemindersRequest,
     AgentReminderRequest,
@@ -47,9 +48,12 @@ class AgentViews:
         """Resolve Remy separately from Manager-owned background identities."""
         return self.chat if name == CHAT_AGENT_NAME else await self.manager.resolve(name)
 
-    async def view(self, name):
+    async def view(self, name, *, runtime=None, definition=None):
         """Compose a public Agent view from each resource owner."""
-        runtime = await self.runtime(name)
+        agent, _ = await self._inspect(name, runtime or await self.runtime(name), definition)
+        return agent
+
+    async def _inspect(self, name, runtime, definition=None, *, history=False):
         if name == CHAT_AGENT_NAME:
             config, agent_type = {}, "chat"
             running = runtime.busy or runtime.notification_worker is not None
@@ -61,58 +65,81 @@ class AgentViews:
                 "retry_at": runtime.retry_at.isoformat() if runtime.retry_at else None,
             }
         else:
-            facts = await runtime.status()
+            facts = await runtime.status(definition)
             config = facts["config"]
             agent_type = config["agent_type"]
             running = facts["running"]
             document = {"task_path": facts["task_path"]}
-        session, status, error = None, "idle", facts.get("error")
+        session, status, error, loaded = None, "idle", facts.get("error"), False
+        snapshot = None
         if runtime.outbox.issues:
             await runtime.outbox.entries()
             error = "; ".join(filter(None, [error, *runtime.outbox.issues.values()]))[:2000]
         try:
             session = await runtime.current_session()
             if session is not None:
-                if await runtime.agent_wrapper.session_exists(session.session_id):
+                loaded = await runtime.agent_wrapper.session_exists(session.session_id)
+                if loaded and not history:
                     status = (await runtime.agent_wrapper.get_session_status(session.session_id)).status
-                else:
+                elif not loaded:
                     status = "not_loaded"
+        except SessionHistoryUnavailable as exc:
+            if history:
+                raise
+            status, error = "error", str(exc)
         except Exception as exc:
             status, error = "error", str(exc)
+        if history and session:
+            if loaded:
+                snapshot = await runtime.agent_wrapper.read_session(session.session_id)
+                status = snapshot.state.status
+            elif status == "not_loaded":
+                snapshot = SessionSnapshot(
+                    session_id=session.session_id,
+                    state=SessionStatus(session_id=session.session_id, status=status),
+                )
+            elif status == "error":
+                raise RuntimeError(error)
         if running:
             status = "active"
         elif error:
             status = "error"
-        return AgentView(
-            agent_name=name,
-            agent_type=agent_type,
-            enabled=config.get("enabled", getattr(runtime, "enabled", True)),
-            schedule=config.get("schedule"),
-            min_trigger_interval_seconds=config.get("min_trigger_interval_seconds", 0),
-            notify_windows=config.get("notify_windows", []),
-            status=status,
-            session_id=session.session_id if session else None,
-            directory=runtime.to_workspace_relative(runtime.directory),
-            pending_events=facts.get("pending_events", 0),
-            in_flight_events=facts.get("in_flight_events", 0),
-            last_started_at=facts.get("last_started_at"),
-            last_completed_at=facts.get("last_completed_at"),
-            next_trigger_at=facts.get("next_trigger_at"),
-            retry_at=facts.get("retry_at"),
-            waiting_reason=facts.get("waiting_reason"),
-            waiting_until=facts.get("waiting_until"),
-            error=error,
-            **document,
+        return (
+            AgentView(
+                agent_name=name,
+                agent_type=agent_type,
+                enabled=config.get("enabled", getattr(runtime, "enabled", True)),
+                schedule=config.get("schedule"),
+                min_trigger_interval_seconds=config.get("min_trigger_interval_seconds", 0),
+                notify_windows=config.get("notify_windows", []),
+                status=status,
+                session_id=session.session_id if session else None,
+                directory=runtime.to_workspace_relative(runtime.directory),
+                pending_events=facts.get("pending_events", 0),
+                in_flight_events=facts.get("in_flight_events", 0),
+                last_started_at=facts.get("last_started_at"),
+                last_completed_at=facts.get("last_completed_at"),
+                next_trigger_at=facts.get("next_trigger_at"),
+                retry_at=facts.get("retry_at"),
+                waiting_reason=facts.get("waiting_reason"),
+                waiting_until=facts.get("waiting_until"),
+                error=error,
+                **document,
+            ),
+            snapshot,
         )
 
     async def list(self):
         """Page persisted references without opening a native session."""
-        definitions = await self.manager.discover()
+        definitions, runtimes, issues = await self.manager.discover()
         items = [(await self.view(CHAT_AGENT_NAME)).model_dump(mode="json")]
-        names = sorted(set(definitions) | set(self.manager.registry.issues))
+        names = sorted(set(definitions) | set(issues))
         for name in names:
             try:
-                items.append((await self.view(name)).model_dump(mode="json"))
+                if name in issues:
+                    raise ValueError(issues[name])
+                agent = await self.view(name, runtime=runtimes[name], definition=definitions[name])
+                items.append(agent.model_dump(mode="json"))
             except (OSError, ValueError, RuntimeError) as exc:
                 try:
                     validate_agent_name(name)
@@ -134,26 +161,17 @@ class AgentViews:
     async def native(self, name):
         """Read native history and scope task output to its latest turn."""
         runtime = await self.runtime(name)
-        agent = await self.view(name)
-        snapshot = None
-        if agent.session_id is not None:
-            if await runtime.agent_wrapper.session_exists(agent.session_id):
-                snapshot = await runtime.agent_wrapper.read_session(agent.session_id)
-                if name != CHAT_AGENT_NAME:
-                    snapshot = snapshot.model_copy(
-                        update={
-                            "messages": [
-                                message
-                                for message in snapshot.messages
-                                if snapshot.last_turn_id and message.turn_id == snapshot.last_turn_id
-                            ],
-                        },
-                    )
-            else:
-                snapshot = SessionSnapshot(
-                    session_id=agent.session_id,
-                    state=SessionStatus(session_id=agent.session_id, status="not_loaded"),
-                )
+        agent, snapshot = await self._inspect(name, runtime, history=True)
+        if snapshot is not None and name != CHAT_AGENT_NAME:
+            snapshot = snapshot.model_copy(
+                update={
+                    "messages": [
+                        message
+                        for message in snapshot.messages
+                        if snapshot.last_turn_id and message.turn_id == snapshot.last_turn_id
+                    ],
+                },
+            )
         return {
             "agent": agent.model_dump(mode="json"),
             "session_id": agent.session_id,
@@ -203,7 +221,8 @@ class AgentViews:
         """Own a cancellable subscription without starting model execution."""
         runtime = await self.runtime(name)
         wake, listeners = asyncio.Event(), set()
-        previous, value, agents = {}, {}, None
+        previous, value, unavailable = {}, None, None
+        refresh = None
         next_poll, last_emit, epoch = 0, monotonic(), -1
         try:
             while not runtime.closed and not self.manager.closed:
@@ -212,21 +231,28 @@ class AgentViews:
                     if owner.live_turns not in listeners:
                         owner.live_turns.listeners.add(wake)
                         listeners.add(owner.live_turns)
-                if not value or monotonic() >= next_poll or epoch != runtime.live_turns.epoch:
+                if epoch != runtime.live_turns.epoch:
+                    value, unavailable = None, None
+                if refresh is not None and refresh.done():
                     try:
-                        value = await self.native(name)
-                    except RolloutRecordError as exc:
-                        unavailable = AgentHistoryUnavailable(session_id=exc.session_id).model_dump(mode="json")
-                        if previous != unavailable or monotonic() - last_emit >= heartbeat:
-                            previous, last_emit = unavailable, monotonic()
-                            yield unavailable
-                        value = None
-                        await asyncio.sleep(interval)
-                        continue
-                    agents = (await self.list())["items"] if name == CHAT_AGENT_NAME else None
-                    epoch, next_poll = runtime.live_turns.epoch, monotonic() + interval
-                current = {**self.project(runtime, value), "agents": agents}
-                if current != previous:
+                        result = refresh.result()
+                        if epoch == runtime.live_turns.epoch:
+                            value, unavailable = result, None
+                    except SessionHistoryUnavailable as exc:
+                        if epoch == runtime.live_turns.epoch:
+                            value = None
+                            unavailable = AgentHistoryUnavailable(session_id=exc.session_id).model_dump(mode="json")
+                    refresh = None
+                    next_poll = monotonic() + interval
+                if refresh is None and (monotonic() >= next_poll or epoch != runtime.live_turns.epoch):
+                    epoch = runtime.live_turns.epoch
+                    refresh = asyncio.create_task(self.native(name))
+                    refresh.add_done_callback(lambda _: wake.set())
+                current = self.project(runtime, value) if value is not None else None
+                if unavailable and (unavailable != previous or monotonic() - last_emit >= heartbeat):
+                    previous, last_emit = unavailable, monotonic()
+                    yield unavailable
+                elif current is not None and current != previous:
                     old = {message["id"]: message for message in previous.get("messages", [])}
                     ids = [message["id"] for message in current["messages"]]
                     replace = (
@@ -244,13 +270,18 @@ class AgentViews:
                     yield AgentHeartbeat().model_dump(mode="json")
                     last_emit = monotonic()
                 try:
-                    await asyncio.wait_for(wake.wait(), timeout=max(0, next_poll - monotonic()))
-                    await asyncio.sleep(0.025)
+                    deadline = last_emit + heartbeat
+                    if refresh is None:
+                        deadline = min(deadline, next_poll)
+                    await asyncio.wait_for(wake.wait(), timeout=max(0, deadline - monotonic()))
                 except TimeoutError:
                     pass
         finally:
             for listener in listeners:
                 listener.listeners.discard(wake)
+            if refresh is not None:
+                refresh.cancel()
+                await asyncio.gather(refresh, return_exceptions=True)
 
     @staticmethod
     def _chat_message_ids(deliveries):
@@ -472,7 +503,38 @@ class AskAgentStep(_AgentViewStep):
         request = self.request(AskAgentRequest)
         if not request.query.strip():
             raise ValueError("query must not be blank")
+        if request.request_id is not None:
+            runtime = self.agent_runtime
+            if runtime.closed:
+                raise RuntimeError("Chat Runtime is closed")
+            worker = self.copy(agent_runtime=runtime, agent_manager=self.agent_manager)
+            allowed_paths = self.context.get("_allowed_paths")
+
+            async def run(publish):
+                result = await worker(
+                    agent_name=request.agent_name,
+                    query=request.query,
+                    _on_chunk=publish,
+                    _allowed_paths=allowed_paths,
+                )
+                if not result.success and result.metadata.get("status") not in {"waiting", "interrupted"}:
+                    raise RuntimeError(
+                        worker.context.stream_error or result.metadata.get("error") or "Agent reply failed",
+                    )
+
+            receipt = runtime.requests.attach(
+                (request.agent_name, request.request_id),
+                request.query,
+                resume=request.resume,
+                run=run,
+            )
+            await self.context.add_stream_chunk(
+                StreamChunk(chunk_type=ChunkEnum.REPLY_START, chunk={"request_id": request.request_id}),
+            )
+            await receipt.relay(self.context.add_stream_chunk)
+            return self.context.response
         projector = TranscriptProjector()
+        emit = self.context.get("_on_chunk") or self.context.add_stream_chunk
 
         async def publish(chunk):
             projector.update(chunk)
@@ -484,7 +546,7 @@ class AskAgentStep(_AgentViewStep):
                 ChunkEnum.ERROR,
             }:
                 return
-            await self.context.add_stream_chunk(
+            await emit(
                 StreamChunk(chunk_type=ChunkEnum.DATA, chunk=projector.message().model_dump(mode="json")),
             )
 
@@ -502,6 +564,17 @@ class AskAgentStep(_AgentViewStep):
         self.context.response.success = reply["status"] == "completed" and self.context.stream_error is None
         self.context.response.answer = reply["result"]
         self.context.response.metadata.update(reply, agent_name=request.agent_name)
+        return self.context.response
+
+
+@R.register("cancel_agent_turn_step")
+class CancelAgentTurnStep(_AgentViewStep):
+    """Stop only the identified request, including a queued turn."""
+
+    async def execute(self):
+        request = self.request(CancelAgentTurnRequest)
+        await self.agent_runtime.requests.cancel((request.agent_name, request.request_id))
+        self.context.response.answer = {"request_id": request.request_id}
         return self.context.response
 
 

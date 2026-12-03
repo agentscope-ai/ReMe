@@ -35,7 +35,6 @@ export function snapshot(
     agent: agent(name, sessionId),
     messages,
     activities: {},
-    agents: null,
   };
 }
 

@@ -31,7 +31,6 @@ export type AgentSnapshot = {
   messages: Array<AgentMessage>;
   activities: Record<string, ClientActivity>;
   type: "snapshot";
-  agents: Array<AgentView> | null;
 };
 
 export type AgentUpdate = {
@@ -39,7 +38,6 @@ export type AgentUpdate = {
   messages: Array<AgentMessage>;
   activities: Record<string, ClientActivity>;
   type: "update";
-  agents: Array<AgentView> | null;
 };
 
 export type AgentView = {

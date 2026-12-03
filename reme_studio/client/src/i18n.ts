@@ -683,6 +683,7 @@ export const messages = {
     "Allow ReMe Studio to access the local network in Android settings, then try again.",
   ],
   connected: ["已连接", "Connected"],
+  replyReconnecting: ["正在重新连接这条回复…", "Reconnecting to this reply…"],
   reconnecting: ["连接中", "Connecting"],
   showPet: ["显示桌面角色", "Show desktop companion"],
   quietHint: [

@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+from pathlib import Path
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -778,3 +779,25 @@ async def test_failed_query_updates_anchor_only_after_native_input_acceptance(wr
     saved = await wrapper._sessions.load(session_id, wrapper._session_defaults())
     assert (saved.last_turn_id != previous) is accepted
     assert saved.waiting is not accepted
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("external_store", [False, True])
+async def test_claude_history_waits_for_partial_unicode_and_reports_complete_damage(wrapper, external_store):
+    """Only an incomplete native write may be ignored by either file reader."""
+    from reme.schema.agent_session import SessionHistoryUnavailable
+
+    session_id = await wrapper.create_session()
+    data = await wrapper._sessions.load(session_id, wrapper._session_defaults())
+    path = wrapper._sessions.native_path(session_id, data)
+    if external_store:
+        wrapper.kwargs["session_store"] = CcFileSessionStore(Path(data.config_dir) / "projects")
+    previous = await wrapper.read_session(session_id)
+    with path.open("ab") as file:
+        file.write(b'{"text":"\xe4\xb8')
+    assert (await wrapper.read_session(session_id)).messages == previous.messages
+    with path.open("ab") as file:
+        file.write(b'\xad"}\ninvalid complete record\n')
+    with pytest.raises(SessionHistoryUnavailable) as failed:
+        await wrapper.read_session(session_id)
+    assert failed.value.session_id == session_id

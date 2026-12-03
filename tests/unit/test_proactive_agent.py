@@ -141,7 +141,7 @@ async def test_concurrent_tasks_select_their_own_record_skill_and_file(tmp_path,
         reply = wrapper.reply_stream
 
         async def generate(query, **options):
-            options["_skills"].publish(native_skills)
+            await options["_skills"].publish(native_skills)
             await asyncio.wait_for(ready.wait(), timeout=5)
             name = options["injected_job_kwargs"]["_agent_name"]
             (skill,) = [path for path in native_skills.iterdir() if f"`{path.name}`" in query]

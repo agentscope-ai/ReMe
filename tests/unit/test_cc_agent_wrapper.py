@@ -67,7 +67,7 @@ def test_cc_runtime_prompts_preserve_configured_append_without_accumulating(tmp_
 async def _publish_claude(wrapper, skills, **kwargs):
     async with wrapper.skill_scope(skills=skills, **kwargs) as prepared:
         options = wrapper._build_options("hello", **prepared)
-        wrapper._publish_skills(prepared["_skills"], options, wrapper._sessions.location(options))
+        await wrapper._publish_skills(prepared["_skills"], options, wrapper._sessions.location(options))
         return options
 
 

@@ -1,5 +1,6 @@
 """Run-owned generated skills and shared native skill publication."""
 
+import asyncio
 import os
 from pathlib import Path
 import re
@@ -9,6 +10,7 @@ from uuid import uuid4
 from pydantic import TypeAdapter
 import yaml
 
+from ...utils.async_utils import complete_in_thread
 from ...schema.agent_skill import SkillSpec
 from ...utils.files.workspace_files import WorkspaceFiles
 
@@ -33,6 +35,7 @@ class SkillScope:
         self._links: dict[Path, Path] = {}
         self._locks: list[int] = []
         self._published: set[Path] = set()
+        self._publish_lock = asyncio.Lock()
         self.active = True
 
     @property
@@ -125,12 +128,17 @@ class SkillScope:
                 self.temporary.add(spec.name)
             self.sources[spec.name] = source
 
-    def publish(self, root: Path) -> bool:
+    async def publish(self, root: Path) -> bool:
+        """Serialize discovery writes without blocking session readers."""
+        if not self.sources:
+            return False
+        async with self._publish_lock:
+            return await complete_in_thread(self._publish, root)
+
+    def _publish(self, root: Path) -> bool:
         """Expose skills in one backend's effective discovery directory."""
         if not self.active:
             raise RuntimeError("Skill scope is closed")
-        if not self.sources:
-            return False
         root = root.absolute()
         if root in self._published:
             return False

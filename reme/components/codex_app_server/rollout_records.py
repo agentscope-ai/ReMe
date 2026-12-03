@@ -7,15 +7,18 @@ from pathlib import Path
 from threading import Lock
 from time import monotonic
 
+from ...schema.agent_session import SessionHistoryUnavailable
 from ...utils.logger_utils import get_logger
 
 
-class RolloutRecordError(ValueError):
+class RolloutRecordError(SessionHistoryUnavailable):
     """A complete native record could not be recovered."""
 
     def __init__(self, session_id, filename, line, offset):
-        self.session_id = session_id
-        super().__init__(f"Unreadable Codex history: session={session_id} file={filename} line={line} offset={offset}")
+        super().__init__(
+            session_id,
+            f"Unreadable Codex history: session={session_id} file={filename} line={line} offset={offset}",
+        )
 
 
 @dataclass

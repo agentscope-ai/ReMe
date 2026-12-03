@@ -1,6 +1,6 @@
 """Read-only Agent workspaces and current conversation subscription contracts."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -50,10 +50,28 @@ class CreateChatSessionRequest(BaseModel):
     expected_session_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,128}$")
 
 
+RequestId = Annotated[str, Field(min_length=1, max_length=80, pattern=r"^[a-zA-Z0-9_-]+$")]
+
+
+class CancelAgentTurnRequest(AgentRequest):
+    """Stop the foreground execution identified by this client-generated ID."""
+
+    request_id: RequestId
+
+
 class AskAgentRequest(AgentRequest):
     """A user message continues Chat or queries a fork of the latest task session."""
 
     query: str = Field(min_length=1, max_length=100000)
+    request_id: RequestId | None = None
+    resume: bool = False
+
+    @model_validator(mode="after")
+    def require_resume_id(self):
+        """A reconnect can only attach to an identified request."""
+        if self.resume and not self.request_id:
+            raise ValueError("resume requires request_id")
+        return self
 
 
 class TaskDocumentRequest(BaseModel):
@@ -100,14 +118,12 @@ class AgentSnapshot(AgentSessionView):
     """Replace state atomically on connection, session switch or history replacement."""
 
     type: Literal["snapshot"] = "snapshot"
-    agents: list[AgentView] | None = None
 
 
 class AgentUpdate(AgentSessionView):
     """Replace state and upsert complete messages without replaying token deltas."""
 
     type: Literal["update"] = "update"
-    agents: list[AgentView] | None = None
 
 
 class AgentHistoryUnavailable(ClientModel):

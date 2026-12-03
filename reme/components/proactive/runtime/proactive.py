@@ -183,9 +183,9 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
         if definition.wiring() != self.initial_config.wiring():
             raise ValueError("Persisted task definition conflicts with immutable Runtime wiring")
 
-    async def status(self):
+    async def status(self, definition=None):
         """Read operational settings and state without resolving this Runtime again."""
-        definition = await self.definition()
+        definition = definition or await self.definition()
         snapshot = await self.inbox.snapshot()
         receipt = snapshot["receipt"]
         next_trigger = self.next_trigger(definition)

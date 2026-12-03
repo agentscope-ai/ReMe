@@ -9,6 +9,14 @@ from pydantic import BaseModel, Field, computed_field
 from .stream_chunk import StreamChunk
 
 
+class SessionHistoryUnavailable(ValueError):
+    """Native storage cannot currently supply an existing conversation."""
+
+    def __init__(self, session_id, message):
+        self.session_id = session_id
+        super().__init__(message)
+
+
 class SessionStatus(BaseModel):
     """Activity observed by the session owner, independently of an HTTP stream."""
 

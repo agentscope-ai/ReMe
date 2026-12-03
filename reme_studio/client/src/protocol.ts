@@ -150,6 +150,7 @@ export interface PendingTurn {
   sessionId: string | null;
   turnId?: string;
   streaming: boolean;
+  reconnecting?: boolean;
   error?: string;
 }
 

@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 import json
 from pathlib import Path
 import sys
+from time import monotonic
 from typing import Any, TYPE_CHECKING
 
 from .base_codex_app_server import BaseCodexAppServer
@@ -36,6 +37,7 @@ class _ThreadState:
     token_usage: TokenUsage | None = None
     pending: AsyncThread | None = None
     pending_has_history: bool = False
+    history_observed: bool = False
     initializing: bool = False
     ephemeral: bool = False
     turn_options: dict[str, Any] = field(default_factory=dict)
@@ -128,19 +130,30 @@ class SdkCodexAppServer(BaseCodexAppServer):
 
     async def _read_thread(self, codex, session_id, *, include_turns=False):
         """A newly started thread can be observed before its first metadata write completes."""
-        from openai_codex import InternalRpcError
+        from openai_codex import InternalRpcError, InvalidRequestError
+        from ...schema.agent_session import SessionHistoryUnavailable
 
+        state = self._threads.get(session_id)
         try:
             response = await codex._client.thread_read(  # pylint: disable=protected-access
                 session_id,
                 include_turns=include_turns,
             )
+            if state and include_turns and getattr(response.thread, "turns", None):
+                state.history_observed = True
             return response.thread
+        except InvalidRequestError as exc:
+            message = f"invalid paginated history lineage for {session_id}: missing source rollout"
+            if exc.code != -32600 or exc.message != message:
+                raise
+            if state and state.initializing and not (state.history_observed or state.pending_has_history):
+                return None
+            raise SessionHistoryUnavailable(session_id, message) from exc
         except InternalRpcError as exc:
-            state = self._threads.get(session_id)
             if (
                 state is None
                 or not state.initializing
+                or state.history_observed
                 or "rollout at " not in str(exc)
                 or not str(exc).endswith(" is empty")
             ):
@@ -543,6 +556,7 @@ class SdkCodexAppServer(BaseCodexAppServer):
         thread = None
         codex = None
         try:
+            started = monotonic()
             codex = await self._get_client()
             await self._prune_threads(codex)
             state = self._threads.setdefault(thread_id, _ThreadState()) if thread_id and not fork else _ThreadState()
@@ -553,6 +567,7 @@ class SdkCodexAppServer(BaseCodexAppServer):
                     options = deepcopy(options or {})
                     prepared_turn_options = dict(state.turn_options)
                     prepared_turn_options.update(turn_options or {})
+                    acquired = monotonic()
                     options, binding, token = await self._bind_tools(
                         state,
                         options,
@@ -561,6 +576,7 @@ class SdkCodexAppServer(BaseCodexAppServer):
                         mcp_startup_timeout,
                         mcp_tool_timeout,
                     )
+                    bound = monotonic()
                     try:
                         if fork:
                             # Native fork requires a rollout, which an unstarted live thread may not have yet.
@@ -605,6 +621,10 @@ class SdkCodexAppServer(BaseCodexAppServer):
                 self._threads[thread.id] = state
                 if thread_id and not fork:
                     await self.wait_idle(thread)
+                self.logger.debug(
+                    f"Codex thread={thread.id} acquire_ms={(acquired - started) * 1000:.0f} "
+                    f"tools_ms={(bound - acquired) * 1000:.0f} open_ms={(monotonic() - bound) * 1000:.0f}",
+                )
                 try:
                     yield thread
                 finally:

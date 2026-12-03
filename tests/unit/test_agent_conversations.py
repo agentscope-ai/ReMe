@@ -3,6 +3,8 @@
 # pylint: disable=missing-function-docstring,protected-access,redefined-outer-name
 
 import asyncio
+from contextlib import aclosing
+import json
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -11,7 +13,13 @@ from reme.components.agent_wrapper.codex_session_history import read_appends
 from reme.components.codex_app_server import rollout_records
 from reme.core.context import RuntimeContext
 from reme.schema import SessionMessage, SessionSnapshot, SessionStatus, StreamChunk
-from reme.steps.proactive.agent_api import AskAgentStep, AgentNewSessionStep, AgentSessionStep, AgentViews
+from reme.steps.proactive.agent_api import (
+    AskAgentStep,
+    CancelAgentTurnStep,
+    AgentNewSessionStep,
+    AgentSessionStep,
+    AgentViews,
+)
 from reme.steps.proactive.chat import ChatAgentStep
 from reme.steps.proactive.tools.manage_proactive_runtime import ManageProactiveRuntimeStep
 from .proactive_helpers import running_system, queue_event
@@ -215,7 +223,8 @@ async def test_remy_subscription_survives_damaged_task_history_and_definition(tm
         events = views.events("Remy")
         try:
             snapshot = await asyncio.wait_for(anext(events), 1)
-            values = {item["agent_name"]: item for item in snapshot["agents"]}
+            assert snapshot["type"] == "snapshot" and "agents" not in snapshot
+            values = {item["agent_name"]: item for item in (await views.list())["items"]}
             assert (
                 values["Remy"]["status"] == "idle"
                 and values["monitor"]["status"] == values["broken"]["status"] == "error"
@@ -270,3 +279,110 @@ async def test_unreadable_history_recovers_only_on_user_rotation_and_keeps_old_r
             assert restored["type"] == "snapshot" and restored["agent"]["session_id"] == second
         finally:
             await events.aclose()
+
+
+@pytest.mark.asyncio
+async def test_listing_scans_once_and_observes_workspace_edits(tmp_path, monkeypatch):
+    async with running_system(tmp_path, runtimes=[{"agent_name": "monitor", "agent_type": "event"}]) as (
+        manager,
+        ctx,
+        _,
+    ):
+        views = AgentViews(AgentSessionStep(app_context=ctx, agent_runtime="Remy"))
+        path = manager.runtimes["monitor"].config_path
+        load = Mock(wraps=manager.registry.load)
+        monkeypatch.setattr(manager.registry, "load", load)
+        assert (await views.list())["items"][-1]["enabled"]
+        definition = json.loads(path.read_text())
+        path.write_text(json.dumps({**definition, "enabled": False}))
+        assert not (await views.list())["items"][-1]["enabled"]
+        assert load.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_slow_history_allows_heartbeats_and_live_output(tmp_path, monkeypatch):
+    async with running_system(tmp_path) as (_, ctx, _wrapper):
+        views = AgentViews(AgentSessionStep(app_context=ctx, agent_runtime="Remy"))
+        sid = await views.chat.ensure_session({})
+        events = views.events("Remy", interval=0.01, heartbeat=0.05)
+        async with aclosing(events):
+            assert (await anext(events))["type"] == "snapshot"
+            started = asyncio.Event()
+
+            async def stall(_name):
+                started.set()
+                await asyncio.Future()
+
+            monkeypatch.setattr(views, "native", stall)
+            assert (await asyncio.wait_for(anext(events), 1))["type"] == "heartbeat"
+            assert started.is_set()
+            with views.chat.live_turns.observe("Remy", sid, "Hello") as publish:
+                publish(StreamChunk(chunk_type="content", chunk="Live", turn_id="turn"))
+                update = await asyncio.wait_for(anext(events), 1)
+                assert update["messages"][-1]["content"] == "Live"
+        assert not views.chat.live_turns.listeners
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("agent_name", ["Remy", "monitor"])
+async def test_foreground_reconnect_and_cancel_use_one_execution(tmp_path, monkeypatch, agent_name):
+    async with running_system(tmp_path, runtimes=[{"agent_name": "monitor", "agent_type": "event"}]) as (
+        manager,
+        ctx,
+        wrapper,
+    ):
+        if agent_name != "Remy":
+            await manager.runtimes[agent_name].ensure_session({})
+        started, release = asyncio.Event(), asyncio.Event()
+        calls = []
+        original = wrapper.reply_stream
+
+        async def reply(query, **kwargs):
+            calls.append(query)
+            started.set()
+            await release.wait()
+            async for chunk in original(query, **kwargs):
+                yield chunk
+
+        monkeypatch.setattr(wrapper, "reply_stream", reply)
+        args = {"agent_name": agent_name, "request_id": "r1", "query": "Hello"}
+
+        def subscribe(**overrides):
+            context = RuntimeContext(stream_queue=asyncio.Queue())
+            step = AskAgentStep(app_context=ctx, agent_runtime="Remy")
+            return context.stream_queue, asyncio.create_task(step(context, **{**args, **overrides}))
+
+        queue, first = subscribe()
+        assert (await queue.get()).chunk == {"request_id": "r1"}
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        await asyncio.wait_for(started.wait(), 1)
+        _, duplicate = subscribe()
+        queue, attached = subscribe(resume=True)
+        release.set()
+        await asyncio.gather(attached, duplicate)
+        assert calls == ["Hello"]
+        assert list(queue._queue)[-1].chunk["outcome"] == "completed"
+        _, replay = subscribe(resume=True)
+        await replay
+        for overrides, error in [
+            ({"query": "Other"}, "different query"),
+            ({"request_id": "lost", "resume": True}, "unavailable"),
+        ]:
+            _, request = subscribe(**overrides)
+            with pytest.raises(ValueError, match=error):
+                await request
+        started.clear()
+        release.clear()
+        queue, active = subscribe(request_id="r2")
+        await asyncio.wait_for(started.wait(), 1)
+        cancel = CancelAgentTurnStep(app_context=ctx, agent_runtime="Remy")
+        await cancel(agent_name=agent_name, request_id="r2")
+        with pytest.raises(RuntimeError, match="interrupted"):
+            await active
+        await cancel(agent_name=agent_name, request_id="early")
+        _, early = subscribe(request_id="early")
+        with pytest.raises(RuntimeError, match="interrupted"):
+            await early
+        assert calls == ["Hello", "Hello"]

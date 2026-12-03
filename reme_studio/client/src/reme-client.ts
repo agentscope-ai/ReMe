@@ -42,6 +42,10 @@ export class ReMeClient {
       body: JSON.stringify(body),
       signal,
       redirect: "error",
+    }).catch((error) => {
+      if (!signal.aborted && headers.get("Accept") === "text/event-stream")
+        throw new UiError("streamInterrupted");
+      throw error;
     });
     // A private gateway may conceal its existence until the client supplies a platform token.
     const mode = connectionMode(this.endpoint);

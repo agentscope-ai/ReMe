@@ -30,6 +30,8 @@ import type {
   Presentation,
   Receipt,
   AgentMessage,
+  AgentView,
+  StreamChunk,
   Activities,
   Behavior,
   PlaybackStatus,
@@ -146,6 +148,7 @@ export class ClientController {
   private replay: { target: ItemTarget; message: AgentMessage } | null = null;
   private replayRequest = 0;
   private menuOpen = false;
+  private agentListVersion = 0;
   private menuSequence = 0;
   readonly state: StudioState;
   readonly speech: SpeechController;
@@ -320,6 +323,29 @@ export class ClientController {
     );
   }
 
+  private async loadAgents(client: ReMeClient, signal: AbortSignal) {
+    const version = ++this.agentListVersion;
+    let backoff = 1000;
+    while (!signal.aborted && version === this.agentListVersion) {
+      try {
+        const { items } = await client.call<{ items: AgentView[] }>(
+          "list_agents",
+          {},
+          signal,
+        );
+        if (signal.aborted || version !== this.agentListVersion) return;
+        this.state.agents = items;
+        this.syncAgentSelection();
+        this.emit();
+        return;
+      } catch {
+        if (signal.aborted || version !== this.agentListVersion) return;
+        await delay(backoff, signal).catch(() => {});
+        backoff = Math.min(backoff * 2, 15000);
+      }
+    }
+  }
+
   private async connect(
     generation: number,
     signal: AbortSignal,
@@ -353,6 +379,7 @@ export class ClientController {
           this.scope = scope;
         }
         this.state.clientInfo = config;
+        let loadAgents = config.jobs.includes("list_agents");
         await client.stream(
           "watch_agent_session",
           { agent_name: "Remy" },
@@ -376,9 +403,9 @@ export class ClientController {
               return;
             }
             this.state.unreadableSessionId = undefined;
-            if (event.agents) {
-              this.state.agents = event.agents;
-              this.syncAgentSelection();
+            if (loadAgents) {
+              loadAgents = false;
+              void this.loadAgents(client, signal);
             }
             const live = this.ready && previous === this.model.sessionId;
             if (previous !== this.model.sessionId) {
@@ -739,7 +766,10 @@ export class ClientController {
       onChange: (model, actions) => {
         if (signal.aborted || this.overviewWatch !== controller) return;
         if (model.live) issue = null;
-        if (model.overview) this.state.agents = model.overview.agents;
+        if (model.overview) {
+          this.agentListVersion++;
+          this.state.agents = model.overview.agents;
+        }
         const retained = this.state.proactive?.live
           ? this.state.proactive.actions
           : [];
@@ -801,6 +831,7 @@ export class ClientController {
       pending?.sessionId,
       pending?.outcome,
       pending?.streaming,
+      pending?.reconnecting,
       pending?.error,
     ];
     if (inputs.some((value, index) => value !== this.messageInputs[index])) {
@@ -1618,6 +1649,56 @@ export class ClientController {
     }
   }
 
+  private async streamReply(
+    client: ReMeClient,
+    agentName: string,
+    pending: PendingTurn,
+    signal: AbortSignal,
+    onChunk: (chunk: StreamChunk) => void,
+  ) {
+    const body = {
+      ...(agentName === "Remy" ? {} : { agent_name: agentName }),
+      query: pending.query,
+    };
+    if (!this.state.clientInfo?.jobs.includes("cancel_agent_turn"))
+      return client.stream("ask_agent", body, signal, onChunk);
+    let resume = false;
+    let backoff = 500;
+    for (;;) {
+      try {
+        await client.stream(
+          "ask_agent",
+          { ...body, request_id: pending.id, resume },
+          signal,
+          (chunk) => {
+            pending.reconnecting = false;
+            onChunk(chunk);
+          },
+        );
+        return;
+      } catch (error) {
+        if (
+          signal.aborted ||
+          !(error instanceof UiError) ||
+          !(
+            error.key === "streamInterrupted" ||
+            error.key === "idleConnection" ||
+            (error.key === "httpError" &&
+              [408, 425, 429, 500, 502, 503, 504].includes(
+                Number(error.values.status),
+              ))
+          )
+        )
+          throw error;
+        pending.reconnecting = true;
+        this.emit();
+        await delay(backoff, signal);
+        resume = true;
+        backoff = Math.min(backoff * 2, 10000);
+      }
+    }
+  }
+
   private async sendChild(agentName: string, query: string): Promise<void> {
     const child = this.children.get(agentName);
     if (
@@ -1646,9 +1727,10 @@ export class ClientController {
     this.emit();
     const sending = (async () => {
       try {
-        await client.stream(
-          "ask_agent",
-          { agent_name: agentName, query: pending.query },
+        await this.streamReply(
+          client,
+          agentName,
+          pending,
           AbortSignal.any([controller.signal, lifecycle]),
           (chunk) => {
             if (generation !== this.generation) return;
@@ -1679,6 +1761,7 @@ export class ClientController {
         );
       } finally {
         if (generation !== this.generation) return;
+        pending.reconnecting = false;
         pending.streaming = false;
         child.stream = undefined;
         this.emit();
@@ -1741,9 +1824,10 @@ export class ClientController {
     this.tick();
     this.emit();
     try {
-      await this.client().stream(
-        "ask_agent",
-        { query },
+      await this.streamReply(
+        this.client(),
+        agentName,
+        pending,
         AbortSignal.any([controller.signal, this.lifecycle!.signal]),
         (chunk) => {
           if (generation !== this.generation) return;
@@ -1777,6 +1861,7 @@ export class ClientController {
       }
     } finally {
       if (generation === this.generation && this.chatPending === pending) {
+        pending.reconnecting = false;
         pending.streaming = false;
         this.stream = null;
         this.emit();
@@ -1836,14 +1921,20 @@ export class ClientController {
     );
   }
 
-  stopReply(): void {
-    const selected = this.state.selectedAgentName ?? "Remy";
-    if (selected !== "Remy") {
-      this.children.get(selected)?.stream?.abort();
-      return;
-    }
-    this.speech.cancel();
-    this.stream?.abort();
+  async stopReply(): Promise<void> {
+    const agent = this.state.selectedAgentName ?? "Remy";
+    const child = this.children.get(agent);
+    const pending = agent === "Remy" ? this.chatPending : child?.pending;
+    const stream = agent === "Remy" ? this.stream : child?.stream;
+    if (agent === "Remy") this.speech.cancel();
+    if (!pending?.streaming || !stream) return;
+    if (this.state.clientInfo?.jobs.includes("cancel_agent_turn"))
+      await this.client().call(
+        "cancel_agent_turn",
+        { agent_name: agent, request_id: pending.id },
+        this.lifecycle!.signal,
+      );
+    stream.abort();
   }
 
   async close(): Promise<void> {

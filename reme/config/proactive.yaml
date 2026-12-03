@@ -401,6 +401,14 @@ jobs:
           pattern: ^[\w-]+$
           description: Name of a visible Agent. Defaults to Remy.
           default: Remy
+        request_id:
+          type: string
+          pattern: ^[a-zA-Z0-9_-]+$
+          minLength: 1
+          maxLength: 80
+        resume:
+          type: boolean
+          default: false
         query:
           type: string
           minLength: 1
@@ -411,6 +419,29 @@ jobs:
     - backend: ask_agent_step
       agent_runtime: Remy
       agent_manager: default
+
+  cancel_agent_turn:
+    backend: base
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        agent_name:
+          type: string
+          pattern: ^[\w-]+$
+          minLength: 1
+          maxLength: 80
+          default: Remy
+        request_id:
+          type: string
+          pattern: ^[a-zA-Z0-9_-]+$
+          minLength: 1
+          maxLength: 80
+      required:
+      - request_id
+    steps:
+    - backend: cancel_agent_turn_step
+      agent_runtime: Remy
 
   create_chat_session:
     backend: base

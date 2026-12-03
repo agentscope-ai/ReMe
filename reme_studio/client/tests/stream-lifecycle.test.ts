@@ -515,3 +515,58 @@ test("a private Space unlocks using only the platform token", async (t) => {
     await controller.close();
   }
 });
+
+test("a dropped ask resumes the original request even before the first model event", async (t) => {
+  const storage = new BrowserStorage();
+  t.mock.method(storage, "flush", async () => {});
+  const controller = new ClientController(storage, () => {});
+  const attempts: { request_id: string; resume: boolean }[] = [];
+  t.mock.method(ReMeClient.prototype, "call", async () => ({
+    ...clientInfo,
+    jobs: [...clientInfo.jobs, "cancel_agent_turn"],
+  }));
+  t.mock.method(
+    ReMeClient.prototype,
+    "stream",
+    async (
+      job: string,
+      body: { request_id: string; resume: boolean },
+      signal: AbortSignal,
+      receive: (chunk: StreamChunk) => void,
+    ) => {
+      if (job === "watch_agent_session") {
+        receive({ chunk_type: "data", chunk: snapshot() });
+        await new Promise<void>((resolve) =>
+          signal.addEventListener("abort", () => resolve(), { once: true }),
+        );
+        return;
+      }
+      attempts.push(body);
+      if (!body.resume) throw new UiError("streamInterrupted");
+      receive({
+        chunk_type: "data",
+        chunk: message({
+          turn_id: "restored",
+          content: "Done",
+          outcome: "completed",
+        }),
+      });
+    },
+  );
+  controller.start();
+  try {
+    await until(() => controller.state.connection === "connected");
+    const sending = controller.send("Hello");
+    await until(() => controller.state.pending?.reconnecting === true);
+    await sending;
+    assert.deepEqual(
+      attempts.map((a) => a.resume),
+      [false, true],
+    );
+    assert.ok(attempts[0].request_id);
+    assert.equal(attempts[1].request_id, attempts[0].request_id);
+    assert.equal(controller.state.pending?.outcome, "completed");
+  } finally {
+    await controller.close();
+  }
+});

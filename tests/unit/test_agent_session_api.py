@@ -596,3 +596,28 @@ async def test_optional_base_capabilities_fail_explicitly():
     ):
         with pytest.raises(NotImplementedError, match="UnsupportedAgent"):
             await operation("session-1", **kwargs)
+
+
+@pytest.mark.asyncio
+async def test_missing_source_rollout_only_tolerated_before_first_history(runtime):
+    from openai_codex import InvalidRequestError
+    from reme.schema.agent_session import SessionHistoryUnavailable
+    from reme.components.codex_app_server.sdk_codex_app_server import _ThreadState
+
+    server, native = runtime
+    server._threads["session-1"] = _ThreadState(initializing=True)
+    read = native.client._client.thread_read
+    missing = InvalidRequestError(-32600, "invalid paginated history lineage for session-1: missing source rollout")
+    read.side_effect = missing
+    assert not (await server.read_session("session-1")).messages
+    read.side_effect = native.read
+    assert (await server.read_session("session-1")).messages
+    read.side_effect = missing
+    with pytest.raises(SessionHistoryUnavailable):
+        await server.read_session("session-1")
+    read.side_effect = InvalidRequestError(
+        -32600,
+        "invalid paginated history lineage for another: missing source rollout",
+    )
+    with pytest.raises(InvalidRequestError):
+        await server.read_session("session-1")
