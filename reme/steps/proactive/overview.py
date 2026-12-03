@@ -115,7 +115,7 @@ class ProactiveOverviewViews:
         """Assemble six bounded sections, isolating damaged owners in errors."""
         definitions, runtimes, issues = await self.manager.discover()
         if names is not None:
-            missing = set(names) - set(definitions)
+            missing = set(names) - definitions.keys() - issues.keys()
             if missing:
                 raise ValueError(f"Unknown background Agents: {', '.join(sorted(missing))}")
         selected = sorted(set(definitions) | set(issues)) if names is None else names
@@ -258,13 +258,6 @@ class ProactiveOverviewViews:
                         )
                     except ValueError:
                         pass
-        errors.update(
-            {
-                f"agent:{name}": error[:2000]
-                for name, error in self.manager.registry.issues.items()
-                if names is None or name in names
-            },
-        )
         agents.append(OverviewAgent(**(await self.views.view(CHAT_AGENT_NAME)).model_dump(mode="json")))
         chat_deliveries = await self.chat.outbox.entries()
         errors.update({f"chat_delivery:{key}": value[:2000] for key, value in self.chat.outbox.issues.items()})

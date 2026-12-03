@@ -86,9 +86,13 @@ class CcFileSessionStore:
             return
 
         path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", encoding="utf-8") as file:
+        with path.open("a+b") as file:
+            if file.tell():
+                file.seek(-1, 2)
+                if file.read(1) != b"\n":
+                    file.write(b"\n")
             for entry in new_entries:
-                file.write(json.dumps(entry, ensure_ascii=False, separators=(",", ":")) + "\n")
+                file.write(json.dumps(entry, ensure_ascii=False, separators=(",", ":")).encode() + b"\n")
             file.flush()
             sync_file(file.fileno())
         sync_directory(path.parent)

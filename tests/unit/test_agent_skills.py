@@ -230,3 +230,26 @@ async def test_claude_native_options_read_generated_skill_in_the_enabled_scope(t
     assert len(seen) == 1 and not seen[0].exists()
     assert not seen[0].parent.is_symlink()
     assert not list((tmp_path / "metadata/agent_skills").glob("run-task-*"))
+
+
+@pytest.mark.asyncio
+async def test_independent_runs_can_publish_the_same_project_skill(tmp_path, monkeypatch):
+    from threading import Barrier
+
+    agent = wrapper(tmp_path)
+    source = tmp_path / "skills" / "shared"
+    source.mkdir(parents=True)
+    (source / "SKILL.md").write_text("# Shared")
+    target = tmp_path / ".agents" / "skills"
+    barrier = Barrier(2)
+    original = Path.symlink_to
+
+    def link(path, *args, **kwargs):
+        barrier.wait(timeout=5)
+        original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "symlink_to", link)
+    skills = [{"name": "shared"}]
+    async with agent.skill_scope(skills=skills) as first, agent.skill_scope(skills=skills) as second:
+        await asyncio.gather(first["_skills"].publish(target), second["_skills"].publish(target))
+    assert (target / "shared").resolve() == source

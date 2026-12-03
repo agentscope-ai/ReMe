@@ -78,6 +78,13 @@ export interface CompanionBehavior {
   ): Behavior;
 }
 
+function checkReply(reply: ReplyProgress) {
+  if (reply.error) throw new Error(reply.error);
+  if (reply.outcome === "interrupted") throw new UiError("interrupted");
+  if (reply.outcome !== "completed" && reply.outcome !== "waiting")
+    throw new UiError("replyIncomplete");
+}
+
 function missingStudioJob(info: ClientInfo) {
   if (!Array.isArray(info?.jobs) || typeof info.workspace_dir !== "string")
     throw new UiError("invalidReMeService");
@@ -769,6 +776,7 @@ export class ClientController {
         if (model.overview) {
           this.agentListVersion++;
           this.state.agents = model.overview.agents;
+          this.syncAgentSelection();
         }
         const retained = this.state.proactive?.live
           ? this.state.proactive.actions
@@ -1738,17 +1746,12 @@ export class ClientController {
             Object.assign(pending, {
               turnId: progress.turn_id ?? undefined,
               outcome: progress.outcome ?? undefined,
-              sessionId: progress.session_id ?? pending.sessionId,
+              sessionId: progress.session_id || pending.sessionId,
             });
             this.emit();
           },
         );
-        if (child.reply.error) throw new Error(child.reply.error);
-        if (
-          child.reply.outcome !== "completed" &&
-          child.reply.outcome !== "waiting"
-        )
-          throw new UiError("replyIncomplete");
+        checkReply(child.reply);
       } catch (error) {
         pending.outcome = failureOutcome(
           pending.outcome,
@@ -1836,18 +1839,13 @@ export class ClientController {
           Object.assign(pending, {
             turnId: progress.turn_id ?? undefined,
             outcome: progress.outcome ?? undefined,
-            sessionId: progress.session_id ?? pending.sessionId,
+            sessionId: progress.session_id || pending.sessionId,
           });
           this.syncPending(this.model, pending);
           this.emit();
         },
       );
-      if (progress.error)
-        throw typeof progress.error === "string"
-          ? new Error(progress.error)
-          : progress.error;
-      if (progress.outcome !== "completed" && progress.outcome !== "waiting")
-        throw new UiError("replyIncomplete");
+      checkReply(progress);
     } catch (error) {
       if (generation === this.generation && this.chatPending === pending) {
         pending.outcome = failureOutcome(

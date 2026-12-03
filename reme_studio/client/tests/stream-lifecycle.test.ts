@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { UiError } from "../src/i18n.ts";
+import { translator, UiError } from "../src/i18n.ts";
 import { ReMeClient } from "../src/reme-client.ts";
 import { readStream } from "../src/stream.ts";
 import { ClientController } from "../src/controller.ts";
@@ -566,6 +566,77 @@ test("a dropped ask resumes the original request even before the first model eve
     assert.ok(attempts[0].request_id);
     assert.equal(attempts[1].request_id, attempts[0].request_id);
     assert.equal(controller.state.pending?.outcome, "completed");
+  } finally {
+    await controller.close();
+  }
+});
+
+test("a stop acknowledged on the reply stream preserves the session and interruption", async (t) => {
+  const storage = new BrowserStorage();
+  t.mock.method(storage, "flush", async () => {});
+  const controller = new ClientController(storage, () => {});
+  let cancel!: () => void;
+  let requestId = "";
+  t.mock.method(
+    ReMeClient.prototype,
+    "call",
+    async (job: string, body: object) => {
+      if (job === "get_client_info")
+        return {
+          ...clientInfo,
+          jobs: [...clientInfo.jobs, "cancel_agent_turn"],
+        };
+      assert.equal(job, "cancel_agent_turn");
+      assert.deepEqual(body, { agent_name: "Remy", request_id: requestId });
+      cancel();
+      return { request_id: requestId };
+    },
+  );
+  t.mock.method(
+    ReMeClient.prototype,
+    "stream",
+    async (
+      job: string,
+      body: { request_id: string },
+      signal: AbortSignal,
+      receive: (chunk: StreamChunk) => void,
+    ) => {
+      if (job === "watch_agent_session") {
+        receive({ chunk_type: "data", chunk: snapshot() });
+        await new Promise<void>((resolve) =>
+          signal.addEventListener("abort", () => resolve(), { once: true }),
+        );
+        return;
+      }
+      requestId = body.request_id;
+      receive({ chunk_type: "reply_start", chunk: { request_id: requestId } });
+      await new Promise<void>((resolve) => {
+        cancel = resolve;
+      });
+      receive({
+        chunk_type: "data",
+        chunk: message({
+          session_id: "",
+          turn_id: null,
+          outcome: "interrupted",
+        }),
+      });
+    },
+  );
+  controller.start();
+  try {
+    await until(() => controller.state.connection === "connected");
+    const sending = controller.send("Hello");
+    await until(() => Boolean(cancel));
+    assert.equal(controller.state.pending?.sessionId, "session");
+    await controller.stopReply();
+    await sending;
+    assert.equal(controller.state.pending?.sessionId, "session");
+    assert.equal(controller.state.pending?.outcome, "interrupted");
+    assert.equal(
+      controller.state.pending?.error,
+      translator(controller.state.settings.language)("interrupted"),
+    );
   } finally {
     await controller.close();
   }

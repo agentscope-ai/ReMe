@@ -164,12 +164,13 @@ class SkillScope:
                     self._check_generated(previous, token)
                     target.unlink()
                     self._remove_generated(previous, token)
-            if target.exists() or target.is_symlink():
-                raise FileExistsError(f"Skill name already exists: {target}")
-            target.symlink_to(
-                os.path.relpath(source.resolve(), target.parent),
-                target_is_directory=True,
-            )
+            try:
+                target.symlink_to(os.path.relpath(source.resolve(), target.parent), target_is_directory=True)
+            except FileExistsError as exc:
+                # Independent runs may publish the same project skill concurrently.
+                if name not in self.temporary and target.is_dir() and target.resolve() == source.resolve():
+                    continue
+                raise FileExistsError(f"Skill name already exists: {target}") from exc
             if name in self.temporary:
                 self._links[target] = source
         self._published.add(root)

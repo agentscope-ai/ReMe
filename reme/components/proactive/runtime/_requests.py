@@ -6,6 +6,7 @@ from hashlib import sha256
 
 from ....enumeration import ChunkEnum
 from ....schema import StreamChunk
+from ....utils.agent_transcript import TranscriptProjector
 
 
 class TurnReceipt:
@@ -67,15 +68,17 @@ class ForegroundRequests:
 
     @staticmethod
     def _interrupted(receipt):
-        if receipt.latest is None:
-            receipt.error = "Foreground request was interrupted"
-        else:
-            message = {
-                **receipt.latest.chunk,
-                "completed": True,
-                "outcome": "interrupted",
-            }
-            receipt.latest = StreamChunk(chunk_type=ChunkEnum.DATA, chunk=message)
+        message = receipt.latest.chunk if receipt.latest else TranscriptProjector().message().model_dump(mode="json")
+        if message["completed"] and message["outcome"] is not None:
+            return
+        items = [
+            {**item, "status": "interrupted"} if item["status"] in {"running", "waiting"} else item
+            for item in message["items"]
+        ]
+        receipt.latest = StreamChunk(
+            chunk_type=ChunkEnum.DATA,
+            chunk={**message, "completed": True, "outcome": "interrupted", "items": items},
+        )
 
     def attach(self, key, query, *, resume, run):
         """Claim or recover one execution synchronously on the owning event loop."""

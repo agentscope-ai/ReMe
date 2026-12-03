@@ -700,3 +700,15 @@ async def test_reply_stream_supports_output_schema(tmp_path, monkeypatch, schema
     monkeypatch.setattr(CcAgentWrapper, "_stream_messages", staticmethod(query))
     chunks = [chunk async for chunk in _wrapper(tmp_path).reply_stream("hello", output_schema=schema)]
     assert chunks[-1].chunk["structured_output"] == {}
+
+
+@pytest.mark.asyncio
+async def test_store_appends_after_a_complete_record_without_a_newline(tmp_path):
+    """Preserve a valid final object when extending an imported JSONL transcript."""
+    store = CcFileSessionStore(tmp_path)
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "session.jsonl").write_bytes(b'{"uuid":"one"}')
+    key = {"project_key": "project", "session_id": "session"}
+    await store.append(key, [{"uuid": "two"}])
+    assert await store.load(key) == [{"uuid": "one"}, {"uuid": "two"}]

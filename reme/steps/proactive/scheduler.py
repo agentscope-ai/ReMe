@@ -64,7 +64,6 @@ class AgentManagerLoopStep(BaseAgentStep):
             try:
                 await self.tick_runtime(runtime, definitions[name])
             except (OSError, ValueError, RuntimeError) as exc:
-                manager.registry.issues[name] = str(exc)
                 self.logger.error(f"Task {name}: {exc}")
 
     async def execute(self):

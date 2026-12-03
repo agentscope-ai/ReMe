@@ -40,7 +40,6 @@ class AgentViews:
     """Compose views from resource owners; subscriptions never own model calls."""
 
     def __init__(self, step):
-        self.step = step
         self.manager = step.agent_manager
         self.chat = step.agent_runtime
 
@@ -70,36 +69,29 @@ class AgentViews:
             agent_type = config["agent_type"]
             running = facts["running"]
             document = {"task_path": facts["task_path"]}
-        session, status, error, loaded = None, "idle", facts.get("error"), False
-        snapshot = None
+        session, snapshot, status, error = None, None, "idle", facts.get("error")
         if runtime.outbox.issues:
             await runtime.outbox.entries()
             error = "; ".join(filter(None, [error, *runtime.outbox.issues.values()]))[:2000]
         try:
             session = await runtime.current_session()
             if session is not None:
-                loaded = await runtime.agent_wrapper.session_exists(session.session_id)
-                if loaded and not history:
-                    status = (await runtime.agent_wrapper.get_session_status(session.session_id)).status
-                elif not loaded:
+                if not await runtime.agent_wrapper.session_exists(session.session_id):
                     status = "not_loaded"
-        except SessionHistoryUnavailable as exc:
-            if history:
+                    if history:
+                        snapshot = SessionSnapshot(
+                            session_id=session.session_id,
+                            state=SessionStatus(session_id=session.session_id, status=status),
+                        )
+                elif history:
+                    snapshot = await runtime.agent_wrapper.read_session(session.session_id)
+                    status = snapshot.state.status
+                else:
+                    status = (await runtime.agent_wrapper.get_session_status(session.session_id)).status
+        except Exception as exc:
+            if history and (session is not None or isinstance(exc, SessionHistoryUnavailable)):
                 raise
             status, error = "error", str(exc)
-        except Exception as exc:
-            status, error = "error", str(exc)
-        if history and session:
-            if loaded:
-                snapshot = await runtime.agent_wrapper.read_session(session.session_id)
-                status = snapshot.state.status
-            elif status == "not_loaded":
-                snapshot = SessionSnapshot(
-                    session_id=session.session_id,
-                    state=SessionStatus(session_id=session.session_id, status=status),
-                )
-            elif status == "error":
-                raise RuntimeError(error)
         if running:
             status = "active"
         elif error:
@@ -236,20 +228,21 @@ class AgentViews:
                         owner.live_turns.listeners.add(wake)
                         listeners.add(owner.live_turns)
                 if epoch != runtime.live_turns.epoch:
+                    if refresh is not None:
+                        refresh.cancel()
+                        await asyncio.gather(refresh, return_exceptions=True)
+                        refresh = None
                     value, unavailable = None, None
+                    epoch, next_poll = runtime.live_turns.epoch, 0
                 if refresh is not None and refresh.done():
                     try:
-                        result = refresh.result()
-                        if epoch == runtime.live_turns.epoch:
-                            value, unavailable = result, None
+                        value, unavailable = refresh.result(), None
                     except SessionHistoryUnavailable as exc:
-                        if epoch == runtime.live_turns.epoch:
-                            value = None
-                            unavailable = AgentHistoryUnavailable(session_id=exc.session_id).model_dump(mode="json")
+                        value = None
+                        unavailable = AgentHistoryUnavailable(session_id=exc.session_id).model_dump(mode="json")
                     refresh = None
                     next_poll = monotonic() + interval
-                if refresh is None and (monotonic() >= next_poll or epoch != runtime.live_turns.epoch):
-                    epoch = runtime.live_turns.epoch
+                if refresh is None and monotonic() >= next_poll:
                     refresh = asyncio.create_task(self.native(name))
                     refresh.add_done_callback(lambda _: wake.set())
                 current = self.project(runtime, value) if value is not None else None
@@ -523,7 +516,10 @@ class AskAgentStep(_AgentViewStep):
                 )
                 if not result.success and result.metadata.get("status") not in {"waiting", "interrupted"}:
                     raise RuntimeError(
-                        worker.context.stream_error or result.metadata.get("error") or "Agent reply failed",
+                        worker.context.stream_error
+                        or result.metadata.get("error")
+                        or result.answer
+                        or "Agent reply failed",
                     )
 
             receipt = runtime.requests.attach(

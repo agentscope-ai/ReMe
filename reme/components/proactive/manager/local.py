@@ -134,8 +134,7 @@ class LocalAgentManager(BaseAgentManager):
     async def discover(self):
         """Resolve a single registry scan into request-scoped runtimes and errors."""
         async with self.lock:
-            definitions = await asyncio.to_thread(self.registry.load)
-            issues = dict(self.registry.issues)
+            definitions, issues = await asyncio.to_thread(self.registry.load)
             runtimes = {}
             for name, definition in definitions.items():
                 try:
@@ -144,7 +143,6 @@ class LocalAgentManager(BaseAgentManager):
                     runtimes[name] = await self._resolve_locked(definition)
                 except (OSError, ValueError, RuntimeError) as exc:
                     issues[name] = str(exc)
-            self.registry.issues = issues
             return definitions, runtimes, issues
 
     async def create(self, config):

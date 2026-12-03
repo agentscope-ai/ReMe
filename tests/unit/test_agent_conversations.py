@@ -388,10 +388,41 @@ async def test_foreground_reconnect_and_cancel_use_one_execution(tmp_path, monke
         await asyncio.wait_for(started.wait(), 1)
         cancel = CancelAgentTurnStep(app_context=ctx, agent_runtime="Remy")
         await cancel(agent_name=agent_name, request_id="r2")
-        with pytest.raises(RuntimeError, match="interrupted"):
-            await active
+        await active
+        assert list(queue._queue)[-1].chunk["outcome"] == "interrupted"
         await cancel(agent_name=agent_name, request_id="early")
-        _, early = subscribe(request_id="early")
-        with pytest.raises(RuntimeError, match="interrupted"):
-            await early
+        queue, early = subscribe(request_id="early")
+        await early
+        assert list(queue._queue)[-1].chunk["outcome"] == "interrupted"
         assert calls == ["Hello", "Hello"]
+
+
+@pytest.mark.asyncio
+async def test_rotating_session_cancels_a_stalled_history_read(tmp_path, monkeypatch):
+    async with running_system(tmp_path) as (_, ctx, wrapper):
+        views = AgentViews(AgentSessionStep(app_context=ctx, agent_runtime="Remy"))
+        old = await views.chat.ensure_session({})
+        started, cancelled = asyncio.Event(), asyncio.Event()
+        original = wrapper.read_session
+
+        async def read(session_id):
+            if session_id == old:
+                started.set()
+                try:
+                    await asyncio.Future()
+                finally:
+                    cancelled.set()
+            return await original(session_id)
+
+        monkeypatch.setattr(wrapper, "read_session", read)
+        async with aclosing(views.events("Remy", interval=60)) as events:
+            update = asyncio.create_task(anext(events))
+            try:
+                await asyncio.wait_for(started.wait(), 2)
+                new = await views.chat.ensure_session({}, new=True)
+                event = await asyncio.wait_for(update, 2)
+                assert event["type"] == "snapshot" and event["agent"]["session_id"] == new
+                assert cancelled.is_set()
+            finally:
+                update.cancel()
+                await asyncio.gather(update, return_exceptions=True)

@@ -17,7 +17,7 @@ class RuntimeRegistry:
     def __init__(self, files: WorkspaceFiles, directory: str, logger):
         self.files = files
         self.logger = logger
-        self.issues: dict[str, str] = {}
+        self._last_issues: dict[str, str] = {}
         self.directory = files.path(directory)
         if self.directory == files.workspace:
             raise ValueError("reme_agent_dir must be a workspace subdirectory")
@@ -40,7 +40,7 @@ class RuntimeRegistry:
         """Reserve every persisted name, including unavailable or deleted definitions."""
         return {path.parent.name.casefold() for path in self._paths()}
 
-    def load(self, *, include_deleted=False) -> dict[str, ProactiveRuntimeDefinition]:
+    def load(self, *, include_deleted=False) -> tuple[dict[str, ProactiveRuntimeDefinition], dict[str, str]]:
         """Load valid definitions and report damaged files individually."""
         agents, issues = {}, {}
         for path in self._paths():
@@ -54,20 +54,20 @@ class RuntimeRegistry:
 
         issues.update(self._name_issues(agents))
         for name, error in issues.items():
-            if self.issues.get(name) != error:
+            if self._last_issues.get(name) != error:
                 self.logger.error(f"Proactive Runtime {name} has an invalid definition: {error}")
-        self.issues = issues
+        self._last_issues = issues.copy()
         return {
             name: agent
             for name, agent in agents.items()
             if name not in issues and (include_deleted or agent.deleted_at is None)
-        }
+        }, issues
 
     def get(self, agent_name, *, include_deleted=False):
         """Resolve an identity and report its configuration error directly."""
-        agents = self.load(include_deleted=include_deleted)
-        if agent_name in self.issues:
-            raise ValueError(f"Invalid Proactive Runtime {agent_name}: {self.issues[agent_name]}")
+        agents, issues = self.load(include_deleted=include_deleted)
+        if agent_name in issues:
+            raise ValueError(f"Invalid Proactive Runtime {agent_name}: {issues[agent_name]}")
         if agent_name not in agents:
             raise TaskNotFoundError(f"proactive agent not found: {agent_name}")
         return agents[agent_name]
@@ -101,7 +101,7 @@ class RuntimeRegistry:
         """Validate creation or restoration before publishing any task state."""
         supplied = dict(config)
         name = validate_agent_name(supplied.get("agent_name"))
-        agents = self.load(include_deleted=True)
+        agents, _ = self.load(include_deleted=True)
         previous = next((v for k, v in agents.items() if k.casefold() == name.casefold()), None)
         if previous is None:
             if name.casefold() in self.configured_names():
