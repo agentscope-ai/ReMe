@@ -139,10 +139,7 @@ export default function Knowledge({
   const t = translator(state.settings.language);
   const active = state.activePage === "knowledge";
   const config = state.clientInfo;
-  const available = Boolean(
-    config?.jobs.includes("list_workspace") &&
-    config.jobs.includes("load_file"),
-  );
+  const connected = state.connection === "connected";
   const [source, setSource] = useNavigationState<KnowledgeSource>(
     "knowledge",
     "source",
@@ -180,6 +177,14 @@ export default function Knowledge({
     1,
   );
   const [refresh, setRefresh] = useState(0);
+  const [fileRevision, setFileRevision] = useState(0);
+  const [tagRevision, setTagRevision] = useState(0);
+  const refreshSelection = () => {
+    if (selected && !editorOpen) setFileRevision((n) => n + 1);
+    setRefresh((n) => n + 1);
+    setTagsPage(1);
+    setTagRevision((n) => n + 1);
+  };
   const [showHidden, setShowHidden] = useNavigationState(
     "knowledge",
     "showHidden",
@@ -189,8 +194,6 @@ export default function Knowledge({
   const [loading, setLoading] = useState(false);
   const [fileLoading, setFileLoading] = useState(false);
   const [requestError, setError] = useState<unknown>(null);
-  const error =
-    config && !available ? new UiError("workspaceUnavailable") : requestError;
   const [fileError, setFileError] = useState<unknown>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   useNavigationBlocker("knowledge", active && editorOpen);
@@ -210,13 +213,23 @@ export default function Knowledge({
     )
       ?.replace(/\\/g, "/")
       .replace(/^\/+|\/+$/g, "") ?? "";
-  const supportsTags = Boolean(
-    config?.jobs.includes("list_tags") &&
-    config.jobs.includes("list_tag_files"),
-  );
+  const supportsTags = Boolean(config?.jobs.includes("list_tags"));
   const browsingTags = source === "tags";
   const activeTags = browsingTags ? selectedTags : undefined;
   const showFiles = !browsingTags || Boolean(query || activeTags?.length);
+  const listJob = query
+    ? "search_workspace"
+    : activeTags?.length
+      ? "list_tag_files"
+      : "list_workspace";
+  const available = Boolean(config?.jobs.includes(listJob));
+  const isImage = /\.(png|jpe?g|webp|gif|bmp)$/i.test(selected);
+  const fileJob = isImage ? "read_image" : "load_file";
+  const canRead = Boolean(config?.jobs.includes(fileJob));
+  const error =
+    config && showFiles && !available
+      ? new UiError("missingJob", { job: listJob })
+      : requestError;
   const daily = source === "daily";
   const showTimeline = daily || (browsingTags && showFiles);
   const timelineItems = useMemo(() => {
@@ -263,7 +276,7 @@ export default function Knowledge({
     setSelectedTags([]);
     setPage(1);
     setSelected(target.path);
-    setRefresh((value) => value + 1);
+    setFileRevision((value) => value + 1);
   }, [state.documentTarget, editorOpen]);
   useEffect(() => {
     if (!editorOpen && restoreEditFocus.current) {
@@ -272,27 +285,19 @@ export default function Knowledge({
     }
   }, [editorOpen]);
   useEffect(() => {
-    if (!active || !browsingTags || !supportsTags) return;
+    if (!active || !connected || !browsingTags || !supportsTags) return;
     let live = true;
     setTagsLoading(true);
-    void Promise.all(
-      Array.from({ length: tagsPage }, (_, index) =>
-        request<{ items: [string, number][]; total_pages: number }>({
-          type: "tags",
-          page: index + 1,
-        }),
-      ),
-    )
-      .then((results) => {
+    void request<{ items: [string, number][]; total_pages: number }>({
+      type: "tags",
+      page: tagsPage,
+    })
+      .then(({ answer }) => {
         if (!live) return;
-        setTags([
-          ...new Map(
-            results
-              .flatMap(({ answer }) => answer.items)
-              .map((item) => [item[0], item]),
-          ).values(),
+        setTags((previous) => [
+          ...new Map([...(tagsPage === 1 ? [] : previous), ...answer.items]),
         ]);
-        setMoreTags(tagsPage < results[0].answer.total_pages);
+        setMoreTags(tagsPage < answer.total_pages);
         setTagError(null);
       })
       .catch((error) => {
@@ -304,7 +309,7 @@ export default function Knowledge({
     return () => {
       live = false;
     };
-  }, [active, browsingTags, config, supportsTags, tagsPage, refresh]);
+  }, [active, connected, browsingTags, supportsTags, tagsPage, tagRevision]);
   useEffect(() => {
     if (!active || !showFiles || !available || state.connection !== "connected")
       return;
@@ -400,20 +405,37 @@ export default function Knowledge({
       (browsingTags && supportsTags && tagsLoading)
     )
       return;
+    const foreground = () => {
+      if (window.document.hidden) return;
+      setRefresh((n) => n + 1);
+      setFileRevision((n) => n + 1);
+      setTagsPage(1);
+      setTagRevision((n) => n + 1);
+    };
+    window.document.addEventListener("visibilitychange", foreground);
     const timer = window.setInterval(() => {
       if (!window.document.hidden) setRefresh((n) => n + 1);
     }, 30_000);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      window.document.removeEventListener("visibilitychange", foreground);
+    };
   }, [active, config, loading, browsingTags, supportsTags, tagsLoading]);
   useEffect(() => {
-    if (!selected || editorOpen) return;
+    if (!active || !connected || !selected || editorOpen) return;
+    if (!canRead) {
+      setFileError(new UiError("missingJob", { job: fileJob }));
+      setDocument(undefined);
+      setFileLoading(false);
+      return;
+    }
     let live = true;
     if (loadedPath.current !== selected) {
       setFileLoading(true);
       if (documentScroll.current) documentScroll.current.scrollTop = 0;
     }
     setFileError(null);
-    const image = /\.(png|jpe?g|webp|gif|bmp)$/i.test(selected);
+    const image = isImage;
     void request<string>({ type: image ? "image" : "load", path: selected })
       .then((result) => {
         if (
@@ -450,7 +472,16 @@ export default function Knowledge({
     return () => {
       live = false;
     };
-  }, [selected, refresh, editorOpen]);
+  }, [
+    active,
+    connected,
+    selected,
+    fileRevision,
+    editorOpen,
+    canRead,
+    fileJob,
+    isImage,
+  ]);
   const mtime = document?.mtime;
   const canEdit = Boolean(
     mtime &&
@@ -515,7 +546,7 @@ export default function Knowledge({
             {errorText(fileError, state.settings.language)}
             <button
               className="secondary"
-              onClick={() => setRefresh((n) => n + 1)}
+              onClick={() => setFileRevision((n) => n + 1)}
             >
               {t("retry")}
             </button>
@@ -632,7 +663,7 @@ export default function Knowledge({
             className="titlebar-button"
             aria-label={t("refreshMemory")}
             disabled={editorOpen}
-            onClick={() => setRefresh((value) => value + 1)}
+            onClick={refreshSelection}
           >
             <RefreshCw size={20} aria-hidden />
           </button>
@@ -646,7 +677,7 @@ export default function Knowledge({
               className="icon-button"
               aria-label={t("refreshMemory")}
               title={t("refreshMemory")}
-              onClick={() => setRefresh((n) => n + 1)}
+              onClick={refreshSelection}
             >
               <RefreshCw
                 size={15}

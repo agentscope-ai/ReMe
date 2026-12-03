@@ -5,6 +5,7 @@
 ReMe Studio shares one workbench across the web, desktop, Android and iOS, with Remy, Proactive Intelligence, Notebook,
 and Knowledge.
 Use Proactive Intelligence to manage background tasks and Notebook to capture todos and ideas.
+On phones, Proactive Intelligence opens a directory. Tap **Overview** for the flow diagram or expand **Sources** or **Proactive Runtime** to open an item.
 Desktop adds the Remy companion, tray, and native notifications. ReMe owns the sessions, task state, and workspace files.
 
 ## Run
@@ -15,9 +16,20 @@ Install `reme-ai[core]`, configure the model in the backend environment, and sta
 reme start config=proactive
 ```
 
-Open <http://127.0.0.1:2333/> for Studio. Desktop, Android, and iOS use that address by default.
-Open **Settings → Connection → Change connection**. Choose a local port (default 2333), a ModelScope Docker Studio, a Hugging Face Gradio Space, or a self-hosted HTTP(S) URL. For ModelScope, paste the HTTPS app root (`.ms.show`) or dedicated API root. The hosted web app uses its same-origin session. Desktop and mobile use the dedicated API and a ModelScope token. For a private Hugging Face Space, use its `.hf.space` root and a read token. If the instance sets `REME_API_TOKEN`, enter it in the ReMe API token field. On a phone, choose Self-hosted service to connect to a computer. Web defaults to the current site.
-Studio remembers verified connections on this device, scoped to the full service URL. Reopening restores the active connection. Choose **Forget this connection** to remove it. Desktop watches `desktop/settings.json` for external edits and preserves unknown fields when saving. Web uses the current site’s IndexedDB. Desktop and mobile protect saved credentials using the operating system.
+Open <http://127.0.0.1:2333/> for Studio. On first launch Desktop opens the workbench with this local service selected. The installer includes ReMe and Python for desktop dialogue collection. Start the HTTP service with the command above or select a remote connection in Settings. Android and iOS initially try the same loopback address.
+Open **Settings → Connection** and select **＋** to add a service. Choose a local port (default 2333), a ModelScope Docker Studio, a Hugging Face Gradio Space, or a self-hosted HTTP(S) URL. For ModelScope, paste the HTTPS app root (`.ms.show`) or dedicated API root. The hosted web app uses its same-origin session. Desktop and mobile use the dedicated API and a ModelScope token. For a private Hugging Face Space, use its `.hf.space` root and a read token. If the instance sets `REME_API_TOKEN`, enter it in the ReMe API token field. On a phone, choose Self-hosted service to connect to a computer. Web defaults to the current site.
+Give each connection an optional name. **Save and connect** selects the first service. With a service selected, **Save** adds a standby and **Connect** switches after verification. Each row has a menu to edit the name or credentials and to forget the connection. Forgetting the current service leaves the device disconnected across restarts.
+
+If Studio finds an old or damaged settings file, it keeps the file and shows a warning. Saving a verified connection replaces the file. You can also choose **Settings → Connection → Reset device settings** to clear saved connections, credentials and preferences in that file while offline. ReMe stores workspace files and conversations on the service.
+
+### Settings ownership
+
+| Scope | Settings and behavior |
+| --- | --- |
+| Connection on this device | `connections` is a list of records. Each has a unique normalized `endpoint`, a `mode`, and optional `name`, `apiToken`, and `platformToken` fields. A single `activeEndpoint` selects the service. Desktop protects tokens with Electron safe storage, Android with Keystore, and iOS with Keychain references. Web uses the site's IndexedDB. Desktop watches `desktop/settings.json` for external edits and preserves unknown fields. |
+| Studio on this device | UI language, theme, transparency, notifications, quiet time, voice interaction and volume, companion visibility, scale, activity, sleep, and window geometry apply across services. Sidebar layout is a separate frontend preference. |
+| Service and workspace on this device | Desktop Codex / Claude Code collection choices belong to the endpoint and workspace. Presentation and read receipts also include the session. Drafts, file selections, subscriptions, and playback belong to the current view or session. |
+| ReMe service and its workspace | The launch preset, workspace path, time zone, backend language, model providers and keys, ASR/TTS service and voice, tasks, connectors, sessions, notes, and memory files come from the selected backend. Forgetting a connection removes its local record and credentials. |
 
 ## Develop
 

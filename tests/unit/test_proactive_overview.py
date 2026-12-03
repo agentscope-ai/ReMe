@@ -34,12 +34,14 @@ from .proactive_helpers import running_system, emit_notification, queue_event
 
 
 def overview_views(manager, context):
+    connectors = context.components.setdefault("connector_manager", {})
+    if "default" not in connectors:
+        connectors["default"] = ConnectorManager(app_context=context, agent_manager=manager)
     step = WatchProactiveOverviewStep(
         app_context=context,
         agent_manager=manager,
         agent_runtime=manager.notification_target,
-        connector_manager=context.components.get("connector_manager", {}).get("default")
-        or ConnectorManager(app_context=context, agent_manager=manager),
+        connector_manager=connectors["default"],
     )
     step.context = RuntimeContext()
     return ProactiveOverviewViews(step)
@@ -126,6 +128,7 @@ async def test_subscribers_share_idle_projections_and_owner_changes_invalidate_t
             await anext(first)
             await anext(second)
             count = read.await_count
+            assert count == 1
             assert (await anext(first))["type"] == "heartbeat"
             assert read.await_count == count
             await queue_event(manager)
@@ -801,6 +804,11 @@ async def test_source_collection_and_admission_are_independent_durable_facts(tmp
             assert changed["pending_delivery_count"] == 0 and changed["last_error"] is None
             marker = next((tmp_path / "resource" / Collector.source).glob("*/*/.collection.json"))
             marker.write_text("invalid JSON")
+            # A direct workspace edit becomes visible on the next external reconciliation.
+            monkeypatch.setattr(
+                "reme.components.proactive.connector.collector_facts.monotonic",
+                lambda: float("inf"),
+            )
             value = await views.read()
             assert "source:preset:overview_collect" in value["errors"]
             assert any(row["source_id"] == "preset:overview_collect" and row["last_error"] for row in value["sources"])

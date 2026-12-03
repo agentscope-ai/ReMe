@@ -18,6 +18,7 @@ const state = initialStudioState({
   theme: "light",
 });
 state.connection = "connected";
+state.chatConnection = "connected";
 const readOnly = async (): Promise<never> => {
   throw new Error("This workspace is a read-only preview.");
 };

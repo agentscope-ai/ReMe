@@ -14,6 +14,7 @@ import type { NavigationGuard } from "../../../client/src/backend.ts";
 import { useHost } from "../host.ts";
 import { useNavigation, useNavigationState } from "../navigation.tsx";
 import { WorkspaceLayout } from "../workspace-titlebar.tsx";
+import { taskDirectory, type TaskLocation } from "../tasks/sidebar.tsx";
 import MobileDrawer from "./drawer.tsx";
 import { useMobilePageMotion } from "./motion.ts";
 
@@ -33,38 +34,14 @@ export function MobileNavigation({
   const { action } = useHost();
   const menu = useContext(WorkspaceLayout)!.mobileNavigation!;
   const navigation = useNavigation();
+  const [, setTaskLocation] = useNavigationState<TaskLocation>(
+    "tasks",
+    "location",
+    taskDirectory,
+  );
   const [, setSection] = useNavigationState("remy", "section", "chat");
   const [error, setError] = useState<unknown>(null);
   const t = translator(state.settings.language);
-  useEffect(() => {
-    const animations = new Set<Animation>();
-    const feedback = (event: MouseEvent) => {
-      if (
-        !(event.target instanceof Element) ||
-        matchMedia("(prefers-reduced-motion: reduce)").matches
-      )
-        return;
-      const control = event.target.closest<HTMLElement>(
-        'button, input, textarea, select, summary, [role="switch"]',
-      );
-      if (!control || control.matches(':disabled, [aria-disabled="true"]'))
-        return;
-      const animation = control.animate(
-        [{ scale: "1" }, { scale: ".97", offset: 0.35 }, { scale: "1" }],
-        { duration: 150, easing: "ease-out" },
-      );
-      animations.add(animation);
-      void animation.finished.then(
-        () => animations.delete(animation),
-        () => animations.delete(animation),
-      );
-    };
-    document.addEventListener("click", feedback, true);
-    return () => {
-      document.removeEventListener("click", feedback, true);
-      animations.forEach((animation) => animation.cancel());
-    };
-  }, []);
   useMobilePageMotion(
     pages,
     state.activePage,
@@ -76,6 +53,7 @@ export function MobileNavigation({
     navigate(() => {
       setError(null);
       setSection(section ?? "chat");
+      if (page === "tasks") setTaskLocation(taskDirectory);
       const move = async () => {
         if (state.activePage !== page)
           await action({ type: "page.select", page });

@@ -192,6 +192,13 @@ class BaseConnectorStep(BaseStep):
         """Choose the published payloads to include in the observation."""
         return [item.path for item in metadata.files]
 
+    def package_changed(self, directory):
+        """Publish source statistics only after the journal write completes."""
+        manager = self.app_context.components.get("connector_manager", {}).get("default") if self.app_context else None
+        if manager is not None:
+            manager.package_changed(self.connector_job, directory)
+        notify_overview(self)
+
     async def _collect(self, target, now):
         cancelled = self._cancelled = ThreadEvent()
         task = asyncio.create_task(asyncio.to_thread(self._collect_and_publish, target, now, cancelled))
@@ -208,7 +215,7 @@ class BaseConnectorStep(BaseStep):
             self.context.response.success = True
             self.context.response.answer = {"skipped": "no_new_data"}
             return self.context.response
-        notify_overview(self)
+        self.package_changed(target)
         result = {"path": self.to_workspace_relative(target / RESOURCE_METADATA_FILENAME), "files": metadata["files"]}
         self.context["resource"] = result
         self.context.response.success = True
@@ -387,6 +394,6 @@ class BaseConnectorStep(BaseStep):
 
         async def save(value):
             await complete_in_thread(files.write_json, manifest.with_name(".delivery.json"), value)
-            notify_overview(self)
+            self.package_changed(manifest.parent)
 
         return await self.deliver_batch(events, state, save, manifest)

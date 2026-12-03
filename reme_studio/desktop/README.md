@@ -1,6 +1,7 @@
 # ReMe Studio for desktop
 
 See the [Studio guide](../README.md) to install dependencies and start the service.
+On first launch the workbench connects to `http://127.0.0.1:2333`. Open **Settings → Connection** to add a service or switch the active connection.
 Enter `npm run dev:desktop` from `reme_studio/` to open the companion and workbench.
 
 The main process owns the service connection, notifications, and companion state. The sandboxed preload exposes typed

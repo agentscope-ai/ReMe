@@ -21,14 +21,14 @@ export default function MobileMenu<T extends string>({
       const selected = element.querySelector<HTMLElement>(
         '[aria-current="page"]',
       );
-      element.style.setProperty(
-        "--menu-left",
-        `${selected?.offsetLeft ?? 0}px`,
-      );
-      element.style.setProperty(
-        "--menu-width",
-        `${selected?.offsetWidth ?? 0}px`,
-      );
+      if (!selected || !element.clientWidth) return;
+      const left = selected.offsetLeft;
+      const width = selected.offsetWidth;
+      element.style.setProperty("--menu-left", `${left}px`);
+      element.style.setProperty("--menu-width", `${width}px`);
+      if (left < element.scrollLeft) element.scrollLeft = left;
+      else if (left + width > element.scrollLeft + element.clientWidth)
+        element.scrollLeft = left + width - element.clientWidth;
     };
     update();
     const observer = new ResizeObserver(update);

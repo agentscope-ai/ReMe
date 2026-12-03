@@ -8,7 +8,7 @@ import type {
   ResourcePage,
   WorkspaceRequest,
 } from "../../client/src/protocol.ts";
-import { errorText, translator } from "../../client/src/i18n.ts";
+import { errorText, translator, UiError } from "../../client/src/i18n.ts";
 import { useHost } from "./host.ts";
 import {
   formatDate,
@@ -75,16 +75,22 @@ export default function AgentResources({
         offset,
         state: filter === "processing" ? "pending" : filter,
       };
+  const listJob = inbox ? "list_agent_inbox" : "list_task_reminders";
+  const available = !!state.clientInfo?.jobs.includes(listJob);
   const {
     data: page,
-    error,
+    error: listError,
     loading,
     refresh,
   } = usePollingResource<ResourcePage<ListedResource>>(
     request,
-    active && state.connection === "connected",
+    active && available && state.connection === "connected",
     revision,
   );
+  const error =
+    state.clientInfo && !available
+      ? new UiError("missingJob", { job: listJob })
+      : listError;
   useEffect(() => {
     if (
       state.focusTarget?.kind === "mail" &&
@@ -188,10 +194,14 @@ export default function AgentResources({
         view={inbox ? "inbox" : "outbox"}
         listKey={`${filter}:${offset}`}
         loading={
-          loading ||
-          Boolean(
-            selected && !item && !readError && (agentName === "Remy" || !inbox),
-          )
+          !error &&
+          (loading ||
+            Boolean(
+              selected &&
+              !item &&
+              !readError &&
+              (agentName === "Remy" || !inbox),
+            ))
         }
         selected={selected}
         onSelect={setSelected}

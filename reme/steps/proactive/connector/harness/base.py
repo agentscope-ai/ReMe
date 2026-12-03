@@ -11,7 +11,6 @@ from threading import Event as ThreadEvent
 
 from ._dialogue_index import BaseDialogueIndex
 from ..base import BaseConnectorStep, resource_package_id, resource_event, connector_enabled
-from .....utils.proactive_overview import notify_overview
 from .....schema import ApplicationConfig, ResourceMetadata
 from .....schema.proactive_trace import SourceRef
 from .....schema.resource_metadata import RESOURCE_METADATA_FILENAME
@@ -233,8 +232,9 @@ class BaseHarnessConnectorStep(BaseConnectorStep):
                 self.require_paths(WorkspaceFiles(self.workspace_path).path(self.config_value("reme_agent_dir")))
             batch = await self._offload(self._prepare)
             events = await self._offload(self._publish, batch)
-            notify_overview(self)
             index = self._index()
+            if batch.get("resource"):
+                self.package_changed(index.files.path(batch["resource"]["path"]))
 
             async def save(value):
                 await self._offload(index.files.write_json, index.pending_path, value)
@@ -252,6 +252,7 @@ class BaseHarnessConnectorStep(BaseConnectorStep):
                             "uploaded_path": value.get("uploaded_path"),
                         },
                     )
+                    self.package_changed(path.parent)
 
             manifest = index.files.path(batch["resource"]["path"]) / RESOURCE_METADATA_FILENAME if events else None
             if not await self.deliver_batch(events, batch, save, manifest):

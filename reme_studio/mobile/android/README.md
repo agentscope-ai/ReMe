@@ -1,6 +1,6 @@
 # ReMe Studio for Android
 
-Android 默认尝试连接本机端口 2333。在「设置 → 连接 → 更改连接」选择本机、自建服务、魔搭 Docker 创空间或 Hugging Face Gradio Space。连接电脑时选自建服务并填写电脑的网络地址。验证成功后保存。[连接方式与鉴权](../../README_ZH.md)
+Android 默认尝试连接本机端口 2333。在「设置 → 连接」点 ＋ 添加本机、自建服务、魔搭 Docker 创空间或 Hugging Face Gradio Space。连接电脑时选自建服务并填写电脑的网络地址。可保存多个服务，点「连接」切换当前服务。[连接方式与鉴权](../../README_ZH.md)
 在 Android 17 上连接局域网服务时，允许系统弹窗请求的局域网访问权限。
 
 内网 HTTP 支持读取和修改后端设置。后端可通过 `REME_API_TOKEN` 启用实例鉴权。启用后，在 App 提示时输入该令牌。跨不可信网络时使用 HTTPS。
