@@ -3,7 +3,7 @@
 from agentscope.agent import Agent
 from agentscope.message import Msg
 
-from reme.components.agent_wrapper.as_agent_wrapper import AsAgentWrapper
+from reme.components.agent_wrapper import AsAgentWrapper
 from reme.schema import AgentReply
 
 

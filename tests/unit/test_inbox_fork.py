@@ -28,6 +28,11 @@ async def test_fork_requires_explicit_decision_and_keeps_formal_chat_binding(
         path = tmp_path / ref.record_path
         before = path.read_bytes()
         chat = context.components["agent_runtime"]["Remy"]
+        chat.binding.effort = "xhigh"
+        if action == "skip":
+            await chat.ensure_session()
+            monkeypatch.setattr(chat.skills, "prepare", lambda: pytest.fail("Fork rendered the primary skills"))
+            monkeypatch.setattr(chat, "session_options", lambda: pytest.fail("Fork loaded the primary skill catalog"))
         captured = {}
 
         async def reply(query, **options):
@@ -51,7 +56,11 @@ async def test_fork_requires_explicit_decision_and_keeps_formal_chat_binding(
         )
         assert path.read_bytes() == before and chat.active_turn is None
         assert captured["job_tools"] == ["submit_chat_reply"] and captured["skills"] == []
+        assert all((tmp_path / spec["path"]).is_file() for spec in wrapper.created[0]["skills"])
+        assert "manage_connector" not in captured["system_prompt"]
+        assert "manage_connector" in wrapper.created[0]["system_prompt"]
         assert captured["fork_session"] and captured["ephemeral"] and captured["sandbox"] == "read-only"
+        assert captured["effort"] == wrapper.created[0]["effort"] == "xhigh"
         assert wrapper.created[0]["job_tools"] == ["manage_proactive_runtime", "manage_connector", "manage_notebook"]
         assert len(wrapper.messages[captured["resume"]]) == (1 if action == "send" else 0)
         if action == "send":

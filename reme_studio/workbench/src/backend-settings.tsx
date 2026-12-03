@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import {
+  agentPresets,
   cliValue,
   replacementEndpoint,
   speechPaths,
@@ -279,8 +280,11 @@ export default function BackendSettingsPanel({
                 }
               />
               <datalist id="reme-launch-presets">
-                <option value="proactive">Codex</option>
-                <option value="proactive_cc">Claude Code</option>
+                {agentPresets.map(({ config, label }) => (
+                  <option key={config} value={config}>
+                    {label}
+                  </option>
+                ))}
                 <option value="default" />
                 <option value="setup" />
               </datalist>

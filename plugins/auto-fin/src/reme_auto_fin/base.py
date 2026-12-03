@@ -316,7 +316,6 @@ class AutoFinStep(BaseStep):
         kwargs: dict[str, Any] = {
             "output_schema": model,
             "builtin_tools": [],
-            "use_builtin_tools": False,
             "skills": [],
             "job_tools": list(self.kwargs.get("job_tools") or []) if job_tools is None else job_tools,
         }

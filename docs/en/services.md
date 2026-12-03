@@ -114,9 +114,18 @@ scheduling; each call creates fresh Steps. The Application owns the shared Agent
 For Claude Code, start `reme start config=proactive_cc`. This preset uses Claude Code's native system prompt and appends
 each Runtime's role instructions, including Remy's Chat prompt. Prompt snapshots are disabled so resumed calls use the
 current appended instructions.
+In the Codex and Claude Code presets, Remy’s chat shell can access the network. Background tasks run shell commands offline and retain their web search tools. Set `sandbox_network_access` on a Runtime to configure its shell in `workspace-write` mode.
 Both `proactive` and `proactive_cc` use `LLM_API_KEY`, `LLM_BASE_URL`, and `REME_MODEL_NAME`.
 Claude Code requires an Anthropic-compatible endpoint; its preset defaults to
 `https://dashscope.aliyuncs.com/apps/anthropic`. Codex uses the Responses API. Select the agent preset in the launch command or Studio. Studio submits the launch and waits for the replacement service to become ready.
+
+Start AgentScope with `reme start config=proactive_as`. It shares the default of the two LLM jobs in `demo`,
+Bailian's Responses API at `https://dashscope.aliyuncs.com/compatible-mode/v1` with `qwen4-max`.
+Set `LLM_API_KEY` for authentication and optionally `REME_MODEL_NAME` for the model. To use Bailian Anthropic Messages,
+run `LLM_BASE_URL=https://dashscope.aliyuncs.com/apps/anthropic reme start config=proactive_as components.as_llm.proactive.backend=anthropic`.
+Both protocols support hosted `web_search`. AgentScope runs without a sandbox by default, with Read, Glob, Grep, Edit,
+Write and Bash enabled. Read supports local images. Read-only queries and notification forks keep the read-only workspace tools.
+Remy defaults to xhigh effort and background agents to low. Native context compression uses a 0.6 trigger ratio and a 0.1 reserve ratio.
 
 ```bash
 # Terminal one
@@ -218,14 +227,23 @@ agent_manager_loop schedules tasks; chat_notifications_loop schedules reminders.
 run_chat_agent, run_proactive_agent, process_chat_notifications, submit_chat_reply and submit_summary are private execution endpoints.
 The public ask_agent stream owns DONE. For tasks, pass the displayed `run_id` to ask about that run. By default the request selects the active run or latest committed run. After a successful commit, each question adds a read-only turn to the selected session. A failed or interrupted target returns an error.
 
-Runtime components load built-in skill templates from `components/proactive/runtime/skills/`, localized through
-PromptHandler, or reference project skills by name. Chat and Proactive Runtimes configure their own skills and tools. Generated
-SKILL.md files are scoped to one invocation and cleaned up afterward. Wrapper skills use SkillSpec lists: name references
-a project skill; name/description/content defines generated content. Wrappers no longer copy packaged Markdown skills.
-Native Wrapper protocols remain unchanged.
-An OS lock protects each generated skill name; a later invocation recovers abandoned links after a process exits.
-Execution Jobs are fixed by the workflow. Runtime definitions no longer contain `run_job`, and notification loops no
-longer accept `process_job`; remove these fields when migrating an earlier configuration.
+Each Runtime binds ReMe skills by name. When Remy opens a primary session, it renders the bound built-ins in the
+configured language at `{reme_agent_dir}/{agent_name}/skills/.generated/{name}/SKILL.md`. Queries in the same
+session reuse those files. Opening a new session renders them again. Closing the Runtime removes them.
+Background tasks own their generated files for one automatic execution and release them on completion, failure or
+cancellation. Read-only follow-ups and notification forks receive an empty ReMe skill list.
+
+User-authored skills live at `{reme_agent_dir}/{agent_name}/skills/{name}/SKILL.md`. Keep the name and description
+in YAML frontmatter and any supporting files alongside the manifest.
+
+Wrappers accept a list of `{name, description, path}` references. The system prompt lists only the selected ReMe skills
+with workspace-relative paths. An empty list omits the section. Codex, Claude Code and AgentScope manage their own
+native skill settings. Job tools are bound separately.
+
+For a background task with `proactive-record`, ReMe renders the daily directory, output path, lookback window and
+search limit before opening the session.
+
+The workflow selects the execution Jobs.
 The shared prompt loader is `reme/utils/prompt.py`; Runtime initialization does not inspect execution Steps.
 Per-run query and input templates belong to `reme/steps/proactive/agent.yaml`. Customize them through
 `jobs.run_proactive_agent.steps[0].prompt_dict`, using `query`, `record_instruction`, `event_input` and `time_input`
@@ -321,7 +339,7 @@ Disable it with `service.web_enabled=false` or select a build with `service.web_
 
 ### Backend settings
 
-Run `reme start config=setup` to open Studio before configuring a model. In a second terminal, run `reme get_launch_config` to inspect the current launch. Studio can select the Codex preset (`proactive`), Claude Code preset (`proactive_cc`), or a server-side config file.
+Run `reme start config=setup` to open Studio before configuring a model. In a second terminal, run `reme get_launch_config` to inspect the current launch. Studio can select Codex (`proactive`), Claude Code (`proactive_cc`), AgentScope (`proactive_as`), or a server-side config file.
 
 The supervisor reads the first project `.env` once at cold start. System environment values take precedence over the file. Each restart rereads YAML, expands it against that initial environment plus the submitted overrides, and applies the explicit CLI arguments. Store durable changes in your launch command, YAML or deployment environment. Studio overrides last for this supervisor session.
 

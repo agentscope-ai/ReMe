@@ -111,18 +111,22 @@ export function replacementEndpoint(
   return url;
 }
 
+export const agentPresets = [
+  { config: "proactive", backend: "codex", label: "Codex" },
+  { config: "proactive_cc", backend: "claude_code", label: "Claude Code" },
+  { config: "proactive_as", backend: "agentscope", label: "AgentScope" },
+];
+
 /** Only the built-in API-key presets impose form requirements on first-time setup. */
 export function setupModelFields(input: LaunchInput): string[] {
-  const preset = input.cli_args.config;
+  const preset = agentPresets.find(
+    ({ config }) => config === input.cli_args.config,
+  );
   const wrapper = "components.agent_wrapper.default";
   const backend = cliValue(input, wrapper + ".backend");
-  if (
-    preset === "proactive_cc" &&
-    (backend === undefined || backend === "claude_code")
-  )
-    return ["LLM_API_KEY"];
-  if (preset !== "proactive" || (backend !== undefined && backend !== "codex"))
+  if (!preset || (backend !== undefined && backend !== preset.backend))
     return [];
+  if (preset.backend !== "codex") return ["LLM_API_KEY"];
   const server =
     "components.codex_app_server." +
     (cliValue(input, wrapper + ".app_server") ?? "default");
@@ -138,9 +142,9 @@ export function setupModelFields(input: LaunchInput): string[] {
 
 /** Studio knows the speech bindings of its bundled presets. A custom binding must be explicit in the CLI. */
 export function speechPaths(input: LaunchInput) {
-  const builtin =
-    input.cli_args.config === "proactive" ||
-    input.cli_args.config === "proactive_cc";
+  const builtin = agentPresets.some(
+    ({ config }) => config === input.cli_args.config,
+  );
   function component(kind: "asr" | "tts") {
     const steps = cliValue(input, `jobs.${kind}.steps`);
     let name: unknown;

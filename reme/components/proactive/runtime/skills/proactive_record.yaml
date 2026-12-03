@@ -19,7 +19,7 @@ content: |
 
   Search for past records only in `{daily_dir}`, shared by all tasks. Choose keywords or a regular expression based on the key information.
 
-  - Using {now} (time zone: {app_timezone}) as the reference time, check records from the last {recent_history_hours} hours first. See what has already been recorded and which reminders have already been written. Apply the respective rules for avoiding duplicate records and reminders in step 3.
+  - Check records from the last {recent_history_hours} hours first. See what has already been recorded and which reminders have already been written. Apply the respective rules for avoiding duplicate records and reminders in step 3.
   - When checking reminders that have already been written, read `reminder_priority` and `reminder_message` from the original record's YAML.
   - Put related past records in chronological order. You may draw reasonable inferences from those records and the facts of this run when doing so helps explain a development, assess its likely impact, or decide what to do next. Label any inference you record and briefly state which facts support it.
 
@@ -109,7 +109,7 @@ content_zh: |
 
   只在所有任务共用的 `{daily_dir}` 中查询历史记录，根据关键信息选择关键词或正则。
 
-  - 以 {now}（时区：{app_timezone}）为基准，优先核对最近 {recent_history_hours} 小时内的记录，确认哪些内容和提醒已经写过。第 3 步按各自的规则去重。
+  - 优先核对最近 {recent_history_hours} 小时内的记录，确认哪些内容和提醒已经写过。第 3 步按各自的规则去重。
   - 核对已写提醒时，从原记录的 YAML 读取 `reminder_priority` 和 `reminder_message`。
   - 按时间梳理相关历史记录。可以结合这些记录和本轮事实做合理、有价值的推理，帮助理解事情的进展、判断可能的影响，或决定下一步怎么做。写入记录时，标明“推断”，并简述支持这一判断的事实。
 

@@ -117,9 +117,18 @@ Runtime 持有会话引用、执行锁、独立 Inbox 和 Outbox，Job 负责单
 
 使用 Claude Code 时，启动 `reme start config=proactive_cc`。该配置使用 Claude Code 原生默认提示词，
 通过追加方式注入 Runtime 的角色指令，包括 Remy 的 Chat 提示词。关闭提示词快照，使续聊使用当前追加的指令。
+在 Codex 和 Claude Code 预设中，Remy 聊天时可以在 shell 中联网。后台任务的 shell 默认离线，仍可调用网页搜索工具。可在各 Runtime 上设置 `sandbox_network_access`，控制 `workspace-write` 模式下的 shell 联网权限。
 `proactive` 和 `proactive_cc` 共用 `LLM_API_KEY`、`LLM_BASE_URL`、`REME_MODEL_NAME`。
 Claude Code 的地址需要支持 Anthropic API，预设默认使用 `https://dashscope.aliyuncs.com/apps/anthropic`；
 Codex 使用 Responses API。在启动命令或 Studio 中选择执行器预设。Studio 提交启动参数并等待新的服务就绪。
+
+使用 AgentScope 时，启动 `reme start config=proactive_as`。与 `demo` 的两个 LLM 示例一样，默认使用百炼
+`https://dashscope.aliyuncs.com/compatible-mode/v1` 的 Responses API 和 `qwen4-max`。
+通过 `LLM_API_KEY` 配置密钥，可用 `REME_MODEL_NAME` 切换模型。切换到百炼 Anthropic Messages 时，使用
+`LLM_BASE_URL=https://dashscope.aliyuncs.com/apps/anthropic reme start config=proactive_as components.as_llm.proactive.backend=anthropic`。
+两个协议均提供服务端 `web_search`。AgentScope 默认关闭沙箱并启用 Read、Glob、Grep、Edit、Write 和 Bash，
+可用 Read 查看本地图片。只读查询和通知分支仅保留只读工作区工具。Remy 默认使用 xhigh，后台使用 low。
+原生上下文压缩的触发比例为 0.6，保留比例为 0.1。
 
 ```bash
 # 终端一：启动服务
@@ -206,11 +215,19 @@ ChatOutbox 在调用原生写入前持久化 `dispatching`；结果不确定时�
 `run_chat_agent`、`run_proactive_agent`、`process_chat_notifications`、submit_chat_reply 和 submit_summary 均不对服务公开。
 前台 ask_agent 负责外层流的 DONE。任务页通过 `run_id` 指定正在查看的运行。缺省时选择正在执行的一轮，空闲时选择最近一次成功运行。目标运行成功提交后，问题和回答作为只读问答写入同一会话。目标运行失败或取消时返回错误。
 
-Runtime 组件从 `components/proactive/runtime/skills/` 加载内置技能模板，通过 PromptHandler 选择语言；也可按名称引用项目技能。
-Chat 与 Proactive Runtime 分别配置自己的 skills 和工具。生成的 SKILL.md 限于本次调用使用，结束后清理。
-Wrapper 的 skills 使用 SkillSpec 列表：项目技能用 name，生成技能使用 name、description、content；不再复制随包 Markdown 技能，原生会话协议保持不变。
-生成技能的名称由操作系统文件锁保护；进程异常退出后，下次调用会恢复遗留链接。
-执行 Job 由工作流固定。Runtime 定义不再包含 `run_job`，提醒循环不再接受 `process_job`；迁移旧配置时删除这些字段。
+每个 Runtime 按名称绑定 ReMe 技能。Remy 打开主会话时，按配置语言将绑定的内置技能渲染到
+`{reme_agent_dir}/{agent_name}/skills/.generated/{name}/SKILL.md`。同一会话的多次提问复用这些文件。
+开启新会话时重新生成，关闭 Runtime 时清理。后台任务在每次自动执行期间持有自己的技能文件，完成、失败或取消时清理。
+后台任务的只读追问和 Remy 通知分支使用空技能清单。
+
+用户自建技能位于 `{reme_agent_dir}/{agent_name}/skills/{name}/SKILL.md`，在 YAML frontmatter 中填写 `name` 和 `description`，配套文件可放在旁边。
+
+Wrapper 的 `skills` 接受 `{name, description, path}` 列表。system prompt 只列出选中的 ReMe 技能和工作区相对路径，列表为空时省略整段。
+Codex、Claude Code 和 AgentScope 各自管理原生技能设置。Job 工具由 `job_tools` 单独绑定。
+
+绑定 `proactive-record` 的后台任务在创建会话前，将每日记录目录、本轮输出路径、回看时长和搜索次数写入技能文件。
+
+工作流负责选择执行 Job。
 公共提示词加载器位于 `reme/utils/prompt.py`，Runtime 初始化不再反查执行 Step。
 本轮 query 和输入模板位于 `reme/steps/proactive/agent.yaml`，通过 `jobs.run_proactive_agent.steps[0].prompt_dict`
 定制，使用 `query`、`record_instruction`、`event_input`、`time_input` 及对应的 `_zh` 键。
@@ -306,7 +323,7 @@ service:
 
 ### 后端设置
 
-首次配置模型时，先运行 `reme start config=setup` 打开 Studio，再在另一终端运行 `reme get_launch_config` 查看启动输入。Studio 可以选择 Codex 预设 `proactive`、Claude Code 预设 `proactive_cc`，或服务端的配置文件路径。
+首次配置模型时，先运行 `reme start config=setup` 打开 Studio，再在另一终端运行 `reme get_launch_config` 查看启动输入。Studio 可以选择 Codex（`proactive`）、Claude Code（`proactive_cc`）、AgentScope（`proactive_as`），或服务端的配置文件路径。
 
 父进程在冷启动时读取一次项目的 `.env`，同名系统环境变量优先。每次重启重新读取 YAML，用初始环境和本次环境覆盖展开变量，再合并显式 CLI 参数。Studio 修改仅在当前父进程生命周期内有效。需要持久保留的设置写入启动命令、YAML 或部署环境。
 

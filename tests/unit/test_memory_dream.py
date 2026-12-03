@@ -397,7 +397,7 @@ async def test_memory_round_queues_one_p2_summary_directly(tmp_path, monkeypatch
         async def generate(query, **options):
             assert runtime.task_path.read_text() in query
             assert f"`{tmp_path.resolve()}`" in query
-            assert len(options["skills"]) == 1 and options["skills"][0]["name"].startswith("memory-dream-")
+            assert len(options["skills"]) == 1 and options["skills"][0]["name"] == "memory-dream"
             injected = options["injected_job_kwargs"]
             rejected = await context.jobs["submit_summary"](
                 content="From an earlier round",

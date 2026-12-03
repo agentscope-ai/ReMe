@@ -806,7 +806,7 @@ jobs:
           items:
             type: string
           uniqueItems: true
-          description: 'Create only: built-in or project skills. Defaults to proactive-record.'
+          description: 'Create only: built-in or agent-local ReMe skills. Defaults to proactive-record.'
         job_tools:
           type: array
           items:
@@ -1056,7 +1056,6 @@ components:
         - tool_output_token_limit=2500
         # Leave compact_prompt / experimental_compact_prompt_file unset to use the built-in prompt.
 
-        - sandbox_workspace_write.network_access=false
         - 'web_search="live"'
         # Enable JavaScript tool orchestration and waiting.
         - features.code_mode=true
@@ -1116,14 +1115,13 @@ components:
     default:
       backend: codex
       app_server: default
-      project_path: ..  # Keep project skills separate from the default .reme workspace.
       cwd: .
-      skills: []  # Each Runtime configures its own session skills and tools.
       model: ${REME_MODEL_NAME:-qwen4-max}
       # Preserve the SDK's literal "none" through environment expansion.
       effort: '"${REME_MODEL_EFFORT:-xhigh}"'
       approval_mode: deny_all  # SDK maps this to approval_policy=never; no approval requests.
       sandbox: workspace-write
+      sandbox_network_access: false
 
   file_graph:
     default:
@@ -1164,6 +1162,7 @@ components:
       backend: chat
       agent_wrapper: default
       enabled: true
+      sandbox_network_access: true
       skills: [manage-proactive-runtime, manage-connector, manage-notebook]
       job_tools: [manage_proactive_runtime, manage_connector, manage_notebook]
       initial_memory: |

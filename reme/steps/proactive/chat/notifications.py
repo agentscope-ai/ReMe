@@ -53,7 +53,8 @@ class ProcessChatNotificationsStep(BaseChatNotificationsStep):
             if request.priority != "P0" and runtime.busy:
                 self.context.response.answer = {"skipped": "busy"}
                 return self.context.response
-            session_id = await self.ensure_session()
+            current = await runtime.current_session()
+            session_id = current.session_id if current else await runtime.ensure_session()
             async with runtime.notification_turn(
                 session_id,
                 request.priority,
@@ -65,15 +66,17 @@ class ProcessChatNotificationsStep(BaseChatNotificationsStep):
                     "hint",
                     inbox_items="\n\n---\n\n".join(self.format_item(item) for item in turn.items),
                 )
+                job_tools = ["submit_chat_reply"]
                 reply = await runtime.agent_wrapper.reply(
                     hint,
-                    system_prompt=runtime.session_options()["system_prompt"],
-                    job_tools=["submit_chat_reply"],
+                    system_prompt=runtime.session_system_prompt(job_tools=job_tools),
+                    job_tools=job_tools,
                     skills=[],
                     resume=session_id,
                     fork_session=True,
                     ephemeral=True,
                     sandbox="read-only",
+                    **runtime.reasoning_options(),
                     injected_job_kwargs={"_agent_name": runtime.name, "_inbox_turn": turn.id},
                 )
                 if not turn.done:

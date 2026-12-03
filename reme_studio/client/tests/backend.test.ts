@@ -129,6 +129,9 @@ test("Studio maps preset fields and explicit custom speech bindings into CLI arg
     env: { REME_MODEL_EFFORT: "minimal" },
   };
   assert.deepEqual(setupModelFields(preset), ["LLM_API_KEY"]);
+  const agentScope = withCliValue(preset, "config", "proactive_as");
+  assert.deepEqual(setupModelFields(agentScope), ["LLM_API_KEY"]);
+  assert.deepEqual(speechPaths(agentScope), speechPaths(preset));
   assert.deepEqual(speechPaths(preset).tts_voice, [
     "components.tts.default.voice",
   ]);

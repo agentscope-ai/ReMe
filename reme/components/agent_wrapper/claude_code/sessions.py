@@ -13,13 +13,12 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from pydantic import BaseModel, Field
 
-from .cc_session_store import read_entries
-from ...schema.agent_session import SessionHistoryUnavailable
-from .session_append import SessionAppends
-
-from ...schema import SessionMessage, SessionStatus, StreamChunk
-from ...utils.async_utils import complete_in_thread
-from ...utils.files.file_sync import sync_directory, sync_file
+from ....schema import SessionMessage, SessionStatus, StreamChunk
+from ....schema.agent_session import SessionHistoryUnavailable
+from ....utils.async_utils import complete_in_thread
+from ....utils.files.file_sync import sync_directory, sync_file
+from ..session_append import SessionAppends
+from .session_store import read_entries
 
 
 def native_id(session_id: str, name: str) -> str:
@@ -187,7 +186,7 @@ class CcSessions:
     async def latest(self, data: SessionData, store: Any = None) -> str | None:
         """Resolve native --continue to a main session before taking its writer lease."""
         from claude_agent_sdk import project_key_for_directory
-        from .cc_session_store import CcFileSessionStore
+        from .session_store import CcFileSessionStore
 
         listing_store = store if store is not None else CcFileSessionStore(Path(data.config_dir) / "projects")
         sessions = await listing_store.list_sessions(project_key_for_directory(data.cwd))

@@ -81,6 +81,23 @@ class ChatAgentRuntime(BaseAgentRuntime):
             | ({self.notification_worker} if self.notification_worker else set())
         )
 
+    async def ensure_session(self, options=None, *, new=False):
+        """Share the rendered files across queries until this primary session is replaced."""
+        async with self.sessions.lock:
+            previous = self.skills.active_references
+            if previous is not None and not new:
+                return await self.sessions.ensure(options)
+            try:
+                if previous is not None:
+                    await complete_in_thread(self.skills.close)
+                await complete_in_thread(self.skills.prepare)
+                return await self.sessions.ensure(options, new=new)
+            except BaseException:
+                await complete_in_thread(self.skills.close)
+                if previous is not None:
+                    await complete_in_thread(self.skills.prepare, references=previous)
+                raise
+
     async def _close(self):
         async with self.reminder_validity_lock:
             self.reminder_validity.clear()

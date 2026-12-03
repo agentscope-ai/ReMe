@@ -45,10 +45,6 @@ class BaseCodexAppServer(BaseComponent):
             raise ValueError("Codex job_tools must be enabled")
 
     @abstractmethod
-    async def refresh_skills(self, cwd: Path) -> None:
-        """Refresh native discovery after publishing a run's skills."""
-
-    @abstractmethod
     async def release_session(self, session_id: str) -> None:
         """Release runtime ownership while retaining native history."""
 
@@ -116,6 +112,7 @@ class BaseCodexAppServer(BaseComponent):
         options: dict[str, Any] | None = None,
         turn_options: dict[str, Any] | None = None,
         jobs: list[Any] | None = None,
+        capability_instructions: str = "",
         injected: dict[str, Any] | None = None,
         mcp_startup_timeout: float = 30,
         mcp_tool_timeout: float = 300,

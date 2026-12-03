@@ -13,22 +13,21 @@ from pathlib import Path
 from typing import Any, Literal, TYPE_CHECKING
 from uuid import uuid4
 
-from ...constants import PROACTIVE_MESSAGE_ID_PREFIX, REME_IPV4_LOOPBACK_HOST
-from .base_agent_wrapper import BaseAgentWrapper
-from .skills import SkillScope, skill_specs
-from .cc_sessions import AppendRecord, CcSessions, SessionData, input_frame, native_id
-from . import cc_session_history
-from .session_append import SessionAppendRejected, check_guard, check_identity, validate_append
-from ..anthropic_relay import BaseAnthropicRelay
-from ...core.registry import R
-from ...enumeration import ChunkEnum
-from ...schema import AgentReply, SessionMessage, SessionSnapshot, SessionStatus, StreamChunk, TokenUsage
-from ...utils.async_utils import finish_cleanup
+from ....constants import PROACTIVE_MESSAGE_ID_PREFIX, REME_IPV4_LOOPBACK_HOST
+from ....core.registry import R
+from ....enumeration import ChunkEnum
+from ....schema import AgentReply, SessionMessage, SessionSnapshot, SessionStatus, StreamChunk, TokenUsage
+from ....utils.async_utils import finish_cleanup
+from ...anthropic_relay import BaseAnthropicRelay
+from ..base_agent_wrapper import BaseAgentWrapper
+from ..session_append import SessionAppendRejected, check_guard, check_identity, validate_append
+from . import session_history
+from .sessions import AppendRecord, CcSessions, SessionData, input_frame, native_id
 
 if TYPE_CHECKING:
     from claude_agent_sdk import AssistantMessage, ResultMessage, UserMessage
 
-    from ..job.base_job import BaseJob
+    from ...job.base_job import BaseJob
 
 
 @dataclass(frozen=True)
@@ -62,6 +61,16 @@ class CcAgentWrapper(BaseAgentWrapper):
             raise ValueError("Runtime role instructions require the claude_code system prompt preset")
         return {**preset, "append": "\n\n".join(text for text in (preset.get("append", ""), prompt) if text)}
 
+    def _append_system_prompt(self, prompt, section):
+        """Preserve Claude's native system prompt form and snapshot settings."""
+        if isinstance(prompt, dict):
+            if prompt["type"] == "file":
+                prompt = (self.cwd / prompt["path"]).read_text(encoding="utf-8")
+            else:
+                key = "append" if prompt["type"] == "preset" else "prompt"
+                return {**prompt, key: super()._append_system_prompt(prompt.get(key), section)}
+        return super()._append_system_prompt(prompt, section)
+
     @staticmethod
     def _claude_usage(usage: dict[str, Any] | None) -> TokenUsage:
         """Normalize Claude CLI's input/output usage."""
@@ -94,13 +103,13 @@ class CcAgentWrapper(BaseAgentWrapper):
             config_dir=str((self.cwd / config_dir).resolve()),
         )
 
-    def _injection_options(self, session_id: str, data: SessionData, *, new: bool = False, **kwargs):
+    def _injection_options(self, session_id: str, data: SessionData, *, new: bool = False, overrides=None):
         """Build a short-lived, tool-free client for native context injection."""
         options = self._build_options(
             "",
             **self._merged_kwargs(
                 {
-                    **kwargs,
+                    **(overrides or {}),
                     "job_tools": [],
                     "skills": [],
                     "mcp_servers": {},
@@ -142,7 +151,7 @@ class CcAgentWrapper(BaseAgentWrapper):
         if message.num_turns != 0 or CcAgentWrapper._claude_usage(message.usage).total_tokens:
             raise RuntimeError("Claude session append unexpectedly invoked a model")
 
-    async def _create_session(self, **kwargs) -> str:
+    async def create_session(self, **kwargs) -> str:
         """Create or CLI-fork without inference, including a source's queued current input.
 
         The Python SDK's file-copy fork sees only committed transcript records;
@@ -165,7 +174,6 @@ class CcAgentWrapper(BaseAgentWrapper):
             raise ValueError("A fork must have a different session_id")
         async with self._sessions.lease(session_id):
             data = await self._fork_data(source, options) if source else self._sessions.location(options)
-            await self._publish_skills(kwargs["_skills"], options, data)
             if source and "cwd" in kwargs and Path(options.cwd).resolve() != Path(data.cwd).resolve():
                 raise ValueError("resuming a Claude session requires its original cwd")
             if await self._sessions.exists(session_id, data, options.session_store):
@@ -174,7 +182,7 @@ class CcAgentWrapper(BaseAgentWrapper):
 
             async def create():
                 await self._sessions.save(session_id, data)
-                injection = self._injection_options(session_id, data, new=True, **kwargs)
+                injection = self._injection_options(session_id, data, new=True, overrides=kwargs)
                 if source:
                     injection.resume, injection.fork_session = source, True
                 await self._inject(
@@ -229,9 +237,9 @@ class CcAgentWrapper(BaseAgentWrapper):
         runtime = self._sessions.runtimes.get(session_id)
         if entries is None and runtime is None:
             raise FileNotFoundError(f"Claude session not found: {session_id}")
-        messages = cc_session_history.messages(session_id, entries or [], data, self._message_content_to_chunks)
+        messages = session_history.messages(session_id, entries or [], data, self._message_content_to_chunks)
         if runtime is not None:
-            cc_session_history.overlay_live(messages, runtime)
+            session_history.overlay_live(messages, runtime)
         return SessionSnapshot(
             session_id=session_id,
             state=self._sessions.status(session_id, data),
@@ -244,7 +252,7 @@ class CcAgentWrapper(BaseAgentWrapper):
             last_turn_id=(
                 runtime.input.turn_id
                 if runtime and runtime.input is not None
-                else cc_session_history.last_turn_id(entries or [], data) or data.last_turn_id
+                else session_history.last_turn_id(entries or [], data) or data.last_turn_id
             ),
         )
 
@@ -352,7 +360,7 @@ class CcAgentWrapper(BaseAgentWrapper):
             check_identity(record.message, content, role)
             native = next((entry for entry in entries or [] if entry.get("uuid") == record.native_id), None)
             if native is not None:
-                message = cc_session_history.accepted_message(native, record)
+                message = session_history.accepted_message(native, record)
                 record.accepted = True
                 await self._sessions.save(session_id, data)
                 return None, message
@@ -418,25 +426,12 @@ class CcAgentWrapper(BaseAgentWrapper):
                 record = pending.payload
                 entry = next((entry for entry in entries or [] if entry.get("uuid") == record.native_id), None)
                 if entry is not None:
-                    ready.append(cc_session_history.accepted_message(entry, record))
+                    ready.append(session_history.accepted_message(entry, record))
                     record.accepted = True
             await self._sessions.save(session_id, runtime.data)
             for message in ready:
                 runtime.appends.resolve(message)
                 self.logger.info(f"Claude append session={session_id} message={message.id} result=persisted")
-
-    @staticmethod
-    async def _publish_skills(skills: SkillScope, options, location: SessionData) -> None:
-        """Choose one enabled discovery scope using the session's actual location."""
-        if not skills.names:
-            return
-        if options.setting_sources is None or "user" in options.setting_sources:
-            root = Path(location.config_dir) / "skills"
-        elif "project" in options.setting_sources:
-            root = Path(location.cwd) / ".claude" / "skills"
-        else:
-            raise ValueError("Configured skills require user or project setting_sources")
-        await skills.publish(root)
 
     @classmethod
     def _make_tool(
@@ -506,19 +501,22 @@ class CcAgentWrapper(BaseAgentWrapper):
         if not isinstance(inputs, str):
             raise NotImplementedError("Only string input is supported for Claude Code.")
 
-        selected_skills = [spec.name for spec in skill_specs(kwargs.get("skills", []))]
-        if "setting_sources" not in kwargs and not selected_skills:
-            kwargs["setting_sources"] = []
-        skip_keys = {"job_tools", "injected_job_kwargs", "output_schema", "api_key", "base_url", "credential"}
+        skip_keys = {"skills", "job_tools", "injected_job_kwargs", "output_schema", "api_key", "base_url", "credential"}
         option_fields = {field.name for field in fields(ClaudeAgentOptions)}
         option_kwargs = {key: value for key, value in kwargs.items() if key not in skip_keys and key in option_fields}
         if kwargs.get("sandbox") == "workspace-write":
+            network_access = kwargs.get("sandbox_network_access")
+            network = {"strictAllowlist": True, "allowedDomains": ["*"] if network_access else []}
+            if network_access is False:
+                network["deniedDomains"] = ["*"]
             option_kwargs["sandbox"] = {
                 "enabled": True,
                 "allowUnsandboxedCommands": False,
                 "failIfUnavailable": True,
-                "network": {"strictAllowlist": True, "allowedDomains": []},
+                "network": network,
             }
+        elif kwargs.get("sandbox") == "full-access":
+            option_kwargs["sandbox"] = {"enabled": False}
         elif kwargs.get("sandbox") == "read-only":
             # Claude separates its command sandbox from the available file tools.
             option_kwargs.pop("sandbox", None)
@@ -527,7 +525,6 @@ class CcAgentWrapper(BaseAgentWrapper):
             option_kwargs["tools"] = (
                 [name for name in requested if name in readers] if isinstance(requested, list) else readers
             )
-        option_kwargs["skills"] = selected_skills
         if stream:
             option_kwargs["include_partial_messages"] = True
         opts = ClaudeAgentOptions(**option_kwargs)
@@ -852,7 +849,6 @@ class CcAgentWrapper(BaseAgentWrapper):
                         if "cwd" in kwargs and Path(options.cwd).resolve() != Path(data.cwd).resolve():
                             raise ValueError("resuming a Claude session requires its original cwd")
                         options.cwd = data.cwd
-                    await self._publish_skills(kwargs["_skills"], options, data)
                     runtime.input = SessionMessage(id=turn_id, role="user", content=inputs, turn_id=turn_id)
                     await self._sessions.save(session_id, data)
                 async with aclosing(self._stream_reply(inputs, options, turn_id)) as stream:

@@ -30,7 +30,7 @@ class _ThreadState:
     appends: dict[str, SessionMessage] = field(default_factory=dict)
     users: int = 0
     revision: int = 0
-    binding: str | None = None
+    binding: dict[str, Any] | None = None
     token: str | None = None
     completion: asyncio.Future[None] | None = None
     operation_started: bool = False
@@ -200,17 +200,6 @@ class SdkCodexAppServer(BaseCodexAppServer):
                     yield state.appends
             finally:
                 state.users -= 1
-
-    async def refresh_skills(self, cwd: Path) -> None:
-        """Make newly published skills visible before starting or resuming a thread."""
-        from openai_codex.generated.v2_all import SkillsListResponse
-
-        async with self._session_client() as codex:
-            await codex._client.request(  # pylint: disable=protected-access
-                "skills/list",
-                {"cwds": [str(cwd)], "forceReload": True},
-                response_model=SkillsListResponse,
-            )
 
     async def inject_items(self, session_id: str, items: list[dict[str, Any]]) -> None:
         """Use the native queue for active turns; this call starts no model turn."""
@@ -545,14 +534,39 @@ class SdkCodexAppServer(BaseCodexAppServer):
             response_model=ThreadUnsubscribeResponse,
         )
 
-    async def _bind_tools(self, codex, thread_id, state, options, jobs, injected, startup_timeout, tool_timeout):
+    async def _bind_tools(
+        self,
+        codex,
+        thread_id,
+        state,
+        options,
+        jobs,
+        injected,
+        startup_timeout,
+        tool_timeout,
+        capability_instructions,
+    ):
         """Prepare transport credentials without committing the thread's effective settings."""
         self.validate_job_tools(jobs)
         if jobs is None:
             return options, state.binding, state.token
         injected = json.loads(json.dumps(injected or {}))
-        binding = json.dumps({"jobs": [job.name for job in jobs], "injected": injected}, sort_keys=True)
-        if state.binding is not None and state.binding != binding:
+        config = dict(options.get("config") or {})
+        sandbox = options.get("sandbox")
+        previous = state.binding or {}
+        workspace_write = {k: v for k, v in config.items() if k.partition(".")[0] == "sandbox_workspace_write"}
+        if sandbox is None and not workspace_write:
+            workspace_write = previous.get("workspace_write", {})
+        binding = {
+            "jobs": [job.name for job in jobs],
+            "injected": injected,
+            "instructions": capability_instructions,
+            "sandbox": sandbox or previous.get("sandbox"),
+            "workspace_write": workspace_write,
+        }
+        # A loaded thread can ignore resume overrides. Rebind its sandbox with its tools
+        # before inference, so the turn inherits Codex's complete filesystem and network policy.
+        if thread_id and previous != binding and (previous or sandbox or workspace_write):
             if state.pending is not None and not state.ephemeral:
                 # Unsubscribing lets Codex persist an empty durable thread before it is resumed.
                 async def release_pending():
@@ -564,12 +578,11 @@ class SdkCodexAppServer(BaseCodexAppServer):
             while state.pending is not None or thread_id in await self._loaded_threads(codex):
                 if state.pending is not None or monotonic() >= deadline:
                     raise ValueError(
-                        "job_tools, tool_context_id and injected_job_kwargs cannot change on a loaded thread",
+                        "Tool bindings, capability instructions and sandbox cannot change on a loaded thread",
                     )
                 await asyncio.sleep(0.1)
             self.jobs_mcp.scopes.pop(state.token, None)
             state.binding = state.token = None
-        config = dict(options.get("config") or {})
         servers = dict(config.get("mcp_servers") or {})
         if "reme_jobs" in servers:
             raise ValueError("mcp_servers.reme_jobs is reserved for ReMe job tools")
@@ -618,6 +631,7 @@ class SdkCodexAppServer(BaseCodexAppServer):
         options: dict[str, Any] | None = None,
         turn_options: dict[str, Any] | None = None,
         jobs: list[Any] | None = None,
+        capability_instructions: str = "",
         injected: dict[str, Any] | None = None,
         mcp_startup_timeout: float = 30,
         mcp_tool_timeout: float = 300,
@@ -642,18 +656,23 @@ class SdkCodexAppServer(BaseCodexAppServer):
             async with state.lock:
                 async with self._fork_source(thread_id) if fork else nullcontext(None) as source:
                     options = deepcopy(options or {})
+                    if source and source.binding and options.get("sandbox") is None:
+                        # An empty source may require thread_start, which has no native parent to inherit from.
+                        options["sandbox"] = source.binding["sandbox"]
+                        options["config"] = {**source.binding["workspace_write"], **(options.get("config") or {})}
                     prepared_turn_options = dict(state.turn_options)
                     prepared_turn_options.update(turn_options or {})
                     acquired = monotonic()
                     options, binding, token = await self._bind_tools(
                         codex,
-                        thread_id,
+                        "" if fork else thread_id,
                         state,
                         options,
                         jobs,
                         injected,
                         mcp_startup_timeout,
                         mcp_tool_timeout,
+                        capability_instructions,
                     )
                     bound = monotonic()
                     try:

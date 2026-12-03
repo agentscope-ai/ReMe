@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from reme.components.agent_wrapper.codex_session_history import read_appends
+from reme.components.agent_wrapper.codex.session_history import read_appends
 from reme.components.codex_app_server import rollout_records
 from reme.core.context import RuntimeContext
 from reme.schema import SessionMessage, SessionSnapshot, SessionStatus, StreamChunk
