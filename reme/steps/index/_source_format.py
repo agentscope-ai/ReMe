@@ -21,6 +21,7 @@ English notice shown when the search returned no results at all.
 """
 
 import posixpath
+from io import StringIO
 from typing import Callable, Final
 
 from agentscope.message import Msg
@@ -81,7 +82,7 @@ def render_session_chunk_lines(chunk: FileChunk) -> list[str]:
     never broken.
     """
     rendered: list[str] = []
-    for raw in chunk.text.splitlines():
+    for raw in StringIO(chunk.text, newline=""):
         line = raw.strip()
         if not line:
             rendered.append("")
@@ -114,7 +115,7 @@ def _build_union_chunk(group: list[FileChunk]) -> FileChunk:
     rep = max(group, key=lambda c: c.score)
     line_map: dict[int, str] = {}
     for c in group:
-        for offset, line in enumerate(c.text.splitlines(keepends=True)):
+        for offset, line in enumerate(StringIO(c.text, newline="")):
             line_map[c.start_line + offset] = line
     parts = [line_map[k] for k in sorted(line_map)]
     union_text = "".join(p if p.endswith("\n") else f"{p}\n" for p in parts)
