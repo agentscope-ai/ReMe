@@ -22,6 +22,7 @@ final class StudioViewController: UIViewController, WKNavigationDelegate, WKUIDe
     override func viewDidLoad() {
         super.viewDidLoad()
         let configuration = WKWebViewConfiguration()
+        configuration.mediaTypesRequiringUserActionForPlayback = []
         configuration.userContentController.addScriptMessageHandler(
             StudioBridge(controller: self), contentWorld: .page, name: Self.bridgeName
         )
