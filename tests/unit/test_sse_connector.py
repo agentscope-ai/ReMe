@@ -445,7 +445,7 @@ async def test_http_and_mcp_create_and_control_native_subscriptions(tmp_path):
         service.add_jobs(app)
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=service.service),
-            base_url="http://test",
+            base_url="http://localhost",
         ) as client:
             response = await client.post("/manage_connector", json=create_request())
             assert response.status_code == 200 and response.json()["success"]

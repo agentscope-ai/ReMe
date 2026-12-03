@@ -132,13 +132,18 @@ class PluginManager:
             seen.add(name)
         return cls(plugins)
 
-    def merge_config(self, application_config: Mapping[str, Any]) -> dict[str, Any]:
+    def merge_config(
+        self,
+        application_config: Mapping[str, Any],
+        *,
+        environment: Mapping[str, str] | None = None,
+    ) -> dict[str, Any]:
         """Place plugin application defaults below the user's resolved config."""
         merged: dict[str, Any] = {}
         if not self.plugins:
             return dict(application_config)
         for plugin in self.plugins:
-            defaults = expand_env_vars(dict(plugin.config), defer_undefined=True)
+            defaults = expand_env_vars(dict(plugin.config), defer_undefined=True, environment=environment)
             merged = deep_merge_config(merged, defaults)
         merged = deep_merge_config(merged, application_config)
         _check_plugin_defaults(merged)
@@ -150,14 +155,23 @@ class PluginManager:
             for backend in plugin.backends:
                 registry.add(backend.name, backend.implementation, owner=plugin.name)
 
-    def build_runtime(self, application_config: Mapping[str, Any]) -> PluginRuntime:
+    def build_runtime(
+        self,
+        application_config: Mapping[str, Any],
+        *,
+        environment: Mapping[str, str] | None = None,
+    ) -> PluginRuntime:
         """Apply resolved plugins to an independent registry and config."""
         registry = create_application_registry()
         self.register(registry)
-        return PluginRuntime(config=self.merge_config(application_config), registry=registry)
+        return PluginRuntime(config=self.merge_config(application_config, environment=environment), registry=registry)
 
 
-def resolve_plugin_runtime(application_config: Mapping[str, Any]) -> PluginRuntime:
+def resolve_plugin_runtime(
+    application_config: Mapping[str, Any],
+    *,
+    environment: Mapping[str, str] | None = None,
+) -> PluginRuntime:
     """Build one local registry, with user config overriding plugin application defaults."""
     manager = PluginManager.discover(configured_plugin_names(application_config))
-    return manager.build_runtime(application_config)
+    return manager.build_runtime(application_config, environment=environment)

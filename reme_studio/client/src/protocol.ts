@@ -155,7 +155,7 @@ export interface StudioState {
     asOf: string | null;
     error: string | null;
   };
-  connection: "connecting" | "connected" | "reconnecting" | "error";
+  connection: "connecting" | "connected" | "reconnecting" | "locked" | "error";
   connectionError: string;
   settings: Settings;
   clientInfo: ClientInfo | null;
@@ -255,6 +255,7 @@ export interface JobResponse<T = unknown> {
 }
 
 export type WorkspaceRequest =
+  | { type: "unlock"; endpoint: string; token: string }
   | import("./connectors.ts").ConnectorRequest
   | import("./backend.ts").BackendRequest
   | import("./tasks.ts").TaskRequest

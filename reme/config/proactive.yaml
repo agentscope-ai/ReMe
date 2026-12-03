@@ -1039,7 +1039,7 @@ components:
 
         # Keep review and inherited Agent defaults on the configured Qwen endpoint.
         - 'model="${REME_MODEL_NAME:-qwen4-max}"'
-        - 'model_reasoning_effort="xhigh"'
+        - 'model_reasoning_effort="${REME_MODEL_EFFORT:-xhigh}"'
         - 'review_model="${REME_MODEL_NAME:-qwen4-max}"'
 
         # Long-term memory generation and injection are separate from context compaction.
@@ -1095,7 +1095,8 @@ components:
       cwd: .
       skills: []  # Each Runtime configures its own session skills and tools.
       model: ${REME_MODEL_NAME:-qwen4-max}
-      effort: xhigh
+      # Preserve the SDK's literal "none" through environment expansion.
+      effort: '"${REME_MODEL_EFFORT:-xhigh}"'
       approval_mode: deny_all  # SDK maps this to approval_policy=never; no approval requests.
       sandbox: workspace-write
 

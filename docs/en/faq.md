@@ -52,7 +52,7 @@ Yes. Files are the source of truth and watchers ingest changes. Keep frontmatter
 
 ## May I expose ReMe publicly?
 
-Not with the default configuration alone. Jobs can write and delete, HTTP CORS is permissive, and there is no general authentication layer. Use a controlled network or authenticated TLS reverse proxy and restrict `service.jobs`.
+Remote HTTP deployments can use HTTPS and `REME_API_TOKEN` or an authenticated platform ingress. Jobs can modify workspace files. Restrict exposed operations with `service.jobs`.
 
 ## How should I back up and migrate memory?
 

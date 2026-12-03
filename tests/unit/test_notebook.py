@@ -520,7 +520,10 @@ async def test_http_and_mcp_expose_both_jobs_and_preserve_unset_fields(jobs):
     app = SimpleNamespace(config=context.app_config, context=context)
     service.build_service(app)
     service.add_jobs(app)
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=service.service), base_url="http://test") as client:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=service.service),
+        base_url="http://localhost",
+    ) as client:
         response = await client.post("/manage_notebook", json={"kind": "idea", "action": "create", "text": "HTTP 想法"})
         assert response.status_code == 200 and response.json()["success"]
         idea = response.json()["answer"]
@@ -596,7 +599,10 @@ async def test_native_clients_send_action_as_job_payload(jobs, backend):
     service.add_jobs(app)
     if backend == "http":
         client = HttpClient()
-        client.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=service.service), base_url="http://test")
+        client.client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=service.service),
+            base_url="http://localhost",
+        )
     else:
         client = MCPClient(transport=service.mcp_server)
     async with client:

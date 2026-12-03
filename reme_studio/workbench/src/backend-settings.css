@@ -3,9 +3,6 @@
   gap: 22px;
   min-width: 0;
 }
-.backend-settings .backend-section[hidden] {
-  display: none;
-}
 .backend-settings form {
   display: grid;
   gap: 22px;
@@ -45,7 +42,6 @@
 }
 .backend-settings .backend-field input,
 .backend-settings .setting-endpoint input,
-.backend-settings .backend-field select,
 .backend-connection input {
   width: 100%;
   min-width: 0;
@@ -58,14 +54,7 @@
   box-sizing: border-box;
   font: inherit;
 }
-.backend-model-fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
-  gap: 14px;
-  align-items: start;
-}
-.backend-settings footer,
-.backend-confirm footer {
+.backend-settings footer {
   display: flex;
   justify-content: flex-end;
   flex-wrap: wrap;
@@ -73,21 +62,6 @@
 }
 .backend-settings p {
   margin: 0;
-}
-.backend-confirm {
-  max-width: min(520px, calc(100vw - 32px));
-  padding: 26px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  color: var(--ink);
-}
-.backend-confirm::backdrop {
-  background: #0005;
-}
-.backend-confirm p {
-  margin: 12px 0 24px;
-  color: var(--muted);
 }
 .backend-connection {
   margin-top: 24px;

@@ -1,16 +1,3 @@
-.backend-settings[data-speech-page="true"]
-  .backend-section[data-settings-section="speech"] {
-  border: 0;
-  padding: 0;
-  gap: 18px;
-}
-.backend-settings[data-speech-page="true"]
-  .backend-section[data-settings-section="speech"]
-  > legend {
-  padding: 0;
-  margin-bottom: 10px;
-  font-size: var(--text-heading);
-}
 .speech-services {
   display: grid;
   gap: 12px;

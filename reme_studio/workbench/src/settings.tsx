@@ -237,20 +237,12 @@ export default function Settings({
               )}
               {backendSection && (
                 <BackendSettingsPanel
+                  clientInfo={state.clientInfo}
                   key={state.settings.endpoint}
                   language={state.settings.language}
                   active={open}
                   registerGuard={registerGuard}
                   section={backendSection}
-                  onSectionChange={(value) =>
-                    setSection(
-                      value === "workspace"
-                        ? "workspaceSettings"
-                        : value === "model"
-                          ? "modelSettings"
-                          : "speechSettings",
-                    )
-                  }
                   speechPreferences={(disabled) => (
                     <VoiceSettings
                       state={state}

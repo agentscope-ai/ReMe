@@ -466,7 +466,10 @@ async def test_existing_content_searchable_during_indexing(
                 assert len(nodes) == 1
                 matches = await store.keyword_search("searchable", limit=10, search_filter={})
                 assert matches[0].text == "old searchable content"
-                async with AsyncClient(transport=ASGITransport(app=service.service), base_url="http://test") as client:
+                async with AsyncClient(
+                    transport=ASGITransport(app=service.service),
+                    base_url="http://localhost",
+                ) as client:
                     response = await client.post("/search", json={"query": "searchable"})
                     assert response.status_code == 200
                     assert response.json()["answer"] == ["old searchable content"]

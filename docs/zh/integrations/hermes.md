@@ -1,16 +1,23 @@
 ---
 title: Hermes Agent 集成
-description: 使用 HTTP 或 Embedded ReMe memory provider，在模型调用前召回、每轮结束后异步记录。
+description: 使用独立的 ReMe HTTP 服务，在模型调用前召回、每轮结束后异步记录。
 ---
 
 # Hermes Agent 集成
 
-ReMe 的 Hermes memory provider 支持两种运行方式：
+Hermes 通过 HTTP 连接独立运行的 ReMe 服务。模型调用前执行 `search`，每轮对话完成后异步调用 `auto_memory`。
 
-- HTTP（默认）：连接独立运行的 ReMe 服务，Hermes 环境不需要安装 ReMe SDK；
-- Embedded：在 Hermes Python 进程内创建 ReMe `Application`，不需要服务进程和端口。
+## 启动 ReMe 服务
 
-两种模式都会在模型调用前执行 `search`，并在用户/助手回合完成后把 `auto_memory` 放入串行后台队列。
+为当前 Hermes profile 启动独立 workspace：
+
+```bash
+reme start config=default \
+  workspace_dir="/absolute/path/to/reme-hermes-default" \
+  service.backend=http \
+  service.host=127.0.0.1 \
+  service.port=2333
+```
 
 ## 安装与配置
 
@@ -19,57 +26,19 @@ hermes plugins install agentscope-ai/ReMe/integrations/hermes_agent
 hermes memory setup
 ```
 
-Hermes Dashboard 会展示 provider 的模式相关字段和高级 recall、health、write、shutdown 设置；切换模式后只显示对应的
-HTTP endpoint 或 Embedded workspace 字段。
-
-配置主路径为 `$HERMES_HOME/reme/config.json`。新文件未包含的字段仍会从旧 `$HERMES_HOME/reme.json` 继承，新文件中的
-值优先；后续 CLI 保存会写入完整的新配置，但不会删除旧文件。
-
-## HTTP 模式
-
-为当前 Hermes profile 启动独立 workspace：
-
-```bash
-reme start \
-  workspace_dir="/absolute/path/to/reme-hermes-default" \
-  service.backend=http \
-  service.host=127.0.0.1 \
-  service.port=2333
-```
+在 Hermes Dashboard 中设置服务地址、召回条数和超时。配置保存在 `$HERMES_HOME/reme/config.json`。
 
 配置示例：
 
 ```json
 {
-  "mode": "http",
   "endpoint": "http://127.0.0.1:2333"
 }
 ```
 
-终端 setup 会在保存前调用 `health_check`。HTTP action 接口没有本集成专用的认证头，不要直接暴露到公网；跨主机使用时
-应放在可信网络、SSH tunnel 或带认证的反向代理后。
+设置向导会先调用 `health_check`，成功后才保存配置。ReMe 服务启用实例令牌时，请将 `endpoint` 指向可信代理，由代理向 ReMe 添加 `X-ReMe-API-Token`。
 
-## Embedded 模式
-
-先把 ReMe 安装到 Hermes 使用的同一个 Python 环境：
-
-```bash
-pip install "reme-ai[core]"
-```
-
-然后配置独立 workspace：
-
-```json
-{
-  "mode": "embedded",
-  "workspace_dir": "~/.reme-hermes-default",
-  "reme_config": "default"
-}
-```
-
-插件在专用 asyncio loop thread 上构造并启动 `reme.Application`，直接执行 `health_check`、`search` 和 `auto_memory`。
-关闭时会在有界时间内排空写队列、调用 `Application.close()`、停止 loop 并 join thread；不会调用
-`Application.run_app()`，因此不会监听端口。
+迁移进程内模式时，用原来的 `reme_config` 作为 `config`、原来的 `workspace_dir` 作为工作区启动服务，再运行 `hermes memory setup` 填入服务地址。手动配置时，在 `$HERMES_HOME/reme/config.json` 中将 `mode`、`workspace_dir` 和 `reme_config` 替换为 `endpoint`。若使用过 `$HERMES_HOME/reme.json`，请将要保留的设置移至新文件，并归档旧文件。
 
 ## Workspace 隔离
 

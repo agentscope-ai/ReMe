@@ -251,11 +251,14 @@ final class LocalServiceTests: XCTestCase {
         labeled(web.buttons, "工作区", "Workspace").tap()
         let workspace = labeled(web.textFields, "工作区路径", "Workspace path")
         XCTAssertTrue(workspace.waitForExistence(timeout: 15), web.debugDescription)
-        let ready = labeled(web.staticTexts, "后端已就绪", "Backend ready")
-        XCTAssertTrue(ready.waitForExistence(timeout: 10))
-        labeled(web.buttons, "重启后端", "Restart backend").tap()
-        XCTAssertTrue(labeled(web.staticTexts, "正在重启后端…", "Restarting backend…").waitForExistence(timeout: 10))
-        XCTAssertTrue(ready.waitForExistence(timeout: 25), web.debugDescription)
+        let restart = labeled(web.buttons, "重启后端", "Restart backend")
+        restart.tap()
+        let restarting = labeled(web.staticTexts, "正在重启后端…", "Restarting backend…")
+        XCTAssertTrue(restarting.waitForExistence(timeout: 10))
+        let completed = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in !restarting.exists && restart.isEnabled }, object: nil
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [completed], timeout: 45), .completed, web.debugDescription)
     }
 
     private func openConnection(_ app: XCUIApplication, endpoint: String? = nil) -> XCUIElement {
