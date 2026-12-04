@@ -26,6 +26,7 @@ def test_builtin_configuration_has_domain_and_memory_runtimes_and_private_execut
     assert set(components["agent_runtime"]) == {
         "Remy",
         "proactive_memory",
+        "proactive_camera",
         "proactive_note",
         "proactive_fin",
         "proactive_news",
@@ -44,6 +45,7 @@ def test_builtin_configuration_has_domain_and_memory_runtimes_and_private_execut
     assert components["agent_runtime"]["Remy"]["sandbox_network_access"] is True
     for runtime in [manager["runtime_defaults"], *(components["agent_runtime"][name] for name in manager["runtimes"])]:
         assert runtime.get("sandbox_network_access", wrapper["sandbox_network_access"]) is False
+    assert jobs["streaming_camera_loop"]["enabled"] is False
     for job in jobs.values():
         for step in job.get("steps", []) + job.get("init_steps", []):
             assert R.get(ComponentEnum.STEP, step["backend"]) is not None

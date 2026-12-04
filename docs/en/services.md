@@ -111,10 +111,11 @@ If the selected agent cannot read Remy's current history, `watch_agent_session` 
 
 ## Proactive Runtime
 
-The proactive preset starts one Remy Chat Runtime and four background Runtimes for project memory, Notebook follow-up,
-finance and technology news. Configure them under `components.agent_runtime`; `components.agent_manager.default` manages
-background identities only. Runtimes own sessions, execution locks, Inbox and Outbox resources. Jobs own execution and
-scheduling; each call creates fresh Steps. The Application owns the shared AgentWrapper and App Server.
+The proactive preset starts one Remy Chat Runtime and background Runtimes for project memory, Notebook follow-up,
+finance, technology news, and local camera monitoring. Configure them under `components.agent_runtime`.
+`components.agent_manager.default` manages background identities only. Runtimes own sessions, execution locks, Inbox and
+Outbox resources. Jobs own execution and scheduling. Each call creates fresh Steps. The Application owns the shared
+AgentWrapper and App Server.
 
 For Claude Code, start `reme start config=proactive_cc`. This preset uses Claude Code's native system prompt and appends
 each Runtime's role instructions, including Remy's Chat prompt. Prompt snapshots are disabled so resumed calls use the
@@ -173,6 +174,11 @@ P0 can reach an active native foreground turn; P1/P2 wait for idle. The sender's
 After starting `reme start config=proactive`, call `manage_connector` through HTTP or MCP.
 Configured collectors and custom SSE subscriptions share one source catalog and stable `source_id`.
 Preset IDs are `preset:<job-name>`; custom subscriptions use `source_<uuid>`.
+
+Local camera capture on macOS is off by default. To enable it, set `jobs.streaming_camera_loop.enabled=true`
+when starting ReMe and grant camera access to the program that launches the backend.
+FFmpeg samples frames from the default camera and sends each batch to `proactive_camera`.
+Use Studio or `manage_connector` to pause or resume `preset:streaming_camera_loop`. Pausing releases the camera.
 
 | Action | Inputs and behavior |
 | --- | --- |
