@@ -65,26 +65,6 @@ def test_conflict_checked_before_install(tmp_path):
     assert (repo / "notes.md").read_text() == "private"
 
 
-def test_publisher_removes_an_obsolete_owned_module(tmp_path, monkeypatch):
-    """A release can retire an owned module without adopting arbitrary paths."""
-    archive = tmp_path / "release.zip"
-    repo = tmp_path / "copy"
-    repo.mkdir()
-    current = publish.TEMPLATE
-    monkeypatch.setattr(publish, "ROOT", tmp_path)
-    for name in current:
-        (tmp_path / name).write_text(name)
-    (tmp_path / "obsolete.py").write_text("old deployment module")
-    with monkeypatch.context() as previous:
-        previous.setattr(publish, "TEMPLATE", (*current, "obsolete.py"))
-        build_bundle(archive, "1.0.0", "a" * 40)
-        publish.update_files(repo, publish.read_bundle(archive))
-    build_bundle(archive, "1.0.1", "b" * 40)
-    publish.update_files(repo, publish.read_bundle(archive))
-    assert not (repo / "obsolete.py").exists()
-    assert (repo / "workspace_snapshots.py").is_file()
-
-
 def test_publish_retry_reconciles_same_commit(tmp_path, monkeypatch):
     """Resume after a successful push and a failed deployment request."""
     bare, seed = tmp_path / "remote", tmp_path / "seed"

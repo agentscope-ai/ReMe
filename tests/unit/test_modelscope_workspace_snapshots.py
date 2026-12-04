@@ -1,6 +1,5 @@
 """Exercise backup and cold recovery on isolated filesystems."""
 
-import hashlib
 import json
 import os
 import shutil
@@ -23,75 +22,15 @@ def fixture_store(tmp_path, monkeypatch):
 
 def test_fresh_restore_does_not_open_the_writer(store):
     """An empty container starts before the backup process publishes its first manifest."""
+    store.workspace.rmdir()
+    store.root.parent.mkdir()
+    (store.root.parent / "other.md").write_text("outside the snapshot store")
+    store.restore()
     assert store.workspace.is_dir()
+    assert not list(store.workspace.iterdir())
     assert not store.root.exists()
     store.sync()
     assert len(list(store.commits.iterdir())) == 1
-
-
-def test_legacy_workspace_and_codex_checkpoint_migrate_together(tmp_path, monkeypatch):
-    """The first verified workspace snapshot contains legacy files and archived sessions."""
-    monkeypatch.setattr(snapshots, "sleep", lambda _: None)
-    legacy = tmp_path / "mount"
-    checkpoints = legacy / "metadata" / "codex-snapshots"
-    (checkpoints / "objects").mkdir(parents=True)
-    (checkpoints / "commits").mkdir()
-    (legacy / "memory.md").write_text("previous workspace")
-    identifier = "12345678-1234-1234-1234-123456789abc"
-    history = (json.dumps({"type": "session_meta", "payload": {"id": identifier}}) + "\n").encode()
-    obj = f"{hashlib.sha256(history).hexdigest()}-{'0' * 32}"
-    (checkpoints / "objects" / obj).write_bytes(history)
-    relative = f"archived_sessions/rollout-2026-12-04-{identifier}.jsonl"
-    files = {identifier: {"path": relative, "object": obj, "size": len(history)}}
-    canonical = json.dumps(files, sort_keys=True, separators=(",", ":")).encode()
-    envelope = {"files": files, "sha256": hashlib.sha256(canonical).hexdigest()}
-    (checkpoints / "commits" / f"{1:020d}.json").write_text(json.dumps(envelope))
-    (checkpoints / "commits" / f"{2:020d}.json").write_text("incomplete newer checkpoint")
-
-    store = snapshots.WorkspaceSnapshots(tmp_path / "local" / "workspace", legacy / "workspace-snapshots")
-    store.restore(legacy_root=legacy)
-    assert (store.workspace / "memory.md").read_text() == "previous workspace"
-    assert (store.workspace / ".codex" / relative).read_bytes() == history
-    assert snapshots.restored_threads(store.workspace) == [(identifier, True, True)]
-    assert not (store.workspace / "metadata" / "codex-snapshots").exists()
-
-    shutil.rmtree(store.workspace)
-    (legacy / "memory.md").write_text("legacy workspace is no longer active")
-    store.restore(legacy_root=legacy)
-    assert (store.workspace / "memory.md").read_text() == "previous workspace"
-    assert snapshots.restored_threads(store.workspace) == [(identifier, True, True)]
-
-    shutil.rmtree(store.workspace)
-    newest = json.loads(max(store.commits.iterdir()).read_bytes())
-    (store.objects / newest["files"]["memory.md"]["object"]).write_text("corrupted")
-    with pytest.raises(ValueError, match="No valid ModelScope workspace snapshot"):
-        store.restore(legacy_root=legacy)
-    assert not store.workspace.exists()
-
-
-def test_legacy_import_retries_an_incomplete_first_manifest(tmp_path, monkeypatch):
-    """An interrupted migration leaves the original data available for the next cold launch."""
-    monkeypatch.setattr(snapshots, "sleep", lambda _: None)
-    legacy = tmp_path / "mount"
-    legacy.mkdir()
-    (legacy / "memory.md").write_text("previous workspace")
-    store = snapshots.WorkspaceSnapshots(tmp_path / "local" / "workspace", legacy / "workspace-snapshots")
-    write = snapshots._write  # pylint: disable=protected-access
-
-    def interrupt_manifest(path, copy):
-        if path.parent == store.commits:
-            path.write_text("incomplete")
-            raise OSError("interrupted migration")
-        return write(path, copy)
-
-    with monkeypatch.context() as failure:
-        failure.setattr(snapshots, "_write", interrupt_manifest)
-        with pytest.raises(OSError, match="interrupted migration"):
-            store.restore(legacy_root=legacy)
-    assert not store.workspace.exists()
-    assert (legacy / "memory.md").read_text() == "previous workspace"
-    store.restore(legacy_root=legacy)
-    assert (store.workspace / "memory.md").read_text() == "previous workspace"
 
 
 def test_incremental_restore_preserves_rename_mtime_and_skips_symlinks(store, tmp_path):

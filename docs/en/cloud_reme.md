@@ -27,8 +27,6 @@ The ModelScope workspace runs on the container's local disk at `/tmp/reme-runtim
 
 An HTTP worker restart reuses the local workspace. When the container is replaced, the entry point restores the latest verified snapshot before starting ReMe. A new snapshot directory starts with an empty workspace. Abrupt container loss can discard changes made after the last restorable snapshot. Run one writer per Studio.
 
-To upgrade a private copy, run **Publish ReMe to Hugging Face** or **Publish ReMe to ModelScope** in your GitHub fork. Supply the release tag and the private copy ID. Configure the Actions secret `HF_TOKEN` or `MODELSCOPE_API_KEY` for that platform. Updates preserve the URL, Secrets and attached storage and report conflicts with customized template files.
-
-If your previous ModelScope release used `/mnt/workspace/reme-data` directly as its workspace, back up that workspace before upgrading. On the first start after upgrading, ReMe opens an empty workspace if no snapshot exists in the new format.
+To publish a release to a private copy, run **Publish ReMe to Hugging Face** or **Publish ReMe to ModelScope** in your GitHub fork. Supply the release tag and private copy ID. Configure the Actions secret `HF_TOKEN` or `MODELSCOPE_API_KEY` for that platform.
 
 The two workflows independently build and verify `reme-huggingface.zip` and `reme-modelscope.zip`. Each archive contains its own launcher and configuration plus the ReMe and Studio wheels for the release.

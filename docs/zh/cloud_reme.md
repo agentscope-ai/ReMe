@@ -27,8 +27,6 @@ ReMe 在 `/data/reme` 保存工作区。没有可写卷时使用临时目录 `~/
 
 ReMe 进程重启时沿用本地工作区。容器重建时，入口先恢复最新的可验证快照，再启动 ReMe。新快照目录首次启动时使用空工作区。容器突然销毁可能丢失上次可恢复快照之后的改动。每个工作区由一个独立进程写快照。
 
-升级个人副本时，在自己的 GitHub fork 运行对应的 **Publish ReMe to Hugging Face** 或 **Publish ReMe to ModelScope**，填写发布标签和私有副本 ID。HF 使用 Actions Secret `HF_TOKEN`，魔搭使用 `MODELSCOPE_API_KEY`。更新保留副本地址、Secrets 和挂载的持久存储，并报告模板文件冲突。
-
-如果旧版魔搭直接使用 `/mnt/workspace/reme-data` 作为工作区，请在升级前备份旧工作区。首次切换到新版时，如果还没有新格式的快照，ReMe 会以空工作区启动。
+向个人副本发布版本时，在自己的 GitHub fork 运行对应的 **Publish ReMe to Hugging Face** 或 **Publish ReMe to ModelScope**，填写发布标签和私有副本 ID。HF 使用 Actions Secret `HF_TOKEN`，魔搭使用 `MODELSCOPE_API_KEY`。
 
 两个工作流独立构建和验证 `reme-huggingface.zip` 和 `reme-modelscope.zip`。每个包包含本平台的启动文件、配置和同一发布版本的 ReMe 与 Studio wheel。

@@ -265,7 +265,7 @@ def restore_workspace(backup):
     """Gate only a cold launch on OSSFS."""
     if not WORKSPACE.is_dir():
         require_ossfs(backup)
-        WorkspaceSnapshots(WORKSPACE, backup).restore(legacy_root=backup.parent)
+        WorkspaceSnapshots(WORKSPACE, backup).restore()
 
 
 @contextmanager

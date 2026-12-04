@@ -16,7 +16,7 @@ import stat
 from tempfile import TemporaryDirectory
 from threading import Event
 from time import monotonic, sleep
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import zstandard
 
@@ -195,7 +195,7 @@ class WorkspaceSnapshots:
         self._files = None
         self._next_audit = 0
 
-    def restore(self, *, legacy_root=None):
+    def restore(self):
         """Install a verified workspace only on container cold start."""
         if self.workspace.is_dir():
             return
@@ -203,22 +203,16 @@ class WorkspaceSnapshots:
         self.reset_staging()
         versions = _versions(self.commits)
         if not versions:
-            if legacy_root is None and self.objects.is_dir() and any(self.objects.iterdir()):
+            if self.objects.is_dir() and any(self.objects.iterdir()):
                 raise FileNotFoundError("Workspace snapshot objects exist without a committed manifest")
-            self._restore({}, legacy_root=legacy_root)
+            self._restore({})
             return
-        readable_manifest = False
         for version in versions:
             try:
-                files = _retry_read(self._read_manifest, version)
-                readable_manifest = True
-                self._restore(files)
+                self._restore(_retry_read(self._read_manifest, version))
                 return
             except (FileNotFoundError, ValueError, zstandard.ZstdError) as exc:
                 _LOGGER.warning("Skipping workspace snapshot %s: %s", version.name, exc)
-        if legacy_root is not None and not readable_manifest:
-            self._restore({}, legacy_root=legacy_root, require_legacy=True)
-            return
         raise ValueError("No valid ModelScope workspace snapshot could be restored")
 
     @staticmethod
@@ -263,13 +257,11 @@ class WorkspaceSnapshots:
         shutil.copyfile(self.objects / entry["object"], target)
         self._verify(target, entry)
 
-    def _restore(self, files, *, legacy_root=None, require_legacy=False):
+    def _restore(self, files):
         with TemporaryDirectory(prefix="restore-", dir=self.staging) as temporary:
             staged = Path(temporary) / "workspace"
             staged.mkdir()
             native = {}
-            if legacy_root is not None:
-                native = self._import_legacy(legacy_root, staged, require_legacy=require_legacy)
             for name, entry in files.items():
                 target = staged / name
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -287,88 +279,14 @@ class WorkspaceSnapshots:
                 recovery_plan(staged).write_bytes(_json(native))
             staged.rename(self.workspace)
 
-    def _import_legacy(self, legacy_root, staged, *, require_legacy):
-        """Seed a complete first snapshot before starting a worker on an upgraded Space."""
-        checkpoints = legacy_root / "metadata" / "codex-snapshots"
-        excluded = {self.root, checkpoints, legacy_root / CODEX_HOME}
-
-        def ignore(directory, names):
-            return {
-                name
-                for name in names
-                if (path := Path(directory) / name) in excluded
-                or path.is_symlink()
-                or not (path.is_dir() or path.is_file())
-            }
-
-        if legacy_root.is_dir():
-            shutil.copytree(legacy_root, staged, ignore=ignore, dirs_exist_ok=True)
-        native = self._import_legacy_history(checkpoints, staged)
-        seed = WorkspaceSnapshots(staged, self.root)
-        if any(self._walk(staged)):
-            seed.sync()
-        elif require_legacy or (self.objects.is_dir() and any(self.objects.iterdir())):
-            raise ValueError("No valid ModelScope workspace snapshot could be restored")
-        return native
-
-    def _import_legacy_history(self, checkpoints, staged):
-        if not checkpoints.is_dir():
-            return {}
-        for manifest in _versions(checkpoints / "commits"):
-            try:
-                return _retry_read(self._restore_legacy_history, checkpoints, manifest, staged)
-            except (FileNotFoundError, ValueError) as exc:
-                _LOGGER.warning("Skipping legacy Codex snapshot %s: %s", manifest.name, exc)
-        raise ValueError("No valid legacy Codex snapshot could be restored")
-
-    def _restore_legacy_history(self, checkpoints, manifest, staged):
-        with TemporaryDirectory(prefix="legacy-codex-", dir=staged.parent) as temporary:
-            home = Path(temporary)
-            try:
-                envelope = json.loads(manifest.read_bytes())
-                files = envelope["files"]
-                if not isinstance(files, dict) or hashlib.sha256(_json(files)).hexdigest() != envelope["sha256"]:
-                    raise ValueError("Legacy Codex manifest checksum mismatch")
-                history, archives = {}, {}
-                for identifier, entry in files.items():
-                    relative = Path(entry["path"])
-                    rollout = Path(CODEX_HOME) / relative
-                    if (
-                        relative.is_absolute()
-                        or ".." in relative.parts
-                        or not _native(rollout)
-                        or not relative.name.endswith((f"-{UUID(identifier)}.jsonl", f"_{UUID(identifier)}.jsonl"))
-                    ):
-                        raise ValueError("Invalid legacy Codex rollout path")
-                    obj = entry["object"]
-                    if not re.fullmatch(r"[0-9a-f]{64}-[0-9a-f]{32}", obj):
-                        raise ValueError("Invalid legacy Codex snapshot object")
-                    target = home / relative
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(checkpoints / "objects" / obj, target)
-                    self._verify(target, {"size": entry["size"], "sha256": obj[:64]})
-                    metadata = _native_metadata(target)
-                    if metadata["id"] != identifier:
-                        raise ValueError("Legacy Codex rollout identifier differs from its manifest")
-                    history[rollout.as_posix()] = {"native": metadata}
-                    archives[identifier] = relative.parts[0] == "archived_sessions"
-                if not self._valid_history(history):
-                    raise ValueError("Legacy Codex snapshot has an incomplete lineage")
-            except (KeyError, TypeError) as exc:
-                raise ValueError("Invalid legacy Codex snapshot manifest") from exc
-            if history:
-                home.rename(staged / CODEX_HOME)
-            return archives
-
-    @staticmethod
-    def _walk(workspace):
+    def _walk(self):
         """Use directory descriptors so runtime path changes cannot follow symlinks."""
 
         def on_error(exc):
             raise exc
 
-        for directory, children, names, fd in os.fwalk(workspace, onerror=on_error):
-            parent = Path(directory).relative_to(workspace)
+        for directory, children, names, fd in os.fwalk(self.workspace, onerror=on_error):
+            parent = Path(directory).relative_to(self.workspace)
             if parent == Path(CODEX_HOME):
                 children[:] = [name for name in children if name in _NATIVE_DIRS]
             names = set(names)
@@ -443,7 +361,7 @@ class WorkspaceSnapshots:
         files, history_scan = {}, {}
         recovering = recovery_plan(self.workspace).is_file()
         history_changed = recovering
-        for relative, signature, directory in self._walk(self.workspace):
+        for relative, signature, directory in self._walk():
             name = relative.as_posix()
             history = self._history_file(name)
             if history:
@@ -470,11 +388,7 @@ class WorkspaceSnapshots:
                 files[name] = previous[name]
                 history_changed |= self._history_file(name)
         if not recovering and (history_scan or any(map(self._history_file, previous))):
-            observed = {
-                path.as_posix(): signature
-                for path, signature, _ in self._walk(self.workspace)
-                if self._history_file(path)
-            }
+            observed = {path.as_posix(): signature for path, signature, _ in self._walk() if self._history_file(path)}
             history_changed |= observed != history_scan or not self._valid_history(files)
         if history_changed:
             files = {name: entry for name, entry in files.items() if not self._history_file(name)}
@@ -527,6 +441,7 @@ class WorkspaceSnapshots:
         if self._published is not None and self._published not in versions:
             raise FileNotFoundError("The last published workspace manifest is not visible")
         if not versions:
+            self._publish({})
             self._next_audit = monotonic() + AUDIT_INTERVAL
             return
         self._generation = max(self._generation, int(versions[0].stem))

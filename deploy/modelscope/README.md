@@ -15,8 +15,6 @@ ReMe reads and writes the local workspace at `/tmp/reme-runtime/workspace`. A se
 
 For API access, use the endpoint shown by ModelScope and send your platform token in `Authorization: Bearer <token>`. If you set the optional `REME_API_TOKEN` secret, also send it in `X-ReMe-API-Token`.
 
-Use **Publish ReMe to ModelScope** in your GitHub fork to upgrade a private copy. Supply the release tag and your copy ID.
+Use **Publish ReMe to ModelScope** in your GitHub fork to publish a release to your private copy. Supply the release tag and your copy ID.
 
-If your previous release used `/mnt/workspace/reme-data` directly as its workspace, back up that workspace before upgrading. On the first start after upgrading, ReMe opens an empty workspace if no snapshot exists in the new format.
-
-An HTTP worker restart reuses the local workspace. After container replacement, the entry point restores the latest verified snapshot before starting ReMe, including Codex native session files. On the first launch after an upgrade, it imports files from the previous mounted workspace and the last valid Codex checkpoint from `metadata/codex-snapshots`. Abrupt container loss can discard changes made after the last restorable snapshot. Use one writer per workspace.
+A new workspace starts empty. An HTTP worker restart reuses local files. After container replacement, ReMe restores the latest verified snapshot before serving requests. Changes made after that snapshot may be lost. Use one writer per workspace.
