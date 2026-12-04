@@ -13,9 +13,11 @@ from ..components.service.launch_management import LaunchManagement
 from ..core.application import Application
 
 
-def managed_server(manager, token, restart, *, mount=None, **server_options):
+def managed_server(manager, token, restart, *, mount=None, configure_app=None, **server_options):
     """Assemble Studio, jobs and launch management before installing the web fallback."""
     app = Application(**manager.config)
+    if configure_app is not None:
+        configure_app(app)
     app.context.metadata["launch.run_id"] = manager.run_id
     service = app.context.service
     service.build_service(app, api_token=token)

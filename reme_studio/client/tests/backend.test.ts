@@ -351,3 +351,41 @@ test("connection modes preserve custom URLs and restrict cloud tokens to platfor
       assert.throws(() => connectionEndpoint(mode, bad));
   }
 });
+
+test("a private ModelScope restart keeps the saved credentials and can reconnect", async () => {
+  const replies = [
+    Response.json({ Code: "FunctionNotFound" }, { status: 404 }),
+    Response.json({ ErrorCode: "DomainNameNotFound" }, { status: 404 }),
+    Response.json({ success: true, answer: "ready" }),
+    Response.json({ detail: "Access denied" }, { status: 403 }),
+  ];
+  const denied: UiError[] = [];
+  const client = new ReMeClient(
+    "https://studio-example-reme.api-inference.modelscope.net",
+    async (_url, options) => {
+      assert.equal(
+        new Headers(options?.headers).get("Authorization"),
+        "Bearer saved",
+      );
+      return replies.shift()!;
+    },
+    "",
+    (error) => denied.push(error),
+    "saved",
+  );
+  const info = () =>
+    client.call("get_client_info", {}, new AbortController().signal);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await assert.rejects(
+      info(),
+      (error) => error instanceof UiError && error.key === "httpError",
+    );
+    assert.equal(denied.length, 0);
+  }
+  assert.equal(await info(), "ready");
+  await assert.rejects(
+    info(),
+    (error) => error instanceof UiError && error.key === "cloudSpaceAccess",
+  );
+  assert.equal(denied.length, 1);
+});

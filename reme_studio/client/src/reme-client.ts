@@ -57,7 +57,18 @@ export class ReMeClient {
       job === "get_client_info" &&
       [403, 404].includes(response.status);
     if (response.status === 401 || hiddenSpace) {
-      const detail = (await response.json().catch(() => null))?.detail;
+      const gateway = await response.json().catch(() => null);
+      // ModelScope can remove the gateway route or its backing function during a restart.
+      if (
+        mode === "modelscope" &&
+        response.status === 404 &&
+        this.platformToken &&
+        (gateway?.ErrorCode === "DomainNameNotFound" ||
+          gateway?.Code === "FunctionNotFound")
+      ) {
+        throw new UiError("httpError", { job, status: response.status });
+      }
+      const detail = gateway?.detail;
       if (
         response.status === 403 &&
         [

@@ -12,7 +12,11 @@ import tempfile
 import venv
 
 import gradio as gr
-from hosted import HERE, SPACE_ID, serve
+
+if __package__:
+    from .hosted import HERE, SPACE_ID, serve
+else:
+    from hosted import HERE, SPACE_ID, serve
 
 TEMPLATE = "https://huggingface.co/api/spaces/jinliyl/ReMe"
 

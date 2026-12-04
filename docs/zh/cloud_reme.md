@@ -24,6 +24,8 @@ ReMe 在 `/data/reme` 保存工作区。没有可写卷时使用临时目录 `~/
 
 魔搭工作区保存在持久化目录 `/mnt/workspace/reme-data`。重命名或转移创空间前，请先备份该目录。若魔搭未自动识别 Docker 副本，将创空间变量 `STUDIO_ID` 设为此副本的 `所有者/空间名` 后重启。休眠期间后台任务暂停。模型调用与存储分别按提供方规则计费。
 
-升级个人副本时，在自己的 GitHub fork 运行 **Publish ReMe Spaces**，填写发布标签、平台和私有副本 ID。HF 使用 Actions Secret `HF_TOKEN`，魔搭使用 `MODELSCOPE_API_KEY`，发布凭据需有目标仓库写权限。更新复用官方发布包并保留副本地址、Secrets 和持久存储；修改过的模板文件有冲突时会明确报告。
+魔搭将新 Codex 会话的快照保存在 `metadata/codex-snapshots/`。升级旧副本前，请备份工作区的 `.codex/` 目录。旧会话原件保留在该目录，需要单独恢复。
 
-每次 GitHub Release 都用相同的 ReMe 和 Studio wheel 构建 `reme-modelscope.zip` 和 `reme-huggingface.zip`。两个包分别包含对应平台的启动和构建文件。单端部署失败时，维护者可重新运行 **Publish ReMe Spaces** 并只选择该平台。工作流在发布前核对 Release 资产校验和；发布凭据只保存在 GitHub Actions 中。
+升级个人副本时，在自己的 GitHub fork 运行对应的 **Publish ReMe to Hugging Face** 或 **Publish ReMe to ModelScope**，填写发布标签和私有副本 ID。HF 使用 Actions Secret `HF_TOKEN`，魔搭使用 `MODELSCOPE_API_KEY`。更新保留副本地址、Secrets 和持久存储，并报告模板文件冲突。
+
+两个工作流独立构建和验证 `reme-huggingface.zip` 和 `reme-modelscope.zip`。每个包包含本平台的启动文件、配置和同一发布版本的 ReMe 与 Studio wheel。

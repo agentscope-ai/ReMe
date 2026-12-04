@@ -36,6 +36,9 @@ class BaseCodexAppServer(BaseComponent):
             return path if path.is_absolute() else self.workspace_path / path
         return self.workspace_path / ".codex"
 
+    async def confirm_history(self, session_id, *, message_id=None, turn_id=None, creating=False):
+        """Confirm a native write when this deployment uses an additional history store."""
+
     @staticmethod
     def validate_job_tools(jobs: list[Any] | None) -> None:
         """Validate the currently configured job tools."""

@@ -897,7 +897,7 @@ async def test_stream_close_interrupts_and_routes_chunks_per_session(system):
 
 
 @pytest.mark.asyncio
-async def test_compaction_holds_thread_lock_until_it_finishes(system):
+async def test_compaction_holds_thread_lock_until_it_finishes(system, monkeypatch):
     first, second, _, _ = system
     thread_id = (await first.reply("initial"))["session_id"]
     entered, release = asyncio.Event(), asyncio.Event()
@@ -911,6 +911,12 @@ async def test_compaction_holds_thread_lock_until_it_finishes(system):
 
         asyncio.create_task(finish())
 
+    async def confirm(identifier, **kwargs):
+        if not kwargs:
+            assert identifier == thread_id
+            assert release.is_set()
+
+    monkeypatch.setattr(first.app_server, "confirm_history", confirm)
     _Codex.instances[0].compact_hook = compact_hook
     async with asyncio.TaskGroup() as group:
         group.create_task(first.compact_session(thread_id))

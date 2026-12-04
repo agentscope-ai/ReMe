@@ -1,4 +1,4 @@
-"""Shared read-only preview, privacy checks and supervised workspace for hosted ReMe."""
+"""Read-only preview, privacy checks and supervised ReMe worker on ModelScope."""
 
 import asyncio
 from contextlib import asynccontextmanager
@@ -28,7 +28,7 @@ PORT = 7860
 SPACE_ID = re.compile(r"[\w-][\w.-]*/[\w-][\w.-]*", re.ASCII)
 
 
-def private_space(url, response):
+def private_space(response):
     """Interpret the anonymous catalog response for the platform-assigned, running repository."""
     if response.status_code == 200:
         data = response.json()
@@ -39,32 +39,27 @@ def private_space(url, response):
             and not info.get("protected")
             and info.get("visibility", "private") == "private"
         )
-    if url.startswith("https://huggingface.co/"):
-        return response.status_code == 401 and response.headers.get("www-authenticate", "").startswith(
-            'Bearer realm="Authentication required"',
-        )
     if response.status_code == 404:
         data = response.json()
         return isinstance(data, dict) and data.get("code") == "ResourceNotFound"
     return False
 
 
-def gateway_denies(origin, response):
+def gateway_denies(response):
     """The public release probe always returns 200 on our app. Require an independent edge denial."""
     if response.is_redirect:
         login = urlsplit(response.headers.get("location", ""))
         return (
             login.scheme == "https"
-            and login.hostname in {"huggingface.co", "modelscope.cn", "www.modelscope.cn"}
+            and login.hostname in {"modelscope.cn", "www.modelscope.cn"}
             and ("/login" in login.path or "/oauth/" in login.path)
         )
     if response.status_code in {401, 403}:
         # ModelScope also returns 403 to a non-browser on a public web domain.
-        if origin.endswith(".ms.show") and "10010101007" in response.text:
+        if "10010101007" in response.text:
             return False
         return True
-    # HF deliberately masks private apps with its own 404 page.
-    return origin.endswith(".hf.space") and response.status_code == 404 and "huggingface.co" in response.text
+    return False
 
 
 async def verify_private(catalog, origin):
@@ -80,15 +75,14 @@ async def verify_private(catalog, origin):
                 client.get(catalog),
                 client.get(origin + "/reme-release", headers=browser),
             ]
-            if origin.endswith(".ms.show"):
-                slug = urlsplit(origin).hostname.removesuffix(".ms.show")
-                checks.append(client.get(f"https://studio-{slug}.api-inference.modelscope.net/reme-release"))
+            slug = urlsplit(origin).hostname.removesuffix(".ms.show")
+            checks.append(client.get(f"https://studio-{slug}.api-inference.modelscope.net/reme-release"))
             responses = await asyncio.gather(*checks, return_exceptions=True)
             return (
                 all(isinstance(response, httpx.Response) for response in responses)
-                and private_space(catalog, responses[0])
-                and gateway_denies(origin, responses[1])
-                and (len(responses) == 2 or responses[2].status_code in {401, 403})
+                and private_space(responses[0])
+                and gateway_denies(responses[1])
+                and responses[2].status_code in {401, 403}
             )
     except (httpx.HTTPError, ValueError):
         return False
@@ -98,24 +92,15 @@ def setup_guide(catalog, needs_key):
     """Show the next step for this installation."""
     title = "Connect your model to start chatting" if needs_key else "Start your own ReMe workspace"
     guide = "Add <code>LLM_API_KEY</code> to your copy’s Secrets, then restart it."
-    action = ""
-    if not needs_key and catalog.startswith("https://modelscope.cn/"):
+    if not needs_key:
         studio = escape(catalog.replace("/openapi/v1/", "/"), quote=True)
         guide = (
             f'On the <a href="{studio}" target="_blank" rel="noopener noreferrer">ModelScope Studio page</a>, '
             "select <strong>Duplicate</strong>, choose <strong>Private</strong> and select free CPU. " + guide
         )
-    elif not needs_key and catalog.startswith("https://huggingface.co/"):
-        studio = escape(catalog.replace("/api/", "/"), quote=True)
-        guide = "Duplicate the Space as <strong>Private</strong> and select ZeroGPU. " + guide
-        action = (
-            f'<a class="reme-action" href="{studio}?duplicate=true" '
-            'target="_blank" rel="noopener noreferrer">Duplicate this Space</a>'
-        )
-
     return (
         '<section class="reme-guide" lang="en" tabindex="-1" aria-labelledby="setup-heading">'
-        f'<h1 id="setup-heading">{title}</h1><p>{guide}</p>{action}</section>'
+        f'<h1 id="setup-heading">{title}</h1><p>{guide}</p></section>'
     )
 
 
@@ -132,7 +117,7 @@ def preview_routes(catalog, needs_key):
                 if name == prefix + "space-preview.html" or name.startswith(prefix + "assets/")
             }
     else:
-        directory = HERE.parent / "reme_studio/web/dist-static"
+        directory = HERE.parents[1] / "reme_studio/web/dist-static"
         assets = {f"assets/{p.name}": p.read_bytes() for p in (directory / "assets").glob("*") if p.is_file()}
         assets["space-preview.html"] = (directory / "space-preview.html").read_bytes()
 
@@ -173,28 +158,23 @@ def report_ready(api, fingerprint):
     api.router.lifespan_context = lifespan
 
 
-def public_app(catalog, *, needs_key=False, mount=None):
+def public_app(catalog, *, needs_key=False):
     """Render the public preview without creating a workspace or registering ReMe jobs."""
     route, fingerprint = release_route()
     routes = preview_routes(catalog, needs_key)
     api = FastAPI(routes=[route, *routes])
     api.add_middleware(GZipMiddleware, minimum_size=1024)
-    if mount:
-        api.add_route("/studio-preview", routes[0].endpoint, methods=["GET"])
-        mount(api, preview=True)
     report_ready(api, fingerprint)
     return api
 
 
-def mount_private(service, target, mount):
+def mount_private(service, target):
     """Keep Studio, management routes and jobs under the platform's privacy boundary."""
     catalog, origin, _ = target
     route, fingerprint = release_route()
     service.add_public_route(route)
     api = service.service
-    if mount:
-        mount(api)
-    function = os.getenv("FC_FUNCTION_NAME") if origin.endswith(".ms.show") else None
+    function = os.getenv("FC_FUNCTION_NAME")
     region = os.getenv("FC_REGION")
     gateway_host = urlsplit(origin).hostname
     report_ready(api, fingerprint)
@@ -237,7 +217,28 @@ def mount_private(service, target, mount):
     api.add_middleware(private_gateway)
 
 
-def private_server(inputs, baseline, restart, *, target, mount=None):
+def configure_app(app):
+    """Install local Codex checkpoints before any Runtime starts."""
+    from reme.components.codex_app_server import SdkCodexAppServer
+    from reme.enumeration import ComponentEnum
+
+    if __package__:
+        from .rollout_snapshots import RolloutSnapshots
+    else:
+        from rollout_snapshots import RolloutSnapshots
+
+    servers = app.context.components.get(ComponentEnum.CODEX_APP_SERVER, {})
+    server = servers.get("default")
+    if isinstance(server, SdkCodexAppServer):
+        if server.session_path != Path("/tmp/reme-runtime/codex"):
+            raise ValueError("ModelScope requires the configured local Codex home")
+        root = server.workspace_metadata_path / "codex-snapshots"
+        if not root.resolve().is_relative_to(server.workspace_path.resolve()):
+            raise ValueError("Snapshot storage must stay inside the ModelScope workspace")
+        server.bind_history_store(RolloutSnapshots(server.session_path, root))
+
+
+def private_server(inputs, baseline, restart, *, target):
     """Use the same supervised HTTP worker and restart protocol as local Studio."""
     from reme.components.service.launch_management import LaunchManagement
     from reme.daemon.worker import managed_server
@@ -246,9 +247,8 @@ def private_server(inputs, baseline, restart, *, target, mount=None):
         raise RuntimeError("Missing Space identity")
     _, origin, directory = target
     origins = [origin]
-    if origin.endswith(".ms.show"):
-        slug = urlsplit(origin).hostname.removesuffix(".ms.show")
-        origins.append(f"https://studio-{slug}.api-inference.modelscope.net")
+    slug = urlsplit(origin).hostname.removesuffix(".ms.show")
+    origins.append(f"https://studio-{slug}.api-inference.modelscope.net")
     listener = {
         "host": "0.0.0.0",
         "port": PORT,
@@ -286,23 +286,22 @@ def private_server(inputs, baseline, restart, *, target, mount=None):
         manager,
         inputs["token"],
         restart,
-        mount=lambda service: mount_private(service, target, mount),
+        configure_app=configure_app,
+        mount=lambda service: mount_private(service, target),
         access_log=False,
         log_level="warning",
     )
 
 
-def serve(target, *, template, mount=None, prepare=None):
+def serve(target, *, template):
     """Start the public template directly, or the private Studio under its package versions."""
     if sys.argv[1:2] == ["--worker"]:
         from reme.daemon.worker import main
 
-        main(partial(private_server, target=target, mount=mount))
+        main(partial(private_server, target=target))
         return
     private = target is not None and asyncio.run(verify_private(target[0], target[1]))
     if private and os.getenv("LLM_API_KEY", "").strip():
-        if prepare:
-            prepare()
         from reme.daemon.supervisor import run_supervised
 
         inherited = {
@@ -317,9 +316,8 @@ def serve(target, *, template, mount=None, prepare=None):
             worker=(str(HERE / "app.py"), "--worker"),
         )
         return
-    # HF puts its private Space signature in the URL. HTTP and WebSocket request logs include the query.
     uvicorn.run(
-        public_app(target[0] if target else template, needs_key=private, mount=mount),
+        public_app(target[0] if target else template, needs_key=private),
         host="0.0.0.0",
         port=PORT,
         access_log=False,

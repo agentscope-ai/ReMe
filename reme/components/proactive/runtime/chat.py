@@ -56,6 +56,7 @@ class ChatAgentRuntime(BaseAgentRuntime):
         self.enabled = enabled
         self.initial_memory = ChatAgentConfig(initial_memory=initial_memory).initial_memory
         self.notification_config = NotificationConfig.model_validate(notification_config or {})
+        self.session_rotation_lock = asyncio.Lock()
         self.chat_revision = 0
         self.last_activity_at = self.now()
         self.requests = ForegroundRequests()

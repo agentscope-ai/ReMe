@@ -1,6 +1,6 @@
 """Bound ReMe skills and the files owned by one use of a Runtime."""
 
-from contextlib import ExitStack, asynccontextmanager
+from contextlib import ExitStack, asynccontextmanager, suppress
 import errno
 from functools import lru_cache
 from hashlib import sha256
@@ -61,16 +61,18 @@ class RuntimeSkills:
         marker = path.with_name(".reme-generated")
         if self.files.read_json(marker, None) != digest:
             return
-        if path.exists() or path.is_symlink():
+        with suppress(FileNotFoundError):
             if sha256(self.files.read(path).encode()).hexdigest() != digest:
-                self.files.remove(marker)
+                with suppress(FileNotFoundError):
+                    self.files.remove(marker)
                 raise FileExistsError(f"Preserving modified ReMe skill file: {path}")
             self.files.remove(path)
-        self.files.remove(marker)
+        with suppress(FileNotFoundError):
+            self.files.remove(marker)
         try:
             path.parent.rmdir()
         except OSError as error:
-            if error.errno not in {errno.ENOTEMPTY, errno.EEXIST}:
+            if error.errno not in {errno.ENOENT, errno.ENOTEMPTY, errno.EEXIST}:
                 raise
 
     def recover(self):

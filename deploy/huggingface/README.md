@@ -27,3 +27,5 @@ For API access, send your platform access token as `Authorization: Bearer <token
 If you set the optional `REME_API_TOKEN` secret, also send `X-ReMe-API-Token`.
 Mount a private Hugging Face Storage Bucket read-write at `/data` before first use. ReMe stores its workspace under `/data/reme`. Without a writable volume, it uses temporary storage under `~/.local/share/reme`.
 Background tasks pause while the instance sleeps.
+
+Use **Publish ReMe to Hugging Face** in your GitHub fork to upgrade a private copy. Supply the release tag and your copy ID.

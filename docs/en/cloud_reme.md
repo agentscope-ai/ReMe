@@ -24,6 +24,8 @@ ReMe saves the workspace under `/data/reme`. Without a writable volume, it uses 
 
 ModelScope provides persistent storage at `/mnt/workspace/reme-data`. Back up this directory before renaming or transferring the Studio. If ModelScope cannot identify a Docker copy automatically, set the Studio variable `STUDIO_ID` to that copy’s exact `owner/name` and restart. Background jobs pause during sleep. Model and storage providers may charge separately.
 
-To upgrade your copy, run **Publish ReMe Spaces** in your GitHub fork. Supply the release tag, platform and private repository ID. Set the Actions secret `HF_TOKEN` or `MODELSCOPE_API_KEY` with write access to your copy. The workflow applies the upstream release bundle and preserves the URL, Secrets and mounted storage. It reports conflicts with customized template files.
+ModelScope checkpoints new Codex sessions in `metadata/codex-snapshots/`. Before upgrading an older copy, back up its workspace `.codex/` directory. Earlier transcripts remain there and are not imported into the checkpoint store.
 
-Each GitHub Release packages the same ReMe and Studio wheels into `reme-modelscope.zip` and `reme-huggingface.zip`. Each archive contains its platform’s launcher and build files. Maintainers can rerun **Publish ReMe Spaces** for one platform after a failed deployment. The workflow verifies the release asset checksum before publishing; publishing credentials stay in GitHub Actions.
+To upgrade a private copy, run **Publish ReMe to Hugging Face** or **Publish ReMe to ModelScope** in your GitHub fork. Supply the release tag and the private copy ID. Configure the Actions secret `HF_TOKEN` or `MODELSCOPE_API_KEY` for that platform. Updates preserve the URL, Secrets and persistent workspace and report conflicts with customized template files.
+
+The two workflows independently build and verify `reme-huggingface.zip` and `reme-modelscope.zip`. Each archive contains its own launcher and configuration plus the ReMe and Studio wheels for the release.

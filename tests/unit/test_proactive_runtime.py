@@ -298,6 +298,30 @@ async def test_bound_skills_live_for_one_chat_session_or_background_use(tmp_path
 
 
 @pytest.mark.asyncio
+async def test_skill_recovery_finishes_when_a_listed_render_disappears(tmp_path, monkeypatch):
+    async with running_system(tmp_path) as (_, context, _wrapper):
+        chat = context.components["agent_runtime"]["Remy"]
+        skills = chat.skills
+        skills.prepare()
+        path = tmp_path / skills.active_references[0].path
+        marker = path.with_name(".reme-generated")
+        read = chat.files.read
+
+        def read_after_removal(target):
+            if target == path:
+                target.unlink()
+            return read(target)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(chat.files, "read", read_after_removal)
+            skills.recover()
+        assert not path.exists() and not marker.exists()
+        skills.close()
+        skills.prepare()
+        assert path.is_file() and marker.is_file()
+
+
+@pytest.mark.asyncio
 async def test_failed_rotation_preserves_primary_session_and_its_skills(tmp_path, monkeypatch):
     async with running_system(tmp_path) as (_, context, wrapper):
         chat = context.components["agent_runtime"]["Remy"]

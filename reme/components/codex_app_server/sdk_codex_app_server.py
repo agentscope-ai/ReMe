@@ -16,7 +16,7 @@ from typing import Any, TYPE_CHECKING
 from .base_codex_app_server import BaseCodexAppServer
 from ...core.registry import R
 from ...constants import normalize_connect_host
-from ...utils.async_utils import finish_cleanup
+from ...utils.async_utils import complete_in_thread, finish_cleanup
 from ...schema import SessionMessage, SessionSnapshot, SessionStatus, TokenUsage
 
 if TYPE_CHECKING:
@@ -73,6 +73,7 @@ class SdkCodexAppServer(BaseCodexAppServer):
         self._model_catalog = model_catalog
         self._cwd = cwd
         self._experimental_api = experimental_api
+        self._history_store = None
         self._codex: AsyncCodex | None = None
         self._notifications: asyncio.Task | None = None
         self._client_lock = asyncio.Lock()
@@ -82,6 +83,55 @@ class SdkCodexAppServer(BaseCodexAppServer):
         self._idle.set()
         self._failed = False
         self._http_url: str | None = None
+
+    def bind_history_store(self, store):
+        """Attach a deployment-owned checkpoint store before Application startup."""
+        if self.is_started:
+            raise RuntimeError("Bind the Codex history store before startup")
+        self._history_store = store
+
+    async def _start(self):
+        if self._history_store is not None:
+            restored = await complete_in_thread(self._history_store.start)
+            if restored:
+                await self._reindex_restored_threads(restored)
+                await complete_in_thread(self._history_store.finish_restore)
+                self.logger.info(f"Restored native Codex history indexes for {len(restored)} sessions")
+
+    async def _reindex_restored_threads(self, restored):
+        """Resume without inference to rebuild Codex's paginated turn and item indexes."""
+        codex = await self._get_client()
+        # Persisted jobs belong to the previous process. Normal leases rebind tools before inference.
+        config = {"mcp_servers": {"reme_jobs": {"url": "http://127.0.0.1", "enabled": False}}}
+        for identifier, archived in restored:
+            if archived:
+                await codex.thread_unarchive(identifier)
+            await self._resume(codex, identifier, {"config": config})
+            await self._unsubscribe(codex, identifier)
+            if archived:
+                await codex.thread_archive(identifier)
+
+    async def confirm_history(self, session_id, *, message_id=None, turn_id=None, creating=False):
+        if self._history_store is None:
+            return
+        state = self._threads.get(session_id)
+        if state is not None and state.ephemeral:
+            return
+        path = await self.get_session_path(session_id)
+        if creating and (path is None or not path.exists()):
+            # Paginated thread/read flushes its metadata even on servers without turns/list.
+            from openai_codex.errors import MethodNotFoundError
+
+            codex = await self._get_client()
+            try:
+                await codex._client.thread_read(session_id, include_turns=True)  # pylint: disable=protected-access
+            except MethodNotFoundError as error:
+                if error.message != "list_turns is not supported yet":
+                    raise
+            path = await self.get_session_path(session_id)
+        if path is None:
+            raise RuntimeError(f"Missing native rollout for checkpoint: {session_id}")
+        await complete_in_thread(self._history_store.confirm, path, session_id, message_id=message_id, turn_id=turn_id)
 
     def _session_file_path(self, thread: Any) -> Path | None:
         """Validate a native path without requiring its file to exist yet."""
@@ -773,4 +823,6 @@ class SdkCodexAppServer(BaseCodexAppServer):
             self._failed = False
             self._http_url = None
             self._threads.clear()
+            if self._history_store is not None:
+                await complete_in_thread(self._history_store.close)
             await self.jobs_mcp.close()

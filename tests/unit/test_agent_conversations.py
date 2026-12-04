@@ -289,9 +289,13 @@ async def test_unreadable_history_recovers_only_on_user_rotation_and_keeps_old_r
             assert await next_history_event() == unavailable
             assert await next_history_event() == unavailable
             assert len(wrapper.created) == 1
-            second = await rotate(expected_session_id=first)
-            assert second != first
-            assert (await rotate(expected_session_id=first)) == second
+            second, retry = await asyncio.gather(rotate(expected_session_id=first), rotate(expected_session_id=first))
+            assert second != first and retry == second
+            runtime = context.components["agent_runtime"]["Remy"]
+            async with runtime.chat_turn():
+                assert (await rotate(expected_session_id=first)) == second
+                with pytest.raises(RuntimeError, match="Chat Agent is busy"):
+                    await rotate(expected_session_id=second)
             assert len(wrapper.created) == 2 and path.read_bytes() == raw
             audit.info.assert_any_call(f"Chat session rotated previous={first} new={second} reason=history_unavailable")
             audit.warning.assert_called_once()

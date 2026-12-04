@@ -18,15 +18,17 @@ class BaseChatAgentStep(BaseAgentStep):
     async def new_session(self, *, expected_session_id=None):
         """Rotate the foreground conversation only while Chat is idle."""
         runtime = self.agent_runtime
-        if runtime.busy:
-            raise RuntimeError("Chat Agent is busy; retry after its turn completes")
-        async with runtime.chat_turn():
-            current = await runtime.current_session()
+        async with runtime.session_rotation_lock:
+            async with runtime.sessions.lock:
+                current = await runtime.current_session()
             previous = current.session_id if current else None
             if expected_session_id is not None and expected_session_id != previous:
                 self.logger.info(f"Chat session already changed expected={expected_session_id} current={previous}")
                 return previous
-            identifier = await runtime.ensure_session(new=True)
+            if runtime.busy:
+                raise RuntimeError("Chat Agent is busy; retry after its turn completes")
+            async with runtime.chat_turn():
+                identifier = await runtime.ensure_session(new=True)
             reason = "history_unavailable" if expected_session_id else "user_requested"
             self.logger.info(f"Chat session rotated previous={previous} new={identifier} reason={reason}")
             return identifier

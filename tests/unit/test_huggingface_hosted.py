@@ -1,4 +1,4 @@
-"""Exercise the Docker and Gradio templates through their public and private entry points."""
+"""Exercise the huggingface template through its public and private entry points."""
 
 from importlib import import_module
 import json
@@ -11,17 +11,16 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from deploy import hosted as space
+from deploy.huggingface import hosted as space
 
 CATALOG = "https://huggingface.co/api/spaces/owner/reme"
 ORIGIN = "https://owner-reme.hf.space"
 
 
 @pytest.fixture(name="hf")
-def hf_entrypoint(monkeypatch):
+def hf_entrypoint():
     """Import the standalone HF entry as it is laid out beside hosted.py in the release."""
     pytest.importorskip("gradio", minversion="6.29.1")
-    monkeypatch.setitem(sys.modules, "hosted", space)
     return import_module("deploy.huggingface.app")
 
 
@@ -71,6 +70,7 @@ def test_space_codex_mode_and_english_defaults(mode):
     config = resolve_app_config(config=str(space.HERE / "reme.yaml"), _environment=environment, log_config=False)
     components = config["components"]
     assert config["language"] == "en"
+    assert components["codex_app_server"]["default"]["codex_home"] == ".codex"
     assert components["agent_wrapper"]["default"]["sandbox"] == (mode or "workspace-write")
     assert all(runtime["sandbox"] is None for runtime in components["agent_runtime"].values())
     assert components["agent_manager"]["default"]["runtime_defaults"]["sandbox"] is None
@@ -129,31 +129,9 @@ def test_public_template_has_no_workspace(monkeypatch, hf):
 
 
 @pytest.mark.usefixtures("hosted_release")
-def test_modelscope_copy_uses_the_native_page_control(monkeypatch):
-    """Standalone visitors can open the Studio page, where ModelScope handles copy and sign-in."""
-    monkeypatch.setitem(sys.modules, "hosted", space)
-    docker = import_module("deploy.modelscope.app")
-    monkeypatch.delenv("STUDIO_ID", raising=False)
-    monkeypatch.setenv("FC_FUNCTION_NAME", "studio_owner_reme_123_00ab")
-    monkeypatch.delenv("STUDIO_HOST", raising=False)
-    target = docker.instance()
-    assert target[1:] == ("https://owner-reme.ms.show", "/mnt/workspace/reme-data")
-    monkeypatch.setenv("STUDIO_ID", "somebody/else")
-    assert docker.instance() is None
-    with TestClient(space.public_app(target[0])) as client:
-        assert client.get("/config").status_code == 404
-        assert client.post("/health_check", json={}).status_code in (404, 405)
-        preview = client.get("/").text
-        assert 'lang="en"' in preview and "<strong>Duplicate</strong>" in preview
-        assert "<strong>Private</strong>" in preview and "free CPU" in preview
-        assert 'href="https://modelscope.cn/studios/owner/reme"' in preview
-        assert "reme-action" not in preview
-
-
-@pytest.mark.parametrize("catalog", [CATALOG, "https://modelscope.cn/openapi/v1/studios/owner/reme"])
-@pytest.mark.usefixtures("hosted_release")
-def test_private_copy_without_key_shows_its_next_step(monkeypatch, catalog):
+def test_private_copy_without_key_shows_its_next_step(monkeypatch):
     """A verified private copy without credentials only serves the setup preview."""
+    catalog = CATALOG
     monkeypatch.setattr(space, "verify_private", AsyncMock(return_value=True))
     monkeypatch.delenv("LLM_API_KEY", raising=False)
     apps = []
@@ -167,17 +145,13 @@ def test_private_copy_without_key_shows_its_next_step(monkeypatch, catalog):
 
 
 @pytest.mark.parametrize("token", ["", "my-instance"])
-@pytest.mark.parametrize("origin", [ORIGIN, "https://owner-reme.ms.show"])
-def test_private_http_lifecycle_and_visibility(tmp_path, monkeypatch, request, token, origin):
+def test_private_http_lifecycle_and_visibility(tmp_path, monkeypatch, request, token):
     """Exercise Studio and jobs through both token configurations and a visibility change."""
     monkeypatch.setenv("LLM_API_KEY", "test")
-    ingress = "studio-owner-reme.cn-beijing-vpc.fcapp.run"
-    function = "studio_owner_reme_123_abc0"
-    monkeypatch.setenv("FC_FUNCTION_NAME", function)
-    monkeypatch.setenv("FC_REGION", "cn-beijing")
-    catalog = CATALOG if origin == ORIGIN else "https://modelscope.cn/openapi/v1/studios/owner/reme"
+    origin = ORIGIN
+    catalog = CATALOG
     monkeypatch.setenv("REME_SERVICE_INFO", "{}")
-    mount = request.getfixturevalue("hf").mount if origin == ORIGIN else None
+    mount = request.getfixturevalue("hf").mount
     assets = tmp_path / "static"
     assets.mkdir()
     (assets / "index.html").write_text("<html>Studio</html>")
@@ -226,27 +200,6 @@ def test_private_http_lifecycle_and_visibility(tmp_path, monkeypatch, request, t
         assert client.request("GET", "/").text == "<html>Studio</html>"
         assert client.request("GET", "/reme-release").text == "development"
         headers = {"X-ReMe-API-Token": token} if token else {}
-        if origin.endswith(".ms.show"):
-            proxy = {
-                **headers,
-                "host": ingress,
-                "x-fc-function-name": function,
-                "x-forwarded-host": "owner-reme.ms.show",
-                "origin": origin,
-            }
-            assert client.post("/health_check", json={}, headers=proxy).json()["success"]
-            assert (
-                client.post("/health_check", json={}, headers={**proxy, "origin": "https://other.test"}).status_code
-                == 403
-            )
-            if not token:
-                for overrides in (
-                    {"host": "unknown.test"},
-                    {"host": "studio-owner-reme.cn-shanghai-vpc.fcapp.run"},
-                    {"x-forwarded-host": "other.ms.show"},
-                    {"x-fc-function-name": "other"},
-                ):
-                    assert client.post("/health_check", json={}, headers={**proxy, **overrides}).status_code == 403
         if token:
             assert client.post("/health_check", json={}).status_code == 401
         healthy = client.post("/health_check", json={}, headers=headers)
@@ -296,37 +249,13 @@ def test_private_http_lifecycle_and_visibility(tmp_path, monkeypatch, request, t
 
 def test_ambiguous_responses_do_not_confirm_a_private_gateway():
     """A network or routing failure is not proof of private access."""
-    assert not space.private_space(CATALOG, httpx.Response(401))
-    assert not space.private_space("https://modelscope.cn/", httpx.Response(404, json=[]))
-    assert not space.private_space(CATALOG, httpx.Response(200, json=[]))
-    assert not space.private_space(CATALOG, httpx.Response(200, json={"data": None}))
+    assert not space.private_space(httpx.Response(401))
+    assert not space.private_space(httpx.Response(404, json=[]))
+    assert not space.private_space(httpx.Response(200, json=[]))
+    assert not space.private_space(httpx.Response(200, json={"data": None}))
     assert not space.gateway_denies(ORIGIN, httpx.Response(200))
     assert not space.gateway_denies(ORIGIN, httpx.Response(503))
     assert not space.gateway_denies(ORIGIN, httpx.Response(404, text="no route"))
-
-
-@pytest.mark.asyncio
-async def test_modelscope_checks_both_anonymous_gateways(monkeypatch):
-    """The browser route and the dedicated API host must both reject anonymous clients."""
-    catalog = "https://modelscope.cn/openapi/v1/studios/owner/reme"
-    origin = "https://owner-reme.ms.show"
-    api = "https://studio-owner-reme.api-inference.modelscope.net"
-    responses = {
-        catalog: httpx.Response(404, json={"code": "ResourceNotFound"}),
-        origin + "/reme-release": httpx.Response(403),
-        api + "/reme-release": httpx.Response(401),
-    }
-    monkeypatch.setattr(
-        httpx.AsyncClient,
-        "get",
-        AsyncMock(side_effect=lambda url, **kw: responses[url]),
-    )
-    assert await space.verify_private(catalog, origin)
-    responses[api + "/reme-release"] = httpx.Response(200)
-    assert not await space.verify_private(catalog, origin)
-    responses[api + "/reme-release"] = httpx.Response(401)
-    responses[origin + "/reme-release"] = httpx.Response(403, json={"Code": 10010101007})
-    assert not await space.verify_private(catalog, origin)
 
 
 @pytest.mark.usefixtures("hosted_release")
