@@ -1,6 +1,7 @@
 """Service Job adapters and request-owned conversation subscriptions."""
 
 import asyncio
+from itertools import islice
 from contextlib import aclosing
 from time import monotonic
 
@@ -34,6 +35,7 @@ from ...schema.agent_view import (
 from ...schema.proactive_runtime import validate_agent_name
 from ...schema.proactive_trace import merge_traces
 from ...utils.agent_transcript import TranscriptProjector, project_messages
+from ...utils.async_utils import complete_in_thread
 from ...utils.files.path_lock import get_path_lock
 
 
@@ -209,13 +211,13 @@ class AgentViews:
         """Return an isolated read-only projection."""
         return self.project(await self.runtime(name), await self.native(name))
 
-    async def events(self, name, interval=1, heartbeat=15):
+    async def events(self, name, interval=None, heartbeat=15):
         """Own a cancellable subscription without starting model execution."""
         runtime = await self.runtime(name)
         wake, listeners = asyncio.Event(), set()
         previous, value, unavailable = {}, None, None
         refresh = None
-        next_poll, last_emit, epoch = 0, monotonic(), -1
+        last_read, last_emit, epoch = 0, monotonic(), -1
         try:
             while not runtime.closed and not self.manager.closed:
                 wake.clear()
@@ -229,7 +231,7 @@ class AgentViews:
                         await asyncio.gather(refresh, return_exceptions=True)
                         refresh = None
                     value, unavailable = None, None
-                    epoch, next_poll = runtime.live_turns.epoch, 0
+                    epoch, last_read = runtime.live_turns.epoch, 0
                 if refresh is not None and refresh.done():
                     try:
                         value, unavailable = refresh.result(), None
@@ -237,9 +239,17 @@ class AgentViews:
                         value = None
                         unavailable = AgentHistoryUnavailable(session_id=exc.session_id).model_dump(mode="json")
                     refresh = None
-                    next_poll = monotonic() + interval
+                    last_read = monotonic()
+                busy = runtime.activity is not None and runtime.activity.phase not in {
+                    "completed",
+                    "failed",
+                }
+                cadence = interval if interval is not None else (1 if busy or runtime.live_turns.turns else 5)
+                next_poll = last_read + cadence if last_read else 0
                 if refresh is None and monotonic() >= next_poll:
-                    refresh = asyncio.create_task(self.native(name))
+                    refresh = asyncio.create_task(
+                        runtime.live_turns.history(lambda: self.native(name), min(cadence, 1)),
+                    )
                     refresh.add_done_callback(lambda _: wake.set())
                 current = self.project(runtime, value) if value is not None else None
                 if unavailable and (unavailable != previous or monotonic() - last_emit >= heartbeat):
@@ -314,32 +324,67 @@ class AgentViews:
 
     async def reminders(self, *, agent_name=None, state="all", offset=0, limit=20):
         """Page reminder views without consuming or claiming references."""
-        rows, errors = [], {}
         inbox = await self.chat.inbox.entries()
         if agent_name is None:
             deliveries = [(reference, None) for reference, _, _ in inbox.values()]
         else:
             runtime = await self.manager.resolve(agent_name)
             deliveries = [(row.notification, row) for row in await runtime.outbox.entries()]
-        chat_message_ids = self._chat_message_ids(await self.chat.outbox.entries()) if deliveries else {}
-        for reference, delivery in deliveries:
+        candidates = []
+        for ref, delivery in deliveries:
+            status = inbox.get(ref.id, (None, "pending", None))[1]
+            if state in {"all", status}:
+                candidates.append((ref, delivery, status))
+        candidates.sort(key=lambda row: (row[0].created_at, row[0].record_path or row[0].id), reverse=True)
+        # Keep the total and offsets defined over readable records, including after external edits.
+        async with self.chat.reminder_validity_lock:
+            valid, errors = await complete_in_thread(self._readable_reminders, candidates)
+        total = len(valid)
+        chat_ids = self._chat_message_ids(await self.chat.outbox.entries()) if offset < total else {}
+        rows = []
+        for ref, delivery, status in islice(valid, offset, None):
+            if len(rows) == limit:
+                break
             try:
-                status = inbox.get(reference.id, (None, "pending", None))[1]
-                if state not in {"all", status}:
-                    continue
-                item = await self.reminder(
-                    reference,
-                    inbox=inbox,
-                    delivery=delivery,
-                    chat_message_ids=chat_message_ids,
-                )
+                item = await self.reminder(ref, inbox=inbox, delivery=delivery, chat_message_ids=chat_ids)
                 rows.append({**item, "state": status})
             except (OSError, ValueError) as exc:
-                errors[reference.version_key] = str(exc)
-        rows.sort(key=lambda value: (value["created_at"], value["id"]), reverse=True)
+                total -= 1
+                errors.append(str(exc))
         if errors:
-            self.chat.error = "; ".join(errors.values())[:2000]
-        return {"items": rows[offset : offset + limit], "total": len(rows), "offset": offset, "limit": limit}
+            self.chat.error = "; ".join(errors)[:2000]
+        return {"items": rows, "total": total, "offset": offset, "limit": limit}
+
+    def _readable_reminders(self, candidates):
+        """Revalidate only changed source files before materializing one page."""
+        files = self.manager.files
+        cache = self.chat.reminder_validity
+        valid, errors = [], []
+        for ref, delivery, status in candidates:
+            key = (ref.id, ref.record_path, ref.source_agent, delivery is None)
+            try:
+                paths = [files.path(ref.record_path)] if ref.record_path else []
+                sender = None
+                if delivery is None:
+                    sender = NotificationOutbox.retained_path(
+                        files,
+                        self.manager.registry.directory / ref.source_agent,
+                        ref.id,
+                        self.chat.name,
+                    )
+                    paths.append(sender)
+                version = tuple(files.version(path) for path in paths)
+                if cache.get(key) != version:
+                    if ref.record_path and self.chat.inbox.material(ref)[0] is None:
+                        raise ValueError("Source record no longer requests a reminder")
+                    if sender is not None:
+                        NotificationOutbox.read_retained(files, sender)
+                    if key in cache or len(cache) < 4096:
+                        cache[key] = version
+                valid.append((ref, delivery, status))
+            except (ValueError, OSError) as exc:
+                errors.append(str(exc))
+        return valid, errors
 
     async def read_reminder(self, agent_name, identifier):
         """Resolve a source path or delivered Chat message to retained references."""

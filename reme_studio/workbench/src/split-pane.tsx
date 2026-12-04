@@ -46,6 +46,7 @@ export default function SplitPane({
   path,
   actions,
   mobileView = "content",
+  keepMobileSidebar = false,
   mobileNavigation,
   home,
   mobileTitle,
@@ -67,6 +68,7 @@ export default function SplitPane({
   path?: readonly Breadcrumb[];
   actions?: ReactNode;
   mobileView?: "navigation" | "content";
+  keepMobileSidebar?: boolean;
   mobileNavigation?: ReactNode;
   home?: boolean;
   mobileTitle?: string;
@@ -77,6 +79,7 @@ export default function SplitPane({
   const hasTitlebar = Boolean(layout && path);
   const mobile = Boolean(hasTitlebar && layout?.mobile);
   const inlineNavigation = mobile && mobileView === "navigation";
+  const sidebarHidden = mobile ? !inlineNavigation : collapsed;
   const sidebarId = `sidebar-${name}`;
   const root = useRef<HTMLDivElement>(null);
   const main = useRef<HTMLDivElement>(null);
@@ -137,8 +140,8 @@ export default function SplitPane({
       ref={sidebarRoot}
       id={mobile ? undefined : sidebarId}
       className="workspace-sidebar"
-      hidden={!mobile && collapsed}
-      inert={!mobile && collapsed}
+      hidden={sidebarHidden}
+      inert={sidebarHidden}
       tabIndex={hasTitlebar ? -1 : undefined}
     >
       {sidebar}
@@ -168,7 +171,7 @@ export default function SplitPane({
       {mobile && mobileNavigation && (
         <div className="mobile-local-navigation">{mobileNavigation}</div>
       )}
-      {(!mobile || inlineNavigation) && panel}
+      {(!mobile || inlineNavigation || keepMobileSidebar) && panel}
       <div
         className="split-handle"
         hidden={collapsed || mobile}

@@ -13,7 +13,6 @@ import {
   Settings as SettingsIcon,
 } from "lucide-react";
 import { translator } from "../../client/src/i18n.ts";
-import type { LaunchConfig } from "../../client/src/backend.ts";
 import type { StudioState, StudioPage } from "../../client/src/protocol.ts";
 import { WORKBENCH_PAGES } from "../../client/src/protocol.ts";
 import { useHost } from "./host.ts";
@@ -26,7 +25,7 @@ import AgentWorkspace from "./agent-workspace.tsx";
 import Tasks from "./tasks/index.tsx";
 import Settings from "./settings.tsx";
 import BackendSetup from "./backend-setup.tsx";
-import { BackendAccess } from "./backend-access.tsx";
+import { BackendProvider } from "./backend-access.tsx";
 import type { NavigationGuard } from "../../client/src/backend.ts";
 import Knowledge from "./knowledge/index.tsx";
 import Notebook from "./notebook/index.tsx";
@@ -57,11 +56,10 @@ export default function Workbench({
   const [menuOpen, setMenuOpen] = useState(false);
   const [clearDialogOpen, setClearDialogOpen] = useState(false);
   const canClearContext =
-    (state.connection === "connected" || !!state.unreadableSessionId) &&
-    !!state.clientInfo &&
+    (state.chatConnection === "connected" || !!state.unreadableSessionId) &&
+    !!state.clientInfo?.jobs.includes("create_chat_session") &&
     !state.pending?.streaming;
-  const [setupBlocking, setSetupBlocking] = useState(true);
-  const [launch, setLaunch] = useState<LaunchConfig>();
+  const [setupBlocking, setSetupBlocking] = useState(!desktop && !preview);
   // File-backed pages own their drafts and requests for exactly one workspace.
   const scope = JSON.stringify([
     state.settings.endpoint,
@@ -284,14 +282,13 @@ export default function Workbench({
             >
               {page === "remy" ? (
                 <AgentWorkspace
-                  key={scope}
                   {...pageProps}
                   canClearContext={canClearContext}
                   clearDialogOpen={clearDialogOpen}
                   onClearDialogChange={setClearDialogOpen}
                 />
               ) : Page ? (
-                <Page key={scope} {...pageProps} />
+                <Page {...pageProps} />
               ) : (
                 <Settings
                   state={state}
@@ -331,26 +328,16 @@ export default function Workbench({
         mobileNavigation: { open: menuOpen, setOpen: setMenuOpen },
       }}
     >
-      {!preview && (
-        <BackendSetup
-          key={state.settings.endpoint}
-          state={state}
-          onBlockingChange={setSetupBlocking}
-        />
+      {!desktop && !preview && (
+        <BackendSetup state={state} onBlockingChange={setSetupBlocking} />
       )}
-      {state.connection !== "locked" &&
+      {(desktop || state.connection !== "locked") &&
         (mobile ? <div className="mobile-workbench">{content}</div> : content)}
     </WorkspaceLayout.Provider>
   );
   const endpoint = state.settings.endpoint;
   return (
-    <BackendAccess.Provider
-      value={{
-        endpoint,
-        launch,
-        setLaunch,
-      }}
-    >
+    <BackendProvider key={endpoint} endpoint={endpoint}>
       <NavigationProvider
         key={scope}
         page={state.activePage}
@@ -360,6 +347,6 @@ export default function Workbench({
         {layout}
         {mobile && <MobileBackNavigation />}
       </NavigationProvider>
-    </BackendAccess.Provider>
+    </BackendProvider>
   );
 }

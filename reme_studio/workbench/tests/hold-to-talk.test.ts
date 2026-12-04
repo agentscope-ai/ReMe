@@ -56,6 +56,20 @@ test("holding starts once and releasing finishes once despite the resulting lost
   assert.equal(captured.size, 0);
 });
 
+test("a WebKit click without pointerup settles the tap before the hold timer starts recording", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { gesture, calls, captured, pointer } = recording();
+  gesture.press(pointer());
+  gesture.tapIfPending(pointer(2));
+  assert.deepEqual(calls, []);
+  gesture.tapIfPending(pointer());
+  gesture.release(pointer());
+  gesture.tapIfPending(pointer());
+  t.mock.timers.tick(1000);
+  assert.deepEqual(calls, ["tap"]);
+  assert.equal(captured.size, 0);
+});
+
 test("sliding up switches to cancel and releasing discards the recording", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { gesture, calls, phases, pointer } = recording();

@@ -14,7 +14,7 @@ final class StudioSettings {
     }
 
     private func read() throws -> String? {
-        do { return try String(contentsOf: file, encoding: .utf8) }
+        do { return try String(decoding: Data(contentsOf: file), as: UTF8.self) }
         catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError { return nil }
     }
 
@@ -30,9 +30,17 @@ final class StudioSettings {
     private func accounts(_ document: String?) throws -> Set<String> {
         guard let document else { return [] }
         guard let json = try JSONSerialization.jsonObject(with: Data(document.utf8)) as? [String: Any] else { throw CocoaError(.fileReadCorruptFile) }
+        if json["connections"] == nil {
+            // A fresh install may save preferences before choosing its first service.
+            let connectionFields = ["activeEndpoint", "endpoint", "connectionMode", "apiToken", "platformToken"]
+            guard connectionFields.allSatisfy({ json[$0] == nil }) else { throw CocoaError(.fileReadCorruptFile) }
+            return []
+        }
         var result = Set<String>()
-        for (endpoint, value) in json["connections"] as? [String: Any] ?? [:] {
-            guard let record = value as? [String: Any] else { continue }
+        var endpoints = Set<String>()
+        guard let records = json["connections"] as? [[String: Any]] else { throw CocoaError(.fileReadCorruptFile) }
+        for record in records {
+            guard let endpoint = record["endpoint"] as? String, endpoints.insert(endpoint).inserted else { throw CocoaError(.fileReadCorruptFile) }
             for field in ["apiToken", "platformToken"] {
                 if let ref = record[field] as? String { result.insert(account(endpoint, field, ref)) }
             }
@@ -41,8 +49,7 @@ final class StudioSettings {
     }
 
     // Reclaim credentials left by a deleted file or an interrupted atomic replacement.
-    private func reconcile(_ document: String?) throws {
-        let keep = try accounts(document)
+    private func reconcile(keeping keep: Set<String>) throws {
         let search: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                      kSecAttrService as String: service, kSecReturnAttributes as String: true,
                                      kSecMatchLimit as String: kSecMatchLimitAll]
@@ -52,8 +59,7 @@ final class StudioSettings {
         try check(status)
         for row in found as? [[String: Any]] ?? [] {
             guard let id = row[kSecAttrAccount as String] as? String else { continue }
-            let parts = id.components(separatedBy: "\u{0}")
-            if parts.count == 3, ["apiToken", "platformToken"].contains(parts[1]), !keep.contains(id) {
+            if !keep.contains(id) {
                 try check(SecItemDelete(query(id) as CFDictionary))
             }
         }
@@ -67,14 +73,13 @@ final class StudioSettings {
         switch action {
         case "settings.read":
             let document = try read()
-            if !reconciled, (try? reconcile(document)) != nil { reconciled = true }
+            if !reconciled, (try? reconcile(keeping: accounts(document))) != nil { reconciled = true }
             return ["success": true, "value": document as Any? ?? NSNull()]
         case "settings.replace":
             let previous = try read()
             guard previous == payload["previous"] as? String else { return ["success": true, "replaced": false] }
             guard let next = payload["value"] as? String else { throw CocoaError(.fileWriteUnknown) }
             let retained = try accounts(next)
-            let removed = try accounts(previous).subtracting(retained)
             var inserted: [String] = []
             do {
                 for id in retained {
@@ -90,7 +95,8 @@ final class StudioSettings {
                 for id in inserted { SecItemDelete(query(id) as CFDictionary) }
                 throw error
             }
-            for id in removed { SecItemDelete(query(id) as CFDictionary) }
+            // The new document owns its credentials once the atomic write succeeds.
+            reconciled = (try? reconcile(keeping: retained)) != nil
             pending.removeAll()
             return ["success": true, "replaced": true]
         default:

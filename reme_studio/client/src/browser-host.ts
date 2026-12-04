@@ -56,7 +56,7 @@ export class BrowserStorage implements ClientStorage {
   constructor(
     defaultEndpoint = defaultSettings.endpoint,
     language = defaultSettings.language,
-    private readonly backend: SettingsBackend = new IndexedSettings(),
+    backend: SettingsBackend = new IndexedSettings(),
   ) {
     this.profile = new SettingsProfile(backend, {
       ...defaultSettings,
@@ -66,16 +66,7 @@ export class BrowserStorage implements ClientStorage {
   }
 
   async load() {
-    const legacy = read<Partial<Settings> | null>("reme:settings", null);
-    if (legacy) {
-      const keys = [...Object.keys(defaultSettings), "connectionMode"];
-      const preferences = Object.fromEntries(
-        Object.entries(legacy).filter(([key]) => keys.includes(key)),
-      );
-      await this.backend.replace(null, JSON.stringify(preferences));
-    }
     await this.profile.load();
-    if (legacy) localStorage.removeItem("reme:settings");
   }
 
   scope(endpoint: string, workspace: string): string {
@@ -296,12 +287,18 @@ export class BrowserHost implements StudioApi {
         if (action.sessionId !== controller.state.sessionId)
           throw new UiError("sessionUnavailable");
         return controller.speakMessage(action.messageId);
+      case "settings.reset":
+        return controller.resetSettings(action.revision);
+      case "settings.reload":
+        return controller.refreshSettings();
       case "connection.forget":
-        return controller.forgetConnection();
+        return controller.forgetConnection(action.endpoint);
       case "connection.retry":
         return controller.reconnect();
       case "connection.connect":
-        return controller.connectTo(action);
+      case "connection.add":
+      case "connection.edit":
+        return controller.updateConnection(action);
       case "settings.update": {
         const { type: _, ...update } = action;
         if (update.notifications && "Notification" in globalThis)

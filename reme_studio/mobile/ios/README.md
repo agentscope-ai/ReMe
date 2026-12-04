@@ -1,6 +1,6 @@
 # ReMe Studio for iOS
 
-ReMe Studio for iOS 默认尝试连接本机端口 2333。在「设置 → 连接 → 更改连接」选择本机、自建服务、魔搭 Docker 创空间或 Hugging Face Gradio Space。连接电脑时选自建服务并填写电脑的网络地址。验证成功后保存。[连接方式与鉴权](../../README_ZH.md)
+ReMe Studio for iOS 默认尝试连接本机端口 2333。在「设置 → 连接」点 ＋ 添加本机、自建服务、魔搭 Docker 创空间或 Hugging Face Gradio Space。连接电脑时选自建服务并填写电脑的网络地址。可保存多个服务，点「连接」切换当前服务。[连接方式与鉴权](../../README_ZH.md)
 部署目标为 iOS 18.0 及以上。
 [Apple 兼容机型](https://support.apple.com/en-us/104985)
 

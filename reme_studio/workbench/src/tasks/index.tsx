@@ -16,7 +16,11 @@ import MobileMenu from "../mobile/menu.tsx";
 import { WorkspaceLayout } from "../workspace-titlebar.tsx";
 import TaskEditor from "./editor.tsx";
 import TaskDocument from "./document.tsx";
-import TaskSidebar, { taskSections, type TaskLocation } from "./sidebar.tsx";
+import TaskSidebar, {
+  taskDirectory,
+  taskSections,
+  type TaskLocation,
+} from "./sidebar.tsx";
 import "./workspace.css";
 
 export default function Tasks({
@@ -33,11 +37,9 @@ export default function Tasks({
   const request = useResource();
   const t = translator(state.settings.language);
   const active = state.activePage === "tasks";
-  const [location, setLocation] = useNavigationState<TaskLocation>(
-    "tasks",
-    "location",
-    { section: "overview" },
-  );
+  const [location, setLocation] = useNavigationState<
+    TaskLocation & { viaOverview?: true }
+  >("tasks", "location", mobile ? taskDirectory : { section: "overview" });
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -59,21 +61,17 @@ export default function Tasks({
     state.focusTarget,
   );
   useEffect(() => {
-    if (
-      !active ||
-      pendingFocus ||
-      editing ||
-      !agent ||
-      state.selectedAgentName === agent.agent_name
-    )
-      return;
-    void action({ type: "agent.select", agentName: agent.agent_name }).catch(
+    if (!active || pendingFocus || editing) return;
+    const selected = section === "chat" ? agent?.agent_name : undefined;
+    if ((selected ?? "Remy") === state.selectedAgentName) return;
+    void action({ type: "agent.select", agentName: selected ?? null }).catch(
       setError,
     );
   }, [
     active,
     pendingFocus,
     editing,
+    section,
     agent?.agent_name,
     state.selectedAgentName,
   ]);
@@ -109,7 +107,12 @@ export default function Tasks({
       return;
     }
     setError(null);
-    setLocation(value);
+    const viaOverview =
+      mobile &&
+      value.section !== "directory" &&
+      value.section !== "overview" &&
+      (section === "overview" || location.viaOverview);
+    setLocation(viaOverview ? { ...value, viaOverview: true } : value);
     onNavigate();
   };
   const manage = async (operation: () => Promise<unknown>) => {
@@ -148,19 +151,21 @@ export default function Tasks({
       }),
     );
   const sectionLabel =
-    section === "overview"
-      ? "proactiveOverview"
-      : section === "create"
-        ? "taskCreate"
-        : section === "source-create"
-          ? "flowAddSource"
-          : section === "source"
-            ? "flowSourceSettings"
-            : section === "remy-inbox"
-              ? "flowRemyInbox"
-              : section === "reminders"
-                ? "flowReminders"
-                : taskSections.find(([id]) => id === section)![1];
+    section === "directory"
+      ? "proactiveIntelligence"
+      : section === "overview"
+        ? "proactiveOverview"
+        : section === "create"
+          ? "taskCreate"
+          : section === "source-create"
+            ? "flowAddSource"
+            : section === "source"
+              ? "flowSourceSettings"
+              : section === "remy-inbox"
+                ? "flowRemyInbox"
+                : section === "reminders"
+                  ? "flowReminders"
+                  : taskSections.find(([id]) => id === section)![1];
   const path = [
     {
       label: t("proactiveIntelligence"),
@@ -178,7 +183,7 @@ export default function Tasks({
       : []),
     { label: source?.name ?? t(sectionLabel) },
   ];
-  const connected = state.connection === "connected";
+  const jobs = state.clientInfo?.jobs;
   return (
     <SplitPane
       name="tasks"
@@ -186,7 +191,17 @@ export default function Tasks({
       language={state.settings.language}
       collapsed={collapsed}
       path={path}
-      mobileTitle={name ?? undefined}
+      mobileView={section === "directory" ? "navigation" : "content"}
+      keepMobileSidebar
+      mobileTitle={
+        name ??
+        (section === "overview" ||
+        section === "create" ||
+        section === "remy-inbox" ||
+        section === "reminders"
+          ? t(sectionLabel)
+          : undefined)
+      }
       mobileNavigation={
         name ? (
           <MobileMenu
@@ -207,9 +222,12 @@ export default function Tasks({
         ) : undefined
       }
       onBack={
-        section !== "overview"
-          ? () => select({ section: "overview" })
-          : undefined
+        section === "directory"
+          ? undefined
+          : () =>
+              select(
+                location.viaOverview ? { section: "overview" } : taskDirectory,
+              )
       }
       actions={
         <>
@@ -220,7 +238,9 @@ export default function Tasks({
                 type="button"
                 className="titlebar-button"
                 aria-label={t("taskCreate")}
-                disabled={!connected || busy || editing}
+                disabled={
+                  !jobs?.includes("manage_proactive_runtime") || busy || editing
+                }
                 onClick={() => select({ section: "create" })}
               >
                 <Plus size={22} aria-hidden />
@@ -232,7 +252,7 @@ export default function Tasks({
               className="titlebar-button"
               aria-label={t("openInKnowledge")}
               title={t("openInKnowledge")}
-              disabled={!connected || editing}
+              disabled={!jobs?.includes("load_file") || editing}
               onClick={() =>
                 void action({
                   type: "document.open",
@@ -251,7 +271,13 @@ export default function Tasks({
                 section === "inbox" ? "refreshInbox" : "refreshOutbox",
               )}
               title={t(section === "inbox" ? "refreshInbox" : "refreshOutbox")}
-              disabled={!connected}
+              disabled={
+                !jobs?.includes(
+                  section === "inbox"
+                    ? "list_agent_inbox"
+                    : "list_task_reminders",
+                )
+              }
               onClick={() => setRevision((value) => value + 1)}
             >
               <RefreshCw size={16} aria-hidden />
@@ -261,8 +287,9 @@ export default function Tasks({
       }
       sidebar={
         <TaskSidebar
+          mobile={mobile}
           state={state}
-          location={location}
+          location={mobile ? taskDirectory : location}
           onSelect={select}
           onToggle={toggle}
           onToggleSource={toggleSource}
@@ -279,7 +306,7 @@ export default function Tasks({
             {errorText(error, state.settings.language)}
           </p>
         )}
-        {section === "overview" ? (
+        {section === "directory" ? null : section === "overview" ? (
           <ProactiveOverview state={state} onSelect={select} />
         ) : section === "source" || section === "source-create" ? (
           <SourcePage
@@ -293,7 +320,7 @@ export default function Tasks({
               setEditing(false);
               setNavigationBlocked(false);
               if (!sourceId) {
-                setLocation({ section: "source", sourceId: id });
+                setLocation({ ...location, section: "source", sourceId: id });
                 onNavigate();
               }
             }}

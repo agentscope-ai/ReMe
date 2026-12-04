@@ -17,6 +17,7 @@ import {
   platform,
   requestLocalNetwork,
 } from "./native-bridge.ts";
+import { installPressFeedback } from "./press-feedback.ts";
 import Workbench from "../../workbench/src/workspace.tsx";
 import "../../workbench/src/style.css";
 import "../../workbench/src/materials.css";
@@ -45,7 +46,12 @@ const host: WorkbenchHost = {
   ...workbench,
   openRecorder: openNativeRecorder,
   async action(action) {
-    if (action.type === "connection.connect")
+    if (
+      action.type === "connection.connect" ||
+      action.type === "connection.add" ||
+      (action.type === "connection.edit" &&
+        (action.token !== undefined || action.platformToken !== undefined))
+    )
       await requestLocalNetwork?.(normalizeEndpoint(action.endpoint));
     await workbench.action(action);
   },
@@ -85,6 +91,7 @@ window.remeHandleBack = () => {
 function App() {
   const state = useSyncExternalStore(browser.subscribe, browser.snapshot);
   const { theme, language } = state.settings;
+  useEffect(installPressFeedback, []);
   useEffect(() => browser.start(), []);
   useLayoutEffect(() => {
     document.documentElement.lang = language === "zh" ? "zh-CN" : "en";

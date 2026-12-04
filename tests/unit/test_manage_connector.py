@@ -67,7 +67,9 @@ def collector(context, job):
 
 
 @pytest.mark.asyncio
-async def test_preset_reports_pending_errors_and_only_the_latest_collection_rejection(tmp_path):
+async def test_preset_reports_pending_errors_and_only_the_latest_collection_rejection(tmp_path, monkeypatch):
+    clock = 100.0
+    monkeypatch.setattr("reme.components.proactive.connector.collector_facts.monotonic", lambda: clock)
     async with preset(tmp_path) as (_, _, job, tool):
         source_id = "preset:" + job.name
 
@@ -82,6 +84,8 @@ async def test_preset_reports_pending_errors_and_only_the_latest_collection_reje
             return journal
 
         async def status():
+            nonlocal clock
+            clock += 61  # Reconcile direct edits outside the collector.
             sources = (await tool(action="list")).answer["items"]
             return next(source for source in sources if source["source_id"] == source_id)
 
@@ -115,6 +119,45 @@ async def test_preset_reports_pending_errors_and_only_the_latest_collection_reje
             journal.write_text(json.dumps(state))
         source = await status()
         assert source["pending_delivery_count"] == 0 and source["last_error"] is None
+
+
+@pytest.mark.asyncio
+async def test_collector_rereads_only_changed_packages_and_recovers_external_edits(tmp_path, monkeypatch):
+    from reme.components.proactive.connector.collector_facts import CollectorFacts
+    from reme.utils.files.workspace_files import WorkspaceFiles
+    from unittest.mock import Mock
+
+    now = 100.0
+    monkeypatch.setattr("reme.components.proactive.connector.collector_facts.monotonic", lambda: now)
+    root = tmp_path / "resource"
+    facts = CollectorFacts(WorkspaceFiles(tmp_path), root, "job", Mock())
+    parse = Mock(wraps=facts._package)
+    monkeypatch.setattr(facts, "_package", parse)
+    packages = [root / "date" / str(i) for i in range(3)]
+    for directory in packages:
+        directory.mkdir(parents=True)
+        (directory / "metadata.json").write_text("{}")
+        (directory / ".delivery.json").write_text('{"connector_job":"job","runtime_names":["observer"]}')
+    assert (await facts.read())["pending_delivery_count"] == 3
+    assert (await facts.read())["pending_delivery_count"] == 3
+    assert parse.call_count == 3
+    updated, external, removed = packages
+    (updated / ".delivery.json").write_text('{"connector_job":"job","runtime_names":[]}')
+    facts.changed(updated)
+    assert (await facts.read())["pending_delivery_count"] == 2
+    assert parse.call_count == 4 and parse.call_args.args == (updated,)
+    (external / ".delivery.json").write_text("invalid")
+    (removed / "metadata.json").unlink()
+    facts.changed(removed)
+    assert (await facts.read())["pending_delivery_count"] == 1
+    now += 61
+    summary = await facts.read()
+    assert summary["pending_delivery_count"] == 0 and summary["last_error"]
+    assert parse.call_count == 5 and parse.call_args.args == (external,)
+    (external / ".delivery.json").write_text('{"connector_job":"job"}')
+    now += 61
+    assert (await facts.read())["last_error"] is None
+    assert parse.call_count == 6
 
 
 @pytest.mark.asyncio
@@ -298,12 +341,23 @@ async def test_corrupt_control_fails_closed_before_collecting(tmp_path, patch):
         {"action": "update", "connector_job": "sample"},
         {"action": "update", "connector_job": "sample", "runtime_names": None},
         {"action": "update", "connector_job": "sample", "runtime_names": ["a", "A"]},
-        {"action": "update", "connector_job": "sample", "runtime_names": [], "events": []},
+        {
+            "action": "update",
+            "connector_job": "sample",
+            "runtime_names": [],
+            "events": [],
+        },
         {"action": "pause", "connector_job": "sample", "runtime_names": []},
         {
             "action": "send",
             "runtime_names": [],
-            "events": [{"event_ts": "2026-11-27T10:00:00Z", "source": "log", "description": "New data"}],
+            "events": [
+                {
+                    "event_ts": "2026-11-27T10:00:00Z",
+                    "source": "log",
+                    "description": "New data",
+                },
+            ],
         },
     ],
 )

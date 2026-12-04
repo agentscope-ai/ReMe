@@ -382,7 +382,10 @@
   margin: 9px 0 0 9px;
   color: var(--timeline-tone);
 }
-.timeline-card > input[type="checkbox"] {
+.notebook-check {
+  display: contents;
+}
+.notebook-check input {
   flex: none;
   width: 17px;
   height: 17px;

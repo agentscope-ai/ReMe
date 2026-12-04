@@ -1,5 +1,7 @@
 html:is([data-platform="android"], [data-platform="ios"]) {
   --mobile-page: var(--page-opaque);
+  --mobile-press-ring: light-dark(#55896c75, #a1cdbf80);
+  -webkit-tap-highlight-color: transparent;
   --mobile-motion: 260ms;
   --mobile-ease: cubic-bezier(0.22, 0.75, 0.22, 1);
   background: var(--mobile-page);
@@ -29,7 +31,6 @@ html[data-android-insets="pending"] :is(.mobile-workbench, .backend-setup) {
   overscroll-behavior: none;
   color: var(--ink);
   background: var(--page);
-  -webkit-tap-highlight-color: transparent;
 }
 .mobile-workbench > .workspace-shell {
   --titlebar-height: 64px;
@@ -247,7 +248,7 @@ html[data-android-insets="pending"] :is(.mobile-workbench, .backend-setup) {
 .mobile-section-menu {
   position: relative;
   display: flex;
-  gap: 22px;
+  gap: 16px;
   overflow-x: auto;
   scrollbar-width: none;
   border-bottom: 1px solid var(--line);
@@ -268,8 +269,9 @@ html[data-android-insets="pending"] :is(.mobile-workbench, .backend-setup) {
 }
 .mobile-section-menu > button {
   flex: none;
+  min-width: 44px;
   min-height: 46px;
-  padding: 0 2px;
+  padding: 0 4px;
   border: 0;
   background: transparent;
   color: var(--muted);
@@ -287,8 +289,8 @@ html[data-android-insets="pending"] :is(.mobile-workbench, .backend-setup) {
 .mobile-global-shortcuts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
-  margin: 12px 0 26px;
+  gap: 8px;
+  margin: 12px 4px 16px;
 }
 .mobile-global-shortcuts > button {
   display: flex;
@@ -300,7 +302,7 @@ html[data-android-insets="pending"] :is(.mobile-workbench, .backend-setup) {
   padding: 4px;
   border: 0;
   border-radius: 16px;
-  background: transparent;
+  background: var(--soft);
   color: var(--ink);
   font-size: 13px;
 }
@@ -330,30 +332,40 @@ html[data-android-insets="pending"] :is(.mobile-workbench, .backend-setup) {
 .mobile-settings-home {
   height: 100%;
   overflow: auto;
-  padding: 14px 22px 28px;
+  padding: 16px 18px 28px;
 }
 .mobile-settings-home section + section {
-  margin-top: 24px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
+  margin-top: 22px;
 }
 .mobile-settings-home h2 {
-  margin: 0 0 8px;
+  margin: 0 4px 8px;
   font-size: 13px;
-  font-weight: 400;
+  font-weight: var(--weight-medium);
   color: var(--muted);
+}
+.mobile-settings-links {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
 }
 .mobile-setting-link {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   width: 100%;
-  min-height: 58px;
-  padding: 8px 0;
+  min-height: 54px;
+  padding: 8px 14px;
   border: 0;
   background: transparent;
   color: var(--ink);
   text-align: start;
+}
+.mobile-setting-link + .mobile-setting-link {
+  border-top: 1px solid var(--line);
+}
+.mobile-setting-link > svg:first-child {
+  color: var(--mobile-accent);
 }
 .mobile-setting-link > span {
   flex: 1;
@@ -382,6 +394,35 @@ html[data-android-insets="pending"] :is(.mobile-workbench, .backend-setup) {
   min-width: 150px;
 }
 
+.mobile-workbench .task-sidebar {
+  --sidebar-inset: 4px;
+}
+.mobile-workbench .task-sidebar .agent-navigation {
+  overflow: visible;
+}
+.mobile-workbench
+  .task-sidebar
+  :is(.agent-row, .task-category-heading > button:first-child) {
+  min-height: 48px;
+  font-size: var(--text-body);
+}
+.mobile-workbench .task-category-heading > .icon-button,
+.mobile-workbench .task-source-toggle {
+  width: 44px;
+  height: 44px;
+}
+.mobile-workbench .task-source-toggle {
+  right: 0;
+  opacity: 1;
+}
+.mobile-workbench
+  .task-source-row:has(.task-source-toggle)
+  .task-source-status {
+  right: 49px;
+}
+.mobile-workbench .task-source-row:has(.task-source-toggle) > .agent-row {
+  padding-right: 61px;
+}
 .mobile-workbench .task-sidebar .agent-trigger {
   font-size: 11px;
 }
@@ -529,6 +570,8 @@ html:is([data-platform="ios"], [data-platform="android"])
   isolation: isolate;
   touch-action: none;
   -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 .mobile-workbench .chat-composer form[data-hold-to-talk="true"]::before {
   content: "";
@@ -944,14 +987,7 @@ html:is([data-platform="ios"], [data-platform="android"]) .context-menu button {
     background-color 160ms,
     border-color 160ms,
     box-shadow 160ms,
-    opacity 160ms,
-    scale 120ms var(--mobile-ease);
-}
-.mobile-workbench :where(button:not(:disabled):active, a:active),
-html:is([data-platform="ios"], [data-platform="android"])
-  .context-menu
-  button:not(:disabled):active {
-  scale: 0.97;
+    opacity 160ms;
 }
 .mobile-workbench
   :is(.context-menu:not([data-inline]), .document-editor, .task-editor),
@@ -1007,8 +1043,16 @@ html[data-keyboard="true"] .mobile-workbench .chat-composer {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  :where(button, a[href], summary, select, label):not(
+      :disabled,
+      [aria-disabled="true"]
+    ):active {
+    opacity: 0.75;
+  }
   .context-menu,
   .context-menu *,
+  .backend-setup *,
+  .backend-setup *::backdrop,
   .mobile-workbench *,
   .mobile-workbench *::before,
   .mobile-workbench *::after,
@@ -1031,4 +1075,115 @@ html[data-keyboard="true"] .mobile-workbench .chat-composer {
 .mobile-workbench .timeline-close,
 .mobile-workbench .flow-hero .flow-eyebrow {
   display: none;
+}
+
+/* Keep compact desktop controls usable with a thumb, including those in editors. */
+:is(.mobile-workbench, .backend-setup)
+  :is(
+    button,
+    select,
+    summary,
+    .flow-check,
+    .hidden-files-option,
+    input:not(
+      [type="radio"],
+      [type="checkbox"],
+      [type="hidden"],
+      [aria-hidden="true"]
+    )
+  ) {
+  min-height: 44px;
+}
+:is(.mobile-workbench, .backend-setup)
+  :is(
+    .icon-button,
+    .sidebar-search button,
+    .message-actions button,
+    .flow-row-controls button,
+    .pagination button,
+    .secret-input button
+  ) {
+  min-width: 44px;
+  min-height: 44px;
+}
+.mobile-workbench .notebook-check {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  min-height: 44px;
+}
+.mobile-workbench .notebook-check input {
+  margin: 0;
+}
+.mobile-workbench .tag-cloud button {
+  min-width: 44px;
+  justify-content: center;
+}
+.mobile-workbench .sidebar-search {
+  padding-inline-end: 0;
+}
+.mobile-workbench .sidebar-search input,
+.mobile-workbench .backend-settings .backend-field input,
+.mobile-workbench .flow-source-form input:not([type="checkbox"]),
+.mobile-workbench .task-field :is(input, select, textarea) {
+  font-size: 16px;
+}
+.mobile-workbench .ui-switch {
+  width: 52px;
+  height: 44px;
+  border: solid transparent;
+  border-width: 10px 6px;
+  background-clip: padding-box;
+}
+.mobile-workbench .ui-switch-thumb {
+  width: 20px;
+  height: 20px;
+}
+.mobile-workbench .ui-switch-thumb[data-state="checked"] {
+  transform: translateX(16px);
+}
+.mobile-workbench .file-tree-row {
+  min-height: 44px;
+}
+.mobile-workbench .timeline-list-scroll > .timeline-empty:not([role="alert"]) {
+  padding-block: clamp(32px, 8vh, 72px);
+  text-align: center;
+  color: var(--muted);
+}
+.mobile-workbench [data-workspace-page="remy"] .timeline-heading-title {
+  display: none;
+}
+.mobile-workbench [data-workspace-page="remy"] .timeline-controls {
+  margin-top: 0;
+}
+.mobile-workbench .flow-layer-heading {
+  margin-bottom: 8px;
+}
+.mobile-workbench .flow-layer-heading h2 {
+  font-size: 16px;
+}
+.mobile-workbench .flow-row-controls button {
+  border-radius: 12px;
+}
+.mobile-workbench .flow-runtime-title,
+.mobile-workbench .flow-source-types button,
+.mobile-workbench .task-editor footer button,
+.mobile-workbench .resource-controls select,
+.mobile-workbench .timeline-order select {
+  min-height: 44px;
+}
+
+/* The connection editor stays within the native safe area, above the keyboard. */
+html:is([data-platform="ios"], [data-platform="android"])
+  dialog.connection-dialog[data-mobile] {
+  inset: auto 0 0;
+  max-height: calc(100% - var(--mobile-safe-top, 0px) - 12px);
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  padding: 22px max(20px, var(--mobile-safe-right, 0px))
+    calc(20px + var(--mobile-safe-bottom, 0px))
+    max(20px, var(--mobile-safe-left, 0px));
+  border-radius: 20px 20px 0 0;
 }

@@ -73,7 +73,7 @@ test("saved service addresses override web and mobile defaults after restart", a
   const disk = new MemorySettings();
   const mobile = new BrowserStorage(undefined, undefined, disk);
   assert.equal(mobile.settings.endpoint, initial);
-  await mobile.profile.remember(remote, "selfHosted", {});
+  await mobile.profile.saveConnection(remote, "selfHosted", {}, true);
   mobile.changed();
   await mobile.flush();
 
@@ -100,7 +100,12 @@ test("web starts on its site default and persists an edited service address", as
   const disk = new MemorySettings();
   const web = new BrowserStorage(site, undefined, disk);
   assert.equal(web.settings.endpoint, site);
-  await web.profile.remember("https://reme.example.test", "selfHosted", {});
+  await web.profile.saveConnection(
+    "https://reme.example.test",
+    "selfHosted",
+    {},
+    true,
+  );
   web.changed();
   await web.flush();
 
@@ -192,23 +197,22 @@ test("browser document and Markdown actions preserve file identity and stay on t
   ]);
 });
 
-test("an upgrade transfers the previous browser profile once and keeps an explicit forget", async (t) => {
-  const local = useLocalStorage(t);
+test("an explicitly emptied catalog keeps web and mobile disconnected on restart", async (t) => {
+  useLocalStorage(t);
   const disk = new MemorySettings();
-  const endpoint = "https://studio.example.test/custom";
-  local.set(
-    "reme:settings",
-    JSON.stringify({ endpoint, connectionMode: "selfHosted", theme: "dark" }),
+  const storage = new BrowserStorage(undefined, undefined, disk);
+  await storage.load();
+  await storage.profile.saveConnection(
+    storage.settings.endpoint,
+    "local",
+    {},
+    true,
   );
-  const upgraded = new BrowserStorage(undefined, undefined, disk);
-  await upgraded.load();
-  assert.equal(upgraded.settings.endpoint, endpoint);
-  assert.equal(upgraded.settings.connectionMode, "selfHosted");
-  assert.equal(upgraded.settings.theme, "dark");
-  assert.equal(local.has("reme:settings"), false);
-  await upgraded.profile.forget(endpoint);
+  await storage.profile.preferences({ theme: "dark" });
+  await storage.profile.forget(storage.settings.endpoint);
   const restarted = new BrowserStorage(undefined, undefined, disk);
   await restarted.load();
+  assert.deepEqual(restarted.profile.connections, {});
   assert.equal(restarted.settings.connectionMode, null);
   assert.equal(restarted.settings.theme, "dark");
 });

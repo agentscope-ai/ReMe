@@ -3,6 +3,7 @@
 from importlib import import_module
 import json
 import sys
+from unittest.mock import AsyncMock
 from zipfile import ZipFile
 
 import httpx
@@ -52,7 +53,7 @@ def test_private_entry_preserves_the_supervisor_contract(tmp_path, monkeypatch):
     """A cloud worker uses the same listener and plugin handoff as local Studio."""
     monkeypatch.setattr(space, "HERE", tmp_path)
     monkeypatch.setenv("LLM_API_KEY", "test")
-    monkeypatch.setattr(space, "verify_private", lambda *_: True)
+    monkeypatch.setattr(space, "verify_private", AsyncMock(return_value=True))
     calls = []
     monkeypatch.setattr("reme.daemon.supervisor.run_supervised", lambda *args, **kwargs: calls.append((args, kwargs)))
     space.serve((CATALOG, ORIGIN, str(tmp_path)), template=CATALOG)
@@ -90,7 +91,7 @@ def test_public_template_has_no_workspace(monkeypatch, hf):
     """Opening the public page must never construct an application."""
     monkeypatch.delenv("LLM_API_KEY", raising=False)
     monkeypatch.setenv("GRADIO_SSR_MODE", "True")
-    monkeypatch.setattr(space, "verify_private", lambda *_: False)
+    monkeypatch.setattr(space, "verify_private", AsyncMock(return_value=False))
     monkeypatch.setenv("HF_SPACE_ID", "owner/reme")
     monkeypatch.setenv("HF_SPACE_HOST", "owner-reme.hf.space")
     monkeypatch.setattr(
@@ -140,12 +141,15 @@ def test_modelscope_copy_uses_the_native_page_control(monkeypatch):
 
 @pytest.mark.parametrize(
     ("catalog", "heading"),
-    [(CATALOG, "Connect your model"), ("https://modelscope.cn/openapi/v1/studios/owner/reme", "添加密钥")],
+    [
+        (CATALOG, "Connect your model"),
+        ("https://modelscope.cn/openapi/v1/studios/owner/reme", "添加密钥"),
+    ],
 )
 @pytest.mark.usefixtures("hosted_release")
 def test_private_copy_without_key_shows_its_next_step(monkeypatch, catalog, heading):
     """A verified private copy without credentials only serves the setup preview."""
-    monkeypatch.setattr(space, "verify_private", lambda *_: True)
+    monkeypatch.setattr(space, "verify_private", AsyncMock(return_value=True))
     monkeypatch.delenv("LLM_API_KEY", raising=False)
     apps = []
     monkeypatch.setattr(space.uvicorn, "run", lambda app, **kwargs: apps.append(app))
@@ -206,7 +210,7 @@ def test_private_http_lifecycle_and_visibility(tmp_path, monkeypatch, request, t
             return httpx.Response(200, json={"private": not public})
         return httpx.Response(403 if not public else 200)
 
-    monkeypatch.setattr(httpx.Client, "get", lambda self, url, **kw: get(url))
+    monkeypatch.setattr(httpx.AsyncClient, "get", AsyncMock(side_effect=lambda url, **kw: get(url)))
 
     initial = server()
     assert not initial.config.access_log and initial.config.log_level == "warning"
@@ -237,7 +241,9 @@ def test_private_http_lifecycle_and_visibility(tmp_path, monkeypatch, request, t
                     assert client.post("/health_check", json={}, headers={**proxy, **overrides}).status_code == 403
         if token:
             assert client.post("/health_check", json={}).status_code == 401
-        assert client.post("/health_check", json={}, headers=headers).json()["metadata"]["health"]["healthy"]
+        healthy = client.post("/health_check", json={}, headers=headers)
+        assert healthy.json()["metadata"]["health"]["healthy"]
+        assert healthy.headers["Server-Timing"].startswith("reme_privacy;dur=")
         stream = client.post("/stream_check", json={}, headers=headers)
         assert stream.headers["content-type"].startswith("text/event-stream")
         assert "data:[DONE]" in stream.text
@@ -291,7 +297,8 @@ def test_ambiguous_responses_do_not_confirm_a_private_gateway():
     assert not space.gateway_denies(ORIGIN, httpx.Response(404, text="no route"))
 
 
-def test_modelscope_checks_both_anonymous_gateways(monkeypatch):
+@pytest.mark.asyncio
+async def test_modelscope_checks_both_anonymous_gateways(monkeypatch):
     """The browser route and the dedicated API host must both reject anonymous clients."""
     catalog = "https://modelscope.cn/openapi/v1/studios/owner/reme"
     origin = "https://owner-reme.ms.show"
@@ -301,13 +308,17 @@ def test_modelscope_checks_both_anonymous_gateways(monkeypatch):
         origin + "/reme-release": httpx.Response(403),
         api + "/reme-release": httpx.Response(401),
     }
-    monkeypatch.setattr(httpx.Client, "get", lambda _, url, **kw: responses[url])
-    assert space.verify_private(catalog, origin)
+    monkeypatch.setattr(
+        httpx.AsyncClient,
+        "get",
+        AsyncMock(side_effect=lambda url, **kw: responses[url]),
+    )
+    assert await space.verify_private(catalog, origin)
     responses[api + "/reme-release"] = httpx.Response(200)
-    assert not space.verify_private(catalog, origin)
+    assert not await space.verify_private(catalog, origin)
     responses[api + "/reme-release"] = httpx.Response(401)
     responses[origin + "/reme-release"] = httpx.Response(403, json={"Code": 10010101007})
-    assert not space.verify_private(catalog, origin)
+    assert not await space.verify_private(catalog, origin)
 
 
 @pytest.mark.usefixtures("hosted_release")
