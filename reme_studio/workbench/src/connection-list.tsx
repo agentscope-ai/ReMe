@@ -7,23 +7,31 @@ import ConnectionForm, { connectionOptions } from "./connection-form.tsx";
 import { SettingsDialog } from "./ui.tsx";
 import ContextMenu from "./context-menu.tsx";
 
+type ConnectionRequest = Extract<
+  StudioAction,
+  { type: "connection.connect" | "connection.forget" }
+>;
+
 export function AddConnection({
   language,
   onClick,
+  labeled = false,
 }: {
   language: Language;
   onClick: () => void;
+  labeled?: boolean;
 }) {
   const label = translator(language)("addConnection");
   return (
     <button
       type="button"
-      className="titlebar-button"
-      aria-label={label}
-      title={label}
+      className={labeled ? "secondary connection-add" : "titlebar-button"}
+      aria-label={labeled ? undefined : label}
+      title={labeled ? undefined : label}
       onClick={onClick}
     >
-      <Plus size={20} aria-hidden />
+      <Plus size={labeled ? 16 : 20} aria-hidden />
+      {labeled && label}
     </button>
   );
 }
@@ -47,7 +55,8 @@ export default function ConnectionList({
     anchor: HTMLButtonElement;
   }>();
   const [issue, setIssue] = useState<{ endpoint: string; text: string }>();
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<ConnectionRequest>();
+  const busy = pending !== undefined;
   const entries = Object.entries(state.connections);
   const active = state.settings.connectionMode
     ? state.settings.endpoint
@@ -58,13 +67,8 @@ export default function ConnectionList({
     setEditing(endpoint);
     setIssue({ endpoint, text: t("connectionExists") });
   };
-  const run = async (
-    request: Extract<
-      StudioAction,
-      { type: "connection.connect" | "connection.forget" }
-    >,
-  ) => {
-    setBusy(true);
+  const run = async (request: ConnectionRequest) => {
+    setPending(request);
     setIssue(undefined);
     try {
       await action(request);
@@ -75,7 +79,7 @@ export default function ConnectionList({
         text: errorText(error, language),
       });
     } finally {
-      setBusy(false);
+      setPending(undefined);
     }
   };
   const close = () => {
@@ -111,6 +115,9 @@ export default function ConnectionList({
       )}
       {entries.map(([endpoint, item]) => {
         const current = endpoint === active;
+        const connecting =
+          pending?.type === "connection.connect" &&
+          pending.endpoint === endpoint;
         const { icon: Icon, label } = connectionOptions[item.mode];
         const name = item.name || t(label);
         const status =
@@ -135,7 +142,7 @@ export default function ConnectionList({
               <p className="connection-address">{endpoint}</p>
               <div className="connection-selection">
                 {current ? (
-                  <span className="status-pill">
+                  <span className="status-pill" data-status={status}>
                     <i
                       className={
                         state.connection === "connected"
@@ -150,12 +157,17 @@ export default function ConnectionList({
                     type="button"
                     className="secondary"
                     disabled={busy || Boolean(state.pending?.streaming)}
-                    aria-label={t("connectToEndpoint", { endpoint })}
+                    aria-busy={connecting || undefined}
+                    aria-label={
+                      connecting
+                        ? t("reconnecting")
+                        : t("connectToEndpoint", { endpoint })
+                    }
                     onClick={() =>
                       void run({ type: "connection.connect", endpoint })
                     }
                   >
-                    {t("connect")}
+                    {t(connecting ? "reconnecting" : "connect")}
                   </button>
                 )}
                 {current &&
@@ -169,7 +181,7 @@ export default function ConnectionList({
                         void run({ type: "connection.connect", endpoint })
                       }
                     >
-                      {t("retry")}
+                      {t(connecting ? "reconnecting" : "retry")}
                     </button>
                   )}
               </div>

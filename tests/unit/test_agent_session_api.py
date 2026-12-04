@@ -628,25 +628,3 @@ async def test_missing_source_rollout_only_tolerated_before_first_history(runtim
     )
     with pytest.raises(InvalidRequestError):
         await server.read_session("session-1")
-
-
-@pytest.mark.asyncio
-async def test_codex_checkpoint_failure_retries_without_another_injection(codex_wrapper, monkeypatch):
-    """A native append can precede a failed storage acknowledgement."""
-    wrapper, native = codex_wrapper
-    calls = []
-    confirm = wrapper.app_server.confirm_history
-
-    async def fail_once(identifier, **kwargs):
-        calls.append(kwargs["message_id"])
-        if len(calls) == 1:
-            raise OSError("checkpoint unavailable")
-        await confirm(identifier, **kwargs)
-
-    monkeypatch.setattr(wrapper.app_server, "confirm_history", fail_once)
-    with pytest.raises(OSError, match="checkpoint unavailable"):
-        await wrapper.append_session("session-1", "alert", message_id="checkpoint")
-    message = await wrapper.append_session("session-1", "alert", message_id="checkpoint")
-    assert message.content == "alert"
-    assert calls == ["checkpoint", "checkpoint"]
-    assert len(native.injections) == 1

@@ -23,10 +23,12 @@ hf spaces volumes set OWNER/SPACE -v hf://buckets/OWNER/reme-data:/data
 
 ReMe saves the workspace under `/data/reme`. Without a writable volume, it uses temporary storage under `~/.local/share/reme`.
 
-ModelScope provides persistent storage at `/mnt/workspace/reme-data`. Back up this directory before renaming or transferring the Studio. If ModelScope cannot identify a Docker copy automatically, set the Studio variable `STUDIO_ID` to that copy’s exact `owner/name` and restart. Background jobs pause during sleep. Model and storage providers may charge separately.
+The ModelScope workspace runs on the container's local disk at `/tmp/reme-runtime/workspace`. A separate process scans for changes every 30 seconds and publishes incremental snapshots to `/mnt/workspace/reme-data/workspace-snapshots`. Requests complete after local writes. Back up the persistent directory before renaming or transferring the Studio. If ModelScope cannot identify a Docker copy automatically, set the Studio variable `STUDIO_ID` to that copy’s exact `owner/name` and restart. Background jobs pause during sleep. Model and storage providers may charge separately.
 
-ModelScope checkpoints new Codex sessions in `metadata/codex-snapshots/`. A Studio restart must keep the same checkpoint directory while the container's Codex home is bound to it. Before upgrading an older copy, back up its workspace `.codex/` directory. Earlier transcripts remain there and are not imported into the checkpoint store.
+An HTTP worker restart reuses the local workspace. When the container is replaced, the entry point restores the latest verified snapshot before starting ReMe. A new snapshot directory starts with an empty workspace. Abrupt container loss can discard changes made after the last restorable snapshot. Run one writer per Studio.
 
-To upgrade a private copy, run **Publish ReMe to Hugging Face** or **Publish ReMe to ModelScope** in your GitHub fork. Supply the release tag and the private copy ID. Configure the Actions secret `HF_TOKEN` or `MODELSCOPE_API_KEY` for that platform. Updates preserve the URL, Secrets and persistent workspace and report conflicts with customized template files.
+To upgrade a private copy, run **Publish ReMe to Hugging Face** or **Publish ReMe to ModelScope** in your GitHub fork. Supply the release tag and the private copy ID. Configure the Actions secret `HF_TOKEN` or `MODELSCOPE_API_KEY` for that platform. Updates preserve the URL, Secrets and attached storage and report conflicts with customized template files.
+
+If your previous ModelScope release used `/mnt/workspace/reme-data` directly as its workspace, back up that workspace before upgrading. On the first start after upgrading, ReMe opens an empty workspace if no snapshot exists in the new format.
 
 The two workflows independently build and verify `reme-huggingface.zip` and `reme-modelscope.zip`. Each archive contains its own launcher and configuration plus the ReMe and Studio wheels for the release.

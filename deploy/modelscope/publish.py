@@ -19,7 +19,7 @@ else:
 
 ROOT = Path(__file__).resolve().parent
 PLATFORM = "modelscope"
-TEMPLATE = ("app.py", "hosted.py", "reme.yaml", "README.md", "Dockerfile", "rollout_snapshots.py")
+TEMPLATE = ("app.py", "hosted.py", "reme.yaml", "README.md", "Dockerfile", "workspace_snapshots.py")
 MANIFEST = "reme-space.json"
 
 
@@ -70,9 +70,6 @@ def read_bundle(path):
         if manifest["platform"] != PLATFORM:
             raise ValueError(f"Expected a {PLATFORM} release bundle")
         names = set(release_files(manifest["version"]))
-        # Releases before local Codex checkpoints shipped without this module.
-        if "rollout_snapshots.py" not in manifest["files"]:
-            names.remove("rollout_snapshots.py")
         if sorted(archive.namelist()) != sorted((*names, MANIFEST)):
             raise ValueError("Unexpected Space bundle contents")
         files = {name: archive.read(name) for name in archive.namelist()}
@@ -91,7 +88,11 @@ def update_files(repo, files):
         manifest = json.loads(marker.read_bytes())
         previous = manifest["files"]
         allowed = set(release_files(manifest["version"]))
-        if manifest.get("platform") != PLATFORM or not previous or not previous.keys() <= allowed:
+        if (
+            manifest.get("platform") != PLATFORM
+            or not previous
+            or any(name not in allowed and not re.fullmatch(r"[a-z][a-z0-9_]*\.py", name) for name in previous)
+        ):
             raise ValueError("Unrecognized ReMe Space manifest")
         obsolete = previous.keys() - files.keys()
         for name in previous.keys() | (files.keys() - {MANIFEST}):

@@ -1,5 +1,5 @@
 .flow-overview-scroll {
-  container-type: inline-size;
+  container: proactive-overview / inline-size;
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -16,6 +16,9 @@
       transparent 45%
     ),
     var(--page-opaque);
+}
+.mobile-workbench .flow-overview-scroll {
+  container-name: none;
 }
 .flow-hero {
   display: flex;
@@ -84,7 +87,6 @@
   border-radius: 50%;
 }
 .flow-live-badge i,
-.flow-status i,
 .flow-runtime-foot i {
   display: inline-block;
   flex-shrink: 0;
@@ -237,24 +239,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.flow-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--flow-green);
-  font-size: 10px;
-  font-weight: 400;
-}
-.flow-status[data-status="error"] {
-  color: var(--error);
-}
-.flow-status:is(
-  [data-status="paused"],
-  [data-status="unknown"],
-  [data-status="unavailable"]
-) {
-  color: var(--muted);
 }
 .flow-card-open {
   flex-shrink: 0;
@@ -840,13 +824,13 @@
     transform: translateY(0);
   }
 }
-@container (min-width: 1040px) {
+@container proactive-overview (min-width: 820px) {
   .flow-canvas {
     display: grid;
-    grid-template-columns: 225px minmax(300px, 360px) minmax(280px, 360px);
+    grid-template-columns: minmax(176px, 225px) repeat(2, minmax(242px, 360px));
     align-items: start;
     justify-content: center;
-    gap: clamp(48px, 6cqw, 96px);
+    gap: clamp(32px, 4cqw, 96px);
   }
   .flow-layer + .flow-layer {
     margin-top: 0;

@@ -1,11 +1,12 @@
 import {
   historyLimit,
   sameLocation,
+  type HistoryPolicy,
   type NavigationHistory,
   type NavigationLocation,
   type NavigationValues,
 } from "../navigation-history.ts";
-import type { TaskLocation } from "../tasks/sidebar.tsx";
+import type { TaskLocation } from "../tasks/location.ts";
 
 const home: NavigationLocation = { page: "remy", values: {} };
 
@@ -99,3 +100,20 @@ export function visitMobile(
 export function mobileHistory(location: NavigationLocation): NavigationHistory {
   return visitMobile({ entries: [home], index: 0 }, location);
 }
+
+export const mobileStack: HistoryPolicy = {
+  start: mobileHistory,
+  record(history, location, linked) {
+    const directSettingsEntry =
+      location.page === "settings" &&
+      Boolean(location.values.section) &&
+      history.entries[history.index].page !== "settings";
+    return visitMobile(history, location, linked || directSettingsEntry);
+  },
+  linkedDocument: ({ values }, target) => values.selected === target.path,
+  syncBeforeTravel: (history, location) => visitMobile(history, location, true),
+  discardForward: ({ entries, index }) => ({
+    entries: entries.slice(0, index + 1),
+    index,
+  }),
+};

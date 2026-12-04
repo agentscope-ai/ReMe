@@ -265,22 +265,25 @@ test("three-layer overview and grouped navigation preserve queue and liveness fa
     server: { middlewareMode: true, watch: null, hmr: false, ws: false },
   });
   t.after(() => server.close());
-  const { default: Overview, runtimePhase } = await server.ssrLoadModule(
+  const { default: Overview } = await server.ssrLoadModule(
     "/workbench/src/proactive/index.tsx",
   );
   const { default: Sidebar } = await server.ssrLoadModule(
-    "/workbench/src/tasks/sidebar.tsx",
+    "/workbench/src/desktop/task-sidebar.tsx",
   );
   const { default: SourceEditor } = await server.ssrLoadModule(
     "/workbench/src/proactive/source-editor.tsx",
   );
-  const { default: Workbench } = await server.ssrLoadModule(
-    "/workbench/src/workspace.tsx",
+  const { default: MobileWorkbench } = await server.ssrLoadModule(
+    "/workbench/src/mobile/workbench.tsx",
+  );
+  const { default: MobileOverview } = await server.ssrLoadModule(
+    "/workbench/src/mobile/task-overview.tsx",
+  );
+  const { runtimePhase } = await server.ssrLoadModule(
+    "/workbench/src/proactive/status.tsx",
   );
   const { HostContext } = await server.ssrLoadModule("/workbench/src/host.ts");
-  const { WorkspaceLayout } = await server.ssrLoadModule(
-    "/workbench/src/workspace-titlebar.tsx",
-  );
   const state = proactiveState();
   const render = (component: unknown, props: Record<string, unknown>) =>
     renderToStaticMarkup(
@@ -309,21 +312,17 @@ test("three-layer overview and grouped navigation preserve queue and liveness fa
   for (const empty of [false, true]) {
     const mobile = structuredClone(state);
     if (empty) mobile.proactive!.overview!.sources = [];
-    const html = render(Workbench, {
+    const html = render(MobileWorkbench, {
       state: mobile,
-      mobile: true,
       version: "test",
     });
-    assert.match(html, /task-sidebar/);
-    assert.doesNotMatch(html, /class="proactive-overview"/);
-    assert.equal((html.match(/aria-label="添加来源"/g) ?? []).length, 1);
-    const mobileOverview = renderToStaticMarkup(
-      createElement(
-        WorkspaceLayout.Provider,
-        { value: { mobile: true } },
-        createElement(Overview, { state: mobile, onSelect() {} }),
-      ),
-    );
+    assert.match(html, /mobile-task-directory/);
+    assert.doesNotMatch(html, /task-sidebar|class="proactive-overview"/);
+    const mobileOverview = render(MobileOverview, {
+      state: mobile,
+      onSelect() {},
+    });
+    assert.doesNotMatch(mobileOverview, /flow-canvas|flow-runtime-pipeline/);
     assert.equal(
       (mobileOverview.match(/aria-label="添加来源"/g) ?? []).length,
       1,

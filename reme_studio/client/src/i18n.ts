@@ -473,6 +473,12 @@ export const messages = {
     "Your proactive agent: remembers you, handles tasks, and shares timely updates.",
   ],
   general: ["通用", "General"],
+  settingsServiceGroup: ["连接与服务", "Connection and services"],
+  settingsDeviceGroup: ["界面与提醒", "Interface and notifications"],
+  settingsMaintenanceGroup: ["维护", "Maintenance"],
+  settingsCategories: ["设置分类", "Settings categories"],
+  collectionDisabled: ["采集已关闭", "Collection off"],
+  memorySources: ["浏览来源", "Memory sources"],
   apiTokenRequired: [
     "请输入有效的 ReMe API 令牌。",
     "Enter a valid ReMe API token.",
@@ -565,10 +571,8 @@ export const messages = {
     "更改在此次 ReMe 运行期间生效。恢复默认会移除对应的启动覆盖。",
     "Changes apply for this supervisor session. Reset removes the explicit launch override.",
   ],
-  backendLaunchConfig: [
-    "启动配置（预设名或服务端文件路径）",
-    "Launch preset or server config path",
-  ],
+  backendHarness: ["Harness 后端", "Harness backend"],
+  backendCustomHarness: ["自定义配置", "Custom configuration"],
   backendCliArgs: ["完整 CLI 参数（JSON）", "Complete CLI arguments (JSON)"],
   backendInvalidArgs: [
     "CLI 参数必须是 JSON 对象。",

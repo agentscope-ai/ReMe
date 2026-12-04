@@ -40,7 +40,7 @@
   font-weight: normal;
   color: var(--muted);
 }
-.backend-settings .backend-field input,
+.backend-settings .backend-field :is(input, select),
 .connection-form input:not([type="radio"]) {
   width: 100%;
   min-width: 0;
@@ -228,14 +228,6 @@
 }
 .connection-more {
   grid-area: more;
-}
-.collector-settings > :is(h3, p) {
-  margin: 14px 20px 4px;
-}
-.collector-settings > p {
-  margin-top: 4px;
-  color: var(--muted);
-  font-size: var(--text-caption);
 }
 .settings-dialog {
   width: min(460px, calc(100vw - 32px));

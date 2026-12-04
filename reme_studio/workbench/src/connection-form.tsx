@@ -1,5 +1,5 @@
 import { useEditorBack } from "./mobile/back-layers.tsx";
-import { useContext, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Cloud, Layers3, Monitor, Server } from "lucide-react";
 import SecretInput from "./secret-input.tsx";
 import { requiredCredential } from "../../client/src/reme-client.ts";
@@ -13,7 +13,7 @@ import {
   type ConnectionMode,
 } from "../../client/src/settings.ts";
 import { useHost } from "./host.ts";
-import { WorkspaceLayout } from "./workspace-titlebar.tsx";
+import { useMobileLayout } from "./mobile/context.ts";
 
 export const connectionOptions = {
   local: {
@@ -59,7 +59,7 @@ export default function ConnectionForm({
   const { language } = state.settings;
   const t = translator(language);
   const { action } = useHost();
-  const mobile = useContext(WorkspaceLayout)?.mobile;
+  const mobile = useMobileLayout() !== null;
   const existing = endpoint ? state.connections[endpoint] : undefined;
   const lockedDefault =
     !endpoint &&

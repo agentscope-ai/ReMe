@@ -36,7 +36,7 @@ import { Storage } from "./storage.ts";
 import { DesktopCollector } from "./collector.ts";
 import { DesktopBackend } from "./backend.ts";
 import { DesktopWindows } from "./windows.ts";
-import { desktopMenu } from "./menu.ts";
+import { desktopMenu, macSettingsMenu } from "./menu.ts";
 import { SystemNotifications } from "./system-notifications.ts";
 import { isTrustedSender } from "./ipc.ts";
 import { viewState } from "./view-state.ts";
@@ -51,6 +51,8 @@ import studioIconPath from "../../../workbench/public/reme-app-icon.png?asset";
 import macIconPath from "../../assets/reme-mac-icon.png?asset";
 import trayTemplatePath from "../../assets/remeTrayTemplate.png?asset";
 import trayTemplateRetinaPath from "../../assets/remeTrayTemplate@2x.png?asset";
+
+declare const __STUDIO_VERSION__: string;
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 app.setName("ReMe Studio");
@@ -134,6 +136,7 @@ else {
   void app
     .whenReady()
     .then(async () => {
+      app.setAboutPanelOptions({ applicationVersion: __STUDIO_VERSION__ });
       const directory = app.isPackaged
         ? path.join(process.resourcesPath, "remy")
         : path.resolve(here, "../../assets/remy");
@@ -372,7 +375,7 @@ else {
           manifest: assets.manifest,
           layout: windows!.layout,
           platform: process.platform,
-          version: app.getVersion(),
+          version: __STUDIO_VERSION__,
         };
       });
       const dispatch = async (
@@ -492,8 +495,7 @@ else {
             closeCompanionMenu();
             return;
           case "settings.open":
-            windows!.openChat();
-            controller!.selectPage("settings");
+            windows!.openSettings();
             return;
           case "animation.play":
             if (
@@ -856,6 +858,10 @@ else {
       }
       if (quitting) return;
       tray = new Tray(trayIcon);
+      const refreshSettingsMenu = macSettingsMenu(
+        windows!,
+        storage.settings.language,
+      );
       const menu = () =>
         desktopMenu(
           controller!,
@@ -892,6 +898,7 @@ else {
         ]);
         if (next !== menuState) {
           menuState = next;
+          refreshSettingsMenu?.(state.settings.language);
           tray!.setContextMenu(menu());
           tray!.setToolTip(translate(state.settings.language, "trayTooltip"));
         }

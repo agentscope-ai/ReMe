@@ -7,6 +7,7 @@ import {
   taskSettings,
 } from "../../../client/src/tasks.ts";
 import { useResource } from "../resources.ts";
+import { useDesktopEditor } from "../desktop-navigation.tsx";
 import { taskSettingsDraft, toRuntimeSettings } from "./settings-draft.ts";
 import TaskSettingsFields from "./settings.tsx";
 import "./tasks.css";
@@ -15,11 +16,13 @@ export default function TaskEditor({
   agent,
   state,
   onCreated,
+  onEditingChange,
   initialTrigger = "event",
 }: {
   agent?: AgentView;
   state: StudioState;
   onCreated: (agentName: string) => void;
+  onEditingChange?: (editing: boolean) => void;
   initialTrigger?: "event" | "time";
 }) {
   const requestResource = useResource();
@@ -47,6 +50,20 @@ export default function TaskEditor({
     !!name ||
     !!content ||
     JSON.stringify(settings) !== JSON.stringify(originalSettings);
+  useEffect(() => {
+    onEditingChange?.(dirty || busy);
+  }, [busy, dirty, onEditingChange]);
+  useEffect(() => () => onEditingChange?.(false), [onEditingChange]);
+  useDesktopEditor("tasks", state.activePage === "tasks" && (dirty || busy), {
+    dirty,
+    saving: busy,
+    leave: () => {
+      setName("");
+      setContent("");
+      setSettings(originalSettings);
+      setError(null);
+    },
+  });
   useEditorBack(dirty || busy, dirty, busy);
   const live = useRef(false);
   useEffect(() => {

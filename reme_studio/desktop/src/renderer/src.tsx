@@ -9,7 +9,7 @@ import { defaultLanguage, translate } from "../../../client/src/i18n.ts";
 import { action, useDesktop } from "./desktop.ts";
 import Companion from "./companion/index.tsx";
 import remyAvatar from "../../assets/remy/avatar.png";
-import Workbench from "../../../workbench/src/workspace.tsx";
+import Workbench from "../../../workbench/src/desktop/workbench.tsx";
 import "../../../workbench/src/style.css";
 import "../../../workbench/src/materials.css";
 import "../../../workbench/src/workspace.css";

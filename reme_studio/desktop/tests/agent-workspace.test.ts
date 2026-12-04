@@ -41,13 +41,13 @@ test("Remy keeps its navigation and proactive tasks retain a workflow overview a
       createElement(HostContext.Provider, { value: {} }, element),
     );
   const { default: Workbench } = await server.ssrLoadModule(
-    "/workbench/src/workspace.tsx",
+    "/workbench/src/desktop/workbench.tsx",
   );
   const { default: AgentWorkspace } = await server.ssrLoadModule(
-    "/workbench/src/agent-workspace.tsx",
+    "/workbench/src/desktop/remy.tsx",
   );
-  const { WorkspaceLayout } = await server.ssrLoadModule(
-    "/workbench/src/workspace-titlebar.tsx",
+  const { DesktopLayout } = await server.ssrLoadModule(
+    "/workbench/src/desktop/titlebar.tsx",
   );
   const agents = [
     makeAgent("Remy"),
@@ -76,7 +76,7 @@ test("Remy keeps its navigation and proactive tasks retain a workflow overview a
   };
   const remy = render(
     createElement(
-      WorkspaceLayout.Provider,
+      DesktopLayout.Provider,
       { value: { settings: state.settings, setSidebarCollapsed() {} } },
       createElement(AgentWorkspace, { state, onNavigate() {} }),
     ),
@@ -149,7 +149,7 @@ test("Remy keeps its navigation and proactive tasks retain a workflow overview a
   );
   assert.match(taskPage, /id="sidebar-tasks"/);
   assert.match(taskPage, /data-has-sidebar="true"/);
-  assert.match(taskPage, /aria-current="page"[^>]*>总览<\/span>/);
+  assert.match(taskPage, /aria-current="page"[^>]*>主动智能<\/span>/);
   assert.match(taskPage, /class="agent-list" aria-label="Proactive Runtime"/);
   assert.match(taskPage, /class="agent-row"[^>]*>.*总览<\/button>/);
   assert.doesNotMatch(
@@ -193,7 +193,7 @@ test("Remy keeps its navigation and proactive tasks retain a workflow overview a
   assert.doesNotMatch(graph, /<textarea\b|清空当前对话的上下文/);
 
   const { default: TaskSidebar } = await server.ssrLoadModule(
-    "/workbench/src/tasks/sidebar.tsx",
+    "/workbench/src/desktop/task-sidebar.tsx",
   );
   const tasks = render(
     createElement(TaskSidebar, {

@@ -11,9 +11,6 @@ jobs:
   claude_code_dialogue_cron: {enabled: false}
 
 components:
-  codex_app_server:
-    default:
-      codex_home: /tmp/reme-runtime/codex
   agent_wrapper:
     default:
       sandbox: ${REME_CODEX_SANDBOX:-workspace-write}

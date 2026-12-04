@@ -1,4 +1,5 @@
 import { useMobileBack, useEditorBack } from "../mobile/back-layers.tsx";
+import { useDesktopEditor } from "../desktop-navigation.tsx";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowUpRight, LoaderCircle } from "lucide-react";
 import type { ConnectorView, AgentView } from "../../../client/src/wire.ts";
@@ -95,6 +96,11 @@ export default function SourceEditor({
   const dirty = source
     ? remoteChanged
     : Boolean(name.trim() || url || targets.length);
+  useDesktopEditor("tasks", state.activePage === "tasks" && (dirty || busy), {
+    dirty,
+    saving: busy,
+    leave: onDiscard,
+  });
   const back = useMobileBack();
   useEditorBack(dirty || busy, dirty, busy, () => {
     onDiscard?.();

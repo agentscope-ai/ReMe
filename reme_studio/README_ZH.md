@@ -2,10 +2,9 @@
 
 [English](README.md)
 
-ReMe Studio 的网页端、桌面端、Android 和 iOS 共用一套工作台，包含 Remy、主动智能、随记和知识库。
-在主动智能里管理后台任务，在随记里记录待办和想法。
-手机端点「主动智能」进入一级目录，点「总览」查看流程图，或展开「数据源」「Proactive Runtime」进入详情。
-Desktop 还有桌宠、托盘和系统通知。会话、任务状态和工作区文件由 ReMe 服务管理。
+ReMe Studio 在网页、桌面、Android 和 iOS 提供 Remy、主动智能、随记和记忆。
+桌面和网页使用带全局导航栏、模块侧栏和内容区的工作台，桌面端另有桌宠、托盘和系统通知。
+Android 和 iOS 通过抽屉切换模块，逐页打开列表和详情。在「主动智能 → 总览」可以查看数据源和任务状态。会话、任务状态和工作区文件由 ReMe 服务管理。
 
 ## 启动
 
@@ -17,6 +16,8 @@ reme start config=proactive
 
 浏览器打开 <http://127.0.0.1:2333/> 即可使用 Studio。桌面版直接打开 Remy，恢复上次选定的服务。没有当前连接时使用本机 `http://127.0.0.1:2333`。本机端口空闲时，桌面用随包 Python 启动 `proactive` 服务，其中的定时任务会截屏并采集本机 Codex 和 Claude Code 的对话。关闭窗口可以继续后台运行，退出应用会关闭自己启动的服务，最多等待 10 秒。终端启动的服务由终端管理。Android 和 iOS 首次打开显示连接页，验证成功后进入 Remy，下次打开恢复当前连接。
 在「设置 → 连接」点 **＋** 添加服务，可以填写名称。首次添加时选择「保存并连接」。已有当前连接时，「保存」只添加备用服务，点目标行的「连接」才会切换。验证失败会保留原连接。行尾菜单可以改名、更新令牌或忘记该连接。删除当前连接后，移动端回到连接页，桌面下次启动使用本机服务。
+
+桌面端左下角的齿轮和顶栏路径里的「设置」都会打开设置首页。顶栏路径进入上一级页面，前进和后退按实际访问记录切换，侧栏按钮控制侧栏的显示。
 
 | 连接方式 | 地址 | 凭据 |
 | --- | --- | --- |
@@ -54,7 +55,7 @@ Web 开发服务器将请求转发到 ReMe 的 2333 端口。运行 `npm run bui
 可以由 ReMe 直接提供网页。运行 `npm test --prefix reme_studio` 运行共享代码和各端的测试。
 
 - `client/` 管理 HTTP/SSE 契约、会话状态和请求。
-- `workbench/` 提供共用的 React 页面和交互。
+- `workbench/src/desktop/` 提供桌面和网页工作台，`workbench/src/mobile/` 提供 Android 和 iOS 界面。两套界面共用业务状态、表单和文档渲染。
 - `desktop/` 提供 Windows、macOS 和 Linux 共用的 Electron 应用、IPC、桌面集成和桌宠动画。
 - `web/` 提供浏览器入口和静态打包。
 - `mobile/` 提供共用的移动入口和原生桥接。原生工程的构建与联调见
@@ -66,6 +67,10 @@ Web 开发服务器将请求转发到 ReMe 的 2333 端口。运行 `npm run bui
 
 用 `python scripts/bump_version.py X.Y.Z` 更新共用版本。发布 GitHub Release 后，PyPI 包、npm 包、桌面安装包
 和 Docker 镜像都从同一个标签构建并发布。
+
+Web、桌面、Android 和 iOS 的 Studio 设置页统一显示 `X.Y.Z (<短提交号>)`，取构建时 Git 提交号的前 7 位。
+在 Git 仓库以外构建时，可以通过 `REME_STUDIO_REVISION` 传入完整提交号，Docker 使用同名构建参数。
+没有提交号时，Studio 显示 `X.Y.Z`。
 
 手动发布时，从版本标签运行 **Release / ReMe**，例如 `gh workflow run release-python.yml --ref vX.Y.Z`。
 可选择 PyPI、npm、桌面或 Docker，四项默认启用。桌面选项将 Windows、macOS 和 Linux 安装包上传到对应的 Release，

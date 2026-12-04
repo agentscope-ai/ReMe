@@ -1,7 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { initialStudioState } from "../../client/src/controller.ts";
 import { defaultSettings } from "../../client/src/settings.ts";
-import Workbench from "../../workbench/src/workspace.tsx";
+import Workbench from "../../workbench/src/desktop/workbench.tsx";
 import { HostContext, type WorkbenchHost } from "../../workbench/src/host.ts";
 import "../../workbench/src/style.css";
 import "../../workbench/src/materials.css";
@@ -34,6 +34,6 @@ document
   ?.addEventListener("click", () => guide?.focus());
 createRoot(document.getElementById("root")!).render(
   <HostContext.Provider value={host}>
-    <Workbench state={state} version={__REME_VERSION__} preview />
+    <Workbench state={state} version={__STUDIO_VERSION__} preview />
   </HostContext.Provider>,
 );

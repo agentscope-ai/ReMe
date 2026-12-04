@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertCircle,
   Cable,
@@ -13,7 +13,7 @@ import { errorText, translator } from "../../client/src/i18n.ts";
 import { requiredCredential } from "../../client/src/reme-client.ts";
 import { useBackendRequest } from "./backend-access.tsx";
 import { useHost } from "./host.ts";
-import { WorkspaceLayout } from "./workspace-titlebar.tsx";
+import { useMobileLayout } from "./mobile/context.ts";
 import ConnectionList, { AddConnection } from "./connection-list.tsx";
 import DeviceSettingsReset from "./device-settings-reset.tsx";
 import BackendSettingsPanel from "./backend-settings.tsx";
@@ -34,7 +34,7 @@ export default function BackendSetup({
   const [adding, setAdding] = useState(false);
   const [resetCount, setResetCount] = useState(0);
   const [error, setError] = useState<unknown>(null);
-  const mobile = useContext(WorkspaceLayout)?.mobile;
+  const mobile = useMobileLayout() !== null;
   const unconfigured =
     state.connection === "unconfigured" ||
     Boolean(mobile && !state.settings.connectionMode);

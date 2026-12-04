@@ -1,10 +1,4 @@
-import {
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Check,
@@ -13,7 +7,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import "./context-menu.css";
-import { WorkspaceLayout } from "./workspace-titlebar.tsx";
+import { useMobileLayout } from "./mobile/context.ts";
 import { useMobileContentMotion } from "./mobile/motion.ts";
 import { menuBounds } from "./context-menu-layout.ts";
 
@@ -55,7 +49,7 @@ export default function ContextMenu({
       ? null
       : (document.activeElement?.closest("dialog[open]") ?? document.body),
   );
-  const mobile = Boolean(useContext(WorkspaceLayout)?.mobile);
+  const mobile = Boolean(useMobileLayout());
   const x = position?.x ?? 0;
   const y = position?.y ?? 0;
   const root = useRef<HTMLDivElement>(null);

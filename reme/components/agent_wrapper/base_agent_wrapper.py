@@ -319,9 +319,6 @@ class BaseAgentWrapper(BaseComponent):
         """
         raise NotImplementedError(f"{type(self).__name__} does not support session creation")
 
-    async def confirm_session(self, session_id: str, *, message_id: str | None = None) -> None:
-        """Wait for an optional storage checkpoint before publishing a delivery receipt."""
-
     async def release_session(self, session_id: str) -> None:
         """Release idle runtime resources; persisted session history remains available."""
 

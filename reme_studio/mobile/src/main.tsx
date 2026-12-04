@@ -18,13 +18,13 @@ import {
   requestLocalNetwork,
 } from "./native-bridge.ts";
 import { installPressFeedback } from "./press-feedback.ts";
-import Workbench from "../../workbench/src/workspace.tsx";
+import MobileWorkbench from "../../workbench/src/mobile/workbench.tsx";
 import "../../workbench/src/style.css";
 import "../../workbench/src/materials.css";
 import "../../workbench/src/workspace.css";
 import "../../workbench/src/mobile.css";
 
-declare const __REME_VERSION__: string;
+declare const __STUDIO_VERSION__: string;
 
 document.documentElement.dataset.platform = platform;
 
@@ -81,7 +81,7 @@ function App() {
   }, [language, theme]);
   return (
     <HostContext.Provider value={host}>
-      <Workbench state={state} version={__REME_VERSION__} mobile />
+      <MobileWorkbench state={state} version={__STUDIO_VERSION__} />
     </HostContext.Provider>
   );
 }

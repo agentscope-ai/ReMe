@@ -2,11 +2,13 @@ import { useMobileBack, useEditorBack } from "./mobile/back-layers.tsx";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import {
+  agentPreset,
   agentPresets,
   cliValue,
   replacementEndpoint,
   speechPaths,
   setupModelFields,
+  withAgentPreset,
   withCliValue,
   withEnvValue,
   type LaunchConfig,
@@ -16,6 +18,7 @@ import {
 import type { StudioState } from "../../client/src/protocol.ts";
 import { errorText, translator, type Language } from "../../client/src/i18n.ts";
 import { useBackendRequest } from "./backend-access.tsx";
+import { useDesktopEditor } from "./desktop-navigation.tsx";
 import TextField from "./backend-field.tsx";
 import SpeechServiceSettings from "./speech/service-settings.tsx";
 import "./backend-settings.css";
@@ -61,10 +64,19 @@ export default function BackendSettingsPanel({
     Object.keys(secretEdits).length > 0 ||
     JSON.stringify(draft) !== JSON.stringify(defaults);
   const mobileBack = useMobileBack();
-  useEditorBack(active && (busy || dirty), dirty, busy, () => {
+  const discardDraft = () => {
     setAdvanced(undefined);
     setSecretEdits({});
     setDraft(defaults);
+    setError(undefined);
+  };
+  useDesktopEditor("settings", active && !setupLaunch && (dirty || busy), {
+    dirty,
+    saving: busy,
+    leave: discardDraft,
+  });
+  useEditorBack(active && (busy || dirty), dirty, busy, () => {
+    discardDraft();
     if (!setupLaunch) mobileBack?.leave();
   });
   useEffect(() => {
@@ -94,18 +106,14 @@ export default function BackendSettingsPanel({
   }, [active, endpoint, setupLaunch]);
   useEffect(() => {
     if (!active || !dirty || busy) return;
-    const guard: NavigationGuard = (next) => {
-      if (mobileBack) mobileBack.confirm(next);
-      else if (window.confirm(t("backendUnsavedHint"))) next();
-    };
-    registerGuard?.(guard);
+    if (mobileBack) registerGuard?.((next) => mobileBack.confirm(next));
     const unload = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener("beforeunload", unload);
     return () => {
-      registerGuard?.(null);
+      if (mobileBack) registerGuard?.(null);
       window.removeEventListener("beforeunload", unload);
     };
-  }, [active, dirty, busy, registerGuard, language, mobileBack]);
+  }, [active, dirty, busy, registerGuard, mobileBack]);
 
   if (!launch || !draft)
     return (
@@ -251,6 +259,7 @@ export default function BackendSettingsPanel({
     );
   };
   const paths = speechPaths(draft);
+  const preset = agentPreset(draft);
   const effective = (path: string) => cliValue(draft, path);
   const speechValue = (field: keyof typeof paths) =>
     paths[field].map(effective).find((v) => v !== undefined && v !== null);
@@ -280,23 +289,27 @@ export default function BackendSettingsPanel({
         <fieldset disabled={busy} className="backend-section">
           {(setup || section === "workspace" || section === "model") && (
             <label className="backend-field">
-              <span>{t("backendLaunchConfig")}</span>
-              <input
-                list="reme-launch-presets"
-                value={String(draft.cli_args.config ?? "default")}
-                onChange={(e) =>
-                  change(withCliValue(draft, "config", e.target.value))
-                }
-              />
-              <datalist id="reme-launch-presets">
+              <span>{t("backendHarness")}</span>
+              <select
+                value={preset?.config ?? ""}
+                onChange={(event) => {
+                  const selected = agentPresets.find(
+                    ({ config }) => config === event.target.value,
+                  );
+                  if (selected) change(withAgentPreset(draft, selected));
+                }}
+              >
+                {!preset && (
+                  <option value="" disabled>
+                    {t("backendCustomHarness")}
+                  </option>
+                )}
                 {agentPresets.map(({ config, label }) => (
                   <option key={config} value={config}>
                     {label}
                   </option>
                 ))}
-                <option value="default" />
-                <option value="setup" />
-              </datalist>
+              </select>
             </label>
           )}
           {(setup || section === "workspace") && (

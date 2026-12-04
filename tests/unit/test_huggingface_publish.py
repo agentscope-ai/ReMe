@@ -27,7 +27,7 @@ def test_bundle_reproducible_and_verified(tmp_path):
         assert all(entry.external_attr >> 16 == 0o100644 for entry in archive.infolist())
     files = publish.read_bundle(one)
     assert "reme_ai-1.2.3-py3-none-any.whl" in files
-    assert ("rollout_snapshots.py" in files) is False
+    assert "workspace_snapshots.py" not in files
     foreign = tmp_path / "foreign.zip"
     with ZipFile(foreign, "w") as archive:
         for name, data in files.items():

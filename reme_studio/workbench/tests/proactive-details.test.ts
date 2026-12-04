@@ -16,6 +16,12 @@ test("graph details keep prose primary, provenance collapsed and mailbox heading
   });
   t.after(() => server.close());
   const { HostContext } = await server.ssrLoadModule("/workbench/src/host.ts");
+  const { TimelineLayout } = await server.ssrLoadModule(
+    "/workbench/src/timeline.tsx",
+  );
+  const { default: DesktopTimeline } = await server.ssrLoadModule(
+    "/workbench/src/desktop/timeline.tsx",
+  );
   const { Facts, AgentDetail, EventDetail, ReminderDetail } =
     await server.ssrLoadModule("/workbench/src/proactive/details.tsx");
   const { default: ResourcePane } = await server.ssrLoadModule(
@@ -32,7 +38,11 @@ test("graph details keep prose primary, provenance collapsed and mailbox heading
       createElement(
         HostContext.Provider,
         { value: {} },
-        createElement(component as never, props),
+        createElement(
+          TimelineLayout.Provider,
+          { value: DesktopTimeline },
+          createElement(component as never, props),
+        ),
       ),
     );
   const linked = (paths: string[]) =>

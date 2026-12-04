@@ -2,11 +2,9 @@
 
 [中文](README_ZH.md)
 
-ReMe Studio shares one workbench across the web, desktop, Android and iOS, with Remy, Proactive Intelligence, Notebook,
-and Knowledge.
-Use Proactive Intelligence to manage background tasks and Notebook to capture todos and ideas.
-On phones, Proactive Intelligence opens a directory. Tap **Overview** for the flow diagram or expand **Sources** or **Proactive Runtime** to open an item.
-Desktop adds the Remy companion, tray, and native notifications. ReMe owns the sessions, task state, and workspace files.
+ReMe Studio provides Remy, Proactive Intelligence, Notebook, and Knowledge on web, desktop, Android, and iOS.
+Desktop and web use a workbench with a navigation rail, module sidebars, and a content area. Desktop adds the Remy companion, tray, and native notifications.
+Android and iOS use a drawer and full-screen pages. In Proactive Intelligence, **Overview** shows a list of data sources and task states. ReMe owns the sessions, task state, and workspace files.
 
 ## Run
 
@@ -18,6 +16,9 @@ reme start config=proactive
 
 Open <http://127.0.0.1:2333/> for Studio. Desktop opens Remy and restores the selected service. With no selection it uses the local address above. If the local port is free, Desktop starts the bundled Python runtime with the `proactive` service, including its scheduled screen capture and local Codex and Claude Code dialogue collection. Closing the window keeps it running. Quitting allows up to ten seconds to close processes started by Desktop. Independently started services continue running. Android and iOS open the connection screen on first launch and restore the selected service on subsequent launches.
 Open **Settings → Connection** and select **＋** to add a service. Choose a local port (default 2333), a ModelScope Docker Studio, a Hugging Face Gradio Space, or a self-hosted HTTP(S) URL. For ModelScope, paste the HTTPS app root (`.ms.show`) or dedicated API root. The hosted web app uses its same-origin session. Desktop and mobile use the dedicated API and a ModelScope token. For a private Hugging Face Space, use its `.hf.space` root and a read token. If the instance sets `REME_API_TOKEN`, enter it in the ReMe API token field. On a phone, choose Self-hosted service to connect to a computer. Web defaults to the current site.
+
+On desktop, the Settings gear and the **Settings** breadcrumb open the settings home. The breadcrumb goes to the parent page. The arrows step through visited pages, and the sidebar button controls the layout.
+
 Give each connection an optional name. **Save and connect** selects the first service. With a service selected, **Save** adds a standby and **Connect** switches after verification. Each row has a menu to edit the name or credentials and to forget the connection. After forgetting the current service, mobile opens connection setup. Desktop uses its local service on the next launch.
 
 If Studio finds an old or damaged settings file, it keeps the file and shows a warning. Saving a verified connection replaces the file. Choose **Settings → Advanced → Reset device settings** to clear saved connections, credentials and preferences in that file. If Studio opens the connection setup screen while offline, the same action is available under **Advanced**. ReMe stores workspace files and conversations on the service.
@@ -45,7 +46,7 @@ The Web dev server proxies requests to ReMe at port 2333. Build with `npm run bu
 to serve directly from ReMe. Run `npm test --prefix reme_studio` to run the shared and app-specific tests.
 
 - `client/` owns the HTTP/SSE contract, session state, and request handling.
-- `workbench/` owns the shared React views and interactions.
+- `workbench/src/desktop/` owns the desktop and web workbench, and `workbench/src/mobile/` owns the Android and iOS interface. Feature state, forms, and document rendering sit in shared modules.
 - `desktop/` owns the Electron app, IPC, desktop integration and Remy animation for Windows, macOS and Linux.
 - `web/` owns the browser entry point and static packaging.
 - `mobile/` owns the shared mobile entry point and native bridge. Build and run the native hosts using their
@@ -57,6 +58,10 @@ Run `npm run build:mobile --prefix reme_studio` for the Android web assets and a
 
 Run `python scripts/bump_version.py X.Y.Z` to update the shared version. Publishing a GitHub Release distributes
 the PyPI packages, the npm package, the desktop installers, and the Docker image from the same tag.
+
+Studio displays `X.Y.Z (<short-commit>)` in Settings on Web, Desktop, Android and iOS. The suffix comes from the first
+seven characters of the build's Git commit. For builds outside a Git checkout, pass the full commit as
+`REME_STUDIO_REVISION` (a build argument for Docker). When no commit is available, Studio displays `X.Y.Z`.
 
 To publish selected outputs, run **Release / ReMe** from the release tag, for example
 `gh workflow run release-python.yml --ref vX.Y.Z`. Select PyPI, npm, desktop, or Docker. All four are selected by

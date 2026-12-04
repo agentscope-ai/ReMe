@@ -11,7 +11,7 @@ ReMe Studio for iOS 首次打开显示连接页，选定服务后进入 Remy，�
 | 位置 | 复用范围 |
 | --- | --- |
 | `client/` | Web 和移动端共用 `BrowserHost`、服务连接、HTTP/SSE、会话恢复、已读状态、文件操作和语音请求。 [共享客户端](../../client/src/reme-client.ts) · [BrowserHost](../../client/src/browser-host.ts) |
-| `workbench/` | 共用页面、全局侧栏、独立子页面和页内分类、Remy 首页、`/clear` 确认和长按录音交互。 [Workbench](../../workbench/src/workspace.tsx) · [移动样式](../../workbench/src/mobile.css) |
+| `workbench/` | 移动端的抽屉导航、全屏列表和详情、Remy 首页、`/clear` 确认和长按录音交互。 [移动工作台](../../workbench/src/mobile/workbench.tsx) · [移动样式](../../workbench/src/mobile.css) |
 | `mobile/` | 两端共用 HTML/React 入口、Vite 配置和原生桥接口。 [移动入口](../src/main.tsx) · [原生桥](../src/native-bridge.ts) · [Vite 配置](../vite.config.mts) |
 | `android/` 与 `ios/` | 各自打包 WebView 资源，处理系统权限、安全区、键盘和生命周期。 [Android 开发文档](../android/README.md) |
 

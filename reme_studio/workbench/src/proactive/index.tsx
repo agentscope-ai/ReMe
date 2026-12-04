@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowUpRight,
   Bell,
@@ -11,10 +11,9 @@ import {
   Workflow,
 } from "lucide-react";
 import type { StudioState } from "../../../client/src/protocol.ts";
-import type { ConnectorView, OverviewAgent } from "../../../client/src/wire.ts";
 import { translator } from "../../../client/src/i18n.ts";
-import type { TaskLocation } from "../tasks/sidebar.tsx";
-import { WorkspaceLayout } from "../workspace-titlebar.tsx";
+import type { TaskLocation } from "../tasks/location.ts";
+import { runtimePhase, SourceStatus } from "./status.tsx";
 import { plainText } from "../resources.ts";
 import { sourceIcon, sourceLabel } from "./flow.ts";
 import {
@@ -28,58 +27,6 @@ import FlowConnections, { type Pulse } from "./connections.tsx";
 import FlowRow, { LayerHeading } from "./row.tsx";
 import "./proactive.css";
 import "./overview.css";
-
-type T = ReturnType<typeof translator>;
-export function runtimePhase(agent: OverviewAgent, t: T): string {
-  if (!agent.enabled) return t("taskPausedStatus");
-  if (agent.error || agent.status === "error") return t("agentError");
-  const phases = {
-    thinking: "flowThinking",
-    working: "flowWorking",
-    remembering: "flowRemembering",
-    answering: "flowAnswering",
-    committing: "flowCommitting",
-    waiting: "flowExecutionWait",
-  } as const;
-  const current = agent.active_run?.phase;
-  if (current && current in phases)
-    return t(phases[current as keyof typeof phases]);
-  const waiting = {
-    cooldown: "flowCooldown",
-    retry_backoff: "flowRetry",
-    execution_wait: "flowExecutionWait",
-    waiting_input: "flowWaitEvent",
-    waiting_schedule: "flowWaitTime",
-    stopped: "flowInterrupted",
-  } as const;
-  if (agent.waiting_reason && agent.waiting_reason in waiting)
-    return t(waiting[agent.waiting_reason as keyof typeof waiting]);
-  return t(agent.status === "active" ? "agentRunning" : "agentIdle");
-}
-
-export function SourceStatus({
-  source,
-  language,
-}: {
-  source: ConnectorView;
-  language: StudioState["settings"]["language"];
-}) {
-  const t = translator(language);
-  const status = sourceState(source);
-  const labels = {
-    paused: "taskPausedStatus",
-    unavailable: "flowUnavailableSource",
-    error: "agentError",
-    enabled: "taskEnabledStatus",
-    unknown: "flowUnknownStatus",
-  } as const;
-  return (
-    <span className="flow-status" data-status={status}>
-      <i aria-hidden />
-      {t(labels[status])}
-    </span>
-  );
-}
 
 export function FlowPort({
   kind,
@@ -226,7 +173,6 @@ export default function ProactiveOverview({
   onSelect: (location: TaskLocation) => void;
 }) {
   const t = translator(state.settings.language);
-  const mobile = useContext(WorkspaceLayout)?.mobile;
   const overview = state.proactive?.overview;
   const live = Boolean(state.proactive?.live);
   const routes = overview ? connections(overview) : [];
@@ -299,7 +245,7 @@ export default function ProactiveOverview({
               PROACTIVE FLOW
             </span>
             <h1>
-              {!mobile && t("proactiveOverview")}
+              {t("proactiveOverview")}
               <span className="flow-live-badge" data-live={live}>
                 <i aria-hidden />
                 {status}

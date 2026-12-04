@@ -28,7 +28,7 @@ def test_bundle_reproducible_and_verified(tmp_path):
         assert all(entry.external_attr >> 16 == 0o100644 for entry in archive.infolist())
     files = publish.read_bundle(one)
     assert "reme_ai-1.2.3-py3-none-any.whl" in files
-    assert ("rollout_snapshots.py" in files) is True
+    assert "workspace_snapshots.py" in files
     foreign = tmp_path / "foreign.zip"
     with ZipFile(foreign, "w") as archive:
         for name, data in files.items():
@@ -65,23 +65,24 @@ def test_conflict_checked_before_install(tmp_path):
     assert (repo / "notes.md").read_text() == "private"
 
 
-def test_upgrade_from_a_release_before_rollout_snapshots(tmp_path, monkeypatch):
-    """Previously published archives can still be installed and upgraded in place."""
+def test_publisher_removes_an_obsolete_owned_module(tmp_path, monkeypatch):
+    """A release can retire an owned module without adopting arbitrary paths."""
     archive = tmp_path / "release.zip"
     repo = tmp_path / "copy"
     repo.mkdir()
+    current = publish.TEMPLATE
+    monkeypatch.setattr(publish, "ROOT", tmp_path)
+    for name in current:
+        (tmp_path / name).write_text(name)
+    (tmp_path / "obsolete.py").write_text("old deployment module")
     with monkeypatch.context() as previous:
-        previous.setattr(
-            publish,
-            "TEMPLATE",
-            tuple(name for name in publish.TEMPLATE if name != "rollout_snapshots.py"),
-        )
-        build_bundle(archive, "0.4.3", "a" * 40)
+        previous.setattr(publish, "TEMPLATE", (*current, "obsolete.py"))
+        build_bundle(archive, "1.0.0", "a" * 40)
+        publish.update_files(repo, publish.read_bundle(archive))
+    build_bundle(archive, "1.0.1", "b" * 40)
     publish.update_files(repo, publish.read_bundle(archive))
-    assert not (repo / "rollout_snapshots.py").exists()
-    build_bundle(archive, "0.4.4", "b" * 40)
-    publish.update_files(repo, publish.read_bundle(archive))
-    assert (repo / "rollout_snapshots.py").is_file()
+    assert not (repo / "obsolete.py").exists()
+    assert (repo / "workspace_snapshots.py").is_file()
 
 
 def test_publish_retry_reconciles_same_commit(tmp_path, monkeypatch):
