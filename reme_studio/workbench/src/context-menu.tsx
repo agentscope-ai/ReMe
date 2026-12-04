@@ -17,6 +17,8 @@ import { WorkspaceLayout } from "./workspace-titlebar.tsx";
 import { useMobileContentMotion } from "./mobile/motion.ts";
 import { menuBounds } from "./context-menu-layout.ts";
 
+import { useBackLayer } from "./mobile/back-layers.tsx";
+
 export interface MenuItem {
   id: string;
   label: string;
@@ -221,6 +223,11 @@ export default function ContextMenu({
         source.focus({ preventScroll: true });
     };
   }, [anchor, inline, open]);
+  const back = () => {
+    if (path.length) setPath(path.slice(0, -1));
+    else dismiss();
+  };
+  useBackLayer(open, "menu", back);
   const menu = (
     <div
       ref={root}
@@ -237,8 +244,7 @@ export default function ContextMenu({
       onKeyDown={(event) => {
         if (event.key === "Escape" || event.key === "ArrowLeft") {
           event.preventDefault();
-          if (path.length) setPath(path.slice(0, -1));
-          else dismiss();
+          back();
         } else if (event.key === "ArrowRight") {
           const button = document.activeElement;
           if (

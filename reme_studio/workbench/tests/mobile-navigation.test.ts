@@ -52,6 +52,12 @@ test("mobile pages share one global drawer without repeated bottom navigation", 
         /<nav class="mobile-global-navigation"[^>]*>(.*?)<\/nav>/s,
       )?.[1];
       assert.ok(nav);
+      const drawerTitleId = html.match(
+        /<dialog[^>]*id="mobile-navigation"[^>]*aria-labelledby="([^"]+)"/,
+      )?.[1];
+      assert.ok(drawerTitleId);
+      assert.ok(html.includes(`<h2 id="${drawerTitleId}">ReMe</h2>`));
+      assert.doesNotMatch(nav, /mobile-drawer-heading/);
       assert.deepEqual(
         [...nav.matchAll(/data-page="([^"]+)"/g)].map((match) => match[1]),
         ["tasks", "notebook", "knowledge", "settings"],

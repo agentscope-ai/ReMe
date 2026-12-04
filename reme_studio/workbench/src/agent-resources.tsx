@@ -92,13 +92,6 @@ export default function AgentResources({
       ? new UiError("missingJob", { job: listJob })
       : listError;
   useEffect(() => {
-    if (
-      state.focusTarget?.kind === "mail" &&
-      state.focusTarget.agentName === agentName
-    )
-      setSelected(state.focusTarget.id);
-  }, [state.focusTarget, state.focusRequest, agentName, inbox]);
-  useEffect(() => {
     if (page && offset && offset >= page.total)
       setOffset(Math.max(0, Math.ceil(page.total / 20) - 1) * 20);
   }, [page, offset]);

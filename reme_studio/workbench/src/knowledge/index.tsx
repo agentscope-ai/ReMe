@@ -636,7 +636,6 @@ export default function Knowledge({
         mobile && !selected && !showTimeline ? "navigation" : "content"
       }
       contentKey={JSON.stringify([source, selected, editorOpen])}
-      onBack={selected ? () => selectDocument("") : undefined}
       mobileTitle={selected ? selected.split(/[\\/]/).at(-1) : undefined}
       mobileNavigation={
         !selected && (

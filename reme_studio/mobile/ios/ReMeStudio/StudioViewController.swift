@@ -2,7 +2,7 @@ import os
 import UIKit
 import WebKit
 
-final class StudioViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+final class StudioViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, UIGestureRecognizerDelegate {
     private static let bridgeName = "remeStudio"
     private static let log = Logger(subsystem: "io.agentscope.reme.studio", category: "web")
     private let settingsStore = StudioSettings()
@@ -16,6 +16,12 @@ final class StudioViewController: UIViewController, WKNavigationDelegate, WKUIDe
     private var darkStatusBar = false
     private var keyboardVisible = false
     private let requests = StudioRequests()
+    private let backEdge = UIScreenEdgePanGestureRecognizer()
+    private var backState = "unavailable"
+    private var backRevision = 0
+    private var gestureRevision: Int?
+    private var backPreview: UIView?
+    private var committingBack = false
 
     override var preferredStatusBarStyle: UIStatusBarStyle {
         darkStatusBar ? .lightContent : .darkContent
@@ -39,6 +45,11 @@ final class StudioViewController: UIViewController, WKNavigationDelegate, WKUIDe
         webView.scrollView.bounces = false
         webView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(webView)
+        backEdge.edges = .left
+        backEdge.delegate = self
+        backEdge.addTarget(self, action: #selector(handleBackEdge(_:)))
+        webView.addGestureRecognizer(backEdge)
+        webView.scrollView.panGestureRecognizer.require(toFail: backEdge)
         let area = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
             webView.topAnchor.constraint(equalTo: area.topAnchor),
@@ -57,6 +68,72 @@ final class StudioViewController: UIViewController, WKNavigationDelegate, WKUIDe
             NotificationCenter.default.addObserver(self, selector: #selector(keyboardChanged), name: name, object: nil)
         }
         loadStudio()
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === backEdge, !committingBack, !webView.isHidden,
+              presentedViewController == nil,
+              keyboardVisible || backState == "page" || backState == "layer" else { return false }
+        let velocity = backEdge.velocity(in: view)
+        return velocity.x > abs(velocity.y)
+    }
+
+    @objc private func handleBackEdge(_ gesture: UIScreenEdgePanGestureRecognizer) {
+        let width = max(webView.bounds.width, 1)
+        let distance = min(width, max(0, gesture.translation(in: view).x))
+        switch gesture.state {
+        case .began:
+            gestureRevision = backRevision
+            if backState == "page", !keyboardVisible, !UIAccessibility.isReduceMotionEnabled,
+               let preview = webView.snapshotView(afterScreenUpdates: false) {
+                preview.frame = webView.frame
+                preview.isUserInteractionEnabled = false
+                preview.accessibilityElementsHidden = true
+                view.addSubview(preview)
+                backPreview = preview
+                webView.alpha = 0.01
+            }
+        case .changed:
+            backPreview?.transform = CGAffineTransform(translationX: distance, y: 0)
+        case .ended:
+            let velocity = gesture.velocity(in: view).x
+            guard let revision = gestureRevision, revision == backRevision,
+                  distance >= width * 0.35 || (distance > 12 && velocity > 650) else {
+                finishBackPreview(committed: false)
+                return
+            }
+            if keyboardVisible {
+                view.endEditing(true)
+                finishBackPreview(committed: false)
+                return
+            }
+            committingBack = true
+            webView.evaluateJavaScript("window.remeBack?.commit('ios', \(revision))") { [weak self] result, _ in
+                self?.finishBackPreview(committed: result as? String == "handled")
+            }
+        case .cancelled, .failed:
+            finishBackPreview(committed: false)
+        default: break
+        }
+    }
+
+    private func finishBackPreview(committed: Bool) {
+        gestureRevision = nil
+        guard let preview = backPreview else {
+            committingBack = false
+            return
+        }
+        committingBack = true
+        if committed { webView.alpha = 1 }
+        let target = committed ? CGAffineTransform(translationX: webView.bounds.width, y: 0) : .identity
+        UIView.animate(withDuration: 0.18, delay: 0, options: [.beginFromCurrentState, .curveEaseOut]) {
+            preview.transform = target
+        } completion: { [weak self] _ in
+            preview.removeFromSuperview()
+            self?.webView.alpha = 1
+            self?.backPreview = nil
+            self?.committingBack = false
+        }
     }
 
     private func applyTheme(dark: Bool) {
@@ -83,6 +160,7 @@ final class StudioViewController: UIViewController, WKNavigationDelegate, WKUIDe
     }
 
     @objc private func loadStudio() {
+        backState = "unavailable"
         failure?.removeFromSuperview()
         failure = nil
         if assetsReady {
@@ -123,6 +201,8 @@ final class StudioViewController: UIViewController, WKNavigationDelegate, WKUIDe
     }
 
     private func showFailure(_ message: String) {
+        backState = "unavailable"
+        gestureRevision = nil
         failure?.removeFromSuperview()
         let label = UILabel()
         label.text = message
@@ -216,6 +296,14 @@ final class StudioViewController: UIViewController, WKNavigationDelegate, WKUIDe
                 let result = (try? settingsStore.handle(action, payload)) ?? ["success": false]
                 DispatchQueue.main.async { reply(result, nil) }
             }
+        case "back.state":
+            guard let state = payload["state"] as? String, let revision = payload["revision"] as? Int else {
+                complete(false)
+                return
+            }
+            backState = state
+            backRevision = revision
+            complete(true)
         case "request.open":
             guard let id, let urlString = payload["url"] as? String,
                   let url = URL(string: urlString), Self.validWebURL(url),

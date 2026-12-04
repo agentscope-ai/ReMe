@@ -7,6 +7,7 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react";
+import { useBackLayer, useMobileBack } from "./mobile/back-layers.tsx";
 import { ChevronRight } from "lucide-react";
 import { WorkspaceLayout } from "./workspace-titlebar.tsx";
 
@@ -91,7 +92,12 @@ export function SettingsDialog({
   confirm?: { cancelLabel: string; disabled?: boolean; submit: () => void };
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const mobile = useContext(WorkspaceLayout)?.mobile;
+  const back = useMobileBack();
+  const dismiss = () => {
+    if (!busy && !dialog.current?.querySelector("fieldset:disabled")) close();
+  };
+  useBackLayer(true, "overlay", dismiss);
+  const mobile = useContext(WorkspaceLayout)?.mobile || !!back;
   useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();
@@ -105,8 +111,8 @@ export function SettingsDialog({
       aria-label={title}
       onCancel={(event) => {
         event.preventDefault();
-        if (!busy && !event.currentTarget.querySelector("fieldset:disabled"))
-          close();
+        if (back) back.back();
+        else dismiss();
       }}
     >
       <h2>{title}</h2>

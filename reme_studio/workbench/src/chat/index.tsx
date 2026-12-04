@@ -22,6 +22,7 @@ import MessageBody, {
   splitReminderSource,
 } from "../message-body.tsx";
 import type { StudioState } from "../../../client/src/protocol.ts";
+import { useBackLayer } from "../mobile/back-layers.tsx";
 import { useCapture } from "../speech/use-capture.ts";
 import { messageKey } from "../../../client/src/message-key.ts";
 import { useChatScroll } from "./use-chat-scroll.ts";
@@ -214,6 +215,9 @@ export default function Chat({
     active && !commandHidden && commandQuery.startsWith("/")
       ? commands.filter(({ name }) => name.startsWith(commandQuery))
       : [];
+  useBackLayer(matchingCommands.length > 0, "input", () =>
+    setCommandHidden(true),
+  );
   const selectedCommand = matchingCommands[commandIndex];
   const submitCommand =
     selectedCommand ?? commands.find(({ name }) => name === commandQuery);
@@ -277,6 +281,9 @@ export default function Chat({
         start: state.messages.length - 80,
       });
   }, [state.messages.length, state.sessionId, historyStart, following]);
+  useBackLayer(Boolean(clearDialogOpen), "overlay", () =>
+    clearDialog.current?.close(),
+  );
   const focusSession = isRemy ? state.sessionId : null;
   useEffect(() => {
     if (!mobile && state.chatVisible && active && !clearing)

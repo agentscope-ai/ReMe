@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { UiError } from "../../../client/src/i18n.ts";
 import type { StudioState } from "../../../client/src/protocol.ts";
+import { useBackLayer } from "../mobile/back-layers.tsx";
 import { useHost } from "../host.ts";
 import { openRecorder } from "./recorder.ts";
 import {
@@ -32,6 +33,7 @@ export function useCapture(
       }),
   );
   const cancel = () => session.cancel();
+  useBackLayer(Boolean(capture.phase), "input", cancel);
   const start = (options: Parameters<CaptureSession["start"]>[0] = {}) => {
     if (!latest.current.state.chatVisible) return;
     if (!latest.current.state.speech.asr) {
@@ -112,17 +114,10 @@ export function useCapture(
       if (!latest.current.host.openRecorder || !session.preparing) cancel();
     };
     window.addEventListener("blur", blur);
-    const back = (event: Event) => {
-      if (event.defaultPrevented || !session.state.phase) return;
-      event.preventDefault();
-      cancel();
-    };
-    window.addEventListener("reme-mobile-back", back);
     return () => {
       window.removeEventListener("keydown", key);
       window.removeEventListener("keyup", release);
       window.removeEventListener("blur", blur);
-      window.removeEventListener("reme-mobile-back", back);
     };
   }, []);
   return {

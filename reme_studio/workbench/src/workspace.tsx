@@ -17,10 +17,9 @@ import type { StudioState, StudioPage } from "../../client/src/protocol.ts";
 import { WORKBENCH_PAGES } from "../../client/src/protocol.ts";
 import { useHost } from "./host.ts";
 import { useSpeechPlayback } from "./speech/playback.ts";
-import {
-  MobileBackNavigation,
-  MobileNavigation,
-} from "./mobile/navigation.tsx";
+import { MobileNavigation } from "./mobile/navigation.tsx";
+import { MobileBackScope } from "./mobile/back-layers.tsx";
+import { MobileBackProvider } from "./mobile/back.tsx";
 import AgentWorkspace from "./agent-workspace.tsx";
 import Tasks from "./tasks/index.tsx";
 import Settings from "./settings.tsx";
@@ -280,29 +279,33 @@ export default function Workbench({
               forceMount
               className="workspace-page"
             >
-              {page === "remy" ? (
-                <AgentWorkspace
-                  {...pageProps}
-                  canClearContext={canClearContext}
-                  clearDialogOpen={clearDialogOpen}
-                  onClearDialogChange={setClearDialogOpen}
-                />
-              ) : Page ? (
-                <Page {...pageProps} />
-              ) : (
-                <Settings
-                  state={state}
-                  version={version}
-                  companionVisible={companionVisible}
-                  desktop={desktop}
-                  windowTransparency={platform === "darwin"}
-                  open={settingsOpen}
-                  navigate={navigate}
-                  registerGuard={registerGuard}
-                  collapsed={sidebarCollapsed(page)}
-                  onNavigate={closeCompactSidebar}
-                />
-              )}
+              <MobileBackScope
+                active={mobile && state.activePage === page && !setupBlocking}
+              >
+                {page === "remy" ? (
+                  <AgentWorkspace
+                    {...pageProps}
+                    canClearContext={canClearContext}
+                    clearDialogOpen={clearDialogOpen}
+                    onClearDialogChange={setClearDialogOpen}
+                  />
+                ) : Page ? (
+                  <Page {...pageProps} />
+                ) : (
+                  <Settings
+                    state={state}
+                    version={version}
+                    companionVisible={companionVisible}
+                    desktop={desktop}
+                    windowTransparency={platform === "darwin"}
+                    open={settingsOpen}
+                    navigate={navigate}
+                    registerGuard={registerGuard}
+                    collapsed={sidebarCollapsed(page)}
+                    onNavigate={closeCompactSidebar}
+                  />
+                )}
+              </MobileBackScope>
             </Tabs.Content>
           );
         })}
@@ -340,12 +343,23 @@ export default function Workbench({
     <BackendProvider key={endpoint} endpoint={endpoint}>
       <NavigationProvider
         key={scope}
+        mobile={mobile}
+        documentTarget={state.documentTarget}
         page={state.activePage}
         onSelect={(page) => action({ type: "page.select", page })}
         navigate={navigate}
       >
-        {layout}
-        {mobile && <MobileBackNavigation />}
+        {mobile ? (
+          <MobileBackProvider
+            page={state.activePage}
+            setup={setupBlocking}
+            language={state.settings.language}
+          >
+            {layout}
+          </MobileBackProvider>
+        ) : (
+          layout
+        )}
       </NavigationProvider>
     </BackendProvider>
   );

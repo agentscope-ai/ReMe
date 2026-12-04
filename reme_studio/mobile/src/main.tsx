@@ -45,6 +45,10 @@ const browser = new BrowserHost({
 const workbench = workbenchHost(browser);
 const host: WorkbenchHost = {
   ...workbench,
+  mobileBackState: (state, revision) => {
+    if (platform === "ios")
+      void nativeRequest({ action: "back.state", state, revision });
+  },
   openRecorder: openNativeRecorder,
   async action(action) {
     if (
@@ -57,38 +61,6 @@ const host: WorkbenchHost = {
     await workbench.action(action);
   },
 };
-window.remeHandleBack = () => {
-  const dialog = [
-    ...document.querySelectorAll<HTMLDialogElement>("dialog[open]"),
-  ].at(-1);
-  const menu = Array.from(
-    document.querySelectorAll<HTMLElement>(".context-menu"),
-  ).find(
-    (element) =>
-      !element.closest("[inert]") &&
-      element.getClientRects().length > 0 &&
-      (!dialog || element.matches(":popover-open")),
-  );
-  if (menu) {
-    menu.dispatchEvent(
-      new KeyboardEvent("keydown", {
-        key: "Escape",
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
-    return true;
-  }
-  if (dialog) {
-    if (dialog.dispatchEvent(new Event("cancel", { cancelable: true })))
-      dialog.close();
-    return true;
-  }
-  return !window.dispatchEvent(
-    new Event("reme-mobile-back", { cancelable: true }),
-  );
-};
-
 function App() {
   const state = useSyncExternalStore(browser.subscribe, browser.snapshot);
   const { theme, language } = state.settings;

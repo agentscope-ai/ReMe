@@ -1,54 +1,60 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useBackLayer } from "./back-layers.tsx";
 import { X } from "lucide-react";
-import { translator, type Language } from "../../../client/src/i18n.ts";
 
 export default function MobileDrawer({
   id,
   title,
-  language,
+  closeLabel,
   open,
   onClose,
   children,
 }: {
   id: string;
   title: string;
-  language: Language;
+  closeLabel: string;
   open: boolean;
   onClose: () => void;
   children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  useBackLayer(open, "overlay", () => dialog.current?.close());
+  const titleId = `${id}-title`;
+  useLayoutEffect(() => {
     const element = dialog.current!;
-    if (open && !element.open) element.showModal();
-    else if (!open && element.open) element.close();
+    if (open && !element.open) {
+      element.showModal();
+      if (!element.contains(document.activeElement))
+        element.focus({ preventScroll: true });
+    } else if (!open && element.open) element.close();
   }, [open]);
   return (
     <dialog
       ref={dialog}
       id={id}
       className="mobile-drawer"
-      aria-label={title}
-      onClose={() => {
-        if (!dialog.current?.open) onClose();
+      aria-labelledby={titleId}
+      inert={!open}
+      onClose={(event) => {
+        if (open && !event.currentTarget.open) onClose();
       }}
       onClick={(event) => {
-        if (event.target === event.currentTarget) dialog.current?.close();
+        if (event.target === event.currentTarget) event.currentTarget.close();
       }}
     >
       <div className="mobile-drawer-content">
         <header className="mobile-drawer-heading">
-          <h2>{title}</h2>
+          <h2 id={titleId}>{title}</h2>
           <button
             type="button"
             className="icon-button"
-            aria-label={translator(language)("hideSidebar")}
+            aria-label={closeLabel}
             onClick={() => dialog.current?.close()}
           >
-            <X size={21} aria-hidden />
+            <X size={20} aria-hidden />
           </button>
         </header>
-        <div className="mobile-drawer-navigation">{children}</div>
+        {children}
       </div>
     </dialog>
   );

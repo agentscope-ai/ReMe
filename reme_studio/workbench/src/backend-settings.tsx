@@ -1,3 +1,4 @@
+import { useMobileBack, useEditorBack } from "./mobile/back-layers.tsx";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import {
@@ -21,6 +22,12 @@ import "./backend-settings.css";
 
 export type BackendSettingsSection = "workspace" | "model" | "speech";
 
+function initialDraft(input: LaunchInput) {
+  return input.cli_args.config === "setup"
+    ? withCliValue(input, "config", "proactive")
+    : input;
+}
+
 export default function BackendSettingsPanel({
   language,
   active,
@@ -42,10 +49,8 @@ export default function BackendSettingsPanel({
   const { request, endpoint, setLaunch: publishLaunch } = useBackendRequest();
   const [launch, setLaunch] = useState(setupLaunch);
   const setup = launch?.answer.cli_args.config === "setup";
-  const [draft, setDraft] = useState<LaunchInput | undefined>(
-    () =>
-      setupLaunch && withCliValue(setupLaunch.answer, "config", "proactive"),
-  );
+  const defaults = launch && initialDraft(launch.answer);
+  const [draft, setDraft] = useState<LaunchInput | undefined>(() => defaults);
   const [secretEdits, setSecretEdits] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
@@ -54,7 +59,14 @@ export default function BackendSettingsPanel({
   const dirty =
     advanced !== undefined ||
     Object.keys(secretEdits).length > 0 ||
-    JSON.stringify(draft) !== JSON.stringify(launch?.answer);
+    JSON.stringify(draft) !== JSON.stringify(defaults);
+  const mobileBack = useMobileBack();
+  useEditorBack(active && (busy || dirty), dirty, busy, () => {
+    setAdvanced(undefined);
+    setSecretEdits({});
+    setDraft(defaults);
+    if (!setupLaunch) mobileBack?.leave();
+  });
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -69,11 +81,7 @@ export default function BackendSettingsPanel({
       .then((next) => {
         if (!live) return;
         setLaunch(next);
-        setDraft(
-          next.answer.cli_args.config === "setup"
-            ? withCliValue(next.answer, "config", "proactive")
-            : next.answer,
-        );
+        setDraft(initialDraft(next.answer));
         setSecretEdits({});
         setAdvanced(undefined);
       })
@@ -85,9 +93,10 @@ export default function BackendSettingsPanel({
     };
   }, [active, endpoint, setupLaunch]);
   useEffect(() => {
-    if (!dirty || busy) return;
+    if (!active || !dirty || busy) return;
     const guard: NavigationGuard = (next) => {
-      if (window.confirm(t("backendUnsavedHint"))) next();
+      if (mobileBack) mobileBack.confirm(next);
+      else if (window.confirm(t("backendUnsavedHint"))) next();
     };
     registerGuard?.(guard);
     const unload = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -96,7 +105,7 @@ export default function BackendSettingsPanel({
       registerGuard?.(null);
       window.removeEventListener("beforeunload", unload);
     };
-  }, [dirty, busy, registerGuard, language]);
+  }, [active, dirty, busy, registerGuard, language, mobileBack]);
 
   if (!launch || !draft)
     return (

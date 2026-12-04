@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState, type RefObject } from "react";
+import { useContext, useState, type RefObject } from "react";
 import {
   Bell,
   BookOpen,
@@ -12,9 +12,8 @@ import { errorText, translator } from "../../../client/src/i18n.ts";
 import type { StudioPage, StudioState } from "../../../client/src/protocol.ts";
 import type { NavigationGuard } from "../../../client/src/backend.ts";
 import { useHost } from "../host.ts";
-import { useNavigation, useNavigationState } from "../navigation.tsx";
+import { useNavigation } from "../navigation.tsx";
 import { WorkspaceLayout } from "../workspace-titlebar.tsx";
-import { taskDirectory, type TaskLocation } from "../tasks/sidebar.tsx";
 import MobileDrawer from "./drawer.tsx";
 import { useMobilePageMotion } from "./motion.ts";
 
@@ -34,12 +33,6 @@ export function MobileNavigation({
   const { action } = useHost();
   const menu = useContext(WorkspaceLayout)!.mobileNavigation!;
   const navigation = useNavigation();
-  const [, setTaskLocation] = useNavigationState<TaskLocation>(
-    "tasks",
-    "location",
-    taskDirectory,
-  );
-  const [, setSection] = useNavigationState("remy", "section", "chat");
   const [error, setError] = useState<unknown>(null);
   const t = translator(state.settings.language);
   useMobilePageMotion(
@@ -52,8 +45,7 @@ export function MobileNavigation({
     if (navigation?.blocked) return;
     navigate(() => {
       setError(null);
-      setSection(section ?? "chat");
-      if (page === "tasks") setTaskLocation(taskDirectory);
+      navigation?.openMobileSection(page, section);
       const move = async () => {
         if (state.activePage !== page)
           await action({ type: "page.select", page });
@@ -66,7 +58,7 @@ export function MobileNavigation({
     <MobileDrawer
       id="mobile-navigation"
       title="ReMe"
-      language={state.settings.language}
+      closeLabel={t("hideSidebar")}
       open={menu.open}
       onClose={() => menu.setOpen(false)}
     >
@@ -86,7 +78,7 @@ export function MobileNavigation({
               disabled={navigation?.blocked}
               onClick={() => select(page)}
             >
-              <Icon size={23} aria-hidden />
+              <Icon size={22} strokeWidth={1.75} aria-hidden />
               <span>{t(label)}</span>
             </button>
           ))}
@@ -114,7 +106,7 @@ export function MobileNavigation({
         </button>
         <button
           type="button"
-          className="mobile-global-row"
+          className="mobile-global-row mobile-global-clear"
           disabled={!canClearContext || navigation?.blocked}
           onClick={() => {
             menu.setOpen(false);
@@ -142,32 +134,4 @@ export function MobileNavigation({
       )}
     </MobileDrawer>
   );
-}
-
-/** Dialogs, editors and recording consume Back before workspace history. */
-export function MobileBackNavigation() {
-  const navigation = useNavigation();
-  useEffect(() => {
-    const back = (event: Event) => {
-      if (event.defaultPrevented) return;
-      if (navigation?.blocked) {
-        event.preventDefault();
-        return;
-      }
-      const parent = document.querySelector<HTMLButtonElement>(
-        '.workspace-page[data-state="active"] [data-mobile-back]',
-      );
-      if (parent) {
-        event.preventDefault();
-        if (!parent.disabled) parent.click();
-        return;
-      }
-      if (!navigation?.canBack) return;
-      event.preventDefault();
-      navigation.back();
-    };
-    window.addEventListener("reme-mobile-back", back);
-    return () => window.removeEventListener("reme-mobile-back", back);
-  }, [navigation]);
-  return null;
 }

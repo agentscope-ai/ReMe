@@ -134,7 +134,6 @@ export default function Settings({
           )
         }
         mobileTitle={mobile && section ? sectionTitle(selected) : undefined}
-        onBack={mobile && section ? () => setSection(null) : undefined}
         path={[
           {
             label: t("settings"),

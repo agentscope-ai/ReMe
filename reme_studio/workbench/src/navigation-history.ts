@@ -7,6 +7,8 @@ export type NavigationHistory = {
   index: number;
 };
 
+export const historyLimit = 100;
+
 export function sameLocation(a: NavigationLocation, b: NavigationLocation) {
   const keys = Object.keys(a.values);
   return (
@@ -26,7 +28,7 @@ export function visit(
   const entries = [
     ...history.entries.slice(0, history.index + 1),
     location,
-  ].slice(-100);
+  ].slice(-historyLimit);
   return { entries, index: entries.length - 1 };
 }
 
