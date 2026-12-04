@@ -69,7 +69,10 @@ def test_modelscope_worker_binds_snapshots_to_its_configured_workspace(tmp_path,
         service={"backend": "cli"},
         enable_logo=False,
         log_to_file=False,
-        components={"codex_app_server": {"default": {"backend": "sdk", "codex_home": "/tmp/reme-runtime/codex"}}},
+        components={
+            "agent_wrapper": {"default": {"backend": "codex", "app_server": "hosted"}},
+            "codex_app_server": {"hosted": {"backend": "sdk", "codex_home": "/tmp/reme-runtime/codex"}},
+        },
     )
     bound = []
     monkeypatch.setattr(SdkCodexAppServer, "bind_history_store", lambda _, store: bound.append(store))
@@ -77,6 +80,38 @@ def test_modelscope_worker_binds_snapshots_to_its_configured_workspace(tmp_path,
     assert len(bound) == 1
     assert bound[0].home == Path("/tmp/reme-runtime/codex").resolve()
     assert bound[0].root == (tmp_path / "custom-metadata/codex-snapshots").resolve()
+
+
+def test_modelscope_validates_checkpoint_settings_during_restart(tmp_path, monkeypatch):
+    """An unused Codex server cannot block AgentScope or defer a real launch error."""
+    from fastapi import HTTPException
+    from reme import Application
+    from reme.components.service.launch_management import LaunchArgs
+
+    inputs = {
+        "launch": {"cli_args": {"config": "proactive", "workspace_dir": str(tmp_path)}, "env": {}},
+        "sources": {},
+        "dotenv": {},
+        "run_id": "initial",
+        "token": None,
+    }
+    monkeypatch.setattr("reme.daemon.worker.managed_server", lambda manager, *_args, **_kwargs: manager)
+    manager = space.private_server(inputs, {}, None, target=(CATALOG, ORIGIN, str(tmp_path)))
+    with pytest.raises(HTTPException) as rejected:
+        manager._prepare(  # pylint: disable=protected-access
+            LaunchArgs(
+                cli_args={"components": {"codex_app_server": {"default": {"codex_home": ".codex"}}}},
+                env={},
+            ),
+            "initial",
+        )
+    assert rejected.value.status_code == 400 and manager.pending is None
+
+    launch = LaunchArgs(cli_args={"config": "proactive_as"}, env={})
+    assert manager._prepare(launch, "initial").answer["accepted"]  # pylint: disable=protected-access
+    config, _ = manager.resolve(launch.model_dump())
+    assert config["components"]["codex_app_server"]["default"]["codex_home"] == ".codex"
+    space.configure_app(Application(**{**config, "enable_logo": False}))
 
 
 @pytest.mark.parametrize("value, enabled", [(None, False), ("true", True), ("false", False)])

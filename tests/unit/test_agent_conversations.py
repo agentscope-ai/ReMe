@@ -250,6 +250,26 @@ async def test_chat_uses_its_recorded_id_when_the_native_path_is_temporarily_inv
 
 
 @pytest.mark.asyncio
+async def test_chat_watch_offers_new_session_when_current_backend_cannot_find_native_history(tmp_path):
+    async with running_system(tmp_path) as (_, context, wrapper):
+        rotate = AgentNewSessionStep(app_context=context, agent_runtime="Remy")
+        first = (await rotate()).answer["agent"]["session_id"]
+        del wrapper.messages[first]
+        views = AgentViews(AgentSessionStep(app_context=context, agent_runtime="Remy"))
+        events = views.events("Remy")
+        try:
+            async with asyncio.timeout(1):
+                assert await anext(events) == {"type": "history_unavailable", "session_id": first}
+        finally:
+            await events.aclose()
+        assert len(wrapper.created) == 1
+        second = (await rotate(expected_session_id=first)).answer["agent"]["session_id"]
+        assert second != first
+        chat = context.components["agent_runtime"]["Remy"]
+        assert (await chat.sessions.list())["total"] == 2
+
+
+@pytest.mark.asyncio
 async def test_unreadable_history_recovers_only_on_user_rotation_and_keeps_old_rollout(tmp_path, monkeypatch):
     async with running_system(tmp_path) as (_, context, wrapper):
 

@@ -109,7 +109,7 @@ Studio 保存时提交完整原文，并将 `load_file` 返回的 `mtime` 作为
 
 Studio 通过 `list_agents` 独立读取 Agent 列表。`watch_agent_session` 只推送当前会话、活动与心跳。发送 `ask_agent` 时，客户端生成 `request_id`。连接中断后，以相同的 Agent、问题、目标运行和请求 ID 加上 `resume: true` 接回原回复。主动停止使用 `cancel_agent_turn(agent_name, request_id)`。服务在当前进程内保留运行中的请求和最近 128 个完成回执。服务重启或回执过期后，任务客户端可携带原 `run_id` 和已收到的 `resume_turn_id` 从原生会话恢复完成的回答。重新连接不会重复提问。
 
-Codex 或 Claude Code 会话历史无法读取时，`watch_agent_session` 发送 `history_unavailable` 和对应的 `session_id`。Studio 保留旧会话，用户选择「开始新会话」后才调用 `create_chat_session(expected_session_id=...)`。若另一台设备已经切换，服务返回当前会话。
+所选执行器无法读取 Remy 当前历史时，`watch_agent_session` 发送 `history_unavailable` 和对应的 `session_id`。各执行器分别保存原生历史，在同一工作区切换执行器时也可能出现此提示。选择「开始新会话」会调用 `create_chat_session(expected_session_id=...)`，旧历史文件会保留。若另一台设备已经切换，服务返回当前会话。
 
 ## 主动智能运行时 {#proactive-runtime}
 
@@ -219,7 +219,7 @@ ChatOutbox 在调用原生写入前持久化 `dispatching`；结果不确定时�
 前台 ask_agent 负责外层流的 DONE。任务页通过 `run_id` 指定正在查看的运行。缺省时选择正在执行的一轮，空闲时选择最近一次成功运行。目标运行成功提交后，问题和回答作为只读问答写入同一会话。目标运行失败或取消时返回错误。
 
 每个 Runtime 按名称绑定 ReMe 技能。Remy 打开主会话时，按配置语言将绑定的内置技能渲染到
-`{reme_agent_dir}/{agent_name}/skills/.generated/{name}/SKILL.md`。同一会话的多次提问复用这些文件。
+`{reme_agent_dir}/{agent_name}/skills/.generated/` 下。如果生成的文件已被编辑，Runtime 会保留原文件，在可用路径重新生成。同一会话的多次提问复用这些文件。
 开启新会话时重新生成，关闭 Runtime 时清理。后台任务在每次自动执行期间持有自己的技能文件，完成、失败或取消时清理。
 后台任务的只读追问和 Remy 通知分支使用空技能清单。
 

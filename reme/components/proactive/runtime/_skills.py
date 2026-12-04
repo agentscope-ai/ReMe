@@ -4,6 +4,7 @@ from contextlib import ExitStack, asynccontextmanager, suppress
 import errno
 from functools import lru_cache
 from hashlib import sha256
+from itertools import count
 from pathlib import Path
 
 import frontmatter
@@ -65,7 +66,8 @@ class RuntimeSkills:
             if sha256(self.files.read(path).encode()).hexdigest() != digest:
                 with suppress(FileNotFoundError):
                     self.files.remove(marker)
-                raise FileExistsError(f"Preserving modified ReMe skill file: {path}")
+                self.runtime.logger.warning(f"Preserving modified ReMe skill file: {path}")
+                return
             self.files.remove(path)
         with suppress(FileNotFoundError):
             self.files.remove(marker)
@@ -82,19 +84,18 @@ class RuntimeSkills:
             for marker in directory.glob("*/.reme-generated"):
                 digest = self.files.read_json(marker, None)
                 if isinstance(digest, str) and len(digest) == 64:
-                    try:
-                        self._remove_generated(marker.with_name("SKILL.md"), digest)
-                    except FileExistsError as exc:
-                        self.runtime.logger.warning(str(exc))
+                    self._remove_generated(marker.with_name("SKILL.md"), digest)
 
     def prepare(self, *, references=None, **record_context):
         """Publish each bound built-in once and roll back a partial set on error."""
         if self.active_references is not None:
             return
         specs = self.references() if references is None else references
+        prepared = []
         with ExitStack() as stack:
             for spec in specs:
                 if spec.name not in _TEMPLATES:
+                    prepared.append(spec)
                     continue
                 template = _template(spec.name, self.runtime.prompt.language)
                 if spec.name == "proactive-record":
@@ -111,16 +112,20 @@ class RuntimeSkills:
                 text = frontmatter.dumps(frontmatter.Post(body, name=spec.name, description=spec.description)) + "\n"
                 path = self.files.path(spec.path)
                 marker = path.with_name(".reme-generated")
-                if path.exists() or marker.exists():
-                    raise FileExistsError(f"Preserving existing ReMe skill file: {path}")
+                for suffix in count(2):
+                    if not path.exists() and not marker.exists():
+                        break
+                    path = self.files.checked(self.directory / ".generated" / f"{spec.name}.{suffix}" / "SKILL.md")
+                    marker = path.with_name(".reme-generated")
                 digest = sha256(text.encode()).hexdigest()
                 stack.callback(self._remove_generated, path, digest)
                 self.files.write_json(marker, digest)
                 self.files.write(path, text, create_only=True)
                 if self.files.read(path) != text:
                     raise FileExistsError(f"ReMe skill file was replaced: {path}")
+                prepared.append(spec.model_copy(update={"path": path.relative_to(self.files.workspace).as_posix()}))
             self._stack = stack.pop_all()
-            self.active_references = specs
+            self.active_references = prepared
 
     def close(self):
         """Release the generated files and discard this use's binding."""

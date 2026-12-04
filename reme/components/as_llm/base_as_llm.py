@@ -7,6 +7,7 @@ from agentscope.model import ChatModelBase
 
 from ..base import BaseComponent
 from ...enumeration import ComponentEnum
+from ...utils.async_utils import finish_cleanup
 
 
 class BaseAsLLM(BaseComponent):
@@ -125,17 +126,7 @@ class ClientAsLLM(BaseAsLLM):
         """Close an internally owned async client without losing cancellation-safe cleanup."""
         if not self._owns_model or self._model is None:
             return
-        cleanup = asyncio.create_task(self._release_model())
-        cancellation: asyncio.CancelledError | None = None
-        while not cleanup.done():
-            try:
-                await asyncio.shield(cleanup)
-            except asyncio.CancelledError as exc:
-                if cancellation is None:
-                    cancellation = exc
-        cleanup.result()
-        if cancellation is not None:
-            raise cancellation
+        await finish_cleanup(self._release_model())
 
     async def _release_model(self) -> None:
         """Release the owned model and clear state even when provider close fails."""

@@ -322,6 +322,26 @@ async def test_skill_recovery_finishes_when_a_listed_render_disappears(tmp_path,
 
 
 @pytest.mark.asyncio
+async def test_edited_generated_skill_survives_session_rotation_and_restart(tmp_path):
+    async with running_system(tmp_path) as (_, context, _):
+        chat = context.components["agent_runtime"]["Remy"]
+        session_id = await chat.ensure_session()
+        edited = tmp_path / chat.skills.active_references[0].path
+        edited.write_text("User edits", encoding="utf-8")
+        replacement = await chat.ensure_session(new=True)
+        rendered = tmp_path / chat.skills.active_references[0].path
+        assert replacement != session_id
+        assert rendered != edited and rendered.is_file()
+    assert not rendered.exists() and edited.read_text(encoding="utf-8") == "User edits"
+
+    async with running_system(tmp_path) as (_, context, _):
+        chat = context.components["agent_runtime"]["Remy"]
+        assert await chat.ensure_session() == replacement
+        assert rendered.is_file()
+        assert edited.read_text(encoding="utf-8") == "User edits"
+
+
+@pytest.mark.asyncio
 async def test_failed_rotation_preserves_primary_session_and_its_skills(tmp_path, monkeypatch):
     async with running_system(tmp_path) as (_, context, wrapper):
         chat = context.components["agent_runtime"]["Remy"]

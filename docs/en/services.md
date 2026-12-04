@@ -107,7 +107,7 @@ MCP does not expose Stream Jobs. Studio integration is separate from this backen
 
 Studio loads the Agent list separately with `list_agents`. The `watch_agent_session` stream carries conversation changes, activity and heartbeats. Supply a client-generated `request_id` to `ask_agent`. After a disconnect, submit the same Agent, query, target run and request ID with `resume: true` to reattach. Use `cancel_agent_turn(agent_name, request_id)` to stop execution. The service retains active requests and the most recent 128 completed receipts in the current process. For a task, include the observed `resume_turn_id` and `run_id` to recover its completed answer from native history after a restart or eviction. A resume request never starts another model turn.
 
-If Codex or Claude Code history cannot be read, `watch_agent_session` emits `history_unavailable` with the affected `session_id`. Studio retains the old conversation. Choosing **Start a new conversation** calls `create_chat_session(expected_session_id=...)`. If another device has already switched, the service returns the current conversation.
+If the selected agent cannot read Remy's current history, `watch_agent_session` emits `history_unavailable` with the affected `session_id`. This can happen when changing agent backends in the same workspace because each backend stores native history separately. Choosing **Start a new conversation** calls `create_chat_session(expected_session_id=...)` and keeps the old history files. If another device has already switched, the service returns the current conversation.
 
 ## Proactive Runtime
 
@@ -232,7 +232,8 @@ run_chat_agent, run_proactive_agent, process_chat_notifications, submit_chat_rep
 The public ask_agent stream owns DONE. For tasks, pass the displayed `run_id` to ask about that run. By default the request selects the active run or latest committed run. After a successful commit, each question adds a read-only turn to the selected session. A failed or interrupted target returns an error.
 
 Each Runtime binds ReMe skills by name. When Remy opens a primary session, it renders the bound built-ins in the
-configured language at `{reme_agent_dir}/{agent_name}/skills/.generated/{name}/SKILL.md`. Queries in the same
+configured language under `{reme_agent_dir}/{agent_name}/skills/.generated/`. The Runtime preserves a file edited in place
+and uses an available path for the next render. Queries in the same
 session reuse those files. Opening a new session renders them again. Closing the Runtime removes them.
 Background tasks own their generated files for one automatic execution and release them on completion, failure or
 cancellation. Read-only follow-ups and notification forks receive an empty ReMe skill list.

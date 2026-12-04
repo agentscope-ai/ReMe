@@ -26,6 +26,7 @@ from starlette.routing import Route
 HERE = Path(__file__).resolve().parent
 PORT = 7860
 SPACE_ID = re.compile(r"[\w-][\w.-]*/[\w-][\w.-]*", re.ASCII)
+CODEX_HOME = Path("/tmp/reme-runtime/codex")
 
 
 def private_space(response):
@@ -217,31 +218,55 @@ def mount_private(service, target):
     api.add_middleware(private_gateway)
 
 
-def configure_app(app):
-    """Install local Codex checkpoints before any Runtime starts."""
-    from reme.components.codex_app_server import SdkCodexAppServer
+def _checkpoint_server(config):
+    """Validate the single SDK server used by the Space's configured Codex wrappers."""
     from reme.enumeration import ComponentEnum
 
+    names = {
+        getattr(wrapper, "app_server", "default")
+        for wrapper in config.components.get(ComponentEnum.AGENT_WRAPPER, {}).values()
+        if wrapper.backend == "codex"
+    }
+    if not names:
+        return None
+    if len(names) != 1:
+        raise ValueError("ModelScope requires one SDK server for its Codex wrappers")
+    (name,) = names
+    servers = config.components.get(ComponentEnum.CODEX_APP_SERVER, {})
+    server = servers.get(name)
+    if server is None or server.backend != "sdk":
+        raise ValueError("ModelScope requires a configured Codex SDK server")
+    if getattr(server, "codex_home", None) != str(CODEX_HOME):
+        raise ValueError("ModelScope requires the configured local Codex home")
+    workspace = Path(config.workspace_dir)
+    root = workspace / config.metadata_dir / "codex-snapshots"
+    if not root.resolve().is_relative_to(workspace):
+        raise ValueError("Snapshot storage must stay inside the ModelScope workspace")
+    return name, root
+
+
+def configure_app(app):
+    """Install local Codex checkpoints before any Runtime starts."""
+    from reme.enumeration import ComponentEnum
+
+    checkpoint = _checkpoint_server(app.config)
+    if checkpoint is None:
+        return
     if __package__:
         from .rollout_snapshots import RolloutSnapshots
     else:
         from rollout_snapshots import RolloutSnapshots
 
-    servers = app.context.components.get(ComponentEnum.CODEX_APP_SERVER, {})
-    server = servers.get("default")
-    if isinstance(server, SdkCodexAppServer):
-        if server.session_path != Path("/tmp/reme-runtime/codex"):
-            raise ValueError("ModelScope requires the configured local Codex home")
-        root = server.workspace_metadata_path / "codex-snapshots"
-        if not root.resolve().is_relative_to(server.workspace_path.resolve()):
-            raise ValueError("Snapshot storage must stay inside the ModelScope workspace")
-        server.bind_history_store(RolloutSnapshots(server.session_path, root))
+    name, root = checkpoint
+    server = app.context.components[ComponentEnum.CODEX_APP_SERVER][name]
+    server.bind_history_store(RolloutSnapshots(server.session_path, root))
 
 
 def private_server(inputs, baseline, restart, *, target):
     """Use the same supervised HTTP worker and restart protocol as local Studio."""
     from reme.components.service.launch_management import LaunchManagement
     from reme.daemon.worker import managed_server
+    from reme.schema.application_config import ApplicationConfig
 
     if not target:
         raise RuntimeError("Missing Space identity")
@@ -273,7 +298,9 @@ def private_server(inputs, baseline, restart, *, target):
             if not isinstance(service, dict) or any(service.get(k, v) != v for k, v in listener.items()):
                 raise ValueError("The Space manages its HTTP listener and Studio URL")
             args["service"] = {**service, **listener}
-            return super().resolve({**launch, "cli_args": args})
+            config, address = super().resolve({**launch, "cli_args": args})
+            _checkpoint_server(ApplicationConfig.model_validate(config))
+            return config, address
 
     manager = SpaceLaunch(
         inputs["launch"],

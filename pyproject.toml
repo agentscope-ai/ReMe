@@ -61,7 +61,7 @@ proactive = [
     "pillow>=13.0.0",
     "mss>=10.2.0",
     "claude-agent-sdk>=0.2.189",
-    "openai-codex>=0.173.0",
+    "openai-codex>=0.174.0",
     "pproxy>=2.7.9,<3",
     "networkx>=3.6.1; python_version < '3.12'",
     "networkx>=3.6; python_full_version == '3.14.1'",

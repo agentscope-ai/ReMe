@@ -107,9 +107,11 @@ class SdkCodexAppServer(BaseCodexAppServer):
             if archived:
                 await codex.thread_unarchive(identifier)
             await self._resume(codex, identifier, {"config": config})
-            await self._unsubscribe(codex, identifier)
             if archived:
+                # Archive owns the native shutdown. Keep the resumed thread loaded until it runs.
                 await codex.thread_archive(identifier)
+            else:
+                await self._unsubscribe(codex, identifier)
 
     async def confirm_history(self, session_id, *, message_id=None, turn_id=None, creating=False):
         if self._history_store is None:

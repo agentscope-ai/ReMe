@@ -339,6 +339,22 @@ async def test_wrapper_locates_an_empty_session_before_its_rollout_exists(system
 
 
 @pytest.mark.asyncio
+async def test_restore_archives_without_first_unsubscribing(system, monkeypatch):
+    """With immediate native unload, archive must own the restored thread's shutdown."""
+    _, _, server, _ = system
+    codex = SimpleNamespace(thread_unarchive=AsyncMock(), thread_resume=AsyncMock(), thread_archive=AsyncMock())
+    unsubscribe = AsyncMock()
+    monkeypatch.setattr(server, "_get_client", AsyncMock(return_value=codex))
+    monkeypatch.setattr(server, "_unsubscribe", unsubscribe)
+
+    await server._reindex_restored_threads([("archived", True), ("active", False)])
+
+    codex.thread_unarchive.assert_awaited_once_with("archived")
+    codex.thread_archive.assert_awaited_once_with("archived")
+    unsubscribe.assert_awaited_once_with(codex, "active")
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("outcome", ["ready", "expired", "unrelated"])
 async def test_read_after_first_turn_retries_only_unmaterialized_history(system, monkeypatch, outcome):
     from openai_codex import InvalidRequestError
