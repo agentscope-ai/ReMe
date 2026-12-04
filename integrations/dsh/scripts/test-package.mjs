@@ -55,9 +55,9 @@ try {
   }
   assert.ok(![...files].some((file) => file.includes("openclaw")));
 
-  // Exercise the shipped artifact at the supported floor and the development host.
+  // Exercise the supported floor, development host, and newest supported release.
   // Source tests and TypeScript compilation already run once in npm test/prepare.
-  for (const host of ["minimum", "current"]) {
+  for (const host of ["minimum", "current", "0.2.2-alpha.2"]) {
     const consumer = path.join(temporaryDirectory, host);
     await mkdir(consumer);
     const dependencies = Object.fromEntries(
@@ -68,6 +68,13 @@ try {
           : manifest.devDependencies[name],
       ]),
     );
+    if (host === "0.2.2-alpha.2") {
+      for (const name of Object.keys(dependencies)) {
+        if (name.startsWith("@deepseek-ai/dsh-")) dependencies[name] = host;
+      }
+      dependencies["@deepseek-ai/cordis"] = "4.0.6-alpha.1";
+      dependencies["@deepseek-ai/schemastery"] = "3.18.6-alpha.1";
+    }
     dependencies[manifest.name] = path.join(
       temporaryDirectory,
       packed.filename,

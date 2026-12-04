@@ -199,9 +199,9 @@ run credentialed or externally mutating tests automatically; run them only when 
 environment has been supplied or authorized. Mock network, model, and subprocess boundaries in unit tests.
 
 Plain `pytest` discovers only `tests/unit`. CI runs the full unit suite across the supported Python version matrix;
-the hosted Studio job includes its Gradio dependencies. Docker image smoke tests and isolated wheel installation
-checks validate packaged artifacts. Keep tests focused on behavior and avoid copying dependency pins, source text, or
-historical repository layouts into assertions.
+the hosted Studio job includes its Gradio dependencies. One HoMe Docker test on Python 3.11 covers workspace reuse and
+archive export. Docker image smoke tests and isolated wheel installation checks validate packaged artifacts. Keep tests
+focused on behavior and avoid copying dependency pins, source text, or historical repository layouts into assertions.
 
 If documentation or the documentation theme changes, run `npm test` and `npm run build` from `github-pages/`. The Job
 reference is generated from `reme/config/default.yaml`; do not edit generated pages directly.
