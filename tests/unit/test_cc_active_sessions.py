@@ -350,6 +350,18 @@ async def test_concurrent_append_batches_wait_for_previous_native_persistence(wr
             ),
         )
         await asyncio.wait_for(state.submitted.wait(), 2)
+        queue = wrapper._sessions.runtimes[session_id].appends
+        user_queued = asyncio.Event()
+        user_message_id = "reme-proactive-user"
+        add = queue.add
+
+        def observe_add(message, payload=None):
+            pending = add(message, payload)
+            if message.id == user_message_id:
+                user_queued.set()
+            return pending
+
+        monkeypatch.setattr(queue, "add", observe_add)
         tasks.append(
             asyncio.create_task(
                 wrapper.append_session(
@@ -361,13 +373,11 @@ async def test_concurrent_append_batches_wait_for_previous_native_persistence(wr
                 ),
             ),
         )
-        queue = wrapper._sessions.runtimes[session_id].appends
-        async with asyncio.timeout(2):
-            while len(queue.pending) != 2:
-                await asyncio.sleep(0)
+        await asyncio.wait_for(user_queued.wait(), timeout=10)
         async with queue.lock:
+            assert len(queue.pending) == 2
             assert len(state.dispatches) == 1
-            assert not queue.pending["reme-proactive-user"].submitted
+            assert not queue.pending[user_message_id].submitted
         state.release.set()
         result, assistant, user = await asyncio.wait_for(asyncio.gather(running, *tasks), 2)
         assert result["result"] == "Native final reply" and len(state.dispatches) == 2
