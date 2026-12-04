@@ -1,0 +1,8 @@
+{
+ "probe_id": "DEMO-GOOD",
+ "model": "demo-model",
+ "model_status": "validated",
+ "sim_time": "2026-11-17T10:23:00+08:00",
+ "attempts": 1,
+ "actions": {"record_action": "write", "reminder_action": "P0", "priority": "P0"}
+}
