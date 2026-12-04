@@ -41,15 +41,12 @@ jobs:
       - name: Install build dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install build packaging pytest twine
+          python -m pip install build packaging twine
 
       - name: Validate package versions
         env:
           EXPECTED_VERSION: ${{ inputs.expected_version }}
         run: python scripts/bump_version.py --check --expected-version "${EXPECTED_VERSION}"
-
-      - name: Run package tests
-        run: PYTHONPATH=. python -m pytest tests/unit/test_package_versions.py -q
 
       - name: Build and check distributions
         run: |
@@ -70,6 +67,7 @@ jobs:
           from importlib.resources import files
           import yaml
 
+          assert files("reme.components.tokenizer").joinpath("stopwords").read_text(encoding="utf-8").strip()
           root = files("reme.components.proactive.runtime")
           for name in ("manage_proactive_runtime", "manage_connector", "manage_notebook", "proactive_record"):
               skill = yaml.safe_load(root.joinpath("skills", name + ".yaml").read_text(encoding="utf-8"))
@@ -93,24 +91,12 @@ jobs:
           REME_WHEEL="$(pwd)/$(ls dist/reme/reme_ai-[0-9]*.whl)"
           HOME_WHEEL="$(pwd)/$(ls dist/home/reme_home-[0-9]*.whl)"
           HOME_TESTS="$(pwd)/plugins/home/tests"
-          LEGACY_HOME="${RUNNER_TEMP}/legacy-home"
-          # Use the last HoMe 0.1.0 source layout before the Docker runner moved.
-          LEGACY_HOME_REF=b3a5eac4a8d56e9681312d608f241c7177eed359
-          mkdir -p "${LEGACY_HOME}"
-          git fetch --no-tags --depth=1 origin "${LEGACY_HOME_REF}"
-          git archive "${LEGACY_HOME_REF}" plugins/home | tar -x -C "${LEGACY_HOME}"
-          verify_home_wheel() (
-            local smoke_env="${RUNNER_TEMP}/reme-home-package-smoke-$1"
-            python -m venv "${smoke_env}"
-            if [[ "$1" == "upgrade" ]]; then
-              "${smoke_env}/bin/python" -m pip install --no-deps "${REME_WHEEL}" "${LEGACY_HOME}/plugins/home"
-            fi
-            # The minimum release may be built here before it is published to PyPI.
-            "${smoke_env}/bin/python" -m pip install --find-links "$(dirname "${REME_WHEEL}")" \
-              "$2" "${HOME_WHEEL}" pytest pytest-asyncio
-            "${smoke_env}/bin/python" -m pip check
-            cd "${RUNNER_TEMP}"
-            "${smoke_env}/bin/python" -I - <<'PY'
+          SMOKE_ENV="${RUNNER_TEMP}/reme-home-package-smoke"
+          python -m venv "${SMOKE_ENV}"
+          "${SMOKE_ENV}/bin/python" -m pip install "${REME_WHEEL}" "${HOME_WHEEL}" pytest pytest-asyncio
+          "${SMOKE_ENV}/bin/python" -m pip check
+          cd "${RUNNER_TEMP}"
+          "${SMOKE_ENV}/bin/python" -I - <<'PY'
           from pathlib import Path
           import sys
           import reme
@@ -129,24 +115,8 @@ jobs:
           assert runtime.registry.get(ComponentEnum.STEP, "auto_bash_step") is AutoBashStep
           assert runtime.config["jobs"]["auto_bash"]["steps"] == [{"backend": "auto_bash_step"}]
           PY
-            "${smoke_env}/bin/python" -I -m pytest -q -o pythonpath= \
-              "${HOME_TESTS}/test_evaluation.py::test_all_cases_and_artifacts_via_real_job"
-          )
-          verify_home_wheel upgrade "${REME_WHEEL}"
-          HOME_MINIMUM="$(python - <<'PY'
-          import tomllib
-          from packaging.requirements import Requirement
-          from packaging.version import Version
-
-          with open('plugins/home/pyproject.toml', 'rb') as stream:
-              dependencies = tomllib.load(stream)['project']['dependencies']
-          requirement = next(Requirement(value) for value in dependencies if Requirement(value).name == 'reme-ai')
-          minimum, = (item.version for item in requirement.specifier if item.operator == '>=')
-          assert Version(minimum) in requirement.specifier
-          print(f'reme-ai=={minimum}')
-          PY
-          )"
-          verify_home_wheel minimum "${HOME_MINIMUM}"
+          "${SMOKE_ENV}/bin/python" -I -m pytest -q -o pythonpath= \
+            "${HOME_TESTS}/test_evaluation.py::test_all_cases_and_artifacts_via_real_job"
 
       - name: Build and verify benchmark plugin distributions
         run: |

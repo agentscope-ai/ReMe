@@ -181,7 +181,7 @@ pytest tests/unit/path/to/test_file.py -v
 Main unit suite:
 
 ```bash
-pytest tests/unit -v --tb=long -s --log-cli-level=WARNING
+pytest tests/unit -q --tb=short
 ```
 
 Repository formatting and lint checks:
@@ -190,13 +190,18 @@ Repository formatting and lint checks:
 pre-commit run --all-files
 ```
 
-Black and Flake8 use a 120-character line limit and Python 3.11 formatting; Pylint is also run by pre-commit. If
+Black and Flake8 use a 120-character line limit and Python 3.11 formatting. If
 `reme_studio/` changes, use its Node 22.13+ scripts and run the proportionate checks from that directory, such as
 `npm run format:check`, `npm run typecheck`, or `npm test`.
 
 Integration tests may contact real model providers, services, or agent subprocesses and can require credentials. Do not
 run credentialed or externally mutating tests automatically; run them only when the task requires them and the necessary
 environment has been supplied or authorized. Mock network, model, and subprocess boundaries in unit tests.
+
+Plain `pytest` discovers only `tests/unit`. CI runs the full unit suite across the supported Python version matrix;
+the hosted Studio job includes its Gradio dependencies. One HoMe Docker test on Python 3.11 covers workspace reuse and
+archive export. Docker image smoke tests and isolated wheel installation checks validate packaged artifacts. Keep tests
+focused on behavior and avoid copying dependency pins, source text, or historical repository layouts into assertions.
 
 If documentation or the documentation theme changes, run `npm test` and `npm run build` from `github-pages/`. The Job
 reference is generated from `reme/config/default.yaml`; do not edit generated pages directly.

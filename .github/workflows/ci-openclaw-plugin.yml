@@ -47,8 +47,8 @@ jobs:
       - run: npm ci
       - run: npm run format:check
       - run: npm run lint
-      - run: npm run typecheck
-      - run: npm test
+      # npm ci runs prepare (including tsc); do not rebuild in pretest.
+      - run: npm --ignore-scripts test
       - run: npm run test:package
       - name: Validate ClawHub contract
         run: npx --yes clawhub@0.23.3 package validate . --json

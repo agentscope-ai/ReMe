@@ -6,10 +6,8 @@ import asyncio
 from dataclasses import dataclass, field
 from importlib import import_module
 import json
-from pathlib import Path
 import subprocess
 import sys
-import tomllib
 
 import pytest
 import httpx
@@ -103,16 +101,6 @@ from reme.steps.common.decision_demo import DecisionDemoStep
 """
     result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr
-
-
-def test_extra_reuses_agentscope_pin():
-    """Installing core and decision models together must not request different AgentScope versions."""
-    config = tomllib.loads((Path(__file__).resolve().parents[2] / "pyproject.toml").read_text())
-    extras = config["project"]["optional-dependencies"]
-    assert extras["decision"] == ["agentscope[classifier-jev]==2.0.11"]
-    assert extras["as"] == ["agentscope[model-ollama]==2.0.11"]
-    assert "reme-ai[decision]" in extras["full"]
-    assert "reme-ai[decision]" not in extras["core"]
 
 
 @pytest.mark.parametrize(
