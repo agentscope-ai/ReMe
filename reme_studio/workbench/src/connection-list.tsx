@@ -1,16 +1,10 @@
-import {
-  useContext,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useState } from "react";
 import { Ellipsis, Pencil, Plus, Trash2 } from "lucide-react";
 import { errorText, translator, type Language } from "../../client/src/i18n.ts";
 import type { StudioAction, StudioState } from "../../client/src/protocol.ts";
 import { useHost } from "./host.ts";
 import ConnectionForm, { connectionOptions } from "./connection-form.tsx";
-import { WorkspaceLayout } from "./workspace-titlebar.tsx";
+import { SettingsDialog } from "./ui.tsx";
 import ContextMenu from "./context-menu.tsx";
 
 export function AddConnection({
@@ -34,71 +28,25 @@ export function AddConnection({
   );
 }
 
-function ConnectionDialog({
-  title,
-  children,
-  close,
-  busy = false,
-}: {
-  title: string;
-  children: ReactNode;
-  close: () => void;
-  busy?: boolean;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const mobile = useContext(WorkspaceLayout)?.mobile;
-  useLayoutEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
-  return (
-    <dialog
-      ref={dialog}
-      className="connection-dialog"
-      data-mobile={mobile || undefined}
-      aria-label={title}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!busy && !dialog.current?.querySelector("fieldset:disabled"))
-          close();
-      }}
-    >
-      <h2>{title}</h2>
-      {children}
-    </dialog>
-  );
-}
-
 export default function ConnectionList({
   state,
   adding,
   setAdding,
-  setup = false,
 }: {
   state: StudioState;
   adding: boolean;
-  setup?: boolean;
   setAdding: (adding: boolean) => void;
 }) {
   const { action } = useHost();
   const language = state.settings.language;
   const t = translator(language);
   const [editing, setEditing] = useState<string>();
-  const [confirmation, setConfirmation] =
-    useState<
-      Extract<StudioAction, { type: "connection.forget" | "settings.reset" }>
-    >();
-  const removing =
-    confirmation?.type === "connection.forget"
-      ? confirmation.endpoint
-      : undefined;
-  const [formKey, setFormKey] = useState(0);
+  const [removing, setRemoving] = useState<string>();
   const [menu, setMenu] = useState<{
     endpoint: string;
     anchor: HTMLButtonElement;
   }>();
-  const [issue, setIssue] = useState<{ endpoint?: string; text: string }>();
+  const [issue, setIssue] = useState<{ endpoint: string; text: string }>();
   const [busy, setBusy] = useState(false);
   const entries = Object.entries(state.connections);
   const active = state.settings.connectionMode
@@ -113,27 +61,17 @@ export default function ConnectionList({
   const run = async (
     request: Extract<
       StudioAction,
-      {
-        type:
-          | "connection.connect"
-          | "connection.forget"
-          | "settings.reset"
-          | "settings.reload";
-      }
+      { type: "connection.connect" | "connection.forget" }
     >,
   ) => {
     setBusy(true);
     setIssue(undefined);
     try {
       await action(request);
-      if (request.type === "settings.reset") {
-        setFormKey((key) => key + 1);
-      }
-      setConfirmation(undefined);
+      setRemoving(undefined);
     } catch (error) {
-      if (request.type === "settings.reset") setConfirmation(undefined);
       setIssue({
-        endpoint: "endpoint" in request ? request.endpoint : undefined,
+        endpoint: request.endpoint,
         text: errorText(error, language),
       });
     } finally {
@@ -143,16 +81,14 @@ export default function ConnectionList({
   const close = () => {
     setAdding(false);
     setEditing(undefined);
-    setConfirmation(undefined);
+    setRemoving(undefined);
     setIssue(undefined);
   };
   return (
-    <div className="connection-list">
-      {empty && (
-        <ConnectionForm key={formKey} state={state} onDuplicate={duplicate} />
-      )}
+    <>
+      {empty && <ConnectionForm state={state} onDuplicate={duplicate} />}
       {(adding || (editing && state.connections[editing])) && (
-        <ConnectionDialog
+        <SettingsDialog
           title={t(adding ? "addConnection" : "editConnection")}
           close={close}
         >
@@ -171,7 +107,7 @@ export default function ConnectionList({
             onClose={close}
             onDuplicate={duplicate}
           />
-        </ConnectionDialog>
+        </SettingsDialog>
       )}
       {entries.map(([endpoint, item]) => {
         const current = endpoint === active;
@@ -258,71 +194,26 @@ export default function ConnectionList({
           </div>
         );
       })}
-      {(!setup || !empty || state.settingsError) && (
-        <div className="connection-recovery">
-          {(state.settingsError || (issue && !issue.endpoint)) && (
-            <button
-              type="button"
-              className="secondary"
-              disabled={busy}
-              onClick={() => void run({ type: "settings.reload" })}
-            >
-              {t("reloadDeviceSettings")}
-            </button>
-          )}
-          <button
-            type="button"
-            className="secondary"
-            disabled={busy || state.pending?.streaming}
-            onClick={() => {
-              setIssue(undefined);
-              setConfirmation({
-                type: "settings.reset",
-                revision: state.settingsRevision,
-              });
-            }}
-          >
-            {t("resetDeviceSettings")}
-          </button>
-        </div>
-      )}
-      {issue && !issue.endpoint && !confirmation && (
-        <p className="action-error" role="alert">
-          {issue.text}
-        </p>
-      )}
-      {confirmation && !adding && (
-        <ConnectionDialog
-          title={t(removing ? "forgetConnection" : "resetDeviceSettings")}
+      {removing && !adding && (
+        <SettingsDialog
+          title={t("forgetConnection")}
           close={close}
           busy={busy}
+          confirm={{
+            cancelLabel: t("cancel"),
+            disabled: removing === active && Boolean(state.pending?.streaming),
+            submit: () =>
+              void run({ type: "connection.forget", endpoint: removing }),
+          }}
         >
-          {removing ? (
-            <>
-              <p className="connection-address">{removing}</p>
-              {removing === active && <p>{t("forgetActiveConnection")}</p>}
-            </>
-          ) : (
-            <p>{t("resetDeviceSettingsHint")}</p>
-          )}
+          <p className="connection-address">{removing}</p>
+          {removing === active && <p>{t("forgetActiveConnection")}</p>}
           {issue && issue.endpoint === removing && (
             <p className="action-error" role="alert">
               {issue.text}
             </p>
           )}
-          <footer>
-            <button className="secondary" disabled={busy} onClick={close}>
-              {t("cancel")}
-            </button>
-            <button
-              className="primary"
-              disabled={busy}
-              onClick={() => void run(confirmation)}
-            >
-              {t(removing ? "forgetConnection" : "resetDeviceSettings")}
-            </button>
-          </footer>
-        </ConnectionDialog>
+        </SettingsDialog>
       )}
       {menu && (
         <ContextMenu
@@ -336,7 +227,7 @@ export default function ConnectionList({
               icon: Pencil,
               select: () => {
                 setAdding(false);
-                setConfirmation(undefined);
+                setRemoving(undefined);
                 setEditing(menu.endpoint);
                 setIssue(undefined);
               },
@@ -351,16 +242,13 @@ export default function ConnectionList({
               select: () => {
                 setAdding(false);
                 setEditing(undefined);
-                setConfirmation({
-                  type: "connection.forget",
-                  endpoint: menu.endpoint,
-                });
+                setRemoving(menu.endpoint);
                 setIssue(undefined);
               },
             },
           ]}
         />
       )}
-    </div>
+    </>
   );
 }

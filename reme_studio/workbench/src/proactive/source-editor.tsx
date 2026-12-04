@@ -1,3 +1,4 @@
+import { useMobileBack, useEditorBack } from "../mobile/back-layers.tsx";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowUpRight, LoaderCircle } from "lucide-react";
 import type { ConnectorView, AgentView } from "../../../client/src/wire.ts";
@@ -94,6 +95,11 @@ export default function SourceEditor({
   const dirty = source
     ? remoteChanged
     : Boolean(name.trim() || url || targets.length);
+  const back = useMobileBack();
+  useEditorBack(dirty || busy, dirty, busy, () => {
+    onDiscard?.();
+    back?.leave();
+  });
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);

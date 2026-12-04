@@ -1,8 +1,7 @@
 import { ChevronLeft, Menu } from "lucide-react";
-import { useState } from "react";
 import { errorText, translator } from "../../../client/src/i18n.ts";
-import { useNavigation, useNavigationState } from "../navigation.tsx";
-import { useHost } from "../host.ts";
+import { useNavigation } from "../navigation.tsx";
+import { useMobileBack } from "./back-layers.tsx";
 import type { TitlebarProps } from "../workspace-titlebar.tsx";
 
 export default function MobileTitlebar({
@@ -11,15 +10,12 @@ export default function MobileTitlebar({
   mobileNavigation,
   children,
   status,
-  onBack,
   home = false,
   mobileTitle,
 }: TitlebarProps) {
   const t = translator(settings.language);
   const navigation = useNavigation();
-  const { action } = useHost();
-  const [error, setError] = useState<unknown>(null);
-  const [, setSection] = useNavigationState("remy", "section", "chat");
+  const back = useMobileBack();
   const root = path[0];
   return (
     <header className="workspace-titlebar mobile-titlebar">
@@ -40,21 +36,8 @@ export default function MobileTitlebar({
           type="button"
           className="titlebar-button"
           aria-label={t("goBack")}
-          data-mobile-back
-          disabled={navigation?.blocked}
-          onClick={() => {
-            const back = () => {
-              if (onBack) onBack();
-              else {
-                setSection("chat");
-                void action({ type: "page.select", page: "remy" }).catch(
-                  setError,
-                );
-              }
-            };
-            if (navigation) navigation.returnTo(back);
-            else back();
-          }}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => back?.back()}
         >
           <ChevronLeft size={23} aria-hidden />
         </button>
@@ -64,9 +47,9 @@ export default function MobileTitlebar({
       </div>
       {status}
       <div className="mobile-titlebar-actions">{children}</div>
-      {(navigation?.error ?? error) != null && (
+      {navigation?.error != null && (
         <p className="titlebar-error action-error" role="alert">
-          {errorText(navigation?.error ?? error, settings.language)}
+          {errorText(navigation.error, settings.language)}
         </p>
       )}
     </header>

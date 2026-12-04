@@ -5,7 +5,11 @@ import { errorText, translator } from "../../../client/src/i18n.ts";
 import AgentResources from "../agent-resources.tsx";
 import Chat from "../chat/index.tsx";
 import { useHost } from "../host.ts";
-import { useNavigationBlocker, useNavigationState } from "../navigation.tsx";
+import {
+  useNavigation,
+  useNavigationBlocker,
+  useNavigationState,
+} from "../navigation.tsx";
 import ProactiveOverview from "../proactive/index.tsx";
 import SourcePage from "../proactive/sources.tsx";
 import Reminders from "../reminders.tsx";
@@ -54,6 +58,7 @@ export default function Tasks({
   const name = "agentName" in location ? location.agentName : undefined;
   const agent = state.agents?.find((item) => item.agent_name === name);
   const { section } = location;
+  const updateLocation = useNavigation()?.update;
   const focus = useRef(0);
   const pendingFocus = Boolean(
     state.focusRequest &&
@@ -90,9 +95,19 @@ export default function Tasks({
     focus.current = state.focusRequest;
     const agentName = state.selectedAgentName;
     if (!agentName || agentName === "Remy") return;
+    const target = state.focusTarget;
+    if (target.kind === "mail") {
+      if (target.agentName !== agentName) return;
+      updateLocation?.(
+        "tasks",
+        `${agentName}:outbox:selected`,
+        "",
+        () => target.id,
+      );
+    }
     setLocation({
       agentName,
-      section: state.focusTarget.kind === "mail" ? "outbox" : "chat",
+      section: target.kind === "mail" ? "outbox" : "chat",
     });
   }, [
     active,
@@ -100,6 +115,7 @@ export default function Tasks({
     state.focusRequest,
     state.focusTarget,
     state.selectedAgentName,
+    updateLocation,
   ]);
   const select = (value: TaskLocation) => {
     if (editing) {
@@ -220,14 +236,6 @@ export default function Tasks({
             }
           />
         ) : undefined
-      }
-      onBack={
-        section === "directory"
-          ? undefined
-          : () =>
-              select(
-                location.viaOverview ? { section: "overview" } : taskDirectory,
-              )
       }
       actions={
         <>

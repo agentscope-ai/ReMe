@@ -1,8 +1,15 @@
 # ReMe Studio for desktop
 
-See the [Studio guide](../README.md) to install dependencies and start the service.
-On first launch the workbench connects to `http://127.0.0.1:2333`. Open **Settings → Connection** to add a service or switch the active connection.
-Enter `npm run dev:desktop` from `reme_studio/` to open the companion and workbench.
+Desktop opens Remy and restores the selected connection. The default is `http://127.0.0.1:2333`. Use
+**Settings → Connection** to add or switch services. To run the workbench from a checkout, use
+`npm run dev:desktop` in `reme_studio/`. See the [Studio guide](../README.md) for setup.
+
+When the local port is free, Desktop runs `reme start config=proactive exit_on_stdin_eof=true` with its bundled Python.
+The CLI reads `.env` from the backend directory and uses `desktop/backend/workspace` under Electron’s user-data directory.
+The preset enables scheduled screen capture and collection of local Codex and Claude Code dialogues.
+[Proactive runtime jobs](../../docs/en/proactive_runtime.md)
+
+Choose **Quit and stop local backend** from the tray or companion menu to stop a Desktop-owned service.
 
 The main process owns the service connection, notifications, and companion state. The sandboxed preload exposes typed
 IPC to the windows. Remy, Proactive Intelligence, Notebook, and Knowledge render through the shared workbench.
@@ -18,7 +25,7 @@ npm test -w desktop
 npm run dist -w desktop
 ```
 
-Packaging requires Python and uv on the build host. The installer includes the ReMe collector and its Python runtime for the target platform. For remote collection in a development checkout, run `npm run bundle:backend -w desktop` before `npm run dev:desktop`.
+Packaging requires Python and uv on the build host. The installer includes the local service, the dialogue collector, and their Python runtime. For these features in a development checkout, run `npm run bundle:backend -w desktop` before `npm run dev:desktop`.
 
 Building a desktop installer requires the host platform. The Electron app uses the ReMe release version.
 

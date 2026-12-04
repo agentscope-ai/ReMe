@@ -513,6 +513,7 @@ test("unreadable Remy history waits for a user request and recovers on the same 
   assert.equal(controller.state.unreadableSessionId, "old");
   assert.equal(controller.state.connection, "connected");
   assert.equal(controller.state.chatConnection, "error");
+  await assert.rejects(controller.send("hello"), { key: "sessionUnavailable" });
   await controller.newSession(controller.state.unreadableSessionId);
   assert.deepEqual(rotations, [{ expected_session_id: "old" }]);
   publish({ chunk_type: "data", chunk: makeSnapshot([], "new") });

@@ -22,6 +22,7 @@ import MessageBody, {
   splitReminderSource,
 } from "../message-body.tsx";
 import type { StudioState } from "../../../client/src/protocol.ts";
+import { useBackLayer } from "../mobile/back-layers.tsx";
 import { useCapture } from "../speech/use-capture.ts";
 import { messageKey } from "../../../client/src/message-key.ts";
 import { useChatScroll } from "./use-chat-scroll.ts";
@@ -137,21 +138,23 @@ export default function Chat({
     state.chatConnection === "connected" &&
     !!state.clientInfo?.jobs.includes("ask_agent") &&
     !state.newerTaskRun &&
-    state.status !== "error" &&
-    (isRemy || Boolean(state.taskRunId));
+    (isRemy || (Boolean(state.taskRunId) && state.status !== "error"));
   const capture = useCapture(
     { ...state, chatVisible: state.chatVisible && active },
-    (text, sendOnRelease) => {
+    (text, releaseAction) => {
       const value = queryRef.current;
       const from = input.current?.selectionStart ?? value.length;
       const to = input.current?.selectionEnd ?? from;
       const composed = value.slice(0, from) + text + value.slice(to);
-      queryRef.current = composed;
       setQuery(composed);
       const sendImmediately =
-        (sendOnRelease || state.settings.voiceAutoSend) && !busy && ready;
+        (releaseAction
+          ? releaseAction === "send" && !value
+          : state.settings.voiceAutoSend) &&
+        !busy &&
+        ready;
       if (sendImmediately) void send(composed);
-      if (sendImmediately && sendOnRelease) return;
+      if (sendImmediately && releaseAction) return;
       requestAnimationFrame(() => {
         input.current?.focus();
         input.current?.setSelectionRange(
@@ -162,17 +165,19 @@ export default function Chat({
     },
     setError,
   );
-  const recordingField = mobile && capture.sendOnRelease ? capture.phase : null;
-  const holdEnabled = mobile && active && ready && !query && !capture.phase;
+  const recordingField = capture.releaseAction && capture.phase;
+  const holdEnabled = mobile && active && ready && !capture.phase;
+  const fieldHoldEnabled = holdEnabled && !query;
   const voiceAvailable = state.speech.asr && state.speech.ready;
   const hold = useHoldToTalk({
     enabled: holdEnabled,
+    fieldEnabled: fieldHoldEnabled,
     scope: JSON.stringify([active, state.sessionId, state.settings.endpoint]),
     tap: (microphone) => {
       if (microphone) capture.toggle();
       else input.current?.focus();
     },
-    start: () => capture.start(true),
+    start: () => capture.start(!queryRef.current && !busy ? "send" : "draft"),
     finish: capture.finish,
     cancel: capture.cancel,
   });
@@ -210,6 +215,9 @@ export default function Chat({
     active && !commandHidden && commandQuery.startsWith("/")
       ? commands.filter(({ name }) => name.startsWith(commandQuery))
       : [];
+  useBackLayer(matchingCommands.length > 0, "input", () =>
+    setCommandHidden(true),
+  );
   const selectedCommand = matchingCommands[commandIndex];
   const submitCommand =
     selectedCommand ?? commands.find(({ name }) => name === commandQuery);
@@ -273,6 +281,9 @@ export default function Chat({
         start: state.messages.length - 80,
       });
   }, [state.messages.length, state.sessionId, historyStart, following]);
+  useBackLayer(Boolean(clearDialogOpen), "overlay", () =>
+    clearDialog.current?.close(),
+  );
   const focusSession = isRemy ? state.sessionId : null;
   useEffect(() => {
     if (!mobile && state.chatVisible && active && !clearing)
@@ -354,6 +365,7 @@ export default function Chat({
     command.run();
   };
   const submit = () => {
+    if (recordingField) return;
     if (submitCommand) chooseCommand(submitCommand);
     else void send();
   };
@@ -734,10 +746,10 @@ export default function Chat({
         )}
         {capture.notice && (
           <div className="voice-notice" role="status">
-            {t("speechNoInput")}
+            {t(capture.notice)}
           </div>
         )}
-        {!capture.sendOnRelease && (capture.phase || voice) && (
+        {!capture.releaseAction && (capture.phase || voice) && (
           <div className="voice-status" role="status">
             <span>
               {capture.phase
@@ -748,7 +760,9 @@ export default function Chat({
                         ? "speechTranscribing"
                         : capture.limited
                           ? "speechRecordingLimit"
-                          : "speechRecording",
+                          : mobile
+                            ? "speechTapRecording"
+                            : "speechRecording",
                     { seconds: capture.seconds },
                   )
                 : t(
@@ -808,7 +822,7 @@ export default function Chat({
         )}
         <form
           {...hold.handlers}
-          data-hold-to-talk={holdEnabled || hold.held}
+          data-hold-to-talk={fieldHoldEnabled || hold.held}
           data-recording={Boolean(recordingField)}
           onSubmit={(event) => {
             event.preventDefault();
@@ -819,6 +833,9 @@ export default function Chat({
             <RecordingField
               phase={recordingField}
               canceling={hold.canceling}
+              canSend={
+                capture.releaseAction === "send" && ready && !busy && !query
+              }
               limited={capture.limited}
               seconds={capture.seconds}
               level={capture.level}
@@ -872,7 +889,7 @@ export default function Chat({
             }
             aria-label={t("message")}
             aria-description={
-              holdEnabled && voiceAvailable
+              fieldHoldEnabled && voiceAvailable
                 ? t("mobileComposerHint")
                 : undefined
             }
@@ -922,7 +939,6 @@ export default function Chat({
           <button
             type="button"
             className={`mic-button ${capture.phase === "recording" ? "recording" : ""}`}
-            hidden={mobileChat && !!query.trim() && !capture.phase}
             aria-label={t(
               capture.phase === "recording"
                 ? "finishRecording"
@@ -982,6 +998,10 @@ export default function Chat({
             <button
               type="submit"
               className="send-button"
+              onMouseDown={(event) => {
+                if (mobile && document.activeElement === input.current)
+                  event.preventDefault();
+              }}
               hidden={mobileChat && !query.trim()}
               aria-label={submitCommand?.label ?? t("sendMessage")}
               disabled={!submitCommand && (busy || !ready || !query.trim())}

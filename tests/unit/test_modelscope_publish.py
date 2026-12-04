@@ -7,37 +7,41 @@ from zipfile import ZipFile, ZipInfo
 import httpx
 import pytest
 
-from deploy import publish
+from deploy.modelscope import publish
 
 
-def build_bundle(output, version, revision, platform="huggingface"):
+def build_bundle(output, version, revision):
     """Supply stand-in wheel bytes for file ownership and release transport tests."""
     (output.parent / f"reme_ai-{version}-py3-none-any.whl").write_bytes(b"reme")
     with ZipFile(output.parent / f"reme_studio-{version}-py3-none-any.whl", "w") as wheel:
         wheel.writestr(ZipInfo("reme_studio/static/space-preview.html"), b"<html><!--space-setup--></html>")
-    publish.build(platform, version, revision, output, output.parent)
+    publish.build(version, revision, output, output.parent)
 
 
-@pytest.mark.parametrize("platform", ["modelscope", "huggingface"])
-def test_bundle_reproducible_and_verified(tmp_path, platform):
-    """Build the same archive twice and reject a changed payload."""
+def test_bundle_reproducible_and_verified(tmp_path):
+    """The platform archive has a deterministic digest and rejects foreign manifests."""
     one, two = tmp_path / "one.zip", tmp_path / "two.zip"
     for output in (one, two):
-        build_bundle(output, "1.2.3", "a" * 40, platform)
+        build_bundle(output, "1.2.3", "a" * 40)
     assert one.read_bytes() == two.read_bytes()
     with ZipFile(one) as archive:
         assert all(entry.external_attr >> 16 == 0o100644 for entry in archive.infolist())
-    files = publish.read_bundle(one, platform)
-    assert ("Dockerfile" in files) == (platform == "modelscope")
-    assert ("requirements.txt" in files) == (platform == "huggingface")
-    with pytest.raises(ValueError, match="release bundle"):
-        publish.read_bundle(one, "huggingface" if platform == "modelscope" else "modelscope")
+    files = publish.read_bundle(one)
     assert "reme_ai-1.2.3-py3-none-any.whl" in files
+    assert ("rollout_snapshots.py" in files) is True
+    foreign = tmp_path / "foreign.zip"
+    with ZipFile(foreign, "w") as archive:
+        for name, data in files.items():
+            if name == publish.MANIFEST:
+                data = data.replace(publish.PLATFORM.encode(), b"other-platform")
+            archive.writestr(name, data)
+    with pytest.raises(ValueError, match="release bundle"):
+        publish.read_bundle(foreign)
     with ZipFile(two, "w") as archive:
         for name, data in files.items():
             archive.writestr(name, b"changed" if name == "app.py" else data)
     with pytest.raises(ValueError, match="checksum"):
-        publish.read_bundle(two, platform)
+        publish.read_bundle(two)
 
 
 def test_conflict_checked_before_install(tmp_path):
@@ -46,19 +50,38 @@ def test_conflict_checked_before_install(tmp_path):
     build_bundle(bundle, "1.0.0", "a" * 40)
     repo = tmp_path / "repo"
     repo.mkdir()
-    publish.update_files(repo, publish.read_bundle(bundle, "huggingface"))
+    publish.update_files(repo, publish.read_bundle(bundle))
     (repo / "reme.yaml").write_text("custom")
     build_bundle(bundle, "1.0.1", "b" * 40)
     before = {p.name: p.read_bytes() for p in repo.iterdir()}
     with pytest.raises(ValueError, match="reme.yaml"):
-        publish.update_files(repo, publish.read_bundle(bundle, "huggingface"))
+        publish.update_files(repo, publish.read_bundle(bundle))
     assert before == {p.name: p.read_bytes() for p in repo.iterdir()}
     (repo / "reme.yaml").write_bytes((publish.ROOT / "reme.yaml").read_bytes())
     (repo / "notes.md").write_text("private")
-    publish.update_files(repo, publish.read_bundle(bundle, "huggingface"))
+    publish.update_files(repo, publish.read_bundle(bundle))
     assert not (repo / "reme_ai-1.0.0-py3-none-any.whl").exists()
     assert (repo / "reme_ai-1.0.1-py3-none-any.whl").is_file()
     assert (repo / "notes.md").read_text() == "private"
+
+
+def test_upgrade_from_a_release_before_rollout_snapshots(tmp_path, monkeypatch):
+    """Previously published archives can still be installed and upgraded in place."""
+    archive = tmp_path / "release.zip"
+    repo = tmp_path / "copy"
+    repo.mkdir()
+    with monkeypatch.context() as previous:
+        previous.setattr(
+            publish,
+            "TEMPLATE",
+            tuple(name for name in publish.TEMPLATE if name != "rollout_snapshots.py"),
+        )
+        build_bundle(archive, "0.4.3", "a" * 40)
+    publish.update_files(repo, publish.read_bundle(archive))
+    assert not (repo / "rollout_snapshots.py").exists()
+    build_bundle(archive, "0.4.4", "b" * 40)
+    publish.update_files(repo, publish.read_bundle(archive))
+    assert (repo / "rollout_snapshots.py").is_file()
 
 
 def test_publish_retry_reconciles_same_commit(tmp_path, monkeypatch):
@@ -84,21 +107,21 @@ def test_publish_retry_reconciles_same_commit(tmp_path, monkeypatch):
 
     provider.start = start
     provider.ready = lambda *a: len(count) == 2
-    monkeypatch.setitem(publish.PROVIDERS, "huggingface", provider)
+    monkeypatch.setattr(publish, "provider", provider)
     path = tmp_path / "release.zip"
     build_bundle(path, "1.2.3", "a" * 40)
     with pytest.raises(ValueError, match="Duplicate"):
-        publish.publish("huggingface", "me/copy", "local-test", path)
+        publish.publish("me/copy", "local-test", path)
     with pytest.raises(RuntimeError, match="temporary"):
-        publish.publish("huggingface", "me/copy", "local-test", path, public=True)
-    publish.publish("huggingface", "me/copy", "local-test", path)
-    publish.publish("huggingface", "me/copy", "local-test", path)
+        publish.publish("me/copy", "local-test", path, public=True)
+    publish.publish("me/copy", "local-test", path)
+    publish.publish("me/copy", "local-test", path)
     assert count == [True, False]
 
 
 def test_modelscope_free_hardware_and_runtime_proof(monkeypatch):
     """Check a stopped Studio's SDK settings, free allocation and newly booted release."""
-    provider = publish.modelscope
+    provider = publish.provider
     info = {"sdk_type": "gradio", "sdk_version": "6.29.1", "visibility": "public", "hardware": "platform/2v-cpu-8g-mem"}
     fingerprint = "a" * 64
     logs = [f"ReMe Space ready 30 {fingerprint}"]

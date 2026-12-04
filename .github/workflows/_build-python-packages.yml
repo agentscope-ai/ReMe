@@ -76,7 +76,9 @@ jobs:
               assert skill["name"] == name.replace("_", "-")
               assert skill["description"] and skill["content"] and skill["content_zh"]
           for package, names in (
-              ("reme.components.agent_wrapper", ("base_agent_wrapper", "codex_agent_wrapper")),
+              ("reme.components.agent_wrapper", ("base_agent_wrapper",)),
+              ("reme.components.agent_wrapper.agentscope", ("wrapper",)),
+              ("reme.components.agent_wrapper.codex", ("wrapper",)),
               ("reme.components.proactive.runtime", ("chat", "proactive")),
               ("reme.steps.proactive", ("agent",)),
               ("reme.steps.proactive.chat", ("notifications",)),
@@ -167,7 +169,7 @@ jobs:
           from pathlib import Path
           import sys
           import reme
-          from reme.components.agent_wrapper.as_agent_wrapper import AsAgentWrapper
+          from reme.components.agent_wrapper import AsAgentWrapper
           from reme.config.config_parser import _load_config
           from reme.enumeration import ComponentEnum
           from reme.plugin import resolve_plugin_runtime

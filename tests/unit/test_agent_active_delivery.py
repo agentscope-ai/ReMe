@@ -99,6 +99,7 @@ async def test_readonly_questions_wait_for_the_captured_run_and_share_its_sessio
         for _, options in wrapper.turns:
             assert options["resume"] == source
             assert options["sandbox"] == "read-only" and options["job_tools"] == options["skills"] == []
+            assert options["effort"] == runtime.binding.effort == "low"
         assert len(wrapper.created) == len(await runtime.inbox.receipts()) == 1
 
 

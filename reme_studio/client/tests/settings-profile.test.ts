@@ -65,6 +65,30 @@ test("patches preserve external leaves and detect conflicting edits", async () =
   assert.equal(profile.settings.connectionMode, null);
 });
 
+test("mobile opens connection setup without probing loopback on first launch", async (t) => {
+  useLocalStorage(t);
+  const storage = new BrowserStorage(undefined, "en", new MemorySettings());
+  const calls: string[] = [];
+  const controller = new ClientController(
+    storage,
+    () => {},
+    undefined,
+    undefined,
+    undefined,
+    async (url) => {
+      calls.push(String(url));
+      throw Error("Unexpected network request");
+    },
+  );
+  try {
+    await controller.initialize(false);
+    assert.equal(controller.state.connection, "unconfigured");
+    assert.deepEqual(calls, []);
+  } finally {
+    await controller.close();
+  }
+});
+
 test("saving preferences on first launch preserves default connection discovery across restarts", async () => {
   const disk = new MemorySettings();
   const profile = new SettingsProfile(disk);

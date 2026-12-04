@@ -55,18 +55,19 @@ from agentscope.tool import (
     Write,
 )
 
-from .base_agent_wrapper import BaseAgentWrapper
-from .as_session_store import AsSessionStore, record_chunk, record_end, record_inputs
-from ..as_llm import BaseAsLLM
-from ...core.registry import R
-from ...enumeration import ChunkEnum
-from ...schema import AgentReply, SessionMessage, SessionSnapshot, SessionStatus, StreamChunk, TokenUsage
-from ...schema.stream_chunk import stream_status
-from ...utils.async_utils import finish_cleanup
-from .as_state_io import AsStateHandler
+from ....core.registry import R
+from ....enumeration import ChunkEnum
+from ....schema import AgentReply, SessionMessage, SessionSnapshot, SessionStatus, StreamChunk, TokenUsage
+from ....schema.stream_chunk import stream_status
+from ....utils.async_utils import finish_cleanup
+from ...as_llm import BaseAsLLM
+from ...as_llm.hosted_search import SearchModelMixin
+from ..base_agent_wrapper import BaseAgentWrapper
+from .session_store import AsSessionStore, record_chunk, record_end, record_inputs
+from .state_io import AsStateHandler
 
 if TYPE_CHECKING:
-    from ..job.base_job import BaseJob
+    from ...job.base_job import BaseJob
 
 
 class WorkspaceBackend(LocalBackend):
@@ -193,7 +194,7 @@ class AsAgentWrapper(BaseAgentWrapper):
 
     def _builtin_tools(
         self,
-        names: list[str] | str | bool | None = "all",
+        names: list[str] | Literal["all"],
         *,
         sequential_tool_calls: bool = False,
     ) -> list[ToolBase]:
@@ -208,19 +209,11 @@ class AsAgentWrapper(BaseAgentWrapper):
             "read": lambda: Read(backend=backend),
             "write": lambda: Write(backend=backend),
         }
-        if names is False:
-            selected_names = []
-        elif names is True or names is None or names == "all":
-            selected_names = list(factories)
-        elif names in ("none", "no", "false"):
-            selected_names = []
-        elif isinstance(names, str):
-            selected_names = [names]
-        else:
-            selected_names = names
+        if names != "all" and not isinstance(names, list):
+            raise ValueError("builtin_tools must be a list of tool names or 'all'")
 
         tools: list[ToolBase] = []
-        for name in selected_names:
+        for name in factories if names == "all" else names:
             key = name.lower()
             if key not in factories:
                 allowed = ", ".join(factories)
@@ -290,6 +283,9 @@ class AsAgentWrapper(BaseAgentWrapper):
 
     async def _build_agent(self, inputs: Any, *, state: AgentState | None = None, **kwargs) -> tuple[Agent, Any]:
         """Build an Agent instance from kwargs. Returns (agent, processed_inputs)."""
+        sandbox = kwargs.get("sandbox")
+        if sandbox not in (None, "full-access", "read-only"):
+            raise ValueError(f"AgentScope supports full-access and read-only, got sandbox={sandbox!r}")
         model = self.as_llm.model if self.as_llm else None
         if model is None:
             raise ValueError("AsAgentWrapper requires a bound as_llm component with a valid model.")
@@ -297,27 +293,28 @@ class AsAgentWrapper(BaseAgentWrapper):
         self._cleanup_expired_sessions()
 
         system_prompt = kwargs.get("system_prompt") or ""
+        if kwargs.get("dynamic_instructions"):
+            system_prompt = self._append_system_prompt(self.get_base_instructions(), system_prompt)
+        hosted_tools = kwargs.get("tools") or []
+        if isinstance(model, SearchModelMixin):
+            model = model.for_turn(hosted_tools, kwargs.get("effort"))
+        elif hosted_tools:
+            raise ValueError("Hosted web_search requires an openai_response or anthropic model.")
         job_tools: list[str] = kwargs.get("job_tools", [])
         resolved_jobs = self._resolve_job_tools(job_tools)
-        skills = kwargs["_skills"].directories if "_skills" in kwargs else []
         tool_context_id = kwargs.get("tool_context_id")
         sequential_tool_calls = bool(kwargs.get("sequential_tool_calls", True))
         builtin_tools = kwargs.get("builtin_tools", [])
-        if "builtin_tools" not in kwargs and bool(kwargs.get("use_builtin_tools", False)):
-            builtin_tools = "all"
         tools: list[ToolBase] = []
         native_tools = self._builtin_tools(builtin_tools, sequential_tool_calls=sequential_tool_calls)
-        read_only = kwargs.get("sandbox") == "read-only"
+        read_only = sandbox == "read-only"
         if read_only:
             # AgentScope has no Codex-style command sandbox; omit write/exec
             # builtins and retain only the explicitly bound framework tools.
             native_tools = [tool for tool in native_tools if isinstance(tool, (Read, Glob, Grep))]
         tools.extend(native_tools)
         tools.extend(self._make_tool(job, tool_context_id, kwargs.get("injected_job_kwargs")) for job in resolved_jobs)
-        toolkit = (None if read_only else kwargs.get("toolkit")) or Toolkit(
-            tools=tools,
-            skills_or_loaders=skills,
-        )
+        toolkit = (None if read_only else kwargs.get("toolkit")) or Toolkit(tools=tools)
 
         if state is None:
             options = self._sessions.options(kwargs)
@@ -366,7 +363,7 @@ class AsAgentWrapper(BaseAgentWrapper):
             output_schema: dict | None = kwargs.get("output_schema")
             if status == "completed" and output_schema is not None:
                 assert self.as_llm is not None, "AsAgentWrapper requires a bound as_llm component with a valid model."
-                model = self.as_llm.model
+                model = getattr(agent, "model", None) or self.as_llm.model
                 assert model is not None, "AsAgentWrapper requires a bound as_llm component with a valid model."
                 res = await model.generate_structured_output(
                     messages=agent.state.context,
@@ -400,7 +397,7 @@ class AsAgentWrapper(BaseAgentWrapper):
             raw=raw,
         )
 
-    async def _create_session(self, **kwargs) -> str:
+    async def create_session(self, **kwargs) -> str:
         """Persist a fresh state or independent live snapshot without calling a model."""
         kwargs = self._sessions.options(self._merged_kwargs(kwargs))
         options = {key: kwargs[key] for key in ("session_id", "resume", "fork_session") if key in kwargs}
@@ -460,14 +457,11 @@ class AsAgentWrapper(BaseAgentWrapper):
     async def compact_session(self, session_id: str) -> None:
         """Force compression of an AgentScope session."""
         kwargs = self._sessions.options(self._merged_kwargs({"resume": session_id}))
-        async with (
-            self.skill_scope(**kwargs) as kwargs,
-            self._sessions.open(
-                kwargs,
-                PermissionMode(kwargs.get("permission_mode", "bypass")),
-                active=True,
-            ) as session,
-        ):
+        async with self._sessions.open(
+            kwargs,
+            PermissionMode(kwargs.get("permission_mode", "bypass")),
+            active=True,
+        ) as session:
             agent, _ = await self._build_agent(None, state=session.state, **kwargs)
             config = {**(kwargs.get("context_config") or {}), "trigger_ratio": 1e-9}
             try:
@@ -554,6 +548,35 @@ class AsAgentWrapper(BaseAgentWrapper):
             status="waiting" if approval else None,
         )
 
+    @classmethod
+    def _search_chunks(cls, events, session_id, turn_id):
+        while events:
+            kind, identifier, native = events.popleft()
+            action = native.get("action") or {"type": "search", **native.get("input", {})}
+            content = native.get("content", action.get("sources", []))
+            failed = native.get("status") == "failed" or (
+                isinstance(content, dict) and content.get("type") == "web_search_tool_result_error"
+            )
+            if isinstance(content, list):
+                content = [{k: v for k, v in row.items() if k != "encrypted_content"} for row in content]
+            payload = {"type": "webSearch"}
+            if native.get("type") != "web_search_tool_result":
+                payload["action"] = action
+            if kind == "result":
+                payload["result"] = content
+            yield cls._chunk(
+                ChunkEnum.TOOL_CALL if kind == "call" else ChunkEnum.TOOL_RESULT,
+                event="start" if kind == "call" else "end",
+                session_id=session_id,
+                turn_id=turn_id,
+                message_id=turn_id,
+                tool_call_id=identifier,
+                tool_call_name="web_search",
+                status="running" if kind == "call" else "failed" if failed else "completed",
+                chunk=payload,
+                metadata={"native": native},
+            )
+
     async def _reply_stream(self, inputs: Any, **kwargs) -> AsyncGenerator[StreamChunk, None]:
         """Execute once, streaming native events followed by the complete outcome."""
         kwargs = self._sessions.options(self._merged_kwargs(kwargs))
@@ -563,6 +586,7 @@ class AsAgentWrapper(BaseAgentWrapper):
             active=True,
         ) as session:
             agent, inputs = await self._build_agent(inputs, state=session.state, **kwargs)
+            search_events = agent.model.search_events if kwargs.get("tools") else None
             last_msg, terminal = None, None
             turn_id = None
             inputs_recorded = False
@@ -575,6 +599,9 @@ class AsAgentWrapper(BaseAgentWrapper):
                         if not inputs_recorded:
                             record_inputs(session, inputs)
                             inputs_recorded = True
+                        for chunk in self._search_chunks(search_events, agent.state.session_id, turn_id):
+                            record_chunk(session, chunk)
+                            yield chunk
                         if isinstance(event, Msg):
                             last_msg = event
                             continue

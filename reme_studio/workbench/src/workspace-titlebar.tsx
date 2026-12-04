@@ -54,7 +54,6 @@ export type TitlebarProps = NonNullable<
   collapsed?: boolean;
   children?: ReactNode;
   status?: ReactNode;
-  onBack?: () => void;
   home?: boolean;
   mobileTitle?: string;
 };

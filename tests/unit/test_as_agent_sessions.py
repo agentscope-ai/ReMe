@@ -17,7 +17,7 @@ from reme.components.agent_wrapper import AsAgentWrapper
 from reme.components.agent_wrapper.session_append import SessionAppendRejected
 from reme.core.context import ApplicationContext
 from reme.enumeration import ChunkEnum
-from reme.components.agent_wrapper.as_state_io import AsStateHandler
+from reme.components.agent_wrapper.agentscope.state_io import AsStateHandler
 from .proactive_helpers import emit_notification, restore_session_reference, running_system
 
 

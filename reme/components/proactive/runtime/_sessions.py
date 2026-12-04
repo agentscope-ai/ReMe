@@ -62,23 +62,24 @@ class RuntimeSessions:
     async def ensure(self, options, *, new=False):
         """Continue the current conversation or explicitly start a new one."""
         wrapper = self.runtime.agent_wrapper
-        async with self.lock:
-            previous = await self.current()
-            if not new and previous is not None:
-                return previous.session_id
+        previous = await self.current()
+        if not new and previous is not None:
+            return previous.session_id
 
-            identifier = await wrapper.create_session(**options)
+        if options is None:
+            options = await complete_in_thread(self.runtime.session_options)
+        identifier = await wrapper.create_session(**options)
+        try:
+            record = AgentSession(session_id=identifier, created_at=self.runtime.now())
+            await complete_in_thread(self.runtime.files.append_jsonl, self.path, record.model_dump(mode="json"))
+        except BaseException:
+            await finish_cleanup(wrapper.release_session(identifier))
+            raise
+        self.active_session_id = identifier
+        self.runtime.live_turns.clear()
+        if previous is not None:
             try:
-                record = AgentSession(session_id=identifier, created_at=self.runtime.now())
-                await complete_in_thread(self.runtime.files.append_jsonl, self.path, record.model_dump(mode="json"))
-            except BaseException:
-                await finish_cleanup(wrapper.release_session(identifier))
-                raise
-            self.active_session_id = identifier
-            self.runtime.live_turns.clear()
-            if previous is not None:
-                try:
-                    await wrapper.release_session(previous.session_id)
-                except Exception as exc:
-                    self.runtime.logger.warning(f"Could not release previous session: {exc}")
-            return identifier
+                await wrapper.release_session(previous.session_id)
+            except Exception as exc:
+                self.runtime.logger.warning(f"Could not release previous session: {exc}")
+        return identifier

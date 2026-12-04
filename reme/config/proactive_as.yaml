@@ -1,0 +1,35 @@
+# reme start config=proactive_as
+extends: proactive
+
+components:
+  as_llm:
+    proactive:
+      backend: openai_response
+      model: ${REME_MODEL_NAME:-qwen4-max}
+      credential:
+        api_key: ${LLM_API_KEY:-}
+        base_url: ${LLM_BASE_URL:-https://dashscope.aliyuncs.com/compatible-mode/v1}
+      stream: true
+      context_size: 983616
+      parameters:
+        max_tokens: 65536
+        thinking_enable: true
+
+  agent_wrapper:
+    default:
+      backend: agentscope
+      as_llm: proactive
+      tools: [web_search]
+      builtin_tools: all
+      dynamic_instructions: true
+      sandbox: full-access
+      permission_mode: bypass
+      effort: low
+      context_config:
+        trigger_ratio: 0.6
+        reserve_ratio: 0.1
+
+  agent_runtime:
+    Remy:
+      effort: '"${REME_MODEL_EFFORT:-xhigh}"'
+      sandbox: full-access
