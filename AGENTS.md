@@ -181,7 +181,7 @@ pytest tests/unit/path/to/test_file.py -v
 Main unit suite:
 
 ```bash
-pytest tests/unit -q --tb=short --durations=20
+pytest tests/unit -q --tb=short
 ```
 
 Repository formatting and lint checks:

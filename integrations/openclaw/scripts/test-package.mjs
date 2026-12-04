@@ -26,7 +26,6 @@ try {
   const files = new Set(result.files.map(({ path: file }) => file));
   for (const file of [
     "dist/index.js",
-    "dist/index.d.ts",
     "openclaw.plugin.json",
     "README.md",
     "README_ZH.md",

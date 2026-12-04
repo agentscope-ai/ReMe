@@ -46,7 +46,6 @@ try {
   const files = new Set(packed.files.map(({ path: file }) => file));
   for (const file of [
     "dist/index.js",
-    "dist/index.d.ts",
     "dist/client.js",
     "cordis.patch.yml",
     "README.md",

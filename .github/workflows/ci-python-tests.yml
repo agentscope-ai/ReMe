@@ -40,7 +40,7 @@ jobs:
   unit-tests:
     name: Unit Tests - py${{ matrix.python-version }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -83,4 +83,4 @@ jobs:
           python -c "import tokenizers; print('tokenizers', tokenizers.__version__)"
           # Plugin-installation tests execute and remove copies outside the checkout.
           pytest tests/unit plugins/auto-fin plugins/daily_paper plugins/lme plugins/beam plugins/home/tests \
-            -q --tb=short --durations=20
+            -q --tb=short

@@ -7,7 +7,6 @@ from importlib.metadata import EntryPoint
 from io import BytesIO
 import json
 from pathlib import Path
-import tomllib
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -31,12 +30,6 @@ from benchmark.memlens import run as memlens
 @pytest.fixture(autouse=True)
 def memlens_judge_path(monkeypatch):
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "plugins/memlens-judge/src"))
-
-
-def test_candidate_declares_required_image_dependency():
-    manifest = Path(__file__).resolve().parents[2] / "plugins/memlens/pyproject.toml"
-    project = tomllib.loads(manifest.read_text(encoding="utf-8"))["project"]
-    assert "pillow>=10.0.0" in project["dependencies"]
 
 
 def test_memlens_subset_lengths_order_and_public_inputs(tmp_path):

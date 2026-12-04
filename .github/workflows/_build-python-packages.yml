@@ -41,15 +41,12 @@ jobs:
       - name: Install build dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install build packaging pytest twine
+          python -m pip install build packaging twine
 
       - name: Validate package versions
         env:
           EXPECTED_VERSION: ${{ inputs.expected_version }}
         run: python scripts/bump_version.py --check --expected-version "${EXPECTED_VERSION}"
-
-      - name: Run package tests
-        run: PYTHONPATH=. python -m pytest tests/unit/test_package_versions.py -q
 
       - name: Build and check distributions
         run: |

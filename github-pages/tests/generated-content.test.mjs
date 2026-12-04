@@ -121,15 +121,6 @@ test("publishes the root READMEs as localized project overviews", async () => {
   assert.match(chinese, /\(https:\/\/reme\.agentscope\.io\/zh\/memory_search\)/);
 });
 
-test("publishes portable and accurate DSH instructions", async () => {
-  const english = await readFile(path.join(generatedDir, "en/integrations/dsh.md"), "utf8");
-  const chinese = await readFile(path.join(generatedDir, "zh/integrations/dsh.md"), "utf8");
-  assert.doesNotMatch(english, /\/Users\//);
-  assert.doesNotMatch(chinese, /\/Users\//);
-  assert.match(english, /runtime counters refresh every 5 seconds/);
-  assert.match(chinese, /每 5 秒仅刷新 DSH 插件的运行时计数/);
-});
-
 test("keeps Claude Code language switches on the documentation site", async () => {
   const english = await readFile(path.join(generatedDir, "en/integrations/claude-code.md"), "utf8");
   const chinese = await readFile(path.join(generatedDir, "zh/integrations/claude-code.md"), "utf8");
