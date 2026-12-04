@@ -20,7 +20,7 @@
     "format:check": "prettier --check .",
     "pack": "npm run build && electron-builder --dir --publish never",
     "dist": "npm run build && electron-builder --publish never",
-    "bundle:backend": "python scripts/bundle-backend.py",
+    "bundle:backend": "npm run build -w @agentscope-ai/reme_studio && python scripts/bundle-backend.py",
     "prepack": "npm run bundle:backend",
     "predist": "npm run bundle:backend"
   },

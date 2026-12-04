@@ -17,7 +17,9 @@ from reme.schema.proactive_trace import InputTrace
 def fixture_native_runtime(tmp_path, local_responses):
     """Exercise the application Jobs through an isolated Codex process and loopback model."""
     base_url, requests = local_responses
-    jobs = resolve_app_config(config="proactive", log_config=False)["jobs"]
+    preset = resolve_app_config(config="proactive", log_config=False)
+    jobs = preset["jobs"]
+    components = preset["components"]
     app = Application(
         workspace_dir=str(tmp_path),
         enable_logo=False,
@@ -34,8 +36,20 @@ def fixture_native_runtime(tmp_path, local_responses):
                     "config_overrides": ['web_search="disabled"'],
                 },
             },
-            "agent_wrapper": {"default": {"backend": "codex", "model": "probe", "cwd": str(tmp_path)}},
-            "agent_runtime": {"Remy": {"backend": "chat"}},
+            "agent_wrapper": {
+                "default": {
+                    "backend": "codex",
+                    "model": "probe",
+                    "cwd": str(tmp_path),
+                    "sandbox_network_access": components["agent_wrapper"]["default"]["sandbox_network_access"],
+                },
+            },
+            "agent_runtime": {
+                "Remy": {
+                    "backend": "chat",
+                    "sandbox_network_access": components["agent_runtime"]["Remy"]["sandbox_network_access"],
+                },
+            },
             "agent_manager": {"default": {"backend": "local", "allowed_job_tools": ["submit_summary"]}},
         },
         jobs={
@@ -55,6 +69,25 @@ def fixture_native_runtime(tmp_path, local_responses):
         },
     )
     return app, requests
+
+
+@pytest.mark.asyncio
+async def test_shell_network_policy_follows_runtime_on_the_same_thread(native_runtime):
+    """Exercise native thread creation and resume with different policies on the same workspace."""
+    app, _ = native_runtime
+    async with asyncio.timeout(60), app:
+        chat = app.context.components["agent_runtime"]["Remy"]
+        chat_network = chat.binding.sandbox_network_access
+        for enabled in (chat_network, chat_network, None, chat_network):
+            chat.binding.sandbox_network_access = enabled
+            result = await app.run_job("run_chat_agent", query="Check current policy")
+            assert result.success, result.answer
+        session_id = (await chat.current_session()).session_id
+        rollout = await chat.agent_wrapper.get_session_path(session_id)
+        rows = [json.loads(line) for line in rollout.read_text(encoding="utf-8").splitlines()]
+        policies = [row["payload"]["sandbox_policy"] for row in rows if row["type"] == "turn_context"]
+        assert [policy["type"] for policy in policies] == ["workspace-write"] * 4
+        assert [policy.get("network_access", False) for policy in policies] == [True, True, False, True]
 
 
 @pytest.mark.asyncio

@@ -32,7 +32,7 @@ from test_evaluation import (  # noqa: F401  # pylint: disable=unused-import
     rebuild_review,
 )
 
-from reme.components.agent_wrapper.as_agent_wrapper import AsAgentWrapper
+from reme.components.agent_wrapper import AsAgentWrapper
 
 pytestmark = pytest.mark.usefixtures("rebuild_review")
 

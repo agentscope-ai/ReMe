@@ -7,8 +7,16 @@ license: apache-2.0
 
 # ReMe Studio
 
-点击创空间的「复制」，选择非公开和免费 CPU。在副本的密钥中添加 `LLM_API_KEY` 并重启，即可打开自己的工作区。Docker 镜像使用华为云 PyPI 源构建。工作区保存在 `/mnt/workspace/reme-data`。
+On the Studio page, select **Duplicate**, choose **Private**, and select free CPU. Add `LLM_API_KEY` to the copy’s Secrets, restart it, and open ReMe Studio. The Docker image installs dependencies from the Huawei Cloud PyPI mirror.
 
-如平台未提供可识别的空间标识，可在副本变量中将 `STUDIO_ID` 设为该副本的 `所有者/空间名`，再重启。
+For speech recognition and synthesis, add `DASHSCOPE_API_KEY` to Secrets and set the Variable `REME_SPEECH_ENABLED=true` before restarting.
 
-客户端使用魔搭提供的 API 地址及有权访问副本的魔搭令牌。若设置了 `REME_API_TOKEN`，还需要提供该实例令牌。
+The workspace persists at `/mnt/workspace/reme-data`. Back it up before renaming or transferring the Studio. If ModelScope cannot identify your copy, set the Variable `STUDIO_ID` to its exact `owner/name` and restart.
+
+For API access, use the endpoint shown by ModelScope and send your platform token in `Authorization: Bearer <token>`. If you set the optional `REME_API_TOKEN` secret, also send it in `X-ReMe-API-Token`.
+
+Use **Publish ReMe to ModelScope** in your GitHub fork to upgrade a private copy. Supply the release tag and your copy ID.
+
+Codex writes active sessions to `/tmp/reme-runtime/codex`. ReMe saves verified immutable checkpoints under the workspace at `metadata/codex-snapshots/` and restores them before chat and background tasks start. Run a single worker for this workspace.
+
+When upgrading a copy that kept Codex history in the workspace’s `.codex/` directory, back up that directory first. The checkpoint store starts with new sessions. Earlier transcripts remain in `.codex/`.

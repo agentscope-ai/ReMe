@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from reme.components.agent_wrapper.codex_session_history import read_tool_calls
+from reme.components.agent_wrapper.codex.session_history import read_tool_calls
 from reme.components.codex_app_server._session_history import item_chunks
 from reme.enumeration import ChunkEnum
 

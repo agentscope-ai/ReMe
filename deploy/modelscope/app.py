@@ -3,7 +3,10 @@
 import os
 import re
 
-from hosted import SPACE_ID, serve
+if __package__:
+    from .hosted import SPACE_ID, serve
+else:
+    from hosted import SPACE_ID, serve
 
 TEMPLATE = "https://modelscope.cn/openapi/v1/studios/AgentScope/ReMe"
 

@@ -256,11 +256,12 @@ export class ClientController {
     return { ...this.credentials };
   }
 
-  async initialize() {
+  async initialize(discoverDefault = true) {
     try {
       await this.storage.load();
       if (!this.closed) {
-        this.tryingDefault = !this.storage.profile.hasConnectionSelection;
+        this.tryingDefault =
+          discoverDefault && !this.storage.profile.hasConnectionSelection;
         this.start(
           !this.storage.profile.connectionError &&
             (this.tryingDefault ||
@@ -2143,11 +2144,11 @@ export class ClientController {
     if (agentName !== "Remy") return this.sendChild(agentName, query);
     query = query.trim();
     if (!query || query.length > 100_000) throw new UiError("invalidQuery");
+    // A readable Remy snapshot can also report errors from earlier background work.
     if (
       !this.state.clientInfo?.jobs.includes("ask_agent") ||
       this.closed ||
-      !this.ready ||
-      this.model.status === "error"
+      !this.ready
     )
       throw new UiError("sessionUnavailable");
     if (this.chatPending?.streaming || this.model.status === "active")

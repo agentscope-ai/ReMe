@@ -2,6 +2,10 @@ extends: proactive
 language: en
 
 jobs:
+  asr:
+    enabled: ${REME_SPEECH_ENABLED:-false}
+  tts:
+    enabled: ${REME_SPEECH_ENABLED:-false}
   screen_capture_cron: {enabled: false}
   codex_dialogue_cron: {enabled: false}
   claude_code_dialogue_cron: {enabled: false}

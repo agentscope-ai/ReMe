@@ -51,7 +51,6 @@ export default function SplitPane({
   home,
   mobileTitle,
   contentKey,
-  onBack,
 }: {
   name: string;
   sidebar: ReactNode;
@@ -73,7 +72,6 @@ export default function SplitPane({
   home?: boolean;
   mobileTitle?: string;
   contentKey?: string;
-  onBack?: () => void;
 }) {
   const layout = useContext(WorkspaceLayout);
   const hasTitlebar = Boolean(layout && path);
@@ -161,7 +159,6 @@ export default function SplitPane({
           path={path}
           sidebar={sidebar == null ? undefined : sidebarId}
           collapsed={collapsed}
-          onBack={onBack}
           home={home}
           mobileTitle={mobileTitle}
         >

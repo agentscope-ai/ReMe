@@ -7,9 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from reme.components.agent_wrapper.as_agent_wrapper import AsAgentWrapper
-from reme.components.agent_wrapper.cc_agent_wrapper import CcAgentWrapper
-from reme.components.agent_wrapper.cc_session_store import CcFileSessionStore
+from reme.components.agent_wrapper import AsAgentWrapper, CcAgentWrapper, CcFileSessionStore
 from reme.components.proactive import ChatAgentRuntime
 from reme.config import resolve_app_config
 from reme.core.context import ApplicationContext
@@ -64,74 +62,49 @@ def test_cc_runtime_prompts_preserve_configured_append_without_accumulating(tmp_
     assert preset["append"] == "Operator guidance."
 
 
-async def _publish_claude(wrapper, skills, **kwargs):
-    async with wrapper.skill_scope(skills=skills, **kwargs) as prepared:
-        options = wrapper._build_options("hello", **prepared)
-        await wrapper._publish_skills(prepared["_skills"], options, wrapper._sessions.location(options))
-        return options
+@pytest.mark.parametrize("setting_sources", [None, ["user"], ["project"]])
+def test_claude_skill_catalog_preserves_native_options(tmp_path, setting_sources):
+    """The SDK gets its own skill defaults and the ReMe catalog in the preset append."""
+    wrapper = _wrapper(tmp_path)
+    path = "reme_agents/Remy/skills/one/SKILL.md"
+    (tmp_path / path).parent.mkdir(parents=True)
+    (tmp_path / path).write_text("Private skill body.")
+    reference = {"name": "one", "description": "Use one", "path": path}
+    role = wrapper.get_session_system_prompt("Chat role.")
+    kwargs = {"skills": [reference], "system_prompt": role}
+    if setting_sources is not None:
+        kwargs["setting_sources"] = setting_sources
+    options = wrapper._build_options("hello", **wrapper._merged_kwargs(kwargs))
+    assert options.skills is None and options.setting_sources == setting_sources
+    assert options.system_prompt["snapshot"] is False and options.system_prompt["preset"] == "claude_code"
+    assert role["append"] == "Chat role." and options.system_prompt["append"].startswith(role["append"])
+    assert path in options.system_prompt["append"] and "Private skill body." not in options.system_prompt["append"]
+    assert not (tmp_path / ".claude/skills").exists()
+    assert not (Path(options.env["CLAUDE_CONFIG_DIR"]) / "skills").exists()
 
 
-def _skill_roots(tmp_path: Path) -> tuple[Path, ...]:
-    return (tmp_path / "mem_session" / "claude_config" / "skills",)
-
-
-@pytest.mark.asyncio
-async def test_ensure_claude_skill_dir_adds_selected_skills_without_replacing_existing(
-    tmp_path,
-):
-    """Selected workspace skills are added while unrelated Claude skills remain."""
-    project_skills = tmp_path / "skills"
-    (project_skills / "one").mkdir(parents=True)
-    (project_skills / "two").mkdir()
-    for name in ("one", "two"):
-        (project_skills / name / "SKILL.md").write_text(f"# {name}", encoding="utf-8")
-
-    for root in _skill_roots(tmp_path):
-        existing = root / "existing"
-        existing.mkdir(parents=True)
-        (existing / "SKILL.md").write_text("existing", encoding="utf-8")
-
-    await _publish_claude(_wrapper(tmp_path), [{"name": "one"}])
-
-    for root in _skill_roots(tmp_path):
-        assert (root / "one").is_symlink()
-        assert (root / "one").resolve() == (project_skills / "one").resolve()
-        assert not (root / "two").exists()
-        assert (root / "existing" / "SKILL.md").read_text(encoding="utf-8") == "existing"
-
-
-@pytest.mark.asyncio
-async def test_claude_publishes_selected_project_skills(tmp_path):
-    """Explicit selections create child links and preserve the discovery root."""
-    project_skills = tmp_path / "skills"
-    (project_skills / "one").mkdir(parents=True)
-    (project_skills / "two").mkdir()
-    for name in ("one", "two"):
-        (project_skills / name / "SKILL.md").write_text(f"# {name}", encoding="utf-8")
-
-    await _publish_claude(_wrapper(tmp_path), [{"name": "one"}, {"name": "two"}])
-
-    for root in _skill_roots(tmp_path):
-        assert root.is_dir()
-        assert not root.is_symlink()
-        assert {path.name for path in root.iterdir()} == {"one", "two"}
-
-
-@pytest.mark.asyncio
-async def test_ensure_claude_skill_dir_preserves_existing_directory_link(tmp_path):
-    """An existing skills link is user-owned and remains untouched."""
-    project_skills = tmp_path / "skills"
-    (project_skills / "one").mkdir(parents=True)
-    (project_skills / "one" / "SKILL.md").write_text("# one", encoding="utf-8")
-    legacy_root = tmp_path / ".claude" / "skills"
-    legacy_root.parent.mkdir(parents=True)
-    legacy_root.symlink_to(project_skills, target_is_directory=True)
-
-    await _publish_claude(_wrapper(tmp_path), [{"name": "one"}], setting_sources=["project"])
-
-    assert legacy_root.is_dir()
-    assert legacy_root.is_symlink()
-    assert (legacy_root / "one").resolve() == (project_skills / "one").resolve()
+@pytest.mark.parametrize("form", ["text", "custom", "file"])
+def test_claude_preserves_custom_role_when_appending_a_skill(tmp_path, form):
+    """The catalog works with every SDK custom prompt form."""
+    wrapper = _wrapper(tmp_path)
+    path = tmp_path / "SKILL.md"
+    path.write_text("Skill body.")
+    role_file = tmp_path / "role.md"
+    role_file.write_text("Custom role.")
+    custom = {"type": "custom", "prompt": "Custom role.", "snapshot": False}
+    role = {"text": "Custom role.", "custom": custom, "file": {"type": "file", "path": "role.md"}}[form]
+    options = wrapper._merged_kwargs(
+        {
+            "system_prompt": role,
+            "skills": [{"name": "one", "description": "Read one", "path": "SKILL.md"}],
+        },
+    )
+    prompt = options["system_prompt"]
+    if form == "custom":
+        assert prompt["snapshot"] is False and custom["prompt"] == "Custom role."
+        prompt = prompt["prompt"]
+    assert prompt.startswith("Custom role.") and "Read one" in prompt
+    assert role_file.read_text() == "Custom role."
 
 
 @pytest.mark.asyncio
@@ -153,52 +126,6 @@ async def test_file_session_store_keeps_dotted_subkeys_distinct(tmp_path):
     assert set(await store.list_subkeys(base)) == {"agent.one", "agent.two"}
     assert await store.load({**base, "subpath": "agent.one"}) == [{"uuid": "agent.one"}]
     assert await store.load({**base, "subpath": "agent.two"}) == [{"uuid": "agent.two"}]
-
-
-@pytest.mark.asyncio
-async def test_ensure_claude_skill_dir_rejects_paths_as_skill_names(tmp_path):
-    """Skill selectors cannot escape the project skills directory."""
-    (tmp_path / "skills").mkdir()
-
-    with pytest.raises(ValueError, match="name"):
-        await _publish_claude(_wrapper(tmp_path), [{"name": "../outside"}])
-
-
-@pytest.mark.asyncio
-async def test_configured_skills_use_latest_sdk_allowlist(tmp_path):
-    """Selected ReMe skills are passed through using the SDK's list semantics."""
-    project_skills = tmp_path / "skills"
-    (project_skills / "one").mkdir(parents=True)
-    (project_skills / "two").mkdir()
-    for name in ("one", "two"):
-        (project_skills / name / "SKILL.md").write_text(f"# {name}", encoding="utf-8")
-
-    opts = await _publish_claude(_wrapper(tmp_path), [{"name": "one"}])
-
-    assert opts.skills == ["one"]
-    for root in _skill_roots(tmp_path):
-        assert (root / "one").resolve() == (project_skills / "one").resolve()
-        assert not (root / "two").exists()
-
-
-@pytest.mark.asyncio
-async def test_configured_project_path_sources_skills_outside_workspace(tmp_path):
-    """Claude Code links project skills while keeping sessions in the workspace."""
-    project = tmp_path / "project"
-    workspace = project / ".reme"
-    skill = project / "skills" / "serper-search"
-    skill.mkdir(parents=True)
-    (skill / "SKILL.md").write_text("# Serper Search", encoding="utf-8")
-    wrapper = CcAgentWrapper(
-        app_context=ApplicationContext(workspace_dir=str(workspace)),
-        project_path="..",
-    )
-
-    opts = await _publish_claude(wrapper, [{"name": "serper-search"}])
-
-    assert opts.cwd == project
-    assert not (project / ".claude" / "skills" / "serper-search").exists()
-    assert (workspace / "mem_session" / "claude_config" / "skills" / "serper-search").resolve() == skill
 
 
 def test_claude_uses_native_tool_defaults(tmp_path):
@@ -342,14 +269,27 @@ def test_native_claude_sandbox_settings_are_preserved(tmp_path):
     assert _wrapper(tmp_path)._build_options("query", sandbox=sandbox).sandbox == sandbox
 
 
-def test_shared_workspace_write_uses_claude_command_sandbox(tmp_path):
+def test_shared_full_access_uses_native_sandbox_settings(tmp_path):
+    """The SDK serializes a sandbox settings object into the CLI launch options."""
+    assert _wrapper(tmp_path)._build_options("query", sandbox="full-access").sandbox == {"enabled": False}
+
+
+@pytest.mark.parametrize(
+    "network_access,domains",
+    [
+        (None, {"allowedDomains": []}),
+        (False, {"allowedDomains": [], "deniedDomains": ["*"]}),
+        (True, {"allowedDomains": ["*"]}),
+    ],
+)
+def test_shared_workspace_write_uses_claude_command_sandbox(tmp_path, network_access, domains):
     """Automatic tasks pass valid Claude settings and cannot retry Bash outside the sandbox."""
-    opts = _wrapper(tmp_path)._build_options("query", sandbox="workspace-write")
+    opts = _wrapper(tmp_path)._build_options("query", sandbox="workspace-write", sandbox_network_access=network_access)
     assert opts.sandbox == {
         "enabled": True,
         "allowUnsandboxedCommands": False,
         "failIfUnavailable": True,
-        "network": {"strictAllowlist": True, "allowedDomains": []},
+        "network": {"strictAllowlist": True, **domains},
     }
 
 
@@ -468,7 +408,7 @@ async def test_agentscope_compact_session_forces_and_persists_compression(tmp_pa
     inputs, options = observed["build"]
     assert inputs is None
     assert options["resume"] == session_id and options["state"] is FakeAgent.state
-    assert options["skills"] == [] and not options["_skills"].active
+    assert "skills" not in options and "skills_or_loaders" not in options
     assert observed["config"].trigger_ratio == 1e-9
     assert observed["state"].state is FakeAgent.state
 

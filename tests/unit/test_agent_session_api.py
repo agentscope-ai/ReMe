@@ -13,14 +13,14 @@ import pytest_asyncio
 from openai_codex.generated.v2_all import ThreadItem
 
 from reme.components.agent_wrapper import AsAgentWrapper, BaseAgentWrapper, CodexAgentWrapper
-from reme.components.agent_wrapper import codex_session_history
+from reme.components.agent_wrapper.codex import session_history
 from reme.components.codex_app_server import rollout_records
 from reme.components.codex_app_server import _session_history as history
 from reme.core.context import ApplicationContext
 from reme.components.codex_app_server import SdkCodexAppServer
 from reme.enumeration import ComponentEnum
 from reme.schema import SessionMessage, SessionSnapshot, SessionStatus
-from reme.components.agent_wrapper.as_state_io import AsStateHandler
+from reme.components.agent_wrapper.agentscope.state_io import AsStateHandler
 
 
 @pytest.mark.asyncio
@@ -387,20 +387,20 @@ def test_codex_native_appends_tolerate_only_an_incomplete_tail(tmp_path):
         "type": "response_item",
         "payload": {
             "type": "message",
-            "id": codex_session_history.item_id("session-1", "one", None, "idle"),
+            "id": session_history.item_id("session-1", "one", None, "idle"),
             "role": "assistant",
             "content": [{"type": "output_text", "text": "native text"}],
         },
     }
     path.write_text(json.dumps(record) + '\n{"type":')
-    assert codex_session_history.read_appends(str(path), tmp_path)[0].content == "native text"
+    assert session_history.read_appends(str(path), tmp_path)[0].content == "native text"
     path.write_bytes((json.dumps(record) + "\n").encode() + b'{"type":"\xe4')
-    assert codex_session_history.read_appends(str(path), tmp_path)[0].content == "native text"
+    assert session_history.read_appends(str(path), tmp_path)[0].content == "native text"
     path.write_text(json.dumps(record) + "\n{broken}\n")
     with pytest.raises(rollout_records.RolloutRecordError, match="rollout.jsonl line=2"):
-        codex_session_history.read_appends(str(path), tmp_path)
+        session_history.read_appends(str(path), tmp_path)
     with pytest.raises(ValueError, match="outside"):
-        codex_session_history.read_appends(str(tmp_path.parent / "outside.jsonl"), tmp_path)
+        session_history.read_appends(str(tmp_path.parent / "outside.jsonl"), tmp_path)
 
 
 def test_padded_rollout_recovers_provenance_and_usage_without_rewriting(tmp_path, monkeypatch):
@@ -411,7 +411,7 @@ def test_padded_rollout_recovers_provenance_and_usage_without_rewriting(tmp_path
     monkeypatch.setattr(rollout_records, "monotonic", lambda: now)
     payload = {
         "type": "message",
-        "id": codex_session_history.item_id("s", "one", None, "idle"),
+        "id": session_history.item_id("s", "one", None, "idle"),
         "role": "assistant",
         "content": [{"type": "output_text", "text": "会话正文"}],
     }
@@ -426,7 +426,7 @@ def test_padded_rollout_recovers_provenance_and_usage_without_rewriting(tmp_path
     )
     path.write_bytes(raw)
     for _ in range(2):
-        messages = codex_session_history.read_appends(str(path), tmp_path, session_id="s")
+        messages = session_history.read_appends(str(path), tmp_path, session_id="s")
         assert [(item.content, item.id) for item in messages] == [("会话正文", "reme-proactive-one")]
     assert logger.warning.call_count == 1
     now += 61
@@ -458,7 +458,7 @@ def test_codex_append_projection_keeps_initial_and_missing_anchors():
         SessionMessage(id="after", role="assistant", content="after", turn_id="turn-1"),
         SessionMessage(id="old", role="assistant", content="old", turn_id="missing"),
     ]
-    result = codex_session_history.merge_appends(snapshot, appends)
+    result = session_history.merge_appends(snapshot, appends)
     assert [message.content for message in result.messages] == ["initial", "answer", "after", "old"]
 
 
@@ -471,7 +471,7 @@ def test_codex_native_fork_inherits_only_its_immutable_prefix(tmp_path, archived
     child.parent.mkdir(exist_ok=True)
     payload = {
         "type": "message",
-        "id": codex_session_history.item_id("parent", "one", None, "immediate"),
+        "id": session_history.item_id("parent", "one", None, "immediate"),
         "role": "assistant",
         "content": [{"type": "output_text", "text": "已继承的消息"}],
     }
@@ -486,7 +486,7 @@ def test_codex_native_fork_inherits_only_its_immutable_prefix(tmp_path, archived
         )
         + "\n",
     )
-    messages = codex_session_history.read_appends(str(child), tmp_path)
+    messages = session_history.read_appends(str(child), tmp_path)
     assert len(messages) == 1 and messages[0].content == "已继承的消息"
     assert messages[0].origin_session_id == "parent" and messages[0].delivery == "immediate"
 
@@ -506,7 +506,7 @@ def test_codex_native_fork_rejects_invalid_missing_or_cyclic_bases(tmp_path, inv
         + "\n",
     )
     with pytest.raises((ValueError, FileNotFoundError)):
-        codex_session_history.read_appends(str(path), tmp_path)
+        session_history.read_appends(str(path), tmp_path)
 
 
 @pytest.mark.asyncio
@@ -628,3 +628,25 @@ async def test_missing_source_rollout_only_tolerated_before_first_history(runtim
     )
     with pytest.raises(InvalidRequestError):
         await server.read_session("session-1")
+
+
+@pytest.mark.asyncio
+async def test_codex_checkpoint_failure_retries_without_another_injection(codex_wrapper, monkeypatch):
+    """A native append can precede a failed storage acknowledgement."""
+    wrapper, native = codex_wrapper
+    calls = []
+    confirm = wrapper.app_server.confirm_history
+
+    async def fail_once(identifier, **kwargs):
+        calls.append(kwargs["message_id"])
+        if len(calls) == 1:
+            raise OSError("checkpoint unavailable")
+        await confirm(identifier, **kwargs)
+
+    monkeypatch.setattr(wrapper.app_server, "confirm_history", fail_once)
+    with pytest.raises(OSError, match="checkpoint unavailable"):
+        await wrapper.append_session("session-1", "alert", message_id="checkpoint")
+    message = await wrapper.append_session("session-1", "alert", message_id="checkpoint")
+    assert message.content == "alert"
+    assert calls == ["checkpoint", "checkpoint"]
+    assert len(native.injections) == 1

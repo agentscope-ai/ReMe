@@ -16,7 +16,7 @@ from typing import Any, TYPE_CHECKING
 from .base_codex_app_server import BaseCodexAppServer
 from ...core.registry import R
 from ...constants import normalize_connect_host
-from ...utils.async_utils import finish_cleanup
+from ...utils.async_utils import complete_in_thread, finish_cleanup
 from ...schema import SessionMessage, SessionSnapshot, SessionStatus, TokenUsage
 
 if TYPE_CHECKING:
@@ -30,7 +30,7 @@ class _ThreadState:
     appends: dict[str, SessionMessage] = field(default_factory=dict)
     users: int = 0
     revision: int = 0
-    binding: str | None = None
+    binding: dict[str, Any] | None = None
     token: str | None = None
     completion: asyncio.Future[None] | None = None
     operation_started: bool = False
@@ -73,6 +73,7 @@ class SdkCodexAppServer(BaseCodexAppServer):
         self._model_catalog = model_catalog
         self._cwd = cwd
         self._experimental_api = experimental_api
+        self._history_store = None
         self._codex: AsyncCodex | None = None
         self._notifications: asyncio.Task | None = None
         self._client_lock = asyncio.Lock()
@@ -82,6 +83,57 @@ class SdkCodexAppServer(BaseCodexAppServer):
         self._idle.set()
         self._failed = False
         self._http_url: str | None = None
+
+    def bind_history_store(self, store):
+        """Attach a deployment-owned checkpoint store before Application startup."""
+        if self.is_started:
+            raise RuntimeError("Bind the Codex history store before startup")
+        self._history_store = store
+
+    async def _start(self):
+        if self._history_store is not None:
+            restored = await complete_in_thread(self._history_store.start)
+            if restored:
+                await self._reindex_restored_threads(restored)
+                await complete_in_thread(self._history_store.finish_restore)
+                self.logger.info(f"Restored native Codex history indexes for {len(restored)} sessions")
+
+    async def _reindex_restored_threads(self, restored):
+        """Resume without inference to rebuild Codex's paginated turn and item indexes."""
+        codex = await self._get_client()
+        # Persisted jobs belong to the previous process. Normal leases rebind tools before inference.
+        config = {"mcp_servers": {"reme_jobs": {"url": "http://127.0.0.1", "enabled": False}}}
+        for identifier, archived in restored:
+            if archived:
+                await codex.thread_unarchive(identifier)
+            await self._resume(codex, identifier, {"config": config})
+            if archived:
+                # Archive owns the native shutdown. Keep the resumed thread loaded until it runs.
+                await codex.thread_archive(identifier)
+            else:
+                await self._unsubscribe(codex, identifier)
+
+    async def confirm_history(self, session_id, *, message_id=None, turn_id=None, creating=False):
+        if self._history_store is None:
+            return
+        state = self._threads.get(session_id)
+        if state is not None and state.ephemeral:
+            return
+        path = await self.get_session_path(session_id)
+        if creating and (path is None or not path.exists()):
+            # Paginated thread/read flushes its metadata even on servers without turns/list.
+            from openai_codex.errors import MethodNotFoundError
+
+            codex = await self._get_client()
+            try:
+                await codex._client.thread_read(session_id, include_turns=True)  # pylint: disable=protected-access
+            except MethodNotFoundError as error:
+                if error.message != "list_turns is not supported yet":
+                    raise
+            path = await self.get_session_path(session_id)
+        if path is None:
+            raise RuntimeError(f"Missing native rollout for checkpoint: {session_id}")
+        await complete_in_thread(self._history_store.confirm, path, session_id, message_id=message_id, turn_id=turn_id)
 
     def _session_file_path(self, thread: Any) -> Path | None:
         """Validate a native path without requiring its file to exist yet."""
@@ -200,17 +252,6 @@ class SdkCodexAppServer(BaseCodexAppServer):
                     yield state.appends
             finally:
                 state.users -= 1
-
-    async def refresh_skills(self, cwd: Path) -> None:
-        """Make newly published skills visible before starting or resuming a thread."""
-        from openai_codex.generated.v2_all import SkillsListResponse
-
-        async with self._session_client() as codex:
-            await codex._client.request(  # pylint: disable=protected-access
-                "skills/list",
-                {"cwds": [str(cwd)], "forceReload": True},
-                response_model=SkillsListResponse,
-            )
 
     async def inject_items(self, session_id: str, items: list[dict[str, Any]]) -> None:
         """Use the native queue for active turns; this call starts no model turn."""
@@ -545,14 +586,39 @@ class SdkCodexAppServer(BaseCodexAppServer):
             response_model=ThreadUnsubscribeResponse,
         )
 
-    async def _bind_tools(self, codex, thread_id, state, options, jobs, injected, startup_timeout, tool_timeout):
+    async def _bind_tools(
+        self,
+        codex,
+        thread_id,
+        state,
+        options,
+        jobs,
+        injected,
+        startup_timeout,
+        tool_timeout,
+        capability_instructions,
+    ):
         """Prepare transport credentials without committing the thread's effective settings."""
         self.validate_job_tools(jobs)
         if jobs is None:
             return options, state.binding, state.token
         injected = json.loads(json.dumps(injected or {}))
-        binding = json.dumps({"jobs": [job.name for job in jobs], "injected": injected}, sort_keys=True)
-        if state.binding is not None and state.binding != binding:
+        config = dict(options.get("config") or {})
+        sandbox = options.get("sandbox")
+        previous = state.binding or {}
+        workspace_write = {k: v for k, v in config.items() if k.partition(".")[0] == "sandbox_workspace_write"}
+        if sandbox is None and not workspace_write:
+            workspace_write = previous.get("workspace_write", {})
+        binding = {
+            "jobs": [job.name for job in jobs],
+            "injected": injected,
+            "instructions": capability_instructions,
+            "sandbox": sandbox or previous.get("sandbox"),
+            "workspace_write": workspace_write,
+        }
+        # A loaded thread can ignore resume overrides. Rebind its sandbox with its tools
+        # before inference, so the turn inherits Codex's complete filesystem and network policy.
+        if thread_id and previous != binding and (previous or sandbox or workspace_write):
             if state.pending is not None and not state.ephemeral:
                 # Unsubscribing lets Codex persist an empty durable thread before it is resumed.
                 async def release_pending():
@@ -564,12 +630,11 @@ class SdkCodexAppServer(BaseCodexAppServer):
             while state.pending is not None or thread_id in await self._loaded_threads(codex):
                 if state.pending is not None or monotonic() >= deadline:
                     raise ValueError(
-                        "job_tools, tool_context_id and injected_job_kwargs cannot change on a loaded thread",
+                        "Tool bindings, capability instructions and sandbox cannot change on a loaded thread",
                     )
                 await asyncio.sleep(0.1)
             self.jobs_mcp.scopes.pop(state.token, None)
             state.binding = state.token = None
-        config = dict(options.get("config") or {})
         servers = dict(config.get("mcp_servers") or {})
         if "reme_jobs" in servers:
             raise ValueError("mcp_servers.reme_jobs is reserved for ReMe job tools")
@@ -618,6 +683,7 @@ class SdkCodexAppServer(BaseCodexAppServer):
         options: dict[str, Any] | None = None,
         turn_options: dict[str, Any] | None = None,
         jobs: list[Any] | None = None,
+        capability_instructions: str = "",
         injected: dict[str, Any] | None = None,
         mcp_startup_timeout: float = 30,
         mcp_tool_timeout: float = 300,
@@ -642,18 +708,23 @@ class SdkCodexAppServer(BaseCodexAppServer):
             async with state.lock:
                 async with self._fork_source(thread_id) if fork else nullcontext(None) as source:
                     options = deepcopy(options or {})
+                    if source and source.binding and options.get("sandbox") is None:
+                        # An empty source may require thread_start, which has no native parent to inherit from.
+                        options["sandbox"] = source.binding["sandbox"]
+                        options["config"] = {**source.binding["workspace_write"], **(options.get("config") or {})}
                     prepared_turn_options = dict(state.turn_options)
                     prepared_turn_options.update(turn_options or {})
                     acquired = monotonic()
                     options, binding, token = await self._bind_tools(
                         codex,
-                        thread_id,
+                        "" if fork else thread_id,
                         state,
                         options,
                         jobs,
                         injected,
                         mcp_startup_timeout,
                         mcp_tool_timeout,
+                        capability_instructions,
                     )
                     bound = monotonic()
                     try:
@@ -754,4 +825,6 @@ class SdkCodexAppServer(BaseCodexAppServer):
             self._failed = False
             self._http_url = None
             self._threads.clear()
+            if self._history_store is not None:
+                await complete_in_thread(self._history_store.close)
             await self.jobs_mcp.close()

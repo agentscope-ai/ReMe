@@ -2,6 +2,7 @@
 
 import os
 import socket
+from collections.abc import Awaitable, Callable
 from typing import get_args
 from uuid import uuid4
 
@@ -171,7 +172,7 @@ class LaunchManagement:
         self.pending = (launch, {"service": listener, "plugins": config.get("plugins", [])}, next_run)
         return Response(answer={"accepted": True, "run_id": next_run, **listener})
 
-    def register(self, service, handoff):
+    def register(self, service, handoff: Callable[[dict, dict, str], Awaitable[None]]):
         """Register the launch endpoints on the HTTP service."""
         api = service.service
         owner = self
@@ -191,7 +192,7 @@ class LaunchManagement:
             async def __call__(self, scope, receive, send):
                 try:
                     await super().__call__(scope, receive, send)
-                    handoff(*owner.pending)
+                    await handoff(*owner.pending)
                 except BaseException:
                     owner.pending = None
                     raise

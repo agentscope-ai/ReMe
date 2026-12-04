@@ -1,3 +1,4 @@
+import { useEditorBack } from "../mobile/back-layers.tsx";
 import { useEffect, useState } from "react";
 import {
   errorText,
@@ -29,6 +30,7 @@ export default function DocumentEditor({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const dirty = draft !== initialText;
+  useEditorBack(true, dirty, saving, onClose);
 
   useEffect(() => {
     if (!dirty) return;

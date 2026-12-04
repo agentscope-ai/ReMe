@@ -10,6 +10,7 @@ import {
   type ReactNode,
   type SetStateAction,
 } from "react";
+import { mobileHistory, visitMobile } from "./mobile/history.ts";
 import type { StudioPage } from "../../client/src/protocol.ts";
 import type { NavigationGuard } from "../../client/src/backend.ts";
 import {
@@ -43,7 +44,7 @@ const NavigationContext = createContext<{
   forward: () => void;
   error: unknown;
   direction: -1 | 1;
-  returnTo: (next: () => void) => void;
+  openMobileSection: (page: StudioPage, section?: string) => void;
 } | null>(null);
 
 export function NavigationProvider({
@@ -51,17 +52,22 @@ export function NavigationProvider({
   onSelect,
   navigate,
   children,
+  mobile = false,
+  documentTarget,
 }: {
+  mobile?: boolean;
+  documentTarget?: { path: string; request: number } | null;
   page: StudioPage;
   onSelect: (page: StudioPage) => Promise<void>;
   navigate: NavigationGuard;
   children: ReactNode;
 }) {
   const [locations, setLocations] = useState<Locations>({});
-  const [history, setHistory] = useState<NavigationHistory>({
-    entries: [{ page, values: {} }],
-    index: 0,
-  });
+  const [history, setHistory] = useState<NavigationHistory>(() =>
+    mobile
+      ? mobileHistory({ page, values: {} })
+      : { entries: [{ page, values: {} }], index: 0 },
+  );
   const [pending, setPending] = useState<PendingNavigation | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [direction, setDirection] = useState<-1 | 1>(1);
@@ -69,6 +75,7 @@ export function NavigationProvider({
   const current = useRef({ page, locations, history });
   current.current = { page, locations, history };
   const request = useRef<PendingNavigation | null>(null);
+  const visitedDocument = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     const location = { page, values: locations[page] ?? {} };
@@ -83,12 +90,30 @@ export function NavigationProvider({
       return;
     }
     // Coalesce a page change and the child effects that open its requested item.
-    const timer = setTimeout(
-      () => setHistory((previous) => visit(previous, location)),
-      0,
-    );
+    const timer = setTimeout(() => {
+      const linked =
+        mobile &&
+        page === "knowledge" &&
+        documentTarget &&
+        documentTarget.request !== visitedDocument.current;
+      if (linked && documentTarget.path !== location.values.selected) return;
+      if (linked) visitedDocument.current = documentTarget.request;
+      else if (!documentTarget) visitedDocument.current = undefined;
+      setHistory((previous) => {
+        if (!mobile) return visit(previous, location);
+        const fromOtherSettingsEntry =
+          page === "settings" &&
+          !!location.values.section &&
+          previous.entries[previous.index].page !== "settings";
+        return visitMobile(
+          previous,
+          location,
+          Boolean(linked || fromOtherSettingsEntry),
+        );
+      });
+    }, 0);
     return () => clearTimeout(timer);
-  }, [page, locations, pending]);
+  }, [page, locations, pending, mobile, documentTarget]);
 
   const update = useCallback(
     (
@@ -123,12 +148,23 @@ export function NavigationProvider({
     [],
   );
   const move = (delta: -1 | 1) => {
-    if (request.current || Object.values(blocked).includes(page)) return;
-    navigate(() => {
+    if (request.current || (!mobile && Object.values(blocked).includes(page)))
+      return;
+    const apply = () => {
       if (request.current) return;
       const previous = current.current;
-      const next = travel(previous.history, delta);
-      if (next === previous.history) return;
+      const origin = mobile
+        ? visitMobile(
+            previous.history,
+            {
+              page: previous.page,
+              values: previous.locations[previous.page] ?? {},
+            },
+            true,
+          )
+        : previous.history;
+      const next = travel(origin, delta);
+      if (next === origin) return;
       const target = next.entries[next.index];
       setDirection(delta);
       const operation = { source: previous.page, target, ready: false };
@@ -136,7 +172,14 @@ export function NavigationProvider({
       setPending(operation);
       setError(null);
       setLocations((values) => ({ ...values, [target.page]: target.values }));
-      setHistory(next);
+      setHistory(
+        mobile
+          ? {
+              entries: next.entries.slice(0, next.index + 1),
+              index: next.index,
+            }
+          : next,
+      );
       void (async () => {
         try {
           if (target.page !== previous.page) await onSelect(target.page);
@@ -151,7 +194,9 @@ export function NavigationProvider({
           setError(reason);
         }
       })();
-    });
+    };
+    if (mobile) apply();
+    else navigate(apply);
   };
   const enabled = !pending && !Object.values(blocked).includes(page);
   return (
@@ -167,11 +212,13 @@ export function NavigationProvider({
         forward: () => move(1),
         error,
         direction,
-        returnTo: (next) =>
-          navigate(() => {
-            next();
-            setDirection(-1);
-          }),
+        openMobileSection: (target, section) => {
+          setDirection(1);
+          setLocations((previous) => ({
+            ...previous,
+            [target]: section ? { section } : {},
+          }));
+        },
       }}
     >
       {children}

@@ -1,27 +1,32 @@
-"""Backend-independent file references and generated agent skills."""
+"""Workspace file references carried in the ReMe skills prompt."""
 
-from typing import Annotated, Self
+from pathlib import PurePosixPath
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator
+
+from .event import Event
 
 SkillName = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[a-z0-9][a-z0-9_-]*$")]
 
 
 class SkillSpec(BaseModel):
-    """Reference a named skill, or provide its description and Markdown body."""
+    """One ReMe skill advertised to the model by workspace-relative path."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
 
     name: SkillName
-    description: str | None = None
-    content: str | None = None
+    description: str = Field(min_length=1)
+    path: str
 
-    @model_validator(mode="after")
-    def validate_content(self) -> Self:
-        """Generated skills require both a description and a nonblank body."""
-        if self.content is None:
-            if self.description is not None:
-                raise ValueError("description requires skill content")
-        elif not self.content.strip() or not self.description or not self.description.strip():
-            raise ValueError("generated skills require nonblank description and content")
-        return self
+    @field_validator("path")
+    @classmethod
+    def validate_path(cls, value: str) -> str:
+        """Require a portable relative path to the skill's Markdown entry point."""
+        Event.validate_paths([value])
+        if PurePosixPath(value).name != "SKILL.md" or any(ord(char) < 32 for char in value):
+            raise ValueError("skill path must be a workspace-relative path to SKILL.md")
+        return value
+
+
+SKILL_LIST = TypeAdapter(list[SkillSpec])

@@ -37,8 +37,8 @@ Customize execution prompts through `jobs.run_proactive_agent.steps[0].prompt_di
 and initialization text. The `query` template can use `{workspace_dir}` for the actual workspace path.
 
 Preset `TASK.md` text keeps task-specific work, output requirements and reminder conditions. The shared query appends
-`record_instruction` only when `proactive-record` is enabled. It names the bound skill (`{record_skill_name}`)
-and the workspace-relative output file for this run (`{record_path}`). The skill defines the record format.
+`record_instruction` only when `proactive-record` is enabled. It names the skill and gives the
+workspace-relative output file for this run (`{record_path}`). The skill defines the record format.
 
 Background Agents load the shared `proactive-record` skill by default. After completing the task work, they use it
 for history, duplicate records and reminders, reminder priority and content, and Markdown output. A task whose
@@ -83,7 +83,7 @@ The workspace-relative record path is the reminder ID. The task outbox stores de
 Remy selects reminders by priority and delivery time within the configured limits and notification window. A Chat decision
 rechecks the current reminder under the file write lock so an edit can invalidate a stale decision.
 
-Earlier native sessions remain available as history. Questions wait for the selected run to commit, then continue its native session as read-only turns. Successive questions share its history. Each new automatic run starts a fresh session. The built-in Codex configuration sets `project_doc_max_bytes=0` and disables automatic skill injection by default. Global instructions under `CODEX_HOME` load independently.
+Earlier native sessions remain available as history. Questions wait for the selected run to commit, then continue its native session as read-only turns. Successive questions share its history. Each new automatic run starts a fresh session. The built-in Codex configuration sets `project_doc_max_bytes=0` and leaves native skill discovery to Codex. Global instructions under `CODEX_HOME` load independently.
 
 ## Remy and reminders {#chat-and-reminders}
 

@@ -20,6 +20,7 @@ class BaseAgentStep(BaseStep):
         """Continue the selected task round with read-only tools."""
         runtime = await self.agent_manager.resolve(agent_name)
         options = {"job_tools": [], "skills": [], "sandbox": "read-only", "approval_mode": "deny_all"}
+        options.update(runtime.reasoning_options())
         async with runtime.query_session(run_id, wait_timeout=wait_timeout) as session_id:
             with (
                 runtime.live_turns.observe(agent_name, session_id, query)

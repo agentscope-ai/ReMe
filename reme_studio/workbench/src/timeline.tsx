@@ -1,6 +1,5 @@
 import {
   useContext,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -119,22 +118,6 @@ export function TimelinePane({
     }
     wasOpen.current = Boolean(detailKey);
   }, [detailKey]);
-  useEffect(() => {
-    if (!detailKey) return;
-    const close = (event: Event) => {
-      const detail = detailRef.current;
-      if (
-        event.defaultPrevented ||
-        !detail?.getClientRects().length ||
-        (onClose && !back.current?.getClientRects().length)
-      )
-        return;
-      event.preventDefault();
-      onClose?.();
-    };
-    window.addEventListener("reme-mobile-back", close);
-    return () => window.removeEventListener("reme-mobile-back", close);
-  }, [detailKey, onClose]);
   return (
     <section
       className="timeline-pane"

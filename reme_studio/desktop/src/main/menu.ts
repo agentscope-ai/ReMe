@@ -16,6 +16,7 @@ export function desktopMenu(
   manifest: AnimationManifest,
   quit: () => void,
   refresh: () => void,
+  ownsBackend: boolean,
 ): Menu {
   const { state } = controller;
   const t = translator(state.settings.language);
@@ -130,6 +131,10 @@ export function desktopMenu(
       },
     },
     { type: "separator" },
-    { id: "quit", label: t("quit"), click: quit },
+    {
+      id: "quit",
+      label: t(ownsBackend ? "quitWithBackend" : "quit"),
+      click: quit,
+    },
   ]);
 }

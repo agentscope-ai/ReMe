@@ -13,10 +13,9 @@ import pytest
 from claude_agent_sdk import AssistantMessage, ResultMessage, StreamEvent, TextBlock
 from claude_agent_sdk import project_key_for_directory
 
-from reme.components.agent_wrapper.cc_agent_wrapper import CcAgentWrapper
+from reme.components.agent_wrapper import CcAgentWrapper, CcFileSessionStore
+from reme.components.agent_wrapper.claude_code.sessions import native_id
 from reme.components.agent_wrapper.session_append import SessionAppendRejected
-from reme.components.agent_wrapper.cc_session_store import CcFileSessionStore
-from reme.components.agent_wrapper.cc_sessions import native_id
 from reme.components.proactive import ChatAgentRuntime
 from reme.core.context import ApplicationContext
 from .proactive_helpers import emit_notification, restore_session_reference, running_system
@@ -68,9 +67,13 @@ def wrapper(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_create_empty_native_session_is_hidden_resumable_and_idle(wrapper):
+@pytest.mark.parametrize("explicit_id", [False, True])
+async def test_create_empty_native_session_is_hidden_resumable_and_idle(wrapper, explicit_id):
     """Empty creation persists only the hidden seed, without model execution."""
-    session_id = await wrapper.create_session()
+    kwargs = {"session_id": str(uuid4())} if explicit_id else {}
+    session_id = await wrapper.create_session(**kwargs)
+    if explicit_id:
+        assert session_id == kwargs["session_id"]
     assert await wrapper.session_exists(session_id)
     assert (await wrapper.get_session_path(session_id)).is_file()
     snapshot = await wrapper.read_session(session_id)

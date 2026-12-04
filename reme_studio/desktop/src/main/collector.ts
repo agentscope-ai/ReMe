@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { bundledPython } from "./backend.ts";
 import { once } from "node:events";
 import { mkdir } from "node:fs/promises";
 import { createInterface } from "node:readline";
@@ -66,13 +67,8 @@ export class DesktopCollector {
   private async run(target: Target, signal: AbortSignal) {
     await mkdir(target.workspace, { recursive: true });
     signal.throwIfAborted();
-    const executable = path.join(
-      this.backend,
-      "python",
-      process.platform === "win32" ? "python.exe" : "bin/python3",
-    );
     const child = spawn(
-      executable,
+      bundledPython(this.backend),
       [
         "-P",
         path.join(this.backend, "run-collector.py"),
@@ -97,7 +93,12 @@ export class DesktopCollector {
     let kill: ReturnType<typeof setTimeout> | undefined;
     const stop = () => {
       child.stdin.end();
-      kill ??= setTimeout(() => child.kill("SIGKILL"), 10000);
+      kill ??= setTimeout(() => {
+        console.error(
+          "Dialogue collector missed its shutdown deadline. Terminating it.",
+        );
+        child.kill("SIGKILL");
+      }, 8000);
     };
     const startup = setTimeout(stop, 60000);
     const output = createInterface({ input: child.stdout });
