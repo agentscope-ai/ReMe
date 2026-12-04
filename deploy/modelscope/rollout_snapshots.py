@@ -82,6 +82,7 @@ class RolloutSnapshots:
         self.root = Path(snapshot_dir).resolve()
         self.objects = self.root / "objects"
         self.commits = self.root / "commits"
+        self._owner = self.home / ".reme-snapshot-store"
         self._restore_pending = self.home / ".reme-restore-pending"
         self._lock = Lock()
         self._lease = None
@@ -89,11 +90,17 @@ class RolloutSnapshots:
         self._history = []
         self._files = {}
 
+    def validate_home(self):
+        """Reject a local Codex home already owned by a different snapshot store."""
+        if self.home.exists() and (not self._owner.is_file() or self._owner.read_text() != str(self.root)):
+            raise ValueError("The local Codex directory belongs to another store")
+
     def start(self):
         """Restore before any native client opens its SQLite state or creates a thread."""
         self.home.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         self._lease = self.home.with_suffix(".lock").open("a+b")  # pylint: disable=consider-using-with
         fcntl.flock(self._lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.validate_home()
         self.root.parent.mkdir(parents=True, exist_ok=True)
         try:
             self.root.mkdir()
@@ -145,9 +152,6 @@ class RolloutSnapshots:
 
     def _restore(self, files):
         """Validate the entire generation in a local directory before installing it."""
-        owner = self.home / ".reme-snapshot-store"
-        if self.home.exists() and (not owner.is_file() or owner.read_text() != str(self.root)):
-            raise RuntimeError("The local Codex directory belongs to another store")
         with TemporaryDirectory(dir=self.home.parent, prefix=".restore-") as staging:
             restored = Path(staging) / "codex"
             restored.mkdir(mode=0o700)
@@ -170,7 +174,7 @@ class RolloutSnapshots:
                 path.write_bytes(data)
             if warm:
                 return
-            (restored / owner.name).write_text(str(self.root))
+            (restored / self._owner.name).write_text(str(self.root))
             if files:
                 (restored / self._restore_pending.name).touch()
             previous = Path(staging) / "previous"

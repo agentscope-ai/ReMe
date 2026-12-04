@@ -76,14 +76,25 @@ def test_space_codex_mode_and_english_defaults(mode):
     assert components["agent_manager"]["default"]["runtime_defaults"]["sandbox"] is None
 
 
+@pytest.mark.parametrize("preset", ["proactive", "proactive_as"])
 @pytest.mark.parametrize("value, enabled", [(None, False), ("true", True), ("false", False)])
-def test_hosted_speech_jobs_follow_platform_variable(value, enabled):
-    """Each private copy can persist its voice preference in platform settings."""
-    from reme.config import resolve_app_config
-
+def test_hosted_job_defaults_follow_the_copy_across_presets(tmp_path, monkeypatch, preset, value, enabled):
+    """Executor presets keep platform defaults and explicit job overrides."""
+    monkeypatch.setattr("reme.daemon.worker.managed_server", lambda manager, *_args, **_kwargs: manager)
+    args = {"config": preset}
+    launch = {"cli_args": args, "env": {}}
+    inputs = {"launch": launch, "sources": {}, "dotenv": {}, "run_id": "running", "token": None}
     environment = {"REME_SPEECH_ENABLED": value} if value else {}
-    config = resolve_app_config(config=str(space.HERE / "reme.yaml"), _environment=environment, log_config=False)
-    assert config["jobs"]["asr"]["enabled"] is enabled
+    manager = space.private_server(inputs, environment, None, target=(CATALOG, ORIGIN, str(tmp_path)))
+    jobs = manager.config["jobs"]
+    assert jobs["asr"]["enabled"] is enabled
+    assert jobs["tts"]["enabled"] is enabled
+    assert all(
+        jobs[name]["enabled"] is False
+        for name in ("screen_capture_cron", "codex_dialogue_cron", "claude_code_dialogue_cron")
+    )
+    config, _ = manager.resolve({**launch, "cli_args": {**args, "jobs": {"asr": {"enabled": not enabled}}}})
+    assert config["jobs"]["asr"]["enabled"] is not enabled
     assert config["jobs"]["tts"]["enabled"] is enabled
 
 

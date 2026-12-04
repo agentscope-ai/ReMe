@@ -5,6 +5,7 @@ Duplicate the public ReMe template into your account and select **Private**. Mod
 Set `LLM_API_KEY` in the copy's Secrets and restart it. DashScope Responses is the default provider. Use `LLM_BASE_URL` and `REME_MODEL_NAME` to select another compatible provider. Sign in to the platform and open the copy to use Studio.
 
 To enable speech recognition and text-to-speech, add `DASHSCOPE_API_KEY` to Secrets and set the public variable `REME_SPEECH_ENABLED` to `true`. Restart the copy to apply both settings.
+Switching built-in agent presets keeps this speech setting and the hosted defaults for screen and dialogue collection. Explicit job overrides still take precedence.
 
 Scripts and native clients use a platform token with access to the copy. On Hugging Face, use the app's `https://<subdomain>.hf.space` address. On ModelScope, use the API endpoint supplied by the platform. If the owner sets the optional `REME_API_TOKEN`, also send it in `X-ReMe-API-Token`.
 
@@ -24,7 +25,7 @@ ReMe saves the workspace under `/data/reme`. Without a writable volume, it uses 
 
 ModelScope provides persistent storage at `/mnt/workspace/reme-data`. Back up this directory before renaming or transferring the Studio. If ModelScope cannot identify a Docker copy automatically, set the Studio variable `STUDIO_ID` to that copy’s exact `owner/name` and restart. Background jobs pause during sleep. Model and storage providers may charge separately.
 
-ModelScope checkpoints new Codex sessions in `metadata/codex-snapshots/`. Before upgrading an older copy, back up its workspace `.codex/` directory. Earlier transcripts remain there and are not imported into the checkpoint store.
+ModelScope checkpoints new Codex sessions in `metadata/codex-snapshots/`. A Studio restart must keep the same checkpoint directory while the container's Codex home is bound to it. Before upgrading an older copy, back up its workspace `.codex/` directory. Earlier transcripts remain there and are not imported into the checkpoint store.
 
 To upgrade a private copy, run **Publish ReMe to Hugging Face** or **Publish ReMe to ModelScope** in your GitHub fork. Supply the release tag and the private copy ID. Configure the Actions secret `HF_TOKEN` or `MODELSCOPE_API_KEY` for that platform. Updates preserve the URL, Secrets and persistent workspace and report conflicts with customized template files.
 

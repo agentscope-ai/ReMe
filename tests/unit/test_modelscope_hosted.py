@@ -1,13 +1,14 @@
 """Exercise the modelscope template through its public and private entry points."""
 
 from importlib import import_module
-from pathlib import Path
 import json
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from zipfile import ZipFile
 
 import httpx
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
@@ -63,6 +64,8 @@ def test_modelscope_worker_binds_snapshots_to_its_configured_workspace(tmp_path,
     from reme import Application
     from reme.components.codex_app_server import SdkCodexAppServer
 
+    home = tmp_path / "local/codex"
+    monkeypatch.setattr(space, "CODEX_HOME", home)
     app = Application(
         workspace_dir=str(tmp_path),
         metadata_dir="custom-metadata",
@@ -71,25 +74,33 @@ def test_modelscope_worker_binds_snapshots_to_its_configured_workspace(tmp_path,
         log_to_file=False,
         components={
             "agent_wrapper": {"default": {"backend": "codex", "app_server": "hosted"}},
-            "codex_app_server": {"hosted": {"backend": "sdk", "codex_home": "/tmp/reme-runtime/codex"}},
+            "codex_app_server": {"hosted": {"backend": "sdk", "codex_home": str(home)}},
         },
     )
     bound = []
     monkeypatch.setattr(SdkCodexAppServer, "bind_history_store", lambda _, store: bound.append(store))
     space.configure_app(app)
     assert len(bound) == 1
-    assert bound[0].home == Path("/tmp/reme-runtime/codex").resolve()
+    assert bound[0].home == home.resolve()
     assert bound[0].root == (tmp_path / "custom-metadata/codex-snapshots").resolve()
 
 
 def test_modelscope_validates_checkpoint_settings_during_restart(tmp_path, monkeypatch):
     """An unused Codex server cannot block AgentScope or defer a real launch error."""
+    pytest.importorskip("fcntl")
     from fastapi import HTTPException
     from reme import Application
     from reme.components.service.launch_management import LaunchArgs
 
+    home = tmp_path / "local/codex"
+    monkeypatch.setattr(space, "CODEX_HOME", home)
+    args = {
+        "config": "proactive",
+        "workspace_dir": str(tmp_path),
+        "components": {"codex_app_server": {"default": {"codex_home": str(home)}}},
+    }
     inputs = {
-        "launch": {"cli_args": {"config": "proactive", "workspace_dir": str(tmp_path)}, "env": {}},
+        "launch": {"cli_args": args, "env": {}},
         "sources": {},
         "dotenv": {},
         "run_id": "initial",
@@ -114,14 +125,72 @@ def test_modelscope_validates_checkpoint_settings_during_restart(tmp_path, monke
     space.configure_app(Application(**{**config, "enable_logo": False}))
 
 
-@pytest.mark.parametrize("value, enabled", [(None, False), ("true", True), ("false", False)])
-def test_hosted_speech_jobs_follow_platform_variable(value, enabled):
-    """Each private copy can persist its voice preference in platform settings."""
-    from reme.config import resolve_app_config
+@pytest.mark.parametrize("field", ["workspace_dir", "metadata_dir"])
+def test_modelscope_keeps_the_active_worker_when_restart_changes_the_checkpoint_root(tmp_path, monkeypatch, field):
+    """Reject before returning 202 or handing off a restart that will fail ownership validation."""
+    pytest.importorskip("fcntl")
+    from deploy.modelscope.rollout_snapshots import RolloutSnapshots
 
+    workspace = tmp_path / "workspace"
+    home = tmp_path / "local/codex"
+    monkeypatch.setattr(space, "CODEX_HOME", home)
+    monkeypatch.setattr("reme.daemon.worker.managed_server", lambda manager, *_args, **_kwargs: manager)
+    args = {
+        "config": "proactive",
+        "workspace_dir": str(workspace),
+        "components": {"codex_app_server": {"default": {"codex_home": str(home)}}},
+    }
+    inputs = {"launch": {"cli_args": args, "env": {}}, "sources": {}, "dotenv": {}, "run_id": "running", "token": None}
+    handoff = AsyncMock()
+    active = RolloutSnapshots(home, workspace / "metadata/codex-snapshots")
+    try:
+        active.start()
+        manager = space.private_server(inputs, {}, handoff, target=(CATALOG, ORIGIN, str(workspace)))
+        api = FastAPI()
+        manager.register(SimpleNamespace(service=api, add_public_route=api.router.routes.append), handoff)
+        with TestClient(api) as client:
+            headers = {"If-Match": "running"}
+            value = str(tmp_path / "other") if field == "workspace_dir" else "other-metadata"
+            rejected = client.post(
+                "/restart_service",
+                headers=headers,
+                json={"cli_args": {**args, field: value}, "env": {}},
+            )
+            assert rejected.status_code == 400
+            assert rejected.json()["detail"] == "The local Codex directory belongs to another store"
+            handoff.assert_not_awaited()
+            assert client.get("/health_check", headers=headers).status_code == 200
+            accepted = client.post("/restart_service", headers=headers, json={"cli_args": args, "env": {}})
+            assert accepted.status_code == 202
+            handoff.assert_awaited_once()
+    finally:
+        active.close()
+
+
+@pytest.mark.parametrize("preset", ["proactive", "proactive_as"])
+@pytest.mark.parametrize("value, enabled", [(None, False), ("true", True), ("false", False)])
+def test_hosted_job_defaults_follow_the_copy_across_presets(tmp_path, monkeypatch, preset, value, enabled):
+    """Executor presets keep platform defaults and explicit job overrides."""
+    pytest.importorskip("fcntl")
+    home = tmp_path / "local/codex"
+    monkeypatch.setattr(space, "CODEX_HOME", home)
+    monkeypatch.setattr("reme.daemon.worker.managed_server", lambda manager, *_args, **_kwargs: manager)
+    args = {"config": preset}
+    if preset == "proactive":
+        args["components"] = {"codex_app_server": {"default": {"codex_home": str(home)}}}
+    launch = {"cli_args": args, "env": {}}
+    inputs = {"launch": launch, "sources": {}, "dotenv": {}, "run_id": "running", "token": None}
     environment = {"REME_SPEECH_ENABLED": value} if value else {}
-    config = resolve_app_config(config=str(space.HERE / "reme.yaml"), _environment=environment, log_config=False)
-    assert config["jobs"]["asr"]["enabled"] is enabled
+    manager = space.private_server(inputs, environment, None, target=(CATALOG, ORIGIN, str(tmp_path)))
+    jobs = manager.config["jobs"]
+    assert jobs["asr"]["enabled"] is enabled
+    assert jobs["tts"]["enabled"] is enabled
+    assert all(
+        jobs[name]["enabled"] is False
+        for name in ("screen_capture_cron", "codex_dialogue_cron", "claude_code_dialogue_cron")
+    )
+    config, _ = manager.resolve({**launch, "cli_args": {**args, "jobs": {"asr": {"enabled": not enabled}}}})
+    assert config["jobs"]["asr"]["enabled"] is not enabled
     assert config["jobs"]["tts"]["enabled"] is enabled
 
 

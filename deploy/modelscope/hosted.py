@@ -218,8 +218,9 @@ def mount_private(service, target):
     api.add_middleware(private_gateway)
 
 
-def _checkpoint_server(config):
-    """Validate the single SDK server used by the Space's configured Codex wrappers."""
+def _checkpoint_store(config):
+    """Resolve and validate the store for the Space's configured Codex server."""
+    from reme.components.service.launch_management import _LaunchInputError
     from reme.enumeration import ComponentEnum
 
     names = {
@@ -242,29 +243,33 @@ def _checkpoint_server(config):
     root = workspace / config.metadata_dir / "codex-snapshots"
     if not root.resolve().is_relative_to(workspace):
         raise ValueError("Snapshot storage must stay inside the ModelScope workspace")
-    return name, root
+    if __package__:
+        from .rollout_snapshots import RolloutSnapshots
+    else:
+        from rollout_snapshots import RolloutSnapshots
+
+    store = RolloutSnapshots(CODEX_HOME, root)
+    try:
+        store.validate_home()
+    except ValueError as error:
+        raise _LaunchInputError(str(error)) from error
+    return name, store
 
 
 def configure_app(app):
     """Install local Codex checkpoints before any Runtime starts."""
     from reme.enumeration import ComponentEnum
 
-    checkpoint = _checkpoint_server(app.config)
-    if checkpoint is None:
-        return
-    if __package__:
-        from .rollout_snapshots import RolloutSnapshots
-    else:
-        from rollout_snapshots import RolloutSnapshots
-
-    name, root = checkpoint
-    server = app.context.components[ComponentEnum.CODEX_APP_SERVER][name]
-    server.bind_history_store(RolloutSnapshots(server.session_path, root))
+    if checkpoint := _checkpoint_store(app.config):
+        name, store = checkpoint
+        app.context.components[ComponentEnum.CODEX_APP_SERVER][name].bind_history_store(store)
 
 
 def private_server(inputs, baseline, restart, *, target):
     """Use the same supervised HTTP worker and restart protocol as local Studio."""
     from reme.components.service.launch_management import LaunchManagement
+    from reme.config import deep_merge_config
+    from reme.config.config_parser import _read_config_file
     from reme.daemon.worker import managed_server
     from reme.schema.application_config import ApplicationConfig
 
@@ -292,14 +297,22 @@ def private_server(inputs, baseline, restart, *, target):
                 "log_to_file": False,
                 **launch["cli_args"],
             }
+            template = HERE / "reme.yaml"
             if args["config"] == "proactive":
-                args["config"] = str(HERE / "reme.yaml")
+                args["config"] = str(template)
+            elif args["config"] in ("proactive_as", "proactive_cc"):
+                hosted = _read_config_file(
+                    template,
+                    sections=frozenset({"jobs"}),
+                    environment={**self.baseline, **launch["env"]},
+                )
+                args = deep_merge_config({"jobs": hosted.get("jobs", {})}, args)
             service = args.get("service", {})
             if not isinstance(service, dict) or any(service.get(k, v) != v for k, v in listener.items()):
                 raise ValueError("The Space manages its HTTP listener and Studio URL")
             args["service"] = {**service, **listener}
             config, address = super().resolve({**launch, "cli_args": args})
-            _checkpoint_server(ApplicationConfig.model_validate(config))
+            _checkpoint_store(ApplicationConfig.model_validate(config))
             return config, address
 
     manager = SpaceLaunch(

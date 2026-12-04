@@ -5,6 +5,7 @@
 在副本 Secrets 中填写 `LLM_API_KEY` 后重新启动。默认使用 DashScope 的 Responses API，如需切换，设置 `LLM_BASE_URL` 和 `REME_MODEL_NAME`。登录平台并打开副本首页即可使用 Studio。
 
 如需启用语音识别和语音合成，在密钥中添加 `DASHSCOPE_API_KEY`，并将普通变量 `REME_SPEECH_ENABLED` 设为 `true`，然后重启副本。
+切换内置执行器预设时，语音开关以及托管环境的截屏和对话采集默认值会继续生效。显式 Job 覆盖仍然优先。
 
 脚本及原生客户端使用对副本有访问权的平台令牌。HF 的 API 根地址是副本的 `https://<子域名>.hf.space`；魔搭使用平台显示的 API 专用根地址。实例所有者若另外配置了 `REME_API_TOKEN`，客户端还需发送 `X-ReMe-API-Token`。
 
@@ -24,7 +25,7 @@ ReMe 在 `/data/reme` 保存工作区。没有可写卷时使用临时目录 `~/
 
 魔搭工作区保存在持久化目录 `/mnt/workspace/reme-data`。重命名或转移创空间前，请先备份该目录。若魔搭未自动识别 Docker 副本，将创空间变量 `STUDIO_ID` 设为此副本的 `所有者/空间名` 后重启。休眠期间后台任务暂停。模型调用与存储分别按提供方规则计费。
 
-魔搭将新 Codex 会话的快照保存在 `metadata/codex-snapshots/`。升级旧副本前，请备份工作区的 `.codex/` 目录。旧会话原件保留在该目录，需要单独恢复。
+魔搭将新 Codex 会话的快照保存在 `metadata/codex-snapshots/`。容器内的 Codex 目录绑定该快照目录期间，通过 Studio 重启时需沿用同一个快照目录。升级旧副本前，请备份工作区的 `.codex/` 目录。旧会话原件保留在该目录，需要单独恢复。
 
 升级个人副本时，在自己的 GitHub fork 运行对应的 **Publish ReMe to Hugging Face** 或 **Publish ReMe to ModelScope**，填写发布标签和私有副本 ID。HF 使用 Actions Secret `HF_TOKEN`，魔搭使用 `MODELSCOPE_API_KEY`。更新保留副本地址、Secrets 和持久存储，并报告模板文件冲突。
 
