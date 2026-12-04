@@ -9,9 +9,44 @@ import pytest
 
 from reme.components.job import BackgroundJob
 from reme.components.proactive.connector import ConnectorManager
+from reme.core.context import ApplicationContext
 from reme.schema.resource_metadata import ResourceMetadata
 from reme.steps.proactive.connector import streaming_camera
+from reme.steps.proactive.connector.base import update_connector_control
 from .proactive_helpers import running_system
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["pause", "stop"])
+async def test_camera_rechecks_controls_after_pending_deliveries(tmp_path, monkeypatch, action):
+    """A pause or shutdown during delivery must prevent the camera from opening."""
+    step = streaming_camera.StreamingCameraStep(
+        app_context=ApplicationContext(workspace_dir=str(tmp_path)),
+        connector_job="streaming_camera_loop",
+    )
+    stop = asyncio.Event()
+    load = step.load_control
+
+    async def load_control():
+        enabled = await load()
+        if not enabled:
+            stop.set()
+        return enabled
+
+    async def flush(_root):
+        if action == "pause":
+            await update_connector_control(step, step.connector_job, enabled=False)
+        else:
+            stop.set()
+        return True
+
+    monkeypatch.setattr(step, "load_control", load_control)
+    deliveries = AsyncMock(side_effect=flush)
+    monkeypatch.setattr(step, "flush_deliveries", deliveries)
+    monkeypatch.setattr(streaming_camera, "_camera_input", Mock(side_effect=AssertionError("camera opened")))
+    async with asyncio.timeout(5):
+        await step(stop_event=stop)
+    deliveries.assert_awaited_once()
 
 
 @pytest.mark.asyncio

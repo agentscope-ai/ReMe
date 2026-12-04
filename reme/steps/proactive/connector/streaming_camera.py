@@ -63,10 +63,11 @@ class StreamingCameraStep(BaseConnectorStep):
         root = self.resource_target()[0].parent.parent
         self.require_paths(root)
         while not self._stopping():
-            if await self.load_control() and await self.flush_deliveries(root):
-                await self._capture()
-            else:
+            if not await self.load_control() or not await self.flush_deliveries(root):
                 await asyncio.sleep(_CONTROL_INTERVAL)
+                continue
+            if await connector_enabled(self, self.connector_job) and not self._stopping():
+                await self._capture()
         return self.context.response
 
     async def _capture(self):
