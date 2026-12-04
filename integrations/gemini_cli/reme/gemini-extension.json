@@ -1,0 +1,13 @@
+{
+  "name": "reme",
+  "version": "0.1.0",
+  "description": "Recall and record conversations using a running ReMe service.",
+  "mcpServers": {
+    "reme": {
+      "command": "python3",
+      "args": [
+        "${extensionPath}/hooks/mcp_bridge.py"
+      ]
+    }
+  }
+}

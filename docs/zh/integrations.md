@@ -19,6 +19,7 @@ ReMe 把记忆能力放在独立服务和用户拥有的 workspace 中。Agent �
 | Claude Code | [启动 ReMe 后安装插件](./integrations/claude-code.md) |
 | Qoder | [启动 ReMe 后安装插件](./integrations/qoder.md) |
 | ZCode | [启动 ReMe 后安装插件](./integrations/zcode.md) |
+| Gemini CLI | [启动 ReMe 后安装扩展](./integrations/gemini-cli.md) |
 | Hermes Agent | Memory provider adapter |
 | Codex | [启动 ReMe 后安装插件](./integrations/codex.md) |
 | 其他 coding agent | `reme_memory` Skill 或 MCP |

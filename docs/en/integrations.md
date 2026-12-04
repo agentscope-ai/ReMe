@@ -19,6 +19,7 @@ ReMe keeps memory in an independent service and a user-owned workspace. Multiple
 | Claude Code | [Start ReMe, then install the plugin](./integrations/claude-code.md) |
 | Qoder | [Start ReMe, then install the plugin](./integrations/qoder.md) |
 | ZCode | [Start ReMe, then install the plugin](./integrations/zcode.md) |
+| Gemini CLI | [Start ReMe, then install the extension](./integrations/gemini-cli.md) |
 | Hermes Agent | Memory provider adapter |
 | Codex | [Start ReMe, then install the plugin](./integrations/codex.md) |
 | Other coding agents | `reme_memory` Skill or MCP |

@@ -37,6 +37,8 @@ test("generates every required bilingual guide", async () => {
   await access(path.join(generatedDir, "zh/integrations/qoder.md"));
   await access(path.join(generatedDir, "en/integrations/zcode.md"));
   await access(path.join(generatedDir, "zh/integrations/zcode.md"));
+  await access(path.join(generatedDir, "en/integrations/gemini-cli.md"));
+  await access(path.join(generatedDir, "zh/integrations/gemini-cli.md"));
   await access(path.join(generatedDir, "zh/integrations/hermes.md"));
   await access(path.join(generatedDir, "en/integrations/hermes.md"));
   await access(path.join(generatedDir, "zh/integrations/dsh.md"));
@@ -63,6 +65,8 @@ test("maps mirrored pages back to their canonical repository sources", async () 
   assert.equal(sourceMap["zh/integrations/qoder.md"], "integrations/qoder/README_ZH.md");
   assert.equal(sourceMap["en/integrations/zcode.md"], "integrations/zcode/README.md");
   assert.equal(sourceMap["zh/integrations/zcode.md"], "integrations/zcode/README_ZH.md");
+  assert.equal(sourceMap["en/integrations/gemini-cli.md"], "integrations/gemini_cli/README.md");
+  assert.equal(sourceMap["zh/integrations/gemini-cli.md"], "integrations/gemini_cli/README_ZH.md");
   assert.equal(sourceMap["en/integrations/hermes.md"], "integrations/hermes_agent/README.md");
   assert.equal(sourceMap["zh/plugins/lme.md"], "plugins/lme/README_ZH.md");
   assert.equal(sourceMap["en/reference/jobs.md"], "reme/config/default.yaml");
@@ -157,6 +161,15 @@ test("keeps ZCode language switches on the documentation site", async () => {
   assert.doesNotMatch(chinese, /\]\([^)]*README\.md\)/);
 });
 
+test("keeps Gemini CLI language switches on the documentation site", async () => {
+  const english = await readFile(path.join(generatedDir, "en/integrations/gemini-cli.md"), "utf8");
+  const chinese = await readFile(path.join(generatedDir, "zh/integrations/gemini-cli.md"), "utf8");
+  assert.match(english, /\[中文说明\]\(\/zh\/integrations\/gemini-cli\)/);
+  assert.match(chinese, /\[English\]\(\/en\/integrations\/gemini-cli\)/);
+  assert.doesNotMatch(english, /\]\([^)]*README_ZH\.md\)/);
+  assert.doesNotMatch(chinese, /\]\([^)]*README\.md\)/);
+});
+
 test("publishes OpenClaw and Hermes integration figures with site-safe links", async () => {
   for (const [page, integration] of [
     ["en/integrations/openclaw.md", "openclaw"],
@@ -222,6 +235,8 @@ test("tracks every generated input in documentation CI and deployment", async ()
     "integrations/qoder/README_ZH.md",
     "integrations/zcode/README.md",
     "integrations/zcode/README_ZH.md",
+    "integrations/gemini_cli/README.md",
+    "integrations/gemini_cli/README_ZH.md",
     "integrations/hermes_agent/README.md",
     "integrations/hermes_agent/figures/**",
     "integrations/dsh/README*.md",
