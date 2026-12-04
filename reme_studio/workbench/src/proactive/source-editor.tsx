@@ -9,6 +9,12 @@ import { formatDate, useResource } from "../resources.ts";
 import { Facts, TraceDetails } from "./details.tsx";
 import { parseScheduleTime } from "../tasks/settings-draft.ts";
 
+const sourceKinds = [
+  ["sse", "flowEventType"],
+  ["livestream", "flowLivestreamType"],
+  ["time", "flowTimeType"],
+] as const;
+
 export default function SourceEditor({
   state,
   source,
@@ -30,9 +36,10 @@ export default function SourceEditor({
 }) {
   const t = translator(state.settings.language);
   const request = useResource();
-  const [kind, setKind] = useState<"event" | "time">(
-    source?.trigger_type ?? "event",
+  const [kind, setKind] = useState<(typeof sourceKinds)[number][0]>(
+    source?.trigger_type === "time" ? "time" : (source?.binding?.type ?? "sse"),
   );
+  const urlLabel = t(kind === "livestream" ? "flowRoomUrl" : "flowSourceUrl");
   const [name, setName] = useState(source?.name ?? "");
   const [url, setUrl] = useState("");
   const [targets, setTargets] = useState(source?.runtime_names ?? []);
@@ -62,7 +69,7 @@ export default function SourceEditor({
           action: "create",
           name,
           runtime_names: targets,
-          binding: { url },
+          binding: kind === "livestream" ? { type: kind, url } : { url },
         });
         id = value.source_id;
       } else if (kind !== "time") {
@@ -121,7 +128,7 @@ export default function SourceEditor({
         <>
           <div className="flow-detail-meta">
             <span className="flow-type" data-time={kind === "time"}>
-              {kind}
+              {source.trigger_type}
             </span>
           </div>
           <Facts
@@ -153,14 +160,14 @@ export default function SourceEditor({
           role="group"
           aria-label={t("flowSourceType")}
         >
-          {(["event", "time"] as const).map((value) => (
+          {sourceKinds.map(([value, label]) => (
             <button
               key={value}
               type="button"
               aria-pressed={kind === value}
               onClick={() => setKind(value)}
             >
-              {t(value === "event" ? "flowEventType" : "flowTimeType")}
+              {t(label)}
             </button>
           ))}
         </div>
@@ -209,7 +216,9 @@ export default function SourceEditor({
         </>
       ) : (
         <>
-          {!source && <p className="flow-hint">{t("flowSourceHint")}</p>}
+          {!source && kind === "sse" && (
+            <p className="flow-hint">{t("flowSourceHint")}</p>
+          )}
           <label>
             {t("flowSourceName")}
             <input
@@ -221,10 +230,12 @@ export default function SourceEditor({
           </label>
           {!source && (
             <label>
-              {t("flowSourceUrl")}
+              {urlLabel}
               <input
                 type="url"
-                placeholder="https://example.com/events"
+                placeholder={
+                  kind === "sse" ? "https://example.com/events" : undefined
+                }
                 value={url}
                 required
                 onChange={(event) => setUrl(event.target.value)}
@@ -257,14 +268,14 @@ export default function SourceEditor({
           </fieldset>
         </>
       )}
-      {(source || kind === "event") && (
+      {(source || kind !== "time") && (
         <>
           {source && (
             <TraceDetails
               label={t("originalInformation")}
               values={[
                 [t("flowSourceId"), source.source_id],
-                [t("flowSourceUrl"), source.binding?.url],
+                [urlLabel, source.binding?.url],
                 [t("taskScheduleExpression"), source.schedule],
                 [
                   t("flowCollectedAt"),

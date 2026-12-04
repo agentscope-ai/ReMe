@@ -113,7 +113,7 @@ Studio 通过 `list_agents` 独立读取 Agent 列表。`watch_agent_session` �
 
 ## 主动智能运行时 {#proactive-runtime}
 
-`proactive` 初始化一个 Remy 和四个后台 Runtime：项目记忆、随记跟进、金融、科技早报。
+`proactive` 启动 Remy 和后台 Runtime，任务包括项目记忆、随记跟进、金融、科技早报和直播监控。
 它们位于 `components.agent_runtime`；`components.agent_manager.default` 只管理后台任务。
 Runtime 持有会话引用、执行锁、独立 Inbox 和 Outbox，Job 负责单轮执行和调度，Step 每次调用重新创建。
 共享的 AgentWrapper 和 App Server 仍由 Application 管理。
@@ -168,12 +168,18 @@ P0 可以进入正在执行的前台原生轮次；P1/P2 等待前台空闲。�
 ### 资料接入与采集控制
 
 先启动 `reme start config=proactive`，再通过 HTTP 或 MCP 调用 `manage_connector`。
-预设采集器和自定义 SSE 订阅使用同一来源视图；预设 ID 为 `preset:<job-name>`，订阅 ID 为 `source_<uuid>`。
+预设采集器和自定义订阅使用同一来源视图；预设 ID 为 `preset:<job-name>`，订阅 ID 为 `source_<uuid>`。
+
+新工作区默认没有直播订阅。把直播间链接发给 Remy 就能订阅，也可以告诉它这个房间要关注什么。
+支持的平台由 `components.connector_manager.default.allowed_providers` 指定。每个房间都可以单独暂停或恢复。
+
+直播片段默认发给 `proactive_live`，也可以指定其他事件任务接收。采集需要 FFmpeg，音频由配置的 ASR 服务转写。
+转写失败时，任务仍能收到画面和录音。
 
 | 动作 | 输入和行为 |
 | --- | --- |
 | `list` | 只传 action；通过 items/total 返回统一来源视图。 |
-| `create` | name、非空 runtime_names，以及 `binding: {url: "https://example.com/events"}`；固定 SSE/CloudEvents，不需要 format、trigger_type。 |
+| `create` | name、非空 runtime_names 和 `binding: {url: "https://example.com/events"}`（默认 SSE）。直播间用 `{type: "livestream", url}`。 |
 | `update` | source_id，以及 name、runtime_names、enabled 中至少一项；未传字段保持原值，不接受 null 修改。 |
 | `send` | runtime_names 和非空 events；按目标返回 deliveries、rejected、errors。 |
 
@@ -192,7 +198,7 @@ CloudEvents 1.0 JSON 对象。原文和首次接收时间保存在 `{resource_di
 单个订阅定义损坏时，按来源报告错误，不阻止其他订阅及服务启动；修复原文件后重启加载。
 手工修改订阅定义后需重启加载，更新接口会拒绝覆盖尚未加载的改动。
 
-重启携带已提交的 Last-Event-ID 恢复，历史补发依赖上游。错误或拒绝保留待投递事件并阻止游标推进。
+SSE 订阅重启后携带已提交的 Last-Event-ID 恢复，历史补发依赖上游。错误或拒绝保留待投递事件并阻止游标推进。
 HTTP 204 停止重连，直到显式恢复或重启。SSE 单行及事件缓冲上限为 1 MiB；不配置自定义鉴权头或平台特有握手。
 自建采集脚本继续通过 action=send 投递工作区相对路径的 Event，source=time 保留给框架。
 时间来源直接从 Runtime 计划生成；Studio 按来源类型显示默认图标。

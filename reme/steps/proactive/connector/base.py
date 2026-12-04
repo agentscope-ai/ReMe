@@ -86,6 +86,10 @@ def resource_event(workspace, directory, metadata, paths, source_ref=None):
     )
 
 
+class ResourceDeliveryError(RuntimeError):
+    """One or more recipients could not accept the published resource yet."""
+
+
 class BaseConnectorStep(BaseStep):
     """Subclasses write all payloads in ``collect`` and return their file entries."""
 
@@ -265,16 +269,18 @@ class BaseConnectorStep(BaseStep):
 
     def write_collection(self, files, directory):
         """Record which job collected this package before publishing its manifest."""
-        journal = {"connector_job": self.connector_job, "collected_at": datetime.now(timezone.utc).isoformat()}
+        stamp = datetime.now(timezone.utc)
+        journal = {"connector_job": self.connector_job, "collected_at": stamp.isoformat()}
         files.write(directory / ".collection.json", json.dumps(journal) + "\n", create_only=True)
+        return stamp
 
-    def prepare_delivery(self, directory, metadata):
-        """Freeze recipients and Event content before publishing a manifest."""
+    def prepare_delivery(self, directory, metadata, *, staging=None):
+        """Freeze recipients and final Event paths before publishing a resource directory."""
         files = WorkspaceFiles(self.workspace_path)
         paths = [directory / name for name in self.event_payloads(metadata)]
         event = resource_event(files.workspace, directory, metadata, paths, self.source_ref)
         files.write_json(
-            directory / ".delivery.json",
+            (staging or directory) / ".delivery.json",
             {
                 "connector_job": self.connector_job,
                 **self.delivery_state(),
@@ -307,9 +313,13 @@ class BaseConnectorStep(BaseStep):
             for event in events
         ]
 
+    async def delivery_enabled(self):
+        """Read the gate owned by this source before each handoff."""
+        return await connector_enabled(self, self.connector_job)
+
     async def deliver_batch(self, events, batch, save, manifest):
         """Retry only unresolved recipients and persist each completed handoff."""
-        if not await connector_enabled(self, self.connector_job):
+        if not await self.delivery_enabled():
             return False
         targets = validate_runtime_names(batch["runtime_names"], allow_empty=True)
         rejected = batch.setdefault("rejected", {})
@@ -342,12 +352,12 @@ class BaseConnectorStep(BaseStep):
                 batch.pop("last_error", None)
             await save(batch)
             if errors:
-                raise RuntimeError(f"Resource event delivery failed: {errors}")
+                raise ResourceDeliveryError(f"Resource event delivery failed: {errors}")
         return True
 
-    async def flush_deliveries(self, root):
+    async def flush_deliveries(self, root, *, directories="*/*"):
         """Recover published batches before requesting new source data."""
-        for manifest in sorted(root.glob(f"*/*/{RESOURCE_METADATA_FILENAME}")):
+        for manifest in sorted(root.glob(f"{directories}/{RESOURCE_METADATA_FILENAME}")):
             try:
                 batch = await self._read_delivery(manifest)
             except (OSError, ValueError, KeyError, TypeError) as exc:

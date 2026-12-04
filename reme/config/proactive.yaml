@@ -821,7 +821,7 @@ jobs:
       agent_manager: default
   manage_connector:
     backend: base
-    description: List sources, create SSE subscriptions, update source names/targets/enabled, or send Events. Follow manage-connector.
+    description: List, create or update collection sources, or send Events. Follow manage-connector.
     parameters:
       type: object
       additionalProperties: false
@@ -849,7 +849,7 @@ jobs:
           type: object
           additionalProperties: false
           properties:
-            type: {type: string, enum: [sse], default: sse}
+            type: {type: string, enum: [sse, livestream], default: sse}
             url: {type: string, format: uri}
           required: [url]
         events:
@@ -1188,6 +1188,10 @@ components:
         根据本轮输入及其引用的文件、图片，整理值得保留的新信息：用户明确的偏好、背景和长期要求，项目进展、更正和决定，实际采用的方法及验证结果，以及有依据的知识结论。
         同一事项合并整理，保留必要的时间、适用条件、验证状态和原始来源，分清事实、推测与未验证尝试。保留足够的事实和条件，供后续长期记忆整理使用。
         根据进展的重要性和待讨论、待决策事项判断是否提醒。
+    proactive_live:
+      <<: *proactive_runtime
+      initial_task: |
+        按用户为各直播间设定的关注事项查看口播和画面。符合提醒条件时，简述片段里的相关内容，附上直播来源、片段采集时间和清单链接。
     proactive_note:
       <<: *proactive_runtime
       skills: [proactive-record, manage-notebook]
@@ -1255,6 +1259,7 @@ components:
       notification_target: Remy
       runtimes:
       - proactive_memory
+      - proactive_live
       - proactive_note
       - proactive_fin
       - proactive_news
@@ -1272,3 +1277,4 @@ components:
     default:
       backend: local
       agent_manager: default
+      allowed_providers: [bilibili]

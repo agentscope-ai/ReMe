@@ -35,7 +35,7 @@ test("source updates preserve false and empty targets without sending omitted se
   );
 });
 
-test("custom sources use the single SSE creation contract with unicode targets", async () => {
+test("SSE is the default subscription binding for Unicode targets", async () => {
   const calls: [string, unknown][] = [];
   const client = {
     request: async (job: string, body: unknown) => {
@@ -65,6 +65,19 @@ test("custom sources use the single SSE creation contract with unicode targets",
       },
     ],
   ]);
+});
+
+test("room subscriptions preserve the livestream binding", () => {
+  const request = {
+    action: "create" as const,
+    name: "Monitor",
+    runtime_names: ["monitor"],
+    binding: { type: "livestream" as const, url: "https://example.com/room" },
+  };
+  assert.deepEqual(
+    connectorPayload({ type: "connector", ...request }),
+    request,
+  );
 });
 
 test("the host rejects presentation data, retired actions and malformed source operations", async () => {

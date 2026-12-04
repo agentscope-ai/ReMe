@@ -1,6 +1,6 @@
 name: manage-connector
-description: Reuse collection sources, subscribe to CloudEvents SSE and send custom events.
-description_zh: 复用采集来源、订阅 CloudEvents SSE、投递自建事件。
+description: Manage collection sources for event tasks, including SSE feeds and livestreams, and send custom events.
+description_zh: 管理事件任务的采集来源，包括 SSE 订阅、直播间，也可投递自建事件。
 content: |
   # Connect task inputs
 
@@ -10,7 +10,7 @@ content: |
   | action | Parameters |
   | --- | --- |
   | list | action only; returns sources and their state |
-  | create | name, nonempty runtime_names, binding with an HTTP(S) SSE url |
+  | create | name, nonempty runtime_names and binding (SSE by default) |
   | update | source_id and at least one of name, runtime_names, enabled |
   | send | nonempty runtime_names and events |
 
@@ -22,6 +22,10 @@ content: |
   - {"action":"list"}
   - {"action":"update","source_id":"preset:screen_capture_cron","enabled":false}
   - {"action":"update","source_id":"preset:screen_capture_cron","name":"Project observations","runtime_names":["project_watch"],"enabled":true}
+
+  Subscribe a room URL from allowed_providers with `{"type":"livestream","url":"…"}`.
+  Use the event task the user names, or proactive_live by default. Use manage-proactive-runtime to record the user's reminder conditions for each room in that task's TASK.md.
+  Each room has its own source_id. Use update to resume it. To add a recipient, send the full runtime_names list including the existing recipients.
 
   ## Subscribe to CloudEvents SSE
 
@@ -73,7 +77,7 @@ content: |
   ## Check the result
 
   Creation confirms saved settings. Use list to check enabled, available, connected, last_error and
-  pending_delivery_count. connected only describes the SSE connection. Check the task's status and records
+  pending_delivery_count. connected describes the active connection. Check the task's status and records
   to confirm processing and reminders. State what has actually been verified.
 content_zh: |
   # 接入任务资料
@@ -84,7 +88,7 @@ content_zh: |
   | action | 参数 |
   | --- | --- |
   | list | 只传 action，返回来源和运行情况 |
-  | create | name、非空 runtime_names，以及带 HTTP(S) SSE url 的 binding |
+  | create | name、非空 runtime_names 和 binding（默认 SSE） |
   | update | source_id，以及 name、runtime_names、enabled 中至少一项 |
   | send | 非空 runtime_names 和 events |
 
@@ -96,6 +100,10 @@ content_zh: |
   - {"action":"list"}
   - {"action":"update","source_id":"preset:screen_capture_cron","enabled":false}
   - {"action":"update","source_id":"preset:screen_capture_cron","name":"项目观察","runtime_names":["project_watch"],"enabled":true}
+
+  用 `{"type":"livestream","url":"…"}` 订阅 allowed_providers 支持的直播间链接。
+  接入用户指定的事件任务，默认使用 proactive_live。按 manage-proactive-runtime 的指引，将用户为各房间设定的提醒条件写入接收任务的 TASK.md。
+  每个房间有独立的 source_id。用 update 恢复采集。新增接收任务时，发送包含原接收方的完整 runtime_names 名单。
 
   ## 订阅 CloudEvents SSE
 
@@ -145,4 +153,4 @@ content_zh: |
   ## 核对结果
 
   创建成功只说明设置已保存。用 list 看 enabled、available、connected、last_error 和 pending_delivery_count；
-  connected 只说明 SSE 连上了。是否处理、是否提醒，再看任务的 status 和记录，只汇报确认过的结果。
+  connected 表示当前连接状态。是否处理、是否提醒，再看任务的 status 和记录，只汇报确认过的结果。

@@ -61,8 +61,9 @@ class ProactiveAgentStep(BaseAgentStep):
                     no_files=not attachments,
                 ),
             )
-        record_instruction = self.prompt_format("record_instruction", **record_context) if record_context else ""
-        return self.prompt_format(
+        prompt_values = {"agent_name": self.runtime.name, **record_context}
+        record_instruction = self.prompt_format("record_instruction", **prompt_values) if record_context else ""
+        query = self.prompt_format(
             "query",
             workspace_dir=self.workspace_path,
             event_batch="\n\n".join(sections),
@@ -70,8 +71,12 @@ class ProactiveAgentStep(BaseAgentStep):
             is_event=not is_time,
             task_description=task_content,
             record_instruction=record_instruction,
-            **record_context,
+            **prompt_values,
         )
+        record_path = record_context.get("record_path")
+        if record_path and record_path not in query:
+            query += f"\n\nrecord_path: `{record_path}`"
+        return query
 
     def _paths(self, agent, now: datetime, receipt_paths: frozenset[str] = frozenset()) -> dict[str, Path]:
         runtime = self.runtime
