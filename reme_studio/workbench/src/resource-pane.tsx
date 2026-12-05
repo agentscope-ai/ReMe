@@ -136,7 +136,7 @@ export default function ResourcePane({
                 items={rows}
                 language={language}
                 selected={selected}
-                onSelect={onSelect}
+                onSelect={(id) => onSelect(id === selected ? "" : id)}
                 holdNew={
                   pagination?.offset === undefined || pagination.offset === 0
                 }

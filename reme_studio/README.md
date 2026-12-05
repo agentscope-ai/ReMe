@@ -2,11 +2,15 @@
 
 [中文](README_ZH.md)
 
-ReMe Studio shares one workbench across the web, desktop, Android and iOS, with Remy, Proactive Intelligence, Notebook,
-and Knowledge.
-Use Proactive Intelligence to manage background tasks and Notebook to capture todos and ideas.
-On phones, Proactive Intelligence opens a directory. Tap **Overview** for the flow diagram or expand **Sources** or **Proactive Runtime** to open an item.
-Desktop adds the Remy companion, tray, and native notifications. ReMe owns the sessions, task state, and workspace files.
+ReMe Studio provides Remy, Proactive Intelligence, Notebook, and Knowledge on web, desktop, Android, and iOS.
+Desktop and web use a workbench with a navigation rail, module sidebars, and a content area. Desktop adds the Remy companion, tray, and native notifications.
+Android and iOS use a drawer and full-screen pages. In Proactive Intelligence, **Overview** shows a list of data sources and task states. ReMe owns the sessions, task state, and workspace files.
+
+Desktop saves connections, preferences, and its owned backend's `localBackend` launch settings in `desktop/settings.json`.
+On first launch it tries the local service and offers setup or a remote connection when configuration is needed.
+**Save and restart** saves the launch after the replacement worker is ready, so the configuration survives relaunch and upgrades.
+Android and iOS save their connections and preferences in their own app data. Reset is available from settings or connection
+setup and leaves workspace data with ReMe. [Desktop settings and startup](desktop/README.md#settings-and-startup)
 
 ## Run
 
@@ -16,11 +20,18 @@ Install `reme-ai[core]`, configure the model in the backend environment, and sta
 reme start config=proactive
 ```
 
-Open <http://127.0.0.1:2333/> for Studio. Desktop opens Remy and restores the selected service. With no selection it uses the local address above. If the local port is free, Desktop starts the bundled Python runtime with the `proactive` service, including its scheduled screen capture and local Codex and Claude Code dialogue collection. Closing the window keeps it running. Quitting allows up to ten seconds to close processes started by Desktop. Independently started services continue running. Android and iOS open the connection screen on first launch and restore the selected service on subsequent launches.
-Open **Settings → Connection** and select **＋** to add a service. Choose a local port (default 2333), a ModelScope Docker Studio, a Hugging Face Gradio Space, or a self-hosted HTTP(S) URL. For ModelScope, paste the HTTPS app root (`.ms.show`) or dedicated API root. The hosted web app uses its same-origin session. Desktop and mobile use the dedicated API and a ModelScope token. For a private Hugging Face Space, use its `.hf.space` root and a read token. If the instance sets `REME_API_TOKEN`, enter it in the ReMe API token field. On a phone, choose Self-hosted service to connect to a computer. Web defaults to the current site.
-Give each connection an optional name. **Save and connect** selects the first service. With a service selected, **Save** adds a standby and **Connect** switches after verification. Each row has a menu to edit the name or credentials and to forget the connection. After forgetting the current service, mobile opens connection setup. Desktop uses its local service on the next launch.
+Open <http://127.0.0.1:2333/> for Studio. Desktop restores the selected service or uses the local address above by default. If the local port is free, Desktop starts the bundled setup service and applies the local launch settings once the required configuration is available. The default `proactive` preset enables scheduled screen capture and local Codex and Claude Code dialogue collection. Closing the window keeps the service running. Quitting allows up to ten seconds to close processes started by Desktop. Independently started services continue running. Android and iOS open the connection screen on first launch and restore the selected service on subsequent launches.
+On first launch, Desktop shows **Local service** and **Remote service**, with the local service selected. The same options are in **Settings → Connection**. Local setup defaults to Codex and `~/.reme/` on a new installation. It uses the host time zone and requires a model API URL, model ID, and API key. The top-right language control defaults to English and also sets the language of a newly configured local backend. Select **Remote service** to add or switch to a ModelScope Docker Studio, a Hugging Face Gradio Space, or a self-hosted HTTP(S) service. Android and iOS offer the same three choices in their connection screen. To reach a computer from a phone, choose **Self-hosted service** and enter its reachable address. Web defaults to the current site.
 
-If Studio finds an old or damaged settings file, it keeps the file and shows a warning. Saving a verified connection replaces the file. Choose **Settings → Advanced → Reset device settings** to clear saved connections, credentials and preferences in that file. If Studio opens the connection setup screen while offline, the same action is available under **Advanced**. ReMe stores workspace files and conversations on the service.
+For ModelScope, paste the HTTPS app root (`.ms.show`) or dedicated API root. The hosted web app uses its same-origin session. Desktop and mobile use the dedicated API and a ModelScope token. For a private Hugging Face Space, use its `.hf.space` root and a read token. Studio asks for a ReMe API token on these hosted services only when the instance requires it. The self-hosted form always shows an optional ReMe API token field.
+
+On desktop, **Settings → Data reporting** enables new local Codex and Claude Code dialogues for the connected remote workspace. Each source is off by default and becomes configurable when the service supports receiving uploads.
+
+On desktop, the Settings gear and the **Settings** breadcrumb open the settings home. The breadcrumb goes to the parent page. The arrows step through visited pages, and the sidebar button controls the layout.
+
+**Connect and continue** verifies the service, saves its credentials, and switches to it. Connection labels come from the Space name or host. The connection menu supports editing credentials. Saved remote connections can also be forgotten. After forgetting the current remote service, mobile opens connection setup and Desktop switches to its local service.
+
+If Studio finds an old or damaged settings file, it keeps the file and shows a warning. Saving a verified connection replaces the file. Choose **Settings → Advanced → Reset device settings** to clear saved connections, credentials and preferences in that file. On mobile, connection setup offers **Recovery options** when device settings need repair or the saved service cannot connect. The web connection screen offers the same action under **Advanced**. ReMe stores workspace files and conversations on the service.
 
 ### Settings ownership
 
@@ -45,7 +56,7 @@ The Web dev server proxies requests to ReMe at port 2333. Build with `npm run bu
 to serve directly from ReMe. Run `npm test --prefix reme_studio` to run the shared and app-specific tests.
 
 - `client/` owns the HTTP/SSE contract, session state, and request handling.
-- `workbench/` owns the shared React views and interactions.
+- `workbench/src/desktop/` owns the desktop and web workbench, and `workbench/src/mobile/` owns the Android and iOS interface. Feature state, forms, and document rendering sit in shared modules.
 - `desktop/` owns the Electron app, IPC, desktop integration and Remy animation for Windows, macOS and Linux.
 - `web/` owns the browser entry point and static packaging.
 - `mobile/` owns the shared mobile entry point and native bridge. Build and run the native hosts using their
@@ -53,10 +64,29 @@ to serve directly from ReMe. Run `npm test --prefix reme_studio` to run the shar
 
 Run `npm run build:mobile --prefix reme_studio` for the Android web assets and add `-- --mode ios` for iOS.
 
+With the platform tools from the guides above, build and serve downloads over the LAN from the repository root:
+
+```bash
+bash reme_studio/mobile/scripts/install-mobile.sh
+bash reme_studio/mobile/scripts/install-mobile.sh android
+bash reme_studio/mobile/scripts/install-mobile.sh ios
+```
+
+With no arguments, the script builds both platforms on macOS and Android elsewhere. `android ios` also selects both.
+Open the printed download URL on the same network for the Android debug APK or iOS Simulator ZIP. Press `Ctrl+C` to stop serving.
+
+Pass `--build-only` after a platform to print its artifact path and exit. To install directly, pass `--install` to use
+the authorized ADB device or booted iPhone simulator, or pass its ADB serial or simulator UDID explicitly.
+These clients connect to a separate ReMe service. For a physical iPhone, select a signing team and run the project on the device from Xcode.
+
 ## Release
 
 Run `python scripts/bump_version.py X.Y.Z` to update the shared version. Publishing a GitHub Release distributes
 the PyPI packages, the npm package, the desktop installers, and the Docker image from the same tag.
+
+Studio displays `X.Y.Z (<short-commit>)` in Settings on Web, Desktop, Android and iOS. The suffix comes from the first
+seven characters of the build's Git commit. For builds outside a Git checkout, pass the full commit as
+`REME_STUDIO_REVISION` (a build argument for Docker). When no commit is available, Studio displays `X.Y.Z`.
 
 To publish selected outputs, run **Release / ReMe** from the release tag, for example
 `gh workflow run release-python.yml --ref vX.Y.Z`. Select PyPI, npm, desktop, or Docker. All four are selected by

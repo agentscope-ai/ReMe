@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { SettingsProfile } from "../src/settings-profile.ts";
+import { defaultSettings } from "../src/settings.ts";
 import { BrowserStorage } from "../src/browser-host.ts";
 import { ClientController } from "../src/controller.ts";
 import { MemorySettings, useLocalStorage } from "./storage-fixture.ts";
@@ -9,6 +10,32 @@ import { clientInfo, message, snapshot } from "./fixtures.ts";
 
 const a = "https://first.hf.space",
   b = "https://second.hf.space";
+
+test("mobile starts with remote choices and never loads a desktop launch profile", async () => {
+  const disk = new MemorySettings();
+  const profile = new SettingsProfile(disk, undefined, false, true);
+  await profile.load();
+  assert.equal(profile.settings.connectionMode, null);
+  const local = defaultSettings.endpoint;
+  await assert.rejects(profile.saveConnection(local, "local", {}, true), {
+    key: "invalidEndpoint",
+  });
+  disk.text = JSON.stringify({
+    activeEndpoint: a,
+    connections: [
+      { endpoint: local, mode: "local" },
+      { endpoint: a, mode: "huggingface" },
+    ],
+    localBackend: { cli_args: { config: "proactive" }, env: {} },
+  });
+  await profile.load();
+  assert.deepEqual(Object.keys(profile.connections), [a]);
+  assert.equal(profile.settings.endpoint, a);
+  assert.equal(profile.localBackend, undefined);
+  await profile.reset(profile.revision);
+  assert.equal(profile.settings.connectionMode, null);
+  assert.deepEqual(JSON.parse(disk.text!), { connections: [] });
+});
 
 test("patches preserve external leaves and detect conflicting edits", async () => {
   const disk = new MemorySettings();
@@ -63,6 +90,58 @@ test("patches preserve external leaves and detect conflicting edits", async () =
   });
   await profile.load();
   assert.equal(profile.settings.connectionMode, null);
+});
+
+test("built-in desktop connection stays available alongside a saved remote", async () => {
+  const disk = new MemorySettings();
+  const saved = JSON.stringify({
+    activeEndpoint: a,
+    connections: [{ endpoint: a, mode: "huggingface" }],
+  });
+  disk.text = saved;
+  const profile = new SettingsProfile(disk, defaultSettings, true);
+  await profile.load();
+  assert.equal(profile.settings.endpoint, a);
+  assert.equal(profile.connections[defaultSettings.endpoint].mode, "local");
+  assert.equal(profile.connections[defaultSettings.endpoint].builtIn, true);
+  await assert.rejects(profile.forget(defaultSettings.endpoint), {
+    key: "invalidAction",
+  });
+  assert.equal(disk.text, saved);
+
+  await profile.forget(a);
+  assert.equal(profile.settings.connectionMode, "local");
+  assert.equal(profile.connections[defaultSettings.endpoint].mode, "local");
+  assert.deepEqual(JSON.parse(disk.text!).connections, []);
+});
+
+test("only the configured desktop local connection is protected from forgetting", async () => {
+  const disk = new MemorySettings();
+  const endpoint = "http://127.0.0.1:4242";
+  const other = defaultSettings.endpoint;
+  const saved = JSON.stringify({
+    localBackend: { endpoint },
+    activeEndpoint: endpoint,
+    connections: [
+      { endpoint, mode: "local", apiToken: "local-token" },
+      { endpoint: other, mode: "local", apiToken: "other-token" },
+    ],
+  });
+  disk.text = saved;
+  const profile = new SettingsProfile(disk, defaultSettings, true);
+  await profile.load();
+  assert.equal(profile.connections[endpoint].builtIn, true);
+  assert.equal(profile.connections[endpoint].hasApiToken, true);
+  await assert.rejects(profile.forget(endpoint), { key: "invalidAction" });
+  assert.equal(disk.text, saved);
+
+  assert.equal(profile.connections[other].builtIn, undefined);
+  await profile.forget(other);
+  assert.equal(profile.connections[other], undefined);
+  assert.equal(profile.settings.endpoint, endpoint);
+  assert.deepEqual(JSON.parse(disk.text!).connections, [
+    { endpoint, mode: "local", apiToken: "local-token" },
+  ]);
 });
 
 test("mobile opens connection setup without probing loopback on first launch", async (t) => {
@@ -313,18 +392,22 @@ test("verified tokens survive a cold start, stay scoped on switch, and disappear
       second.updateConnection({
         type: "connection.add",
         endpoint: b,
+        activate: true,
         platformToken: "wrong",
       }),
     );
     assert.equal(disk.text, before);
+    assert.equal(second.state.settings.endpoint, a);
     await second.updateConnection({
       type: "connection.add",
       endpoint: b,
+      activate: true,
       platformToken: "second",
     });
-    assert.equal(second.state.settings.endpoint, a);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(second.state.settings.endpoint, b);
     assert.equal(second.state.connection, "connected");
-    assert.equal(JSON.parse(disk.text!).activeEndpoint, a);
+    assert.equal(JSON.parse(disk.text!).activeEndpoint, b);
     await assert.rejects(
       second.updateConnection({ type: "connection.add", endpoint: b + "/" }),
       { key: "connectionExists" },
@@ -335,7 +418,6 @@ test("verified tokens survive a cold start, stay scoped on switch, and disappear
       name: "Backup",
     });
     assert.equal(second.state.connections[b].name, "Backup");
-    await second.updateConnection({ type: "connection.connect", endpoint: b });
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(second.state.settings.endpoint, b);
     expected = a;

@@ -98,16 +98,22 @@ class LiveTurns:
         self.epoch = 0
         self._history_lock = asyncio.Lock()
         self._history = None
+        self._history_run_id = None
         self._history_time = 0.0
 
-    async def history(self, read, max_age):
+    async def history(self, read, max_age, *, run_id=None):
         """Coalesce concurrent subscriptions to the same runtime and binding."""
         async with self._history_lock:
-            if self._history is not None and monotonic() - self._history_time < max_age:
+            if (
+                self._history is not None
+                and self._history_run_id == run_id
+                and monotonic() - self._history_time < max_age
+            ):
                 return self._history
             epoch = self.epoch
             value = await read()
             if epoch == self.epoch:
+                self._history_run_id = run_id
                 self._history, self._history_time = value, monotonic()
             return value
 
@@ -115,6 +121,12 @@ class LiveTurns:
         """Wake every subscriber, coalescing pressure into one replaceable snapshot."""
         for listener in self.listeners:
             listener.set()
+
+    def invalidate_history(self):
+        """Refresh subscribed transcripts after a durable change."""
+        self._history = None
+        self.epoch += 1
+        self.notify()
 
     @contextmanager
     def observe(self, agent_name, session_id, query):
@@ -188,9 +200,7 @@ class LiveTurns:
             and expected <= observed
         ):
             self.turns.pop(agent_name, None)
-            self._history = None
-            self.epoch += 1
-            self.notify()
+            self.invalidate_history()
             return value
         retained = [message for message in messages if message.get("turn_id") != turn.turn_id]
         return {
@@ -212,6 +222,4 @@ class LiveTurns:
     def clear(self):
         """Release caches and wake request-owned subscribers during application shutdown."""
         self.turns.clear()
-        self._history = None
-        self.epoch += 1
-        self.notify()
+        self.invalidate_history()

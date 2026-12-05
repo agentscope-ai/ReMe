@@ -274,24 +274,39 @@ test("Workspace modules share their default sidebar width and headings", async (
     await rm(directory, { recursive: true, force: true });
   });
   const { default: Notebook } = await server.ssrLoadModule(
-    "/workbench/src/notebook/index.tsx",
+    "/workbench/src/desktop/notebook.tsx",
   );
   const { default: Knowledge } = await server.ssrLoadModule(
-    "/workbench/src/knowledge/index.tsx",
+    "/workbench/src/desktop/knowledge.tsx",
   );
   const { HostContext } = await server.ssrLoadModule("/workbench/src/host.ts");
+  const { TimelineLayout } = await server.ssrLoadModule(
+    "/workbench/src/timeline.tsx",
+  );
+  const { default: DesktopTimeline } = await server.ssrLoadModule(
+    "/workbench/src/desktop/timeline.tsx",
+  );
   const render = (element: ReturnType<typeof createElement>) =>
     renderToStaticMarkup(
-      createElement(HostContext.Provider, { value: {} }, element),
+      createElement(
+        HostContext.Provider,
+        { value: {} },
+        createElement(
+          TimelineLayout.Provider,
+          { value: DesktopTimeline },
+          element,
+        ),
+      ),
     );
   const { default: AgentWorkspace } = await server.ssrLoadModule(
-    "/workbench/src/agent-workspace.tsx",
+    "/workbench/src/desktop/remy.tsx",
   );
   const { default: Settings } = await server.ssrLoadModule(
-    "/workbench/src/settings.tsx",
+    "/workbench/src/desktop/settings.tsx",
   );
   const state = {
     ...controller.state,
+    settings: { ...controller.state.settings, language: "zh" as const },
     activePage: "notebook",
     connection: "connected",
     clientInfo: {
@@ -317,22 +332,25 @@ test("Workspace modules share their default sidebar width and headings", async (
       desktop: false,
     }),
   );
-  for (const [html, eyebrow] of [
-    [notebook, "NOTES &amp; TO-DOS"],
-    [knowledge, "KNOWLEDGE &amp; HISTORY"],
-    [remy, null],
-    [settings, "YOUR SPACE"],
-  ]) {
+  for (const html of [notebook, knowledge, remy, settings]) {
     assert.match(html, /--sidebar-width:256px/);
     assert.match(html, /class="module-sidebar-heading"/);
-    if (eyebrow)
-      assert.ok(
-        html.includes(
-          `<span class="eyebrow" aria-hidden="true">${eyebrow}</span>`,
-        ),
-      );
   }
-  assert.doesNotMatch(knowledge, /YOUR SECOND MEMORY/);
+  assert.match(settings, /class="settings-nav".*连接与服务.*界面与提醒.*维护/s);
+  assert.match(settings, /class="desktop-settings-overview".*连接.*已连接/s);
+  assert.deepEqual(
+    Array.from(
+      settings.matchAll(
+        /class="desktop-settings-card"[^>]*aria-label="([^"]+)"/g,
+      ),
+      (match) => match[1],
+    ),
+    ["连接", "工作区", "模型", "语音", "外观", "通知", "高级", "关于"],
+  );
+  assert.match(settings, /id="settings-summary-appearance"[^>]*>跟随系统</);
+  assert.doesNotMatch(settings, /mobile-settings-home|界面语言|theme-options/);
+  assert.match(knowledge, /class="memory-source-nav"/);
+  assert.doesNotMatch(knowledge, /knowledge-source-tabs|mobile-section-menu/);
   assert.match(notebook, /随记/);
   assert.match(notebook, /class="timeline-pane" data-variant="todo"/);
   assert.doesNotMatch(notebook, /服务未启用/);

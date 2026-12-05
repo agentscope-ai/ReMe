@@ -29,3 +29,16 @@ Mount a private Hugging Face Storage Bucket read-write at `/data` before first u
 Background tasks pause while the instance sleeps.
 
 Use **Publish ReMe to Hugging Face** in your GitHub fork to upgrade a private copy. Supply the release tag and your copy ID.
+
+## Local publishing and secrets
+
+From the ReMe checkout, set `HF_TOKEN` to a platform token with write access. Pass a Space ID with `--space` or a Hub repository or `hf.space` app URL with `--url`.
+
+```sh
+python deploy/huggingface/publish.py publish --space owner/name --visibility private --bundle reme-huggingface.zip
+python deploy/huggingface/publish.py set-secret --space owner/name
+```
+
+Publishing without a target still selects the official public template. With an explicit target, the default is private. Use `--public` or `--visibility public` to publish a public template. Set the visibility of an existing Space in Hugging Face before publishing.
+
+`set-secret` adds or updates `LLM_API_KEY` on a private Space. It reads the value from the environment or prompts without displaying it in a terminal. Use `--name DASHSCOPE_API_KEY` or `--name REME_API_TOKEN` for those secrets.

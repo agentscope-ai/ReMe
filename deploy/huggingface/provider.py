@@ -1,9 +1,52 @@
 """Hugging Face's repository and free ZeroGPU lifecycle."""
 
+import re
+from urllib.parse import urlsplit
+
 import httpx
+
+from deploy.space_cli import parse_space_url, resolve_slug
 
 OFFICIAL = "jinliyl/ReMe"
 TOKEN = "HF_TOKEN"
+
+
+def resolve_url(url, token):
+    """Resolve a Hub repository URL or a provider-verified hf.space hostname."""
+    from huggingface_hub import HfApi
+    from huggingface_hub.errors import RepositoryNotFoundError
+
+    host, name = parse_space_url(url, {"huggingface.co"}, "/spaces/")
+    if name:
+        return name
+    match = re.fullmatch(r"([a-z0-9-]+)\.hf\.space", host)
+    if not match:
+        raise ValueError("Expected a Hugging Face Space URL")
+    api = HfApi(endpoint="https://huggingface.co", token=token)
+
+    def lookup(candidate):
+        try:
+            info = api.space_info(candidate)
+        except RepositoryNotFoundError as error:
+            if error.response.status_code in {401, 404}:
+                return None
+            raise
+        if urlsplit(info.host or "").hostname == host:
+            return info.id
+        return None
+
+    return resolve_slug(match.group(1), lookup)
+
+
+def set_secret(name, token, key, value):
+    """Add or replace a runtime secret on a private Space."""
+    from huggingface_hub import HfApi
+
+    api = HfApi(endpoint="https://huggingface.co", token=token)
+    info = api.space_info(name)
+    if not info.private or getattr(info, "protected", False):
+        raise ValueError("Set runtime secrets on a private Space")
+    api.add_space_secret(name, key, value)
 
 
 def prepare(name, token, *, public, **_options):

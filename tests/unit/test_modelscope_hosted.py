@@ -1,14 +1,14 @@
 """Exercise the modelscope template through its public and private entry points."""
 
+from contextlib import contextmanager
 from importlib import import_module
 import json
-from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from threading import Event
+from unittest.mock import AsyncMock, Mock
 from zipfile import ZipFile
 
 import httpx
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
@@ -30,17 +30,59 @@ def hosted_release(tmp_path, monkeypatch):
     monkeypatch.setattr(space, "HERE", tmp_path)
 
 
-def test_private_entry_preserves_the_supervisor_contract(tmp_path, monkeypatch):
-    """A cloud worker uses the same listener and plugin handoff as local Studio."""
+def test_private_entry_restores_before_starting_both_processes(tmp_path, monkeypatch, local_disks):
+    """Cold restore precedes the backup process and the normal Studio supervisor."""
+    workspace, backup = local_disks
+    snapshots = space.WorkspaceSnapshots(workspace, backup / "workspace-snapshots")
+    snapshots.restore()
+    (workspace / "memory.md").write_text("owned file")
+    snapshots.sync()
+    (workspace / "memory.md").unlink()
+    workspace.rmdir()
     monkeypatch.setattr(space, "HERE", tmp_path)
     monkeypatch.setenv("LLM_API_KEY", "test")
     monkeypatch.setattr(space, "verify_private", AsyncMock(return_value=True))
     calls = []
-    monkeypatch.setattr("reme.daemon.supervisor.run_supervised", lambda *args, **kwargs: calls.append((args, kwargs)))
-    space.serve((CATALOG, ORIGIN, str(tmp_path)), template=CATALOG)
-    args, kwargs = calls[0]
+
+    @contextmanager
+    def backup_process(root):
+        assert root == snapshots.root
+        assert (workspace / "memory.md").read_text() == "owned file"
+        calls.append("started")
+        yield
+        calls.append("stopped")
+
+    supervisor = Mock(side_effect=lambda *_args, **_kwargs: calls.append("served"))
+    monkeypatch.setattr(space, "supervise_backup", backup_process)
+    monkeypatch.setattr("reme.daemon.supervisor.run_supervised", supervisor)
+    space.serve((CATALOG, ORIGIN, str(backup)), template=CATALOG)
+    args, kwargs = supervisor.call_args
+    assert calls == ["started", "served", "stopped"]
+    assert args[0]["workspace_dir"] == str(space.WORKSPACE)
     assert args[1] == {"service": {"host": "0.0.0.0", "port": space.PORT}, "plugins": []}
     assert kwargs["worker"] == (str(tmp_path / "app.py"), "--worker")
+
+
+def test_backup_process_runs_independently_and_is_reaped(monkeypatch, local_disks):
+    """The outer entry owns the sync process and signals it after ReMe exits."""
+    workspace, backup = local_disks
+    launched = Event()
+    worker = Mock()
+    worker.poll.return_value = None
+
+    def launch(command, **options):
+        assert command[1].endswith("workspace_snapshots.py")
+        assert command[2:] == [str(workspace), str(backup)]
+        assert options["start_new_session"]
+        launched.set()
+        return worker
+
+    monkeypatch.setattr(space.subprocess, "Popen", launch)
+    with space.supervise_backup(backup):
+        assert launched.wait(2)
+        worker.terminate.assert_not_called()
+    worker.terminate.assert_called_once_with()
+    worker.wait.assert_called_once()
 
 
 @pytest.mark.parametrize("mode", [None, "full-access"])
@@ -52,136 +94,67 @@ def test_space_codex_mode_and_english_defaults(mode):
     config = resolve_app_config(config=str(space.HERE / "reme.yaml"), _environment=environment, log_config=False)
     components = config["components"]
     assert config["language"] == "en"
-    assert components["codex_app_server"]["default"]["codex_home"] == "/tmp/reme-runtime/codex"
+    assert components["codex_app_server"]["default"]["codex_home"] == ".codex"
     assert components["agent_wrapper"]["default"]["sandbox"] == (mode or "workspace-write")
     assert all(runtime["sandbox"] is None for runtime in components["agent_runtime"].values())
     assert components["agent_manager"]["default"]["runtime_defaults"]["sandbox"] is None
 
 
-def test_modelscope_worker_binds_snapshots_to_its_configured_workspace(tmp_path, monkeypatch):
-    """Exercise the real deployment binding without opening either filesystem."""
+@pytest.fixture(name="local_disks")
+def fixture_local_disks(tmp_path, monkeypatch):
+    """Use two isolated paths in place of the container overlay and mounted OSSFS."""
     pytest.importorskip("fcntl")
-    from reme import Application
-    from reme.components.codex_app_server import SdkCodexAppServer
-
-    home = tmp_path / "local/codex"
-    monkeypatch.setattr(space, "CODEX_HOME", home)
-    app = Application(
-        workspace_dir=str(tmp_path),
-        metadata_dir="custom-metadata",
-        service={"backend": "cli"},
-        enable_logo=False,
-        log_to_file=False,
-        components={
-            "agent_wrapper": {"default": {"backend": "codex", "app_server": "hosted"}},
-            "codex_app_server": {"hosted": {"backend": "sdk", "codex_home": str(home)}},
-        },
-    )
-    bound = []
-    monkeypatch.setattr(SdkCodexAppServer, "bind_history_store", lambda _, store: bound.append(store))
-    space.configure_app(app)
-    assert len(bound) == 1
-    assert bound[0].home == home.resolve()
-    assert bound[0].root == (tmp_path / "custom-metadata/codex-snapshots").resolve()
+    workspace = tmp_path / "container" / "workspace"
+    workspace.mkdir(parents=True)
+    backup = tmp_path / "ossfs"
+    monkeypatch.setattr(space, "WORKSPACE", workspace)
+    monkeypatch.setattr(space, "require_ossfs", lambda path: None)
+    return workspace, backup
 
 
-def test_modelscope_validates_checkpoint_settings_during_restart(tmp_path, monkeypatch):
-    """An unused Codex server cannot block AgentScope or defer a real launch error."""
-    pytest.importorskip("fcntl")
-    from fastapi import HTTPException
-    from reme import Application
-    from reme.components.service.launch_management import LaunchArgs
+def test_modelscope_http_worker_uses_local_workspace_without_accessing_ossfs(local_disks, monkeypatch):
+    """A warm HTTP worker never opens the backup or registers synchronization jobs."""
+    workspace, backup = local_disks
+    (workspace / "memory.md").write_text("owned file")
+    monkeypatch.setattr(space, "require_ossfs", Mock(side_effect=OSError("OSSFS unavailable")))
+    space.restore_workspace(backup)
+    space.require_ossfs.assert_not_called()
 
-    home = tmp_path / "local/codex"
-    monkeypatch.setattr(space, "CODEX_HOME", home)
-    args = {
-        "config": "proactive",
-        "workspace_dir": str(tmp_path),
-        "components": {"codex_app_server": {"default": {"codex_home": str(home)}}},
-    }
-    inputs = {
-        "launch": {"cli_args": args, "env": {}},
-        "sources": {},
-        "dotenv": {},
-        "run_id": "initial",
-        "token": None,
-    }
-    monkeypatch.setattr("reme.daemon.worker.managed_server", lambda manager, *_args, **_kwargs: manager)
-    manager = space.private_server(inputs, {}, None, target=(CATALOG, ORIGIN, str(tmp_path)))
-    with pytest.raises(HTTPException) as rejected:
-        manager._prepare(  # pylint: disable=protected-access
-            LaunchArgs(
-                cli_args={"components": {"codex_app_server": {"default": {"codex_home": ".codex"}}}},
-                env={},
-            ),
-            "initial",
-        )
-    assert rejected.value.status_code == 400 and manager.pending is None
+    def build(manager, *_args, configure_app, **_kwargs):
+        from reme import Application
 
-    launch = LaunchArgs(cli_args={"config": "proactive_as"}, env={})
-    assert manager._prepare(launch, "initial").answer["accepted"]  # pylint: disable=protected-access
-    config, _ = manager.resolve(launch.model_dump())
-    assert config["components"]["codex_app_server"]["default"]["codex_home"] == ".codex"
-    space.configure_app(Application(**{**config, "enable_logo": False}))
+        assert (workspace / "memory.md").read_text() == "owned file"
+        app = Application(**{**manager.config, "enable_logo": False})
+        configure_app(app)
+        assert set(app.context.jobs) == set(app.config.jobs)
+        return manager
 
-
-@pytest.mark.parametrize("field", ["workspace_dir", "metadata_dir"])
-def test_modelscope_keeps_the_active_worker_when_restart_changes_the_checkpoint_root(tmp_path, monkeypatch, field):
-    """Reject before returning 202 or handing off a restart that will fail ownership validation."""
-    pytest.importorskip("fcntl")
-    from deploy.modelscope.rollout_snapshots import RolloutSnapshots
-
-    workspace = tmp_path / "workspace"
-    home = tmp_path / "local/codex"
-    monkeypatch.setattr(space, "CODEX_HOME", home)
-    monkeypatch.setattr("reme.daemon.worker.managed_server", lambda manager, *_args, **_kwargs: manager)
-    args = {
-        "config": "proactive",
-        "workspace_dir": str(workspace),
-        "components": {"codex_app_server": {"default": {"codex_home": str(home)}}},
-    }
-    inputs = {"launch": {"cli_args": args, "env": {}}, "sources": {}, "dotenv": {}, "run_id": "running", "token": None}
-    handoff = AsyncMock()
-    active = RolloutSnapshots(home, workspace / "metadata/codex-snapshots")
-    try:
-        active.start()
-        manager = space.private_server(inputs, {}, handoff, target=(CATALOG, ORIGIN, str(workspace)))
-        api = FastAPI()
-        manager.register(SimpleNamespace(service=api, add_public_route=api.router.routes.append), handoff)
-        with TestClient(api) as client:
-            headers = {"If-Match": "running"}
-            value = str(tmp_path / "other") if field == "workspace_dir" else "other-metadata"
-            rejected = client.post(
-                "/restart_service",
-                headers=headers,
-                json={"cli_args": {**args, field: value}, "env": {}},
-            )
-            assert rejected.status_code == 400
-            assert rejected.json()["detail"] == "The local Codex directory belongs to another store"
-            handoff.assert_not_awaited()
-            assert client.get("/health_check", headers=headers).status_code == 200
-            accepted = client.post("/restart_service", headers=headers, json={"cli_args": args, "env": {}})
-            assert accepted.status_code == 202
-            handoff.assert_awaited_once()
-    finally:
-        active.close()
+    monkeypatch.setattr("reme.daemon.worker.managed_server", build)
+    launch = {"cli_args": {"config": "proactive"}, "env": {}}
+    inputs = {"launch": launch, "sources": {}, "dotenv": {}, "run_id": "running", "token": None}
+    manager = space.private_server(inputs, {}, None, target=(CATALOG, ORIGIN, str(backup)))
+    for cli_args in (
+        {"workspace_dir": str(workspace.parent)},
+        {"metadata_dir": str(backup)},
+        {"components": {"codex_app_server": {"default": {"codex_home": "/tmp/other"}}}},
+    ):
+        with pytest.raises(ValueError, match="ModelScope manages|codex_home"):
+            manager.resolve({"cli_args": cli_args, "env": {}})
 
 
 @pytest.mark.parametrize("preset", ["proactive", "proactive_as"])
 @pytest.mark.parametrize("value, enabled", [(None, False), ("true", True), ("false", False)])
-def test_hosted_job_defaults_follow_the_copy_across_presets(tmp_path, monkeypatch, preset, value, enabled):
+def test_hosted_job_defaults_follow_the_copy_across_presets(local_disks, monkeypatch, preset, value, enabled):
     """Executor presets keep platform defaults and explicit job overrides."""
     pytest.importorskip("fcntl")
-    home = tmp_path / "local/codex"
-    monkeypatch.setattr(space, "CODEX_HOME", home)
+    _, backup = local_disks
+
     monkeypatch.setattr("reme.daemon.worker.managed_server", lambda manager, *_args, **_kwargs: manager)
     args = {"config": preset}
-    if preset == "proactive":
-        args["components"] = {"codex_app_server": {"default": {"codex_home": str(home)}}}
     launch = {"cli_args": args, "env": {}}
     inputs = {"launch": launch, "sources": {}, "dotenv": {}, "run_id": "running", "token": None}
     environment = {"REME_SPEECH_ENABLED": value} if value else {}
-    manager = space.private_server(inputs, environment, None, target=(CATALOG, ORIGIN, str(tmp_path)))
+    manager = space.private_server(inputs, environment, None, target=(CATALOG, ORIGIN, str(backup)))
     jobs = manager.config["jobs"]
     assert jobs["asr"]["enabled"] is enabled
     assert jobs["tts"]["enabled"] is enabled
@@ -242,7 +215,7 @@ def test_private_copy_without_key_shows_its_next_step(monkeypatch):
 
 
 @pytest.mark.parametrize("token", ["", "my-instance"])
-def test_private_http_lifecycle_and_visibility(tmp_path, monkeypatch, token):
+def test_private_http_lifecycle_and_visibility(tmp_path, monkeypatch, token, local_disks):
     """Exercise Studio and jobs through both token configurations and a visibility change."""
     monkeypatch.setenv("LLM_API_KEY", "test")
     origin = ORIGIN
@@ -250,6 +223,7 @@ def test_private_http_lifecycle_and_visibility(tmp_path, monkeypatch, token):
     function = "studio_owner_reme_123_abc0"
     monkeypatch.setenv("FC_FUNCTION_NAME", function)
     monkeypatch.setenv("FC_REGION", "cn-beijing")
+    workspace, backup = local_disks
     catalog = CATALOG
     monkeypatch.setenv("REME_SERVICE_INFO", "{}")
 
@@ -262,6 +236,7 @@ def test_private_http_lifecycle_and_visibility(tmp_path, monkeypatch, token):
         "service: {backend: http, mcp_enabled: false}\n"
         "jobs:\n"
         "  health_check: {backend: base, steps: [{backend: health_check_step}]}\n"
+        "  create_chat_session: {backend: base, steps: []}\n"
         "  stream_check: {backend: stream, steps: []}\n",
     )
     active = {"cli_args": {"config": str(config)}, "env": {}}
@@ -282,7 +257,7 @@ def test_private_http_lifecycle_and_visibility(tmp_path, monkeypatch, token):
             inputs,
             {"LLM_API_KEY": "inherited-secret"},
             restart,
-            target=(catalog, origin, str(tmp_path)),
+            target=(catalog, origin, str(backup)),
         )
 
     public = False
@@ -297,9 +272,13 @@ def test_private_http_lifecycle_and_visibility(tmp_path, monkeypatch, token):
     initial = server()
     assert not initial.config.access_log and initial.config.log_level == "warning"
     with TestClient(initial.config.app, base_url=origin) as client:
+        (workspace / "shutdown.md").write_text("saved locally")
         assert client.request("GET", "/").text == "<html>Studio</html>"
         assert client.request("GET", "/reme-release").text == "development"
         headers = {"X-ReMe-API-Token": token} if token else {}
+        (workspace / "session-reference.json").write_text('{"session_id":"new"}')
+        assert client.post("/create_chat_session", json={}, headers=headers).json()["success"]
+        assert not backup.exists()
         proxy = {
             **headers,
             "host": ingress,
@@ -359,9 +338,11 @@ def test_private_http_lifecycle_and_visibility(tmp_path, monkeypatch, token):
             pytest.fail("a public copy accepted a WebSocket")
         assert denied.value.code == 1008
 
+    assert not backup.exists()
     public = False
     inputs.update(launch=updated, run_id=next_id)
     with TestClient(server().config.app, base_url=origin) as client:
+        assert (workspace / "shutdown.md").read_text() == "saved locally"
         assert client.request("GET", "/health_check", headers={"If-Match": next_id}).json() == {"run_id": next_id}
         assert client.post("/get_launch_config", json={}, headers=headers).json()["answer"] == updated
 

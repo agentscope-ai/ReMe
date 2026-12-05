@@ -1,0 +1,50 @@
+.mobile-task-directory {
+  padding: 16px 18px 28px;
+}
+.mobile-task-directory h2 {
+  margin: 23px 4px 8px;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
+}
+.mobile-task-empty {
+  margin: 16px;
+  color: var(--muted);
+}
+.mobile-task-overview {
+  height: 100%;
+  overflow-y: auto;
+}
+.mobile-task-overview header {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+}
+.mobile-task-overview .mobile-setting-link {
+  min-height: 56px;
+}
+.mobile-task-overview .mobile-setting-link > span {
+  display: grid;
+  gap: 3px;
+}
+.mobile-task-overview :is(.flow-status, small) {
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+.mobile-task-live {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--muted);
+}
+.mobile-task-live[data-live] {
+  color: var(--mobile-accent);
+}
+.mobile-task-live::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}

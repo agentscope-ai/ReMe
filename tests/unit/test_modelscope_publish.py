@@ -28,7 +28,7 @@ def test_bundle_reproducible_and_verified(tmp_path):
         assert all(entry.external_attr >> 16 == 0o100644 for entry in archive.infolist())
     files = publish.read_bundle(one)
     assert "reme_ai-1.2.3-py3-none-any.whl" in files
-    assert ("rollout_snapshots.py" in files) is True
+    assert "workspace_snapshots.py" in files
     foreign = tmp_path / "foreign.zip"
     with ZipFile(foreign, "w") as archive:
         for name, data in files.items():
@@ -63,25 +63,6 @@ def test_conflict_checked_before_install(tmp_path):
     assert not (repo / "reme_ai-1.0.0-py3-none-any.whl").exists()
     assert (repo / "reme_ai-1.0.1-py3-none-any.whl").is_file()
     assert (repo / "notes.md").read_text() == "private"
-
-
-def test_upgrade_from_a_release_before_rollout_snapshots(tmp_path, monkeypatch):
-    """Previously published archives can still be installed and upgraded in place."""
-    archive = tmp_path / "release.zip"
-    repo = tmp_path / "copy"
-    repo.mkdir()
-    with monkeypatch.context() as previous:
-        previous.setattr(
-            publish,
-            "TEMPLATE",
-            tuple(name for name in publish.TEMPLATE if name != "rollout_snapshots.py"),
-        )
-        build_bundle(archive, "0.4.3", "a" * 40)
-    publish.update_files(repo, publish.read_bundle(archive))
-    assert not (repo / "rollout_snapshots.py").exists()
-    build_bundle(archive, "0.4.4", "b" * 40)
-    publish.update_files(repo, publish.read_bundle(archive))
-    assert (repo / "rollout_snapshots.py").is_file()
 
 
 def test_publish_retry_reconciles_same_commit(tmp_path, monkeypatch):
@@ -155,3 +136,45 @@ def test_modelscope_free_hardware_and_runtime_proof(monkeypatch):
     assert not provider.ready(name, "test", "revision", fingerprint, 31)
     logs.append(f"ReMe Space ready 35 {'b' * 64}")
     assert not provider.ready(name, "test", "revision", fingerprint, 25)
+
+
+def test_modelscope_resolves_app_and_repository_urls(monkeypatch):
+    """Both app domains resolve to the Studio confirmed by the control plane."""
+    provider = publish.provider
+    calls = []
+
+    def request(_method, path, _token):
+        calls.append(path)
+        if path == "/my-team/demo":
+            return {"id": "my-team/Demo", "host": "https://my-team-demo.ms.show"}
+        missing = httpx.Response(404, request=httpx.Request("GET", "https://modelscope.cn"))
+        raise httpx.HTTPStatusError("Studio not found", request=missing.request, response=missing)
+
+    monkeypatch.setattr(provider, "request", request)
+    assert provider.resolve_url("https://studio-my-team-demo.api-inference.modelscope.net", "test") == "my-team/Demo"
+    assert provider.resolve_url("https://my-team-demo.ms.show/", "test") == "my-team/Demo"
+    assert provider.resolve_url("https://www.modelscope.cn/studios/my-team/Demo", "test") == "my-team/Demo"
+    with pytest.raises(ValueError, match="credentials"):
+        provider.resolve_url("https://account@modelscope.cn/studios/my-team/Demo", "test")
+    assert calls == ["/my/team-demo", "/my-team/demo"] * 2
+
+
+@pytest.mark.parametrize(("existing", "method"), [([], "POST"), ([{"key": "LLM_API_KEY"}], "PUT")])
+def test_modelscope_secret_adds_or_updates_only_a_private_studio(existing, method, monkeypatch):
+    """Choose the correct Secret operation and refuse writes to public previews."""
+    provider = publish.provider
+    studio = {"visibility": "private"}
+    writes = []
+
+    def request(operation, path, _token, **kwargs):
+        if operation == "GET":
+            return {"secrets": existing} if path.endswith("/secrets") else studio
+        writes.append((operation, path, kwargs["json"]))
+        return None
+
+    monkeypatch.setattr(provider, "request", request)
+    provider.set_secret("me/copy", "test-token", "LLM_API_KEY", "test-value")
+    studio["visibility"] = "public"
+    with pytest.raises(ValueError, match="private Studio"):
+        provider.set_secret("me/copy", "test-token", "LLM_API_KEY", "test-value")
+    assert writes == [(method, "/me/copy/secrets", {"key": "LLM_API_KEY", "value": "test-value"})]

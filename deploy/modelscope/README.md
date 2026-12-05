@@ -11,12 +11,23 @@ On the Studio page, select **Duplicate**, choose **Private**, and select free CP
 
 For speech recognition and synthesis, add `DASHSCOPE_API_KEY` to Secrets and set the Variable `REME_SPEECH_ENABLED=true` before restarting.
 
-The workspace persists at `/mnt/workspace/reme-data`. Back it up before renaming or transferring the Studio. If ModelScope cannot identify your copy, set the Variable `STUDIO_ID` to its exact `owner/name` and restart.
+ReMe reads and writes the local workspace at `/tmp/reme-runtime/workspace`. A separate ModelScope process scans for changes every 30 seconds and publishes incremental snapshots to `/mnt/workspace/reme-data/workspace-snapshots`. Chat and workspace requests finish after local writes. Back up the persistent directory before renaming or transferring the Studio. If ModelScope cannot identify your copy, set the Variable `STUDIO_ID` to its exact `owner/name` and restart.
 
 For API access, use the endpoint shown by ModelScope and send your platform token in `Authorization: Bearer <token>`. If you set the optional `REME_API_TOKEN` secret, also send it in `X-ReMe-API-Token`.
 
-Use **Publish ReMe to ModelScope** in your GitHub fork to upgrade a private copy. Supply the release tag and your copy ID.
+Use **Publish ReMe to ModelScope** in your GitHub fork to publish a release to your private copy. Supply the release tag and your copy ID.
 
-Codex writes active sessions to `/tmp/reme-runtime/codex`. ReMe saves verified immutable checkpoints under the workspace at `metadata/codex-snapshots/` and restores them before chat and background tasks start. Run a single worker for this workspace.
+A new workspace starts empty. An HTTP worker restart reuses local files. After container replacement, ReMe restores the latest verified snapshot before serving requests. Changes made after that snapshot may be lost. Use one writer per workspace.
 
-When upgrading a copy that kept Codex history in the workspace’s `.codex/` directory, back up that directory first. The checkpoint store starts with new sessions. Earlier transcripts remain in `.codex/`.
+## Local publishing and secrets
+
+From the ReMe checkout, set `MODELSCOPE_API_KEY` to a platform token with write access. Pass a Studio ID with `--space` or a ModelScope repository or app URL with `--url`.
+
+```sh
+python deploy/modelscope/publish.py publish --space owner/name --visibility private --bundle reme-modelscope.zip
+python deploy/modelscope/publish.py set-secret --space owner/name
+```
+
+Publishing without a target still selects the official public template. With an explicit target, the default is private. Use `--public` or `--visibility public` to publish a public template. Set the visibility of an existing Studio in ModelScope before publishing.
+
+`set-secret` adds or updates `LLM_API_KEY` on a private Studio. It reads the value from the environment or prompts without displaying it in a terminal. Use `--name DASHSCOPE_API_KEY` or `--name REME_API_TOKEN` for those secrets. Restart the Studio after updating its secrets.

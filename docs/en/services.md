@@ -49,7 +49,7 @@ the restart and returns a nonzero exit status.
 
 ## Remote connectors
 
-Desktop opens Remy and restores the selected service, defaulting to local. It starts the bundled backend when the local port is free. Mobile opens the connection chooser until a service is selected. For a remote workspace, open **Settings → Connection** to enable Codex or Claude Code collection on this computer. Both sources start disabled. Desktop saves source choices and cursors per endpoint and workspace. First activation starts from the current position. Re-enabling a source resumes its saved cursor. Mobile connects directly to the selected service.
+Desktop opens Remy and restores the selected service, defaulting to local. It starts the bundled backend when the local port is free. Mobile opens the connection chooser until a service is selected. For a remote workspace, open **Settings → Data reporting** to enable Codex or Claude Code collection on this computer. Both sources start disabled. Desktop saves source choices and cursors per endpoint and workspace. First activation starts from the current position. Re-enabling a source resumes its saved cursor. Mobile connects directly to the selected service.
 
 Desktop runs the `collector` preset in a local process while at least one dialogue source is enabled. This preset shares the two dialogue cron definitions with `proactive`. Each job selects a named HTTP client through `remote_client`. Credentials come from the process environment. Desktop pins each request to the selected workspace. A standalone collector can set the HTTP client’s `expected_workspace` to the receiver’s `workspace_dir` for the same check. To run the same collector independently, save this configuration and run `reme start config=./desktop.yaml`.
 
@@ -261,7 +261,7 @@ See [components](../../reme/components/proactive/), [workflows](../../reme/steps
 ### Proactive overview subscription
 
 After starting `reme start config=proactive`, subscribe through HTTP `POST /watch_proactive_overview`
-with `{}` or `{"agent_names":["proactive_memory"]}`. The optional filter selects background Runtimes;
+with `{}` or `{"agent_names":["auto_memory"]}`. The optional filter selects background Runtimes;
 shared Remy is included automatically. This read-only StreamJob does not run models, create native sessions,
 claim inputs or acknowledge reminders. Existing conversation and detail Jobs remain available.
 
@@ -386,7 +386,7 @@ the closure time and note.
 Active Todos are ordered by target date by default. Use `reme manage_notebook kind=todo action=list order=created` for newest creation
 time first, with older records that lack a creation time at the end. Studio offers both orders in the Todos view.
 
-The event-triggered `proactive_note` runtime receives the same new Codex and Claude Code dialogue as `proactive_memory`. It loads `manage-notebook`
+The event-triggered `todo_follow_up` runtime receives the same new Codex and Claude Code dialogue as `auto_memory`. It loads `manage-notebook`
 to find related Todos and Ideas and read the full progress history before updating a Todo. It adds new progress, corrects
 or removes individual notes when the evidence changes, and can move a Todo to `in_progress`. Remy handles creation,
 closure, Idea updates, link changes, and other follow-up

@@ -67,6 +67,8 @@ export default function TaskDocument({
           content={document.content}
           mtime={document.mtime}
           language={state.settings.language}
+          page="tasks"
+          active={state.activePage === "tasks"}
           navigationBlocked={navigationBlocked}
           save={async (content) => {
             const saved = await request<Pick<Document, "path" | "mtime">>({

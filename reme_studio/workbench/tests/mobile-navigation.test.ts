@@ -22,7 +22,7 @@ test("mobile pages share one global drawer without repeated bottom navigation", 
     await controller.close();
   });
   const { default: Workbench } = await server.ssrLoadModule(
-    "/workbench/src/workspace.tsx",
+    "/workbench/src/mobile/workbench.tsx",
   );
   const { HostContext } = await server.ssrLoadModule("/workbench/src/host.ts");
   for (const language of ["zh", "en"] as const) {
@@ -39,13 +39,13 @@ test("mobile pages share one global drawer without repeated bottom navigation", 
         connection: "connected",
         activePage,
         clientInfo,
-        agents: [agent(), agent("proactive_memory")],
+        agents: [agent(), agent("auto_memory")],
       };
       const html = renderToStaticMarkup(
         createElement(
           HostContext.Provider,
           { value: {} },
-          createElement(Workbench, { state, version: "test", mobile: true }),
+          createElement(Workbench, { state, version: "test" }),
         ),
       );
       const nav = html.match(
@@ -72,7 +72,7 @@ test("mobile pages share one global drawer without repeated bottom navigation", 
       assert.equal([...html.matchAll(/data-workspace-page="/g)].length, 5);
       assert.doesNotMatch(
         html,
-        /mobile-tabbar|mobile-page-picker|mobile-page-menu|mobile-sections|notebook-compact-tabs/,
+        /mobile-tabbar|mobile-page-picker|mobile-page-menu|mobile-sections|notebook-compact-tabs|workspace-rail|split-handle|desktop-settings-overview/,
       );
       assert.match(html, /data-mobile-view="navigation"/);
       assert.match(
@@ -85,19 +85,22 @@ test("mobile pages share one global drawer without repeated bottom navigation", 
           .split('data-workspace-page="tasks"')[1]
           .split('data-workspace-page="notebook"')[0];
         assert.match(tasks, /data-mobile-view="navigation"/);
-        assert.match(tasks, /class="agent-sidebar task-sidebar"/);
+        assert.match(tasks, /class="mobile-task-directory"/);
         assert.match(
           tasks,
-          language === "zh" ? />总览<\/button>/ : />Overview<\/button>/,
+          language === "zh" ? /<span>总览<\/span>/ : /<span>Overview<\/span>/,
         );
-        assert.match(
-          tasks,
-          /class="agent-list" aria-label="Proactive Runtime"/,
+        assert.match(tasks, /Auto Memory/);
+        const createTask = language === "zh" ? "新建任务" : "New task";
+        const createButton = `aria-label="${createTask}"`;
+        assert.equal(tasks.split(createButton).length - 1, 1);
+        assert.ok(
+          tasks.indexOf(createButton) > tasks.indexOf("Proactive Runtime"),
         );
         assert.doesNotMatch(tasks, /class="proactive-overview"/);
       }
       if (activePage === "knowledge") {
-        assert.doesNotMatch(html, /knowledge-source-tabs/);
+        assert.doesNotMatch(html, /knowledge-source-tabs|memory-source-nav/);
         assert.doesNotMatch(html, /id="sidebar-knowledge"/);
         const memory = html
           .split('data-workspace-page="knowledge"')[1]
@@ -230,7 +233,7 @@ test("a readable Remy session accepts input after a background error and keeps v
     },
   );
   const { default: Workbench } = await server.ssrLoadModule(
-    "/workbench/src/workspace.tsx",
+    "/workbench/src/mobile/workbench.tsx",
   );
   const { HostContext } = await server.ssrLoadModule("/workbench/src/host.ts");
   const render = () =>
@@ -241,7 +244,6 @@ test("a readable Remy session accepts input after a background error and keeps v
         createElement(Workbench, {
           state: { ...controller.state },
           version: "test",
-          mobile: true,
         }),
       ),
     );
@@ -297,7 +299,7 @@ test("mobile offers a new conversation only when the current Remy history is unr
     await server.close();
   });
   const { default: Workbench } = await server.ssrLoadModule(
-    "/workbench/src/workspace.tsx",
+    "/workbench/src/mobile/workbench.tsx",
   );
   const { HostContext } = await server.ssrLoadModule("/workbench/src/host.ts");
   const recoveryButton = () =>
@@ -311,7 +313,6 @@ test("mobile offers a new conversation only when the current Remy history is unr
             settings: { ...controller.state.settings, language: "zh" },
           },
           version: "test",
-          mobile: true,
         }),
       ),
     ).includes(">开始新会话</button>");

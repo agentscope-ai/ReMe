@@ -1,6 +1,5 @@
 import * as SwitchPrimitive from "@radix-ui/react-switch";
 import {
-  useContext,
   useId,
   useLayoutEffect,
   useRef,
@@ -9,7 +8,7 @@ import {
 } from "react";
 import { useBackLayer, useMobileBack } from "./mobile/back-layers.tsx";
 import { ChevronRight } from "lucide-react";
-import { WorkspaceLayout } from "./workspace-titlebar.tsx";
+import { useMobileLayout } from "./mobile/context.ts";
 
 // shadcn/ui-style composition: accessible primitives, styled by the local material tokens.
 export function Switch(props: ComponentProps<typeof SwitchPrimitive.Root>) {
@@ -41,7 +40,7 @@ export function Disclosure({
   children: ReactNode;
 }) {
   const id = useId();
-  const mobile = Boolean(useContext(WorkspaceLayout)?.mobile);
+  const mobile = Boolean(useMobileLayout());
   return (
     <div className={className}>
       <div className="disclosure-heading">
@@ -97,7 +96,7 @@ export function SettingsDialog({
     if (!busy && !dialog.current?.querySelector("fieldset:disabled")) close();
   };
   useBackLayer(true, "overlay", dismiss);
-  const mobile = useContext(WorkspaceLayout)?.mobile || !!back;
+  const mobile = useMobileLayout() !== null || !!back;
   useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();

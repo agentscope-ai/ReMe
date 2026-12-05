@@ -1,4 +1,5 @@
 import { translator, type Language } from "../../../client/src/i18n.ts";
+import { useId } from "react";
 import {
   DEFAULT_PROJECT,
   projectLabel,
@@ -7,6 +8,7 @@ import {
 } from "../../../client/src/notebook.ts";
 
 import { DetailHeading } from "../timeline.tsx";
+import TemporalField from "../mobile/temporal-field.tsx";
 
 export interface RecordDraft {
   id?: string;
@@ -33,6 +35,7 @@ export default function RecordEditor({
   language: Language;
 }) {
   const t = translator(language);
+  const dueId = useId();
   return (
     <form
       className="detail-article notebook-editor"
@@ -100,18 +103,18 @@ export default function RecordEditor({
         />
       </label>
       {kind === "todo" && (
-        <label>
-          <span>{t("notebookDeadline")}</span>
-          <input
+        <div className="notebook-date-field">
+          <label htmlFor={dueId}>{t("notebookDeadline")}</label>
+          <TemporalField
+            id={dueId}
             type="date"
-            aria-label={t("notebookDeadline")}
+            label={t("notebookDeadline")}
+            language={language}
             value={draft.due_date}
             disabled={busy}
-            onChange={(event) =>
-              onChange({ ...draft, due_date: event.target.value })
-            }
+            onChange={(due_date) => onChange({ ...draft, due_date })}
           />
-        </label>
+        </div>
       )}
     </form>
   );

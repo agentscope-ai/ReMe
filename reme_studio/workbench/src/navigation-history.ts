@@ -7,6 +7,26 @@ export type NavigationHistory = {
   index: number;
 };
 
+export type DocumentTarget = { path: string; request: number };
+
+export interface HistoryPolicy {
+  start: (location: NavigationLocation) => NavigationHistory;
+  record: (
+    history: NavigationHistory,
+    location: NavigationLocation,
+    linked: boolean,
+  ) => NavigationHistory;
+  linkedDocument?: (
+    location: NavigationLocation,
+    target: DocumentTarget,
+  ) => boolean;
+  syncBeforeTravel?: (
+    history: NavigationHistory,
+    location: NavigationLocation,
+  ) => NavigationHistory;
+  discardForward?: (history: NavigationHistory) => NavigationHistory;
+}
+
 export const historyLimit = 100;
 
 export function sameLocation(a: NavigationLocation, b: NavigationLocation) {

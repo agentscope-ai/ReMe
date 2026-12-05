@@ -65,7 +65,7 @@ def install_round(
     return calls
 
 
-@pytest.mark.parametrize("preset", ["proactive_memory", "proactive_note", "proactive_fin", "proactive_news"])
+@pytest.mark.parametrize("preset", ["auto_memory", "todo_follow_up", "auto_fin", "tech_news"])
 @pytest.mark.parametrize("agent_type", ["event", "time"])
 @pytest.mark.parametrize("language", ["en", "zh"])
 @pytest.mark.asyncio
@@ -119,7 +119,7 @@ async def test_generic_job_uses_runtime_skills_and_tools(tmp_path, monkeypatch, 
         assert options["approval_mode"] == "deny_all" and "output_schema" not in options
         expected_skills = ["proactive-record"]
         expected_tools = []
-        if preset == "proactive_note":
+        if preset == "todo_follow_up":
             expected_skills.append("manage-notebook")
             expected_tools.append("manage_notebook")
         assert [spec["name"] for spec in options["skills"]] == expected_skills
@@ -128,7 +128,7 @@ async def test_generic_job_uses_runtime_skills_and_tools(tmp_path, monkeypatch, 
         assert options["job_tools"] == expected_tools
         assert len(calls) == len(wrapper.created) == 1
         assert "system_prompt" not in options
-        if preset == "proactive_note":
+        if preset == "todo_follow_up":
             assert "sandbox" not in options and options["injected_job_kwargs"]["_automatic_notebook"]
         for spec in options["skills"]:
             assert not runtime.files.path(spec["path"]).exists()
@@ -136,7 +136,7 @@ async def test_generic_job_uses_runtime_skills_and_tools(tmp_path, monkeypatch, 
 
 @pytest.mark.asyncio
 async def test_concurrent_tasks_select_their_own_record_skill_and_file(tmp_path, monkeypatch):
-    names = ("proactive_memory", "proactive_note")
+    names = ("auto_memory", "todo_follow_up")
     definitions = [{"agent_name": name, "agent_type": "event"} for name in names]
     async with running_system(tmp_path, runtimes=definitions) as (manager, context, wrapper):
         native_skills = tmp_path / ".agents" / "skills"
@@ -171,7 +171,7 @@ async def test_concurrent_tasks_select_their_own_record_skill_and_file(tmp_path,
 @pytest.mark.asyncio
 @pytest.mark.parametrize("edit_during_run", [False, True])
 async def test_record_skill_preserves_user_owned_files(tmp_path, monkeypatch, edit_during_run):
-    async with running_system(tmp_path, runtimes=[runtime_config("proactive_note")]) as (manager, context, wrapper):
+    async with running_system(tmp_path, runtimes=[runtime_config("todo_follow_up")]) as (manager, context, wrapper):
         runtime, _ = await prepare_round(manager, context, monkeypatch)
         path = runtime.directory / "skills/.generated/proactive-record/SKILL.md"
         if edit_during_run:
@@ -341,7 +341,7 @@ async def test_record_skill_refreshes_context_each_round_at_the_same_path(
     agent_type,
     language,
 ):
-    definition = runtime_config("proactive_note")
+    definition = runtime_config("todo_follow_up")
     definition.update(agent_type=agent_type, schedule="0 8 * * *" if agent_type == "time" else None)
     definition.update(recent_history_hours=36, max_local_search_calls=7)
     async with running_system(tmp_path, language=language, runtimes=[definition]) as (manager, context, wrapper):
@@ -625,7 +625,7 @@ async def test_failed_round_preserves_an_existing_record_at_the_original_path(tm
 async def test_timeout_releases_claim_and_scoped_skills(tmp_path, monkeypatch, phase):
     async with running_system(
         tmp_path,
-        runtimes=[runtime_config("proactive_note")],
+        runtimes=[runtime_config("todo_follow_up")],
     ) as (manager, context, wrapper):
         runtime, record = await prepare_round(manager, context, monkeypatch)
         await queue_event(manager)

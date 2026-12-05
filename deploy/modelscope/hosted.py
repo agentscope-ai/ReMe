@@ -1,16 +1,19 @@
 """Read-only preview, privacy checks and supervised ReMe worker on ModelScope."""
 
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager, suppress
 from functools import partial
 import hashlib
 from html import escape
 import json
+import logging
 import mimetypes
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
+from threading import Event, Thread
 import time
 from urllib.parse import urlsplit
 from zipfile import ZipFile
@@ -23,10 +26,16 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from starlette.routing import Route
 
+if __package__:
+    from .workspace_snapshots import CODEX_HOME, WorkspaceSnapshots, recovery_plan, require_ossfs, restored_threads
+else:
+    from workspace_snapshots import CODEX_HOME, WorkspaceSnapshots, recovery_plan, require_ossfs, restored_threads
+
 HERE = Path(__file__).resolve().parent
 PORT = 7860
 SPACE_ID = re.compile(r"[\w-][\w.-]*/[\w-][\w.-]*", re.ASCII)
-CODEX_HOME = Path("/tmp/reme-runtime/codex")
+WORKSPACE = Path("/tmp/reme-runtime/workspace")
+_LOGGER = logging.getLogger(__name__)
 
 
 def private_space(response):
@@ -146,13 +155,15 @@ def release_route():
     return Route("/reme-release", release, methods=["GET"]), fingerprint
 
 
-def report_ready(api, fingerprint):
+def report_ready(api, fingerprint, on_ready=None):
     """Report the serving bundle only after application startup completes."""
     startup = api.router.lifespan_context
 
     @asynccontextmanager
     async def lifespan(application):
         async with startup(application) as state:
+            if on_ready is not None:
+                on_ready()
             print(f"ReMe Space ready {int(time.time())} {fingerprint}", flush=True)
             yield state
 
@@ -169,7 +180,7 @@ def public_app(catalog, *, needs_key=False):
     return api
 
 
-def mount_private(service, target):
+def mount_private(service, target, *, on_ready=None):
     """Keep Studio, management routes and jobs under the platform's privacy boundary."""
     catalog, origin, _ = target
     route, fingerprint = release_route()
@@ -178,7 +189,7 @@ def mount_private(service, target):
     function = os.getenv("FC_FUNCTION_NAME")
     region = os.getenv("FC_REGION")
     gateway_host = urlsplit(origin).hostname
-    report_ready(api, fingerprint)
+    report_ready(api, fingerprint, on_ready)
 
     def private_gateway(app):
         async def guard(scope, receive, send):
@@ -218,14 +229,11 @@ def mount_private(service, target):
     api.add_middleware(private_gateway)
 
 
-def _checkpoint_store(config):
-    """Resolve and validate the store for the Space's configured Codex server."""
-    from reme.components.service.launch_management import _LaunchInputError
-    from reme.enumeration import ComponentEnum
-
+def _codex_server(config):
+    """Keep Codex's runtime files under the fixed local workspace."""
     names = {
         getattr(wrapper, "app_server", "default")
-        for wrapper in config.components.get(ComponentEnum.AGENT_WRAPPER, {}).values()
+        for wrapper in config.components.get("agent_wrapper", {}).values()
         if wrapper.backend == "codex"
     }
     if not names:
@@ -233,36 +241,74 @@ def _checkpoint_store(config):
     if len(names) != 1:
         raise ValueError("ModelScope requires one SDK server for its Codex wrappers")
     (name,) = names
-    servers = config.components.get(ComponentEnum.CODEX_APP_SERVER, {})
-    server = servers.get(name)
-    if server is None or server.backend != "sdk":
-        raise ValueError("ModelScope requires a configured Codex SDK server")
-    if getattr(server, "codex_home", None) != str(CODEX_HOME):
-        raise ValueError("ModelScope requires the configured local Codex home")
-    workspace = Path(config.workspace_dir)
-    root = workspace / config.metadata_dir / "codex-snapshots"
-    if not root.resolve().is_relative_to(workspace):
-        raise ValueError("Snapshot storage must stay inside the ModelScope workspace")
-    if __package__:
-        from .rollout_snapshots import RolloutSnapshots
-    else:
-        from rollout_snapshots import RolloutSnapshots
+    server = config.components.get("codex_app_server", {}).get(name)
+    if server is None or server.backend != "sdk" or getattr(server, "codex_home", CODEX_HOME) != CODEX_HOME:
+        raise ValueError("ModelScope requires the Codex SDK with codex_home=.codex")
+    return name
 
-    store = RolloutSnapshots(CODEX_HOME, root)
+
+def configure_recovery(app):
+    """Schedule only local Codex index reconstruction, when cold restore produced a plan."""
+    if not recovery_plan(WORKSPACE).is_file():
+        return None
+    from reme.components.codex_app_server import SdkCodexAppServer
+
+    servers = app.context.components.get("codex_app_server", {})
+    server = servers.get(_codex_server(app.config) or "default")
+    if isinstance(server, SdkCodexAppServer) and server.session_path == WORKSPACE / CODEX_HOME:
+        server.rebuild_history_on_start(restored_threads(WORKSPACE))
+        return partial(recovery_plan(WORKSPACE).unlink, missing_ok=True)
+    return None
+
+
+def restore_workspace(backup):
+    """Gate only a cold launch on OSSFS."""
+    if not WORKSPACE.is_dir():
+        require_ossfs(backup)
+        WorkspaceSnapshots(WORKSPACE, backup).restore()
+
+
+@contextmanager
+def supervise_backup(backup):
+    """Keep the backup process alive across HTTP worker restarts."""
+    stop = Event()
+    command = [sys.executable, str(HERE / "workspace_snapshots.py"), str(WORKSPACE), str(backup)]
+
+    def watch():
+        while not stop.is_set():
+            try:
+                # Popen's context manager waits without a shutdown timeout.
+                process = subprocess.Popen(  # pylint: disable=consider-using-with
+                    command,
+                    stdin=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+            except OSError as exc:
+                _LOGGER.warning("Cannot launch ModelScope workspace sync: %s", exc)
+            else:
+                while not stop.wait(0.25) and process.poll() is None:
+                    pass
+                if stop.is_set():
+                    with suppress(ProcessLookupError):
+                        process.terminate()
+                    try:
+                        process.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        with suppress(ProcessLookupError):
+                            process.kill()
+                        with suppress(subprocess.TimeoutExpired):
+                            process.wait(timeout=1)
+                    return
+                _LOGGER.warning("ModelScope workspace sync exited with status %s", process.returncode)
+            stop.wait(2)
+
+    monitor = Thread(target=watch, name="modelscope-workspace-sync", daemon=True)
+    monitor.start()
     try:
-        store.validate_home()
-    except ValueError as error:
-        raise _LaunchInputError(str(error)) from error
-    return name, store
-
-
-def configure_app(app):
-    """Install local Codex checkpoints before any Runtime starts."""
-    from reme.enumeration import ComponentEnum
-
-    if checkpoint := _checkpoint_store(app.config):
-        name, store = checkpoint
-        app.context.components[ComponentEnum.CODEX_APP_SERVER][name].bind_history_store(store)
+        yield
+    finally:
+        stop.set()
+        monitor.join(timeout=5)
 
 
 def private_server(inputs, baseline, restart, *, target):
@@ -275,7 +321,9 @@ def private_server(inputs, baseline, restart, *, target):
 
     if not target:
         raise RuntimeError("Missing Space identity")
-    _, origin, directory = target
+    _, origin, _ = target
+    if not WORKSPACE.is_dir():
+        raise RuntimeError("ModelScope workspace has not been initialized")
     origins = [origin]
     slug = urlsplit(origin).hostname.removesuffix(".ms.show")
     origins.append(f"https://studio-{slug}.api-inference.modelscope.net")
@@ -293,7 +341,7 @@ def private_server(inputs, baseline, restart, *, target):
             """Apply the Space defaults and validate its fixed HTTP settings."""
             args = {
                 "config": "proactive",
-                "workspace_dir": directory,
+                "workspace_dir": str(WORKSPACE),
                 "log_to_file": False,
                 **launch["cli_args"],
             }
@@ -312,7 +360,12 @@ def private_server(inputs, baseline, restart, *, target):
                 raise ValueError("The Space manages its HTTP listener and Studio URL")
             args["service"] = {**service, **listener}
             config, address = super().resolve({**launch, "cli_args": args})
-            _checkpoint_store(ApplicationConfig.model_validate(config))
+            typed = ApplicationConfig.model_validate(config)
+            if Path(typed.workspace_dir) != WORKSPACE or any(
+                not path.resolve().is_relative_to(WORKSPACE) for path in typed.workspace_directories
+            ):
+                raise ValueError("ModelScope manages the local workspace path")
+            _codex_server(typed)
             return config, address
 
     manager = SpaceLaunch(
@@ -322,12 +375,18 @@ def private_server(inputs, baseline, restart, *, target):
         inputs["dotenv"],
         inputs["run_id"],
     )
+    on_ready = None
+
+    def configure(app):
+        nonlocal on_ready
+        on_ready = configure_recovery(app)
+
     return managed_server(
         manager,
         inputs["token"],
         restart,
-        configure_app=configure_app,
-        mount=lambda service: mount_private(service, target),
+        configure_app=configure,
+        mount=lambda service: mount_private(service, target, on_ready=on_ready),
         access_log=False,
         log_level="warning",
     )
@@ -348,13 +407,16 @@ def serve(target, *, template):
             "LLM_BASE_URL": "https://dashscope.aliyuncs.com/compatible-mode/v1",
             **os.environ,
         }
-        run_supervised(
-            {"config": "proactive", "workspace_dir": target[2]},
-            {"service": {"host": "0.0.0.0", "port": PORT}, "plugins": []},
-            inherited,
-            {},
-            worker=(str(HERE / "app.py"), "--worker"),
-        )
+        backup = Path(target[2]) / "workspace-snapshots"
+        restore_workspace(backup)
+        with supervise_backup(backup):
+            run_supervised(
+                {"config": "proactive", "workspace_dir": str(WORKSPACE)},
+                {"service": {"host": "0.0.0.0", "port": PORT}, "plugins": []},
+                inherited,
+                {},
+                worker=(str(HERE / "app.py"), "--worker"),
+            )
         return
     uvicorn.run(
         public_app(target[0] if target else template, needs_key=private),

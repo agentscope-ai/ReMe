@@ -48,8 +48,13 @@ export function normalizeEndpoint(value: string): string {
   return url.toString().replace(/\/+$/, "");
 }
 
-export type ConnectionMode =
-  "local" | "selfHosted" | "modelscope" | "huggingface";
+export const remoteConnectionModes = [
+  "modelscope",
+  "huggingface",
+  "selfHosted",
+] as const;
+
+export type ConnectionMode = "local" | (typeof remoteConnectionModes)[number];
 
 const modelScopeWebHost = /^([a-z0-9-]+)\.ms\.show$/;
 
@@ -65,6 +70,15 @@ export function connectionMode(endpoint: string): ConnectionMode {
   )
     return "modelscope";
   return cloudProvider(endpoint) ?? "selfHosted";
+}
+
+export function connectionName(endpoint: string): string {
+  const { host } = new URL(endpoint);
+  return (
+    /^studio-(.+)\.api-inference\.modelscope\.net$/.exec(host)?.[1] ??
+    /^(.+)\.(?:ms\.show|hf\.space)$/.exec(host)?.[1] ??
+    host
+  );
 }
 
 export function connectionEndpoint(

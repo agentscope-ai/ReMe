@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { ClientStorage } from "../../../client/src/settings.ts";
 import { SettingsProfile } from "../../../client/src/settings-profile.ts";
 import { SettingsFile } from "./settings-file.ts";
+import { LocalBackendSettings } from "./local-backend-settings.ts";
 import { UiError } from "../../../client/src/i18n.ts";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -36,6 +37,7 @@ export class Storage implements ClientStorage {
   }
 
   readonly profile: SettingsProfile;
+  readonly localBackend: LocalBackendSettings;
   get settings() {
     return this.profile.settings;
   }
@@ -53,9 +55,9 @@ export class Storage implements ClientStorage {
   private writing: Promise<void> = Promise.resolve();
   private dirty = false;
   constructor(readonly directory: string) {
-    this.profile = new SettingsProfile(
-      new SettingsFile(path.join(directory, "settings.json")),
-    );
+    const file = new SettingsFile(path.join(directory, "settings.json"));
+    this.profile = new SettingsProfile(file, undefined, true);
+    this.localBackend = new LocalBackendSettings(this.profile, file);
   }
 
   async load(): Promise<void> {

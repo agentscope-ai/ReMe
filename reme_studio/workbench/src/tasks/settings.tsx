@@ -2,6 +2,8 @@ import { useId } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { type Language, translator } from "../../../client/src/i18n.ts";
 import { Switch } from "../ui.tsx";
+import SelectField from "../select-field.tsx";
+import TemporalField from "../mobile/temporal-field.tsx";
 import {
   changeSchedulePreset,
   scheduleAtTime,
@@ -9,7 +11,6 @@ import {
   defaultNotifyWindows,
   parseScheduleTime,
   type ScheduleDraft,
-  type SchedulePreset,
   type TaskSettingsDraft,
 } from "./settings-draft.ts";
 
@@ -19,43 +20,43 @@ function ScheduleFields({
   value,
   onChange,
   timezone,
-  t,
+  language,
 }: {
   value: ScheduleDraft;
   onChange: (schedule: ScheduleDraft) => void;
   timezone: string | null;
-  t: Translate;
+  language: Language;
 }) {
+  const t = translator(language);
   const id = useId();
   const { preset, schedule } = value;
   return (
     <div className="task-field">
       <label htmlFor={id}>{t("taskSchedule")}</label>
       <div className="task-field-row">
-        <select
+        <SelectField
           id={id}
+          label={t("taskSchedule")}
           value={preset}
-          onChange={(event) =>
-            onChange(
-              changeSchedulePreset(value, event.target.value as SchedulePreset),
-            )
-          }
-        >
-          <option value="daily">{t("taskDaily")}</option>
-          <option value="weekdays">{t("taskWeekdays")}</option>
-          <option value="hourly">{t("taskHourly")}</option>
-          <option value="custom">{t("taskCustomSchedule")}</option>
-        </select>
+          options={[
+            { value: "daily", label: t("taskDaily") },
+            { value: "weekdays", label: t("taskWeekdays") },
+            { value: "hourly", label: t("taskHourly") },
+            { value: "custom", label: t("taskCustomSchedule") },
+          ]}
+          onChange={(preset) => onChange(changeSchedulePreset(value, preset))}
+        />
         {(preset === "daily" || preset === "weekdays") && (
-          <input
+          <TemporalField
             type="time"
-            aria-label={t("taskTime")}
+            label={t("taskTime")}
+            language={language}
             required
             value={parseScheduleTime(schedule)?.time ?? ""}
-            onChange={(event) =>
+            onChange={(time) =>
               onChange({
                 preset,
-                schedule: scheduleAtTime(preset, event.target.value),
+                schedule: scheduleAtTime(preset, time),
               })
             }
           />
@@ -129,20 +130,16 @@ export default function TaskSettingsFields({
       <div className="task-field">
         <label htmlFor={triggerId}>{t("taskTriggers")}</label>
         {create ? (
-          <select
+          <SelectField
             id={triggerId}
+            label={t("taskTriggers")}
             value={trigger.type}
-            onChange={(event) =>
-              patch({
-                trigger: defaultTaskTrigger(
-                  event.target.value === "time" ? "time" : "event",
-                ),
-              })
-            }
-          >
-            <option value="time">{t("taskTimeTrigger")}</option>
-            <option value="event">{t("taskEventTrigger")}</option>
-          </select>
+            options={[
+              { value: "time", label: t("taskTimeTrigger") },
+              { value: "event", label: t("taskEventTrigger") },
+            ]}
+            onChange={(type) => patch({ trigger: defaultTaskTrigger(type) })}
+          />
         ) : (
           <input
             id={triggerId}
@@ -160,7 +157,7 @@ export default function TaskSettingsFields({
             patch({ trigger: { type: "time", schedule } })
           }
           timezone={timezone}
-          t={t}
+          language={language}
         />
       ) : (
         <EventFields
@@ -194,25 +191,28 @@ export default function TaskSettingsFields({
           {notifyWindows.map((window, index) => (
             <div className="task-notify-window" key={index}>
               {(["start", "end"] as const).map((key) => (
-                <label className="task-field" key={key}>
-                  <span>
+                <div className="task-field" key={key}>
+                  <label htmlFor={`${triggerId}-${index}-${key}`}>
                     {t(key === "start" ? "taskWindowStart" : "taskWindowEnd")}
-                  </span>
-                  <input
+                  </label>
+                  <TemporalField
+                    id={`${triggerId}-${index}-${key}`}
                     type="time"
+                    label={t(
+                      key === "start" ? "taskWindowStart" : "taskWindowEnd",
+                    )}
+                    language={language}
                     required
                     value={window[key]}
-                    onChange={(event) =>
+                    onChange={(time) =>
                       patch({
                         notify_windows: notifyWindows.map((item, position) =>
-                          position === index
-                            ? { ...item, [key]: event.target.value }
-                            : item,
+                          position === index ? { ...item, [key]: time } : item,
                         ),
                       })
                     }
                   />
-                </label>
+                </div>
               ))}
               <button
                 type="button"

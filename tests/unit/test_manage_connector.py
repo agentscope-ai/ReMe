@@ -181,9 +181,9 @@ async def test_list_is_readonly_and_includes_defaults_and_availability(tmp_path)
         result = (await tool(action="list")).answer
         assert result["total"] == 11
         for name, cron in (
-            ("dream_personal", "0 23 * * *"),
-            ("dream_procedural", "15 23 * * *"),
-            ("dream_wiki", "30 23 * * *"),
+            ("auto_dream_personal", "0 23 * * *"),
+            ("auto_dream_procedural", "15 23 * * *"),
+            ("auto_dream_wiki", "30 23 * * *"),
         ):
             memory = next(item for item in result["items"] if item["source_id"] == f"preset:{name}_cron")
             assert memory["runtime_names"] == [name] and memory["schedule"] == cron
@@ -197,7 +197,7 @@ async def test_list_is_readonly_and_includes_defaults_and_availability(tmp_path)
             for item in (await unavailable(action="list")).answer["items"]
             if item["source_id"] == "preset:finance_news_cron"
         )
-        assert not item["available"] and item["runtime_names"] == ["proactive_fin"]
+        assert not item["available"] and item["runtime_names"] == ["auto_fin"]
         assert not (tmp_path / "resource").exists()
 
 

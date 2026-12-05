@@ -3,7 +3,7 @@ import type { Credentials } from "./settings-profile.ts";
 import { BubbleQueue } from "./bubbles.ts";
 import type { Reminder } from "./bubbles.ts";
 import { PresentationController } from "./presentation.ts";
-import { activityNotice, displayMessages, terminal } from "./messages.ts";
+import { activityNotice, displayMessages } from "./messages.ts";
 import { surfaceKey, replyText } from "./surface.ts";
 import { NotificationPolicy } from "./notifications.ts";
 import { emptySpeech, SpeechController } from "./speech-controller.ts";
@@ -199,7 +199,6 @@ export class ClientController {
     {
       model: SessionModel;
       pending: PendingTurn | null;
-      questionHistory?: AgentMessage[];
       reply: ReplyProgress;
       error: unknown;
       connected: boolean;
@@ -992,44 +991,33 @@ export class ClientController {
     this.state.taskRunId = undefined;
     this.state.newerTaskRun = false;
     if (selected !== "Remy" && child) {
-      const pending = child.pending;
-      const newerRun = Boolean(
-        pending?.runId && pending.runId !== child.model.agent?.run_id,
-      );
-      const activity = newerRun ? undefined : child.model.activities[selected];
+      const runId = child.model.agent?.run_id;
+      const latestRunId = child.model.latestTaskRunId;
+      const activity = child.model.activities[selected];
       const taskRun = activity?.source === "task";
-      if (taskRun && child.connected && activity.phase !== "completed")
-        this.state.taskRunStatus = activityNotice(
-          activity,
-          this.state.settings.language,
-        );
-      this.state.newerTaskRun = newerRun;
-      this.state.taskRunId =
-        pending?.runId ?? child.model.agent?.run_id ?? undefined;
-      if (
-        child.pending?.streaming &&
-        !child.pending.turnId &&
-        taskRun &&
-        !terminal(activity.phase)
-      ) {
+      if (taskRun && child.connected && activity.phase !== "completed") {
+        const notice = activityNotice(activity, this.state.settings.language);
         this.state.taskRunStatus = {
-          kind: "status",
-          id: child.pending.id,
-          tone: "waiting",
-          text: translate(this.state.settings.language, "waitingForTaskRun"),
+          ...notice,
+          text: translate(
+            this.state.settings.language,
+            activity.phase === "failed"
+              ? "taskRunFailed"
+              : activity.phase === "interrupted"
+                ? "taskRunInterrupted"
+                : "taskRunInProgress",
+          ),
         };
       }
-      this.state.sessionId = pending
-        ? pending.sessionId
-        : child.model.sessionId;
+      this.state.newerTaskRun = Boolean(latestRunId && latestRunId !== runId);
+      this.state.taskRunId = runId ?? undefined;
+      this.state.sessionId = child.model.sessionId;
       this.state.status = child.connected ? child.model.status : "error";
       this.state.pending = child.pending;
       this.state.messages = displayMessages(
         {
           sessionId: this.state.sessionId,
-          messages: newerRun
-            ? (child.questionHistory ?? [])
-            : child.model.messages,
+          messages: child.model.messages,
           pending: child.pending,
           reply: child.reply,
           task: true,
@@ -1324,8 +1312,11 @@ export class ClientController {
         throw new UiError("invalidEndpoint");
 
       const changes = target.type === "connection.connect" ? undefined : target;
-      const mode = existing?.mode ?? changes?.mode ?? connectionMode(endpoint);
-      if (mode !== "selfHosted" && mode !== connectionMode(endpoint))
+      const mode = existing?.mode ?? changes?.mode ?? profile.modeAt(endpoint);
+      if (
+        !profile.allowsConnection(mode) ||
+        (mode !== "selfHosted" && mode !== profile.modeAt(endpoint))
+      )
         throw new UiError("invalidEndpoint");
       const hasTokens =
         changes?.token !== undefined || changes?.platformToken !== undefined;
@@ -1343,7 +1334,7 @@ export class ClientController {
       const activate =
         target.type === "connection.connect" ||
         (target.type === "connection.add" &&
-          (!active || !profile.settings.connectionMode)) ||
+          (target.activate || !active || !profile.settings.connectionMode)) ||
         active === endpoint;
       if (activate) this.requireIdleConnection();
       const supplied = {
@@ -1428,7 +1419,8 @@ export class ClientController {
       if (this.closed) throw new UiError("closed");
       this.requireIdleConnection();
       await this.storage.profile.reset(revision);
-      this.activate(this.storage.profile.defaults.endpoint, null, {
+      const { endpoint, connectionMode } = this.storage.settings;
+      this.activate(endpoint, connectionMode ?? null, {
         apiToken: "",
         platformToken: "",
       });
@@ -1447,10 +1439,19 @@ export class ClientController {
         this.emit();
         return;
       }
-      this.activate(this.storage.profile.defaults.endpoint, null, {
-        apiToken: "",
-        platformToken: "",
-      });
+      const next = this.storage.settings;
+      try {
+        const credentials = await this.storage.profile.credentials(
+          next.endpoint,
+        );
+        this.activate(next.endpoint, next.connectionMode ?? null, credentials);
+      } catch (error) {
+        this.activate(next.endpoint, next.connectionMode ?? null, {
+          apiToken: "",
+          platformToken: "",
+        });
+        this.reportSettingsError(error);
+      }
     });
   }
 
@@ -1654,7 +1655,7 @@ export class ClientController {
           const mode =
             this.state.settings.connectionMode === "selfHosted"
               ? "selfHosted"
-              : connectionMode(endpoint);
+              : this.storage.profile.modeAt(endpoint);
           const saved = await this.storage.profile.credentials(endpoint);
           const verified = await this.verifyConnection(endpoint, saved, signal);
           this.requireIdleConnection();
@@ -1858,16 +1859,18 @@ export class ClientController {
       }
       return;
     }
-    const child = this.children.get(agentName);
-    if (
-      child?.pending?.runId &&
-      !child.pending.streaming &&
-      child.pending.runId !== child.model.agent?.run_id
-    ) {
-      child.pending = null;
-      child.questionHistory = undefined;
-    }
     this.openAgent(agentName);
+    this.emit();
+  }
+
+  selectLatestTaskSession(): void {
+    const agentName = this.state.selectedAgentName;
+    const child = agentName ? this.children.get(agentName) : undefined;
+    if (!agentName || !child || !this.state.newerTaskRun)
+      throw new UiError("invalidAction");
+    if (child.pending?.streaming) throw new UiError("busy");
+    this.speech.cancel();
+    this.startChildWatch(agentName);
     this.emit();
   }
 
@@ -1900,16 +1903,24 @@ export class ClientController {
           error: null,
           connected: false,
         });
-      this.children.get(agentName)!.connected = false;
-      this.children.get(agentName)!.error = null;
-      const controller = new AbortController();
-      this.childWatch = controller;
-      const signal = AbortSignal.any([
-        controller.signal,
-        this.lifecycle!.signal,
-      ]);
-      this.childWatching = this.watchChild(agentName, signal);
+      this.startChildWatch(agentName);
     }
+  }
+
+  private startChildWatch(agentName: string): void {
+    this.childWatch?.abort();
+    const child = this.children.get(agentName)!;
+    if (!child.pending?.streaming) {
+      child.model.clear();
+      child.pending = null;
+      child.reply = emptyReply();
+    }
+    child.connected = false;
+    child.error = null;
+    const controller = new AbortController();
+    this.childWatch = controller;
+    const signal = AbortSignal.any([controller.signal, this.lifecycle!.signal]);
+    this.childWatching = this.watchChild(agentName, signal);
   }
 
   private async watchChild(
@@ -1917,19 +1928,19 @@ export class ClientController {
     signal: AbortSignal,
   ): Promise<void> {
     const child = this.children.get(agentName)!;
+    let runId = child.model.agent?.run_id;
     let backoff = 1000;
     while (!signal.aborted) {
       try {
         await this.client().stream(
           "watch_agent_session",
-          { agent_name: agentName },
+          { agent_name: agentName, ...(runId ? { run_id: runId } : {}) },
           signal,
           (chunk) => {
             if (signal.aborted) return;
             if (chunk.chunk_type === "error")
               throw new Error(String(chunk.chunk));
             if (chunk.chunk_type !== "data") return;
-            const previousRun = child.model.agent?.run_id;
             const event = child.model.apply(chunk.chunk);
             if (event.type === "heartbeat") return;
             if (event.type === "history_unavailable") {
@@ -1938,24 +1949,12 @@ export class ClientController {
               this.emit();
               return;
             }
+            runId ??= event.agent.run_id;
             if (
-              child.pending?.runId &&
-              child.pending.runId === child.model.agent?.run_id
-            ) {
-              if (child.model.sessionId)
-                child.pending.sessionId = child.model.sessionId;
-              child.questionHistory = child.model.messages;
-            }
-            if (
-              child.pending &&
-              !child.pending.streaming &&
-              ((child.model.agent?.run_id !== previousRun &&
-                child.pending.runId === previousRun) ||
-                (child.pending.outcome === "completed" &&
-                  this.acceptedReply(child.model, child.pending)))
+              child.pending?.outcome === "completed" &&
+              this.acceptedReply(child.model, child.pending)
             ) {
               child.pending = null;
-              child.questionHistory = undefined;
             }
             backoff = 1000;
             child.connected = true;
@@ -2042,17 +2041,14 @@ export class ClientController {
     if (
       !child?.connected ||
       !child.model.agent?.run_id ||
+      !child.model.sessionId ||
+      child.model.status === "not_loaded" ||
       !this.lifecycle ||
       !query.trim() ||
       query.length > 100000
     )
       throw new UiError("sessionUnavailable");
     if (child.pending?.streaming) throw new UiError("busy");
-    if (
-      child.pending?.runId &&
-      child.pending.runId !== child.model.agent?.run_id
-    )
-      throw new UiError("sessionUnavailable");
     const generation = this.generation;
     const client = this.client();
     const lifecycle = this.lifecycle.signal;
@@ -2065,7 +2061,6 @@ export class ClientController {
       streaming: true,
     };
     child.pending = pending;
-    child.questionHistory = child.model.messages;
     child.reply = emptyReply();
     const controller = new AbortController();
     child.stream = controller;
@@ -2103,6 +2098,11 @@ export class ClientController {
         if (generation !== this.generation) return;
         pending.reconnecting = false;
         pending.streaming = false;
+        if (
+          pending.outcome === "completed" &&
+          this.acceptedReply(child.model, pending)
+        )
+          child.pending = null;
         child.stream = undefined;
         this.emit();
       }
@@ -2244,7 +2244,7 @@ export class ClientController {
       !pending?.turnId ||
       pending.streaming ||
       pending.outcome === "waiting" ||
-      model.status === "active"
+      (model.agent?.agent_type === "chat" && model.status === "active")
     )
       return;
     const replies = model.messages.filter(

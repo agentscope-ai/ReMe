@@ -51,7 +51,7 @@ curl -s http://127.0.0.1:2333/search \
 
 ## 远端 Connector
 
-桌面端启动直接进入 Remy，恢复当前连接，默认连接本机。端口空闲时由桌面启动随包后端。移动端首次打开显示连接页。选择远端后，打开「设置 → 连接」即可按来源开启本机 Codex 和 Claude Code 采集。两个开关默认关闭，按远端地址和工作区保存。首次开启从当前进度开始，暂停再开启会从上次游标继续。移动端只连接所选服务。
+桌面端启动直接进入 Remy，恢复当前连接，默认连接本机。端口空闲时由桌面启动随包后端。移动端首次打开显示连接页。选择远端后，打开「设置 → 数据上报」即可按来源开启本机 Codex 和 Claude Code 采集。两个开关默认关闭，按远端地址和工作区保存。首次开启从当前进度开始，暂停再开启会从上次游标继续。移动端只连接所选服务。
 
 启用至少一个对话源后，桌面端才会启动本机进程运行 `collector` 配置。该配置与 `proactive` 共享两个对话 Cron。每个 Job 通过 `remote_client` 选择目的地，凭据从进程环境读取。桌面端的每次请求都会校验接收方工作区。独立运行时，可将 HTTP 客户端的 `expected_workspace` 设为接收方的 `workspace_dir`，启用同样的校验。下面的配置也可以独立保存，用 `reme start config=./desktop.yaml` 运行。
 
@@ -242,7 +242,7 @@ Notebook 自动写入限制由可信 Runtime 配置注入，在 manage_notebook 
 ### 主动智能总览订阅
 
 先启动 `reme start config=proactive`，再通过 HTTP `POST /watch_proactive_overview` 订阅，
-请求为 `{}` 或 `{"agent_names":["proactive_memory"]}`。可选名单筛选后台 Runtime，共享 Remy 自动包含。
+请求为 `{}` 或 `{"agent_names":["auto_memory"]}`。可选名单筛选后台 Runtime，共享 Remy 自动包含。
 该只读 StreamJob 不执行模型、不创建原生会话、不领取输入，也不确认提醒；现有会话和详情 Job 继续保留。
 
 每个 `data` 类型的 StreamChunk 携带以下一种事件：
@@ -366,7 +366,7 @@ Todo 默认 `pending`（待开始），开始后可设为 `in_progress`（进行
 活跃待办默认按计划日期排序。用 `reme manage_notebook kind=todo action=list order=created` 可按创建时间倒序查看，旧待办缺少创建时间时排在末尾。
 Studio 的待办视图也可以切换这两种顺序。
 
-`proactive_note` 由事件触发，与 `proactive_memory` 接收同一份新增 Codex 和 Claude Code 对话。随记使用 `manage-notebook` 查找相关
+`todo_follow_up` 由事件触发，与 `auto_memory` 接收同一份新增 Codex 和 Claude Code 对话。随记使用 `manage-notebook` 查找相关
 Todo 和 Idea，先读完 Todo 的进展，再按新依据追加、更正或撤回进展，也可以把已开工的 Todo 改为 `in_progress`。
 条目的新增、关闭、Idea 修改和关联变更交给 Remy。需要用户决定的事项逐条写入 Markdown，说明条目、新依据和下一步，再按统一流程投递。
 

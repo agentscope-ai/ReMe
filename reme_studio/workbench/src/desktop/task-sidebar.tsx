@@ -4,43 +4,24 @@ import {
   Bell,
   Radio,
   Bot,
-  FileText,
   FolderOpen,
   Inbox,
-  MessageCircle,
   Pause,
   Play,
   Plus,
-  Send,
-  SlidersHorizontal,
   Workflow,
 } from "lucide-react";
 import type { AgentView, StudioState } from "../../../client/src/protocol.ts";
 import { translator } from "../../../client/src/i18n.ts";
-import { AgentStatus } from "../agent-sidebar.tsx";
-import { SidebarHeading } from "../split-pane.tsx";
+import { AgentStatus } from "./remy-sidebar.tsx";
+import { SidebarHeading } from "./split-pane.tsx";
 import { Switch } from "../ui.tsx";
 import type { ConnectorView } from "../../../client/src/wire.ts";
 import { sourceIcon, sourceLabel } from "../proactive/flow.ts";
 import { sourceState } from "../proactive/topology.ts";
 
-export const taskSections = [
-  ["chat", "progressTab", MessageCircle],
-  ["document", "taskFileTab", FileText],
-  ["inbox", "inbox", Inbox],
-  ["outbox", "outbox", Send],
-  ["manage", "settings", SlidersHorizontal],
-] as const;
-export type TaskSection = (typeof taskSections)[number][0];
-export const taskDirectory = { section: "directory" } as const;
-export type TaskLocation =
-  | typeof taskDirectory
-  | {
-      section: "overview" | "source-create" | "remy-inbox" | "reminders";
-    }
-  | { section: "create"; trigger?: "event" | "time" }
-  | { section: "source"; sourceId: string }
-  | { section: TaskSection; agentName: string };
+import { runtimeLabel } from "../tasks/runtime-label.ts";
+import { taskSections, type TaskLocation } from "../tasks/location.ts";
 
 function TaskPanel({
   id,
@@ -71,7 +52,6 @@ export default function TaskSidebar({
   onToggle,
   onReveal,
   onToggleSource,
-  mobile = false,
   busy,
 }: {
   state: StudioState;
@@ -81,7 +61,6 @@ export default function TaskSidebar({
   onReveal: (name: string) => void;
   onToggleSource: (source: ConnectorView) => void;
   busy: boolean;
-  mobile?: boolean;
 }) {
   const t = translator(state.settings.language);
   const tasks =
@@ -93,7 +72,7 @@ export default function TaskSidebar({
   const sourceId =
     location.section === "source" ? location.sourceId : undefined;
   const [sourcesExpanded, setSourcesExpanded] = useState(Boolean(sourceId));
-  const [runtimesExpanded, setRuntimesExpanded] = useState(!mobile);
+  const [runtimesExpanded, setRuntimesExpanded] = useState(true);
   useEffect(() => {
     if (sourceId || location.section === "source-create")
       setSourcesExpanded(true);
@@ -118,20 +97,7 @@ export default function TaskSidebar({
       className="agent-sidebar task-sidebar"
       aria-label={t("proactiveIntelligence")}
     >
-      {!mobile && (
-        <SidebarHeading title={t("proactiveIntelligence")}>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={t("taskCreate")}
-            title={t("taskCreate")}
-            disabled={busy || !manageTasks}
-            onClick={() => onSelect({ section: "create" })}
-          >
-            <Plus size={16} aria-hidden />
-          </button>
-        </SidebarHeading>
-      )}
+      <SidebarHeading title={t("proactiveIntelligence")} />
       <div className="task-overview-link">
         <button
           type="button"
@@ -266,6 +232,7 @@ export default function TaskSidebar({
               <ul className="agent-list" aria-label="Proactive Runtime">
                 {tasks.map((agent) => {
                   const name = agent.agent_name;
+                  const label = runtimeLabel(name, t);
                   const selected = selectedName === name;
                   const expanded = selected && collapsedTask !== name;
                   const pagesId = `${id}-${name}`;
@@ -279,22 +246,18 @@ export default function TaskSidebar({
                       <button
                         type="button"
                         className="agent-row"
-                        title={name}
+                        title={label}
                         aria-current={selected || undefined}
-                        aria-expanded={mobile ? undefined : expanded}
-                        aria-controls={mobile ? undefined : pagesId}
+                        aria-expanded={expanded}
+                        aria-controls={pagesId}
                         onClick={() => toggle(name)}
-                        onContextMenu={
-                          mobile
-                            ? undefined
-                            : (event) => {
-                                event.preventDefault();
-                                event.currentTarget.focus({
-                                  preventScroll: true,
-                                });
-                                toggle(name);
-                              }
-                        }
+                        onContextMenu={(event) => {
+                          event.preventDefault();
+                          event.currentTarget.focus({
+                            preventScroll: true,
+                          });
+                          toggle(name);
+                        }}
                       >
                         <span
                           className="agent-trigger"
@@ -302,7 +265,7 @@ export default function TaskSidebar({
                         >
                           {agent.agent_type === "time" ? "Time" : "Event"}
                         </span>
-                        <span className="agent-name">{name}</span>
+                        <span className="agent-name">{label}</span>
                         <AgentStatus agent={agent} t={t} compact />
                         <ChevronRight
                           className="task-expand-indicator"
@@ -310,77 +273,75 @@ export default function TaskSidebar({
                           aria-hidden
                         />
                       </button>
-                      {!mobile && (
-                        <TaskPanel id={pagesId} expanded={expanded}>
-                          <ul
-                            className="task-pages"
-                            aria-label={t("agentPages", { name })}
-                          >
-                            {taskSections.map(([section, label, Icon]) => (
-                              <li key={section}>
-                                <button
-                                  type="button"
-                                  className="agent-row"
-                                  aria-current={
-                                    selected && location.section === section
-                                      ? "page"
-                                      : undefined
-                                  }
-                                  onClick={() =>
-                                    onSelect({ agentName: name, section })
-                                  }
-                                >
-                                  <Icon size={14} aria-hidden />
-                                  {t(label)}
-                                </button>
-                              </li>
-                            ))}
-                            <li className="task-page-actions">
-                              <label
-                                className="task-enabled-row"
-                                htmlFor={`${pagesId}-enabled`}
-                              >
-                                {agent.enabled ? (
-                                  <Play size={14} aria-hidden />
-                                ) : (
-                                  <Pause size={14} aria-hidden />
-                                )}
-                                <span>
-                                  {t(
-                                    agent.enabled
-                                      ? "taskEnabledStatus"
-                                      : "taskPausedStatus",
-                                  )}
-                                </span>
-                                <Switch
-                                  id={`${pagesId}-enabled`}
-                                  checked={agent.enabled}
-                                  disabled={busy || !manageTasks}
-                                  aria-label={t(
-                                    agent.enabled
-                                      ? "taskEnabledStatus"
-                                      : "taskPausedStatus",
-                                  )}
-                                  title={t(
-                                    agent.enabled ? "taskPause" : "taskEnable",
-                                  )}
-                                  onCheckedChange={() => onToggle(agent)}
-                                />
-                              </label>
-                            </li>
-                            <li>
+                      <TaskPanel id={pagesId} expanded={expanded}>
+                        <ul
+                          className="task-pages"
+                          aria-label={t("agentPages", { name: label })}
+                        >
+                          {taskSections.map(([section, label, Icon]) => (
+                            <li key={section}>
                               <button
                                 type="button"
                                 className="agent-row"
-                                onClick={() => onReveal(name)}
+                                aria-current={
+                                  selected && location.section === section
+                                    ? "page"
+                                    : undefined
+                                }
+                                onClick={() =>
+                                  onSelect({ agentName: name, section })
+                                }
                               >
-                                <FolderOpen size={14} aria-hidden />
-                                {t("taskOpenDirectory")}
+                                <Icon size={14} aria-hidden />
+                                {t(label)}
                               </button>
                             </li>
-                          </ul>
-                        </TaskPanel>
-                      )}
+                          ))}
+                          <li className="task-page-actions">
+                            <label
+                              className="task-enabled-row"
+                              htmlFor={`${pagesId}-enabled`}
+                            >
+                              {agent.enabled ? (
+                                <Play size={14} aria-hidden />
+                              ) : (
+                                <Pause size={14} aria-hidden />
+                              )}
+                              <span>
+                                {t(
+                                  agent.enabled
+                                    ? "taskEnabledStatus"
+                                    : "taskPausedStatus",
+                                )}
+                              </span>
+                              <Switch
+                                id={`${pagesId}-enabled`}
+                                checked={agent.enabled}
+                                disabled={busy || !manageTasks}
+                                aria-label={t(
+                                  agent.enabled
+                                    ? "taskEnabledStatus"
+                                    : "taskPausedStatus",
+                                )}
+                                title={t(
+                                  agent.enabled ? "taskPause" : "taskEnable",
+                                )}
+                                onCheckedChange={() => onToggle(agent)}
+                              />
+                            </label>
+                          </li>
+                          <li>
+                            <button
+                              type="button"
+                              className="agent-row"
+                              onClick={() => onReveal(name)}
+                            >
+                              <FolderOpen size={14} aria-hidden />
+                              {t("taskOpenDirectory")}
+                            </button>
+                          </li>
+                        </ul>
+                      </TaskPanel>
                     </li>
                   );
                 })}
