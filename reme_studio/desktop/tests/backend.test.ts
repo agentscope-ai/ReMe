@@ -1,12 +1,21 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdir, mkdtemp, rm, stat } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { DesktopBackend } from "../src/main/backend.ts";
 import { LocalBackendSettings } from "../src/main/local-backend-settings.ts";
+import { Storage } from "../src/main/storage.ts";
 import { SettingsProfile } from "../../client/src/settings-profile.ts";
 import { MemorySettings } from "../../client/tests/storage-fixture.ts";
 
@@ -93,6 +102,80 @@ test("desktop launch settings share one profile with verified remote connections
   assert.equal(await restored.load(), undefined);
   assert.equal(reopened.settings.endpoint, local);
   assert.deepEqual(Object.keys(reopened.connections), [local]);
+});
+
+test("desktop migrates reporting choices and stores reminder receipts separately", async (t) => {
+  const directory = await mkdtemp(
+    path.join(tmpdir(), "reme-reporting-settings-"),
+  );
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const storage = new Storage(directory);
+  const endpoint = "https://team-reme.hf.space";
+  const scope = storage.scope(endpoint, "/workspace");
+  const other = storage.scope(endpoint, "/another-workspace");
+  const settingsFile = path.join(directory, "settings.json");
+  const presentationFile = path.join(directory, "presentation.json");
+  const receipts = JSON.stringify({
+    session: {
+      initialized: true,
+      receipts: { notice: { presented: true, userRead: false } },
+    },
+  });
+  await writeFile(settingsFile, JSON.stringify({ theme: "dark", extra: true }));
+  await writeFile(presentationFile, receipts);
+  await writeFile(
+    path.join(directory, "dialogue-sources.json"),
+    JSON.stringify({ [scope]: ["codex"], [other]: ["claude_code"] }),
+  );
+
+  await storage.load();
+  assert.deepEqual(storage.profile.getDialogueSources(scope), ["codex"]);
+  assert.deepEqual(storage.profile.getDialogueSources(other), ["claude_code"]);
+  assert.deepEqual((await readdir(directory)).sort(), [
+    "presentation.json",
+    "settings.json",
+  ]);
+  await storage.profile.setDialogueSource(scope, "codex", false);
+  const saved = JSON.parse(await readFile(settingsFile, "utf8"));
+  assert.deepEqual(saved, {
+    theme: "dark",
+    extra: true,
+    dialogueSources: { [scope]: [], [other]: ["claude_code"] },
+  });
+  assert.equal(await readFile(presentationFile, "utf8"), receipts);
+
+  const reopened = new Storage(directory);
+  await reopened.load();
+  assert.deepEqual(reopened.profile.getDialogueSources(scope), []);
+  assert.deepEqual(reopened.profile.getDialogueSources(other), ["claude_code"]);
+  await reopened.profile.reset(reopened.profile.revision);
+  await reopened.load();
+  assert.deepEqual(reopened.profile.getDialogueSources(other), []);
+  assert.equal(await readFile(presentationFile, "utf8"), receipts);
+});
+
+test("new reporting settings take precedence and a conflicting legacy file is recoverable", async (t) => {
+  const directory = await mkdtemp(
+    path.join(tmpdir(), "reme-reporting-settings-"),
+  );
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const legacy = JSON.stringify({ workspace: ["codex"] });
+  await writeFile(path.join(directory, "dialogue-sources.json"), legacy);
+  await writeFile(
+    path.join(directory, "settings.json"),
+    JSON.stringify({ dialogueSources: { workspace: [] } }),
+  );
+
+  const storage = new Storage(directory);
+  await storage.load();
+  assert.deepEqual(storage.profile.getDialogueSources("workspace"), []);
+  const files = (await readdir(directory)).sort();
+  assert.equal(files.length, 2);
+  assert.match(files[0], /^dialogue-sources\.json\..+\.bak$/);
+  assert.equal(await readFile(path.join(directory, files[0]), "utf8"), legacy);
+  await storage.profile.reset(storage.profile.revision);
+  await storage.load();
+  assert.deepEqual(storage.profile.getDialogueSources("workspace"), []);
 });
 
 test("an external listener owns its port through authentication and service restarts", async () => {

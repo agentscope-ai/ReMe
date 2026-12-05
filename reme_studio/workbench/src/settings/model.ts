@@ -6,6 +6,7 @@ import {
   CloudUpload,
   FolderOpen,
   Info,
+  MapPin,
   Palette,
   SlidersHorizontal,
   Sparkles,
@@ -16,6 +17,7 @@ import { useNavigationState } from "../navigation.tsx";
 export const sections = [
   ["appearance", Palette, "appearanceHint"],
   ["connectionSettings", Cable, "connectionSettingsHint"],
+  ["locationSettings", MapPin, "locationSettingsHint"],
   ["dataReporting", CloudUpload, "dataReportingHint"],
   ["workspaceSettings", FolderOpen, "workspaceSettingsHint"],
   ["modelSettings", Cpu, "modelSettingsHint"],
@@ -31,6 +33,7 @@ export const desktopGroups = [
     "settingsServiceGroup",
     [
       "connectionSettings",
+      "locationSettings",
       "dataReporting",
       "workspaceSettings",
       "modelSettings",

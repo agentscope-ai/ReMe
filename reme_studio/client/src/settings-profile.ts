@@ -1,8 +1,11 @@
 import { UiError } from "./i18n.ts";
+import type { LocationData } from "./location.ts";
 import {
   activityLevels,
+  dialogueSources,
   sleepDurations,
   type ConnectionSummary,
+  type DialogueSource,
   type Settings,
 } from "./protocol.ts";
 import {
@@ -72,6 +75,14 @@ function serializeDocument(doc: Document): string {
       }))
     : undefined;
   return JSON.stringify({ ...doc, connections }, null, 2) + "\n";
+}
+
+function readLocation(doc: Document): LocationData {
+  if (!Object.hasOwn(doc, "location")) return { profiles: {} };
+  const location = doc.location;
+  if (!object(location) || !object(location.profiles))
+    throw new UiError("invalidSettingsJson", { file: "settings.json" });
+  return location as LocationData;
 }
 
 function record(doc: Document, endpoint: string): Document {
@@ -354,6 +365,64 @@ export class SettingsProfile {
     return this.serialize(async () => {
       if (revision !== this.revision) throw new UiError("settingsConflict");
       await this.replaceObserved({ connections: {} });
+    });
+  }
+
+  getDialogueSources(scope: string): DialogueSource[] {
+    const choices = this.document.dialogueSources;
+    const selected =
+      object(choices) && Object.hasOwn(choices, scope) && choices[scope];
+    return Array.isArray(selected)
+      ? dialogueSources.filter((source) => selected.includes(source))
+      : [];
+  }
+
+  setDialogueSource(scope: string, source: DialogueSource, enabled: boolean) {
+    const selected = new Set(this.getDialogueSources(scope));
+    if (enabled) selected.add(source);
+    else selected.delete(source);
+    return this.commit([
+      { path: ["dialogueSources", scope], value: [...selected].sort() },
+    ]);
+  }
+
+  async importDialogueSources(choices: Record<string, unknown>) {
+    if (this.reconfigure) return;
+    if (!Object.hasOwn(this.document, "dialogueSources")) {
+      try {
+        await this.commit([{ path: ["dialogueSources"], value: choices }]);
+      } catch (error) {
+        if (!(error instanceof UiError) || error.key !== "settingsConflict")
+          throw error;
+      }
+      await this.load();
+    }
+    const stored = this.document.dialogueSources;
+    if (object(stored)) return stored;
+  }
+
+  async readLocation(): Promise<LocationData> {
+    return readLocation(parse(await this.backend.read()));
+  }
+
+  updateLocation<T>(edit: (location: LocationData) => T): Promise<T> {
+    return this.serialize(async () => {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const previous = await this.backend.read();
+        const doc = parse(previous);
+        const location = readLocation(doc);
+        const before = JSON.stringify(location);
+        const result = edit(location);
+        if (JSON.stringify(location) === before) return result;
+        const next = serializeDocument({ ...doc, location });
+        if (!(await this.backend.replace(previous, next))) continue;
+        if (previous === this.observed) {
+          this.observe(next);
+          this.document = { ...this.document, location };
+        }
+        return result;
+      }
+      throw new UiError("settingsConflict");
     });
   }
 

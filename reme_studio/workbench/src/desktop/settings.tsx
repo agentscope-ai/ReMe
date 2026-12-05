@@ -265,6 +265,9 @@ function SettingsOverview({
             .join(" · ")
         : t("selectConnection"),
     dataReporting: reporting,
+    locationSettings: state.location
+      ? status(state.location.mode !== "off")
+      : t("locationUnsupported"),
     workspaceSettings: workspaceSummary ?? t(connectionStatus(state)),
     modelSettings: model,
     speechSettings:

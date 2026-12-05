@@ -21,46 +21,113 @@
 
 .desktop-settings-overview {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
-  gap: 16px;
-  margin-top: 28px;
+  gap: 22px;
+  margin-top: 24px;
+  container-type: inline-size;
 }
 
-.desktop-settings-overview > .action-error {
+.desktop-settings-overview h3 {
+  margin: 0 0 9px;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
+}
+
+.desktop-settings-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.desktop-settings-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: "icon title status arrow" "icon summary summary arrow";
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 2px;
+  min-height: 66px;
+  min-width: 0;
+  padding: 10px 13px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.desktop-settings-card[data-wide] {
   grid-column: 1 / -1;
 }
 
-.desktop-settings-summary {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 7px;
-  min-width: 0;
-  padding: 20px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--card);
+.desktop-settings-card:has(.desktop-settings-card-status) {
+  grid-template-areas: "icon title status arrow" "icon summary status arrow";
 }
 
-.desktop-settings-summary > svg {
-  color: var(--accent);
+.desktop-settings-card:hover {
+  background: var(--soft);
 }
 
-.desktop-settings-summary h3 {
-  margin: 2px 0 0;
+.desktop-settings-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.desktop-settings-card-icon {
+  grid-area: icon;
+  display: grid;
+  place-items: center;
+  align-self: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  background: var(--soft);
+  color: var(--ink);
+}
+
+.desktop-settings-card-title {
+  grid-area: title;
+  overflow-wrap: anywhere;
   font-size: var(--text-body);
+  font-weight: var(--weight-strong);
 }
 
-.desktop-settings-summary p {
-  max-width: 100%;
-  margin: 0;
+.desktop-settings-card-summary {
+  grid-area: summary;
+  overflow: hidden;
   color: var(--muted);
   font-size: var(--text-caption);
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.desktop-settings-summary button {
-  margin-top: auto;
+.desktop-settings-card-status {
+  grid-area: status;
+  justify-self: end;
+  padding: 2px 7px;
+  border-radius: 20px;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: var(--text-caption);
+  white-space: nowrap;
+}
+
+.desktop-settings-card-status[data-connected] {
+  background: var(--unread-soft);
+  color: var(--unread);
+}
+
+.desktop-settings-card-arrow {
+  grid-area: arrow;
+  color: var(--muted);
+}
+
+@container (max-width: 530px) {
+  .desktop-settings-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .desktop-settings-heading {
@@ -68,48 +135,6 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-}
-
-.desktop-settings-heading .connection-add {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  min-height: 34px;
-  white-space: nowrap;
-}
-
-.settings-detail-inner[data-section="connectionSettings"] {
-  container: desktop-connections / inline-size;
-}
-
-.settings-detail-inner[data-section="connectionSettings"] .connection-summary {
-  column-gap: 12px;
-}
-
-.settings-detail-inner[data-section="connectionSettings"]
-  .connection-summary
-  h3,
-.collector-header > div > h3 {
-  font-size: var(--text-body);
-  font-weight: var(--weight-strong);
-}
-
-.settings-detail-inner[data-section="connectionSettings"]
-  .connection-selection
-  .status-pill[data-status="connected"] {
-  padding: 3px 9px;
-  border-radius: 20px;
-  background: var(--unread-soft);
-  color: var(--unread);
-}
-
-.settings-detail-inner[data-section="connectionSettings"]
-  .connection-selection
-  .online {
-  width: 6px;
-  height: 6px;
-  background: currentColor;
 }
 
 .collector-header {
@@ -152,13 +177,14 @@
   border-top: 1px solid var(--line);
 }
 
-@container desktop-connections (max-width: 400px) {
-  .settings-detail-inner[data-section="connectionSettings"]
-    .connection-summary {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas: "icon name more" "icon address more" ". selection selection";
-    row-gap: 4px;
-  }
+.collector-header h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--text-body);
+  font-weight: var(--weight-strong);
+}
+
+@media (max-width: 520px) {
   .collector-settings .collector-source {
     padding-inline-start: 20px;
   }

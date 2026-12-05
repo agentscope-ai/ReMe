@@ -23,6 +23,7 @@ const groups = [
     "settingsServiceGroup",
     [
       "connectionSettings",
+      "locationSettings",
       "workspaceSettings",
       "modelSettings",
       "speechSettings",

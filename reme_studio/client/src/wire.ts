@@ -96,6 +96,7 @@ export type ClientInfo = {
   tts: boolean;
   accept_resource_uploads: boolean;
   speech_revision: string;
+  location?: LocationCapability | null;
 };
 
 export type ConnectorView = {
@@ -132,6 +133,10 @@ export type InputTrace = {
 };
 
 export type JsonValue = unknown;
+
+export type LocationCapability = {
+  version: 1;
+};
 
 export type NotificationDelivery = {
   schema_version?: 1;

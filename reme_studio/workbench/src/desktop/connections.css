@@ -1,0 +1,286 @@
+.desktop-connection-field {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+  font-size: var(--text-caption);
+  align-content: start;
+}
+.desktop-connection-field > :is(span, label):first-child {
+  display: flex;
+  justify-content: flex-start;
+  align-items: baseline;
+  gap: 8px;
+}
+.desktop-connection-form input:not([type="radio"]) {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  background: var(--surface);
+  height: 42px;
+  box-sizing: border-box;
+  font: inherit;
+}
+.desktop-connection-field .secret-input input {
+  padding-inline-end: 44px;
+}
+.desktop-connection-form fieldset {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.desktop-connection-form small,
+.desktop-connection-note,
+.desktop-connection-form summary {
+  font-size: var(--text-caption);
+  color: var(--muted);
+}
+.desktop-connection-form summary {
+  cursor: pointer;
+}
+.desktop-connection-form details[open] summary {
+  margin-bottom: 8px;
+}
+.desktop-connection-form .desktop-connection-note {
+  margin: -6px 0 0;
+}
+.desktop-connection-credentials {
+  display: grid;
+  gap: 14px;
+}
+.desktop-connection-credentials:empty {
+  display: none;
+}
+.desktop-connection-form footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.desktop-connection-item {
+  padding: 18px 20px;
+}
+.desktop-connection-item + .desktop-connection-item {
+  border-top: 1px solid var(--line);
+}
+.desktop-connection-summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: "icon name selection more" "icon address selection more";
+  align-items: center;
+  gap: 2px 14px;
+}
+.desktop-connection-kind {
+  grid-area: icon;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  color: var(--muted);
+  background: var(--soft);
+}
+.desktop-connection-item[data-current] .desktop-connection-kind {
+  color: var(--unread);
+  background: var(--unread-soft);
+}
+.desktop-connection-summary h3 {
+  grid-area: name;
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+.desktop-connection-address {
+  grid-area: address;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.desktop-connection-selection {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  grid-area: selection;
+  justify-self: start;
+}
+.desktop-connection-selection .status-pill {
+  border: 0;
+  padding: 2px 0;
+  color: var(--muted);
+}
+.desktop-connection-selection .online {
+  background: var(--unread);
+}
+.desktop-connection-more {
+  grid-area: more;
+}
+.settings-dialog > .desktop-connection-address {
+  margin: -10px 0 18px;
+}
+.setting-group .settings-dialog .desktop-connection-form,
+.backend-setup-connection .settings-dialog .desktop-connection-form {
+  margin: 0;
+  padding: 0;
+}
+.desktop-connection-form .desktop-connection-methods {
+  display: block;
+}
+.desktop-connection-methods legend {
+  margin: 0 0 8px;
+  padding: 0;
+  font-size: var(--text-caption);
+}
+.desktop-connection-methods > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.desktop-connection-methods label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  cursor: pointer;
+  font-size: var(--text-caption);
+}
+.desktop-connection-methods input[type="radio"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.desktop-connection-methods label:has(:checked) {
+  color: var(--unread);
+  background: var(--unread-soft);
+  border-color: var(--unread);
+}
+.desktop-connection-methods label:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.desktop-connection-methods svg {
+  flex-shrink: 0;
+}
+.backend-setup-connection .desktop-connection-item {
+  padding-inline: 0;
+}
+.backend-setup-connection .desktop-connection-form {
+  margin-top: 18px;
+}
+.backend-setup-connection .desktop-connection-form input:not([type="radio"]) {
+  height: 48px;
+  padding-inline: 14px;
+  border-radius: 12px;
+  background: var(--page-opaque);
+}
+.backend-setup-connection .desktop-connection-form .primary {
+  justify-content: center;
+  justify-self: stretch;
+  min-height: 46px;
+  border-radius: 12px;
+  background: var(--setup-accent);
+  color: light-dark(#fff, #183527);
+}
+.backend-setup-connection .desktop-connection-form button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.desktop-connections {
+  display: grid;
+  gap: 14px;
+  container-type: inline-size;
+}
+
+.desktop-connection-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.desktop-connection-tabs {
+  display: inline-flex;
+  padding: 3px;
+  gap: 3px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--soft);
+}
+
+.desktop-connection-tabs button {
+  min-height: 34px;
+  padding: 5px 14px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+}
+
+.desktop-connection-tabs button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--surface-opaque);
+  box-shadow: var(--shadow);
+}
+
+.desktop-connection-current {
+  color: var(--muted);
+  font-size: var(--text-caption);
+  overflow-wrap: anywhere;
+}
+
+.desktop-connection-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+
+.setting-group > .desktop-connection-form {
+  padding: 18px 20px;
+}
+
+.desktop-connection-selection .status-pill[data-status="connected"] {
+  padding: 3px 9px;
+  border-radius: 20px;
+  color: var(--unread);
+  background: var(--unread-soft);
+}
+
+.desktop-connection-selection .online {
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+}
+
+.desktop-connection-methods:has(label:nth-child(3):last-child) > div {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@container (max-width: 420px) {
+  .desktop-connection-summary {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "icon name more" "icon address more" ". selection selection";
+    row-gap: 4px;
+  }
+
+  .desktop-connection-methods:has(label:nth-child(3):last-child) > div {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

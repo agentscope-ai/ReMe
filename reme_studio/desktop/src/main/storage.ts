@@ -1,26 +1,23 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { ClientStorage } from "../../../client/src/settings.ts";
 import { SettingsProfile } from "../../../client/src/settings-profile.ts";
 import { SettingsFile } from "./settings-file.ts";
 import { LocalBackendSettings } from "./local-backend-settings.ts";
 import { UiError } from "../../../client/src/i18n.ts";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import {
-  dialogueSources,
-  type Presentation,
-  type Settings,
-  type DialogueSource,
-} from "../../../client/src/protocol.ts";
+import type { Presentation, Settings } from "../../../client/src/protocol.ts";
 
-async function load<T>(file: string, fallback: T): Promise<T> {
-  let content: string;
+async function read(file: string): Promise<string | null> {
   try {
-    content = await readFile(file, "utf8");
+    return await readFile(file, "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return fallback;
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
   }
+}
+
+function parse<T>(content: string, file: string): T {
   try {
     return JSON.parse(content) as T;
   } catch {
@@ -50,7 +47,6 @@ export class Storage implements ClientStorage {
   ) {
     Object.assign(this.geometry, update);
   }
-  dialogueSources: Record<string, DialogueSource[]> = {};
   presentations: Record<string, Presentation> = {};
   private writing: Promise<void> = Promise.resolve();
   private dirty = false;
@@ -61,22 +57,9 @@ export class Storage implements ClientStorage {
   }
 
   async load(): Promise<void> {
-    const choices = await load<Record<string, unknown> | null>(
-      path.join(this.directory, "dialogue-sources.json"),
-      {},
-    );
-    this.dialogueSources = Object.fromEntries(
-      Object.entries(choices ?? {}).map(([scope, sources]) => [
-        scope,
-        dialogueSources.filter(
-          (source) => Array.isArray(sources) && sources.includes(source),
-        ),
-      ]),
-    );
-    this.presentations = await load(
-      path.join(this.directory, "presentation.json"),
-      {},
-    );
+    const file = path.join(this.directory, "presentation.json");
+    const content = await read(file);
+    this.presentations = content === null ? {} : parse(content, file);
     if (
       !this.presentations ||
       typeof this.presentations !== "object" ||
@@ -106,6 +89,32 @@ export class Storage implements ClientStorage {
       }
     }
     await this.profile.load();
+    await this.migrateDialogueSources();
+  }
+
+  private async migrateDialogueSources(): Promise<void> {
+    const file = path.join(this.directory, "dialogue-sources.json");
+    const content = await read(file);
+    if (content === null) return;
+    const choices = parse<Record<string, unknown> | null>(content, file);
+    if (!choices || typeof choices !== "object" || Array.isArray(choices))
+      return;
+    const stored = await this.profile.importDialogueSources(choices);
+    if (!stored) return;
+    const copied = Object.entries(choices).every(
+      ([scope, value]) =>
+        Object.hasOwn(stored, scope) &&
+        JSON.stringify(stored[scope]) === JSON.stringify(value),
+    );
+    const backup = `${file}.${randomUUID()}.bak`;
+    try {
+      await rename(file, backup);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      throw error;
+    }
+    if (copied && (await read(backup)) === content)
+      await rm(backup, { force: true });
   }
 
   presentation(key: string): Presentation {
@@ -118,33 +127,24 @@ export class Storage implements ClientStorage {
 
   async flush(): Promise<void> {
     if (!this.dirty && !Object.keys(this.geometry).length) return this.writing;
-    const files = this.dirty
-      ? [
-          [
-            "dialogue-sources.json",
-            JSON.stringify(this.dialogueSources) + "\n",
-          ],
-          [
-            "presentation.json",
-            JSON.stringify(this.presentations, null, 2) + "\n",
-          ],
-        ]
-      : [];
+    const presentation = this.dirty
+      ? JSON.stringify(this.presentations, null, 2) + "\n"
+      : undefined;
     this.dirty = false;
     const geometry = this.geometry;
     this.geometry = {};
     const write = async () => {
-      await mkdir(this.directory, { recursive: true });
-      for (const [name, content] of files) {
-        const file = path.join(this.directory, name);
-        await writeFile(file + ".tmp", content, { mode: 0o600 });
+      if (presentation !== undefined) {
+        await mkdir(this.directory, { recursive: true });
+        const file = path.join(this.directory, "presentation.json");
+        await writeFile(file + ".tmp", presentation, { mode: 0o600 });
         await rename(file + ".tmp", file);
       }
       await this.profile.preferences(geometry);
     };
     const result = this.writing.then(write);
     this.writing = result.catch((error) => {
-      if (files.length) this.dirty = true;
+      if (presentation !== undefined) this.dirty = true;
       if (!(error instanceof UiError))
         this.geometry = { ...geometry, ...this.geometry };
     });

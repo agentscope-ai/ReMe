@@ -192,6 +192,7 @@ export interface StudioState {
   credentialRequired?: "instance" | "platform";
   settings: Settings;
   clientInfo: ClientInfo | null;
+  location?: import("./location.ts").LocationState;
   sessionId: string | null;
   status: SessionStatus | null;
   messages: DisplayMessage[];
@@ -271,6 +272,10 @@ export type StudioAction =
   | { type: "settings.reset"; revision: number }
   | { type: "settings.reload" }
   | { type: "connection.retry" }
+  | ({
+      type: "location.update";
+      scope: string;
+    } & import("./location.ts").LocationSettings)
   | { type: "speech.ready"; ready: boolean; token: string }
   | { type: "speech.capture"; id: string }
   | { type: "speech.recording"; id: string }

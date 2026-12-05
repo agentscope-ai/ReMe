@@ -699,6 +699,45 @@ jobs:
     steps:
       - backend: client_info_step
 
+  location_append:
+    backend: base
+    description: "Save one device-reported location fix and return its workspace path and line. Retry with the same record ID and fields."
+    parameters:
+      type: object
+      additionalProperties: false
+      required: [id, device_id, platform, trigger, captured_at, timezone, latitude, longitude, accuracy_m]
+      properties:
+        id: {type: string, format: uuid}
+        device_id: {type: string, format: uuid}
+        platform: {type: string, enum: [windows, macos, web, android, ios]}
+        trigger: {type: string, enum: [interval, query]}
+        captured_at: {type: string, format: date-time}
+        timezone:
+          anyOf: [{type: string, maxLength: 64}, {type: 'null'}]
+          description: IANA time zone or null if unknown.
+        latitude: {type: number, minimum: -90, maximum: 90}
+        longitude: {type: number, minimum: -180, maximum: 180}
+        accuracy_m:
+          anyOf: [{type: number, minimum: 0}, {type: 'null'}]
+        expected_workspace:
+          type: string
+          description: Workspace directory reported by get_client_info. Reject a different destination when supplied.
+    steps:
+      - backend: location_append_step
+
+  location_list:
+    backend: base
+    description: "Read saved device locations, newest sample first. Use captured_at and accuracy_m to describe recency and precision. Reuse snapshot with next_offset to page."
+    parameters:
+      type: object
+      properties:
+        offset: {type: integer, minimum: 0, default: 0}
+        limit: {type: integer, minimum: 1, maximum: 100, default: 5}
+        device_id: {type: string, format: uuid}
+        snapshot: {type: string}
+    steps:
+      - backend: location_list_step
+
   run_chat_agent:
     backend: base
     enable_serve: false
@@ -1022,6 +1061,10 @@ jobs:
     - backend: manage_notebook_step
 
 components:
+  location:
+    default:
+      backend: local
+      boundary_file: ${REME_LOCATION_BOUNDARIES:-}
   asr:
     default:
       backend: dashscope
@@ -1174,7 +1217,7 @@ components:
       enabled: true
       sandbox_network_access: true
       skills: [manage-proactive-runtime, manage-connector, manage-notebook]
-      job_tools: [manage_proactive_runtime, manage_connector, manage_notebook]
+      job_tools: [manage_proactive_runtime, manage_connector, manage_notebook, location_list]
       initial_memory: |
         主人关注 AI 相关的大新闻，以及当前项目的进度、进展、难点和待讨论问题。
       notification_config:

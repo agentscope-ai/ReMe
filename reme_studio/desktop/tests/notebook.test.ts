@@ -345,7 +345,7 @@ test("Workspace modules share their default sidebar width and headings", async (
       ),
       (match) => match[1],
     ),
-    ["连接", "工作区", "模型", "语音", "外观", "通知", "高级", "关于"],
+    ["连接", "位置", "工作区", "模型", "语音", "外观", "通知", "高级", "关于"],
   );
   assert.match(settings, /id="settings-summary-appearance"[^>]*>跟随系统</);
   assert.doesNotMatch(settings, /mobile-settings-home|界面语言|theme-options/);

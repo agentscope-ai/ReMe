@@ -10,6 +10,7 @@ import { useHost } from "../host.ts";
 import DeviceSettingsReset from "../device-settings-reset.tsx";
 import { Switch } from "../ui.tsx";
 import SelectField from "../select-field.tsx";
+import LocationPreferences from "./location.tsx";
 import VoiceSettings from "../speech/settings.tsx";
 import BackendSettingsPanel from "../backend-settings.tsx";
 import { backendSections, type SettingsSection } from "./model.ts";
@@ -101,6 +102,7 @@ export default function SettingsFields({
         />
       )}
       {renderSection?.(controls)}
+      {selected === "locationSettings" && <LocationPreferences {...controls} />}
       {selected === "appearance" && (
         <>
           <div className="setting-group">

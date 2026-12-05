@@ -14,6 +14,7 @@ import { defaultSettings, type ClientStorage } from "./settings.ts";
 
 import { SettingsProfile, type SettingsBackend } from "./settings-profile.ts";
 import { IndexedSettings } from "./indexed-settings.ts";
+import { browserLocation, type LocationSource } from "./location.ts";
 
 function read<T>(key: string, fallback: T): T {
   try {
@@ -138,9 +139,11 @@ export class BrowserHost implements StudioApi {
       defaultLanguage?: Settings["language"];
       fetchRequest?: typeof fetch;
       openExternal?: (url: string) => Promise<void>;
+      locationSource?: LocationSource;
     } = {},
   ) {
     let notificationsSupported = true;
+    const locationSource = options.locationSource ?? browserLocation();
     this.controller = new ClientController(
       new BrowserStorage(
         options.defaultEndpoint,
@@ -207,6 +210,7 @@ export class BrowserHost implements StudioApi {
         for (const callback of this.commands) callback(command);
       },
       options.fetchRequest,
+      locationSource,
     );
     this.state = { ...this.controller.state };
   }
@@ -221,6 +225,7 @@ export class BrowserHost implements StudioApi {
   };
 
   private updateVisibility = (): void => {
+    this.controller.location?.visible(!document.hidden);
     this.controller.setChatVisible(!document.hidden);
     this.controller.setChatFocused(!document.hidden && document.hasFocus());
   };
@@ -236,11 +241,13 @@ export class BrowserHost implements StudioApi {
     };
     window.addEventListener("focus", refresh);
     window.addEventListener("focus", this.updateVisibility);
+    window.addEventListener("online", this.updateVisibility);
     window.addEventListener("blur", this.updateVisibility);
     return () => {
       document.removeEventListener("visibilitychange", this.updateVisibility);
       window.removeEventListener("focus", refresh);
       window.removeEventListener("focus", this.updateVisibility);
+      window.removeEventListener("online", this.updateVisibility);
       window.removeEventListener("blur", this.updateVisibility);
       void this.controller.close().catch(console.error);
     };
@@ -284,6 +291,9 @@ export class BrowserHost implements StudioApi {
     switch (action.type) {
       case "chat.send":
         return controller.send(action.query);
+      case "location.update":
+        if (!controller.location) throw new UiError("invalidAction");
+        return controller.location.configure(action.scope, action);
       case "chat.stop":
         return controller.stopReply();
       case "page.select":

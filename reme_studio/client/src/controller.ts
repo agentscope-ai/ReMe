@@ -1,5 +1,6 @@
 import { errorText, languages, translate, UiError } from "./i18n.ts";
 import type { Credentials } from "./settings-profile.ts";
+import { LocationReporter, type LocationSource } from "./location.ts";
 import { BubbleQueue } from "./bubbles.ts";
 import type { Reminder } from "./bubbles.ts";
 import { PresentationController } from "./presentation.ts";
@@ -161,6 +162,7 @@ export class ClientController {
   private menuSequence = 0;
   readonly state: StudioState;
   readonly speech: SpeechController;
+  readonly location?: LocationReporter;
   private readonly presentationController = new PresentationController();
   private messageInputs: unknown[] = [];
   private visibleReminder: Reminder | null = null;
@@ -223,9 +225,19 @@ export class ClientController {
     command: (command: StudioCommand) => void = () => {},
     private readonly fetchRequest: typeof fetch = (...args) =>
       globalThis.fetch(...args),
+    locationSource?: LocationSource,
   ) {
     this.companionVisible = Boolean(behavior);
     this.state = initialStudioState(storage.settings, behavior?.value);
+    if (locationSource)
+      this.location = new LocationReporter(
+        locationSource,
+        storage.profile,
+        (state) => {
+          this.state.location = state;
+          this.emit();
+        },
+      );
     this.state.systemNotificationStatus =
       notifications?.status() ?? "unavailable";
     this.bubbles = new BubbleQueue(
@@ -339,6 +351,7 @@ export class ClientController {
     this.overviewWatch = null;
     this.state.proactive = undefined;
     this.state.clientInfo = null;
+    this.location?.disconnect();
     this.speech.reset();
     this.childWatch?.abort();
     for (const child of this.children.values()) child.stream?.abort();
@@ -504,6 +517,9 @@ export class ClientController {
           const first = !this.state.clientInfo;
           this.state.clientInfo = config;
           this.state.connection = "connected";
+          if (config.location?.version === 1)
+            this.location?.connect(scope, client, config.workspace_dir);
+          else if (this.state.location) this.location?.disconnect();
           this.connectionIssue = null;
           this.emit();
           if (first && config.jobs.includes("list_agents"))
@@ -1985,6 +2001,7 @@ export class ClientController {
     if (!agentName || !child || !this.state.newerTaskRun)
       throw new UiError("invalidAction");
     if (child.pending?.streaming) throw new UiError("busy");
+    this.location?.query();
     this.speech.cancel();
     this.startChildWatch(agentName);
     this.emit();
@@ -2271,6 +2288,7 @@ export class ClientController {
       throw new UiError("sessionUnavailable");
     if (this.chatPending?.streaming || this.model.status === "active")
       throw new UiError("busy");
+    if (!explain) this.location?.query();
     this.speech.cancel();
     const pending: PendingTurn = {
       id: globalThis.crypto.randomUUID(),
@@ -2410,6 +2428,7 @@ export class ClientController {
     this.overviewWatch?.abort();
     this.stream?.abort();
     this.generation++;
+    await this.location?.close();
     await this.speech.close();
     await this.settingsWrites;
     await this.running;

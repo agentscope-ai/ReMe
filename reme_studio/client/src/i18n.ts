@@ -495,6 +495,37 @@ export const messages = {
   settingsCategories: ["设置分类", "Settings categories"],
   settingsOn: ["开启", "On"],
   settingsOff: ["关闭", "Off"],
+  locationSettings: ["位置", "Location"],
+  locationSettingsHint: [
+    "向当前 ReMe 工作区提供设备位置。",
+    "Send your device location to the current ReMe workspace.",
+  ],
+  locationUnsupported: [
+    "当前设备或连接不支持位置上报。",
+    "Location reporting is unavailable on this device or connection.",
+  ],
+  locationQuery: ["仅提问时", "When sending a message"],
+  locationInterval: ["定时", "At intervals"],
+  locationIntervalMinutes: ["采样间隔（分钟）", "Interval in minutes"],
+  locationPermission: [
+    "请在系统或浏览器中允许定位。",
+    "Allow location in your system or browser settings.",
+  ],
+  locationUnavailable: [
+    "暂时无法取得设备位置。",
+    "The device could not determine its location.",
+  ],
+  locationRetrying: [
+    "等待连接后重试上报。",
+    "Waiting to retry location uploads.",
+  ],
+  locationQueued: ["待上报 {count} 条", "{count} queued"],
+  locationDiscarded: [
+    "队列已移除 {count} 条最早的待发记录。",
+    "The queue discarded its {count} oldest unsent records.",
+  ],
+  locationLastSent: ["最近上报 {time}", "Last sent {time}"],
+  locationRetryPermission: ["重新请求定位", "Request location again"],
   companionShown: ["桌面角色已显示", "Companion visible"],
   companionHidden: ["桌面角色已隐藏", "Companion hidden"],
   reportingNeedsRemoteSummary: [

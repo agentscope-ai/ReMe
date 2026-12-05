@@ -17,6 +17,7 @@ import {
   ipcMain,
   nativeImage,
   nativeTheme,
+  powerMonitor,
   protocol,
   shell,
   Tray,
@@ -33,6 +34,7 @@ import {
 } from "../../../client/src/controller.ts";
 import { loadAssets } from "./assets.ts";
 import { Storage } from "./storage.ts";
+import { desktopLocation } from "./location.ts";
 import { DesktopCollector } from "./collector.ts";
 import { DesktopBackend } from "./backend.ts";
 import { DesktopWindows } from "./windows.ts";
@@ -205,7 +207,9 @@ else {
         const available =
           info.accept_resource_uploads === true &&
           info.jobs.includes("manage_connector");
-        const sources = available ? (storage.dialogueSources[scope] ?? []) : [];
+        const sources = available
+          ? storage.profile.getDialogueSources(scope)
+          : [];
         collector!.configure(
           sources.length
             ? {
@@ -224,6 +228,11 @@ else {
           phase: collector!.phase,
         };
       }
+      const locationSource = desktopLocation(
+        app.isPackaged
+          ? path.join(process.resourcesPath, "location")
+          : path.resolve(here, "../../location.noindex"),
+      );
       controller = new ClientController(
         storage,
         (state) => {
@@ -242,7 +251,10 @@ else {
         },
         (command) => windows?.command(command),
         backend.fetch,
+        locationSource,
       );
+      powerMonitor.on("suspend", () => controller?.location?.visible(false));
+      powerMonitor.on("resume", () => controller?.location?.visible(true));
       windows = new DesktopWindows(
         storage,
         {
@@ -551,6 +563,13 @@ else {
                 throw new UiError("invalidAction");
             }
           }
+          case "location.update":
+            if (
+              event.sender.id !== windows!.chat.webContents.id ||
+              !controller!.location
+            )
+              throw new UiError("invalidSender");
+            return controller!.location.configure(action.scope, action);
           case "chat.send":
             if (event.sender.id !== windows!.chat.webContents.id)
               throw new UiError("invalidSender");
@@ -681,15 +700,16 @@ else {
               typeof action.enabled !== "boolean"
             )
               throw new UiError("invalidAction");
-            const selected = new Set(state.collector.sources);
-            if (action.enabled) selected.add(action.source);
-            else selected.delete(action.source);
-            storage.dialogueSources[action.scope] = [...selected].sort();
-            storage.changed();
+            await storage.profile.setDialogueSource(
+              action.scope,
+              action.source,
+              action.enabled,
+            );
             syncCollector();
+            state.settingsRevision = storage.profile.revision;
             state.revision++;
             windows!.update(state);
-            return storage.flush();
+            return;
           }
           case "connection.retry":
             if (event.sender.id !== windows!.chat.webContents.id)

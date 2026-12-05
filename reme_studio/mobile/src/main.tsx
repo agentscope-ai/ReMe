@@ -11,6 +11,7 @@ import {
 } from "../../workbench/src/host.ts";
 import {
   mobileFetch,
+  nativeLocation,
   nativeRequest,
   nativeSettings,
   openNativeRecorder,
@@ -33,6 +34,7 @@ const browser = new BrowserHost({
   remoteOnly: true,
   systemNotifications: false,
   fetchRequest: mobileFetch,
+  locationSource: nativeLocation,
   settingsBackend: nativeSettings,
   async openExternal(url) {
     if (!(await nativeRequest({ action: "openExternal", value: url })).success)

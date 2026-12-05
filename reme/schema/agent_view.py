@@ -157,6 +157,12 @@ class AgentHeartbeat(ClientModel):
     type: Literal["heartbeat"] = "heartbeat"
 
 
+class LocationCapability(ClientModel):
+    """Location history wire revision understood by Studio."""
+
+    version: Literal[1] = 1
+
+
 class ClientInfo(ClientModel):
     """Client capabilities independent of component wiring and model credentials."""
 
@@ -171,6 +177,7 @@ class ClientInfo(ClientModel):
     tts: bool
     accept_resource_uploads: bool = False
     speech_revision: str
+    location: LocationCapability | None = Field(default=None, exclude_if=lambda capability: capability is None)
 
 
 class AgentPageRequest(AgentRequest):

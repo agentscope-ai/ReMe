@@ -17,6 +17,16 @@ export function requiredCredential(error: unknown) {
   }
 }
 
+export class JobError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+  ) {
+    super(message);
+    this.name = "JobError";
+  }
+}
+
 export class ReMeClient {
   constructor(
     readonly endpoint: string,
@@ -145,8 +155,11 @@ export class ReMeClient {
       }
     } else payload = await response.json();
     if (payload?.success !== true) {
-      if (job === "save_file" && payload?.metadata?.code === "file_conflict")
+      const code = payload?.metadata?.code;
+      if (job === "save_file" && code === "file_conflict")
         throw new UiError("documentConflict");
+      if (typeof code === "string" && typeof payload?.answer === "string")
+        throw new JobError(payload.answer, code);
       throw typeof payload?.answer === "string"
         ? new Error(payload.answer)
         : new UiError("jobFailed", { job });

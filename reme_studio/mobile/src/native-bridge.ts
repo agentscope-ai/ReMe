@@ -7,6 +7,11 @@ import {
   SAMPLE_RATE,
 } from "../../client/src/speech.ts";
 import type { Recorder } from "../../workbench/src/speech/recorder.ts";
+import {
+  LocationPermissionError,
+  type LocationFix,
+  type LocationSource,
+} from "../../client/src/location.ts";
 
 type OpenRequest = {
   action: "request.open";
@@ -68,6 +73,8 @@ type SettingsMessage =
     };
 type NativeMessage =
   | { action: "back.state"; state: string; revision: number }
+  | { action: "location.sample"; prompt: boolean }
+  | { action: "location.cancel" }
   | SettingsMessage
   | { action: "openExternal" | "theme" | "network.access"; value: string }
   | {
@@ -89,6 +96,7 @@ type NativeReply = {
   audio?: string;
   seconds?: number;
   level?: number;
+  fix?: LocationFix;
 };
 let nextRequest = 0;
 const replies = new Map<number, (reply: NativeReply) => void>();
@@ -319,6 +327,31 @@ async function settingsSecret(
 }
 
 export const platform = ios ? "ios" : "android";
+export const nativeLocation: LocationSource | undefined =
+  ios || android
+    ? {
+        platform,
+        async sample(signal, prompt) {
+          signal.throwIfAborted();
+          const cancel = () =>
+            void nativeRequest({ action: "location.cancel" }).catch(() => {});
+          signal.addEventListener("abort", cancel, { once: true });
+          try {
+            const result = await nativeRequest({
+              action: "location.sample",
+              prompt,
+            });
+            signal.throwIfAborted();
+            if (result.denied) throw new LocationPermissionError();
+            if (!result.success || !result.fix)
+              throw new Error("Location is unavailable");
+            return result.fix;
+          } finally {
+            signal.removeEventListener("abort", cancel);
+          }
+        },
+      }
+    : undefined;
 export const requestLocalNetwork = android
   ? async (url: string) => {
       const reply = await nativeRequest({

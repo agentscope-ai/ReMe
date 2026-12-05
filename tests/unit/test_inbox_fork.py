@@ -61,7 +61,12 @@ async def test_fork_requires_explicit_decision_and_keeps_formal_chat_binding(
         assert "manage_connector" in wrapper.created[0]["system_prompt"]
         assert captured["fork_session"] and captured["ephemeral"] and captured["sandbox"] == "read-only"
         assert captured["effort"] == wrapper.created[0]["effort"] == "xhigh"
-        assert wrapper.created[0]["job_tools"] == ["manage_proactive_runtime", "manage_connector", "manage_notebook"]
+        assert wrapper.created[0]["job_tools"] == [
+            "manage_proactive_runtime",
+            "manage_connector",
+            "manage_notebook",
+            "location_list",
+        ]
         assert len(wrapper.messages[captured["resume"]]) == (1 if action == "send" else 0)
         if action == "send":
             assert (await chat.outbox.entries())[0].status == "acknowledged"

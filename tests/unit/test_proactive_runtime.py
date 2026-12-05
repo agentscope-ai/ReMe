@@ -228,7 +228,12 @@ async def test_chat_internal_job_preserves_one_service_response_and_formal_bindi
         step = AskAgentStep(app_context=context, agent_runtime="Remy")
         response = await step(RuntimeContext(stream_queue=queue), query="Hello")
         assert response.success and response.answer == "Processed"
-        assert wrapper.turns[-1][1]["job_tools"] == ["manage_proactive_runtime", "manage_connector", "manage_notebook"]
+        assert wrapper.turns[-1][1]["job_tools"] == [
+            "manage_proactive_runtime",
+            "manage_connector",
+            "manage_notebook",
+            "location_list",
+        ]
         assert [item["name"] for item in wrapper.turns[-1][1]["skills"]] == [
             "manage-proactive-runtime",
             "manage-connector",
