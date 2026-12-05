@@ -12,8 +12,10 @@ from reme.components.agent_wrapper import BaseAgentWrapper
 from reme.components.file_store import LocalFileStore
 from reme.core.context import RuntimeContext
 from reme.components.tag_index import LocalTagIndex
-from reme.schema import Response
+from reme.schema import FileNode, Response
 from reme.steps.evolve.auto_tag import AutoTagStep
+from reme.steps.file_io.frontmatter_read import FrontmatterReadStep
+from reme.steps.index.list_tags import ListTagsStep
 
 
 class _TaggingWrapper(BaseAgentWrapper):
@@ -54,6 +56,38 @@ def _file_store(*, name: str = "default", **tag_index_kwargs) -> LocalFileStore:
     store = LocalFileStore(name=name, embedding_store="", tag_index="")
     store.tag_index = LocalTagIndex(**tag_index_kwargs)
     return store
+
+
+@pytest.mark.parametrize("language,scope", [("en", "only on the target file"), ("zh", "只能用于目标文件")])
+@pytest.mark.asyncio
+async def test_auto_tag_directs_workspace_tag_lookup_to_list_tags(tmp_path, monkeypatch, language, scope):
+    monkeypatch.chdir(tmp_path)
+    target_path = "daily/target.md"
+    other_path = "digest/other.md"
+    _write_note(tmp_path / target_path)
+    other = tmp_path / other_path
+    other.parent.mkdir()
+    other.write_text("---\nmemory_tags: [ReMe]\n---\nOther note\n", encoding="utf-8")
+    store = _file_store()
+    await store.tag_index.rebuild(
+        [FileNode(path=other_path, st_mtime=other.stat().st_mtime, front_matter={"memory_tags": ["ReMe"]})],
+    )
+    wrapper = _TaggingWrapper(tmp_path)
+    step = AutoTagStep(language=language, agent_wrapper=wrapper, file_store=store)
+
+    await step(RuntimeContext(changes=[{"change": "added", "path": target_path}]))
+
+    _, call = wrapper.calls[0]
+    assert scope in call["system_prompt"]
+    assert "`list_tags`" in call["system_prompt"]
+    assert "list_tags" in call["job_tools"]
+    tool_context = {**call["injected_job_kwargs"], "file_store": store}
+    tags = await ListTagsStep()(**tool_context)
+    assert tags.answer["items"] == [("reme", 1)]
+    read_context = RuntimeContext(path=other_path, **tool_context)
+    await FrontmatterReadStep()(read_context)
+    assert read_context.response.success is False
+    assert read_context.response.metadata["error"] == "no permission to access this file"
 
 
 @pytest.mark.asyncio
