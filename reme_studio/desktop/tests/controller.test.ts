@@ -9,7 +9,7 @@ import { ReMeClient } from "../../client/src/reme-client.ts";
 import { Storage } from "../src/main/storage.ts";
 import { UiError } from "../../client/src/i18n.ts";
 import type {
-  AgentEvent,
+  AgentSnapshot,
   AgentView,
   AgentMessage,
   StreamChunk,
@@ -28,7 +28,7 @@ const agents: AgentView[] = ["Remy", "monitor"].map((name) =>
 const snapshot = (
   agentName: string,
   messages: AgentMessage[] = [],
-): AgentEvent => makeSnapshot(messages, agentName + "-session", agentName);
+): AgentSnapshot => makeSnapshot(messages, agentName + "-session", agentName);
 
 test("document navigation checks current files before leaving the page and ignores stale clicks", async (t) => {
   const directory = await mkdtemp(
@@ -200,6 +200,8 @@ test("authoritative subscriptions reconcile replies and endpoint changes respect
   let waiting = false;
   let completeClear: (() => void) | undefined;
   let taskStream: ((chunk: StreamChunk) => void) | undefined;
+  let latestTask = snapshot("monitor");
+  const taskRequests: Array<string | undefined> = [];
   let backendInfo = {
     ...clientInfo,
     jobs: [...clientInfo.jobs, "list_agents"],
@@ -226,14 +228,17 @@ test("authoritative subscriptions reconcile replies and endpoint changes respect
     "stream",
     async (
       job: string,
-      body: { agent_name?: string },
+      body: { agent_name?: string; run_id?: string },
       signal: AbortSignal,
       receive: (chunk: StreamChunk) => void,
     ) => {
       const agentName = body.agent_name ?? "Remy";
       if (job === "watch_agent_session") {
         listeners.set(agentName, receive);
-        receive({ chunk_type: "data", chunk: snapshot(agentName) });
+        receive({
+          chunk_type: "data",
+          chunk: agentName === "monitor" ? latestTask : snapshot(agentName),
+        });
         await untilAbort(signal);
       } else {
         receive({
@@ -248,6 +253,7 @@ test("authoritative subscriptions reconcile replies and endpoint changes respect
           }),
         });
         if (agentName !== "Remy") {
+          taskRequests.push(body.run_id);
           taskStream = receive;
           if (holdChild) await untilAbort(signal);
         }
@@ -393,14 +399,24 @@ test("authoritative subscriptions reconcile replies and endpoint changes respect
   );
   const nextRun = makeSnapshot([], "next-session", "monitor");
   nextRun.agent.run_id = "next-run";
-  listeners.get("monitor")!({ chunk_type: "data", chunk: nextRun });
+  nextRun.latest_task_run_id = "next-run";
+  latestTask = nextRun;
+  listeners.get("monitor")!({
+    chunk_type: "data",
+    chunk: { ...active, latest_task_run_id: "next-run" },
+  });
   assert.equal(controller.state.sessionId, "monitor-session");
   assert.equal(controller.state.taskRunId, "original-run");
   assert.equal(controller.state.messages[0].content, "Task result");
   assert.equal(controller.state.newerTaskRun, true);
+  assert.throws(() => controller.selectLatestTaskSession(), UiError);
   controller.stopReply();
   await sending;
-  controller.selectAgent("monitor");
+  holdChild = false;
+  await controller.send("Continue the original conversation");
+  assert.equal(taskRequests.at(-1), "original-run");
+  assert.equal(controller.state.newerTaskRun, true);
+  controller.selectLatestTaskSession();
   assert.equal(controller.state.taskRunId, "next-run");
   assert.equal(controller.state.newerTaskRun, false);
 
@@ -523,7 +539,7 @@ test("unreadable Remy history waits for a user request and recovers on the same 
   assert.equal(controller.state.connectionError, "");
 });
 
-test("desktop restores saved endpoints and preserves an unfinished first setup", async (t) => {
+test("desktop defaults to the local service and restores a saved remote on upgrade", async (t) => {
   const directory = await mkdtemp(path.join(tmpdir(), "reme-settings-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const fresh = new Storage(directory);
@@ -532,7 +548,7 @@ test("desktop restores saved endpoints and preserves an unfinished first setup",
   await fresh.flush();
   const restored = new Storage(directory);
   await restored.load();
-  assert.equal(restored.settings.connectionMode, null);
+  assert.equal(restored.settings.connectionMode, "local");
 
   const endpoint = "https://owner-reme.hf.space";
   await writeFile(
@@ -592,7 +608,7 @@ test("the existing desktop settings file restores the verified URL and preserves
   assert.equal(storage.settings.connectionMode, "selfHosted");
   await storage.profile.forget(endpoint);
   await storage.load();
-  assert.equal(storage.settings.connectionMode, null);
+  assert.equal(storage.settings.connectionMode, "local");
   assert.equal(storage.settings.theme, "dark");
   assert.equal(JSON.parse(await readFile(file, "utf8")).extension, 9);
 });

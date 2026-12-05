@@ -4,7 +4,7 @@ import type { NavigationGuard } from "../../../client/src/backend.ts";
 import { translator } from "../../../client/src/i18n.ts";
 import type { StudioState } from "../../../client/src/protocol.ts";
 import { connectionMode } from "../../../client/src/settings.ts";
-import { AddConnection } from "../connection-list.tsx";
+import ConnectionList, { AddConnection } from "./connection-list.tsx";
 import SettingsFields, {
   type PreferenceControls,
 } from "../settings/fields.tsx";
@@ -14,6 +14,7 @@ import {
   type SettingsSection,
 } from "../settings/model.ts";
 import { githubUrl } from "../links.ts";
+import SelectField from "../select-field.tsx";
 import MobilePage from "./page.tsx";
 
 const groups = [
@@ -75,16 +76,26 @@ export default function MobileSettings({
                 selected={section[0]}
                 open={open}
                 addingConnection={adding}
-                setAddingConnection={setAdding}
                 registerGuard={registerGuard}
                 appearance={(controls) => <MobileTheme {...controls} />}
-                connectionExtras={() =>
-                  state.connection !== "connected" &&
-                  (mode === "local" || mode === "selfHosted") && (
-                    <details className="backend-start-command">
-                      <summary>{t("backendStartCommand")}</summary>
-                      <code>reme start config=proactive</code>
-                    </details>
+                renderSection={() =>
+                  current === "connectionSettings" && (
+                    <>
+                      <div className="setting-group">
+                        <ConnectionList
+                          state={state}
+                          adding={adding}
+                          setAdding={setAdding}
+                        />
+                      </div>
+                      {state.connection !== "connected" &&
+                        (mode === "local" || mode === "selfHosted") && (
+                          <details className="backend-start-command">
+                            <summary>{t("backendStartCommand")}</summary>
+                            <code>reme start config=proactive</code>
+                          </details>
+                        )}
+                    </>
                   )
                 }
                 releases={githubUrl + "/releases"}
@@ -129,23 +140,25 @@ function MobileTheme({ state, saving, run }: PreferenceControls) {
   const t = translator(state.settings.language);
   return (
     <div className="setting-group">
-      <label className="setting-row">
+      <div className="setting-row">
         <strong>{t("theme")}</strong>
-        <select
+        <SelectField
+          label={t("theme")}
           value={state.settings.theme}
           disabled={saving}
-          onChange={(event) =>
+          options={[
+            { value: "system", label: t("systemTheme") },
+            { value: "light", label: t("lightTheme") },
+            { value: "dark", label: t("darkTheme") },
+          ]}
+          onChange={(theme) =>
             void run({
               type: "settings.update",
-              theme: event.target.value as StudioState["settings"]["theme"],
+              theme,
             })
           }
-        >
-          <option value="system">{t("systemTheme")}</option>
-          <option value="light">{t("lightTheme")}</option>
-          <option value="dark">{t("darkTheme")}</option>
-        </select>
-      </label>
+        />
+      </div>
     </div>
   );
 }

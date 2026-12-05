@@ -16,6 +16,7 @@ import AgentWorkspace from "./remy.tsx";
 import Tasks from "./tasks.tsx";
 import Settings from "./settings.tsx";
 import BackendSetup from "../backend-setup.tsx";
+import { SetupConnections } from "./connection-list.tsx";
 import { BackendProvider } from "../backend-access.tsx";
 import Knowledge from "./knowledge.tsx";
 import Notebook from "./notebook.tsx";
@@ -107,7 +108,11 @@ export default function MobileWorkbench({
                 setOpen: setMenuOpen,
               }}
             >
-              <BackendSetup state={state} onBlockingChange={setSetupBlocking} />
+              <BackendSetup
+                state={state}
+                onBlockingChange={setSetupBlocking}
+                connections={<SetupConnections state={state} />}
+              />
               {state.connection !== "locked" && (
                 <div className="mobile-workbench">
                   <div className="mobile-shell" inert={setupBlocking}>

@@ -35,6 +35,7 @@ import {
   type Todo,
 } from "../../../client/src/notebook.ts";
 import { usePollingResource, useResource } from "../resources.ts";
+import SelectField from "../select-field.tsx";
 import { TimelineHeading, TimelinePane } from "../timeline.tsx";
 import RecordDetail from "./detail.tsx";
 import RecordEditor, { type RecordDraft } from "./editor.tsx";
@@ -583,25 +584,23 @@ export default function NotebookWorkspace({
                       )}
                       <CalendarDays size={14} aria-hidden />
                       {todo && !archived ? (
-                        <select
-                          aria-label={t("timelineSort")}
+                        <SelectField
+                          label={t("timelineSort")}
                           value={order}
                           disabled={editing}
-                          onChange={(event) => {
-                            setOrder(
-                              event.target.value === "created"
-                                ? "created"
-                                : "due",
-                            );
+                          options={[
+                            { value: "due", label: t("notebookDueOrder") },
+                            {
+                              value: "created",
+                              label: t("notebookCreatedOrder"),
+                            },
+                          ]}
+                          onChange={(value) => {
+                            setOrder(value);
                             setOffset(0);
                             openList();
                           }}
-                        >
-                          <option value="due">{t("notebookDueOrder")}</option>
-                          <option value="created">
-                            {t("notebookCreatedOrder")}
-                          </option>
-                        </select>
+                        />
                       ) : (
                         orderLabel
                       )}

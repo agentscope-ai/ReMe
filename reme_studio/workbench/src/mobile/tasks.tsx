@@ -1,6 +1,7 @@
 import { Bell, ChevronRight, Inbox, Plus, Workflow } from "lucide-react";
 import { translator } from "../../../client/src/i18n.ts";
 import type { StudioState } from "../../../client/src/protocol.ts";
+import { runtimeLabel } from "../tasks/runtime-label.ts";
 import TaskWorkspace from "../tasks/index.tsx";
 import {
   taskDirectory,
@@ -24,34 +25,22 @@ export default function MobileTasks({ state }: { state: StudioState }) {
       state={state}
       initialLocation={taskDirectory}
       Chat={MobileChat}
-      Overview={MobileTaskOverview}
+      renderOverview={(select) => (
+        <MobileTaskOverview state={state} onSelect={select} />
+      )}
       render={(view) => {
         const { section } = view.location;
         const directory = section === "directory";
         return (
           <MobilePage
             directory={directory}
-            title={view.name ?? view.title}
+            title={view.label ?? view.title}
             contentKey={JSON.stringify(view.location)}
-            actions={
-              directory || section === "overview" ? (
-                <button
-                  type="button"
-                  className="titlebar-button"
-                  aria-label={t("taskCreate")}
-                  disabled={!canCreate || view.busy || view.editing}
-                  onClick={() => view.select({ section: "create" })}
-                >
-                  <Plus size={22} aria-hidden />
-                </button>
-              ) : (
-                view.actions
-              )
-            }
+            actions={view.actions}
             navigation={
               view.name && (
                 <MobileMenu
-                  label={view.name}
+                  label={view.label!}
                   value={section}
                   disabled={view.editing}
                   items={taskSections.map(([value, key]) => ({
@@ -69,7 +58,11 @@ export default function MobileTasks({ state }: { state: StudioState }) {
             }
           >
             {directory ? (
-              <TaskDirectory state={state} select={view.select} />
+              <TaskDirectory
+                state={state}
+                select={view.select}
+                canCreate={canCreate && !view.busy && !view.editing}
+              />
             ) : (
               view.content
             )}
@@ -83,9 +76,11 @@ export default function MobileTasks({ state }: { state: StudioState }) {
 function TaskDirectory({
   state,
   select,
+  canCreate,
 }: {
   state: StudioState;
   select: (location: TaskLocation) => void;
+  canCreate: boolean;
 }) {
   const t = translator(state.settings.language);
   const agents = (state.agents ?? []).filter(
@@ -113,22 +108,37 @@ function TaskDirectory({
           </button>
         ))}
       </section>
-      <h2>{t("proactiveIntelligence")}</h2>
-      <div className="mobile-settings-links">
-        {agents.map(({ agent_name, status }) => (
+      <section>
+        <header>
+          <h2>Proactive Runtime</h2>
           <button
-            key={agent_name}
             type="button"
-            className="mobile-setting-link"
-            onClick={() => select({ section: "chat", agentName: agent_name })}
+            className="icon-button"
+            aria-label={t("taskCreate")}
+            disabled={!canCreate}
+            onClick={() => select({ section: "create" })}
           >
-            <span>{agent_name}</span>
-            {status === "active" && <small>{t("running")}</small>}
-            <ChevronRight size={16} aria-hidden />
+            <Plus size={20} aria-hidden />
           </button>
-        ))}
-        {!agents.length && <p className="mobile-task-empty">{t("noAgents")}</p>}
-      </div>
+        </header>
+        <div className="mobile-settings-links">
+          {agents.map(({ agent_name, status }) => (
+            <button
+              key={agent_name}
+              type="button"
+              className="mobile-setting-link"
+              onClick={() => select({ section: "chat", agentName: agent_name })}
+            >
+              <span>{runtimeLabel(agent_name, t)}</span>
+              {status === "active" && <small>{t("running")}</small>}
+              <ChevronRight size={16} aria-hidden />
+            </button>
+          ))}
+          {!agents.length && (
+            <p className="mobile-task-empty">{t("noAgents")}</p>
+          )}
+        </div>
+      </section>
     </div>
   );
 }

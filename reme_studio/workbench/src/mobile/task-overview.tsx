@@ -3,6 +3,7 @@ import { translator } from "../../../client/src/i18n.ts";
 import type { StudioState } from "../../../client/src/protocol.ts";
 import { sourceIcon, sourceLabel } from "../proactive/flow.ts";
 import { runtimePhase, SourceStatus } from "../proactive/status.tsx";
+import { runtimeLabel } from "../tasks/runtime-label.ts";
 import type { TaskLocation } from "../tasks/location.ts";
 
 export default function MobileTaskOverview({
@@ -80,7 +81,7 @@ export default function MobileTaskOverview({
         </div>
       </section>
       <section>
-        <h2>{t("proactiveIntelligence")}</h2>
+        <h2>Proactive Runtime</h2>
         <div className="mobile-settings-links">
           {agents.map((agent) => (
             <button
@@ -92,7 +93,7 @@ export default function MobileTaskOverview({
               }
             >
               <span>
-                {agent.agent_name}
+                {runtimeLabel(agent.agent_name, t)}
                 {live && <small>{runtimePhase(agent, t)}</small>}
               </span>
               <ChevronRight size={16} aria-hidden />

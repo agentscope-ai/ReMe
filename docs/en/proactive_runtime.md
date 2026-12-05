@@ -12,7 +12,7 @@ The [full illustrated guide is available in Chinese](../zh/proactive_runtime.md)
 ## How a task keeps running
 
 The `proactive` configuration also includes Personal, Procedural, and Wiki memory tasks. At 23:00, 23:15 and 23:30 in the
-application timezone (system timezone by default), separate collectors scan `proactive_memory` daily records against independent
+application timezone (system timezone by default), separate collectors scan `auto_memory` daily records against independent
 checkpoints and feed their event inboxes. Each Agent round claims up to 30 files, organizes digest memory according to TASK.md
 and optionally submits system-assigned P2 change summaries.
 See [the three memory tasks](./auto_dream.md#three-memory-tasks-in-the-proactive-configuration).
@@ -95,12 +95,15 @@ Committed reminders reach the Chat Inbox. Priority, Chat idle time, and the task
 
 User feedback can update the relevant task description or configuration for later runs. The daily record provides reminder content; the receiving Inbox owns processing state.
 
+A task's **Chat** page in Studio opens its latest committed run. Follow-up questions stay with the displayed run.
+When another run completes, select **View latest task run** to switch. The page waits for a first successful run when none is available.
+
 ## Current work observations
 
 [`codex_dialogue_cron`](./auto_resource.md#scheduled-codex-dialogue-collection) collects new Codex dialogue and
 attachments. [`claude_code_dialogue_cron`](./auto_resource.md#scheduled-claude-code-dialogue-collection) collects
-Claude Code dialogue using the same resource and Event contracts. Both send to `proactive_memory` and `proactive_note`.
-`screen_capture_cron` independently captures all displays and sends to `proactive_memory`. All run every five minutes;
+Claude Code dialogue using the same resource and Event contracts. Both send to `auto_memory` and `todo_follow_up`.
+`screen_capture_cron` independently captures all displays and sends to `auto_memory`. All run every five minutes;
 dialogue `init_steps` establish a baseline without importing old history. Fuller tool execution trajectories require
 additional connectors. Collected observations must distinguish requested work, attempted
 actions, and verified results.

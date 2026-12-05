@@ -181,8 +181,9 @@ export default function Chat({
   const ready =
     state.chatConnection === "connected" &&
     !!state.clientInfo?.jobs.includes("ask_agent") &&
-    !state.newerTaskRun &&
-    (isRemy || (Boolean(state.taskRunId) && state.status !== "error"));
+    (isRemy ||
+      (Boolean(state.taskRunId && state.sessionId) &&
+        state.status !== "not_loaded"));
   const capture = useCapture(
     { ...state, chatVisible: state.chatVisible && active },
     (text, releaseAction) => {
@@ -517,6 +518,48 @@ export default function Chat({
           )}
         </div>
       )}
+      {!isRemy && state.chatConnection === "connected" && (
+        <>
+          {(state.taskRunStatus || state.newerTaskRun) && (
+            <div className="task-conversation-status">
+              {state.taskRunStatus && (
+                <span
+                  className={`message-status ${state.taskRunStatus.tone}`}
+                  role="status"
+                >
+                  {state.taskRunStatus.tone === "working" && (
+                    <LoaderCircle
+                      size={15}
+                      className="activity-spinner"
+                      aria-hidden
+                    />
+                  )}
+                  {state.taskRunStatus.text}
+                </span>
+              )}
+              {state.newerTaskRun && (
+                <button
+                  type="button"
+                  disabled={streaming}
+                  onClick={() => void run({ type: "task.session.latest" })}
+                >
+                  {t("viewLatestTaskRun")}
+                </button>
+              )}
+            </div>
+          )}
+          {!state.taskRunId && (
+            <p className="document-loading" role="status">
+              {t("waitingForFirstTaskRun")}
+            </p>
+          )}
+          {state.status === "not_loaded" && (
+            <p className="document-loading" role="status">
+              {t("historyUnavailable")}
+            </p>
+          )}
+        </>
+      )}
       <div
         hidden={home}
         ref={history}
@@ -710,29 +753,6 @@ export default function Chat({
               </article>
             );
           })}
-          {state.taskRunStatus && (
-            <div
-              className={`task-run-status message-status ${state.taskRunStatus.tone}`}
-              role="status"
-            >
-              {state.taskRunStatus.tone === "working" && (
-                <LoaderCircle
-                  size={15}
-                  className="activity-spinner"
-                  aria-hidden
-                />
-              )}
-              {state.taskRunStatus.text}
-            </div>
-          )}
-          {state.newerTaskRun && !streaming && (
-            <button
-              type="button"
-              onClick={() => void run({ type: "agent.select", agentName })}
-            >
-              {t("viewLatestTaskRun")}
-            </button>
-          )}
         </div>
         {!following && messages.length > 0 && (
           <button

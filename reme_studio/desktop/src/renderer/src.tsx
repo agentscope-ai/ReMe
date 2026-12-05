@@ -28,6 +28,7 @@ const host: WorkbenchHost = {
     setDialogueSource: (scope, source, enabled) =>
       action({ type: "collector.source", scope, source, enabled }),
     companionAvatar: remyAvatar,
+    chooseWorkspace: () => window.desktop.chooseWorkspace(),
     minimize: () => action({ type: "window.minimize" }),
     toggleMaximize: () => action({ type: "window.maximize" }),
     close: () => action({ type: "chat.close" }),

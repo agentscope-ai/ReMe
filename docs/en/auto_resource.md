@@ -69,7 +69,7 @@ Permanent material should remain in user-controlled workspace paths.
 ## Scheduled Screen Capture
 
 `config=proactive` enables `screen_capture_cron` every five minutes in the application timezone, without a startup capture.
-It publishes screenshots to the `proactive_memory` Runtime, independently of Codex dialogue collection. Set
+It publishes screenshots to the `auto_memory` Runtime, independently of Codex dialogue collection. Set
 `jobs.screen_capture_cron.enabled=false` to disable it. To change recipients, set `runtime_names` on
 `screen_capture_step` and name the event-triggered Runtimes that should receive screenshots.
 
@@ -125,7 +125,7 @@ An idle scan writes no new progress record; tool-only changes still advance offs
 
 `claude_code_dialogue_cron` watches `${CLAUDE_CONFIG_DIR:-~/.claude}/projects/*/*.jsonl` every five minutes.
 Like Codex, its startup `init_steps` establish a baseline without importing old history. Both dialogue collectors
-use `runtime_names: [proactive_memory, proactive_note]` by default and support the same `manage_connector` controls.
+use `runtime_names: [auto_memory, todo_follow_up]` by default and support the same `manage_connector` controls.
 
 Claude Code combines API content blocks by message ID, retaining user prompts, visible progress and final answers.
 Tool results, thinking, synthetic input, compaction summaries, team and subagent records are excluded. A user's UUID
@@ -150,7 +150,7 @@ Each source keeps its own `progress.jsonl` and `pending.json`; pending batches r
 | `nasdaq_quotes_cron` | Tencent Nasdaq Composite (IXIC) in `nasdaq.md` and `nasdaq.jsonl`, in index points |
 | `btc_quotes_cron` | [Binance BTC/USDT spot data](https://developers.binance.com/en/docs/products/spot/faqs/market_data_only) in `btc.md` and `btc.jsonl` |
 
-Gold, WTI, and Nasdaq use the change from the previous close. BTC uses a rolling 24-hour window. The default `proactive_fin`
+Gold, WTI, and Nasdaq use the change from the previous close. BTC uses a rolling 24-hour window. The default `auto_fin`
 task alerts when the absolute change reaches 3% and uses relevant CLS news for context.
 
 New news and changed quotes become resource packages under `resource/<source>/YYYY-MM-DD/hhmmss_<suffix>/`.
@@ -160,7 +160,7 @@ BTC includes the rolling window's start and end. CLS looks back up to 24 hours a
 Pending deliveries are retried from published packages.
 
 Start the service with `reme start config=proactive`. In another terminal, run
-`reme manage_proactive_runtime action=status agent_name=proactive_fin` to find the task's `TASK.md`.
+`reme manage_proactive_runtime action=status agent_name=auto_fin` to find the task's `TASK.md`.
 Disable a collector at startup with `jobs.<job_name>.enabled=false`.
 
 ## Image Resources

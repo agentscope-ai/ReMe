@@ -30,6 +30,7 @@ document.documentElement.dataset.platform = platform;
 
 const browser = new BrowserHost({
   discoverDefault: false,
+  remoteOnly: true,
   fetchRequest: mobileFetch,
   settingsBackend: nativeSettings,
   async openExternal(url) {

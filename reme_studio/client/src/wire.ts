@@ -30,6 +30,7 @@ export type AgentSnapshot = {
   agent: AgentView;
   messages: Array<AgentMessage>;
   activities: Record<string, ClientActivity>;
+  latest_task_run_id: string | null;
   type: "snapshot";
 };
 
@@ -37,6 +38,7 @@ export type AgentUpdate = {
   agent: AgentView;
   messages: Array<AgentMessage>;
   activities: Record<string, ClientActivity>;
+  latest_task_run_id: string | null;
   type: "update";
 };
 

@@ -38,7 +38,7 @@ export function MobileNavigation({
   useMobilePageMotion(
     pages,
     state.activePage,
-    true,
+    !menu.open,
     navigation?.direction ?? 1,
   );
   const select = (page: StudioPage, section?: string) => {

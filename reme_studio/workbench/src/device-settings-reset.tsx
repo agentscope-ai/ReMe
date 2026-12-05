@@ -8,9 +8,11 @@ import { SettingsDialog } from "./ui.tsx";
 export default function DeviceSettingsReset({
   state,
   onReset,
+  desktop = false,
 }: {
   state: StudioState;
   onReset?: () => void;
+  desktop?: boolean;
 }) {
   const { action } = useHost();
   const t = translator(state.settings.language);
@@ -73,7 +75,11 @@ export default function DeviceSettingsReset({
             submit: () => void run({ type: "settings.reset", revision }),
           }}
         >
-          <p>{t("resetDeviceSettingsHint")}</p>
+          <p>
+            {t(
+              desktop ? "resetDesktopSettingsHint" : "resetDeviceSettingsHint",
+            )}
+          </p>
         </SettingsDialog>
       )}
     </div>

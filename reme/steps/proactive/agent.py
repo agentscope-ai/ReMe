@@ -363,7 +363,7 @@ class ProactiveAgentStep(BaseAgentStep):
             if self.runtime.activity is not None:
                 self.runtime.activity = tracker.update(chunk)
                 self.runtime.activity = self.runtime.activity.model_copy(update={"session_id": session_id or ""})
-            publish(chunk)
+            runtime.live_turns.notify()
 
         deadline = self._timeout.when()
         async with runtime.skills.use(**record_context):
@@ -377,16 +377,15 @@ class ProactiveAgentStep(BaseAgentStep):
                             runtime.active_run["session_id"] = session_id
                         label += f" session={session_id}"
                         self.logger.info(f"{label} result=started path={paths.get('record_path')}")
-                        with runtime.live_turns.observe(agent.agent_name, session_id, query) as publish:
-                            try:
-                                reply = await collect_reply(
-                                    runtime.agent_wrapper.reply_stream(query, resume=session_id, **options),
-                                    on_chunk=observe,
-                                )
-                            finally:
-                                if record is not None:
-                                    async with await get_path_lock(record.path):
-                                        await complete_in_thread(record.capture)
+                        try:
+                            reply = await collect_reply(
+                                runtime.agent_wrapper.reply_stream(query, resume=session_id, **options),
+                                on_chunk=observe,
+                            )
+                        finally:
+                            if record is not None:
+                                async with await get_path_lock(record.path):
+                                    await complete_in_thread(record.capture)
                         if reply["status"] != "completed" or stream_error is not None:
                             raise RuntimeError(
                                 stream_error or reply.get("error") or f"Proactive agent {reply['status']}",

@@ -11,6 +11,8 @@ type Props = {
   required?: boolean;
   language: Language;
   configured?: boolean;
+  "aria-invalid"?: boolean;
+  "aria-describedby"?: string;
 };
 
 export default function SecretInput({

@@ -8,6 +8,7 @@ import type {
   SourceRef,
 } from "../../../client/src/wire.ts";
 import { errorText, translator } from "../../../client/src/i18n.ts";
+import { runtimeLabel } from "../tasks/runtime-label.ts";
 import { useHost } from "../host.ts";
 import { formatDate, useResource } from "../resources.ts";
 import MarkdownText from "../markdown.tsx";
@@ -171,7 +172,7 @@ export function AgentDetail({
       <TraceDetails
         label={t("originalInformation")}
         values={[
-          [t("taskName"), agent.agent_name],
+          [t("taskName"), runtimeLabel(agent.agent_name, t)],
           [t("flowRun"), run?.run_id],
           [t("flowInputs"), [...new Set(run?.event_ids)].join(" · ")],
         ]}
@@ -242,7 +243,7 @@ export function EventDetail({
         </span>
         <span>{date(item.received_at, state)}</span>
         <span>
-          {item.notification?.source_agent ?? item.agent_name}
+          {runtimeLabel(item.notification?.source_agent ?? item.agent_name, t)}
           {item.notification && " → Remy"}
         </span>
       </div>

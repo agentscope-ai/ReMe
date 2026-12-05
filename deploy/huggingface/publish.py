@@ -1,6 +1,5 @@
 """Build and publish a versioned ReMe bundle for a hosting platform."""
 
-import argparse
 import base64
 import hashlib
 import json
@@ -8,14 +7,18 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import time
 from zipfile import ZipFile, ZipInfo
 
 if __package__:
+    from .. import space_cli
     from . import provider
 else:
-    import provider
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from deploy import space_cli
+    from deploy.huggingface import provider
 
 ROOT = Path(__file__).resolve().parent
 PLATFORM = "huggingface"
@@ -139,7 +142,7 @@ def git(repo, *args, remote=None, token=None):
 
 def publish(name, token, bundle, *, public=False):
     """Apply a release and wait for the target to run its published revision."""
-    if not re.fullmatch(r"[\w-][\w.-]*/[\w-][\w.-]*", name, re.ASCII):
+    if not space_cli.SPACE_ID.fullmatch(name):
         raise ValueError("Expected a space ID in owner/name form")
     files = read_bundle(bundle)
     fingerprint = sha(files[MANIFEST])
@@ -185,33 +188,7 @@ def publish(name, token, bundle, *, public=False):
 
 def main():
     """Dispatch the release CLI."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="command", required=True)
-    pack = commands.add_parser("build")
-    pack.add_argument("--version", required=True)
-    pack.add_argument("--revision", required=True)
-    pack.add_argument("--wheels", type=Path, required=True, help="Directory containing both release wheels")
-    pack.add_argument("--output", type=Path, required=True)
-    push = commands.add_parser("publish")
-    push.add_argument("--space", help="Existing private copy; defaults to the platform's official public template")
-    push.add_argument("--public", action="store_true", help="Create or update a public template")
-    push.add_argument("--bundle", type=Path, required=True)
-    args = parser.parse_args()
-    if args.command == "build":
-        build(args.version, args.revision, args.output, args.wheels)
-        return
-    token = os.getenv(provider.TOKEN)
-    if not token:
-        parser.error(f"Set {provider.TOKEN} on the publishing machine")
-    try:
-        publish(
-            args.space or provider.OFFICIAL,
-            token,
-            args.bundle,
-            public=args.public or not args.space,
-        )
-    except subprocess.CalledProcessError as error:
-        parser.exit(1, f"Git operation failed (exit {error.returncode}); check access and concurrent updates.\n")
+    space_cli.main(provider, build, publish, description=__doc__)
 
 
 if __name__ == "__main__":

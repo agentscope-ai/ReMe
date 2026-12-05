@@ -201,7 +201,7 @@ export default function TaskEditor({
                 maxLength={80}
                 value={name}
                 onChange={(event) => setName(event.target.value)}
-                placeholder="proactive_news"
+                placeholder="tech_news"
               />
             </label>
             {description}

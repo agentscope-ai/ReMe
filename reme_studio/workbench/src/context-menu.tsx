@@ -47,7 +47,8 @@ export default function ContextMenu({
   const [portal] = useState(() =>
     inline
       ? null
-      : (document.activeElement?.closest("dialog[open]") ?? document.body),
+      : ((anchor ?? document.activeElement)?.closest("dialog[open]") ??
+        document.body),
   );
   const mobile = Boolean(useMobileLayout());
   const x = position?.x ?? 0;
@@ -75,7 +76,7 @@ export default function ContextMenu({
     const animation = element.animate(
       [
         { opacity: getComputedStyle(element).opacity, scale: 1 },
-        { opacity: 0, scale: 0.98 },
+        { opacity: 0, scale: 0.98, translate: "0 -3px" },
       ],
       { duration: 140, easing: "ease-out", fill: "forwards" },
     );
@@ -159,7 +160,9 @@ export default function ContextMenu({
     const left =
       field && size?.width ? field.right - bounds.width : (field?.left ?? x);
     element.style.left = `${Math.max(minX, Math.min(left, minX + width - bounds.width))}px`;
-    element.style.top = `${Math.max(minY, Math.min(top, minY + height - bounds.height))}px`;
+    const offset = Math.max(minY, Math.min(top, minY + height - bounds.height));
+    element.style.top = `${offset}px`;
+    element.toggleAttribute("data-above", !!field && offset < field.top);
   }, [anchor, inline, mobile, x, y, size?.width, size?.height, path, viewport]);
   useLayoutEffect(() => {
     const element = root.current;
@@ -169,6 +172,12 @@ export default function ContextMenu({
         '[role="menuitemradio"][aria-checked="true"]',
       ) ?? element.querySelector<HTMLButtonElement>("button:not(:disabled)");
     (first ?? element).focus({ preventScroll: !inline });
+    if (
+      !inline &&
+      first &&
+      first.offsetTop + first.offsetHeight > element.clientHeight
+    )
+      element.scrollTop = first.offsetTop;
   }, [inline, open, x, y, path]);
   useEffect(() => {
     if (!open) return;
@@ -186,7 +195,12 @@ export default function ContextMenu({
     const scroll = (event: Event) => {
       if (!root.current?.contains(event.target as Node)) dismiss();
     };
-    if (anchor) document.addEventListener("scroll", scroll, true);
+    const observer = anchor && new ResizeObserver(resize);
+    if (anchor) {
+      document.addEventListener("scroll", scroll, true);
+      observer?.observe(anchor);
+      if (root.current) observer?.observe(root.current);
+    }
     const view = window.visualViewport;
     // Dismiss inline menus at click time so rows stay in place while targeting them.
     const outsideEvent = inline ? "click" : "pointerdown";
@@ -200,6 +214,7 @@ export default function ContextMenu({
     }
     return () => {
       document.removeEventListener(outsideEvent, outside, inline);
+      observer?.disconnect();
       if (anchor) document.removeEventListener("scroll", scroll, true);
       if (inline) document.removeEventListener("contextmenu", outside, true);
       if (!inline) {
@@ -306,7 +321,8 @@ export default function ContextMenu({
             }
           }}
         >
-          {(!inline || Icon || item.checked !== undefined) && (
+          {(Icon ||
+            (!choiceLabel && (!inline || item.checked !== undefined))) && (
             <span className="context-menu-icon" aria-hidden>
               {item.checked && !choiceLabel ? (
                 <Check size={13} />

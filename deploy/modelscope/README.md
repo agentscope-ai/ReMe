@@ -18,3 +18,16 @@ For API access, use the endpoint shown by ModelScope and send your platform toke
 Use **Publish ReMe to ModelScope** in your GitHub fork to publish a release to your private copy. Supply the release tag and your copy ID.
 
 A new workspace starts empty. An HTTP worker restart reuses local files. After container replacement, ReMe restores the latest verified snapshot before serving requests. Changes made after that snapshot may be lost. Use one writer per workspace.
+
+## Local publishing and secrets
+
+From the ReMe checkout, set `MODELSCOPE_API_KEY` to a platform token with write access. Pass a Studio ID with `--space` or a ModelScope repository or app URL with `--url`.
+
+```sh
+python deploy/modelscope/publish.py publish --space owner/name --visibility private --bundle reme-modelscope.zip
+python deploy/modelscope/publish.py set-secret --space owner/name
+```
+
+Publishing without a target still selects the official public template. With an explicit target, the default is private. Use `--public` or `--visibility public` to publish a public template. Set the visibility of an existing Studio in ModelScope before publishing.
+
+`set-secret` adds or updates `LLM_API_KEY` on a private Studio. It reads the value from the environment or prompts without displaying it in a terminal. Use `--name DASHSCOPE_API_KEY` or `--name REME_API_TOKEN` for those secrets. Restart the Studio after updating its secrets.

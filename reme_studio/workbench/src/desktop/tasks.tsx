@@ -22,7 +22,13 @@ export default function DesktopTasks({
       state={state}
       initialLocation={{ section: "overview" }}
       Chat={DesktopChat}
-      Overview={ProactiveOverview}
+      renderOverview={(select) => (
+        <ProactiveOverview
+          state={state}
+          onSelect={select}
+          showCreateActions={collapsed}
+        />
+      )}
       onNavigate={onNavigate}
       render={(view) => (
         <SplitPane
@@ -40,7 +46,7 @@ export default function DesktopTasks({
                   ...(view.name && view.location.section !== "chat"
                     ? [
                         {
-                          label: view.name,
+                          label: view.label!,
                           onSelect: () =>
                             view.select({
                               agentName: view.name!,
@@ -52,7 +58,7 @@ export default function DesktopTasks({
                   {
                     label:
                       view.location.section === "chat" && view.name
-                        ? view.name
+                        ? view.label!
                         : view.title,
                   },
                 ]

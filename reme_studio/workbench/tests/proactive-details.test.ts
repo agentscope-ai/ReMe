@@ -70,7 +70,7 @@ test("graph details keep prose primary, provenance collapsed and mailbox heading
   assert.match(facts, />0<\/dd>/);
 
   const runtime = {
-    ...agent("proactive_memory"),
+    ...agent("auto_memory"),
     active_run: null,
     last_run: {
       run_id: "internal-run",
@@ -101,7 +101,7 @@ test("graph details keep prose primary, provenance collapsed and mailbox heading
   const primary = overview.split('<details class="flow-technical">')[0];
   assert.doesNotMatch(
     primary,
-    /internal-run|internal-event|proactive_memory|TASK\.md|投递详情|打开任务|执行重试时间|等待至|当前步骤/,
+    /internal-run|internal-event|auto_memory|TASK\.md|投递详情|打开任务|执行重试时间|等待至|当前步骤/,
   );
   assert.equal(
     overview.match(/daily\/result\.md/g)?.length,
@@ -122,7 +122,7 @@ test("graph details keep prose primary, provenance collapsed and mailbox heading
     onInbox() {},
     item: {
       id: "event-row",
-      agent_name: "proactive_memory",
+      agent_name: "auto_memory",
       state: "processed",
       received_at: timestamp,
       consume_ts: null,

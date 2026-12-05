@@ -7,9 +7,9 @@ import type {
 import { errorText, translator } from "../../../client/src/i18n.ts";
 import type { NavigationGuard } from "../../../client/src/backend.ts";
 import { useHost } from "../host.ts";
-import ConnectionList from "../connection-list.tsx";
 import DeviceSettingsReset from "../device-settings-reset.tsx";
 import { Switch } from "../ui.tsx";
+import SelectField from "../select-field.tsx";
 import VoiceSettings from "../speech/settings.tsx";
 import BackendSettingsPanel from "../backend-settings.tsx";
 import { backendSections, type SettingsSection } from "./model.ts";
@@ -26,24 +26,24 @@ export default function SettingsFields({
   version,
   selected,
   open,
-  addingConnection,
-  setAddingConnection,
+  addingConnection = false,
+  desktop = false,
   registerGuard,
   appearance,
   companion,
-  connectionExtras,
+  renderSection,
   releases,
 }: {
   state: StudioState;
   version: string;
   selected: SettingsSection;
   open: boolean;
-  addingConnection: boolean;
-  setAddingConnection: (value: boolean) => void;
+  addingConnection?: boolean;
+  desktop?: boolean;
   registerGuard?: (guard: NavigationGuard | null) => void;
   appearance: (controls: PreferenceControls) => ReactNode;
   companion?: (controls: PreferenceControls) => ReactNode;
-  connectionExtras?: (controls: PreferenceControls) => ReactNode;
+  renderSection?: (controls: PreferenceControls) => ReactNode;
   releases?: string;
 }) {
   const { action } = useHost();
@@ -82,7 +82,9 @@ export default function SettingsFields({
           {issue}
         </div>
       )}
-      {selected === "advancedSettings" && <DeviceSettingsReset state={state} />}
+      {selected === "advancedSettings" && (
+        <DeviceSettingsReset state={state} desktop={desktop} />
+      )}
       {backendSection && (
         <BackendSettingsPanel
           clientInfo={state.clientInfo}
@@ -95,18 +97,7 @@ export default function SettingsFields({
           )}
         />
       )}
-      {selected === "connectionSettings" && (
-        <>
-          <div className="setting-group">
-            <ConnectionList
-              state={state}
-              adding={addingConnection}
-              setAdding={setAddingConnection}
-            />
-          </div>
-          {connectionExtras?.(controls)}
-        </>
-      )}
+      {renderSection?.(controls)}
       {selected === "appearance" && (
         <>
           <div className="setting-group">
@@ -117,20 +108,21 @@ export default function SettingsFields({
                   {t("chinese")} / {t("english")}
                 </p>
               </div>
-              <select
-                aria-label={t("interfaceLanguage")}
+              <SelectField
+                label={t("interfaceLanguage")}
                 value={state.settings.language}
                 disabled={saving}
-                onChange={(event) =>
+                options={[
+                  { value: "zh", label: t("chinese") },
+                  { value: "en", label: t("english") },
+                ]}
+                onChange={(language) =>
                   void run({
                     type: "settings.update",
-                    language: event.target.value as "zh" | "en",
+                    language,
                   })
                 }
-              >
-                <option value="zh">{t("chinese")}</option>
-                <option value="en">{t("english")}</option>
-              </select>
+              />
             </div>
           </div>
           {appearance(controls)}

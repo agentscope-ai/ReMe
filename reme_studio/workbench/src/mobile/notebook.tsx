@@ -3,6 +3,7 @@ import { translator } from "../../../client/src/i18n.ts";
 import type { StudioState } from "../../../client/src/protocol.ts";
 import { projectLabel } from "../../../client/src/notebook.ts";
 import NotebookWorkspace from "../notebook/index.tsx";
+import SelectField from "../select-field.tsx";
 import MobileMenu from "./menu.tsx";
 import MobilePage from "./page.tsx";
 
@@ -19,7 +20,6 @@ export default function MobileNotebook({ state }: { state: StudioState }) {
         return (
           <MobilePage
             title={list ? t("notebook") : view.detailLabel}
-            contentKey={view.kind}
             actions={
               list && (
                 <button
@@ -46,23 +46,18 @@ export default function MobileNotebook({ state }: { state: StudioState }) {
                     ]}
                   />
                   <div className="mobile-notebook-filters">
-                    <select
-                      aria-label={t("notebookProjectFilter")}
-                      onFocus={view.loadProjects}
-                      onPointerDown={view.loadProjects}
+                    <SelectField
+                      label={t("notebookProjectFilter")}
                       value={view.project}
-                      onChange={(event) =>
-                        view.selectProject(event.target.value)
-                      }
-                    >
-                      {view.projectNames.map((name) => (
-                        <option key={name} value={name}>
-                          {name
-                            ? projectLabel(name, language)
-                            : t("notebookAllProjects")}
-                        </option>
-                      ))}
-                    </select>
+                      onOpen={view.loadProjects}
+                      onChange={view.selectProject}
+                      options={view.projectNames.map((name) => ({
+                        value: name,
+                        label: name
+                          ? projectLabel(name, language)
+                          : t("notebookAllProjects"),
+                      }))}
+                    />
                     <form className="sidebar-search" onSubmit={view.search}>
                       <Search size={15} aria-hidden />
                       <input

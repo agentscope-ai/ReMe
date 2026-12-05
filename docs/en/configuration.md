@@ -119,7 +119,7 @@ jobs:
     steps:
       - backend: codex_dialogue_step
         connector_job: codex_dialogue_cron
-        runtime_names: [proactive_memory, proactive_note]
+        runtime_names: [auto_memory, todo_follow_up]
         codex_home: *codex_home
 ```
 

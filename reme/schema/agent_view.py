@@ -43,6 +43,19 @@ class AgentRequest(BaseModel):
     agent_name: AgentName = CHAT_AGENT_NAME
 
 
+class AgentSessionRequest(AgentRequest):
+    """Read a task conversation by committed run, or select its latest on entry."""
+
+    run_id: RequestId | None = None
+
+    @model_validator(mode="after")
+    def validate_run(self):
+        """Keep task run identifiers out of Remy requests."""
+        if self.agent_name == CHAT_AGENT_NAME and self.run_id is not None:
+            raise ValueError("run_id is only valid for task conversations")
+        return self
+
+
 class CreateChatSessionRequest(BaseModel):
     """Rotate the named unreadable session once across clients, or start fresh explicitly."""
 
@@ -116,6 +129,7 @@ class AgentSessionView(ClientModel):
     agent: AgentView
     messages: list[AgentMessage] = Field(default_factory=list)
     activities: dict[str, ClientActivity] = Field(default_factory=dict)
+    latest_task_run_id: str | None = None
 
 
 class AgentSnapshot(AgentSessionView):

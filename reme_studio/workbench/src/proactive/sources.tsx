@@ -4,6 +4,7 @@ import type { StudioState } from "../../../client/src/protocol.ts";
 import type { ConnectorView } from "../../../client/src/wire.ts";
 import { translator, errorText } from "../../../client/src/i18n.ts";
 import type { TaskLocation } from "../tasks/location.ts";
+import { runtimeLabel } from "../tasks/runtime-label.ts";
 import { useHost } from "../host.ts";
 import { useDesktopNavigation } from "../desktop-navigation.tsx";
 import { formatDate, useResource } from "../resources.ts";
@@ -153,7 +154,7 @@ export default function SourcePage({
                       onSelect({ agentName: name, section: "chat" })
                     }
                   >
-                    <span>{name}</span>
+                    <span>{runtimeLabel(name, t)}</span>
                     <ArrowUpRight size={14} />
                   </button>
                 ))
@@ -176,7 +177,7 @@ export default function SourcePage({
                   >
                     <small>
                       {formatDate(item.received_at, state.settings.language)} ·{" "}
-                      {item.agent_name}
+                      {runtimeLabel(item.agent_name, t)}
                     </small>
                     <span>{item.event?.description || t("flowInputs")}</span>
                   </button>

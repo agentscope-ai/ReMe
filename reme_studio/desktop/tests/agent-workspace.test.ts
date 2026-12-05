@@ -51,9 +51,9 @@ test("Remy keeps its navigation and proactive tasks retain a workflow overview a
   );
   const agents = [
     makeAgent("Remy"),
-    makeAgent("proactive_memory"),
+    makeAgent("auto_memory"),
     {
-      ...makeAgent("proactive_news"),
+      ...makeAgent("tech_news"),
       agent_type: "time",
       schedule: "0 8 * * *",
     },
@@ -67,6 +67,7 @@ test("Remy keeps its navigation and proactive tasks retain a workflow overview a
   ];
   const state = {
     ...controller.state,
+    settings: { ...controller.state.settings, language: "zh" as const },
     activePage: "remy",
     connection: "connected",
     clientInfo,
@@ -157,8 +158,8 @@ test("Remy keeps its navigation and proactive tasks retain a workflow overview a
     /sidebar-search|task-filter-tabs|aria-label="搜索任务"|agent-row-menu|aria-haspopup="menu"/,
   );
   for (const name of [
-    "proactive_memory",
-    "proactive_news",
+    "Auto Memory",
+    "科技新闻",
     "我的自定义任务",
     "我的定时任务",
   ])
@@ -198,7 +199,7 @@ test("Remy keeps its navigation and proactive tasks retain a workflow overview a
   const tasks = render(
     createElement(TaskSidebar, {
       state: taskState,
-      location: { agentName: "proactive_memory", section: "inbox" },
+      location: { agentName: "auto_memory", section: "inbox" },
       onSelect() {},
       onToggle() {},
       onToggleSource() {},
@@ -206,10 +207,10 @@ test("Remy keeps its navigation and proactive tasks retain a workflow overview a
       busy: false,
     }),
   );
-  for (const label of ["进展", "TASK.md", "收件箱", "发件箱", "设置"])
+  for (const label of ["对话", "TASK.md", "收件箱", "发件箱", "设置"])
     assert.ok(tasks.includes(`${label}</button>`), label);
   assert.match(tasks, /aria-current="page"[^>]*>.*收件箱<\/button>/);
-  assert.match(tasks, /title="proactive_memory"[^>]*aria-expanded="true"/);
+  assert.match(tasks, /title="Auto Memory"[^>]*aria-expanded="true"/);
   assert.match(
     tasks,
     /class="task-pages-panel" data-expanded="false" aria-hidden="true" inert=""/,

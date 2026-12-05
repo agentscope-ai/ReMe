@@ -57,12 +57,14 @@ export class BrowserStorage implements ClientStorage {
     defaultEndpoint = defaultSettings.endpoint,
     language = defaultSettings.language,
     backend: SettingsBackend = new IndexedSettings(),
+    remoteOnly = false,
   ) {
-    this.profile = new SettingsProfile(backend, {
-      ...defaultSettings,
-      endpoint: defaultEndpoint,
-      language,
-    });
+    this.profile = new SettingsProfile(
+      backend,
+      { ...defaultSettings, endpoint: defaultEndpoint, language },
+      false,
+      remoteOnly,
+    );
   }
 
   async load() {
@@ -131,6 +133,7 @@ export class BrowserHost implements StudioApi {
       settingsBackend?: SettingsBackend;
       defaultEndpoint?: string;
       discoverDefault?: boolean;
+      remoteOnly?: boolean;
       defaultLanguage?: Settings["language"];
       fetchRequest?: typeof fetch;
       openExternal?: (url: string) => Promise<void>;
@@ -141,6 +144,7 @@ export class BrowserHost implements StudioApi {
         options.defaultEndpoint,
         options.defaultLanguage,
         options.settingsBackend,
+        options.remoteOnly,
       ),
       (state) => {
         this.state = { ...state };
@@ -255,6 +259,8 @@ export class BrowserHost implements StudioApi {
         return controller.selectPage(action.page);
       case "agent.select":
         return controller.selectAgent(action.agentName);
+      case "task.session.latest":
+        return controller.selectLatestTaskSession();
       case "session.new":
         return controller.newSession(action.expectedSessionId);
       case "messages.read":

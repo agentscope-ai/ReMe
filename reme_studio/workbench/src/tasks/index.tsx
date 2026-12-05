@@ -18,10 +18,12 @@ import {
   useNavigationBlocker,
   useNavigationState,
 } from "../navigation.tsx";
+import { sourceLabel } from "../proactive/flow.ts";
 import SourcePage from "../proactive/sources.tsx";
 import Reminders from "../reminders.tsx";
 import type { ConnectorView } from "../../../client/src/wire.ts";
 import { useResource } from "../resources.ts";
+import { runtimeLabel } from "./runtime-label.ts";
 import TaskEditor from "./editor.tsx";
 import TaskDocument from "./document.tsx";
 import { taskSections, type TaskLocation } from "./location.ts";
@@ -30,17 +32,14 @@ import "./workspace.css";
 export default function TaskWorkspace({
   state,
   Chat,
-  Overview,
+  renderOverview,
   render,
   initialLocation,
   onNavigate,
 }: {
   state: StudioState;
   Chat: ComponentType<ChatProps>;
-  Overview: ComponentType<{
-    state: StudioState;
-    onSelect: (location: TaskLocation) => void;
-  }>;
+  renderOverview: (select: (location: TaskLocation) => void) => ReactNode;
   render: (view: TaskView) => ReactNode;
   initialLocation: TaskLocation;
   onNavigate?: () => void;
@@ -67,6 +66,7 @@ export default function TaskWorkspace({
   useNavigationBlocker("tasks", Boolean(mobileStack && active && editing));
   const name = "agentName" in location ? location.agentName : undefined;
   const agent = state.agents?.find((item) => item.agent_name === name);
+  const draftKey = `${name}:${state.taskRunId ?? ""}`;
   const { section } = location;
   const updateLocation = useNavigation()?.update;
   const focus = useRef(0);
@@ -200,7 +200,10 @@ export default function TaskWorkspace({
   return render({
     location,
     name,
-    title: source?.name ?? t(sectionLabel),
+    label: name && runtimeLabel(name, t),
+    title: source
+      ? sourceLabel(source, state.settings.language)
+      : t(sectionLabel),
     editing,
     busy,
     select,
@@ -257,7 +260,7 @@ export default function TaskWorkspace({
           </p>
         )}
         {section === "directory" ? null : section === "overview" ? (
-          <Overview state={state} onSelect={select} />
+          renderOverview(select)
         ) : section === "source" || section === "source-create" ? (
           <SourcePage
             key={sourceId ?? "new"}
@@ -306,11 +309,11 @@ export default function TaskWorkspace({
                   <Chat
                     state={state}
                     active={active}
-                    draft={drafts[agent.agent_name] ?? ""}
+                    draft={drafts[draftKey] ?? ""}
                     onDraft={(value) =>
                       setDrafts((previous) => ({
                         ...previous,
-                        [agent.agent_name]: value,
+                        [draftKey]: value,
                       }))
                     }
                     canClearContext={false}
@@ -373,6 +376,7 @@ export default function TaskWorkspace({
 interface TaskView {
   location: TaskLocation;
   name?: string;
+  label?: string;
   title: string;
   editing: boolean;
   busy: boolean;

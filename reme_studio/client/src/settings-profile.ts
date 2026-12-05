@@ -171,12 +171,73 @@ export class SettingsProfile {
     return "connections" in this.document || "activeEndpoint" in this.document;
   }
 
+  get localBackend(): unknown {
+    return this.builtInLocal ? this.document.localBackend : undefined;
+  }
+
+  get localEndpoint(): string {
+    const backend = this.localBackend;
+    const endpoint = object(backend) ? backend.endpoint : undefined;
+    if (typeof endpoint === "string") {
+      try {
+        const url = new URL(normalizeEndpoint(endpoint));
+        if (url.protocol === "http:" && url.pathname === "/") return url.origin;
+      } catch {
+        // Keep the default local entry available to repair the saved launch.
+      }
+    }
+    return this.defaults.endpoint;
+  }
+
   constructor(
     private readonly backend: SettingsBackend,
     defaults: Settings = defaultSettings,
+    private readonly builtInLocal = false,
+    private readonly remoteOnly = false,
   ) {
     this.defaults = { ...defaults, connectionMode: null };
     this.settings = { ...this.defaults };
+    if (builtInLocal) this.adopt(this.document);
+  }
+
+  allowsConnection(mode: ConnectionMode): boolean {
+    return mode !== "local" || !this.remoteOnly;
+  }
+
+  modeAt(endpoint: string): ConnectionMode {
+    return this.builtInLocal && endpoint === this.localEndpoint
+      ? "local"
+      : connectionMode(endpoint);
+  }
+
+  prepareLocalBackendWrite() {
+    if (!this.builtInLocal) throw new UiError("invalidAction");
+    const base = this.document;
+    return (
+      value: Document,
+      move?: {
+        from: string;
+        endpoint: string;
+        credentials: Partial<Credentials>;
+      },
+    ) => {
+      const edits: Edit[] = [{ path: ["localBackend"], value }];
+      if (move) {
+        const { from, endpoint, credentials } = move;
+        edits.push({
+          path: ["connections", endpoint, "mode"],
+          value: "local",
+        });
+        for (const key of secrets)
+          edits.push({
+            path: ["connections", endpoint, key],
+            value: credentials[key],
+          });
+        if (this.settings.endpoint === from && this.settings.connectionMode)
+          edits.push({ path: ["activeEndpoint"], value: endpoint });
+      }
+      return this.commit(edits, undefined, base);
+    };
   }
 
   useStartupEndpoint(value: string) {
@@ -208,8 +269,8 @@ export class SettingsProfile {
           if (normalizeEndpoint(endpoint) !== endpoint || !object(item))
             continue;
           const mode = item.mode;
-          if (mode !== "selfHosted" && mode !== connectionMode(endpoint))
-            continue;
+          if (mode !== "selfHosted" && mode !== this.modeAt(endpoint)) continue;
+          if (!this.allowsConnection(mode as ConnectionMode)) continue;
           this.connections[endpoint] = {
             mode: mode as ConnectionMode,
             name: typeof item.name === "string" ? item.name : undefined,
@@ -221,11 +282,23 @@ export class SettingsProfile {
         }
       }
     }
-    const active = this.startupEndpoint ?? doc.activeEndpoint;
+    if (this.builtInLocal) {
+      const endpoint = this.localEndpoint;
+      this.connections[endpoint] ??= {
+        mode: "local",
+        hasApiToken: false,
+        hasPlatformToken: false,
+      };
+      this.connections[endpoint].builtIn = true;
+    }
+    const active =
+      this.startupEndpoint ??
+      doc.activeEndpoint ??
+      (this.builtInLocal && !this.reconfigure ? this.localEndpoint : undefined);
     if (active === undefined) return;
     if (this.startupEndpoint && !this.connections[this.startupEndpoint]) {
       this.connections[this.startupEndpoint] = {
-        mode: connectionMode(this.startupEndpoint),
+        mode: this.modeAt(this.startupEndpoint),
         hasApiToken: false,
         hasPlatformToken: false,
       };
@@ -336,6 +409,7 @@ export class SettingsProfile {
     activate: boolean,
     name?: string,
   ) {
+    if (!this.allowsConnection(mode)) throw new UiError("invalidEndpoint");
     const base = this.document;
     const stored = record(base, endpoint);
     const edits: Edit[] = [
@@ -363,6 +437,7 @@ export class SettingsProfile {
   }
 
   async forget(endpoint: string) {
+    if (this.connections[endpoint]?.builtIn) throw new UiError("invalidAction");
     const edits: Edit[] = [{ path: ["connections", endpoint] }];
     if (
       this.document.activeEndpoint === endpoint ||

@@ -20,6 +20,7 @@ import type { ConnectorView } from "../../../client/src/wire.ts";
 import { sourceIcon, sourceLabel } from "../proactive/flow.ts";
 import { sourceState } from "../proactive/topology.ts";
 
+import { runtimeLabel } from "../tasks/runtime-label.ts";
 import { taskSections, type TaskLocation } from "../tasks/location.ts";
 
 function TaskPanel({
@@ -96,18 +97,7 @@ export default function TaskSidebar({
       className="agent-sidebar task-sidebar"
       aria-label={t("proactiveIntelligence")}
     >
-      <SidebarHeading title={t("proactiveIntelligence")}>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={t("taskCreate")}
-          title={t("taskCreate")}
-          disabled={busy || !manageTasks}
-          onClick={() => onSelect({ section: "create" })}
-        >
-          <Plus size={16} aria-hidden />
-        </button>
-      </SidebarHeading>
+      <SidebarHeading title={t("proactiveIntelligence")} />
       <div className="task-overview-link">
         <button
           type="button"
@@ -242,6 +232,7 @@ export default function TaskSidebar({
               <ul className="agent-list" aria-label="Proactive Runtime">
                 {tasks.map((agent) => {
                   const name = agent.agent_name;
+                  const label = runtimeLabel(name, t);
                   const selected = selectedName === name;
                   const expanded = selected && collapsedTask !== name;
                   const pagesId = `${id}-${name}`;
@@ -255,7 +246,7 @@ export default function TaskSidebar({
                       <button
                         type="button"
                         className="agent-row"
-                        title={name}
+                        title={label}
                         aria-current={selected || undefined}
                         aria-expanded={expanded}
                         aria-controls={pagesId}
@@ -274,7 +265,7 @@ export default function TaskSidebar({
                         >
                           {agent.agent_type === "time" ? "Time" : "Event"}
                         </span>
-                        <span className="agent-name">{name}</span>
+                        <span className="agent-name">{label}</span>
                         <AgentStatus agent={agent} t={t} compact />
                         <ChevronRight
                           className="task-expand-indicator"
@@ -285,7 +276,7 @@ export default function TaskSidebar({
                       <TaskPanel id={pagesId} expanded={expanded}>
                         <ul
                           className="task-pages"
-                          aria-label={t("agentPages", { name })}
+                          aria-label={t("agentPages", { name: label })}
                         >
                           {taskSections.map(([section, label, Icon]) => (
                             <li key={section}>

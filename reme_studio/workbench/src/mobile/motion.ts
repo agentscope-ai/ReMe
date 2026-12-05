@@ -12,11 +12,14 @@ export function useMobilePageMotion(
   const motionDirection = useRef(direction);
   motionDirection.current = direction;
   const previous = useRef(page);
+  const wasEnabled = useRef(enabled);
   useLayoutEffect(() => {
     const before = previous.current;
+    const animate = wasEnabled.current && enabled;
     previous.current = page;
+    wasEnabled.current = enabled;
     if (
-      !enabled ||
+      !animate ||
       before === page ||
       matchMedia("(prefers-reduced-motion: reduce)").matches
     )
@@ -31,7 +34,7 @@ export function useMobilePageMotion(
     const direction = motionDirection.current;
     outgoing.dataset.transitioning = "true";
     const timing = {
-      duration: 260,
+      duration: 240,
       easing: "cubic-bezier(.22,.75,.22,1)",
     };
     const animations = [
@@ -88,10 +91,10 @@ export function useMobileContentMotion(
       return;
     const animation = element.animate(
       [
-        { opacity: 0, translate: `${motionDirection.current * 14}px 0` },
+        { opacity: 0.65, translate: `${motionDirection.current * 8}px 0` },
         { opacity: 1, translate: "0 0" },
       ],
-      { duration: 200, easing: "cubic-bezier(.22,.75,.22,1)" },
+      { duration: 180, easing: "cubic-bezier(.22,.75,.22,1)" },
     );
     return () => animation.cancel();
   }, [destination, enabled, target]);

@@ -86,6 +86,7 @@ export type UpdateState =
 
 export interface DesktopApi extends StudioApi {
   bootstrap(): Promise<Bootstrap>;
+  chooseWorkspace(): Promise<string | undefined>;
   action(action: DesktopAction): Promise<ErrorData | null>;
   onState(callback: (state: DesktopPatch) => void): () => void;
   onLayout(callback: (layout: WindowLayout) => void): () => void;
@@ -105,6 +106,7 @@ export const channels = {
   command: "reme:command",
   transcribe: "reme:transcribe",
   workspace: "reme:workspace",
+  chooseWorkspace: "reme:choose-workspace",
   update: "reme:update",
   updateState: "reme:update-state",
 } as const;

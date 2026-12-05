@@ -242,6 +242,7 @@ export interface SpeechAudio {
 export interface ConnectionSummary {
   mode: import("./settings.ts").ConnectionMode;
   name?: string;
+  builtIn?: boolean;
   hasApiToken: boolean;
   hasPlatformToken: boolean;
 }
@@ -250,6 +251,7 @@ export type ConnectionUpdate =
   | { type: "connection.connect"; endpoint: string }
   | {
       type: "connection.add" | "connection.edit";
+      activate?: boolean;
       name?: string;
       mode?: import("./settings.ts").ConnectionMode;
       endpoint: string;
@@ -278,6 +280,7 @@ export type StudioAction =
   | { type: "chat.stop" }
   | { type: "page.select"; page: StudioPage }
   | { type: "agent.select"; agentName: string | null }
+  | { type: "task.session.latest" }
   | { type: "agent.reveal"; agentName: string }
   | { type: "session.new"; expectedSessionId?: string }
   | { type: "messages.read"; sessionId: string; ids: string[] }

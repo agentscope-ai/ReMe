@@ -6,6 +6,7 @@ import type { ConnectorView, AgentView } from "../../../client/src/wire.ts";
 import type { StudioState } from "../../../client/src/protocol.ts";
 import type { ConnectorRequest } from "../../../client/src/connectors.ts";
 import { translator, errorText } from "../../../client/src/i18n.ts";
+import { runtimeLabel } from "../tasks/runtime-label.ts";
 import { formatDate, useResource } from "../resources.ts";
 import { Facts, TraceDetails } from "./details.tsx";
 import { parseScheduleTime } from "../tasks/settings-draft.ts";
@@ -203,7 +204,7 @@ export default function SourceEditor({
                     type="button"
                     onClick={() => onTask(agent.agent_name)}
                   >
-                    <span>⏰ {agent.agent_name}</span>
+                    <span>⏰ {runtimeLabel(agent.agent_name, t)}</span>
                     <ArrowUpRight size={14} />
                   </button>
                 ))}
@@ -254,7 +255,7 @@ export default function SourceEditor({
                       )
                     }
                   />
-                  {agent.agent_name}
+                  {runtimeLabel(agent.agent_name, t)}
                 </label>
               ))}
             {source && !targets.length && (

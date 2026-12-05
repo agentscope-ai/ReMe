@@ -136,3 +136,45 @@ def test_modelscope_free_hardware_and_runtime_proof(monkeypatch):
     assert not provider.ready(name, "test", "revision", fingerprint, 31)
     logs.append(f"ReMe Space ready 35 {'b' * 64}")
     assert not provider.ready(name, "test", "revision", fingerprint, 25)
+
+
+def test_modelscope_resolves_app_and_repository_urls(monkeypatch):
+    """Both app domains resolve to the Studio confirmed by the control plane."""
+    provider = publish.provider
+    calls = []
+
+    def request(_method, path, _token):
+        calls.append(path)
+        if path == "/my-team/demo":
+            return {"id": "my-team/Demo", "host": "https://my-team-demo.ms.show"}
+        missing = httpx.Response(404, request=httpx.Request("GET", "https://modelscope.cn"))
+        raise httpx.HTTPStatusError("Studio not found", request=missing.request, response=missing)
+
+    monkeypatch.setattr(provider, "request", request)
+    assert provider.resolve_url("https://studio-my-team-demo.api-inference.modelscope.net", "test") == "my-team/Demo"
+    assert provider.resolve_url("https://my-team-demo.ms.show/", "test") == "my-team/Demo"
+    assert provider.resolve_url("https://www.modelscope.cn/studios/my-team/Demo", "test") == "my-team/Demo"
+    with pytest.raises(ValueError, match="credentials"):
+        provider.resolve_url("https://account@modelscope.cn/studios/my-team/Demo", "test")
+    assert calls == ["/my/team-demo", "/my-team/demo"] * 2
+
+
+@pytest.mark.parametrize(("existing", "method"), [([], "POST"), ([{"key": "LLM_API_KEY"}], "PUT")])
+def test_modelscope_secret_adds_or_updates_only_a_private_studio(existing, method, monkeypatch):
+    """Choose the correct Secret operation and refuse writes to public previews."""
+    provider = publish.provider
+    studio = {"visibility": "private"}
+    writes = []
+
+    def request(operation, path, _token, **kwargs):
+        if operation == "GET":
+            return {"secrets": existing} if path.endswith("/secrets") else studio
+        writes.append((operation, path, kwargs["json"]))
+        return None
+
+    monkeypatch.setattr(provider, "request", request)
+    provider.set_secret("me/copy", "test-token", "LLM_API_KEY", "test-value")
+    studio["visibility"] = "public"
+    with pytest.raises(ValueError, match="private Studio"):
+        provider.set_secret("me/copy", "test-token", "LLM_API_KEY", "test-value")
+    assert writes == [(method, "/me/copy/secrets", {"key": "LLM_API_KEY", "value": "test-value"})]

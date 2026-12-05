@@ -92,11 +92,25 @@ export function DesktopAppearance({
   );
 }
 
-export function DialogueCollection({ state, saving, run }: PreferenceControls) {
+export function DataReporting({ state, saving, run }: PreferenceControls) {
   const { desktop: desktopControls } = useHost();
-  if (!desktopControls || !state.collector) return null;
-  const { available, phase, scope, sources } = state.collector;
+  if (!desktopControls) return null;
+  const collector = state.collector;
+  const phase = collector?.phase;
+  const remote =
+    state.settings.connectionMode && state.settings.connectionMode !== "local";
+  const connected = state.connection === "connected";
+  const available = connected && collector?.available;
+  const endpoint = state.settings.endpoint;
   const t = translator(state.settings.language);
+  const destination = state.connections[endpoint]?.name || endpoint;
+  const hint = !remote
+    ? "reportingNeedsRemote"
+    : !connected || !collector
+      ? "reportingNeedsConnection"
+      : available
+        ? "localDialogueHint"
+        : "collectorUnavailable";
   const phaseLabel = {
     starting: "collectorStarting",
     running: "collectorRunning",
@@ -109,8 +123,12 @@ export function DialogueCollection({ state, saving, run }: PreferenceControls) {
           <CloudUpload size={20} strokeWidth={1.7} aria-hidden />
         </span>
         <div>
-          <h3>{t("localDialogueSources")}</h3>
-          <p>{t(available ? "localDialogueHint" : "collectorUnavailable")}</p>
+          {remote && (
+            <h3 title={endpoint}>
+              {t("reportingDestination", { name: destination })}
+            </h3>
+          )}
+          <p>{t(hint)}</p>
           {phase && (
             <p className="collector-phase" data-phase={phase} role="status">
               {t(phaseLabel[phase])}
@@ -125,13 +143,18 @@ export function DialogueCollection({ state, saving, run }: PreferenceControls) {
             <span>{label}</span>
             <Switch
               aria-label={label}
-              checked={sources.includes(source)}
+              checked={collector?.sources.includes(source) ?? false}
               disabled={saving || !available}
-              onCheckedChange={(enabled) =>
-                void run(() =>
-                  desktopControls.setDialogueSource(scope, source, enabled),
-                )
-              }
+              onCheckedChange={(enabled) => {
+                if (available && collector)
+                  void run(() =>
+                    desktopControls.setDialogueSource(
+                      collector.scope,
+                      source,
+                      enabled,
+                    ),
+                  );
+              }}
             />
           </div>
         );

@@ -39,7 +39,7 @@ test("mobile pages share one global drawer without repeated bottom navigation", 
         connection: "connected",
         activePage,
         clientInfo,
-        agents: [agent(), agent("proactive_memory")],
+        agents: [agent(), agent("auto_memory")],
       };
       const html = renderToStaticMarkup(
         createElement(
@@ -90,7 +90,13 @@ test("mobile pages share one global drawer without repeated bottom navigation", 
           tasks,
           language === "zh" ? /<span>总览<\/span>/ : /<span>Overview<\/span>/,
         );
-        assert.match(tasks, /proactive_memory/);
+        assert.match(tasks, /Auto Memory/);
+        const createTask = language === "zh" ? "新建任务" : "New task";
+        const createButton = `aria-label="${createTask}"`;
+        assert.equal(tasks.split(createButton).length - 1, 1);
+        assert.ok(
+          tasks.indexOf(createButton) > tasks.indexOf("Proactive Runtime"),
+        );
         assert.doesNotMatch(tasks, /class="proactive-overview"/);
       }
       if (activePage === "knowledge") {

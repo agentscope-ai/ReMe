@@ -13,6 +13,7 @@ import {
 import type { StudioState } from "../../../client/src/protocol.ts";
 import { translator } from "../../../client/src/i18n.ts";
 import type { TaskLocation } from "../tasks/location.ts";
+import { runtimeLabel } from "../tasks/runtime-label.ts";
 import { runtimePhase, SourceStatus } from "./status.tsx";
 import { plainText } from "../resources.ts";
 import { sourceIcon, sourceLabel } from "./flow.ts";
@@ -168,9 +169,11 @@ function useFlowPlayback(
 export default function ProactiveOverview({
   state,
   onSelect,
+  showCreateActions = false,
 }: {
   state: StudioState;
   onSelect: (location: TaskLocation) => void;
+  showCreateActions?: boolean;
 }) {
   const t = translator(state.settings.language);
   const overview = state.proactive?.overview;
@@ -344,18 +347,29 @@ export default function ProactiveOverview({
                       </button>
                     );
                   })}
-                  <button
-                    type="button"
-                    className="flow-empty-card"
-                    aria-label={t("flowAddSource")}
-                    disabled={!live}
-                    onClick={() => onSelect({ section: "source-create" })}
-                  >
-                    {!overview.sources.length && t("flowNoSources")}
-                    <span>
-                      {t("flowAddSource")} <ArrowUpRight size={14} />
-                    </span>
-                  </button>
+                  {showCreateActions ? (
+                    <button
+                      type="button"
+                      className="flow-empty-card"
+                      aria-label={t("flowAddSource")}
+                      disabled={
+                        !live ||
+                        !state.clientInfo?.jobs.includes("manage_connector")
+                      }
+                      onClick={() => onSelect({ section: "source-create" })}
+                    >
+                      {!overview.sources.length && t("flowNoSources")}
+                      <span>
+                        {t("flowAddSource")} <ArrowUpRight size={14} />
+                      </span>
+                    </button>
+                  ) : (
+                    !overview.sources.length && (
+                      <div className="flow-empty-card">
+                        {t("flowNoSources")}
+                      </div>
+                    )
+                  )}
                 </FlowRow>
               </section>
               <section
@@ -373,6 +387,7 @@ export default function ProactiveOverview({
                 >
                   {agents.map((agent) => {
                     const name = agent.agent_name;
+                    const label = runtimeLabel(name, t);
                     const working =
                       live &&
                       agent.enabled &&
@@ -409,7 +424,7 @@ export default function ProactiveOverview({
                             <Bot size={18} />
                           </span>
                           <span>
-                            <strong title={name}>{name}</strong>
+                            <strong title={label}>{label}</strong>
                             <small>{phase}</small>
                           </span>
                           <ArrowUpRight size={14} />
@@ -492,18 +507,26 @@ export default function ProactiveOverview({
                       </article>
                     );
                   })}
-                  {!agents.length && (
-                    <button
-                      type="button"
-                      className="flow-empty-card"
-                      onClick={() => onSelect({ section: "create" })}
-                    >
-                      {t("noAgents")}
-                      <span>
-                        {t("taskCreate")} <ArrowUpRight size={14} />
-                      </span>
-                    </button>
-                  )}
+                  {!agents.length &&
+                    (showCreateActions ? (
+                      <button
+                        type="button"
+                        className="flow-empty-card"
+                        disabled={
+                          !state.clientInfo?.jobs.includes(
+                            "manage_proactive_runtime",
+                          )
+                        }
+                        onClick={() => onSelect({ section: "create" })}
+                      >
+                        {t("noAgents")}
+                        <span>
+                          {t("taskCreate")} <ArrowUpRight size={14} />
+                        </span>
+                      </button>
+                    ) : (
+                      <div className="flow-empty-card">{t("noAgents")}</div>
+                    ))}
                 </FlowRow>
               </section>
               <section
@@ -537,15 +560,20 @@ export default function ProactiveOverview({
                       className="flow-priority-counts"
                       title={t("flowPriorityCounts")}
                     >
-                      {(["P0", "P1", "P2"] as const).map((priority) => (
-                        <span key={priority} data-priority={priority}>
-                          {priority}
-                          <b>
-                            {overview.remy_inbox.priority_counts?.[priority] ??
-                              "—"}
-                          </b>
-                        </span>
-                      ))}
+                      {(["P0", "P1", "P2"] as const).map((priority) => {
+                        const count =
+                          overview.remy_inbox.priority_counts?.[priority];
+                        return (
+                          <span
+                            key={priority}
+                            data-priority={priority}
+                            data-pending={(count ?? 0) > 0 || undefined}
+                          >
+                            {priority}
+                            <b>{count ?? "—"}</b>
+                          </span>
+                        );
+                      })}
                     </span>,
                   )}
                   <div className="flow-remy-agent">

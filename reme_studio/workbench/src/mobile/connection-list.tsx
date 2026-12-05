@@ -1,11 +1,21 @@
 import { useState } from "react";
-import { Ellipsis, Pencil, Plus, Trash2 } from "lucide-react";
-import { errorText, translator, type Language } from "../../client/src/i18n.ts";
-import type { StudioAction, StudioState } from "../../client/src/protocol.ts";
-import { useHost } from "./host.ts";
-import ConnectionForm, { connectionOptions } from "./connection-form.tsx";
-import { SettingsDialog } from "./ui.tsx";
-import ContextMenu from "./context-menu.tsx";
+import { Cable, Ellipsis, Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  errorText,
+  translator,
+  type Language,
+} from "../../../client/src/i18n.ts";
+import type {
+  StudioAction,
+  StudioState,
+} from "../../../client/src/protocol.ts";
+import { useHost } from "../host.ts";
+import ConnectionForm from "./connection-form.tsx";
+import { connectionOptions } from "../connection-form-model.ts";
+import { connectionName } from "../../../client/src/settings.ts";
+import { SettingsDialog } from "../ui.tsx";
+import ContextMenu from "../context-menu.tsx";
+import "./connections.css";
 
 type ConnectionRequest = Extract<
   StudioAction,
@@ -15,23 +25,20 @@ type ConnectionRequest = Extract<
 export function AddConnection({
   language,
   onClick,
-  labeled = false,
 }: {
   language: Language;
   onClick: () => void;
-  labeled?: boolean;
 }) {
   const label = translator(language)("addConnection");
   return (
     <button
       type="button"
-      className={labeled ? "secondary connection-add" : "titlebar-button"}
-      aria-label={labeled ? undefined : label}
-      title={labeled ? undefined : label}
+      className="titlebar-button"
+      aria-label={label}
+      title={label}
       onClick={onClick}
     >
-      <Plus size={labeled ? 16 : 20} aria-hidden />
-      {labeled && label}
+      <Plus size={20} aria-hidden />
     </button>
   );
 }
@@ -97,7 +104,7 @@ export default function ConnectionList({
           close={close}
         >
           {!adding && editing && (
-            <p className="connection-address">{editing}</p>
+            <p className="mobile-connection-address">{editing}</p>
           )}
           {issue && issue.endpoint === editing && (
             <p className="action-error" role="alert">
@@ -119,7 +126,9 @@ export default function ConnectionList({
           pending?.type === "connection.connect" &&
           pending.endpoint === endpoint;
         const { icon: Icon, label } = connectionOptions[item.mode];
-        const name = item.name || t(label);
+        const name =
+          item.name ||
+          (item.mode === "local" ? t(label) : connectionName(endpoint));
         const status =
           state.connection === "connected"
             ? "connected"
@@ -130,17 +139,17 @@ export default function ConnectionList({
                 : "reconnecting";
         return (
           <div
-            className="connection-item"
+            className="mobile-connection-item"
             key={endpoint}
             data-current={current || undefined}
           >
-            <div className="connection-summary">
-              <span className="connection-kind">
+            <div className="mobile-connection-summary">
+              <span className="mobile-connection-kind">
                 <Icon size={21} strokeWidth={1.6} aria-hidden />
               </span>
               <h3>{name}</h3>
-              <p className="connection-address">{endpoint}</p>
-              <div className="connection-selection">
+              <p className="mobile-connection-address">{endpoint}</p>
+              <div className="mobile-connection-selection">
                 {current ? (
                   <span className="status-pill" data-status={status}>
                     <i
@@ -187,7 +196,7 @@ export default function ConnectionList({
               </div>
               <button
                 type="button"
-                className="titlebar-button connection-more"
+                className="titlebar-button mobile-connection-more"
                 aria-label={t("connectionActions", { name })}
                 aria-haspopup="menu"
                 aria-expanded={menu?.endpoint === endpoint}
@@ -218,7 +227,7 @@ export default function ConnectionList({
               void run({ type: "connection.forget", endpoint: removing }),
           }}
         >
-          <p className="connection-address">{removing}</p>
+          <p className="mobile-connection-address">{removing}</p>
           {removing === active && <p>{t("forgetActiveConnection")}</p>}
           {issue && issue.endpoint === removing && (
             <p className="action-error" role="alert">
@@ -261,6 +270,26 @@ export default function ConnectionList({
           ]}
         />
       )}
+    </>
+  );
+}
+
+export function SetupConnections({ state }: { state: StudioState }) {
+  const [adding, setAdding] = useState(false);
+  const { language } = state.settings;
+  const t = translator(language);
+  return (
+    <>
+      <div className="backend-connection-heading">
+        <span className="backend-connect-icon" aria-hidden>
+          <Cable size={20} />
+        </span>
+        <h2 id="backend-connect-title">{t("backendConnectTitle")}</h2>
+        {Object.keys(state.connections).length > 0 && !adding && (
+          <AddConnection language={language} onClick={() => setAdding(true)} />
+        )}
+      </div>
+      <ConnectionList state={state} adding={adding} setAdding={setAdding} />
     </>
   );
 }

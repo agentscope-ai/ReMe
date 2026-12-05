@@ -306,6 +306,7 @@ test("Workspace modules share their default sidebar width and headings", async (
   );
   const state = {
     ...controller.state,
+    settings: { ...controller.state.settings, language: "zh" as const },
     activePage: "notebook",
     connection: "connected",
     clientInfo: {
@@ -337,7 +338,17 @@ test("Workspace modules share their default sidebar width and headings", async (
   }
   assert.match(settings, /class="settings-nav".*连接与服务.*界面与提醒.*维护/s);
   assert.match(settings, /class="desktop-settings-overview".*连接.*已连接/s);
-  assert.doesNotMatch(settings, /mobile-settings-home|界面语言|跟随系统/);
+  assert.deepEqual(
+    Array.from(
+      settings.matchAll(
+        /class="desktop-settings-card"[^>]*aria-label="([^"]+)"/g,
+      ),
+      (match) => match[1],
+    ),
+    ["连接", "工作区", "模型", "语音", "外观", "通知", "高级", "关于"],
+  );
+  assert.match(settings, /id="settings-summary-appearance"[^>]*>跟随系统</);
+  assert.doesNotMatch(settings, /mobile-settings-home|界面语言|theme-options/);
   assert.match(knowledge, /class="memory-source-nav"/);
   assert.doesNotMatch(knowledge, /knowledge-source-tabs|mobile-section-menu/);
   assert.match(notebook, /随记/);

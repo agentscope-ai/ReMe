@@ -21,17 +21,17 @@ from reme.utils.proactive_record import RoundRecord
 from .proactive_helpers import queue_event, running_system, runtime_config
 from .test_search_step import TaggedFakeSearchStore, _chunk
 
-NAMES = ["dream_personal", "dream_procedural", "dream_wiki"]
+NAMES = ["auto_dream_personal", "auto_dream_procedural", "auto_dream_wiki"]
 
 
 def memory_runtimes():
     return [
-        runtime_config("proactive_memory", name="proactive_memory"),
+        runtime_config("auto_memory", name="auto_memory"),
         *[runtime_config(name, name=name) for name in NAMES],
     ]
 
 
-def scanner(context, manager, name=NAMES[0], source="proactive_memory"):
+def scanner(context, manager, name=NAMES[0], source="auto_memory"):
     return DailyMemoryStep(
         app_context=context,
         agent_manager=manager,
@@ -42,7 +42,7 @@ def scanner(context, manager, name=NAMES[0], source="proactive_memory"):
 
 
 def source_note(tmp_path, suffix="120000", daily="daily"):
-    path = tmp_path / daily / "2026-12-01" / f"proactive_memory_{suffix}.md"
+    path = tmp_path / daily / "2026-12-01" / f"auto_memory_{suffix}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("Evidence", encoding="utf-8")
     return path
@@ -53,12 +53,12 @@ def source_note(tmp_path, suffix="120000", daily="daily"):
 async def test_source_filter_and_independent_checkpoints_survive_restart(tmp_path, daily):
     note = source_note(tmp_path, daily=daily)
     for path in (
-        note.with_name("proactive_fin_120000.md"),
+        note.with_name("auto_fin_120000.md"),
         note.with_name("manual.md"),
-        note.with_name("proactive_memory_invalid.md"),
-        note.with_name("proactive_memory_120000_extra.md"),
-        note.parent / "nested/proactive_memory_120000.md",
-        note.parent.parent / "not-a-date/proactive_memory_120000.md",
+        note.with_name("auto_memory_invalid.md"),
+        note.with_name("auto_memory_120000_extra.md"),
+        note.parent / "nested/auto_memory_120000.md",
+        note.parent.parent / "not-a-date/auto_memory_120000.md",
     ):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("Not an upstream record", encoding="utf-8")
@@ -184,7 +184,7 @@ async def test_shared_collector_attempts_all_recipients_and_preserves_successful
             assert len(await (await manager.resolve(name)).inbox.pending_ids()) == 1
 
 
-@pytest.mark.parametrize("invalid", ["missing", "proactive_memory", "clock"])
+@pytest.mark.parametrize("invalid", ["missing", "auto_memory", "clock"])
 @pytest.mark.asyncio
 async def test_invalid_recipient_does_not_block_another_subscriber(tmp_path, invalid):
     source_note(tmp_path)
@@ -225,7 +225,7 @@ async def test_collector_cancellation_stops_the_remaining_fanout(tmp_path, monke
 @pytest.mark.asyncio
 async def test_scan_waits_for_source_commit_or_failed_draft_cleanup(tmp_path, monkeypatch, status):
     async with running_system(tmp_path, runtimes=memory_runtimes()) as (manager, context, wrapper):
-        source = await manager.resolve("proactive_memory")
+        source = await manager.resolve("auto_memory")
         target = await manager.resolve(NAMES[0])
         written, release, waiting = asyncio.Event(), asyncio.Event(), asyncio.Event()
         prepare, execution = RoundRecord.prepare, source.execution
@@ -278,7 +278,7 @@ async def test_scan_waits_for_source_commit_or_failed_draft_cleanup(tmp_path, mo
     [
         ("missing", NAMES[0], ValueError),
         (NAMES[0], NAMES[1], ValueError),
-        ("proactive_memory", "proactive_memory", RuntimeError),
+        ("auto_memory", "auto_memory", RuntimeError),
     ],
 )
 @pytest.mark.asyncio
@@ -455,7 +455,11 @@ async def test_no_submission_is_silent_and_queued_summary_survives_later_model_f
     content,
     status,
 ):
-    async with running_system(tmp_path, runtimes=[runtime_config("dream_personal")]) as (manager, context, wrapper):
+    async with running_system(tmp_path, runtimes=[runtime_config("auto_dream_personal")]) as (
+        manager,
+        context,
+        wrapper,
+    ):
         runtime = await manager.resolve("monitor")
         await queue_event(manager)
 
@@ -511,7 +515,7 @@ def test_container_code_examples_do_not_create_graph_edges(example):
 @pytest.mark.parametrize("later_round", [None, {"run_id": "later", "notification_requested": False}])
 @pytest.mark.asyncio
 async def test_summary_submission_does_not_mutate_a_later_round(tmp_path, monkeypatch, later_round):
-    async with running_system(tmp_path, runtimes=[runtime_config("dream_personal")]) as (manager, context, _):
+    async with running_system(tmp_path, runtimes=[runtime_config("auto_dream_personal")]) as (manager, context, _):
         runtime = await manager.resolve("monitor")
         await queue_event(manager)
         batch = await runtime.inbox.claim()
@@ -541,7 +545,7 @@ async def test_summary_submission_does_not_mutate_a_later_round(tmp_path, monkey
 
 @pytest.mark.asyncio
 async def test_queued_summary_recovers_delivery_after_restart(tmp_path, monkeypatch):
-    definition = runtime_config("dream_personal")
+    definition = runtime_config("auto_dream_personal")
     async with running_system(tmp_path, runtimes=[definition]) as (manager, context, wrapper):
         runtime = await manager.resolve("monitor")
         await queue_event(manager)
@@ -604,7 +608,11 @@ async def test_inline_and_record_reminders_share_chat_delivery_and_readonly_view
     from .proactive_helpers import emit_notification
     from .test_proactive_overview import overview_views
 
-    async with running_system(tmp_path, runtimes=[runtime_config("dream_personal")]) as (manager, context, wrapper):
+    async with running_system(tmp_path, runtimes=[runtime_config("auto_dream_personal")]) as (
+        manager,
+        context,
+        wrapper,
+    ):
         runtime = await manager.resolve("monitor")
         await queue_event(manager)
 

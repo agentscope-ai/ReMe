@@ -1,9 +1,14 @@
-import { useLayoutEffect, useRef, useState } from "react";
-import { Cable, FolderOpen, Radio } from "lucide-react";
+import { useLayoutEffect, useRef } from "react";
+import { ChevronRight } from "lucide-react";
 import { translator } from "../../../client/src/i18n.ts";
 import type { StudioState } from "../../../client/src/protocol.ts";
-import type { NavigationGuard } from "../../../client/src/backend.ts";
-import { AddConnection } from "../connection-list.tsx";
+import { connectionName } from "../../../client/src/settings.ts";
+import {
+  agentPreset,
+  type NavigationGuard,
+} from "../../../client/src/backend.ts";
+import { useBackendRequest } from "../backend-access.tsx";
+import { DesktopConnections } from "./connection-list.tsx";
 import SplitPane, { SidebarHeading } from "./split-pane.tsx";
 import SettingsFields from "../settings/fields.tsx";
 import {
@@ -11,15 +16,21 @@ import {
   connectionStatus,
   desktopGroups,
   sections,
+  settingsSectionAvailable,
   useSettingsSection,
   type SettingsSection,
 } from "../settings/model.ts";
 import {
   CompanionPreferences,
   DesktopAppearance,
-  DialogueCollection,
+  DataReporting,
 } from "./preferences.tsx";
 import "./settings.css";
+
+type SettingsGroup = {
+  label: (typeof desktopGroups)[number][0];
+  items: (typeof sections)[number][];
+};
 
 export default function DesktopSettings({
   state,
@@ -45,14 +56,13 @@ export default function DesktopSettings({
   onNavigate?: () => void;
 }) {
   const [section, select] = useSettingsSection(desktop);
-  const [adding, setAdding] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const t = translator(state.settings.language);
-  const groups = desktopGroups.map(([label, keys]) => ({
+  const groups: SettingsGroup[] = desktopGroups.map(([label, keys]) => ({
     label,
     items: keys.flatMap((key) =>
       sections.filter(
-        ([id]) => id === key && (desktop || id !== "desktopCompanion"),
+        ([id]) => id === key && settingsSectionAvailable(id, desktop),
       ),
     ),
   }));
@@ -60,7 +70,6 @@ export default function DesktopSettings({
   const move = (target: SettingsSection | null) => {
     if ((current ?? null) === target) return;
     const next = () => {
-      setAdding(false);
       select(target);
       if (target) onNavigate?.();
     };
@@ -152,14 +161,6 @@ export default function DesktopSettings({
               <h2 ref={heading} tabIndex={-1}>
                 {t(current ?? "settings")}
               </h2>
-              {current === "connectionSettings" &&
-                Object.keys(state.connections).length > 0 && (
-                  <AddConnection
-                    labeled
-                    language={state.settings.language}
-                    onClick={() => setAdding(true)}
-                  />
-                )}
             </div>
             {section ? (
               <>
@@ -167,12 +168,11 @@ export default function DesktopSettings({
                   <p className="page-description">{t(section[2])}</p>
                 )}
                 <SettingsFields
+                  desktop={desktop}
                   state={state}
                   version={version}
                   selected={section[0]}
                   open={open}
-                  addingConnection={adding}
-                  setAddingConnection={setAdding}
                   appearance={(controls) => (
                     <DesktopAppearance
                       {...controls}
@@ -185,13 +185,23 @@ export default function DesktopSettings({
                       companionVisible={companionVisible}
                     />
                   )}
-                  connectionExtras={(controls) => (
-                    <DialogueCollection {...controls} />
-                  )}
+                  renderSection={(controls) =>
+                    current === "connectionSettings" ? (
+                      <DesktopConnections state={state} native={desktop} />
+                    ) : current === "dataReporting" ? (
+                      <DataReporting {...controls} />
+                    ) : null
+                  }
                 />
               </>
             ) : (
-              <SettingsOverview state={state} onSelect={move} />
+              <SettingsOverview
+                state={state}
+                groups={groups}
+                version={version}
+                companionVisible={companionVisible}
+                onSelect={move}
+              />
             )}
           </div>
         </div>
@@ -202,15 +212,88 @@ export default function DesktopSettings({
 
 function SettingsOverview({
   state,
+  groups,
+  version,
+  companionVisible,
   onSelect,
 }: {
   state: StudioState;
+  groups: SettingsGroup[];
+  version: string;
+  companionVisible: boolean;
   onSelect: (id: SettingsSection) => void;
 }) {
-  const t = translator(state.settings.language);
-  const connection = state.connections[state.settings.endpoint];
-  const workspace = state.clientInfo?.workspace_dir;
-  const sources = state.collector?.sources ?? [];
+  const { launch } = useBackendRequest();
+  const { settings, clientInfo, collector } = state;
+  const t = translator(settings.language);
+  const { connectionMode, endpoint, theme, notifications, quietUntil } =
+    settings;
+  const connected = state.connection === "connected";
+  const connection = state.connections[endpoint];
+  const workspace = clientInfo?.workspace_dir;
+  const parts = workspace?.split(/[\\/]+/).filter(Boolean) ?? [];
+  const workspaceSummary =
+    parts.length > 3 ? "…/" + parts.slice(-3).join("/") : workspace;
+  const reporting =
+    !connectionMode || connectionMode === "local"
+      ? t("reportingNeedsRemoteSummary")
+      : !connected
+        ? t(connectionStatus(state))
+        : !collector?.available
+          ? t("reportingUnavailableSummary")
+          : collector.sources
+              .map((source) => (source === "codex" ? "Codex" : "Claude Code"))
+              .join(" · ") || t("collectionDisabled");
+  const model =
+    connected && launch && launch.answer.cli_args.config !== "setup"
+      ? (agentPreset(launch.answer)?.label ?? t("backendCustomHarness"))
+      : t("modelSettingsHint");
+  const status = (enabled: boolean) =>
+    t(enabled ? "settingsOn" : "settingsOff");
+  const summaries = {
+    connectionSettings:
+      connectionMode || connected
+        ? [
+            connection?.name ||
+              (connectionMode === "local"
+                ? t("localService")
+                : connectionName(endpoint)),
+            endpoint,
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : t("selectConnection"),
+    dataReporting: reporting,
+    workspaceSettings: workspaceSummary ?? t(connectionStatus(state)),
+    modelSettings: model,
+    speechSettings:
+      connected && clientInfo
+        ? t("speechSettingsSummary", {
+            asr: status(state.speech.asr),
+            tts: status(
+              state.speech.tts &&
+                settings.voiceEnabled &&
+                settings.voiceReplies,
+            ),
+          })
+        : t("speechSettingsHint"),
+    appearance: t(
+      theme === "system"
+        ? "systemTheme"
+        : theme === "light"
+          ? "lightTheme"
+          : "darkTheme",
+    ),
+    desktopCompanion: t(
+      companionVisible ? "companionShown" : "companionHidden",
+    ),
+    notificationSettings: t("notificationSettingsSummary", {
+      notifications: status(notifications),
+      quiet: status(quietUntil > Date.now()),
+    }),
+    advancedSettings: t("resetDeviceSettings"),
+    about: t("versionLabel") + " " + version,
+  } satisfies Record<SettingsSection, string>;
   return (
     <div className="desktop-settings-overview">
       {state.settingsError && (
@@ -218,50 +301,57 @@ function SettingsOverview({
           {state.settingsError}
         </p>
       )}
-      <section className="desktop-settings-summary">
-        <Cable size={22} aria-hidden />
-        <h3>{t("connectionSettings")}</h3>
-        <p>{t(connectionStatus(state))}</p>
-        {connection && (
-          <p title={state.settings.endpoint}>
-            {connection.name || state.settings.endpoint}
-          </p>
-        )}
-        <button
-          className="secondary"
-          onClick={() => onSelect("connectionSettings")}
-        >
-          {t("openConnectionSettings")}
-        </button>
-      </section>
-      <section className="desktop-settings-summary">
-        <FolderOpen size={22} aria-hidden />
-        <h3>{t("workspaceSettings")}</h3>
-        <p title={workspace}>{workspace ?? t("workspaceUnavailable")}</p>
-        <button
-          className="secondary"
-          onClick={() => onSelect("workspaceSettings")}
-        >
-          {t("workspaceSettings")}
-        </button>
-      </section>
-      {state.collector && (
-        <section className="desktop-settings-summary">
-          <Radio size={22} aria-hidden />
-          <h3>{t("localDialogueSources")}</h3>
-          <p>
-            {sources
-              .map((source) => (source === "codex" ? "Codex" : "Claude Code"))
-              .join(" · ") || t("collectionDisabled")}
-          </p>
-          <button
-            className="secondary"
-            onClick={() => onSelect("connectionSettings")}
-          >
-            {t("openConnectionSettings")}
-          </button>
+      {groups.map(({ label, items }) => (
+        <section key={label} aria-labelledby={label}>
+          <h3 id={label}>{t(label)}</h3>
+          <div className="desktop-settings-cards">
+            {items.map(([id, Icon]) => {
+              const connectionCard = id === "connectionSettings";
+              const wide =
+                items.length % 2 === 1 &&
+                (connectionCard || id === "notificationSettings");
+              const summary = summaries[id];
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className="desktop-settings-card"
+                  data-wide={wide || undefined}
+                  aria-label={t(id)}
+                  aria-describedby={`settings-summary-${id}${connectionCard ? " settings-connection-status" : ""}`}
+                  onClick={() => onSelect(id)}
+                >
+                  <span className="desktop-settings-card-icon" aria-hidden>
+                    <Icon size={17} />
+                  </span>
+                  <span className="desktop-settings-card-title">{t(id)}</span>
+                  {connectionCard && (
+                    <span
+                      id="settings-connection-status"
+                      className="desktop-settings-card-status"
+                      data-connected={connected || undefined}
+                    >
+                      {t(connectionStatus(state))}
+                    </span>
+                  )}
+                  <span
+                    className="desktop-settings-card-summary"
+                    id={`settings-summary-${id}`}
+                    title={id === "workspaceSettings" ? workspace : summary}
+                  >
+                    {summary}
+                  </span>
+                  <ChevronRight
+                    className="desktop-settings-card-arrow"
+                    size={16}
+                    aria-hidden
+                  />
+                </button>
+              );
+            })}
+          </div>
         </section>
-      )}
+      ))}
     </div>
   );
 }

@@ -25,13 +25,13 @@ def test_builtin_configuration_has_domain_and_memory_runtimes_and_private_execut
     components, jobs = config["components"], config["jobs"]
     assert set(components["agent_runtime"]) == {
         "Remy",
-        "proactive_memory",
-        "proactive_note",
-        "proactive_fin",
-        "proactive_news",
-        "dream_personal",
-        "dream_procedural",
-        "dream_wiki",
+        "auto_memory",
+        "todo_follow_up",
+        "auto_fin",
+        "tech_news",
+        "auto_dream_personal",
+        "auto_dream_procedural",
+        "auto_dream_wiki",
     }
     assert not {"agent_inbox", "proactive_manager"} & components.keys()
     manager = components["agent_manager"]["default"]
@@ -59,9 +59,9 @@ def test_builtin_configuration_has_domain_and_memory_runtimes_and_private_execut
     ]:
         assert jobs[job]["enable_serve"] is False
     for agent_name, bucket in (
-        ("dream_personal", "personal"),
-        ("dream_procedural", "procedure"),
-        ("dream_wiki", "wiki"),
+        ("auto_dream_personal", "personal"),
+        ("auto_dream_procedural", "procedure"),
+        ("auto_dream_wiki", "wiki"),
     ):
         runtime = components["agent_runtime"][agent_name]
         assert runtime["agent_type"] == "event" and runtime["skills"] == ["memory-dream"]
@@ -70,13 +70,13 @@ def test_builtin_configuration_has_domain_and_memory_runtimes_and_private_execut
         assert runtime["max_batch_events"] == 30
     assert "daily_memory_cron" not in jobs
     for agent_name, cron in (
-        ("dream_personal", "0 23 * * *"),
-        ("dream_procedural", "15 23 * * *"),
-        ("dream_wiki", "30 23 * * *"),
+        ("auto_dream_personal", "0 23 * * *"),
+        ("auto_dream_procedural", "15 23 * * *"),
+        ("auto_dream_wiki", "30 23 * * *"),
     ):
         job = jobs[f"{agent_name}_cron"]
         assert job["cron"] == cron
-        assert job["steps"][0]["source_runtime"] == "proactive_memory"
+        assert job["steps"][0]["source_runtime"] == "auto_memory"
         assert job["steps"][0]["runtime_names"] == [agent_name]
     assert (
         not {
@@ -256,7 +256,7 @@ async def test_task_document_defaults_are_created_without_model_calls(tmp_path):
 @pytest.mark.asyncio
 async def test_bound_skills_live_for_one_chat_session_or_background_use(tmp_path, language, owner, monkeypatch):
     """The same template can be loaded concurrently without changing logical session bindings."""
-    async with running_system(tmp_path, language=language, runtimes=[runtime_config("proactive_note", owner)]) as (
+    async with running_system(tmp_path, language=language, runtimes=[runtime_config("todo_follow_up", owner)]) as (
         manager,
         context,
         wrapper,
@@ -457,7 +457,7 @@ async def test_runtime_initializes_without_jobs_and_restores_its_own_binding(tmp
     """Task files and capabilities are component-owned before any inference runs."""
     async with running_system(tmp_path) as (manager, context, wrapper):
         context.app_config.jobs.clear()
-        config = runtime_config("proactive_note")
+        config = runtime_config("todo_follow_up")
         config.update(task_description="Original task", recent_history_hours=12, max_local_search_calls=3)
         await manager.create(config)
         runtime = await manager.resolve("monitor")

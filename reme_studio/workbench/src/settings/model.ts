@@ -3,6 +3,7 @@ import {
   Bell,
   Cable,
   Cpu,
+  CloudUpload,
   FolderOpen,
   Info,
   Palette,
@@ -15,6 +16,7 @@ import { useNavigationState } from "../navigation.tsx";
 export const sections = [
   ["appearance", Palette, "appearanceHint"],
   ["connectionSettings", Cable, "connectionSettingsHint"],
+  ["dataReporting", CloudUpload, "dataReportingHint"],
   ["workspaceSettings", FolderOpen, "workspaceSettingsHint"],
   ["modelSettings", Cpu, "modelSettingsHint"],
   ["speechSettings", AudioLines, "speechSettingsHint"],
@@ -29,6 +31,7 @@ export const desktopGroups = [
     "settingsServiceGroup",
     [
       "connectionSettings",
+      "dataReporting",
       "workspaceSettings",
       "modelSettings",
       "speechSettings",
@@ -50,14 +53,21 @@ export const backendSections: Partial<Record<string, BackendSettingsSection>> =
 
 export type SettingsSection = (typeof sections)[number][0];
 
-export function useSettingsSection(allowCompanion: boolean) {
+export function settingsSectionAvailable(
+  key: SettingsSection,
+  desktop: boolean,
+) {
+  return desktop || (key !== "desktopCompanion" && key !== "dataReporting");
+}
+
+export function useSettingsSection(desktop: boolean) {
   const [id, select] = useNavigationState<SettingsSection | null>(
     "settings",
     "section",
     null,
   );
   const section = sections.find(
-    ([key]) => key === id && (allowCompanion || key !== "desktopCompanion"),
+    ([key]) => key === id && settingsSectionAvailable(key, desktop),
   );
   return [section, select] as const;
 }

@@ -61,5 +61,6 @@ export const contract = {
     }
   ],
   "activities": {},
+  "latest_task_run_id": null,
   "type": "snapshot"
 } satisfies AgentSnapshot;

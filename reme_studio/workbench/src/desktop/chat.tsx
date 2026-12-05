@@ -1,3 +1,4 @@
+import { runtimeLabel } from "../tasks/runtime-label.ts";
 import { useEffect } from "react";
 import { Mic, Square } from "lucide-react";
 import { translator } from "../../../client/src/i18n.ts";
@@ -36,7 +37,7 @@ function DesktopComposer({
   const placeholder = busy
     ? t("draftWhileBusy")
     : isRemy
-      ? t("agentMessagePlaceholder", { name: agentName })
+      ? t("agentMessagePlaceholder", { name: runtimeLabel(agentName, t) })
       : t("taskQueryPlaceholder");
   const captureLabel =
     capture.phase === "starting"

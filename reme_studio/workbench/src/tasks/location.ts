@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 
 export const taskSections = [
-  ["chat", "progressTab", MessageCircle],
+  ["chat", "conversationTab", MessageCircle],
   ["document", "taskFileTab", FileText],
   ["inbox", "inbox", Inbox],
   ["outbox", "outbox", Send],

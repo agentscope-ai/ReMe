@@ -59,7 +59,7 @@ async def test_remote_dialogue_retries_lost_event_response(tmp_path, monkeypatch
     local = Application(**config, workspace_dir=str(tmp_path / "sender"))
     runtimes = [
         {"agent_name": name, "agent_type": "event", "task_description": name}
-        for name in ["proactive_memory", "proactive_note"]
+        for name in ["auto_memory", "todo_follow_up"]
     ]
     async with running_system(tmp_path / "receiver", runtimes=runtimes) as (manager, context, _):
         context.app_config.resource_dir = "imports/dialogue"
@@ -95,7 +95,7 @@ async def test_remote_dialogue_retries_lost_event_response(tmp_path, monkeypatch
             assert (await cron._execute_steps()).answer["dialogue_messages"] == 0
         assert requests == ["/get_client_info", "/files", lost, "/manage_connector"]
         root = tmp_path / "receiver"
-        for name in ("proactive_memory", "proactive_note"):
+        for name in ("auto_memory", "todo_follow_up"):
             (event,) = (await manager.runtimes[name].inbox.claim())["items"]
             metadata, dialogue = event["paths"]
             assert metadata.startswith(f"imports/dialogue/{source}_dialogue/")

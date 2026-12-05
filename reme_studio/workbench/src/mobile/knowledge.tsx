@@ -20,7 +20,6 @@ export default function MobileKnowledge({ state }: { state: StudioState }) {
                 ? view.selected.split(/[\\/]/).at(-1) || view.selected
                 : t("memory")
             }
-            contentKey={view.selected || view.source}
             actions={
               !view.selected && (
                 <button

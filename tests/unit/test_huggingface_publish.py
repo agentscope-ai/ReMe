@@ -1,12 +1,15 @@
 """Each platform release updates its managed files without touching user-owned data."""
 
 import subprocess
+import sys
+from pathlib import Path
 from types import SimpleNamespace
 from zipfile import ZipFile, ZipInfo
 
 import pytest
 
 from deploy.huggingface import publish
+from deploy.modelscope import publish as modelscope_publish
 
 
 def build_bundle(output, version, revision):
@@ -97,3 +100,77 @@ def test_publish_retry_reconciles_same_commit(tmp_path, monkeypatch):
     publish.publish("me/copy", "local-test", path)
     publish.publish("me/copy", "local-test", path)
     assert count == [True, False]
+
+
+@pytest.mark.parametrize("publisher", [publish, modelscope_publish])
+@pytest.mark.parametrize(
+    ("options", "target", "public"),
+    [
+        ([], None, True),
+        (["--space", "me/copy"], "me/copy", False),
+        (["--space", "me/copy", "--public"], "me/copy", True),
+        (["--url", "https://example.test", "--visibility", "public"], "me/resolved", True),
+        (["--space", "https://example.test", "--visibility", "private"], "me/resolved", False),
+    ],
+)
+def test_publish_cli_defaults_and_target_selection(publisher, options, target, public, monkeypatch):
+    """The URL and visibility flags preserve the existing publish defaults."""
+    provider = publisher.provider
+    calls = []
+    monkeypatch.setenv(provider.TOKEN, "test-token")
+    monkeypatch.setattr(provider, "resolve_url", lambda _url, _token: "me/resolved")
+    monkeypatch.setattr(sys, "argv", ["publish.py", "publish", "--bundle", "release.zip", *options])
+    monkeypatch.setattr(publisher, "publish", lambda *args, **kwargs: calls.append((args, kwargs)))
+    publisher.main()
+    assert calls == [((target or provider.OFFICIAL, "test-token", Path("release.zip")), {"public": public})]
+
+
+@pytest.mark.parametrize("publisher", [publish, modelscope_publish])
+def test_set_secret_needs_explicit_target_and_hides_key_value(publisher, monkeypatch, capsys):
+    """A missing target must never write a secret to the public template."""
+    provider = publisher.provider
+    calls = []
+    monkeypatch.setenv(provider.TOKEN, "test-token")
+    monkeypatch.setenv("LLM_API_KEY", "test-secret-value")
+    monkeypatch.setattr(provider, "set_secret", lambda *args: calls.append(args))
+    monkeypatch.setattr(sys, "argv", ["publish.py", "set-secret"])
+    with pytest.raises(SystemExit) as error:
+        publisher.main()
+    assert error.value.code == 2
+    assert not calls
+    monkeypatch.setattr(sys, "argv", ["publish.py", "set-secret", "--space", "me/private-copy"])
+    publisher.main()
+    assert calls == [("me/private-copy", "test-token", "LLM_API_KEY", "test-secret-value")]
+    output = capsys.readouterr()
+    assert "Set LLM_API_KEY on me/private-copy" in output.out
+    assert "test-secret-value" not in output.out + output.err
+
+
+def test_huggingface_runtime_url_uses_canonical_hostname(monkeypatch):
+    """A hyphenated owner is resolved by matching the hostname returned by the Hub."""
+    hub = pytest.importorskip("huggingface_hub")
+    provider = publish.provider
+    host = "https://team-tools-demo.hf.space"
+    info = {
+        "team/tools-demo": SimpleNamespace(host="https://other.hf.space", id="team/Tools-Demo"),
+        "team-tools/demo": SimpleNamespace(host=host, id="team-tools/Demo"),
+    }
+    monkeypatch.setattr(hub, "HfApi", lambda **_kwargs: SimpleNamespace(space_info=info.__getitem__))
+    assert provider.resolve_url(host, "test-token") == "team-tools/Demo"
+    assert provider.resolve_url("https://huggingface.co/spaces/team-tools/Demo/", "test-token") == "team-tools/Demo"
+    with pytest.raises(ValueError, match="Hugging Face"):
+        provider.resolve_url("https://team-tools-demo.hf.space.example.org", "test-token")
+
+
+def test_huggingface_secret_requires_private_space(monkeypatch):
+    """Only a private Space receives a secret write."""
+    hub = pytest.importorskip("huggingface_hub")
+    info = SimpleNamespace(private=True)
+    calls = []
+    api = SimpleNamespace(space_info=lambda _name: info, add_space_secret=lambda *args: calls.append(args))
+    monkeypatch.setattr(hub, "HfApi", lambda **_kwargs: api)
+    publish.provider.set_secret("me/copy", "test-token", "LLM_API_KEY", "test-value")
+    info.private = False
+    with pytest.raises(ValueError, match="private Space"):
+        publish.provider.set_secret("me/copy", "test-token", "LLM_API_KEY", "test-value")
+    assert calls == [("me/copy", "LLM_API_KEY", "test-value")]

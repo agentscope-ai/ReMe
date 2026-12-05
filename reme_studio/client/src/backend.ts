@@ -30,6 +30,7 @@ export type LaunchConfig = {
     run_id: string;
     listener: { host: string; port: number };
     env_fields: Record<string, EnvField>;
+    desktop_owned?: boolean;
   };
 };
 export type BackendRequest = {
@@ -138,6 +139,14 @@ export function withAgentPreset(
     ? next
     : withCliValue(next, wrapper + ".backend");
 }
+
+export const desktopDefaultWorkspace = "~/.reme/";
+
+export const desktopSetupModelFields = [
+  "LLM_BASE_URL",
+  "REME_MODEL_NAME",
+  "LLM_API_KEY",
+] as const;
 
 /** Only the built-in API-key presets impose form requirements on first-time setup. */
 export function setupModelFields(input: LaunchInput): string[] {

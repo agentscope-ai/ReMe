@@ -112,6 +112,7 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
         self.active_run = None
         self._run_finished.set_result(self.last_run)
         self._run_finished = None
+        self.live_turns.notify()
         notify_overview(
             self,
             "run_completed" if outcome == "completed" else "run_failed",
@@ -138,7 +139,10 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
                     and self.last_run["phase"] != "completed"
                 ):
                     raise ValueError(f"Task run {run_id} {self.last_run['phase']}: {self.last_run['error']}")
-                run_id, session_id = await self.inbox.session_for_run(run_id)
+                session = await self.inbox.session_for_run(run_id)
+                if session is None:
+                    raise ValueError("No completed task run yet")
+                run_id, session_id = session
 
             deadline = asyncio.timeout(wait_timeout)
             try:
@@ -359,6 +363,7 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
                 "started_at": self.last_started_at.isoformat() if self.last_started_at else None,
             }
             await self.inbox.ack(batch["token"], metadata=metadata, retain=reference is not None)
+            self.live_turns.invalidate_history()
             if self.active_run is not None:
                 self.active_run.update(
                     session_id=session_id,

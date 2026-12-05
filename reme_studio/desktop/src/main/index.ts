@@ -166,19 +166,6 @@ else {
       nativeTheme.themeSource = storage.settings.theme;
       if (process.env.REME_DESKTOP_API_URL)
         storage.profile.useStartupEndpoint(process.env.REME_DESKTOP_API_URL);
-      else if (!storage.profile.hasConnectionSelection)
-        await storage.profile.saveConnection(
-          storage.profile.defaults.endpoint,
-          "local",
-          {},
-          true,
-        );
-      else if (
-        !storage.settings.connectionMode &&
-        !storage.profile.connectionError &&
-        storage.profile.preferenceError?.key !== "reconfigureSettings"
-      )
-        storage.profile.useStartupEndpoint(storage.profile.defaults.endpoint);
       if (quitting) return;
       const bundle = app.isPackaged
         ? path.join(process.resourcesPath, "backend")
@@ -186,9 +173,12 @@ else {
       backend = new DesktopBackend(
         bundle,
         path.join(storage.directory, "backend"),
-        storage.settings.connectionMode === "local"
+        !storage.profile.localBackend &&
+          storage.settings.connectionMode === "local"
           ? storage.settings.endpoint
-          : storage.profile.defaults.endpoint,
+          : storage.profile.localEndpoint,
+        storage.localBackend,
+        (error) => controller?.reportSettingsError(error),
       );
       collector = new DesktopCollector(bundle, () => {
         const state = controller?.state;
@@ -598,6 +588,11 @@ else {
               throw new UiError("invalidAction");
             controller!.selectAgent(action.agentName);
             return;
+          case "task.session.latest":
+            if (event.sender.id !== windows!.chat.webContents.id)
+              throw new UiError("invalidSender");
+            controller!.selectLatestTaskSession();
+            return;
           case "agent.reveal": {
             if (event.sender.id !== windows!.chat.webContents.id)
               throw new UiError("invalidSender");
@@ -668,6 +663,7 @@ else {
             const state = controller!.state;
             if (
               event.sender.id !== windows!.chat.webContents.id ||
+              state.connection !== "connected" ||
               !state.collector?.available ||
               action.scope !== state.collector.scope ||
               !dialogueSources.includes(action.source) ||
@@ -694,7 +690,10 @@ else {
               throw new UiError("invalidSender");
             const previous = storage.settings;
             if (action.type === "settings.reset")
-              await controller!.resetSettings(action.revision);
+              await backend!.reset(
+                () => controller!.resetSettings(action.revision),
+                storage.profile.defaults.endpoint,
+              );
             else await controller!.refreshSettings();
             if (!quitting) windows!.restorePlacement(previous);
             return;
@@ -795,12 +794,43 @@ else {
           return serializeError(error);
         }
       });
+      ipcMain.handle(channels.chooseWorkspace, async (event) => {
+        trusted(event);
+        if (event.sender.id !== windows!.chat.webContents.id)
+          throw new UiError("invalidSender");
+        const choice = await dialog.showOpenDialog(windows!.chat, {
+          title: translate(
+            controller!.state.settings.language,
+            "chooseWorkspaceFolder",
+          ),
+          properties: ["openDirectory", "createDirectory"],
+        });
+        return choice.canceled ? undefined : choice.filePaths[0];
+      });
       ipcMain.handle(channels.workspace, async (event, request) => {
         try {
           trusted(event);
           if (event.sender.id !== windows!.chat.webContents.id)
             throw new UiError("invalidSender");
-          return await controller!.workspace(request);
+          const invoke = () => controller!.workspace(request);
+          if (
+            request?.type !== "backend" ||
+            !backend!.owns(controller!.state.settings.endpoint)
+          )
+            return await invoke();
+          if (request.action === "restart_service")
+            return await backend!.restart(request, (next) =>
+              controller!.workspace(next),
+            );
+          const result = await invoke();
+          if (request.action === "get_launch_config") {
+            const launch =
+              result.answer as import("../../../client/src/backend.ts").LaunchConfig;
+            launch.metadata.desktop_owned = true;
+            if (launch.answer.cli_args.config === "setup")
+              launch.answer.cli_args.workspace_dir = backend!.workspace;
+          }
+          return result;
         } catch (error) {
           return { error: serializeError(error) };
         }

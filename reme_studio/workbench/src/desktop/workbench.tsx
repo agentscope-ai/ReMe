@@ -23,6 +23,7 @@ import AgentWorkspace from "./remy.tsx";
 import Tasks from "./tasks.tsx";
 import Settings from "./settings.tsx";
 import BackendSetup from "../backend-setup.tsx";
+import { SetupConnections } from "./connection-list.tsx";
 import { BackendProvider } from "../backend-access.tsx";
 import type { NavigationGuard } from "../../../client/src/backend.ts";
 import Knowledge from "./knowledge.tsx";
@@ -119,7 +120,7 @@ function WorkbenchLayout({
     (state.chatConnection === "connected" || !!state.unreadableSessionId) &&
     !!state.clientInfo?.jobs.includes("create_chat_session") &&
     !state.pending?.streaming;
-  const [setupBlocking, setSetupBlocking] = useState(!desktop && !preview);
+  const [setupBlocking, setSetupBlocking] = useState(!preview);
   // File-backed pages own their drafts and requests for exactly one workspace.
   const scope = JSON.stringify([
     state.settings.endpoint,
@@ -333,8 +334,13 @@ function WorkbenchLayout({
         setSidebarCollapsed,
       }}
     >
-      {!desktop && !preview && (
-        <BackendSetup state={state} onBlockingChange={setSetupBlocking} />
+      {!preview && (
+        <BackendSetup
+          state={state}
+          desktop={desktop}
+          onBlockingChange={setSetupBlocking}
+          connections={<SetupConnections state={state} />}
+        />
       )}
       {(desktop || state.connection !== "locked") && content}
     </DesktopLayout.Provider>
