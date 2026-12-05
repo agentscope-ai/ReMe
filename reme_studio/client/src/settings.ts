@@ -22,6 +22,7 @@ export const defaultSettings: Settings = {
   sleepMinutes: 15,
   quietUntil: 0,
   notifications: false,
+  companionReminders: true,
   voiceAutoSend: true,
   voiceEnabled: true,
   voiceReplies: true,

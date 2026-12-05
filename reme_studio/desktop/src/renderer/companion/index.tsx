@@ -193,6 +193,23 @@ export default function Companion({ state, manifest, layout }: Bootstrap) {
             >
               {t("expandReminder")} <ArrowUpRight size={13} aria-hidden />
             </button>
+            {reminder && (
+              <button
+                disabled={
+                  state.chatConnection !== "connected" ||
+                  state.status === "active"
+                }
+                onClick={() =>
+                  run({
+                    type: "item.action",
+                    action: "explain",
+                    target: bubble.target,
+                  })
+                }
+              >
+                {t("explainReminder")}
+              </button>
+            )}
             {bubble.canSnooze && (
               <button
                 className="subtle"

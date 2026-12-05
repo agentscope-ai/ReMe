@@ -232,11 +232,14 @@ else {
             nativeTheme.themeSource = state.settings.theme;
           syncCollector();
           windows?.update(state);
-          notifications?.update(state);
           refreshTray();
         },
         new BehaviorController(assets.manifest),
-        (notice, shown) => notifications?.show(notice, shown),
+        {
+          status: () => notifications?.status() ?? "unavailable",
+          show: (notice, done) =>
+            notifications ? notifications.show(notice, done) : done(false),
+        },
         (command) => windows?.command(command),
         backend.fetch,
       );
@@ -251,8 +254,7 @@ else {
         (focused) => controller!.setChatFocused(focused),
         (visible) => {
           if (quitting) return;
-          if (visible) notifications?.close();
-          else closeCompanionMenu();
+          if (!visible) closeCompanionMenu();
           controller!.setCompanionVisible(visible);
           refreshTray();
         },
@@ -291,19 +293,9 @@ else {
       windows.chat.webContents.on("render-process-gone", () =>
         controller!.speech.rendererReady(false),
       );
-      notifications = new SystemNotifications(
-        (notice) => {
-          if (!controller!.canOpenNotice(notice)) return;
-          windows!.openChat();
-          controller!.setChatVisible(
-            true,
-            notice.messageId
-              ? { kind: "message", id: notice.messageId }
-              : undefined,
-          );
-        },
-        (notice) => controller!.canNotify(notice),
-      );
+      notifications = new SystemNotifications((notice) => {
+        if (controller!.openNotice(notice)) windows!.openChat();
+      });
       windows.companion.webContents.on("did-start-loading", () =>
         controller!.setCompanionReady(false),
       );
@@ -517,20 +509,31 @@ else {
                 controller!.preview("happy");
               windows!.openChat();
             } else windows!.closeChat();
-            controller!.setChatVisible(visible, target);
+            if (target) controller!.openItem(target);
+            controller!.setChatVisible(visible);
             return;
           }
           case "item.action": {
             validateItemTarget(action.target);
-            if (
-              event.sender.id !== windows!.chat.webContents.id &&
-              action.action !== "open"
-            )
-              throw new UiError("invalidSender");
+            if (event.sender.id !== windows!.chat.webContents.id) {
+              const bubble = controller!.state.surface;
+              if (
+                action.action !== "open" &&
+                (action.action !== "explain" ||
+                  bubble?.kind !== "message" ||
+                  bubble.message.source !== "proactive" ||
+                  bubble.target.kind !== action.target.kind ||
+                  bubble.target.id !== action.target.id ||
+                  (bubble.target.kind === "mail" &&
+                    action.target.kind === "mail" &&
+                    bubble.target.agentName !== action.target.agentName))
+              )
+                throw new UiError("invalidSender");
+            }
             switch (action.action) {
               case "open":
+                controller!.openItem(action.target);
                 windows!.openChat();
-                controller!.setChatVisible(true, action.target);
                 return;
               case "remind":
                 if (await controller!.remind(action.target))
@@ -565,6 +568,14 @@ else {
             )
               throw new UiError("invalidAction");
             controller!.selectPage(action.page);
+            return;
+          case "remy.conversation":
+            if (
+              event.sender.id !== windows!.chat.webContents.id ||
+              typeof action.visible !== "boolean"
+            )
+              throw new UiError("invalidAction");
+            controller!.setRemyConversationVisible(action.visible);
             return;
           case "window.minimize":
             windows!.chat.minimize();
@@ -731,6 +742,9 @@ else {
                 : {}),
               ...(action.notifications !== undefined
                 ? { notifications: action.notifications }
+                : {}),
+              ...(action.companionReminders !== undefined
+                ? { companionReminders: action.companionReminders }
                 : {}),
               ...(action.voiceAutoSend !== undefined
                 ? { voiceAutoSend: action.voiceAutoSend }

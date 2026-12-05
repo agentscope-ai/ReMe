@@ -169,6 +169,7 @@ export default function DesktopSettings({
                 )}
                 <SettingsFields
                   desktop={desktop}
+                  companionVisible={companionVisible}
                   state={state}
                   version={version}
                   selected={section[0]}

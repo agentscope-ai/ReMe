@@ -150,6 +150,7 @@ export function proactiveState(): StudioState {
     documentTarget: null,
     chatVisible: true,
     chatFocused: false,
+    systemNotificationStatus: "unavailable",
     focusTarget: null,
     focusRequest: 0,
     behavior: { animation: { id: 0, clip: "idle", mode: "hold" }, label: "" },

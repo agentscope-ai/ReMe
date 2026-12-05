@@ -1171,7 +1171,7 @@ export const messages = {
   dismissBubble: ["收起气泡", "Dismiss bubble"],
   reply: ["Remy 的回复", "Remy’s reply"],
   replyHeading: ["REMY 的回复", "REMY’S REPLY"],
-  expandReminder: ["展开聊聊", "Open conversation"],
+  expandReminder: ["打开", "Open"],
   snoozeReminder: ["10 分钟后", "In 10 minutes"],
   statusOpen: [
     "{text}，点击查看对话",
@@ -1214,8 +1214,29 @@ export const messages = {
   endpoint: ["ReMe 服务地址", "ReMe service URL"],
   connect: ["连接", "Connect"],
   notificationHint: [
-    "长任务完成、需要处理或角色隐藏时提醒",
-    "For long replies, attention requests, or hidden-character reminders",
+    "Studio 运行时，可在后台接收提醒和对话状态。",
+    "Receive reminders and conversation updates while Studio is running in the background.",
+  ],
+  notificationsUnavailable: [
+    "当前设备不支持系统通知。",
+    "System notifications are unavailable on this device.",
+  ],
+  notificationsPermissionDenied: [
+    "请在浏览器设置中允许本站发送通知。",
+    "Allow notifications for this site in your browser settings.",
+  ],
+  notificationsPermissionRequired: [
+    "开启时需授予本站通知权限。",
+    "Your browser will ask for notification permission.",
+  ],
+  companionReminders: ["桌宠提醒气泡", "Companion reminder bubbles"],
+  companionRemindersHint: [
+    "通过桌面角色展示主动提醒。",
+    "Show proactive reminders on your desktop companion.",
+  ],
+  companionRemindersHidden: [
+    "桌面角色已隐藏，显示后恢复气泡设置。",
+    "The companion is hidden. This preference applies when it is shown.",
   ],
   workspace: ["工作区：{path}", "Workspace: {path}"],
   shortcutHint: [
@@ -1236,8 +1257,8 @@ export const messages = {
   openReminderSource: ["打开来源文件：{path}", "Open source file: {path}"],
   explainReminder: ["详细解读", "Explain in detail"],
   explainItemQuery: [
-    "{content}\n\n请用通俗的话解读这条提醒。",
-    "{content}\n\nExplain this reminder in plain language.",
+    "{content}\n\n请解读这条提醒，结合已有来源说明发生了什么、为什么值得关注，以及是否需要我采取行动。",
+    "{content}\n\nExplain this reminder using its available sources. Describe what happened, why it matters, and whether I need to act.",
   ],
   image: ["图片", "Image"],
   draftWhileBusy: ["可以先写下，等我说完…", "You can draft while I finish…"],

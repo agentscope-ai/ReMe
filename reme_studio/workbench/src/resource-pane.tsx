@@ -78,7 +78,7 @@ export default function ResourcePane({
   children?: ReactNode;
   embedded?: boolean;
 }) {
-  const { action } = useHost();
+  const { action, desktop } = useHost();
   const language = state.settings.language;
   const t = translator(language);
   const [menu, setMenu] = useState<{
@@ -208,21 +208,23 @@ export default function ResourcePane({
               ["explain", "explainReminder"],
               ["copy", "copyContent"],
             ] as const
-          ).map(([id, label]) => ({
-            id,
-            label: t(label),
-            disabled:
-              id === "explain" &&
-              (state.chatConnection !== "connected" ||
-                state.status === "active" ||
-                !!state.pending?.streaming),
-            select: () =>
-              void action({
-                type: "item.action",
-                action: id,
-                target: menu.target,
-              }).catch((reason) => setError(String(reason))),
-          }))}
+          )
+            .filter(([id]) => id !== "remind" || desktop)
+            .map(([id, label]) => ({
+              id,
+              label: t(label),
+              disabled:
+                id === "explain" &&
+                (state.chatConnection !== "connected" ||
+                  state.status === "active" ||
+                  !!state.pending?.streaming),
+              select: () =>
+                void action({
+                  type: "item.action",
+                  action: id,
+                  target: menu.target,
+                }).catch((reason) => setError(String(reason))),
+            }))}
         />
       )}
     </>

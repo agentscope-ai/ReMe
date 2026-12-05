@@ -28,6 +28,7 @@ export default function SettingsFields({
   open,
   addingConnection = false,
   desktop = false,
+  companionVisible = false,
   registerGuard,
   appearance,
   companion,
@@ -40,6 +41,7 @@ export default function SettingsFields({
   open: boolean;
   addingConnection?: boolean;
   desktop?: boolean;
+  companionVisible?: boolean;
   registerGuard?: (guard: NavigationGuard | null) => void;
   appearance: (controls: PreferenceControls) => ReactNode;
   companion?: (controls: PreferenceControls) => ReactNode;
@@ -65,6 +67,7 @@ export default function SettingsFields({
   };
 
   const controls = { state, saving, run };
+  const systemStatus = state.systemNotificationStatus;
   const backendSection = backendSections[selected];
   const issue =
     error !== null
@@ -134,17 +137,55 @@ export default function SettingsFields({
           <div className="setting-row">
             <div>
               <h3>{t("notifications")}</h3>
-              <p>{t("notificationHint")}</p>
+              <p>
+                {t(
+                  systemStatus === "unavailable"
+                    ? "notificationsUnavailable"
+                    : systemStatus === "permissionDenied"
+                      ? "notificationsPermissionDenied"
+                      : systemStatus === "permissionRequired"
+                        ? "notificationsPermissionRequired"
+                        : "notificationHint",
+                )}
+              </p>
             </div>
             <Switch
               aria-label={t("notifications")}
-              checked={state.settings.notifications}
-              disabled={saving}
+              checked={
+                state.settings.notifications && systemStatus === "available"
+              }
+              disabled={
+                saving ||
+                systemStatus === "unavailable" ||
+                systemStatus === "permissionDenied"
+              }
               onCheckedChange={(notifications) =>
                 void run({ type: "settings.update", notifications })
               }
             />
           </div>
+          {desktop && (
+            <div className="setting-row">
+              <div>
+                <h3>{t("companionReminders")}</h3>
+                <p>
+                  {t(
+                    companionVisible
+                      ? "companionRemindersHint"
+                      : "companionRemindersHidden",
+                  )}
+                </p>
+              </div>
+              <Switch
+                aria-label={t("companionReminders")}
+                checked={state.settings.companionReminders}
+                disabled={saving}
+                onCheckedChange={(companionReminders) =>
+                  void run({ type: "settings.update", companionReminders })
+                }
+              />
+            </div>
+          )}
           <div className="setting-row">
             <div>
               <h3>{t("quiet")}</h3>

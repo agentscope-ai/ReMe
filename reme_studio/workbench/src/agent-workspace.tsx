@@ -51,6 +51,12 @@ export default function RemyWorkspace({
     }
   }, [active, section, onClearDialogChange]);
   useEffect(() => {
+    void action({
+      type: "remy.conversation",
+      visible: section === "chat",
+    }).catch(setError);
+  }, [action, section]);
+  useEffect(() => {
     if (
       !active ||
       !state.focusRequest ||
@@ -64,9 +70,13 @@ export default function RemyWorkspace({
       if (target.agentName !== "Remy") return;
       selectMail(target.id);
       setSection("inbox");
-    } else {
+    } else if (target.kind === "reminders") {
+      setError(null);
       selectReminder(target.id);
       setSection("reminders");
+    } else {
+      setError(null);
+      setSection("chat");
     }
   }, [
     active,

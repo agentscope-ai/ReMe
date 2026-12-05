@@ -134,11 +134,13 @@ export class BrowserHost implements StudioApi {
       defaultEndpoint?: string;
       discoverDefault?: boolean;
       remoteOnly?: boolean;
+      systemNotifications?: false;
       defaultLanguage?: Settings["language"];
       fetchRequest?: typeof fetch;
       openExternal?: (url: string) => Promise<void>;
     } = {},
   ) {
+    let notificationsSupported = true;
     this.controller = new ClientController(
       new BrowserStorage(
         options.defaultEndpoint,
@@ -151,26 +153,55 @@ export class BrowserHost implements StudioApi {
         for (const listener of this.listeners) listener();
       },
       undefined,
-      (notice, shown) => {
-        if (
-          !("Notification" in globalThis) ||
-          Notification.permission !== "granted"
-        )
-          return;
-        const notification = new Notification(notice.title, {
-          body: notice.body,
-        });
-        notification.onshow = shown;
-        notification.onclick = () => {
-          window.focus();
-          this.controller.setChatVisible(
-            true,
-            notice.messageId
-              ? { kind: "message", id: notice.messageId }
-              : undefined,
-          );
-          notification.close();
-        };
+      {
+        status: () => {
+          if (
+            !notificationsSupported ||
+            options.systemNotifications === false ||
+            !globalThis.isSecureContext ||
+            !("Notification" in globalThis)
+          )
+            return "unavailable";
+          switch (Notification.permission) {
+            case "granted":
+              return "available";
+            case "denied":
+              return "permissionDenied";
+            default:
+              return "permissionRequired";
+          }
+        },
+        show: (notice, done) => {
+          let notification: Notification;
+          try {
+            notification = new Notification(notice.title, {
+              body: notice.body,
+              tag: notice.messageId
+                ? JSON.stringify([
+                    notice.scope,
+                    notice.sessionId,
+                    notice.messageId,
+                  ])
+                : notice.id,
+            });
+          } catch (error) {
+            if (error instanceof TypeError) notificationsSupported = false;
+            done(false);
+            return;
+          }
+          const result = (submitted: boolean) => {
+            clearTimeout(timer);
+            notification.onshow = notification.onerror = null;
+            done(submitted);
+          };
+          const timer = setTimeout(() => result(true), 2000);
+          notification.onshow = () => result(true);
+          notification.onerror = () => result(false);
+          notification.onclick = () => {
+            if (this.controller.openNotice(notice)) window.focus();
+            notification.close();
+          };
+        },
       },
       (command) => {
         for (const callback of this.commands) callback(command);
@@ -257,6 +288,8 @@ export class BrowserHost implements StudioApi {
         return controller.stopReply();
       case "page.select":
         return controller.selectPage(action.page);
+      case "remy.conversation":
+        return controller.setRemyConversationVisible(action.visible);
       case "agent.select":
         return controller.selectAgent(action.agentName);
       case "task.session.latest":
@@ -308,9 +341,13 @@ export class BrowserHost implements StudioApi {
         return controller.updateConnection(action);
       case "settings.update": {
         const { type: _, ...update } = action;
-        if (update.notifications && "Notification" in globalThis)
+        if (update.notifications) {
+          const status = this.state.systemNotificationStatus;
           update.notifications =
-            (await Notification.requestPermission()) === "granted";
+            status === "available" ||
+            (status === "permissionRequired" &&
+              (await Notification.requestPermission()) === "granted");
+        }
         return controller.settings(update);
       }
       case "document.open":
@@ -333,22 +370,15 @@ export class BrowserHost implements StudioApi {
       case "item.action":
         switch (action.action) {
           case "open":
-            return controller.setChatVisible(true, action.target);
+            return controller.openItem(action.target);
           case "explain":
             return controller.explain(action.target);
           case "copy":
             return navigator.clipboard.writeText(
               (await controller.item(action.target)).content,
             );
-          case "remind": {
-            const message = await controller.item(action.target);
-            if (
-              "Notification" in globalThis &&
-              Notification.permission === "granted"
-            )
-              new Notification("Remy", { body: message.content });
-            return controller.setChatVisible(true, action.target);
-          }
+          case "remind":
+            throw new UiError("invalidAction");
         }
         return;
       default:

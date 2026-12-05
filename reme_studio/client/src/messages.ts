@@ -1,4 +1,4 @@
-import { translator } from "./i18n.ts";
+import { translator, UiError } from "./i18n.ts";
 import type { Language } from "./i18n.ts";
 import { finishItems } from "./transcript.ts";
 import type { ReplyProgress } from "./transcript.ts";
@@ -12,6 +12,42 @@ import type {
 
 export const terminal = (phase: ClientActivity["phase"]) =>
   ["completed", "failed", "interrupted"].includes(phase);
+
+export function readRemyReminder(
+  answer: unknown,
+  id: string,
+  sessionId?: string,
+) {
+  const value = answer as {
+    message?: {
+      id?: string;
+      session_id?: string;
+      content?: string;
+      delivered_at?: string | null;
+    };
+  } | null;
+  const message = value?.message;
+  if (
+    message?.id !== id ||
+    typeof message.session_id !== "string" ||
+    (sessionId !== undefined && message.session_id !== sessionId) ||
+    typeof message.content !== "string" ||
+    !message.content.trim()
+  )
+    throw new UiError("itemUnavailable");
+  return {
+    id,
+    originSessionId: message.session_id,
+    content: message.content,
+    createdAt:
+      typeof message.delivered_at === "string" ? message.delivered_at : null,
+    role: "assistant",
+    source: "proactive",
+    completed: true,
+    streaming: false,
+    status: null,
+  } satisfies DisplayMessage;
+}
 
 export function activityNotice(
   activity: ClientActivity,

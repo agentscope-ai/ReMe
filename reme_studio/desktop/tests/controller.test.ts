@@ -435,14 +435,18 @@ test("authoritative subscriptions reconcile replies and endpoint changes respect
   await controller.openDocument("notes.md");
   load.mock.restore();
   assert.equal(controller.state.activePage, "knowledge");
-  controller.setChatVisible(true, {
+  controller.openItem({
     kind: "mail",
     agentName: "monitor",
     id: "task-mail",
   });
   assert.equal(controller.state.activePage, "tasks");
-  assert.equal(controller.state.focusTarget?.id, "task-mail");
-  controller.setChatVisible(true, { kind: "message", id: "reminder" });
+  assert.deepEqual(controller.state.focusTarget, {
+    kind: "mail",
+    agentName: "monitor",
+    id: "task-mail",
+  });
+  controller.openItem({ kind: "message", id: "reminder" });
   assert.equal(controller.state.activePage, "remy");
   assert.equal(controller.state.selectedAgentName, "Remy");
   controller.setChatVisible(false);

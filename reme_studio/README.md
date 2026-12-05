@@ -42,6 +42,15 @@ If Studio finds an old or damaged settings file, it keeps the file and shows a w
 | Service and workspace on this device | Desktop Codex / Claude Code collection choices belong to the endpoint and workspace. Presentation and read receipts also include the session. Drafts, file selections, subscriptions, and playback belong to the current view or session. |
 | ReMe service and its workspace | The launch preset, workspace path, time zone, backend language, model providers and keys, ASR/TTS service and voice, tasks, connectors, sessions, notes, and memory files come from the selected backend. Forgetting a connection removes its local record and credentials. |
 
+### Reminders
+
+Open **Settings → Notifications** to manage system notifications and quiet mode. Desktop also has a separate switch for
+companion reminder bubbles. Reminders appear directly in an open Remy conversation. On other Studio pages the companion
+can show a bubble, and in the background Studio prefers system notifications when enabled.
+Click a notification or bubble to find its message in Remy, then choose **Explain in detail** to ask about it.
+System notifications require the Studio desktop process or browser page to stay running and connected to ReMe.
+On Android and iOS, reminders are available inside Remy.
+
 ## Develop
 
 From the repository root with Node.js 22.13+:

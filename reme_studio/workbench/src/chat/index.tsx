@@ -246,7 +246,7 @@ export default function Chat({
       message.content.trim(),
   );
   const proactiveSignature = readableReminders
-    .map((message) => message.id)
+    .map((message) => JSON.stringify([message.id, message.originSessionId]))
     .join("\n");
   const readIds = useRef(new Set<string>());
   readIds.current = new Set(state.readMessageIds);
@@ -351,16 +351,28 @@ export default function Chat({
       !state.chatFocused
     )
       return;
-    const readable = new Set(readableReminders.map((message) => message.id));
+    const sessions = new Map(
+      readableReminders.map((message) => [
+        message.id,
+        message.originSessionId ?? state.sessionId!,
+      ]),
+    );
     const visible = new Set<string>();
     const receipt = watchReadReceipt(async () => {
       const ids = [...visible].filter((id) => !readIds.current.has(id));
       if (!ids.length) return false;
-      await action({
-        type: "messages.read",
-        sessionId: state.sessionId!,
-        ids,
-      });
+      const bySession = new Map<string, string[]>();
+      for (const id of ids) {
+        const sessionId = sessions.get(id)!;
+        const batch = bySession.get(sessionId);
+        if (batch) batch.push(id);
+        else bySession.set(sessionId, [id]);
+      }
+      await Promise.all(
+        [...bySession].map(([sessionId, ids]) =>
+          action({ type: "messages.read", sessionId, ids }),
+        ),
+      );
       return true;
     });
     const observer = new IntersectionObserver(
@@ -377,7 +389,7 @@ export default function Chat({
     root
       .querySelectorAll<HTMLElement>("[data-read-anchor]")
       .forEach((element) => {
-        if (readable.has(element.dataset.readAnchor!))
+        if (sessions.has(element.dataset.readAnchor!))
           observer.observe(element);
       });
     return () => {

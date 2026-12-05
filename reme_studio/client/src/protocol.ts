@@ -114,6 +114,7 @@ export interface Settings {
   sleepMinutes: number;
   quietUntil: number;
   notifications: boolean;
+  companionReminders: boolean;
   voiceAutoSend: boolean;
   voiceEnabled: boolean;
   voiceReplies: boolean;
@@ -206,7 +207,12 @@ export interface StudioState {
   documentTarget: { path: string; request: number } | null;
   chatVisible: boolean;
   chatFocused: boolean;
-  focusTarget: ItemTarget | null;
+  systemNotificationStatus: import("./notifications.ts").SystemNotificationStatus;
+  focusTarget:
+    | ItemTarget
+    | { kind: "conversation" }
+    | { kind: "reminders"; id: string; sessionId: string }
+    | null;
   focusRequest: number;
   behavior: Behavior;
   speech: SpeechState;
@@ -276,6 +282,7 @@ export type StudioAction =
   | { type: "speech.report"; id: number; status: PlaybackStatus }
   | { type: "interaction" }
   | { type: "item.action"; target: ItemTarget; action: ItemAction }
+  | { type: "remy.conversation"; visible: boolean }
   | { type: "chat.send"; query: string }
   | { type: "chat.stop" }
   | { type: "page.select"; page: StudioPage }
