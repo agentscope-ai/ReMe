@@ -111,10 +111,26 @@ If the selected agent cannot read Remy's current history, `watch_agent_session` 
 
 ## Proactive Runtime
 
-The proactive preset starts one Remy Chat Runtime and four background Runtimes for project memory, Notebook follow-up,
-finance and technology news. Configure them under `components.agent_runtime`; `components.agent_manager.default` manages
-background identities only. Runtimes own sessions, execution locks, Inbox and Outbox resources. Jobs own execution and
-scheduling; each call creates fresh Steps. The Application owns the shared AgentWrapper and App Server.
+The `proactive` preset starts the Remy Chat Runtime and the following background Runtimes. Use the Runtime ID as
+`agent_name` when calling a task management or reminder Job.
+
+| Runtime ID | Trigger | Purpose |
+| --- | --- | --- |
+| `proactive_memory` | Dialogue and screen capture events | Record project progress, user requirements, and verified findings. |
+| `proactive_note` | Dialogue events | Follow up on existing Notebook items. |
+| `proactive_fin` | Financial news and quote events | Monitor markets and report significant moves. |
+| `proactive_news` | Daily at 08:00 | Prepare an AI and technology briefing. |
+| `dream_personal` | Record events from the 23:00 collector | Consolidate personal preferences and long-term requirements. |
+| `dream_procedural` | Record events from the 23:15 collector | Consolidate verified methods. |
+| `dream_wiki` | Record events from the 23:30 collector | Consolidate reference knowledge. |
+
+The times use the application timezone. The [memory collectors](./auto_dream.md#three-memory-tasks-in-the-proactive-configuration)
+scan `proactive_memory` records on a schedule and send changed records to the event-triggered `dream_*` Runtimes.
+The `proactive_cc` preset inherits the same roster.
+
+Configure Runtimes under `components.agent_runtime`. `components.agent_manager.default` manages background identities only.
+Runtimes own sessions, execution locks, Inbox and Outbox resources. Jobs own execution and scheduling and create fresh
+Steps for each call. The Application owns the shared AgentWrapper and App Server.
 
 For Claude Code, start `reme start config=proactive_cc`. This preset uses Claude Code's native system prompt and appends
 each Runtime's role instructions, including Remy's Chat prompt. Prompt snapshots are disabled so resumed calls use the
