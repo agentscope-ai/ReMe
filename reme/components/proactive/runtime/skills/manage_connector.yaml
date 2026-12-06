@@ -4,26 +4,23 @@ description_zh: 复用采集来源、订阅 CloudEvents SSE、投递自建事件
 content: |
   # Connect task inputs
 
-  First use manage-proactive-runtime to find or create the receiving event task. Use list to check sources:
-  reuse a suitable preset or subscription, subscribe to an existing CloudEvents SSE endpoint, or write a collector if neither fits.
+  Use list when working with registered sources. For a preset, keep the existing source and task. Update the source only for
+  collection or recipient changes. For a new event task, reuse a subscription, create a CloudEvents SSE subscription,
+  or use send to deliver a batch directly. Manual and scripted send calls require only the existing task and events.
+  Cron and interval tasks fetch their inputs at runtime.
 
-  | action | Parameters |
-  | --- | --- |
-  | list | action only; returns sources and their state |
-  | create | name, nonempty runtime_names, binding with an HTTP(S) SSE url |
-  | update | source_id and at least one of name, runtime_names, enabled |
-  | send | nonempty runtime_names and events |
+  ## 1. Adjust a preset
 
-  Use the source_id returned by list/create. runtime_names is the whole recipient list: keep other tasks
-  that still need the source; [] saves material without new delivery. enabled=false pauses collection,
-  enabled=true resumes it, retaining files and progress. Task schedules and execution are managed through manage_proactive_runtime.
+  If the user only wants fewer project reminders, use manage-proactive-runtime to revise the existing task's TASK.md.
+  If the user asks to pause desktop screenshot collection, call `{"action":"list"}` and confirm the existing source.
+  The built-in source can be paused with `{"action":"update","source_id":"preset:screen_capture_cron","enabled":false}`.
+  Omit runtime_names when keeping the current recipients. Use list to verify the source is paused.
 
-  Examples:
-  - {"action":"list"}
-  - {"action":"update","source_id":"preset:screen_capture_cron","enabled":false}
-  - {"action":"update","source_id":"preset:screen_capture_cron","name":"Project observations","runtime_names":["project_watch"],"enabled":true}
+  ## 2. Deliver input to a new event task
 
-  ## Subscribe to CloudEvents SSE
+  Create the receiving event task experiment_watch first using manage-proactive-runtime. Choose how input arrives.
+
+  ### Subscribe to CloudEvents SSE
 
   The URL must return text/event-stream, with one CloudEvents 1.0 JSON object per data field.
   Receiving tasks must exist, be event-triggered and have distinct names ignoring case.
@@ -44,31 +41,50 @@ content: |
   Renaming or changing recipients affects new inputs only. Earlier batches keep their original recipients.
   If delivery fails or is rejected, fix the receiving task and check again.
 
-  ## Observe an experiment log
+  ### Send one batch directly
 
-  The custom script handles reading new log output and starting/stopping collection. Save each chunk under
-  the configured resource directory, then send its workspace-relative path. send submits a batch; it does not start monitoring.
+  To submit an experiment log by hand, pass the JSON below to manage_connector. A script can POST the same JSON to /manage_connector.
+  Save the log to the workspace first and replace the sample path, event time and ID. The time includes a timezone.
+  Keep the original ID and content on retry, and leave source=time to the scheduler.
 
-  Here client is an httpx.Client connected to the current ReMe service. Replace the example ID, time and path
-  for each new chunk. Keep the same event on retries, use a timezone-aware time, and leave source=time to the scheduler.
-
-  ```python
-  result = client.post("/manage_connector", json={
-      "action": "send",
-      "runtime_names": ["experiment_watch"],
-      "events": [{
-          "id": "experiment-log-001",
-          "event_ts": "2026-11-30T10:30:00+08:00",
-          "source": "experiment_log",
-          "description": "Experiment log updated",
-          "paths": ["resource/experiment_log/experiment-log-001.md"],
-      }],
-  }).raise_for_status().json()
-  if not result["success"]:
-      raise RuntimeError(result["answer"])
+  ```json
+  {
+    "action": "send",
+    "runtime_names": ["experiment_watch"],
+    "events": [{
+      "id": "experiment-log-001",
+      "event_ts": "2026-11-30T10:30:00+08:00",
+      "source": "experiment_log",
+      "description": "Experiment log updated",
+      "paths": ["resource/experiment_log/experiment-log-001.md"]
+    }]
+  }
   ```
 
-  Check deliveries, rejected and errors for each receiver; retry only failed targets with the original events.
+  Direct send needs an existing event task and a batch. For recurring posts, the script owns collection and its lifecycle.
+  Check deliveries for accepted event IDs. Retry errors only for affected targets using the same events. Fix rejected recipients before resubmitting.
+
+  ## 3. Run on a fixed schedule
+
+  For an AI briefing every day at 08:00, create a time task with schedule="0 8 * * *" using manage-proactive-runtime. The task fetches news when it runs.
+
+  ## 4. Run once or follow up at intervals
+
+  For a reminder in 30 minutes, create an interval task with first_delay_minutes=30 and interval_minutes=null using manage-proactive-runtime.
+  To follow up on a release, set first_delay_minutes=0 and interval_minutes=15. The task reads the release status each run and controls its next wakeup.
+
+  ## Calls and settings
+
+  | action | Parameters |
+  | --- | --- |
+  | list | action only; returns sources and their state |
+  | create | name, nonempty runtime_names, binding with an HTTP(S) SSE url |
+  | update | source_id and at least one of name, runtime_names, enabled |
+  | send | nonempty runtime_names and events |
+
+  Use the source_id returned by list/create. runtime_names is the whole recipient list: keep other tasks
+  that still need the source; [] saves material without new delivery. enabled=false pauses collection,
+  enabled=true resumes it, retaining files and progress. Task schedules and execution are managed through manage_proactive_runtime.
 
   ## Check the result
 
@@ -78,26 +94,22 @@ content: |
 content_zh: |
   # 接入任务资料
 
-  先用 manage-proactive-runtime 找到或创建收资料的事件任务，再用 list 看已有来源：
-  能复用就复用；有合适的 CloudEvents SSE 地址就订阅；都不合适时再写采集脚本。
+  管理已登记来源时，用 list 查看现有配置。调整预设时复用已有来源和任务，仅在采集设置或接收名单变化时更新来源。
+  新建事件任务可以复用订阅、新建 CloudEvents SSE 订阅，或用 send 直接投递一批事件。
+  用户手动调用或脚本调用 send 时，提供已有目标任务和事件即可。Cron 和间隔任务在执行时自行获取资料。
 
-  | action | 参数 |
-  | --- | --- |
-  | list | 只传 action，返回来源和运行情况 |
-  | create | name、非空 runtime_names，以及带 HTTP(S) SSE url 的 binding |
-  | update | source_id，以及 name、runtime_names、enabled 中至少一项 |
-  | send | 非空 runtime_names 和 events |
+  ## 1. 调整预设
 
-  source_id 用 list/create 的返回值。runtime_names 是完整接收名单，修改时保留其他仍需接收的任务；
-  [] 表示只保存资料、不新投递。enabled=false 暂停采集，true 恢复，文件和进度保留。
-  定时任务的时间和执行开关用 manage_proactive_runtime 改。
+  如果用户只是想少收项目提醒，用 manage-proactive-runtime 修改已有任务的 TASK.md。
+  如果用户要求暂停桌面截图采集，先调用 `{"action":"list"}` 核对已有来源。
+  暂停内置截图采集用 `{"action":"update","source_id":"preset:screen_capture_cron","enabled":false}`。
+  沿用当前接收名单时省略 runtime_names，更新后用 list 确认来源已暂停。
 
-  示例：
-  - {"action":"list"}
-  - {"action":"update","source_id":"preset:screen_capture_cron","enabled":false}
-  - {"action":"update","source_id":"preset:screen_capture_cron","name":"项目观察","runtime_names":["project_watch"],"enabled":true}
+  ## 2. 给新建事件任务投递资料
 
-  ## 订阅 CloudEvents SSE
+  先用 manage-proactive-runtime 创建接收任务 experiment_watch，再按资料的到达方式选择下面一种方式。
+
+  ### 订阅 CloudEvents SSE
 
   地址要返回 text/event-stream，每条 data 是一个 CloudEvents 1.0 JSON 对象。
   接收任务要已存在、是事件型，名单忽略大小写不能重复。
@@ -116,31 +128,50 @@ content_zh: |
 
   改名或改接收名单只影响新资料，旧批次仍发给原来的任务。投递报错或被拒绝时，先修好接收任务，再核对结果。
 
-  ## 观察实验日志
+  ### 直接发送一批事件
 
-  自建脚本负责持续读取新增日志和采集进程的启停。每段先保存到配置的资源目录，再用 send 投递文件的工作区相对路径；
-  send 只送一批事件，不启动监控。
+  手动提交实验日志时，把下面的 JSON 直接传给 manage_connector。脚本可以把同一份 JSON POST 到 /manage_connector。
+  先将日志保存到工作区，替换示例的工作区相对路径、事件时间和 ID。时间带时区。
+  重试时保持原事件及其 ID，source=time 留给调度器。
 
-  下面的 client 是连到当前 ReMe 服务的 httpx.Client。每段新日志替换示例的 ID、时间和路径；
-  重试时保持原事件不变，时间要带时区，source=time 留给调度器。
-
-  ```python
-  result = client.post("/manage_connector", json={
-      "action": "send",
-      "runtime_names": ["experiment_watch"],
-      "events": [{
-          "id": "experiment-log-001",
-          "event_ts": "2026-11-30T10:30:00+08:00",
-          "source": "experiment_log",
-          "description": "实验日志有新增输出",
-          "paths": ["resource/experiment_log/experiment-log-001.md"],
-      }],
-  }).raise_for_status().json()
-  if not result["success"]:
-      raise RuntimeError(result["answer"])
+  ```json
+  {
+    "action": "send",
+    "runtime_names": ["experiment_watch"],
+    "events": [{
+      "id": "experiment-log-001",
+      "event_ts": "2026-11-30T10:30:00+08:00",
+      "source": "experiment_log",
+      "description": "实验日志有新增输出",
+      "paths": ["resource/experiment_log/experiment-log-001.md"]
+    }]
+  }
   ```
 
-  按任务查看 deliveries、rejected 和 errors，只向失败目标重试原事件。
+  直接投递只需要已有事件任务和一批事件。需要持续投递时，由脚本负责采集和启停。
+  看 deliveries 确认已入队的事件 ID。errors 只对失败目标重试原事件。rejected 先修正目标再投递。
+
+  ## 3. 按固定日程执行
+
+  每天 08:00 的 AI 日报通过 manage-proactive-runtime 创建 time 任务，设置 schedule="0 8 * * *"。任务启动时自行取新闻。
+
+  ## 4. 执行一次或按间隔跟进
+
+  30 分钟后提醒通过 manage-proactive-runtime 创建 interval 任务，设置 first_delay_minutes=30、interval_minutes=null。
+  跟进发布可以设置 first_delay_minutes=0、interval_minutes=15。每轮由任务自行读取发布状态，再判断何时继续。
+
+  ## 怎么调用
+
+  | action | 参数 |
+  | --- | --- |
+  | list | 只传 action，返回来源和运行情况 |
+  | create | name、非空 runtime_names，以及带 HTTP(S) SSE url 的 binding |
+  | update | source_id，以及 name、runtime_names、enabled 中至少一项 |
+  | send | 非空 runtime_names 和 events |
+
+  source_id 用 list/create 的返回值。runtime_names 是完整接收名单，修改时保留其他仍需接收的任务；
+  [] 表示只保存资料、不新投递。enabled=false 暂停采集，true 恢复，文件和进度保留。
+  定时任务的时间和执行开关用 manage_proactive_runtime 改。
 
   ## 核对结果
 

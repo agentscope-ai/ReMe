@@ -151,10 +151,11 @@ Runtime 只在 TASK.md 不存在时写入初始文本，每轮执行读取当前
 创建、状态和更新返回原始运行信息：运行设置在 `config`，`running` 表示正在执行；列表返回 `items/total`。
 客户端 Agent 视图仍由 `list_agents` 和会话接口提供。
 
-创建时必须传 `agent_type=event` 或 `agent_type=time`。时间任务必须设置 `schedule` Cron 表达式，按应用时区执行；事件任务没有日程。
-创建后触发类型、skills 和工具绑定固定。`update` 仅修改 enabled、schedule、
-min_trigger_interval_seconds、notify_windows。暂停让当前轮完成，删除取消执行并保留工作区文件；同名恢复沿用工具绑定和历史。
-读取或修改任务要求使用 `task_document action=read/save agent_name=...`，保存必须提交读取返回的 `mtime` 作为 expected_mtime。
+创建时须传 `agent_type=event`、`agent_type=time` 或 `agent_type=interval`。固定日程用 `schedule` Cron 表达式，按应用时区执行。
+间隔任务通过 `first_delay_minutes` 和 `interval_minutes` 设置首次延迟和成功后的等待时间，后者传 `null` 表示只执行一次。
+创建后触发类型、skills 和工具绑定固定。`update` 可修改已有执行设置和默认间隔，等待中的间隔任务可用 `next_delay_minutes` 单次改期。
+暂停让当前轮完成，删除取消执行并保留工作区文件。同名恢复沿用工具绑定和历史。
+`manage_proactive_runtime action=status` 返回 `TASK.md` 的工作区相对路径 `task_path`。Studio 用通用的 `load_file` 和 `save_file` 读写该路径。保存时将读取返回的 `metadata.mtime` 作为 `expected_mtime` 提交。
 
 `notify_windows` 使用应用时区的 `{start,end}` 时段列表，格式 HH:MM，默认
 `[{"start":"09:00","end":"12:00"},{"start":"14:00","end":"23:00"}]`。命中任一时段即可提醒，`[]` 表示不限时段。
@@ -163,7 +164,7 @@ min_trigger_interval_seconds、notify_windows。暂停让当前轮完成，删�
 
 Remy 的个人记忆通过 `components.agent_runtime.Remy.initial_memory` 创建到 `{reme_agent_dir}/Remy/MEMORY.md`，
 已有内容保留。`components.agent_runtime.Remy.notification_config` 控制 P0 延迟（默认 0 秒）、P1 空闲（10 秒）、P2 空闲（1800 秒）。
-P0 可以进入正在执行的前台原生轮次；P1/P2 等待前台空闲。发送方 enabled 和 notify_windows 仍限制提醒资格。
+P0 可以进入正在执行的前台原生轮次，P1/P2 等待前台空闲。普通提醒受任务 enabled 和 notify_windows 限制，间隔任务已提交的结束提醒继续遵守提醒窗口。
 
 ### 资料接入与采集控制
 

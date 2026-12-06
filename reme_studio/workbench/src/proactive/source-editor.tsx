@@ -196,7 +196,10 @@ export default function SourceEditor({
           {!source && (
             <>
               {agents
-                .filter((agent) => agent.agent_type === "time")
+                .filter(
+                  (agent) =>
+                    agent.agent_type !== "event" && agent.agent_type !== "chat",
+                )
                 .map((agent) => (
                   <button
                     className="flow-file"

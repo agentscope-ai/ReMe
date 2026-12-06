@@ -333,8 +333,10 @@ export default function TaskWorkspace({
                 {section === "document" &&
                   (agent.task_path ? (
                     <TaskDocument
+                      key={agent.task_path}
                       state={state}
-                      agent={agent}
+                      path={agent.task_path}
+                      lastCompletedAt={agent.last_completed_at}
                       editing={editing}
                       navigationBlocked={navigationBlocked}
                       onEditingChange={(value) => {

@@ -17,9 +17,11 @@ export function AgentStatus({
     ? (["disabled", "agentDisabled"] as const)
     : agent.error || agent.status === "error"
       ? (["error", "agentError"] as const)
-      : agent.status === "active"
-        ? (["running", "agentRunning"] as const)
-        : (["idle", "agentIdle"] as const);
+      : agent.waiting_reason === "completed"
+        ? (["disabled", "taskCompleted"] as const)
+        : agent.status === "active"
+          ? (["running", "agentRunning"] as const)
+          : (["idle", "agentIdle"] as const);
   const descriptionId = useId();
   const detail = useRef<
     HTMLSpanElement & { showPopover(options: { source: HTMLElement }): void }

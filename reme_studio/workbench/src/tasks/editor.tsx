@@ -4,9 +4,10 @@ import { errorText, translator } from "../../../client/src/i18n.ts";
 import type { AgentView, StudioState } from "../../../client/src/protocol.ts";
 import {
   changedTaskSettings,
+  type TaskAgentType,
   taskSettings,
 } from "../../../client/src/tasks.ts";
-import { useResource } from "../resources.ts";
+import { formatDate, useResource } from "../resources.ts";
 import { useDesktopEditor } from "../desktop-navigation.tsx";
 import { taskSettingsDraft, toRuntimeSettings } from "./settings-draft.ts";
 import TaskSettingsFields from "./settings.tsx";
@@ -23,32 +24,35 @@ export default function TaskEditor({
   state: StudioState;
   onCreated: (agentName: string) => void;
   onEditingChange?: (editing: boolean) => void;
-  initialTrigger?: "event" | "time";
+  initialTrigger?: TaskAgentType;
 }) {
   const requestResource = useResource();
   const language = state.settings.language;
   const t = translator(language);
   const agentName = agent?.agent_name;
   const create = !agentName;
+  const agentType =
+    agent && agent.agent_type !== "chat" ? agent.agent_type : initialTrigger;
+  const completed = agent?.waiting_reason === "completed";
+  const canReschedule =
+    agentType === "interval" &&
+    agent?.status !== "active" &&
+    Boolean(agent?.next_trigger_at);
   const [name, setName] = useState("");
   const [content, setContent] = useState("");
+  const [nextDelay, setNextDelay] = useState("");
   const [baseline, setBaseline] = useState(() => agent && taskSettings(agent));
   const [settings, setSettings] = useState(() =>
-    taskSettingsDraft(
-      baseline,
-      agent ? (agent.agent_type === "time" ? "time" : "event") : initialTrigger,
-    ),
+    taskSettingsDraft(baseline, agentType),
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [saved, setSaved] = useState<"settings" | "create" | null>(null);
-  const originalSettings = taskSettingsDraft(
-    baseline,
-    agent ? (agent.agent_type === "time" ? "time" : "event") : initialTrigger,
-  );
+  const originalSettings = taskSettingsDraft(baseline, agentType);
   const dirty =
     !!name ||
     !!content ||
+    !!nextDelay ||
     JSON.stringify(settings) !== JSON.stringify(originalSettings);
   useEffect(() => {
     onEditingChange?.(dirty || busy);
@@ -60,6 +64,7 @@ export default function TaskEditor({
     leave: () => {
       setName("");
       setContent("");
+      setNextDelay("");
       setSettings(originalSettings);
       setError(null);
     },
@@ -85,12 +90,22 @@ export default function TaskEditor({
           agent_type: settings.trigger.type,
           agent_name: name,
           task_description: content,
-          settings: toRuntimeSettings(settings),
+          settings: {
+            ...toRuntimeSettings(settings),
+            ...(settings.trigger.type === "interval"
+              ? { first_delay_minutes: settings.trigger.firstDelayMinutes }
+              : {}),
+          },
         });
         if (live.current) onCreated(result.agent_name);
       } else if (section === "settings" && baseline) {
         const updated = toRuntimeSettings(settings, baseline);
-        const changes = changedTaskSettings(baseline, updated);
+        const changes = {
+          ...changedTaskSettings(baseline, updated),
+          ...(nextDelay !== ""
+            ? { next_delay_minutes: Number(nextDelay) }
+            : {}),
+        };
         if (Object.keys(changes).length)
           await requestResource({
             type: "task",
@@ -100,6 +115,7 @@ export default function TaskEditor({
           });
         if (live.current) {
           setBaseline(updated);
+          setNextDelay("");
           setSaved(section);
         }
       }
@@ -172,18 +188,24 @@ export default function TaskEditor({
                 setSaved(null);
                 const value = taskSettings(agent);
                 setBaseline(value);
-                setSettings(
-                  taskSettingsDraft(
-                    value,
-                    agent.agent_type === "time" ? "time" : "event",
-                  ),
-                );
+                setSettings(taskSettingsDraft(value, agentType));
+                setNextDelay("");
               }}
             >
               {t("taskReload")}
             </button>
           )}
         </div>
+      )}
+      {agentType === "interval" && agent && (
+        <p className="task-hint">
+          {completed &&
+            `${t("taskCompleted")} ${agent.last_completed_at ? formatDate(agent.last_completed_at, language) : ""}`}
+          {agent.retry_at &&
+            `${t("flowRetryAt")} ${formatDate(agent.retry_at, language)}`}
+          {agent.next_trigger_at &&
+            `${t("flowNextAt")} ${formatDate(agent.next_trigger_at, language)}`}
+        </p>
       )}
       {create ? (
         <form
@@ -216,8 +238,25 @@ export default function TaskEditor({
             void save("settings");
           }}
         >
-          <fieldset disabled={busy}>{fields}</fieldset>
-          {footer("settings")}
+          <fieldset disabled={busy || completed}>
+            {fields}
+            {(canReschedule || nextDelay !== "") && (
+              <label className="task-field">
+                <span>{t("taskNextDelay")}</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="2147483647"
+                  value={nextDelay}
+                  onChange={(event) => {
+                    setNextDelay(event.target.value);
+                    setSaved(null);
+                  }}
+                />
+              </label>
+            )}
+          </fieldset>
+          {!completed && footer("settings")}
         </form>
       )}
       {agent?.status === "active" && (

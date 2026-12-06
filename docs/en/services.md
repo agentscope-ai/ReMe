@@ -151,12 +151,12 @@ workspace's per-task `config.json`.
 Management responses expose settings under config and execution through running; list returns items/total.
 Client Agent views remain available through list_agents and the session endpoints.
 
-Creation requires `agent_type=event` or `agent_type=time`. Time-triggered tasks require a `schedule` Cron expression
-in the application timezone; event-triggered tasks have no schedule.
-Trigger type, skills and tool bindings are immutable after creation. Update accepts enabled, schedule,
-min_trigger_interval_seconds and notify_windows. Pause allows the current round to finish. Delete cancels execution and
-preserves files; restoring the same name retains its bindings and history. Use task_document action=read/save to edit TASK.md,
-and pass the read response's mtime as expected_mtime when saving.
+Creation requires `agent_type=event`, `agent_type=time`, or `agent_type=interval`. Cron tasks use `schedule` in the
+application timezone. Interval tasks use `first_delay_minutes` and `interval_minutes`, with null for a single run.
+Trigger type, skills and tool bindings are immutable after creation. Update accepts execution settings, including
+`interval_minutes` and a one-time `next_delay_minutes` for a waiting interval task. Pause allows the current round to finish. Delete cancels execution and
+preserves files; restoring the same name retains its bindings and history. `manage_proactive_runtime action=status` returns the workspace-relative `task_path` of `TASK.md`.
+Studio uses `load_file` and `save_file` at that path. Pass `metadata.mtime` from the load response as `expected_mtime` when saving.
 
 `notify_windows` is a list of `{start,end}` periods in HH:MM, using the application timezone. The default is
 `[{"start":"09:00","end":"12:00"},{"start":"14:00","end":"23:00"}]`. Any matching period permits reminders;
@@ -166,7 +166,8 @@ files must use the same list field.
 
 components.agent_runtime.Remy.initial_memory creates `{reme_agent_dir}/Remy/MEMORY.md` only when absent.
 Remy's notification_config sets the P0 delay (0 seconds), P1 idle threshold (10 seconds) and P2 idle threshold (1800 seconds).
-P0 can reach an active native foreground turn; P1/P2 wait for idle. The sender's enabled and notify_windows settings also apply.
+P0 can reach an active native foreground turn, while P1/P2 wait for idle. Ordinary reminders follow the sender's enabled
+and notify_windows settings. A committed final interval reminder still follows the notification window.
 
 ### Collection and Connector controls
 

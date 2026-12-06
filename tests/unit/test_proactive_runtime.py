@@ -14,7 +14,7 @@ from reme.core.registry import R
 from reme.enumeration import ComponentEnum
 from reme.schema.proactive_agent import ManageProactiveRuntimeRequest
 from reme.schema.application_config import ApplicationConfig
-from reme.steps.proactive.agent_api import AgentListStep, AgentSessionStep, AskAgentStep, TaskDocumentStep
+from reme.steps.proactive.agent_api import AgentListStep, AgentSessionStep, AskAgentStep
 from reme.steps.proactive.tools import ManageProactiveRuntimeStep
 from .proactive_helpers import running_system, queue_event, runtime_config
 
@@ -251,8 +251,9 @@ async def test_task_document_defaults_are_created_without_model_calls(tmp_path):
         await manager.create(
             {"agent_type": "time", "agent_name": "brief", "schedule": "0 8 * * *"},
         )
-        response = await TaskDocumentStep(app_context=context)(action="read", agent_name="brief")
-        assert response.success and response.answer["content"] and response.answer["mtime"]
+        status = await context.jobs["manage_proactive_runtime"](action="status", agent_name="brief")
+        response = await context.jobs["load_file"](path=status.answer["task_path"])
+        assert response.success and response.answer and response.metadata["mtime"]
         assert not wrapper.turns
 
 

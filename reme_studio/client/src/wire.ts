@@ -45,10 +45,11 @@ export type AgentUpdate = {
 export type AgentView = {
   enabled: boolean;
   schedule: string | null;
+  interval_minutes: number | null;
   min_trigger_interval_seconds: number;
   notify_windows: Array<NotificationWindow>;
   agent_name: string;
-  agent_type: "chat" | "event" | "time";
+  agent_type: "chat" | "event" | "time" | "interval";
   status: "active" | "idle" | "not_loaded" | "error";
   session_id: string | null;
   run_id: string | null;
@@ -158,6 +159,7 @@ export type NotificationRef = {
   priority?: "P0" | "P1" | "P2" | null;
   created_at: string;
   trace?: InputTrace | null;
+  required?: boolean;
 };
 
 export type NotificationWindow = {
@@ -168,10 +170,11 @@ export type NotificationWindow = {
 export type OverviewAgent = {
   enabled: boolean;
   schedule: string | null;
+  interval_minutes: number | null;
   min_trigger_interval_seconds: number;
   notify_windows: Array<NotificationWindow>;
   agent_name: string;
-  agent_type: "chat" | "event" | "time";
+  agent_type: "chat" | "event" | "time" | "interval";
   status: "active" | "idle" | "not_loaded" | "error";
   session_id: string | null;
   run_id: string | null;
@@ -326,6 +329,7 @@ export type ProactiveOverview = {
 export type ProactiveRuntimeSettings = {
   enabled: boolean;
   schedule: string | null;
+  interval_minutes: number | null;
   min_trigger_interval_seconds: number;
   notify_windows: Array<NotificationWindow>;
 };

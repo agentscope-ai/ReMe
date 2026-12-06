@@ -34,12 +34,12 @@ class RuntimeSkills:
         self._stack = ExitStack()
         self.active_references = None
 
-    def references(self):
+    def references(self, *, extra_skills=()):
         """Describe the current binding without creating files."""
         if self.active_references is not None:
             return self.active_references
         specs = []
-        for name in self.runtime.binding.skills:
+        for name in dict.fromkeys((*self.runtime.binding.skills, *extra_skills)):
             if name in _TEMPLATES:
                 path = self.files.checked(self.directory / ".generated" / name / "SKILL.md")
                 description = _template(name, self.runtime.prompt.language).get_prompt("description")
@@ -86,11 +86,11 @@ class RuntimeSkills:
                 if isinstance(digest, str) and len(digest) == 64:
                     self._remove_generated(marker.with_name("SKILL.md"), digest)
 
-    def prepare(self, *, references=None, **record_context):
+    def prepare(self, *, references=None, extra_skills=(), **record_context):
         """Publish each bound built-in once and roll back a partial set on error."""
         if self.active_references is not None:
             return
-        specs = self.references() if references is None else references
+        specs = self.references(extra_skills=extra_skills) if references is None else references
         prepared = []
         with ExitStack() as stack:
             for spec in specs:
@@ -133,10 +133,10 @@ class RuntimeSkills:
         self._stack.close()
 
     @asynccontextmanager
-    async def use(self, **record_context):
+    async def use(self, *, extra_skills=(), **record_context):
         """Own the generated set for one complete background execution."""
         try:
-            await complete_in_thread(self.prepare, **record_context)
+            await complete_in_thread(self.prepare, extra_skills=extra_skills, **record_context)
             yield
         finally:
             await complete_in_thread(self.close)

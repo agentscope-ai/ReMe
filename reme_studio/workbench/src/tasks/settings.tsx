@@ -15,6 +15,11 @@ import {
 } from "./settings-draft.ts";
 
 type Translate = ReturnType<typeof translator>;
+const triggerLabels = {
+  time: "taskTimeTrigger",
+  event: "taskEventTrigger",
+  interval: "taskIntervalTrigger",
+} as const;
 
 function ScheduleFields({
   value,
@@ -137,6 +142,7 @@ export default function TaskSettingsFields({
             options={[
               { value: "time", label: t("taskTimeTrigger") },
               { value: "event", label: t("taskEventTrigger") },
+              { value: "interval", label: t("taskIntervalTrigger") },
             ]}
             onChange={(type) => patch({ trigger: defaultTaskTrigger(type) })}
           />
@@ -144,9 +150,7 @@ export default function TaskSettingsFields({
           <input
             id={triggerId}
             readOnly
-            value={t(
-              trigger.type === "time" ? "taskTimeTrigger" : "taskEventTrigger",
-            )}
+            value={t(triggerLabels[trigger.type])}
           />
         )}
       </div>
@@ -159,7 +163,7 @@ export default function TaskSettingsFields({
           timezone={timezone}
           language={language}
         />
-      ) : (
+      ) : trigger.type === "event" ? (
         <EventFields
           minIntervalSeconds={trigger.minIntervalSeconds}
           onChange={(minIntervalSeconds) =>
@@ -167,6 +171,60 @@ export default function TaskSettingsFields({
           }
           t={t}
         />
+      ) : (
+        <>
+          {create && (
+            <label className="task-field">
+              <span>{t("taskFirstDelay")}</span>
+              <input
+                type="number"
+                min="0"
+                max="2147483647"
+                required
+                value={trigger.firstDelayMinutes}
+                onChange={(event) =>
+                  patch({
+                    trigger: {
+                      ...trigger,
+                      firstDelayMinutes: Number(event.target.value),
+                    },
+                  })
+                }
+              />
+            </label>
+          )}
+          <label className="task-switch">
+            <span>{t("taskRunOnce")}</span>
+            <Switch
+              checked={trigger.intervalMinutes === null}
+              onCheckedChange={(once) =>
+                patch({
+                  trigger: { ...trigger, intervalMinutes: once ? null : 15 },
+                })
+              }
+            />
+          </label>
+          {trigger.intervalMinutes !== null && (
+            <label className="task-field">
+              <span>{t("taskRepeatInterval")}</span>
+              <input
+                type="number"
+                min="1"
+                max="2147483647"
+                required
+                value={trigger.intervalMinutes}
+                onChange={(event) =>
+                  patch({
+                    trigger: {
+                      ...trigger,
+                      intervalMinutes: Number(event.target.value),
+                    },
+                  })
+                }
+              />
+            </label>
+          )}
+        </>
       )}
       <label className="task-switch">
         <span>{t("taskEnabled")}</span>

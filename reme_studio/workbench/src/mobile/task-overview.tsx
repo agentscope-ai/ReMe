@@ -4,6 +4,7 @@ import type { StudioState } from "../../../client/src/protocol.ts";
 import { sourceIcon, sourceLabel } from "../proactive/flow.ts";
 import { runtimePhase, SourceStatus } from "../proactive/status.tsx";
 import { runtimeLabel } from "../tasks/runtime-label.ts";
+import { formatDate } from "../resources.ts";
 import type { TaskLocation } from "../tasks/location.ts";
 
 export default function MobileTaskOverview({
@@ -95,6 +96,12 @@ export default function MobileTaskOverview({
               <span>
                 {runtimeLabel(agent.agent_name, t)}
                 {live && <small>{runtimePhase(agent, t)}</small>}
+                {agent.agent_type === "interval" && agent.next_trigger_at && (
+                  <small>
+                    {t("flowNextAt")}{" "}
+                    {formatDate(agent.next_trigger_at, language)}
+                  </small>
+                )}
               </span>
               <ChevronRight size={16} aria-hidden />
             </button>

@@ -6,6 +6,7 @@ import "./status.css";
 
 type T = ReturnType<typeof translator>;
 export function runtimePhase(agent: OverviewAgent, t: T): string {
+  if (agent.waiting_reason === "completed") return t("taskCompleted");
   if (!agent.enabled) return t("taskPausedStatus");
   if (agent.error || agent.status === "error") return t("agentError");
   const phases = {

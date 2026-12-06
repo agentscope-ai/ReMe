@@ -5,6 +5,7 @@ export const contract = {
   "agent": {
     "enabled": true,
     "schedule": null,
+    "interval_minutes": null,
     "min_trigger_interval_seconds": 0.0,
     "notify_windows": [
       {

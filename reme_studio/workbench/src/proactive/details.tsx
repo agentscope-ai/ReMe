@@ -105,6 +105,24 @@ export function AgentDetail({
   const t = translator(state.settings.language);
   const run = agent.active_run ?? agent.last_run;
   const errors = [...new Set([agent.error, run?.error].filter(Boolean))];
+  const overview = state.proactive?.overview;
+  const finalReminder = agent.deliveries.find(
+    ({ notification }) =>
+      notification.required && notification.trace?.run_id === run?.run_id,
+  );
+  const finalSent =
+    finalReminder &&
+    overview?.reminders.some(({ notification_ids: ids }) =>
+      ids.includes(finalReminder.notification.id),
+    );
+  const finalPending =
+    finalReminder &&
+    (finalReminder.status === "prepared" ||
+      overview?.remy_inbox.items.some(
+        (item) =>
+          item.id === finalReminder.notification.id &&
+          item.state !== "processed",
+      ));
   return (
     <>
       <div className="flow-status-card">
@@ -112,15 +130,27 @@ export function AgentDetail({
           <Radio size={16} />
           {status}
         </span>
-        <span className="flow-type" data-time={agent.agent_type === "time"}>
-          {agent.agent_type}
+        <span className="flow-type" data-time={agent.agent_type !== "event"}>
+          {agent.agent_type === "interval"
+            ? t("taskIntervalTrigger")
+            : agent.agent_type}
         </span>
       </div>
       <Facts
         values={[
+          [t("flowNextAt"), date(agent.next_trigger_at, state)],
           [
-            t("flowNextAt"),
-            agent.agent_type === "time" && date(agent.next_trigger_at, state),
+            t("taskCompletedAt"),
+            agent.waiting_reason === "completed" &&
+              date(agent.last_completed_at, state),
+          ],
+          [
+            t("taskFinalReminder"),
+            finalSent
+              ? t("flowSent")
+              : finalPending
+                ? t("flowAwaitingDelivery")
+                : null,
           ],
           [t("flowRetryAt"), date(agent.retry_at, state)],
           [

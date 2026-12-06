@@ -316,40 +316,6 @@ jobs:
       agent_runtime: Remy
       agent_manager: default
 
-  task_document:
-    backend: base
-    description: Read or save a named task's TASK.md. Pass the mtime from read as expected_mtime when saving.
-    parameters:
-      type: object
-      additionalProperties: false
-      properties:
-        action:
-          type: string
-          enum:
-          - read
-          - save
-        agent_name:
-          type: string
-          minLength: 1
-          maxLength: 80
-          pattern: ^[\w-]+$
-          description: Name of an existing background task.
-        content:
-          type: string
-          minLength: 1
-          maxLength: 100000
-        expected_mtime:
-          type: string
-          minLength: 1
-          maxLength: 80
-      required:
-      - action
-      - agent_name
-    steps:
-    - backend: task_document_step
-      agent_runtime: Remy
-      agent_manager: default
-
   watch_agent_session:
     backend: stream
     parameters:
@@ -781,7 +747,8 @@ jobs:
   manage_proactive_runtime:
     backend: base
     description: 'Manage background Runtimes: list/create/status/update/delete/query. Configure task text, skills and
-      allowed Job tools on creation. Requirements live in TASK.md. Follow manage-proactive-runtime.'
+      allowed Job tools on creation. Status returns task_path for editing TASK.md with workspace file tools. Follow
+      manage-proactive-runtime.'
     parameters:
       type: object
       additionalProperties: false
@@ -810,13 +777,28 @@ jobs:
           type: boolean
         agent_type:
           type: string
-          enum: [event, time]
+          enum: [event, time, interval]
           description: Required on create. The trigger type is immutable for the Runtime's lifetime.
         schedule:
           type:
           - string
           - 'null'
-          description: Cron expression in the application timezone. Required for time-triggered tasks; null for event-triggered tasks.
+          description: Cron expression in the application timezone. Required for time tasks.
+        first_delay_minutes:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          description: 'Interval creation only. Minutes to first execution. Defaults to 0 (ready immediately).'
+        interval_minutes:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 2147483647
+          description: 'Interval tasks only. Minutes after successful completion, or null for a single successful run.'
+        next_delay_minutes:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          description: 'Update only. Replace the next waiting interval occurrence with this delay.'
         min_trigger_interval_seconds:
           type: number
           minimum: 0
@@ -867,6 +849,20 @@ jobs:
     steps:
     - backend: manage_proactive_runtime_step
       agent_runtime: Remy
+      agent_manager: default
+  control_proactive_runtime:
+    backend: base
+    enable_serve: false
+    description: 'Interval round only. Propose a one-time delay, or finish after recording a final reminder.'
+    parameters:
+      type: object
+      additionalProperties: false
+      required: [action]
+      properties:
+        action: {type: string, enum: [reschedule, finish]}
+        delay_minutes: {type: integer, minimum: 1, maximum: 2147483647}
+    steps:
+    - backend: control_proactive_runtime_step
       agent_manager: default
   manage_connector:
     backend: base

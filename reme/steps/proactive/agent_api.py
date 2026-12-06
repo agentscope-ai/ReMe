@@ -31,13 +31,11 @@ from ...schema.agent_view import (
     AgentInboxRequest,
     ListTaskRemindersRequest,
     AgentReminderRequest,
-    TaskDocumentRequest,
 )
 from ...schema.proactive_runtime import validate_agent_name
 from ...schema.proactive_trace import merge_traces
 from ...utils.agent_transcript import TranscriptProjector, project_messages
 from ...utils.async_utils import complete_in_thread
-from ...utils.files.path_lock import get_path_lock
 
 
 class AgentViews:
@@ -116,6 +114,7 @@ class AgentViews:
                 agent_type=agent_type,
                 enabled=config.get("enabled", getattr(runtime, "enabled", True)),
                 schedule=config.get("schedule"),
+                interval_minutes=config.get("interval_minutes"),
                 min_trigger_interval_seconds=config.get("min_trigger_interval_seconds", 0),
                 notify_windows=config.get("notify_windows", []),
                 status=status,
@@ -512,35 +511,6 @@ class AgentSessionStep(_AgentViewStep):
         request = self.request(AgentSessionRequest)
         self.context.response.answer = await self.views.read(request.agent_name, request.run_id)
         return self.context.response
-
-
-@R.register("task_document_step")
-class TaskDocumentStep(_AgentViewStep):
-    """Edit the original task document using optimistic file versions."""
-
-    async def execute(self):
-        request = self.request(TaskDocumentRequest)
-        runtime = await self.agent_manager.resolve(request.agent_name)
-        self.require_paths(runtime.task_path)
-        path = runtime.to_workspace_relative(runtime.task_path)
-        if request.action == "read":
-            async with await get_path_lock(runtime.task_path):
-                await self.dispatch_steps(["load_step"], path=path)
-        else:
-            await self.dispatch_steps(
-                ["save_step"],
-                path=path,
-                content=request.content,
-                expected_mtime=request.expected_mtime,
-            )
-        response = self.context.response
-        if response.success:
-            response.answer = {
-                "path": path,
-                "mtime": response.metadata["mtime"],
-                **({"content": response.answer} if request.action == "read" else {}),
-            }
-        return response
 
 
 @R.register("watch_agent_session_step")

@@ -263,7 +263,11 @@ export default function TaskSidebar({
                           className="agent-trigger"
                           data-trigger={agent.agent_type}
                         >
-                          {agent.agent_type === "time" ? "Time" : "Event"}
+                          {agent.agent_type === "interval"
+                            ? t("taskIntervalTrigger")
+                            : agent.agent_type === "time"
+                              ? "Time"
+                              : "Event"}
                         </span>
                         <span className="agent-name">{label}</span>
                         <AgentStatus agent={agent} t={t} compact />
@@ -317,7 +321,11 @@ export default function TaskSidebar({
                               <Switch
                                 id={`${pagesId}-enabled`}
                                 checked={agent.enabled}
-                                disabled={busy || !manageTasks}
+                                disabled={
+                                  busy ||
+                                  !manageTasks ||
+                                  agent.waiting_reason === "completed"
+                                }
                                 aria-label={t(
                                   agent.enabled
                                     ? "taskEnabledStatus"

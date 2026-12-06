@@ -230,7 +230,7 @@ class ProactiveOverviewViews:
                         key=datetime.fromisoformat,
                         default=None,
                     )
-                if view.agent_type == "time":
+                if view.agent_type in {"time", "interval"}:
                     identifier = f"time:{name}"
                     previous = sources.get(identifier)
                     sources[identifier] = ConnectorView(
@@ -238,7 +238,7 @@ class ProactiveOverviewViews:
                         name=name,
                         trigger_type="time",
                         runtime_names=[name],
-                        enabled=view.enabled,
+                        enabled=view.enabled and view.waiting_reason != "completed",
                         available=True,
                         schedule=view.schedule,
                         next_trigger_at=view.next_trigger_at,
