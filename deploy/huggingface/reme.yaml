@@ -1,5 +1,6 @@
 extends: proactive
 language: en
+timezone: America/New_York
 
 jobs:
   asr:

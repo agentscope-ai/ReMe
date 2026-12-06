@@ -239,10 +239,11 @@ def private_server(inputs, baseline, restart, *, target, mount=None):
             elif args["config"] in ("proactive_as", "proactive_cc"):
                 hosted = _read_config_file(
                     template,
-                    sections=frozenset({"jobs"}),
+                    sections=frozenset({"jobs", "timezone"}),
                     environment={**self.baseline, **launch["env"]},
                 )
-                args = deep_merge_config({"jobs": hosted.get("jobs", {})}, args)
+                hosted.pop("extends", None)
+                args = deep_merge_config(hosted, args)
             service = args.get("service", {})
             if not isinstance(service, dict) or any(service.get(k, v) != v for k, v in listener.items()):
                 raise ValueError("The Space manages its HTTP listener and Studio URL")

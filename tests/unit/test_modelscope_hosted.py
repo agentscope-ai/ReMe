@@ -142,10 +142,10 @@ def test_modelscope_http_worker_uses_local_workspace_without_accessing_ossfs(loc
             manager.resolve({"cli_args": cli_args, "env": {}})
 
 
-@pytest.mark.parametrize("preset", ["proactive", "proactive_as"])
+@pytest.mark.parametrize("preset", ["proactive", "proactive_as", "proactive_cc"])
 @pytest.mark.parametrize("value, enabled", [(None, False), ("true", True), ("false", False)])
-def test_hosted_job_defaults_follow_the_copy_across_presets(local_disks, monkeypatch, preset, value, enabled):
-    """Executor presets keep platform defaults and explicit job overrides."""
+def test_hosted_defaults_follow_the_copy_across_presets(local_disks, monkeypatch, preset, value, enabled):
+    """Executor presets keep platform defaults and explicit launch overrides."""
     pytest.importorskip("fcntl")
     _, backup = local_disks
 
@@ -155,6 +155,7 @@ def test_hosted_job_defaults_follow_the_copy_across_presets(local_disks, monkeyp
     inputs = {"launch": launch, "sources": {}, "dotenv": {}, "run_id": "running", "token": None}
     environment = {"REME_SPEECH_ENABLED": value} if value else {}
     manager = space.private_server(inputs, environment, None, target=(CATALOG, ORIGIN, str(backup)))
+    assert manager.config["timezone"] == "Asia/Shanghai"
     jobs = manager.config["jobs"]
     assert jobs["asr"]["enabled"] is enabled
     assert jobs["tts"]["enabled"] is enabled
@@ -162,7 +163,10 @@ def test_hosted_job_defaults_follow_the_copy_across_presets(local_disks, monkeyp
         jobs[name]["enabled"] is False
         for name in ("screen_capture_cron", "codex_dialogue_cron", "claude_code_dialogue_cron")
     )
-    config, _ = manager.resolve({**launch, "cli_args": {**args, "jobs": {"asr": {"enabled": not enabled}}}})
+    config, _ = manager.resolve(
+        {**launch, "cli_args": {**args, "timezone": "Etc/UTC", "jobs": {"asr": {"enabled": not enabled}}}}
+    )
+    assert config["timezone"] == "Etc/UTC"
     assert config["jobs"]["asr"]["enabled"] is not enabled
     assert config["jobs"]["tts"]["enabled"] is enabled
 

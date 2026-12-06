@@ -1,5 +1,6 @@
 extends: proactive
 language: en
+timezone: Asia/Shanghai
 
 jobs:
   asr:
