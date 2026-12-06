@@ -72,29 +72,56 @@ def gateway_denies(response):
     return False
 
 
-async def verify_private(catalog, origin):
+async def omit_privacy_cookies(request):
+    """Every probe must reach the gateway without credentials."""
+    request.headers.pop("cookie", None)
+
+
+def privacy_client():
+    """Reuse anonymous probe connections for the worker's lifetime."""
+    return httpx.AsyncClient(
+        timeout=5,
+        headers={"Cache-Control": "no-cache"},
+        event_hooks={"request": [omit_privacy_cookies]},
+    )
+
+
+async def probe_privacy(client, url, *, headers=None):
+    """Retry a temporary gateway failure without retrying an access decision."""
+    try:
+        response = await client.get(url, headers=headers)
+        if response.status_code not in {429, 502, 503, 504}:
+            return response
+    except httpx.TransportError:
+        pass
+    return await client.get(url, headers=headers)
+
+
+async def verify_private(catalog, origin, *, client=None):
     """Check the catalog and every anonymous ingress concurrently for this request."""
+    if client is None:
+        async with privacy_client() as client:
+            return await verify_private(catalog, origin, client=client)
     browser = {
         "User-Agent": "Mozilla/5.0",
         "Accept": "text/html",
         "Sec-Fetch-Mode": "navigate",
     }
+    slug = urlsplit(origin).hostname.removesuffix(".ms.show")
+    catalog_result, web_result, api_result = await asyncio.gather(
+        probe_privacy(client, catalog),
+        probe_privacy(client, origin + "/reme-release", headers=browser),
+        probe_privacy(client, f"https://studio-{slug}.api-inference.modelscope.net/reme-release"),
+        return_exceptions=True,
+    )
     try:
-        async with httpx.AsyncClient(timeout=5, headers={"Cache-Control": "no-cache"}) as client:
-            checks = [
-                client.get(catalog),
-                client.get(origin + "/reme-release", headers=browser),
-            ]
-            slug = urlsplit(origin).hostname.removesuffix(".ms.show")
-            checks.append(client.get(f"https://studio-{slug}.api-inference.modelscope.net/reme-release"))
-            responses = await asyncio.gather(*checks, return_exceptions=True)
-            return (
-                all(isinstance(response, httpx.Response) for response in responses)
-                and private_space(responses[0])
-                and gateway_denies(responses[1])
-                and responses[2].status_code in {401, 403}
-            )
-    except (httpx.HTTPError, ValueError):
+        return (
+            all(isinstance(result, httpx.Response) for result in (catalog_result, web_result, api_result))
+            and private_space(catalog_result)
+            and gateway_denies(web_result)
+            and api_result.status_code in {401, 403}
+        )
+    except ValueError:
         return False
 
 
@@ -189,6 +216,15 @@ def mount_private(service, target, *, on_ready=None):
     function = os.getenv("FC_FUNCTION_NAME")
     region = os.getenv("FC_REGION")
     gateway_host = urlsplit(origin).hostname
+    startup = api.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(application):
+        async with privacy_client() as client, startup(application) as state:
+            application.state.privacy_client = client
+            yield state
+
+    api.router.lifespan_context = lifespan
     report_ready(api, fingerprint, on_ready)
 
     def private_gateway(app):
@@ -197,7 +233,7 @@ def mount_private(service, target, *, on_ready=None):
             if scope["type"] == "lifespan" or probe:
                 return await app(scope, receive, send)
             started = time.perf_counter()
-            verified = await verify_private(catalog, origin)
+            verified = await verify_private(catalog, origin, client=api.state.privacy_client)
             privacy_ms = (time.perf_counter() - started) * 1000
 
             async def timed_send(message):

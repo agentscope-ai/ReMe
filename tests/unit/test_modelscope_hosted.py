@@ -380,3 +380,27 @@ async def test_modelscope_checks_both_anonymous_gateways(monkeypatch):
     responses[api + "/reme-release"] = httpx.Response(401)
     responses[origin + "/reme-release"] = httpx.Response(403, json={"Code": 10010101007})
     assert not await space.verify_private(catalog, origin)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("retry_status", [401, 200, 503])
+async def test_modelscope_retries_a_timed_out_privacy_probe_only(retry_status):
+    """Each ingress must still prove private access after a transient failure."""
+    web = ORIGIN + "/reme-release"
+    api = "https://studio-owner-reme.api-inference.modelscope.net/reme-release"
+    calls = {CATALOG: 0, web: 0, api: 0}
+
+    def probe(request):
+        url = str(request.url)
+        calls[url] += 1
+        if url == CATALOG:
+            return httpx.Response(404, json={"code": "ResourceNotFound"})
+        if url == web:
+            return httpx.Response(403)
+        if calls[url] == 1:
+            raise httpx.ReadTimeout("privacy probe timed out", request=request)
+        return httpx.Response(retry_status)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(probe)) as client:
+        assert await space.verify_private(CATALOG, ORIGIN, client=client) == (retry_status == 401)
+    assert calls == {CATALOG: 1, web: 1, api: 2}
