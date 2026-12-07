@@ -178,6 +178,10 @@ Remy's notification_config sets the P0 delay (0 seconds), P1 idle threshold (10 
 P0 can reach an active native foreground turn, while P1/P2 wait for idle. Ordinary reminders follow the sender's enabled
 and notify_windows settings. A committed final interval reminder still follows the notification window.
 
+### Location history
+
+Studio can collect locations per connection into an independent `location/` journal, queried by Remy through `location_list`. See [Location History](./location_history.md) for sampling boundaries, APIs and offline area configuration.
+
 ### Collection and Connector controls
 
 After starting `reme start config=proactive`, call `manage_connector` through HTTP or MCP.

@@ -173,6 +173,10 @@ Remy 的个人记忆通过 `components.agent_runtime.Remy.initial_memory` 创建
 已有内容保留。`components.agent_runtime.Remy.notification_config` 控制 P0 延迟（默认 0 秒）、P1 空闲（10 秒）、P2 空闲（1800 秒）。
 P0 可以进入正在执行的前台原生轮次，P1/P2 等待前台空闲。普通提醒受任务 enabled 和 notify_windows 限制，间隔任务已提交的结束提醒继续遵守提醒窗口。
 
+### 位置历史
+
+Studio 可按连接开启位置采集，原始记录写入独立的 `location/` 日志，Remy 通过 `location_list` 读取。开关、采样边界、接口和离线行政区配置见[位置历史](./location_history.md)。
+
 ### 资料接入与采集控制
 
 先启动 `reme start config=proactive`，再通过 HTTP 或 MCP 调用 `manage_connector`。
