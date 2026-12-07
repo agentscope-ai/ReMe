@@ -1,0 +1,13 @@
+name: manage-auto-projects
+description: Manage Auto Project's persistent project-to-absolute-directory mapping.
+description_zh: 管理 Auto Project 持久化的项目名称与绝对目录映射。
+content: |
+  Use manage_auto_projects to manage the user's project source directories.
+  Call action=list first. For upsert, supply project_name and its complete paths list, preserving paths the user did not ask to remove. For delete, supply project_name. Include expected_projects from the last listing on writes; if it changed, reread and merge the user's intended change.
+  Each path must be an absolute directory on the source machine running Codex or Claude Code. It need not exist on the ReMe server. Do not guess missing paths. Matching includes the configured root and its descendants; the deepest matching root wins. One normalized root cannot belong to two projects. An empty mapping or empty path list matches nothing.
+  The default agent_name is auto_project. This tool manages mappings only. Removing a mapping preserves project memory. Changes apply to inputs not yet frozen into a run; historical events are not replayed. Read back the mapping after a write and report the actual result.
+content_zh: |
+  使用 manage_auto_projects 管理用户项目的来源目录。
+  先调用 action=list。upsert 传 project_name 和该项目完整的 paths 列表，保留用户没有要求删除的路径；delete 只传 project_name。写入时带上最近读取的 expected_projects，发现配置已变化时重新读取，再合并用户要求的修改。
+  每个 path 必须是运行 Codex 或 Claude Code 的来源机器上的绝对目录，不要求该目录在 ReMe 服务器上存在。不要猜测缺失路径。匹配包含根目录及其子目录，多个根目录命中时取最深者；同一个规范化根目录不能分给两个项目。空映射或空路径列表不匹配任何目录。
+  agent_name 默认是 auto_project。工具只管理映射，删除映射保留项目记忆。修改影响尚未冻结的输入，不重放历史事件。写入后回读映射，报告实际结果。

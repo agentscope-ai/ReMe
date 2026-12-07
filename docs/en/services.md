@@ -120,8 +120,7 @@ If the selected agent cannot read Remy's current history, `watch_agent_session` 
 
 ## Proactive Runtime
 
-The proactive preset starts one Remy Chat Runtime and four background Runtimes for project memory, Notebook follow-up,
-finance and technology news. Configure them under `components.agent_runtime`; `components.agent_manager.default` manages
+The proactive preset starts Remy and background Runtimes for observation memory, Notebook follow-up, finance, technology news, Personal/Procedural/Wiki memory and Auto Project. Auto Project uses a persistent project-to-source-directory mapping; see [Auto Dream](./auto_dream.md#auto-project). Configure them under `components.agent_runtime`; `components.agent_manager.default` manages
 background identities only. Runtimes own sessions, execution locks, Inbox and Outbox resources. Jobs own execution and
 scheduling; each call creates fresh Steps. The Application owns the shared AgentWrapper and App Server.
 

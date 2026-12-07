@@ -10,7 +10,7 @@ from reme.core.context import ApplicationContext, RuntimeContext
 from reme.constants import PROACTIVE_MESSAGE_ID_PREFIX
 from reme.schema import FileLink, StreamChunk
 from reme.steps.index import SearchStep
-from reme.steps.proactive.tools.list_digest_memory import ListDigestMemoryStep
+from reme.steps.proactive.tools.list_memory import ListMemoryStep
 from reme.utils.documents.markdown_parser import markdown_file_links
 from .proactive_helpers import queue_event, running_system, runtime_config
 from .test_search_step import TaggedFakeSearchStore, _chunk
@@ -33,7 +33,7 @@ async def test_list_reads_all_source_metadata_in_the_injected_bucket(tmp_path):
         other = tmp_path / "knowledge/wiki"
         other.mkdir()
         (other / "hidden.md").write_text("---\nname: Other category\n---\n", encoding="utf-8")
-        response = await ListDigestMemoryStep(app_context=context)(RuntimeContext(_digest_bucket="personal"))
+        response = await ListMemoryStep(app_context=context)(RuntimeContext(_memory_target={"scope": "personal"}))
         result = json.loads(response.answer)
         assert result["directory"] == "knowledge/personal"
         assert result["total"] == 106
@@ -41,9 +41,9 @@ async def test_list_reads_all_source_metadata_in_the_injected_bucket(tmp_path):
         assert "error" in result["items"][-1]
         assert all(item["path"].startswith("knowledge/personal/") for item in result["items"])
         with pytest.raises(ValueError):
-            await ListDigestMemoryStep(app_context=context)(RuntimeContext(_digest_bucket="../wiki"))
+            await ListMemoryStep(app_context=context)(RuntimeContext(_memory_target={"scope": "../wiki"}))
         with pytest.raises(ValueError):
-            await ListDigestMemoryStep(app_context=context)(RuntimeContext(_digest_bucket="personal", path="wiki"))
+            await ListMemoryStep(app_context=context)(RuntimeContext(_memory_target={"scope": "personal"}, path="wiki"))
 
 
 @pytest.mark.asyncio
@@ -78,7 +78,7 @@ async def test_search_scope_filters_recall_and_default_link_expansion(tmp_path, 
             RuntimeContext(
                 query="memory",
                 limit=2,
-                _search_scope="digest",
+                _memory_target={"scope": "personal"},
                 search_filter={"prefixes": ["daily/"]},
             ),
         )
@@ -90,7 +90,7 @@ async def test_search_scope_filters_recall_and_default_link_expansion(tmp_path, 
             assert [item["path"] for item in expansion["outlinks"]] == ["knowledge/procedure/method.md"]
             assert [item["path"] for item in expansion["inlinks"]] == ["knowledge/wiki/upstream.md"]
         assert all(call[-1]["path_prefix"] == "knowledge/" for call in store.calls)
-        disabled = await step(RuntimeContext(query="memory", _search_scope="digest", expand_links=False))
+        disabled = await step(RuntimeContext(query="memory", _memory_target={"scope": "personal"}, expand_links=False))
         assert disabled.metadata["link_expansion"] == {}
 
 
@@ -132,9 +132,9 @@ async def test_memory_round_queues_one_p2_summary_directly(tmp_path, monkeypatch
                 **{**injected, "_run_id": "expired"},
             )
             assert not rejected.success and not await runtime.outbox.entries()
-            listing = await context.jobs["list_digest_memory"](**injected)
+            listing = await context.jobs["list_memory"](**injected)
             assert listing.success, listing.answer
-            assert json.loads(listing.answer)["directory"].endswith(injected["_digest_bucket"])
+            assert json.loads(listing.answer)["directory"].endswith(injected["_memory_target"]["scope"])
             response = await context.jobs["submit_summary"](messages="Updated a useful memory.", **injected)
             assert response.success, response.answer
             assert runtime.active_run["notification_requested"] is True

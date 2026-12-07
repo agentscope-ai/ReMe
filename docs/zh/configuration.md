@@ -74,7 +74,7 @@ base_url: ${LLM_BASE_URL:-https://example.com/v1}
 | `resource_dir` | `resource` | 外部资料 |
 | `daily_dir` | `daily` | Daily memory |
 | `digest_dir` | `digest` | 长期整理后的记忆 |
-| `project_dir` | `project` | 项目目录，每个项目保存未归档 Todo/Idea JSON 和归档 JSONL |
+| `project_dir` | `project` | 项目目录，保存项目 Markdown 记忆，以及 Notebook 的 Todo/Idea JSON 和归档 JSONL |
 | `timezone` | 系统时区，兜底 `Asia/Shanghai` | Cron、日期和梦境流程使用的 IANA 时区 |
 | `language` | 空 | LLM 交互默认语言 |
 | `plugins` | `[]` | 为当前 Application 启用的已安装插件 |

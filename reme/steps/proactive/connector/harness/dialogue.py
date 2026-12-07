@@ -6,7 +6,8 @@ import os
 from pathlib import Path
 import shutil
 
-from ._package import HarnessPackageStep
+from ._package import HarnessPackageStep, dialogue_filename, dialogue_groups
+from ._trace import completed_turn_ids
 from ....file_io._path import IMAGE_SUFFIXES
 from .....core.registry import R
 from .....schema import ResourceMetadata
@@ -70,11 +71,23 @@ class HarnessDialogueStep(HarnessPackageStep):
             raise ValueError("Dialogue image is missing from the trace manifest")
         target = index.directory / directory.parent.name / batch["id"]
 
+        groups = dialogue_groups(rows)
+        payload_metadata = {}
+        for cwd, messages in groups.items():
+            name = dialogue_filename(cwd)
+            timestamps = [datetime.fromisoformat(row["timestamp"]) for row in messages]
+            payload_metadata[name] = {
+                "working_directory": cwd,
+                "harness": index.harness,
+                "images": list(dict.fromkeys(name for row in messages for name in row.get("image_paths", []))),
+                "completed_turn_ids": sorted(completed_turn_ids(messages)),
+                "first_event_at": min(timestamps).isoformat(),
+                "last_event_at": max(timestamps).isoformat(),
+            }
+
         def write_markdown(stage):
-            index.files.write(
-                stage / "dialogue.md",
-                self.render_dialogue(rows, harness, index.harness),
-            )
+            for messages, name in zip(groups.values(), payload_metadata, strict=True):
+                index.files.write(stage / name, self.render_dialogue(messages, harness, index.harness))
             for name in images:
                 self._check_stopped()
                 path = index.files.checked(directory / name)
@@ -84,9 +97,19 @@ class HarnessDialogueStep(HarnessPackageStep):
                     shutil.copyfileobj(source, output)
                     output.flush()
                     sync_file(output.fileno())
-            return ["dialogue.md", *images]
+            return [*payload_metadata, *images]
 
-        self._stage(index, batch, "dialogue", target, metadata.created_at, description, rows, write_markdown)
+        self._stage(
+            index,
+            batch,
+            "dialogue",
+            target,
+            metadata.created_at,
+            description,
+            rows,
+            write_markdown,
+            payload_metadata,
+        )
 
     async def execute(self):
         handoff = self.context.get("harness_batch")
@@ -113,7 +136,7 @@ class HarnessDialogueStep(HarnessPackageStep):
                 if result is None:
                     self.context.response.answer = {"skipped": "paused"}
                     return self.context.response
-                self.context.response.answer["event_ids"] = [result[0]]
+                self.context.response.answer["event_ids"] = result[0]
                 if result[1]:
                     self.context.response.answer["rejected"] = result[1]
 

@@ -64,7 +64,10 @@ class ApplicationConfig(BaseModel):
     reme_agent_dir: str = Field(default="reme_agents", description="Subdirectory for application-owned agents")
     daily_dir: str = Field(default="daily", description="Subdirectory for daily memory")
     digest_dir: str = Field(default="digest", description="Subdirectory for digest memory")
-    project_dir: str = Field(default="project", description="Workspace-relative root for project Todo and Idea files")
+    project_dir: str = Field(
+        default="project",
+        description="Workspace-relative root for project memory and Notebook files",
+    )
     enable_logo: bool = Field(default=True, description="Show ASCII logo on startup")
     timezone: str | None = Field(
         default_factory=_default_timezone,

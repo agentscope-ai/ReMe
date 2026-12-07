@@ -69,7 +69,7 @@ Keep secrets in `.env` or the process environment, never in committed configurat
 | `resource_dir` | `resource` | External resources |
 | `daily_dir` | `daily` | Daily memory |
 | `digest_dir` | `digest` | Consolidated long-term memory |
-| `project_dir` | `project` | Project directories, each containing active Todo/Idea JSON and archive JSONL files |
+| `project_dir` | `project` | Project directories for Markdown memory and Notebook's active Todo/Idea JSON and archive JSONL files |
 | `timezone` | System timezone, falling back to `Asia/Shanghai` | IANA timezone used for dates and cron jobs |
 | `language` | empty | Default language for LLM interactions |
 | `plugins` | `[]` | Installed plugins enabled for this Application |

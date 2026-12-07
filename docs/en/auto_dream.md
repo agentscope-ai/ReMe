@@ -10,7 +10,7 @@ Auto Dream consumes new Codex and Claude Code events directly and maintains Pers
 | auto_dream_wiki | The same Markdown dialogue | digest/wiki/ | On |
 | auto_dream_procedural | JSONL execution traces, including tool arguments and results | digest/procedure/ | Off |
 
-Paths follow `digest_dir`. A collector publishes one MD resource and delivers it independently to Auto Memory, Notebook Follow-up, Personal and Wiki. Each task owns its inbox and progress. Dream no longer scans Auto Memory daily notes.
+Paths follow `digest_dir`. A collector publishes Markdown slices by original cwd and delivers them independently to Auto Memory, Notebook Follow-up, Personal, Wiki and Auto Project. Each task owns its inbox and progress.
 
 Start with `reme start config=proactive`; `proactive_cc` and `proactive_as` use the same workflow. To enable Procedural, enable its Runtime and add `auto_dream_procedural` to the Codex/CC trace outputs' recipients. No trace events accumulate for it by default. See [Auto Resource](./auto_resource.md) for collection and routing.
 
@@ -42,7 +42,7 @@ Each task's requirements live in `TASK.md` under its Runtime directory. Built-in
 - Procedural keeps verified methods, prerequisites, steps, outcomes and failure boundaries.
 - Wiki keeps grounded concepts, facts and conclusions with their context and applicability.
 
-The shared `memory-dream` Skill reads new events, calls `list_digest_memory`, and uses Harness keyword/regex search and `search_workspace` to find related topics. Prefer updating an existing topic; create a distinct one only when needed.
+The shared `memory-dream` Skill reads new events, calls `list_memory`, and uses Harness keyword/regex search and `search_workspace` to find related topics. Prefer updating an existing topic; create a distinct one only when needed.
 
 Update in place, merge duplicates and remove invalid, superseded, redundant, no longer useful or explicitly forgotten content. Delete a topic file when no useful valid content remains. Old information that is still valid stays. Resolve conflicts using the original statement/effective time and scope.
 
@@ -75,3 +75,35 @@ submit_summary(priority="P1", messages="Should this project use Chinese or Engli
 Routine organization, minor edits and no change stay silent. Omit the call or pass empty `messages`; neither creates an outbox entry. The tool submits reminders; the framework owns task completion and inbox acknowledgement. References include actual modified files and run provenance; notification IDs are not file paths. Outbox delivery is reliable, but submission does not mean the user has seen it.
 
 Restart after changing built-in Skill templates to refresh their process cache.
+
+## Auto Project
+
+`auto_project` is one event Runtime using the shared `memory-dream` Skill and `list_memory`, `search_workspace`, `check_markdown` and `submit_summary` tools. Its `memory_scope` is `project`; the three Dream scopes are `personal`, `procedure` and `wiki`. The framework binds each session's target directory. `list_memory` takes no model-supplied arguments. Auto Project does not bind Notebook tools.
+
+`components.agent_runtime.auto_project.projects` defaults to `{}`, so no project sessions start until source directories are configured. Initial YAML can provide:
+
+```yaml
+components:
+  agent_runtime:
+    auto_project:
+      projects:
+        reme:
+          - /Users/me/work/ReMe
+          - /home/me/work/ReMe
+        mobile:
+          - /Users/me/work/ReMe/reme_studio/mobile
+```
+
+The running mapping lives in `reme_agents/auto_project/config.json` and survives restart. Remy uses the `manage-auto-projects` Skill. With the service running, another terminal can use:
+
+```bash
+reme manage_auto_projects action=list
+reme manage_auto_projects action=upsert project_name=reme 'paths=["/Users/me/work/ReMe","C:/work/ReMe"]'
+reme manage_auto_projects action=delete project_name=reme
+```
+
+Project names use the same portable folder-name validation as Notebook, including Chinese names. Source roots must be absolute POSIX, Windows drive or UNC paths and need not exist on the server. Matching uses `event.metadata.working_directory`, includes descendants, and respects directory boundaries: `ReMe` does not match `ReMe2`. The deepest matching root wins. A normalized root cannot belong to two projects. Every source follows the same rule; missing, invalid or unrelated cwd and empty path lists match nothing.
+
+A trigger freezes project assignments, then runs fresh sessions sequentially and commits each project's inputs separately. Ordinary project errors retain that project's inputs while other projects continue, then fail the overall Job for retry. Cancellation or the overall timeout still stops execution. Successful projects do not rerun after another project fails. Restart and mapping edits preserve frozen assignments. Changes affect inputs not yet frozen and do not replay history. Removing a mapping retains project files.
+
+Memory lives under `{project_dir}/{name}/`, with `project_dir=project` by default. Code creates a missing empty `PROJECT.md` without overwriting existing content. The task's `initial_task` explains its role as the project introduction and topic entry point and how to develop it gradually from supported evidence. It may be empty or ordinary Markdown. Topic files retain the name/description frontmatter contract. Project Markdown is indexed, and retrieval is scoped before ranking. Links, images, HTML and source metadata must not reference expiring resources; final validation runs again before input acknowledgement.

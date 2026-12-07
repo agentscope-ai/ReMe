@@ -326,6 +326,7 @@ export const messages = {
   sectionActions: ["{name}操作", "{name} actions"],
   taskOpenDirectory: ["打开任务目录", "Open task folder"],
   taskName: ["任务名称", "Task name"],
+  runtimeAutoProject: ["Auto Project · 项目记忆", "Auto Project"],
   runtimeAutoMemory: ["Auto Memory", "Auto Memory"],
   runtimeAutoFin: ["Auto Fin", "Auto Fin"],
   runtimeNotebookFollowUp: ["笔记跟进", "Notebook Follow-up"],

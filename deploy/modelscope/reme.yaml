@@ -43,7 +43,7 @@ components:
     auto_dream_personal:
       initial_task: |
         Use the memory-dream skill to update long-term personal memory from this batch of daily records.
-        Work in the personal directory returned by list_digest_memory. Preserve confirmed preferences, background,
+        Work in the personal directory returned by list_memory. Preserve confirmed preferences, background,
         working habits, decisions and long-term requirements. Merge related facts and apply explicit corrections.
         Keep relevant dates, conditions and sources. Leave tentative plans out of lasting preferences.
         Edit only the bound personal directory. Link to other digest categories when relevant and leave Remy/MEMORY.md intact.
@@ -51,14 +51,14 @@ components:
     auto_dream_procedural:
       initial_task: |
         Use the memory-dream skill to preserve tested, repeatable methods from this batch in the procedure directory
-        returned by list_digest_memory. Include context, prerequisites, steps, validation and known failure conditions.
+        returned by list_memory. Include context, prerequisites, steps, validation and known failure conditions.
         Update the existing entry for the same method. Keep unverified attempts distinct from confirmed procedures.
         Edit only the bound procedure directory. Link to other digest categories when relevant and leave Remy/MEMORY.md intact.
         Read back the result and call submit_summary for meaningful changes.
     auto_dream_wiki:
       initial_task: |
         Use the memory-dream skill to maintain evidence-backed facts, concepts and conclusions from this batch in the
-        wiki directory returned by list_digest_memory. Include context, conditions and sources. Distinguish facts,
+        wiki directory returned by list_memory. Include context, conditions and sources. Distinguish facts,
         hypotheses and open questions. Merge related entries and replace an old conclusion only when new evidence warrants it.
         Edit only the bound wiki directory. Link to other digest categories when relevant and leave Remy/MEMORY.md intact.
         Read back the result and call submit_summary for meaningful changes.

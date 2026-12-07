@@ -36,13 +36,30 @@ jobs:
       - backend: check_markdown_step
         agent_manager: default
 
-  list_digest_memory:
+  list_memory:
     backend: base
     enable_serve: false
-    description: List every digest entry's path, name and description in the Runtime-bound category.
+    description: List every memory file's path, name and description in the Runtime-bound directory.
     parameters: {type: object, additionalProperties: false, properties: {}}
     steps:
-      - backend: list_digest_memory_step
+      - backend: list_memory_step
+
+  manage_auto_projects:
+    backend: base
+    description: Manage an Auto Project Runtime's persistent project-to-source-directory mapping.
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        action: {type: string, enum: [list, upsert, delete]}
+        agent_name: {type: string, default: auto_project}
+        project_name: {type: string, minLength: 1}
+        paths: {type: array, items: {type: string}}
+        expected_projects: {type: object, additionalProperties: {type: array, items: {type: string}}}
+      required: [action]
+    steps:
+      - backend: manage_auto_projects_step
+        agent_manager: default
 
   submit_summary:
     backend: base
@@ -452,6 +469,7 @@ jobs:
     watch_dirs:
     - daily_dir
     - digest_dir
+    - project_dir
     watch_suffixes: [md]
     steps:
     - backend: init_changes_step
@@ -590,6 +608,14 @@ jobs:
           type: string
           enum: [event, time, interval]
           description: Required on create. The trigger type is immutable for the Runtime's lifetime.
+        memory_scope:
+          type: [string, 'null']
+          enum: [personal, procedure, wiki, project, null]
+          description: 'Create only: immutable memory destination type. Requires memory-dream.'
+        projects:
+          type: object
+          additionalProperties: {type: array, items: {type: string}}
+          description: Project memory only. Project names mapped to absolute source directories.
         schedule:
           type: [string, 'null']
           description: Cron expression in the application timezone. Required for time tasks.
@@ -974,8 +1000,8 @@ components:
       agent_wrapper: default
       enabled: true
       sandbox_network_access: true
-      skills: [manage-proactive-runtime, manage-connector, manage-notebook]
-      job_tools: [manage_proactive_runtime, manage_connector, manage_notebook, location_list]
+      skills: [manage-proactive-runtime, manage-connector, manage-notebook, manage-auto-projects]
+      job_tools: [manage_proactive_runtime, manage_connector, manage_notebook, manage_auto_projects, location_list]
       initial_memory: |
         主人关注 AI 相关的大新闻，以及当前项目的进度、进展、难点和待讨论问题。
       notification_config:
@@ -1034,15 +1060,13 @@ components:
 
     auto_dream_personal: &memory_dream_runtime
       <<: *proactive_runtime
+      memory_scope: personal
       skills: [memory-dream]
-      job_tools: [list_digest_memory, search_workspace, submit_summary]
+      job_tools: [list_memory, search_workspace, submit_summary]
       max_batch_events: 30
       event_trigger: {pending_turns_threshold: 20, max_interval_hours: 6}
-      injected_job_kwargs:
-        _digest_bucket: personal
-        _search_scope: digest
       initial_task: |
-        使用 memory-dream 持续维护 Personal 类型的长期个人记忆，目标目录以 list_digest_memory 返回的 personal 目录为准。
+        使用 memory-dream 持续维护 Personal 类型的长期个人记忆，目标目录以 list_memory 返回的 personal 目录为准。
         保留用户明确提供或确认的偏好、背景、协作方式和长期要求，写清适用范围，不把临时要求扩大成永久偏好，不把猜测写成事实。
         遵循用户最新要求和遗忘要求。只修改绑定的 personal 目录，可以读取其他 digest 类别寻找有依据的关联。
         需要用户决策或有值得同步的实质变化时调用 submit_summary；无变化和小修小改保持静默。
@@ -1050,11 +1074,9 @@ components:
     auto_dream_procedural:
       <<: *memory_dream_runtime
       enabled: false
-      injected_job_kwargs:
-        _digest_bucket: procedure
-        _search_scope: digest
+      memory_scope: procedure
       initial_task: |
-        使用 memory-dream 持续维护 Procedural 类型的方法记忆，目标目录以 list_digest_memory 返回的 procedure 目录为准。
+        使用 memory-dream 持续维护 Procedural 类型的方法记忆，目标目录以 list_memory 返回的 procedure 目录为准。
         依据本轮 JSONL 执行记录中的对话、工具调用和结果，保留经过实际验证、可以重复使用的方法。
         写清适用场景、前提、步骤和验证结果，保留关键条件与失败边界；没有验证的尝试不能写成已经有效的方法。
         只修改绑定的 procedure 目录，可以读取其他 digest 类别，关联前提、相关方法和后续步骤。
@@ -1062,13 +1084,30 @@ components:
 
     auto_dream_wiki:
       <<: *memory_dream_runtime
-      injected_job_kwargs:
-        _digest_bucket: wiki
-        _search_scope: digest
+      memory_scope: wiki
       initial_task: |
-        使用 memory-dream 持续维护 Wiki 类型的知识记忆，目标目录以 list_digest_memory 返回的 wiki 目录为准。
+        使用 memory-dream 持续维护 Wiki 类型的知识记忆，目标目录以 list_memory 返回的 wiki 目录为准。
         写清概念、事实、结论、必要背景和适用范围，区分事实、推断和未确认信息，不把单次经历扩大成普遍规律。
         只修改绑定的 wiki 目录，可以读取其他 digest 类别，关联相关概念、前提和应用场景。
+        需要用户决策或有值得同步的实质变化时调用 submit_summary；无变化和小修小改保持静默。
+
+    auto_project:
+      <<: *memory_dream_runtime
+      memory_scope: project
+      projects: {}
+      initial_task: |
+        根据本轮相关事件，维护当前项目的长期记忆。
+
+        PROJECT.md 是项目的整体介绍和记忆入口，用来说明项目是什么、
+        有哪些重要背景、约束和已确认的决定，并链接相关主题文档。
+
+        每轮先阅读 PROJECT.md。它初始可以为空，根据有依据的新信息
+        逐步完善，不编造缺失背景，不要求一次写完整，也不规定固定章节。
+
+        简短的信息可以直接写入 PROJECT.md；某个话题积累较多内容时，
+        整理到独立主题文档，并在 PROJECT.md 中保留必要概述和链接。
+        已有信息原地更新，没有有价值的新信息时无需修改。
+        保留重要事实的适用条件和证据摘要，区分决定、推断、尝试和验证结果。
         需要用户决策或有值得同步的实质变化时调用 submit_summary；无变化和小修小改保持静默。
 
   agent_manager:
@@ -1084,7 +1123,8 @@ components:
       - auto_dream_personal
       - auto_dream_procedural
       - auto_dream_wiki
-      allowed_job_tools: [manage_notebook, list_digest_memory, search_workspace, check_markdown, submit_summary]
+      - auto_project
+      allowed_job_tools: [manage_notebook, list_memory, search_workspace, check_markdown, submit_summary]
       runtime_defaults:
         skills: [proactive-record]
         effort: low

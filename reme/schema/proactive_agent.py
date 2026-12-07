@@ -17,6 +17,7 @@ from pydantic import (
 from ..constants import CHAT_AGENT_NAME
 from .agent_message import ClientModel
 from .agent_skill import SkillName
+from .auto_project import MemoryScope, validate_projects
 from .proactive_runtime import (
     AgentName,
     AgentReminder,
@@ -89,6 +90,9 @@ class ProactiveRuntimeSettings(ClientModel):
     min_trigger_interval_seconds: float = Field(default=0, ge=0)
     event_trigger: EventTrigger | None = None
     notify_windows: list[NotificationWindow] = Field(default_factory=default_notification_windows)
+    projects: dict[str, list[str]] = Field(default_factory=dict)
+
+    _projects = field_validator("projects", mode="before")(validate_projects)
 
     def allows_notifications(self, now: datetime) -> bool:
         """An empty list is unrestricted; otherwise any matching period permits delivery."""
@@ -136,6 +140,7 @@ class EventBatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     event_ids: list[Annotated[str, Field(min_length=1, max_length=128)]]
+    project_names: dict[str, str | None] = Field(default_factory=dict)
 
     @field_validator("event_ids")
     @classmethod
@@ -145,6 +150,18 @@ class EventBatch(BaseModel):
             raise ValueError("event batch identities must be distinct")
         return values
 
+    @model_validator(mode="after")
+    def complete_routing(self):
+        """A frozen project selection accounts for every selected input exactly once."""
+        from .auto_project import validate_project_name
+
+        if self.project_names and set(self.project_names) != set(self.event_ids):
+            raise ValueError("Project batch routing must cover every selected event")
+        for name in self.project_names.values():
+            if name is not None and validate_project_name(name) != name:
+                raise ValueError("Invalid frozen project name")
+        return self
+
 
 class ProactiveRuntimeConfig(ProactiveRuntimeDefaults, ProactiveRuntimeSettings):
     """A named task with internal batching limits; requirements live in TASK.md."""
@@ -152,6 +169,7 @@ class ProactiveRuntimeConfig(ProactiveRuntimeDefaults, ProactiveRuntimeSettings)
     agent_name: AgentName
     agent_type: BackgroundAgentType
     first_delay_minutes: DelayMinutes = 0
+    memory_scope: MemoryScope | None = None
 
     def wiring(self):
         """Separate immutable identity and session bindings from editable settings."""
@@ -170,6 +188,15 @@ class ProactiveRuntimeConfig(ProactiveRuntimeDefaults, ProactiveRuntimeSettings)
     @model_validator(mode="after")
     def validate_trigger(self):
         """The explicit type owns scheduling and event admission policy."""
+        if self.projects and self.memory_scope != "project":
+            raise ValueError("projects requires memory_scope=project")
+        if self.memory_scope is not None:
+            if "memory-dream" not in self.skills or "proactive-record" in self.skills:
+                raise ValueError("Memory scopes require memory-dream without proactive-record")
+            if self.memory_scope == "project" and self.agent_type != "event":
+                raise ValueError("Project memory requires an event Runtime")
+        elif "memory-dream" in self.skills:
+            raise ValueError("memory-dream requires an explicit memory_scope")
         if self.agent_type == "time" and self.schedule is None:
             raise ValueError("Time-triggered tasks require a schedule")
         if self.agent_type != "time" and self.schedule is not None:
@@ -277,6 +304,7 @@ class ManageProactiveRuntimeRequest(ProactiveRuntimeSettings):
     action: Literal["list", "create", "status", "update", "delete", "query"]
     agent_name: AgentName | None = None
     agent_type: BackgroundAgentType | None = None
+    memory_scope: MemoryScope | None = None
     first_delay_minutes: DelayMinutes | None = None
     next_delay_minutes: DelayMinutes | None = None
     skills: list[SkillName] | None = None
@@ -304,7 +332,15 @@ class ManageProactiveRuntimeRequest(ProactiveRuntimeSettings):
             "create": (
                 {"agent_name", "agent_type"},
                 settings
-                | {"agent_name", "agent_type", "task_description", "skills", "job_tools", "first_delay_minutes"},
+                | {
+                    "agent_name",
+                    "agent_type",
+                    "task_description",
+                    "skills",
+                    "job_tools",
+                    "first_delay_minutes",
+                    "memory_scope",
+                },
             ),
             "status": ({"agent_name"}, {"agent_name"}),
             "update": ({"agent_name"}, settings | {"agent_name", "next_delay_minutes"}),

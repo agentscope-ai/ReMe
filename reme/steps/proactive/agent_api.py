@@ -113,6 +113,9 @@ class AgentViews:
             AgentView(
                 agent_name=name,
                 agent_type=agent_type,
+                memory_scope=config.get("memory_scope"),
+                projects=config.get("projects", {}),
+                project_name=facts.get("project_name"),
                 enabled=config.get("enabled", getattr(runtime, "enabled", True)),
                 schedule=config.get("schedule"),
                 interval_minutes=config.get("interval_minutes"),

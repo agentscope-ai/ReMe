@@ -37,6 +37,7 @@ class OverviewRun(ClientModel):
     """Return observed execution facts; leave unobserved details unset."""
 
     run_id: str
+    project_name: str | None = None
     event_ids: list[str] = Field(default_factory=list)
     source_refs: list[SourceRef] = Field(default_factory=list)
     phase: str

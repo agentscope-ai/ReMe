@@ -269,6 +269,7 @@ async def test_configured_time_initializes_before_polling_and_delivers_both_targ
         runtimes=[
             runtime_config("auto_dream_personal", name="auto_dream_personal"),
             runtime_config("auto_dream_wiki", name="auto_dream_wiki"),
+            runtime_config("auto_project", name="auto_project"),
             {"agent_type": "event", "agent_name": "auto_memory"},
             {"agent_type": "event", "agent_name": "notebook_follow_up"},
         ],
@@ -295,7 +296,9 @@ async def test_configured_time_initializes_before_polling_and_delivers_both_targ
         async with job:
             await asyncio.wait_for(job._task, 2)
         for name in config["steps"][1]["runtime_names"]:
-            assert (await (await manager.resolve(name)).inbox.snapshot())["pending_count"] == 1
+            assert (await (await manager.resolve(name)).inbox.snapshot())["pending_count"] == int(
+                name != "auto_project",
+            )
 
 
 @pytest.mark.asyncio
@@ -310,6 +313,7 @@ async def test_publishes_same_resource_contract_and_delivers_both_tasks(tmp_path
         runtimes=[
             runtime_config("auto_dream_personal", name="auto_dream_personal"),
             runtime_config("auto_dream_wiki", name="auto_dream_wiki"),
+            runtime_config("auto_project", name="auto_project"),
             {"agent_type": "event", "agent_name": "auto_memory"},
             {"agent_type": "event", "agent_name": "notebook_follow_up"},
         ],
@@ -338,7 +342,7 @@ async def test_publishes_same_resource_contract_and_delivers_both_tasks(tmp_path
             assert len(events[0]["completed_turn_ids"]) == 1
             paths = [tmp_path / "workspace" / value for value in events[0]["paths"]]
             metadata = ResourceMetadata.model_validate_json(paths[0].read_text())
-            assert {entry.path for entry in metadata.files} == {"dialogue.md"}
+            assert {entry.path for entry in metadata.files} == {paths[1].name}
             assert "Claude Code 最终回答" in paths[1].read_text()
         assert not (await collect_dialogue(**options)).answer["event_ids"]
 

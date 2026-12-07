@@ -135,10 +135,10 @@ async def runtime(tmp_path, *, work_time=None):
         {
             "agent_type": "event",
             "agent_name": "notebook_follow_up",
-            "task_description": "跟进笔记",
+            "task_description": "接收项目资料",
         },
     ]
-    tasks.extend(runtime_config(name, name=name) for name in ("auto_dream_personal", "auto_dream_wiki"))
+    tasks.extend(runtime_config(name, name=name) for name in ("auto_dream_personal", "auto_dream_wiki", "auto_project"))
     async with running_system(tmp_path / "workspace", language="zh", runtimes=tasks) as (agents, context, _):
         deliver = agents.deliver_events
         delivery = AsyncMock(side_effect=deliver)
@@ -264,10 +264,10 @@ async def test_independent_collectors_deliver_dialogue_and_all_screens_to_work(t
                     manifest.relative_to(workspace(context)).as_posix(),
                     first_path.relative_to(workspace(context)).as_posix(),
                 ]
-                assert first_path.name == "dialogue.md"
+                assert first_path.name.startswith("dialogue-") and first_path.suffix == ".md"
                 markdown = first_path.read_text()
                 assert markdown.index("做增量感知") < markdown.index("Codex 进度") < markdown.index("开发完成")
-                expected_files = {"dialogue.md"}
+                expected_files = {first_path.name}
             assert {entry.path for entry in metadata.files} == expected_files
             assert not {Path(value).name for value in event["paths"]} & {
                 "progress.jsonl",
@@ -275,6 +275,35 @@ async def test_independent_collectors_deliver_dialogue_and_all_screens_to_work(t
             }
             assert all(not Path(value).is_absolute() and "rollout" not in value for value in event["paths"])
         assert not (workspace(context) / "resource/screenshot/pending.json").exists()
+
+
+@pytest.mark.asyncio
+async def test_multiple_directories_are_sliced_before_project_admission(tmp_path, source):
+    home, path = source
+    async with runtime(tmp_path) as (context, inboxes, _):
+        manager = context.components["agent_manager"]["default"]
+        project = runtime_config("auto_project", "auto_project_filtered")
+        project["projects"] = {"filtered": ["/projects/ReMe2"]}
+        await manager.create(project)
+        await CodexDialogueInitStep(**options(context, home))()
+        append(
+            path,
+            record("UserMessage", "ReMe project evidence", "reme-user"),
+            {"type": "turn_context", "payload": {"turn_id": "turn-2", "cwd": "/projects/Other"}},
+            record("UserMessage", "Unrelated project evidence", "other-user"),
+        )
+        response = await collect_dialogue(
+            **options(context, home, runtime_names=["auto_memory", "auto_project_filtered"]),
+        )
+        assert response.success, response.answer
+        assert len(response.answer["event_ids"]) == 2
+        events = (await inboxes["auto_memory"].claim())["items"]
+        assert {event["metadata"]["working_directory"] for event in events} == {"/projects/ReMe2", "/projects/Other"}
+        filtered = await manager.resolve("auto_project_filtered")
+        (accepted,) = (await filtered.inbox.claim())["items"]
+        text = (workspace(context) / accepted["paths"][1]).read_text()
+        assert "ReMe project evidence" in text and "Unrelated project evidence" not in text
+        assert not (await collect_dialogue(**options(context, home))).answer["event_ids"]
 
 
 @pytest.mark.asyncio
@@ -317,7 +346,7 @@ async def test_mid_turn_inputs_keep_order_and_deliver_image_files(tmp_path, sour
         events = (await inbox["notebook_follow_up"].claim())["items"]
         assert len(events) == 1
         transcript, *images = [workspace(context) / name for name in events[0]["paths"][1:]]
-        assert transcript.name == "dialogue.md"
+        assert transcript.name.startswith("dialogue-") and transcript.suffix == ".md"
         rows = [
             json.loads(line)
             for line in (
@@ -1271,7 +1300,8 @@ async def test_each_package_describes_its_own_harness_times_and_directories(tmp_
             (manifest,) = (workspace(context) / "resource" / source_name).glob("*/*/metadata.json")
             metadata = json.loads(manifest.read_text())
             entry = metadata["files"][0]
-            assert entry["harness"] == "codex" and entry["working_directories"] == directories
+            assert entry["harness"] == "codex"
+            assert (entry.get("working_directories") or [entry["working_directory"]]) == directories
             assert datetime.fromisoformat(entry["first_event_at"]) == _NOW + timedelta(seconds=1)
             assert datetime.fromisoformat(entry["last_event_at"]) == last
             assert datetime.fromisoformat(metadata["created_at"]) == _NOW
@@ -1370,7 +1400,7 @@ async def test_extension_tools_and_structured_mcp_results_reach_trace(tmp_path, 
             "text": "failed",
             "count": 7,
         }
-        assert not list((workspace(context) / "resource/codex_dialogue").rglob("dialogue.md"))
+        assert not list((workspace(context) / "resource/codex_dialogue").rglob("dialogue-*.md"))
 
 
 @pytest.mark.asyncio
@@ -1390,7 +1420,7 @@ async def test_markdown_uses_event_timezone_rules_and_redacts_credentials(tmp_pa
             ),
         )
         await collect_dialogue(**options(context, home))
-        (md,) = (workspace(context) / "resource/codex_dialogue").glob("*/*/dialogue.md")
+        (md,) = (workspace(context) / "resource/codex_dialogue").glob("*/*/dialogue-*.md")
         assert "2027-03-14 03:30:00 -0400" in md.read_text()
         (row,) = messages(context)
         for value in (md.read_text(), row["content"]):

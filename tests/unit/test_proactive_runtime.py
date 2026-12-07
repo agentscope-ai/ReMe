@@ -53,6 +53,7 @@ def test_builtin_configuration_has_domain_and_memory_runtimes_and_private_execut
         "auto_dream_personal",
         "auto_dream_procedural",
         "auto_dream_wiki",
+        "auto_project",
     }
     assert not {"agent_inbox", "proactive_manager"} & components.keys()
     manager = components["agent_manager"]["default"]
@@ -75,7 +76,7 @@ def test_builtin_configuration_has_domain_and_memory_runtimes_and_private_execut
         "agent_manager_loop",
         "run_proactive_agent",
         "submit_chat_reply",
-        "list_digest_memory",
+        "list_memory",
         "submit_summary",
     ]:
         assert jobs[job]["enable_serve"] is False
@@ -86,8 +87,8 @@ def test_builtin_configuration_has_domain_and_memory_runtimes_and_private_execut
     ):
         runtime = components["agent_runtime"][agent_name]
         assert runtime["agent_type"] == "event" and runtime["skills"] == ["memory-dream"]
-        assert runtime["injected_job_kwargs"] == {"_digest_bucket": bucket, "_search_scope": "digest"}
-        assert set(runtime["job_tools"]) == {"list_digest_memory", "search_workspace", "submit_summary"}
+        assert runtime["memory_scope"] == bucket
+        assert set(runtime["job_tools"]) == {"list_memory", "search_workspace", "submit_summary"}
         assert runtime["max_batch_events"] == 30
     assert "daily_memory_cron" not in jobs
     assert not any(name.startswith("auto_dream_") and name.endswith("_cron") for name in jobs)
@@ -250,12 +251,14 @@ async def test_chat_internal_job_preserves_one_service_response_and_formal_bindi
             "manage_proactive_runtime",
             "manage_connector",
             "manage_notebook",
+            "manage_auto_projects",
             "location_list",
         ]
         assert [item["name"] for item in wrapper.turns[-1][1]["skills"]] == [
             "manage-proactive-runtime",
             "manage-connector",
             "manage-notebook",
+            "manage-auto-projects",
         ]
         assert not any(chunk.chunk_type == "done" for chunk in list(queue._queue))
         listing = (await AgentListStep(app_context=context, agent_runtime="Remy")()).answer
@@ -289,9 +292,9 @@ async def test_bound_skills_live_for_one_chat_session_or_background_use(tmp_path
         runtime = await manager.resolve(owner)
         first = chat.session_options()["skills"]
         second = runtime.session_options()["skills"]
-        assert len(first) == 3 and len(second) == 2
-        assert first[-1]["name"] == second[-1]["name"] == "manage-notebook"
-        foreground = tmp_path / first[-1]["path"]
+        assert len(first) == 4 and len(second) == 2
+        assert first[-2]["name"] == second[-1]["name"] == "manage-notebook"
+        foreground = tmp_path / first[-2]["path"]
         background = tmp_path / second[-1]["path"]
         assert foreground.is_relative_to(chat.directory) and background.is_relative_to(runtime.directory)
         assert not foreground.exists() and not background.exists()

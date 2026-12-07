@@ -249,7 +249,7 @@ Studio 的任务「对话」打开最近一次成功提交的会话，追问继�
 
 你可能收到：“项目 A 的修改已完成，目前还缺一次验证；项目 B 的两种方案各有一个限制，需要你选一下方向。”之后可以继续问“把两种方案的依据列给我”，相关记录仍然可以查回。
 
-Codex、Claude Code 对话和截图每五分钟独立采集。两个对话 Job 在首次启动时建立基线，之后各自从新增记录生成两份资源。JSONL 保留工具调用、结果和图片，默认留在本机，可单独投递给 `auto_dream_procedural`。Markdown 包含用户输入、可见进度、最终回答及对话图片，默认投递给 `auto_memory`、`notebook_follow_up`、`auto_dream_personal` 和 `auto_dream_wiki`。截图投递给 `auto_memory`。配置与资源约定见[服务配置](./services.md#proactive-runtime)和[资料采集](./auto_resource.md#定时-claude-code-对话采集)。
+Codex、Claude Code 对话和截图每五分钟独立采集。两个对话 Job 在首次启动时建立基线，之后各自从新增记录生成两份资源。JSONL 保留工具调用、结果和图片，默认留在本机，可单独投递给 `auto_dream_procedural`。Markdown 包含用户输入、可见进度、最终回答及对话图片，默认投递给 `auto_memory`、`notebook_follow_up`、`auto_dream_personal`、`auto_dream_wiki` 和 `auto_project`。截图投递给 `auto_memory`。配置与资源约定见[服务配置](./services.md#proactive-runtime)和[资料采集](./auto_resource.md#定时-claude-code-对话采集)。
 
 ### 实验与长任务监控：去做别的事，等关键结果
 

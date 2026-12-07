@@ -124,12 +124,11 @@ manifest 使用 `ResourceMetadata`：带时区的创建/更新时间、source、
 | Step | 文件与用途 | 默认上传和投递 |
 | --- | --- | --- |
 | `codex_trace_step` | `codex_trace/<批次>/dialogue.jsonl` 和内嵌图片。工具行用 `role=tool_call/tool_result` 和 `call_id` 关联，保留工具名、参数、结果及来源提供的状态。 | 显式 `remote_client: null`，`runtime_names: []`，只保存本地文件。 |
-| `harness_dialogue_step` | 从本批 JSONL 生成 `codex_dialogue/<批次>/dialogue.md`，按工作目录、会话、轮次和消息排列，仅附正文引用的图片。只有工具活动时跳过。 | 继承 Job 的 `remote_client`，默认接收方为 `[auto_memory, notebook_follow_up, auto_dream_personal, auto_dream_wiki]`。 |
+| `harness_dialogue_step` | 从本批 JSONL 生成 `codex_dialogue/<批次>/dialogue-<cwd-hash>.md`，按工作目录、会话、轮次和消息排列，仅附正文引用的图片。只有工具活动时跳过。 | 继承 Job 的 `remote_client`，默认接收方为 `[auto_memory, notebook_follow_up, auto_dream_personal, auto_dream_wiki, auto_project]`。 |
 
 每一行 JSONL 都带有稳定的 `harness` 标识（`codex` 或 `claude_code`）、带时区的消息时间、原会话工作目录 `cwd`、
 会话 ID、线程 ID 及来源可提供的轮次 ID。Markdown 的 YAML 文件头和新事件也带有相同的 Harness 标识。
-两个 `metadata.json` 的主文件条目（`files[0]`）都声明 `harness`、`working_directories`、`first_event_at`、
-`last_event_at`，范围按各自实际收录的消息计算。清单的 `created_at` 表示采集时间。上传后工作目录仍指向原会话。
+执行记录的主文件条目声明 `harness`、`working_directories`、`first_event_at`、`last_event_at`；可读对话按 cwd 分片，每个 Markdown 条目及其事件声明唯一的 `working_directory`、对应完成轮次和图片。清单的 `created_at` 表示采集时间。上传后工作目录仍指向原会话。
 
 上传地址和接收方可在每个 Step 独立配置。将第一步的 `remote_client` 设为已配置的 HTTP 客户端名称，例如桌面使用的
 `remote`，即可单独上传执行记录。接收方为空时只归档，设为 `[auto_dream_procedural]` 时还会通知流程记忆 Runtime。
@@ -143,13 +142,12 @@ manifest 使用 `ResourceMetadata`：带时区的创建/更新时间、source、
 
 `codex_dialogue/progress.jsonl` 保留原读取位置和去重记录，`pending.json` 记录未完成批次。发布或投递中断后沿用该包的路径和接收方。
 JSONL 在本地发布后，一个目的地投递失败时，同批的另一份包仍可投递。下次运行只重试未完成的投递，完成后推进读取位置。
-升级前已生成的合并包仍可读取，未完成的旧批次按原配置完成，后续批次采用双包布局。
 
 ## 定时 Claude Code 对话采集
 
 `claude_code_dialogue_cron` 每五分钟扫描 `${CLAUDE_CONFIG_DIR:-~/.claude}/projects/*/*.jsonl`。
 第一步为 `claude_code_trace_step`，写入 `claude_code_trace/<批次>/dialogue.jsonl`；第二步共用
-`harness_dialogue_step`，写入 `claude_code_dialogue/<批次>/dialogue.md`。上传、投递、图片和恢复机制与 Codex 相同。
+`harness_dialogue_step`，写入 `claude_code_dialogue/<批次>/dialogue-<cwd-hash>.md`。上传、投递、图片和恢复机制与 Codex 相同。
 Claude Code 的 `tool_use` 和 `tool_result` 归入执行记录。用户 UUID 标识轮次，助手的 `end_turn` 标识最终回答，
 未完成的文本块跨扫描保留。采集排除合成输入、思考、压缩摘要、团队及子 Agent 记录。
 

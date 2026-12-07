@@ -23,6 +23,7 @@ from ....utils.proactive_record import is_date_directory, is_round_record, split
 from ....schema.proactive_agent import ProactiveRecordDecision
 from ....schema.proactive_trace import InputTrace
 from ....schema.proactive_trace import SourceRef
+from ....schema.auto_project import MemoryTarget, match_project
 from ....utils.timezone_utils import resolve_timezone
 
 
@@ -45,6 +46,8 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
         initial_task=None,
         max_local_search_calls=10,
         recent_history_hours=24,
+        memory_scope=None,
+        projects=...,
         **kwargs,
     ):
         kwargs.setdefault("skills", ["proactive-record"])
@@ -66,6 +69,8 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
             notify_windows=default_notification_windows() if notify_windows is None else notify_windows,
             max_local_search_calls=max_local_search_calls,
             recent_history_hours=recent_history_hours,
+            memory_scope=memory_scope,
+            projects={} if projects is ... else projects,
         )
         self.binding.job_tools = self.initial_config.job_tools
         self.skills.references()
@@ -80,6 +85,7 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
         self.retry_items = None
         self.event_batch = EventBatch(event_ids=[])
         self.markdown_run = None
+        self.memory_target = None
         self.retry_delay = 0
         self.delivery_error = None
         self.retiring = False
@@ -97,6 +103,7 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
             "phase": "working",
             "turn_id": batch["token"],
             "started_at": self.last_started_at.isoformat(),
+            "project_name": self.memory_target.project_name if self.memory_target else None,
         }
 
     def input_trace(self, batch):
@@ -266,6 +273,7 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
             "agent_name": self.name,
             "config": definition.model_dump(mode="json"),
             "run_id": run.get("run_id"),
+            "project_name": run.get("project_name"),
             "session_id": run.get("session_id"),
             "task_path": self.to_workspace_relative(self.task_path),
             "running": self.worker is not None or self.execution_lock.locked(),
@@ -327,11 +335,55 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
         snapshot = await self.inbox.snapshot()
         selected = self.selected_event_ids(snapshot)
         if not selected and snapshot["pending_ids"]:
-            batch = EventBatch(event_ids=snapshot["pending_ids"])
+            definition = await self.definition()
+            routing = {}
+            if definition.memory_scope == "project":
+                routing = {
+                    item["id"]: match_project(item["metadata"].get("working_directory"), definition.projects)
+                    for item in await self.inbox.pending_events()
+                    if item["id"] in snapshot["pending_ids"]
+                }
+            batch = EventBatch(event_ids=snapshot["pending_ids"], project_names=routing)
             await complete_in_thread(self.files.write_json, self.event_batch_path, batch.model_dump())
             self.event_batch = batch
             selected = batch.event_ids
+        if self.initial_config.memory_scope == "project" and selected and not self.event_batch.project_names:
+            raise ValueError("Project batch is missing frozen routing")
         return selected
+
+    async def claim_events(self, definition, *, item_ids=None):
+        """Claim one destination without acknowledging any other project's input."""
+        selected = None
+        self.memory_target = None
+        if definition.memory_scope == "project":
+            selected = await self.select_events()
+            if item_ids is not None:
+                allowed = set(item_ids)
+                selected = [key for key in selected if key in allowed]
+            while selected:
+                name = self.event_batch.project_names[selected[0]]
+                identifiers = [key for key in selected if self.event_batch.project_names[key] == name]
+                batch = await self.inbox.claim(limit=definition.max_batch_events, item_ids=identifiers)
+                if batch is None:
+                    return None
+                if name is not None:
+                    self.memory_target = MemoryTarget(scope="project", project_name=name)
+                    return batch
+                try:
+                    await self.inbox.ack(batch["token"], metadata={"skipped": "unmatched_project"})
+                finally:
+                    await self.inbox.nack(batch["token"])
+                pending = await self.inbox.pending_ids()
+                selected = [key for key in selected if key in pending]
+            return None
+        if definition.event_trigger is not None and self.retry_items is None:
+            selected = await self.select_events()
+        if definition.memory_scope is not None:
+            self.memory_target = MemoryTarget(scope=definition.memory_scope)
+        return await self.inbox.claim(
+            limit=definition.max_batch_events if definition.agent_type == "event" else 1,
+            item_ids=self.retry_items or selected,
+        )
 
     async def initialize_task(self, initial_task=None):
         """Create missing task requirements without rewriting user-owned content."""
@@ -369,6 +421,10 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
             from ..manager.base import TimeTriggeredTaskDeliveryError
 
             raise TimeTriggeredTaskDeliveryError(f"Time-triggered task cannot receive observations: {self.name}")
+        if definition.memory_scope == "project":
+            events = [
+                event for event in events if match_project(event.metadata.get("working_directory"), definition.projects)
+            ]
         return await self.inbox.append(events, wait=False, source_ref=source_ref)
 
     async def discard_round_record(self, record, batch):
@@ -431,6 +487,7 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
             )
             metadata = {
                 "session_id": session_id,
+                "project_name": self.memory_target.project_name if self.memory_target else None,
                 "notification": reference.model_dump(mode="json") if reference else None,
                 "notification_requested": notification_requested,
                 **self.input_trace(batch).model_dump(mode="json"),
@@ -482,6 +539,11 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
             "agent_name": self.name,
             "processed": len(batch["items"]),
             "notifications": [reminder.model_dump(mode="json")] if reminder else [],
+            **(
+                {"project_name": self.memory_target.project_name}
+                if self.memory_target is not None and self.memory_target.scope == "project"
+                else {}
+            ),
         }
 
     async def recover_handoffs(self):
