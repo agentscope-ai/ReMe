@@ -30,7 +30,7 @@ Collectors publish stable completed-turn identities. Progress messages, tools, i
 
 Before the first success, time starts at the first input's admission, not its original event timestamp. Empty inboxes do not run. Failures do not advance the success time and use the existing retry backoff.
 
-A trigger selects the existing backlog. Bounded claims respect item and byte limits; receipts retain the remaining selected inputs so a restart continues without another six-hour wait. Inputs arriving during processing wait for the next trigger.
+A trigger saves its selected input IDs in the task's `event_batch.json` before claiming or executing the model. Bounded claims respect item and byte limits; the selection is filtered against pending inputs after each receipt and on restart. Even a failed first attempt preserves its boundary. Inputs arriving during processing wait for the next trigger.
 
 Configure thresholds through YAML or Studio task settings. `event_trigger: null` restores ordinary event processing. The policy cannot be combined with a separate event cooldown. Status includes `pending_turns`, `waiting_reason=waiting_batch` and `waiting_until`.
 
@@ -46,13 +46,13 @@ The shared `memory-dream` Skill reads new events, calls `list_digest_memory`, an
 
 Update in place, merge duplicates and remove invalid, superseded, redundant, no longer useful or explicitly forgotten content. Delete a topic file when no useful valid content remains. Old information that is still valid stays. Resolve conflicts using the original statement/effective time and scope.
 
-Keep `name` equal to the filename stem and `description` to one accurate, plain sentence. Retain the evidence and conditions needed to reuse the memory in its body. Add meaningful relative Markdown links. Repair affected links within the bound category after merges, deletions or renames; report affected references outside it.
+Keep `name` equal to the filename stem and `description` to one accurate, plain sentence. Each topic is self-contained: include its facts, conditions, evidence summary and verification results. When useful, record source type, original time or session and turn identifiers as plain-text provenance. Temporary files under the configured `resource_dir` expire and must not be linked from long-term memory. Link related digest topics, including other categories. Repair affected links within the bound category after merges, deletions or renames; report affected references outside it.
 
 ## Shared Markdown checks
 
 Both `memory-dream` and `proactive-record` call the private `check_markdown()` tool without arguments. The framework binds its profile and output scope.
 
-- Digest checks frontmatter, name, description, nonempty body and local links throughout the bound category, and lists this run's changes. Retrying cannot skip errors left by a failed run.
+- Digest checks frontmatter, name, description, nonempty body and local links throughout the bound category, rejects links to temporary resources whether they still exist or have expired, and lists this run's changes. Retrying cannot skip errors left by a failed run.
 - Record checks reminder fields, priority, message and local links; a valid empty body is allowed.
 - Topic deletion checks affected references; incoming links from other categories are warnings.
 

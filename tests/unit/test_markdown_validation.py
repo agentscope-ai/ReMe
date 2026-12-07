@@ -58,14 +58,57 @@ def test_parent_relative_links_resolve_inside_the_workspace(tmp_path, profile):
     write(tmp_path / "resource/source.md", "Original evidence")
     root = tmp_path / ("digest/personal" if profile == "digest" else "daily/2026-12-07")
     path = root / "topic.md"
-    body = "[Source](../../resource/source.md)\n[Related](../../digest/wiki/related%20topic.md#section)"
+    body = "[Related](../../digest/wiki/related%20topic.md#section)"
     if profile == "digest":
         body += "\n[Sibling category](../wiki/related%20topic.md)"
         topic(path, body)
     else:
+        body += "\n[Source](../../resource/source.md)"
         write(path, '---\nreminder_priority: skip\nreminder_message: ""\n---\n' + body)
     run = MarkdownRun(WorkspaceFiles(tmp_path), root, profile=profile, record_path=path)
     assert run.check()["valid"]
+
+
+@pytest.mark.parametrize("exists", [False, True])
+@pytest.mark.parametrize("resource_dir", ["resource", "captures/raw"])
+def test_long_term_memory_rejects_temporary_sources_even_before_expiry(tmp_path, exists, resource_dir):
+    root = tmp_path / "digest/personal"
+    source = tmp_path / resource_dir / "2026-12-01/batch/dialogue.md"
+    if exists:
+        write(source, "Temporary source")
+    topic(root / "topic.md", f"[Evidence](../../{resource_dir}/2026-12-01/batch/dialogue.md)")
+    run = MarkdownRun(WorkspaceFiles(tmp_path), root, profile="digest", resource_root=tmp_path / resource_dir)
+    report = run.check()
+    assert not report["valid"] and "temporary resources" in report["errors"][0]["message"]
+
+
+@pytest.mark.parametrize("profile", ["digest", "record"])
+def test_persistent_memory_and_record_links_survive_resource_cleanup(tmp_path, profile):
+    from datetime import date
+    from reme.schema.resource_cleanup import ResourceCleanupPolicy
+    from reme.utils.files.resource_cleanup import ResourceCleanup
+
+    root = tmp_path / ("digest/personal" if profile == "digest" else "daily/2026-12-07")
+    source = tmp_path / "resource/codex_dialogue/2026-12-01/batch/dialogue.md"
+    write(source, "Use isolated workspaces for tests.")
+    path = root / "testing.md"
+    if profile == "digest":
+        topic(root / "related.md")
+        topic(path, "Use isolated workspaces for tests. [Related](related.md)\nSource: Codex, 2026-12-01, session abc.")
+    else:
+        write(tmp_path / "daily/2026-12-01/previous.md", "Previously verified facts.")
+        write(path, '---\nreminder_priority: skip\nreminder_message: ""\n---\n[History](../2026-12-01/previous.md)')
+    files = WorkspaceFiles(tmp_path)
+    run = MarkdownRun(files, root, profile=profile, record_path=path)
+    assert run.check()["valid"]
+    ResourceCleanup(
+        files,
+        files.path("resource"),
+        files.path("reme_agents"),
+        date(2026, 12, 7),
+        ResourceCleanupPolicy(),
+    ).run()
+    assert not source.exists() and run.check()["valid"]
 
 
 @pytest.mark.parametrize("target", ["../../../outside.md", "/outside.md", "%2Foutside.md", "%5Coutside.md"])
@@ -157,6 +200,27 @@ async def test_model_can_fix_errors_and_framework_rechecks_before_ack(tmp_path, 
         assert not await runtime.inbox.pending_ids()
         notification = (await runtime.outbox.entries())[0].notification
         assert notification.priority == "P1" and notification.paths == ["digest/personal/topic.md"]
+
+
+@pytest.mark.asyncio
+async def test_framework_binds_the_configured_temporary_resource_directory(tmp_path, monkeypatch):
+    async with running_system(tmp_path, runtimes=[runtime_config("auto_dream_personal")]) as (
+        manager,
+        context,
+        wrapper,
+    ):
+        context.app_config.resource_dir = "captures"
+        write(tmp_path / "captures/source.md", "Temporary evidence")
+        await queue_event(manager)
+
+        async def generate(_query, **options):
+            topic(tmp_path / "digest/personal/topic.md", "[Source](../../captures/source.md)")
+            yield reply_end(options["resume"])
+
+        monkeypatch.setattr(wrapper, "reply_stream", generate)
+        result = await context.jobs["run_proactive_agent"](agent_name="monitor")
+        assert not result.success and "temporary resources" in result.answer
+        assert await (await manager.resolve("monitor")).inbox.pending_ids() == {"event-1"}
 
 
 @pytest.mark.parametrize("valid", [False, True])

@@ -10,6 +10,7 @@ from ....utils.proactive_overview import notify_overview
 from ....core.registry import R
 from ....schema.agent_inbox import NotificationRef
 from ....schema.proactive_agent import (
+    EventBatch,
     IntervalOverride,
     ProactiveRuntimeConfig,
     ProactiveRuntimeDefinition,
@@ -47,8 +48,6 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
         **kwargs,
     ):
         kwargs.setdefault("skills", ["proactive-record"])
-        if {"proactive-record", "memory-dream"}.intersection(kwargs["skills"]):
-            kwargs["job_tools"] = list(dict.fromkeys([*kwargs.get("job_tools", []), "check_markdown"]))
         super().__init__(**kwargs)
         if initial_task is not None and (not isinstance(initial_task, str) or not initial_task.strip()):
             raise ValueError("initial_task must not be blank")
@@ -68,6 +67,7 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
             max_local_search_calls=max_local_search_calls,
             recent_history_hours=recent_history_hours,
         )
+        self.binding.job_tools = self.initial_config.job_tools
         self.skills.references()
         self.notification_target = (
             self.bind(notification_target, BaseAgentRuntime, optional=False)
@@ -78,7 +78,7 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
         self.schedule_lock = asyncio.Lock()
         self.retry_at = None
         self.retry_items = None
-        self.draining_items = []
+        self.event_batch = EventBatch(event_ids=[])
         self.markdown_run = None
         self.retry_delay = 0
         self.delivery_error = None
@@ -190,6 +190,15 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
         return self.files.checked(self.directory / "TASK.md")
 
     @property
+    def event_batch_path(self):
+        """Keep trigger selection separate from successful input receipts."""
+        return self.files.checked(self.directory / "event_batch.json")
+
+    def _read_event_batch(self):
+        """Validate stored selection before either scheduling or retrying it."""
+        return EventBatch.model_validate(self.files.read_json(self.event_batch_path, {"event_ids": []}))
+
+    @property
     def daily_directory(self):
         """Locate the shared file-native daily record root."""
         name = self.app_context.app_config.daily_dir if self.app_context else "daily"
@@ -217,6 +226,7 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
             app_context=self.app_context,
         )
         await self.start_children()
+        self.event_batch = await asyncio.to_thread(self._read_event_batch)
         for receipt in await self.inbox.receipts():
             if receipt.metadata.get("notification"):
                 self._handoffs[receipt.metadata["notification"]["id"]] = receipt
@@ -293,7 +303,7 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
             else:
                 reason = "waiting_input"
         elif definition.agent_type == "event" and definition.event_trigger is not None:
-            remaining = self.remaining_events(snapshot)
+            remaining = self.selected_event_ids(snapshot)
             policy = definition.event_trigger
             receipt = snapshot["receipt"]
             anchor = receipt.consume_ts if receipt else datetime.fromisoformat(snapshot["oldest_received_at"])
@@ -306,13 +316,22 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
                 reason, until = "cooldown", deadline
         return reason, until
 
-    @staticmethod
-    def remaining_events(snapshot):
-        """Resume a triggered backlog across bounded claims and process restarts."""
-        receipt = snapshot["receipt"]
-        remaining = receipt.metadata.get("remaining_events", []) if receipt else []
+    def selected_event_ids(self, snapshot):
+        """Resume only the trigger's durable selection that is still pending."""
         pending = set(snapshot["pending_ids"])
-        return [key for key in remaining if key in pending]
+        return [key for key in self.event_batch.event_ids if key in pending]
+
+    async def select_events(self):
+        """Freeze a trigger before claiming; read back uncertain prior writes on retry."""
+        self.event_batch = await asyncio.to_thread(self._read_event_batch)
+        snapshot = await self.inbox.snapshot()
+        selected = self.selected_event_ids(snapshot)
+        if not selected and snapshot["pending_ids"]:
+            batch = EventBatch(event_ids=snapshot["pending_ids"])
+            await complete_in_thread(self.files.write_json, self.event_batch_path, batch.model_dump())
+            self.event_batch = batch
+            selected = batch.event_ids
+        return selected
 
     async def initialize_task(self, initial_task=None):
         """Create missing task requirements without rewriting user-owned content."""
@@ -419,9 +438,6 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
                 "started_at": self.last_started_at.isoformat() if self.last_started_at else None,
                 **interval,
             }
-            if self.draining_items:
-                consumed = {item["id"] for item in batch["items"]}
-                metadata["remaining_events"] = [key for key in self.draining_items if key not in consumed]
             if self.markdown_run is not None:
                 metadata["markdown_check"] = await asyncio.to_thread(
                     self.markdown_run.require_valid,

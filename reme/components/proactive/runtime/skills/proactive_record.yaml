@@ -30,7 +30,7 @@ content: |
   ### Body
 
   Record only new information that is relevant to the task and worth keeping, such as progress or a change in timing. Skip repeats and anything the user does not want to keep.
-  Write the body in Markdown. Keep it brief and clear, include the necessary sources and links, and leave out sensitive information. If there is no new information worth keeping, leave the body empty.
+  Write a brief, clear Markdown body with the facts and evidence needed to understand it. Link related past records when useful; do not add file links into the temporary resource directory `{resource_dir}`. Keep external source URLs when the task requires them, and leave out sensitive information. If there is no new information worth keeping, leave the body empty.
 
   ### Reminder
 
@@ -102,7 +102,7 @@ content_zh: |
   ### 正文
 
   只记录和任务有关、值得保留的新信息，比如事情有了新进展，或者时间有变。跳过重复或用户不想保留的内容。
-  用 Markdown 简洁写清正文，保留必要的来源和链接，省略敏感信息。没有值得记录的新信息时，正文留空。
+  用 Markdown 简洁写清事实及必要依据，按需链接相关历史 record，不添加指向临时资源目录 `{resource_dir}` 下文件的链接。任务要求的外部来源网址可以保留，省略敏感信息。没有值得记录的新信息时，正文留空。
 
   ### 提醒
 

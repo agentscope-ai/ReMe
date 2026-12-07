@@ -1040,7 +1040,7 @@ components:
       initial_task: |
         使用 memory-dream 持续维护 Personal 类型的长期个人记忆，目标目录以 list_digest_memory 返回的 personal 目录为准。
         保留用户明确提供或确认的偏好、背景、协作方式和长期要求，写清适用范围，不把临时要求扩大成永久偏好，不把猜测写成事实。
-        遵循用户最新要求和遗忘要求。只修改绑定的 personal 目录，可以读取其他 digest 类别寻找有依据的关联；不改写 Remy/MEMORY.md。
+        遵循用户最新要求和遗忘要求。只修改绑定的 personal 目录，可以读取其他 digest 类别寻找有依据的关联。
         需要用户决策或有值得同步的实质变化时调用 submit_summary；无变化和小修小改保持静默。
 
     auto_dream_procedural:
@@ -1053,7 +1053,7 @@ components:
         使用 memory-dream 持续维护 Procedural 类型的方法记忆，目标目录以 list_digest_memory 返回的 procedure 目录为准。
         依据本轮 JSONL 执行记录中的对话、工具调用和结果，保留经过实际验证、可以重复使用的方法。
         写清适用场景、前提、步骤和验证结果，保留关键条件与失败边界；没有验证的尝试不能写成已经有效的方法。
-        只修改绑定的 procedure 目录，可以读取其他 digest 类别，关联前提、相关方法和后续步骤，并保留原始验证来源。
+        只修改绑定的 procedure 目录，可以读取其他 digest 类别，关联前提、相关方法和后续步骤。
         需要用户决策或有值得同步的实质变化时调用 submit_summary；无变化和小修小改保持静默。
 
     auto_dream_wiki:
@@ -1064,7 +1064,7 @@ components:
       initial_task: |
         使用 memory-dream 持续维护 Wiki 类型的知识记忆，目标目录以 list_digest_memory 返回的 wiki 目录为准。
         写清概念、事实、结论、必要背景和适用范围，区分事实、推断和未确认信息，不把单次经历扩大成普遍规律。
-        只修改绑定的 wiki 目录，可以读取其他 digest 类别，关联相关概念、前提和应用场景，并保留原始证据。
+        只修改绑定的 wiki 目录，可以读取其他 digest 类别，关联相关概念、前提和应用场景。
         需要用户决策或有值得同步的实质变化时调用 submit_summary；无变化和小修小改保持静默。
 
   agent_manager:

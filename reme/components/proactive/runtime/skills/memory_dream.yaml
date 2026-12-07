@@ -19,13 +19,13 @@ content: |
   ## 3. Find related content and build links
 
   Use the Harness's keyword or regular-expression search and search_workspace to find related topics and supporting evidence. Read useful matches and follow links as needed. Other memory categories may be read for context.
-  Add meaningful relative Markdown links to existing sources and related topics. Keep the key conditions, steps and verification results needed to reuse the memory in its body.
+  Keep each topic self-contained with the facts, conditions, steps, evidence summary and verification results needed to reuse it. Use relative Markdown links to related digest topics, including other categories. Do not link to files in the temporary resource directory `{resource_dir}`. When provenance is useful, record source type, original time or session and turn identifiers as plain text.
 
   ## 4. Maintain the topics
 
   Update topics in place and keep filenames stable. Merge duplicates into an appropriate existing topic. Remove invalid, superseded, redundant or no longer useful content, and honor requests to forget it. Delete a topic file when it has no useful, valid content left.
   Replace conflicting statements only for the same subject and scope when the evidence supports the change. Keep old information that remains valid and useful. Age or lack of recent use alone is not a reason to delete memory. Do not present uncertain content or untested methods as verified facts.
-  Each file starts with YAML name and description. Keep name equal to the filename without .md; use lowercase English words joined with underscores for new filenames. Keep description to one accurate, plain sentence. Preserve other valid metadata and sources supporting the remaining content.
+  Each file starts with YAML name and description. Keep name equal to the filename without .md; use lowercase English words joined with underscores for new filenames. Keep description to one accurate, plain sentence. Preserve other valid metadata and provenance supporting the remaining content.
   Before editing or deleting, reread any concurrent changes. Repair affected links inside the bound directory after merges, deletions or renames, and report affected references outside it.
 
   ## 5. Check and fix
@@ -54,13 +54,13 @@ content_zh: |
   ## 3. 查找关联并建立链接
 
   用 Harness 内置关键词或正则搜索和 search_workspace 查找相关主题及依据，阅读有用的结果，按需沿链接补充背景。可以查阅其他记忆类别。
-  用相对 Markdown 链接关联实际存在的来源和相关主题。正文保留复用所需的关键条件、步骤和验证结果。
+  每个主题都要自包含，正文写清事实、条件、步骤、必要证据摘要和验证结果。用相对 Markdown 链接关联其他 digest 主题，可以跨类别；不链接临时资源目录 `{resource_dir}` 下的文件。需要溯源时，用普通文字记录来源类型、原始时间或会话和轮次标识。
 
   ## 4. 维护主题内容
 
   已有主题原地更新，保持文件名稳定；重复主题合并到合适的已有文件。清理失效、被替代、重复或没有保留价值的内容，遵循用户的遗忘要求。主题没有有效且有用的内容时，删除文档。
   同一对象、同一范围内，有明确依据时替换冲突旧表述。年代久但仍有效、有用的信息继续保留，不能只因最近没用到就删除。不把未确认内容或未验证的方法写成确定事实。
-  文件开头写 YAML name 和 description。name 与去掉 .md 的文件名一致，新文件名用小写英文、下划线连接单词；description 用一句大白话准确概括当前正文。保留其他有效字段，以及支持现有内容的来源。
+  文件开头写 YAML name 和 description。name 与去掉 .md 的文件名一致，新文件名用小写英文、下划线连接单词；description 用一句大白话准确概括当前正文。保留其他有效字段，以及支持现有内容的溯源信息。
   编辑或删除前，有其他人的修改就先重读合并。合并、删除或更名后修复绑定目录内的相关链接，报告其他目录中受影响的引用。
 
   ## 5. 检查并修复

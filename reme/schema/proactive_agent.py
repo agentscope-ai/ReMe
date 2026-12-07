@@ -28,6 +28,7 @@ from .proactive_runtime import (
 )
 
 TIME_EVENT_SOURCE = "time"
+MARKDOWN_CHECK_TOOL = "check_markdown"
 INTERVAL_CONTROL_TOOL = "control_proactive_runtime"
 INTERVAL_CONTROL_SKILL = "plan-next-wakeup"
 BackgroundAgentType = Literal["event", "time", "interval"]
@@ -125,8 +126,24 @@ class ProactiveRuntimeDefaults(AgentRuntimeBinding):
     def bind_markdown_check(self):
         """Record and memory skills share the same mandatory validation capability."""
         if {"proactive-record", "memory-dream"}.intersection(self.skills):
-            self.job_tools = list(dict.fromkeys([*self.job_tools, "check_markdown"]))
+            self.job_tools = list(dict.fromkeys([*self.job_tools, MARKDOWN_CHECK_TOOL]))
         return self
+
+
+class EventBatch(BaseModel):
+    """A durable selection of inputs that one event trigger must drain."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event_ids: list[Annotated[str, Field(min_length=1, max_length=128)]]
+
+    @field_validator("event_ids")
+    @classmethod
+    def distinct_events(cls, values):
+        """Reject ambiguous persisted selections instead of expanding their scope."""
+        if len(values) != len(set(values)):
+            raise ValueError("event batch identities must be distinct")
+        return values
 
 
 class ProactiveRuntimeConfig(ProactiveRuntimeDefaults, ProactiveRuntimeSettings):

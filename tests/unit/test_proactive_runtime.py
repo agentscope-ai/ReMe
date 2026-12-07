@@ -8,7 +8,7 @@ import json
 import pytest
 
 from reme.core.context import RuntimeContext
-from reme.components.proactive import ChatAgentRuntime, ProactiveAgentRuntime
+from reme.components.proactive import ChatAgentRuntime, ProactiveAgentRuntime, LocalAgentManager
 from reme.config import resolve_app_config
 from reme.core.registry import R
 from reme.enumeration import ComponentEnum
@@ -17,6 +17,27 @@ from reme.schema.application_config import ApplicationConfig
 from reme.steps.proactive.agent_api import AgentListStep, AgentSessionStep, AskAgentStep
 from reme.steps.proactive.tools import ManageProactiveRuntimeStep
 from .proactive_helpers import running_system, queue_event, runtime_config
+
+
+@pytest.mark.asyncio
+async def test_manager_defaults_can_create_a_task_with_mandatory_validation(tmp_path):
+    async with running_system(tmp_path) as (_, context, wrapper):
+        manager = LocalAgentManager(
+            app_context=context,
+            agent_wrapper=wrapper,
+            notification_target=context.components["agent_runtime"]["Remy"],
+        )
+        async with manager:
+            await manager.create({"agent_name": "default_task", "agent_type": "event"})
+            runtime = await manager.resolve("default_task")
+            assert runtime.binding.job_tools == ["check_markdown"]
+        with pytest.raises(ValueError, match="disallowed Job tools"):
+            LocalAgentManager(
+                app_context=context,
+                agent_wrapper=wrapper,
+                notification_target=context.components["agent_runtime"]["Remy"],
+                allowed_job_tools=(),
+            )
 
 
 @pytest.mark.parametrize("name", ["proactive", "proactive_cc", "demo"])
@@ -298,6 +319,24 @@ async def test_bound_skills_live_for_one_chat_session_or_background_use(tmp_path
         assert not list(tmp_path.glob("**/.agents/skills"))
         assert not list(tmp_path.glob("**/.claude/skills"))
     assert all(not (tmp_path / spec["path"]).exists() for spec in first + second)
+
+
+@pytest.mark.parametrize("language", ["en", "zh"])
+@pytest.mark.parametrize(
+    "preset,skill",
+    [("todo_follow_up", "proactive-record"), ("auto_dream_personal", "memory-dream")],
+)
+@pytest.mark.asyncio
+async def test_memory_skills_render_the_current_resource_directory(tmp_path, language, preset, skill):
+    async with running_system(tmp_path, language=language, runtimes=[runtime_config(preset)]) as (manager, context, _):
+        runtime = await manager.resolve("monitor")
+        for directory in ("resource", "captures/原始资料", ""):
+            context.app_config.resource_dir = directory
+            record = {"daily_dir": "daily", "record_path": "daily/example.md"} if skill == "proactive-record" else {}
+            async with runtime.skills.use(**record):
+                reference = next(value for value in runtime.skills.active_references if value.name == skill)
+                text = (tmp_path / reference.path).read_text(encoding="utf-8")
+                assert f"`{directory or 'resource'}`" in text and "{resource_dir}" not in text
 
 
 @pytest.mark.asyncio

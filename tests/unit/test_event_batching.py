@@ -2,6 +2,7 @@
 
 # pylint: disable=missing-function-docstring,protected-access,redefined-outer-name
 
+import asyncio
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -63,8 +64,7 @@ async def test_triggered_backlog_survives_restart_without_waiting_again(tmp_path
         await manager.append_events("dream", [event(i, [f"turn-{i}"]) for i in range(5)])
         result = await context.jobs["run_proactive_agent"](agent_name="dream")
         assert result.success and result.answer["processed"] == 2
-        receipt = (await (await manager.resolve("dream")).inbox.snapshot())["receipt"]
-        assert len(receipt.metadata["remaining_events"]) == 3
+        assert len(await (await manager.resolve("dream")).inbox.pending_ids()) == 3
     async with running_system(tmp_path, runtimes=[config]) as (manager, context, _):
         runtime = await manager.resolve("dream")
         definition = await runtime.definition()
@@ -111,3 +111,72 @@ async def test_retry_keeps_the_triggered_batch_separate_from_new_arrivals(tmp_pa
             response = await context.jobs["run_proactive_agent"](agent_name="dream")
             assert response.success and response.answer["processed"] == count
         assert await runtime.inbox.pending_ids() == {"input-4"}
+
+
+@pytest.mark.parametrize("outcome", ["failed", "interrupted"])
+@pytest.mark.asyncio
+async def test_first_failed_trigger_preserves_its_selection_across_restart(tmp_path, monkeypatch, outcome):
+    config = dream_config(max_batch_events=2, event_trigger={"pending_turns_threshold": 2, "max_interval_hours": 6})
+    async with running_system(tmp_path, runtimes=[config]) as (manager, context, wrapper):
+        await manager.append_events("dream", [event(i, [f"turn-{i}"]) for i in range(3)])
+
+        async def fail(_query, **options):
+            if outcome == "interrupted":
+                raise asyncio.CancelledError
+            yield reply_end(options["resume"], "failed")
+
+        monkeypatch.setattr(wrapper, "reply_stream", fail)
+        if outcome == "interrupted":
+            with pytest.raises(asyncio.CancelledError):
+                await context.jobs["run_proactive_agent"](agent_name="dream")
+        else:
+            assert not (await context.jobs["run_proactive_agent"](agent_name="dream")).success
+        runtime = await manager.resolve("dream")
+        assert not await runtime.inbox.receipts()
+        await manager.append_events("dream", [event(4, ["later-turn"])])
+
+    async with running_system(tmp_path, runtimes=[config]) as (manager, context, _):
+        runtime = await manager.resolve("dream")
+        for count in (2, 1):
+            assert runtime.waiting_state(await runtime.definition(), await runtime.inbox.snapshot())[0] is None
+            result = await context.jobs["run_proactive_agent"](agent_name="dream")
+            assert result.success and result.answer["processed"] == count
+        assert await runtime.inbox.pending_ids() == {"input-4"}
+        assert runtime.waiting_state(await runtime.definition(), await runtime.inbox.snapshot())[0] == "waiting_batch"
+
+
+@pytest.mark.asyncio
+async def test_uncertain_selection_write_is_read_back_before_retry(tmp_path, monkeypatch):
+    async with running_system(tmp_path, runtimes=[dream_config(max_batch_events=2)]) as (manager, context, wrapper):
+        runtime = await manager.resolve("dream")
+        await manager.append_events("dream", [event(i) for i in range(3)])
+        write = runtime.files.write_json
+
+        def uncertain(path, value):
+            write(path, value)
+            if path == runtime.event_batch_path:
+                raise OSError("Selection committed but confirmation failed")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(runtime.files, "write_json", uncertain)
+            assert not (await context.jobs["run_proactive_agent"](agent_name="dream")).success
+        assert not wrapper.turns
+        await manager.append_events("dream", [event(4)])
+        for count in (2, 1):
+            result = await context.jobs["run_proactive_agent"](agent_name="dream")
+            assert result.success and result.answer["processed"] == count
+        assert await runtime.inbox.pending_ids() == {"input-4"}
+
+
+@pytest.mark.parametrize("value", [None, {}, {"event_ids": ["input-0", "input-0"]}])
+@pytest.mark.asyncio
+async def test_corrupt_selection_preserves_input_and_is_not_replaced(tmp_path, value):
+    async with running_system(tmp_path, runtimes=[dream_config()]) as (manager, context, wrapper):
+        runtime = await manager.resolve("dream")
+        await manager.append_events("dream", [event(0)])
+        runtime.files.write_json(runtime.event_batch_path, value)
+        before = runtime.event_batch_path.read_bytes()
+        result = await context.jobs["run_proactive_agent"](agent_name="dream")
+        assert not result.success and not wrapper.turns
+        assert await runtime.inbox.pending_ids() == {"input-0"}
+        assert runtime.event_batch_path.read_bytes() == before

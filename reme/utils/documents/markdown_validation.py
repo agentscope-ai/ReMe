@@ -55,12 +55,22 @@ def topic_metadata(text, path):
 class MarkdownRun:
     """Own one run's baseline; validation always reads current workspace files."""
 
-    def __init__(self, files: WorkspaceFiles, root: Path, *, profile, record_path=None, link_root=None):
+    def __init__(
+        self,
+        files: WorkspaceFiles,
+        root: Path,
+        *,
+        profile,
+        record_path=None,
+        link_root=None,
+        resource_root=None,
+    ):
         self.files = files
         self.root = files.checked(root)
         self.profile = profile
         self.record_path = record_path
         self.link_root = files.checked(link_root or root)
+        self.resource_root = files.checked(resource_root) if resource_root is not None else files.path("resource")
         self.baseline = self._snapshot() if profile == "digest" else {}
         self.last_report = None
 
@@ -95,6 +105,11 @@ class MarkdownRun:
         for target in sorted(markdown_link_targets(body)):
             try:
                 resolved = self._target(path, target)
+                if self.profile == "digest" and resolved is not None and resolved.is_relative_to(self.resource_root):
+                    raise ValueError(
+                        f"Long-term memory cannot link to temporary resources: {target}. "
+                        "Include the evidence summary and source identifiers in the topic instead.",
+                    )
                 if resolved is not None and not resolved.exists():
                     raise ValueError(f"Local link target does not exist: {target}")
             except (OSError, ValueError) as exc:

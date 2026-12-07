@@ -168,15 +168,12 @@ class ProactiveAgentStep(BaseAgentStep):
                 if not agent.enabled:
                     self.context.response.answer = {"agent_name": agent.agent_name, "skipped": "disabled"}
                     return self.context.response
-                if agent.event_trigger is not None:
-                    if self.runtime.retry_items is None:
-                        snapshot = await self.runtime.inbox.snapshot()
-                        self.runtime.draining_items = self.runtime.remaining_events(snapshot) or snapshot["pending_ids"]
-                else:
-                    self.runtime.draining_items = []
+                selected = None
+                if agent.event_trigger is not None and self.runtime.retry_items is None:
+                    selected = await self.runtime.select_events()
                 batch = await self.runtime.inbox.claim(
                     limit=agent.max_batch_events if agent.agent_type == "event" else 1,
-                    item_ids=self.runtime.retry_items or self.runtime.draining_items or None,
+                    item_ids=self.runtime.retry_items or selected,
                 )
                 if batch is None:
                     self.context.response.answer = {"agent_name": agent.agent_name, "processed": 0}
@@ -265,6 +262,7 @@ class ProactiveAgentStep(BaseAgentStep):
                 bucket,
                 profile="digest",
                 link_root=digest,
+                resource_root=runtime.files.path(self.config_value("resource_dir")),
             )
         return None
 
