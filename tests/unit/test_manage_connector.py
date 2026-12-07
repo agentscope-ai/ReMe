@@ -80,7 +80,9 @@ async def test_preset_reports_pending_errors_and_only_the_latest_collection_reje
             (directory / "metadata.json").write_text(json.dumps({"created_at": "2026-11-29T00:00:00+00:00"}))
             (directory / ".collection.json").write_text(json.dumps({"collected_at": stamp}))
             journal = directory / ".delivery.json"
-            journal.write_text(json.dumps({"connector_job": job.name, "runtime_names": ["first"], **delivery}))
+            journal.write_text(
+                json.dumps({"connector_job": job.name, "runtime_names": ["first"], "delivered_to": [], **delivery}),
+            )
             return journal
 
         async def status():
@@ -130,19 +132,21 @@ async def test_collector_rereads_only_changed_packages_and_recovers_external_edi
     now = 100.0
     monkeypatch.setattr("reme.components.proactive.connector.collector_facts.monotonic", lambda: now)
     root = tmp_path / "resource"
-    facts = CollectorFacts(WorkspaceFiles(tmp_path), root, "job", Mock())
+    facts = CollectorFacts(WorkspaceFiles(tmp_path), [root], "job", Mock())
     parse = Mock(wraps=facts._package)
     monkeypatch.setattr(facts, "_package", parse)
     packages = [root / "date" / str(i) for i in range(3)]
     for directory in packages:
         directory.mkdir(parents=True)
         (directory / "metadata.json").write_text("{}")
-        (directory / ".delivery.json").write_text('{"connector_job":"job","runtime_names":["observer"]}')
+        (directory / ".delivery.json").write_text(
+            '{"connector_job":"job","runtime_names":["observer"],"delivered_to":[]}',
+        )
     assert (await facts.read())["pending_delivery_count"] == 3
     assert (await facts.read())["pending_delivery_count"] == 3
     assert parse.call_count == 3
     updated, external, removed = packages
-    (updated / ".delivery.json").write_text('{"connector_job":"job","runtime_names":[]}')
+    (updated / ".delivery.json").write_text('{"connector_job":"job","runtime_names":[],"delivered_to":[]}')
     facts.changed(updated)
     assert (await facts.read())["pending_delivery_count"] == 2
     assert parse.call_count == 4 and parse.call_args.args == (updated,)
@@ -154,10 +158,75 @@ async def test_collector_rereads_only_changed_packages_and_recovers_external_edi
     summary = await facts.read()
     assert summary["pending_delivery_count"] == 0 and summary["last_error"]
     assert parse.call_count == 5 and parse.call_args.args == (external,)
-    (external / ".delivery.json").write_text('{"connector_job":"job"}')
+    (external / ".delivery.json").write_text('{"connector_job":"job","runtime_names":[],"delivered_to":[]}')
     now += 61
     assert (await facts.read())["last_error"] is None
     assert parse.call_count == 6
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["codex", "claude_code"])
+@pytest.mark.parametrize("archive_only", [False, True])
+async def test_harness_status_aggregates_both_packages_and_keeps_markdown_controls(tmp_path, provider, archive_only):
+    async with preset(tmp_path) as (_, context, _, tool):
+        name = f"{provider}_dialogue_cron"
+        config = context.app_config.jobs[name]
+        steps = [step.model_dump() for step in config.steps]
+        steps[0].update(runtime_names=[] if archive_only else ["first"], remote_client="trace")
+        steps[1]["runtime_names"] = ["second"]
+        job = BaseJob(name=name, app_context=context, steps=steps)
+        context.jobs[name] = job
+        async with job:
+            connectors = context.components["connector_manager"]["default"]
+            files = connectors.files
+            packages = [files.path(f"resource/{provider}_{kind}/2026-12-01/batch") for kind in ("trace", "dialogue")]
+            for directory, targets, delivered in [
+                (packages[0], steps[0]["runtime_names"], []),
+                (packages[1], ["second"], ["second"]),
+            ]:
+                files.write_json(directory / "metadata.json", {})
+                files.write_json(
+                    directory / ".collection.json",
+                    {
+                        "connector_job": name,
+                        "collected_at": f"2026-12-01T12:0{int(directory == packages[1])}:00+00:00",
+                    },
+                )
+                files.write_json(
+                    directory / ".delivery.json",
+                    {
+                        "runtime_names": targets,
+                        "delivered_to": delivered,
+                        "destination": "https://trace.invalid" if directory == packages[0] else None,
+                        "last_error": "offline",
+                    },
+                )
+            source_id = f"preset:{name}"
+            source = next(
+                item for item in (await tool(action="list")).answer["items"] if item["source_id"] == source_id
+            )
+            assert source["runtime_names"] == ["second"]
+            assert source["pending_delivery_count"] == 1 and source["last_error"] == "offline"
+            await tool(action="update", source_id=source_id, runtime_names=[])
+            assert steps[0]["runtime_names"] == ([] if archive_only else ["first"])
+            journal = packages[0] / ".delivery.json"
+            receipt = files.read_json(journal, None)
+            files.write_json(
+                journal,
+                {**receipt, "delivered_to": steps[0]["runtime_names"], "uploaded_path": "resource/trace/batch"},
+            )
+            connectors.package_changed(name, packages[0])
+            source = await connectors.status(source_id)
+            assert source["runtime_names"] == []
+            assert source["pending_delivery_count"] == 0 and source["last_error"] is None
+            if not archive_only:
+                files.write_json(
+                    journal,
+                    {**files.read_json(journal, None), "delivered_to": [], "rejected": {"first": "trace rejected"}},
+                )
+                connectors.package_changed(name, packages[0])
+                source = await connectors.status(source_id)
+                assert source["pending_delivery_count"] == 0 and "trace rejected" in source["last_error"]
 
 
 @pytest.mark.asyncio

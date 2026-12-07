@@ -22,6 +22,7 @@ from ...utils.env_utils import api_token_headers
 from ...core.registry import R
 from ...enumeration import ChunkEnum
 from ...schema import ResourceMetadata, StreamChunk
+from ...schema.resource_delivery import ResourceUploadHandoff
 from ...utils.files.workspace_files import WorkspaceFiles
 
 
@@ -88,9 +89,19 @@ class HttpClient(BaseClient):
             raise RuntimeError(f"Remote job {job} returned no structured result")
         return result["answer"]
 
-    async def upload_resource(self, path: str, directory: Path, metadata: ResourceMetadata) -> str:
+    async def upload_resource(
+        self,
+        path: str,
+        directory: Path,
+        metadata: ResourceMetadata,
+        *,
+        handoff: ResourceUploadHandoff | None = None,
+    ) -> str:
         """Publish the manifest and exactly its listed files under one remote workspace path."""
         files = WorkspaceFiles(directory)
+        fields = {"path": path, "metadata": metadata.model_dump_json()}
+        if handoff is not None:
+            fields["handoff"] = handoff.model_dump_json()
         with ExitStack() as stack:
             uploads = [
                 (
@@ -102,7 +113,7 @@ class HttpClient(BaseClient):
             response = await self.client.post(
                 "files",
                 params={"action": "resource"},
-                data={"path": path, "metadata": metadata.model_dump_json()},
+                data=fields,
                 files=uploads,
             )
         response.raise_for_status()

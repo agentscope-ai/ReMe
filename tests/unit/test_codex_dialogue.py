@@ -16,6 +16,7 @@ import pytest
 
 from reme.core.context import ApplicationContext, RuntimeContext
 from reme.utils.files.workspace_files import WorkspaceFiles
+from reme.utils.files import workspace_files
 from reme.components.job import BaseJob, CronJob
 from reme.config import resolve_app_config
 from reme.schema import ResourceMetadata
@@ -25,7 +26,7 @@ from reme.steps.proactive.connector import (
     CodexDialogueStep,
 )
 from reme.steps.proactive.connector.harness._codex_index import CodexDialogueIndex
-from reme.steps.proactive.connector.harness import base as codex_clock
+from reme.steps.proactive.connector.harness import _package as codex_clock
 from .proactive_helpers import running_system
 
 _NOW = datetime(2026, 11, 15, 12, 0, tzinfo=timezone.utc)
@@ -181,7 +182,7 @@ def dialogue_index(context, home):
 def messages(context):
     return [
         json.loads(line)
-        for path in sorted(workspace(context).glob("resource/codex_dialogue/*/*/dialogue.jsonl"))
+        for path in sorted(workspace(context).glob("resource/codex_trace/*/*/dialogue.jsonl"))
         for line in path.read_text().splitlines()
     ]
 
@@ -246,7 +247,7 @@ async def test_independent_collectors_deliver_dialogue_and_all_screens_to_work(t
                 assert first_path.name == "dialogue.md"
                 markdown = first_path.read_text()
                 assert markdown.index("做增量感知") < markdown.index("Codex 进度") < markdown.index("开发完成")
-                expected_files = {"dialogue.md", "dialogue.jsonl"}
+                expected_files = {"dialogue.md"}
             assert {entry.path for entry in metadata.files} == expected_files
             assert not {Path(value).name for value in event["paths"]} & {"progress.jsonl", "pending.json"}
             assert all(not Path(value).is_absolute() and "rollout" not in value for value in event["paths"])
@@ -291,7 +292,18 @@ async def test_mid_turn_inputs_keep_order_and_deliver_image_files(tmp_path, sour
         assert len(events) == 1
         transcript, *images = [workspace(context) / name for name in events[0]["paths"][1:]]
         assert transcript.name == "dialogue.md"
-        rows = [json.loads(line) for line in transcript.with_suffix(".jsonl").read_text().splitlines()]
+        rows = [
+            json.loads(line)
+            for line in (
+                workspace(context)
+                / "resource/codex_trace"
+                / transcript.parent.parent.name
+                / transcript.parent.name
+                / "dialogue.jsonl"
+            )
+            .read_text()
+            .splitlines()
+        ]
         assert [row["message_id"] for row in rows] == ["steer", "image-only", "final"]
         assert {row["turn_id"] for row in messages(context)} == {"turn-1"}
         assert [row["image_paths"] for row in rows[:2]] == [[image.name] for image in images]
@@ -303,7 +315,6 @@ async def test_mid_turn_inputs_keep_order_and_deliver_image_files(tmp_path, sour
         manifest = transcript.with_name("metadata.json")
         assert [entry.path for entry in ResourceMetadata.model_validate_json(manifest.read_text()).files] == [
             transcript.name,
-            "dialogue.jsonl",
             *(image.name for image in images),
         ]
 
@@ -691,10 +702,11 @@ async def test_partial_resource_publication_resumes_without_rescanning(tmp_path,
         assert (await inbox["auto_memory"].snapshot())["pending_count"] == 0
         pending = progress(context).with_name("pending.json")
         batch = json.loads(pending.read_text())
-        assert batch["resource"]["metadata"]["source"] == "codex_dialogue"
+        assert batch["dialogue"]["resource"]["metadata"]["source"] == "codex_dialogue"
         assert batch["updates"] and batch["message_ids"]
         assert {path.name for path in pending.parent.iterdir() if path.is_file()} == {"progress.jsonl", "pending.json"}
-        assert not list(workspace(context).glob("resource/*/*/*/metadata.json"))
+        assert not list(workspace(context).glob("resource/codex_dialogue/*/*/metadata.json"))
+        assert len(list(workspace(context).glob("resource/codex_trace/*/*/metadata.json"))) == 1
         assert len(messages(context)) == 1
         monkeypatch.setattr(WorkspaceFiles, "write_json", write_json)
         monkeypatch.setattr(CodexDialogueIndex, "scan", Mock(side_effect=AssertionError("must retry the frozen batch")))
@@ -702,6 +714,66 @@ async def test_partial_resource_publication_resumes_without_rescanning(tmp_path,
         devices.assert_not_called()
         assert (await inbox["auto_memory"].snapshot())["pending_count"] == 1
         assert not pending.exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("slot", ["trace", "dialogue"])
+@pytest.mark.parametrize("after_replace", [False, True])
+async def test_checkpoint_failure_keeps_only_referenced_staging_and_resumes(
+    tmp_path,
+    source,
+    monkeypatch,
+    slot,
+    after_replace,
+):
+    home, path = source
+    async with runtime(tmp_path) as (context, inbox, _):
+        await CodexDialogueInitStep(**options(context, home))()
+        append(path, record("UserMessage", "recover once"))
+        steps = resolve_app_config(config="collector", log_config=False)["jobs"]["codex_dialogue_cron"]["steps"]
+        steps[0]["codex_home"] = home
+        steps[1]["runtime_names"] = ["auto_memory"]
+        job = BaseJob(name="codex_dialogue_cron", app_context=context, steps=steps)
+        pending = progress(context).with_name("pending.json")
+        before = progress(context).read_bytes()
+        write_json, sync = WorkspaceFiles.write_json, workspace_files.sync_directory
+
+        def fail_write(files, target, value):
+            if target == pending and slot in value:
+                raise OSError("checkpoint interrupted")
+            return write_json(files, target, value)
+
+        def fail_sync(directory):
+            if directory == pending.parent and pending.exists() and slot in json.loads(pending.read_text()):
+                raise OSError("checkpoint interrupted")
+            return sync(directory)
+
+        async with job:
+            with monkeypatch.context() as patch:
+                if after_replace:
+                    patch.setattr(workspace_files, "sync_directory", fail_sync)
+                else:
+                    patch.setattr(WorkspaceFiles, "write_json", fail_write)
+                with pytest.raises(OSError, match="checkpoint interrupted"):
+                    await job._run_steps(RuntimeContext())
+            assert progress(context).read_bytes() == before
+            stages = list(workspace(context).glob("resource/*/*/.harness-*"))
+            if after_replace:
+                saved = json.loads(pending.read_text())[slot]
+                stage = workspace(context) / saved["resource"]["path"]
+                assert stages == [stage.with_name(saved["stage"])]
+            else:
+                assert not stages
+            if pending.exists():
+                monkeypatch.setattr(
+                    CodexDialogueIndex,
+                    "scan",
+                    Mock(side_effect=AssertionError("must resume checkpoint")),
+                )
+            assert (await job._run_steps(RuntimeContext())).success
+        assert not pending.exists()
+        assert [row["content"] for row in messages(context)] == ["recover once"]
+        assert (await inbox["auto_memory"].snapshot())["pending_count"] == 1
 
 
 @pytest.mark.asyncio
@@ -1064,3 +1136,174 @@ async def test_time_establishes_baseline_before_first_wait_and_delivers_only_new
         delivery.assert_awaited_once()
         assert (await inbox["auto_memory"].snapshot())["pending_count"] == 1
         assert (await inbox["todo_follow_up"].snapshot())["pending_count"] == 1
+
+
+@pytest.mark.asyncio
+async def test_each_package_describes_its_own_harness_times_and_directories(tmp_path, source):
+    """A tool in another directory extends only the trace manifest's coverage."""
+    home, path = source
+    async with runtime(tmp_path) as (context, _, _):
+        await CodexDialogueInitStep(**options(context, home))()
+        changed = _NOW.astimezone(timezone(timedelta(hours=-5))) + timedelta(minutes=10)
+        append(
+            path,
+            record("UserMessage", "first"),
+            {"type": "turn_context", "payload": {"turn_id": "turn-2", "cwd": "/projects/other"}},
+            {
+                "type": "event_msg",
+                "timestamp": changed.isoformat(),
+                "payload": {
+                    "type": "item_completed",
+                    "turn_id": "turn-2",
+                    "item": {
+                        "type": "CommandExecution",
+                        "id": "check",
+                        "command": ["pytest"],
+                        "exit_code": 1,
+                        "aggregated_output": "head" + "x" * 16000 + "specific failure",
+                        "status": "failed",
+                    },
+                },
+            },
+        )
+        await CodexDialogueStep(**options(context, home))()
+        first, call, result = messages(context)
+        assert all(row["harness"] == "codex" for row in (first, call, result))
+        assert call["cwd"] == result["cwd"] == "/projects/other" and result["turn_id"] == "turn-2"
+        assert result["exit_code"] == 1 and result["status"] == "failed"
+        assert "[… truncated …]" in result["content"] and result["content"].endswith("specific failure")
+        for source_name, directories, last in (
+            ("codex_trace", ["/projects/ReMe2", "/projects/other"], changed),
+            ("codex_dialogue", ["/projects/ReMe2"], _NOW + timedelta(seconds=1)),
+        ):
+            (manifest,) = (workspace(context) / "resource" / source_name).glob("*/*/metadata.json")
+            metadata = json.loads(manifest.read_text())
+            entry = metadata["files"][0]
+            assert entry["harness"] == "codex" and entry["working_directories"] == directories
+            assert datetime.fromisoformat(entry["first_event_at"]) == _NOW + timedelta(seconds=1)
+            assert datetime.fromisoformat(entry["last_event_at"]) == last
+            assert datetime.fromisoformat(metadata["created_at"]) == _NOW
+
+
+@pytest.mark.asyncio
+async def test_first_tool_after_baseline_uses_active_directory_and_turn(tmp_path, source):
+    home, path = source
+    append(
+        path,
+        {"type": "turn_context", "payload": {"turn_id": "baseline-turn", "cwd": "/projects/switched"}},
+        {"type": "response_item", "payload": {"type": "reasoning", "ignored": "x" * 100000}},
+    )
+    async with runtime(tmp_path) as (context, _, _):
+        await CodexDialogueInitStep(**options(context, home))()
+        append(
+            path,
+            {
+                "type": "response_item",
+                "timestamp": (_NOW + timedelta(seconds=1)).isoformat(),
+                "payload": {"type": "function_call_output", "call_id": "active", "output": "done"},
+            },
+        )
+        await CodexDialogueStep(**options(context, home))()
+        (result,) = messages(context)
+        assert result["role"] == "tool_result" and result["turn_id"] == "baseline-turn"
+        assert result["cwd"] == "/projects/switched"
+
+
+@pytest.mark.asyncio
+async def test_extension_tools_and_structured_mcp_results_reach_trace(tmp_path, source):
+    home, path = source
+    async with runtime(tmp_path) as (context, _, _):
+        await CodexDialogueInitStep(**options(context, home))()
+        items = [
+            {"kind": "web.search", "query": "release notes", "results": [{"title": "Found release"}]},
+            {"kind": "clock.sleep", "durationMs": 125},
+            {
+                "kind": "image_gen.generation",
+                "revisedPrompt": "preview",
+                "result": "iVBORw0KGgo=",
+                "status": "completed",
+            },
+            {"kind": "image_gen.generation", "fileId": "remote-only", "status": "completed"},
+            {"kind": "image_gen.generation", "failure": {"type": "usageLimitExceeded"}, "status": "failed"},
+            {
+                "type": "McpToolCall",
+                "server": "build",
+                "tool": "verify",
+                "status": "completed",
+                "result": {"isError": True, "content": [], "structuredContent": {"text": "failed", "count": 7}},
+            },
+        ]
+        for number, item in enumerate(items):
+            native = record("Extension")
+            native["payload"]["item"] = {"type": "Extension", **item, "id": str(number)}
+            append(path, native)
+        await CodexDialogueStep(**options(context, home))()
+        rows = {(row["role"], row["call_id"]): row for row in messages(context)}
+        assert rows["tool_call", "0"]["content"] == "release notes"
+        assert "Found release" in rows["tool_result", "0"]["content"]
+        assert json.loads(rows["tool_call", "1"]["content"]) == {"duration_ms": 125}
+        assert rows["tool_call", "2"]["content"] == "preview"
+        (trace,) = (workspace(context) / "resource/codex_trace").glob("*/*/dialogue.jsonl")
+        assert (trace.parent / rows["tool_result", "2"]["image_paths"][0]).read_bytes() == b64decode("iVBORw0KGgo=")
+        assert rows["tool_result", "3"]["image_attachments"] == 1 and not rows["tool_result", "3"]["image_paths"]
+        assert "usageLimitExceeded" in rows["tool_result", "4"]["content"]
+        assert rows["tool_result", "5"]["is_error"] is True
+        assert json.loads(rows["tool_result", "5"]["content"]) == {"text": "failed", "count": 7}
+        assert not list((workspace(context) / "resource/codex_dialogue").rglob("dialogue.md"))
+
+
+@pytest.mark.asyncio
+async def test_markdown_uses_event_timezone_rules_and_redacts_credentials(tmp_path, source):
+    home, path = source
+    async with runtime(tmp_path) as (context, _, _):
+        context.app_config.timezone = "America/New_York"
+        await CodexDialogueInitStep(**options(context, home))()
+        # The November collection is on standard time while this event instant is on daylight time.
+        when = datetime(2027, 3, 14, 7, 30, tzinfo=timezone.utc)
+        append(path, record("UserMessage", "Authorization: Bearer xyz\nCookie: session=one; signed=two", when=when))
+        await CodexDialogueStep(**options(context, home))()
+        (md,) = (workspace(context) / "resource/codex_dialogue").glob("*/*/dialogue.md")
+        assert "2027-03-14 03:30:00 -0400" in md.read_text()
+        (row,) = messages(context)
+        for value in (md.read_text(), row["content"]):
+            assert "***" in value and all(secret not in value for secret in ("xyz", "session=one", "signed=two"))
+
+
+@pytest.mark.asyncio
+async def test_existing_combined_pending_finishes_with_original_event(tmp_path, source):
+    """A pre-split publication retains its identity, recipients and payload contract across upgrade."""
+    home, path = source
+    async with runtime(tmp_path) as (context, inbox, _):
+        await CodexDialogueInitStep(**options(context, home))()
+        index = dialogue_index(context, home)
+        append(path, record("UserMessage", "before upgrade"))
+        collected = index.scan(index.load(_NOW), 65536, 65536)
+        target = index.directory / "2026-11-15/120000_abcdef"
+        target.mkdir(parents=True)
+        (target / "dialogue.md").write_text("before upgrade")
+        index.files.write_jsonl(target / "dialogue.jsonl", collected["messages"])
+        metadata = ResourceMetadata(
+            dataclass="CodexDialogueStep",
+            source="codex_dialogue",
+            description="old package",
+            created_at=_NOW,
+            modified_at=_NOW,
+            files=[{"path": "dialogue.md"}, {"path": "dialogue.jsonl"}],
+        )
+        batch = {
+            **{key: collected[key] for key in ("updates", "message_ids", "next_path", "scanned_bytes", "errors")},
+            "id": target.name,
+            "runtime_names": ["todo_follow_up"],
+            "delivered_to": [],
+            "source_ref": {"source_id": "preset:codex_dialogue_cron", "name": "Codex", "trigger_type": "event"},
+            "resource": {
+                "path": target.relative_to(workspace(context)).as_posix(),
+                "metadata": metadata.model_dump(mode="json"),
+            },
+        }
+        index.files.write_json(index.pending_path, batch)
+        await CodexDialogueStep(**options(context, home))()
+        (event,) = (await inbox["todo_follow_up"].claim())["items"]
+        assert [Path(p).name for p in event["paths"]] == ["metadata.json", "dialogue.md"]
+        assert not (workspace(context) / "resource/codex_trace").exists()
+        assert not index.pending_path.exists() and index.load(_NOW)["last_batch"] == target.name

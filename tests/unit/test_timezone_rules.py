@@ -9,19 +9,20 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from reme.components.file_catalog import LocalFileCatalog
 from reme.components.job import cron_job
 from reme.components.proactive import ChatAgentRuntime
 from reme.core.context import ApplicationContext, RuntimeContext
 from reme.steps.evolve import _evolve
 from reme.steps.evolve.auto_memory import AutoMemoryStep
+from reme.steps.file_io.cleanup_resource import CleanupResourceStep
 from reme.steps.proactive.connector import CodexDialogueStep, ScreenCaptureStep
 from reme.utils import timezone_utils
 
 
+@pytest.mark.asyncio
 @pytest.mark.parametrize("configured_timezone", [None, "America/Winnipeg"])
 @pytest.mark.parametrize("consumer", ["dialogue", "resource", "runtime", "daily", "retention", "message"])
-def test_midnight_schedule_and_calendar_dates_share_rules(tmp_path, monkeypatch, configured_timezone, consumer):
+async def test_midnight_schedule_and_calendar_dates_share_rules(tmp_path, monkeypatch, configured_timezone, consumer):
     monkeypatch.setenv("TZ", "America/Winnipeg")
     rules = ZoneInfo("America/Winnipeg")
     instant = [datetime(2026, 11, 15, 4, 30, tzinfo=timezone.utc)]
@@ -39,9 +40,9 @@ def test_midnight_schedule_and_calendar_dates_share_rules(tmp_path, monkeypatch,
     monkeypatch.setattr(cron_job, "datetime", SimpleNamespace(datetime=FixedDatetime))
     for module in (
         "reme.components.proactive.runtime.base",
-        "reme.components.file_catalog.base_file_catalog",
+        "reme.steps.file_io.cleanup_resource",
         "reme.steps.proactive.connector.base",
-        "reme.steps.proactive.connector.harness.base",
+        "reme.steps.proactive.connector.harness._package",
     ):
         monkeypatch.setattr(f"{module}.datetime", FixedDatetime)
     monkeypatch.setattr(_evolve, "datetime", SimpleNamespace(datetime=FixedDatetime))
@@ -66,7 +67,11 @@ def test_midnight_schedule_and_calendar_dates_share_rules(tmp_path, monkeypatch,
     elif consumer == "daily":
         day = _evolve.now(configured_timezone).date()
     elif consumer == "retention":
-        day = LocalFileCatalog(app_context=context)._today()
+        expired = tmp_path / "resource" / (midnight.date() - timedelta(days=1)).isoformat()
+        expired.mkdir(parents=True)
+        response = await CleanupResourceStep(app_context=context)(ttl_days=1)
+        assert response.success and not expired.exists()
+        return
     else:
         day = datetime.fromisoformat(AutoMemoryStep._message_day(instant[0].isoformat(), configured_timezone)).date()
     assert day == midnight.date()

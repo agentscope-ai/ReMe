@@ -3,6 +3,7 @@
 # pylint: disable=protected-access,missing-function-docstring,redefined-outer-name
 
 import asyncio
+import shutil
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from threading import Event as ThreadEvent
@@ -610,7 +611,10 @@ async def test_news_advances_progress_on_empty_polls_and_keeps_an_overlap_after_
         }
         append.assert_not_awaited()
     saved = WorkspaceFiles(tmp_path).read_json(tmp_path / "resource/finance_news/progress.json", None)
-    assert saved == {"checked_until": clock.now.return_value.isoformat()}
+    assert saved == {
+        "checked_until": clock.now.return_value.isoformat(),
+        "recent_ids": {"2": (start - timedelta(minutes=1)).isoformat()},
+    }
     assert len(observed) == 2
     clock.now.return_value += timedelta(minutes=5)
     with pytest.MonkeyPatch.context() as patch:
@@ -659,3 +663,19 @@ async def test_news_overlap_keeps_late_records_without_repeating_known_ids(tmp_p
         assert markdown.count("新消息") == 1
         assert "/detail/3)" in markdown and "/detail/4)" in markdown and "/detail/2)" not in markdown
         assert append.await_count == 2 and (await inbox.snapshot())["pending_count"] == 2
+
+
+@pytest.mark.asyncio
+async def test_news_checkpoint_prevents_repeats_after_dated_resources_are_removed(tmp_path, clock, mock_http):
+    """Retention cannot erase the source's deduplication checkpoint across a restart."""
+    mock_http(lambda _: news_response(news_batch(clock)))
+    async with collector_runtime(tmp_path) as (context, inbox, _):
+        result = await FinanceNewsStep(connector_job="finance_news_cron", app_context=context)()
+        batch = await inbox.claim()
+        await inbox.ack(batch["token"])
+        shutil.rmtree((tmp_path / result.answer["path"]).parent.parent)
+    clock.now.return_value += timedelta(minutes=5)
+    async with collector_runtime(tmp_path) as (context, _, append):
+        result = await FinanceNewsStep(connector_job="finance_news_cron", app_context=context)()
+        assert result.answer == {"skipped": "no_new_data"}
+        append.assert_not_awaited()

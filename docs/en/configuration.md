@@ -117,13 +117,18 @@ jobs:
         connector_job: codex_dialogue_cron
         codex_home: &codex_home ${CODEX_HOME:-~/.codex}
     steps:
-      - backend: codex_dialogue_step
+      - backend: codex_trace_step
+        connector_job: codex_dialogue_cron
+        codex_home: *codex_home
+        remote_client: null
+        runtime_names: []  # [auto_dream_procedural]
+      - backend: harness_dialogue_step
+        source: codex_dialogue
         connector_job: codex_dialogue_cron
         runtime_names: [auto_memory, todo_follow_up]
-        codex_home: *codex_home
 ```
 
-Set `runtime_names` on the collector Step. Pending deliveries retain the recipients saved with each batch.
+Set `remote_client` and `runtime_names` on each Step independently. The Markdown Step above inherits the Job's HTTP client if one is configured. An empty recipient list still allows upload. To send traces to Procedural memory, set the trace Step's recipients to `[auto_dream_procedural]` and select the HTTP client for its instance, or leave the client null for a local Runtime. Pending deliveries retain their saved destination and recipients.
 
 The Connector recipient field was renamed from `task_names` to `runtime_names`. Update custom configurations and
 collectors. Before restarting with an existing workspace, also rename this key in saved Connector control files

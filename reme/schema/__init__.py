@@ -74,6 +74,7 @@ from .file_node import FileNode
 from .request import Request
 from .response import Response
 from .resource_metadata import ResourceFile, ResourceMetadata
+from .resource_cleanup import ResourceCleanupPolicy
 from .stream_chunk import StreamChunk
 from .speech import ASRResult, AudioFormat, TTSResult
 from .token_usage import TokenUsage
@@ -171,6 +172,7 @@ __all__ = [
     "Response",
     "ResourceFile",
     "ResourceMetadata",
+    "ResourceCleanupPolicy",
     "SessionMessage",
     "SessionSnapshot",
     "SessionStatus",

@@ -96,6 +96,7 @@ export type ClientInfo = {
   asr: boolean;
   tts: boolean;
   accept_resource_uploads: boolean;
+  resource_upload_handoffs: boolean;
   speech_revision: string;
   location?: LocationCapability | null;
 };

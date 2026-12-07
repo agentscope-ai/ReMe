@@ -23,6 +23,7 @@ async def test_client_info_respects_service_jobs_and_exposes_no_component_config
             "disabled": {"enabled": False},
             "private": {"enable_serve": False},
             "worker": {"backend": "background"},
+            "cleanup": {"backend": "cron", "cron": "0 * * * *"},
         },
         components={
             "file_store": {"default": {"tag_index": "custom"}},
