@@ -7,7 +7,7 @@ from urllib.parse import unquote, urlsplit
 
 import yaml
 
-from .markdown_parser import markdown_link_targets
+from .markdown_parser import markdown_link_targets, split_frontmatter
 from ...schema.proactive_agent import ProactiveRecordDecision
 from ..files.workspace_files import WorkspaceFiles
 
@@ -28,16 +28,13 @@ class _UniqueLoader(yaml.SafeLoader):
 
 def parse_markdown(text):
     """Require a YAML mapping at the start and return metadata and Markdown body."""
-    lines = text.removeprefix("\ufeff").lstrip("\r\n").splitlines()
-    if not lines or lines[0].rstrip() != "---":
-        raise ValueError("Markdown must start with YAML frontmatter")
-    end = next((index for index, line in enumerate(lines[1:], 1) if line.rstrip() == "---"), None)
-    if end is None:
-        raise ValueError("YAML frontmatter is not closed")
-    metadata = yaml.load("\n".join(lines[1:end]), Loader=_UniqueLoader)
+    header, body = split_frontmatter(text)
+    if header is None:
+        raise ValueError("Markdown must start with closed YAML frontmatter")
+    metadata = yaml.load("\n".join(header.splitlines()), Loader=_UniqueLoader)
     if not isinstance(metadata, dict):
         raise ValueError("YAML frontmatter must be an object")
-    return metadata, "\n".join(lines[end + 1 :])
+    return metadata, "\n".join(body.splitlines()[1:])
 
 
 def topic_metadata(text, path):

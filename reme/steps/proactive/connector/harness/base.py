@@ -6,7 +6,10 @@ from typing import NamedTuple
 
 from ._dialogue_index import BaseDialogueIndex
 from ._package import HarnessPackageStep
+from ._trace import completed_turn_ids
 from ..base import connector_enabled, resource_package_id
+from .....constants import DEFAULT_INBOX_ITEM_BYTES
+from .....schema import Event
 from .....utils.files.file_sync import sync_file
 from .....utils.files.path_lock import get_path_lock
 from .....utils.files.workspace_files import WorkspaceFiles
@@ -67,15 +70,57 @@ class BaseHarnessConnectorStep(HarnessPackageStep):
         self.context.response.answer = {"indexed_files": len(state["files"])}
         return self.context.response
 
+    def _events_fit(self, index, rows, images, now, batch_id):
+        """Bound routed traces and readable dialogue with their own images and QA identities."""
+        for source, filename, description in (
+            (
+                self.source,
+                "dialogue.jsonl",
+                self.prompt_format("trace_description", harness=self.get_prompt("harness")),
+            ),
+            (self.dialogue_source, "dialogue.md", self.get_prompt("description")),
+        ):
+            if source == self.source:
+                if not self.runtime_names:
+                    continue
+                event_rows, image_names = rows, images
+            else:
+                event_rows = [row for row in rows if row["role"] in {"user", "assistant"}]
+                if not event_rows:
+                    continue
+                image_names = dict.fromkeys(name for row in event_rows for name in row.get("image_paths", []))
+            target = index.directory.with_name(source) / now.date().isoformat() / batch_id
+            event = Event(
+                id="resource-" + "0" * 64,
+                event_ts=now,
+                source=source,
+                description=description,
+                paths=[
+                    (target / name).relative_to(index.files.workspace).as_posix()
+                    for name in ("metadata.json", filename, *image_names)
+                ],
+                completed_turn_ids=sorted(completed_turn_ids(event_rows)),
+                metadata={"source_ref": self.source_ref.model_dump(mode="json"), "harness": index.harness},
+            )
+            if len(event.model_dump_json().encode("utf-8")) + 1 > DEFAULT_INBOX_ITEM_BYTES:
+                return False
+        return True
+
     def _prepare(self, index):
         now = self._now()
         state = index.load(now)
         pending = index.files.read_json(index.pending_path, None)
         if pending is not None:
             return pending
-        scan = index.scan(state, self.max_scan_bytes, self.max_file_bytes())
+        batch_id = resource_package_id(now)
+        scan = index.scan(
+            state,
+            self.max_scan_bytes,
+            self.max_file_bytes(),
+            package_fits=lambda rows, images: self._events_fit(index, rows, images, now, batch_id),
+        )
         batch = {
-            "id": resource_package_id(now),
+            "id": batch_id,
             "trace": None,
             **{key: scan[key] for key in ("updates", "message_ids", "next_path", "scanned_bytes", "errors")},
             "dialogue_messages": sum(row["role"] in {"assistant", "user"} for row in scan["messages"]),

@@ -10,6 +10,7 @@ import os
 from uuid import uuid4
 
 from ...base import BaseComponent
+from ....constants import DEFAULT_INBOX_ITEM_BYTES
 from ....enumeration import ComponentEnum
 from ....schema.agent_inbox import InboxItem, InboxReceipt
 from ....schema.agent_outbox import NotificationDelivery
@@ -38,7 +39,7 @@ class BaseInbox(BaseComponent):
         max_read_items=1000,
         max_pending_items=10000,
         max_pending_bytes=16 * 1024 * 1024,
-        max_item_bytes=32 * 1024,
+        max_item_bytes=DEFAULT_INBOX_ITEM_BYTES,
         claim_max_items=20,
         claim_max_bytes=64 * 1024,
         append_timeout_seconds=5,

@@ -227,7 +227,7 @@ class BaseDialogueIndex(ABC):
             identifiers.add(key)
         return messages, images, identifiers, size
 
-    def scan(self, state, max_scan_bytes, max_output_bytes):
+    def scan(self, state, max_scan_bytes, max_output_bytes, *, package_fits=None):
         """Bound each pass and keep native order within each source file."""
         updates, messages, images, message_ids, errors = {}, [], {}, set(), {}
         turns = set()
@@ -317,6 +317,17 @@ class BaseDialogueIndex(ABC):
                             if len(turns | file_turns | new_turns) > MAX_PACKAGE_TURNS:
                                 if not messages and not file_messages:
                                     raise ValueError("Harness record exceeds the completed-turn limit")
+                                raise _OutputFull
+                            if (
+                                rows
+                                and package_fits is not None
+                                and not package_fits(
+                                    [*messages, *file_messages, *rows],
+                                    {**images, **file_images, **payloads},
+                                )
+                            ):
+                                if not messages and not file_messages:
+                                    raise ValueError("Harness record exceeds the Inbox event byte limit")
                                 raise _OutputFull
                         except _OutputFull:
                             meta = before

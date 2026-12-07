@@ -167,6 +167,11 @@ Text redaction masks common credential fields, URL credentials and bearer tokens
 and results retain their head and tail with a truncation marker. Images retain their original bytes. Unavailable image
 attachments are counted. Calls and results can arrive in separate batches and can be matched by session and call ID.
 
+Collection splits batches before a routed trace or readable dialogue event exceeds the default 32 KiB Inbox item limit,
+including QA identities and image paths. Images and turn identities are retained across packages. If one native
+record cannot fit, collection reports an error and keeps its cursor. Delivery also checks the complete event after
+remote path mapping; an oversized event remains pending instead of being recorded as a completed rejection.
+
 `codex_dialogue/progress.jsonl` retains cursor and deduplication state. `pending.json` tracks unfinished publication
 and delivery using stable package paths and recipients. Once the JSONL is published locally, both packages can be
 delivered even if one destination fails. The next run retries the unfinished delivery before advancing the cursor.

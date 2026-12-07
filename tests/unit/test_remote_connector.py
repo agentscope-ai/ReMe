@@ -321,6 +321,25 @@ async def test_remote_collection_requires_upload_protection_before_publication(t
     client.upload_resource.assert_not_awaited()
 
 
+@pytest.mark.asyncio
+async def test_remote_path_expansion_cannot_turn_an_oversized_event_into_a_terminal_rejection(tmp_path):
+    """A changed receiver root must fail before admission without committing a rejection."""
+    context = ApplicationContext(workspace_dir=str(tmp_path))
+    client = HttpClient(base_url="http://receiver")
+    client.job_result = AsyncMock()
+    context.components = {"client": {"cloud": client}}
+    step = BaseConnectorStep(connector_job="probe", app_context=context, remote_client="cloud")
+    step.context = RuntimeContext()
+    event = Event(event_ts=datetime.now(timezone.utc), source="probe", description="x" * 30000, paths=["resource/item"])
+    expanded = event.model_copy(update={"paths": ["nested/" * 500 + "metadata.json"]})
+    step.upload_events = AsyncMock(return_value=[expanded])
+    batch = {"destination": client.base_url, "runtime_names": ["reader"], "delivered_to": []}
+    with pytest.raises(ValueError, match="delivery remains pending"):
+        await step.deliver_batch([event], batch, AsyncMock(), tmp_path / "resource/probe/metadata.json")
+    client.job_result.assert_not_awaited()
+    assert not batch["delivered_to"] and not batch["rejected"]
+
+
 @pytest.mark.parametrize(
     "endpoint",
     ["https://owner-app.hf.space", "https://studio-owner-app.api-inference.modelscope.net"],

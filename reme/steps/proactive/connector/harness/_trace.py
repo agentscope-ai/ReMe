@@ -18,7 +18,7 @@ _COOKIE_HEADER = re.compile(r"""(?im)(\b(?:Set-)?Cookie[ \t]*:[ \t]*)[^"'\r\n]+"
 _URL = re.compile(r"""https?://[^\s"'<>]+""")
 _TOOL_BYTES = 8192
 
-# Keep completed-turn metadata well within the Inbox's 32 KiB per-event budget.
+# Bound QA metadata; the scanner also checks the complete output event sizes.
 MAX_PACKAGE_TURNS = 256
 
 

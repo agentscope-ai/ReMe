@@ -914,12 +914,12 @@ async def test_scanning_does_not_block_screens_and_cancellation_joins_its_worker
         thread_ids = []
         scan = CodexDialogueIndex.scan
 
-        def slow_scan(index, *args):
+        def slow_scan(index, *args, **kwargs):
             thread_ids.append(threading.get_ident())
             entered.set()
             assert release.wait(3)
             index.check_stopped()
-            return scan(index, *args)
+            return scan(index, *args, **kwargs)
 
         monkeypatch.setattr(CodexDialogueIndex, "scan", slow_scan)
         step = CodexTraceStep(**options(context, home))

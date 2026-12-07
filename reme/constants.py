@@ -63,6 +63,9 @@ DEFAULT_MAX_IMAGE_BYTES = 5 * 1024 * 1024
 # and catalogs still track them so deletes and later size reductions are seen.
 DEFAULT_MAX_FILE_BYTES = 20 * 1024 * 1024
 
+# Durable Inbox items include their file references and trigger metadata.
+DEFAULT_INBOX_ITEM_BYTES = 32 * 1024
+
 # Memory-tag generation and indexing defaults.
 DEFAULT_MEMORY_TAG_KEY = "memory_tags"
 DEFAULT_MAX_MEMORY_TAGS = 3

@@ -11,6 +11,7 @@ import shutil
 from threading import Event as ThreadEvent
 from uuid import uuid4
 
+from ....constants import DEFAULT_INBOX_ITEM_BYTES
 from ....schema.resource_metadata import RESOURCE_METADATA_FILENAME
 from ....schema.resource_delivery import ResourceUploadHandoff
 from ....schema.proactive_agent import validate_runtime_names
@@ -351,6 +352,8 @@ class BaseConnectorStep(BaseStep):
         if remote and events:
             events = await self.upload_events(remote, events, manifest, batch, save)
         if events and pending:
+            if any(len(event.model_dump_json().encode("utf-8")) + 1 > DEFAULT_INBOX_ITEM_BYTES for event in events):
+                raise ValueError("Resource event exceeds the Inbox byte limit; delivery remains pending")
             if remote:
                 result = await remote.job_result(
                     "manage_connector",

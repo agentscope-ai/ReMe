@@ -8,6 +8,7 @@ from reme.utils.files.workspace_files import WorkspaceFiles
 from reme.utils.documents.markdown_validation import MarkdownRun, parse_markdown
 from .proactive_helpers import running_system, runtime_config, queue_event
 from .test_memory_dream import reply_end
+from .test_proactive_agent import prepare_round, install_round, SKIP
 
 
 def write(path, text):
@@ -131,6 +132,21 @@ def test_frontmatter_preserves_indented_separators_and_rejects_duplicate_keys():
     assert metadata["description"] == "---\nUseful topic" and body == "Body"
     with pytest.raises(ValueError, match="duplicate keys"):
         parse_markdown("---\nname: topic\nname: other\n---\nBody")
+
+
+@pytest.mark.parametrize("prefix", [" \t\n", "\ufeff \r\n\t\r\n"])
+@pytest.mark.asyncio
+async def test_record_with_whitespace_blank_lines_passes_read_and_commit(tmp_path, monkeypatch, prefix):
+    async with running_system(tmp_path, runtimes=[runtime_config("auto_memory")]) as (manager, context, wrapper):
+        await queue_event(manager)
+        runtime, record = await prepare_round(manager, context, monkeypatch)
+        content = prefix + SKIP
+        install_round(wrapper, runtime, record, monkeypatch, text=content)
+        result = await context.jobs["run_proactive_agent"](agent_name="monitor")
+        assert result.success, result.answer
+        assert not await runtime.inbox.pending_ids()
+        assert record.read_text() == content.replace("\r\n", "\n")
+        assert (await runtime.inbox.receipts())[-1].metadata["markdown_check"]["valid"]
 
 
 def test_other_categories_report_warnings_without_blocking_the_bound_category(tmp_path):
