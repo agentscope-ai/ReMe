@@ -26,11 +26,6 @@ TEMPLATE = ("app.py", "hosted.py", "reme.yaml", "README.md", "Dockerfile", "work
 MANIFEST = "reme-space.json"
 
 
-def sha(data):
-    """Return the digest used by release manifests and readiness probes."""
-    return hashlib.sha256(data).hexdigest()
-
-
 def release_files(version):
     """Restrict managed paths to the template and its two versioned universal wheels."""
     if not isinstance(version, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
@@ -52,13 +47,8 @@ def build(version, revision, output, wheels):
             raise ValueError("Build the Studio wheel with the hosted preview before publishing")
     files = {name: (ROOT / name).read_bytes() for name in TEMPLATE}
     files.update({name: (wheels / name).read_bytes() for name in names if name.endswith(".whl")})
-    manifest = {
-        "platform": PLATFORM,
-        "version": version,
-        "revision": revision,
-        "files": {k: sha(v) for k, v in files.items()},
-    }
-    files[MANIFEST] = json.dumps(manifest, sort_keys=True, indent=2).encode() + b"\n"
+    metadata = {"platform": PLATFORM, "version": version, "revision": revision}
+    files[MANIFEST] = json.dumps(metadata, sort_keys=True, indent=2).encode() + b"\n"
     with ZipFile(output, "w") as archive:
         for name, data in files.items():
             entry = ZipInfo(name)
@@ -67,46 +57,25 @@ def build(version, revision, output, wheels):
 
 
 def read_bundle(path):
-    """Read and verify the exact managed files before contacting a host."""
+    """Read the platform release; ZIP reads verify each entry's CRC."""
     with ZipFile(path) as archive:
-        manifest = json.loads(archive.read(MANIFEST))
-        if manifest["platform"] != PLATFORM:
+        metadata = json.loads(archive.read(MANIFEST))
+        if metadata["platform"] != PLATFORM:
             raise ValueError(f"Expected a {PLATFORM} release bundle")
-        names = set(release_files(manifest["version"]))
+        names = release_files(metadata["version"])
         if sorted(archive.namelist()) != sorted((*names, MANIFEST)):
             raise ValueError("Unexpected Space bundle contents")
-        files = {name: archive.read(name) for name in archive.namelist()}
-    if manifest["files"] != {k: sha(files[k]) for k in names}:
-        raise ValueError("Space bundle checksum mismatch")
-    return files
+        return {name: archive.read(name) for name in archive.namelist()}
 
 
 def update_files(repo, files):
-    """Check every managed file first. A conflict must leave the copy untouched."""
-    marker = repo / MANIFEST
-    if any((repo / name).is_symlink() for name in files):
+    """Replace deployment files and remove older release wheels without reading old metadata."""
+    if any((repo / name).is_symlink() or (repo / name).is_dir() for name in files):
         raise ValueError("Managed files must be regular files")
-    obsolete = set()
-    if marker.is_file():
-        manifest = json.loads(marker.read_bytes())
-        previous = manifest["files"]
-        allowed = set(release_files(manifest["version"]))
-        if manifest.get("platform") != PLATFORM or not previous or not previous.keys() <= allowed:
-            raise ValueError("Unrecognized ReMe Space manifest")
-        obsolete = previous.keys() - files.keys()
-        for name in previous.keys() | (files.keys() - {MANIFEST}):
-            path = repo / name
-            if name not in previous and not path.exists():
-                continue
-            expected = {previous.get(name)}
-            if name in files:
-                expected.add(sha(files[name]))
-            if path.is_symlink() or not path.is_file() or sha(path.read_bytes()) not in expected:
-                raise ValueError(f"Resolve the local change to {name} before updating")
-    elif {p.name for p in repo.iterdir()} - {".git", ".gitattributes", ".gitignore", "README.md"}:
-        raise ValueError("Target already contains an unmanaged application")
-    for name in obsolete:
-        (repo / name).unlink()
+    for pattern in ("reme_ai-*-py3-none-any.whl", "reme_studio-*-py3-none-any.whl"):
+        for path in repo.glob(pattern):
+            if path.name not in files:
+                path.unlink()
     for name, data in files.items():
         (repo / name).write_bytes(data)
 
@@ -145,13 +114,11 @@ def publish(name, token, bundle, *, public=False):
     if not space_cli.SPACE_ID.fullmatch(name):
         raise ValueError("Expected a space ID in owner/name form")
     files = read_bundle(bundle)
-    fingerprint = sha(files[MANIFEST])
+    fingerprint = hashlib.sha256(files[MANIFEST]).hexdigest()
     remote, branch = provider.prepare(name, token, public=public)
     with tempfile.TemporaryDirectory() as tmp:
         repo = Path(tmp) / "space"
         git(tmp, "clone", "-q", "--depth=1", "--branch", branch, remote, str(repo), remote=remote, token=token)
-        if not public and not (repo / MANIFEST).is_file():
-            raise ValueError("Duplicate a published ReMe template before updating a private copy")
         update_files(repo, files)
         git(repo, "add", "--all", "--", ".")
         changed = bool(git(repo, "diff", "--cached", "--name-only").stdout)

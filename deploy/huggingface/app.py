@@ -62,9 +62,6 @@ def workspace_python(release, directory):
     """Install the workspace wheels in their own environment and reuse the platform's Gradio SDK."""
     metadata = json.loads(release.read_bytes())
     wheels = [HERE / f"{name}-{metadata['version']}-py3-none-any.whl" for name in ("reme_ai", "reme_studio")]
-    for wheel in wheels:
-        if hashlib.sha256(wheel.read_bytes()).hexdigest() != metadata["files"][wheel.name]:
-            raise ValueError(f"Release checksum mismatch for {wheel.name}")
     python = directory / "bin" / "python"
     venv.EnvBuilder(with_pip=True, system_site_packages=True).create(directory)
     # Some platforms install Gradio, torch and spaces in a virtual environment of their own.

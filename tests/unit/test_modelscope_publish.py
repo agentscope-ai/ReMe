@@ -1,8 +1,9 @@
 """Each platform release updates its managed files without touching user-owned data."""
 
+import json
 import subprocess
 from types import SimpleNamespace
-from zipfile import ZipFile, ZipInfo
+from zipfile import BadZipFile, ZipFile, ZipInfo
 
 import httpx
 import pytest
@@ -11,7 +12,7 @@ from deploy.modelscope import publish
 
 
 def build_bundle(output, version, revision):
-    """Supply stand-in wheel bytes for file ownership and release transport tests."""
+    """Supply stand-in wheel bytes for deployment and release transport tests."""
     (output.parent / f"reme_ai-{version}-py3-none-any.whl").write_bytes(b"reme")
     with ZipFile(output.parent / f"reme_studio-{version}-py3-none-any.whl", "w") as wheel:
         wheel.writestr(ZipInfo("reme_studio/static/space-preview.html"), b"<html><!--space-setup--></html>")
@@ -19,7 +20,7 @@ def build_bundle(output, version, revision):
 
 
 def test_bundle_reproducible_and_verified(tmp_path):
-    """The platform archive has a deterministic digest and rejects foreign manifests."""
+    """A reproducible archive rejects a foreign platform, extra paths and corrupt bytes."""
     one, two = tmp_path / "one.zip", tmp_path / "two.zip"
     for output in (one, two):
         build_bundle(output, "1.2.3", "a" * 40)
@@ -27,6 +28,11 @@ def test_bundle_reproducible_and_verified(tmp_path):
     with ZipFile(one) as archive:
         assert all(entry.external_attr >> 16 == 0o100644 for entry in archive.infolist())
     files = publish.read_bundle(one)
+    assert json.loads(files[publish.MANIFEST]) == {
+        "platform": publish.PLATFORM,
+        "version": "1.2.3",
+        "revision": "a" * 40,
+    }
     assert "reme_ai-1.2.3-py3-none-any.whl" in files
     assert "workspace_snapshots.py" in files
     foreign = tmp_path / "foreign.zip"
@@ -37,32 +43,46 @@ def test_bundle_reproducible_and_verified(tmp_path):
             archive.writestr(name, data)
     with pytest.raises(ValueError, match="release bundle"):
         publish.read_bundle(foreign)
-    with ZipFile(two, "w") as archive:
-        for name, data in files.items():
-            archive.writestr(name, b"changed" if name == "app.py" else data)
-    with pytest.raises(ValueError, match="checksum"):
+    with ZipFile(two, "a") as archive:
+        archive.writestr("../outside.py", b"unexpected")
+    with pytest.raises(ValueError, match="contents"):
+        publish.read_bundle(two)
+    damaged = bytearray(one.read_bytes())
+    damaged[damaged.index(files["app.py"])] ^= 1
+    two.write_bytes(damaged)
+    with pytest.raises(BadZipFile, match="CRC"):
         publish.read_bundle(two)
 
 
-def test_conflict_checked_before_install(tmp_path):
-    """Report conflicts without partially replacing the local template."""
+@pytest.mark.parametrize("old_metadata", [None, '{"files":{"rollout_snapshots.py":"old"}}', "invalid metadata"])
+def test_publish_replaces_deployment_files_without_reading_old_metadata(tmp_path, old_metadata):
+    """Release code is replaced while other files and nested workspace data stay intact."""
     bundle = tmp_path / "release.zip"
     build_bundle(bundle, "1.0.0", "a" * 40)
     repo = tmp_path / "repo"
     repo.mkdir()
     publish.update_files(repo, publish.read_bundle(bundle))
     (repo / "reme.yaml").write_text("custom")
+    (repo / "app.py").write_text("custom app")
+    if old_metadata is None:
+        (repo / publish.MANIFEST).unlink()
+    else:
+        (repo / publish.MANIFEST).write_text(old_metadata)
+    workspace = repo / "workspace"
+    workspace.mkdir()
+    (workspace / "MEMORY.md").write_text("user memory")
+    (workspace / "reme_ai-1.0.0-py3-none-any.whl").write_bytes(b"user file")
     build_bundle(bundle, "1.0.1", "b" * 40)
-    before = {p.name: p.read_bytes() for p in repo.iterdir()}
-    with pytest.raises(ValueError, match="reme.yaml"):
-        publish.update_files(repo, publish.read_bundle(bundle))
-    assert before == {p.name: p.read_bytes() for p in repo.iterdir()}
-    (repo / "reme.yaml").write_bytes((publish.ROOT / "reme.yaml").read_bytes())
     (repo / "notes.md").write_text("private")
-    publish.update_files(repo, publish.read_bundle(bundle))
+    files = publish.read_bundle(bundle)
+    publish.update_files(repo, files)
+    assert all((repo / name).read_bytes() == data for name, data in files.items())
     assert not (repo / "reme_ai-1.0.0-py3-none-any.whl").exists()
+    assert not (repo / "reme_studio-1.0.0-py3-none-any.whl").exists()
     assert (repo / "reme_ai-1.0.1-py3-none-any.whl").is_file()
     assert (repo / "notes.md").read_text() == "private"
+    assert (workspace / "MEMORY.md").read_text() == "user memory"
+    assert (workspace / "reme_ai-1.0.0-py3-none-any.whl").read_bytes() == b"user file"
 
 
 def test_publish_retry_reconciles_same_commit(tmp_path, monkeypatch):
@@ -91,10 +111,8 @@ def test_publish_retry_reconciles_same_commit(tmp_path, monkeypatch):
     monkeypatch.setattr(publish, "provider", provider)
     path = tmp_path / "release.zip"
     build_bundle(path, "1.2.3", "a" * 40)
-    with pytest.raises(ValueError, match="Duplicate"):
-        publish.publish("me/copy", "local-test", path)
     with pytest.raises(RuntimeError, match="temporary"):
-        publish.publish("me/copy", "local-test", path, public=True)
+        publish.publish("me/copy", "local-test", path)
     publish.publish("me/copy", "local-test", path)
     publish.publish("me/copy", "local-test", path)
     assert count == [True, False]

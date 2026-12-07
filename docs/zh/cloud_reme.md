@@ -29,4 +29,7 @@ ReMe 进程重启时沿用本地工作区。容器重建时，入口先恢复最
 
 向个人副本发布版本时，在自己的 GitHub fork 运行对应的 **Publish ReMe to Hugging Face** 或 **Publish ReMe to ModelScope**，填写发布标签和私有副本 ID。HF 使用 Actions Secret `HF_TOKEN`，魔搭使用 `MODELSCOPE_API_KEY`。
 
+发布会覆盖版本包内的部署文件，包括 `reme.yaml`，并清理旧版 ReMe 和 Studio wheel。
+实例设置放在 Secrets 和 Variables，用户记忆保存在工作区。工作流根据 GitHub Release 提供的 SHA-256 校验下载的完整 ZIP 包。
+
 两个工作流独立构建和验证 `reme-huggingface.zip` 和 `reme-modelscope.zip`。每个包包含本平台的启动文件、配置和同一发布版本的 ReMe 与 Studio wheel。

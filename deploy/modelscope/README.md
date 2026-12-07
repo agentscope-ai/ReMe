@@ -19,6 +19,10 @@ For API access, use the endpoint shown by ModelScope and send your platform toke
 
 Use **Publish ReMe to ModelScope** in your GitHub fork to publish a release to your private copy. Supply the release tag and your copy ID.
 
+Publishing overwrites the release's deployment files, including `reme.yaml`, and removes older ReMe and Studio wheels.
+Keep instance settings in Secrets and Variables, and user memory in the workspace. The GitHub workflow verifies the
+downloaded release ZIP against its GitHub release SHA-256 digest.
+
 A new workspace starts empty. An HTTP worker restart reuses local files. After container replacement, ReMe restores the latest verified snapshot before serving requests. Changes made after that snapshot may be lost. Use one writer per workspace.
 
 ## Local publishing and secrets

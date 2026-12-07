@@ -32,6 +32,10 @@ Background tasks pause while the instance sleeps.
 
 Use **Publish ReMe to Hugging Face** in your GitHub fork to upgrade a private copy. Supply the release tag and your copy ID.
 
+Publishing overwrites the release's deployment files, including `reme.yaml`, and removes older ReMe and Studio wheels.
+Keep instance settings in Secrets and Variables, and user memory in the workspace. The GitHub workflow verifies the
+downloaded release ZIP against its GitHub release SHA-256 digest.
+
 ## Local publishing and secrets
 
 From the ReMe checkout, set `HF_TOKEN` to a platform token with write access. Pass a Space ID with `--space` or a Hub repository or `hf.space` app URL with `--url`.

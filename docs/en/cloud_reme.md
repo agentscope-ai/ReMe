@@ -29,4 +29,8 @@ An HTTP worker restart reuses the local workspace. When the container is replace
 
 To publish a release to a private copy, run **Publish ReMe to Hugging Face** or **Publish ReMe to ModelScope** in your GitHub fork. Supply the release tag and private copy ID. Configure the Actions secret `HF_TOKEN` or `MODELSCOPE_API_KEY` for that platform.
 
+Publishing overwrites the release's deployment files, including `reme.yaml`, and removes older ReMe and Studio wheels.
+Keep instance settings in Secrets and Variables, and user memory in the workspace. The workflows verify the downloaded
+release ZIP against its GitHub release SHA-256 digest.
+
 The two workflows independently build and verify `reme-huggingface.zip` and `reme-modelscope.zip`. Each archive contains its own launcher and configuration plus the ReMe and Studio wheels for the release.

@@ -3,7 +3,7 @@
 from importlib import import_module
 import json
 import sys
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from zipfile import ZipFile
 
 import httpx
@@ -46,6 +46,30 @@ def test_hf_identity_uses_platform_environment(monkeypatch, hf):
     monkeypatch.delenv("SPACE_ID")
     monkeypatch.setenv("HF_SPACE_HOST", "unrelated.example.org")
     assert hf.instance() is None
+
+
+def test_hf_workspace_installs_versioned_wheels_without_a_file_manifest(tmp_path, monkeypatch, hf):
+    """Minimal release metadata is sufficient to prepare the isolated worker."""
+    release = tmp_path / "reme-space.json"
+    release.write_text(json.dumps({"platform": "huggingface", "version": "1.2.3", "revision": "a" * 40}))
+    monkeypatch.setattr(hf, "HERE", tmp_path)
+    monkeypatch.setattr(
+        hf.venv.EnvBuilder,
+        "create",
+        lambda _self, target: (
+            target / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
+        ).mkdir(parents=True),
+    )
+    install = Mock()
+    monkeypatch.setattr(hf.subprocess, "run", install)
+    python = hf.workspace_python(release, tmp_path / "worker")
+    assert python == tmp_path / "worker/bin/python"
+    args = install.call_args.args[0]
+    assert args[0] == python
+    assert args[-2:] == [
+        str(tmp_path / "reme_ai-1.2.3-py3-none-any.whl") + "[as,web]",
+        tmp_path / "reme_studio-1.2.3-py3-none-any.whl",
+    ]
 
 
 def test_private_entry_preserves_the_supervisor_contract(tmp_path, monkeypatch):
