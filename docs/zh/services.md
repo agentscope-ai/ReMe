@@ -113,7 +113,7 @@ Studio 通过 `list_agents` 独立读取 Agent 列表。`watch_agent_session` �
 
 ## 主动智能运行时 {#proactive-runtime}
 
-`proactive` 初始化一个 Remy 和四个后台 Runtime：项目记忆、随记跟进、金融、科技早报。
+`proactive` 初始化一个 Remy 和后台 Runtime，负责项目记忆、随记跟进、金融、科技早报和本机摄像头监控。
 它们位于 `components.agent_runtime`；`components.agent_manager.default` 只管理后台任务。
 Runtime 持有会话引用、执行锁、独立 Inbox 和 Outbox，Job 负责单轮执行和调度，Step 每次调用重新创建。
 共享的 AgentWrapper 和 App Server 仍由 Application 管理。
@@ -169,6 +169,11 @@ P0 可以进入正在执行的前台原生轮次；P1/P2 等待前台空闲。�
 
 先启动 `reme start config=proactive`，再通过 HTTP 或 MCP 调用 `manage_connector`。
 预设采集器和自定义 SSE 订阅使用同一来源视图；预设 ID 为 `preset:<job-name>`，订阅 ID 为 `source_<uuid>`。
+
+macOS 的本机摄像头采集默认关闭。要启用，请在启动 ReMe 时设置
+`jobs.streaming_camera_loop.enabled=true`，并为启动后端的程序授予摄像头权限。
+采集器用 FFmpeg 持续采样默认摄像头的画面，并按批发送给 `proactive_camera`。
+可以在 Studio 或通过 `manage_connector` 暂停或恢复 `preset:streaming_camera_loop`。暂停会释放摄像头。
 
 | 动作 | 输入和行为 |
 | --- | --- |
