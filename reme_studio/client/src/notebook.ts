@@ -1,9 +1,44 @@
-import { translator, type Language } from "./i18n.ts";
+import {
+  translator,
+  UiError,
+  type Language,
+  type TranslationKey,
+} from "./i18n.ts";
 
-export const DEFAULT_PROJECT = "随笔";
+export const DEFAULT_PROJECT = "default";
 
 export function normalizeProject(value: string): string {
-  return value.trim() || DEFAULT_PROJECT;
+  return value.trim().toLowerCase().normalize("NFC") || DEFAULT_PROJECT;
+}
+
+/** Check one portable folder name, independently of the host operating system. */
+export function projectNameError(value: string): TranslationKey | null {
+  const name = normalizeProject(value);
+  if (
+    name === "." ||
+    name === ".." ||
+    name === ".lock" ||
+    name === ".pending.json" ||
+    name.startsWith(".notebook-") ||
+    /[<>:"/\\|?*\u0000-\u001f]/u.test(name) ||
+    name.endsWith(".") ||
+    Array.from(name).some(
+      (char) =>
+        char.length === 1 &&
+        char.charCodeAt(0) >= 0xd800 &&
+        char.charCodeAt(0) <= 0xdfff,
+    )
+  )
+    return "notebookProjectInvalidName";
+  if (
+    /^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³])$/.test(
+      name.split(".", 1)[0].replace(/ +$/, "").toUpperCase(),
+    )
+  )
+    return "notebookProjectReservedName";
+  return new TextEncoder().encode(name).length > 255
+    ? "notebookProjectLongName"
+    : null;
 }
 
 /** Translate the built-in project without changing user-owned project names. */
@@ -18,7 +53,7 @@ export function projectLabel(value: string, language: Language): string {
 export function projectValue(value: string, language: Language): string {
   return value.trim() === translator(language)("notebookDefaultProject")
     ? DEFAULT_PROJECT
-    : value;
+    : normalizeProject(value);
 }
 
 export type NotebookKind = "todo" | "idea";
@@ -79,34 +114,43 @@ interface TodoFields extends ContentFields {
   close_note?: string | null;
 }
 
-export type NotebookRequest =
-  | ({ type: "todo" } & (
+export type NotebookRecordRequest = { type: "notebook" } & (
+  | ({ kind: "todo" } & (
       | (ListOptions & {
           status?: TodoStatus;
           source_idea?: string | null;
           order?: "due" | "created";
         })
-      | { action: "list_projects"; scope?: ListOptions["scope"] }
       | { action: "get"; id: string }
       | ({ action: "create" } & TodoFields)
       | ({ action: "update"; id: string } & TodoFields)
     ))
-  | ({ type: "idea" } & (
+  | ({ kind: "idea" } & (
       | ListOptions
       | { action: "get" | "archive" | "restore"; id: string }
       | ({ action: "create" } & ContentFields)
       | ({ action: "update"; id: string } & ContentFields)
-    ));
+    ))
+);
+
+export type NotebookRequest =
+  | NotebookRecordRequest
+  | { type: "notebook"; action: "list_projects"; scope?: ListOptions["scope"] };
 
 /** Match the backend's action boundaries before accepting renderer IPC. */
 export function notebookPayload(
   value: NotebookRequest,
 ): Record<string, unknown> {
+  const kind = "kind" in value ? value.kind : undefined;
   const actions =
-    value.type === "todo"
-      ? ["create", "list", "list_projects", "get", "update"]
-      : ["create", "list", "get", "update", "archive", "restore"];
-  if (!actions.includes(value.action))
+    value.action === "list_projects" && !("kind" in value)
+      ? ["list_projects"]
+      : kind === "todo"
+        ? ["create", "list", "get", "update"]
+        : kind === "idea"
+          ? ["create", "list", "get", "update", "archive", "restore"]
+          : [];
+  if (value.type !== "notebook" || !actions.includes(value.action))
     throw new Error("Invalid notebook action");
   const fields =
     value.action === "list"
@@ -116,7 +160,7 @@ export function notebookPayload(
           "scope",
           "offset",
           "limit",
-          ...(value.type === "todo" ? ["status", "source_idea", "order"] : []),
+          ...(kind === "todo" ? ["status", "source_idea", "order"] : []),
         ]
       : value.action === "list_projects"
         ? ["scope"]
@@ -125,7 +169,7 @@ export function notebookPayload(
               "project",
               "text",
               ...(value.action === "update" ? ["id"] : []),
-              ...(value.type === "todo"
+              ...(kind === "todo"
                 ? [
                     "status",
                     "due_date",
@@ -137,9 +181,9 @@ export function notebookPayload(
             ]
           : ["id"];
   const body: Record<string, unknown> = { action: value.action };
-  if (value.action !== "list_projects") body.kind = value.type;
+  if (kind !== undefined) body.kind = kind;
   for (const [key, field] of Object.entries(value)) {
-    if (key === "type" || key === "action") continue;
+    if (key === "type" || key === "kind" || key === "action") continue;
     if (!fields.includes(key)) throw new Error("Invalid notebook field");
     if (key === "offset" || key === "limit") {
       if (
@@ -186,5 +230,9 @@ export function notebookPayload(
     throw new Error("Notebook update is empty");
   if ("close_note" in body && body.status !== "closed")
     throw new Error("A close note requires a closed todo");
+  if (typeof body.project === "string") {
+    const error = projectNameError(body.project);
+    if (error) throw new UiError(error);
+  }
   return body;
 }

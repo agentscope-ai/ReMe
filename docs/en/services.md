@@ -217,7 +217,7 @@ source gates remain independent of Runtime enabled settings.
 To change only Codex Markdown recipients while preserving JSONL routing:
 
 ```json
-{"action":"update","source_id":"preset:codex_dialogue_cron","outputs":{"codex_dialogue":["auto_memory","todo_follow_up"]}}
+{"action":"update","source_id":"preset:codex_dialogue_cron","outputs":{"codex_dialogue":["auto_memory","notebook_follow_up"]}}
 ```
 
 Collectors publish complete workspace resource packages before delivering Events. SSE GET endpoints return
@@ -398,31 +398,66 @@ For a private ModelScope Studio or Hugging Face Space, follow the [cloud deploym
 
 ## Notebook projects
 
+Notebook contains Todos and Ideas. The shared operation is `manage_notebook`; its background Runtime is
+`notebook_follow_up`, displayed as Notebook Follow-up. The default project is stored as `default`, displayed as
+“默认” in Chinese and `default` in English. Omitting or supplying a blank project on standalone creation uses this project;
+creating a Todo from an Idea inherits its project when omitted.
+
 Start the service with `reme start config=proactive`, then run these commands in another terminal.
 
 ```bash
 reme manage_notebook action=list_projects
-reme manage_notebook kind=todo action=list project=ReMe scope=all
-reme manage_notebook kind=idea action=list project=ReMe scope=all
+reme manage_notebook kind=todo action=list project=reme scope=all
+reme manage_notebook kind=idea action=list project=reme scope=all
 ```
 
-`manage_notebook action=list_projects` lists projects from both Todo and Idea records. The result includes `total` and `items`,
-with `project`, `todo_count`, and `idea_count` in each item. The default `scope=all` includes active and archived
-records. Set `scope=active` or `scope=archive` to count records in that scope. Use the returned project name to list
-its Todo or Idea records.
+Project names are trimmed, converted to lowercase and Unicode-normalized. For example, ` ReMe `
+and `REME` both select `reme`. Blank names select `default`. Client and server validate one portable
+Windows/macOS/Linux directory name within 255 UTF-8 bytes. Chinese and spaces are allowed; path separators,
+reserved characters, control characters, `.`/`..`, trailing dots and Windows device names are rejected.
+Names `.lock`, `.pending.json` and the `.notebook-` prefix are reserved for transaction files.
+
+The workspace uses `project_dir=project`, alongside `daily/`. The first write initializes four files:
+
+```text
+project/<project>/
+├── todos.json
+├── ideas.json
+├── todos_archive.jsonl
+└── ideas_archive.jsonl
+```
+
+Active files contain JSON arrays; each archive line contains one complete record. Archives have no fixed
+record count or numbered shards. Project membership comes from the directory and is omitted from stored
+records; API results include `project`. Archiving, restoration and project changes move the record while
+retaining its ID and Idea links. Archives are streamed; revisions and restoration safely rewrite the
+affected archive, with recoverable publication across files.
+
+`manage_notebook action=list_projects` scans project directories and returns `total` and `items`,
+with `project`, `todo_count` and `idea_count` per directory. Empty projects remain listed with zero counts.
+`scope=active|archive|all` selects which records to count; its default is `all`. Read-only requests do
+not create projects. A list with `project` reads that directory; omitting it queries all projects, with
+filtering, sorting and pagination applied to the combined result. ID-based operations need no project hint.
+
+Discover and reuse existing projects before creating a name; use `default` when no project is clear.
+Studio provides a searchable project picker for creation and editing. Prefer English `snake_case`,
+such as `release_plan`.
 
 New Todos default to `pending`. Use `in_progress` once work starts and `closed` when it finishes or is cancelled.
 A `closed` Todo is archived. Pass `close_note` with `status=closed` to record the outcome or reason. Reopening clears
 the closure time and note.
 
 Active Todos are ordered by target date by default. Use `reme manage_notebook kind=todo action=list order=created` for newest creation
-time first, with older records that lack a creation time at the end. Studio offers both orders in the Todos view.
+time first, with records that have no creation time at the end. Studio offers both orders in the Todos view.
 
-The event-triggered `todo_follow_up` runtime receives the same new Codex and Claude Code dialogue as `auto_memory`. It loads `manage-notebook`
+The event-triggered `notebook_follow_up` runtime receives the same new Codex and Claude Code dialogue as `auto_memory`. It loads `manage-notebook`
 to find related Todos and Ideas and read the full progress history before updating a Todo. It adds new progress, corrects
 or removes individual notes when the evidence changes, and can move a Todo to `in_progress`. Remy handles creation,
 closure, Idea updates, link changes, and other follow-up
 through the standard reminder inbox. Each follow-up is one plain-language Markdown bullet with the record, evidence, and next step.
+
+Studio's internal requests use `type="notebook"`, with `kind="todo"` or `kind="idea"` for record operations.
+The shared `list_projects` action omits `kind`.
 
 ## One-shot Jobs
 

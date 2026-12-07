@@ -1,7 +1,8 @@
-"""Action-specific requests for the Todo and Idea jobs."""
+"""Action-specific requests for the unified Notebook management job."""
 
 from datetime import date, datetime, timezone
 from typing import Annotated, ClassVar, Literal
+import unicodedata
 
 from pydantic import (
     AfterValidator,
@@ -9,18 +10,34 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    StringConstraints,
     TypeAdapter,
     model_validator,
 )
 
-DEFAULT_PROJECT = "随笔"
-NotebookProject = Annotated[
-    str,
-    StringConstraints(strip_whitespace=True),
-    AfterValidator(lambda value: value or DEFAULT_PROJECT),
-]
+DEFAULT_PROJECT = "default"
 TodoStatus = Literal["pending", "in_progress", "closed"]
+
+
+def normalize_project(value: str) -> str:
+    """Use one portable lowercase directory name for every project reference."""
+    # utils also exports schema-based document helpers; load it after schema initialization.
+    from ..utils.files.filename import validate_filename_component
+
+    value = unicodedata.normalize("NFC", value.strip().lower()) or DEFAULT_PROJECT
+    if value in {".lock", ".pending.json"} or value.startswith(".notebook-"):
+        raise ValueError("project conflicts with Notebook transaction filenames")
+    if error := validate_filename_component(value, kind="project"):
+        raise ValueError(error)
+    try:
+        size = len(value.encode("utf-8"))
+    except UnicodeEncodeError as exc:
+        raise ValueError("project must contain valid Unicode characters") from exc
+    if size > 255:
+        raise ValueError("project must fit within 255 UTF-8 bytes as a portable folder name")
+    return value
+
+
+NotebookProject = Annotated[str, AfterValidator(normalize_project)]
 
 
 class TodoProgress(BaseModel):

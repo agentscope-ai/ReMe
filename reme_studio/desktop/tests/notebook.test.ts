@@ -32,13 +32,14 @@ test("localized project names round trip through IPC with one stable default", a
   for (const language of ["zh", "en"] as const) {
     assert.equal(
       projectLabel(DEFAULT_PROJECT, language),
-      language === "zh" ? "随笔" : "Notes",
+      language === "zh" ? "默认" : "default",
     );
-    for (const type of ["todo", "idea"] as const) {
+    for (const kind of ["todo", "idea"] as const) {
       await requestWorkspace(
         client,
         {
-          type,
+          type: "notebook",
+          kind,
           action: "create",
           text: "一句话",
           project: projectValue(
@@ -49,8 +50,8 @@ test("localized project names round trip through IPC with one stable default", a
         signal,
       );
     }
-    assert.equal(projectLabel("ReMe", language), "ReMe");
-    assert.equal(projectValue("ReMe", language), "ReMe");
+    assert.equal(projectLabel("ReMe", language), "reme");
+    assert.equal(projectValue("ReMe", language), "reme");
   }
   assert.equal(calls.length, 4);
   for (const [index, [, body]] of calls.entries())
@@ -58,20 +59,20 @@ test("localized project names round trip through IPC with one stable default", a
       action: "create",
       kind: index % 2 === 0 ? "todo" : "idea",
       text: "一句话",
-      project: "随笔",
+      project: "default",
     });
   await requestWorkspace(
     client,
-    { type: "todo", action: "list", project: "  " },
+    { type: "notebook", kind: "todo", action: "list", project: "  " },
     signal,
   );
   assert.deepEqual(calls.at(-1), [
     "manage_notebook",
-    { kind: "todo", action: "list", project: "随笔" },
+    { kind: "todo", action: "list", project: "default" },
   ]);
   await requestWorkspace(
     client,
-    { type: "todo", action: "list", order: "created" },
+    { type: "notebook", kind: "todo", action: "list", order: "created" },
     signal,
   );
   assert.deepEqual(calls.at(-1), [
@@ -80,7 +81,7 @@ test("localized project names round trip through IPC with one stable default", a
   ]);
   await requestWorkspace(
     client,
-    { type: "todo", action: "list_projects", scope: "all" },
+    { type: "notebook", action: "list_projects", scope: "all" },
     signal,
   );
   assert.deepEqual(calls.at(-1), [
@@ -100,13 +101,14 @@ test("notebook IPC preserves task patches, explicit clearing and source links", 
   const signal = new AbortController().signal;
   await requestWorkspace(
     client,
-    { type: "todo", action: "create", source_idea: "i1" },
+    { type: "notebook", kind: "todo", action: "create", source_idea: "i1" },
     signal,
   );
   await requestWorkspace(
     client,
     {
-      type: "todo",
+      type: "notebook",
+      kind: "todo",
       action: "update",
       id: "t1",
       status: "in_progress",
@@ -117,7 +119,8 @@ test("notebook IPC preserves task patches, explicit clearing and source links", 
   await requestWorkspace(
     client,
     {
-      type: "todo",
+      type: "notebook",
+      kind: "todo",
       action: "update",
       id: "t1",
       due_date: null,
@@ -128,7 +131,8 @@ test("notebook IPC preserves task patches, explicit clearing and source links", 
   await requestWorkspace(
     client,
     {
-      type: "todo",
+      type: "notebook",
+      kind: "todo",
       action: "update",
       id: "t1",
       status: "closed",
@@ -138,13 +142,14 @@ test("notebook IPC preserves task patches, explicit clearing and source links", 
   );
   await requestWorkspace(
     client,
-    { type: "idea", action: "archive", id: "i1" },
+    { type: "notebook", kind: "idea", action: "archive", id: "i1" },
     signal,
   );
   await requestWorkspace(
     client,
     {
-      type: "todo",
+      type: "notebook",
+      kind: "todo",
       action: "list",
       source_idea: "i1",
       scope: "all",
@@ -208,37 +213,77 @@ test("notebook IPC rejects untrusted fields and invalid actions before HTTP", as
     },
   } as unknown as ReMeClient;
   for (const request of [
-    { type: "todo", action: "archive", id: "t1" },
-    { type: "idea", action: "create", text: " " },
-    { type: "todo", action: "create", text: "目标", id: "caller-id" },
-    { type: "todo", action: "update", id: "t1" },
-    { type: "todo", action: "update", id: "t1", status: "doing" },
-    { type: "todo", action: "update", id: "t1", status: "done" },
+    { type: "notebook", action: "list" },
+    { type: "notebook", kind: "unknown", action: "list" },
+    { type: "notebook", kind: "todo", action: "list_projects" },
+    { type: "notebook", kind: "todo", action: "archive", id: "t1" },
+    { type: "notebook", kind: "idea", action: "create", text: " " },
     {
-      type: "todo",
+      type: "notebook",
+      kind: "todo",
+      action: "create",
+      text: "目标",
+      id: "caller-id",
+    },
+    { type: "notebook", kind: "todo", action: "update", id: "t1" },
+    {
+      type: "notebook",
+      kind: "todo",
+      action: "update",
+      id: "t1",
+      status: "doing",
+    },
+    {
+      type: "notebook",
+      kind: "todo",
+      action: "update",
+      id: "t1",
+      status: "done",
+    },
+    {
+      type: "notebook",
+      kind: "todo",
       action: "update",
       id: "t1",
       status: "pending",
       close_note: "已完成",
     },
     {
-      type: "todo",
+      type: "notebook",
+      kind: "todo",
       action: "update",
       id: "t1",
       status: "closed",
       close_note: " ",
     },
-    { type: "todo", action: "list", progress_text: "不能忽略" },
-    { type: "todo", action: "list", limit: 101 },
-    { type: "todo", action: "list", order: "unknown" },
-    { type: "idea", action: "list", order: "created" },
-    { type: "todo", action: "list_projects", limit: 20 },
-    { type: "todo", action: "list_projects", scope: "invalid" },
-    { type: "idea", action: "list_projects" },
-    { type: "idea", action: "list", offset: -1 },
-    { type: "idea", action: "list", status: "closed" },
-    { type: "todo", action: "create", text: "目标", _allowed_paths: ["/"] },
-    { type: "idea", action: "get", id: "i1", path: "../outside.json" },
+    {
+      type: "notebook",
+      kind: "todo",
+      action: "list",
+      progress_text: "不能忽略",
+    },
+    { type: "notebook", kind: "todo", action: "list", limit: 101 },
+    { type: "notebook", kind: "todo", action: "list", order: "unknown" },
+    { type: "notebook", kind: "idea", action: "list", order: "created" },
+    { type: "notebook", action: "list_projects", limit: 20 },
+    { type: "notebook", action: "list_projects", scope: "invalid" },
+    { type: "notebook", kind: "idea", action: "list_projects" },
+    { type: "notebook", kind: "idea", action: "list", offset: -1 },
+    { type: "notebook", kind: "idea", action: "list", status: "closed" },
+    {
+      type: "notebook",
+      kind: "todo",
+      action: "create",
+      text: "目标",
+      _allowed_paths: ["/"],
+    },
+    {
+      type: "notebook",
+      kind: "idea",
+      action: "get",
+      id: "i1",
+      path: "../outside.json",
+    },
   ])
     await assert.rejects(
       requestWorkspace(
@@ -351,7 +396,7 @@ test("Workspace modules share their default sidebar width and headings", async (
   assert.doesNotMatch(settings, /mobile-settings-home|界面语言|theme-options/);
   assert.match(knowledge, /class="memory-source-nav"/);
   assert.doesNotMatch(knowledge, /knowledge-source-tabs|mobile-section-menu/);
-  assert.match(notebook, /随记/);
+  assert.match(notebook, /笔记/);
   assert.match(notebook, /class="timeline-pane" data-variant="todo"/);
   assert.doesNotMatch(notebook, /服务未启用/);
   const unavailable = render(

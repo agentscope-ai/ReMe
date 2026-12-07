@@ -120,7 +120,7 @@ Studio 通过 `list_agents` 独立读取 Agent 列表。`watch_agent_session` �
 
 ## 主动智能运行时 {#proactive-runtime}
 
-`proactive` 初始化一个 Remy 和四个后台 Runtime：项目记忆、随记跟进、金融、科技早报。
+`proactive` 初始化一个 Remy 和四个后台 Runtime：项目记忆、笔记跟进、金融、科技早报。
 它们位于 `components.agent_runtime`；`components.agent_manager.default` 只管理后台任务。
 Runtime 持有会话引用、执行锁、独立 Inbox 和 Outbox，Job 负责单轮执行和调度，Step 每次调用重新创建。
 共享的 AgentWrapper 和 App Server 仍由 Application 管理。
@@ -208,7 +208,7 @@ Studio 可按连接开启位置采集，原始记录写入独立的 `location/` 
 只修改 Codex Markdown 的接收方、保留 JSONL 的投递设置：
 
 ```json
-{"action":"update","source_id":"preset:codex_dialogue_cron","outputs":{"codex_dialogue":["auto_memory","todo_follow_up"]}}
+{"action":"update","source_id":"preset:codex_dialogue_cron","outputs":{"codex_dialogue":["auto_memory","notebook_follow_up"]}}
 ```
 
 采集器先发布完整工作区资料包，再投递 Event。SSE GET 接口返回 text/event-stream，每条 data 是一个
@@ -372,29 +372,59 @@ ReMe 子进程直接提供 Studio 和 Job，替换进程期间监听会短暂中
 
 部署私有魔搭创空间或 Hugging Face Space 时，参见[云端部署指南](cloud_reme.md)。
 
-## 随记项目
+## 笔记项目
+
+笔记（Notebook）包含待办（Todo）和想法（Idea）。统一入口是 `manage_notebook`，后台跟进任务是
+`notebook_follow_up`，Studio 显示为“笔记跟进”。默认项目存储为 `default`，中文显示“默认”，英文显示 `default`。
+创建时省略项目或传入空白值会归入默认项目；从 Idea 创建 Todo 时，省略项目则继承 Idea 的项目。
 
 先用 `reme start config=proactive` 启动服务，再在另一个终端查询项目和明细。
 
 ```bash
 reme manage_notebook action=list_projects
-reme manage_notebook kind=todo action=list project=ReMe scope=all
-reme manage_notebook kind=idea action=list project=ReMe scope=all
+reme manage_notebook kind=todo action=list project=reme scope=all
+reme manage_notebook kind=idea action=list project=reme scope=all
 ```
 
-`manage_notebook action=list_projects` 从 Todo 和 Idea 记录汇总项目，返回项目总数 `total` 和列表 `items`，
-每项包含 `project`、`todo_count` 和 `idea_count`。默认 `scope=all`，包含活跃和归档记录。传入
-`scope=active` 或 `scope=archive` 可按范围统计。使用返回的项目名查询该项目的 Todo 或 Idea 明细。
+项目名统一去掉首尾空格、转小写并规范 Unicode。例如 ` ReMe ` 和 `REME` 都使用 `reme`；
+空白名称使用 `default`。前后端校验单个跨平台目录名，最多 255 个 UTF-8 字节。允许中文和空格；
+拒绝路径分隔符、保留符号、控制字符、`.`、`..`、结尾的点和 Windows 设备保留名。
+`.lock`、`.pending.json` 和 `.notebook-` 前缀保留给内部事务文件。
+
+工作区使用 `project_dir=project`，与 `daily/` 平级。首次向项目写入条目时初始化四个文件：
+
+```text
+project/<project>/
+├── todos.json
+├── ideas.json
+├── todos_archive.jsonl
+└── ideas_archive.jsonl
+```
+
+未归档文件保存 JSON 数组，归档文件每行保存一条完整记录，不限制条数、不按编号分片。
+项目归属由目录决定，落盘条目不重复保存 `project`，API 返回时补上。归档、恢复和调整项目时移动条目，
+保留 ID 和 Idea 关联。归档逐行读取；修订或恢复时安全重写相关归档，跨文件操作支持中断恢复。
+
+`manage_notebook action=list_projects` 扫描项目目录，返回 `total` 和 `items`，每项包含
+`project`、`todo_count`、`idea_count`。空项目保留并显示零条；`scope=active|archive|all`
+决定统计范围，默认 `all`。只读查询不创建项目。列表指定 `project` 时只读该目录，
+省略时跨项目查询，统一筛选、排序和分页。按 ID 操作仍无需提供项目。
+
+创建前先发现并复用已有项目；没有明确归属时使用 `default`。Studio 的新建和编辑表单提供可搜索的项目选择器。
+新名称建议使用英文 `snake_case`，例如 `release_plan`。
 
 Todo 默认 `pending`（待开始），开始后可设为 `in_progress`（进行中）。完成或取消时设为 `closed` 并自动归档，
 可同时用 `close_note` 记录结果或原因。重新打开会清除本次关闭时间和备注。
 
-活跃待办默认按计划日期排序。用 `reme manage_notebook kind=todo action=list order=created` 可按创建时间倒序查看，旧待办缺少创建时间时排在末尾。
+活跃待办默认按计划日期排序。用 `reme manage_notebook kind=todo action=list order=created` 可按创建时间倒序查看，未记录创建时间的待办排在末尾。
 Studio 的待办视图也可以切换这两种顺序。
 
-`todo_follow_up` 由事件触发，与 `auto_memory` 接收同一份新增 Codex 和 Claude Code 对话。随记使用 `manage-notebook` 查找相关
+`notebook_follow_up` 由事件触发，与 `auto_memory` 接收同一份新增 Codex 和 Claude Code 对话。笔记使用 `manage-notebook` 查找相关
 Todo 和 Idea，先读完 Todo 的进展，再按新依据追加、更正或撤回进展，也可以把已开工的 Todo 改为 `in_progress`。
 条目的新增、关闭、Idea 修改和关联变更交给 Remy。需要用户决定的事项逐条写入 Markdown，说明条目、新依据和下一步，再按统一流程投递。
+
+Studio 内部请求使用 `type="notebook"`，记录操作使用 `kind="todo"` 或 `kind="idea"`，
+公共的 `list_projects` 不传 `kind`。
 
 ## 一次性 Job
 

@@ -13,7 +13,7 @@ import {
   type Idea,
   type NotebookItem,
   type NotebookKind,
-  type NotebookRequest,
+  type NotebookRecordRequest,
   type Todo,
   type TodoStatus,
 } from "../../../client/src/notebook.ts";
@@ -51,8 +51,8 @@ export default function RecordDetail({
   onDraft: (value: string) => void;
   onEdit: () => void;
   onCloseTodo: (item: Todo) => void;
-  onWrite: (request: NotebookRequest) => Promise<boolean>;
-  onOpen: (kind: NotebookKind, item: Idea) => void;
+  onWrite: (request: NotebookRecordRequest) => Promise<boolean>;
+  onOpen: (kind: NotebookKind, item: NotebookItem) => void;
 }) {
   const requestResource = useResource();
   const t = translator(language);
@@ -72,7 +72,8 @@ export default function RecordDetail({
       setSource(undefined);
       if (sourceId)
         void requestResource<Idea>({
-          type: "idea",
+          type: "notebook",
+          kind: "idea",
           action: "get",
           id: sourceId,
         })
@@ -84,7 +85,8 @@ export default function RecordDetail({
           });
     } else {
       void requestResource<ResourcePage<Todo>>({
-        type: "todo",
+        type: "notebook",
+        kind: "todo",
         action: "list",
         source_idea: item.id,
         scope: "all",
@@ -137,7 +139,8 @@ export default function RecordDetail({
                       return;
                     }
                     void onWrite({
-                      type: "todo",
+                      type: "notebook",
+                      kind: "todo",
                       action: "update",
                       id: item.id,
                       status,
@@ -185,7 +188,8 @@ export default function RecordDetail({
             disabled={busy || !canCreateTodo}
             onClick={() =>
               void onWrite({
-                type: "todo",
+                type: "notebook",
+                kind: "todo",
                 action: "create",
                 source_idea: item.id,
               })
@@ -198,14 +202,15 @@ export default function RecordDetail({
             disabled={busy}
             onClick={() =>
               void onWrite({
-                type: "idea",
+                type: "notebook",
+                kind: "idea",
                 action: item.closed_at ? "restore" : "archive",
                 id: item.id,
               })
             }
           >
             {item.closed_at ? <RotateCcw size={14} /> : <Archive size={14} />}
-            {t(item.closed_at ? "notebookReopen" : "notebookArchiveIdea")}
+            {t(item.closed_at ? "notebookRestoreIdea" : "notebookArchiveIdea")}
           </button>
         </div>
       )}
@@ -236,7 +241,8 @@ export default function RecordDetail({
                     event.preventDefault();
                     if (draft.trim())
                       void onWrite({
-                        type: "todo",
+                        type: "notebook",
+                        kind: "todo",
                         action: "update",
                         id: item.id,
                         progress_text: draft.trim(),

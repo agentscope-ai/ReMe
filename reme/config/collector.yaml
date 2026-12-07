@@ -23,7 +23,7 @@ jobs:
     - backend: harness_dialogue_step
       source: codex_dialogue
       connector_job: codex_dialogue_cron
-      runtime_names: [auto_memory, todo_follow_up, auto_dream_personal, auto_dream_wiki]
+      runtime_names: [auto_memory, notebook_follow_up, auto_dream_personal, auto_dream_wiki]
       # remote_client inherits the Job destination; use null to keep Markdown local.
     enabled: false
 
@@ -45,6 +45,6 @@ jobs:
     - backend: harness_dialogue_step
       source: claude_code_dialogue
       connector_job: claude_code_dialogue_cron
-      runtime_names: [auto_memory, todo_follow_up, auto_dream_personal, auto_dream_wiki]
+      runtime_names: [auto_memory, notebook_follow_up, auto_dream_personal, auto_dream_wiki]
       # remote_client inherits the Job destination; use null to keep Markdown local.
     enabled: false

@@ -134,8 +134,8 @@ async def runtime(tmp_path, *, work_time=None):
         },
         {
             "agent_type": "event",
-            "agent_name": "todo_follow_up",
-            "task_description": "跟进随记",
+            "agent_name": "notebook_follow_up",
+            "task_description": "跟进笔记",
         },
     ]
     tasks.extend(runtime_config(name, name=name) for name in ("auto_dream_personal", "auto_dream_wiki"))
@@ -312,9 +312,9 @@ async def test_mid_turn_inputs_keep_order_and_deliver_image_files(tmp_path, sour
             last,
             record("AgentMessage", "done", "final", phase="final_answer"),
         )
-        response = await collect_dialogue(**options(context, home, runtime_names=["auto_memory", "todo_follow_up"]))
+        response = await collect_dialogue(**options(context, home, runtime_names=["auto_memory", "notebook_follow_up"]))
         assert response.success and response.answer["dialogue_messages"] == 3
-        events = (await inbox["todo_follow_up"].claim())["items"]
+        events = (await inbox["notebook_follow_up"].claim())["items"]
         assert len(events) == 1
         transcript, *images = [workspace(context) / name for name in events[0]["paths"][1:]]
         assert transcript.name == "dialogue.md"
@@ -630,10 +630,10 @@ async def test_delivery_failure_reuses_frozen_batch_before_reading_further_chang
         await update_connector_control(
             CodexTraceStep(**options(context, home)),
             "codex_dialogue_cron",
-            outputs={"codex_dialogue": ["todo_follow_up"]},
+            outputs={"codex_dialogue": ["notebook_follow_up"]},
         )
         delivery.side_effect = original
-        await collect_dialogue(**options(context, home, runtime_names=["todo_follow_up"]))
+        await collect_dialogue(**options(context, home, runtime_names=["notebook_follow_up"]))
         assert devices.call_count == 0 and delivery.await_args.kwargs["events"] == frozen
         assert delivery.await_args.kwargs["runtime_names"] == ["auto_memory"]
         assert (await inbox["auto_memory"].snapshot())["pending_count"] == 1
@@ -643,7 +643,7 @@ async def test_delivery_failure_reuses_frozen_batch_before_reading_further_chang
             "later",
             "retry me",
         ]
-        assert delivery.await_args.kwargs["runtime_names"] == ["todo_follow_up"]
+        assert delivery.await_args.kwargs["runtime_names"] == ["notebook_follow_up"]
 
 
 @pytest.mark.asyncio
@@ -667,7 +667,7 @@ async def test_codex_collection_without_targets_keeps_resources_and_advances_cur
         assert [row["content"] for row in messages(context)] == ["download only"]
         assert not dialogue_index(context, home).pending_path.exists() and not delivery.called
         assert not await inbox["auto_memory"].pending_ids()
-        assert not await inbox["todo_follow_up"].pending_ids()
+        assert not await inbox["notebook_follow_up"].pending_ids()
         assert (await collect_dialogue(**options(context, home))).answer["dialogue_messages"] == 0
 
 
@@ -680,7 +680,7 @@ async def test_partial_delivery_retries_only_the_pending_recipient(tmp_path, sou
         original = agents.append_events
 
         async def write(name, events, *, source_ref=None):
-            if name == "todo_follow_up":
+            if name == "notebook_follow_up":
                 raise OSError("inbox unavailable")
             return await original(name, events, source_ref=source_ref)
 
@@ -689,7 +689,7 @@ async def test_partial_delivery_retries_only_the_pending_recipient(tmp_path, sou
         with monkeypatch.context() as patch:
             patch.setattr(agents, "append_events", write)
             with pytest.raises(RuntimeError, match="inbox unavailable"):
-                await collect_dialogue(**options(context, home, runtime_names=["auto_memory", "todo_follow_up"]))
+                await collect_dialogue(**options(context, home, runtime_names=["auto_memory", "notebook_follow_up"]))
         assert (await inbox["auto_memory"].snapshot())["pending_count"] == 1
         first = delivery.await_args.kwargs["events"]
 
@@ -704,11 +704,11 @@ async def test_partial_delivery_retries_only_the_pending_recipient(tmp_path, sou
         response = await collect_dialogue(**options(context, home, runtime_names=["auto_memory"]))
         assert response.success
         assert delivery.await_args.kwargs == {
-            "runtime_names": ["todo_follow_up"],
+            "runtime_names": ["notebook_follow_up"],
             "events": first,
         }
         assert (await inbox["auto_memory"].snapshot())["pending_count"] == 1
-        assert (await inbox["todo_follow_up"].snapshot())["pending_count"] == 1
+        assert (await inbox["notebook_follow_up"].snapshot())["pending_count"] == 1
 
 
 @pytest.mark.asyncio
@@ -716,14 +716,14 @@ async def test_collectors_finish_a_batch_when_one_target_is_time_triggered(tmp_p
     home, path = source
     async with runtime(tmp_path, work_time="0 * * * *") as (context, inbox, _):
         await CodexDialogueInitStep(**options(context, home))()
-        targets = ["auto_memory", "todo_follow_up"]
+        targets = ["auto_memory", "notebook_follow_up"]
         for message in ("first", "later"):
             append(path, record("UserMessage", message, message))
             result = await collect_dialogue(**options(context, home, runtime_names=targets))
             assert result.success and set(result.answer["rejected"]) == {"auto_memory"}
             assert not dialogue_index(context, home).pending_path.exists()
         assert (await inbox["auto_memory"].snapshot())["pending_count"] == 0
-        assert (await inbox["todo_follow_up"].snapshot())["pending_count"] == 2
+        assert (await inbox["notebook_follow_up"].snapshot())["pending_count"] == 2
 
         screen = await capture_screen(context)
         assert screen.success
@@ -1046,10 +1046,10 @@ async def test_screenshot_delivery_failure_does_not_block_dialogue_progress(
         assert (await inbox["auto_memory"].snapshot())["pending_count"] == 2
         devices.return_value = []
         devices.side_effect = None
-        retry = await capture_screen(context, runtime_names=["todo_follow_up"])
+        retry = await capture_screen(context, runtime_names=["notebook_follow_up"])
         assert retry.success and retry.answer == {"skipped": "no_new_data"}
         assert (await inbox["auto_memory"].snapshot())["pending_count"] == 3
-        assert (await inbox["todo_follow_up"].snapshot())["pending_count"] == 0
+        assert (await inbox["notebook_follow_up"].snapshot())["pending_count"] == 0
         assert WorkspaceFiles(workspace(context)).read_json(journal, {})["delivered_to"] == ["auto_memory"]
 
 
@@ -1224,7 +1224,7 @@ async def test_time_establishes_baseline_before_first_wait_and_delivers_only_new
         assert [message["message_id"] for message in messages(context)] == ["new-1"]
         delivery.assert_awaited_once()
         assert (await inbox["auto_memory"].snapshot())["pending_count"] == 1
-        assert (await inbox["todo_follow_up"].snapshot())["pending_count"] == 1
+        assert (await inbox["notebook_follow_up"].snapshot())["pending_count"] == 1
 
 
 @pytest.mark.asyncio

@@ -1,14 +1,13 @@
 import { translator, type Language } from "../../../client/src/i18n.ts";
 import { useId } from "react";
-import {
-  DEFAULT_PROJECT,
-  projectLabel,
-  projectValue,
-  type NotebookKind,
+import type {
+  NotebookKind,
+  NotebookProjects,
 } from "../../../client/src/notebook.ts";
 
 import { DetailHeading } from "../timeline.tsx";
 import TemporalField from "../mobile/temporal-field.tsx";
+import ProjectField from "./project-field.tsx";
 
 export interface RecordDraft {
   id?: string;
@@ -25,6 +24,10 @@ export default function RecordEditor({
   onCancel,
   busy,
   language,
+  projects,
+  projectsLoading,
+  projectsError,
+  retryProjects,
 }: {
   kind: NotebookKind;
   draft: RecordDraft;
@@ -33,6 +36,10 @@ export default function RecordEditor({
   onCancel: () => void;
   busy: boolean;
   language: Language;
+  projects: NotebookProjects["items"];
+  projectsLoading: boolean;
+  projectsError?: string;
+  retryProjects: () => void;
 }) {
   const t = translator(language);
   const dueId = useId();
@@ -82,26 +89,17 @@ export default function RecordEditor({
           onChange={(event) => onChange({ ...draft, text: event.target.value })}
         />
       </label>
-      <label>
-        <span>{t("notebookProject")}</span>
-        <input
-          aria-label={t("notebookProject")}
-          value={
-            draft.project === DEFAULT_PROJECT
-              ? projectLabel(draft.project, language)
-              : draft.project
-          }
-          placeholder={t("notebookDefaultProject")}
-          disabled={busy}
-          maxLength={100000}
-          onChange={(event) =>
-            onChange({
-              ...draft,
-              project: projectValue(event.target.value, language),
-            })
-          }
-        />
-      </label>
+      <ProjectField
+        value={draft.project}
+        projects={projects}
+        loading={projectsLoading}
+        error={projectsError}
+        retry={retryProjects}
+        disabled={busy}
+        language={language}
+        kind={kind}
+        onChange={(project) => onChange({ ...draft, project })}
+      />
       {kind === "todo" && (
         <div className="notebook-date-field">
           <label htmlFor={dueId}>{t("notebookDeadline")}</label>

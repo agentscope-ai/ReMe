@@ -69,6 +69,7 @@ Keep secrets in `.env` or the process environment, never in committed configurat
 | `resource_dir` | `resource` | External resources |
 | `daily_dir` | `daily` | Daily memory |
 | `digest_dir` | `digest` | Consolidated long-term memory |
+| `project_dir` | `project` | Project directories, each containing active Todo/Idea JSON and archive JSONL files |
 | `timezone` | System timezone, falling back to `Asia/Shanghai` | IANA timezone used for dates and cron jobs |
 | `language` | empty | Default language for LLM interactions |
 | `plugins` | `[]` | Installed plugins enabled for this Application |
@@ -125,7 +126,7 @@ jobs:
       - backend: harness_dialogue_step
         source: codex_dialogue
         connector_job: codex_dialogue_cron
-        runtime_names: [auto_memory, todo_follow_up]
+        runtime_names: [auto_memory, notebook_follow_up]
 ```
 
 Set `remote_client` and `runtime_names` on each Step independently. The Markdown Step above inherits the Job's HTTP client if one is configured. An empty recipient list still allows upload. To send traces to Procedural memory, set the trace Step's recipients to `[auto_dream_procedural]` and select the HTTP client for its instance, or leave the client null for a local Runtime. Pending deliveries retain their saved destination and recipients.

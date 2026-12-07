@@ -1,196 +1,384 @@
-"""Validated JSON collections with recoverable, version-checked file publication."""
+"""Project-owned Notebook files with streaming archives and recoverable publication."""
 
-from contextlib import AsyncExitStack
+from contextlib import contextmanager
 import hashlib
 import json
+import os
 from pathlib import Path
+import re
+from stat import S_ISREG, S_IMODE
+from uuid import uuid4
 
-import aiofiles
-
-from ...file_io import check_path_permission, resolve_path, write_file_safe
-from ....utils.files.path_lock import get_path_lock
+from ...file_io import check_path_permission
 from ....constants import MAX_FILE_READ_BYTES
 from ....schema import Idea, Todo
+from ....schema.notebook import normalize_project
+from ....utils.files.file_sync import sync_directory, sync_file
+from ....utils.files.workspace_files import WorkspaceFiles
 
-ARCHIVE_LIMIT = 1000
+PROJECT_FILES = ("todos.json", "ideas.json", "todos_archive.jsonl", "ideas_archive.jsonl")
+_STAGE_NAME = re.compile(r"\.notebook-[0-9a-f]{32}\.tmp")
+_DIGEST = re.compile(r"[0-9a-f]{64}")
 
 
 def encode(value):
-    """Keep user-owned JSON readable and portable."""
+    """Keep active collections readable and portable."""
     return json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
 
 
-def fingerprint(content):
-    """Distinguish external edits from either side of a pending publication."""
-    if content is None:
-        return None
-    data = content.encode("utf-8") if isinstance(content, str) else content
-    return hashlib.sha256(data).hexdigest()
+def stored_record(record):
+    """The directory owns the project; records contain only their own data."""
+    return record.model_dump(mode="json", exclude_none=True, exclude={"project"})
 
 
-class RecordStore:
-    """One collection; callers hold the workspace notebook lock for each operation."""
+class NotebookStore:
+    """Request-scoped storage; callers hold the Notebook and affected path locks."""
 
-    def __init__(self, workspace: Path, notebook_dir: str, kind: str, allowed_paths=None):
-        self.workspace = workspace
-        self.notebook_dir = notebook_dir
-        self.kind = kind
-        self.model = Todo if kind == "todos" else Idea
+    def __init__(self, workspace: Path, project_dir: str, allowed_paths=None):
+        self.files = WorkspaceFiles(workspace)
+        self.root = self.files.path(project_dir)
         self.allowed_paths = allowed_paths
-        self.files = {}
         self.versions = {}
-        self.records = {}
-        self.locations = {}
+        self.empty_snapshot = False
 
     @property
     def journal(self):
-        """A temporary redo intent retained until every affected file is published."""
-        return f".{self.kind}.pending.json"
+        """One short-lived transaction can cover multiple projects and record kinds."""
+        return self.files.checked(self.root / ".pending.json")
 
     def path(self, relative):
-        """Apply the same containment and request scope as the file jobs."""
-        workspace_relative = f"{self.notebook_dir}/{relative}"
-        path, error = resolve_path(self.workspace, workspace_relative)
-        if error or path is None:
-            raise ValueError(error)
-        if not check_path_permission(self.workspace, path, self.allowed_paths):
-            raise PermissionError(f"no permission to access {workspace_relative}")
+        """Resolve a fixed data file with both containment and request permissions."""
+        self.spec(relative)
+        path = self.files.checked(self.root / relative)
+        if not check_path_permission(self.files.workspace, path, self.allowed_paths):
+            raise PermissionError(f"no permission to access {path.relative_to(self.files.workspace)}")
         return path
 
-    def valid_file(self, relative):
-        """Recovery can publish only this collection's fixed, notebook-relative paths."""
-        if relative in {f"{self.kind}.json", f"archive/{self.kind}.json"}:
-            return True
-        prefix = f"archive/{self.kind}_"
-        return relative.startswith(prefix) and relative.endswith(".json") and relative[len(prefix) : -5].isdigit()
+    @staticmethod
+    def spec(relative):
+        """Accept only the four source files directly inside a canonical project."""
+        parts = Path(relative).parts
+        if len(parts) != 2 or parts[1] not in PROJECT_FILES or normalize_project(parts[0]) != parts[0]:
+            raise ValueError(f"invalid project data path: {relative!r}")
+        project, filename = parts
+        return project, Todo if filename.startswith("todos") else Idea, filename.endswith(".jsonl")
 
-    async def read(self, relative):
-        """Never treat malformed or truncated source files as empty collections."""
-        path = self.path(relative)
-        if not path.exists():
-            return None
-        async with aiofiles.open(path, "rb") as handle:
-            data = await handle.read(MAX_FILE_READ_BYTES + 1)
-        if len(data) > MAX_FILE_READ_BYTES:
-            raise ValueError(f"{relative} exceeds the read limit of {MAX_FILE_READ_BYTES} bytes")
-        # json.loads detects Unicode encodings and rejects invalid bytes without replacement.
-        return data
+    @staticmethod
+    def relative(kind, project, archived=False):
+        """Use the same names for every project."""
+        return f"{normalize_project(project)}/{kind}{'_archive.jsonl' if archived else '.json'}"
 
-    async def recover(self):
-        """Finish interrupted writes only while their source versions still match."""
-        text = await self.read(self.journal)
-        if text is None:
+    def projects(self):
+        """Directories are the project registry, including projects with no entries."""
+        self.files.checked(self.root)
+        if self.empty_snapshot or not self.root.exists():
+            return []
+        projects = []
+        for path in sorted(self.root.iterdir()):
+            self.files.checked(path)
+            if path.is_dir():
+                if normalize_project(path.name) != path.name:
+                    raise ValueError(f"project directory must use its normalized lowercase name: {path.name!r}")
+                projects.append(path.name)
+        return projects
+
+    def lock_paths(self, project=None):
+        """Include new destinations and interrupted transactions in shared file locks."""
+        projects = set(self.projects())
+        if project is not None:
+            projects.add(normalize_project(project))
+        paths = {self.root / name / filename for name in projects for filename in PROJECT_FILES}
+        for change in self._changes():
+            paths.add(self.root / change["path"])
+        return sorted(paths)
+
+    @contextmanager
+    def lease(self, *, write=False):
+        """Serialize processes without creating a workspace during an empty read."""
+        self.files.checked(self.root)
+        if not self.root.exists() and not write:
+            self.empty_snapshot = True
+            try:
+                yield
+            finally:
+                self.empty_snapshot = False
             return
-        changes = json.loads(text)
-        if not isinstance(changes, dict) or not changes:
-            raise ValueError("invalid notebook recovery intent")
-        async with AsyncExitStack() as stack:
-            for relative, change in sorted(changes.items()):
-                if not self.valid_file(relative) or not isinstance(change, dict) or set(change) != {"before", "after"}:
-                    raise ValueError("invalid notebook recovery target")
-                self.validate(change["after"], relative)
-                await stack.enter_async_context(await get_path_lock(self.path(relative)))
-            # Preflight every target before publishing any of them.
-            for relative, change in changes.items():
-                actual = fingerprint(await self.read(relative))
-                if actual not in {change["before"], fingerprint(encode(change["after"]))}:
-                    raise ValueError(f"{relative} changed outside ReMe; pending operation retained")
-            for relative, change in changes.items():
-                await write_file_safe(self.path(relative), encode(change["after"]))
-            self.path(self.journal).unlink()
+        self.root.mkdir(parents=True, exist_ok=True)
+        lock = self.files.checked(self.root / ".lock")
+        descriptor = os.open(
+            lock,
+            os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0),
+            0o600,
+        )
+        try:
+            if not S_ISREG(os.fstat(descriptor).st_mode):
+                raise ValueError("Notebook lock must be a regular file")
+            if os.name == "nt":
+                import msvcrt
 
-    def validate(self, values, relative):
-        """Validate every source record, archive placement and local identity."""
-        if not isinstance(values, list):
-            raise ValueError(f"{relative} must contain a JSON array")
-        archived = relative.startswith("archive/")
-        if archived and len(values) > ARCHIVE_LIMIT:
-            raise ValueError(f"{relative} exceeds {ARCHIVE_LIMIT} archived records")
-        records = {}
-        for value in values:
-            # Defaults are for newly created objects, never for repairing source identities.
-            if not isinstance(value, dict) or not value.get("id"):
-                raise ValueError(f"{relative} contains a record without an id")
-            record = self.model.model_validate(value)
-            if isinstance(record, Todo) and any("time" not in note for note in value.get("progress", [])):
-                raise ValueError(f"{relative} contains progress without a timestamp")
-            closed = record.closed_at is not None
-            if closed != archived or (isinstance(record, Todo) and (record.status == "closed") != closed):
-                raise ValueError(f"{relative} contains a record with inconsistent archive state")
-            if isinstance(record, Todo) and not closed and record.close_note is not None:
-                raise ValueError(f"{relative} contains a close note on an active Todo")
-            if record.id in records:
-                raise ValueError(f"{relative} contains duplicate id {record.id}")
-            records[record.id] = record
-        return records
+                if not os.fstat(descriptor).st_size:
+                    os.write(descriptor, b"\0")
+                os.lseek(descriptor, 0, os.SEEK_SET)
+                msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
 
-    async def load(self, *, archives=True):
-        """Read authoritative arrays rather than relying on an asynchronous search index."""
-        await self.recover()
-        paths = [f"{self.kind}.json"]
-        if archives:
-            directory = self.path("archive")
-            paths.append(f"archive/{self.kind}.json")
-            if directory.exists():
-                shards = [f"archive/{path.name}" for path in directory.glob(f"{self.kind}_*.json")]
-                paths.extend(
-                    sorted(
-                        (path for path in shards if self.valid_file(path)),
-                        key=lambda p: int(p.rsplit("_", 1)[1][:-5]),
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.recover()
+            for path in self.root.glob(".notebook-*.tmp"):
+                if _STAGE_NAME.fullmatch(path.name):
+                    self.files.remove(path)
+            yield
+        finally:
+            os.close(descriptor)
+
+    def _changes(self):
+        try:
+            changes = json.loads(self.files.read(self.journal))
+        except FileNotFoundError:
+            return []
+        if not isinstance(changes, list) or not changes or len(changes) > 8:
+            raise ValueError("invalid Notebook transaction")
+        paths, stages = set(), set()
+        for change in changes:
+            if not isinstance(change, dict) or set(change) != {"path", "stage", "before", "after"}:
+                raise ValueError("invalid Notebook transaction")
+            self.spec(change["path"])
+            if change["before"] is not None and not _DIGEST.fullmatch(change["before"]):
+                raise ValueError("invalid Notebook transaction")
+            if (
+                not _STAGE_NAME.fullmatch(change["stage"])
+                or not _DIGEST.fullmatch(change["after"])
+                or change["path"] in paths
+                or change["stage"] in stages
+            ):
+                raise ValueError("invalid Notebook transaction")
+            paths.add(change["path"])
+            stages.add(change["stage"])
+        return changes
+
+    def _open(self, path):
+        path = self.files.checked(path)
+        descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+        if not S_ISREG(os.fstat(descriptor).st_mode):
+            os.close(descriptor)
+            raise ValueError("Notebook source must be a regular file")
+        return os.fdopen(descriptor, "rb")
+
+    def fingerprint(self, path):
+        """Hash arbitrarily long archives without buffering them."""
+        try:
+            handle = self._open(path)
+        except FileNotFoundError:
+            return None
+        with handle:
+            digest = hashlib.sha256()
+            while chunk := handle.read(1024 * 1024):
+                digest.update(chunk)
+        return digest.hexdigest()
+
+    @staticmethod
+    def _validate(value, project, model, archived):
+        if not isinstance(value, dict) or not value.get("id") or "project" in value:
+            raise ValueError("Notebook records require an id; project is derived from the directory")
+        record = model.model_validate({**value, "project": project})
+        if isinstance(record, Todo) and any("time" not in note for note in value.get("progress", [])):
+            raise ValueError("Todo progress requires a timestamp")
+        closed = record.closed_at is not None
+        if closed != archived or (isinstance(record, Todo) and (record.status == "closed") != closed):
+            raise ValueError("Notebook record has inconsistent archive state")
+        if isinstance(record, Todo) and not closed and record.close_note is not None:
+            raise ValueError("Active Todo cannot have a closing note")
+        return record
+
+    def iter_file(self, relative, *, source=None):
+        """Bound active arrays and individual JSONL lines, never the whole archive."""
+        project, model, archived = self.spec(relative)
+        path = self.path(relative) if source is None else self.files.checked(source)
+        try:
+            handle = self._open(path)
+        except FileNotFoundError:
+            if source is not None:
+                raise
+            self.versions[relative] = None
+            return
+        digest, seen = hashlib.sha256(), set()
+        with handle:
+            if archived:
+                values = self._archive_values(handle, digest)
+            else:
+                raw = handle.read(MAX_FILE_READ_BYTES + 1)
+                if len(raw) > MAX_FILE_READ_BYTES:
+                    raise ValueError(f"{relative} exceeds the read limit")
+                digest.update(raw)
+                values = json.loads(raw)
+                if not isinstance(values, list):
+                    raise ValueError(f"{relative} must contain a JSON array")
+            for value in values:
+                record = self._validate(value, project, model, archived)
+                if record.id in seen:
+                    raise ValueError(f"duplicate record id in {relative}: {record.id}")
+                seen.add(record.id)
+                yield record
+        if source is None:
+            self.versions[relative] = digest.hexdigest()
+
+    @staticmethod
+    def _archive_values(handle, digest):
+        while raw := handle.readline(MAX_FILE_READ_BYTES + 1):
+            if len(raw) > MAX_FILE_READ_BYTES:
+                raise ValueError("archive record exceeds the read limit")
+            if not raw.endswith(b"\n"):
+                raise ValueError("archive contains an incomplete JSONL record")
+            digest.update(raw)
+            yield json.loads(raw)
+
+    def records(self, kind, *, scope="all", project=None):
+        """Iterate only selected projects and scope, rejecting duplicate identities."""
+        if self.empty_snapshot:
+            return
+        projects = self.projects() if project is None else [normalize_project(project)]
+        seen = set()
+        for name in projects:
+            for archived in (False, True):
+                if scope != "all" and archived != (scope == "archive"):
+                    continue
+                for record in self.iter_file(self.relative(kind, name, archived)):
+                    if record.id in seen:
+                        raise ValueError(f"duplicate {kind} id across project files: {record.id}")
+                    seen.add(record.id)
+                    yield record
+
+    def get(self, kind, identifier):
+        """IDs survive project moves and archiving, so callers need no path hints."""
+        found = None
+        for record in self.records(kind):
+            if record.id == identifier:
+                found = record
+        if found is None:
+            raise ValueError(f"{kind} record not found: {identifier}")
+        return found
+
+    def _stage(self, relative, *, remove_id=None, record=None):
+        path = self.path(relative)
+        before = self.fingerprint(path)
+        if relative in self.versions and before != self.versions[relative]:
+            raise ValueError(f"{relative} changed outside ReMe; reload before updating")
+        stage = self.files.checked(self.root / f".notebook-{uuid4().hex}.tmp")
+        archived = relative.endswith(".jsonl")
+        try:
+            with stage.open("xb") as handle:
+                os.chmod(stage, 0o600)
+                values = []
+                digest = hashlib.sha256()
+
+                def write(value):
+                    payload = (
+                        json.dumps(value, ensure_ascii=False, allow_nan=False) + "\n" if archived else encode(value)
+                    ).encode("utf-8")
+                    if len(payload) > MAX_FILE_READ_BYTES:
+                        raise ValueError("Notebook update exceeds the read limit")
+                    handle.write(payload)
+                    digest.update(payload)
+
+                for item in self.iter_file(relative):
+                    if item.id == remove_id:
+                        if record is None:
+                            continue
+                        item, record = record, None
+                    if record is not None and item.id == record.id:
+                        raise ValueError(f"duplicate record id: {record.id}")
+                    if archived:
+                        write(stored_record(item))
+                    else:
+                        values.append(stored_record(item))
+                if record is not None:
+                    if archived:
+                        write(stored_record(record))
+                    else:
+                        values.append(stored_record(record))
+                if not archived:
+                    write(values)
+                handle.flush()
+                sync_file(handle.fileno())
+            if self.fingerprint(path) != before:
+                raise ValueError(f"{relative} changed outside ReMe; reload before updating")
+            return {"path": relative, "stage": stage.name, "before": before, "after": digest.hexdigest()}
+        except BaseException:
+            stage.unlink(missing_ok=True)
+            raise
+
+    def put(self, kind, record, original=None):
+        """Stage affected files and initialize a new project's four data files."""
+        target = self.relative(kind, record.project, record.closed_at is not None)
+        source = self.relative(kind, original.project, original.closed_at is not None) if original else None
+        changes = []
+        try:
+            for relative in sorted({source, target} - {None}):
+                changes.append(
+                    self._stage(
+                        relative,
+                        remove_id=original.id if original else None,
+                        record=record if relative == target else None,
                     ),
                 )
-        for relative in paths:
-            text = await self.read(relative)
-            records = self.validate(json.loads(text) if text is not None else [], relative)
-            self.files[relative] = records
-            self.versions[relative] = fingerprint(text)
-            for identifier, record in records.items():
-                if identifier in self.records:
-                    raise ValueError(f"duplicate {self.kind} id {identifier} across files")
-                self.records[identifier] = record
-                self.locations[identifier] = relative
-        return self
+            for filename in PROJECT_FILES:
+                relative = f"{record.project}/{filename}"
+                if relative != target and not self.path(relative).exists():
+                    changes.append(self._stage(relative))
+            for change in changes:
+                if self.fingerprint(self.path(change["path"])) != change["before"]:
+                    raise ValueError(f'{change["path"]} changed outside ReMe; reload before updating')
+            self.files.write_json(self.journal, changes)
+            self.recover()
+        finally:
+            if not self.journal.exists():
+                for change in changes:
+                    stage = self.files.checked(self.root / change["stage"])
+                    if stage.exists():
+                        self.files.remove(stage)
 
-    def get(self, identifier):
-        """Resolve stable IDs across active and archived arrays."""
-        if identifier not in self.records:
-            raise ValueError(f"{self.kind} record not found: {identifier}")
-        return self.records[identifier]
+    def _publish(self, change):
+        """Replace one staged source; the journal makes cross-file moves recoverable."""
+        target = self.path(change["path"])
+        stage = self.files.checked(self.root / change["stage"])
+        version = self.files.version(target)
+        actual = self.fingerprint(target)
+        if actual not in {change["before"], change["after"]} or self.files.version(target) != version:
+            raise ValueError(f'{change["path"]} changed outside ReMe; pending operation retained')
+        if actual == change["after"]:
+            return
+        target.parent.mkdir(parents=True, exist_ok=True)
+        self.files.checked(target)
+        if target.exists():
+            with target.open("rb+") as handle:
+                os.chmod(stage, S_IMODE(os.fstat(handle.fileno()).st_mode))
+        if self.files.version(target) != version:
+            raise ValueError(f'{change["path"]} changed outside ReMe; pending operation retained')
+        os.replace(stage, target)
+        sync_directory(target.parent)
 
-    async def put(self, record):
-        """Publish one record and any required archive migration as a redoable unit."""
-        active = f"{self.kind}.json"
-        previous = self.locations.get(record.id)
-        archived = record.closed_at is not None
-        if not archived:
-            target = active
-        elif previous and previous != active:
-            target = previous
-        else:
-            archives = [path for path in self.files if path.startswith("archive/")]
-            target = archives[-1] if archives else f"archive/{self.kind}.json"
-            if len(self.files.get(target, {})) >= ARCHIVE_LIMIT:
-                number = int(target.rsplit("_", 1)[1][:-5]) + 1 if "_" in Path(target).stem else 1
-                target = f"archive/{self.kind}_{number:04d}.json"
-        changes = {}
-        for relative in {previous, target} - {None}:
-            records = dict(self.files.get(relative, {}))
-            if relative == target:
-                records[record.id] = record
-            else:
-                records.pop(record.id)
-            values = [item.model_dump(mode="json", exclude_none=True) for item in records.values()]
-            self.validate(values, relative)
-            changes[relative] = {"before": self.versions.get(relative), "after": values}
-        intent = encode(changes)
-        if len(intent.encode("utf-8")) > MAX_FILE_READ_BYTES:
-            raise ValueError("notebook update exceeds the recoverable read limit")
-        self.path(self.journal)
-        async with AsyncExitStack() as stack:
-            for relative in sorted(changes):
-                await stack.enter_async_context(await get_path_lock(self.path(relative)))
-            for relative, change in changes.items():
-                if fingerprint(await self.read(relative)) != change["before"]:
-                    raise ValueError(f"{relative} changed outside ReMe; reload before updating")
-            await write_file_safe(self.path(self.journal), intent)
-        await self.recover()
+    def recover(self):
+        """Preflight every target before continuing an interrupted transaction."""
+        changes = self._changes()
+        if not changes:
+            return
+        pending = []
+        for change in changes:
+            actual = self.fingerprint(self.path(change["path"]))
+            if actual not in {change["before"], change["after"]}:
+                raise ValueError(f'{change["path"]} changed outside ReMe; pending operation retained')
+            if actual != change["after"]:
+                stage = self.files.checked(self.root / change["stage"])
+                if self.fingerprint(stage) != change["after"]:
+                    raise ValueError("Notebook transaction staging file is missing or changed")
+                for _ in self.iter_file(change["path"], source=stage):
+                    pass
+                pending.append(change)
+        for change in pending:
+            self._publish(change)
+        self.files.remove(self.journal)
+        for change in changes:
+            stage = self.files.checked(self.root / change["stage"])
+            if stage.exists():
+                self.files.remove(stage)

@@ -63,8 +63,7 @@ export async function requestWorkspace(
       }
       break;
     }
-    case "todo":
-    case "idea":
+    case "notebook":
       job = "manage_notebook";
       try {
         body = notebookPayload(request);

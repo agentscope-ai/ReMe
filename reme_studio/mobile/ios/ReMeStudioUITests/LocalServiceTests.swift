@@ -155,14 +155,14 @@ final class LocalServiceTests: XCTestCase {
         let endpoint = ProcessInfo.processInfo.environment["REME_TEST_ENDPOINT"] ?? "http://127.0.0.1:2333"
         let web = openConnection(app, endpoint: endpoint)
         openNavigation(web)
-        let names = [("主动智能", "Proactive Intelligence"), ("随记", "Notebook"), ("记忆", "Memory")]
+        let names = [("主动智能", "Proactive Intelligence"), ("笔记", "Notebook"), ("记忆", "Memory")]
         let entries = names.map { labeled(web.buttons, $0.0, $0.1) }
         for entry in entries { XCTAssertTrue(entry.isHittable, web.debugDescription) }
         XCTAssertEqual(entries.map { $0.frame.midX }, entries.map { $0.frame.midX }.sorted())
         capture(app, "global-navigation")
         entries[0].tap()
         XCTAssertTrue(labeled(web.buttons, "新建任务", "New task").waitForExistence(timeout: 10))
-        openDestination(web, "随记", "Notebook")
+        openDestination(web, "笔记", "Notebook")
         labeled(web.buttons, "想法", "Ideas").tap()
         capture(app, "notebook-ideas")
         openDestination(web, "记忆", "Memory")
@@ -177,7 +177,7 @@ final class LocalServiceTests: XCTestCase {
         XCTAssertTrue(input.waitForExistence(timeout: 10), web.debugDescription)
         input.tap()
         input.typeText("navigation draft")
-        openDestination(web, "随记", "Notebook")
+        openDestination(web, "笔记", "Notebook")
         goHome(web)
         XCTAssertEqual(input.value as? String, "navigation draft")
         capture(app, "remy-preserved-draft")
