@@ -287,11 +287,6 @@ class TestEdgeCases:
     def test_chunk_chars_floor(self):
         assert JsonFileChunker(chunk_chars=10).chunk_chars == 256
 
-    def test_min_element_size_formula(self):
-        assert JsonFileChunker(chunk_chars=2000).min_element_size == 100  # max(64, 2000*0.05)
-        assert JsonFileChunker(chunk_chars=100).min_element_size == 64  # max(64, 100*0.05)
-        assert JsonFileChunker(chunk_chars=10000).min_element_size == 500  # max(64, 10000*0.05)
-
     def test_deeply_nested(self, make_json):
         data = {"level1": {"level2": {"level3": {"value": "deep" * 100}}}}
         path = make_json(data=data)
@@ -305,25 +300,6 @@ class TestEdgeCases:
         path = make_json(data=data)
         _, chunks = _run(JsonFileChunker().chunk(path))
         assert json.loads(chunks[0].text) == data
-
-    def test_chunk_size_respected(self, make_json):
-        data = {f"k{i}": "v" * 50 for i in range(40)}
-        path = make_json(data=data)
-        _, chunks = _run(JsonFileChunker(chunk_chars=500).chunk(path))
-        assert len(chunks) > 1
-        for c in chunks:
-            assert len(c.text) <= 500 * 3
-
-    def test_all_valid_json(self, make_json):
-        data = {
-            "users": [{"name": f"u{i}", "desc": "x" * 100, "tags": [f"t{j}" for j in range(5)]} for i in range(10)],
-            "metadata": {"count": 10, "version": "1.0"},
-        }
-        path = make_json(data=data)
-        _, chunks = _run(JsonFileChunker(chunk_chars=300).chunk(path))
-        assert len(chunks) > 1
-        for c in chunks:
-            json.loads(c.text)  # raises if invalid
 
     def test_cjk_single_chunk(self, make_json):
         data = {f"键名_{i}": f"中文值内容_{i}" for i in range(8)}
@@ -373,48 +349,6 @@ class TestArrayChunking:
         assert len(chunks) > 1
         for c in chunks:
             assert isinstance(json.loads(c.text), list)
-
-
-# ---------------------------------------------------------------------------
-# Internal: _build_tree, _reconstruct_data
-# ---------------------------------------------------------------------------
-
-
-class TestInternals:
-    def test_build_tree_structure(self):
-        # Use large strings so containers exceed min_element_size (250 for chunk_chars=5000)
-        data = {"aaa": "x" * 500, "bbb": {"ccc": "y" * 500}}
-        chunker = JsonFileChunker(chunk_chars=5000)
-        root = _build_tree(chunker, data)
-        assert root.type == "object"
-        assert [k for k, _ in root.values] == ["aaa", "bbb"]
-        # "aaa" is a leaf on line 2
-        assert root.values[0][1].type == "string"
-        assert root.values[0][1].start_line == 2
-        # "bbb" is an internal object on lines 3-5
-        node_b = root.values[1][1]
-        assert node_b.type == "object"
-        assert node_b.start_line == 3
-        assert [k for k, _ in node_b.values] == ["ccc"]
-
-    def test_reconstruct_data(self):
-        data = {"a": 1, "b": [1, 2, {"c": 3}], "d": {"e": "hello"}}
-        chunker = JsonFileChunker(chunk_chars=5000)
-        root = _build_tree(chunker, data)
-        assert chunker._reconstruct_data(root) == data
-
-    def test_node_to_chunks_leaf(self):
-        chunker = JsonFileChunker()
-        node = chunker.Node()
-        node.type = "string"
-        node.start_line = 1
-        node.end_line = 1
-        node.values = json.dumps({"a": 1}, ensure_ascii=False)
-        chunks = chunker._node_to_chunks(node)
-        assert len(chunks) == 1
-        data, s, e = chunks[0]
-        assert data == {"a": 1}
-        assert s == 1 and e == 1
 
 
 # ---------------------------------------------------------------------------

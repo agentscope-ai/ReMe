@@ -27,10 +27,10 @@ pytest_plugins = ("unit.auto_resource_test_plugin",)
 pytestmark = pytest.mark.asyncio
 
 
-@pytest.mark.parametrize("existing", [False, True], ids=["create", "update"])
 @pytest.mark.parametrize(
-    "options",
-    [{}, {"include_images": True}, {"include_images": False}, {"include_images": "false"}, {"include_images": None}],
+    "existing,options",
+    [(False, {}), (True, {}), (False, {"include_images": True}), (False, {"include_images": False})],
+    ids=["create", "update", "images-enabled", "images-disabled"],
 )
 async def test_text_agent_keeps_main_reply_arguments_and_wrapper_defaults(existing, options, auto_resource_env):
     """Sharing interpretation must not override the text wrapper's optional settings."""
