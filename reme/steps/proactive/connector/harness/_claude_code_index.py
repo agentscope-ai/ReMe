@@ -76,15 +76,6 @@ class ClaudeCodeDialogueIndex(BaseDialogueIndex):
             end = start
         return meta
 
-    def _restore_meta(self, saved):
-        meta = super()._restore_meta(saved)
-        if (pending := meta["pending"]) and "native_id" not in pending:
-            row = pending["row"]
-            row["cwd"] = redact_text(row["cwd"])
-            pending["blocks"] = {key: redact_text(text) for key, text in pending["blocks"].items()}
-            pending["native_id"] = row["message_id"]
-        return meta
-
     @staticmethod
     def _row(record, meta, identifier, text, attachments=0):
         stamp = datetime.fromisoformat(record["timestamp"])
@@ -147,7 +138,7 @@ class ClaudeCodeDialogueIndex(BaseDialogueIndex):
         identifier = raw.get("id") or record["uuid"]
         pending = meta["pending"]
         rows = []
-        if pending and pending.get("native_id", pending["row"]["message_id"]) != identifier:
+        if pending and pending["native_id"] != identifier:
             rows.extend(self._flush(meta, started_at))
         for number, part in enumerate(parts):
             if part.get("type") in {"tool_use", "server_tool_use", "mcp_tool_use"} or self._tool_result(part):

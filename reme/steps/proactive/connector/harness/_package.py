@@ -86,7 +86,7 @@ class HarnessPackageStep(BaseConnectorStep):
         except BaseException:
             # Replacement may have committed before fsync failed. Keep referenced or unreadable state recoverable.
             with suppress(OSError, ValueError):
-                saved = files.read_json(index.pending_path, {"resource": None})
+                saved = files.read_json(index.pending_path, {"trace": None})
                 if stage.relative_to(files.workspace).as_posix() not in collection_resource_paths(saved):
                     shutil.rmtree(files.checked(stage))
             raise
@@ -98,15 +98,15 @@ class HarnessPackageStep(BaseConnectorStep):
         if metadata.source != self.source:
             raise ValueError("Unexpected Harness resource source")
         target = files.path(resource["path"])
-        stage_name = saved.get("stage")
+        stage_name = saved["stage"]
         if target.parent.parent != index.directory.with_name(self.source):
             raise ValueError("Harness resource is outside its source directory")
-        if stage_name and (Path(stage_name).name != stage_name or not stage_name.startswith(".harness-")):
+        if Path(stage_name).name != stage_name or not stage_name.startswith(".harness-"):
             raise ValueError("Invalid Harness staging directory")
-        stage = files.checked(target.with_name(stage_name)) if stage_name else target
+        stage = files.checked(target.with_name(stage_name))
         directory = stage if stage.is_dir() else target
         manifest = files.checked(target / RESOURCE_METADATA_FILENAME)
-        if stage_name and directory == stage and target.exists():
+        if directory == stage and target.exists():
             raise FileExistsError(target)
         paths = [target / entry.path for entry in metadata.files]
         self.require_paths(target, *paths)
@@ -117,16 +117,14 @@ class HarnessPackageStep(BaseConnectorStep):
         existing = files.read_json(manifest, None)
         if existing is not None and existing != resource["metadata"]:
             raise ValueError("Harness resource conflicts with its saved manifest")
-        # Old combined packages still finish their original Markdown-only notification.
         event = resource_event(
             files.workspace,
             target,
             metadata,
-            [p for p in paths if stage_name or p.name != "dialogue.jsonl"],
+            paths,
             SourceRef.model_validate(saved["source_ref"]),
         )
-        if stage_name:
-            event = event.model_copy(update={"metadata": {**event.metadata, "harness": index.harness}})
+        event = event.model_copy(update={"metadata": {**event.metadata, "harness": index.harness}})
         self._check_stopped()
         collection = directory / ".collection.json"
         if not collection.exists():
@@ -139,19 +137,12 @@ class HarnessPackageStep(BaseConnectorStep):
                     "connector_job": self.connector_job,
                     "runtime_names": saved["runtime_names"],
                     "destination": saved.get("destination"),
-                    "delivered_to": saved.get("delivered_to", []),
-                    "rejected": saved.get("rejected", {}),
+                    "delivered_to": [],
+                    "rejected": {},
                     "events": [event.model_dump(mode="json")],
                     "collected_at": files.read_json(collection, {})["collected_at"],
                 }
                 files.write_json(receipt, state)
-            # Older collectors kept the remote target in pending.json between HTTP attempts.
-            if not stage_name:
-                recovered = {
-                    key: saved[key] for key in ("target_path", "uploaded_path") if saved.get(key) and not state.get(key)
-                }
-                if recovered:
-                    files.write_json(receipt, {**state, **recovered})
         if directory != target:
             directory.rename(target)
             sync_directory(target.parent)

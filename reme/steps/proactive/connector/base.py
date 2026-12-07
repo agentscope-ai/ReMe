@@ -296,12 +296,14 @@ class BaseConnectorStep(BaseStep):
         suffix = package.relative_to(files.path(self.config_value("resource_dir")))
         if batch.get("upload_resource_dir") is None:
             info = await client.job_result("get_client_info")
+            if info.get("resource_upload_handoffs") is not True:
+                raise ValueError("Receiver must support resource upload handoffs")
             if not batch.get("target_path"):
                 batch["target_path"] = (PurePosixPath(info["resource_dir"]) / suffix).as_posix()
             root = PurePosixPath(batch["target_path"])
             for _ in suffix.parts:
                 root = root.parent
-            batch["upload_resource_dir"] = root.as_posix() if info.get("resource_upload_handoffs") is True else None
+            batch["upload_resource_dir"] = root.as_posix()
             await save(batch)
         remaining = [
             name
@@ -316,13 +318,15 @@ class BaseConnectorStep(BaseStep):
             if batch["upload_resource_dir"] and remaining
             else None
         )
-        if not batch.get("uploaded_path") or handoff and not batch.get("upload_handoff_registered"):
+        if not batch.get("uploaded_path"):
             metadata = ResourceMetadata.model_validate_json(await complete_in_thread(files.read, manifest))
             self.require_paths(manifest, *(package / item.path for item in metadata.files))
-            options = {"handoff": handoff} if handoff else {}
-            batch["uploaded_path"] = await client.upload_resource(batch["target_path"], package, metadata, **options)
-            if handoff:
-                batch["upload_handoff_registered"] = True
+            batch["uploaded_path"] = await client.upload_resource(
+                batch["target_path"],
+                package,
+                metadata,
+                handoff=handoff,
+            )
             await save(batch)
         local = package.relative_to(files.workspace).as_posix()
         remote = PurePosixPath(batch["uploaded_path"])

@@ -5,10 +5,8 @@ from datetime import datetime
 import json
 import math
 from pathlib import Path
-from posixpath import join, normpath
 import shlex
 from time import monotonic
-from urllib.parse import unquote, urlsplit
 
 from .base import BaseAgentStep, ActivityTracker
 from ...core.registry import R
@@ -20,7 +18,6 @@ from ...schema.proactive_agent import INTERVAL_CONTROL_SKILL, INTERVAL_CONTROL_T
 from ...utils.proactive_overview import notify_overview
 from ...utils.async_utils import complete_in_thread, finish_cleanup
 from ...utils.counter import global_counter_add_many
-from ...utils.documents.markdown_parser import markdown_link_targets
 from ...utils.files.path_lock import get_path_lock
 from ...utils.proactive_record import RoundRecord, split_record
 from ...utils.documents.markdown_validation import MarkdownRun
@@ -126,28 +123,6 @@ class ProactiveAgentStep(BaseAgentStep):
                 return "local_search_calls"
         return None
 
-    def _warn_local_links(self, path, content):
-        """Check Markdown links relative to their source without blocking submission."""
-        files = self.runtime.files
-        directory = path.parent.relative_to(files.workspace).as_posix()
-        try:
-            targets = markdown_link_targets(content)
-        except (ValueError, RuntimeError) as exc:
-            self.logger.warning(f"Could not parse Markdown links source={path}: {exc}")
-            return
-        for target in sorted(targets):
-            try:
-                url = urlsplit(target)
-                if url.scheme or url.netloc or not url.path:
-                    continue
-                relative_path = normpath(join(directory, unquote(url.path)))
-                if files.path(relative_path).exists():
-                    continue
-                reason = "target does not exist"
-            except (OSError, ValueError, RuntimeError) as exc:
-                reason = str(exc)
-            self.logger.warning(f"Proactive local link source={path} target={target!r}: {reason}")
-
     def _read_record(
         self,
         record: RoundRecord,
@@ -165,13 +140,9 @@ class ProactiveAgentStep(BaseAgentStep):
             if not is_time and reply_text is not None and reply_text.strip() == _NO_KEY_INFORMATION:
                 return None
             raise
-        metadata, body = split_record(text)
+        metadata, _ = split_record(text)
         decision = ProactiveRecordDecision.parse(metadata)
-        self._warn_local_links(path, body)
-        reminder = decision.reminder(path.relative_to(files.workspace).as_posix())
-        if reminder is not None:
-            self._warn_local_links(path, reminder.message)
-        return reminder
+        return decision.reminder(path.relative_to(files.workspace).as_posix())
 
     async def execute(self):
         self._timeout = asyncio.timeout(self.timeout_seconds)
@@ -228,6 +199,8 @@ class ProactiveAgentStep(BaseAgentStep):
                     self.context.response.answer = await finish_cleanup(
                         self.runtime.commit_round(batch, reminder, session_id, record),
                     )
+                    if self.runtime.markdown_run is not None:
+                        self.context.response.metadata["markdown_check"] = self.runtime.markdown_run.last_report
                     self.runtime.activity = self.runtime.activity.model_copy(
                         update={"session_id": session_id, "phase": "completed"},
                     )
@@ -438,17 +411,11 @@ class ProactiveAgentStep(BaseAgentStep):
                     stats["model_status"] = "timeout" if isinstance(exc, TimeoutError) else "failed"
                     raise
                 reminder = None
-                if runtime.markdown_run is not None:
-                    report = await asyncio.to_thread(
-                        runtime.markdown_run.require_valid,
-                        allow_missing_record=not is_time and reply["result"].strip() == _NO_KEY_INFORMATION,
-                    )
-                    self.context.response.metadata["markdown_check"] = report
                 if record is not None:
                     async with await get_path_lock(record.path):
                         reminder = await complete_in_thread(self._read_record, record, reply["result"], is_time=is_time)
                 self.logger.info(
-                    f"{label} result=validated notifications={int(reminder is not None)} "
+                    f"{label} result=generated notifications={int(reminder is not None)} "
                     f"elapsed={monotonic() - started:.2f}s path={paths.get('record_path')}",
                 )
             except BaseException as exc:

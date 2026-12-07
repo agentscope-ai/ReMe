@@ -53,13 +53,6 @@ class BaseDialogueIndex(ABC):
         """Release source messages whose completion is established at the file tail."""
         return []
 
-    def _restore_meta(self, saved):
-        """Resume from a private copy, including checkpoints written before text redaction."""
-        meta = deepcopy(saved)
-        if "cwd" in meta:
-            meta["cwd"] = redact_text(meta["cwd"])
-        return meta
-
     @staticmethod
     def _open(path):
         descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
@@ -277,11 +270,7 @@ class BaseDialogueIndex(ABC):
                         reset = True
                     if previous and stat.st_size == previous["size"] and stat.st_mtime_ns != previous["mtime_ns"]:
                         reset = True
-                    meta = (
-                        self._meta(handle)
-                        if reset or not previous.get("meta")
-                        else self._restore_meta(previous["meta"])
-                    )
+                    meta = self._meta(handle) if reset or not previous.get("meta") else deepcopy(previous["meta"])
                     if meta is None:
                         continue
                     if not meta["user"]:

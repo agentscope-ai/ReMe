@@ -5,6 +5,7 @@
 from base64 import b64encode
 import asyncio
 from datetime import datetime, timedelta, timezone
+from functools import partial
 import json
 from unittest.mock import Mock
 
@@ -13,11 +14,13 @@ import pytest
 from reme.config import resolve_app_config
 from reme.components.job import CronJob
 from reme.schema import ResourceMetadata
-from reme.steps.proactive.connector.harness import ClaudeCodeDialogueInitStep, ClaudeCodeDialogueStep
+from reme.steps.proactive.connector.harness import ClaudeCodeDialogueInitStep, ClaudeCodeTraceStep
 from reme.steps.proactive.connector.harness._claude_code_index import ClaudeCodeDialogueIndex
 from reme.steps.proactive.connector.harness import _package as harness_base
 from reme.utils.files.workspace_files import WorkspaceFiles
-from .proactive_helpers import running_system, runtime_config
+from .proactive_helpers import running_system, runtime_config, collect_harness
+
+collect_dialogue = partial(collect_harness, ClaudeCodeTraceStep)
 
 NOW = datetime(2026, 11, 27, tzinfo=timezone.utc)
 SESSION = "a71c17e3-b981-40a7-b30f-33d2ef709240"
@@ -320,7 +323,7 @@ async def test_publishes_same_resource_contract_and_delivers_both_tasks(tmp_path
         }
         await ClaudeCodeDialogueInitStep(**options)()
         append(path, record(), record("assistant", "完成", "answer", stop="end_turn"))
-        response = await ClaudeCodeDialogueStep(**options)()
+        response = await collect_dialogue(**options)
         assert response.success and set(response.answer) == {
             "event_ids",
             "dialogue_messages",
@@ -337,24 +340,16 @@ async def test_publishes_same_resource_contract_and_delivers_both_tasks(tmp_path
             metadata = ResourceMetadata.model_validate_json(paths[0].read_text())
             assert {entry.path for entry in metadata.files} == {"dialogue.md"}
             assert "Claude Code 最终回答" in paths[1].read_text()
-        assert not (await ClaudeCodeDialogueStep(**options)()).answer["event_ids"]
+        assert not (await collect_dialogue(**options)).answer["event_ids"]
 
 
-@pytest.mark.parametrize("legacy", [False, True])
-def test_restarted_assistant_keeps_redacted_progress_and_tool_order(tmp_path, source, legacy):
+def test_restarted_assistant_keeps_redacted_progress_and_tool_order(tmp_path, source):
     home, path = source
     current = index(tmp_path, home)
     current.load(NOW)
     append(path, record(), record("assistant", "checking password='sensitive fixture'", "answer"))
     assert len(scan(current)["messages"]) == 1
     assert "sensitive fixture" not in current.progress_path.read_text()
-    if legacy:
-        records = list(current.files.iter_jsonl(current.progress_path))
-        (cursor,) = records[-1]["updates"].values()
-        pending = cursor["meta"]["pending"]
-        pending.pop("native_id")
-        pending["blocks"]["0"] = "checking password='sensitive fixture'"
-        current.files.write_jsonl(current.progress_path, records)
     append(
         path,
         record(

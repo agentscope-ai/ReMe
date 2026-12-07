@@ -6,7 +6,6 @@ from typing import NamedTuple
 
 from ._dialogue_index import BaseDialogueIndex
 from ._package import HarnessPackageStep
-from .dialogue import HarnessDialogueStep
 from ..base import connector_enabled, resource_package_id
 from .....utils.files.file_sync import sync_file
 from .....utils.files.path_lock import get_path_lock
@@ -67,14 +66,6 @@ class BaseHarnessConnectorStep(HarnessPackageStep):
             state = await self._offload(lambda: self._index().load(self._now()))
         self.context.response.answer = {"indexed_files": len(state["files"])}
         return self.context.response
-
-    async def run_dialogue(self, trace_class):
-        """Preserve the original one-Step configuration using the same two implementations."""
-        options = {**self._init_kwargs, "app_context": self.app_context}
-        trace = trace_class(**{**options, "runtime_names": [], "remote_client": None})
-        trace.cancelled = self.cancelled
-        await trace(self.context)
-        return await HarnessDialogueStep(source=self.dialogue_source, **options)(self.context)
 
     def _prepare(self, index):
         now = self._now()
@@ -148,7 +139,7 @@ class BaseHarnessConnectorStep(HarnessPackageStep):
                     if result is None:
                         self.context.response.answer = {"skipped": "paused"}
                         return self.context.response
-            if batch.get("trace") or "trace" not in batch:
+            if batch["trace"]:
                 self.context["harness_batch"] = HarnessBatch(
                     index,
                     batch["id"],
@@ -159,7 +150,7 @@ class BaseHarnessConnectorStep(HarnessPackageStep):
             self.context.response.success = not batch["errors"] and delivery_error is None
             self.context.response.answer = {
                 "event_ids": [],
-                "dialogue_messages": batch.get("dialogue_messages", len(batch["message_ids"])),
+                "dialogue_messages": batch["dialogue_messages"],
                 "scanned_bytes": batch["scanned_bytes"],
                 "errors": batch["errors"],
             }

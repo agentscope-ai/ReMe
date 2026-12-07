@@ -81,7 +81,7 @@ jobs:
 `{"resource_dir":"resource","pending":{"event-id":["auto_memory"]}}`。
 接收端将交接状态写入包内 `.upload.json`，在上传完成到事件入队的间隙保留资源；每个接收方持久入队或明确拒绝后解除其保护。
 可重试错误会继续保留资料。调用方手动分两步上传和投递时，也应使用该字段；不传该字段的普通归档上传直接遵循资源 TTL。
-交接保护要求发送端和接收端都支持该协议，旧版本采集端需要一并更新。新采集端重试旧的待投递批次时，会补注册交接状态。
+内置采集器在发布资料包前要求接收端声明支持上传交接保护。
 
 例如，从一个没有图片的 Markdown 包目录上传到 `REME_URL` 指向的接收端。有图片时，为清单中的每张图片追加一个 `files` 部件。
 
@@ -206,12 +206,6 @@ P0 可以进入正在执行的前台原生轮次，P1/P2 等待前台空闲。�
 ```json
 {"action":"update","source_id":"preset:codex_dialogue_cron","outputs":{"codex_dialogue":["auto_memory","todo_follow_up"]}}
 ```
-
-本次移除 Job 级接收方更新接口：`update runtime_names` 会被拒绝，`create`、`send` 仍使用 `runtime_names`。
-`{metadata_dir}/proactive/connectors` 中的预设控制文件改用 `schema_version: 2` 和 `outputs` 映射。
-升级已有工作区前，先停服务并备份这些控制文件，明确将旧接收名单分配给对应的产物 source，保留
-`connector_job`、`enabled`、`name`、`updated_at`，移除顶层 `runtime_names`，将版本改为 2。
-旧版文件会阻止对应采集器运行，不自动迁移或删除。资源文件和待投递记录的格式及原接收方保持不变。
 
 采集器先发布完整工作区资料包，再投递 Event。SSE GET 接口返回 text/event-stream，每条 data 是一个
 CloudEvents 1.0 JSON 对象。原文和首次接收时间保存在 `{resource_dir}/cloudevents`，订阅定义和投递检查点

@@ -397,7 +397,7 @@ async def test_malformed_delivery_receipts_cannot_authorize_deletion(tmp_path, r
         {"trace": []},
         {"dialogue": "invalid"},
         {"trace": {}},
-        {"trace": None},
+        {"trace": None, "dialogue": "invalid"},
         {"dialogue": {"stage": ".harness-live"}},
         {"trace": {"resource": None}},
         {"trace": {"resource": {}}},
@@ -432,9 +432,9 @@ async def test_invalid_projection_checkpoint_preserves_both_packages_before_clea
 
 
 @pytest.mark.asyncio
-async def test_legacy_tool_only_checkpoint_does_not_pin_unrelated_resources(tmp_path):
+async def test_empty_collection_checkpoint_does_not_pin_unrelated_resources(tmp_path):
     expired = write(tmp_path, "resource/source/2026-12-01/batch/a.txt")
-    pending = write(tmp_path, "resource/codex_dialogue/pending.json", {"resource": None, "updates": {"opaque": []}})
+    pending = write(tmp_path, "resource/codex_dialogue/pending.json", {"trace": None, "updates": {"opaque": []}})
     assert (await cleanup(tmp_path)()).success
     assert pending.exists() and not expired.exists()
 

@@ -423,7 +423,10 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
                 consumed = {item["id"] for item in batch["items"]}
                 metadata["remaining_events"] = [key for key in self.draining_items if key not in consumed]
             if self.markdown_run is not None:
-                metadata["markdown_check"] = self.markdown_run.last_report
+                metadata["markdown_check"] = await asyncio.to_thread(
+                    self.markdown_run.require_valid,
+                    allow_missing_record=record is not None and record.written is None,
+                )
             await self.inbox.ack(batch["token"], metadata=metadata, retain=reference is not None)
             self.live_turns.invalidate_history()
             if self.active_run is not None:

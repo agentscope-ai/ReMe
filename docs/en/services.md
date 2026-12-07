@@ -81,8 +81,7 @@ The receiver saves this state in the package's `.upload.json`, retaining the res
 admission. Durable admission or an explicit rejection releases that recipient; retryable failures keep it protected.
 Manual clients using the two-request upload/send sequence should include this field too. Ordinary archival uploads
 without it follow resource TTL directly.
-Both sender and receiver must support this protocol, so older collectors need updating too. Updated collectors
-register protection when retrying an older pending batch, even if its upload had already succeeded.
+Collectors require the receiver to advertise upload handoff support before publishing a package.
 
 Run this example from a Markdown package directory with no images, with `REME_URL` set to the receiver. For a package with images, add one `files` part per image listed in its manifest.
 
@@ -216,13 +215,6 @@ To change only Codex Markdown recipients while preserving JSONL routing:
 ```json
 {"action":"update","source_id":"preset:codex_dialogue_cron","outputs":{"codex_dialogue":["auto_memory","todo_follow_up"]}}
 ```
-
-This replaces the Job-level recipient update API: `update runtime_names` is rejected; `create` and `send` still use
-`runtime_names`. Preset control files under `{metadata_dir}/proactive/connectors` now use `schema_version: 2` and an
-`outputs` map. Before upgrading an existing workspace, stop the service, back up these files and explicitly assign
-each old recipient list to the intended output source. Preserve `connector_job`, `enabled`, `name` and `updated_at`,
-remove the top-level `runtime_names`, and set `schema_version` to 2. Version 1 files fail closed; they are not migrated
-or deleted automatically. Resources and pending delivery journals retain their original formats and recipients.
 
 Collectors publish complete workspace resource packages before delivering Events. SSE GET endpoints return
 text/event-stream with one CloudEvents 1.0 JSON envelope per data field. Original JSON and the first reception time

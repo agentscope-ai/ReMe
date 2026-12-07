@@ -2,6 +2,7 @@
 
 from hashlib import sha256
 from pathlib import Path
+from posixpath import join, normpath
 from urllib.parse import unquote, urlsplit
 
 import yaml
@@ -86,7 +87,8 @@ class MarkdownRun:
             return None
         if url.scheme or Path(unquote(url.path)).is_absolute() or "\\" in url.path:
             raise ValueError(f"Use a portable relative link: {target}")
-        return self.files.checked(path.parent / unquote(url.path))
+        directory = path.parent.relative_to(self.files.workspace).as_posix()
+        return self.files.path(normpath(join(directory, unquote(url.path))))
 
     def _links(self, path, body):
         errors = []
@@ -101,31 +103,29 @@ class MarkdownRun:
 
     def check(self, *, allow_missing_record=False):
         """Return actionable diagnostics; no memory is modified by this checker."""
-        errors, warnings, versions = [], [], {}
-        current = self._snapshot() if self.profile == "digest" else {}
-        changed = [path for path, version in current.items() if self.baseline.get(path) != version]
-        deleted = sorted(set(self.baseline) - current.keys())
-        if self.profile == "record":
-            relative = self.record_path.relative_to(self.files.workspace).as_posix()
-            if self.record_path.exists() or not allow_missing_record:
-                changed = [relative]
+        errors, warnings, current = [], [], {}
+        if self.profile == "digest":
+            paths = sorted(path for path in self.root.rglob("*.md") if path.is_file())
+        else:
+            paths = [self.record_path] if self.record_path.exists() or not allow_missing_record else []
         # Recheck the whole category so invalid output from a failed earlier run
         # cannot become an accepted baseline on retry or restart.
-        for relative in sorted(current) if self.profile == "digest" else changed:
+        for path in paths:
+            relative = path.relative_to(self.files.workspace).as_posix()
             try:
-                path = self.files.path(relative)
                 text, version = self._read(path)
+                current[relative] = version
                 if self.profile == "digest":
                     _, body = topic_metadata(text, path)
                 else:
                     metadata, body = parse_markdown(text)
                     decision = ProactiveRecordDecision.parse(metadata)
                     body += "\n" + decision.reminder_message
-                if relative in changed:
-                    versions[relative] = version
                 errors.extend({"path": relative, "message": error} for error in self._links(path, body))
             except (OSError, ValueError, yaml.YAMLError) as exc:
                 errors.append({"path": relative, "message": str(exc)})
+        changed = [path for path, version in current.items() if self.baseline.get(path) != version]
+        deleted = sorted(set(self.baseline) - current.keys())
         if deleted:
             self._deleted_references(deleted, errors, warnings)
         self.last_report = {
@@ -133,7 +133,7 @@ class MarkdownRun:
             "profile": self.profile,
             "changed_paths": changed,
             "deleted_paths": deleted,
-            "versions": versions,
+            "versions": {path: current[path] for path in changed},
             "errors": errors,
             "warnings": warnings,
         }

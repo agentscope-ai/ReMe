@@ -52,6 +52,37 @@ def test_links_and_deletions_are_checked_without_changing_files(tmp_path):
     assert report["valid"] and report["deleted_paths"] == ["digest/personal/old.md"]
 
 
+@pytest.mark.parametrize("profile", ["digest", "record"])
+def test_parent_relative_links_resolve_inside_the_workspace(tmp_path, profile):
+    topic(tmp_path / "digest/wiki/related topic.md")
+    write(tmp_path / "resource/source.md", "Original evidence")
+    root = tmp_path / ("digest/personal" if profile == "digest" else "daily/2026-12-07")
+    path = root / "topic.md"
+    body = "[Source](../../resource/source.md)\n[Related](../../digest/wiki/related%20topic.md#section)"
+    if profile == "digest":
+        body += "\n[Sibling category](../wiki/related%20topic.md)"
+        topic(path, body)
+    else:
+        write(path, '---\nreminder_priority: skip\nreminder_message: ""\n---\n' + body)
+    run = MarkdownRun(WorkspaceFiles(tmp_path), root, profile=profile, record_path=path)
+    assert run.check()["valid"]
+
+
+@pytest.mark.parametrize("target", ["../../../outside.md", "/outside.md", "%2Foutside.md", "%5Coutside.md"])
+def test_relative_link_resolution_rejects_workspace_escapes(tmp_path, target):
+    root = tmp_path / "digest/personal"
+    topic(root / "topic.md", f"[Invalid]({target})")
+    assert not MarkdownRun(WorkspaceFiles(tmp_path), root, profile="digest").check()["valid"]
+
+
+def test_relative_links_reject_symlink_targets(tmp_path):
+    root = tmp_path / "digest/personal"
+    topic(tmp_path / "digest/wiki/related.md")
+    (tmp_path / "digest/alias").symlink_to(tmp_path / "digest/wiki", target_is_directory=True)
+    topic(root / "topic.md", "[Alias](../alias/related.md)")
+    assert not MarkdownRun(WorkspaceFiles(tmp_path), root, profile="digest").check()["valid"]
+
+
 def test_frontmatter_preserves_indented_separators_and_rejects_duplicate_keys():
     metadata, body = parse_markdown("---\nname: topic\ndescription: |\n  ---\n  Useful topic\n---\nBody")
     assert metadata["description"] == "---\nUseful topic" and body == "Body"
@@ -126,3 +157,45 @@ async def test_model_can_fix_errors_and_framework_rechecks_before_ack(tmp_path, 
         assert not await runtime.inbox.pending_ids()
         notification = (await runtime.outbox.entries())[0].notification
         assert notification.priority == "P1" and notification.paths == ["digest/personal/topic.md"]
+
+
+@pytest.mark.parametrize("valid", [False, True])
+@pytest.mark.asyncio
+async def test_commit_checks_edits_made_after_the_model_finishes(tmp_path, monkeypatch, valid):
+    async with running_system(tmp_path, runtimes=[runtime_config("auto_dream_personal")]) as (
+        manager,
+        context,
+        wrapper,
+    ):
+        runtime = await manager.resolve("monitor")
+        await queue_event(manager)
+        path = tmp_path / "digest/personal/topic.md"
+
+        async def generate(_query, **options):
+            topic(path)
+            checked = await context.jobs["check_markdown"](**options["injected_job_kwargs"])
+            assert checked.success and checked.answer["valid"]
+            yield reply_end(options["resume"])
+
+        async def read_statistics(*_args):
+            if valid:
+                topic(path, "Valid concurrent edit.")
+                topic(path.with_name("added.md"), "New concurrent topic.")
+            else:
+                write(path, "Invalid concurrent edit.")
+            return []
+
+        monkeypatch.setattr(wrapper, "reply_stream", generate)
+        monkeypatch.setattr(wrapper, "get_tool_calls", read_statistics)
+        result = await context.jobs["run_proactive_agent"](agent_name="monitor")
+        assert result.success is valid
+        assert bool(await runtime.inbox.pending_ids()) is not valid
+        receipts = await runtime.inbox.receipts()
+        if valid:
+            report = receipts[-1].metadata["markdown_check"]
+            assert report["valid"] and set(report["changed_paths"]) == {
+                "digest/personal/topic.md",
+                "digest/personal/added.md",
+            }
+        else:
+            assert not receipts

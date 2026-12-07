@@ -155,6 +155,15 @@ async def queue_event(manager, name="monitor", identifier="event-1"):
     )
 
 
+async def collect_harness(trace_class, *, request_context=None, **options):
+    """Exercise the configured Trace-to-Markdown workflow with fresh Steps."""
+    from reme.steps.proactive.connector.harness import HarnessDialogueStep
+
+    trace = trace_class(**{**options, "runtime_names": [], "remote_client": None})
+    await trace(request_context)
+    return await HarnessDialogueStep(source=trace.dialogue_source, **options)(trace.context)
+
+
 def restore_session_reference(runtime, session_id):
     """Seed the same durable reference a previous Runtime wrote for an existing native session."""
     runtime.files.append_jsonl(
