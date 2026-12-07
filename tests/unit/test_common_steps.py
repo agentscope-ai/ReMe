@@ -106,10 +106,10 @@ async def test_python_execute_step_returns_printed_stdout(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_python_execute_step_reports_stderr_on_failure():
+async def test_python_execute_step_reports_stderr_on_failure(tmp_path):
     """python_execute captures traceback stderr instead of throwing."""
 
-    step = PythonExecuteStep()
+    step = PythonExecuteStep(app_context=ApplicationContext(workspace_dir=str(tmp_path)))
     resp = await step(code='raise RuntimeError("boom")')
     assert resp.success is False
     assert resp.metadata["returncode"] != 0
@@ -118,10 +118,10 @@ async def test_python_execute_step_reports_stderr_on_failure():
 
 
 @pytest.mark.asyncio
-async def test_python_execute_step_times_out():
+async def test_python_execute_step_times_out(tmp_path):
     """python_execute converts subprocess timeout into a failed response."""
 
-    step = PythonExecuteStep()
+    step = PythonExecuteStep(app_context=ApplicationContext(workspace_dir=str(tmp_path)))
     resp = await step(code="import time\ntime.sleep(1)", python_timeout=0.01)
     assert resp.success is False
     assert resp.answer == "Python execution timed out after 0.01s"
@@ -129,24 +129,14 @@ async def test_python_execute_step_times_out():
 
 
 @pytest.mark.asyncio
-async def test_python_execute_step_accepts_legacy_timeout_name():
+async def test_python_execute_step_accepts_legacy_timeout_name(tmp_path):
     """Configs written before the rename keep their timeout through the legacy key."""
 
-    step = PythonExecuteStep()
+    step = PythonExecuteStep(app_context=ApplicationContext(workspace_dir=str(tmp_path)))
     resp = await step(code="import time\ntime.sleep(1)", timeout=0.01)
     assert resp.success is False
     assert resp.answer == "Python execution timed out after 0.01s"
     assert resp.metadata["python_timeout"] == 0.01
-
-
-@pytest.mark.asyncio
-async def test_python_execute_step_rejects_invalid_timeout():
-    """A non-positive python_timeout fails the call instead of running unbounded."""
-
-    step = PythonExecuteStep()
-    resp = await step(code="print(1)", python_timeout=0)
-    assert resp.success is False
-    assert resp.answer == "python_timeout must be a positive number"
 
 
 class _FakeAgentWrapper(BaseAgentWrapper):

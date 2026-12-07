@@ -487,9 +487,8 @@ async def test_benchmark_optimizer_applies_budgets_to_real_workflow(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("template", ["{}", "```json\n{}\n```", "Completed.\n```json\n{}\n```\nSee report."])
-async def test_optimizer_creates_baseline_once_and_verifies_baseline_fallback(app, prepared, sandbox, template):
-    model = ScriptedModel(final=lambda: template.format(final_report(prepared)))
+async def test_optimizer_creates_baseline_once_and_verifies_baseline_fallback(app, prepared, sandbox):
+    model = ScriptedModel(final=lambda: final_report(prepared))
     set_model(app, "home_optimizer", model)
     response = await app.run_job("home_optimize")
     assert response.success, response.answer

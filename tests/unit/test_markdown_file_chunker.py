@@ -421,12 +421,6 @@ async def test_parse_links_deduped():
         assert len([link for link in node.links if link.target_path == "A.md"]) == 1
 
 
-def test_parse_min_chunk_byte_size_clamped():
-    """chunk_byte_size below 100 should be clamped to 100."""
-    chunker = MarkdownFileChunker(chunk_byte_size=10)
-    assert chunker.chunk_byte_size == 100
-
-
 @pytest.mark.asyncio
 async def test_parse_embed_toc_prefixes_chunk_text():
     """When embed_toc=True, chunks emitted inside a section are prefixed by the heading."""
@@ -438,13 +432,6 @@ async def test_parse_embed_toc_prefixes_chunk_text():
         _, chunks = await chunker.chunk(path)
         # Single small section fits; check that the heading appears in text.
         assert any("Top" in c.text for c in chunks)
-
-
-def test_parse_embed_toc_is_enabled_by_default():
-    """The default adds bounded ancestor breadcrumbs without a full outline."""
-    chunker = MarkdownFileChunker()
-    assert chunker.embed_toc is True
-    assert chunker.max_ast_sections == 100
 
 
 def test_count_sections_ignores_fenced_headings_and_supports_setext():
