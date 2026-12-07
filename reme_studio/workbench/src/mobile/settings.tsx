@@ -68,9 +68,11 @@ export default function MobileSettings({
         {section ? (
           <div className="settings-detail">
             <div className="settings-detail-inner">
-              {current !== "about" && current !== "connectionSettings" && (
-                <p className="page-description">{t(section[2])}</p>
-              )}
+              {section[2] &&
+                current !== "about" &&
+                current !== "connectionSettings" && (
+                  <p className="page-description">{t(section[2])}</p>
+                )}
               <SettingsFields
                 state={state}
                 version={version}

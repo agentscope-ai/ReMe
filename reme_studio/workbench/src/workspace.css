@@ -101,6 +101,15 @@
   font-weight: normal;
   cursor: pointer;
 }
+.knowledge-navigator > .list-section-label {
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+.knowledge-file-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 
 .list-section-label {
   display: flex;
@@ -497,7 +506,7 @@
   justify-content: space-between;
   gap: 12px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border-radius: var(--field-radius);
   background: var(--surface);
   color: var(--ink);
   font-size: var(--text-caption);
@@ -806,51 +815,6 @@
   flex-shrink: 0;
   gap: var(--space-2);
   margin: 0 var(--sidebar-inset) var(--space-3);
-}
-.sidebar-search {
-  display: flex;
-  gap: 7px;
-  align-items: center;
-  min-height: 36px;
-  padding: 0 var(--sidebar-row-inset);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--line);
-  background: var(--card);
-  color: var(--muted);
-}
-.sidebar-search:focus-within {
-  border-color: var(--muted);
-}
-.sidebar-search > svg {
-  flex-shrink: 0;
-}
-.sidebar-search input {
-  width: 100%;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--ink);
-  font-size: var(--text-caption);
-}
-.sidebar-search input::placeholder {
-  color: var(--muted);
-}
-.sidebar-search button {
-  display: grid;
-  flex-shrink: 0;
-  place-items: center;
-  min-width: 24px;
-  min-height: 24px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  padding: 0;
-  background: transparent;
-  color: var(--muted);
-}
-.sidebar-search button:hover:not(:disabled) {
-  background: var(--soft);
-  color: var(--ink);
 }
 .source-tabs {
   --source-tab-gap: 3px;
@@ -1568,11 +1532,11 @@
   padding: 16px;
   resize: none;
   border: 1px solid var(--line);
-  border-radius: var(--radius-md);
+  border-radius: var(--field-radius);
   background: var(--surface);
   color: var(--ink);
   font:
-    var(--text-body) / 1.65 ui-monospace,
+    var(--field-text-size) / 1.65 ui-monospace,
     SFMono-Regular,
     monospace;
   overscroll-behavior: contain;

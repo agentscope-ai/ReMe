@@ -164,7 +164,7 @@ export default function DesktopSettings({
             </div>
             {section ? (
               <>
-                {current !== "about" && (
+                {section[2] && current !== "about" && (
                   <p className="page-description">{t(section[2])}</p>
                 )}
                 <SettingsFields

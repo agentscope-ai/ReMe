@@ -16,12 +16,13 @@
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border-radius: var(--field-radius);
   color: var(--ink);
   background: var(--surface);
   height: 42px;
   box-sizing: border-box;
   font: inherit;
+  font-size: var(--field-text-size);
 }
 .desktop-connection-field .secret-input input {
   padding-inline-end: 44px;

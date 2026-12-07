@@ -3,7 +3,6 @@ import {
   BookOpen,
   CalendarDays,
   FolderTree,
-  Search,
   Tags,
   X,
   ChevronRight,
@@ -20,6 +19,7 @@ import { useWorkspace } from "../resources.ts";
 import { buildTree, type FileTree } from "./model.ts";
 import DocumentPreview from "./DocumentPreview.tsx";
 import DocumentEditor from "./DocumentEditor.tsx";
+import SearchField from "../search-field.tsx";
 import { useNavigationBlocker, useNavigationState } from "../navigation.tsx";
 import { useDesktopNavigation } from "../desktop-navigation.tsx";
 import {
@@ -620,34 +620,24 @@ export default function KnowledgeWorkspace({
     refresh: refreshSelection,
     search: (
       <div className="sidebar-controls">
-        <form
-          className="sidebar-search"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setQuery(draft.trim());
+        <SearchField
+          label={t("searchKnowledge")}
+          language={state.settings.language}
+          value={draft}
+          onSearch={(query) => {
+            setQuery(query);
             setPage(1);
             setDailyPage(1);
           }}
-        >
-          <Search size={15} aria-hidden />
-          <input
-            aria-label={t("searchKnowledge")}
-            placeholder={t("searchKnowledge")}
-            value={draft}
-            onChange={(event) => {
-              const value = event.target.value;
-              setDraft(value);
-              if (query && !value.trim()) {
-                setQuery("");
-                setPage(1);
-                setDailyPage(1);
-              }
-            }}
-          />
-          <button type="submit" aria-label={t("searchAction")}>
-            <ArrowRight size={14} aria-hidden />
-          </button>
-        </form>
+          onChange={(value) => {
+            setDraft(value);
+            if (query && !value.trim()) {
+              setQuery("");
+              setPage(1);
+              setDailyPage(1);
+            }
+          }}
+        />
       </div>
     ),
     tags: browsingTags && (
@@ -720,7 +710,12 @@ export default function KnowledgeWorkspace({
     tree: showFiles && (
       <div className="knowledge-navigator">
         <div className="list-section-label">
-          <span>{t("files")}</span>
+          <span className="knowledge-file-count">
+            {t("files")}
+            {(!loading || paths.length > 0) && (
+              <span className="count-badge">{paths.length}</span>
+            )}
+          </span>
           {source === "workspace" && !query && (
             <label className="hidden-files-option">
               <input
@@ -730,9 +725,6 @@ export default function KnowledgeWorkspace({
               />
               {t("showHiddenFiles")}
             </label>
-          )}
-          {(!loading || paths.length > 0) && (
-            <span className="count-badge">{paths.length}</span>
           )}
         </div>
         {error !== null && (

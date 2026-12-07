@@ -155,7 +155,7 @@ test("Remy keeps its navigation and proactive tasks retain a workflow overview a
   assert.match(taskPage, /class="agent-row"[^>]*>.*总览<\/button>/);
   assert.doesNotMatch(
     taskPage,
-    /sidebar-search|task-filter-tabs|aria-label="搜索任务"|agent-row-menu|aria-haspopup="menu"/,
+    /search-field|task-filter-tabs|aria-label="搜索任务"|agent-row-menu|aria-haspopup="menu"/,
   );
   for (const name of [
     "Auto Memory",

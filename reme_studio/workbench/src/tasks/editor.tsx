@@ -1,4 +1,5 @@
 import { useEditorBack } from "../mobile/back-layers.tsx";
+import { useMobileLayout } from "../mobile/context.ts";
 import { useEffect, useRef, useState } from "react";
 import { errorText, translator } from "../../../client/src/i18n.ts";
 import type { AgentView, StudioState } from "../../../client/src/protocol.ts";
@@ -11,6 +12,7 @@ import { formatDate, useResource } from "../resources.ts";
 import { useDesktopEditor } from "../desktop-navigation.tsx";
 import { taskSettingsDraft, toRuntimeSettings } from "./settings-draft.ts";
 import TaskSettingsFields from "./settings.tsx";
+import NumberField from "../number-field.tsx";
 import "./tasks.css";
 
 export default function TaskEditor({
@@ -27,6 +29,7 @@ export default function TaskEditor({
   initialTrigger?: TaskAgentType;
 }) {
   const requestResource = useResource();
+  const mobile = useMobileLayout();
   const language = state.settings.language;
   const t = translator(language);
   const agentName = agent?.agent_name;
@@ -218,7 +221,7 @@ export default function TaskEditor({
             <label className="task-field">
               <span>{t("taskName")}</span>
               <input
-                autoFocus
+                autoFocus={!mobile}
                 required
                 maxLength={80}
                 value={name}
@@ -243,8 +246,8 @@ export default function TaskEditor({
             {(canReschedule || nextDelay !== "") && (
               <label className="task-field">
                 <span>{t("taskNextDelay")}</span>
-                <input
-                  type="number"
+                <NumberField
+                  unit={t("durationMinutes")}
                   min="0"
                   max="2147483647"
                   value={nextDelay}

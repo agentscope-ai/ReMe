@@ -1,9 +1,10 @@
-import { ArrowRight, Plus, Search } from "lucide-react";
+import { Plus } from "lucide-react";
 import { translator } from "../../../client/src/i18n.ts";
 import type { StudioState } from "../../../client/src/protocol.ts";
 import { projectLabel } from "../../../client/src/notebook.ts";
 import NotebookWorkspace from "../notebook/index.tsx";
 import SelectField from "../select-field.tsx";
+import SearchField from "../search-field.tsx";
 import MobileMenu from "./menu.tsx";
 import MobilePage from "./page.tsx";
 
@@ -46,6 +47,13 @@ export default function MobileNotebook({ state }: { state: StudioState }) {
                     ]}
                   />
                   <div className="mobile-notebook-filters">
+                    <SearchField
+                      label={t("notebookSearch")}
+                      language={language}
+                      value={view.queryDraft}
+                      onChange={view.setQueryDraft}
+                      onSearch={view.search}
+                    />
                     <SelectField
                       label={t("notebookProjectFilter")}
                       value={view.project}
@@ -58,20 +66,6 @@ export default function MobileNotebook({ state }: { state: StudioState }) {
                           : t("notebookAllProjects"),
                       }))}
                     />
-                    <form className="sidebar-search" onSubmit={view.search}>
-                      <Search size={15} aria-hidden />
-                      <input
-                        aria-label={t("notebookSearch")}
-                        placeholder={t("notebookSearch")}
-                        value={view.queryDraft}
-                        onChange={(event) =>
-                          view.setQueryDraft(event.target.value)
-                        }
-                      />
-                      <button type="submit" aria-label={t("searchAction")}>
-                        <ArrowRight size={16} aria-hidden />
-                      </button>
-                    </form>
                   </div>
                 </>
               )

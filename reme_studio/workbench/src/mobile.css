@@ -2,7 +2,8 @@
   --mobile-accent: light-dark(#326755, #abd2bc);
   --mobile-accent-ink: light-dark(#fff, #21352b);
   --mobile-selection: light-dark(#e9f2ed, #2c4038);
-  --mobile-field-radius: 12px;
+  --field-radius: 12px;
+  --field-text-size: 16px;
   --mobile-ease: cubic-bezier(0.22, 0.75, 0.22, 1);
 }
 html:is([data-platform="android"], [data-platform="ios"]) {
@@ -127,7 +128,7 @@ html[data-android-insets="pending"] :is(.mobile-workbench, .backend-setup) {
   max-height: none;
 }
 .mobile-local-navigation > .sidebar-controls {
-  padding-inline: 0;
+  margin: 10px 0 12px;
 }
 .mobile-titlebar-title {
   flex: 1;
@@ -150,7 +151,7 @@ html[data-android-insets="pending"] :is(.mobile-workbench, .backend-setup) {
   color: var(--mobile-accent-ink);
 }
 .mobile-workbench :is(.primary, .secondary, .subtle) {
-  border-radius: var(--mobile-field-radius);
+  border-radius: var(--field-radius);
   font-size: var(--text-caption);
 }
 
@@ -399,7 +400,7 @@ html[data-android-insets="pending"] :is(.mobile-workbench, .backend-setup) {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 10px 0;
+  padding: 10px 0 12px;
 }
 .mobile-select {
   display: inline-flex;
@@ -411,7 +412,7 @@ html[data-android-insets="pending"] :is(.mobile-workbench, .backend-setup) {
   min-height: 44px;
   padding: 8px 11px;
   border: 1px solid var(--line);
-  border-radius: var(--mobile-field-radius);
+  border-radius: var(--field-radius);
   background: var(--surface);
   color: var(--ink);
   font-size: var(--text-caption);
@@ -444,14 +445,10 @@ html[data-android-insets="pending"] :is(.mobile-workbench, .backend-setup) {
   color: inherit;
 }
 .mobile-notebook-filters > .mobile-select {
-  max-width: 48%;
+  max-width: min(100%, 10rem);
 }
-.mobile-notebook-filters > form {
-  flex: 1;
-  min-width: min(150px, 100%);
-}
-.mobile-workbench .sidebar-search {
-  border-radius: var(--mobile-field-radius);
+.mobile-notebook-filters > .search-field {
+  flex: 1 1 190px;
 }
 .mobile-workbench .notebook-scope-tabs {
   gap: 1px;
@@ -468,6 +465,9 @@ html[data-android-insets="pending"] :is(.mobile-workbench, .backend-setup) {
   background: transparent;
   border-color: transparent;
   padding-inline: 6px;
+}
+.mobile-workbench .timeline-order:has(.mobile-select) > svg {
+  display: none;
 }
 .mobile-workbench .timeline-order .mobile-select[aria-expanded="true"] {
   background: var(--mobile-selection);
@@ -531,7 +531,11 @@ html:is([data-platform="ios"], [data-platform="android"])
   font-size: var(--text-body);
 }
 .mobile-workbench .setting-row .mobile-select {
-  max-width: 52%;
+  flex: none;
+  max-width: min(60%, 16rem);
+}
+.mobile-workbench .setting-row > :is(div, p, strong) {
+  overflow-wrap: anywhere;
 }
 .mobile-workbench .notebook-editor .detail-heading-text {
   display: none;
@@ -1257,7 +1261,7 @@ html[data-keyboard="true"] .mobile-workbench .chat-composer {
 :is(.mobile-workbench, .backend-setup)
   :is(
     .icon-button,
-    .sidebar-search button,
+    .search-field button,
     .message-actions button,
     .flow-row-controls button,
     .pagination button,
@@ -1280,15 +1284,6 @@ html[data-keyboard="true"] .mobile-workbench .chat-composer {
   min-width: 44px;
   justify-content: center;
 }
-.mobile-workbench .sidebar-search {
-  padding-inline-end: 0;
-}
-.mobile-workbench .sidebar-search input,
-.mobile-workbench .backend-settings .backend-field input,
-.mobile-workbench .flow-source-form input:not([type="checkbox"]),
-.mobile-workbench .task-field :is(input, select, textarea) {
-  font-size: 16px;
-}
 .mobile-workbench .ui-switch {
   width: 52px;
   height: 44px;
@@ -1305,7 +1300,7 @@ html[data-keyboard="true"] .mobile-workbench .chat-composer {
   background: var(--mobile-accent-ink);
 }
 .mobile-workbench .ui-switch[data-state="checked"] {
-  background: var(--mobile-accent);
+  background-color: var(--mobile-accent);
 }
 .mobile-workbench .file-tree-row {
   min-height: 44px;
@@ -1385,7 +1380,7 @@ html:is([data-platform="ios"], [data-platform="android"])
   button {
   flex: 1 1 auto;
   min-height: 44px;
-  border-radius: var(--mobile-field-radius);
+  border-radius: var(--field-radius);
 }
 @media (prefers-reduced-motion: reduce) {
   dialog.settings-dialog[data-mobile],
@@ -1403,7 +1398,7 @@ html:is([data-platform="ios"], [data-platform="android"])
 .mobile-calendar-heading .icon-button {
   width: 44px;
   height: 44px;
-  border-radius: var(--mobile-field-radius);
+  border-radius: var(--field-radius);
 }
 .mobile-calendar-days {
   display: grid;
@@ -1420,7 +1415,7 @@ html:is([data-platform="ios"], [data-platform="android"])
   min-height: 44px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: var(--mobile-field-radius);
+  border-radius: var(--field-radius);
   background: transparent;
   color: var(--ink);
   font-variant-numeric: tabular-nums;

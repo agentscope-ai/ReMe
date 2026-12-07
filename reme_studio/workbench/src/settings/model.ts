@@ -17,7 +17,7 @@ import { useNavigationState } from "../navigation.tsx";
 export const sections = [
   ["appearance", Palette, "appearanceHint"],
   ["connectionSettings", Cable, "connectionSettingsHint"],
-  ["locationSettings", MapPin, "locationSettingsHint"],
+  ["locationSettings", MapPin, null],
   ["dataReporting", CloudUpload, "dataReportingHint"],
   ["workspaceSettings", FolderOpen, "workspaceSettingsHint"],
   ["modelSettings", Cpu, "modelSettingsHint"],

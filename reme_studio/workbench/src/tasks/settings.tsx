@@ -3,6 +3,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { type Language, translator } from "../../../client/src/i18n.ts";
 import { Switch } from "../ui.tsx";
 import SelectField from "../select-field.tsx";
+import NumberField from "../number-field.tsx";
 import TemporalField from "../mobile/temporal-field.tsx";
 import {
   changeSchedulePreset,
@@ -99,8 +100,9 @@ function EventFields({
       <p className="task-hint">{t("taskEventsHint")}</p>
       <label className="task-field">
         <span>{t("taskMinInterval")}</span>
-        <input
-          type="number"
+        <NumberField
+          unit={t("durationSeconds")}
+          inputMode="decimal"
           min="0"
           step="any"
           required
@@ -176,8 +178,8 @@ export default function TaskSettingsFields({
           {create && (
             <label className="task-field">
               <span>{t("taskFirstDelay")}</span>
-              <input
-                type="number"
+              <NumberField
+                unit={t("durationMinutes")}
                 min="0"
                 max="2147483647"
                 required
@@ -207,8 +209,8 @@ export default function TaskSettingsFields({
           {trigger.intervalMinutes !== null && (
             <label className="task-field">
               <span>{t("taskRepeatInterval")}</span>
-              <input
-                type="number"
+              <NumberField
+                unit={t("durationMinutes")}
                 min="1"
                 max="2147483647"
                 required

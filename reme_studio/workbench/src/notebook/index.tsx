@@ -7,7 +7,6 @@ import {
 } from "../desktop-navigation.tsx";
 import {
   Archive,
-  ArrowRight,
   CalendarDays,
   CheckSquare,
   ChevronLeft,
@@ -15,7 +14,6 @@ import {
   Folder,
   Folders,
   Lightbulb,
-  Search,
 } from "lucide-react";
 import { errorText, translator, UiError } from "../../../client/src/i18n.ts";
 import type {
@@ -36,6 +34,7 @@ import {
 } from "../../../client/src/notebook.ts";
 import { usePollingResource, useResource } from "../resources.ts";
 import SelectField from "../select-field.tsx";
+import SearchField from "../search-field.tsx";
 import { TimelineHeading, TimelinePane } from "../timeline.tsx";
 import RecordDetail from "./detail.tsx";
 import RecordEditor, { type RecordDraft } from "./editor.tsx";
@@ -399,9 +398,8 @@ export default function NotebookWorkspace({
       ? splitNotebookText(item.text).title
       : kindLabel;
 
-  const search = (event: React.FormEvent) => {
-    event.preventDefault();
-    setQuery(queryDraft.trim());
+  const search = (value: string) => {
+    setQuery(value);
     setOffset(0);
     setSelection({});
   };
@@ -434,32 +432,15 @@ export default function NotebookWorkspace({
     sidebar: (
       <>
         <div className="sidebar-controls">
-          <form
-            className="sidebar-search"
-            onSubmit={(event) => {
-              event.preventDefault();
-              setQuery(queryDraft.trim());
-              setOffset(0);
-              setSelection({});
-              onNavigate?.();
-            }}
-          >
-            <Search size={15} aria-hidden />
-            <input
-              aria-label={t("notebookSearch")}
-              placeholder={t("notebookSearch")}
-              value={queryDraft}
-              disabled={!!editor}
-              onChange={(event) => setQueryDraft(event.target.value)}
-            />
-            <button
-              type="submit"
-              aria-label={t("searchAction")}
-              disabled={!!editor}
-            >
-              <ArrowRight size={14} aria-hidden />
-            </button>
-          </form>
+          <SearchField
+            label={t("notebookSearch")}
+            language={language}
+            value={queryDraft}
+            disabled={!!editor}
+            onChange={setQueryDraft}
+            onSearch={search}
+            onSubmit={onNavigate}
+          />
         </div>
         <section className="notebook-projects">
           <h3 className="list-section-label">{t("notebookProjects")}</h3>
@@ -837,7 +818,7 @@ interface NotebookView {
   selectProject: (name: string) => void;
   queryDraft: string;
   setQueryDraft: (value: string) => void;
-  search: (event: React.FormEvent) => void;
+  search: (value: string) => void;
   loading: boolean;
   refresh: () => void;
   sidebar: ReactNode;

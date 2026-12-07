@@ -45,12 +45,13 @@
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border-radius: var(--field-radius);
   color: var(--ink);
   background: var(--surface);
   height: 42px;
   box-sizing: border-box;
   font: inherit;
+  font-size: var(--field-text-size);
 }
 .secret-input {
   position: relative;
@@ -99,11 +100,11 @@
   padding: 12px 14px;
   resize: vertical;
   border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border-radius: var(--field-radius);
   background: var(--surface);
   color: var(--ink);
   font:
-    var(--text-body) / 1.6 ui-monospace,
+    var(--field-text-size) / 1.6 ui-monospace,
     SFMono-Regular,
     monospace;
   tab-size: 2;
