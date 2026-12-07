@@ -6,8 +6,10 @@ import asyncio
 from functools import wraps
 from datetime import date, datetime, timezone
 import json
+import os
 import shutil
 from threading import Event as ThreadEvent
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -459,3 +461,36 @@ async def test_pending_resources_do_not_interpret_opaque_adapter_cursor_fields(t
         },
     )
     assert (await cleanup(tmp_path)()).success and trace.exists() and not other.exists()
+
+
+@pytest.mark.asyncio
+async def test_unreadable_runtime_inventory_stops_before_deleting_resources(tmp_path, monkeypatch):
+    path = write(tmp_path, "resource/source/2026-12-01/batch/a.txt")
+    agents = tmp_path / "reme_agents"
+    agents.mkdir()
+    original = Path.iterdir
+
+    def scan(target):
+        if target == agents:
+            raise PermissionError("unreadable runtime inventory")
+        return original(target)
+
+    monkeypatch.setattr(Path, "iterdir", scan)
+    with pytest.raises(PermissionError, match="runtime inventory"):
+        await cleanup(tmp_path)()
+    assert path.exists()
+
+
+@pytest.mark.asyncio
+async def test_incomplete_resource_walk_stops_before_deletion(tmp_path, monkeypatch):
+    path = write(tmp_path, "resource/source/2026-12-01/batch/a.txt")
+
+    def walk(*_args, onerror=None, **_kwargs):
+        if onerror:
+            onerror(PermissionError("unreadable resource state"))
+        return iter(())
+
+    monkeypatch.setattr(os, "walk", walk)
+    with pytest.raises(PermissionError, match="resource state"):
+        await cleanup(tmp_path)()
+    assert path.exists()

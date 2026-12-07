@@ -99,12 +99,20 @@ class ResourceCleanup:
 
     def _read_protected(self):
         """Read every admission, including disabled Runtimes and claimed events."""
-        for journal in sorted(self.agent_root.glob("*/inbox/inbox_unread.jsonl")):
-            for row in self.files.iter_jsonl(journal):
+        try:
+            agents = sorted(self.agent_root.iterdir())
+        except FileNotFoundError:
+            agents = []
+        for agent in agents:
+            if agent.is_symlink():
+                raise ValueError("Runtime directories must not contain symlinks")
+            if not agent.is_dir():
+                continue
+            for row in self.files.iter_jsonl(agent / "inbox/inbox_unread.jsonl"):
                 item = _INBOX_REFERENCE.validate_python(row["item"])
                 if isinstance(item, Event):
                     self._protect(item.paths, "pending event")
-        for directory, subdirs, names in os.walk(self.root, followlinks=False):
+        for directory, subdirs, names in os.walk(self.root, followlinks=False, onerror=self._read_error):
             parent = self.files.checked(Path(directory))
             subdirs[:] = [name for name in subdirs if not (parent / name).is_symlink()]
             subdirs[:] = [name for name in subdirs if not name.startswith(".")]
@@ -140,9 +148,9 @@ class ResourceCleanup:
     def run(self) -> dict:
         """Validate all reference state before the first deletion; fail closed on corruption."""
         self._validate_overrides()
-        self._read_protected()
         if not self.root.exists():
             return self.result
+        self._read_protected()
         if not shutil.rmtree.avoids_symlink_attacks:
             raise RuntimeError("resource cleanup requires symlink-resistant directory deletion")
         with ExitStack() as stack:
@@ -158,6 +166,11 @@ class ResourceCleanup:
                     continue
                 self._visit(root_fd, name, Path(name), None)
         return self.result
+
+    @staticmethod
+    def _read_error(error):
+        """An incomplete reference scan can never authorize filesystem deletion."""
+        raise error
 
     def _visit(self, parent_fd, name, relative, day):
         try:

@@ -303,8 +303,8 @@ async def test_resource_upload_path_auth_and_immutable_content(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_legacy_receiver_does_not_receive_an_unsupported_handoff_field(tmp_path):
-    """Capability negotiation keeps older upload endpoints usable."""
+async def test_legacy_receiver_negotiates_upload_handoffs_after_an_upgrade(tmp_path):
+    """Old receivers stay usable; a saved upload is pinned when the receiver later supports TTL."""
     package = tmp_path / "resource/probe/2000-01-01/batch"
     package.mkdir(parents=True)
     (package / "payload.txt").write_text("payload")
@@ -320,12 +320,19 @@ async def test_legacy_receiver_does_not_receive_an_unsupported_handoff_field(tmp
     manifest = package / "metadata.json"
     manifest.write_text(metadata.model_dump_json())
     target = package.relative_to(tmp_path).as_posix()
+    upgraded = False
+    uploads = []
 
     async def legacy(request):
         if request.url.path == "/get_client_info":
-            return httpx.Response(200, json={"answer": {"resource_dir": "resource"}})
+            return httpx.Response(
+                200,
+                json={"answer": {"resource_dir": "resource", "resource_upload_handoffs": upgraded}},
+            )
         assert request.url.path == "/files"
-        assert b'name="handoff"' not in await request.aread()
+        has_handoff = b'name="handoff"' in await request.aread()
+        uploads.append(has_handoff)
+        assert has_handoff == upgraded
         return httpx.Response(200, json={"path": target})
 
     client = HttpClient(base_url="http://legacy")
@@ -333,15 +340,13 @@ async def test_legacy_receiver_does_not_receive_an_unsupported_handoff_field(tmp
     step = BaseConnectorStep(connector_job="probe", app_context=ApplicationContext(workspace_dir=str(tmp_path)))
     step.context = RuntimeContext()
     event = Event(event_ts=now, source="probe", description="probe", paths=[f"{target}/payload.txt"])
+    batch = {"runtime_names": ["reader"], "delivered_to": []}
     async with client:
-        events = await step.upload_events(
-            client,
-            [event],
-            manifest,
-            {"runtime_names": ["reader"], "delivered_to": []},
-            AsyncMock(),
-        )
+        events = await step.upload_events(client, [event], manifest, batch, AsyncMock())
+        upgraded = True
+        events = await step.upload_events(client, [event], manifest, batch, AsyncMock())
     assert events[0].paths == event.paths
+    assert uploads == [False, True] and batch["upload_handoff_registered"]
 
 
 @pytest.mark.parametrize(

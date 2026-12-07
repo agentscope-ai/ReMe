@@ -290,14 +290,14 @@ class BaseConnectorStep(BaseStep):
         files = WorkspaceFiles(self.workspace_path)
         package = manifest.parent
         suffix = package.relative_to(files.path(self.config_value("resource_dir")))
-        if "upload_resource_dir" not in batch:
+        if batch.get("upload_resource_dir") is None:
             info = await client.job_result("get_client_info")
             if not batch.get("target_path"):
                 batch["target_path"] = (PurePosixPath(info["resource_dir"]) / suffix).as_posix()
             root = PurePosixPath(batch["target_path"])
             for _ in suffix.parts:
                 root = root.parent
-            batch["upload_resource_dir"] = root.as_posix() if info.get("resource_upload_handoffs") else None
+            batch["upload_resource_dir"] = root.as_posix() if info.get("resource_upload_handoffs") is True else None
             await save(batch)
         remaining = [
             name
