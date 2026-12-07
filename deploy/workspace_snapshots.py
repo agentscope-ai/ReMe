@@ -28,7 +28,7 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class WorkspaceChanged(RuntimeError):
-    """A local write overlapped snapshot capture."""
+    """A concurrent change prevented a stable snapshot commit."""
 
 
 def _json(value):
@@ -424,7 +424,10 @@ class WorkspaceSnapshots:
         try:
             self.storage.upload([(f"commits/{name}", data)])
         except FileExistsError as exc:
-            raise RuntimeError("Another writer published to this workspace") from exc
+            self._next_audit = 0
+            raise WorkspaceChanged(
+                f"Workspace snapshot {name} already exists; will recheck committed snapshots"
+            ) from exc
         if _retry_read(self._read_manifest, name) != files:
             raise ValueError("Workspace manifest readback differs")
         self._files = files
@@ -459,6 +462,7 @@ class WorkspaceSnapshots:
         if len(good) < 2:
             return
         self._published = next(iter(good))
+        _LOGGER.info("Workspace snapshot %s verified", self._published)
         self.storage.delete([f"commits/{name}" for name in versions if name not in good])
         retained = {entry["object"] for files in good.values() for entry in files.values()}
         # A stale listing must not collect objects from a newer generation.

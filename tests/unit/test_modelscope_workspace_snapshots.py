@@ -105,6 +105,37 @@ def test_interrupted_write_can_retry_without_losing_a_committed_snapshot(store, 
     assert memory.read_text() == "retried"
 
 
+def test_commit_collision_rechecks_remote_manifest_without_overwriting_it(store, monkeypatch):
+    """A stale writer leaves the existing commit recoverable and retries from the latest version."""
+    note = store.workspace / "memory.md"
+    note.write_text("initial")
+    store.sync()
+    other = snapshots.WorkspaceSnapshots(store.workspace, store.storage)
+    note.write_text("other writer")
+    other.sync()
+    existing = max((store.storage.root / "commits").iterdir())
+    original = existing.read_bytes()
+    note.write_text("latest")
+
+    with pytest.raises(snapshots.WorkspaceChanged, match="already exists"):
+        store.sync()
+    assert existing.read_bytes() == original
+
+    verify = store.storage.verify
+    audits = []
+
+    def track(entries):
+        audits.extend(entries)
+        return verify(entries)
+
+    monkeypatch.setattr(store.storage, "verify", track)
+    store.sync()
+    assert len(audits) >= 2
+    shutil.rmtree(store.workspace)
+    store.restore()
+    assert note.read_text() == "latest"
+
+
 def test_bad_object_does_not_evict_the_last_recoverable_version(store):
     """A warm writer reuses only audited data and republishes corrupt files from local bytes."""
     memory = store.workspace / "memory.md"

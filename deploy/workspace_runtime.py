@@ -67,6 +67,7 @@ def restore_workspace(workspace, storage):
 
 def serve_writer(workspace, storage):
     """Run the backup child, including its final synchronization on normal stop."""
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     stop = Event()
     for signum in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signum, lambda *_: stop.set())
