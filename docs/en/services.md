@@ -81,6 +81,8 @@ The receiver saves this state in the package's `.upload.json`, retaining the res
 admission. Durable admission or an explicit rejection releases that recipient; retryable failures keep it protected.
 Manual clients using the two-request upload/send sequence should include this field too. Ordinary archival uploads
 without it follow resource TTL directly.
+Both sender and receiver must support this protocol, so older collectors need updating too. Updated collectors
+register protection when retrying an older pending batch, even if its upload had already succeeded.
 
 Run this example from a Markdown package directory with no images, with `REME_URL` set to the receiver. For a package with images, add one `files` part per image listed in its manifest.
 
