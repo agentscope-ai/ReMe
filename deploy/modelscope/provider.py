@@ -116,7 +116,8 @@ def ready(name, token, _revision, fingerprint, committed_at):
             )
         except httpx.TransportError:
             return False
-        return response.status_code == 200 and response.text == fingerprint
+        if response.status_code != 200 or response.text != fingerprint:
+            return False
     logs = request("GET", f"/{name}/logs/run", token)["logs"]
     markers = re.findall(r"ReMe Space ready (\d+) ([a-f0-9]{64})", json.dumps(logs))
     latest = max(((int(stamp), digest) for stamp, digest in markers), default=(0, ""))

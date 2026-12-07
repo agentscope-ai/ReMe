@@ -147,6 +147,8 @@ def test_modelscope_free_hardware_and_runtime_proof(monkeypatch):
     assert not provider.ready(name, "test", "revision", fingerprint, 25)
     monkeypatch.setattr(httpx, "get", lambda *a, **kw: httpx.Response(200, text=fingerprint))
     assert provider.ready(name, "test", "revision", fingerprint, 25)
+    # Republishing the same release keeps its metadata; the old process must not confirm the replacement.
+    assert not provider.ready(name, "test", "revision", fingerprint, 31)
     with pytest.raises(ValueError, match="private"):
         provider.prepare(name, "test", public=False)
     info["visibility"] = "private"
