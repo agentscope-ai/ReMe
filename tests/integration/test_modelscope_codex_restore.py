@@ -32,6 +32,8 @@ async def test_cold_restore_projects_native_history_before_the_first_read(tmp_pa
             auth_mode="api_key",
             api_key="local-stub",
             base_url=base_url,
+            # Keep background marketplace sync out of this local history recovery test.
+            config_overrides=["features.plugins=false"],
         )
         if rebuild:
             server.rebuild_history_on_start(restored_threads(workspace))
