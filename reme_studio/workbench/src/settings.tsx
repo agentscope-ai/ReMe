@@ -16,12 +16,14 @@ import {
   Check,
   Download,
   ChevronRight,
+  SlidersHorizontal,
 } from "lucide-react";
 import type { StudioState, StudioAction } from "../../client/src/protocol.ts";
 import { dialogueSources, sleepDurations } from "../../client/src/protocol.ts";
 import { errorText, translator } from "../../client/src/i18n.ts";
 import { useHost } from "./host.ts";
 import ConnectionList, { AddConnection } from "./connection-list.tsx";
+import DeviceSettingsReset from "./device-settings-reset.tsx";
 import { connectionMode } from "../../client/src/settings.ts";
 import { Switch } from "./ui.tsx";
 import VoiceSettings from "./speech/settings.tsx";
@@ -41,6 +43,7 @@ const sections = [
   ["speechSettings", AudioLines, "speechSettingsHint"],
   ["desktopCompanion", Sparkles, "remyHint"],
   ["notificationSettings", Bell, "notificationSettingsHint"],
+  ["advancedSettings", SlidersHorizontal, "resetDeviceSettingsHint"],
   ["about", Info, "aboutHint"],
 ] as const;
 
@@ -102,6 +105,8 @@ export default function Settings({
   const items = sections.filter(([id]) => desktop || id !== "desktopCompanion");
   const current = items.find(([id]) => id === section) ?? items[0];
   const selected = current[0];
+  const sectionTitle = (id: (typeof sections)[number][0]) =>
+    t(mobile && id === "about" ? "versionAndUpdates" : id);
   const backendSection = backendSections[selected];
   const mode =
     state.settings.connectionMode ?? connectionMode(state.settings.endpoint);
@@ -128,22 +133,13 @@ export default function Settings({
             </span>
           )
         }
-        mobileTitle={
-          mobile && section
-            ? t(selected === "about" ? "versionAndUpdates" : selected)
-            : undefined
-        }
-        onBack={mobile && section ? () => setSection(null) : undefined}
+        mobileTitle={mobile && section ? sectionTitle(selected) : undefined}
         path={[
           {
             label: t("settings"),
             onSelect: () => navigate(() => setSection(null)),
           },
-          {
-            label: t(
-              mobile && selected === "about" ? "versionAndUpdates" : selected,
-            ),
-          },
+          { label: sectionTitle(selected) },
         ]}
         language={state.settings.language}
         collapsed={collapsed}
@@ -166,12 +162,8 @@ export default function Settings({
                     else navigate(next);
                   }}
                 >
-                  {mobile && id === "about" ? (
-                    <Download size={18} aria-hidden />
-                  ) : (
-                    <Icon size={16} aria-hidden />
-                  )}
-                  {t(mobile && id === "about" ? "versionAndUpdates" : id)}
+                  <Icon size={16} aria-hidden />
+                  {sectionTitle(id)}
                 </button>
               ))}
             </nav>
@@ -188,7 +180,7 @@ export default function Settings({
                 "modelSettings",
                 "speechSettings",
               ],
-              ["about"],
+              ["advancedSettings", "about"],
             ].map((group, index) => (
               <section key={index}>
                 {index < 2 && (
@@ -214,9 +206,7 @@ export default function Settings({
                         onClick={() => setSection(id)}
                       >
                         <Icon size={22} aria-hidden />
-                        <span>
-                          {t(id === "about" ? "versionAndUpdates" : item[0])}
-                        </span>
+                        <span>{sectionTitle(item[0])}</span>
                         <ChevronRight size={17} aria-hidden />
                       </button>
                     );
@@ -233,22 +223,18 @@ export default function Settings({
                 selected !== "connectionSettings" && (
                   <span className="eyebrow">PREFERENCES</span>
                 )}
-              {!mobile && (
-                <h2>
-                  {t(
-                    mobile && selected === "about"
-                      ? "versionAndUpdates"
-                      : selected,
-                  )}
-                </h2>
-              )}
-              {selected !== "about" && (
-                <p className="page-description">{t(current[2])}</p>
-              )}
+              {!mobile && <h2>{sectionTitle(selected)}</h2>}
+              {selected !== "about" &&
+                !(mobile && selected === "connectionSettings") && (
+                  <p className="page-description">{t(current[2])}</p>
+                )}
               {issue && (
                 <div className="action-error" role="alert">
                   {issue}
                 </div>
+              )}
+              {selected === "advancedSettings" && (
+                <DeviceSettingsReset state={state} />
               )}
               {backendSection && (
                 <BackendSettingsPanel
@@ -269,7 +255,7 @@ export default function Settings({
               )}
               {selected === "connectionSettings" && (
                 <>
-                  <div className="setting-group saved-connections">
+                  <div className="setting-group">
                     <ConnectionList
                       state={state}
                       adding={addingConnection}

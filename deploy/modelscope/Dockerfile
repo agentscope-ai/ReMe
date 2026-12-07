@@ -6,10 +6,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends git ca-certific
     && rm -rf /var/lib/apt/lists/*
 COPY *.whl ./
 RUN set -- reme_ai-*.whl && python -m pip install --no-cache-dir "./${1}[as,web]" ./reme_studio-*.whl \
-        'openai-codex>=0.173.0' 'dashscope>=1.26.0' && python -m pip check
+        'openai-codex>=0.174.0' 'dashscope>=1.26.0' && python -m pip check
 RUN useradd --create-home --uid 1000 reme && mkdir -p /mnt/workspace/reme-data \
     && chown reme:reme /mnt/workspace/reme-data
-COPY app.py hosted.py reme.yaml reme-space.json ./
+COPY app.py hosted.py rollout_snapshots.py reme.yaml reme-space.json ./
 RUN chmod a+r *.py *.whl reme.yaml reme-space.json
 USER reme
 RUN python -c "import reme; from reme_studio import static_dir; assert (static_dir() / 'index.html').is_file()"

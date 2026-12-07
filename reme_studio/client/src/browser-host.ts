@@ -130,6 +130,7 @@ export class BrowserHost implements StudioApi {
     private readonly options: {
       settingsBackend?: SettingsBackend;
       defaultEndpoint?: string;
+      discoverDefault?: boolean;
       defaultLanguage?: Settings["language"];
       fetchRequest?: typeof fetch;
       openExternal?: (url: string) => Promise<void>;
@@ -191,7 +192,7 @@ export class BrowserHost implements StudioApi {
 
   start(): () => void {
     this.updateVisibility();
-    void this.controller.initialize();
+    void this.controller.initialize(this.options.discoverDefault);
     document.addEventListener("visibilitychange", this.updateVisibility);
     const refresh = () => {
       void this.controller

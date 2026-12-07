@@ -11,17 +11,17 @@ import json
 from pathlib import Path
 from typing import Any, Literal, TYPE_CHECKING
 
-from ...constants import PROACTIVE_MESSAGE_ID_PREFIX
-from .base_agent_wrapper import BaseAgentWrapper
-from . import codex_session_history
-from .session_append import SessionAppendRejected, check_guard, check_identity, validate_append
-from ..codex_app_server._session_history import item_chunks
-from ..codex_app_server import BaseCodexAppServer, SdkCodexAppServer
-from ...core.registry import R
-from ...enumeration import ChunkEnum
-from ...schema import AgentReply, SessionMessage, SessionSnapshot, SessionStatus, StreamChunk, TokenUsage
-from ...schema.stream_chunk import stream_status
-from ...utils.async_utils import finish_cleanup
+from ....constants import PROACTIVE_MESSAGE_ID_PREFIX
+from ....core.registry import R
+from ....enumeration import ChunkEnum
+from ....schema import AgentReply, SessionMessage, SessionSnapshot, SessionStatus, StreamChunk, TokenUsage
+from ....schema.stream_chunk import stream_status
+from ....utils.async_utils import finish_cleanup
+from ...codex_app_server import BaseCodexAppServer, SdkCodexAppServer
+from ...codex_app_server._session_history import item_chunks
+from ..base_agent_wrapper import BaseAgentWrapper
+from ..session_append import SessionAppendRejected, check_guard, check_identity, validate_append
+from . import session_history
 
 if TYPE_CHECKING:
     from openai_codex import AsyncThread, RunInput
@@ -49,6 +49,8 @@ class _TurnUsage:
 class CodexAgentWrapper(BaseAgentWrapper):
     """Configure agents while sharing transport, authentication and session locks."""
 
+    # Codex replays developer instructions from history. Its base instructions can be replaced on resume and fork.
+    _SKILL_PROMPT_KEY = "_reme_skill_instructions"
     SDK_PACKAGE = "openai-codex"
     _SERVER_OPTIONS = frozenset(
         {
@@ -86,7 +88,14 @@ class CodexAgentWrapper(BaseAgentWrapper):
         invalid = sorted({"app_server", "cwd"}.intersection(kwargs))
         if invalid:
             raise TypeError(f"Configure Codex wrapper options on the component: {', '.join(invalid)}")
-        return self._merged_kwargs(kwargs)
+        options = self._merged_kwargs(kwargs)
+        sections = []
+        if "base_instructions" not in options and options.get("sandbox") != "read-only":
+            sections.append(self.prompt.get_prompt("file_edit_instructions"))
+        if skill_instructions := options.pop(self._SKILL_PROMPT_KEY, None):
+            sections.append(skill_instructions)
+        options["_capability_instructions"] = "\n\n".join(sections)
+        return options
 
     @staticmethod
     def _enum(enum_cls: Any, value: Any, default: Any = None) -> Any:
@@ -99,9 +108,13 @@ class CodexAgentWrapper(BaseAgentWrapper):
         from openai_codex.types import Personality, ThreadSource, ThreadStartSource
 
         config = dict(kwargs.get("config") or {})
+        if kwargs.get("sandbox") == "workspace-write" and kwargs.get("sandbox_network_access") is not None:
+            config["sandbox_workspace_write.network_access"] = kwargs["sandbox_network_access"]
         base_instructions = (
             kwargs["base_instructions"] if "base_instructions" in kwargs else self.get_base_instructions()
         )
+        if section := kwargs.get("_capability_instructions"):
+            base_instructions = self._append_system_prompt(base_instructions, section)
         if proxy_environment := self.command_proxy_environment:
             policy = dict(config.get("shell_environment_policy") or {})
             policy["set"] = {**policy.get("set", {}), **proxy_environment}
@@ -114,7 +127,12 @@ class CodexAgentWrapper(BaseAgentWrapper):
             "developer_instructions": kwargs.get("system_prompt"),
             "model": kwargs.get("model"),
             "model_provider": kwargs.get("model_provider"),
-            "sandbox": self._enum(Sandbox, kwargs.get("sandbox"), Sandbox.full_access),
+            # Let Codex resolve an unspecified policy on resume. Runtimes supply their policy on cold resumes.
+            "sandbox": self._enum(
+                Sandbox,
+                kwargs.get("sandbox"),
+                None if kwargs.get("resume") or kwargs.get("session_id") else Sandbox.full_access,
+            ),
             "service_tier": kwargs.get("service_tier"),
         }
         if kwargs.get("fork_session"):
@@ -155,12 +173,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
             raise ValueError("fork_session=True requires resume or session_id")
         jobs = None if compact else self._resolve_job_tools(list(dict.fromkeys(kwargs.get("job_tools") or [])))
         BaseCodexAppServer.validate_job_tools(jobs)
-        refresh_skills = False
-        if not compact and (skills := kwargs.get("_skills")) is not None:
-            refresh_skills = await skills.publish(self.cwd.resolve() / ".agents" / "skills")
         await self.start()
-        if refresh_skills:
-            await self.app_server.refresh_skills(self.cwd.resolve())
         self._active += 1
         self._idle.clear()
         try:
@@ -170,6 +183,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
                 options={} if compact else self._thread_options(kwargs),
                 turn_options={} if compact else self._turn_options(kwargs),
                 jobs=jobs,
+                capability_instructions=kwargs.get("_capability_instructions", ""),
                 injected=self._resolve_injected_job_kwargs(kwargs),
                 mcp_startup_timeout=kwargs.get("mcp_startup_timeout", 30),
                 mcp_tool_timeout=kwargs.get("mcp_tool_timeout", 300),
@@ -257,13 +271,14 @@ class CodexAgentWrapper(BaseAgentWrapper):
             raw=self._serialize(result),
         )
 
-    async def _create_session(self, **kwargs) -> str:
+    async def create_session(self, **kwargs) -> str:
         """Start an empty thread with the same instructions and tools as its future turns."""
         options = self._reply_kwargs(kwargs)
         created = options.get("fork_session") or not (options.get("resume") or options.get("session_id"))
         thread = None
         try:
             async with self._session(options, keep_empty=True) as thread:
+                await self.app_server.confirm_history(thread.id, creating=True)
                 return thread.id
         except BaseException:
             if created and thread is not None:
@@ -280,7 +295,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
         async with self._session_request():
             path = await self.app_server.get_session_path(session_id)
             return await asyncio.to_thread(
-                codex_session_history.read_tool_calls,
+                session_history.read_tool_calls,
                 path,
                 self.app_server.session_path,
                 turn_id,
@@ -291,6 +306,11 @@ class CodexAgentWrapper(BaseAgentWrapper):
         """Hold the conversation lock until native compaction has finished."""
         async with self._session({"session_id": session_id}, compact=True) as thread:
             await self.app_server.compact(thread)
+        # The native RPC only queues compaction. Exiting the lease waits for it to finish.
+        await self.app_server.confirm_history(session_id)
+
+    async def confirm_session(self, session_id: str, *, message_id: str | None = None) -> None:
+        await self.app_server.confirm_history(session_id, message_id=message_id)
 
     async def get_session_path(self, session_id: str) -> Path | None:
         """Locate the native session file without loading its history or waiting for a turn."""
@@ -307,12 +327,12 @@ class CodexAgentWrapper(BaseAgentWrapper):
         async with self._session_request():
             snapshot = await self.app_server.read_session(session_id)
             messages = await asyncio.to_thread(
-                codex_session_history.read_appends,
+                session_history.read_appends,
                 snapshot.path,
                 self.app_server.session_path,
                 session_id=session_id,
             )
-            return codex_session_history.merge_appends(snapshot, messages)
+            return session_history.merge_appends(snapshot, messages)
 
     @asynccontextmanager
     async def session_guard(self, session_id: str, *, expected_revision: str):
@@ -344,7 +364,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
         Immediate delivery submits to the native input queue while a turn is active;
         both policies return only after native history confirms persistence.
         """
-        from ..codex_app_server._session_history import validate_identifier
+        from ...codex_app_server._session_history import validate_identifier
 
         validate_identifier(session_id)
         validate_append(content, message_id, role, timeout, delivery)
@@ -359,7 +379,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
                     else nullcontext()
                 )
                 async with lease:
-                    return await self._append_message(
+                    message = await self._append_message(
                         session_id,
                         content,
                         message_id,
@@ -369,6 +389,8 @@ class CodexAgentWrapper(BaseAgentWrapper):
                         expected_revision,
                         pending,
                     )
+                    await self.confirm_session(session_id, message_id=message_id)
+                    return message
 
     async def _append_message(
         self,
@@ -395,7 +417,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
             check_guard(snapshot, expected_turn_id, expected_revision)
             if snapshot.path is None:
                 raise ValueError("Appending requires a persisted Codex session")
-            native_id = codex_session_history.item_id(session_id, message_id, snapshot.last_turn_id, delivery)
+            native_id = session_history.item_id(session_id, message_id, snapshot.last_turn_id, delivery)
 
             async def inject():
                 # Keep uncertain dispatches too: a lost RPC receipt must not cause a duplicate.
@@ -467,7 +489,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
 
     def _turn_options(self, kwargs: dict[str, Any]) -> dict[str, Any]:
         """Resolve persistent turn settings, excluding invocation-scoped output schemas."""
-        from openai_codex import ApprovalMode, Sandbox
+        from openai_codex import ApprovalMode
         from openai_codex.types import Personality, ReasoningEffort, ReasoningSummary
 
         options = {
@@ -476,7 +498,6 @@ class CodexAgentWrapper(BaseAgentWrapper):
             "effort": self._enum(ReasoningEffort, kwargs.get("effort")),
             "model": kwargs.get("model"),
             "personality": self._enum(Personality, kwargs.get("personality")),
-            "sandbox": self._enum(Sandbox, kwargs.get("sandbox")),
             "service_tier": kwargs.get("service_tier"),
             "summary": self._enum(ReasoningSummary, kwargs.get("summary")),
         }
@@ -682,6 +703,10 @@ class CodexAgentWrapper(BaseAgentWrapper):
                 if completed is None:
                     await self._interrupt(turn)
                 await stream.aclose()
+            await self.app_server.confirm_history(
+                thread.id,
+                turn_id=turn.id if result["status"] == "completed" else None,
+            )
         terminal.chunk = {key: value for key, value in result.items() if key != "events"}
         terminal.status = result["status"]
         terminal.metadata["error"] = result["error"]

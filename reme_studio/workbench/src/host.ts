@@ -9,6 +9,10 @@ import type { openRecorder } from "./speech/recorder.ts";
 
 export type WorkbenchHost = Omit<StudioApi, "action"> & {
   action(action: StudioAction): Promise<void>;
+  mobileBackState?: (
+    state: import("./mobile/back.tsx").BackState,
+    revision: number,
+  ) => void;
   openRecorder?: typeof openRecorder;
   desktop?: {
     setDialogueSource(

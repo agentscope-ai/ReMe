@@ -4,6 +4,7 @@
 
 import asyncio
 import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -36,10 +37,10 @@ async def test_live_shared_codex_sessions_tools_streaming_and_close(tmp_path):
     """Use one real SDK process and execute every job inside the containing Application."""
     workspace = tmp_path / "workspace"
     workspace.mkdir()
-    skills_root = workspace / "skills"
-    skills_root.mkdir()
+    skills_root = workspace / "reme_agents/probe/skills"
+    skills_root.mkdir(parents=True)
     project_skill = Path(__file__).resolve().parents[2] / "skills" / "reme_memory"
-    (skills_root / "reme_memory").symlink_to(project_skill, target_is_directory=True)
+    shutil.copytree(project_skill, skills_root / "reme_memory")
     api_key = base_url = ""
     for prefix in ("CODEX", "OPENAI", "LLM"):
         if api_key := os.getenv(f"{prefix}_API_KEY", ""):
@@ -126,10 +127,16 @@ async def test_live_shared_codex_sessions_tools_streaming_and_close(tmp_path):
         await first.compact_session(structured["session_id"])
         skill = await first.reply(
             "Read the reme_memory skill instructions and reply SKILL_OK. Do not execute its scripts.",
-            skills=[{"name": "reme_memory"}],
+            skills=[
+                {
+                    "name": "reme_memory",
+                    "description": "Use ReMe memory",
+                    "path": "reme_agents/probe/skills/reme_memory/SKILL.md",
+                },
+            ],
         )
         assert "SKILL_OK" in skill["result"]
-        assert (workspace / ".agents/skills/reme_memory").is_symlink()
+        assert not (workspace / ".agents/skills/reme_memory").exists()
         concurrent = await asyncio.gather(first.reply("Reply ONE."), second.reply("Reply TWO."))
         assert concurrent[0]["session_id"] != concurrent[1]["session_id"]
         chunks = [chunk async for chunk in second.reply_stream("Reply STREAM_OK.")]

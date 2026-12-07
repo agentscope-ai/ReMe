@@ -5,7 +5,7 @@ import json
 import os
 import socket
 import sys
-import threading
+from contextlib import asynccontextmanager
 
 import uvicorn
 
@@ -13,9 +13,11 @@ from ..components.service.launch_management import LaunchManagement
 from ..core.application import Application
 
 
-def managed_server(manager, token, restart, *, mount=None, **server_options):
+def managed_server(manager, token, restart, *, mount=None, configure_app=None, **server_options):
     """Assemble Studio, jobs and launch management before installing the web fallback."""
     app = Application(**manager.config)
+    if configure_app is not None:
+        configure_app(app)
     app.context.metadata["launch.run_id"] = manager.run_id
     service = app.context.service
     service.build_service(app, api_token=token)
@@ -24,8 +26,25 @@ def managed_server(manager, token, restart, *, mount=None, **server_options):
     if mount:
         mount(service)
     service.finalize_service(app)
-    options = {"timeout_graceful_shutdown": 5, **service.kwargs, **server_options}
-    return uvicorn.Server(uvicorn.Config(service.service, host=service.host, port=service.port, **options))
+    options = {**service.kwargs, **server_options, "lifespan": "on"}
+    # HTTP draining shares the worker deadline with application cleanup on every launch.
+    drain = options.get("timeout_graceful_shutdown")
+    options["timeout_graceful_shutdown"] = 2 if drain is None else max(0, min(2, int(drain)))
+    server = uvicorn.Server(uvicorn.Config(service.service, host=service.host, port=service.port, **options))
+    application_lifespan = service.service.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(api):
+        async with application_lifespan(api) as state:
+            try:
+                yield state
+            finally:
+                # Uvicorn cancels expired requests, then immediately starts lifespan shutdown.
+                # Their finalizers can still be using sessions and other Application resources.
+                await asyncio.gather(*server.server_state.tasks, return_exceptions=True)
+
+    service.service.router.lifespan_context = lifespan
+    return server
 
 
 def local_server(inputs, baseline, restart):
@@ -43,23 +62,27 @@ async def serve(channel: socket.socket, inputs: dict, server_factory=local_serve
         baseline.pop(key, None)
     baseline.update(inputs["baseline"])
     loop = asyncio.get_running_loop()
+    channel.setblocking(False)
 
-    def stop_with_parent():
+    async def stop_with_parent():
         try:
-            channel.recv(1)
+            await loop.sock_recv(channel, 1)
         except OSError:
             pass
-        if not loop.is_closed():
-            loop.call_soon_threadsafe(setattr, server, "should_exit", True)
-
-    def restart(candidate, connection, run_id):
-        channel.sendall((json.dumps([candidate, connection, run_id]) + "\n").encode())
         server.should_exit = True
 
+    async def restart(candidate, connection, run_id):
+        await loop.sock_sendall(channel, json.dumps([candidate, connection, run_id]).encode())
+        channel.shutdown(socket.SHUT_WR)
+
     server = server_factory(inputs, baseline, restart)
-    threading.Thread(target=stop_with_parent, daemon=True).start()
-    await server.serve()
-    if not server.started:
+    async with asyncio.TaskGroup() as tasks:
+        watcher = tasks.create_task(stop_with_parent())
+        try:
+            await server.serve()
+        finally:
+            watcher.cancel()
+    if not server.started or server.lifespan.should_exit:
         raise SystemExit(1)
 
 

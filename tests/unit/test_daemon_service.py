@@ -1,13 +1,16 @@
 """End-to-end lifecycle of the diskless HTTP supervisor."""
 
+import asyncio
 import json
 import os
+from contextlib import ExitStack
 from pathlib import Path
 import socket
 import subprocess
 import sys
 import time
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import httpx
 import psutil
@@ -17,6 +20,7 @@ from reme.components.service.api_access import _allows_tokenless_host
 from reme.components.service.http_service import HttpService
 from reme.components.service.launch_management import LaunchManagement
 from reme.daemon.supervisor import _wait_for_worker
+from reme.daemon.worker import managed_server
 from reme.reme import running_http_workers
 
 HEADERS = {"X-ReMe-API-Token": "test-instance-key"}
@@ -87,6 +91,123 @@ def wait_launch(process, port, log, old=None):
             pass
         time.sleep(0.15)
     raise AssertionError(f"Worker did not become ready. {log.read_text()[-3000:]}")
+
+
+@pytest.mark.asyncio
+async def test_cancelled_request_releases_resources_before_application_close(tmp_path):
+    """Model the Uvicorn drain timeout with a request awaiting its asynchronous finalizer."""
+    manager = LaunchManagement({"cli_args": {"config": "setup", "workspace_dir": str(tmp_path)}, "env": {}}, {}, {}, [])
+    started = asyncio.Event()
+    resource = None
+
+    def mount(service):
+        nonlocal resource
+        resource = service.app_context.jobs["health_check"]
+
+    async def request():
+        started.set()
+        try:
+            await asyncio.Future()
+        finally:
+            await asyncio.sleep(0.01)
+            assert resource.is_started
+
+    server = managed_server(manager, "", AsyncMock(), mount=mount)
+    api = server.config.app
+    async with api.router.lifespan_context(api):
+        task = asyncio.create_task(request())
+        server.server_state.tasks.add(task)
+        await started.wait()
+        task.cancel()
+    assert task.cancelled()
+    assert not resource.is_started
+
+
+@pytest.mark.parametrize("case", ["idle", "stream", "restart", "stalled"])
+def test_cli_http_service_closes_with_its_owner(tmp_path, case):
+    """Owner EOF releases the port within 10s, including with another subscriber or a stuck worker."""
+    port = free_port()
+    log = tmp_path / "service.log"
+    env = {
+        **os.environ,
+        "HOME": str(tmp_path),
+        "PYTHONPATH": str(Path(__file__).resolve().parents[2]),
+        "REME_API_TOKEN": "test-instance-key",
+    }
+    args = [
+        "start",
+        "config=setup",
+        f"service.port={port}",
+        "exit_on_stdin_eof=true",
+    ]
+    if case == "stream":
+        args.append("service.timeout_graceful_shutdown=30")
+        args.append(
+            'jobs.feed={"backend":"stream","steps":[{"backend":"stream_demo_step1"},{"backend":"stream_demo_step2"}]}',
+        )
+    with (
+        log.open("w") as output,
+        subprocess.Popen(
+            [sys.executable, "-m", "reme.reme", *args],
+            stdin=subprocess.PIPE,
+            stdout=output,
+            stderr=output,
+            cwd=tmp_path,
+            env=env,
+        ) as process,
+    ):
+        worker = None
+        ports = [port]
+        try:
+            process.stdin.write(b"\n")
+            process.stdin.flush()
+            current = wait_launch(process, port, log)
+            assert "exit_on_stdin_eof" not in current["answer"]["cli_args"]
+            (worker,) = psutil.Process(process.pid).children()
+            with ExitStack() as connections:
+                if case == "stream":
+                    client = connections.enter_context(httpx.Client(headers=HEADERS, trust_env=False))
+                    response = connections.enter_context(
+                        client.stream(
+                            "POST",
+                            f"http://127.0.0.1:{port}/feed",
+                            json={"query": "x", "repeat": 60, "interval": 1},
+                        ),
+                    )
+                    response.raise_for_status()
+                    lines = response.iter_lines()
+                    assert '"x"' in next(line for line in lines if line.startswith("data:"))
+                elif case == "restart":
+                    ports.append(free_port())
+                    launch = current["answer"]
+                    launch["cli_args"]["service"]["port"] = ports[-1]
+                    with httpx.Client(headers=HEADERS, trust_env=False) as client:
+                        accepted = client.post(
+                            f"http://127.0.0.1:{port}/restart_service",
+                            json=launch,
+                            headers={"If-Match": current["metadata"]["run_id"]},
+                        )
+                    assert accepted.status_code == 202
+                elif case == "stalled":
+                    worker.suspend()
+                process.stdin.close()
+                assert process.wait(timeout=10) == (1 if case == "stalled" else 0)
+            output_text = log.read_text()
+            if case == "stalled":
+                assert "Killing its process tree" in output_text
+            else:
+                assert "Application shutdown complete" in output_text
+                if case == "stream":
+                    assert "timeout graceful shutdown exceeded" in output_text
+            assert not worker.is_running()
+            for listener in ports:
+                with socket.socket() as probe:
+                    assert probe.connect_ex(("127.0.0.1", listener)) != 0
+        finally:
+            if process.poll() is None:
+                if worker and worker.is_running():
+                    worker.kill()
+                process.kill()
 
 
 def test_complete_restart_uses_cold_environment(tmp_path):
@@ -207,7 +328,7 @@ async def test_management_access(host, peer, token, headers, status):
     app = SimpleNamespace(config=SimpleNamespace(app_name="access test"))
     service.build_service(app, api_token=token)
     management = LaunchManagement({"cli_args": {"config": "setup", "service": {"host": host}}, "env": {}}, {}, {}, [])
-    management.register(service, lambda *_: None)
+    management.register(service, AsyncMock())
     transport = httpx.ASGITransport(app=service.service, client=(peer, 123), root_path="/reme")
     async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
         assert (await client.post("/get_launch_config", headers=headers)).status_code == status

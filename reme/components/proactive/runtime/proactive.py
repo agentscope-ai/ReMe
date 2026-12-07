@@ -59,7 +59,7 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
             max_local_search_calls=max_local_search_calls,
             recent_history_hours=recent_history_hours,
         )
-        self.get_skills()
+        self.skills.references()
         self.notification_target = (
             self.bind(notification_target, BaseAgentRuntime, optional=False)
             if isinstance(notification_target, str)

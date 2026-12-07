@@ -45,7 +45,6 @@ declare global {
         };
       };
     };
-    remeHandleBack?: () => boolean;
     remeSetWindowInsets?: (
       top: number,
       right: number,
@@ -68,6 +67,7 @@ type SettingsMessage =
       value: string;
     };
 type NativeMessage =
+  | { action: "back.state"; state: string; revision: number }
   | SettingsMessage
   | { action: "openExternal" | "theme" | "network.access"; value: string }
   | {

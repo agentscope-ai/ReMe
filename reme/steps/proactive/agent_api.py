@@ -86,6 +86,8 @@ class AgentViews:
                 if not await runtime.agent_wrapper.session_exists(session_id):
                     status = "not_loaded"
                     if history:
+                        if name == CHAT_AGENT_NAME:
+                            raise SessionHistoryUnavailable(session_id, "The current agent cannot open this session")
                         snapshot = SessionSnapshot(
                             session_id=session_id,
                             state=SessionStatus(session_id=session_id, status=status),

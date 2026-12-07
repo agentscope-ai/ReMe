@@ -1,3 +1,4 @@
+import { useEditorBack } from "../mobile/back-layers.tsx";
 import { useEffect, useRef, useState } from "react";
 import { errorText, translator } from "../../../client/src/i18n.ts";
 import type { AgentView, StudioState } from "../../../client/src/protocol.ts";
@@ -38,6 +39,15 @@ export default function TaskEditor({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [saved, setSaved] = useState<"settings" | "create" | null>(null);
+  const originalSettings = taskSettingsDraft(
+    baseline,
+    agent ? (agent.agent_type === "time" ? "time" : "event") : initialTrigger,
+  );
+  const dirty =
+    !!name ||
+    !!content ||
+    JSON.stringify(settings) !== JSON.stringify(originalSettings);
+  useEditorBack(dirty || busy, dirty, busy);
   const live = useRef(false);
   useEffect(() => {
     live.current = true;

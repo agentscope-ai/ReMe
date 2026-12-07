@@ -21,7 +21,7 @@ base_instructions: |
   # Environment
   Workspace directory: {workspace_dir}
   Time zone: {app_timezone}
-  Current time: {now}
+  Instructions rendered at: {now}
 base_instructions_zh: |
   你是一个 AI 智能体。你可以使用当前提供的工具获取信息、读取和编辑文件，并按任务要求完成工作。
 
@@ -45,4 +45,13 @@ base_instructions_zh: |
   # 运行环境
   工作区目录：{workspace_dir}
   时区：{app_timezone}
-  当前时间：{now}
+  指令生成时间：{now}
+
+reme_skills: |-
+  ## ReMe Skills
+  When a skill applies, read its SKILL.md. Paths are relative to the ReMe workspace `{workspace_dir}`.
+  {entries}
+reme_skills_zh: |-
+  ## ReMe 技能
+  任务需要某项技能时，先读取对应的 SKILL.md。路径相对于 ReMe 工作区 `{workspace_dir}`。
+  {entries}

@@ -52,6 +52,12 @@ test("mobile pages share one global drawer without repeated bottom navigation", 
         /<nav class="mobile-global-navigation"[^>]*>(.*?)<\/nav>/s,
       )?.[1];
       assert.ok(nav);
+      const drawerTitleId = html.match(
+        /<dialog[^>]*id="mobile-navigation"[^>]*aria-labelledby="([^"]+)"/,
+      )?.[1];
+      assert.ok(drawerTitleId);
+      assert.ok(html.includes(`<h2 id="${drawerTitleId}">ReMe</h2>`));
+      assert.doesNotMatch(nav, /mobile-drawer-heading/);
       assert.deepEqual(
         [...nav.matchAll(/data-page="([^"]+)"/g)].map((match) => match[1]),
         ["tasks", "notebook", "knowledge", "settings"],
@@ -121,12 +127,14 @@ test("the recording field distinguishes sending, sliding to cancel and canceling
     phase: "starting" | "recording" | "transcribing",
     canceling = false,
     limited = false,
+    canSend = true,
   ) =>
     renderToStaticMarkup(
       createElement(RecordingField, {
         phase,
         canceling,
         limited,
+        canSend,
         seconds: 3,
         level: 0.5,
         language: "zh",
@@ -147,7 +155,8 @@ test("the recording field distinguishes sending, sliding to cancel and canceling
   assert.doesNotMatch(transcribing, /松手发送/);
   const starting = render("starting");
   assert.match(starting, /aria-busy="true"/);
-  assert.match(starting, /松手发送/);
+  assert.match(starting, /正在准备麦克风/);
+  assert.doesNotMatch(starting, /松手发送/);
   assert.match(starting, /上滑取消/);
   assert.match(render("starting", true), /松手取消/);
   const limited = render("recording", false, true);
@@ -156,9 +165,18 @@ test("the recording field distinguishes sending, sliding to cancel and canceling
   assert.match(limited, /上滑取消/);
   assert.match(render("recording", true, true), /松手取消/);
   assert.match(render("recording", true, true), /移回输入框，松手发送/);
+  assert.match(render("recording", false, false, false), /松手转为草稿/);
+  const draft = render("transcribing", false, false, false);
+  assert.match(draft, /正在识别/);
+  assert.match(draft, /aria-label="取消"/);
+  assert.doesNotMatch(draft, /发送/);
+  assert.match(
+    render("recording", true, true, false),
+    /移回输入框，松手转为草稿/,
+  );
 });
 
-test("stopping a Remy reply keeps mobile voice input available during cleanup and afterward", async (t) => {
+test("a readable Remy session accepts input after a background error and keeps voice available when stopped", async (t) => {
   const storage = new BrowserStorage();
   t.mock.method(storage, "flush", async () => {});
   const controller = new ClientController(storage, () => {});
@@ -190,7 +208,10 @@ test("stopping a Remy reply keeps mobile voice input available during cleanup an
     ) => {
       if (job === "watch_agent_session") {
         receive = onChunk;
-        onChunk({ chunk_type: "data", chunk: snapshot() });
+        const current = snapshot();
+        current.agent.status = "error";
+        current.agent.error = "Unreadable Codex history: session=previous";
+        onChunk({ chunk_type: "data", chunk: current });
         await new Promise<void>((resolve) =>
           signal.addEventListener("abort", () => resolve(), { once: true }),
         );
@@ -232,6 +253,7 @@ test("stopping a Remy reply keeps mobile voice input available during cleanup an
   controller.start();
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(controller.state.connection, "connected");
+  assert.equal(controller.state.status, "error");
   controller.speech.rendererReady(true, "test-renderer");
   assertVoiceInput();
 
@@ -259,4 +281,90 @@ test("stopping a Remy reply keeps mobile voice input available during cleanup an
   controller.speech.cancelCapture("after-stop");
   controller.speech.beginCapture("next-recording");
   assert.equal(controller.state.speech.capture?.id, "next-recording");
+});
+
+test("mobile offers a new conversation only when the current Remy history is unreadable", async (t) => {
+  const storage = new BrowserStorage();
+  t.mock.method(storage, "flush", async () => {});
+  const controller = new ClientController(storage, () => {});
+  const server = await createServer({
+    configFile: false,
+    root: fileURLToPath(new URL("../../", import.meta.url)),
+    server: { middlewareMode: true, watch: null, hmr: false, ws: false },
+  });
+  t.after(async () => {
+    await controller.close();
+    await server.close();
+  });
+  const { default: Workbench } = await server.ssrLoadModule(
+    "/workbench/src/workspace.tsx",
+  );
+  const { HostContext } = await server.ssrLoadModule("/workbench/src/host.ts");
+  const recoveryButton = () =>
+    renderToStaticMarkup(
+      createElement(
+        HostContext.Provider,
+        { value: {} },
+        createElement(Workbench, {
+          state: {
+            ...controller.state,
+            settings: { ...controller.state.settings, language: "zh" },
+          },
+          version: "test",
+          mobile: true,
+        }),
+      ),
+    ).includes(">开始新会话</button>");
+
+  const calls = t.mock.method(
+    ReMeClient.prototype,
+    "call",
+    async () => clientInfo,
+  );
+  let publish!: (chunk: StreamChunk) => void;
+  let disconnect!: () => void;
+  t.mock.method(
+    ReMeClient.prototype,
+    "stream",
+    async (
+      job: string,
+      _body: object,
+      signal: AbortSignal,
+      receive: typeof publish,
+    ) => {
+      assert.equal(job, "watch_agent_session");
+      publish = receive;
+      await new Promise<void>((resolve) => {
+        disconnect = resolve;
+        signal.addEventListener("abort", () => resolve(), { once: true });
+      });
+    },
+  );
+  controller.start();
+  await new Promise((resolve) => setImmediate(resolve));
+  const current = snapshot([], "current");
+  current.agent.status = "error";
+  current.agent.error = "Unreadable Codex history: session=previous";
+  publish({ chunk_type: "data", chunk: current });
+  assert.equal(recoveryButton(), false);
+
+  const unavailable = () =>
+    publish({
+      chunk_type: "data",
+      chunk: { type: "history_unavailable", session_id: "current" },
+    });
+  unavailable();
+  assert.equal(recoveryButton(), true);
+  publish({ chunk_type: "data", chunk: current });
+  assert.equal(recoveryButton(), false);
+
+  unavailable();
+  disconnect();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(controller.state.chatConnection, "reconnecting");
+  assert.equal(recoveryButton(), false);
+  assert.deepEqual(
+    calls.mock.calls.map(({ arguments: args }) => args[0]),
+    ["get_client_info"],
+  );
 });

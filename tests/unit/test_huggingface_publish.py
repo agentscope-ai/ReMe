@@ -1,0 +1,99 @@
+"""Each platform release updates its managed files without touching user-owned data."""
+
+import subprocess
+from types import SimpleNamespace
+from zipfile import ZipFile, ZipInfo
+
+import pytest
+
+from deploy.huggingface import publish
+
+
+def build_bundle(output, version, revision):
+    """Supply stand-in wheel bytes for file ownership and release transport tests."""
+    (output.parent / f"reme_ai-{version}-py3-none-any.whl").write_bytes(b"reme")
+    with ZipFile(output.parent / f"reme_studio-{version}-py3-none-any.whl", "w") as wheel:
+        wheel.writestr(ZipInfo("reme_studio/static/space-preview.html"), b"<html><!--space-setup--></html>")
+    publish.build(version, revision, output, output.parent)
+
+
+def test_bundle_reproducible_and_verified(tmp_path):
+    """The platform archive has a deterministic digest and rejects foreign manifests."""
+    one, two = tmp_path / "one.zip", tmp_path / "two.zip"
+    for output in (one, two):
+        build_bundle(output, "1.2.3", "a" * 40)
+    assert one.read_bytes() == two.read_bytes()
+    with ZipFile(one) as archive:
+        assert all(entry.external_attr >> 16 == 0o100644 for entry in archive.infolist())
+    files = publish.read_bundle(one)
+    assert "reme_ai-1.2.3-py3-none-any.whl" in files
+    assert ("rollout_snapshots.py" in files) is False
+    foreign = tmp_path / "foreign.zip"
+    with ZipFile(foreign, "w") as archive:
+        for name, data in files.items():
+            if name == publish.MANIFEST:
+                data = data.replace(publish.PLATFORM.encode(), b"other-platform")
+            archive.writestr(name, data)
+    with pytest.raises(ValueError, match="release bundle"):
+        publish.read_bundle(foreign)
+    with ZipFile(two, "w") as archive:
+        for name, data in files.items():
+            archive.writestr(name, b"changed" if name == "app.py" else data)
+    with pytest.raises(ValueError, match="checksum"):
+        publish.read_bundle(two)
+
+
+def test_conflict_checked_before_install(tmp_path):
+    """Report conflicts without partially replacing the local template."""
+    bundle = tmp_path / "release.zip"
+    build_bundle(bundle, "1.0.0", "a" * 40)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    publish.update_files(repo, publish.read_bundle(bundle))
+    (repo / "reme.yaml").write_text("custom")
+    build_bundle(bundle, "1.0.1", "b" * 40)
+    before = {p.name: p.read_bytes() for p in repo.iterdir()}
+    with pytest.raises(ValueError, match="reme.yaml"):
+        publish.update_files(repo, publish.read_bundle(bundle))
+    assert before == {p.name: p.read_bytes() for p in repo.iterdir()}
+    (repo / "reme.yaml").write_bytes((publish.ROOT / "reme.yaml").read_bytes())
+    (repo / "notes.md").write_text("private")
+    publish.update_files(repo, publish.read_bundle(bundle))
+    assert not (repo / "reme_ai-1.0.0-py3-none-any.whl").exists()
+    assert (repo / "reme_ai-1.0.1-py3-none-any.whl").is_file()
+    assert (repo / "notes.md").read_text() == "private"
+
+
+def test_publish_retry_reconciles_same_commit(tmp_path, monkeypatch):
+    """Resume after a successful push and a failed deployment request."""
+    bare, seed = tmp_path / "remote", tmp_path / "seed"
+
+    def run(*args, cwd=tmp_path):
+        subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=True)
+
+    run("init", "--bare", "--initial-branch=main", str(bare))
+    run("clone", str(bare), str(seed))
+    (seed / "README.md").write_text("new Space")
+    run("add", "README.md", cwd=seed)
+    run("-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-m", "Initial", cwd=seed)
+    run("push", "origin", "main", cwd=seed)
+    count = []
+    provider = SimpleNamespace(OFFICIAL="org/template", prepare=lambda *a, **kw: (str(bare), "main"))
+
+    def start(*_args, changed, **_options):
+        count.append(changed)
+        if len(count) == 1:
+            raise RuntimeError("temporary deployment failure")
+
+    provider.start = start
+    provider.ready = lambda *a: len(count) == 2
+    monkeypatch.setattr(publish, "provider", provider)
+    path = tmp_path / "release.zip"
+    build_bundle(path, "1.2.3", "a" * 40)
+    with pytest.raises(ValueError, match="Duplicate"):
+        publish.publish("me/copy", "local-test", path)
+    with pytest.raises(RuntimeError, match="temporary"):
+        publish.publish("me/copy", "local-test", path, public=True)
+    publish.publish("me/copy", "local-test", path)
+    publish.publish("me/copy", "local-test", path)
+    assert count == [True, False]

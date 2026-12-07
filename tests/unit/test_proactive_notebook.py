@@ -30,11 +30,12 @@ async def test_notebook_reads_full_history_updates_progress_and_hands_off_decisi
         async def generate(query, **options):
             assert "sandbox" not in options
             assert options["job_tools"] == ["manage_notebook"]
-            assert [spec["name"].rsplit("-", 1)[0] for spec in options["skills"]] == [
+            assert [spec["name"] for spec in options["skills"]] == [
                 "proactive-record",
                 "manage-notebook",
             ]
-            assert all(spec["content"] for spec in options["skills"]) and runtime.task_path.read_text() in query
+            assert all((tmp_path / spec["path"]).is_file() for spec in options["skills"])
+            assert runtime.task_path.read_text() in query
             bound = options["injected_job_kwargs"]
             get = (await job(kind="todo", action="get", id=todo["id"], **bound)).answer
             assert [row["text"] for row in get["progress"]] == ["Package built", "Published to staging"]

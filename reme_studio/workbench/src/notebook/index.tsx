@@ -1,3 +1,4 @@
+import { useEditorBack, useMobileBack } from "../mobile/back-layers.tsx";
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import { useNavigationBlocker, useNavigationState } from "../navigation.tsx";
 import {
@@ -41,7 +42,11 @@ import RecordEditor, { type RecordDraft } from "./editor.tsx";
 import NotebookList from "./list.tsx";
 import "./notebook.css";
 
-type Editor = { draft: RecordDraft; original?: NotebookItem };
+type Editor = {
+  baseline: RecordDraft;
+  draft: RecordDraft;
+  original?: NotebookItem;
+};
 const PAGE_SIZE = 20;
 
 export default function Notebook({
@@ -111,6 +116,21 @@ export default function Notebook({
   const selected = selection[kind] ?? "";
   const editor = editors[kind];
   const editing = Boolean(editor);
+  useEditorBack(
+    editing || saving,
+    !!editor &&
+      JSON.stringify(editor.draft) !== JSON.stringify(editor.baseline),
+    saving,
+    () => setEditors((current) => ({ ...current, [kind]: undefined })),
+  );
+  const back = useMobileBack();
+  useEditorBack(
+    !!closingTodo,
+    !!closeNote,
+    saving,
+    () => closeDialog.current?.close(),
+    true,
+  );
   useNavigationBlocker("notebook", active && (editing || saving));
   useEffect(() => setQueryDraft(query), [query]);
   const item = details[kind]?.id === selected ? details[kind] : undefined;
@@ -269,18 +289,15 @@ export default function Notebook({
   }
 
   function openEditor(original?: NotebookItem) {
+    const draft = {
+      ...(original ? { id: original.id } : {}),
+      project: normalizeProject(original?.project ?? project),
+      text: original?.text ?? "",
+      due_date: original && isTodo(original) ? (original.due_date ?? "") : "",
+    };
     setEditors((current) => ({
       ...current,
-      [kind]: {
-        original,
-        draft: {
-          ...(original ? { id: original.id } : {}),
-          project: normalizeProject(original?.project ?? project),
-          text: original?.text ?? "",
-          due_date:
-            original && isTodo(original) ? (original.due_date ?? "") : "",
-        },
-      },
+      [kind]: { original, draft, baseline: draft },
     }));
     setActionError(null);
   }
@@ -398,7 +415,6 @@ export default function Notebook({
           : []),
       ]}
       collapsed={collapsed}
-      onBack={item && !editor ? openList : undefined}
       language={language}
       actions={
         mobile &&
@@ -853,7 +869,8 @@ export default function Notebook({
             setCloseNote("");
           }}
           onCancel={(event) => {
-            if (saving) event.preventDefault();
+            if (back || saving) event.preventDefault();
+            back?.back();
           }}
         >
           <h2 id={closeTitleId}>{t("notebookCloseTodo")}</h2>

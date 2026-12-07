@@ -102,6 +102,7 @@ export class HoldToTalk {
 
 export function useHoldToTalk({
   enabled,
+  fieldEnabled,
   scope,
   tap,
   start,
@@ -109,14 +110,15 @@ export function useHoldToTalk({
   cancel,
 }: {
   enabled: boolean;
+  fieldEnabled: boolean;
   scope: string;
   tap: (microphone: boolean) => void;
   start: () => void;
   finish: () => void;
   cancel: () => void;
 }) {
-  const latest = useRef({ enabled, tap, start, finish, cancel });
-  latest.current = { enabled, tap, start, finish, cancel };
+  const latest = useRef({ tap, start, finish, cancel });
+  latest.current = { tap, start, finish, cancel };
   const pressedMic = useRef<HTMLButtonElement | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
   const [gesture] = useState(
@@ -151,12 +153,13 @@ export function useHoldToTalk({
             ? event.target.closest("button, a, input, select")
             : null;
         pressedMic.current =
-          latest.current.enabled &&
+          enabled &&
           control instanceof HTMLButtonElement &&
           control.matches(".mic-button:enabled")
             ? control
             : null;
-        if (!latest.current.enabled || (control && !pressedMic.current)) return;
+        if (!enabled || (!pressedMic.current && (control || !fieldEnabled)))
+          return;
         gesture.press(event);
       },
       onClickCapture(event: React.MouseEvent<HTMLFormElement>) {
@@ -187,7 +190,14 @@ export function useHoldToTalk({
         if (event.target === event.currentTarget) gesture.interrupt(event);
       },
       onContextMenu(event: React.MouseEvent<HTMLFormElement>) {
-        if (latest.current.enabled || phase !== "idle") event.preventDefault();
+        if (
+          phase !== "idle" ||
+          (enabled &&
+            (fieldEnabled ||
+              (event.target instanceof Element &&
+                event.target.closest(".mic-button"))))
+        )
+          event.preventDefault();
       },
     },
   };

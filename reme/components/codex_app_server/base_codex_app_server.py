@@ -36,6 +36,9 @@ class BaseCodexAppServer(BaseComponent):
             return path if path.is_absolute() else self.workspace_path / path
         return self.workspace_path / ".codex"
 
+    async def confirm_history(self, session_id, *, message_id=None, turn_id=None, creating=False):
+        """Confirm a native write when this deployment uses an additional history store."""
+
     @staticmethod
     def validate_job_tools(jobs: list[Any] | None) -> None:
         """Validate the currently configured job tools."""
@@ -43,10 +46,6 @@ class BaseCodexAppServer(BaseComponent):
             raise TypeError("Codex job_tools must be non-stream request jobs")
         if any(not getattr(job, "enabled", True) for job in jobs or []):
             raise ValueError("Codex job_tools must be enabled")
-
-    @abstractmethod
-    async def refresh_skills(self, cwd: Path) -> None:
-        """Refresh native discovery after publishing a run's skills."""
 
     @abstractmethod
     async def release_session(self, session_id: str) -> None:
@@ -116,6 +115,7 @@ class BaseCodexAppServer(BaseComponent):
         options: dict[str, Any] | None = None,
         turn_options: dict[str, Any] | None = None,
         jobs: list[Any] | None = None,
+        capability_instructions: str = "",
         injected: dict[str, Any] | None = None,
         mcp_startup_timeout: float = 30,
         mcp_tool_timeout: float = 300,

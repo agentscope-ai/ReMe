@@ -1,6 +1,26 @@
 import XCTest
 
 final class LocalServiceTests: XCTestCase {
+    func testEdgeBackCancelsThenReturnsThroughSettingsToChat() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        let endpoint = ProcessInfo.processInfo.environment["REME_TEST_ENDPOINT"] ?? "http://127.0.0.1:2333"
+        let web = openConnection(app, endpoint: endpoint)
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.52))
+        let short = app.coordinate(withNormalizedOffset: CGVector(dx: 0.09, dy: 0.52))
+        let full = app.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: 0.52))
+        edge.press(forDuration: 0.15, thenDragTo: short, withVelocity: .slow, thenHoldForDuration: 0.25)
+        XCTAssertTrue(labeled(web.buttons, "添加连接", "Add connection").isHittable)
+        edge.press(forDuration: 0.15, thenDragTo: full)
+        XCTAssertTrue(labeled(web.buttons, "高级", "Advanced").waitForExistence(timeout: 5))
+        edge.press(forDuration: 0.15, thenDragTo: full)
+        let menu = labeled(web.descendants(matching: .any), "展开侧栏", "Show sidebar")
+        XCTAssertTrue(menu.waitForExistence(timeout: 5), web.debugDescription)
+        edge.press(forDuration: 0.15, thenDragTo: full)
+        XCTAssertTrue(menu.isHittable)
+    }
+
     func testEmptyHomeAcceptsAMessageDraft() throws {
         guard let endpoint = ProcessInfo.processInfo.environment["REME_TEST_EMPTY_CHAT_ENDPOINT"] else {
             throw XCTSkip("Set REME_TEST_EMPTY_CHAT_ENDPOINT to a service with an empty Remy conversation.")
@@ -25,6 +45,24 @@ final class LocalServiceTests: XCTestCase {
         let draft = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: input)
         XCTAssertEqual(XCTWaiter.wait(for: [draft], timeout: 10), .completed)
         XCTAssertTrue(send.isHittable && send.isEnabled, web.debugDescription)
+    }
+
+    func testSendButtonKeepsEditingReadyForAnotherMessage() throws {
+        guard let endpoint = ProcessInfo.processInfo.environment["REME_TEST_SEND_ENDPOINT"] else {
+            throw XCTSkip("Set REME_TEST_SEND_ENDPOINT to a test service that accepts chat messages.")
+        }
+        let app = XCUIApplication()
+        continueAfterFailure = false
+        app.launch()
+        let web = openConnection(app, endpoint: endpoint)
+        goHome(web)
+        let input = web.textViews.firstMatch
+        input.tap()
+        input.typeText("First mobile message")
+        labeled(web.buttons, "发送消息", "Send message").tap()
+        XCTAssertTrue(web.staticTexts["First mobile message"].waitForExistence(timeout: 10), web.debugDescription)
+        app.typeText("Next draft")
+        XCTAssertEqual(input.value as? String, "Next draft")
     }
 
     func testFailedConnectionKeepsTheCurrentService() {
@@ -62,10 +100,19 @@ final class LocalServiceTests: XCTestCase {
         app.launch()
         let web = openConnection(app, endpoint: endpoint)
         let reset = labeled(web.buttons, "重置本机设置", "Reset device settings")
+        XCTAssertFalse(reset.exists)
+        let back = labeled(web.buttons, "后退", "Back")
+        let advanced = labeled(web.buttons, "高级", "Advanced")
+        back.tap()
+        advanced.tap()
         reset.tap()
         labeled(web.buttons, "取消", "Cancel").tap()
-        assertConnected(web, endpoint: endpoint)
 
+        back.tap()
+        labeled(web.buttons, "连接", "Connection").tap()
+        assertConnected(web, endpoint: endpoint)
+        back.tap()
+        advanced.tap()
         reset.tap()
         reset.tap()
         let setup = labeled(web.buttons, "保存并连接", "Save and connect")

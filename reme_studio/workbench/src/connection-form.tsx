@@ -1,3 +1,4 @@
+import { useEditorBack } from "./mobile/back-layers.tsx";
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import { Cloud, Layers3, Monitor, Server } from "lucide-react";
 import SecretInput from "./secret-input.tsx";
@@ -66,8 +67,11 @@ export default function ConnectionForm({
     state.connection === "locked";
   const defaultAddress =
     endpoint ?? (lockedDefault ? state.settings.endpoint : undefined);
-  const [selected, setSelected] = useState<ConnectionMode | undefined>(() =>
-    lockedDefault ? connectionMode(state.settings.endpoint) : undefined,
+  const initialMode = lockedDefault
+    ? connectionMode(state.settings.endpoint)
+    : undefined;
+  const [selected, setSelected] = useState<ConnectionMode | undefined>(
+    initialMode,
   );
   const mode = existing?.mode ?? selected;
   const triggerId = useId();
@@ -82,6 +86,7 @@ export default function ConnectionForm({
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const form = useRef<HTMLFormElement>(null);
+  const [name, setName] = useState(existing?.name ?? "");
   const clearSecrets = () => {
     setToken("");
     setPlatformToken("");
@@ -92,6 +97,28 @@ export default function ConnectionForm({
     clearSecrets();
     setError(null);
   };
+  const edited = !!(
+    name !== (existing?.name ?? "") ||
+    token ||
+    platformToken ||
+    selected !== initialMode ||
+    value !== initialValue(mode)
+  );
+  useEditorBack(
+    edited || busy,
+    edited,
+    busy,
+    () => {
+      if (onClose) onClose();
+      else {
+        setSelected(initialMode);
+        setValue(initialValue(initialMode));
+        setName(existing?.name ?? "");
+        clearSecrets();
+      }
+    },
+    !!onClose,
+  );
   const provider =
     mode === "modelscope" || mode === "huggingface"
       ? mode
@@ -180,6 +207,7 @@ export default function ConnectionForm({
             platformToken: platformCredential,
           });
           form.current?.reset();
+          setName("");
           setError(null);
           onClose?.();
         } catch (reason) {
@@ -247,7 +275,8 @@ export default function ConnectionForm({
               </span>
               <input
                 name="name"
-                defaultValue={existing?.name}
+                value={name}
+                onChange={(event) => setName(event.target.value)}
                 autoComplete="off"
               />
             </label>
@@ -255,7 +284,7 @@ export default function ConnectionForm({
             {!existing && mode === "local" && (
               <p className="connection-note">
                 {mobile ? t("mobileLocalHint") : `http://127.0.0.1:${value}`}
-                {state.connection === "unconfigured" && (
+                {!mobile && state.connection === "unconfigured" && (
                   <>
                     <br />
                     <code>reme start config=setup</code>

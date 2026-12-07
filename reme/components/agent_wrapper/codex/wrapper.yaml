@@ -1,6 +1,7 @@
 backend_instructions: |
   You are running in the Codex CLI.
 
+file_edit_instructions: |
   # Tool use
 
   - To edit files, run the `apply_patch` command through `exec_command`. Pass each command below as the `cmd` argument to `exec_command`, replacing the paths and content to suit the task.
@@ -39,11 +40,10 @@ backend_instructions: |
     *** End Patch
     PATCH
     ```
-
-  - When `clock.curr_time` and `clock.sleep` are available, use them to check the current time and wait for a specified duration, respectively.
 backend_instructions_zh: |
   你运行在 Codex CLI 中。
 
+file_edit_instructions_zh: |
   # 工具使用
 
   - 编辑文件时，通过 `exec_command` 执行 `apply_patch` 补丁命令。下面的命令均作为 `exec_command` 的 `cmd` 执行，按实际任务替换路径和内容。
@@ -82,5 +82,3 @@ backend_instructions_zh: |
     *** End Patch
     PATCH
     ```
-
-  - 提供 `clock.curr_time`、`clock.sleep` 时，分别用它们核对当前时间和等待指定时长。

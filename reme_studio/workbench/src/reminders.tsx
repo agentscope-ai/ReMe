@@ -24,10 +24,6 @@ export default function Reminders({
   const message = state.reminders.find((item) => item.id === selected);
   const read = state.readMessageIds.includes(selected);
   useEffect(() => {
-    if (state.focusTarget?.kind === "message")
-      setSelected(state.focusTarget.id);
-  }, [state.focusTarget, state.focusRequest]);
-  useEffect(() => {
     if (
       !message?.originSessionId ||
       read ||

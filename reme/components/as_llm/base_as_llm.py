@@ -7,6 +7,7 @@ from agentscope.model import ChatModelBase
 
 from ..base import BaseComponent
 from ...enumeration import ComponentEnum
+from ...utils.async_utils import finish_cleanup
 
 
 class BaseAsLLM(BaseComponent):
@@ -18,6 +19,7 @@ class BaseAsLLM(BaseComponent):
 
     component_type = ComponentEnum.AS_LLM
     credential_cls: type[CredentialBase]
+    model_cls: type[ChatModelBase] | None = None
     _protect_owned_model_lifecycle = False
 
     def __init__(self, **kwargs) -> None:
@@ -98,8 +100,41 @@ class BaseAsLLM(BaseComponent):
             return
         kwargs = dict(self.kwargs)
         credential = self.credential_cls(**kwargs.pop("credential", {}))
-        model_cls = credential.get_chat_model_class()
+        model_cls = self.model_cls or credential.get_chat_model_class()
         params_dict = kwargs.pop("parameters", None)
         parameters = model_cls.Parameters(**params_dict) if params_dict else None
         self._model = model_cls(credential=credential, parameters=parameters, **kwargs)
         self._owns_model = True
+
+
+class ClientAsLLM(BaseAsLLM):
+    """Own the async client created by a provider and release it on component shutdown."""
+
+    provider_name: str
+    _protect_owned_model_lifecycle = True
+
+    @BaseAsLLM.model.setter
+    def model(self, value: ChatModelBase | None) -> None:
+        """Reject replacement while an internally owned client is still live."""
+        if value is self._model:
+            return
+        if self._owns_model:
+            raise RuntimeError(f"Close the {self.provider_name} component before replacing its owned model.")
+        BaseAsLLM.model.fset(self, value)
+
+    async def _close(self) -> None:
+        """Close an internally owned async client without losing cancellation-safe cleanup."""
+        if not self._owns_model or self._model is None:
+            return
+        await finish_cleanup(self._release_model())
+
+    async def _release_model(self) -> None:
+        """Release the owned model and clear state even when provider close fails."""
+        model = self._model
+        try:
+            client = getattr(model, "client", None)
+            if client is not None:
+                await client.close()
+        finally:
+            self._model = None
+            self._owns_model = False

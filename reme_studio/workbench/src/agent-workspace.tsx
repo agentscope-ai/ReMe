@@ -48,6 +48,8 @@ export default function AgentWorkspace({
     "section",
     "chat",
   );
+  const [, selectReminder] = useNavigationState("remy", "reminder", "");
+  const [, selectMail] = useNavigationState("remy", "Remy:inbox:selected", "");
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [inboxRevision, setInboxRevision] = useState(0);
@@ -69,14 +71,23 @@ export default function AgentWorkspace({
     )
       return;
     focus.current = state.focusRequest;
-    setSection(
-      state.focusTarget.kind === "mail"
-        ? "inbox"
-        : state.focusTarget.kind === "message"
-          ? "reminders"
-          : "chat",
-    );
-  }, [active, state.focusRequest, state.focusTarget]);
+    const target = state.focusTarget;
+    if (target.kind === "mail") {
+      if (target.agentName !== "Remy") return;
+      selectMail(target.id);
+      setSection("inbox");
+    } else {
+      selectReminder(target.id);
+      setSection("reminders");
+    }
+  }, [
+    active,
+    state.focusRequest,
+    state.focusTarget,
+    selectMail,
+    selectReminder,
+    setSection,
+  ]);
   const connected = state.connection === "connected";
   const canMarkAllRead = state.unread > 0 && !marking;
   const markAllRead = () => {
@@ -98,7 +109,6 @@ export default function AgentWorkspace({
       name="remy"
       home={section === "chat"}
       mobileTitle={section === "chat" ? "Remy" : t(label)}
-      onBack={section !== "chat" ? () => navigate("chat") : undefined}
       language={state.settings.language}
       collapsed={collapsed}
       path={[

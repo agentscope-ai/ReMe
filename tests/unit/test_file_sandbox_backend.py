@@ -710,7 +710,16 @@ async def test_python_timeout_preserves_exit_status_and_stderr(tmp_path, monkeyp
     backend = backend_class(cwd=tmp_path, read_only_paths=[], writable_paths=[])
 
     async def start(command, cwd, *, stdin):
-        return await LocalProcessBackend()._start_process(command, cwd, stdin=stdin)  # pylint: disable=protected-access
+        # pylint: disable=protected-access
+        process = await LocalProcessBackend()._start_process(command, cwd, stdin=stdin)
+        try:
+            # Start the execution timeout once the diagnostic is actually in the pipe.
+            assert await asyncio.wait_for(process.stdout.readline(), timeout=30) == b"ready\n"
+        except BaseException:
+            LocalProcessBackend._kill_process(process)
+            await process.wait()
+            raise
+        return process
 
     monkeypatch.setattr(backend, "_start_process", start)
     if backend_class is PathSeatbeltBackend:
@@ -724,7 +733,12 @@ async def test_python_timeout_preserves_exit_status_and_stderr(tmp_path, monkeyp
     )
     step = PythonExecuteStep(app_context=ApplicationContext(workspace_dir=str(tmp_path)))
     response = await step(
-        code="import sys, time; print('diagnostic', file=sys.stderr, flush=True); time.sleep(60)",
+        code=(
+            "import sys, time\n"
+            "print('diagnostic', file=sys.stderr, flush=True)\n"
+            "print('ready', flush=True)\n"
+            "time.sleep(60)"
+        ),
         python_timeout=0.3,
     )
     assert response.success is False

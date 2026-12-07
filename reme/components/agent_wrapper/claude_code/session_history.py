@@ -2,9 +2,9 @@
 
 from typing import Callable
 
-from ...enumeration import ChunkEnum
-from ...schema import SessionMessage, StreamChunk
-from .cc_sessions import AppendRecord, SessionData, SessionRuntime, native_id
+from ....enumeration import ChunkEnum
+from ....schema import SessionMessage, StreamChunk
+from .sessions import AppendRecord, SessionData, SessionRuntime, native_id
 
 
 def text_content(content) -> str:

@@ -58,7 +58,11 @@ class AgentRuntimeBinding(BaseModel):
     job_tools: list[str] = Field(default_factory=list)
     injected_job_kwargs: dict[str, Any] = Field(default_factory=dict)
     effort: str | None = None
-    sandbox: Literal["read-only", "workspace-write", "danger-full-access"] | None = "workspace-write"
+    sandbox: Literal["read-only", "workspace-write", "full-access"] | None = "workspace-write"
+    sandbox_network_access: bool | None = Field(
+        default=None,
+        description="Shell network access in workspace-write mode",
+    )
     approval_mode: str = "deny_all"
     prompt_dict: dict[str, str] = Field(default_factory=dict)
 

@@ -43,6 +43,8 @@ async def demo_app(tmp_path, monkeypatch, request):
     )
     approval_mode = getattr(request, "param", "deny_all")
     config["jobs"] = {name: config["jobs"][name] for name in ("add", "llm_demo", "stream_llm_demo")}
+    for name in ("llm_demo", "stream_llm_demo"):
+        config["jobs"][name]["steps"][0]["agent_wrapper"] = "codex"
     config["components"]["agent_wrapper"]["codex"]["approval_mode"] = approval_mode
     server_config = config["components"]["codex_app_server"]["demo"]
     assert server_config["auth_mode"] == "api_key"

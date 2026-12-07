@@ -4,6 +4,9 @@ Duplicate the public ReMe template into your account and select **Private**. Mod
 
 Set `LLM_API_KEY` in the copy's Secrets and restart it. DashScope Responses is the default provider. Use `LLM_BASE_URL` and `REME_MODEL_NAME` to select another compatible provider. Sign in to the platform and open the copy to use Studio.
 
+To enable speech recognition and text-to-speech, add `DASHSCOPE_API_KEY` to Secrets and set the public variable `REME_SPEECH_ENABLED` to `true`. Restart the copy to apply both settings.
+Switching built-in agent presets keeps this speech setting and the hosted defaults for screen and dialogue collection. Explicit job overrides still take precedence.
+
 Scripts and native clients use a platform token with access to the copy. On Hugging Face, use the app's `https://<subdomain>.hf.space` address. On ModelScope, use the API endpoint supplied by the platform. If the owner sets the optional `REME_API_TOKEN`, also send it in `X-ReMe-API-Token`.
 
 ```sh
@@ -11,8 +14,19 @@ curl -fsS "$REME_URL/health_check" -H "Authorization: Bearer $PLATFORM_TOKEN" \
   -H 'Content-Type: application/json' -d '{}'
 ```
 
-On Hugging Face, mount a private writable volume at `/data` to persist the workspace under `/data/reme`. Without a writable volume, the temporary workspace uses `~/.local/share/reme`. ModelScope uses `/mnt/workspace/reme-data`. If ModelScope cannot identify a Docker copy automatically, set the Studio variable `STUDIO_ID` to that copy’s exact `owner/name` and restart. Background jobs pause during sleep. Model and storage providers may charge separately.
+For a new Hugging Face copy, create a private Storage Bucket and mount it read-write at `/data` before first use. Replace `OWNER` and `SPACE` with your account and Space name. If the copy already has mounts, list them with `hf spaces volumes ls OWNER/SPACE` and include each one you want to keep as another `-v` argument. The command replaces the full mount list. [Hugging Face CLI reference](https://huggingface.co/docs/huggingface_hub/en/package_reference/cli#hf-spaces-volumes-set)
 
-To upgrade your copy, run **Publish ReMe Spaces** in your GitHub fork. Supply the release tag, platform and private repository ID. Set the Actions secret `HF_TOKEN` or `MODELSCOPE_API_KEY` with write access to your copy. The workflow applies the upstream release bundle and preserves the URL, Secrets and mounted storage. It reports conflicts with customized template files.
+```sh
+hf buckets create OWNER/reme-data --private
+hf spaces volumes set OWNER/SPACE -v hf://buckets/OWNER/reme-data:/data
+```
 
-Each GitHub Release packages the same ReMe and Studio wheels into `reme-modelscope.zip` and `reme-huggingface.zip`. Each archive contains its platform’s launcher and build files. Maintainers can rerun **Publish ReMe Spaces** for one platform after a failed deployment. The workflow verifies the release asset checksum before publishing; publishing credentials stay in GitHub Actions.
+ReMe saves the workspace under `/data/reme`. Without a writable volume, it uses temporary storage under `~/.local/share/reme`.
+
+ModelScope provides persistent storage at `/mnt/workspace/reme-data`. Back up this directory before renaming or transferring the Studio. If ModelScope cannot identify a Docker copy automatically, set the Studio variable `STUDIO_ID` to that copy’s exact `owner/name` and restart. Background jobs pause during sleep. Model and storage providers may charge separately.
+
+ModelScope checkpoints new Codex sessions in `metadata/codex-snapshots/`. A Studio restart must keep the same checkpoint directory while the container's Codex home is bound to it. Before upgrading an older copy, back up its workspace `.codex/` directory. Earlier transcripts remain there and are not imported into the checkpoint store.
+
+To upgrade a private copy, run **Publish ReMe to Hugging Face** or **Publish ReMe to ModelScope** in your GitHub fork. Supply the release tag and the private copy ID. Configure the Actions secret `HF_TOKEN` or `MODELSCOPE_API_KEY` for that platform. Updates preserve the URL, Secrets and persistent workspace and report conflicts with customized template files.
+
+The two workflows independently build and verify `reme-huggingface.zip` and `reme-modelscope.zip`. Each archive contains its own launcher and configuration plus the ReMe and Studio wheels for the release.

@@ -14,7 +14,7 @@ from agentscope.message import AssistantMsg, Base64Source, DataBlock, Usage, Use
 from PIL import Image
 import pytest
 
-from reme.components.agent_wrapper.as_agent_wrapper import AsAgentWrapper
+from reme.components.agent_wrapper import AsAgentWrapper
 from reme.core.context import ApplicationContext
 from reme.components.file_store import LocalFileStore
 from reme.config import resolve_app_config
