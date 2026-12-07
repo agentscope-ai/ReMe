@@ -129,7 +129,7 @@ jobs:
       - backend: harness_dialogue_step
         source: codex_dialogue
         connector_job: codex_dialogue_cron
-        runtime_names: [auto_memory, todo_follow_up]
+        runtime_names: [auto_memory, auto_project_reme]
 ```
 
 分别在两个 Step 上配置 `remote_client` 和 `runtime_names`。上例中的 Markdown Step 会继承 Job 配置的 HTTP 客户端。接收方为空也可以上传。若要把执行记录交给流程记忆，在第一步设置 `runtime_names: [auto_dream_procedural]`，并指定目标实例的 HTTP 客户端。本机 Runtime 可以使用 `remote_client: null`。待投递包恢复时沿用已保存的目的地和接收方。

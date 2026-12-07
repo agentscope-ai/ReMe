@@ -14,11 +14,13 @@ from pydantic import (
     model_validator,
 )
 
+from .proactive_runtime import validate_agent_name
+
 DEFAULT_PROJECT = "随笔"
 NotebookProject = Annotated[
     str,
     StringConstraints(strip_whitespace=True),
-    AfterValidator(lambda value: value or DEFAULT_PROJECT),
+    AfterValidator(lambda value: validate_agent_name(value or DEFAULT_PROJECT)),
 ]
 TodoStatus = Literal["pending", "in_progress", "closed"]
 

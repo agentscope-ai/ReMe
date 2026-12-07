@@ -64,7 +64,10 @@ class ApplicationConfig(BaseModel):
     reme_agent_dir: str = Field(default="reme_agents", description="Subdirectory for application-owned agents")
     daily_dir: str = Field(default="daily", description="Subdirectory for daily memory")
     digest_dir: str = Field(default="digest", description="Subdirectory for digest memory")
-    notebook_dir: str = Field(default="notebook", description="Workspace-relative subdirectory for Todo and Idea files")
+    project_dir: str = Field(
+        default="project",
+        description="Workspace-relative directory for project memory and notebooks",
+    )
     enable_logo: bool = Field(default=True, description="Show ASCII logo on startup")
     timezone: str | None = Field(
         default_factory=_default_timezone,
@@ -96,6 +99,7 @@ class ApplicationConfig(BaseModel):
             self.resource_dir,
             self.daily_dir,
             self.digest_dir,
+            self.project_dir,
         )
         return (root, *(root / name for name in subdirs if name))
 
@@ -134,7 +138,7 @@ class ApplicationConfig(BaseModel):
             raise ValueError("session_dir must be a workspace-relative path")
         return value
 
-    @field_validator("reme_agent_dir", "notebook_dir")
+    @field_validator("reme_agent_dir", "project_dir")
     @classmethod
     def validate_workspace_subdirectory(cls, value: str) -> str:
         """Require a normalized workspace-relative subdirectory."""

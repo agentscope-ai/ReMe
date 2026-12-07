@@ -48,7 +48,7 @@ class BaseAgentStep(BaseStep):
             "_allowed_paths",
             "_agent_name",
             "_inbox_turn",
-            "_automatic_notebook",
+            "_project_name",
             "_on_chunk",
             "_digest_bucket",
             "_search_scope",

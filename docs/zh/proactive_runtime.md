@@ -150,7 +150,7 @@ AgentWrapper 提供对应后端的基础指令和运行环境；Remy 的角色�
 预设 `TASK.md` 只写业务、结果要求和提醒条件。启用 `proactive-record` 时，执行提示会给出该技能名和本轮输出文件的工作区相对路径（`{record_path}`）。记录格式由该技能定义。
 
 后台 Agent 默认加载共用的 `proactive-record` 技能，先完成本轮业务，再由技能处理历史检索、记录和提醒去重、
-提醒等级与内容，以及 Markdown 产出。任务的 `skills` 不包含 `proactive-record`（包括 `skills=[]`）时，可以不写每日记录正常完成，也不通过记录生成提醒。Notebook 额外使用 `manage-notebook`；Runtime 管理由 Remy 的
+提醒等级与内容，以及 Markdown 产出。任务的 `skills` 不包含 `proactive-record`（包括 `skills=[]`）时，可以不写每日记录正常完成，也不通过记录生成提醒。项目 Runtime 使用 `project-memory` 和 `manage-notebook` 维护项目文件，按需通过 `submit_summary` 提醒；Runtime 管理由 Remy 的
 `manage-proactive-runtime` 技能负责。
 
 Agent 在所有任务共用的 `daily_dir` 中搜索历史记录，核对已有的进展和提醒。优先查 `recent_history_hours` 指定的最近时段，默认 24 小时。`max_local_search_calls` 控制 Prompt 中的本地关键词或正则搜索次数，默认 10 次。超出时每轮只记录一次告警，执行继续。响应的 `reme.agent_run` 记录工具调用、模型状态和执行结果。失败轮次保留输入，默认从 5 秒开始退避，最长 5 分钟。
@@ -249,7 +249,7 @@ Studio 的任务「对话」打开最近一次成功提交的会话，追问继�
 
 你可能收到：“项目 A 的修改已完成，目前还缺一次验证；项目 B 的两种方案各有一个限制，需要你选一下方向。”之后可以继续问“把两种方案的依据列给我”，相关记录仍然可以查回。
 
-Codex、Claude Code 对话和截图每五分钟独立采集。两个对话 Job 在首次启动时建立基线，之后各自从新增记录生成两份资源。JSONL 保留工具调用、结果和图片，默认留在本机，可单独投递给 `auto_dream_procedural`。Markdown 包含用户输入、可见进度、最终回答及对话图片，默认投递给 `auto_memory`、`todo_follow_up`、`auto_dream_personal` 和 `auto_dream_wiki`。截图投递给 `auto_memory`。配置与资源约定见[服务配置](./services.md#proactive-runtime)和[资料采集](./auto_resource.md#定时-claude-code-对话采集)。
+Codex、Claude Code 对话和截图每五分钟独立采集。两个对话 Job 在首次启动时建立基线，之后各自从新增记录生成两份资源。JSONL 保留工具调用、结果和图片，默认留在本机，可单独投递给 `auto_dream_procedural`。Markdown 包含用户输入、可见进度、最终回答及对话图片，默认投递给 `auto_memory`、`auto_project_reme`、`auto_dream_personal` 和 `auto_dream_wiki`。截图投递给 `auto_memory`。配置与资源约定见[服务配置](./services.md#proactive-runtime)和[资料采集](./auto_resource.md#定时-claude-code-对话采集)。
 
 ### 实验与长任务监控：去做别的事，等关键结果
 
@@ -329,3 +329,87 @@ Studio 通过 `get_client_info` 获取服务能力。管理响应在 config 中�
 
 在仓库根目录运行 `python reme_studio/client/scripts/client-contract.py`，从 Python schema 生成
 `reme_studio/client/src/wire.ts` 和序列化测试数据。追加 `--check` 可验证生成结果。
+
+## 项目长期记忆
+
+Project Runtime 根据新增对话和其他已接入事件，持续维护一个项目的描述、主题记忆和已有待办进展。内容使用 Markdown 清楚组织，简洁但完整，用大白话表达，保留必要背景、条件、结论和依据。
+
+### 文件结构
+
+```text
+<workspace>/
+├── project/
+│   └── reme/
+│       ├── PROJECT.md
+│       ├── todo.jsonl
+│       ├── done.jsonl
+│       ├── idea.jsonl
+│       └── <topic>.md
+└── reme_agents/
+    └── auto_project_reme/
+        ├── TASK.md
+        ├── config.json
+        ├── inbox/
+        └── outbox/
+```
+
+`project_dir` 默认为 `project`。新项目的四个业务文件初始为空，不要求用户填写项目简介，也不预造主题。
+
+- `PROJECT.md`：项目的描述和大纲，Agent 随对话持续完善，按内容组织结构。
+- `todo.jsonl`：未关闭的 Todo。
+- `done.jsonl`：已关闭的 Todo，保留 ID、进展和关闭原因。
+- `idea.jsonl`：Idea，使用关闭时间表达是否归档。
+- 主题 Markdown：Agent 按需增删改查、合并、纠错和建立相对链接。主题的 YAML `name` 与文件名一致，`description` 用一句话概括正文。
+- `TASK.md`：runtime 的任务要求。预置内容来自 `proactive.yaml` 的 `initial_task`，只在文件缺失时初始化；后续保留实际文件中的用户修改。
+
+JSONL 每行是一条记录的当前完整状态。关闭或重开 Todo 会在 todo、done 文件之间移动，同一个 ID 和已有进展保留。
+
+### 默认 ReMe 项目
+
+`proactive.yaml` 预置 `auto_project_reme`，绑定项目 `reme`，使用 `project-memory` 与 `manage-notebook`，通过原始 Codex/Claude Code 工作目录筛选输入：
+
+```yaml
+project_name: reme
+path_keywords: [workspace/ReMe]
+skills: [project-memory, manage-notebook]
+```
+
+`path_keywords` 是字符串列表。原始工作目录包含任一关键词时匹配，忽略大小写并统一斜杠；`workspace/ReMe` 也会匹配 ReMe2、ReMe3。`[]` 表示不限制目录。关键词不要求是绝对路径，也不要求源机器的目录在 ReMe 服务端存在。
+
+输入按原始工作目录拆分为可独立投递的对话分片，再做项目匹配。路径匹配后，Agent 仍判断内容是否与本项目有关。其他显式接入的事件由 Agent 判断相关性。
+
+### 创建项目 Runtime
+
+先用 `reme start config=proactive` 启动服务，再由 Remy 使用 `manage-proactive-runtime` skill 创建。创建前先 list 查看已有任务，取得 task_path，再读取 auto_project_reme 等已有项目的 TASK.md，调整为新项目的任务要求后通过 task_description 创建。list 返回路径，正文通过文件工具读取。新参数如下：
+
+| 参数 | 用法 |
+| --- | --- |
+| `project_name` | 创建时绑定项目，之后固定。项目 Agent 按 `auto_project_{project_name}` 命名。 |
+| `path_keywords` | 创建或更新时提供，默认 `[]`。 |
+| `task_description` | 动态创建时的 `TASK.md` 内容，与项目描述分开。 |
+
+创建时选 `agent_type=event`，绑定两个项目 skill，以及 `list_project_memory`、`manage_notebook`、`search_workspace`、`submit_summary`。运行时自动绑定 `check_markdown`。
+
+创建后通过 `manage_connector` 查看两路来源，把新 runtime 合并到 `codex_dialogue`、`claude_code_dialogue` 的现有接收名单。保留其他接收方、trace 输出和采集开关，再回读确认接入。仅创建 runtime 尚不表示它已经开始收到输入。
+
+在另一个终端修改默认项目的匹配条件：
+
+```bash
+reme manage_proactive_runtime action=update agent_name=auto_project_reme 'path_keywords=["workspace/ReMe","research/memory"]'
+reme manage_proactive_runtime action=update agent_name=auto_project_reme 'path_keywords=[]'
+```
+
+修改只影响后续新投递，不删除或重放已入队的输入。暂停、删除和恢复沿用现有任务生命周期；删除保留项目文件，停止接收时从共享来源中移除该 runtime。
+
+### 每轮如何维护
+
+1. 读取实际 `TASK.md` 和 `PROJECT.md`，通过目录概览查找已有主题、Todo 和 Idea。
+2. 阅读新增依据，无关就跳过；空项目描述可以从有关对话逐步建立。
+3. 更新描述与主题，合并重复信息，保留仍有效的知识，修复受影响链接。
+4. 自主维护已有 Todo 的有据进展。新增 Todo、新增 Idea、关闭 Todo，按 skill 要求先提醒用户决策。
+5. 调用 `check_markdown`，修复错误后再完成本轮。
+6. 最后调用 `submit_summary`；只在需要决策或有值得同步的实质变化时提醒，其他情况 `messages` 传空字符串。
+
+建议通过提醒交给用户，不在项目描述中增设待确认队列。工具统一维护源文件，不增加后台审批状态机。普通整理、小修小改、无变化和无关输入保持静默。
+
+项目 Markdown 进入现有索引，项目 runtime 的记忆检索默认限定本项目。Todo、Done 和 Idea 使用 Notebook 工具精确查询，空项目也能通过 `list_projects` 发现。

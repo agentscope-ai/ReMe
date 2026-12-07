@@ -8,6 +8,7 @@ export const contract = {
     "interval_minutes": null,
     "min_trigger_interval_seconds": 0.0,
     "event_trigger": null,
+    "path_keywords": [],
     "notify_windows": [
       {
         "start": "09:00",
@@ -20,6 +21,7 @@ export const contract = {
     ],
     "agent_name": "Remy",
     "agent_type": "chat",
+    "project_name": null,
     "status": "idle",
     "session_id": "session",
     "run_id": null,

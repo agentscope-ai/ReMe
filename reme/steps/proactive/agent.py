@@ -40,6 +40,17 @@ class ProactiveAgentStep(BaseAgentStep):
     def build_query(self, events, record_context, task_content, *, is_time):
         """Render the task requirements and claimed inputs for this invocation."""
         sections = []
+        if self.runtime.project_directory is not None:
+            task_content += "\n\n" + self.prompt_format(
+                "project_instruction",
+                project_name=self.runtime.initial_config.project_name,
+                project_directory=self.to_workspace_relative(self.runtime.project_directory),
+            )
+        if "memory-dream" in self.runtime.binding.skills:
+            task_content += "\n\n" + self.prompt_format(
+                "digest_instruction",
+                resource_directory=self.config_value("resource_dir"),
+            )
         for number, event in enumerate(events, 1):
             if is_time:
                 sections.append(self.prompt_format("time_input", event_ts=event["event_ts"]))
@@ -243,6 +254,14 @@ class ProactiveAgentStep(BaseAgentStep):
     async def _prepare_markdown_run(self, agent, record, paths):
         """Bind output validation to the round's record or memory category."""
         runtime = self.runtime
+        if agent.project_name:
+            self.require_paths(runtime.project_directory)
+            return await asyncio.to_thread(
+                MarkdownRun,
+                runtime.project_store.files,
+                runtime.project_directory,
+                profile="project",
+            )
         if record is not None:
             return MarkdownRun(
                 runtime.files,

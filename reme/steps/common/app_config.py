@@ -62,6 +62,7 @@ class ClientInfoStep(BaseStep):
             resource_dir=config.resource_dir,
             daily_dir=config.daily_dir,
             digest_dir=config.digest_dir,
+            project_dir=config.project_dir,
             tag_key=getattr(index, "tag_key", DEFAULT_MEMORY_TAG_KEY),
             jobs=jobs,
             asr="asr" in jobs,

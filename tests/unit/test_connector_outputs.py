@@ -204,7 +204,7 @@ async def test_harness_trace_and_markdown_both_obey_their_own_output_overrides(
         await controls.update(
             "codex_dialogue_cron",
             outputs={
-                "codex_trace": ["todo_follow_up"],
+                "codex_trace": ["auto_project_reme"],
                 "codex_dialogue": ["auto_memory"],
             },
         )
@@ -214,7 +214,7 @@ async def test_harness_trace_and_markdown_both_obey_their_own_output_overrides(
         assert result.success and result.answer["dialogue_messages"] == 1
         await HarnessDialogueStep(source="codex_dialogue", **{**options, "runtime_names": []})(trace.context)
         for name, expected in (
-            ("todo_follow_up", "codex_trace"),
+            ("auto_project_reme", "codex_trace"),
             ("auto_memory", "codex_dialogue"),
         ):
             rows = (await inboxes[name].overview())["items"]
@@ -314,7 +314,7 @@ async def test_large_image_and_qa_batches_reach_both_outputs_without_loss(tmp_pa
         await controls.update(
             options["connector_job"],
             name='图文 "collector"',
-            outputs={f"{provider}_trace": ["todo_follow_up"]},
+            outputs={f"{provider}_trace": ["auto_project_reme"]},
         )
         records = []
         for number in range(256):
@@ -359,7 +359,7 @@ async def test_large_image_and_qa_batches_reach_both_outputs_without_loss(tmp_pa
             if not response.answer["dialogue_messages"]:
                 break
         assert total == 512 and response.answer["dialogue_messages"] == 0
-        for name in [*targets, "todo_follow_up"]:
+        for name in [*targets, "auto_project_reme"]:
             inbox = inboxes[name]
             events = [row["item"] for row in (await inbox.read(state="pending", limit=100))["items"]]
             assert len(events) >= 2
@@ -423,3 +423,44 @@ async def test_archive_only_tool_images_do_not_limit_the_readable_dialogue(tmp_p
         events = (await inboxes["auto_memory"].read())["items"]
         assert len(events) == 1 and len(events[0]["item"]["paths"]) == 2
         assert len(list((codex.workspace(context) / "resource/codex_trace").rglob("*.png"))) == 300
+
+
+@pytest.mark.asyncio
+async def test_dialogue_budget_counts_directory_metadata_before_freezing_a_package(tmp_path, monkeypatch):
+    """Directory slices must fit before publication, including the original cwd and image paths."""
+    monkeypatch.setattr(HarnessPackageStep, "_now", lambda self: codex._NOW)
+    budget = 1800
+    monkeypatch.setattr("reme.steps.proactive.connector.harness.base.DEFAULT_INBOX_ITEM_BYTES", budget)
+    monkeypatch.setattr("reme.steps.proactive.connector.base.DEFAULT_INBOX_ITEM_BYTES", budget)
+    home = tmp_path / "home"
+    path = home / "sessions/2026/01/01/rollout-first.jsonl"
+    cwd = "/projects/" + "long_" * 120
+    meta = codex.record("meta")
+    meta["payload"]["cwd"] = cwd
+    codex.append(path, meta)
+    async with codex.runtime(tmp_path) as (context, inboxes, _):
+        options = codex.options(context, home)
+        await codex.CodexDialogueInitStep(**options)()
+        for number in range(12):
+            user = codex.record("UserMessage", "Question", f"user-{number}")
+            user["payload"]["item"]["content"].append(
+                {"type": "image", "image_url": "data:image/png;base64,aW1hZ2U="},
+            )
+            assistant = codex.record("AgentMessage", "Answer", f"answer-{number}", phase="final_answer")
+            for row in (user, assistant):
+                row["payload"]["turn_id"] = f"turn-{number}"
+            codex.append(path, user, assistant)
+        total = 0
+        for _ in range(30):
+            result = await collect_harness(CodexTraceStep, **options)
+            assert result.success, result.answer
+            total += result.answer["dialogue_messages"]
+            if not result.answer["dialogue_messages"]:
+                break
+        assert total == 24 and result.answer["dialogue_messages"] == 0
+        inbox = inboxes["auto_memory"]
+        events = [row["item"] for row in (await inbox.read(limit=100))["items"]]
+        assert len(events) > 1
+        assert all(len(inbox._encode(event)) <= budget for event in events)
+        assert all(event["metadata"]["working_directory"] == cwd for event in events)
+        assert sum(len(event["paths"]) - 2 for event in events) == 12

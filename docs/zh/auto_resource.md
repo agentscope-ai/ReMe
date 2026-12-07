@@ -124,7 +124,7 @@ manifest 使用 `ResourceMetadata`：带时区的创建/更新时间、source、
 | Step | 文件与用途 | 默认上传和投递 |
 | --- | --- | --- |
 | `codex_trace_step` | `codex_trace/<批次>/dialogue.jsonl` 和内嵌图片。工具行用 `role=tool_call/tool_result` 和 `call_id` 关联，保留工具名、参数、结果及来源提供的状态。 | 显式 `remote_client: null`，`runtime_names: []`，只保存本地文件。 |
-| `harness_dialogue_step` | 从本批 JSONL 生成 `codex_dialogue/<批次>/dialogue.md`，按工作目录、会话、轮次和消息排列，仅附正文引用的图片。只有工具活动时跳过。 | 继承 Job 的 `remote_client`，默认接收方为 `[auto_memory, todo_follow_up, auto_dream_personal, auto_dream_wiki]`。 |
+| `harness_dialogue_step` | 从本批 JSONL 生成 `codex_dialogue/<批次>/dialogue-<cwd-hash>.md`，按工作目录拆分为独立 Markdown 和 Event，保留会话、轮次和消息顺序，仅附正文引用的图片。只有工具活动时跳过。 | 继承 Job 的 `remote_client`，默认接收方为 `[auto_memory, auto_project_reme, auto_dream_personal, auto_dream_wiki]`。 |
 
 每一行 JSONL 都带有稳定的 `harness` 标识（`codex` 或 `claude_code`）、带时区的消息时间、原会话工作目录 `cwd`、
 会话 ID、线程 ID 及来源可提供的轮次 ID。Markdown 的 YAML 文件头和新事件也带有相同的 Harness 标识。
@@ -149,7 +149,7 @@ JSONL 在本地发布后，一个目的地投递失败时，同批的另一份�
 
 `claude_code_dialogue_cron` 每五分钟扫描 `${CLAUDE_CONFIG_DIR:-~/.claude}/projects/*/*.jsonl`。
 第一步为 `claude_code_trace_step`，写入 `claude_code_trace/<批次>/dialogue.jsonl`；第二步共用
-`harness_dialogue_step`，写入 `claude_code_dialogue/<批次>/dialogue.md`。上传、投递、图片和恢复机制与 Codex 相同。
+`harness_dialogue_step`，写入 `claude_code_dialogue/<批次>/dialogue-<cwd-hash>.md`。上传、投递、图片和恢复机制与 Codex 相同。
 Claude Code 的 `tool_use` 和 `tool_result` 归入执行记录。用户 UUID 标识轮次，助手的 `end_turn` 标识最终回答，
 未完成的文本块跨扫描保留。采集排除合成输入、思考、压缩摘要、团队及子 Agent 记录。
 

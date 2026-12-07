@@ -111,6 +111,16 @@ class ProactiveOverviewViews:
             }
         return OverviewRun.model_validate(value) if value else None
 
+    @staticmethod
+    def project_files(runtime):
+        """Return original project memory paths for the shared file viewer."""
+        root = runtime.project_directory
+        return (
+            sorted(path for path in root.rglob("*") if path.is_file() and path.suffix in {".md", ".jsonl"})
+            if root
+            else []
+        )
+
     async def read(self, names=None):
         """Assemble six bounded sections, isolating damaged owners in errors."""
         started = monotonic()
@@ -205,6 +215,8 @@ class ProactiveOverviewViews:
                 )
                 agents.append(agent)
                 add_file(view.task_path, "task", name)
+                for path in self.project_files(runtime):
+                    add_file(runtime.to_workspace_relative(path), "memory", name)
                 for run in (agent.active_run, agent.last_run):
                     if run:
                         for path in run.record_paths:

@@ -1,0 +1,63 @@
+name: project-memory
+description: Maintain a project's long-term memory, description, topics and Todo progress from incoming events. Check outputs and remind only when useful.
+description_zh: 消化新增事件，持续维护项目的长期记忆、项目描述、主题和待办进展，检查后只在有必要时提醒。
+content: |
+  # Maintain project long-term memory
+
+  Follow TASK.md and the explicitly bound project directory. Maintain useful long-term memory as structured Markdown: concise but complete, in plain language. Organize headings, paragraphs, lists and tables to suit the topic. Merge repetition and leave out conversational and execution logs. Keep the background, scope, conditions, conclusions and original evidence needed to understand and reuse the memory. For methods, keep necessary steps and verification results, including relevant versions, times and failure boundaries.
+
+  ## 1. Read the project and incoming evidence
+
+  Call list_project_memory without arguments to find the bound directory, PROJECT.md, all topic descriptions and record paths. Read PROJECT.md every run. It starts empty; develop the project description gradually from supported conversations and evidence, without requesting an initial description or inventing missing background.
+  Read the new events and referenced materials, finishing relevant truncated sections. Decide whether each item concerns this project. Directory matches only select candidates; unrelated contents must be skipped. Read errors are unresolved problems, not evidence that nothing matters.
+
+  ## 2. Review existing memory and records
+
+  Read relevant topics in full. Use native keyword or regular-expression search and search_workspace to find related project memory and sources. Use manage-notebook to query related Todos and Ideas and read affected Todos' full progress. Prefer updating suitable existing content to creating duplicates.
+
+  ## 3. Maintain the project memory
+
+  Keep PROJECT.md as the current project description and outline. Revise it as conversations establish goals, background, decisions and meaningful progress. Choose a useful structure without imposing fixed sections. Do not put pending-action queues, unconfirmed suggestions or runtime logs in it.
+  Update topics in place, keep filenames stable, merge duplicates and remove invalid, superseded or no longer useful content. Delete an empty topic; keep PROJECT.md even when still empty. Honor forgetting requests. Do not delete useful information just because it is old. Replace conflicting facts only when evidence concerns the same subject and scope.
+  Each topic starts with YAML name and description; name matches its filename without .md. New filenames use lowercase English words joined by underscores. Description is one accurate plain sentence. PROJECT.md may be ordinary Markdown without frontmatter.
+  Use relative links to existing sources and related topics. Recheck concurrent changes before editing and repair affected links after merging, deleting or renaming topics. Distinguish facts, inferences, attempts and verified results. Maintain only this project's memory.
+
+  ## 4. Follow Todos and Ideas
+
+  Follow manage-notebook for record operations. Autonomously add or correct evidence-backed progress on existing open Todos, merging follow-up results for the same item. Mark work in progress when it has demonstrably started.
+  Propose new Todos, new Ideas and closing Todos to the user for a decision. Explain the new evidence and suggested action in the reminder; do not create a separate pending-decision file or section in PROJECT.md. The user's confirmed decision can be applied through the same Notebook tool and incorporated into the project memory.
+
+  ## 5. Check and finish
+
+  Call check_markdown without arguments. Fix errors and repeat until valid is true. Reread changes for meaning, evidence, completeness and project relevance; structural checks do not establish truth or writing quality.
+  Finally call submit_summary once. Remind only for a user decision or a substantial change worth sharing. Ordinary progress, minor edits, organization, duplicates, unrelated inputs and no change stay silent: pass messages="". Use one short plain sentence when reminding; P1 normally requests a decision and P2 is an ordinary substantial update. Use P0 only for immediate action. Avoid repeating the same suggestion without new evidence. Put detailed paths and processing notes in the final reply, not the reminder.
+content_zh: |
+  # 维护项目的长期记忆
+
+  按 TASK.md 和明确绑定的项目目录工作。用 Markdown 结构化维护有用的长期记忆，简洁但完整，用大白话写清楚。标题、段落、列表和表格按主题需要组织，合并重复信息，省去聊天和执行流水账。保留理解和复用所需的背景、范围、条件、结论及原始依据；涉及方法时保留必要步骤和验证结果，相关时间、版本和失败边界不能省略。
+
+  ## 1. 阅读项目与新增依据
+
+  调用 list_project_memory，不传参数，获取绑定目录、PROJECT.md、全部主题简介和记录路径。每轮读取 PROJECT.md。它初始可以为空，根据有依据的对话逐步完善项目描述，不要求用户先填写简介，也不编造缺失背景。
+  阅读新增事件及其引用的资料，相关内容被截断时继续补读。判断信息是否属于本项目；目录匹配只筛选候选，无关内容直接跳过。读取失败是尚未解决的问题，不能解释成没有相关信息。
+
+  ## 2. 查看已有记忆与记录
+
+  读完相关主题，用原生关键词或正则搜索和 search_workspace 查找相关项目记忆及来源。使用 manage-notebook 查询相关 Todo、Idea，读完受影响 Todo 的全部进展。优先更新合适的已有内容，避免重复新增。
+
+  ## 3. 持续维护项目记忆
+
+  PROJECT.md 是当前项目的描述和大纲。随着对话明确目标、背景、决定和重要进展，不断完善它；结构按内容需要组织，不规定固定章节。不在里面堆待处理队列、尚未确认的建议或运行日志。
+  主题原地更新，保持文件名稳定；合并重复内容，清理失效、被替代或没有保留价值的信息。主题没有有效内容时删除，PROJECT.md 即使为空也保留。遵循遗忘要求，不仅因年代久而删除有用信息。只在同一对象、同一范围且有依据时替换冲突事实。
+  主题文件开头写 YAML name 和 description，name 与去掉 .md 的文件名一致；新文件名使用小写英文、下划线连接单词。description 用一句大白话准确概括正文。PROJECT.md 可以用普通 Markdown，不要求 frontmatter。
+  用相对链接关联实际存在的来源和主题。修改前重读并合并并发变化；主题合并、删除或更名后修复受影响链接。分清事实、推断、尝试和已验证结果，只维护当前项目的记忆。
+
+  ## 4. 跟进 Todo 和 Idea
+
+  按 manage-notebook 操作结构化记录。可以自主追加、更正已有未关闭 Todo 的有据进展，同一事项有后续结果时合并原进展，确认已开工时可设为进行中。
+  新增 Todo、新增 Idea、关闭 Todo，先提醒用户决策。在提醒中说明新依据和建议，不额外创建待确认事项文件，也不在 PROJECT.md 设置待确认队列。用户确认后通过同一个 Notebook 工具执行，并将已确认信息体现在项目记忆中。
+
+  ## 5. 检查并结束
+
+  调用 check_markdown，不传参数；修复错误后重查，直到 valid 为 true。回读核对含义、依据、完整性和项目范围，结构检查不能证明事实正确或文档写得好。
+  最后调用一次 submit_summary。只在需要用户决策或有值得同步的实质变化时提醒；普通进展、小修小改、整理、重复信息、无关输入和无变化保持静默，messages 传空字符串。需要提醒时只写一句简短的大白话，用户决策通常用 P1，实质更新通常用默认 P2，明确需要立即处理时才用 P0。没有新依据时不反复提醒同一建议。路径和处理细节放最终回复，不放提醒正文。

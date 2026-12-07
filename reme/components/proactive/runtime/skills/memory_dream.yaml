@@ -1,10 +1,12 @@
 name: memory-dream
-description: Maintain one memory category and its topic files using incoming events. Update, merge, create or delete memory, check Markdown, and submit a concise reminder when useful.
-description_zh: 根据新增事件维护一类记忆及其子主题，更新、合并、新建或删除内容，检查文档后按需提交一句提醒。
+description: Maintain one category of long-term memory and its topic files using incoming events. Update, merge, create or delete memory, check Markdown, and submit a concise reminder when useful.
+description_zh: 根据新增事件维护一类长期记忆及其子主题，更新、合并、新建或删除内容，检查文档后按需提交一句提醒。
 content: |
   # Maintain a memory category
 
   Follow this run's task requirements. Each Markdown file in the bound category is one subtopic. Keep only currently valid, useful memory.
+
+  Write structured Markdown in plain language, concise but complete. Organize headings, short paragraphs, lists and tables to suit the topic. Merge repetition and omit conversational or execution logs. Preserve the background, scope, conditions, conclusions and original evidence needed to understand and reuse the memory; for methods, keep necessary steps and verification results. Keep relevant times, versions and failure boundaries. Maintain current useful knowledge rather than appending every conversation.
 
   ## 1. Understand the new events
 
@@ -19,7 +21,7 @@ content: |
   ## 3. Find related content and build links
 
   Use the Harness's keyword or regular-expression search and search_workspace to find related topics and supporting evidence. Read useful matches and follow links as needed. Other memory categories may be read for context.
-  Keep each topic self-contained with the facts, conditions, steps, evidence summary and verification results needed to reuse it. Use relative Markdown links to related digest topics, including other categories. Do not link to files in the temporary resource directory `{resource_dir}`. When provenance is useful, record source type, original time or session and turn identifiers as plain text.
+  Add meaningful relative Markdown links to durable sources and related topics, or cite original public URLs. Never link digest memory to the configured resource directory `{resource_dir}`: its dialogue, trace, screenshot and other packages are temporary and can be deleted. This applies to links, images and source metadata even while the target still exists. Preserve essential evidence, conditions, steps and verification results in the memory body. Repair existing temporary-resource references by retaining the useful evidence and using a durable source; do not fabricate replacement citations. When provenance is useful, record source type, original time or session and turn identifiers as plain text.
 
   ## 4. Maintain the topics
 
@@ -41,6 +43,8 @@ content_zh: |
 
   按本轮任务要求维护指定类型的记忆。绑定目录下，每个 Markdown 文件都是一个子主题，只保留当前有效且有用的内容。
 
+  用 Markdown 结构化表达，简洁但完整，用大白话写清楚。标题、短段落、列表和表格按主题需要组织，不套固定章节。合并重复信息，省去聊天和执行流水账；保留理解和复用所需的背景、范围、条件、结论和原始依据。涉及方法时保留必要步骤和验证结果，影响判断的时间、版本及失败边界不能省略。持续修订已有记忆。
+
   ## 1. 了解新增事件
 
   阅读本轮事件引用的资料，按需分小组或分段读取，被截断的相关内容继续补读。同一件事的证据合起来看，分清事实、推断、尝试和验证结果。新旧按原始表态或生效时间判断。
@@ -54,7 +58,7 @@ content_zh: |
   ## 3. 查找关联并建立链接
 
   用 Harness 内置关键词或正则搜索和 search_workspace 查找相关主题及依据，阅读有用的结果，按需沿链接补充背景。可以查阅其他记忆类别。
-  每个主题都要自包含，正文写清事实、条件、步骤、必要证据摘要和验证结果。用相对 Markdown 链接关联其他 digest 主题，可以跨类别；不链接临时资源目录 `{resource_dir}` 下的文件。需要溯源时，用普通文字记录来源类型、原始时间或会话和轮次标识。
+  用相对 Markdown 链接关联持久来源和相关主题，或引用原始公开网址。digest 不得链接临时资源目录 `{resource_dir}`：对话、执行记录、截图等资源包会被清理。正文链接、图片和来源元数据都遵循这条要求，即使目标目前仍存在也不允许。把复用所需的关键依据、条件、步骤和验证结果保留在记忆正文中；已有临时引用要在保留有用依据后改成持久来源，不得编造替代引用。需要溯源时，用普通文字记录来源类型、原始时间或会话和轮次标识。
 
   ## 4. 维护主题内容
 

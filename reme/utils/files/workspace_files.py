@@ -15,8 +15,11 @@ from .file_version import stat_version
 class WorkspaceFiles:
     """Atomically publish complete files; reject aliases and workspace escapes."""
 
-    def __init__(self, workspace: Path):
+    def __init__(self, workspace: Path, *, max_file_bytes=None):
         self.workspace = workspace.resolve()
+        self.max_file_bytes = DEFAULT_MAX_FILE_BYTES if max_file_bytes is None else max_file_bytes
+        if type(self.max_file_bytes) is not int or self.max_file_bytes <= 0:
+            raise ValueError("max_file_bytes must be a positive integer")
 
     def path(self, relative: str | Path) -> Path:
         """Resolve only workspace-relative paths without following symlinks."""
@@ -49,8 +52,8 @@ class WorkspaceFiles:
         with os.fdopen(descriptor, "rb") as handle:
             if not S_ISREG(os.fstat(handle.fileno()).st_mode):
                 raise ValueError("agent runtime state must be a regular file")
-            data = handle.read(DEFAULT_MAX_FILE_BYTES + 1)
-        if len(data) > DEFAULT_MAX_FILE_BYTES:
+            data = handle.read(self.max_file_bytes + 1)
+        if len(data) > self.max_file_bytes:
             raise ValueError("agent runtime file exceeds the byte limit")
         return data.decode("utf-8")
 
@@ -75,7 +78,7 @@ class WorkspaceFiles:
         """Finish a bounded, atomic replacement before its caller acknowledges work."""
         path = self.checked(path)
         data = content.encode("utf-8")
-        if len(data) > DEFAULT_MAX_FILE_BYTES:
+        if len(data) > self.max_file_bytes:
             raise ValueError("agent runtime file exceeds the byte limit")
         self._mkdir(path.parent)
         self.checked(path)

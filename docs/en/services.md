@@ -120,7 +120,7 @@ If the selected agent cannot read Remy's current history, `watch_agent_session` 
 
 ## Proactive Runtime
 
-The proactive preset starts one Remy Chat Runtime and four background Runtimes for project memory, Notebook follow-up,
+The proactive preset starts Remy and background Runtimes for observation memory, project memory,
 finance and technology news. Configure them under `components.agent_runtime`; `components.agent_manager.default` manages
 background identities only. Runtimes own sessions, execution locks, Inbox and Outbox resources. Jobs own execution and
 scheduling; each call creates fresh Steps. The Application owns the shared AgentWrapper and App Server.
@@ -217,7 +217,7 @@ source gates remain independent of Runtime enabled settings.
 To change only Codex Markdown recipients while preserving JSONL routing:
 
 ```json
-{"action":"update","source_id":"preset:codex_dialogue_cron","outputs":{"codex_dialogue":["auto_memory","todo_follow_up"]}}
+{"action":"update","source_id":"preset:codex_dialogue_cron","outputs":{"codex_dialogue":["auto_memory","auto_project_reme"]}}
 ```
 
 Collectors publish complete workspace resource packages before delivering Events. SSE GET endpoints return
@@ -285,7 +285,7 @@ The shared prompt loader is `reme/utils/prompt.py`; Runtime initialization does 
 Per-run query and input templates belong to `reme/steps/proactive/agent.yaml`. Customize them through
 `jobs.run_proactive_agent.steps[0].prompt_dict`, using `query`, `record_instruction`, `event_input` and `time_input`
 or their `_zh` variants. Runtime `prompt_dict` configures role and initialization text.
-Notebook automatic-write constraints are injected through trusted Runtime configuration and checked by manage_notebook.
+Project identity is injected into tool context. Notebook tools maintain project JSONL; project skills guide user decisions.
 
 See [components](../../reme/components/proactive/), [workflows](../../reme/steps/proactive/) and
 [configuration](../../reme/config/proactive.yaml).
@@ -396,33 +396,23 @@ When a proxy terminates HTTPS, preserve the public `Host` and set `X-Forwarded-P
 
 For a private ModelScope Studio or Hugging Face Space, follow the [cloud deployment guide](cloud_reme.md).
 
-## Notebook projects
+## Project memory and Notebook
 
-Start the service with `reme start config=proactive`, then run these commands in another terminal.
+Each project owns `{project_dir}/{project_name}/PROJECT.md`, `todo.jsonl`, `done.jsonl`, `idea.jsonl` and Agent-maintained topic Markdown. The four initial files are empty; the Agent develops the project description from conversations. Task requirements live separately in `reme_agents/{agent_name}/TASK.md` and presets initialize them through `initial_task`.
+
+The default `auto_project_reme` event Runtime binds project `reme`, using `project-memory` and `manage-notebook`. `path_keywords: [workspace/ReMe]` matches literal substrings of original Codex/Claude Code working directories, ignoring case; it also matches ReMe2 and ReMe3. An empty list accepts all candidate directories. The Agent then judges relevance.
+
+Start `reme start config=proactive`, then query in another terminal:
 
 ```bash
 reme manage_notebook action=list_projects
-reme manage_notebook kind=todo action=list project=ReMe scope=all
-reme manage_notebook kind=idea action=list project=ReMe scope=all
+reme manage_notebook kind=todo action=list project=reme scope=all
+reme manage_notebook kind=idea action=list project=reme scope=all
 ```
 
-`manage_notebook action=list_projects` lists projects from both Todo and Idea records. The result includes `total` and `items`,
-with `project`, `todo_count`, and `idea_count` in each item. The default `scope=all` includes active and archived
-records. Set `scope=active` or `scope=archive` to count records in that scope. Use the returned project name to list
-its Todo or Idea records.
+Project discovery includes empty directories. Open Todos live in `todo.jsonl`; closing moves them to `done.jsonl`, preserving identity and progress. Reopening moves them back. Ideas retain archive state in `idea.jsonl`. Existing query, pagination, ordering and full-progress operations use these source files.
 
-New Todos default to `pending`. Use `in_progress` once work starts and `closed` when it finishes or is cancelled.
-A `closed` Todo is archived. Pass `close_note` with `status=closed` to record the outcome or reason. Reopening clears
-the closure time and note.
-
-Active Todos are ordered by target date by default. Use `reme manage_notebook kind=todo action=list order=created` for newest creation
-time first, with older records that lack a creation time at the end. Studio offers both orders in the Todos view.
-
-The event-triggered `todo_follow_up` runtime receives the same new Codex and Claude Code dialogue as `auto_memory`. It loads `manage-notebook`
-to find related Todos and Ideas and read the full progress history before updating a Todo. It adds new progress, corrects
-or removes individual notes when the evidence changes, and can move a Todo to `in_progress`. Remy handles creation,
-closure, Idea updates, link changes, and other follow-up
-through the standard reminder inbox. Each follow-up is one plain-language Markdown bullet with the record, evidence, and next step.
+The Agent maintains descriptions, topics and existing progress. Its skill asks for user decisions before adding Todos or Ideas or closing Todos. It submits a summary only for decisions or substantial changes; empty messages create no notification. Runtime tools use the bound project as their default, without a separate approval state machine.
 
 ## One-shot Jobs
 

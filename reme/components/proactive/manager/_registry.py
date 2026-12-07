@@ -79,11 +79,15 @@ class RuntimeRegistry:
 
     @staticmethod
     def _name_issues(agents):
-        names, issues = {}, {}
-        for name in agents:
+        names, projects, issues = {}, {}, {}
+        for name, agent in agents.items():
             previous = names.setdefault(name.casefold(), name)
             if previous != name:
                 issues[previous] = issues[name] = "proactive agent names must be unique, including case"
+            if agent.project_name and agent.deleted_at is None:
+                previous = projects.setdefault(agent.project_name.casefold(), name)
+                if previous != name:
+                    issues[previous] = issues[name] = "Each project can have only one active Runtime"
         for key, name in names.items():
             for pattern in (r"(.+)_\d{6}", r"(.+)_\d{6}_\d+"):
                 match = re.fullmatch(pattern, key)

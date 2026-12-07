@@ -71,17 +71,18 @@ content: |
   | Action | Parameters |
   | --- | --- |
   | list | action only |
-  | create | agent_name, agent_type and the settings for that type. task_description, skills and job_tools are optional. |
+  | create | agent_name, agent_type and the settings for that type. project_name, path_keywords, task_description, skills and job_tools are optional. |
   | status, delete | agent_name |
   | query | agent_name and question. Pass run_id from status to select a particular run. Otherwise continues the active run after it succeeds, or the most recent committed run, in its own session with read-only access. |
   | update | agent_name and at least one setting below; omitted settings stay unchanged |
 
-  Type, skills and job_tools are fixed after creation. Defaults are skills=["proactive-record"]. The record and memory skills automatically bind check_markdown; other Job tools are selected explicitly.
+  Type, skills and job_tools are fixed after creation. Defaults are skills=["proactive-record"]. The record, digest and project memory skills automatically bind check_markdown; other Job tools are selected explicitly.
   Interval tasks require proactive-record. Recurring rounds also load plan-next-wakeup automatically. Other tasks can omit proactive-record to run without daily record checks or record-based reminders.
   Use service-allowed tools and follow the service's write permissions.
 
   | Setting | Meaning |
   | --- | --- |
+  | path_keywords | Project tasks only: literal cwd substrings, ignoring case; [] accepts all directories. |
   | enabled | false pauses the task; true resumes it. Defaults to true. |
   | schedule | Cron in the application timezone. Required for a new time task. |
   | event_trigger | Event batching: pending_turns_threshold=20 and max_interval_hours=6. Run for a nonempty inbox when pending QA turns exceed the threshold or the interval has passed. null disables batching. Cannot combine with a cooldown. |
@@ -90,6 +91,13 @@ content: |
   | interval_minutes | Required for a new interval task. Positive minutes after a successful run, or explicit null to complete after the next successful run with a reminder. |
   | next_delay_minutes | Update a waiting interval task once. Nonnegative minutes from now. |
   | notify_windows | Application-local HH:MM periods with start/end. Defaults to 09:00–12:00 and 14:00–23:00; [] is unrestricted. Any matching period allows reminders. Periods include the start, exclude the end and may cross midnight; equal endpoints mean all day. This controls automatic reminders, not execution or collection. |
+
+  ## Project memory tasks
+
+  Before creating a project Runtime, call list and inspect existing project tasks. list returns task_path; use workspace file tools to read a suitable TASK.md, normally reme_agents/auto_project_reme/TASK.md, as a reference. Adapt its generic maintenance requirements to the new project and the user's instructions, then pass the new task_description. Do not copy another project's facts, records or project-specific requirements. If no suitable task exists, write requirements from the user's request and the project-memory workflow.
+  Bind an event Runtime with project_name and use auto_project_{project_name} as its Agent name. Bind project-memory and manage-notebook plus the tools shown below. PROJECT.md and the three record files start empty; no initial project description is required. task_description creates TASK.md, while preset initial_task lives in proactive.yaml. The project binding is fixed after creation.
+  path_keywords is a list of nonblank strings. It matches any literal substring of the original Codex/Claude Code cwd, ignoring case and normalizing slashes. [] accepts every directory. For example workspace/ReMe also matches workspace/ReMe2 and workspace/ReMe3. Change it with {"action":"update","agent_name":"auto_project_demo","path_keywords":["workspace/MyApp"]}; use [] to remove filtering. Omitted keywords stay unchanged. Existing queued inputs are not replayed or removed.
+  After creation, call manage_connector list. Merge this Runtime into the current codex_dialogue and claude_code_dialogue output recipients using each source's update operation. Preserve all other recipients, trace output recipients and collection gates. Reread sources and status; report incomplete input setup if a subscription fails. Deleting a Runtime retains project files; remove its shared-source recipients using manage-connector.
 
   ## Other request examples
 
@@ -100,7 +108,7 @@ content: |
   | Find tasks | `{"action":"list"}` |
   | Check status | `{"action":"status","agent_name":"experiment_watch"}` |
   | Ask about progress | `{"action":"query","agent_name":"experiment_watch","question":"What has progressed, and what still needs confirmation?"}` |
-  | Create Notebook event follow-up | `{"action":"create","agent_type":"event","agent_name":"notebook_watch","skills":["proactive-record","manage-notebook"],"job_tools":["manage_notebook"],"task_description":"Track existing Todos and Ideas. Update evidence-backed progress; send decisions to Remy."}` |
+  | Create project memory | `{"action":"create","agent_type":"event","agent_name":"auto_project_demo","project_name":"demo","path_keywords":["workspace/MyApp"],"skills":["project-memory","manage-notebook"],"job_tools":["list_project_memory","manage_notebook","search_workspace","submit_summary"],"event_trigger":{"pending_turns_threshold":20,"max_interval_hours":6},"task_description":"Maintain this project’s long-term memory and existing Todo progress. Ask the user before creating Todos or Ideas or closing Todos. Remind only for decisions or substantial changes; otherwise submit empty messages."}` |
   | Create a finance event task | `{"action":"create","agent_type":"event","agent_name":"market_watch","task_description":"Track XAU/USD, WTI, BTC/USDT and Nasdaq; remind on a verified absolute change of at least 3%."}` |
   | Pause a task | `{"action":"update","agent_name":"experiment_watch","enabled":false}` |
   | Resume a task | `{"action":"update","agent_name":"experiment_watch","enabled":true}` |
@@ -191,17 +199,18 @@ content_zh: |
   | action | 参数 |
   | --- | --- |
   | list | 只传 action |
-  | create | agent_name、agent_type 和该类型所需的设置。task_description、skills、job_tools 可选。 |
+  | create | agent_name、agent_type 和该类型所需的设置。project_name、path_keywords、task_description、skills、job_tools 可选。 |
   | status、delete | agent_name |
   | query | 提供 agent_name 和 question。在原会话只读追问。可用 status 返回的 run_id 指定某一轮。默认等待正在执行的一轮成功，空闲时询问最近一次成功运行。 |
   | update | agent_name，以及下表中至少一项设置；没传的保持原值 |
 
-  类型、skills 和 job_tools 创建后固定。默认 skills=["proactive-record"]；记录和记忆技能自动绑定 check_markdown，其他 Job 工具按需选择。
+  类型、skills 和 job_tools 创建后固定。默认 skills=["proactive-record"]；记录、摘要和项目记忆技能自动绑定 check_markdown，其他 Job 工具按需选择。
   间隔任务必须使用 proactive-record。循环跟进的执行轮次还会自动加载 plan-next-wakeup。其他任务省略 proactive-record 时，可以不写每日记录。通过记录产生的提醒需要此技能。
   工具只能选服务允许的，写入权限按服务设置。
 
   | 设置 | 用法 |
   | --- | --- |
+  | path_keywords | 仅项目任务：忽略大小写的工作目录包含匹配，[] 不限制目录。 |
   | enabled | false 暂停任务，true 恢复，默认 true。 |
   | schedule | 应用时区的 Cron 表达式。新建 time 任务必填。 |
   | event_trigger | 事件批处理：pending_turns_threshold 默认 20、max_interval_hours 默认 6。有输入且问答轮数超过阈值或间隔到期时运行；null 关闭批处理，不能与单独冷却间隔叠加。 |
@@ -210,6 +219,13 @@ content_zh: |
   | interval_minutes | 新建间隔任务必填。正整数表示上一轮成功后等待的分钟数。一次性任务显式填 null，成功提醒后结束。 |
   | next_delay_minutes | 修改等待中的间隔任务。只改变下一次，从现在起等待的非负分钟数。 |
   | notify_windows | 应用本地时间的 start/end 时段，格式 HH:MM。默认 09:00–12:00、14:00–23:00，[] 表示不限；落在任一时段就可提醒。可跨午夜，包含开始时间、不含结束时间，起止相同表示全天。只控制自动提醒，不影响任务执行和采集。 |
+
+  ## 项目记忆任务
+
+  创建项目 Runtime 前先调用 list 查看已有项目任务。list 返回 task_path，再用工作区文件工具读取合适的 TASK.md，通常可参考 reme_agents/auto_project_reme/TASK.md。根据新项目和用户要求调整通用维护规则，再作为 task_description 创建；不复制其他项目的事实、记录或专属要求。没有合适的现有任务时，依据用户要求和 project-memory 流程编写任务要求。
+  用 project_name 绑定事件型 Runtime，Agent 名称按 auto_project_{project_name} 命名。绑定 project-memory、manage-notebook 及下方示例的工具。PROJECT.md 和三个记录文件初始为空，不要求用户先填写项目简介。task_description 写入 TASK.md，预置任务的 initial_task 在 proactive.yaml 中配置。项目绑定创建后固定。
+  path_keywords 是非空白字符串的列表，按原始 Codex/Claude Code 工作目录包含任一关键词匹配，忽略大小写并统一斜杠。[] 表示不限制目录。workspace/ReMe 也会匹配 ReMe2、ReMe3。修改示例：{"action":"update","agent_name":"auto_project_demo","path_keywords":["workspace/MyApp"]}；传 [] 清空过滤，省略保持原值。修改不重放或删除已入队输入。
+  创建后调用 manage_connector list，读取当前接收名单，再分别更新 codex_dialogue、claude_code_dialogue 输出，把新 Runtime 合并进去。保留其他接收方、原始 trace 输出和采集开关。回读来源及状态；订阅失败时明确说明接入尚未完成。删除 Runtime 保留项目文件，按 manage-connector 从共享来源移除接收方。
 
   ## 其他请求示例
 
@@ -220,7 +236,7 @@ content_zh: |
   | 查找任务 | `{"action":"list"}` |
   | 查看状态 | `{"action":"status","agent_name":"experiment_watch"}` |
   | 询问进展 | `{"action":"query","agent_name":"experiment_watch","question":"有什么进展，还有哪些事项需要确认？"}` |
-  | 创建 Notebook 事件跟进 | `{"action":"create","agent_type":"event","agent_name":"notebook_watch","skills":["proactive-record","manage-notebook"],"job_tools":["manage_notebook"],"task_description":"跟进已有 Todo 和 Idea，更新有依据的进展，将需要决定的事项交给 Remy。"}` |
+  | 创建项目记忆 | `{"action":"create","agent_type":"event","agent_name":"auto_project_demo","project_name":"demo","path_keywords":["workspace/MyApp"],"skills":["project-memory","manage-notebook"],"job_tools":["list_project_memory","manage_notebook","search_workspace","submit_summary"],"event_trigger":{"pending_turns_threshold":20,"max_interval_hours":6},"task_description":"持续维护项目的长期记忆和已有 Todo 进展。新增 Todo、Idea、关闭 Todo 先提醒用户决策。只在需要决策或有值得同步的实质变化时提醒，其他情况提交空 messages。"}` |
   | 创建金融事件任务 | `{"action":"create","agent_type":"event","agent_name":"market_watch","task_description":"关注黄金、WTI 原油、BTC/USDT 和纳指，核实涨跌幅绝对值达到 3% 时提醒。"}` |
   | 暂停任务 | `{"action":"update","agent_name":"experiment_watch","enabled":false}` |
   | 恢复任务 | `{"action":"update","agent_name":"experiment_watch","enabled":true}` |

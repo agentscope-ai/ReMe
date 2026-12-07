@@ -10,7 +10,7 @@ Auto Dream consumes new Codex and Claude Code events directly and maintains Pers
 | auto_dream_wiki | The same Markdown dialogue | digest/wiki/ | On |
 | auto_dream_procedural | JSONL execution traces, including tool arguments and results | digest/procedure/ | Off |
 
-Paths follow `digest_dir`. A collector publishes one MD resource and delivers it independently to Auto Memory, Todo Follow-up, Personal and Wiki. Each task owns its inbox and progress. Dream no longer scans Auto Memory daily notes.
+Paths follow `digest_dir`. A collector publishes one shared resource package with Markdown slices by original working directory, then delivers each slice independently to Auto Memory, Project Runtime, Personal and Wiki. Project Runtime applies its directory keywords before admission. Each task owns its inbox and progress.
 
 Start with `reme start config=proactive`; `proactive_cc` and `proactive_as` use the same workflow. To enable Procedural, enable its Runtime and add `auto_dream_procedural` to the Codex/CC trace outputs' recipients. No trace events accumulate for it by default. See [Auto Resource](./auto_resource.md) for collection and routing.
 
@@ -75,3 +75,7 @@ submit_summary(priority="P1", messages="Should this project use Chinese or Engli
 Routine organization, minor edits and no change stay silent. Omit the call or pass empty `messages`; neither creates an outbox entry. The tool submits reminders; the framework owns task completion and inbox acknowledgement. References include actual modified files and run provenance; notification IDs are not file paths. Outbox delivery is reliable, but submission does not mean the user has seen it.
 
 Restart after changing built-in Skill templates to refresh their process cache.
+
+## Durable references
+
+Digest links, images and source metadata must not target the configured `resource_dir`. Dialogue, trace, screenshot and other input packages expire, even if their files currently exist. Keep essential evidence, conditions and verification results in the memory body, and cite durable workspace memory, daily records or original public URLs. Both `check_markdown` and final validation enforce this rule before acknowledging input.

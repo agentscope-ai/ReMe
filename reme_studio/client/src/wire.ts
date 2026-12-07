@@ -48,9 +48,11 @@ export type AgentView = {
   interval_minutes: number | null;
   min_trigger_interval_seconds: number;
   event_trigger: EventTrigger | null;
+  path_keywords: Array<string>;
   notify_windows: Array<NotificationWindow>;
   agent_name: string;
   agent_type: "chat" | "event" | "time" | "interval";
+  project_name: string | null;
   status: "active" | "idle" | "not_loaded" | "error";
   session_id: string | null;
   run_id: string | null;
@@ -93,6 +95,7 @@ export type ClientInfo = {
   resource_dir: string;
   daily_dir: string;
   digest_dir: string;
+  project_dir: string;
   tag_key: string;
   jobs: Array<string>;
   asr: boolean;
@@ -193,9 +196,11 @@ export type OverviewAgent = {
   interval_minutes: number | null;
   min_trigger_interval_seconds: number;
   event_trigger: EventTrigger | null;
+  path_keywords: Array<string>;
   notify_windows: Array<NotificationWindow>;
   agent_name: string;
   agent_type: "chat" | "event" | "time" | "interval";
+  project_name: string | null;
   status: "active" | "idle" | "not_loaded" | "error";
   session_id: string | null;
   run_id: string | null;
@@ -354,6 +359,7 @@ export type ProactiveRuntimeSettings = {
   interval_minutes: number | null;
   min_trigger_interval_seconds: number;
   event_trigger: EventTrigger | null;
+  path_keywords: Array<string>;
   notify_windows: Array<NotificationWindow>;
 };
 

@@ -6,9 +6,11 @@ import type {
 export type TaskAgentType = Exclude<AgentView["agent_type"], "chat">;
 export type ProactiveRuntimeSettings = Omit<
   WireSettings,
-  "interval_minutes" | "event_trigger"
+  "interval_minutes" | "event_trigger" | "path_keywords"
 > &
-  Partial<Pick<WireSettings, "interval_minutes" | "event_trigger">>;
+  Partial<
+    Pick<WireSettings, "interval_minutes" | "event_trigger" | "path_keywords">
+  >;
 
 export function taskSettings(status: AgentView): ProactiveRuntimeSettings {
   return {
@@ -16,6 +18,7 @@ export function taskSettings(status: AgentView): ProactiveRuntimeSettings {
     schedule: status.schedule,
     min_trigger_interval_seconds: status.min_trigger_interval_seconds,
     event_trigger: status.event_trigger,
+    path_keywords: status.path_keywords,
     notify_windows: status.notify_windows,
     ...(status.agent_type === "interval"
       ? { interval_minutes: status.interval_minutes ?? null }
@@ -42,6 +45,7 @@ export type TaskRequest = { type: "task" } & (
       agent_name: string;
       agent_type: TaskAgentType;
       task_description: string;
+      project_name?: string;
       settings: ProactiveRuntimeSettings & { first_delay_minutes?: number };
     }
   | {
@@ -63,7 +67,9 @@ export function taskPayload(request: TaskRequest): object {
     "action",
     "agent_name",
     "settings",
-    ...(action === "create" ? ["agent_type", "task_description"] : []),
+    ...(action === "create"
+      ? ["agent_type", "task_description", "project_name"]
+      : []),
   ];
   if (Object.keys(request).some((key) => !fields.includes(key)))
     throw new Error("Invalid task field");
@@ -81,6 +87,7 @@ export function taskPayload(request: TaskRequest): object {
     "schedule",
     "min_trigger_interval_seconds",
     "event_trigger",
+    "path_keywords",
     "notify_windows",
   ];
   const keys = [
@@ -90,6 +97,14 @@ export function taskPayload(request: TaskRequest): object {
   ];
   if (Object.keys(settings).some((key) => !keys.includes(key)))
     throw new Error("Invalid task setting");
+  if (
+    settings.path_keywords !== undefined &&
+    (!Array.isArray(settings.path_keywords) ||
+      settings.path_keywords.some(
+        (keyword) => typeof keyword !== "string" || !keyword.trim(),
+      ))
+  )
+    throw new Error("Invalid directory keywords");
   const body = { action, agent_name, ...settings };
   if (action === "update") {
     if (!Object.keys(settings).length) throw new Error("Empty task update");
@@ -97,7 +112,7 @@ export function taskPayload(request: TaskRequest): object {
   }
   if (
     shared
-      .filter((key) => key !== "event_trigger")
+      .filter((key) => !["event_trigger", "path_keywords"].includes(key))
       .some((key) => !(key in settings))
   )
     throw new Error("Incomplete task settings");
@@ -117,5 +132,25 @@ export function taskPayload(request: TaskRequest): object {
     task_description.length > 100000
   )
     throw new Error("Invalid task description");
+  if (request.project_name !== undefined) {
+    if (
+      agent_type !== "event" ||
+      !/^[\p{L}\p{N}_-]{1,80}$/u.test(request.project_name)
+    )
+      throw new Error("Invalid project name");
+    return {
+      ...body,
+      agent_type,
+      task_description,
+      project_name: request.project_name,
+      skills: ["project-memory", "manage-notebook"],
+      job_tools: [
+        "list_project_memory",
+        "manage_notebook",
+        "search_workspace",
+        "submit_summary",
+      ],
+    };
+  }
   return { ...body, agent_type, task_description };
 }

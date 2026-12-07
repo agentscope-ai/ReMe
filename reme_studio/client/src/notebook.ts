@@ -173,6 +173,11 @@ export function notebookPayload(
       !["active", "archive", "all"].includes(field as string)
     )
       throw new Error("Invalid notebook scope");
+    if (
+      key === "project" &&
+      !/^[\p{L}\p{N}_-]{1,80}$/u.test(normalizeProject(field as string))
+    )
+      throw new Error("Invalid project name");
     body[key] = key === "project" ? normalizeProject(field as string) : field;
   }
   if (

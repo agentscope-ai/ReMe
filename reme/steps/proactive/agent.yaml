@@ -57,3 +57,13 @@ event_input_zh: |-
   [no_files] 文件：无
 time_input: '- Time trigger, scheduled time {event_ts}'
 time_input_zh: '- 时间触发，计划时间 {event_ts}'
+
+project_instruction: |-
+  Maintain long-term memory for project `{project_name}` in `{project_directory}`. Read PROJECT.md each run; it may be empty. Use project-memory and manage-notebook. Maintain only this project's memory and submit_summary after checking, with empty messages when no useful reminder is warranted.
+project_instruction_zh: |-
+  在 `{project_directory}` 维护项目 `{project_name}` 的长期记忆。每轮读取 PROJECT.md，它初始可以为空。使用 project-memory 和 manage-notebook，只维护这个项目的记忆；检查后调用 submit_summary，没有值得提醒的内容时 messages 传空。
+
+digest_instruction: |-
+  Maintain structured, concise but complete long-term memory in plain language. Digest links, images and source metadata must not point into `{resource_directory}`: these input packages are temporary and will be cleaned up. Retain essential evidence in the memory body and cite durable workspace files or original public URLs. Fix temporary-resource references before completing this round; do not invent replacement sources.
+digest_instruction_zh: |-
+  用 Markdown 结构化维护长期记忆，简洁但完整，用大白话写清楚。digest 的链接、图片和来源元数据不得指向 `{resource_directory}`，这些输入资源包会被定期清理。把关键依据保留在记忆正文中，引用持久工作区文件或原始公开网址。完成本轮前修复临时资源引用，不得编造替代来源。

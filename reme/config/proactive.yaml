@@ -4,6 +4,7 @@
 # Studio jobs and their runtime dependencies. Examples live in demo.yaml.
 extends: collector
 language: zh
+project_dir: project
 
 service:
   web_enabled: true
@@ -35,6 +36,14 @@ jobs:
     steps:
       - backend: check_markdown_step
         agent_manager: default
+
+  list_project_memory:
+    backend: base
+    enable_serve: false
+    description: List the Runtime-bound project directory, PROJECT.md, record paths and every topic's name and description.
+    parameters: {type: object, additionalProperties: false, properties: {}}
+    steps:
+      - backend: list_project_memory_step
 
   list_digest_memory:
     backend: base
@@ -452,6 +461,7 @@ jobs:
     watch_dirs:
     - daily_dir
     - digest_dir
+    - project_dir
     watch_suffixes: [md]
     steps:
     - backend: init_changes_step
@@ -580,6 +590,17 @@ jobs:
           maxLength: 80
           pattern: ^[\w-]+$
           description: Stable Agent name. New task names should use simple lowercase words joined by underscores.
+        project_name:
+          type: [string, 'null']
+          minLength: 1
+          maxLength: 80
+          pattern: ^[\w-]+$
+          description: 'Create only: bind an event Runtime to project/{project_name}. Use auto_project_{project_name} as the Agent name. No initial project description is required.'
+        path_keywords:
+          type: array
+          items: {type: string, minLength: 1}
+          default: []
+          description: 'Project event Runtimes: match any literal substring of the original Codex/Claude Code working directory, ignoring case. [] accepts all directories. Can be updated.'
         task_description:
           type: string
           minLength: 1
@@ -762,7 +783,7 @@ jobs:
         id: {type: string, minLength: 1, description: Existing record ID; never supplied on create.}
         project:
           type: string
-          description: Project name. Defaults to 随笔 (Notes in English); blank also means 随笔. Omit on create to inherit
+          description: Portable project directory name (letters, numbers, underscores or hyphens). Defaults to 随笔 (Notes in English); blank also means 随笔. Omit on create to inherit
             the source Idea's project. Omit on update to retain. Exact filter for list; use 随笔 for Notes.
         text: {type: string, minLength: 1, description: One-sentence content; create/update only.}
         status:
@@ -1001,15 +1022,22 @@ components:
 
         根据进展的重要性和待讨论、待决策事项判断是否提醒。
 
-    todo_follow_up:
+    auto_project_reme:
       <<: *proactive_runtime
-      skills: [proactive-record, manage-notebook]
-      job_tools: [manage_notebook]
-      injected_job_kwargs:
-        _automatic_notebook: true
+      project_name: reme
+      path_keywords: [workspace/ReMe]
+      skills: [project-memory, manage-notebook]
+      job_tools: [list_project_memory, manage_notebook, search_workspace, submit_summary]
+      max_batch_events: 30
+      event_trigger: {pending_turns_threshold: 20, max_interval_hours: 6}
       initial_task: |
-        根据本轮材料及其引用的文件、图片，使用 manage-notebook 技能跟进并更新已有 Todo 的进展。
-        正文写清进展更新、证据和建议。需要我决定是否新建 Idea，或是否完成、调整已有 Todo 时，提醒我需要决定的事项及最关键的新依据；详细测试结果和资料路径放正文。
+        持续维护 ReMe 项目的长期记忆。
+        使用 project-memory 和 manage-notebook 技能消化新增事件，
+        逐步完善 PROJECT.md、主题文档和已有 Todo 的进展。
+        PROJECT.md 初始可以为空，根据对话中有依据的信息逐步建立项目描述。
+        新增 Todo、新增 Idea、关闭 Todo，先提醒用户决策。
+        只有需要用户决策或有值得同步的实质变化时才提醒。
+        没有需要提醒的内容时，调用 submit_summary，messages 传空。
 
     auto_fin:
       <<: *proactive_runtime
@@ -1041,6 +1069,7 @@ components:
         使用 memory-dream 持续维护 Personal 类型的长期个人记忆，目标目录以 list_digest_memory 返回的 personal 目录为准。
         保留用户明确提供或确认的偏好、背景、协作方式和长期要求，写清适用范围，不把临时要求扩大成永久偏好，不把猜测写成事实。
         遵循用户最新要求和遗忘要求。只修改绑定的 personal 目录，可以读取其他 digest 类别寻找有依据的关联。
+        用 Markdown 结构化表达，简洁但完整，使用大白话。正文、图片和来源元数据不得引用 resource 临时资源目录；保留关键依据到正文，引用持久文件或原始网址。
         需要用户决策或有值得同步的实质变化时调用 submit_summary；无变化和小修小改保持静默。
 
     auto_dream_procedural:
@@ -1054,6 +1083,7 @@ components:
         依据本轮 JSONL 执行记录中的对话、工具调用和结果，保留经过实际验证、可以重复使用的方法。
         写清适用场景、前提、步骤和验证结果，保留关键条件与失败边界；没有验证的尝试不能写成已经有效的方法。
         只修改绑定的 procedure 目录，可以读取其他 digest 类别，关联前提、相关方法和后续步骤。
+        用 Markdown 结构化表达，简洁但完整，使用大白话。正文、图片和来源元数据不得引用 resource 临时资源目录；保留关键依据到正文，引用持久文件或原始网址。
         需要用户决策或有值得同步的实质变化时调用 submit_summary；无变化和小修小改保持静默。
 
     auto_dream_wiki:
@@ -1065,6 +1095,7 @@ components:
         使用 memory-dream 持续维护 Wiki 类型的知识记忆，目标目录以 list_digest_memory 返回的 wiki 目录为准。
         写清概念、事实、结论、必要背景和适用范围，区分事实、推断和未确认信息，不把单次经历扩大成普遍规律。
         只修改绑定的 wiki 目录，可以读取其他 digest 类别，关联相关概念、前提和应用场景。
+        用 Markdown 结构化表达，简洁但完整，使用大白话。正文、图片和来源元数据不得引用 resource 临时资源目录；保留关键依据到正文，引用持久文件或原始网址。
         需要用户决策或有值得同步的实质变化时调用 submit_summary；无变化和小修小改保持静默。
 
   agent_manager:
@@ -1074,19 +1105,17 @@ components:
       notification_target: Remy
       runtimes:
       - auto_memory
-      - todo_follow_up
+      - auto_project_reme
       - auto_fin
       - tech_news
       - auto_dream_personal
       - auto_dream_procedural
       - auto_dream_wiki
-      allowed_job_tools: [manage_notebook, list_digest_memory, search_workspace, check_markdown, submit_summary]
+      allowed_job_tools: [list_project_memory, manage_notebook, list_digest_memory, search_workspace, check_markdown, submit_summary]
       runtime_defaults:
         skills: [proactive-record]
         effort: low
         sandbox: null
-        injected_job_kwargs:
-          _automatic_notebook: true
 
   connector_manager:
     default:

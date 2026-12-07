@@ -10,7 +10,7 @@ Auto Dream 直接读取 Codex 和 Claude Code 的新增事件，持续维护 Per
 | auto_dream_wiki | 同上 | digest/wiki/ | 开启 |
 | auto_dream_procedural | JSONL 执行记录，含工具参数、结果和对话 | digest/procedure/ | 关闭 |
 
-目录遵循 `digest_dir`。采集一次，MD 分别投递给 Auto Memory、Todo Follow-up、Personal 和 Wiki；各自有独立收件箱和处理进度。Dream 不再扫描 Auto Memory 的 daily 记录。
+目录遵循 `digest_dir`。采集一次，在共享资源包内按原始工作目录生成 Markdown 分片，分别投递给 Auto Memory、Project Runtime、Personal 和 Wiki。项目 Runtime 在入队前按目录关键词筛选；各自有独立收件箱和处理进度。
 
 用 `reme start config=proactive` 启动；`proactive_cc` 和 `proactive_as` 使用相同的工作流。Procedural 需要同时开启执行开关，并在 Codex/CC 的 trace 输出接收名单中加入 `auto_dream_procedural`。默认不投递 JSONL，因此不会为关闭的任务积压资料。采集和路由配置见 [Auto Resource](./auto_resource.md)。
 
@@ -78,3 +78,7 @@ submit_summary(priority="P1", messages="这个项目以后默认用中文还是�
 无变化、普通整理和小修小改不提醒；不调用或传空 `messages` 都不会新增提醒。工具只负责提醒，任务完成和收件箱消费由框架处理。提醒自动携带本轮实际修改的文件路径和运行来源；通知标识不是文件路径。提醒写入发件箱后由系统可靠投递，提交不代表用户已经看到。
 
 修改内置 Skill 模板后需重启服务以刷新进程缓存。
+
+## 长期引用
+
+digest 的正文链接、图片和来源元数据不得指向配置的 `resource_dir`。其中的对话、执行记录、截图等输入包会被定期清理，即使链接目前有效也不能作为长期引用。Agent 应把关键依据、适用条件和验证结果写进主题正文，并关联持久记忆文件、日记或原始公开网址。`check_markdown` 和轮次结束检查使用同一规则，报错后先修复再确认本轮输入。

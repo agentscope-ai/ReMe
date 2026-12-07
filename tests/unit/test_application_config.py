@@ -169,13 +169,13 @@ def test_application_rejects_absolute_session_dir_before_workspace_setup(tmp_pat
 
 
 @pytest.mark.parametrize(
-    "notebook_dir",
+    "project_dir",
     ["", ".", "../outside", "notes/../outside", "~/notebook", "/tmp/notes", "C:\\notes"],
 )
-def test_notebook_dir_requires_a_workspace_subdirectory(notebook_dir):
+def test_project_dir_requires_a_workspace_subdirectory(project_dir):
     """Notebook configuration rejects paths that bypass the workspace subdirectory contract."""
-    with pytest.raises(ValidationError, match="notebook_dir"):
-        ApplicationConfig(notebook_dir=notebook_dir)
+    with pytest.raises(ValidationError, match="project_dir"):
+        ApplicationConfig(project_dir=project_dir)
 
 
 def test_dialog_watch_rule_follows_custom_session_dir(tmp_path):

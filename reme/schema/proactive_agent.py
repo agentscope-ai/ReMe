@@ -88,7 +88,16 @@ class ProactiveRuntimeSettings(ClientModel):
     interval_minutes: IntervalMinutes | None = None
     min_trigger_interval_seconds: float = Field(default=0, ge=0)
     event_trigger: EventTrigger | None = None
+    path_keywords: list[str] = Field(default_factory=list)
     notify_windows: list[NotificationWindow] = Field(default_factory=default_notification_windows)
+
+    @field_validator("path_keywords", mode="before")
+    @classmethod
+    def validate_path_keywords(cls, values):
+        """Match literal directory fragments; an empty list accepts all directories."""
+        if not isinstance(values, list) or any(not isinstance(value, str) or not value.strip() for value in values):
+            raise ValueError("path_keywords must be a list of nonblank strings")
+        return list(dict.fromkeys(value.strip() for value in values))
 
     def allows_notifications(self, now: datetime) -> bool:
         """An empty list is unrestricted; otherwise any matching period permits delivery."""
@@ -125,7 +134,7 @@ class ProactiveRuntimeDefaults(AgentRuntimeBinding):
     @model_validator(mode="after")
     def bind_markdown_check(self):
         """Record and memory skills share the same mandatory validation capability."""
-        if {"proactive-record", "memory-dream"}.intersection(self.skills):
+        if {"proactive-record", "memory-dream", "project-memory"}.intersection(self.skills):
             self.job_tools = list(dict.fromkeys([*self.job_tools, MARKDOWN_CHECK_TOOL]))
         return self
 
@@ -151,6 +160,7 @@ class ProactiveRuntimeConfig(ProactiveRuntimeDefaults, ProactiveRuntimeSettings)
 
     agent_name: AgentName
     agent_type: BackgroundAgentType
+    project_name: AgentName | None = None
     first_delay_minutes: DelayMinutes = 0
 
     def wiring(self):
@@ -170,6 +180,13 @@ class ProactiveRuntimeConfig(ProactiveRuntimeDefaults, ProactiveRuntimeSettings)
     @model_validator(mode="after")
     def validate_trigger(self):
         """The explicit type owns scheduling and event admission policy."""
+        if self.project_name is not None:
+            if self.agent_type != "event" or not {"project-memory", "manage-notebook"}.issubset(self.skills):
+                raise ValueError("Project runtimes require event type and project-memory, manage-notebook skills")
+            if {"proactive-record", "memory-dream"}.intersection(self.skills):
+                raise ValueError("Project runtimes maintain project memory without record or digest skills")
+        elif self.path_keywords or "project-memory" in self.skills:
+            raise ValueError("Project memory and path_keywords require project_name")
         if self.agent_type == "time" and self.schedule is None:
             raise ValueError("Time-triggered tasks require a schedule")
         if self.agent_type != "time" and self.schedule is not None:
@@ -277,6 +294,7 @@ class ManageProactiveRuntimeRequest(ProactiveRuntimeSettings):
     action: Literal["list", "create", "status", "update", "delete", "query"]
     agent_name: AgentName | None = None
     agent_type: BackgroundAgentType | None = None
+    project_name: AgentName | None = None
     first_delay_minutes: DelayMinutes | None = None
     next_delay_minutes: DelayMinutes | None = None
     skills: list[SkillName] | None = None
@@ -304,7 +322,15 @@ class ManageProactiveRuntimeRequest(ProactiveRuntimeSettings):
             "create": (
                 {"agent_name", "agent_type"},
                 settings
-                | {"agent_name", "agent_type", "task_description", "skills", "job_tools", "first_delay_minutes"},
+                | {
+                    "agent_name",
+                    "agent_type",
+                    "project_name",
+                    "task_description",
+                    "skills",
+                    "job_tools",
+                    "first_delay_minutes",
+                },
             ),
             "status": ({"agent_name"}, {"agent_name"}),
             "update": ({"agent_name"}, settings | {"agent_name", "next_delay_minutes"}),

@@ -6,7 +6,7 @@ service:
 jobs:
   index_update_loop:
     backend: background
-    watch_dirs: [daily_dir, digest_dir]
+    watch_dirs: [daily_dir, digest_dir, project_dir]
     watch_suffixes: [md]
     steps:
       - backend: init_changes_step
@@ -49,7 +49,7 @@ jobs:
 
   digest_watch_loop:
     backend: background
-    watch_dirs: [daily_dir, digest_dir]
+    watch_dirs: [daily_dir, digest_dir, project_dir]
     watch_suffixes: [md]
     steps:
       - backend: init_changes_step

@@ -119,3 +119,38 @@ test("QA batching settings round-trip and can be changed without losing the othe
     event_trigger: { pending_turns_threshold: 20, max_interval_hours: 12 },
   });
 });
+
+test("project directory keywords keep multiline editing text and normalize only on save", () => {
+  const draft = taskSettingsDraft({
+    ...toRuntimeSettings(taskSettingsDraft()),
+    path_keywords: ["workspace/ReMe"],
+  });
+  assert.equal(draft.pathKeywords, "workspace/ReMe");
+  draft.pathKeywords += "\n";
+  assert.equal(draft.pathKeywords, "workspace/ReMe\n");
+  draft.pathKeywords += "  workspace/Other  \n\n";
+  assert.deepEqual(toRuntimeSettings(draft).path_keywords, [
+    "workspace/ReMe",
+    "workspace/Other",
+  ]);
+  assert.deepEqual(
+    toRuntimeSettings({ ...draft, pathKeywords: "\n  " }).path_keywords,
+    [],
+  );
+});
+
+test("project batching starts with defaults and respects disabling it or adding a cooldown", () => {
+  const trigger = defaultTaskTrigger("event", true);
+  if (trigger.type !== "event") throw new Error("Expected event trigger");
+  const draft = { ...taskSettingsDraft(), trigger };
+  assert.deepEqual(toRuntimeSettings(draft).event_trigger, {
+    pending_turns_threshold: 20,
+    max_interval_hours: 6,
+  });
+  const disabled = toRuntimeSettings({
+    ...draft,
+    trigger: { ...trigger, batching: null, minIntervalSeconds: 30 },
+  });
+  assert.equal(disabled.event_trigger, null);
+  assert.equal(disabled.min_trigger_interval_seconds, 30);
+});

@@ -171,6 +171,80 @@ def test_record_profile_allows_empty_body_but_requires_valid_reminder(tmp_path):
     assert not run.check()["valid"]
 
 
+@pytest.mark.parametrize("exists", [False, True])
+@pytest.mark.parametrize(
+    "body",
+    [
+        "[Source](../../resource/dialogue/source.md)",
+        "![Evidence](../../resource/dialogue/source.md)",
+        "[Source][original]\n\n[original]: ../../resource/dialogue/source.md",
+        "[Source](../../%72esource/dialogue/source.md#evidence)",
+        '<a href="../../resource/dialogue/source.md">Source</a>',
+        '<img src="../../resource/dialogue/source.md">',
+    ],
+)
+def test_digest_rejects_temporary_resource_links_even_when_they_exist(tmp_path, exists, body):
+    root = tmp_path / "digest/wiki"
+    source = tmp_path / "resource/dialogue/source.md"
+    if exists:
+        write(source, "Temporary evidence")
+    topic(root / "topic.md", body)
+    run = MarkdownRun(WorkspaceFiles(tmp_path), root, profile="digest")
+    report = run.check()
+    assert not report["valid"]
+    assert any("temporary resource" in error["message"] for error in report["errors"])
+    # A failed run cannot establish invalid references as an accepted baseline.
+    assert not MarkdownRun(WorkspaceFiles(tmp_path), root, profile="digest").check()["valid"]
+
+
+def test_digest_rejects_source_metadata_and_custom_temporary_directory(tmp_path):
+    root = tmp_path / "knowledge/wiki"
+    source = tmp_path / "incoming/temporary/source.md"
+    write(source, "Temporary evidence")
+    path = root / "topic.md"
+    write(
+        path,
+        "---\nname: topic\ndescription: Useful\nsources:\n"
+        "- ../../incoming/temporary/source.md\n---\nEvidence retained here.\n",
+    )
+    run = MarkdownRun(WorkspaceFiles(tmp_path), root, profile="digest", resource_root=tmp_path / "incoming/temporary")
+    assert not run.check()["valid"]
+    assert "temporary resource" in run.check()["errors"][0]["message"]
+
+
+def test_digest_accepts_durable_sources_and_ignores_resource_examples_in_code(tmp_path):
+    root = tmp_path / "digest/wiki"
+    write(tmp_path / "daily/source.md", "Durable evidence")
+    write(tmp_path / "resource-other/source.md", "A distinct durable directory")
+    topic(
+        root / "topic.md",
+        "[Daily](../../daily/source.md)\n[Other](../../resource-other/source.md)\n"
+        "[Original](https://example.com/resource/source.md)\n`[Example](../../resource/source.md)`\n"
+        '`<img src="../../resource/source.png">`\n\n```html\n<a href="../../resource/source.md">Example</a>\n```',
+    )
+    assert MarkdownRun(WorkspaceFiles(tmp_path), root, profile="digest").check()["valid"]
+
+
+@pytest.mark.parametrize("source", ["[Daily](../../daily/source.md)", "[Original](https://example.com/source)"])
+def test_digest_accepts_markdown_links_in_source_metadata(tmp_path, source):
+    root = tmp_path / "digest/wiki"
+    write(tmp_path / "daily/source.md", "Durable evidence")
+    write(root / "topic.md", f'---\nname: topic\ndescription: Useful\nsource: "{source}"\n---\nUseful memory.\n')
+    report = MarkdownRun(WorkspaceFiles(tmp_path), root, profile="digest").check()
+    assert report["valid"], report["errors"]
+
+
+def test_digest_rejects_plain_source_paths_with_spaces(tmp_path):
+    root = tmp_path / "digest/wiki"
+    write(tmp_path / "resource/source file.md", "Temporary evidence")
+    write(
+        root / "topic.md",
+        '---\nname: topic\ndescription: Useful\nsource: "../../resource/source file.md"\n---\nUseful memory.\n',
+    )
+    report = MarkdownRun(WorkspaceFiles(tmp_path), root, profile="digest").check()
+    assert not report["valid"] and "temporary resource" in report["errors"][0]["message"]
+
+
 @pytest.mark.asyncio
 async def test_model_can_fix_errors_and_framework_rechecks_before_ack(tmp_path, monkeypatch):
     async with running_system(tmp_path, runtimes=[runtime_config("auto_dream_personal")]) as (
@@ -240,16 +314,18 @@ async def test_framework_binds_the_configured_temporary_resource_directory(tmp_p
 
 
 @pytest.mark.parametrize("valid", [False, True])
+@pytest.mark.parametrize("preset", ["auto_dream_personal", "auto_project_reme"])
 @pytest.mark.asyncio
-async def test_commit_checks_edits_made_after_the_model_finishes(tmp_path, monkeypatch, valid):
-    async with running_system(tmp_path, runtimes=[runtime_config("auto_dream_personal")]) as (
+async def test_commit_checks_edits_made_after_the_model_finishes(tmp_path, monkeypatch, valid, preset):
+    async with running_system(tmp_path, runtimes=[runtime_config(preset)]) as (
         manager,
         context,
         wrapper,
     ):
         runtime = await manager.resolve("monitor")
         await queue_event(manager)
-        path = tmp_path / "digest/personal/topic.md"
+        root = runtime.project_directory or tmp_path / "digest/personal"
+        path = root / "topic.md"
 
         async def generate(_query, **options):
             topic(path)
@@ -274,8 +350,8 @@ async def test_commit_checks_edits_made_after_the_model_finishes(tmp_path, monke
         if valid:
             report = receipts[-1].metadata["markdown_check"]
             assert report["valid"] and set(report["changed_paths"]) == {
-                "digest/personal/topic.md",
-                "digest/personal/added.md",
+                path.relative_to(tmp_path).as_posix(),
+                path.with_name("added.md").relative_to(tmp_path).as_posix(),
             }
         else:
             assert not receipts

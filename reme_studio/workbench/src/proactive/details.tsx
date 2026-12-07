@@ -138,6 +138,13 @@ export function AgentDetail({
       </div>
       <Facts
         values={[
+          [t("taskProject"), agent.project_name],
+          [
+            t("taskPathKeywords"),
+            agent.project_name
+              ? agent.path_keywords.join(", ") || t("notebookAllProjects")
+              : null,
+          ],
           [t("flowNextAt"), date(agent.next_trigger_at, state)],
           [
             t("taskCompletedAt"),

@@ -120,7 +120,7 @@ Studio 通过 `list_agents` 独立读取 Agent 列表。`watch_agent_session` �
 
 ## 主动智能运行时 {#proactive-runtime}
 
-`proactive` 初始化一个 Remy 和四个后台 Runtime：项目记忆、随记跟进、金融、科技早报。
+`proactive` 初始化 Remy，以及 Auto Memory、项目记忆、金融、科技早报和各类 Auto Dream 后台 Runtime。
 它们位于 `components.agent_runtime`；`components.agent_manager.default` 只管理后台任务。
 Runtime 持有会话引用、执行锁、独立 Inbox 和 Outbox，Job 负责单轮执行和调度，Step 每次调用重新创建。
 共享的 AgentWrapper 和 App Server 仍由 Application 管理。
@@ -208,7 +208,7 @@ Studio 可按连接开启位置采集，原始记录写入独立的 `location/` 
 只修改 Codex Markdown 的接收方、保留 JSONL 的投递设置：
 
 ```json
-{"action":"update","source_id":"preset:codex_dialogue_cron","outputs":{"codex_dialogue":["auto_memory","todo_follow_up"]}}
+{"action":"update","source_id":"preset:codex_dialogue_cron","outputs":{"codex_dialogue":["auto_memory","auto_project_reme"]}}
 ```
 
 采集器先发布完整工作区资料包，再投递 Event。SSE GET 接口返回 text/event-stream，每条 data 是一个
@@ -261,7 +261,7 @@ Codex、Claude Code 和 AgentScope 各自管理原生技能设置。Job 工具�
 本轮 query 和输入模板位于 `reme/steps/proactive/agent.yaml`，通过 `jobs.run_proactive_agent.steps[0].prompt_dict`
 定制，使用 `query`、`record_instruction`、`event_input`、`time_input` 及对应的 `_zh` 键。
 Runtime 的 `prompt_dict` 用于角色和初始化文本。
-Notebook 自动写入限制由可信 Runtime 配置注入，在 manage_notebook 工具中检查。
+项目绑定由 Runtime 注入工具上下文；Notebook 工具统一维护项目 JSONL，用户决策规则由项目 skill 指导。
 
 源码见 [组件](../../reme/components/proactive/)、[工作流](../../reme/steps/proactive/) 与 [配置](../../reme/config/proactive.yaml)。
 
@@ -372,29 +372,24 @@ ReMe 子进程直接提供 Studio 和 Job，替换进程期间监听会短暂中
 
 部署私有魔搭创空间或 Hugging Face Space 时，参见[云端部署指南](cloud_reme.md)。
 
-## 随记项目
+## 项目记忆与随记
 
-先用 `reme start config=proactive` 启动服务，再在另一个终端查询项目和明细。
+每个项目在 `{project_dir}/{project_name}/` 下保存 `PROJECT.md`、`todo.jsonl`、`done.jsonl`、`idea.jsonl` 和按需维护的主题文档。`project_dir` 默认为 `project`，四个预置文件初始为空。`PROJECT.md` 随对话持续完善，不要求创建时填写项目简介。运行要求单独保存在 `reme_agents/{agent_name}/TASK.md`。
+
+默认项目 `reme` 由 `auto_project_reme` 维护，加载 `project-memory`、`manage-notebook`。它接收 Codex/Claude Code 的新增对话，原始工作目录包含 `workspace/ReMe` 时匹配，忽略大小写，也会匹配 ReMe2、ReMe3。`path_keywords=[]` 表示不限制目录；Agent 仍判断内容是否与项目有关。
+
+先运行 `reme start config=proactive`，再在另一终端查询：
 
 ```bash
 reme manage_notebook action=list_projects
-reme manage_notebook kind=todo action=list project=ReMe scope=all
-reme manage_notebook kind=idea action=list project=ReMe scope=all
+reme manage_notebook kind=todo action=list project=reme scope=all
+reme manage_notebook kind=idea action=list project=reme scope=all
+reme manage_proactive_runtime action=status agent_name=auto_project_reme
 ```
 
-`manage_notebook action=list_projects` 从 Todo 和 Idea 记录汇总项目，返回项目总数 `total` 和列表 `items`，
-每项包含 `project`、`todo_count` 和 `idea_count`。默认 `scope=all`，包含活跃和归档记录。传入
-`scope=active` 或 `scope=archive` 可按范围统计。使用返回的项目名查询该项目的 Todo 或 Idea 明细。
+`list_projects` 从项目目录发现项目，空项目也返回。`scope=active|archive|all` 控制 Todo、Idea 计数。Todo 默认 `pending`，进行中为 `in_progress`；关闭后保留 ID 和进展，移入 `done.jsonl`，重开则移回。Idea 在 `idea.jsonl` 中保留归档状态。列表支持分页、筛选和按日期排序，`get` 返回完整进展。
 
-Todo 默认 `pending`（待开始），开始后可设为 `in_progress`（进行中）。完成或取消时设为 `closed` 并自动归档，
-可同时用 `close_note` 记录结果或原因。重新打开会清除本次关闭时间和备注。
-
-活跃待办默认按计划日期排序。用 `reme manage_notebook kind=todo action=list order=created` 可按创建时间倒序查看，旧待办缺少创建时间时排在末尾。
-Studio 的待办视图也可以切换这两种顺序。
-
-`todo_follow_up` 由事件触发，与 `auto_memory` 接收同一份新增 Codex 和 Claude Code 对话。随记使用 `manage-notebook` 查找相关
-Todo 和 Idea，先读完 Todo 的进展，再按新依据追加、更正或撤回进展，也可以把已开工的 Todo 改为 `in_progress`。
-条目的新增、关闭、Idea 修改和关联变更交给 Remy。需要用户决定的事项逐条写入 Markdown，说明条目、新依据和下一步，再按统一流程投递。
+Agent 自主维护项目描述、主题记忆和已有 Todo 进展。新增 Todo、新增 Idea、关闭 Todo，按 skill 要求先提醒用户决策。只在需要决策或有值得同步的实质变化时调用 `submit_summary` 提交提醒，其他情况 `messages` 传空，不创建通知。详见[项目长期记忆](./proactive_runtime.md#项目长期记忆)。
 
 ## 一次性 Job
 

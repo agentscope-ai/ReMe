@@ -48,6 +48,7 @@ export const clientInfo: ClientInfo = {
   resource_upload_handoffs: false,
   daily_dir: "daily",
   digest_dir: "digest",
+  project_dir: "project",
   tag_key: "memory_tags",
   jobs: [
     "watch_agent_session",

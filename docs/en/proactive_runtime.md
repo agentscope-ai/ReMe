@@ -47,7 +47,7 @@ workspace-relative output file for this run (`{record_path}`). The skill defines
 Background Agents load the shared `proactive-record` skill by default. After completing the task work, they use it
 for history, duplicate records and reminders, reminder priority and content, and Markdown output. A task whose
 `skills` omit `proactive-record`, including `skills=[]`, can complete without a daily record and does not generate
-record-based reminders. Notebook also loads `manage-notebook`. Runtime management remains with Remy's
+record-based reminders. Project Runtime loads `project-memory` and `manage-notebook`, maintains project files and uses `submit_summary` for useful reminders. Runtime management remains with Remy's
 `manage-proactive-runtime` skill.
 
 The record skill searches the shared `daily_dir` for earlier findings and reminders. It checks the latest `recent_history_hours` first (24 hours by default) and makes up to `max_local_search_calls` keyword or regex searches per run (10 by default). The search budget is a prompt instruction. If the agent exceeds it, ReMe logs one warning and lets the run finish. Diagnostics under `reme.agent_run` include tool calls, model status, and the run outcome. Failed rounds retain their inputs for retry. The retry delay starts at 5 seconds and increases to at most 5 minutes by default.
@@ -108,7 +108,7 @@ When another run completes, select **View latest task run** to switch. The page 
 [`codex_dialogue_cron`](./auto_resource.md#scheduled-codex-dialogue-collection) collects new Codex dialogue and
 attachments. [`claude_code_dialogue_cron`](./auto_resource.md#scheduled-claude-code-dialogue-collection) does the same
 for Claude Code. Each Job first saves JSONL with tool calls and results, then publishes a separate Markdown conversation
-to `auto_memory`, `todo_follow_up`, `auto_dream_personal` and `auto_dream_wiki`. The trace stays local by default and can be sent to `auto_dream_procedural`.
+to `auto_memory`, `auto_project_reme`, `auto_dream_personal` and `auto_dream_wiki`. The trace stays local by default and can be sent to `auto_dream_procedural`.
 `screen_capture_cron` independently captures all displays and sends to `auto_memory`. All run every five minutes.
 Dialogue initialization establishes a baseline at the current position. Tool calls record attempted actions and tool
 results supply evidence for evaluating their outcome.

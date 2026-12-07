@@ -10,9 +10,17 @@ import {
 } from "../../../client/src/tasks.ts";
 import { formatDate, useResource } from "../resources.ts";
 import { useDesktopEditor } from "../desktop-navigation.tsx";
-import { taskSettingsDraft, toRuntimeSettings } from "./settings-draft.ts";
+import {
+  defaultTaskTrigger,
+  taskSettingsDraft,
+  toRuntimeSettings,
+} from "./settings-draft.ts";
 import TaskSettingsFields from "./settings.tsx";
 import NumberField from "../number-field.tsx";
+import {
+  projectInputUpdates,
+  type ConnectorView,
+} from "../../../client/src/connectors.ts";
 import "./tasks.css";
 
 export default function TaskEditor({
@@ -42,6 +50,8 @@ export default function TaskEditor({
     agent?.status !== "active" &&
     Boolean(agent?.next_trigger_at);
   const [name, setName] = useState("");
+  const [projectName, setProjectName] = useState("");
+  const [createdAgentName, setCreatedAgentName] = useState<string>();
   const [content, setContent] = useState("");
   const [nextDelay, setNextDelay] = useState("");
   const [baseline, setBaseline] = useState(() => agent && taskSettings(agent));
@@ -54,6 +64,7 @@ export default function TaskEditor({
   const originalSettings = taskSettingsDraft(baseline, agentType);
   const dirty =
     !!name ||
+    !!projectName ||
     !!content ||
     !!nextDelay ||
     JSON.stringify(settings) !== JSON.stringify(originalSettings);
@@ -66,6 +77,7 @@ export default function TaskEditor({
     saving: busy,
     leave: () => {
       setName("");
+      setProjectName("");
       setContent("");
       setNextDelay("");
       setSettings(originalSettings);
@@ -87,19 +99,36 @@ export default function TaskEditor({
     setSaved(null);
     try {
       if (!agentName) {
-        const result = await requestResource<{ agent_name: string }>({
-          type: "task",
-          action: "create",
-          agent_type: settings.trigger.type,
-          agent_name: name,
-          task_description: content,
-          settings: {
-            ...toRuntimeSettings(settings),
-            ...(settings.trigger.type === "interval"
-              ? { first_delay_minutes: settings.trigger.firstDelayMinutes }
-              : {}),
-          },
-        });
+        const result = createdAgentName
+          ? { agent_name: createdAgentName }
+          : await requestResource<{ agent_name: string }>({
+              type: "task",
+              action: "create",
+              agent_type: settings.trigger.type,
+              agent_name: name,
+              task_description: content,
+              ...(projectName.trim() && settings.trigger.type === "event"
+                ? { project_name: projectName.trim() }
+                : {}),
+              settings: {
+                ...toRuntimeSettings(settings),
+                ...(settings.trigger.type === "interval"
+                  ? { first_delay_minutes: settings.trigger.firstDelayMinutes }
+                  : {}),
+              },
+            });
+        if (live.current) setCreatedAgentName(result.agent_name);
+        if (projectName.trim() && settings.trigger.type === "event") {
+          const sources = await requestResource<{ items: ConnectorView[] }>({
+            type: "connector",
+            action: "list",
+          });
+          for (const update of projectInputUpdates(
+            sources.items,
+            result.agent_name,
+          ))
+            await requestResource(update);
+        }
         if (live.current) onCreated(result.agent_name);
       } else if (section === "settings" && baseline) {
         const updated = toRuntimeSettings(settings, baseline);
@@ -148,6 +177,7 @@ export default function TaskEditor({
     <TaskSettingsFields
       create={create}
       value={settings}
+      project={Boolean(agent?.project_name || projectName.trim())}
       timezone={state.clientInfo?.timezone ?? null}
       language={language}
       onChange={(value) => {
@@ -170,7 +200,9 @@ export default function TaskEditor({
           busy
             ? "taskSaving"
             : section === "create"
-              ? "taskCreate"
+              ? createdAgentName
+                ? "projectRetryInputs"
+                : "taskCreate"
               : "flowSaveSettings",
         )}
       </button>
@@ -180,6 +212,7 @@ export default function TaskEditor({
     <div className="task-editor">
       {error != null && (
         <div className="task-editor-error" role="alert">
+          {createdAgentName && <p>{t("projectInputsIncomplete")}</p>}
           {errorText(error, language)}
           {agent && (
             <button
@@ -217,7 +250,34 @@ export default function TaskEditor({
             void save("create");
           }}
         >
-          <fieldset disabled={busy}>
+          <fieldset disabled={busy || Boolean(createdAgentName)}>
+            {settings.trigger.type === "event" && (
+              <label className="task-field">
+                <span>{t("taskProject")}</span>
+                <input
+                  value={projectName}
+                  maxLength={67}
+                  placeholder={t("taskProjectPlaceholder")}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setProjectName(value);
+                    if (!projectName.trim() && value.trim())
+                      setSettings((current) => ({
+                        ...current,
+                        trigger: defaultTaskTrigger("event", true),
+                      }));
+                    else if (!value.trim())
+                      setSettings((current) => ({
+                        ...current,
+                        pathKeywords: undefined,
+                      }));
+                    if (!name || name.startsWith("auto_project_"))
+                      setName(value ? `auto_project_${value}` : "");
+                  }}
+                />
+                <small>{t("taskProjectHint")}</small>
+              </label>
+            )}
             <label className="task-field">
               <span>{t("taskName")}</span>
               <input

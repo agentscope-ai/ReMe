@@ -125,7 +125,7 @@ jobs:
       - backend: harness_dialogue_step
         source: codex_dialogue
         connector_job: codex_dialogue_cron
-        runtime_names: [auto_memory, todo_follow_up]
+        runtime_names: [auto_memory, auto_project_reme]
 ```
 
 Set `remote_client` and `runtime_names` on each Step independently. The Markdown Step above inherits the Job's HTTP client if one is configured. An empty recipient list still allows upload. To send traces to Procedural memory, set the trace Step's recipients to `[auto_dream_procedural]` and select the HTTP client for its instance, or leave the client null for a local Runtime. Pending deliveries retain their saved destination and recipients.

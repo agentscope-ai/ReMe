@@ -289,3 +289,7 @@ reme search query="最近关于索引的讨论" show_metadata=true
 `TraverseStep` 会在 `response.answer` 中返回易读的已到达节点和有向边摘要。节点行会显示可用的 frontmatter 名称和简短描述；未索引路径会标明尚无索引 frontmatter，并说明文件仍可能存在于磁盘。当请求的深度和方向内没有到达的边时，答案会明确说明。
 
 完整结构化 `TraverseGraph` 保存在 `response.metadata.graph`。这会将 `response.answer` 从图字典改为字符串。原先解析旧答案的程序调用方应迁移到 `response.metadata.graph`，读取 seeds、方向、深度、节点和边。
+
+## 项目中的检索
+
+项目 Markdown 和 daily、digest 一起进入工作区索引。绑定项目的 runtime 调用 `search_workspace` 时，服务在排序前将范围限定为当前项目目录；普通工作区搜索仍可查询所有已索引文档。Todo、Done、Idea 使用 `manage_notebook` 按项目、状态、关键词和分页精确查询，`get` 返回完整进展。项目目录直接从源文件发现，没有记录的空项目也会出现在 `list_projects` 中。

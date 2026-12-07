@@ -19,6 +19,7 @@ from ....schema.proactive_agent import (
 from ....utils.async_utils import complete_in_thread
 from ....utils.cron_utils import next_cron_time
 from ....utils.files.path_lock import get_path_lock
+from ....utils.files.project_store import ProjectStore
 from ....utils.proactive_record import is_date_directory, is_round_record, split_record
 from ....schema.proactive_agent import ProactiveRecordDecision
 from ....schema.proactive_trace import InputTrace
@@ -40,6 +41,8 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
         interval_minutes=None,
         min_trigger_interval_seconds=0,
         event_trigger=None,
+        project_name=None,
+        path_keywords=None,
         max_batch_events=20,
         notify_windows=None,
         initial_task=None,
@@ -62,6 +65,8 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
             interval_minutes=interval_minutes,
             min_trigger_interval_seconds=min_trigger_interval_seconds,
             event_trigger=event_trigger,
+            project_name=project_name,
+            path_keywords=[] if path_keywords is None else path_keywords,
             max_batch_events=max_batch_events,
             notify_windows=default_notification_windows() if notify_windows is None else notify_windows,
             max_local_search_calls=max_local_search_calls,
@@ -199,6 +204,32 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
         return EventBatch.model_validate(self.files.read_json(self.event_batch_path, {"event_ids": []}))
 
     @property
+    def project_store(self):
+        """Share file primitives with Notebook tools without another stateful component."""
+        config = self.app_context.app_config if self.app_context else None
+        return ProjectStore(
+            self.workspace_path,
+            config.project_dir if config else "project",
+            config.metadata_dir if config else "metadata",
+        )
+
+    @property
+    def project_directory(self):
+        """The explicit binding owns memory independently of the Agent's name."""
+        name = self.initial_config.project_name
+        return self.project_store.directory(name) if name else None
+
+    def session_options(self, *, now=None):
+        """Inject the bound project into tools; business decisions stay in skills."""
+        options = super().session_options(now=now)
+        if self.initial_config.project_name:
+            options["injected_job_kwargs"].update(
+                _project_name=self.project_directory.name,
+                _search_scope="project",
+            )
+        return options
+
+    @property
     def daily_directory(self):
         """Locate the shared file-native daily record root."""
         name = self.app_context.app_config.daily_dir if self.app_context else "daily"
@@ -210,6 +241,10 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
             definition = ProactiveRuntimeDefinition.model_validate(value)
             self.check_definition(definition)
         await self.initialize_task()
+        if self.initial_config.project_name:
+            store = self.project_store
+            async with await get_path_lock(store.root):
+                await complete_in_thread(store.initialize, self.initial_config.project_name)
         if value is None:
             definition = ProactiveRuntimeDefinition(**self.initial_config.model_dump(), created_at=self.now())
             await complete_in_thread(self.files.write_json, self.config_path, definition.model_dump(mode="json"))

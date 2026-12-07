@@ -182,12 +182,14 @@ function EventFields({
 
 export default function TaskSettingsFields({
   create,
+  project = false,
   value,
   onChange,
   timezone,
   language,
 }: {
   create: boolean;
+  project?: boolean;
   value: TaskSettingsDraft;
   onChange: (value: TaskSettingsDraft) => void;
   timezone: string | null;
@@ -291,6 +293,22 @@ export default function TaskSettingsFields({
             </label>
           )}
         </>
+      )}
+      {project && trigger.type === "event" && (
+        <label className="task-field">
+          <span>{t("taskPathKeywords")}</span>
+          <textarea
+            rows={3}
+            value={value.pathKeywords ?? ""}
+            placeholder="workspace/ReMe"
+            onChange={(event) =>
+              patch({
+                pathKeywords: event.target.value,
+              })
+            }
+          />
+          <small>{t("taskPathKeywordsHint")}</small>
+        </label>
       )}
       <label className="task-switch">
         <span>{t("taskEnabled")}</span>

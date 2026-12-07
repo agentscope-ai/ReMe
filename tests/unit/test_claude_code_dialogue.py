@@ -270,7 +270,7 @@ async def test_configured_time_initializes_before_polling_and_delivers_both_targ
             runtime_config("auto_dream_personal", name="auto_dream_personal"),
             runtime_config("auto_dream_wiki", name="auto_dream_wiki"),
             {"agent_type": "event", "agent_name": "auto_memory"},
-            {"agent_type": "event", "agent_name": "todo_follow_up"},
+            {"agent_type": "event", "agent_name": "auto_project_reme"},
         ],
     ) as (manager, context, _):
         jobs = resolve_app_config(config="proactive", log_config=False)["jobs"]
@@ -311,7 +311,7 @@ async def test_publishes_same_resource_contract_and_delivers_both_tasks(tmp_path
             runtime_config("auto_dream_personal", name="auto_dream_personal"),
             runtime_config("auto_dream_wiki", name="auto_dream_wiki"),
             {"agent_type": "event", "agent_name": "auto_memory"},
-            {"agent_type": "event", "agent_name": "todo_follow_up"},
+            {"agent_type": "event", "agent_name": "auto_project_reme"},
         ],
     ) as (manager, context, _):
         config = resolve_app_config(config="proactive", log_config=False)["jobs"]["claude_code_dialogue_cron"]
@@ -331,14 +331,14 @@ async def test_publishes_same_resource_contract_and_delivers_both_tasks(tmp_path
             "errors",
         }
         assert response.answer["dialogue_messages"] == 2
-        for name in ("auto_memory", "todo_follow_up"):
+        for name in ("auto_memory", "auto_project_reme"):
             events = (await (await manager.resolve(name)).inbox.claim())["items"]
             assert [event["id"] for event in events] == response.answer["event_ids"]
             assert events[0]["source"] == "claude_code_dialogue"
             assert len(events[0]["completed_turn_ids"]) == 1
             paths = [tmp_path / "workspace" / value for value in events[0]["paths"]]
             metadata = ResourceMetadata.model_validate_json(paths[0].read_text())
-            assert {entry.path for entry in metadata.files} == {"dialogue.md"}
+            assert {entry.path for entry in metadata.files} == {paths[1].name}
             assert "Claude Code 最终回答" in paths[1].read_text()
         assert not (await collect_dialogue(**options)).answer["event_ids"]
 

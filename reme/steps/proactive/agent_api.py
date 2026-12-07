@@ -111,6 +111,7 @@ class AgentViews:
                 status = "error"
         return (
             AgentView(
+                project_name=config.get("project_name"),
                 agent_name=name,
                 agent_type=agent_type,
                 enabled=config.get("enabled", getattr(runtime, "enabled", True)),
@@ -118,6 +119,7 @@ class AgentViews:
                 interval_minutes=config.get("interval_minutes"),
                 min_trigger_interval_seconds=config.get("min_trigger_interval_seconds", 0),
                 event_trigger=config.get("event_trigger"),
+                path_keywords=config.get("path_keywords", []),
                 notify_windows=config.get("notify_windows", []),
                 status=status,
                 session_id=session_id,

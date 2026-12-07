@@ -1,4 +1,5 @@
 import type { ConnectorView } from "./wire.ts";
+import { UiError } from "./i18n.ts";
 export type { ConnectorView, ConnectorOutputView } from "./wire.ts";
 
 export type ConnectorRequest = { type: "connector" } & (
@@ -103,3 +104,34 @@ export function connectorPayload(request: ConnectorRequest): object {
 }
 
 export type ConnectorList = { items: ConnectorView[]; total: number };
+
+/** Merge a project into both existing local dialogue outputs without changing collection gates. */
+export function projectInputUpdates(
+  sources: ConnectorView[],
+  agentName: string,
+): ConnectorRequest[] {
+  const required = new Set(["codex_dialogue", "claude_code_dialogue"]);
+  const updates: ConnectorRequest[] = [];
+  for (const source of sources) {
+    const outputs: Record<string, string[]> = {};
+    for (const output of source.outputs) {
+      if (
+        !["codex_dialogue", "claude_code_dialogue"].includes(output.source) ||
+        output.remote_client != null
+      )
+        continue;
+      required.delete(output.source);
+      if (!output.runtime_names.includes(agentName))
+        outputs[output.source] = [...output.runtime_names, agentName];
+    }
+    if (Object.keys(outputs).length)
+      updates.push({
+        type: "connector",
+        action: "update",
+        source_id: source.source_id,
+        outputs,
+      });
+  }
+  if (required.size) throw new UiError("projectInputsUnavailable");
+  return updates;
+}

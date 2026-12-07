@@ -1,8 +1,44 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { connectorPayload, type ConnectorRequest } from "../src/connectors.ts";
+import {
+  connectorPayload,
+  projectInputUpdates,
+  type ConnectorRequest,
+  type ConnectorView,
+} from "../src/connectors.ts";
 import { requestWorkspace } from "../src/workspace.ts";
 import type { ReMeClient } from "../src/reme-client.ts";
+
+test("project input setup preserves other recipients and retries completed outputs", () => {
+  const sources = ["codex", "claude_code"].map((name) => ({
+    source_id: `preset:${name}_dialogue_cron`,
+    outputs: [
+      {
+        source: `${name}_trace`,
+        remote_client: null,
+        runtime_names: ["trace_owner"],
+      },
+      {
+        source: `${name}_dialogue`,
+        remote_client: null,
+        runtime_names: ["auto_memory"],
+      },
+    ],
+  })) as ConnectorView[];
+  const updates = projectInputUpdates(sources, "auto_project_reme");
+  assert.equal(updates.length, 2);
+  assert.deepEqual(updates[0], {
+    type: "connector",
+    action: "update",
+    source_id: "preset:codex_dialogue_cron",
+    outputs: { codex_dialogue: ["auto_memory", "auto_project_reme"] },
+  });
+  sources[0].outputs[1].runtime_names.push("auto_project_reme");
+  assert.equal(projectInputUpdates(sources, "auto_project_reme").length, 1);
+  assert.throws(() =>
+    projectInputUpdates(sources.slice(0, 1), "auto_project_reme"),
+  );
+});
 
 test("source updates preserve false and empty targets without sending omitted settings", () => {
   assert.deepEqual(

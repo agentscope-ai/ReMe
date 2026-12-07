@@ -201,11 +201,18 @@ class SearchStep(_ToolContextMixin, BaseStep):
             return None
         from ...utils.files.workspace_files import WorkspaceFiles
 
-        if scope not in {"digest", "personal", "procedure", "wiki"}:
+        if scope not in {"digest", "personal", "procedure", "wiki", "project"}:
             raise ValueError("Invalid injected memory search scope")
         files = WorkspaceFiles(self.workspace_path)
-        root = files.path(self.config_value("digest_dir"))
-        if scope != "digest":
+        if scope == "project":
+            from ...schema.proactive_runtime import validate_agent_name
+
+            root = files.path(
+                f"{self.config_value('project_dir')}/{validate_agent_name(self.context.get('_project_name'))}",
+            )
+        else:
+            root = files.path(self.config_value("digest_dir"))
+        if scope not in {"digest", "project"}:
             root = files.checked(root / scope)
         for key in ("path_prefix", "path_prefixes", "prefix", "prefixes"):
             search_filter.pop(key, None)

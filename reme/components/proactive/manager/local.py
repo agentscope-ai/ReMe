@@ -4,6 +4,7 @@ import asyncio
 
 from .base import BaseAgentManager, TaskNotFoundError
 from ._registry import RuntimeRegistry
+from ..inbox import InvalidInboxBatchError
 from ..runtime.base import BaseAgentRuntime
 from ..runtime.proactive import ProactiveAgentRuntime
 from ...agent_wrapper import BaseAgentWrapper
@@ -222,9 +223,30 @@ class LocalAgentManager(BaseAgentManager):
         if any(value.source == TIME_EVENT_SOURCE for value in events):
             raise ValueError("time is a reserved framework source")
         async with self.lock:
-            runtime = await self._resolve_locked(await self.definition(agent_name))
+            definition = await self.definition(agent_name)
+            runtime = await self._resolve_locked(definition)
+            if definition.project_name and definition.path_keywords:
+                events = [
+                    event
+                    for event in events
+                    if event.source
+                    not in {"codex_dialogue", "claude_code_dialogue", "codex_trace", "claude_code_trace"}
+                    or self._matches_project(event, definition.path_keywords)
+                ]
             identifiers = await runtime.append(events, source_ref=source_ref)
         return {"agent_name": agent_name, "event_ids": identifiers}
+
+    @staticmethod
+    def _matches_project(event, keywords):
+        """Native dialogue slices carry the source cwd through local and remote delivery."""
+        from ....utils.files.project_store import path_matches
+
+        directory = event.metadata.get("working_directory")
+        if not isinstance(directory, str) or not directory:
+            raise InvalidInboxBatchError(
+                "Project native input requires the original working_directory; use per-directory dialogue events",
+            )
+        return path_matches(directory, keywords)
 
     async def status(self, agent_name):
         """Read operational settings and state from the Runtime owners."""

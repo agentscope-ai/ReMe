@@ -30,7 +30,7 @@ export type TaskTrigger =
 export type TaskSettingsDraft = Pick<
   ProactiveRuntimeSettings,
   "enabled" | "notify_windows"
-> & { trigger: TaskTrigger };
+> & { trigger: TaskTrigger; pathKeywords?: string };
 
 export function defaultNotifyWindows(): ProactiveRuntimeSettings["notify_windows"] {
   return [
@@ -44,6 +44,7 @@ const defaultSettings: ProactiveRuntimeSettings = {
   schedule: null,
   min_trigger_interval_seconds: 0,
   event_trigger: null,
+  path_keywords: [],
   notify_windows: defaultNotifyWindows(),
 };
 
@@ -77,11 +78,20 @@ export function scheduleAtTime(preset: ClockPreset, time: string): string {
   return `${Number(minute)} ${Number(hour)} * * ${preset === "daily" ? "*" : "1-5"}`;
 }
 
-export function defaultTaskTrigger(type: TaskTrigger["type"]): TaskTrigger {
+export function defaultTaskTrigger(
+  type: TaskTrigger["type"],
+  project = false,
+): TaskTrigger {
   if (type === "interval")
     return { type, firstDelayMinutes: 0, intervalMinutes: null };
   return type === "event"
-    ? { type, minIntervalSeconds: defaultSettings.min_trigger_interval_seconds }
+    ? {
+        type,
+        minIntervalSeconds: defaultSettings.min_trigger_interval_seconds,
+        ...(project
+          ? { batching: { pending_turns_threshold: 20, max_interval_hours: 6 } }
+          : {}),
+      }
     : { type, schedule: { preset: "daily", schedule: schedulePresets.daily } };
 }
 
@@ -93,6 +103,9 @@ export function taskSettingsDraft(
     settings ?? defaultSettings;
   const shared = {
     enabled,
+    ...(settings?.path_keywords !== undefined
+      ? { pathKeywords: settings.path_keywords.join("\n") }
+      : {}),
     notify_windows: notify_windows.map((window) => ({ ...window })),
   };
   if (!settings) return { ...shared, trigger: defaultTaskTrigger(agentType) };
@@ -127,11 +140,19 @@ export function taskSettingsDraft(
 }
 
 export function toRuntimeSettings(
-  { trigger, ...shared }: TaskSettingsDraft,
+  { trigger, pathKeywords, ...shared }: TaskSettingsDraft,
   baseline: ProactiveRuntimeSettings = defaultSettings,
 ): ProactiveRuntimeSettings {
   return {
     ...shared,
+    ...(trigger.type === "event" && pathKeywords !== undefined
+      ? {
+          path_keywords: pathKeywords
+            .split("\n")
+            .map((line) => line.trim())
+            .filter(Boolean),
+        }
+      : {}),
     schedule: trigger.type === "time" ? trigger.schedule.schedule : null,
     event_trigger: trigger.type === "event" ? (trigger.batching ?? null) : null,
     min_trigger_interval_seconds:

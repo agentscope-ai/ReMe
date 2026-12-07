@@ -18,6 +18,49 @@ const settings: ProactiveRuntimeSettings = {
   notify_windows: [],
 };
 
+test("project creation binds project skills and preserves directory keywords", () => {
+  const payload = taskPayload({
+    type: "task",
+    action: "create",
+    agent_name: "auto_project_reme",
+    agent_type: "event",
+    project_name: "reme",
+    task_description: "Maintain project memory.",
+    settings: {
+      ...settings,
+      schedule: null,
+      path_keywords: ["workspace/ReMe"],
+    },
+  }) as Record<string, unknown>;
+  assert.equal(payload.project_name, "reme");
+  assert.deepEqual(payload.path_keywords, ["workspace/ReMe"]);
+  assert.deepEqual(payload.skills, ["project-memory", "manage-notebook"]);
+  assert.deepEqual(
+    taskPayload({
+      type: "task",
+      action: "update",
+      agent_name: "auto_project_reme",
+      settings: { path_keywords: [] },
+    }),
+    {
+      action: "update",
+      agent_name: "auto_project_reme",
+      path_keywords: [],
+    },
+  );
+  assert.throws(() =>
+    taskPayload({
+      type: "task",
+      action: "create",
+      agent_name: "unsafe",
+      agent_type: "event",
+      project_name: "../outside",
+      task_description: "x",
+      settings: { ...settings, schedule: null },
+    }),
+  );
+});
+
 test("task settings and task files use the management and workspace jobs", async () => {
   const calls: unknown[] = [];
   const path = "reme_agents/tmp/TASK.md";

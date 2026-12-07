@@ -18,6 +18,7 @@ class AgentView(ProactiveRuntimeSettings):
 
     agent_name: AgentName
     agent_type: AgentType
+    project_name: str | None = None
     status: Literal["active", "idle", "not_loaded", "error"] = "idle"
     session_id: str | None = None
     run_id: str | None = None
@@ -151,6 +152,7 @@ class ClientInfo(ClientModel):
     resource_dir: str
     daily_dir: str
     digest_dir: str
+    project_dir: str
     tag_key: str
     jobs: list[str]
     asr: bool

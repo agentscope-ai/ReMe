@@ -2,7 +2,7 @@
 
 from hashlib import sha256
 from pathlib import Path
-from posixpath import join, normpath
+from os.path import normpath
 from urllib.parse import unquote, urlsplit
 
 import yaml
@@ -10,6 +10,7 @@ import yaml
 from .markdown_parser import markdown_link_targets, split_frontmatter
 from ...schema.proactive_agent import ProactiveRecordDecision
 from ..files.workspace_files import WorkspaceFiles
+from ..files.project_store import ProjectStore, PROJECT_FILES
 
 
 class _UniqueLoader(yaml.SafeLoader):
@@ -68,7 +69,7 @@ class MarkdownRun:
         self.record_path = record_path
         self.link_root = files.checked(link_root or root)
         self.resource_root = files.checked(resource_root) if resource_root is not None else files.path("resource")
-        self.baseline = self._snapshot() if profile == "digest" else {}
+        self.baseline = self._snapshot() if profile in {"digest", "project"} else {}
         self.last_report = None
 
     def _read(self, path):
@@ -81,10 +82,16 @@ class MarkdownRun:
             raise ValueError("File changed while it was being checked; retry")
         return text, sha256(text.encode()).hexdigest()
 
+    def _memory_paths(self):
+        paths = set(self.root.rglob("*.md"))
+        if self.profile == "project":
+            paths.update(self.root / name for name in PROJECT_FILES)
+        return sorted(paths)
+
     def _snapshot(self):
         return {
             path.relative_to(self.files.workspace).as_posix(): self._read(path)[1]
-            for path in sorted(self.root.rglob("*.md"))
+            for path in self._memory_paths()
             if path.is_file()
         }
 
@@ -92,21 +99,46 @@ class MarkdownRun:
         url = urlsplit(target)
         if url.scheme in {"http", "https", "mailto", "data"} or url.netloc or not url.path:
             return None
-        if url.scheme or Path(unquote(url.path)).is_absolute() or "\\" in url.path:
+        decoded = unquote(url.path)
+        if url.scheme or Path(decoded).is_absolute() or "\\" in decoded:
             raise ValueError(f"Use a portable relative link: {target}")
-        directory = path.parent.relative_to(self.files.workspace).as_posix()
-        return self.files.path(normpath(join(directory, unquote(url.path))))
+        candidate = path.parent / decoded
+        resolved = self.files.checked(Path(normpath(candidate)))
+        if candidate.resolve() != resolved:
+            raise ValueError(f"Local link must not traverse a symlink: {target}")
+        if self.profile == "digest" and resolved.is_relative_to(self.resource_root):
+            raise ValueError(
+                f"Long-term memory cannot link to temporary resources: {target}. "
+                "Keep essential evidence in the memory body or cite a durable source.",
+            )
+        return resolved
 
-    def _links(self, path, body):
+    @classmethod
+    def _source_targets(cls, value):
+        """Source metadata may contain Markdown links or plain relative paths."""
+        if isinstance(value, dict):
+            for item in value.values():
+                yield from cls._source_targets(item)
+        elif isinstance(value, list):
+            for item in value:
+                yield from cls._source_targets(item)
+        elif isinstance(value, str):
+            targets = markdown_link_targets(value)
+            if targets:
+                yield from targets
+            elif value.startswith(("./", "../")) or (
+                not any(character.isspace() for character in value) and ("/" in value or value.endswith(".md"))
+            ):
+                yield value
+
+    def _links(self, path, body, metadata=None):
         errors = []
-        for target in sorted(markdown_link_targets(body)):
+        targets = markdown_link_targets(body)
+        for key in ("source", "sources", "references", "links", "evidence"):
+            targets.update(self._source_targets((metadata or {}).get(key)))
+        for target in sorted(targets):
             try:
                 resolved = self._target(path, target)
-                if self.profile == "digest" and resolved is not None and resolved.is_relative_to(self.resource_root):
-                    raise ValueError(
-                        f"Long-term memory cannot link to temporary resources: {target}. "
-                        "Include the evidence summary and source identifiers in the topic instead.",
-                    )
                 if resolved is not None and not resolved.exists():
                     raise ValueError(f"Local link target does not exist: {target}")
             except (OSError, ValueError) as exc:
@@ -116,8 +148,10 @@ class MarkdownRun:
     def check(self, *, allow_missing_record=False):
         """Return actionable diagnostics; no memory is modified by this checker."""
         errors, warnings, current = [], [], {}
-        if self.profile == "digest":
-            paths = sorted(path for path in self.root.rglob("*.md") if path.is_file())
+        identifiers = set()
+        memory = self.profile in {"digest", "project"}
+        if memory:
+            paths = self._memory_paths()
         else:
             paths = [self.record_path] if self.record_path.exists() or not allow_missing_record else []
         # Recheck the whole category so invalid output from a failed earlier run
@@ -125,15 +159,25 @@ class MarkdownRun:
         for path in paths:
             relative = path.relative_to(self.files.workspace).as_posix()
             try:
+                metadata = {}
                 text, version = self._read(path)
                 current[relative] = version
-                if self.profile == "digest":
-                    _, body = topic_metadata(text, path)
+                if self.profile == "project" and path.suffix == ".jsonl":
+                    records = ProjectStore(self.files.workspace).validate(path, text)
+                    kind = "idea" if path.name == "idea.jsonl" else "todo"
+                    if any((kind, identifier) in identifiers for identifier in records):
+                        raise ValueError("Duplicate record id across project files")
+                    identifiers.update((kind, identifier) for identifier in records)
+                    body = ""
+                elif self.profile == "project" and path == self.root / "PROJECT.md":
+                    body = text
+                elif memory:
+                    metadata, body = topic_metadata(text, path)
                 else:
                     metadata, body = parse_markdown(text)
                     decision = ProactiveRecordDecision.parse(metadata)
                     body += "\n" + decision.reminder_message
-                errors.extend({"path": relative, "message": error} for error in self._links(path, body))
+                errors.extend({"path": relative, "message": error} for error in self._links(path, body, metadata))
             except (OSError, ValueError, yaml.YAMLError) as exc:
                 errors.append({"path": relative, "message": str(exc)})
         changed = [path for path, version in current.items() if self.baseline.get(path) != version]

@@ -394,3 +394,7 @@ FileChunk[]
 `DefaultFileChunker` 和 `MarkdownFileChunker` 使用各自配置的 `encoding` 解码文件，并在索引前将平台换行符统一为
 LF。默认的 `invalid_encoding_policy: replace` 会在源文件含无效字节时保留其中可解码的内容用于检索，但不会修改源
 文件；如需拒绝此类文件，可在 chunker 组件上设置 `invalid_encoding_policy: strict`。
+
+## 项目记忆
+
+`project_dir` 默认为 `project`，与 daily、digest 同级。每个 `project/{project_name}/` 保存初始为空、随对话完善的 `PROJECT.md`，以及 `todo.jsonl`、`done.jsonl`、`idea.jsonl` 和 Agent 按需维护的主题 Markdown。项目内容是源文件，索引可以重建。任务要求单独保存在 `reme_agents/{agent_name}/TASK.md`。详见[项目长期记忆](./proactive_runtime.md#项目长期记忆)。
