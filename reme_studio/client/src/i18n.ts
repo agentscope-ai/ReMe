@@ -1,6 +1,6 @@
 export const languages = ["zh", "en"] as const;
 export type Language = (typeof languages)[number];
-export const defaultLanguage: Language = "zh";
+export const defaultLanguage: Language = "en";
 export type TranslationValues = Record<string, string | number>;
 
 /** Chinese and English live under the same key, so the catalogs cannot drift. */
@@ -90,7 +90,6 @@ export const messages = {
   automaticTurn: ["自动触发", "Automatic turn"],
   agents: ["Agents", "Agents"],
   conversationTab: ["对话", "Chat"],
-  progressTab: ["进展", "Progress"],
   proactiveOverview: ["总览", "Overview"],
   flowScreenSource: ["屏幕截图", "Screen capture"],
   flowCodexSource: ["Codex 对话", "Codex dialogue"],
@@ -267,11 +266,22 @@ export const messages = {
   taskNoMatches: ["没有匹配的任务", "No matching tasks"],
   taskEventTrigger: ["事件触发", "Event-triggered"],
   taskTimeTrigger: ["时间触发", "Time-triggered"],
+  taskIntervalTrigger: ["间隔跟进", "Interval follow-up"],
+  taskFirstDelay: ["首次延迟", "First delay"],
+  taskRepeatInterval: ["默认间隔", "Default interval"],
+  taskRunOnce: ["仅执行一次", "Run once"],
+  taskNextDelay: ["下次执行延迟", "Delay until next run"],
+  taskCompleted: ["已完成", "Completed"],
+  taskCompletedAt: ["完成时间", "Completed at"],
+  taskFinalReminder: ["结束提醒", "Final reminder"],
   agentPages: ["{name} 的页面", "{name} pages"],
-  waitingForTaskRun: [
-    "等待本轮任务完成…",
-    "Waiting for this task run to finish…",
+  waitingForFirstTaskRun: [
+    "等待首次执行完成",
+    "Waiting for the first completed run",
   ],
+  taskRunInProgress: ["新一轮执行中", "A new run is in progress"],
+  taskRunFailed: ["本次执行失败", "The latest run failed"],
+  taskRunInterrupted: ["本次执行已中断", "The latest run was interrupted"],
   taskQueryPlaceholder: ["追问本轮结果…", "Ask about this result…"],
   viewLatestTaskRun: ["查看最新一轮任务", "View latest task run"],
   taskInput: ["任务输入", "Task input"],
@@ -309,6 +319,13 @@ export const messages = {
   sectionActions: ["{name}操作", "{name} actions"],
   taskOpenDirectory: ["打开任务目录", "Open task folder"],
   taskName: ["任务名称", "Task name"],
+  runtimeAutoMemory: ["Auto Memory", "Auto Memory"],
+  runtimeAutoFin: ["Auto Fin", "Auto Fin"],
+  runtimeTodoFollowUp: ["待办跟进", "Todo Follow-up"],
+  runtimeTechNews: ["科技新闻", "Tech News"],
+  runtimeAutoDreamPersonal: ["Auto Dream · 个人", "Auto Dream · Personal"],
+  runtimeAutoDreamProcedural: ["Auto Dream · 方法", "Auto Dream · Procedural"],
+  runtimeAutoDreamWiki: ["Auto Dream · 知识", "Auto Dream · Wiki"],
   taskTriggers: ["触发方式", "Trigger"],
   taskDescriptionPlaceholder: [
     "需要做什么、关注什么，以及什么时候提醒你…",
@@ -329,8 +346,8 @@ export const messages = {
     "Configure an event source or ask Remy to connect one.",
   ],
   taskMinInterval: [
-    "观察事件最短处理间隔（秒）",
-    "Minimum interval between observation runs (seconds)",
+    "观察事件最短处理间隔",
+    "Minimum interval between observation runs",
   ],
   taskLimitNotifications: ["限定提醒时段", "Limit notification hours"],
   taskWindowStart: ["开始时间", "From"],
@@ -379,7 +396,7 @@ export const messages = {
   notebookNewIdea: ["记个想法", "New idea"],
   notebookResultCount: ["{count} 条", "{count} total"],
   notebookUnscheduled: ["未排期", "Unscheduled"],
-  notebookDueOrder: ["按计划日期", "By target date"],
+  notebookDueOrder: ["按计划日期", "By due date"],
   notebookArchiveOrder: ["按归档时间", "By archive date"],
   notebookClosedOrder: ["按关闭时间", "By closure date"],
   notebookCaptureOrder: ["按记录时间", "By capture date"],
@@ -394,7 +411,7 @@ export const messages = {
   notebookSaving: ["正在保存…", "Saving…"],
   notebookSaved: ["已保存", "Saved"],
   notebookRefresh: ["刷新事项", "Refresh items"],
-  notebookSearch: ["找一件事…", "Find something…"],
+  notebookSearch: ["搜索随记…", "Search notebook…"],
   notebookProjectFilter: ["按项目筛选", "Filter by project"],
   notebookAllProjects: ["所有项目", "All projects"],
   notebookDefaultProject: ["随笔", "Notes"],
@@ -460,6 +477,13 @@ export const messages = {
   ],
   earlier: ["更早", "Earlier"],
   today: ["今天", "Today"],
+  chooseDate: ["选择日期", "Choose date"],
+  chooseTime: ["选择时间", "Choose time"],
+  clearDate: ["清除日期", "Clear date"],
+  previousMonth: ["上个月", "Previous month"],
+  nextMonth: ["下个月", "Next month"],
+  timeHour: ["小时", "Hour"],
+  timeMinute: ["分钟", "Minute"],
   viewDetails: ["查看详情", "View details"],
   remindAgain: ["重新提醒", "Remind again"],
   copyContent: ["复制内容", "Copy content"],
@@ -473,6 +497,68 @@ export const messages = {
     "Your proactive agent: remembers you, handles tasks, and shares timely updates.",
   ],
   general: ["通用", "General"],
+  settingsServiceGroup: ["连接与服务", "Connection and services"],
+  settingsDeviceGroup: ["界面与提醒", "Interface and notifications"],
+  settingsMaintenanceGroup: ["维护", "Maintenance"],
+  settingsCategories: ["设置分类", "Settings categories"],
+  settingsOn: ["开启", "On"],
+  settingsOff: ["关闭", "Off"],
+  locationSettings: ["位置", "Location"],
+  locationReporting: ["位置上报", "Location reporting"],
+  locationSettingsHint: [
+    "向当前 ReMe 工作区提供设备位置。",
+    "Send your device location to the current ReMe workspace.",
+  ],
+  locationUnsupported: [
+    "当前设备或连接不支持位置上报。",
+    "Location reporting is unavailable on this device or connection.",
+  ],
+  locationQuery: [
+    "发送消息时向当前工作区上报位置。",
+    "Send location to this workspace when sending a message.",
+  ],
+  locationSamplingInterval: ["采集间隔", "Sampling interval"],
+  durationMinutes: ["分钟", "min"],
+  durationSeconds: ["秒", "sec"],
+  locationPermission: [
+    "请在系统或浏览器中允许定位。",
+    "Allow location in your system or browser settings.",
+  ],
+  locationUnavailable: [
+    "暂时无法取得设备位置。",
+    "The device could not determine its location.",
+  ],
+  locationRetrying: [
+    "等待连接后重试上报。",
+    "Waiting to retry location uploads.",
+  ],
+  locationQueued: ["待上报 {count} 条", "{count} queued"],
+  locationDiscarded: [
+    "队列已移除 {count} 条最早的待发记录。",
+    "The queue discarded its {count} oldest unsent records.",
+  ],
+  locationLastSent: ["最近上报", "Last sent"],
+  locationRetryPermission: ["重新请求定位", "Request location again"],
+  companionShown: ["桌面角色已显示", "Companion visible"],
+  companionHidden: ["桌面角色已隐藏", "Companion hidden"],
+  reportingNeedsRemoteSummary: [
+    "连接远程后可用",
+    "Available with a remote connection",
+  ],
+  reportingUnavailableSummary: [
+    "当前服务未开放接收",
+    "Uploads unavailable on this service",
+  ],
+  speechSettingsSummary: [
+    "识别{asr} · 回复朗读{tts}",
+    "Recognition {asr} · Read replies {tts}",
+  ],
+  notificationSettingsSummary: [
+    "通知{notifications} · 免打扰{quiet}",
+    "Notifications {notifications} · Quiet mode {quiet}",
+  ],
+  collectionDisabled: ["采集已关闭", "Collection off"],
+  memorySources: ["浏览来源", "Memory sources"],
   apiTokenRequired: [
     "请输入有效的 ReMe API 令牌。",
     "Enter a valid ReMe API token.",
@@ -480,7 +566,24 @@ export const messages = {
   apiToken: ["ReMe API 令牌", "ReMe API token"],
   connectionMode: ["连接方式", "Connection method"],
   selectConnection: ["选择连接方式", "Choose a connection method"],
-  localDialogueSources: ["本机对话采集", "Local dialogue collection"],
+  dataReporting: ["数据上报", "Data reporting"],
+  dataReportingHint: [
+    "将本机新增对话发送到当前连接的远程 ReMe。",
+    "Send new local dialogues to the connected remote ReMe.",
+  ],
+  reportingNeedsRemote: [
+    "连接支持接收数据的远程 ReMe 后可开启。",
+    "Connect to a remote ReMe service that accepts uploads.",
+  ],
+  reportingNeedsConnection: [
+    "远程服务连接成功后可设置上报。",
+    "Connect to the remote service to configure reporting.",
+  ],
+  reportingDestination: ["上报至 {name}", "Send to {name}"],
+  localConnection: ["本机服务", "Local service"],
+  remoteConnection: ["远程服务", "Remote service"],
+  currentService: ["当前服务 · {name}", "Current service · {name}"],
+  modelScope: ["魔搭", "ModelScope"],
   localDialogueHint: [
     "开启后，将这台电脑采集的新对话上传到当前 ReMe 工作区，并通知配置的 Agent。",
     "Send new conversations from this computer to the connected ReMe workspace and notify the configured agents.",
@@ -498,17 +601,15 @@ export const messages = {
   localService: ["本机服务", "Local service"],
   customService: ["自建服务", "Self-hosted service"],
   modelScopeStudio: ["魔搭 Docker 创空间", "ModelScope Docker Studio"],
+  huggingFace: ["Hugging Face", "Hugging Face"],
   huggingFaceSpace: ["Hugging Face Gradio Space", "Hugging Face Gradio Space"],
   connectionPort: ["端口", "Port"],
   invalidPort: [
     "请输入 1 到 65535 之间的整数端口。",
     "Enter a port between 1 and 65535.",
   ],
-  mobileLocalHint: [
-    "本机指这台手机。连接电脑请选择「自建服务」。",
-    "Local means this phone. To connect to a computer, choose Self-hosted service.",
-  ],
   modelScopeEndpoint: ["创空间应用或 API 地址", "Studio app or API URL"],
+  serviceUrl: ["服务地址", "Service URL"],
   huggingFaceEndpoint: ["Space 应用地址", "Space app URL"],
   modelScopeEndpointHint: [
     "请填写以 .ms.show 或 .api-inference.modelscope.net 结尾的 HTTPS 根地址。",
@@ -527,6 +628,7 @@ export const messages = {
   saveConnection: ["保存", "Save"],
   savingConnection: ["正在保存…", "Saving…"],
   saveAndConnect: ["保存并连接", "Save and connect"],
+  connectAndContinue: ["连接并进入", "Connect and continue"],
   forgetActiveConnection: [
     "删除后将断开当前服务。",
     "Removing this connection will disconnect the current service.",
@@ -565,10 +667,20 @@ export const messages = {
     "更改在此次 ReMe 运行期间生效。恢复默认会移除对应的启动覆盖。",
     "Changes apply for this supervisor session. Reset removes the explicit launch override.",
   ],
-  backendLaunchConfig: [
-    "启动配置（预设名或服务端文件路径）",
-    "Launch preset or server config path",
+  backendDesktopStorageHint: [
+    "本机后端配置保存在桌面设置中，退出或升级后可恢复。",
+    "The desktop saves its local backend settings and restores them after relaunch or update.",
   ],
+  backendMissingModelFields: [
+    "请填写模型配置：{fields}",
+    "Complete the model configuration: {fields}",
+  ],
+  reconfigureLocalBackend: [
+    "无法恢复保存的本机后端配置，请重新配置模型与凭据。",
+    "Could not restore the local backend settings. Configure the model and credentials again.",
+  ],
+  backendHarness: ["Harness 后端", "Harness backend"],
+  backendCustomHarness: ["自定义配置", "Custom configuration"],
   backendCliArgs: ["完整 CLI 参数（JSON）", "Complete CLI arguments (JSON)"],
   backendInvalidArgs: [
     "CLI 参数必须是 JSON 对象。",
@@ -625,6 +737,19 @@ export const messages = {
     "Start the service on the machine running ReMe",
   ],
   backendFinishSetup: ["保存并进入", "Save and continue"],
+  backendStartLocal: ["保存并启动", "Save and start"],
+  backendRemoteSetupRequired: [
+    "已连接管理服务。请在运行 ReMe 的机器上完成配置。",
+    "The management service is reachable. Finish setup on the machine running ReMe.",
+  ],
+  backendModelGroup: ["模型", "Model"],
+  backendWorkspaceGroup: ["工作区", "Workspace"],
+  backendModelUrl: ["API 地址", "API base URL"],
+  backendModelName: ["模型名称", "Model ID"],
+  backendModelKey: ["模型 API 密钥", "Model API key"],
+  backendWorkspaceRequired: ["请选择工作区路径。", "Choose a workspace path."],
+  chooseWorkspaceFolder: ["选择文件夹", "Choose folder"],
+  useDefaultWorkspace: ["使用默认路径", "Use default path"],
   backendConnectTitle: ["连接 ReMe", "Connect to ReMe"],
   backendUnsavedHint: ["你有尚未保存的修改。", "You have unsaved settings."],
   backendDiscard: ["放弃修改", "Discard changes"],
@@ -655,6 +780,7 @@ export const messages = {
   backendRestarting: ["正在重启后端…", "Restarting backend…"],
   appearance: ["外观", "Appearance"],
   advancedSettings: ["高级", "Advanced"],
+  setupRecovery: ["恢复选项", "Recovery options"],
   desktopCompanion: ["角色", "Companion"],
   workspaceSettings: ["工作区", "Workspace"],
   modelSettings: ["模型", "Model"],
@@ -755,8 +881,9 @@ export const messages = {
   viewReleases: ["查看发行版本", "View releases"],
   minimizeWindow: ["最小化", "Minimize"],
   maximizeWindow: ["最大化或还原", "Maximize or restore"],
-  searchKnowledge: ["搜索记忆与文档…", "Search memories and documents…"],
+  searchKnowledge: ["搜索记忆与文档…", "Search memory…"],
   searchAction: ["搜索", "Search"],
+  clearSearch: ["清空搜索", "Clear search"],
   refreshMemory: ["刷新文档", "Refresh documents"],
   refreshFiles: ["刷新知识库", "Refresh knowledge"],
   refreshInbox: ["刷新收件箱", "Refresh inbox"],
@@ -1089,7 +1216,7 @@ export const messages = {
   dismissBubble: ["收起气泡", "Dismiss bubble"],
   reply: ["Remy 的回复", "Remy’s reply"],
   replyHeading: ["REMY 的回复", "REMY’S REPLY"],
-  expandReminder: ["展开聊聊", "Open conversation"],
+  expandReminder: ["打开", "Open"],
   snoozeReminder: ["10 分钟后", "In 10 minutes"],
   statusOpen: [
     "{text}，点击查看对话",
@@ -1132,8 +1259,29 @@ export const messages = {
   endpoint: ["ReMe 服务地址", "ReMe service URL"],
   connect: ["连接", "Connect"],
   notificationHint: [
-    "长任务完成、需要处理或角色隐藏时提醒",
-    "For long replies, attention requests, or hidden-character reminders",
+    "Studio 运行时，可在后台接收提醒和对话状态。",
+    "Receive reminders and conversation updates while Studio is running in the background.",
+  ],
+  notificationsUnavailable: [
+    "当前设备不支持系统通知。",
+    "System notifications are unavailable on this device.",
+  ],
+  notificationsPermissionDenied: [
+    "请在浏览器设置中允许本站发送通知。",
+    "Allow notifications for this site in your browser settings.",
+  ],
+  notificationsPermissionRequired: [
+    "开启时需授予本站通知权限。",
+    "Your browser will ask for notification permission.",
+  ],
+  companionReminders: ["桌宠提醒气泡", "Companion reminder bubbles"],
+  companionRemindersHint: [
+    "通过桌面角色展示主动提醒。",
+    "Show proactive reminders on your desktop companion.",
+  ],
+  companionRemindersHidden: [
+    "桌面角色已隐藏，显示后恢复气泡设置。",
+    "The companion is hidden. This preference applies when it is shown.",
   ],
   workspace: ["工作区：{path}", "Workspace: {path}"],
   shortcutHint: [
@@ -1154,8 +1302,8 @@ export const messages = {
   openReminderSource: ["打开来源文件：{path}", "Open source file: {path}"],
   explainReminder: ["详细解读", "Explain in detail"],
   explainItemQuery: [
-    "请用日常语言解读以下内容：先用一句话说清重点，再用少量简短要点补充必要背景、依据、影响和下一步，简洁但完整；涉及外部事实或数据时，核实来源并附链接。\n\n{content}",
-    "Explain this content in everyday language: start with one sentence stating the main point, then use a few short bullets for necessary context, evidence, implications and next steps. Be concise but complete; verify external facts or data and include source links.\n\n{content}",
+    "{content}\n\n请解读这条提醒，结合已有来源说明发生了什么、为什么值得关注，以及是否需要我采取行动。",
+    "{content}\n\nExplain this reminder using its available sources. Describe what happened, why it matters, and whether I need to act.",
   ],
   image: ["图片", "Image"],
   draftWhileBusy: ["可以先写下，等我说完…", "You can draft while I finish…"],
@@ -1212,6 +1360,10 @@ export const messages = {
   resetDeviceSettingsHint: [
     "清除这台设备保存的连接、令牌和 Studio 偏好。ReMe 工作区中的随记、知识文件和会话记录会保留。",
     "Clear saved connections, credentials and Studio preferences on this device. Your ReMe workspace keeps its notes, files and conversations.",
+  ],
+  resetDesktopSettingsHint: [
+    "清除桌面保存的连接、令牌、界面偏好和自带后端的启动配置。ReMe 工作区中的随记、知识文件和会话记录会保留。",
+    "Clear saved connections, credentials, preferences, and local backend settings on this desktop. ReMe keeps your workspace notes, files, and conversations.",
   ],
   reconfigureSettings: [
     "本机设置格式无效。请重新添加连接，保存后将替换原设置。",

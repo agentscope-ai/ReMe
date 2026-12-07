@@ -3,6 +3,7 @@
 import asyncio
 from itertools import islice
 from contextlib import aclosing
+from datetime import datetime, timezone
 from time import monotonic
 
 from .base import BaseAgentStep
@@ -25,18 +26,17 @@ from ...schema.agent_view import (
     CreateChatSessionRequest,
     ClientActivity,
     AgentRequest,
+    AgentSessionRequest,
     AskAgentRequest,
     CancelAgentTurnRequest,
     AgentInboxRequest,
     ListTaskRemindersRequest,
     AgentReminderRequest,
-    TaskDocumentRequest,
 )
 from ...schema.proactive_runtime import validate_agent_name
 from ...schema.proactive_trace import merge_traces
 from ...utils.agent_transcript import TranscriptProjector, project_messages
 from ...utils.async_utils import complete_in_thread
-from ...utils.files.path_lock import get_path_lock
 
 
 class AgentViews:
@@ -55,7 +55,7 @@ class AgentViews:
         agent, _ = await self._inspect(name, runtime or await self.runtime(name), definition)
         return agent
 
-    async def _inspect(self, name, runtime, definition=None, *, history=False):
+    async def _inspect(self, name, runtime, definition=None, *, history=False, task_session=None):
         if name == CHAT_AGENT_NAME:
             config, agent_type = {}, "chat"
             running = runtime.busy or runtime.notification_worker is not None
@@ -73,11 +73,14 @@ class AgentViews:
             running = facts["running"]
             document = {"task_path": facts["task_path"]}
         session_id, snapshot, status, error = None, None, "idle", facts.get("error")
+        run_id = facts.get("run_id")
         if runtime.outbox.issues:
             await runtime.outbox.entries()
             error = "; ".join(filter(None, [error, *runtime.outbox.issues.values()]))[:2000]
         try:
-            if name == CHAT_AGENT_NAME or not facts.get("run_id"):
+            if name != CHAT_AGENT_NAME and history:
+                run_id, session_id = task_session or (None, None)
+            elif not run_id:
                 session = await runtime.current_session()
                 session_id = session.session_id if session else None
             else:
@@ -101,21 +104,23 @@ class AgentViews:
             if history and (session_id is not None or isinstance(exc, SessionHistoryUnavailable)):
                 raise
             status, error = "error", str(exc)
-        if running:
-            status = "active"
-        elif error:
-            status = "error"
+        if not history or name == CHAT_AGENT_NAME:
+            if running:
+                status = "active"
+            elif error:
+                status = "error"
         return (
             AgentView(
                 agent_name=name,
                 agent_type=agent_type,
                 enabled=config.get("enabled", getattr(runtime, "enabled", True)),
                 schedule=config.get("schedule"),
+                interval_minutes=config.get("interval_minutes"),
                 min_trigger_interval_seconds=config.get("min_trigger_interval_seconds", 0),
                 notify_windows=config.get("notify_windows", []),
                 status=status,
                 session_id=session_id,
-                run_id=facts.get("run_id"),
+                run_id=run_id,
                 directory=runtime.to_workspace_relative(runtime.directory),
                 pending_events=facts.get("pending_events", 0),
                 in_flight_events=facts.get("in_flight_events", 0),
@@ -164,14 +169,21 @@ class AgentViews:
             items.extend(value for value in batch if value is not None)
         return {"items": items, "total": len(items)}
 
-    async def native(self, name):
+    async def native(self, name, run_id=None):
         """Read the complete transcript for the displayed session."""
         runtime = await self.runtime(name)
-        agent, snapshot = await self._inspect(name, runtime, history=True)
+        latest = selected = None
+        if name != CHAT_AGENT_NAME:
+            latest = await runtime.inbox.session_for_run()
+            selected = latest
+            if run_id is not None and (latest is None or latest[0] != run_id):
+                selected = await runtime.inbox.session_for_run(run_id)
+        agent, snapshot = await self._inspect(name, runtime, history=True, task_session=selected)
         return {
             "agent": agent.model_dump(mode="json"),
             "session_id": agent.session_id,
             "snapshot": snapshot.model_dump(mode="json") if snapshot else None,
+            "latest_task_run_id": latest[0] if latest else None,
         }
 
     def project(self, runtime, value):
@@ -185,17 +197,17 @@ class AgentViews:
                 continue
             if owner is not runtime and owner.worker is None and not owner.execution_lock.locked():
                 continue
-            if (
-                owner is runtime
-                and activity.session_id != current["session_id"]
-                and not (activity.source == "task" and not activity.session_id)
-            ):
+            if owner is runtime and activity.session_id != current["session_id"] and activity.source != "task":
                 continue
             activities[owner.name] = ClientActivity(
                 session_id=activity.session_id,
                 turn_id=activity.turn_id,
                 source=activity.source,
-                phase=activity.phase,
+                phase=(
+                    "working"
+                    if activity.source == "task" and activity.phase == "completed" and owner.active_run is not None
+                    else activity.phase
+                ),
                 tool=activity.tool,
                 started_at=activity.started_at.isoformat() if activity.started_at else None,
             )
@@ -207,13 +219,14 @@ class AgentViews:
                 notifications=runtime.name == CHAT_AGENT_NAME,
             ),
             activities=activities,
+            latest_task_run_id=current["latest_task_run_id"],
         ).model_dump(mode="json")
 
-    async def read(self, name):
+    async def read(self, name, run_id=None):
         """Return an isolated read-only projection."""
-        return self.project(await self.runtime(name), await self.native(name))
+        return self.project(await self.runtime(name), await self.native(name, run_id))
 
-    async def events(self, name, interval=None, heartbeat=15):
+    async def events(self, name, interval=None, heartbeat=15, *, run_id=None):
         """Own a cancellable subscription without starting model execution."""
         runtime = await self.runtime(name)
         wake, listeners = asyncio.Event(), set()
@@ -237,6 +250,7 @@ class AgentViews:
                 if refresh is not None and refresh.done():
                     try:
                         value, unavailable = refresh.result(), None
+                        run_id = value["agent"]["run_id"]
                     except SessionHistoryUnavailable as exc:
                         value = None
                         unavailable = AgentHistoryUnavailable(session_id=exc.session_id).model_dump(mode="json")
@@ -249,8 +263,13 @@ class AgentViews:
                 cadence = interval if interval is not None else (1 if busy or runtime.live_turns.turns else 5)
                 next_poll = last_read + cadence if last_read else 0
                 if refresh is None and monotonic() >= next_poll:
+                    selected_run = run_id
                     refresh = asyncio.create_task(
-                        runtime.live_turns.history(lambda: self.native(name), min(cadence, 1)),
+                        runtime.live_turns.history(
+                            lambda: self.native(name, selected_run),
+                            min(cadence, 1),
+                            run_id=selected_run,
+                        ),
                     )
                     refresh.add_done_callback(lambda _: wake.set())
                 current = self.project(runtime, value) if value is not None else None
@@ -263,6 +282,7 @@ class AgentViews:
                     replace = (
                         "agent" not in previous
                         or previous["agent"]["session_id"] != current["agent"]["session_id"]
+                        or previous["agent"]["run_id"] != current["agent"]["run_id"]
                         or list(old) != ids[: len(old)]
                     )
                     if replace:
@@ -489,38 +509,9 @@ class AgentSessionStep(_AgentViewStep):
     """Read the current public conversation snapshot."""
 
     async def execute(self):
-        request = self.request()
-        self.context.response.answer = await self.views.read(request.agent_name)
+        request = self.request(AgentSessionRequest)
+        self.context.response.answer = await self.views.read(request.agent_name, request.run_id)
         return self.context.response
-
-
-@R.register("task_document_step")
-class TaskDocumentStep(_AgentViewStep):
-    """Edit the original task document using optimistic file versions."""
-
-    async def execute(self):
-        request = self.request(TaskDocumentRequest)
-        runtime = await self.agent_manager.resolve(request.agent_name)
-        self.require_paths(runtime.task_path)
-        path = runtime.to_workspace_relative(runtime.task_path)
-        if request.action == "read":
-            async with await get_path_lock(runtime.task_path):
-                await self.dispatch_steps(["load_step"], path=path)
-        else:
-            await self.dispatch_steps(
-                ["save_step"],
-                path=path,
-                content=request.content,
-                expected_mtime=request.expected_mtime,
-            )
-        response = self.context.response
-        if response.success:
-            response.answer = {
-                "path": path,
-                "mtime": response.metadata["mtime"],
-                **({"content": response.answer} if request.action == "read" else {}),
-            }
-        return response
 
 
 @R.register("watch_agent_session_step")
@@ -528,8 +519,8 @@ class WatchAgentSessionStep(_AgentViewStep):
     """Stream request-owned conversation snapshots and updates."""
 
     async def execute(self):
-        request = self.request()
-        async with aclosing(self.views.events(request.agent_name)) as events:
+        request = self.request(AgentSessionRequest)
+        async with aclosing(self.views.events(request.agent_name, run_id=request.run_id)) as events:
             async for event in events:
                 await self.context.add_stream_chunk(StreamChunk(chunk_type=ChunkEnum.DATA, chunk=event))
         return self.context.response
@@ -599,6 +590,7 @@ class AskAgentStep(_AgentViewStep):
             await receipt.relay(self.context.add_stream_chunk)
             return self.context.response
         projector = TranscriptProjector()
+        created_at = datetime.now(timezone.utc).isoformat()
         emit = self.context.get("_on_chunk") or self.context.add_stream_chunk
 
         async def publish(chunk):
@@ -612,7 +604,10 @@ class AskAgentStep(_AgentViewStep):
             }:
                 return
             await emit(
-                StreamChunk(chunk_type=ChunkEnum.DATA, chunk=projector.message().model_dump(mode="json")),
+                StreamChunk(
+                    chunk_type=ChunkEnum.DATA,
+                    chunk=projector.message(created_at=created_at).model_dump(mode="json"),
+                ),
             )
 
         if request.agent_name == CHAT_AGENT_NAME:

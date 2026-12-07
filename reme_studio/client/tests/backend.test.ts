@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  agentPreset,
+  agentPresets,
   speechPaths,
   replacementEndpoint,
   setupModelFields,
+  withAgentPreset,
   withCliValue,
   withEnvValue,
   type LaunchInput,
@@ -149,6 +152,35 @@ test("Studio maps preset fields and explicit custom speech bindings into CLI arg
     "components.tts.speaker.model",
   ]);
   assert.deepEqual(speechPaths(bound).asr_model, []);
+});
+
+test("selecting a Harness preset replaces a conflicting backend override and preserves other launch settings", () => {
+  const custom: LaunchInput = {
+    cli_args: {
+      config: "/etc/reme/custom.yaml",
+      workspace_dir: "/workspace",
+      components: { agent_wrapper: { default: { backend: "codex" } } },
+      jobs: { tts: { enabled: false } },
+    },
+    env: { LLM_API_KEY: { keep: true } },
+  };
+  assert.equal(agentPreset(custom), undefined);
+  const [codex, claudeCode, agentScope] = agentPresets;
+  for (const preset of [claudeCode, agentScope]) {
+    const next = withAgentPreset(custom, preset);
+    assert.equal(agentPreset(next), preset);
+    assert.deepEqual(next, {
+      cli_args: {
+        config: preset.config,
+        workspace_dir: "/workspace",
+        jobs: custom.cli_args.jobs,
+      },
+      env: custom.env,
+    });
+  }
+  const matching = withAgentPreset(custom, codex);
+  assert.equal(agentPreset(matching), codex);
+  assert.equal(matching.cli_args.components, custom.cli_args.components);
 });
 
 test("replacement listeners support direct IPv6 access and reverse proxy URLs", () => {

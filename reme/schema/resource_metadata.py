@@ -39,7 +39,7 @@ class ResourceFile(BaseModel):
 
 
 class ResourceMetadata(BaseModel):
-    """Describe one complete resource package; processing state belongs to the catalog."""
+    """Describe one complete resource package independently of delivery and consumption state."""
 
     model_config = ConfigDict(extra="forbid")
 

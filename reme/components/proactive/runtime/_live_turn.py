@@ -2,6 +2,7 @@
 
 import asyncio
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from time import monotonic
 
 from ....enumeration import ChunkEnum
@@ -14,6 +15,8 @@ class LiveTurn:
     def __init__(self, session_id, query):
         self.session_id = session_id
         self.query = query
+        self.created_at = datetime.now(timezone.utc).isoformat()
+        self.reply_created_at = None
         self.turn_id = None
         self.blocks = {}
         self.completed = False
@@ -40,6 +43,8 @@ class LiveTurn:
         if chunk.event != "end" and (self.completed or (terminal is not None and terminal.event == "end")):
             return
         self.version += 1
+        if self.reply_created_at is None:
+            self.reply_created_at = datetime.now(timezone.utc).isoformat()
         value = chunk.model_copy(deep=True)
         if previous is not None:
             value.metadata = {**previous.metadata, **value.metadata}
@@ -64,6 +69,7 @@ class LiveTurn:
                 "id": f"{self.turn_id}:user",
                 "turn_id": self.turn_id,
                 "role": "user",
+                "created_at": self.created_at,
                 "content": self.query,
                 "source": "chat",
                 "completed": True,
@@ -75,6 +81,7 @@ class LiveTurn:
                 "id": f"{self.turn_id}:assistant",
                 "turn_id": self.turn_id,
                 "role": "assistant",
+                "created_at": self.reply_created_at or self.created_at,
                 "content": "\n\n".join(
                     chunk.chunk
                     for chunk in self.blocks.values()
@@ -98,16 +105,22 @@ class LiveTurns:
         self.epoch = 0
         self._history_lock = asyncio.Lock()
         self._history = None
+        self._history_run_id = None
         self._history_time = 0.0
 
-    async def history(self, read, max_age):
+    async def history(self, read, max_age, *, run_id=None):
         """Coalesce concurrent subscriptions to the same runtime and binding."""
         async with self._history_lock:
-            if self._history is not None and monotonic() - self._history_time < max_age:
+            if (
+                self._history is not None
+                and self._history_run_id == run_id
+                and monotonic() - self._history_time < max_age
+            ):
                 return self._history
             epoch = self.epoch
             value = await read()
             if epoch == self.epoch:
+                self._history_run_id = run_id
                 self._history, self._history_time = value, monotonic()
             return value
 
@@ -115,6 +128,12 @@ class LiveTurns:
         """Wake every subscriber, coalescing pressure into one replaceable snapshot."""
         for listener in self.listeners:
             listener.set()
+
+    def invalidate_history(self):
+        """Refresh subscribed transcripts after a durable change."""
+        self._history = None
+        self.epoch += 1
+        self.notify()
 
     @contextmanager
     def observe(self, agent_name, session_id, query):
@@ -188,11 +207,21 @@ class LiveTurns:
             and expected <= observed
         ):
             self.turns.pop(agent_name, None)
-            self._history = None
-            self.epoch += 1
-            self.notify()
+            self.invalidate_history()
             return value
         retained = [message for message in messages if message.get("turn_id") != turn.turn_id]
+        live_messages = turn.messages()
+        for message in live_messages:
+            message["created_at"] = next(
+                (
+                    original["created_at"]
+                    for original in messages
+                    if original.get("turn_id") == turn.turn_id
+                    and original.get("role") == message["role"]
+                    and original.get("created_at")
+                ),
+                message["created_at"],
+            )
         return {
             **value,
             "snapshot": {
@@ -203,7 +232,7 @@ class LiveTurns:
                     "status": value["agent"]["status"],
                     "active_flags": [],
                 },
-                "messages": [*retained, *turn.messages()],
+                "messages": [*retained, *live_messages],
                 "last_turn_id": turn.turn_id,
                 "revision": f"{(snapshot or {}).get('revision', '')}:{turn.turn_id}:{turn.version}",
             },
@@ -212,6 +241,4 @@ class LiveTurns:
     def clear(self):
         """Release caches and wake request-owned subscribers during application shutdown."""
         self.turns.clear()
-        self._history = None
-        self.epoch += 1
-        self.notify()
+        self.invalidate_history()

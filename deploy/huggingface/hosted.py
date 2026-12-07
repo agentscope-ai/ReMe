@@ -23,9 +23,27 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from starlette.routing import Route
 
+if __package__:
+    from ..workspace_runtime import configure_recovery, restore_workspace, serve_writer, supervise_backup
+    from ..workspace_runtime import validate_workspace
+else:
+    from workspace_runtime import configure_recovery, restore_workspace, serve_writer, supervise_backup
+    from workspace_runtime import validate_workspace
+
+
 HERE = Path(__file__).resolve().parent
 PORT = 7860
 SPACE_ID = re.compile(r"[\w-][\w.-]*/[\w-][\w.-]*", re.ASCII)
+
+
+def snapshot_store():
+    """Use a separate runtime credential for workspace backups."""
+    if __package__:
+        from .bucket_snapshots import BucketSnapshotStore
+    else:
+        from bucket_snapshots import BucketSnapshotStore
+
+    return BucketSnapshotStore(os.getenv("REME_HF_BUCKET", ""), os.getenv("REME_HF_BUCKET_TOKEN", ""))
 
 
 def private_space(response):
@@ -85,7 +103,10 @@ async def verify_private(catalog, origin):
 def setup_guide(catalog, needs_key):
     """Show the next step for this installation."""
     title = "Connect your model to start chatting" if needs_key else "Start your own ReMe workspace"
-    guide = "Add <code>LLM_API_KEY</code> to your copy’s Secrets, then restart it."
+    guide = (
+        "Add <code>LLM_API_KEY</code> and <code>REME_HF_BUCKET_TOKEN</code> to Secrets. "
+        "Set <code>REME_HF_BUCKET</code> to your private Bucket ID, then restart the Space."
+    )
     action = ""
     if not needs_key:
         studio = escape(catalog.replace("/api/", "/"), quote=True)
@@ -142,13 +163,15 @@ def release_route():
     return Route("/reme-release", release, methods=["GET"]), fingerprint
 
 
-def report_ready(api, fingerprint):
+def report_ready(api, fingerprint, on_ready=None):
     """Report the serving bundle only after application startup completes."""
     startup = api.router.lifespan_context
 
     @asynccontextmanager
     async def lifespan(application):
         async with startup(application) as state:
+            if on_ready is not None:
+                on_ready()
             print(f"ReMe Space ready {int(time.time())} {fingerprint}", flush=True)
             yield state
 
@@ -168,7 +191,7 @@ def public_app(catalog, *, needs_key=False, mount=None):
     return api
 
 
-def mount_private(service, target, mount):
+def mount_private(service, target, mount, *, on_ready=None):
     """Keep Studio, management routes and jobs under the platform's privacy boundary."""
     catalog, origin, _ = target
     route, fingerprint = release_route()
@@ -176,7 +199,7 @@ def mount_private(service, target, mount):
     api = service.service
     if mount:
         mount(api)
-    report_ready(api, fingerprint)
+    report_ready(api, fingerprint, on_ready)
 
     def private_gateway(app):
         async def guard(scope, receive, send):
@@ -210,6 +233,7 @@ def private_server(inputs, baseline, restart, *, target, mount=None):
     from reme.config import deep_merge_config
     from reme.config.config_parser import _read_config_file
     from reme.daemon.worker import managed_server
+    from reme.schema.application_config import ApplicationConfig
 
     if not target:
         raise RuntimeError("Missing Space identity")
@@ -239,15 +263,18 @@ def private_server(inputs, baseline, restart, *, target, mount=None):
             elif args["config"] in ("proactive_as", "proactive_cc"):
                 hosted = _read_config_file(
                     template,
-                    sections=frozenset({"jobs"}),
+                    sections=frozenset({"jobs", "timezone"}),
                     environment={**self.baseline, **launch["env"]},
                 )
-                args = deep_merge_config({"jobs": hosted.get("jobs", {})}, args)
+                hosted.pop("extends", None)
+                args = deep_merge_config(hosted, args)
             service = args.get("service", {})
             if not isinstance(service, dict) or any(service.get(k, v) != v for k, v in listener.items()):
                 raise ValueError("The Space manages its HTTP listener and Studio URL")
             args["service"] = {**service, **listener}
-            return super().resolve({**launch, "cli_args": args})
+            config, address = super().resolve({**launch, "cli_args": args})
+            validate_workspace(ApplicationConfig.model_validate(config), Path(directory))
+            return config, address
 
     manager = SpaceLaunch(
         inputs["launch"],
@@ -256,11 +283,18 @@ def private_server(inputs, baseline, restart, *, target, mount=None):
         inputs["dotenv"],
         inputs["run_id"],
     )
+    on_ready = None
+
+    def configure(app):
+        nonlocal on_ready
+        on_ready = configure_recovery(app, Path(directory))
+
     return managed_server(
         manager,
         inputs["token"],
         restart,
-        mount=lambda service: mount_private(service, target, mount),
+        configure_app=configure,
+        mount=lambda service: mount_private(service, target, mount, on_ready=on_ready),
         access_log=False,
         log_level="warning",
     )
@@ -268,6 +302,9 @@ def private_server(inputs, baseline, restart, *, target, mount=None):
 
 def serve(target, *, template, mount=None, prepare=None):
     """Start the public template directly, or the private Studio under its package versions."""
+    if sys.argv[1:2] == ["--workspace-writer"]:
+        serve_writer(Path(target[2]), snapshot_store())
+        return
     if sys.argv[1:2] == ["--worker"]:
         from reme.daemon.worker import main
 
@@ -283,13 +320,16 @@ def serve(target, *, template, mount=None, prepare=None):
             "LLM_BASE_URL": "https://dashscope.aliyuncs.com/compatible-mode/v1",
             **os.environ,
         }
-        run_supervised(
-            {"config": "proactive", "workspace_dir": target[2]},
-            {"service": {"host": "0.0.0.0", "port": PORT}, "plugins": []},
-            inherited,
-            {},
-            worker=(str(HERE / "app.py"), "--worker"),
-        )
+        inherited.pop("REME_HF_BUCKET_TOKEN", None)
+        restore_workspace(Path(target[2]), snapshot_store())
+        with supervise_backup(HERE / "app.py"):
+            run_supervised(
+                {"config": "proactive", "workspace_dir": target[2]},
+                {"service": {"host": "0.0.0.0", "port": PORT}, "plugins": []},
+                inherited,
+                {},
+                worker=(str(HERE / "app.py"), "--worker"),
+            )
         return
     # HF puts its private Space signature in the URL. HTTP and WebSocket request logs include the query.
     uvicorn.run(

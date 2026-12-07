@@ -123,7 +123,7 @@ class HttpService(BaseService):
             workspace=app.config.workspace_dir if self.accept_resource_uploads else None,
         )
         if self.accept_resource_uploads:
-            register_resource_upload(self.service, Path(app.config.workspace_dir))
+            register_resource_upload(self.service, Path(app.config.workspace_dir), app.config.resource_dir)
         for server in servers.values():
             gateway = server.jobs_mcp
             self.service.router.lifespan_context = combine_lifespans(

@@ -1,89 +1,93 @@
 import { Notification } from "electron";
-import type { StudioState } from "../../../client/src/protocol.ts";
-import type { SystemNotice } from "../../../client/src/notifications.ts";
+import type {
+  SystemNotice,
+  SystemNotificationHost,
+} from "../../../client/src/notifications.ts";
 
-/** Native resources are closed on attention changes, session switches, and shutdown. */
-export class SystemNotifications {
-  private readonly active = new Map<
-    string,
-    {
-      notification: Notification;
-      notice: SystemNotice;
-      timer?: ReturnType<typeof setTimeout>;
+export class SystemNotifications implements SystemNotificationHost {
+  private readonly supported = Notification.isSupported();
+  private readonly active = new Map<string, (dismiss: boolean) => void>();
+
+  constructor(private readonly open: (notice: SystemNotice) => void) {}
+
+  status(): ReturnType<SystemNotificationHost["status"]> {
+    return this.supported ? "available" : "unavailable";
+  }
+
+  show(notice: SystemNotice, done: (submitted: boolean) => void): void {
+    const expiresAt = notice.expiresAt ?? Date.now() + 24 * 60 * 60_000;
+    if (!this.supported || Date.now() >= expiresAt) {
+      done(false);
+      return;
     }
-  >();
-  private session = "";
-
-  constructor(
-    private readonly open: (notice: SystemNotice) => void,
-    private readonly allowed: (notice: SystemNotice) => boolean,
-  ) {}
-
-  show(notice: SystemNotice, shown: () => void): void {
-    if (
-      !Notification.isSupported() ||
-      this.active.has(notice.id) ||
-      !this.allowed(notice)
-    )
+    if (this.active.has(notice.id)) {
+      done(true);
       return;
-    if (notice.expiresAt !== undefined && Date.now() >= notice.expiresAt)
-      return;
-    let notification: Notification | undefined;
+    }
+
+    let notification: Notification;
     try {
       notification = new Notification({
         title: notice.title,
         body: notice.body,
         silent: true,
       });
-      if (this.active.size >= 5) {
-        this.remove(this.active.keys().next().value!);
-      }
-      const timer =
-        notice.expiresAt === undefined
-          ? undefined
-          : setTimeout(
-              () => this.remove(notice.id),
-              Math.max(0, notice.expiresAt - Date.now()),
-            );
-      this.active.set(notice.id, { notification, notice, timer });
-      notification.once("show", () => {
-        if (this.allowed(notice)) shown();
-        else this.remove(notice.id);
-      });
-      notification.once("click", () => this.open(notice));
-      notification.once("close", () => this.remove(notice.id));
-      notification.once("failed", () => this.remove(notice.id));
+    } catch {
+      done(false);
+      return;
+    }
+
+    const finish = (submitted: boolean) => {
+      if (!acceptance) return;
+      clearTimeout(acceptance);
+      acceptance = undefined;
+      done(submitted);
+    };
+    // A suppressed banner can still be accepted by the OS.
+    let acceptance: ReturnType<typeof setTimeout> | undefined = setTimeout(
+      () => finish(true),
+      2000,
+    );
+    const expiry = setTimeout(
+      () => this.remove(notice.id, true),
+      Math.max(0, expiresAt - Date.now()),
+    );
+    this.active.set(notice.id, (dismiss) => {
+      finish(true);
+      clearTimeout(expiry);
+      notification.removeAllListeners();
+      if (dismiss) notification.close();
+    });
+    notification.once("show", () => finish(true));
+    notification.once("click", () => {
+      this.remove(notice.id, true);
+      this.open(notice);
+    });
+    notification.on("close", ({ reason }) => {
+      // On Windows the banner can disappear while the item remains clickable in Action Center.
+      if (reason !== "timedOut" && reason !== "applicationHidden")
+        this.remove(notice.id, false);
+    });
+    notification.once("failed", () => {
+      finish(false);
+      this.remove(notice.id, false);
+    });
+    try {
       notification.show();
     } catch {
-      notification?.removeAllListeners();
-      this.remove(notice.id);
-    }
-  }
-
-  update(state: StudioState): void {
-    const session = `${state.settings.endpoint}:${state.sessionId}:${state.settings.language}`;
-    if (
-      this.session !== session ||
-      state.chatFocused ||
-      !state.settings.notifications
-    )
-      this.close();
-    this.session = session;
-    for (const [id, entry] of this.active) {
-      if (!this.allowed(entry.notice)) this.remove(id);
+      finish(false);
+      this.remove(notice.id, false);
     }
   }
 
   close(): void {
-    for (const id of this.active.keys()) this.remove(id);
+    for (const id of this.active.keys()) this.remove(id, true);
   }
 
-  private remove(id: string): void {
+  private remove(id: string, dismiss: boolean): void {
     const entry = this.active.get(id);
     if (!entry) return;
-    clearTimeout(entry.timer);
-    entry.notification.removeAllListeners();
-    entry.notification.close();
     this.active.delete(id);
+    entry(dismiss);
   }
 }

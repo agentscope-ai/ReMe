@@ -132,7 +132,13 @@ def overlay_live(history: list[SessionMessage], runtime: SessionRuntime) -> None
     identifier = runtime.chunks[0].message_id
     message = next((item for item in history if item.id == identifier and item.role == "assistant"), None)
     if message is None:
-        message = SessionMessage(id=identifier, role="assistant", content="", completed=False)
+        message = SessionMessage(
+            id=identifier,
+            role="assistant",
+            content="",
+            completed=False,
+            created_at=runtime.message_started_at,
+        )
         history.append(message)
     message.turn_id = runtime.input.turn_id if runtime.input is not None else None
     message.completed = False

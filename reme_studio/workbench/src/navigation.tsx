@@ -10,16 +10,22 @@ import {
   type ReactNode,
   type SetStateAction,
 } from "react";
-import { mobileHistory, visitMobile } from "./mobile/history.ts";
 import type { StudioPage } from "../../client/src/protocol.ts";
 import type { NavigationGuard } from "../../client/src/backend.ts";
 import {
   travel,
   visit,
+  type DocumentTarget,
+  type HistoryPolicy,
   type NavigationHistory,
   type NavigationLocation,
   type NavigationValues,
 } from "./navigation-history.ts";
+
+const desktopHistory: HistoryPolicy = {
+  start: (location) => ({ entries: [location], index: 0 }),
+  record: visit,
+};
 
 type Locations = Partial<Record<StudioPage, NavigationValues>>;
 type PendingNavigation = {
@@ -44,7 +50,7 @@ const NavigationContext = createContext<{
   forward: () => void;
   error: unknown;
   direction: -1 | 1;
-  openMobileSection: (page: StudioPage, section?: string) => void;
+  resetLocation: (page: StudioPage, values: NavigationValues) => void;
 } | null>(null);
 
 export function NavigationProvider({
@@ -52,22 +58,27 @@ export function NavigationProvider({
   onSelect,
   navigate,
   children,
-  mobile = false,
+  policy = desktopHistory,
   documentTarget,
+  initialSettingsSection = null,
 }: {
-  mobile?: boolean;
-  documentTarget?: { path: string; request: number } | null;
+  policy?: HistoryPolicy;
+  documentTarget?: DocumentTarget | null;
+  initialSettingsSection?: string | null;
   page: StudioPage;
   onSelect: (page: StudioPage) => Promise<void>;
-  navigate: NavigationGuard;
+  navigate?: NavigationGuard;
   children: ReactNode;
 }) {
-  const [locations, setLocations] = useState<Locations>({});
-  const [history, setHistory] = useState<NavigationHistory>(() =>
-    mobile
-      ? mobileHistory({ page, values: {} })
-      : { entries: [{ page, values: {} }], index: 0 },
+  const [locations, setLocations] = useState<Locations>(() =>
+    initialSettingsSection
+      ? { settings: { section: initialSettingsSection } }
+      : {},
   );
+  const [history, setHistory] = useState<NavigationHistory>(() => {
+    const location = { page, values: locations[page] ?? {} };
+    return policy.start(location);
+  });
   const [pending, setPending] = useState<PendingNavigation | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [direction, setDirection] = useState<-1 | 1>(1);
@@ -91,29 +102,21 @@ export function NavigationProvider({
     }
     // Coalesce a page change and the child effects that open its requested item.
     const timer = setTimeout(() => {
-      const linked =
-        mobile &&
+      let linked = false;
+      if (!documentTarget) visitedDocument.current = undefined;
+      else if (
+        policy.linkedDocument &&
         page === "knowledge" &&
-        documentTarget &&
-        documentTarget.request !== visitedDocument.current;
-      if (linked && documentTarget.path !== location.values.selected) return;
-      if (linked) visitedDocument.current = documentTarget.request;
-      else if (!documentTarget) visitedDocument.current = undefined;
-      setHistory((previous) => {
-        if (!mobile) return visit(previous, location);
-        const fromOtherSettingsEntry =
-          page === "settings" &&
-          !!location.values.section &&
-          previous.entries[previous.index].page !== "settings";
-        return visitMobile(
-          previous,
-          location,
-          Boolean(linked || fromOtherSettingsEntry),
-        );
-      });
+        documentTarget.request !== visitedDocument.current
+      ) {
+        if (!policy.linkedDocument(location, documentTarget)) return;
+        visitedDocument.current = documentTarget.request;
+        linked = true;
+      }
+      setHistory((previous) => policy.record(previous, location, linked));
     }, 0);
     return () => clearTimeout(timer);
-  }, [page, locations, pending, mobile, documentTarget]);
+  }, [page, locations, pending, policy, documentTarget]);
 
   const update = useCallback(
     (
@@ -148,21 +151,16 @@ export function NavigationProvider({
     [],
   );
   const move = (delta: -1 | 1) => {
-    if (request.current || (!mobile && Object.values(blocked).includes(page)))
+    if (request.current || (navigate && Object.values(blocked).includes(page)))
       return;
     const apply = () => {
       if (request.current) return;
       const previous = current.current;
-      const origin = mobile
-        ? visitMobile(
-            previous.history,
-            {
-              page: previous.page,
-              values: previous.locations[previous.page] ?? {},
-            },
-            true,
-          )
-        : previous.history;
+      const origin =
+        policy.syncBeforeTravel?.(previous.history, {
+          page: previous.page,
+          values: previous.locations[previous.page] ?? {},
+        }) ?? previous.history;
       const next = travel(origin, delta);
       if (next === origin) return;
       const target = next.entries[next.index];
@@ -172,14 +170,7 @@ export function NavigationProvider({
       setPending(operation);
       setError(null);
       setLocations((values) => ({ ...values, [target.page]: target.values }));
-      setHistory(
-        mobile
-          ? {
-              entries: next.entries.slice(0, next.index + 1),
-              index: next.index,
-            }
-          : next,
-      );
+      setHistory(policy.discardForward?.(next) ?? next);
       void (async () => {
         try {
           if (target.page !== previous.page) await onSelect(target.page);
@@ -195,8 +186,8 @@ export function NavigationProvider({
         }
       })();
     };
-    if (mobile) apply();
-    else navigate(apply);
+    if (navigate) navigate(apply);
+    else apply();
   };
   const enabled = !pending && !Object.values(blocked).includes(page);
   return (
@@ -212,11 +203,11 @@ export function NavigationProvider({
         forward: () => move(1),
         error,
         direction,
-        openMobileSection: (target, section) => {
+        resetLocation: (target, values) => {
           setDirection(1);
           setLocations((previous) => ({
             ...previous,
-            [target]: section ? { section } : {},
+            [target]: values,
           }));
         },
       }}

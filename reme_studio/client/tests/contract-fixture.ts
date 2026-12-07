@@ -5,6 +5,7 @@ export const contract = {
   "agent": {
     "enabled": true,
     "schedule": null,
+    "interval_minutes": null,
     "min_trigger_interval_seconds": 0.0,
     "notify_windows": [
       {
@@ -61,5 +62,6 @@ export const contract = {
     }
   ],
   "activities": {},
+  "latest_task_run_id": null,
   "type": "snapshot"
 } satisfies AgentSnapshot;

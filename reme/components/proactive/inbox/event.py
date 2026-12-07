@@ -5,6 +5,9 @@ from datetime import datetime
 from .base import BaseInbox
 from ....core.registry import R
 from ....schema.event import Event
+from ....schema import ApplicationConfig
+from ....utils.files.path_lock import get_path_lock
+from ....utils.files.workspace_files import WorkspaceFiles
 
 
 @R.register("event")
@@ -12,6 +15,13 @@ class EventInbox(BaseInbox):
     """Validate the observation contract and order inputs by observation time."""
 
     overview_kind = "event"
+
+    async def append(self, items, *, wait=False, source_ref=None):
+        """Finish resource-reference admission before a retention scan can start."""
+        config = self.app_context.app_config if self.app_context else ApplicationConfig()
+        root = WorkspaceFiles(self.workspace_path).path(config.resource_dir)
+        async with await get_path_lock(root):
+            return await super().append(items, wait=wait, source_ref=source_ref)
 
     def validate_item(self, value):
         """Validate and normalize one durable queue payload."""
@@ -24,7 +34,7 @@ class EventInbox(BaseInbox):
         """Keep producer order unless a typed Inbox supplies an ordering."""
         return datetime.fromisoformat(item["event_ts"]), item["id"]
 
-    async def session_for_run(self, run_id):
+    async def session_for_run(self, run_id=None):
         """Resolve only successful runs from this task's durable receipts."""
         async with self.changed:
             self._check_open()
@@ -32,6 +42,6 @@ class EventInbox(BaseInbox):
                 record = receipt.metadata
                 if record.get("run_id") and record.get("session_id") and run_id in (None, record["run_id"]):
                     return record["run_id"], record["session_id"]
-            if run_id is None:
-                raise ValueError("No completed task run yet")
-            raise ValueError(f"No completed task run for {run_id}")
+            if run_id is not None:
+                raise ValueError(f"No completed task run for {run_id}")
+            return None

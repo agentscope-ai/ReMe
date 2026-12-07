@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
     private val settingsWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val settingsStore by lazy { StudioSettings(filesDir) }
     private val recorder = AndroidRecorder()
+    private val location = StudioLocation(this)
     private val requests = StudioRequests()
     private var microphoneRequest: MicrophoneRequest? = null
     private var microphonePending = false
@@ -270,6 +271,11 @@ class MainActivity : ComponentActivity() {
             "network.access" -> requestNetworkAccess(Uri.parse(message.optString("value")).host) { granted ->
                 complete(granted)
             }
+            "location.sample" -> location.request(message.optBoolean("prompt")) { ok, payload -> complete(ok, payload) }
+            "location.cancel" -> {
+                location.cancel()
+                complete(true)
+            }
             "recording.start" -> {
                 val start: (Boolean) -> Unit = { granted ->
                     if (granted) recorder.start { complete(it) }
@@ -333,6 +339,7 @@ class MainActivity : ComponentActivity() {
         resetBack()
         if (studioLoaded && !rendererExited) webView.evaluateJavascript("window.remeBack?.reset()", null)
         cancelRecording()
+        location.cancel()
         super.onStop()
     }
 

@@ -11,8 +11,8 @@ strategy used during Integrate, see [Auto Link](./auto_link.md). Proactive disco
 
 ## Three memory tasks in the Proactive configuration
 
-`reme start config=proactive` runs three independent memory tasks: `dream_personal` maintains personal preferences and
-long-term requirements, `dream_procedural` maintains verified methods, and `dream_wiki` maintains knowledge and conclusions.
+`reme start config=proactive` runs three independent memory tasks: `auto_dream_personal` maintains personal preferences and
+long-term requirements, `auto_dream_procedural` maintains verified methods, and `auto_dream_wiki` maintains knowledge and conclusions.
 Their directories are `digest/personal/`, `digest/procedure/`, and `digest/wiki/`, under the configured `digest_dir`.
 
 Three collectors run 15 minutes apart in the application timezone. This follows the system timezone (including `TZ`),
@@ -20,12 +20,16 @@ falls back to `Asia/Shanghai` when unavailable, and can be overridden with `time
 
 | Collector | Time | Recipient |
 | --- | --- | --- |
-| dream_personal_cron | 23:00 | dream_personal |
-| dream_procedural_cron | 23:15 | dream_procedural |
-| dream_wiki_cron | 23:30 | dream_wiki |
+| auto_dream_personal_cron | 23:00 | auto_dream_personal |
+| auto_dream_procedural_cron | 23:15 | auto_dream_procedural |
+| auto_dream_wiki_cron | 23:30 | auto_dream_wiki |
 
-Each Step binds `source_runtime: proactive_memory` and uses that Runtime's record namespace:
-`daily/YYYY-MM-DD/proactive_memory_HHMMSS.md`, including numeric collision suffixes. Other tasks' notes and handwritten
+`auto_dream_procedural` can also receive JSONL traces directly from the Codex and Claude Code collectors. This is
+opt-in on each trace Step. The Runtime can read a tool's arguments and recorded outcome in the original session.
+See [Harness collector routing](./auto_resource.md#scheduled-codex-dialogue-collection).
+
+Each Step binds `source_runtime: auto_memory` and uses that Runtime's record namespace:
+`daily/YYYY-MM-DD/auto_memory_HHMMSS.md`, including numeric collision suffixes. Other tasks' notes and handwritten
 daily files are excluded. Each recipient keeps its own path/mtime checkpoint in
 `{metadata_dir}/memory_dream/{runtime_name}.json`, so one task cannot consume another task's scan progress.
 Scans wait for an active source round to finish, so a failed round's discarded draft is not admitted.
@@ -59,7 +63,7 @@ Queued reminders survive later model failures and are retried after delivery fai
 mean the user has seen the reminder. These three tasks use `memory-dream`; other tasks retain `proactive-record`.
 The scanner does not rewrite source notes, existing digest files, or Remy/MEMORY.md.
 
-`proactive_memory` first records explicit user requirements, project progress, methods and verification results,
+`auto_memory` first records explicit user requirements, project progress, methods and verification results,
 knowledge conclusions and source links. The dream tasks then organize long-term memory. Updated default TASK text
 applies to new workspaces; existing TASK.md remains user-controlled.
 
@@ -72,7 +76,7 @@ python -m scripts.migrate_memory_dream .reme
 Stop the old ReMe service, run `python -m scripts.migrate_memory_dream .reme --apply`, then start
 `reme start config=proactive` or `config=proactive_cc`. The tool backs up original state, preserves eligible admission
 progress, marks only out-of-scope pending inputs from the old collector as skipped, and sets the three batch sizes to 30.
-It updates the old default `proactive_memory/TASK.md`, preserves custom task text and reports when it needs merging.
+It updates the old default `auto_memory/TASK.md`, preserves custom task text and reports when it needs merging.
 Daily, digest and the legacy snapshot are retained. Applying refuses active Inbox owners; reruns preserve new checkpoints.
 
 The sections below describe the retained `auto_dream` / `dream_cron` workflow in the `default` configuration. Select the

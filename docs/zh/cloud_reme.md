@@ -14,19 +14,17 @@ curl -fsS "$REME_URL/health_check" -H "Authorization: Bearer $PLATFORM_TOKEN" \
   -H 'Content-Type: application/json' -d '{}'
 ```
 
-首次使用新 HF 副本前，创建私有 Storage Bucket 并以读写方式挂载到 `/data`。将 `OWNER` 和 `SPACE` 换成自己的账号和空间名称。`volumes set` 会替换整个挂载列表。如果副本已有挂载，先运行 `hf spaces volumes ls OWNER/SPACE` 查看，再为每个要保留的挂载添加一个 `-v` 参数。[Hugging Face CLI 文档](https://huggingface.co/docs/huggingface_hub/en/package_reference/cli#hf-spaces-volumes-set)
+首次使用新 HF 副本前，创建私有 Storage Bucket。将普通变量 `REME_HF_BUCKET` 设为其 `所有者/名称`，并在 Secrets 中填写对该 Bucket 有读写权限的 `REME_HF_BUCKET_TOKEN`。备份进程通过 Bucket API 上传并回读校验对象，再在 `snapshots/` 下发布清单。Studio 工作进程不携带 Bucket 令牌。
 
-```sh
-hf buckets create OWNER/reme-data --private
-hf spaces volumes set OWNER/SPACE -v hf://buckets/OWNER/reme-data:/data
-```
+两个平台的活动工作区都运行在容器本地的 `/tmp/reme-runtime/workspace`。独立进程每 30 秒扫描变更，并发布增量快照。魔搭将快照保存在持久化挂载的 `/mnt/workspace/reme-data/snapshots`；重命名或转移创空间前，请先备份该目录。若魔搭未自动识别 Docker 副本，将创空间变量 `STUDIO_ID` 设为此副本的 `所有者/空间名` 后重启。请求在本地写入后返回。休眠期间后台任务暂停。模型调用与存储分别按提供方规则计费。
 
-ReMe 在 `/data/reme` 保存工作区。没有可写卷时使用临时目录 `~/.local/share/reme`。
+上传前，写入进程先冻结整轮候选，再复查全部纳入备份的源文件。发现新增、删除、改写、读取失败或不完整的 Codex 父子历史时，放弃整轮候选，保留上一份快照。Codex 历史恢复期间暂停采集。持续写入可能使快照发布晚于扫描间隔。
 
-魔搭工作区保存在持久化目录 `/mnt/workspace/reme-data`。重命名或转移创空间前，请先备份该目录。若魔搭未自动识别 Docker 副本，将创空间变量 `STUDIO_ID` 设为此副本的 `所有者/空间名` 后重启。休眠期间后台任务暂停。模型调用与存储分别按提供方规则计费。
+ReMe 进程重启时沿用本地工作区。容器重建时，入口先恢复最新的可验证快照，再启动 ReMe。新快照目录首次启动时使用空工作区。容器突然销毁可能丢失上次可恢复快照之后的改动。每个工作区由一个独立进程写快照。
 
-魔搭将新 Codex 会话的快照保存在 `metadata/codex-snapshots/`。容器内的 Codex 目录绑定该快照目录期间，通过 Studio 重启时需沿用同一个快照目录。升级旧副本前，请备份工作区的 `.codex/` 目录。旧会话原件保留在该目录，需要单独恢复。
+向个人副本发布版本时，在自己的 GitHub fork 运行对应的 **Publish ReMe to Hugging Face** 或 **Publish ReMe to ModelScope**，填写发布标签和私有副本 ID。HF 使用 Actions Secret `HF_TOKEN`，魔搭使用 `MODELSCOPE_API_KEY`。
 
-升级个人副本时，在自己的 GitHub fork 运行对应的 **Publish ReMe to Hugging Face** 或 **Publish ReMe to ModelScope**，填写发布标签和私有副本 ID。HF 使用 Actions Secret `HF_TOKEN`，魔搭使用 `MODELSCOPE_API_KEY`。更新保留副本地址、Secrets 和持久存储，并报告模板文件冲突。
+发布会覆盖版本包内的部署文件，包括 `reme.yaml`，并清理旧版 ReMe 和 Studio wheel。
+实例设置放在 Secrets 和 Variables，用户记忆保存在工作区。工作流根据 GitHub Release 提供的 SHA-256 校验下载的完整 ZIP 包。
 
 两个工作流独立构建和验证 `reme-huggingface.zip` 和 `reme-modelscope.zip`。每个包包含本平台的启动文件、配置和同一发布版本的 ReMe 与 Studio wheel。

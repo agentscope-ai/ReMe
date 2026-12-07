@@ -121,13 +121,18 @@ jobs:
         connector_job: codex_dialogue_cron
         codex_home: &codex_home ${CODEX_HOME:-~/.codex}
     steps:
-      - backend: codex_dialogue_step
+      - backend: codex_trace_step
         connector_job: codex_dialogue_cron
-        runtime_names: [proactive_memory, proactive_note]
         codex_home: *codex_home
+        remote_client: null
+        runtime_names: []  # [auto_dream_procedural]
+      - backend: harness_dialogue_step
+        source: codex_dialogue
+        connector_job: codex_dialogue_cron
+        runtime_names: [auto_memory, todo_follow_up]
 ```
 
-在采集 Step 中设置 `runtime_names`。待投递批次恢复时沿用已保存的目标。
+分别在两个 Step 上配置 `remote_client` 和 `runtime_names`。上例中的 Markdown Step 会继承 Job 配置的 HTTP 客户端。接收方为空也可以上传。若要把执行记录交给流程记忆，在第一步设置 `runtime_names: [auto_dream_procedural]`，并指定目标实例的 HTTP 客户端。本机 Runtime 可以使用 `remote_client: null`。待投递包恢复时沿用已保存的目的地和接收方。
 
 Connector 的投递字段已由 `task_names` 改为 `runtime_names`，自定义配置和采集脚本需同步更新。
 使用已有工作区时，重启前还需将 Connector 控制文件（`{metadata_dir}/proactive/connectors/*.json`）、

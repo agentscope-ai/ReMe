@@ -274,6 +274,12 @@ async def test_readonly_followups_resume_one_native_task_without_its_job_tools(n
         assert "new round marker" not in json.dumps(requests[4]["input"])
         assert "second question" in json.dumps(requests[4]["input"])
         assert (await task.sessions.list())["total"] == 2
+        opened = await restarted.run_job("read_agent_session", agent_name="probe")
+        pinned = await restarted.run_job("read_agent_session", agent_name="probe", run_id=run_id)
+        assert opened.answer["agent"]["session_id"] == new_session
+        assert pinned.answer["agent"]["session_id"] == run_session
+        assert pinned.answer["latest_task_run_id"] == opened.answer["agent"]["run_id"]
+        assert pinned.answer["messages"][-2]["content"] == "another question about the original run"
 
 
 @pytest.mark.asyncio

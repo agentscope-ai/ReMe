@@ -239,8 +239,11 @@ class ConnectorManager(BaseComponent):
             control = await self.controls.read(preset["job"])
             job = self.app_context.jobs.get(preset["job"])
             if preset["job"] not in self.collectors:
-                root = self.files.path(f"{self.app_context.app_config.resource_dir}/{preset['source']}")
-                self.collectors[preset["job"]] = CollectorFacts(self.files, root, preset["job"], self.logger)
+                roots = [
+                    self.files.path(f"{self.app_context.app_config.resource_dir}/{source}")
+                    for source in preset["sources"]
+                ]
+                self.collectors[preset["job"]] = CollectorFacts(self.files, roots, preset["job"], self.logger)
             return ConnectorView(
                 source_id=source_id,
                 name=control.get("name", preset["name"]),
@@ -296,16 +299,21 @@ class ConnectorManager(BaseComponent):
                 if options.get("connector_job") != name:
                     continue
                 implementation = self.app_context.registry.get(ComponentEnum.STEP, options["backend"])
-                source = getattr(implementation, "source", "")
+                source = options.get("source") or getattr(implementation, "source", "")
                 if not source and options.get("instrument"):
                     source = f"{options['instrument']}_quotes"
-                values[f"preset:{name}"] = {
-                    "job": name,
-                    "source": source,
-                    "name": (live.description if live else job.description) or name,
-                    "runtime_names": options.get("runtime_names") or [],
-                    "schedule": getattr(job, "cron", None),
-                }
+                preset = values.setdefault(
+                    f"preset:{name}",
+                    {
+                        "job": name,
+                        "sources": [],
+                        "name": (live.description if live else job.description) or name,
+                        "schedule": getattr(job, "cron", None),
+                    },
+                )
+                preset["sources"].append(source)
+                # Harness recipient controls belong to the final, readable-dialogue Step.
+                preset["runtime_names"] = options.get("runtime_names") or []
         return values
 
     def package_changed(self, job, directory):

@@ -16,6 +16,7 @@ import pytest
 
 from reme.core.context import ApplicationContext, RuntimeContext
 from reme.utils.files.workspace_files import WorkspaceFiles
+from reme.utils.files import workspace_files
 from reme.components.job import BaseJob, CronJob
 from reme.config import resolve_app_config
 from reme.schema import ResourceMetadata
@@ -25,7 +26,7 @@ from reme.steps.proactive.connector import (
     CodexDialogueStep,
 )
 from reme.steps.proactive.connector.harness._codex_index import CodexDialogueIndex
-from reme.steps.proactive.connector.harness import base as codex_clock
+from reme.steps.proactive.connector.harness import _package as codex_clock
 from .proactive_helpers import running_system
 
 _NOW = datetime(2026, 11, 15, 12, 0, tzinfo=timezone.utc)
@@ -116,11 +117,11 @@ async def runtime(tmp_path, *, work_time=None):
     tasks = [
         {
             "agent_type": ("time" if work_time is not None else "event"),
-            "agent_name": "proactive_memory",
+            "agent_name": "auto_memory",
             "task_description": "跟踪项目进展和难点",
             "schedule": work_time,
         },
-        {"agent_type": "event", "agent_name": "proactive_note", "task_description": "跟进随记"},
+        {"agent_type": "event", "agent_name": "todo_follow_up", "task_description": "跟进随记"},
     ]
     async with running_system(tmp_path / "workspace", language="zh", runtimes=tasks) as (agents, context, _):
         deliver = agents.deliver_events
@@ -142,7 +143,7 @@ async def capture_screen(context, **kwargs):
             {
                 "backend": "screen_capture_step",
                 "connector_job": "screen_capture_cron",
-                "runtime_names": ["proactive_memory"],
+                "runtime_names": ["auto_memory"],
                 **kwargs,
             },
         ],
@@ -156,7 +157,7 @@ def options(context, home, **kwargs):
         "app_context": context,
         "codex_home": home,
         "connector_job": "codex_dialogue_cron",
-        "runtime_names": ["proactive_memory"],
+        "runtime_names": ["auto_memory"],
         **kwargs,
     }
 
@@ -181,7 +182,7 @@ def dialogue_index(context, home):
 def messages(context):
     return [
         json.loads(line)
-        for path in sorted(workspace(context).glob("resource/codex_dialogue/*/*/dialogue.jsonl"))
+        for path in sorted(workspace(context).glob("resource/codex_trace/*/*/dialogue.jsonl"))
         for line in path.read_text().splitlines()
     ]
 
@@ -225,7 +226,7 @@ async def test_independent_collectors_deliver_dialogue_and_all_screens_to_work(t
             "final_answer",
         ]
         assert {message["cwd"] for message in messages(context)} == {"/projects/ReMe2"}
-        events = (await inbox["proactive_memory"].claim())["items"]
+        events = (await inbox["auto_memory"].claim())["items"]
         assert [event["source"] for event in events] == ["screenshot", "codex_dialogue"]
         assert len(events[0]["paths"]) == 3
         assert delivery.await_count == 1 and len(delivery.await_args.kwargs["events"]) == 1
@@ -246,7 +247,7 @@ async def test_independent_collectors_deliver_dialogue_and_all_screens_to_work(t
                 assert first_path.name == "dialogue.md"
                 markdown = first_path.read_text()
                 assert markdown.index("做增量感知") < markdown.index("Codex 进度") < markdown.index("开发完成")
-                expected_files = {"dialogue.md", "dialogue.jsonl"}
+                expected_files = {"dialogue.md"}
             assert {entry.path for entry in metadata.files} == expected_files
             assert not {Path(value).name for value in event["paths"]} & {"progress.jsonl", "pending.json"}
             assert all(not Path(value).is_absolute() and "rollout" not in value for value in event["paths"])
@@ -284,14 +285,25 @@ async def test_mid_turn_inputs_keep_order_and_deliver_image_files(tmp_path, sour
         assert [row["message_id"] for row in messages(context)] == ["first", "step"]
         append(path, steer, last, record("AgentMessage", "done", "final", phase="final_answer"))
         response = await CodexDialogueStep(
-            **options(context, home, runtime_names=["proactive_memory", "proactive_note"]),
+            **options(context, home, runtime_names=["auto_memory", "todo_follow_up"]),
         )()
         assert response.success and response.answer["dialogue_messages"] == 3
-        events = (await inbox["proactive_note"].claim())["items"]
+        events = (await inbox["todo_follow_up"].claim())["items"]
         assert len(events) == 1
         transcript, *images = [workspace(context) / name for name in events[0]["paths"][1:]]
         assert transcript.name == "dialogue.md"
-        rows = [json.loads(line) for line in transcript.with_suffix(".jsonl").read_text().splitlines()]
+        rows = [
+            json.loads(line)
+            for line in (
+                workspace(context)
+                / "resource/codex_trace"
+                / transcript.parent.parent.name
+                / transcript.parent.name
+                / "dialogue.jsonl"
+            )
+            .read_text()
+            .splitlines()
+        ]
         assert [row["message_id"] for row in rows] == ["steer", "image-only", "final"]
         assert {row["turn_id"] for row in messages(context)} == {"turn-1"}
         assert [row["image_paths"] for row in rows[:2]] == [[image.name] for image in images]
@@ -303,7 +315,6 @@ async def test_mid_turn_inputs_keep_order_and_deliver_image_files(tmp_path, sour
         manifest = transcript.with_name("metadata.json")
         assert [entry.path for entry in ResourceMetadata.model_validate_json(manifest.read_text()).files] == [
             transcript.name,
-            "dialogue.jsonl",
             *(image.name for image in images),
         ]
 
@@ -373,7 +384,7 @@ async def test_idle_dialogue_produces_no_events_or_progress_writes(
         assert advanced != original
         await CodexDialogueStep(**options(context, home))()
         assert progress(context).read_bytes() == advanced
-        assert (await inbox["proactive_memory"].snapshot())["pending_count"] == 0
+        assert (await inbox["auto_memory"].snapshot())["pending_count"] == 0
 
 
 @pytest.mark.asyncio
@@ -395,7 +406,7 @@ async def test_filtered_screenshot_keeps_new_dialogue_and_uses_the_configured_th
         assert result.success and result.answer["dialogue_messages"] == 1
         assert thresholds == [0.98]
         assert [event.source for event in delivery.await_args.kwargs["events"]] == ["codex_dialogue"]
-        assert (await inbox["proactive_memory"].snapshot())["pending_count"] == 1
+        assert (await inbox["auto_memory"].snapshot())["pending_count"] == 1
         assert not list(workspace(context).glob("resource/screenshot/*/*"))
 
 
@@ -540,7 +551,7 @@ async def test_delivery_failure_reuses_frozen_batch_before_reading_further_chang
         await CodexDialogueInitStep(**options(context, home))()
         append(path, record("UserMessage", "retry me"))
         original = delivery.side_effect
-        delivery.side_effect = [{"deliveries": {}, "rejected": {}, "errors": {"proactive_memory": "offline"}}]
+        delivery.side_effect = [{"deliveries": {}, "rejected": {}, "errors": {"auto_memory": "offline"}}]
         with pytest.raises(RuntimeError, match="delivery failed"):
             await CodexDialogueStep(**options(context, home))()
         frozen = delivery.await_args.kwargs["events"]
@@ -550,17 +561,17 @@ async def test_delivery_failure_reuses_frozen_batch_before_reading_further_chang
         await update_connector_control(
             CodexDialogueStep(**options(context, home)),
             "codex_dialogue_cron",
-            runtime_names=["proactive_note"],
+            runtime_names=["todo_follow_up"],
         )
         delivery.side_effect = original
-        await CodexDialogueStep(**options(context, home, runtime_names=["proactive_note"]))()
+        await CodexDialogueStep(**options(context, home, runtime_names=["todo_follow_up"]))()
         assert devices.call_count == 0 and delivery.await_args.kwargs["events"] == frozen
-        assert delivery.await_args.kwargs["runtime_names"] == ["proactive_memory"]
-        assert (await inbox["proactive_memory"].snapshot())["pending_count"] == 1
+        assert delivery.await_args.kwargs["runtime_names"] == ["auto_memory"]
+        assert (await inbox["auto_memory"].snapshot())["pending_count"] == 1
         assert [value["content"] for value in messages(context)] == ["retry me"]
         await CodexDialogueStep(**options(context, home))()
         assert sorted(value["content"] for value in messages(context)) == ["later", "retry me"]
-        assert delivery.await_args.kwargs["runtime_names"] == ["proactive_note"]
+        assert delivery.await_args.kwargs["runtime_names"] == ["todo_follow_up"]
 
 
 @pytest.mark.asyncio
@@ -582,8 +593,8 @@ async def test_codex_collection_without_targets_keeps_resources_and_advances_cur
         assert result.success and result.answer["dialogue_messages"] == 1
         assert [row["content"] for row in messages(context)] == ["download only"]
         assert not dialogue_index(context, home).pending_path.exists() and not delivery.called
-        assert not await inbox["proactive_memory"].pending_ids()
-        assert not await inbox["proactive_note"].pending_ids()
+        assert not await inbox["auto_memory"].pending_ids()
+        assert not await inbox["todo_follow_up"].pending_ids()
         assert (await CodexDialogueStep(**options(context, home))()).answer["dialogue_messages"] == 0
 
 
@@ -596,7 +607,7 @@ async def test_partial_delivery_retries_only_the_pending_recipient(tmp_path, sou
         original = agents.append_events
 
         async def write(name, events, *, source_ref=None):
-            if name == "proactive_note":
+            if name == "todo_follow_up":
                 raise OSError("inbox unavailable")
             return await original(name, events, source_ref=source_ref)
 
@@ -606,9 +617,9 @@ async def test_partial_delivery_retries_only_the_pending_recipient(tmp_path, sou
             patch.setattr(agents, "append_events", write)
             with pytest.raises(RuntimeError, match="inbox unavailable"):
                 await CodexDialogueStep(
-                    **options(context, home, runtime_names=["proactive_memory", "proactive_note"]),
+                    **options(context, home, runtime_names=["auto_memory", "todo_follow_up"]),
                 )()
-        assert (await inbox["proactive_memory"].snapshot())["pending_count"] == 1
+        assert (await inbox["auto_memory"].snapshot())["pending_count"] == 1
         first = delivery.await_args.kwargs["events"]
 
         from reme.steps.proactive.connector.base import update_connector_control
@@ -619,14 +630,14 @@ async def test_partial_delivery_retries_only_the_pending_recipient(tmp_path, sou
             name="Renamed source",
         )
 
-        response = await CodexDialogueStep(**options(context, home, runtime_names=["proactive_memory"]))()
+        response = await CodexDialogueStep(**options(context, home, runtime_names=["auto_memory"]))()
         assert response.success
         assert delivery.await_args.kwargs == {
-            "runtime_names": ["proactive_note"],
+            "runtime_names": ["todo_follow_up"],
             "events": first,
         }
-        assert (await inbox["proactive_memory"].snapshot())["pending_count"] == 1
-        assert (await inbox["proactive_note"].snapshot())["pending_count"] == 1
+        assert (await inbox["auto_memory"].snapshot())["pending_count"] == 1
+        assert (await inbox["todo_follow_up"].snapshot())["pending_count"] == 1
 
 
 @pytest.mark.asyncio
@@ -634,19 +645,19 @@ async def test_collectors_finish_a_batch_when_one_target_is_time_triggered(tmp_p
     home, path = source
     async with runtime(tmp_path, work_time="0 * * * *") as (context, inbox, _):
         await CodexDialogueInitStep(**options(context, home))()
-        targets = ["proactive_memory", "proactive_note"]
+        targets = ["auto_memory", "todo_follow_up"]
         for message in ("first", "later"):
             append(path, record("UserMessage", message, message))
             result = await CodexDialogueStep(**options(context, home, runtime_names=targets))()
-            assert result.success and set(result.answer["rejected"]) == {"proactive_memory"}
+            assert result.success and set(result.answer["rejected"]) == {"auto_memory"}
             assert not dialogue_index(context, home).pending_path.exists()
-        assert (await inbox["proactive_memory"].snapshot())["pending_count"] == 0
-        assert (await inbox["proactive_note"].snapshot())["pending_count"] == 2
+        assert (await inbox["auto_memory"].snapshot())["pending_count"] == 0
+        assert (await inbox["todo_follow_up"].snapshot())["pending_count"] == 2
 
         screen = await capture_screen(context)
         assert screen.success
         receipt = (workspace(context) / screen.answer["path"]).with_name(".delivery.json")
-        assert set(WorkspaceFiles(workspace(context)).read_json(receipt, {})["rejected"]) == {"proactive_memory"}
+        assert set(WorkspaceFiles(workspace(context)).read_json(receipt, {})["rejected"]) == {"auto_memory"}
         assert not (workspace(context) / "resource/.pending-resource-events.json").exists()
         assert devices.call_count == 1
 
@@ -668,7 +679,7 @@ async def test_lost_delivery_response_does_not_duplicate_stream_events(tmp_path,
             await CodexDialogueStep(**options(context, home))()
         delivery.side_effect = original
         await CodexDialogueStep(**options(context, home))()
-        assert (await inbox["proactive_memory"].snapshot())["pending_count"] == 1
+        assert (await inbox["auto_memory"].snapshot())["pending_count"] == 1
         assert len(messages(context)) == 1
 
 
@@ -688,20 +699,81 @@ async def test_partial_resource_publication_resumes_without_rescanning(tmp_path,
         monkeypatch.setattr(WorkspaceFiles, "write_json", fail_dialogue_once)
         with pytest.raises(OSError, match="interrupted"):
             await CodexDialogueStep(**options(context, home))()
-        assert (await inbox["proactive_memory"].snapshot())["pending_count"] == 0
+        assert (await inbox["auto_memory"].snapshot())["pending_count"] == 0
         pending = progress(context).with_name("pending.json")
         batch = json.loads(pending.read_text())
-        assert batch["resource"]["metadata"]["source"] == "codex_dialogue"
+        assert batch["dialogue"]["resource"]["metadata"]["source"] == "codex_dialogue"
         assert batch["updates"] and batch["message_ids"]
         assert {path.name for path in pending.parent.iterdir() if path.is_file()} == {"progress.jsonl", "pending.json"}
-        assert not list(workspace(context).glob("resource/*/*/*/metadata.json"))
+        assert not list(workspace(context).glob("resource/codex_dialogue/*/*/metadata.json"))
+        assert len(list(workspace(context).glob("resource/codex_trace/*/*/metadata.json"))) == 1
         assert len(messages(context)) == 1
         monkeypatch.setattr(WorkspaceFiles, "write_json", write_json)
         monkeypatch.setattr(CodexDialogueIndex, "scan", Mock(side_effect=AssertionError("must retry the frozen batch")))
         await CodexDialogueStep(**options(context, home))()
         devices.assert_not_called()
-        assert (await inbox["proactive_memory"].snapshot())["pending_count"] == 1
+        assert (await inbox["auto_memory"].snapshot())["pending_count"] == 1
         assert not pending.exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("slot", ["trace", "dialogue"])
+@pytest.mark.parametrize("after_replace", [False, True])
+async def test_checkpoint_failure_keeps_only_referenced_staging_and_resumes(
+    tmp_path,
+    source,
+    monkeypatch,
+    slot,
+    after_replace,
+):
+    home, path = source
+    async with runtime(tmp_path) as (context, inbox, _):
+        await CodexDialogueInitStep(**options(context, home))()
+        append(path, record("UserMessage", "recover once"))
+        steps = resolve_app_config(config="collector", log_config=False)["jobs"]["codex_dialogue_cron"]["steps"]
+        steps[0]["codex_home"] = home
+        steps[1]["runtime_names"] = ["auto_memory"]
+        job = BaseJob(name="codex_dialogue_cron", app_context=context, steps=steps)
+        pending = progress(context).with_name("pending.json")
+        before = progress(context).read_bytes()
+        write_json, sync = WorkspaceFiles.write_json, workspace_files.sync_directory
+
+        def fail_write(files, target, value):
+            if target == pending and slot in value:
+                raise OSError("checkpoint interrupted")
+            return write_json(files, target, value)
+
+        def fail_sync(directory):
+            if directory == pending.parent and pending.exists() and slot in json.loads(pending.read_text()):
+                raise OSError("checkpoint interrupted")
+            return sync(directory)
+
+        async with job:
+            with monkeypatch.context() as patch:
+                if after_replace:
+                    patch.setattr(workspace_files, "sync_directory", fail_sync)
+                else:
+                    patch.setattr(WorkspaceFiles, "write_json", fail_write)
+                with pytest.raises(OSError, match="checkpoint interrupted"):
+                    await job._run_steps(RuntimeContext())
+            assert progress(context).read_bytes() == before
+            stages = list(workspace(context).glob("resource/*/*/.harness-*"))
+            if after_replace:
+                saved = json.loads(pending.read_text())[slot]
+                stage = workspace(context) / saved["resource"]["path"]
+                assert stages == [stage.with_name(saved["stage"])]
+            else:
+                assert not stages
+            if pending.exists():
+                monkeypatch.setattr(
+                    CodexDialogueIndex,
+                    "scan",
+                    Mock(side_effect=AssertionError("must resume checkpoint")),
+                )
+            assert (await job._run_steps(RuntimeContext())).success
+        assert not pending.exists()
+        assert [row["content"] for row in messages(context)] == ["recover once"]
+        assert (await inbox["auto_memory"].snapshot())["pending_count"] == 1
 
 
 @pytest.mark.asyncio
@@ -730,7 +802,7 @@ async def test_collection_never_overwrites_an_existing_resource_package(tmp_path
         assert original.read_text() == "existing resource"
         assert list(directory.iterdir()) == [original]
         assert progress(context).read_bytes() == before
-        assert (await inbox["proactive_memory"].snapshot())["pending_count"] == 0
+        assert (await inbox["auto_memory"].snapshot())["pending_count"] == 0
         assert not (progress(context).with_name("pending.json")).exists()
 
 
@@ -746,7 +818,7 @@ async def test_screenshot_failure_does_not_drop_dialogue(tmp_path, source, devic
         response = await CodexDialogueStep(**options(context, home))()
         assert response.success and response.answer["errors"] == {}
         assert devices.call_count == 1
-        assert (await inbox["proactive_memory"].claim())["items"][0]["source"] == "codex_dialogue"
+        assert (await inbox["auto_memory"].claim())["items"][0]["source"] == "codex_dialogue"
 
 
 @pytest.mark.parametrize("cancel_count", [1, 2])
@@ -822,7 +894,7 @@ async def test_checkpoint_failure_after_delivery_retries_the_same_events(tmp_pat
         monkeypatch.setattr(CodexDialogueIndex, "commit", commit)
         await CodexDialogueStep(**options(context, home))()
         assert delivery.await_args.kwargs["events"] == first and devices.call_count == 0
-        assert (await inbox["proactive_memory"].snapshot())["pending_count"] == 1
+        assert (await inbox["auto_memory"].snapshot())["pending_count"] == 1
 
 
 @pytest.mark.asyncio
@@ -851,7 +923,7 @@ async def test_interrupted_pending_cleanup_recovers_without_replaying_dialogue(t
         assert not pending.exists()
         assert progress(context).read_bytes() == committed
         assert devices.call_count == 0
-        assert (await inbox["proactive_memory"].snapshot())["pending_count"] == 1
+        assert (await inbox["auto_memory"].snapshot())["pending_count"] == 1
 
 
 @pytest.mark.asyncio
@@ -886,14 +958,14 @@ async def test_screenshot_delivery_failure_does_not_block_dialogue_progress(
         assert result.success and result.answer["dialogue_messages"] == 1
         assert sorted(message["content"] for message in messages(context)) == ["first", "later"]
         assert devices.call_count == 1 and delivery.await_count == 2
-        assert (await inbox["proactive_memory"].snapshot())["pending_count"] == 2
+        assert (await inbox["auto_memory"].snapshot())["pending_count"] == 2
         devices.return_value = []
         devices.side_effect = None
-        retry = await capture_screen(context, runtime_names=["proactive_note"])
+        retry = await capture_screen(context, runtime_names=["todo_follow_up"])
         assert retry.success and retry.answer == {"skipped": "no_new_data"}
-        assert (await inbox["proactive_memory"].snapshot())["pending_count"] == 3
-        assert (await inbox["proactive_note"].snapshot())["pending_count"] == 0
-        assert WorkspaceFiles(workspace(context)).read_json(journal, {})["delivered_to"] == ["proactive_memory"]
+        assert (await inbox["auto_memory"].snapshot())["pending_count"] == 3
+        assert (await inbox["todo_follow_up"].snapshot())["pending_count"] == 0
+        assert WorkspaceFiles(workspace(context)).read_json(journal, {})["delivered_to"] == ["auto_memory"]
 
 
 @pytest.mark.asyncio
@@ -931,7 +1003,7 @@ async def test_failed_dialogue_pending_write_preserves_screenshots_and_retries_d
         assert [message["content"] for message in messages(context)] == ["not lost"]
         await CodexDialogueStep(**options(context, home))()
         assert devices.call_count == 1 and delivery.await_count == 1
-        assert (await inbox["proactive_memory"].snapshot())["pending_count"] == 2
+        assert (await inbox["auto_memory"].snapshot())["pending_count"] == 2
 
 
 @pytest.mark.asyncio
@@ -947,7 +1019,7 @@ async def test_corrupt_source_does_not_block_other_projects(tmp_path, source):
         result = await CodexDialogueStep(**options(context, home))()
         assert not result.success and len(result.answer["errors"]) == 1
         assert [value["content"] for value in messages(context)] == ["valid project"]
-        assert (await inbox["proactive_memory"].snapshot())["pending_count"] == 1
+        assert (await inbox["auto_memory"].snapshot())["pending_count"] == 1
 
 
 @pytest.mark.asyncio
@@ -974,7 +1046,7 @@ async def test_symlinked_sources_and_resource_roots_are_not_followed(tmp_path, s
         append(outside, record("meta"), record("UserMessage", "outside"))
         path.with_name("rollout-link.jsonl").symlink_to(outside)
         await CodexDialogueStep(**options(context, home))()
-        assert not messages(context) and (await inbox["proactive_memory"].snapshot())["pending_count"] == 0
+        assert not messages(context) and (await inbox["auto_memory"].snapshot())["pending_count"] == 0
         devices.reset_mock()
         resources = workspace(context) / "resource"
         resources.rename(workspace(context) / "saved-resources")
@@ -1028,7 +1100,7 @@ async def test_overlapping_collections_are_serialized(tmp_path, source, devices)
         )
         assert first.success and second.success and devices.call_count == 0
         assert [len(call.kwargs["events"]) for call in delivery.await_args_list] == [1]
-        assert len(messages(context)) == 1 and (await inbox["proactive_memory"].snapshot())["pending_count"] == 1
+        assert len(messages(context)) == 1 and (await inbox["auto_memory"].snapshot())["pending_count"] == 1
 
 
 @pytest.mark.asyncio
@@ -1062,5 +1134,176 @@ async def test_time_establishes_baseline_before_first_wait_and_delivers_only_new
             await job.close()
         assert [message["message_id"] for message in messages(context)] == ["new-1"]
         delivery.assert_awaited_once()
-        assert (await inbox["proactive_memory"].snapshot())["pending_count"] == 1
-        assert (await inbox["proactive_note"].snapshot())["pending_count"] == 1
+        assert (await inbox["auto_memory"].snapshot())["pending_count"] == 1
+        assert (await inbox["todo_follow_up"].snapshot())["pending_count"] == 1
+
+
+@pytest.mark.asyncio
+async def test_each_package_describes_its_own_harness_times_and_directories(tmp_path, source):
+    """A tool in another directory extends only the trace manifest's coverage."""
+    home, path = source
+    async with runtime(tmp_path) as (context, _, _):
+        await CodexDialogueInitStep(**options(context, home))()
+        changed = _NOW.astimezone(timezone(timedelta(hours=-5))) + timedelta(minutes=10)
+        append(
+            path,
+            record("UserMessage", "first"),
+            {"type": "turn_context", "payload": {"turn_id": "turn-2", "cwd": "/projects/other"}},
+            {
+                "type": "event_msg",
+                "timestamp": changed.isoformat(),
+                "payload": {
+                    "type": "item_completed",
+                    "turn_id": "turn-2",
+                    "item": {
+                        "type": "CommandExecution",
+                        "id": "check",
+                        "command": ["pytest"],
+                        "exit_code": 1,
+                        "aggregated_output": "head" + "x" * 16000 + "specific failure",
+                        "status": "failed",
+                    },
+                },
+            },
+        )
+        await CodexDialogueStep(**options(context, home))()
+        first, call, result = messages(context)
+        assert all(row["harness"] == "codex" for row in (first, call, result))
+        assert call["cwd"] == result["cwd"] == "/projects/other" and result["turn_id"] == "turn-2"
+        assert result["exit_code"] == 1 and result["status"] == "failed"
+        assert "[… truncated …]" in result["content"] and result["content"].endswith("specific failure")
+        for source_name, directories, last in (
+            ("codex_trace", ["/projects/ReMe2", "/projects/other"], changed),
+            ("codex_dialogue", ["/projects/ReMe2"], _NOW + timedelta(seconds=1)),
+        ):
+            (manifest,) = (workspace(context) / "resource" / source_name).glob("*/*/metadata.json")
+            metadata = json.loads(manifest.read_text())
+            entry = metadata["files"][0]
+            assert entry["harness"] == "codex" and entry["working_directories"] == directories
+            assert datetime.fromisoformat(entry["first_event_at"]) == _NOW + timedelta(seconds=1)
+            assert datetime.fromisoformat(entry["last_event_at"]) == last
+            assert datetime.fromisoformat(metadata["created_at"]) == _NOW
+
+
+@pytest.mark.asyncio
+async def test_first_tool_after_baseline_uses_active_directory_and_turn(tmp_path, source):
+    home, path = source
+    append(
+        path,
+        {"type": "turn_context", "payload": {"turn_id": "baseline-turn", "cwd": "/projects/switched"}},
+        {"type": "response_item", "payload": {"type": "reasoning", "ignored": "x" * 100000}},
+    )
+    async with runtime(tmp_path) as (context, _, _):
+        await CodexDialogueInitStep(**options(context, home))()
+        append(
+            path,
+            {
+                "type": "response_item",
+                "timestamp": (_NOW + timedelta(seconds=1)).isoformat(),
+                "payload": {"type": "function_call_output", "call_id": "active", "output": "done"},
+            },
+        )
+        await CodexDialogueStep(**options(context, home))()
+        (result,) = messages(context)
+        assert result["role"] == "tool_result" and result["turn_id"] == "baseline-turn"
+        assert result["cwd"] == "/projects/switched"
+
+
+@pytest.mark.asyncio
+async def test_extension_tools_and_structured_mcp_results_reach_trace(tmp_path, source):
+    home, path = source
+    async with runtime(tmp_path) as (context, _, _):
+        await CodexDialogueInitStep(**options(context, home))()
+        items = [
+            {"kind": "web.search", "query": "release notes", "results": [{"title": "Found release"}]},
+            {"kind": "clock.sleep", "durationMs": 125},
+            {
+                "kind": "image_gen.generation",
+                "revisedPrompt": "preview",
+                "result": "iVBORw0KGgo=",
+                "status": "completed",
+            },
+            {"kind": "image_gen.generation", "fileId": "remote-only", "status": "completed"},
+            {"kind": "image_gen.generation", "failure": {"type": "usageLimitExceeded"}, "status": "failed"},
+            {
+                "type": "McpToolCall",
+                "server": "build",
+                "tool": "verify",
+                "status": "completed",
+                "result": {"isError": True, "content": [], "structuredContent": {"text": "failed", "count": 7}},
+            },
+        ]
+        for number, item in enumerate(items):
+            native = record("Extension")
+            native["payload"]["item"] = {"type": "Extension", **item, "id": str(number)}
+            append(path, native)
+        await CodexDialogueStep(**options(context, home))()
+        rows = {(row["role"], row["call_id"]): row for row in messages(context)}
+        assert rows["tool_call", "0"]["content"] == "release notes"
+        assert "Found release" in rows["tool_result", "0"]["content"]
+        assert json.loads(rows["tool_call", "1"]["content"]) == {"duration_ms": 125}
+        assert rows["tool_call", "2"]["content"] == "preview"
+        (trace,) = (workspace(context) / "resource/codex_trace").glob("*/*/dialogue.jsonl")
+        assert (trace.parent / rows["tool_result", "2"]["image_paths"][0]).read_bytes() == b64decode("iVBORw0KGgo=")
+        assert rows["tool_result", "3"]["image_attachments"] == 1 and not rows["tool_result", "3"]["image_paths"]
+        assert "usageLimitExceeded" in rows["tool_result", "4"]["content"]
+        assert rows["tool_result", "5"]["is_error"] is True
+        assert json.loads(rows["tool_result", "5"]["content"]) == {"text": "failed", "count": 7}
+        assert not list((workspace(context) / "resource/codex_dialogue").rglob("dialogue.md"))
+
+
+@pytest.mark.asyncio
+async def test_markdown_uses_event_timezone_rules_and_redacts_credentials(tmp_path, source):
+    home, path = source
+    async with runtime(tmp_path) as (context, _, _):
+        context.app_config.timezone = "America/New_York"
+        await CodexDialogueInitStep(**options(context, home))()
+        # The November collection is on standard time while this event instant is on daylight time.
+        when = datetime(2027, 3, 14, 7, 30, tzinfo=timezone.utc)
+        append(path, record("UserMessage", "Authorization: Bearer xyz\nCookie: session=one; signed=two", when=when))
+        await CodexDialogueStep(**options(context, home))()
+        (md,) = (workspace(context) / "resource/codex_dialogue").glob("*/*/dialogue.md")
+        assert "2027-03-14 03:30:00 -0400" in md.read_text()
+        (row,) = messages(context)
+        for value in (md.read_text(), row["content"]):
+            assert "***" in value and all(secret not in value for secret in ("xyz", "session=one", "signed=two"))
+
+
+@pytest.mark.asyncio
+async def test_existing_combined_pending_finishes_with_original_event(tmp_path, source):
+    """A pre-split publication retains its identity, recipients and payload contract across upgrade."""
+    home, path = source
+    async with runtime(tmp_path) as (context, inbox, _):
+        await CodexDialogueInitStep(**options(context, home))()
+        index = dialogue_index(context, home)
+        append(path, record("UserMessage", "before upgrade"))
+        collected = index.scan(index.load(_NOW), 65536, 65536)
+        target = index.directory / "2026-11-15/120000_abcdef"
+        target.mkdir(parents=True)
+        (target / "dialogue.md").write_text("before upgrade")
+        index.files.write_jsonl(target / "dialogue.jsonl", collected["messages"])
+        metadata = ResourceMetadata(
+            dataclass="CodexDialogueStep",
+            source="codex_dialogue",
+            description="old package",
+            created_at=_NOW,
+            modified_at=_NOW,
+            files=[{"path": "dialogue.md"}, {"path": "dialogue.jsonl"}],
+        )
+        batch = {
+            **{key: collected[key] for key in ("updates", "message_ids", "next_path", "scanned_bytes", "errors")},
+            "id": target.name,
+            "runtime_names": ["todo_follow_up"],
+            "delivered_to": [],
+            "source_ref": {"source_id": "preset:codex_dialogue_cron", "name": "Codex", "trigger_type": "event"},
+            "resource": {
+                "path": target.relative_to(workspace(context)).as_posix(),
+                "metadata": metadata.model_dump(mode="json"),
+            },
+        }
+        index.files.write_json(index.pending_path, batch)
+        await CodexDialogueStep(**options(context, home))()
+        (event,) = (await inbox["todo_follow_up"].claim())["items"]
+        assert [Path(p).name for p in event["paths"]] == ["metadata.json", "dialogue.md"]
+        assert not (workspace(context) / "resource/codex_trace").exists()
+        assert not index.pending_path.exists() and index.load(_NOW)["last_batch"] == target.name

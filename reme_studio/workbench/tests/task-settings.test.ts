@@ -28,12 +28,14 @@ test("creating a task sends only the selected mode's settings", () => {
       ],
     },
   );
-  const timed = toRuntimeSettings({
-    ...draft,
-    trigger: defaultTaskTrigger("time"),
-  });
+  const timedDraft = taskSettingsDraft(undefined, "time");
+  assert.deepEqual(timedDraft.trigger, defaultTaskTrigger("time"));
+  const timed = toRuntimeSettings(timedDraft);
   assert.equal(timed.schedule, "0 8 * * *");
   assert.equal(timed.min_trigger_interval_seconds, 0);
+  const interval = toRuntimeSettings(taskSettingsDraft(undefined, "interval"));
+  assert.equal(interval.schedule, null);
+  assert.equal(interval.interval_minutes, null);
 });
 
 test("a timed task round-trips an existing schedule and unrelated settings", () => {

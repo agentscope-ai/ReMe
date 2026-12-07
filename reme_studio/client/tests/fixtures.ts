@@ -34,6 +34,7 @@ export function snapshot(
   return {
     type: "snapshot",
     agent: agent(name, sessionId),
+    latest_task_run_id: name === "Remy" ? null : `run-${sessionId}`,
     messages,
     activities: {},
   };
@@ -44,6 +45,7 @@ export const clientInfo: ClientInfo = {
   timezone: "Asia/Shanghai",
   resource_dir: "resource",
   accept_resource_uploads: false,
+  resource_upload_handoffs: false,
   daily_dir: "daily",
   digest_dir: "digest",
   tag_key: "memory_tags",

@@ -3,6 +3,7 @@
 # pylint: disable=protected-access,redefined-outer-name,missing-function-docstring,too-many-locals
 
 import asyncio
+from datetime import datetime
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -134,6 +135,97 @@ async def test_session_snapshot_exposes_the_validated_native_file_and_turn(runti
     native.thread.path = str(tmp_path.parent / "outside.jsonl")
     with pytest.raises(ValueError, match="outside its configured home"):
         await server.read_session("session-1")
+
+
+@pytest.mark.asyncio
+async def test_codex_message_times_use_native_item_start_and_turn_fallback(runtime):
+    server, native = runtime
+    first = native.thread.turns[0]
+    first.started_at = 1796607660
+    first.items[0].root.started_at_ms = 1796607660123
+    first.items[1].root.started_at_ms = 1796607720456
+    second = turn("turn-2", "C", "D")
+    second.started_at = 1796607800
+    native.thread.turns.append(second)
+    snapshot = await server.read_session("session-1")
+    assert [datetime.fromisoformat(message.created_at).timestamp() for message in snapshot.messages] == [
+        1796607660.123,
+        1796607720.456,
+        1796607800,
+        1796607800,
+    ]
+    assert (await server.read_session("session-1")).messages == snapshot.messages
+
+
+@pytest.mark.parametrize("user_time", ["2026-12-07T01:41:00Z", "2026-12-07T09:41:00"])
+def test_legacy_codex_times_and_reminder_provenance_recover_without_rewriting_sources(tmp_path, user_time):
+    path = tmp_path / "rollout.jsonl"
+    records = [
+        {"type": "turn_context", "payload": {"turn_id": "old"}},
+        {
+            "type": "response_item",
+            "timestamp": user_time,
+            "payload": {"type": "message", "role": "user"},
+        },
+        {
+            "type": "event_msg",
+            "timestamp": "2026-12-07T01:42:00Z",
+            "payload": {"type": "item_started", "item": {"type": "Reasoning"}},
+        },
+        {
+            "type": "response_item",
+            "timestamp": "2026-12-07T01:43:00Z",
+            "payload": {"type": "message", "role": "assistant"},
+        },
+        {
+            "type": "response_item",
+            "timestamp": "2026-12-07T02:06:00Z",
+            "payload": {
+                "type": "message",
+                "role": "assistant",
+                "id": session_history.item_id("session-1", "reminder", "old", "idle"),
+                "content": [{"type": "output_text", "text": "reminder"}],
+            },
+        },
+    ]
+    original = "".join(json.dumps(record) + "\n" for record in records)
+    path.write_text(original)
+    snapshot = SessionSnapshot(
+        session_id="session-1",
+        state=SessionStatus(session_id="session-1", status="idle"),
+        path=str(path),
+        messages=[
+            SessionMessage(id="user", turn_id="old", role="user", content="question"),
+            SessionMessage(id="assistant", turn_id="old", role="assistant", content="answer"),
+            SessionMessage(id="unknown", turn_id="missing", role="assistant", content="undated"),
+            SessionMessage(
+                id="known",
+                turn_id="old",
+                role="assistant",
+                content="known",
+                created_at="2026-12-07T01:42:01Z",
+            ),
+        ],
+    )
+    restored = session_history.restore_history(snapshot, tmp_path)
+    by_id = {message.id: message.created_at for message in restored.messages}
+    assert by_id == {
+        "user": user_time if user_time.endswith("Z") else datetime.fromisoformat(user_time).astimezone().isoformat(),
+        "assistant": "2026-12-07T01:42:00Z",
+        "unknown": None,
+        "known": "2026-12-07T01:42:01Z",
+        "reme-proactive-reminder": "2026-12-07T02:06:00Z",
+    }
+    assert path.read_text() == original
+    assert datetime.fromisoformat(by_id["user"]).tzinfo is not None
+
+
+def test_legacy_provider_local_times_include_the_host_offset_before_transport():
+    value = "2026-12-07T09:41:00"
+    message = SessionMessage(id="local", role="user", content="question", created_at=value)
+    assert datetime.fromisoformat(message.created_at) == datetime.fromisoformat(value).astimezone()
+    aware = "2026-12-07T01:41:00Z"
+    assert SessionMessage(id="utc", role="user", content="question", created_at=aware).created_at == aware
 
 
 @pytest.mark.asyncio
@@ -628,25 +720,3 @@ async def test_missing_source_rollout_only_tolerated_before_first_history(runtim
     )
     with pytest.raises(InvalidRequestError):
         await server.read_session("session-1")
-
-
-@pytest.mark.asyncio
-async def test_codex_checkpoint_failure_retries_without_another_injection(codex_wrapper, monkeypatch):
-    """A native append can precede a failed storage acknowledgement."""
-    wrapper, native = codex_wrapper
-    calls = []
-    confirm = wrapper.app_server.confirm_history
-
-    async def fail_once(identifier, **kwargs):
-        calls.append(kwargs["message_id"])
-        if len(calls) == 1:
-            raise OSError("checkpoint unavailable")
-        await confirm(identifier, **kwargs)
-
-    monkeypatch.setattr(wrapper.app_server, "confirm_history", fail_once)
-    with pytest.raises(OSError, match="checkpoint unavailable"):
-        await wrapper.append_session("session-1", "alert", message_id="checkpoint")
-    message = await wrapper.append_session("session-1", "alert", message_id="checkpoint")
-    assert message.content == "alert"
-    assert calls == ["checkpoint", "checkpoint"]
-    assert len(native.injections) == 1

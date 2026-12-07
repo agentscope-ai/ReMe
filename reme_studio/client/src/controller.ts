@@ -1,13 +1,18 @@
 import { errorText, languages, translate, UiError } from "./i18n.ts";
 import type { Credentials } from "./settings-profile.ts";
+import { LocationReporter, type LocationSource } from "./location.ts";
 import { BubbleQueue } from "./bubbles.ts";
 import type { Reminder } from "./bubbles.ts";
 import { PresentationController } from "./presentation.ts";
-import { activityNotice, displayMessages, terminal } from "./messages.ts";
+import {
+  activityNotice,
+  displayMessages,
+  readRemyReminder,
+} from "./messages.ts";
 import { surfaceKey, replyText } from "./surface.ts";
 import { NotificationPolicy } from "./notifications.ts";
 import { emptySpeech, SpeechController } from "./speech-controller.ts";
-import type { SystemNotice } from "./notifications.ts";
+import type { SystemNotice, SystemNotificationHost } from "./notifications.ts";
 import { delay, ReMeClient, requiredCredential } from "./reme-client.ts";
 import { SessionModel } from "./session-model.ts";
 import { watchProactiveOverview } from "./proactive-overview.ts";
@@ -119,6 +124,7 @@ export function initialStudioState(
     documentTarget: null,
     chatVisible: false,
     chatFocused: false,
+    systemNotificationStatus: "unavailable",
     focusTarget: null,
     focusRequest: 0,
     behavior: behavior ?? {
@@ -156,6 +162,7 @@ export class ClientController {
   private menuSequence = 0;
   readonly state: StudioState;
   readonly speech: SpeechController;
+  readonly location?: LocationReporter;
   private readonly presentationController = new PresentationController();
   private messageInputs: unknown[] = [];
   private visibleReminder: Reminder | null = null;
@@ -172,8 +179,11 @@ export class ClientController {
   }
   private companionVisible: boolean;
   private companionReady = false;
+  private remyConversationVisible = true;
   private readonly notificationPolicy = new NotificationPolicy();
   private readonly notified = new Set<string>();
+  private readonly systemReminders = new Map<string, "pending" | "failed">();
+  private pendingNotice: SystemNotice | null = null;
   private generation = 0;
   private tryingDefault = false;
   private documentRequest = 0;
@@ -199,7 +209,6 @@ export class ClientController {
     {
       model: SessionModel;
       pending: PendingTurn | null;
-      questionHistory?: AgentMessage[];
       reply: ReplyProgress;
       error: unknown;
       connected: boolean;
@@ -212,16 +221,25 @@ export class ClientController {
     readonly storage: ClientStorage,
     private readonly publish: (state: StudioState) => void,
     private readonly behavior?: CompanionBehavior,
-    private readonly notify: (
-      notice: SystemNotice,
-      shown: () => void,
-    ) => void = () => {},
+    private readonly notifications?: SystemNotificationHost,
     command: (command: StudioCommand) => void = () => {},
     private readonly fetchRequest: typeof fetch = (...args) =>
       globalThis.fetch(...args),
+    locationSource?: LocationSource,
   ) {
     this.companionVisible = Boolean(behavior);
     this.state = initialStudioState(storage.settings, behavior?.value);
+    if (locationSource)
+      this.location = new LocationReporter(
+        locationSource,
+        storage.profile,
+        (state) => {
+          this.state.location = state;
+          this.emit();
+        },
+      );
+    this.state.systemNotificationStatus =
+      notifications?.status() ?? "unavailable";
     this.bubbles = new BubbleQueue(
       10 * 60_000,
       (id) => {
@@ -333,6 +351,7 @@ export class ClientController {
     this.overviewWatch = null;
     this.state.proactive = undefined;
     this.state.clientInfo = null;
+    this.location?.disconnect();
     this.speech.reset();
     this.childWatch?.abort();
     for (const child of this.children.values()) child.stream?.abort();
@@ -350,6 +369,7 @@ export class ClientController {
     this.presentationController.reset();
     this.notificationPolicy.reset();
     this.notified.clear();
+    this.systemReminders.clear();
     this.bubbles.clear();
     this.instantBubbles.clear();
     this.replayBubbles.clear();
@@ -497,6 +517,9 @@ export class ClientController {
           const first = !this.state.clientInfo;
           this.state.clientInfo = config;
           this.state.connection = "connected";
+          if (config.location?.version === 1)
+            this.location?.connect(scope, client, config.workspace_dir);
+          else if (this.state.location) this.location?.disconnect();
           this.connectionIssue = null;
           this.emit();
           if (first && config.jobs.includes("list_agents"))
@@ -539,6 +562,7 @@ export class ClientController {
               this.presentationController.reset();
               this.notificationPolicy.reset();
               this.notified.clear();
+              this.systemReminders.clear();
               this.bubbles.clear();
               this.instantBubbles.clear();
               this.replayBubbles.clear();
@@ -562,12 +586,21 @@ export class ClientController {
               Date.now(),
               this.state.settings.language,
             );
-            if (notice && this.model.sessionId)
-              this.notifyOnce({
-                ...notice,
-                scope: this.scope,
-                sessionId: this.model.sessionId,
-              });
+            if (
+              notice &&
+              this.model.sessionId &&
+              !this.notified.has(notice.id)
+            ) {
+              this.notified.add(notice.id);
+              this.notifications?.show(
+                {
+                  ...notice,
+                  scope: this.scope,
+                  sessionId: this.model.sessionId,
+                },
+                () => {},
+              );
+            }
             if (event.type === "snapshot") {
               if (live) {
                 for (const message of this.model.messages)
@@ -583,6 +616,11 @@ export class ClientController {
             this.syncPending(this.model, this.chatPending);
             this.reconcilePending();
             attempt = 0;
+            const pendingNotice = this.pendingNotice;
+            if (pendingNotice) {
+              this.pendingNotice = null;
+              this.openNotice(pendingNotice);
+            }
             this.tick();
             this.emit();
           },
@@ -681,7 +719,10 @@ export class ClientController {
     const now = Date.now();
     this.synchronize();
     this.speech.tick(now);
-    let settingsChanged = false;
+    const notificationStatus = this.notifications?.status() ?? "unavailable";
+    let settingsChanged =
+      notificationStatus !== this.state.systemNotificationStatus;
+    this.state.systemNotificationStatus = notificationStatus;
     if (
       this.state.settings.quietUntil &&
       this.state.settings.quietUntil <= now
@@ -690,6 +731,7 @@ export class ClientController {
       this.storage.changed();
       settingsChanged = true;
     }
+    const quiet = this.state.settings.quietUntil > now;
     this.instantBubbles.retain(
       new Set(
         this.model.messages
@@ -722,9 +764,13 @@ export class ClientController {
         (receipt.userRead && !receipt.snoozeUntil)
       )
         continue;
-      if (!message.notification_eligible) {
+      if (
+        !message.notification_eligible ||
+        (quiet && (!receipt.presented || receipt.snoozeUntil))
+      ) {
         receipt.suppressed = true;
         this.bubbles.dismiss(message.id);
+        this.instantBubbles.dismiss(message.id);
         this.storage.changed();
         continue;
       }
@@ -740,12 +786,17 @@ export class ClientController {
         });
     }
     const before = surfaceKey(this.state.surface);
-    const native =
-      (!this.companionVisible || !this.companionReady) &&
-      this.notificationEligible();
-    const immediateNative =
-      (!this.companionVisible || !this.companionReady) &&
-      this.notificationEligible(true);
+    const system = this.notificationEligible();
+    const companion =
+      this.companionVisible &&
+      this.companionReady &&
+      this.state.settings.companionReminders &&
+      !quiet &&
+      !(
+        this.state.chatFocused &&
+        this.state.activePage === "remy" &&
+        this.remyConversationVisible
+      );
     const replay = this.replayBubbles.tick(
       now,
       this.menuOpen ||
@@ -757,7 +808,7 @@ export class ClientController {
       now,
       this.menuOpen ||
         Boolean(replay) ||
-        !(immediateNative || (this.companionVisible && this.companionReady)) ||
+        !(system || companion) ||
         Boolean(this.behavior?.dragging) ||
         !this.ready,
     );
@@ -765,21 +816,32 @@ export class ClientController {
       now,
       this.menuOpen ||
         Boolean(replay) ||
-        !(native || (this.companionVisible && this.companionReady)) ||
+        !(system || companion) ||
         Boolean(this.behavior?.dragging) ||
         Boolean(this.chatPending?.streaming) ||
         this.behavior?.foregroundActive ||
-        (this.companionVisible &&
-          this.companionReady &&
-          this.presentationController.foregroundActive) ||
+        (!system && this.presentationController.foregroundActive) ||
         this.model.status === "active" ||
-        this.state.settings.quietUntil > now ||
         !this.ready ||
         Boolean(immediate),
     );
-    const bubble = replay ?? immediate ?? ordinary;
-    this.visibleReminder =
-      this.companionVisible && this.companionReady ? bubble : null;
+    const reminder = immediate ?? ordinary;
+    const delivery = reminder && this.systemReminders.get(reminder.id);
+    const message = reminder && this.notificationMessage(reminder.id);
+    const receipt =
+      message && this.notificationPresentation(message)?.receipts[message.id];
+    const sendToSystem =
+      system &&
+      !replay &&
+      reminder &&
+      receipt &&
+      !delivery &&
+      (!receipt.presented || receipt.snoozeUntil) &&
+      this.visibleReminder?.id !== reminder.id;
+    const bubble =
+      replay ??
+      (companion && !sendToSystem && delivery !== "pending" ? reminder : null);
+    this.visibleReminder = bubble;
     this.resolvePresentation();
     this.bubbles.holdForSpeech(
       Boolean(
@@ -813,37 +875,13 @@ export class ClientController {
         this.state.speech.playback.messageId !== this.state.surface.message.id)
     )
       this.speech.stop();
-    if (
-      !replay &&
-      (immediate ? immediateNative : native) &&
-      bubble &&
-      this.model.sessionId
-    ) {
-      const sessionId = this.model.sessionId;
-      this.notifyOnce(
-        {
-          id: `reminder:${sessionId}:${bubble.id}:${bubble.presentationId}`,
-          scope: this.scope,
-          sessionId,
-          messageId: bubble.id,
-          expiresAt: now + 24 * 60 * 60_000,
-          title: translate(this.state.settings.language, "reminderTitle"),
-          body: bubble.text.replace(/\s+/g, " ").slice(0, 140),
-        },
-        () => {
-          if (
-            !this.confirmPresentation(
-              sessionId,
-              bubble.id,
-              bubble.presentationId,
-            )
-          )
-            return;
-          (immediate ? this.instantBubbles : this.bubbles).dismiss(bubble.id);
-          this.tick();
-        },
+    if (sendToSystem)
+      this.submitSystemReminder(
+        reminder,
+        immediate ? this.instantBubbles : this.bubbles,
+        receipt,
+        now,
       );
-    }
     const previous = this.state.behavior;
     this.resolveBehavior();
     if (
@@ -852,6 +890,54 @@ export class ClientController {
       previous !== this.state.behavior
     )
       this.emit();
+  }
+
+  private submitSystemReminder(
+    reminder: Reminder,
+    queue: BubbleQueue,
+    receipt: Receipt,
+    now: number,
+  ): void {
+    const sessionId = this.model.sessionId;
+    if (!sessionId || !this.notifications) return;
+    const scope = this.scope;
+    this.systemReminders.set(reminder.id, "pending");
+    this.notifications.show(
+      {
+        id: `reminder:${sessionId}:${reminder.id}:${reminder.presentationId}`,
+        scope,
+        sessionId:
+          this.notificationMessage(reminder.id)?.origin_session_id ?? sessionId,
+        messageId: reminder.id,
+        expiresAt: now + 24 * 60 * 60_000,
+        title: translate(this.state.settings.language, "reminderTitle"),
+        body: reminder.text.replace(/\s+/g, " ").slice(0, 140),
+      },
+      (submitted) => {
+        if (
+          this.closed ||
+          scope !== this.scope ||
+          sessionId !== this.model.sessionId
+        )
+          return;
+        if (submitted) {
+          this.systemReminders.delete(reminder.id);
+          queue.presented(reminder.id, reminder.presentationId, Date.now());
+          this.recordPresentation(receipt);
+          queue.dismiss(reminder.id);
+        } else if (
+          this.companionVisible &&
+          this.state.settings.companionReminders
+        ) {
+          this.systemReminders.set(reminder.id, "failed");
+        } else {
+          this.systemReminders.delete(reminder.id);
+          receipt.suppressed = true;
+          queue.dismiss(reminder.id);
+          this.storage.changed();
+        }
+      },
+    );
   }
 
   private emit(): void {
@@ -973,6 +1059,8 @@ export class ClientController {
       pending?.streaming,
       pending?.reconnecting,
       pending?.error,
+      pending?.createdAt,
+      pending?.assistantCreatedAt,
     ];
     if (inputs.some((value, index) => value !== this.messageInputs[index])) {
       this.messageInputs = inputs;
@@ -992,44 +1080,33 @@ export class ClientController {
     this.state.taskRunId = undefined;
     this.state.newerTaskRun = false;
     if (selected !== "Remy" && child) {
-      const pending = child.pending;
-      const newerRun = Boolean(
-        pending?.runId && pending.runId !== child.model.agent?.run_id,
-      );
-      const activity = newerRun ? undefined : child.model.activities[selected];
+      const runId = child.model.agent?.run_id;
+      const latestRunId = child.model.latestTaskRunId;
+      const activity = child.model.activities[selected];
       const taskRun = activity?.source === "task";
-      if (taskRun && child.connected && activity.phase !== "completed")
-        this.state.taskRunStatus = activityNotice(
-          activity,
-          this.state.settings.language,
-        );
-      this.state.newerTaskRun = newerRun;
-      this.state.taskRunId =
-        pending?.runId ?? child.model.agent?.run_id ?? undefined;
-      if (
-        child.pending?.streaming &&
-        !child.pending.turnId &&
-        taskRun &&
-        !terminal(activity.phase)
-      ) {
+      if (taskRun && child.connected && activity.phase !== "completed") {
+        const notice = activityNotice(activity, this.state.settings.language);
         this.state.taskRunStatus = {
-          kind: "status",
-          id: child.pending.id,
-          tone: "waiting",
-          text: translate(this.state.settings.language, "waitingForTaskRun"),
+          ...notice,
+          text: translate(
+            this.state.settings.language,
+            activity.phase === "failed"
+              ? "taskRunFailed"
+              : activity.phase === "interrupted"
+                ? "taskRunInterrupted"
+                : "taskRunInProgress",
+          ),
         };
       }
-      this.state.sessionId = pending
-        ? pending.sessionId
-        : child.model.sessionId;
+      this.state.newerTaskRun = Boolean(latestRunId && latestRunId !== runId);
+      this.state.taskRunId = runId ?? undefined;
+      this.state.sessionId = child.model.sessionId;
       this.state.status = child.connected ? child.model.status : "error";
       this.state.pending = child.pending;
       this.state.messages = displayMessages(
         {
           sessionId: this.state.sessionId,
-          messages: newerRun
-            ? (child.questionHistory ?? [])
-            : child.model.messages,
+          messages: child.model.messages,
           pending: child.pending,
           reply: child.reply,
           task: true,
@@ -1084,22 +1161,16 @@ export class ClientController {
       return;
     }
     const instant =
-      this.visibleReminder && this.notificationMessage(this.visibleReminder.id);
-    if (instant?.delivery === "immediate" && this.visibleReminder) {
+      this.visibleReminder === this.instantBubbles.active &&
+      this.state.reminders.find(
+        (message) => message.id === this.visibleReminder?.id,
+      );
+    if (instant && this.visibleReminder) {
       this.state.surface = {
         kind: "message",
         target: { kind: "message", id: instant.id },
         canSnooze: true,
-        message: {
-          id: instant.id,
-          createdAt: instant.created_at,
-          role: "assistant",
-          source: "proactive",
-          content: instant.content,
-          completed: true,
-          streaming: false,
-          status: null,
-        },
+        message: instant,
         presentationId: this.visibleReminder.presentationId,
         paused: this.visibleReminder.paused,
       };
@@ -1129,40 +1200,44 @@ export class ClientController {
     );
   }
 
-  private notificationEligible(immediate = false): boolean {
+  private notificationEligible(): boolean {
     return (
       !this.closed &&
       this.state.settings.notifications &&
+      this.notifications?.status() === "available" &&
       this.ready &&
       !this.state.chatFocused &&
-      (immediate || this.state.settings.quietUntil <= Date.now())
+      this.state.settings.quietUntil <= Date.now()
     );
   }
 
-  private notifyOnce(notice: SystemNotice, shown: () => void = () => {}): void {
-    if (!this.canNotify(notice) || this.notified.has(notice.id)) return;
-    this.notified.add(notice.id);
-    this.notify(notice, () => {
-      if (this.canNotify(notice)) shown();
-    });
-  }
-
-  canNotify(notice: SystemNotice): boolean {
-    const immediate =
-      this.notificationMessage(notice.messageId)?.delivery === "immediate";
-    if (!this.notificationEligible(immediate) || !this.canOpenNotice(notice))
+  openNotice(notice: SystemNotice): boolean {
+    if (
+      this.closed ||
+      (notice.expiresAt !== undefined && notice.expiresAt <= Date.now()) ||
+      (this.scope && notice.scope !== this.scope)
+    )
       return false;
-    if (!notice.messageId) return true;
+    if (!this.ready) {
+      this.pendingNotice = notice;
+      return true;
+    }
     const message = this.notificationMessage(notice.messageId);
-    return Boolean(message && message.notification_eligible);
-  }
-
-  canOpenNotice(notice: SystemNotice): boolean {
-    return (
-      !this.closed &&
-      notice.scope === this.scope &&
-      notice.sessionId === this.model.sessionId
+    this.openAgent("Remy");
+    this.focus(
+      !notice.messageId
+        ? { kind: "conversation" }
+        : message &&
+            (notice.sessionId === this.model.sessionId ||
+              notice.sessionId === message.origin_session_id)
+          ? { kind: "message", id: message.id }
+          : {
+              kind: "reminders",
+              id: notice.messageId,
+              sessionId: notice.sessionId,
+            },
     );
+    return true;
   }
 
   bubbleShown(sessionId: string, id: string, presentationId: number): void {
@@ -1233,31 +1308,45 @@ export class ClientController {
     const receipt =
       message && this.notificationPresentation(message)?.receipts[id];
     if (!receipt) return false;
-    receipt.presented = true;
-    delete receipt.snoozeUntil;
-    this.storage.changed();
+    this.systemReminders.delete(id);
+    this.recordPresentation(receipt);
     return true;
   }
 
-  setChatVisible(visible: boolean, target?: ItemTarget): void {
-    if (target) validateItemTarget(target);
+  private recordPresentation(receipt: Receipt): void {
+    receipt.presented = true;
+    delete receipt.snoozeUntil;
+    this.storage.changed();
+  }
+
+  openItem(target: ItemTarget): void {
+    validateItemTarget(target);
+    this.openAgent(target.kind === "mail" ? target.agentName : "Remy");
+    this.focus(target);
+  }
+
+  private focus(target: NonNullable<StudioState["focusTarget"]>): void {
+    this.state.focusTarget = target;
+    this.state.focusRequest++;
+    this.tick();
+    this.emit();
+  }
+
+  setChatVisible(visible: boolean): void {
     this.state.chatVisible = visible;
-    if (!visible) this.state.chatFocused = false;
     if (!visible) {
+      this.state.chatFocused = false;
       this.documentRequest++;
       this.speech.cancelCapture();
       if (this.state.speech.playback?.kind === "manual") this.speech.stop();
     }
-    if (target) {
-      const agentName = target.kind === "mail" ? target.agentName : "Remy";
-      this.openAgent(agentName);
-    }
-    this.state.focusTarget = target ?? null;
-    if (target) {
-      this.state.focusRequest++;
-    }
     this.tick();
     this.emit();
+  }
+
+  setRemyConversationVisible(visible: boolean): void {
+    this.remyConversationVisible = visible;
+    this.tick();
   }
 
   setChatFocused(focused: boolean): void {
@@ -1324,8 +1413,11 @@ export class ClientController {
         throw new UiError("invalidEndpoint");
 
       const changes = target.type === "connection.connect" ? undefined : target;
-      const mode = existing?.mode ?? changes?.mode ?? connectionMode(endpoint);
-      if (mode !== "selfHosted" && mode !== connectionMode(endpoint))
+      const mode = existing?.mode ?? changes?.mode ?? profile.modeAt(endpoint);
+      if (
+        !profile.allowsConnection(mode) ||
+        (mode !== "selfHosted" && mode !== profile.modeAt(endpoint))
+      )
         throw new UiError("invalidEndpoint");
       const hasTokens =
         changes?.token !== undefined || changes?.platformToken !== undefined;
@@ -1343,7 +1435,7 @@ export class ClientController {
       const activate =
         target.type === "connection.connect" ||
         (target.type === "connection.add" &&
-          (!active || !profile.settings.connectionMode)) ||
+          (target.activate || !active || !profile.settings.connectionMode)) ||
         active === endpoint;
       if (activate) this.requireIdleConnection();
       const supplied = {
@@ -1428,7 +1520,8 @@ export class ClientController {
       if (this.closed) throw new UiError("closed");
       this.requireIdleConnection();
       await this.storage.profile.reset(revision);
-      this.activate(this.storage.profile.defaults.endpoint, null, {
+      const { endpoint, connectionMode } = this.storage.settings;
+      this.activate(endpoint, connectionMode ?? null, {
         apiToken: "",
         platformToken: "",
       });
@@ -1447,10 +1540,19 @@ export class ClientController {
         this.emit();
         return;
       }
-      this.activate(this.storage.profile.defaults.endpoint, null, {
-        apiToken: "",
-        platformToken: "",
-      });
+      const next = this.storage.settings;
+      try {
+        const credentials = await this.storage.profile.credentials(
+          next.endpoint,
+        );
+        this.activate(next.endpoint, next.connectionMode ?? null, credentials);
+      } catch (error) {
+        this.activate(next.endpoint, next.connectionMode ?? null, {
+          apiToken: "",
+          platformToken: "",
+        });
+        this.reportSettingsError(error);
+      }
     });
   }
 
@@ -1542,8 +1644,10 @@ export class ClientController {
     if (update.language !== undefined && !languages.includes(update.language))
       throw new UiError("invalidLanguage");
     if (
-      update.notifications !== undefined &&
-      typeof update.notifications !== "boolean"
+      (update.notifications !== undefined &&
+        typeof update.notifications !== "boolean") ||
+      (update.companionReminders !== undefined &&
+        typeof update.companionReminders !== "boolean")
     )
       throw new UiError("invalidNotifications");
     for (const key of [
@@ -1581,6 +1685,7 @@ export class ClientController {
     )
       return;
     const messages: AgentMessage[] = [];
+    const focus = this.state.focusTarget;
     for (const id of ids.slice(0, 100)) {
       const message = this.notificationMessage(id);
       if (
@@ -1588,6 +1693,20 @@ export class ClientController {
         (message.origin_session_id ?? this.model.sessionId) === sessionId
       )
         messages.push(message);
+      else if (
+        this.scope &&
+        focus?.kind === "reminders" &&
+        focus.sessionId === sessionId &&
+        focus.id === id
+      ) {
+        const receipt = this.storage.presentation(`${this.scope}:${sessionId}`)
+          .receipts[id];
+        if (receipt && !receipt.userRead) {
+          receipt.userRead = true;
+          delete receipt.snoozeUntil;
+          this.storage.changed();
+        }
+      }
     }
     this.readMessages(messages);
   }
@@ -1599,6 +1718,8 @@ export class ClientController {
       const receipt = this.notificationPresentation(message)?.receipts[id];
       if (!receipt || receipt.userRead) continue;
       receipt.userRead = true;
+      if (this.systemReminders.get(id) === "failed")
+        this.systemReminders.delete(id);
       changed = true;
       delete receipt.snoozeUntil;
       if (this.bubbles.active?.id !== id) this.bubbles.dismiss(id);
@@ -1654,7 +1775,7 @@ export class ClientController {
           const mode =
             this.state.settings.connectionMode === "selfHosted"
               ? "selfHosted"
-              : connectionMode(endpoint);
+              : this.storage.profile.modeAt(endpoint);
           const saved = await this.storage.profile.credentials(endpoint);
           const verified = await this.verifyConnection(endpoint, saved, signal);
           this.requireIdleConnection();
@@ -1756,18 +1877,29 @@ export class ClientController {
   }
 
   async explain(target: ItemTarget): Promise<void> {
+    validateItemTarget(target);
     const generation = this.generation;
     const sessionId = this.model.sessionId;
-    const message = await this.item(target);
+    const message =
+      target.kind === "message" && !this.notificationMessage(target.id)
+        ? readRemyReminder(
+            (
+              await this.workspace({
+                type: "reminder",
+                agentName: "Remy",
+                id: target.id,
+              })
+            ).answer,
+            target.id,
+          )
+        : await this.item(target);
     if (generation !== this.generation || sessionId !== this.model.sessionId)
       throw new UiError("itemUnavailable");
-    this.state.focusTarget = null;
-    this.state.focusRequest++;
-    this.selectPage("remy");
     await this.send(
       translate(this.state.settings.language, "explainItemQuery", {
         content: message.content,
       }),
+      true,
     );
   }
 
@@ -1832,7 +1964,10 @@ export class ClientController {
         message && this.notificationPresentation(message)?.receipts[id];
       if (receipt) {
         receipt.presented = true;
-        if (action === "snooze") receipt.snoozeUntil = Date.now() + 10 * 60_000;
+        if (action === "snooze") {
+          receipt.snoozeUntil = Date.now() + 10 * 60_000;
+          this.systemReminders.delete(id);
+        }
         this.storage.changed();
       }
       queue.dismiss(id);
@@ -1858,16 +1993,19 @@ export class ClientController {
       }
       return;
     }
-    const child = this.children.get(agentName);
-    if (
-      child?.pending?.runId &&
-      !child.pending.streaming &&
-      child.pending.runId !== child.model.agent?.run_id
-    ) {
-      child.pending = null;
-      child.questionHistory = undefined;
-    }
     this.openAgent(agentName);
+    this.emit();
+  }
+
+  selectLatestTaskSession(): void {
+    const agentName = this.state.selectedAgentName;
+    const child = agentName ? this.children.get(agentName) : undefined;
+    if (!agentName || !child || !this.state.newerTaskRun)
+      throw new UiError("invalidAction");
+    if (child.pending?.streaming) throw new UiError("busy");
+    this.location?.query();
+    this.speech.cancel();
+    this.startChildWatch(agentName);
     this.emit();
   }
 
@@ -1900,16 +2038,24 @@ export class ClientController {
           error: null,
           connected: false,
         });
-      this.children.get(agentName)!.connected = false;
-      this.children.get(agentName)!.error = null;
-      const controller = new AbortController();
-      this.childWatch = controller;
-      const signal = AbortSignal.any([
-        controller.signal,
-        this.lifecycle!.signal,
-      ]);
-      this.childWatching = this.watchChild(agentName, signal);
+      this.startChildWatch(agentName);
     }
+  }
+
+  private startChildWatch(agentName: string): void {
+    this.childWatch?.abort();
+    const child = this.children.get(agentName)!;
+    if (!child.pending?.streaming) {
+      child.model.clear();
+      child.pending = null;
+      child.reply = emptyReply();
+    }
+    child.connected = false;
+    child.error = null;
+    const controller = new AbortController();
+    this.childWatch = controller;
+    const signal = AbortSignal.any([controller.signal, this.lifecycle!.signal]);
+    this.childWatching = this.watchChild(agentName, signal);
   }
 
   private async watchChild(
@@ -1917,19 +2063,19 @@ export class ClientController {
     signal: AbortSignal,
   ): Promise<void> {
     const child = this.children.get(agentName)!;
+    let runId = child.model.agent?.run_id;
     let backoff = 1000;
     while (!signal.aborted) {
       try {
         await this.client().stream(
           "watch_agent_session",
-          { agent_name: agentName },
+          { agent_name: agentName, ...(runId ? { run_id: runId } : {}) },
           signal,
           (chunk) => {
             if (signal.aborted) return;
             if (chunk.chunk_type === "error")
               throw new Error(String(chunk.chunk));
             if (chunk.chunk_type !== "data") return;
-            const previousRun = child.model.agent?.run_id;
             const event = child.model.apply(chunk.chunk);
             if (event.type === "heartbeat") return;
             if (event.type === "history_unavailable") {
@@ -1938,24 +2084,12 @@ export class ClientController {
               this.emit();
               return;
             }
+            runId ??= event.agent.run_id;
             if (
-              child.pending?.runId &&
-              child.pending.runId === child.model.agent?.run_id
-            ) {
-              if (child.model.sessionId)
-                child.pending.sessionId = child.model.sessionId;
-              child.questionHistory = child.model.messages;
-            }
-            if (
-              child.pending &&
-              !child.pending.streaming &&
-              ((child.model.agent?.run_id !== previousRun &&
-                child.pending.runId === previousRun) ||
-                (child.pending.outcome === "completed" &&
-                  this.acceptedReply(child.model, child.pending)))
+              child.pending?.outcome === "completed" &&
+              this.acceptedReply(child.model, child.pending)
             ) {
               child.pending = null;
-              child.questionHistory = undefined;
             }
             backoff = 1000;
             child.connected = true;
@@ -2042,17 +2176,14 @@ export class ClientController {
     if (
       !child?.connected ||
       !child.model.agent?.run_id ||
+      !child.model.sessionId ||
+      child.model.status === "not_loaded" ||
       !this.lifecycle ||
       !query.trim() ||
       query.length > 100000
     )
       throw new UiError("sessionUnavailable");
     if (child.pending?.streaming) throw new UiError("busy");
-    if (
-      child.pending?.runId &&
-      child.pending.runId !== child.model.agent?.run_id
-    )
-      throw new UiError("sessionUnavailable");
     const generation = this.generation;
     const client = this.client();
     const lifecycle = this.lifecycle.signal;
@@ -2060,12 +2191,12 @@ export class ClientController {
     const pending: PendingTurn = {
       id: globalThis.crypto.randomUUID(),
       query: query.trim(),
+      createdAt: new Date().toISOString(),
       sessionId: child.model.sessionId,
       runId: child.model.agent.run_id,
       streaming: true,
     };
     child.pending = pending;
-    child.questionHistory = child.model.messages;
     child.reply = emptyReply();
     const controller = new AbortController();
     child.stream = controller;
@@ -2080,6 +2211,9 @@ export class ClientController {
           (chunk) => {
             if (generation !== this.generation) return;
             const progress = (child.reply = reduceReply(child.reply, chunk));
+            if (progress.turn_id)
+              pending.assistantCreatedAt ??=
+                progress.created_at ?? new Date().toISOString();
             Object.assign(pending, {
               turnId: progress.turn_id ?? undefined,
               outcome: progress.outcome ?? undefined,
@@ -2103,6 +2237,11 @@ export class ClientController {
         if (generation !== this.generation) return;
         pending.reconnecting = false;
         pending.streaming = false;
+        if (
+          pending.outcome === "completed" &&
+          this.acceptedReply(child.model, pending)
+        )
+          child.pending = null;
         child.stream = undefined;
         this.emit();
       }
@@ -2136,8 +2275,10 @@ export class ClientController {
     this.emit();
   }
 
-  async send(query: string): Promise<void> {
-    const agentName = this.state.selectedAgentName ?? "Remy";
+  async send(query: string, explain = false): Promise<void> {
+    const agentName = explain
+      ? "Remy"
+      : (this.state.selectedAgentName ?? "Remy");
     const generation = this.generation;
     await this.settingsWrites;
     if (generation !== this.generation) throw new UiError("sessionUnavailable");
@@ -2153,15 +2294,23 @@ export class ClientController {
       throw new UiError("sessionUnavailable");
     if (this.chatPending?.streaming || this.model.status === "active")
       throw new UiError("busy");
+    if (!explain) this.location?.query();
     this.speech.cancel();
     const pending: PendingTurn = {
       id: globalThis.crypto.randomUUID(),
       query,
+      createdAt: new Date().toISOString(),
       sessionId: this.model.sessionId,
       streaming: true,
     };
     this.chatPending = pending;
-    this.state.focusTarget = null;
+    if (explain) {
+      this.openAgent("Remy");
+      this.state.focusTarget = { kind: "conversation" };
+      this.state.focusRequest++;
+    } else {
+      this.state.focusTarget = null;
+    }
     this.pendingIssue = null;
     const controller = new AbortController();
     this.stream = controller;
@@ -2177,6 +2326,9 @@ export class ClientController {
         (chunk) => {
           if (generation !== this.generation) return;
           progress = reduceReply(progress, chunk);
+          if (progress.turn_id)
+            pending.assistantCreatedAt ??=
+              progress.created_at ?? new Date().toISOString();
           if (this.chatPending !== pending) return;
           Object.assign(pending, {
             turnId: progress.turn_id ?? undefined,
@@ -2244,7 +2396,7 @@ export class ClientController {
       !pending?.turnId ||
       pending.streaming ||
       pending.outcome === "waiting" ||
-      model.status === "active"
+      (model.agent?.agent_type === "chat" && model.status === "active")
     )
       return;
     const replies = model.messages.filter(
@@ -2286,6 +2438,7 @@ export class ClientController {
     this.overviewWatch?.abort();
     this.stream?.abort();
     this.generation++;
+    await this.location?.close();
     await this.speech.close();
     await this.settingsWrites;
     await this.running;

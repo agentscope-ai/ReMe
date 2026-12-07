@@ -8,6 +8,7 @@ import type {
   SourceRef,
 } from "../../../client/src/wire.ts";
 import { errorText, translator } from "../../../client/src/i18n.ts";
+import { runtimeLabel } from "../tasks/runtime-label.ts";
 import { useHost } from "../host.ts";
 import { formatDate, useResource } from "../resources.ts";
 import MarkdownText from "../markdown.tsx";
@@ -104,6 +105,24 @@ export function AgentDetail({
   const t = translator(state.settings.language);
   const run = agent.active_run ?? agent.last_run;
   const errors = [...new Set([agent.error, run?.error].filter(Boolean))];
+  const overview = state.proactive?.overview;
+  const finalReminder = agent.deliveries.find(
+    ({ notification }) =>
+      notification.required && notification.trace?.run_id === run?.run_id,
+  );
+  const finalSent =
+    finalReminder &&
+    overview?.reminders.some(({ notification_ids: ids }) =>
+      ids.includes(finalReminder.notification.id),
+    );
+  const finalPending =
+    finalReminder &&
+    (finalReminder.status === "prepared" ||
+      overview?.remy_inbox.items.some(
+        (item) =>
+          item.id === finalReminder.notification.id &&
+          item.state !== "processed",
+      ));
   return (
     <>
       <div className="flow-status-card">
@@ -111,15 +130,27 @@ export function AgentDetail({
           <Radio size={16} />
           {status}
         </span>
-        <span className="flow-type" data-time={agent.agent_type === "time"}>
-          {agent.agent_type}
+        <span className="flow-type" data-time={agent.agent_type !== "event"}>
+          {agent.agent_type === "interval"
+            ? t("taskIntervalTrigger")
+            : agent.agent_type}
         </span>
       </div>
       <Facts
         values={[
+          [t("flowNextAt"), date(agent.next_trigger_at, state)],
           [
-            t("flowNextAt"),
-            agent.agent_type === "time" && date(agent.next_trigger_at, state),
+            t("taskCompletedAt"),
+            agent.waiting_reason === "completed" &&
+              date(agent.last_completed_at, state),
+          ],
+          [
+            t("taskFinalReminder"),
+            finalSent
+              ? t("flowSent")
+              : finalPending
+                ? t("flowAwaitingDelivery")
+                : null,
           ],
           [t("flowRetryAt"), date(agent.retry_at, state)],
           [
@@ -171,7 +202,7 @@ export function AgentDetail({
       <TraceDetails
         label={t("originalInformation")}
         values={[
-          [t("taskName"), agent.agent_name],
+          [t("taskName"), runtimeLabel(agent.agent_name, t)],
           [t("flowRun"), run?.run_id],
           [t("flowInputs"), [...new Set(run?.event_ids)].join(" · ")],
         ]}
@@ -242,7 +273,7 @@ export function EventDetail({
         </span>
         <span>{date(item.received_at, state)}</span>
         <span>
-          {item.notification?.source_agent ?? item.agent_name}
+          {runtimeLabel(item.notification?.source_agent ?? item.agent_name, t)}
           {item.notification && " → Remy"}
         </span>
       </div>

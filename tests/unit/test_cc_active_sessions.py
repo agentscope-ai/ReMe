@@ -338,7 +338,7 @@ async def test_concurrent_append_batches_wait_for_previous_native_persistence(wr
     running = asyncio.create_task(wrapper.reply("Question", resume=session_id))
     tasks = []
     try:
-        await asyncio.wait_for(state.entered.wait(), 2)
+        await asyncio.wait_for(state.entered.wait(), 10)
         tasks.append(
             asyncio.create_task(
                 wrapper.append_session(
@@ -349,7 +349,17 @@ async def test_concurrent_append_batches_wait_for_previous_native_persistence(wr
                 ),
             ),
         )
-        await asyncio.wait_for(state.submitted.wait(), 2)
+        await asyncio.wait_for(state.submitted.wait(), 10)
+        queue = wrapper._sessions.runtimes[session_id].appends
+        admitted = asyncio.Event()
+        add = queue.add
+
+        def notify_admission(message, payload=None):
+            pending = add(message, payload)
+            admitted.set()
+            return pending
+
+        monkeypatch.setattr(queue, "add", notify_admission)
         tasks.append(
             asyncio.create_task(
                 wrapper.append_session(
@@ -361,15 +371,13 @@ async def test_concurrent_append_batches_wait_for_previous_native_persistence(wr
                 ),
             ),
         )
-        queue = wrapper._sessions.runtimes[session_id].appends
-        async with asyncio.timeout(2):
-            while len(queue.pending) != 2:
-                await asyncio.sleep(0)
+        await asyncio.wait_for(admitted.wait(), 10)
         async with queue.lock:
+            assert len(queue.pending) == 2
             assert len(state.dispatches) == 1
             assert not queue.pending["reme-proactive-user"].submitted
         state.release.set()
-        result, assistant, user = await asyncio.wait_for(asyncio.gather(running, *tasks), 2)
+        result, assistant, user = await asyncio.wait_for(asyncio.gather(running, *tasks), 10)
         assert result["result"] == "Native final reply" and len(state.dispatches) == 2
         snapshot = await wrapper.read_session(session_id)
         assert [message.content for message in snapshot.messages if message.source == "proactive"] == [

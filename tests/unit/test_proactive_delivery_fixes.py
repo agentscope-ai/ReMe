@@ -140,7 +140,7 @@ async def test_pausing_after_publication_defers_frozen_delivery_until_resume(tmp
 async def test_paused_connector_waiting_for_source_lock_does_not_begin_collection(tmp_path, monkeypatch, kind):
     import asyncio
     from reme.steps.proactive.connector.base import update_connector_control
-    from reme.steps.proactive.connector.harness import CodexDialogueStep, CodexDialogueInitStep
+    from reme.steps.proactive.connector.harness import CodexTraceStep, CodexDialogueInitStep
     from reme.utils.files.path_lock import get_path_lock
 
     async with running_system(tmp_path) as (_, context, _):
@@ -156,7 +156,7 @@ async def test_paused_connector_waiting_for_source_lock_does_not_begin_collectio
 
             monkeypatch.setattr(step, "resource_target", target)
         else:
-            cls = CodexDialogueStep if kind == "harness" else CodexDialogueInitStep
+            cls = CodexTraceStep if kind == "harness" else CodexDialogueInitStep
             step = cls(
                 app_context=context,
                 connector_job="sample",
@@ -171,7 +171,7 @@ async def test_paused_connector_waiting_for_source_lock_does_not_begin_collectio
                 return value
 
             monkeypatch.setattr(step, "_authorize", authorize)
-        source_root = tmp_path / "resource" / step.source
+        source_root = tmp_path / "resource" / (step.source if kind == "resource" else step.dialogue_source)
         async with await get_path_lock(source_root):
             task = asyncio.create_task(step())
             await asyncio.wait_for(reached.wait(), 1)

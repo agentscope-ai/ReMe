@@ -30,6 +30,7 @@ export type LaunchConfig = {
     run_id: string;
     listener: { host: string; port: number };
     env_fields: Record<string, EnvField>;
+    desktop_owned?: boolean;
   };
 };
 export type BackendRequest = {
@@ -115,17 +116,42 @@ export const agentPresets = [
   { config: "proactive", backend: "codex", label: "Codex" },
   { config: "proactive_cc", backend: "claude_code", label: "Claude Code" },
   { config: "proactive_as", backend: "agentscope", label: "AgentScope" },
-];
+] as const;
+
+const wrapper = "components.agent_wrapper.default";
+
+export function agentPreset(input: LaunchInput) {
+  const backend = cliValue(input, wrapper + ".backend");
+  return agentPresets.find(
+    (preset) =>
+      preset.config === input.cli_args.config &&
+      (backend === undefined || backend === preset.backend),
+  );
+}
+
+export function withAgentPreset(
+  input: LaunchInput,
+  preset: (typeof agentPresets)[number],
+) {
+  const next = withCliValue(input, "config", preset.config);
+  // A conflicting CLI override would take precedence over the selected preset.
+  return cliValue(next, wrapper + ".backend") === preset.backend
+    ? next
+    : withCliValue(next, wrapper + ".backend");
+}
+
+export const desktopDefaultWorkspace = "~/.reme/";
+
+export const desktopSetupModelFields = [
+  "LLM_BASE_URL",
+  "REME_MODEL_NAME",
+  "LLM_API_KEY",
+] as const;
 
 /** Only the built-in API-key presets impose form requirements on first-time setup. */
 export function setupModelFields(input: LaunchInput): string[] {
-  const preset = agentPresets.find(
-    ({ config }) => config === input.cli_args.config,
-  );
-  const wrapper = "components.agent_wrapper.default";
-  const backend = cliValue(input, wrapper + ".backend");
-  if (!preset || (backend !== undefined && backend !== preset.backend))
-    return [];
+  const preset = agentPreset(input);
+  if (!preset) return [];
   if (preset.backend !== "codex") return ["LLM_API_KEY"];
   const server =
     "components.codex_app_server." +

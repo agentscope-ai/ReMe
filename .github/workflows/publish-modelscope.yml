@@ -10,7 +10,7 @@ on:
     inputs:
       tag: {description: 'Upstream release tag, for example v0.4.3', required: true, type: string}
       public_template: {description: Publish a public template at the specified space ID, type: boolean, default: false}
-      space: {description: 'Private copy (owner/name); leave empty for official templates', type: string}
+      space: {description: 'Studio ID (owner/name) or URL; leave empty for the official template', type: string}
 
 permissions:
   contents: read

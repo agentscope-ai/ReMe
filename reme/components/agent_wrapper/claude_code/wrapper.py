@@ -849,7 +849,13 @@ class CcAgentWrapper(BaseAgentWrapper):
                         if "cwd" in kwargs and Path(options.cwd).resolve() != Path(data.cwd).resolve():
                             raise ValueError("resuming a Claude session requires its original cwd")
                         options.cwd = data.cwd
-                    runtime.input = SessionMessage(id=turn_id, role="user", content=inputs, turn_id=turn_id)
+                    runtime.input = SessionMessage(
+                        id=turn_id,
+                        role="user",
+                        content=inputs,
+                        turn_id=turn_id,
+                        created_at=datetime.now(timezone.utc).isoformat(),
+                    )
                     await self._sessions.save(session_id, data)
                 async with aclosing(self._stream_reply(inputs, options, turn_id)) as stream:
                     async for chunk in stream:

@@ -4,12 +4,15 @@ from datetime import datetime
 import json
 from uuid import UUID
 
+from ._trace import image_part, redact_text, tool_output, tool_text
 from ._dialogue_index import BaseDialogueIndex
 from .....constants import DEFAULT_MAX_FILE_BYTES
 
 
 class ClaudeCodeDialogueIndex(BaseDialogueIndex):
     """Aggregate native API blocks while retaining their real message and turn identities."""
+
+    harness = "claude_code"
 
     def paths(self):
         """Only watch top-level sessions, never nested subagent transcripts."""
@@ -54,6 +57,10 @@ class ClaudeCodeDialogueIndex(BaseDialogueIndex):
             part.get("type") in ("text", "image") for part in parts
         )
 
+    @staticmethod
+    def _tool_result(part):
+        return part.get("type", "").endswith("tool_result") and "tool_use_id" in part
+
     def _meta(self, handle, offset=0):
         meta = {"user": True, "turn_id": None, "pending": None}
         # Recover an active pre-baseline turn without importing any of its messages.
@@ -69,6 +76,15 @@ class ClaudeCodeDialogueIndex(BaseDialogueIndex):
             end = start
         return meta
 
+    def _restore_meta(self, saved):
+        meta = super()._restore_meta(saved)
+        if (pending := meta["pending"]) and "native_id" not in pending:
+            row = pending["row"]
+            row["cwd"] = redact_text(row["cwd"])
+            pending["blocks"] = {key: redact_text(text) for key, text in pending["blocks"].items()}
+            pending["native_id"] = row["message_id"]
+        return meta
+
     @staticmethod
     def _row(record, meta, identifier, text, attachments=0):
         stamp = datetime.fromisoformat(record["timestamp"])
@@ -80,9 +96,9 @@ class ClaudeCodeDialogueIndex(BaseDialogueIndex):
             "session_id": record["sessionId"],
             "turn_id": meta["turn_id"],
             "message_id": identifier,
-            "cwd": record["cwd"],
+            "cwd": redact_text(record["cwd"]),
             "role": record["type"],
-            "content": text,
+            "content": redact_text(text),
             "image_attachments": attachments,
         }
 
@@ -109,44 +125,74 @@ class ClaudeCodeDialogueIndex(BaseDialogueIndex):
         raw = record.get("message") or {}
         parts = self._content(raw)
         if role == "user":
-            if any(part.get("type") == "tool_result" for part in parts):
-                return self._flush(meta, started_at)
-            if not self._prompt(record):
+            results = [part for part in parts if self._tool_result(part)]
+            prompt = self._prompt(record)
+            if not results and not prompt:
                 return []
             rows = self._flush(meta, started_at)
+            rows.extend(self._tool_rows(record, meta, results, started_at))
+            if not prompt:
+                return rows
             meta["turn_id"] = record["uuid"]
             text = "\n".join(part["text"] for part in parts if part.get("type") == "text")
-            attachments = [{"image_url": self._image_url(part)} for part in parts if part.get("type") == "image"]
+            attachments = [image_part(part) for part in parts if part.get("type") == "image"]
             row = self._row(record, meta, record["uuid"], text, len(attachments))
             if datetime.fromisoformat(row["timestamp"]) >= started_at and (text or attachments):
                 rows.append((row, attachments))
             return rows
+        return self._assistant(record, meta, parts, started_at)
+
+    def _assistant(self, record, meta, parts, started_at):
+        raw = record["message"]
         identifier = raw.get("id") or record["uuid"]
         pending = meta["pending"]
-        rows = self._flush(meta, started_at) if pending and pending["row"]["message_id"] != identifier else []
-        if meta["pending"] is None:
-            meta["pending"] = {
-                "row": self._row(record, meta, identifier, ""),
-                "blocks": {},
-                "stop_reason": None,
-            }
+        rows = []
+        if pending and pending.get("native_id", pending["row"]["message_id"]) != identifier:
+            rows.extend(self._flush(meta, started_at))
+        for number, part in enumerate(parts):
+            if part.get("type") in {"tool_use", "server_tool_use", "mcp_tool_use"} or self._tool_result(part):
+                rows.extend(self._flush(meta, started_at))
+                rows.extend(self._tool_rows(record, meta, [part], started_at))
+                meta["last_tool_message"] = identifier
+            elif part.get("type") == "text" and part.get("text"):
+                block = str(record.get("apiBlockIndex", record["uuid"]))
+                if number:
+                    block = f"{block}:{number}"
+                if meta["pending"] is None:
+                    row_id = f"{identifier}:{block}" if meta.get("last_tool_message") == identifier else identifier
+                    meta["pending"] = {
+                        "row": self._row(record, meta, row_id, ""),
+                        "native_id": identifier,
+                        "blocks": {},
+                        "stop_reason": None,
+                    }
+                meta["pending"]["blocks"][block] = redact_text(part["text"])
         pending = meta["pending"]
-        text = "\n".join(part["text"] for part in parts if part.get("type") == "text")
-        if text:
-            pending["blocks"][str(record.get("apiBlockIndex", record["uuid"]))] = text
-        if raw.get("stop_reason"):
-            pending["stop_reason"] = raw["stop_reason"]
-        if sum(len(value.encode()) for value in pending["blocks"].values()) > DEFAULT_MAX_FILE_BYTES:
-            raise ValueError("Claude Code message exceeds the record limit")
+        if pending:
+            if raw.get("stop_reason"):
+                pending["stop_reason"] = raw["stop_reason"]
+            if sum(len(value.encode()) for value in pending["blocks"].values()) > DEFAULT_MAX_FILE_BYTES:
+                raise ValueError("Claude Code message exceeds the record limit")
         return rows
+
+    def _tool_rows(self, record, meta, parts, started_at):
+        for part in parts:
+            result = self._tool_result(part)
+            role = "tool_result" if result else "tool_call"
+            call_id = part["tool_use_id"] if result else part["id"]
+            if result:
+                text, images = tool_output(part.get("content", ""))
+            else:
+                text, images = tool_text(part.get("input", {})), []
+            row = self._row(record, meta, f"{role}:{call_id}", text, len(images))
+            row.update(role=role, call_id=call_id)
+            if "name" in part:
+                row["tool_name"] = part["name"]
+            if "is_error" in part:
+                row["is_error"] = part["is_error"]
+            if datetime.fromisoformat(row["timestamp"]) >= started_at:
+                yield row, images
 
     def finish(self, meta, started_at):
         pending = meta["pending"]
         return self._flush(meta, started_at) if pending and pending["stop_reason"] else []
-
-    @staticmethod
-    def _image_url(part):
-        source = part.get("source") or {}
-        if isinstance(source, dict) and source.get("type") == "base64":
-            return f"data:{source.get('media_type')};base64,{source.get('data', '')}"
-        return None

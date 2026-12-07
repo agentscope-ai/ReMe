@@ -23,10 +23,46 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from starlette.routing import Route
 
+if __package__:
+    from ..workspace_runtime import WORKSPACE, configure_recovery, restore_workspace, serve_writer, supervise_backup
+    from ..workspace_runtime import validate_workspace
+    from ..workspace_snapshots import SNAPSHOT_PREFIX, DirectorySnapshotStore
+else:
+    from workspace_runtime import WORKSPACE, configure_recovery, restore_workspace, serve_writer, supervise_backup
+    from workspace_runtime import validate_workspace
+    from workspace_snapshots import SNAPSHOT_PREFIX, DirectorySnapshotStore
+
+
 HERE = Path(__file__).resolve().parent
 PORT = 7860
 SPACE_ID = re.compile(r"[\w-][\w.-]*/[\w-][\w.-]*", re.ASCII)
-CODEX_HOME = Path("/tmp/reme-runtime/codex")
+
+
+def require_ossfs(path):
+    """Check the visible device rather than a shadowed mountinfo entry."""
+    path = path.resolve()
+    device = path.parent.stat().st_dev
+    device_id = f"{os.major(device)}:{os.minor(device)}"
+    matches = []
+    for line in Path("/proc/self/mountinfo").read_text(encoding="utf-8").splitlines():
+        fields, filesystem = line.split(" - ", 1)
+        fields = fields.split()
+        mount = Path(fields[4])
+        if path.is_relative_to(mount) and fields[2] == device_id:
+            kind, source, *_ = filesystem.split()
+            matches.append((len(mount.parts), kind, source))
+    if matches:
+        _, kind, source = max(reversed(matches), key=lambda match: match[0])
+        if kind == "fuse.ossfs" or (kind == "fuse" and source == "ossfs"):
+            return
+    raise OSError(f"ModelScope OSSFS is not mounted at {path}")
+
+
+def snapshot_store(target):
+    """Resolve the snapshot namespace on the platform-provided OSSFS mount."""
+    if target is None:
+        raise RuntimeError("Missing ModelScope space identity")
+    return DirectorySnapshotStore(Path(target[2]) / SNAPSHOT_PREFIX, require_ossfs)
 
 
 def private_space(response):
@@ -63,29 +99,56 @@ def gateway_denies(response):
     return False
 
 
-async def verify_private(catalog, origin):
+async def omit_privacy_cookies(request):
+    """Every probe must reach the gateway without credentials."""
+    request.headers.pop("cookie", None)
+
+
+def privacy_client():
+    """Reuse anonymous probe connections for the worker's lifetime."""
+    return httpx.AsyncClient(
+        timeout=5,
+        headers={"Cache-Control": "no-cache"},
+        event_hooks={"request": [omit_privacy_cookies]},
+    )
+
+
+async def probe_privacy(client, url, *, headers=None):
+    """Retry a temporary gateway failure without retrying an access decision."""
+    try:
+        response = await client.get(url, headers=headers)
+        if response.status_code not in {429, 502, 503, 504}:
+            return response
+    except httpx.TransportError:
+        pass
+    return await client.get(url, headers=headers)
+
+
+async def verify_private(catalog, origin, *, client=None):
     """Check the catalog and every anonymous ingress concurrently for this request."""
+    if client is None:
+        async with privacy_client() as client:
+            return await verify_private(catalog, origin, client=client)
     browser = {
         "User-Agent": "Mozilla/5.0",
         "Accept": "text/html",
         "Sec-Fetch-Mode": "navigate",
     }
+    slug = urlsplit(origin).hostname.removesuffix(".ms.show")
+    catalog_result, web_result, api_result = await asyncio.gather(
+        probe_privacy(client, catalog),
+        probe_privacy(client, origin + "/reme-release", headers=browser),
+        probe_privacy(client, f"https://studio-{slug}.api-inference.modelscope.net/reme-release"),
+        return_exceptions=True,
+    )
     try:
-        async with httpx.AsyncClient(timeout=5, headers={"Cache-Control": "no-cache"}) as client:
-            checks = [
-                client.get(catalog),
-                client.get(origin + "/reme-release", headers=browser),
-            ]
-            slug = urlsplit(origin).hostname.removesuffix(".ms.show")
-            checks.append(client.get(f"https://studio-{slug}.api-inference.modelscope.net/reme-release"))
-            responses = await asyncio.gather(*checks, return_exceptions=True)
-            return (
-                all(isinstance(response, httpx.Response) for response in responses)
-                and private_space(responses[0])
-                and gateway_denies(responses[1])
-                and responses[2].status_code in {401, 403}
-            )
-    except (httpx.HTTPError, ValueError):
+        return (
+            all(isinstance(result, httpx.Response) for result in (catalog_result, web_result, api_result))
+            and private_space(catalog_result)
+            and gateway_denies(web_result)
+            and api_result.status_code in {401, 403}
+        )
+    except ValueError:
         return False
 
 
@@ -146,13 +209,15 @@ def release_route():
     return Route("/reme-release", release, methods=["GET"]), fingerprint
 
 
-def report_ready(api, fingerprint):
+def report_ready(api, fingerprint, on_ready=None):
     """Report the serving bundle only after application startup completes."""
     startup = api.router.lifespan_context
 
     @asynccontextmanager
     async def lifespan(application):
         async with startup(application) as state:
+            if on_ready is not None:
+                on_ready()
             print(f"ReMe Space ready {int(time.time())} {fingerprint}", flush=True)
             yield state
 
@@ -169,7 +234,7 @@ def public_app(catalog, *, needs_key=False):
     return api
 
 
-def mount_private(service, target):
+def mount_private(service, target, *, on_ready=None):
     """Keep Studio, management routes and jobs under the platform's privacy boundary."""
     catalog, origin, _ = target
     route, fingerprint = release_route()
@@ -178,7 +243,16 @@ def mount_private(service, target):
     function = os.getenv("FC_FUNCTION_NAME")
     region = os.getenv("FC_REGION")
     gateway_host = urlsplit(origin).hostname
-    report_ready(api, fingerprint)
+    startup = api.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(application):
+        async with privacy_client() as client, startup(application) as state:
+            application.state.privacy_client = client
+            yield state
+
+    api.router.lifespan_context = lifespan
+    report_ready(api, fingerprint, on_ready)
 
     def private_gateway(app):
         async def guard(scope, receive, send):
@@ -186,7 +260,7 @@ def mount_private(service, target):
             if scope["type"] == "lifespan" or probe:
                 return await app(scope, receive, send)
             started = time.perf_counter()
-            verified = await verify_private(catalog, origin)
+            verified = await verify_private(catalog, origin, client=api.state.privacy_client)
             privacy_ms = (time.perf_counter() - started) * 1000
 
             async def timed_send(message):
@@ -218,53 +292,6 @@ def mount_private(service, target):
     api.add_middleware(private_gateway)
 
 
-def _checkpoint_store(config):
-    """Resolve and validate the store for the Space's configured Codex server."""
-    from reme.components.service.launch_management import _LaunchInputError
-    from reme.enumeration import ComponentEnum
-
-    names = {
-        getattr(wrapper, "app_server", "default")
-        for wrapper in config.components.get(ComponentEnum.AGENT_WRAPPER, {}).values()
-        if wrapper.backend == "codex"
-    }
-    if not names:
-        return None
-    if len(names) != 1:
-        raise ValueError("ModelScope requires one SDK server for its Codex wrappers")
-    (name,) = names
-    servers = config.components.get(ComponentEnum.CODEX_APP_SERVER, {})
-    server = servers.get(name)
-    if server is None or server.backend != "sdk":
-        raise ValueError("ModelScope requires a configured Codex SDK server")
-    if getattr(server, "codex_home", None) != str(CODEX_HOME):
-        raise ValueError("ModelScope requires the configured local Codex home")
-    workspace = Path(config.workspace_dir)
-    root = workspace / config.metadata_dir / "codex-snapshots"
-    if not root.resolve().is_relative_to(workspace):
-        raise ValueError("Snapshot storage must stay inside the ModelScope workspace")
-    if __package__:
-        from .rollout_snapshots import RolloutSnapshots
-    else:
-        from rollout_snapshots import RolloutSnapshots
-
-    store = RolloutSnapshots(CODEX_HOME, root)
-    try:
-        store.validate_home()
-    except ValueError as error:
-        raise _LaunchInputError(str(error)) from error
-    return name, store
-
-
-def configure_app(app):
-    """Install local Codex checkpoints before any Runtime starts."""
-    from reme.enumeration import ComponentEnum
-
-    if checkpoint := _checkpoint_store(app.config):
-        name, store = checkpoint
-        app.context.components[ComponentEnum.CODEX_APP_SERVER][name].bind_history_store(store)
-
-
 def private_server(inputs, baseline, restart, *, target):
     """Use the same supervised HTTP worker and restart protocol as local Studio."""
     from reme.components.service.launch_management import LaunchManagement
@@ -275,7 +302,9 @@ def private_server(inputs, baseline, restart, *, target):
 
     if not target:
         raise RuntimeError("Missing Space identity")
-    _, origin, directory = target
+    _, origin, _ = target
+    if not WORKSPACE.is_dir():
+        raise RuntimeError("ModelScope workspace has not been initialized")
     origins = [origin]
     slug = urlsplit(origin).hostname.removesuffix(".ms.show")
     origins.append(f"https://studio-{slug}.api-inference.modelscope.net")
@@ -293,7 +322,7 @@ def private_server(inputs, baseline, restart, *, target):
             """Apply the Space defaults and validate its fixed HTTP settings."""
             args = {
                 "config": "proactive",
-                "workspace_dir": directory,
+                "workspace_dir": str(WORKSPACE),
                 "log_to_file": False,
                 **launch["cli_args"],
             }
@@ -303,16 +332,17 @@ def private_server(inputs, baseline, restart, *, target):
             elif args["config"] in ("proactive_as", "proactive_cc"):
                 hosted = _read_config_file(
                     template,
-                    sections=frozenset({"jobs"}),
+                    sections=frozenset({"jobs", "timezone"}),
                     environment={**self.baseline, **launch["env"]},
                 )
-                args = deep_merge_config({"jobs": hosted.get("jobs", {})}, args)
+                hosted.pop("extends", None)
+                args = deep_merge_config(hosted, args)
             service = args.get("service", {})
             if not isinstance(service, dict) or any(service.get(k, v) != v for k, v in listener.items()):
                 raise ValueError("The Space manages its HTTP listener and Studio URL")
             args["service"] = {**service, **listener}
             config, address = super().resolve({**launch, "cli_args": args})
-            _checkpoint_store(ApplicationConfig.model_validate(config))
+            validate_workspace(ApplicationConfig.model_validate(config), WORKSPACE)
             return config, address
 
     manager = SpaceLaunch(
@@ -322,12 +352,18 @@ def private_server(inputs, baseline, restart, *, target):
         inputs["dotenv"],
         inputs["run_id"],
     )
+    on_ready = None
+
+    def configure(app):
+        nonlocal on_ready
+        on_ready = configure_recovery(app, WORKSPACE)
+
     return managed_server(
         manager,
         inputs["token"],
         restart,
-        configure_app=configure_app,
-        mount=lambda service: mount_private(service, target),
+        configure_app=configure,
+        mount=lambda service: mount_private(service, target, on_ready=on_ready),
         access_log=False,
         log_level="warning",
     )
@@ -335,6 +371,9 @@ def private_server(inputs, baseline, restart, *, target):
 
 def serve(target, *, template):
     """Start the public template directly, or the private Studio under its package versions."""
+    if sys.argv[1:2] == ["--workspace-writer"]:
+        serve_writer(WORKSPACE, snapshot_store(target))
+        return
     if sys.argv[1:2] == ["--worker"]:
         from reme.daemon.worker import main
 
@@ -348,13 +387,15 @@ def serve(target, *, template):
             "LLM_BASE_URL": "https://dashscope.aliyuncs.com/compatible-mode/v1",
             **os.environ,
         }
-        run_supervised(
-            {"config": "proactive", "workspace_dir": target[2]},
-            {"service": {"host": "0.0.0.0", "port": PORT}, "plugins": []},
-            inherited,
-            {},
-            worker=(str(HERE / "app.py"), "--worker"),
-        )
+        restore_workspace(WORKSPACE, snapshot_store(target))
+        with supervise_backup(HERE / "app.py"):
+            run_supervised(
+                {"config": "proactive", "workspace_dir": str(WORKSPACE)},
+                {"service": {"host": "0.0.0.0", "port": PORT}, "plugins": []},
+                inherited,
+                {},
+                worker=(str(HERE / "app.py"), "--worker"),
+            )
         return
     uvicorn.run(
         public_app(target[0] if target else template, needs_key=private),

@@ -347,7 +347,7 @@ async def test_restore_archives_without_first_unsubscribing(system, monkeypatch)
     monkeypatch.setattr(server, "_get_client", AsyncMock(return_value=codex))
     monkeypatch.setattr(server, "_unsubscribe", unsubscribe)
 
-    await server._reindex_restored_threads([("archived", True), ("active", False)])
+    await server._reindex_restored_threads([("archived", True, True), ("active", False, False)])
 
     codex.thread_unarchive.assert_awaited_once_with("archived")
     codex.thread_archive.assert_awaited_once_with("archived")
@@ -913,7 +913,7 @@ async def test_stream_close_interrupts_and_routes_chunks_per_session(system):
 
 
 @pytest.mark.asyncio
-async def test_compaction_holds_thread_lock_until_it_finishes(system, monkeypatch):
+async def test_compaction_holds_thread_lock_until_it_finishes(system):
     first, second, _, _ = system
     thread_id = (await first.reply("initial"))["session_id"]
     entered, release = asyncio.Event(), asyncio.Event()
@@ -927,12 +927,6 @@ async def test_compaction_holds_thread_lock_until_it_finishes(system, monkeypatc
 
         asyncio.create_task(finish())
 
-    async def confirm(identifier, **kwargs):
-        if not kwargs:
-            assert identifier == thread_id
-            assert release.is_set()
-
-    monkeypatch.setattr(first.app_server, "confirm_history", confirm)
     _Codex.instances[0].compact_hook = compact_hook
     async with asyncio.TaskGroup() as group:
         group.create_task(first.compact_session(thread_id))

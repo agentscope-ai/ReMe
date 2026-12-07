@@ -1,28 +1,18 @@
 import {
+  createContext,
   useContext,
+  type ComponentType,
   useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
 } from "react";
-import { ArrowLeft, ChevronRight, X } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { translator, type Language } from "../../client/src/i18n.ts";
-import SplitPane from "./split-pane.tsx";
-import { WorkspaceLayout } from "./workspace-titlebar.tsx";
-import { useMobileContentMotion } from "./mobile/motion.ts";
+import { localDay } from "./time.ts";
 import "./timeline.css";
 
-const detailTransitionMs = 250;
 const dateOnly = /^\d{4}-\d{2}-\d{2}$/;
-
-function localDay(date: Date) {
-  if (!Number.isFinite(date.getTime())) return "";
-  return [
-    date.getFullYear(),
-    String(date.getMonth() + 1).padStart(2, "0"),
-    String(date.getDate()).padStart(2, "0"),
-  ].join("-");
-}
 
 export function timelineDay(value?: string | null) {
   if (!value) return "";
@@ -56,17 +46,7 @@ export function TimelineHeading({
   );
 }
 
-export function TimelinePane({
-  name,
-  variant,
-  language,
-  heading,
-  list,
-  listKey,
-  detailKey,
-  onClose,
-  children,
-}: {
+export type TimelineProps = {
   name: string;
   variant?: "todo" | "idea" | "inbox" | "outbox" | "reminders";
   language: Language;
@@ -76,119 +56,15 @@ export function TimelinePane({
   detailKey?: string;
   onClose?: () => void;
   children?: ReactNode;
-}) {
-  const t = translator(language);
-  const listRef = useRef<HTMLDivElement>(null);
-  const mobile = Boolean(useContext(WorkspaceLayout)?.mobile);
-  useMobileContentMotion(listRef, listKey ?? "", mobile && !detailKey);
-  const detailRef = useRef<HTMLDivElement>(null);
-  const back = useRef<HTMLButtonElement>(null);
-  const scrollTop = useRef(0);
-  const opener = useRef<HTMLElement | null>(null);
-  const open = Boolean(detailKey);
-  const [lastDetail, setLastDetail] = useState<ReactNode>();
-  useLayoutEffect(() => {
-    if (open) setLastDetail(children);
-  }, [open, children]);
-  useLayoutEffect(() => {
-    if (open) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      setLastDetail(undefined);
-      return;
-    }
-    const timer = window.setTimeout(
-      () => setLastDetail(undefined),
-      detailTransitionMs,
-    );
-    return () => window.clearTimeout(timer);
-  }, [open]);
-  const wasOpen = useRef(false);
-  useLayoutEffect(() => {
-    scrollTop.current = 0;
-    if (listRef.current) listRef.current.scrollTop = 0;
-  }, [listKey]);
-  useLayoutEffect(() => {
-    const listElement = listRef.current;
-    if (detailKey) {
-      if (detailRef.current) detailRef.current.scrollTop = 0;
-      if (back.current?.getClientRects().length) back.current.focus();
-    } else if (wasOpen.current && listElement) {
-      listElement.scrollTop = scrollTop.current;
-      opener.current?.focus({ preventScroll: true });
-    }
-    wasOpen.current = Boolean(detailKey);
-  }, [detailKey]);
-  return (
-    <section
-      className="timeline-pane"
-      data-variant={variant}
-      data-detail={open}
-      style={
-        {
-          "--timeline-duration": `${detailTransitionMs}ms`,
-        } as React.CSSProperties
-      }
-    >
-      <SplitPane
-        key={name}
-        name={name}
-        language={language}
-        className="timeline-split"
-        defaultWidth={360}
-        defaultRatio={0.5}
-        minWidth={250}
-        maxWidth={Infinity}
-        minContentWidth={320}
-        resizeLabel={t("resizeResourceList")}
-        sidebar={
-          <div className="timeline-list-pane">
-            {heading}
-            <div
-              className="timeline-list-scroll"
-              ref={listRef}
-              onScroll={(event) => {
-                if (event.currentTarget.getClientRects().length)
-                  scrollTop.current = event.currentTarget.scrollTop;
-              }}
-              onFocusCapture={(event) => {
-                opener.current = event.target;
-              }}
-            >
-              {list}
-            </div>
-          </div>
-        }
-      >
-        <div className="timeline-detail-pane" inert={!open}>
-          {onClose && (open || lastDetail != null) && (
-            <div className="timeline-detail-nav">
-              <button
-                type="button"
-                ref={back}
-                className="text-action timeline-back"
-                onClick={onClose}
-              >
-                <ArrowLeft size={15} aria-hidden />
-                {t("backToList")}
-              </button>
-              <button
-                type="button"
-                className="icon-button timeline-close"
-                aria-label={t("closeDetails")}
-                title={t("closeDetails")}
-                onClick={onClose}
-              >
-                <X size={16} aria-hidden />
-              </button>
-            </div>
-          )}
-          <div ref={detailRef} className="timeline-detail-scroll">
-            {open ? children : lastDetail}
-          </div>
-        </div>
-      </SplitPane>
-    </section>
-  );
+};
+
+export const TimelineLayout =
+  createContext<ComponentType<TimelineProps> | null>(null);
+
+export function TimelinePane(props: TimelineProps) {
+  const Layout = useContext(TimelineLayout);
+  if (!Layout) throw new Error("The timeline requires a platform layout.");
+  return <Layout {...props} />;
 }
 
 export interface TimelineItem {

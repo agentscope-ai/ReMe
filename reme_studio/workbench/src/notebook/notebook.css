@@ -152,11 +152,13 @@
   margin-bottom: 0;
 }
 .notebook-editor label,
+.notebook-date-field,
 .notebook-close-dialog label {
   display: grid;
   gap: 7px;
 }
 .notebook-editor label > span,
+.notebook-date-field > label,
 .notebook-close-dialog label > span {
   color: var(--muted);
   font-size: var(--text-caption);
@@ -169,10 +171,11 @@
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-md);
+  border-radius: var(--field-radius);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
+  font-size: var(--field-text-size);
   resize: vertical;
 }
 .notebook-close-dialog label {

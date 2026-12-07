@@ -41,6 +41,7 @@ class NotificationRef(BaseModel):
     priority: InboxPriority | None = None
     created_at: AwareDatetime
     trace: InputTrace | None = None
+    required: bool = Field(default=False, exclude_if=lambda value: not value)
 
     @staticmethod
     def identity(path: str) -> str:
@@ -74,7 +75,7 @@ class NotificationRef(BaseModel):
         return self.record_path or self.id
 
     @classmethod
-    def from_record(cls, source_agent, record_path, created_at, *, trace=None):
+    def from_record(cls, source_agent, record_path, created_at, *, trace=None, required=False):
         """Freeze the reference once the source input batch is committed."""
         return cls(
             id=cls.identity(record_path),
@@ -82,4 +83,5 @@ class NotificationRef(BaseModel):
             record_path=record_path,
             created_at=created_at,
             trace=trace,
+            required=required,
         )

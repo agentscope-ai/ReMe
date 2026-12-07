@@ -115,12 +115,14 @@ final class LocalServiceTests: XCTestCase {
         advanced.tap()
         reset.tap()
         reset.tap()
-        let setup = labeled(web.buttons, "保存并连接", "Save and connect")
+        let setup = labeled(web.buttons, "连接并进入", "Connect and continue")
         XCTAssertTrue(setup.waitForExistence(timeout: 15), web.debugDescription)
+        XCTAssertFalse(labeled(web.descendants(matching: .any), "高级", "Advanced").exists)
+        XCTAssertFalse(labeled(web.descendants(matching: .any), "恢复选项", "Recovery options").exists)
         app.terminate()
         app.launch()
         let restarted = app.webViews.firstMatch
-        XCTAssertTrue(labeled(restarted.buttons, "保存并连接", "Save and connect").waitForExistence(timeout: 60),
+        XCTAssertTrue(labeled(restarted.buttons, "连接并进入", "Connect and continue").waitForExistence(timeout: 60),
                       restarted.debugDescription)
         XCTAssertFalse(restarted.staticTexts[endpoint].exists)
     }
@@ -396,7 +398,7 @@ final class LocalServiceTests: XCTestCase {
         let web = app.webViews.firstMatch
         let menu = labeled(web.descendants(matching: .any), "展开侧栏", "Show sidebar")
         XCTAssertTrue(web.waitForExistence(timeout: 30), app.debugDescription)
-        let connectButton = labeled(web.buttons, "保存并连接", "Save and connect")
+        let connectButton = labeled(web.buttons, "连接并进入", "Connect and continue")
         if let endpoint {
             let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 menu.exists || connectButton.exists
@@ -414,6 +416,8 @@ final class LocalServiceTests: XCTestCase {
         if !web.staticTexts[endpoint].exists {
             edit.tap()
             connect(web, endpoint: endpoint)
+            XCTAssertTrue(connection.waitForExistence(timeout: 20), web.debugDescription)
+            connection.tap()
             XCTAssertTrue(web.staticTexts[endpoint].waitForExistence(timeout: 15), web.debugDescription)
         }
         let activate = labeled(web.buttons, "连接到 \(endpoint)", "Connect to \(endpoint)")
@@ -456,20 +460,14 @@ final class LocalServiceTests: XCTestCase {
     }
 
     private func connectionField(_ web: XCUIElement) -> XCUIElement {
-        let port = labeled(web.textFields, "端口", "Port")
-        return port.exists ? port : labeled(web.textFields, "ReMe 服务地址", "ReMe service URL")
+        labeled(web.textFields, "服务地址", "Service URL")
     }
 
     private func connect(_ web: XCUIElement, endpoint: String) {
-        let url = URL(string: endpoint)!
-        let local = url.scheme == "http" && url.host == "127.0.0.1" && url.path.isEmpty
-        let names = local ? ("本机服务", "Local service") : ("自建服务", "Self-hosted service")
-        let field = labeled(web.textFields, local ? "端口" : "ReMe 服务地址", local ? "Port" : "ReMe service URL")
-        if !field.exists {
-            labeled(XCUIApplication().descendants(matching: .any), names.0, names.1).tap()
-        }
+        let field = connectionField(web)
+        labeled(web.descendants(matching: .any), "自建服务", "Self-hosted service").tap()
         XCTAssertTrue(field.waitForExistence(timeout: 5), web.debugDescription)
-        fillAndConnect(web, field: field, value: local ? String(url.port ?? 80) : endpoint)
+        fillAndConnect(web, field: field, value: endpoint)
     }
 
     private func fillAndConnect(_ web: XCUIElement, field: XCUIElement, value: String) {
@@ -484,8 +482,7 @@ final class LocalServiceTests: XCTestCase {
             let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: field)
             XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 10), .completed)
         }
-        let save = labeled(web.buttons, "保存", "Save")
-        (save.exists ? save : labeled(web.buttons, "保存并连接", "Save and connect")).tap()
+        labeled(web.buttons, "连接并进入", "Connect and continue").tap()
     }
 
     private func assertConnected(_ web: XCUIElement, endpoint: String) {

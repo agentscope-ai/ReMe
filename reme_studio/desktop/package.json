@@ -11,6 +11,8 @@
     "node": ">=22.13.0"
   },
   "scripts": {
+    "predev": "node scripts/build-location.mjs",
+    "prebuild": "node scripts/build-location.mjs",
     "dev": "electron-vite dev",
     "start": "electron .",
     "build": "npm run typecheck && electron-vite build && node scripts/icon.mjs",
@@ -63,6 +65,10 @@
     ],
     "extraResources": [
       {
+        "from": "location.noindex",
+        "to": "location"
+      },
+      {
         "from": "assets/remy",
         "to": "remy",
         "filter": [
@@ -80,7 +86,8 @@
       "entitlements": "scripts/entitlements.mac.plist",
       "entitlementsInherit": "scripts/entitlements.mac.plist",
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "ReMe Studio 仅在你录制语音消息时使用麦克风。 Microphone access is used only when you record a voice message."
+        "NSMicrophoneUsageDescription": "ReMe Studio 仅在你录制语音消息时使用麦克风。 Microphone access is used only when you record a voice message.",
+        "NSLocationUsageDescription": "ReMe Studio 仅在你开启位置上报后读取设备位置。 Location is used only when you enable location reporting."
       },
       "icon": "out/reme.icns",
       "category": "public.app-category.productivity",

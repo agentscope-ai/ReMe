@@ -49,7 +49,7 @@ the restart and returns a nonzero exit status.
 
 ## Remote connectors
 
-Desktop opens Remy and restores the selected service, defaulting to local. It starts the bundled backend when the local port is free. Mobile opens the connection chooser until a service is selected. For a remote workspace, open **Settings → Connection** to enable Codex or Claude Code collection on this computer. Both sources start disabled. Desktop saves source choices and cursors per endpoint and workspace. First activation starts from the current position. Re-enabling a source resumes its saved cursor. Mobile connects directly to the selected service.
+Desktop opens Remy and restores the selected service, defaulting to local. It starts the bundled backend when the local port is free. Mobile opens the connection chooser until a service is selected. For a remote workspace, open **Settings → Data reporting** to enable Codex or Claude Code collection on this computer. Both sources start disabled. Desktop saves source choices per endpoint and workspace in `settings.json`. First activation starts from the current position. Re-enabling a source resumes its saved cursor in the collector workspace. Mobile connects directly to the selected service.
 
 Desktop runs the `collector` preset in a local process while at least one dialogue source is enabled. This preset shares the two dialogue cron definitions with `proactive`. Each job selects a named HTTP client through `remote_client`. Credentials come from the process environment. Desktop pins each request to the selected workspace. A standalone collector can set the HTTP client’s `expected_workspace` to the receiver’s `workspace_dir` for the same check. To run the same collector independently, save this configuration and run `reme start config=./desktop.yaml`.
 
@@ -69,18 +69,28 @@ jobs:
     remote_client: cloud
 ```
 
-The `proactive` preset keeps its own collections in its workspace. Its `service.accept_resource_uploads: true` setting lets other devices send packages to this service. A connector sends files and events to another instance only when it has a `remote_client`. It makes two requests:
+The `proactive` preset keeps its own collections in its workspace. Its `service.accept_resource_uploads: true` setting lets other devices upload packages. In the example above, Markdown inherits the Job's `cloud` client. The JSONL trace stays local because the trace Step sets `remote_client: null`. To upload JSONL, set an HTTP client on the trace Step. The two Steps can target different instances.
 
 1. `POST /files?action=resource` takes multipart fields. Set `path` to the **complete package directory relative to the receiving workspace**, including the package name. Send the native manifest JSON as the text field `metadata` and one binary `files` part per manifest entry, with its relative path as the filename. Success returns `{"path":"…"}`. Repeating an identical upload succeeds. Conflicting content returns HTTP 409.
-2. `POST /manage_connector` takes JSON with `action: send`, `runtime_names`, and `events`. A dialogue event references the remote manifest, Markdown and images. The upload also contains the full JSONL. An empty recipient list publishes only the resource.
+2. When recipients are configured, the sender calls `POST /manage_connector` after upload with `action: send`, `runtime_names` and `events`. The trace event references its manifest, JSONL and images. The dialogue event references its own manifest, Markdown and dialogue images. With `runtime_names: []`, the receiver archives the package.
 
-For a dialogue package containing two files, run this command from its directory with `REME_URL` set to the receiver:
+The receiver advertises upload handoff protection through `get_client_info.resource_upload_handoffs`. Built-in
+collectors automatically include the optional multipart `handoff` field with the frozen resource root and pending
+events, for example `{"resource_dir":"resource","pending":{"event-id":["auto_memory"]}}`.
+The receiver saves this state in the package's `.upload.json`, retaining the resource between upload and event
+admission. Durable admission or an explicit rejection releases that recipient; retryable failures keep it protected.
+Manual clients using the two-request upload/send sequence should include this field too. Ordinary archival uploads
+without it follow resource TTL directly.
+Both sender and receiver must support this protocol, so older collectors need updating too. Updated collectors
+register protection when retrying an older pending batch, even if its upload had already succeeded.
+
+Run this example from a Markdown package directory with no images, with `REME_URL` set to the receiver. For a package with images, add one `files` part per image listed in its manifest.
 
 ```bash
 curl --fail-with-body "$REME_URL/files?action=resource" \
   -H "X-ReMe-API-Token: $REME_REMOTE_API_TOKEN" \
-  -F 'path=imports/codex/example' -F 'metadata=<metadata.json' \
-  -F 'files=@dialogue.md' -F 'files=@dialogue.jsonl'
+  -F 'path=resource/codex_dialogue/2026-11-15/120000_a1b2c3' \
+  -F 'metadata=<metadata.json' -F 'files=@dialogue.md'
 ```
 
 ## Streaming and SSE
@@ -151,12 +161,12 @@ workspace's per-task `config.json`.
 Management responses expose settings under config and execution through running; list returns items/total.
 Client Agent views remain available through list_agents and the session endpoints.
 
-Creation requires `agent_type=event` or `agent_type=time`. Time-triggered tasks require a `schedule` Cron expression
-in the application timezone; event-triggered tasks have no schedule.
-Trigger type, skills and tool bindings are immutable after creation. Update accepts enabled, schedule,
-min_trigger_interval_seconds and notify_windows. Pause allows the current round to finish. Delete cancels execution and
-preserves files; restoring the same name retains its bindings and history. Use task_document action=read/save to edit TASK.md,
-and pass the read response's mtime as expected_mtime when saving.
+Creation requires `agent_type=event`, `agent_type=time`, or `agent_type=interval`. Cron tasks use `schedule` in the
+application timezone. Interval tasks use `first_delay_minutes` and `interval_minutes`, with null for a single run.
+Trigger type, skills and tool bindings are immutable after creation. Update accepts execution settings, including
+`interval_minutes` and a one-time `next_delay_minutes` for a waiting interval task. Pause allows the current round to finish. Delete cancels execution and
+preserves files; restoring the same name retains its bindings and history. `manage_proactive_runtime action=status` returns the workspace-relative `task_path` of `TASK.md`.
+Studio uses `load_file` and `save_file` at that path. Pass `metadata.mtime` from the load response as `expected_mtime` when saving.
 
 `notify_windows` is a list of `{start,end}` periods in HH:MM, using the application timezone. The default is
 `[{"start":"09:00","end":"12:00"},{"start":"14:00","end":"23:00"}]`. Any matching period permits reminders;
@@ -166,7 +176,8 @@ files must use the same list field.
 
 components.agent_runtime.Remy.initial_memory creates `{reme_agent_dir}/Remy/MEMORY.md` only when absent.
 Remy's notification_config sets the P0 delay (0 seconds), P1 idle threshold (10 seconds) and P2 idle threshold (1800 seconds).
-P0 can reach an active native foreground turn; P1/P2 wait for idle. The sender's enabled and notify_windows settings also apply.
+P0 can reach an active native foreground turn, while P1/P2 wait for idle. Ordinary reminders follow the sender's enabled
+and notify_windows settings. A committed final interval reminder still follows the notification window.
 
 ### Collection and Connector controls
 
@@ -261,7 +272,7 @@ See [components](../../reme/components/proactive/), [workflows](../../reme/steps
 ### Proactive overview subscription
 
 After starting `reme start config=proactive`, subscribe through HTTP `POST /watch_proactive_overview`
-with `{}` or `{"agent_names":["proactive_memory"]}`. The optional filter selects background Runtimes;
+with `{}` or `{"agent_names":["auto_memory"]}`. The optional filter selects background Runtimes;
 shared Remy is included automatically. This read-only StreamJob does not run models, create native sessions,
 claim inputs or acknowledge reminders. Existing conversation and detail Jobs remain available.
 
@@ -386,7 +397,7 @@ the closure time and note.
 Active Todos are ordered by target date by default. Use `reme manage_notebook kind=todo action=list order=created` for newest creation
 time first, with older records that lack a creation time at the end. Studio offers both orders in the Todos view.
 
-The event-triggered `proactive_note` runtime receives the same new Codex and Claude Code dialogue as `proactive_memory`. It loads `manage-notebook`
+The event-triggered `todo_follow_up` runtime receives the same new Codex and Claude Code dialogue as `auto_memory`. It loads `manage-notebook`
 to find related Todos and Ideas and read the full progress history before updating a Todo. It adds new progress, corrects
 or removes individual notes when the evidence changes, and can move a Todo to `in_progress`. Remy handles creation,
 closure, Idea updates, link changes, and other follow-up

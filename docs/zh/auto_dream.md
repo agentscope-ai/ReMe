@@ -9,21 +9,23 @@
 
 ## Proactive 配置中的三个记忆任务
 
-`reme start config=proactive` 使用三个独立任务整理长期记忆：`dream_personal` 写个人偏好与长期要求，
-`dream_procedural` 写经过验证的方法，`dream_wiki` 写知识与结论。目录分别是 `digest/personal/`、
+`reme start config=proactive` 使用三个独立任务整理长期记忆：`auto_dream_personal` 写个人偏好与长期要求，
+`auto_dream_procedural` 写经过验证的方法，`auto_dream_wiki` 写知识与结论。目录分别是 `digest/personal/`、
 `digest/procedure/` 和 `digest/wiki/`，实际根路径遵循 `digest_dir` 配置。
 
-三个定时入口按应用时区错开 15 分钟，只扫描 `proactive_memory` 生成的 daily 记录。
+三个定时入口按应用时区错开 15 分钟，只扫描 `auto_memory` 生成的 daily 记录。
 应用默认使用系统时区（包括 `TZ`），无法解析时回退到 `Asia/Shanghai`；可用 `timezone=<IANA 时区名>` 显式覆盖：
 
 | 入口 | 时间 | 接收任务 |
 | --- | --- | --- |
-| dream_personal_cron | 23:00 | dream_personal |
-| dream_procedural_cron | 23:15 | dream_procedural |
-| dream_wiki_cron | 23:30 | dream_wiki |
+| auto_dream_personal_cron | 23:00 | auto_dream_personal |
+| auto_dream_procedural_cron | 23:15 | auto_dream_procedural |
+| auto_dream_wiki_cron | 23:30 | auto_dream_wiki |
 
-来源由 Step 的 `source_runtime: proactive_memory` 绑定，沿用 Runtime 的记录路径规则，
-只选 `daily/YYYY-MM-DD/proactive_memory_HHMMSS.md` 及数字重名后缀，不接收其他任务或手写 daily。
+`auto_dream_procedural` 也可以直接接收 Codex 和 Claude Code 的 JSONL 执行记录。分别在对应采集 Job 的第一步开启投递后，流程记忆可以读取原会话中的工具参数和执行结果。[采集投递配置](./auto_resource.md#定时-codex-对话采集)
+
+来源由 Step 的 `source_runtime: auto_memory` 绑定，沿用 Runtime 的记录路径规则，
+只选 `daily/YYYY-MM-DD/auto_memory_HHMMSS.md` 及数字重名后缀，不接收其他任务或手写 daily。
 每个接收任务在 `{metadata_dir}/memory_dream/{runtime_name}.json` 独立记录路径和修改时间，避免先运行的任务抢走其他任务的进度。
 扫描会等待正在执行的来源任务完成，失败轮次清理的草稿不会进入下游。
 同一来源配置多个接收任务时，一个任务入箱失败不影响其余任务继续尝试；本轮最后汇总报错，成功的检查点保留，供后续重试使用。
@@ -48,7 +50,7 @@
 这三个任务使用 `memory-dream`，其他任务保留原来的 `proactive-record` 流程。
 原始 daily、已有 digest 和 Remy/MEMORY.md 不由扫描任务改写。
 
-`proactive_memory` 先记录用户明确要求、项目进展、方法和验证结果、知识结论及原始来源，三个 dream 再做长期归类。
+`auto_memory` 先记录用户明确要求、项目进展、方法和验证结果、知识结论及原始来源，三个 dream 再做长期归类。
 默认 TASK 的变更只影响新工作区；已有 TASK.md 仍由用户控制。
 
 已有工作区升级时，从仓库根目录先预览迁移：
@@ -60,7 +62,7 @@ python -m scripts.migrate_memory_dream .reme
 停止旧 ReMe 服务后执行 `python -m scripts.migrate_memory_dream .reme --apply`，再启动
 `reme start config=proactive` 或 `config=proactive_cc`。工具会备份原始状态，保留合法来源进度，
 只将旧扫描器投递的非目标来源待处理事件标记为跳过，并将三个任务的批量配置更新为 30。
-旧默认 `proactive_memory/TASK.md` 会更新，自定义版本保留并在报告中提示需要合并；daily、digest 和旧 snapshot 保留。
+旧默认 `auto_memory/TASK.md` 会更新，自定义版本保留并在报告中提示需要合并；daily、digest 和旧 snapshot 保留。
 迁移工具拒绝与运行中的收件箱共同写入，重复执行不会覆盖已有的新 snapshot 进度。
 
 以下章节描述 `default` 配置中保留的 `auto_dream` / `dream_cron` 工作流。运行时选择相应配置，避免两条整理链同时改写同一批记忆。

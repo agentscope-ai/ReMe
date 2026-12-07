@@ -139,7 +139,7 @@ export class PresentationController {
       if (reply.status) return reply.status;
     }
     if (reminder) {
-      const message = state.messages.find(
+      const message = state.reminders.find(
         (message) => message.id === reminder.id,
       );
       if (message)

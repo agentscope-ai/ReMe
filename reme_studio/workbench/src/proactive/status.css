@@ -1,0 +1,25 @@
+.flow-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--flow-green, var(--accent));
+  font-size: 10px;
+  font-weight: 400;
+}
+.flow-status[data-status="error"] {
+  color: var(--error);
+}
+.flow-status:is(
+  [data-status="paused"],
+  [data-status="unknown"],
+  [data-status="unavailable"]
+) {
+  color: var(--muted);
+}
+.flow-status i {
+  flex-shrink: 0;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}

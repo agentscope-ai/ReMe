@@ -61,15 +61,46 @@ without changing the router.
 
 ## Resource Retention and TTL
 
-The default and `proactive` configurations retain source files. A custom file catalog can use `ttl_days` and
-`cleanup_catalog_step` for dated temporary directories, but cleanup must preserve material referenced by pending
-Proactive events. The named-agent flow uses durable event acknowledgements rather than catalog processing flags.
-Permanent material should remain in user-controlled workspace paths.
+The `default` configuration retains source files. `proactive` includes `resource_cleanup_cron`, which checks at the
+top of every hour without a startup cleanup. The default retention is 3 days, with 1 day for screenshots. Edit the
+existing Job in `proactive.yaml`:
+
+```yaml
+jobs:
+  resource_cleanup_cron:
+    backend: cron
+    cron: '0 * * * *'
+    ttl_days: 3
+    overrides:
+      screenshot: 1
+    steps:
+      - backend: cleanup_resource_step
+```
+
+Cleanup reads `resource_dir` and discovers `YYYY-MM-DD` directories recursively, so new sources inherit the default.
+Override keys are directories relative to `resource_dir` and apply to their subtrees; the most specific rule wins.
+Globs and overrides inside resource packages are rejected. Retention values must be positive integers. Expiration uses
+`today - directory date >= TTL` in the application timezone, rather than mtimes or exact 24/72-hour durations.
+
+Loose files outside dated trees and collection checkpoints remain. In-progress publication, unresolved deliveries,
+and resources referenced by pending or processing events defer deletion until a later check. Unread events belonging
+to disabled or unloaded Runtimes are protected too. Corrupt or incomplete resource references stop the pass before
+any deletion. Cleanup stays inside the workspace and does not follow directory symlinks. Keep permanent material
+outside `resource_dir`.
+Locks coordinate collection, upload, event admission and cleanup within one process; concurrent cleanup across
+multiple ReMe processes sharing a workspace is not supported. Platforms without safe directory deletion fail the
+cleanup pass and retain the resources.
+Set `jobs.resource_cleanup_cron.enabled=false` to disable the Job.
+
+Resource retention is independent of file catalogs. The former catalog TTL options, expiration filters and cleanup
+Step have been removed; no extra component is needed. Existing file-change handlers update derived records after
+source deletion. Finance news keeps its short-term deduplication checkpoint in the source's `progress.json`, outside
+dated resource trees.
 
 ## Scheduled Screen Capture
 
 `config=proactive` enables `screen_capture_cron` every five minutes in the application timezone, without a startup capture.
-It publishes screenshots to the `proactive_memory` Runtime, independently of Codex dialogue collection. Set
+It publishes screenshots to the `auto_memory` Runtime, independently of Codex dialogue collection. Set
 `jobs.screen_capture_cron.enabled=false` to disable it. To change recipients, set `runtime_names` on
 `screen_capture_step` and name the event-triggered Runtimes that should receive screenshots.
 
@@ -86,7 +117,8 @@ resource/screenshot/YYYY-MM-DD/hhmmss_<uuid4-first-6>/
 
 Directories use the collector source, application-local date and time plus the first six UUID4 hex characters. Screenshots use `screenshot`.
 `metadata.json` lists the collected files using package-relative paths. Event IDs
-are derived from the workspace-relative package path. Existing packages stay in place and retain their saved references.
+are derived from the workspace-relative package path. Naming changes do not relocate existing packages; their
+availability follows the TTL and pending-reference protections above.
 
 The manifest uses `ResourceMetadata`: timezone-aware creation/update timestamps, source, description, connector class
 and package-relative file entries. Any failed display removes the incomplete package without sending an event.
@@ -104,39 +136,51 @@ Filtering screenshots does not prevent delivery of new Codex dialogue.
 
 ## Scheduled Codex Dialogue Collection
 
-`codex_dialogue_cron` first runs `codex_dialogue_init_step` to establish the reading baseline at startup. It then reads
-new user messages, visible progress messages and final answers from `${CODEX_HOME:-~/.codex}/sessions` every five
-minutes and delivers them as `codex_dialogue` events. Reasoning, tool calls and results, subagent sessions and ReMe's
-own sessions are excluded.
+`codex_dialogue_cron` reads new records under `${CODEX_HOME:-~/.codex}/sessions` every five minutes.
+First activation establishes a baseline. Restarts resume the saved cursor. The collector retains human input,
+visible assistant progress and final answers, tool calls and results. It excludes reasoning, ReMe sessions and subagents.
 
-Dialogue packages live under `resource/codex_dialogue/YYYY-MM-DD/HHMMSS_<suffix>/`. Events give agents `dialogue.md`
-and paths to its image attachments. The Markdown follows a working directory → session → turn → message hierarchy.
-The path appears below the working directory heading; session and turn IDs appear below their corresponding headings.
-Each message heading identifies the user, Codex progress or Codex final answer, followed by labeled time and message ID
-fields, then the original text and image links. A follow-up in an active turn has its own message section under the same
-turn. Like other Proactive runtimes, Notebook reads the dialogue and images from the event's links, then checks existing
-records by project and ID through `todo` and `idea`.
-`resource/codex_dialogue/progress.jsonl` retains committed reading offsets and message IDs.
-`pending.json` freezes an unfinished batch so delivery can be retried before reading further changes. These collector
-files are not included in event paths. Restarting resumes the saved progress without replaying delivered dialogue.
-An idle scan writes no new progress record; tool-only changes still advance offsets without producing dialogue events.
+Each Job runs two Steps. Paths in the table are relative to the configured `resource_dir`.
+Both packages share the same `YYYY-MM-DD/HHMMSS_<suffix>` batch path.
+
+| Step | Output | Default upload and recipients |
+| --- | --- | --- |
+| `codex_trace_step` | `codex_trace/<batch>/dialogue.jsonl` and embedded images. Tool rows use the roles `tool_call` and `tool_result` and retain the call ID, available tool name, arguments, result and reported status. | Explicit `remote_client: null` and `runtime_names: []` keep the archive local. |
+| `harness_dialogue_step` | Reads that JSONL and writes `codex_dialogue/<batch>/dialogue.md` with the referenced dialogue images. It groups by directory, session, turn and message. Tool-only batches produce no Markdown. | Inherits the Job's `remote_client` and defaults to `[auto_memory, todo_follow_up]`. |
+
+Each JSONL row includes the stable `harness` ID (`codex` or `claude_code`), timezone-aware message timestamp,
+working directory (`cwd`), session, thread and available turn ID. The Markdown frontmatter and each new event also carry
+the Harness ID. In each `metadata.json`, the primary payload entry (`files[0]`) declares `harness`,
+`working_directories`, `first_event_at` and `last_event_at` for the records it contains. The manifest's `created_at`
+is the collection time. Working directories are the original session paths, including after a remote upload.
+
+Configure the HTTP client and recipients independently on each Step. Set the trace Step's `remote_client` to a configured
+HTTP client name (Desktop supplies `remote`) to upload its package. An empty recipient list allows remote archival.
+Set `runtime_names: [auto_dream_procedural]` to also notify Procedural memory. With a null client, recipients run
+in the collector's own process. The `proactive` preset supplies these Runtimes. The standalone `collector` preset
+has none, so use an HTTP client for notifications or an empty recipient list for local archival.
+Each package carries its own manifest and images and can be uploaded to a different instance. The Studio connector switch
+pauses the Job, and its recipient control configures Markdown delivery. Connector status combines pending deliveries
+and errors from both packages, including an unfinished upload with no recipients.
+
+Text redaction masks common credential fields, URL credentials and bearer tokens before persistence. Long tool arguments
+and results retain their head and tail with a truncation marker. Images retain their original bytes. Unavailable image
+attachments are counted. Calls and results can arrive in separate batches and can be matched by session and call ID.
+
+`codex_dialogue/progress.jsonl` retains cursor and deduplication state. `pending.json` tracks unfinished publication
+and delivery using stable package paths and recipients. Once the JSONL is published locally, both packages can be
+delivered even if one destination fails. The next run retries the unfinished delivery before advancing the cursor.
+Existing combined packages remain readable. An unfinished
+pre-upgrade batch completes its original delivery before new batches use the split layout.
 
 ## Scheduled Claude Code Dialogue Collection
 
-`claude_code_dialogue_cron` watches `${CLAUDE_CONFIG_DIR:-~/.claude}/projects/*/*.jsonl` every five minutes.
-Like Codex, its startup `init_steps` establish a baseline without importing old history. Both dialogue collectors
-use `runtime_names: [proactive_memory, proactive_note]` by default and support the same `manage_connector` controls.
-
-Claude Code combines API content blocks by message ID, retaining user prompts, visible progress and final answers.
-Tool results, thinking, synthetic input, compaction summaries, team and subagent records are excluded. A user's UUID
-anchors its turn; only an explicit `end_turn` marks an assistant answer as final. Unfinished blocks survive scans and
-restarts. Embedded images are copied into the package; unavailable images are counted without opening external paths.
-ReMe's default private Claude configuration under `mem_session_dir` is outside this watched source.
-
-Packages use `resource/claude_code_dialogue/YYYY-MM-DD/HHMMSS_<suffix>/` with the same manifest, Markdown hierarchy,
-JSONL message fields and image files as Codex. Events differ by `source` and resource paths. Both collectors return
-`event_ids`, `dialogue_messages`, `scanned_bytes` and `errors`, plus `rejected` when recipients reject delivery.
-Each source keeps its own `progress.jsonl` and `pending.json`; pending batches retain their original recipients and IDs.
+`claude_code_dialogue_cron` reads `${CLAUDE_CONFIG_DIR:-~/.claude}/projects/*/*.jsonl` every five minutes.
+`claude_code_trace_step` writes `claude_code_trace/<batch>/dialogue.jsonl`. The shared `harness_dialogue_step`
+writes `claude_code_dialogue/<batch>/dialogue.md`. Upload, routing, attachments and recovery follow the Codex rules.
+Claude Code's `tool_use` and `tool_result` blocks enter the trace. A user UUID identifies its turn and an explicit
+`end_turn` marks a final answer. Unfinished text blocks survive scans. Synthetic input, thinking, compact summaries,
+team and subagent records are excluded.
 
 ## Scheduled Finance Collection
 
@@ -150,7 +194,7 @@ Each source keeps its own `progress.jsonl` and `pending.json`; pending batches r
 | `nasdaq_quotes_cron` | Tencent Nasdaq Composite (IXIC) in `nasdaq.md` and `nasdaq.jsonl`, in index points |
 | `btc_quotes_cron` | [Binance BTC/USDT spot data](https://developers.binance.com/en/docs/products/spot/faqs/market_data_only) in `btc.md` and `btc.jsonl` |
 
-Gold, WTI, and Nasdaq use the change from the previous close. BTC uses a rolling 24-hour window. The default `proactive_fin`
+Gold, WTI, and Nasdaq use the change from the previous close. BTC uses a rolling 24-hour window. The default `auto_fin`
 task alerts when the absolute change reaches 3% and uses relevant CLS news for context.
 
 New news and changed quotes become resource packages under `resource/<source>/YYYY-MM-DD/hhmmss_<suffix>/`.
@@ -160,7 +204,7 @@ BTC includes the rolling window's start and end. CLS looks back up to 24 hours a
 Pending deliveries are retried from published packages.
 
 Start the service with `reme start config=proactive`. In another terminal, run
-`reme manage_proactive_runtime action=status agent_name=proactive_fin` to find the task's `TASK.md`.
+`reme manage_proactive_runtime action=status agent_name=auto_fin` to find the task's `TASK.md`.
 Disable a collector at startup with `jobs.<job_name>.enabled=false`.
 
 ## Image Resources
@@ -265,8 +309,9 @@ resource, open its corresponding resource card.
 
 The interpreted daily note is optimized for readability; the original resource is retained for trust and verification.
 
-Auto Resource does not move the original file. It remains at its original path under `resource/`. Resources can
-therefore enter the daily memory flow while their source files stay in their original location.
+Auto Resource does not move the original file during interpretation. When [resource TTL](#resource-retention-and-ttl)
+is enabled, expired sources are deleted according to that policy. Keep originals needed for long-term verification
+outside `resource_dir`.
 
 ## What Happens Next
 

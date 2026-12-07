@@ -12,12 +12,20 @@ The [full illustrated guide is available in Chinese](../zh/proactive_runtime.md)
 ## How a task keeps running
 
 The `proactive` configuration also includes Personal, Procedural, and Wiki memory tasks. At 23:00, 23:15 and 23:30 in the
-application timezone (system timezone by default), separate collectors scan `proactive_memory` daily records against independent
+application timezone (system timezone by default), separate collectors scan `auto_memory` daily records against independent
 checkpoints and feed their event inboxes. Each Agent round claims up to 30 files, organizes digest memory according to TASK.md
 and optionally submits system-assigned P2 change summaries.
 See [the three memory tasks](./auto_dream.md#three-memory-tasks-in-the-proactive-configuration).
 
 Start ReMe with `reme start config=proactive`. Collectors send observations to event-triggered Runtimes through `manage_connector(action="send", runtime_names=..., events=...)`. Time-triggered tasks use an explicit `agent_type: time` and `schedule` expression. Use an event-triggered task to check new experiment logs and a separate time-triggered task to summarize progress every day at 18:00.
+
+Keep the existing task and source when adjusting preset monitoring. New event tasks can subscribe to a CloudEvents
+SSE feed or receive manual or scripted batches via `send`. Task inputs and reminders follow the requirements in `TASK.md`.
+
+For a one-time reminder or adaptive follow-up, create an `interval` task. `first_delay_minutes` defaults to 0.
+A positive `interval_minutes` sets the wait after each successful run. Use `null` for one run followed by a reminder.
+The task can propose a one-time reschedule or finish with a required final reminder. The decision is saved with
+the successful round receipt. Studio shows the next run and allows a waiting occurrence to be rescheduled.
 
 Each run opens a fresh native session and reads `TASK.md`. Inputs are selected by event time, then by event ID when times match. Observations can be processed together; each scheduled trigger gets its own run. The query retains the scheduled trigger's planned time; the record skill receives the actual run start time. A trigger planned for 08:00 and processed at 08:07 supplies those two times respectively.
 
@@ -89,28 +97,33 @@ Earlier native sessions remain available as history. Questions wait for the sele
 
 Remy brings background tasks and reminders into the main Chat conversation. Changes to its tools or model settings take effect on subsequent turns in the same session. Codex keeps the role instructions it received when the session started. After editing Remy's system prompt, use `create_chat_session` to use the new instructions in a fresh conversation. Users manage tasks through Chat and can change their requirements, inspect progress, pause execution, or end a task.
 
-Each Agent has one stable `agent_name`. The trigger type of a background task is fixed at creation. `Remy` is reserved for the main Chat Agent. Creation writes `task_description` verbatim when `TASK.md` is absent. Use `task_document action=read/save` to edit requirements and pass the `mtime` returned by read as `expected_mtime` when saving. Use `manage_proactive_runtime action=update` to change execution settings.
+Each Agent has one stable `agent_name`. The trigger type of a background task is fixed at creation. `Remy` is reserved for the main Chat Agent. Creation writes `task_description` verbatim when `TASK.md` is absent. Get `task_path` from `manage_proactive_runtime action=status` and use the workspace file tools to edit `TASK.md`. Use `manage_proactive_runtime action=update` to change execution settings.
 
 Committed reminders reach the Chat Inbox. Priority, Chat idle time, and the task's notification window determine when reminders become eligible for processing. A temporary read-only fork receives the selected inbox entries in its prompt. It uses the current conversation to decide which entries warrant reading the source record, and leaves links inside the record unopened. It skips known, duplicate, handled or outdated information without assigning a new priority or adding action requirements. Explicit requests for reminders at a specified time or condition still apply. A silent Chat decision acknowledges the selected references in Remy's durable Inbox; it does not rewrite the source record.
 
 User feedback can update the relevant task description or configuration for later runs. The daily record provides reminder content; the receiving Inbox owns processing state.
 
+A task's **Chat** page in Studio opens its latest committed run. Follow-up questions stay with the displayed run.
+When another run completes, select **View latest task run** to switch. The page waits for a first successful run when none is available.
+
 ## Current work observations
 
 [`codex_dialogue_cron`](./auto_resource.md#scheduled-codex-dialogue-collection) collects new Codex dialogue and
-attachments. [`claude_code_dialogue_cron`](./auto_resource.md#scheduled-claude-code-dialogue-collection) collects
-Claude Code dialogue using the same resource and Event contracts. Both send to `proactive_memory` and `proactive_note`.
-`screen_capture_cron` independently captures all displays and sends to `proactive_memory`. All run every five minutes;
-dialogue `init_steps` establish a baseline without importing old history. Fuller tool execution trajectories require
-additional connectors. Collected observations must distinguish requested work, attempted
-actions, and verified results.
+attachments. [`claude_code_dialogue_cron`](./auto_resource.md#scheduled-claude-code-dialogue-collection) does the same
+for Claude Code. Each Job first saves JSONL with tool calls and results, then publishes a separate Markdown conversation
+to `auto_memory` and `todo_follow_up`. The trace stays local by default and can be sent to `auto_dream_procedural`.
+`screen_capture_cron` independently captures all displays and sends to `auto_memory`. All run every five minutes.
+Dialogue initialization establishes a baseline at the current position. Tool calls record attempted actions and tool
+results supply evidence for evaluating their outcome.
 
 See [Services and Deployment](./services.md#proactive-runtime) for configuration and interfaces.
 
 
 ## Task storage
 
-Creation requires `agent_type: time` or `agent_type: event`. A time-triggered task also requires a `schedule` Cron expression; an event-triggered task has no schedule. Persisted configuration and Agent views use the same explicit type.
+Creation requires `agent_type: event`, `agent_type: time`, or `agent_type: interval`. Cron tasks require `schedule`.
+Interval tasks require `interval_minutes`, including an explicit null for one run. Persisted configuration and Agent
+views use the same explicit type.
 Time-triggered tasks can change their schedules. Events already in the queue keep their original planned time. The runtime processes each time trigger in its own round and can batch consecutive observations.
 The observation cooldown starts after the last successful receipt. Time-triggered and event-triggered inputs belong to separate task identities.
 

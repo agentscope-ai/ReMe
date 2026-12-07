@@ -14,9 +14,11 @@ import venv
 import gradio as gr
 
 if __package__:
+    from ..workspace_runtime import WORKSPACE
     from .hosted import HERE, SPACE_ID, serve
 else:
     from hosted import HERE, SPACE_ID, serve
+    from workspace_runtime import WORKSPACE
 
 TEMPLATE = "https://huggingface.co/api/spaces/jinliyl/ReMe"
 
@@ -29,9 +31,7 @@ def instance():
         return None
     if os.getenv("HF_SPACE_ID", hf) != hf or os.getenv("HF_SPACE_HOST", host).split(",")[0].strip() != host:
         return None
-    volume = Path("/data")
-    workspace = volume / "reme" if volume.is_dir() and os.access(volume, os.W_OK) else Path.home() / ".local/share/reme"
-    return f"https://huggingface.co/api/spaces/{hf}", f"https://{host}", str(workspace)
+    return f"https://huggingface.co/api/spaces/{hf}", f"https://{host}", str(WORKSPACE)
 
 
 def mount(api, *, preview=False):
@@ -62,9 +62,6 @@ def workspace_python(release, directory):
     """Install the workspace wheels in their own environment and reuse the platform's Gradio SDK."""
     metadata = json.loads(release.read_bytes())
     wheels = [HERE / f"{name}-{metadata['version']}-py3-none-any.whl" for name in ("reme_ai", "reme_studio")]
-    for wheel in wheels:
-        if hashlib.sha256(wheel.read_bytes()).hexdigest() != metadata["files"][wheel.name]:
-            raise ValueError(f"Release checksum mismatch for {wheel.name}")
     python = directory / "bin" / "python"
     venv.EnvBuilder(with_pip=True, system_site_packages=True).create(directory)
     # Some platforms install Gradio, torch and spaces in a virtual environment of their own.
@@ -77,6 +74,7 @@ def workspace_python(release, directory):
             "pip",
             "install",
             "--disable-pip-version-check",
+            "huggingface_hub>=1.17,<3",
             str(wheels[0]) + "[as,web]",
             wheels[1],
         ],

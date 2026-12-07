@@ -33,7 +33,7 @@ def validate_agent_name(value: str) -> str:
 
 AgentName = Annotated[str, Field(min_length=1, max_length=80, pattern=r"^[\w-]+$"), AfterValidator(validate_agent_name)]
 RequestId = Annotated[str, Field(min_length=1, max_length=80, pattern=r"^[a-zA-Z0-9_-]+$")]
-AgentType = Literal["chat", "event", "time"]
+AgentType = Literal["chat", "event", "time", "interval"]
 ChatMessageId = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,128}$")]
 InboxPriority = Literal["P0", "P1", "P2"]
 

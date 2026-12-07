@@ -13,6 +13,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { translator, type Language } from "../../../client/src/i18n.ts";
+import { runtimeLabel } from "../tasks/runtime-label.ts";
 import type { ConnectorView } from "../../../client/src/wire.ts";
 
 type Rect = { left: number; top: number; width: number; height: number };
@@ -42,7 +43,7 @@ export function sourceIcon(
   if (id.includes("codex")) return MessageSquare;
   if (id.includes("claude")) return Code;
   if (
-    ["dream_personal", "dream_procedural", "dream_wiki"].some(
+    ["auto_dream_personal", "auto_dream_procedural", "auto_dream_wiki"].some(
       (name) => id === `preset:${name}_cron`,
     )
   )
@@ -60,6 +61,8 @@ export function sourceLabel(
   source: Pick<ConnectorView, "source_id" | "name">,
   language: Language,
 ): string {
+  if (source.source_id === `time:${source.name}`)
+    return runtimeLabel(source.name, translator(language));
   const presets = {
     "preset:screen_capture_cron": [
       "Collect desktop screenshots.",
@@ -87,16 +90,16 @@ export function sourceLabel(
       "flowNasdaqSource",
     ],
     "preset:btc_quotes_cron": ["Download BTC/USDT quotes.", "flowBtcSource"],
-    "preset:dream_personal_cron": [
-      "Deliver changed proactive_memory daily records to Personal memory.",
+    "preset:auto_dream_personal_cron": [
+      "Deliver changed auto_memory daily records to Personal memory.",
       "flowPersonalMemorySource",
     ],
-    "preset:dream_procedural_cron": [
-      "Deliver changed proactive_memory daily records to Procedural memory.",
+    "preset:auto_dream_procedural_cron": [
+      "Deliver changed auto_memory daily records to Procedural memory.",
       "flowProceduralMemorySource",
     ],
-    "preset:dream_wiki_cron": [
-      "Deliver changed proactive_memory daily records to Wiki memory.",
+    "preset:auto_dream_wiki_cron": [
+      "Deliver changed auto_memory daily records to Wiki memory.",
       "flowWikiMemorySource",
     ],
   } as const;

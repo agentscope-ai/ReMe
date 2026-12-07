@@ -7,4 +7,6 @@ desktop/reports/
 web/dist-static/
 mobile/dist-android/
 mobile/dist-ios/
+/.mobile-build.lock/
 desktop/backend.noindex/
+desktop/location.noindex/

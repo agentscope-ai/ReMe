@@ -55,8 +55,9 @@ export async function requestWorkspace(
       break;
     }
     case "task": {
+      job = "manage_proactive_runtime";
       try {
-        ({ job, body } = taskPayload(request));
+        body = taskPayload(request);
       } catch {
         throw new UiError("invalidWorkspaceRequest");
       }
