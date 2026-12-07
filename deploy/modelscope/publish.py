@@ -22,7 +22,8 @@ else:
 
 ROOT = Path(__file__).resolve().parent
 PLATFORM = "modelscope"
-TEMPLATE = ("app.py", "hosted.py", "reme.yaml", "README.md", "Dockerfile", "workspace_snapshots.py")
+TEMPLATE = ("app.py", "hosted.py", "reme.yaml", "README.md", "Dockerfile")
+SHARED = ("workspace_runtime.py", "workspace_snapshots.py")
 MANIFEST = "reme-space.json"
 
 
@@ -32,6 +33,7 @@ def release_files(version):
         raise ValueError("Invalid ReMe version")
     return (
         *TEMPLATE,
+        *SHARED,
         f"reme_ai-{version}-py3-none-any.whl",
         f"reme_studio-{version}-py3-none-any.whl",
     )
@@ -46,6 +48,7 @@ def build(version, revision, output, wheels):
         if "reme_studio/static/space-preview.html" not in studio.namelist():
             raise ValueError("Build the Studio wheel with the hosted preview before publishing")
     files = {name: (ROOT / name).read_bytes() for name in TEMPLATE}
+    files.update({name: (ROOT.parent / name).read_bytes() for name in SHARED})
     files.update({name: (wheels / name).read_bytes() for name in names if name.endswith(".whl")})
     metadata = {"platform": PLATFORM, "version": version, "revision": revision}
     files[MANIFEST] = json.dumps(metadata, sort_keys=True, indent=2).encode() + b"\n"

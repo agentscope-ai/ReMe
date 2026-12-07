@@ -13,7 +13,7 @@ For speech recognition and synthesis, add `DASHSCOPE_API_KEY` to Secrets and set
 
 ReMe uses `Asia/Shanghai` for workspace dates and scheduled tasks by default. Change **Time zone** in Studio's workspace settings to override it.
 
-ReMe reads and writes the local workspace at `/tmp/reme-runtime/workspace`. A separate ModelScope process scans for changes every 30 seconds and publishes incremental snapshots to `/mnt/workspace/reme-data/workspace-snapshots`. Chat and workspace requests finish after local writes. Back up the persistent directory before renaming or transferring the Studio. If ModelScope cannot identify your copy, set the Variable `STUDIO_ID` to its exact `owner/name` and restart.
+ReMe reads and writes the local workspace at `/tmp/reme-runtime/workspace`. A separate ModelScope process scans for changes every 30 seconds and publishes incremental snapshots to `/mnt/workspace/reme-data/snapshots`. Chat and workspace requests finish after local writes. Back up the persistent directory before renaming or transferring the Studio. If ModelScope cannot identify your copy, set the Variable `STUDIO_ID` to its exact `owner/name` and restart.
 
 For API access, use the endpoint shown by ModelScope and send your platform token in `Authorization: Bearer <token>`. If you set the optional `REME_API_TOKEN` secret, also send it in `X-ReMe-API-Token`.
 

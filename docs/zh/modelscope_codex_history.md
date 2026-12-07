@@ -153,11 +153,11 @@ Hugging Face 的 `/dev/shm` 也是 `tmpfs`，这次未在该路径测速。两�
 
 Hugging Face 的 64 KiB 探针在 `/data` 上从写入到 `fsync` 和关闭完成，共耗时约 **101 ms**。从关闭文件起算，约 **3.6 秒**后独立调用 Bucket API 查到对象，约 **7.3 秒**后完成下载并通过 SHA-256 校验，后者包含轮询和网络耗时。通过 ReMe 保存另一个 4 KiB 文件后，容器立刻读到新内容，首次从 Bucket 下载仍读到了旧版，第二次下载才确认新版。同挂载回读和 Bucket 可见性是两个确认点。 [hf-mount 的一致性与写入模式](https://github.com/huggingface/hf-mount#consistency-model)
 
-实测支持魔搭在 `/tmp` 运行活跃工作区，在 OSSFS 保存可恢复版本。Hugging Face 的同挂载测试和现有会话抽查没有复现魔搭的零字节损坏，工作区继续使用 `/data/reme`。若需要在容器刚确认就被销毁后仍能恢复某笔关键写入，应以远端对象可读且校验通过作为验收条件。
+实测支持魔搭在 `/tmp` 运行活跃工作区，在 OSSFS 保存可恢复版本。当时 Hugging Face 同挂载测试没有复现魔搭的零字节问题。随后排查发现，HF Bucket 上的 Codex SQLite 主库文件头记录 133 页，实际只有 96 页，因此 HF 也迁到本地工作区。若需要在容器刚确认就被销毁后仍能恢复某笔关键写入，应以远端对象可读且校验通过作为验收条件。
 
 ## 魔搭的本地工作区方案
 
-魔搭将 ReMe 工作区放在容器本地的 `/tmp/reme-runtime/workspace`。Codex 在工作区内的 `.codex` 写入原生会话文件。持久化挂载上的 `/mnt/workspace/reme-data/workspace-snapshots` 保存工作区快照。
+魔搭将 ReMe 工作区放在容器本地的 `/tmp/reme-runtime/workspace`。Codex 在工作区内的 `.codex` 写入原生会话文件。持久化挂载上的 `/mnt/workspace/reme-data/snapshots` 保存工作区快照。
 
 容器重建时，魔搭入口先在本地暂存目录恢复并校验快照，再启动 ReMe 和同步进程。Codex 根据会话 ID 重建已恢复会话的分页索引。恢复中断后根据当前会话文件位置重试，并恢复归档状态。同一容器内重启 ReMe 时，沿用本地工作区，同步进程继续运行。
 
@@ -167,4 +167,4 @@ Hugging Face 的 64 KiB 探针在 `/data` 上从写入到 `fsync` 和关闭完�
 
 30 秒是后台扫描间隔。容器突然销毁时，可恢复点取决于最近一份校验通过的快照，本地已完成但尚未同步的改动也可能丢失。启动前应为活动工作区以及恢复和上传的暂存文件保留本地磁盘空间。一个创空间使用一个同步写入进程。
 
-魔搭的工作区同步、容器入口和发布包位于 `deploy/modelscope/`。Hugging Face 的入口和发布包位于 `deploy/huggingface/`，通过自己的存储路径运行。两者各自加载 ReMe 的通用配置。
+魔搭和 Hugging Face 共用 `deploy/workspace_snapshots.py` 与 `deploy/workspace_runtime.py`。魔搭通过 OSSFS 保存快照。HF 通过 Bucket API 上传对象并独立回读校验，再发布清单。HF 通过 `REME_HF_BUCKET` 指定私有 Bucket，通过 `REME_HF_BUCKET_TOKEN` 提供备份进程的读写凭据。两边都从校验通过的快照恢复工作区，Codex 的 SQLite 和锁文件保留在容器本地。

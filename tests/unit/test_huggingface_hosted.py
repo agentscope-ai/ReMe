@@ -1,5 +1,6 @@
 """Exercise the huggingface template through its public and private entry points."""
 
+from contextlib import nullcontext
 from importlib import import_module
 import json
 import sys
@@ -77,10 +78,17 @@ def test_private_entry_preserves_the_supervisor_contract(tmp_path, monkeypatch):
     monkeypatch.setattr(space, "HERE", tmp_path)
     monkeypatch.setenv("LLM_API_KEY", "test")
     monkeypatch.setattr(space, "verify_private", AsyncMock(return_value=True))
+    storage = Mock()
+    monkeypatch.setattr(space, "snapshot_store", lambda: storage)
+    monkeypatch.setattr(space, "restore_workspace", Mock())
+    monkeypatch.setattr(space, "supervise_backup", lambda _entry: nullcontext())
+    monkeypatch.setenv("REME_HF_BUCKET_TOKEN", "private-bucket-token")
     calls = []
     monkeypatch.setattr("reme.daemon.supervisor.run_supervised", lambda *args, **kwargs: calls.append((args, kwargs)))
     space.serve((CATALOG, ORIGIN, str(tmp_path)), template=CATALOG)
     args, kwargs = calls[0]
+    space.restore_workspace.assert_called_once_with(tmp_path, storage)
+    assert "REME_HF_BUCKET_TOKEN" not in args[2]
     assert args[1] == {"service": {"host": "0.0.0.0", "port": space.PORT}, "plugins": []}
     assert kwargs["worker"] == (str(tmp_path / "app.py"), "--worker")
 

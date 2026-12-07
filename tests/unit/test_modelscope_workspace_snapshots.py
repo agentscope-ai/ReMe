@@ -8,14 +8,15 @@ from threading import Event
 import pytest
 import zstandard
 
-from deploy.modelscope import workspace_snapshots as snapshots
+from deploy import workspace_snapshots as snapshots
 
 
 @pytest.fixture(name="store")
 def fixture_store(tmp_path, monkeypatch):
     """Create the workspace independently of the remote writer."""
     monkeypatch.setattr(snapshots, "sleep", lambda _: None)
-    instance = snapshots.WorkspaceSnapshots(tmp_path / "local" / "workspace", tmp_path / "mount" / "snapshots")
+    storage = snapshots.DirectorySnapshotStore(tmp_path / "mount" / "snapshots", lambda _path: None)
+    instance = snapshots.WorkspaceSnapshots(tmp_path / "local" / "workspace", storage)
     instance.restore()
     return instance
 
@@ -23,14 +24,14 @@ def fixture_store(tmp_path, monkeypatch):
 def test_fresh_restore_does_not_open_the_writer(store):
     """An empty container starts before the backup process publishes its first manifest."""
     store.workspace.rmdir()
-    store.root.parent.mkdir()
-    (store.root.parent / "other.md").write_text("outside the snapshot store")
+    store.storage.root.parent.mkdir()
+    (store.storage.root.parent / "other.md").write_text("outside the snapshot store")
     store.restore()
     assert store.workspace.is_dir()
     assert not list(store.workspace.iterdir())
-    assert not store.root.exists()
+    assert not store.storage.root.exists()
     store.sync()
-    assert len(list(store.commits.iterdir())) == 1
+    assert len(list((store.storage.root / "commits").iterdir())) == 1
 
 
 def test_incremental_restore_preserves_rename_mtime_and_skips_symlinks(store, tmp_path):
@@ -40,18 +41,18 @@ def test_incremental_restore_preserves_rename_mtime_and_skips_symlinks(store, tm
     (store.workspace / "fixed.txt").write_text("unchanged")
     (store.workspace / "external").symlink_to(tmp_path, target_is_directory=True)
     store.sync()
-    first = {path.name for path in store.objects.iterdir()}
+    first = {path.name for path in (store.storage.root / "objects").iterdir()}
     current = store.workspace / "current.md"
     memory.rename(current)
     os.utime(current, ns=(1750000000000000001,) * 2)
     current.chmod(0o640)
     store.sync()
-    assert len({path.name for path in store.objects.iterdir()} - first) == 1
+    assert len({path.name for path in (store.storage.root / "objects").iterdir()} - first) == 1
     store.audit()
-    versions = sorted(store.commits.iterdir())
+    versions = sorted((store.storage.root / "commits").iterdir())
     assert len(versions) == 2
     store.sync()
-    assert sorted(store.commits.iterdir()) == versions
+    assert sorted((store.storage.root / "commits").iterdir()) == versions
     shutil.rmtree(store.workspace)
 
     store.restore()
@@ -70,16 +71,19 @@ def test_interrupted_write_can_retry_without_losing_a_committed_snapshot(store, 
     memory.write_text("original")
     store.sync()
     memory.write_text("updated")
-    write = snapshots._write  # pylint: disable=protected-access
+    upload = store.storage.upload
 
-    def interrupted(path, copy):
-        if path.parent.name == where:
-            path.write_bytes(b"partial")
-            raise OSError("interrupted write")
-        return write(path, copy)
+    def interrupted(files):
+        for key, _ in files:
+            if key.startswith(f"{where}/"):
+                path = store.storage.root / key
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"partial")
+                raise OSError("interrupted write")
+        return upload(files)
 
     with monkeypatch.context() as failure:
-        failure.setattr(snapshots, "_write", interrupted)
+        failure.setattr(store.storage, "upload", interrupted)
         with pytest.raises(OSError, match="interrupted"):
             store.sync()
     assert memory.read_text() == "updated"
@@ -88,11 +92,11 @@ def test_interrupted_write_can_retry_without_losing_a_committed_snapshot(store, 
     assert memory.read_text() == "original"
 
     memory.write_text("retried")
-    resumed = snapshots.WorkspaceSnapshots(store.workspace, store.root)
+    resumed = snapshots.WorkspaceSnapshots(store.workspace, store.storage)
     resumed.sync()
     resumed.audit()
-    assert len(list(store.commits.iterdir())) == 2
-    assert len(list(store.objects.iterdir())) == 2
+    assert len(list((store.storage.root / "commits").iterdir())) == 2
+    assert len(list((store.storage.root / "objects").iterdir())) == 2
     shutil.rmtree(store.workspace)
     resumed.restore()
     assert memory.read_text() == "retried"
@@ -105,18 +109,18 @@ def test_bad_object_does_not_evict_the_last_recoverable_version(store):
     store.sync()
     memory.write_text("new")
     store.sync()
-    manifest = json.loads(max(store.commits.iterdir()).read_bytes())
+    manifest = json.loads(max((store.storage.root / "commits").iterdir()).read_bytes())
     latest = manifest["files"]["memory.md"]["object"]
-    (store.objects / latest).write_text("bad")
+    ((store.storage.root / "objects") / latest).write_text("bad")
     (store.workspace / "notes.md").write_text("new local data")
 
-    resumed = snapshots.WorkspaceSnapshots(store.workspace, store.root)
+    resumed = snapshots.WorkspaceSnapshots(store.workspace, store.storage)
     resumed.restore()
     assert memory.read_text() == "new"
     resumed.sync()
     resumed.audit()
-    assert len(list(store.commits.iterdir())) == 2
-    assert not (store.objects / latest).exists()
+    assert len(list((store.storage.root / "commits").iterdir())) == 2
+    assert not ((store.storage.root / "objects") / latest).exists()
     shutil.rmtree(store.workspace)
     resumed.restore()
     assert memory.read_text() == "new"
@@ -192,12 +196,12 @@ def test_native_child_and_parent_are_committed_together(store):
     child.write_text(json.dumps({"type": "session_meta", "payload": child_meta}) + "\n")
     (store.workspace / "notes.md").write_text("saved")
     store.sync()
-    manifest = json.loads(max(store.commits.iterdir()).read_bytes())
+    manifest = json.loads(max((store.storage.root / "commits").iterdir()).read_bytes())
     assert set(manifest["files"]) == {"notes.md"}
     parent = home / "rollout-parent.jsonl"
     parent.write_text(parent_data)
     store.sync()
-    manifest = json.loads(max(store.commits.iterdir()).read_bytes())
+    manifest = json.loads(max((store.storage.root / "commits").iterdir()).read_bytes())
     assert set(manifest["files"]) == {
         "notes.md",
         ".codex/sessions/rollout-child.jsonl",
@@ -222,14 +226,13 @@ def test_cold_codex_rollout_survives_native_compression(store):
     assert snapshots.restored_threads(store.workspace) == [("parent", True, True)]
 
 
-def test_writer_flushes_after_its_owner_stops(store, monkeypatch):
+def test_writer_flushes_after_its_owner_stops(store):
     """The sync child always attempts one final pass on graceful shutdown."""
     pytest.importorskip("fcntl")
-    monkeypatch.setattr(snapshots, "require_ossfs", lambda _path: None)
     (store.workspace / "notes.md").write_text("final")
     stop = Event()
     stop.set()
-    snapshots.run_writer(store.workspace, store.root, stop)
+    snapshots.run_writer(store.workspace, store.storage, stop)
     shutil.rmtree(store.workspace)
     store.restore()
     assert (store.workspace / "notes.md").read_text() == "final"

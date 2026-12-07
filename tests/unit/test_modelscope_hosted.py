@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from deploy import workspace_runtime, workspace_snapshots
 from deploy.modelscope import hosted as space
 
 CATALOG = "https://modelscope.cn/openapi/v1/studios/owner/reme"
@@ -33,7 +34,7 @@ def hosted_release(tmp_path, monkeypatch):
 def test_private_entry_restores_before_starting_both_processes(tmp_path, monkeypatch, local_disks):
     """Cold restore precedes the backup process and the normal Studio supervisor."""
     workspace, backup = local_disks
-    snapshots = space.WorkspaceSnapshots(workspace, backup / "workspace-snapshots")
+    snapshots = workspace_snapshots.WorkspaceSnapshots(workspace, space.snapshot_store((CATALOG, ORIGIN, str(backup))))
     snapshots.restore()
     (workspace / "memory.md").write_text("owned file")
     snapshots.sync()
@@ -45,8 +46,8 @@ def test_private_entry_restores_before_starting_both_processes(tmp_path, monkeyp
     calls = []
 
     @contextmanager
-    def backup_process(root):
-        assert root == snapshots.root
+    def backup_process(entry):
+        assert entry == tmp_path / "app.py"
         assert (workspace / "memory.md").read_text() == "owned file"
         calls.append("started")
         yield
@@ -63,22 +64,21 @@ def test_private_entry_restores_before_starting_both_processes(tmp_path, monkeyp
     assert kwargs["worker"] == (str(tmp_path / "app.py"), "--worker")
 
 
-def test_backup_process_runs_independently_and_is_reaped(monkeypatch, local_disks):
+def test_backup_process_runs_independently_and_is_reaped(monkeypatch, tmp_path):
     """The outer entry owns the sync process and signals it after ReMe exits."""
-    workspace, backup = local_disks
+    entry = tmp_path / "app.py"
     launched = Event()
     worker = Mock()
     worker.poll.return_value = None
 
     def launch(command, **options):
-        assert command[1].endswith("workspace_snapshots.py")
-        assert command[2:] == [str(workspace), str(backup)]
+        assert command[1:] == [str(entry), "--workspace-writer"]
         assert options["start_new_session"]
         launched.set()
         return worker
 
-    monkeypatch.setattr(space.subprocess, "Popen", launch)
-    with space.supervise_backup(backup):
+    monkeypatch.setattr(workspace_runtime.subprocess, "Popen", launch)
+    with space.supervise_backup(entry):
         assert launched.wait(2)
         worker.terminate.assert_not_called()
     worker.terminate.assert_called_once_with()
@@ -117,7 +117,7 @@ def test_modelscope_http_worker_uses_local_workspace_without_accessing_ossfs(loc
     workspace, backup = local_disks
     (workspace / "memory.md").write_text("owned file")
     monkeypatch.setattr(space, "require_ossfs", Mock(side_effect=OSError("OSSFS unavailable")))
-    space.restore_workspace(backup)
+    space.restore_workspace(workspace, space.snapshot_store((CATALOG, ORIGIN, str(backup))))
     space.require_ossfs.assert_not_called()
 
     def build(manager, *_args, configure_app, **_kwargs):
@@ -138,7 +138,7 @@ def test_modelscope_http_worker_uses_local_workspace_without_accessing_ossfs(loc
         {"metadata_dir": str(backup)},
         {"components": {"codex_app_server": {"default": {"codex_home": "/tmp/other"}}}},
     ):
-        with pytest.raises(ValueError, match="ModelScope manages|codex_home"):
+        with pytest.raises(ValueError, match="manages its local workspace|codex_home"):
             manager.resolve({"cli_args": cli_args, "env": {}})
 
 

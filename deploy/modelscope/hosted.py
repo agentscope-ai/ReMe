@@ -1,19 +1,16 @@
 """Read-only preview, privacy checks and supervised ReMe worker on ModelScope."""
 
 import asyncio
-from contextlib import asynccontextmanager, contextmanager, suppress
+from contextlib import asynccontextmanager
 from functools import partial
 import hashlib
 from html import escape
 import json
-import logging
 import mimetypes
 import os
 from pathlib import Path
 import re
-import subprocess
 import sys
-from threading import Event, Thread
 import time
 from urllib.parse import urlsplit
 from zipfile import ZipFile
@@ -27,15 +24,45 @@ from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, R
 from starlette.routing import Route
 
 if __package__:
-    from .workspace_snapshots import CODEX_HOME, WorkspaceSnapshots, recovery_plan, require_ossfs, restored_threads
+    from ..workspace_runtime import WORKSPACE, configure_recovery, restore_workspace, serve_writer, supervise_backup
+    from ..workspace_runtime import validate_workspace
+    from ..workspace_snapshots import SNAPSHOT_PREFIX, DirectorySnapshotStore
 else:
-    from workspace_snapshots import CODEX_HOME, WorkspaceSnapshots, recovery_plan, require_ossfs, restored_threads
+    from workspace_runtime import WORKSPACE, configure_recovery, restore_workspace, serve_writer, supervise_backup
+    from workspace_runtime import validate_workspace
+    from workspace_snapshots import SNAPSHOT_PREFIX, DirectorySnapshotStore
+
 
 HERE = Path(__file__).resolve().parent
 PORT = 7860
 SPACE_ID = re.compile(r"[\w-][\w.-]*/[\w-][\w.-]*", re.ASCII)
-WORKSPACE = Path("/tmp/reme-runtime/workspace")
-_LOGGER = logging.getLogger(__name__)
+
+
+def require_ossfs(path):
+    """Check the visible device rather than a shadowed mountinfo entry."""
+    path = path.resolve()
+    device = path.parent.stat().st_dev
+    device_id = f"{os.major(device)}:{os.minor(device)}"
+    matches = []
+    for line in Path("/proc/self/mountinfo").read_text(encoding="utf-8").splitlines():
+        fields, filesystem = line.split(" - ", 1)
+        fields = fields.split()
+        mount = Path(fields[4])
+        if path.is_relative_to(mount) and fields[2] == device_id:
+            kind, source, *_ = filesystem.split()
+            matches.append((len(mount.parts), kind, source))
+    if matches:
+        _, kind, source = max(reversed(matches), key=lambda match: match[0])
+        if kind == "fuse.ossfs" or (kind == "fuse" and source == "ossfs"):
+            return
+    raise OSError(f"ModelScope OSSFS is not mounted at {path}")
+
+
+def snapshot_store(target):
+    """Resolve the snapshot namespace on the platform-provided OSSFS mount."""
+    if target is None:
+        raise RuntimeError("Missing ModelScope space identity")
+    return DirectorySnapshotStore(Path(target[2]) / SNAPSHOT_PREFIX, require_ossfs)
 
 
 def private_space(response):
@@ -265,88 +292,6 @@ def mount_private(service, target, *, on_ready=None):
     api.add_middleware(private_gateway)
 
 
-def _codex_server(config):
-    """Keep Codex's runtime files under the fixed local workspace."""
-    names = {
-        getattr(wrapper, "app_server", "default")
-        for wrapper in config.components.get("agent_wrapper", {}).values()
-        if wrapper.backend == "codex"
-    }
-    if not names:
-        return None
-    if len(names) != 1:
-        raise ValueError("ModelScope requires one SDK server for its Codex wrappers")
-    (name,) = names
-    server = config.components.get("codex_app_server", {}).get(name)
-    if server is None or server.backend != "sdk" or getattr(server, "codex_home", CODEX_HOME) != CODEX_HOME:
-        raise ValueError("ModelScope requires the Codex SDK with codex_home=.codex")
-    return name
-
-
-def configure_recovery(app):
-    """Schedule only local Codex index reconstruction, when cold restore produced a plan."""
-    if not recovery_plan(WORKSPACE).is_file():
-        return None
-    from reme.components.codex_app_server import SdkCodexAppServer
-
-    servers = app.context.components.get("codex_app_server", {})
-    server = servers.get(_codex_server(app.config) or "default")
-    if isinstance(server, SdkCodexAppServer) and server.session_path == WORKSPACE / CODEX_HOME:
-        server.rebuild_history_on_start(restored_threads(WORKSPACE))
-        return partial(recovery_plan(WORKSPACE).unlink, missing_ok=True)
-    return None
-
-
-def restore_workspace(backup):
-    """Gate only a cold launch on OSSFS."""
-    if not WORKSPACE.is_dir():
-        require_ossfs(backup)
-        WorkspaceSnapshots(WORKSPACE, backup).restore()
-
-
-@contextmanager
-def supervise_backup(backup):
-    """Keep the backup process alive across HTTP worker restarts."""
-    stop = Event()
-    command = [sys.executable, str(HERE / "workspace_snapshots.py"), str(WORKSPACE), str(backup)]
-
-    def watch():
-        while not stop.is_set():
-            try:
-                # Popen's context manager waits without a shutdown timeout.
-                process = subprocess.Popen(  # pylint: disable=consider-using-with
-                    command,
-                    stdin=subprocess.DEVNULL,
-                    start_new_session=True,
-                )
-            except OSError as exc:
-                _LOGGER.warning("Cannot launch ModelScope workspace sync: %s", exc)
-            else:
-                while not stop.wait(0.25) and process.poll() is None:
-                    pass
-                if stop.is_set():
-                    with suppress(ProcessLookupError):
-                        process.terminate()
-                    try:
-                        process.wait(timeout=3)
-                    except subprocess.TimeoutExpired:
-                        with suppress(ProcessLookupError):
-                            process.kill()
-                        with suppress(subprocess.TimeoutExpired):
-                            process.wait(timeout=1)
-                    return
-                _LOGGER.warning("ModelScope workspace sync exited with status %s", process.returncode)
-            stop.wait(2)
-
-    monitor = Thread(target=watch, name="modelscope-workspace-sync", daemon=True)
-    monitor.start()
-    try:
-        yield
-    finally:
-        stop.set()
-        monitor.join(timeout=5)
-
-
 def private_server(inputs, baseline, restart, *, target):
     """Use the same supervised HTTP worker and restart protocol as local Studio."""
     from reme.components.service.launch_management import LaunchManagement
@@ -397,12 +342,7 @@ def private_server(inputs, baseline, restart, *, target):
                 raise ValueError("The Space manages its HTTP listener and Studio URL")
             args["service"] = {**service, **listener}
             config, address = super().resolve({**launch, "cli_args": args})
-            typed = ApplicationConfig.model_validate(config)
-            if Path(typed.workspace_dir) != WORKSPACE or any(
-                not path.resolve().is_relative_to(WORKSPACE) for path in typed.workspace_directories
-            ):
-                raise ValueError("ModelScope manages the local workspace path")
-            _codex_server(typed)
+            validate_workspace(ApplicationConfig.model_validate(config), WORKSPACE)
             return config, address
 
     manager = SpaceLaunch(
@@ -416,7 +356,7 @@ def private_server(inputs, baseline, restart, *, target):
 
     def configure(app):
         nonlocal on_ready
-        on_ready = configure_recovery(app)
+        on_ready = configure_recovery(app, WORKSPACE)
 
     return managed_server(
         manager,
@@ -431,6 +371,9 @@ def private_server(inputs, baseline, restart, *, target):
 
 def serve(target, *, template):
     """Start the public template directly, or the private Studio under its package versions."""
+    if sys.argv[1:2] == ["--workspace-writer"]:
+        serve_writer(WORKSPACE, snapshot_store(target))
+        return
     if sys.argv[1:2] == ["--worker"]:
         from reme.daemon.worker import main
 
@@ -444,9 +387,8 @@ def serve(target, *, template):
             "LLM_BASE_URL": "https://dashscope.aliyuncs.com/compatible-mode/v1",
             **os.environ,
         }
-        backup = Path(target[2]) / "workspace-snapshots"
-        restore_workspace(backup)
-        with supervise_backup(backup):
+        restore_workspace(WORKSPACE, snapshot_store(target))
+        with supervise_backup(HERE / "app.py"):
             run_supervised(
                 {"config": "proactive", "workspace_dir": str(WORKSPACE)},
                 {"service": {"host": "0.0.0.0", "port": PORT}, "plugins": []},

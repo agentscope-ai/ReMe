@@ -36,7 +36,7 @@ def test_bundle_reproducible_and_verified(tmp_path):
         "revision": "a" * 40,
     }
     assert "reme_ai-1.2.3-py3-none-any.whl" in files
-    assert "workspace_snapshots.py" not in files
+    assert {"workspace_snapshots.py", "workspace_runtime.py", "bucket_snapshots.py"} <= files.keys()
     foreign = tmp_path / "foreign.zip"
     with ZipFile(foreign, "w") as archive:
         for name, data in files.items():

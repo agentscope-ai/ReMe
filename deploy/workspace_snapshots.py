@@ -1,8 +1,6 @@
-"""ModelScope's local workspace restore and independent OSSFS writer."""
+"""Hosted workspace capture, immutable snapshots, and cold recovery."""
 
-import argparse
 from contextlib import nullcontext
-from functools import partial
 import hashlib
 from io import BufferedReader
 import json
@@ -11,16 +9,15 @@ import os
 from pathlib import Path
 import re
 import shutil
-import signal
 import stat
 from tempfile import TemporaryDirectory
-from threading import Event
 from time import monotonic, sleep
 from uuid import uuid4
 
 import zstandard
 
 CODEX_HOME = ".codex"
+SNAPSHOT_PREFIX = "snapshots"
 SYNC_INTERVAL = 30
 AUDIT_INTERVAL = 300
 _NATIVE_DIRS = {"sessions", "archived_sessions"}
@@ -32,19 +29,6 @@ _LOGGER = logging.getLogger(__name__)
 
 class WorkspaceChanged(RuntimeError):
     """A local write overlapped snapshot capture."""
-
-
-def require_ossfs(path):
-    """Refuse to back up to the container's writable layer if the mount disappears."""
-    path = path.resolve()
-    matches = []
-    for line in Path("/proc/self/mountinfo").read_text(encoding="utf-8").splitlines():
-        fields, filesystem = line.split(" - ", 1)
-        mount = Path(fields.split()[4])
-        if path.is_relative_to(mount):
-            matches.append((len(mount.parts), filesystem.split()[0]))
-    if not matches or max(matches, key=lambda match: match[0])[1] != "fuse.ossfs":
-        raise OSError(f"ModelScope OSSFS is not mounted at {path}")
 
 
 def _json(value):
@@ -60,14 +44,14 @@ def _retry_read(read, *args):
     return read(*args)
 
 
-def _versions(commits):
+def _versions(storage):
     def discover():
         versions = sorted(
-            (path for path in commits.iterdir() if re.fullmatch(r"[0-9]{20}\.json", path.name)),
+            (name for name in storage.list("commits") if re.fullmatch(r"[0-9]{20}\.json", name)),
             reverse=True,
         )
         if not versions:
-            raise FileNotFoundError(f"No snapshot manifest is visible in {commits}")
+            raise FileNotFoundError("No snapshot manifest is visible")
         return versions
 
     try:
@@ -81,12 +65,56 @@ def _digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def _write(path, copy):
-    """Publish an immutable object and flush it before verifying through the mount."""
-    with path.open("xb") as stream:
-        copy(stream)
-        stream.flush()
-        os.fsync(stream.fileno())
+def verify_object(path, entry):
+    """Verify the content selected by a committed snapshot."""
+    if path.stat().st_size != entry["size"] or _digest(path) != entry["sha256"]:
+        raise ValueError(f"Workspace snapshot checksum mismatch: {path.name}")
+
+
+class DirectorySnapshotStore:
+    """Access immutable snapshot files through a mounted filesystem."""
+
+    def __init__(self, root, check_mount):
+        self.root = Path(root)
+        self.check_mount = check_mount
+
+    def check(self):
+        """Detect an unavailable mount before reading or writing snapshots."""
+        self.check_mount(self.root)
+
+    def list(self, prefix):
+        """List object names within a snapshot directory."""
+        directory = self.root / prefix
+        return [path.name for path in directory.iterdir() if path.is_file()] if directory.is_dir() else []
+
+    def download(self, files):
+        """Copy snapshot files to local staging paths."""
+        for key, target in files:
+            shutil.copyfile(self.root / key, target)
+
+    def upload(self, files):
+        """Create immutable files and flush them to the mount."""
+        for key, source in files:
+            target = self.root / key
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("xb") as stream:
+                if isinstance(source, bytes):
+                    stream.write(source)
+                else:
+                    with source.open("rb") as data:
+                        shutil.copyfileobj(data, stream)
+                stream.flush()
+                os.fsync(stream.fileno())
+
+    def verify(self, entries):
+        """Read back objects from the mount without a staging copy."""
+        for entry in entries:
+            verify_object(self.root / "objects" / entry["object"], entry)
+
+    def delete(self, keys):
+        """Remove the selected unreachable snapshot files."""
+        for key in keys:
+            (self.root / key).unlink(missing_ok=True)
 
 
 def _native(path):
@@ -184,11 +212,9 @@ def restored_threads(workspace):
 class WorkspaceSnapshots:
     """Restore verified files and publish immutable generations from one writer."""
 
-    def __init__(self, workspace, root):
+    def __init__(self, workspace, storage):
         self.workspace = Path(workspace)
-        self.root = Path(root)
-        self.objects = self.root / "objects"
-        self.commits = self.root / "commits"
+        self.storage = storage
         self.staging = self.workspace.with_suffix(".snapshot-stage")
         self._generation = 0
         self._published = None
@@ -199,11 +225,12 @@ class WorkspaceSnapshots:
         """Install a verified workspace only on container cold start."""
         if self.workspace.is_dir():
             return
+        self.storage.check()
         self.workspace.parent.mkdir(parents=True, exist_ok=True)
         self.reset_staging()
-        versions = _versions(self.commits)
+        versions = _versions(self.storage)
         if not versions:
-            if self.objects.is_dir() and any(self.objects.iterdir()):
+            if self.storage.list("objects"):
                 raise FileNotFoundError("Workspace snapshot objects exist without a committed manifest")
             self._restore({})
             return
@@ -212,13 +239,19 @@ class WorkspaceSnapshots:
                 self._restore(_retry_read(self._read_manifest, version))
                 return
             except (FileNotFoundError, ValueError, zstandard.ZstdError) as exc:
-                _LOGGER.warning("Skipping workspace snapshot %s: %s", version.name, exc)
-        raise ValueError("No valid ModelScope workspace snapshot could be restored")
+                _LOGGER.warning("Skipping workspace snapshot %s: %s", version, exc)
+        raise ValueError("No valid workspace snapshot could be restored")
+
+    def _read_manifest(self, name):
+        with TemporaryDirectory(prefix="manifest-", dir=self.staging) as temporary:
+            path = Path(temporary) / name
+            self.storage.download([(f"commits/{name}", path)])
+            return self._decode_manifest(path.read_bytes())
 
     @staticmethod
-    def _read_manifest(path):
+    def _decode_manifest(content):
         try:
-            data = json.loads(path.read_bytes())
+            data = json.loads(content)
             files = data["files"]
             if not isinstance(files, dict) or hashlib.sha256(_json(files)).hexdigest() != data["sha256"]:
                 raise ValueError("Workspace manifest checksum mismatch")
@@ -248,24 +281,19 @@ class WorkspaceSnapshots:
         except (IndexError, KeyError, TypeError) as exc:
             raise ValueError("Invalid workspace snapshot manifest") from exc
 
-    @staticmethod
-    def _verify(path, entry):
-        if path.stat().st_size != entry["size"] or _digest(path) != entry["sha256"]:
-            raise ValueError(f"Workspace snapshot checksum mismatch: {path.name}")
-
-    def _restore_file(self, target, entry):
-        shutil.copyfile(self.objects / entry["object"], target)
-        self._verify(target, entry)
-
     def _restore(self, files):
         with TemporaryDirectory(prefix="restore-", dir=self.staging) as temporary:
             staged = Path(temporary) / "workspace"
             staged.mkdir()
-            native = {}
+            native, objects = {}, []
             for name, entry in files.items():
                 target = staged / name
                 target.parent.mkdir(parents=True, exist_ok=True)
-                _retry_read(self._restore_file, target, entry)
+                objects.append((f"objects/{entry['object']}", target))
+            _retry_read(self.storage.download, objects)
+            for name, entry in files.items():
+                target = staged / name
+                verify_object(target, entry)
                 if _native(Path(name)) and target.suffix == ".zst":
                     with target.open("rb") as source, target.with_suffix("").open("xb") as output:
                         zstandard.ZstdDecompressor().copy_stream(source, output)
@@ -399,65 +427,56 @@ class WorkspaceSnapshots:
 
     def sync(self):
         """Publish stable changes without holding a lock in the ReMe process."""
+        self.storage.check()
+        self.staging.mkdir(exist_ok=True)
         if monotonic() >= self._next_audit:
             self.audit()
-        self.staging.mkdir(exist_ok=True)
         with TemporaryDirectory(prefix="sync-", dir=self.staging) as temporary:
             stage = Path(temporary)
             files = self._capture(stage)
             if files == self._files:
                 return
-            uploaded = 0
-            for entry in files.values():
-                source = stage / entry["object"]
-                if not source.is_file():
-                    continue
-                target = self.objects / entry["object"]
-                with source.open("rb") as stream:
-                    _write(target, partial(shutil.copyfileobj, stream))
-                _retry_read(self._verify, target, entry)
-                uploaded += 1
+            changed = [entry for entry in files.values() if (stage / entry["object"]).is_file()]
+            self.storage.upload([(f"objects/{entry['object']}", stage / entry["object"]) for entry in changed])
+            _retry_read(self.storage.verify, changed)
             self._publish(files)
-            _LOGGER.info("Workspace snapshot %s committed with %s new objects", self._generation, uploaded)
+            _LOGGER.info("Workspace snapshot %s committed with %s new objects", self._generation, len(changed))
 
     def _publish(self, files):
         data = _json({"files": files, "sha256": hashlib.sha256(_json(files)).hexdigest()})
         self._generation += 1
-        path = self.commits / f"{self._generation:020d}.json"
+        name = f"{self._generation:020d}.json"
         try:
-            _write(path, lambda stream: stream.write(data))
+            self.storage.upload([(f"commits/{name}", data)])
         except FileExistsError as exc:
-            raise RuntimeError("Another writer published to this ModelScope workspace") from exc
-        if _retry_read(self._read_manifest, path) != files:
+            raise RuntimeError("Another writer published to this workspace") from exc
+        if _retry_read(self._read_manifest, name) != files:
             raise ValueError("Workspace manifest readback differs")
         self._files = files
-        self._published = path
+        self._published = name
 
     def audit(self):
         """Revalidate reused objects before pruning, away from the 30-second upload path."""
-        self.objects.mkdir(parents=True, exist_ok=True)
-        self.commits.mkdir(exist_ok=True)
-        versions = _versions(self.commits)
+        self.staging.mkdir(exist_ok=True)
+        versions = _versions(self.storage)
         if self._published is not None and self._published not in versions:
             raise FileNotFoundError("The last published workspace manifest is not visible")
         if not versions:
             self._publish({})
             self._next_audit = monotonic() + AUDIT_INTERVAL
             return
-        self._generation = max(self._generation, int(versions[0].stem))
+        self._generation = max(self._generation, int(versions[0][:-5]))
         good, verified = {}, set()
-        for path in versions:
+        for name in versions:
             try:
-                files = _retry_read(self._read_manifest, path)
-                for entry in files.values():
-                    key = entry["object"], entry["sha256"], entry["size"]
-                    if key not in verified:
-                        _retry_read(self._verify, self.objects / entry["object"], entry)
-                        verified.add(key)
+                files = _retry_read(self._read_manifest, name)
+                unverified = {(entry["object"], entry["sha256"], entry["size"]): entry for entry in files.values()}
+                _retry_read(self.storage.verify, [entry for key, entry in unverified.items() if key not in verified])
+                verified.update(unverified)
             except (FileNotFoundError, ValueError) as exc:
-                _LOGGER.warning("Unusable workspace snapshot %s: %s", path.name, exc)
+                _LOGGER.warning("Unusable workspace snapshot %s: %s", name, exc)
                 continue
-            good[path] = files
+            good[name] = files
             if len(good) == 2:
                 break
         self._files = next(iter(good.values()), None)
@@ -465,16 +484,16 @@ class WorkspaceSnapshots:
         if len(good) < 2:
             return
         self._published = next(iter(good))
-        for version in versions:
-            if version not in good:
-                version.unlink(missing_ok=True)
+        self.storage.delete([f"commits/{name}" for name in versions if name not in good])
         retained = {entry["object"] for files in good.values() for entry in files.values()}
-        # A stale mount listing must not collect objects from a newer generation.
-        frontier = self._published.stem
-        for path in self.objects.iterdir():
-            match = _OBJECT_NAME.fullmatch(path.name)
-            if match and match[1] <= frontier and path.name not in retained:
-                path.unlink(missing_ok=True)
+        # A stale listing must not collect objects from a newer generation.
+        frontier = self._published[:-5]
+        obsolete = []
+        for name in self.storage.list("objects"):
+            match = _OBJECT_NAME.fullmatch(name)
+            if match and match[1] <= frontier and name not in retained:
+                obsolete.append(f"objects/{name}")
+        self.storage.delete(obsolete)
 
     def reset_staging(self):
         """Clear staging left by a process that was killed while capturing or restoring."""
@@ -483,11 +502,11 @@ class WorkspaceSnapshots:
         self.staging.mkdir()
 
 
-def run_writer(workspace, root, stop):
-    """Own the OSSFS writer lease and perform the final pass after a normal stop."""
+def run_writer(workspace, storage, stop):
+    """Own the workspace writer lease and perform the final pass after a normal stop."""
     import fcntl
 
-    snapshots = WorkspaceSnapshots(workspace, root)
+    snapshots = WorkspaceSnapshots(workspace, storage)
     with workspace.with_suffix(".sync.lock").open("a", encoding="utf-8") as lease:
         fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
         snapshots.reset_staging()
@@ -500,24 +519,6 @@ def run_writer(workspace, root, stop):
 
 def _sync_once(snapshots):
     try:
-        require_ossfs(snapshots.root)
         snapshots.sync()
     except (OSError, ValueError, WorkspaceChanged) as exc:
         _LOGGER.warning("Workspace sync deferred: %s", exc)
-
-
-def main():
-    """Run the deployment-owned backup process."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("workspace", type=Path)
-    parser.add_argument("snapshots", type=Path)
-    args = parser.parse_args()
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    stop = Event()
-    for signum in (signal.SIGTERM, signal.SIGINT):
-        signal.signal(signum, lambda *_: stop.set())
-    run_writer(args.workspace, args.snapshots, stop)
-
-
-if __name__ == "__main__":
-    main()
