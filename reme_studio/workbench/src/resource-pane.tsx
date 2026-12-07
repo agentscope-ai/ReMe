@@ -16,7 +16,8 @@ import type {
 } from "../../client/src/protocol.ts";
 import { translator } from "../../client/src/i18n.ts";
 import { useHost } from "./host.ts";
-import { formatDate, plainText } from "./resources.ts";
+import { plainText } from "./resources.ts";
+import MessageTime from "./message-time.tsx";
 import ContextMenu from "./context-menu.tsx";
 import MessageBody, { splitReminderSource } from "./message-body.tsx";
 import {
@@ -260,11 +261,11 @@ export function ResourceMessage({
       <header className="detail-meta resource-message-meta">
         {sender && <span>{sender}</span>}
         {metadata}
-        {message.createdAt && (
-          <time dateTime={message.createdAt}>
-            {formatDate(message.createdAt, state.settings.language)}
-          </time>
-        )}
+        <MessageTime
+          value={message.createdAt}
+          language={state.settings.language}
+          format="date"
+        />
       </header>
       {error && (
         <p className="action-error" role="alert">

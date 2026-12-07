@@ -1,6 +1,7 @@
 """Codex native display-history projection."""
 
 from pathlib import Path
+from datetime import datetime, timezone
 import re
 
 from .rollout_records import read_records
@@ -119,15 +120,30 @@ def session_snapshot(thread) -> SessionSnapshot:
     for turn in thread.turns:
         users: list[str] = []
         chunks: list[StreamChunk] = []
+        times = {}
         for wrapped in turn.items:
             item = wrapped.root
+            role = "user" if item.type == "userMessage" else "assistant"
+            started = getattr(item, "started_at_ms", None)
+            if started is not None:
+                times.setdefault(role, datetime.fromtimestamp(started / 1000, timezone.utc).isoformat())
             if item.type == "userMessage":
                 users.extend(part.root.text for part in item.content if part.root.type == "text")
             else:
                 chunks.extend(item_chunks(item, session_id=thread.id, turn_id=turn.id))
+        started = getattr(turn, "started_at", None)
+        if started is not None:
+            for role in ("user", "assistant"):
+                times.setdefault(role, datetime.fromtimestamp(started, timezone.utc).isoformat())
         if users:
             messages.append(
-                SessionMessage(id=f"{turn.id}:user", role="user", content="\n".join(users), turn_id=turn.id),
+                SessionMessage(
+                    id=f"{turn.id}:user",
+                    role="user",
+                    content="\n".join(users),
+                    turn_id=turn.id,
+                    created_at=times.get("user"),
+                ),
             )
         if getattr(turn, "error", None):
             chunks.append(StreamChunk(chunk_type=ChunkEnum.ERROR, chunk=turn.error.message))
@@ -139,6 +155,7 @@ def session_snapshot(thread) -> SessionSnapshot:
                 SessionMessage(
                     id=f"{turn.id}:assistant",
                     role="assistant",
+                    created_at=times.get("assistant"),
                     turn_id=turn.id,
                     chunks=chunks,
                     content="".join(str(chunk.chunk) for chunk in chunks if chunk.chunk_type == ChunkEnum.CONTENT),

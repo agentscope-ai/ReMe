@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useCallback,
   useEffect,
   useId,
@@ -44,6 +45,8 @@ import {
   Square,
 } from "lucide-react";
 import { useNavigationState } from "../navigation.tsx";
+import MessageTime, { useCalendarTime } from "../message-time.tsx";
+import { dayCaption, messageDate, messageDay } from "../time.ts";
 
 const speechIcons = {
   idle: Headphones,
@@ -119,6 +122,7 @@ export default function Chat({
     null,
   );
   const language = state.settings.language;
+  const calendarTime = useCalendarTime(active);
   const t = translator(language);
   const isRemy = (state.selectedAgentName ?? "Remy") === "Remy";
   const composerId = useId();
@@ -595,7 +599,12 @@ export default function Chat({
               {t("loadEarlierMessages")}
             </button>
           )}
-          {historyMessages.map(({ message, source }) => {
+          {historyMessages.map(({ message, source }, index) => {
+            const date = messageDate(message.createdAt);
+            const day = messageDay(message.createdAt);
+            const showDay =
+              date &&
+              day !== messageDay(historyMessages[index - 1]?.message.createdAt);
             const proactive = message.source === "proactive";
             const reminder = proactive && message.role === "assistant";
             const completed = isCompletedTurn(message);
@@ -637,57 +646,69 @@ export default function Chat({
               />
             );
             return (
-              <article
-                key={messageKey(message)}
-                data-message-id={message.id}
-                data-proactive={proactive}
-                data-task-input={message.taskInput}
-                className={`message ${message.role} ${focusedId === message.id ? "message-focused" : ""}`}
-              >
-                {proactive && (
-                  <span
-                    className="message-read-anchor"
-                    data-read-anchor={message.id}
-                    aria-hidden
-                  />
-                )}
-                {proactive && message.role === "user" && (
-                  <div className="proactive-label">
-                    <Sparkle size={15} aria-hidden />
-                    {t("automaticTurn")}
+              <Fragment key={messageKey(message)}>
+                {showDay && (
+                  <div className="conversation-day">
+                    <time dateTime={day!}>
+                      {dayCaption(date, language, calendarTime)}
+                    </time>
                   </div>
                 )}
-                {message.taskInput ? (
-                  <details className="task-input">
-                    <summary>
-                      <List size={15} aria-hidden />
-                      <span>{t("taskInput")}</span>
-                      <ChevronRight
-                        size={13}
-                        className="activity-chevron"
-                        aria-hidden
-                      />
-                    </summary>
-                    {body}
-                  </details>
-                ) : (
-                  body
-                )}
-                {(reminder || completed || canAct) && (
+                <article
+                  data-message-id={message.id}
+                  data-proactive={proactive}
+                  data-task-input={message.taskInput}
+                  className={`message ${message.role} ${focusedId === message.id ? "message-focused" : ""}`}
+                >
+                  {proactive && (
+                    <span
+                      className="message-read-anchor"
+                      data-read-anchor={message.id}
+                      aria-hidden
+                    />
+                  )}
+                  {proactive && message.role === "user" && (
+                    <div className="proactive-label">
+                      <Sparkle size={15} aria-hidden />
+                      {t("automaticTurn")}
+                    </div>
+                  )}
+                  {message.taskInput ? (
+                    <details className="task-input">
+                      <summary>
+                        <List size={15} aria-hidden />
+                        <span>{t("taskInput")}</span>
+                        <ChevronRight
+                          size={13}
+                          className="activity-chevron"
+                          aria-hidden
+                        />
+                      </summary>
+                      {body}
+                    </details>
+                  ) : (
+                    body
+                  )}
                   <footer className="message-footer">
-                    {(reminder || completed) && (
-                      <span
-                        className="message-footer-status"
-                        title={reminder ? t("proactiveLabel") : undefined}
-                      >
-                        {reminder ? (
-                          <Sparkle size={15} aria-hidden />
-                        ) : (
-                          <Check size={15} aria-hidden />
-                        )}
-                        {t(reminder ? "proactiveStatus" : "completed")}
-                      </span>
-                    )}
+                    <div className="message-metadata">
+                      <MessageTime
+                        value={message.createdAt}
+                        language={language}
+                      />
+                      {(reminder || completed) && (
+                        <span
+                          className="message-footer-status"
+                          title={reminder ? t("proactiveLabel") : undefined}
+                        >
+                          {reminder ? (
+                            <Sparkle size={15} aria-hidden />
+                          ) : (
+                            <Check size={15} aria-hidden />
+                          )}
+                          {t(reminder ? "proactiveStatus" : "completed")}
+                        </span>
+                      )}
+                    </div>
                     {source && (
                       <a
                         className="message-source-link"
@@ -761,8 +782,8 @@ export default function Chat({
                       </div>
                     )}
                   </footer>
-                )}
-              </article>
+                </article>
+              </Fragment>
             );
           })}
         </div>

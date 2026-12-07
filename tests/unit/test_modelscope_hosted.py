@@ -164,7 +164,7 @@ def test_hosted_defaults_follow_the_copy_across_presets(local_disks, monkeypatch
         for name in ("screen_capture_cron", "codex_dialogue_cron", "claude_code_dialogue_cron")
     )
     config, _ = manager.resolve(
-        {**launch, "cli_args": {**args, "timezone": "Etc/UTC", "jobs": {"asr": {"enabled": not enabled}}}}
+        {**launch, "cli_args": {**args, "timezone": "Etc/UTC", "jobs": {"asr": {"enabled": not enabled}}}},
     )
     assert config["timezone"] == "Etc/UTC"
     assert config["jobs"]["asr"]["enabled"] is not enabled

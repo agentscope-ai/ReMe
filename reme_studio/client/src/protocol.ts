@@ -148,6 +148,8 @@ export interface PendingTurn {
   runId?: string;
   id: string;
   query: string;
+  createdAt?: string;
+  assistantCreatedAt?: string;
   outcome?: NonNullable<AgentMessage["outcome"]>;
   sessionId: string | null;
   turnId?: string;

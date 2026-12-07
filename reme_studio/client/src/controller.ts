@@ -1059,6 +1059,8 @@ export class ClientController {
       pending?.streaming,
       pending?.reconnecting,
       pending?.error,
+      pending?.createdAt,
+      pending?.assistantCreatedAt,
     ];
     if (inputs.some((value, index) => value !== this.messageInputs[index])) {
       this.messageInputs = inputs;
@@ -2189,6 +2191,7 @@ export class ClientController {
     const pending: PendingTurn = {
       id: globalThis.crypto.randomUUID(),
       query: query.trim(),
+      createdAt: new Date().toISOString(),
       sessionId: child.model.sessionId,
       runId: child.model.agent.run_id,
       streaming: true,
@@ -2208,6 +2211,9 @@ export class ClientController {
           (chunk) => {
             if (generation !== this.generation) return;
             const progress = (child.reply = reduceReply(child.reply, chunk));
+            if (progress.turn_id)
+              pending.assistantCreatedAt ??=
+                progress.created_at ?? new Date().toISOString();
             Object.assign(pending, {
               turnId: progress.turn_id ?? undefined,
               outcome: progress.outcome ?? undefined,
@@ -2293,6 +2299,7 @@ export class ClientController {
     const pending: PendingTurn = {
       id: globalThis.crypto.randomUUID(),
       query,
+      createdAt: new Date().toISOString(),
       sessionId: this.model.sessionId,
       streaming: true,
     };
@@ -2319,6 +2326,9 @@ export class ClientController {
         (chunk) => {
           if (generation !== this.generation) return;
           progress = reduceReply(progress, chunk);
+          if (progress.turn_id)
+            pending.assistantCreatedAt ??=
+              progress.created_at ?? new Date().toISOString();
           if (this.chatPending !== pending) return;
           Object.assign(pending, {
             turnId: progress.turn_id ?? undefined,

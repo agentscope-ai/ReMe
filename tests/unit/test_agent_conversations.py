@@ -438,8 +438,11 @@ async def test_foreground_reconnect_and_cancel_use_one_execution(tmp_path, monke
         await asyncio.gather(attached, duplicate)
         assert calls == ["Hello"]
         assert list(queue._queue)[-1].chunk["outcome"] == "completed"
-        _, replay = subscribe(resume=True)
+        created_at = list(queue._queue)[-1].chunk["created_at"]
+        assert created_at is not None
+        replay_queue, replay = subscribe(resume=True)
         await replay
+        assert list(replay_queue._queue)[-1].chunk["created_at"] == created_at
         for overrides, error in [
             ({"query": "Other"}, "different query"),
             ({"request_id": "lost", "resume": True}, "unavailable"),

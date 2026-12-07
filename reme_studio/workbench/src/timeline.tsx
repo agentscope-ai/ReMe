@@ -9,18 +9,10 @@ import {
 } from "react";
 import { ChevronRight } from "lucide-react";
 import { translator, type Language } from "../../client/src/i18n.ts";
+import { localDay } from "./time.ts";
 import "./timeline.css";
 
 const dateOnly = /^\d{4}-\d{2}-\d{2}$/;
-
-function localDay(date: Date) {
-  if (!Number.isFinite(date.getTime())) return "";
-  return [
-    date.getFullYear(),
-    String(date.getMonth() + 1).padStart(2, "0"),
-    String(date.getDate()).padStart(2, "0"),
-  ].join("-");
-}
 
 export function timelineDay(value?: string | null) {
   if (!value) return "";

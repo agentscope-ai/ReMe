@@ -2,6 +2,7 @@
 
 import asyncio
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from time import monotonic
 
 from ....enumeration import ChunkEnum
@@ -14,6 +15,8 @@ class LiveTurn:
     def __init__(self, session_id, query):
         self.session_id = session_id
         self.query = query
+        self.created_at = datetime.now(timezone.utc).isoformat()
+        self.reply_created_at = None
         self.turn_id = None
         self.blocks = {}
         self.completed = False
@@ -40,6 +43,8 @@ class LiveTurn:
         if chunk.event != "end" and (self.completed or (terminal is not None and terminal.event == "end")):
             return
         self.version += 1
+        if self.reply_created_at is None:
+            self.reply_created_at = datetime.now(timezone.utc).isoformat()
         value = chunk.model_copy(deep=True)
         if previous is not None:
             value.metadata = {**previous.metadata, **value.metadata}
@@ -64,6 +69,7 @@ class LiveTurn:
                 "id": f"{self.turn_id}:user",
                 "turn_id": self.turn_id,
                 "role": "user",
+                "created_at": self.created_at,
                 "content": self.query,
                 "source": "chat",
                 "completed": True,
@@ -75,6 +81,7 @@ class LiveTurn:
                 "id": f"{self.turn_id}:assistant",
                 "turn_id": self.turn_id,
                 "role": "assistant",
+                "created_at": self.reply_created_at or self.created_at,
                 "content": "\n\n".join(
                     chunk.chunk
                     for chunk in self.blocks.values()
@@ -203,6 +210,18 @@ class LiveTurns:
             self.invalidate_history()
             return value
         retained = [message for message in messages if message.get("turn_id") != turn.turn_id]
+        live_messages = turn.messages()
+        for message in live_messages:
+            message["created_at"] = next(
+                (
+                    original["created_at"]
+                    for original in messages
+                    if original.get("turn_id") == turn.turn_id
+                    and original.get("role") == message["role"]
+                    and original.get("created_at")
+                ),
+                message["created_at"],
+            )
         return {
             **value,
             "snapshot": {
@@ -213,7 +232,7 @@ class LiveTurns:
                     "status": value["agent"]["status"],
                     "active_flags": [],
                 },
-                "messages": [*retained, *turn.messages()],
+                "messages": [*retained, *live_messages],
                 "last_turn_id": turn.turn_id,
                 "revision": f"{(snapshot or {}).get('revision', '')}:{turn.turn_id}:{turn.version}",
             },

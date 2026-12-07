@@ -12,6 +12,7 @@ import {
   Square,
 } from "lucide-react";
 import MessageBody from "../../../../workbench/src/message-body.tsx";
+import MessageTime from "../../../../workbench/src/message-time.tsx";
 
 export default function Companion({ state, manifest, layout }: Bootstrap) {
   const active = layout.visible;
@@ -126,6 +127,7 @@ export default function Companion({ state, manifest, layout }: Bootstrap) {
               <Sparkles size={13} aria-hidden />
               {t(reminder ? "reminderHeading" : "replyHeading")}
             </span>
+            <MessageTime value={message.createdAt} language={language} />
             <button
               aria-label={t("dismissBubble")}
               className="icon-button"

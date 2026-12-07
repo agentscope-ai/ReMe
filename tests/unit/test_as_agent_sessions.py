@@ -122,6 +122,8 @@ async def test_live_history_and_status_do_not_wait_for_generation(wrapper):
         assert snapshot.state.status == "active"
         assert [message.content for message in snapshot.messages] == ["question", "draft"]
         assert not snapshot.messages[-1].completed
+        reply_time = snapshot.messages[-1].created_at
+        assert reply_time is not None
         snapshot.messages[-1].content = "mutated"
         assert (await wrapper.read_session(session_id)).messages[-1].content == "draft"
         with pytest.raises(TimeoutError):
@@ -139,6 +141,7 @@ async def test_live_history_and_status_do_not_wait_for_generation(wrapper):
     assert result["status"] == "completed" and message.turn_id == snapshot.last_turn_id
     assert snapshot.state.status == "idle"
     assert [message.content for message in snapshot.messages] == ["question", "final answer", "later"]
+    assert snapshot.messages[1].created_at == reply_time
     assert snapshot.messages[1].completed
     assert not wrapper._sessions._runtimes
 

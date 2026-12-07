@@ -3,6 +3,7 @@
 import asyncio
 from itertools import islice
 from contextlib import aclosing
+from datetime import datetime, timezone
 from time import monotonic
 
 from .base import BaseAgentStep
@@ -589,6 +590,7 @@ class AskAgentStep(_AgentViewStep):
             await receipt.relay(self.context.add_stream_chunk)
             return self.context.response
         projector = TranscriptProjector()
+        created_at = datetime.now(timezone.utc).isoformat()
         emit = self.context.get("_on_chunk") or self.context.add_stream_chunk
 
         async def publish(chunk):
@@ -602,7 +604,10 @@ class AskAgentStep(_AgentViewStep):
             }:
                 return
             await emit(
-                StreamChunk(chunk_type=ChunkEnum.DATA, chunk=projector.message().model_dump(mode="json")),
+                StreamChunk(
+                    chunk_type=ChunkEnum.DATA,
+                    chunk=projector.message(created_at=created_at).model_dump(mode="json"),
+                ),
             )
 
         if request.agent_name == CHAT_AGENT_NAME:

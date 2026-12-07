@@ -104,7 +104,13 @@ export function displayMessages(
     return {
       id: message.id,
       turnId: message.turn_id ?? undefined,
-      createdAt: message.created_at,
+      createdAt:
+        message.created_at ??
+        (message.turn_id === pending?.turnId
+          ? message.role === "user"
+            ? pending?.createdAt
+            : (live?.assistantCreatedAt ?? activity?.started_at)
+          : null),
       originSessionId:
         message.origin_session_id ?? state.sessionId ?? undefined,
       role: message.role,
@@ -142,6 +148,7 @@ export function displayMessages(
   if (pending && !matches("user"))
     result.push({
       id: `local-user:${pending.id}`,
+      createdAt: pending.createdAt,
       role: "user",
       source: "chat",
       turnId: pending.turnId,
@@ -153,6 +160,11 @@ export function displayMessages(
   if (pending && !matches("assistant"))
     result.push({
       id: `local-assistant:${pending.id}`,
+      createdAt:
+        state.reply?.created_at ??
+        pending.assistantCreatedAt ??
+        activity?.started_at ??
+        pending.createdAt,
       role: "assistant",
       source: "chat",
       turnId: pending.turnId,
@@ -192,6 +204,7 @@ export function displayMessages(
   ) {
     current = {
       id: `turn:${activity.turn_id}`,
+      createdAt: activity.started_at,
       turnId: activity.turn_id,
       role: "assistant",
       source: "chat",

@@ -320,13 +320,11 @@ class CodexAgentWrapper(BaseAgentWrapper):
         """Read history without acquiring the generation lease."""
         async with self._session_request():
             snapshot = await self.app_server.read_session(session_id)
-            messages = await asyncio.to_thread(
-                session_history.read_appends,
-                snapshot.path,
+            return await asyncio.to_thread(
+                session_history.restore_history,
+                snapshot,
                 self.app_server.session_path,
-                session_id=session_id,
             )
-            return session_history.merge_appends(snapshot, messages)
 
     @asynccontextmanager
     async def session_guard(self, session_id: str, *, expected_revision: str):

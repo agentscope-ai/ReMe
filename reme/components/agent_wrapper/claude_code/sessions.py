@@ -7,6 +7,7 @@ import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
@@ -54,6 +55,7 @@ class SessionRuntime:
     state: str = "running"
     input: SessionMessage | None = None
     chunks: list[StreamChunk] = field(default_factory=list)
+    message_started_at: str | None = None
     appends: SessionAppends = field(default_factory=SessionAppends)
     data: SessionData | None = None
     client: Any = None
@@ -68,6 +70,8 @@ class SessionRuntime:
         if chunk.metadata.get("parent_tool_use_id") is not None:
             return
         if chunk.chunk_type in {"content", "think", "tool_call"} and chunk.message_id:
+            if not self.chunks or self.chunks[0].message_id != chunk.message_id:
+                self.message_started_at = datetime.now(timezone.utc).isoformat()
             if self.chunks and self.chunks[0].message_id != chunk.message_id:
                 self.chunks.clear()
             self.chunks.append(chunk.model_copy(deep=True))

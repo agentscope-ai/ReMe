@@ -51,6 +51,17 @@ Click a notification or bubble to find its message in Remy, then choose **Explai
 System notifications require the Studio desktop process or browser page to stay running and connected to ReMe.
 On Android and iOS, reminders are available inside Remy.
 
+### Message times
+
+Every user message, reply, and proactive reminder shows a time on Desktop, Web, and mobile, with date separators
+between days. Companion bubbles and reminder details retain the original message or delivery timestamp. Hover or
+click a time to see the full date, seconds, and timezone; click again to collapse it. Each device displays its local
+time. Streaming messages retain their start time, and persisted provider timestamps take precedence after reload.
+Reopening or presenting a reminder again does not change its time to the current time.
+
+Historical timestamps are recovered from native sessions without rewriting their files. Legacy local timestamps
+without an offset use the service host's timezone. Missing or invalid timestamps display **Date unknown**.
+
 ## Develop
 
 From the repository root with Node.js 22.13+:
