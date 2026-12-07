@@ -11,6 +11,7 @@ from pathlib import Path
 from stat import S_ISREG
 from typing import Callable
 
+from ._trace import redact_text
 from ....file_io._path import IMAGE_MIME_BY_EXT
 from .....utils.files.workspace_files import WorkspaceFiles
 from .....constants import DEFAULT_MAX_FILE_BYTES
@@ -25,6 +26,8 @@ class _OutputFull(Exception):
 
 class BaseDialogueIndex(ABC):
     """Keep source-owned parser state inside durable, shared file cursors."""
+
+    harness: str
 
     def __init__(self, files: WorkspaceFiles, directory: Path, root: Path, check_stopped: Callable):
         self.files = files
@@ -49,6 +52,13 @@ class BaseDialogueIndex(ABC):
     def finish(self, _meta, _started_at):
         """Release source messages whose completion is established at the file tail."""
         return []
+
+    def _restore_meta(self, saved):
+        """Resume from a private copy, including checkpoints written before text redaction."""
+        meta = deepcopy(saved)
+        if "cwd" in meta:
+            meta["cwd"] = redact_text(meta["cwd"])
+        return meta
 
     @staticmethod
     def _open(path):
@@ -201,6 +211,7 @@ class BaseDialogueIndex(ABC):
     def _pack(self, parsed, handle, offset, known, budget, limit):
         messages, images, identifiers, size = [], {}, set(), 0
         for message, attachments in parsed:
+            message["harness"] = self.harness
             key = f"{message['session_id']}:{message['message_id']}"
             if key in identifiers or any(key in group for group in known):
                 continue
@@ -224,7 +235,7 @@ class BaseDialogueIndex(ABC):
         return messages, images, identifiers, size
 
     def scan(self, state, max_scan_bytes, max_output_bytes):
-        """Bound each pass; tool-only records advance cursors without producing events."""
+        """Bound each pass and keep native order within each source file."""
         updates, messages, images, message_ids, errors = {}, [], {}, set(), {}
         known = state["known_ids"]
         scanned, output_size = 0, 0
@@ -265,7 +276,11 @@ class BaseDialogueIndex(ABC):
                         reset = True
                     if previous and stat.st_size == previous["size"] and stat.st_mtime_ns != previous["mtime_ns"]:
                         reset = True
-                    meta = self._meta(handle) if reset or not previous.get("meta") else deepcopy(previous["meta"])
+                    meta = (
+                        self._meta(handle)
+                        if reset or not previous.get("meta")
+                        else self._restore_meta(previous["meta"])
+                    )
                     if meta is None:
                         continue
                     if not meta["user"]:
@@ -330,7 +345,7 @@ class BaseDialogueIndex(ABC):
                 continue
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 output_size = initial_output_size
-                errors[relative] = str(exc)
+                errors[relative] = redact_text(str(exc))
             if budget_reached or scanned >= max_scan_bytes or output_size >= max_output_bytes:
                 next_path = relative + "\x00"
                 break

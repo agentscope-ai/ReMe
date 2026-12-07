@@ -109,12 +109,12 @@ When another run completes, select **View latest task run** to switch. The page 
 ## Current work observations
 
 [`codex_dialogue_cron`](./auto_resource.md#scheduled-codex-dialogue-collection) collects new Codex dialogue and
-attachments. [`claude_code_dialogue_cron`](./auto_resource.md#scheduled-claude-code-dialogue-collection) collects
-Claude Code dialogue using the same resource and Event contracts. Both send to `auto_memory` and `todo_follow_up`.
-`screen_capture_cron` independently captures all displays and sends to `auto_memory`. All run every five minutes;
-dialogue `init_steps` establish a baseline without importing old history. Fuller tool execution trajectories require
-additional connectors. Collected observations must distinguish requested work, attempted
-actions, and verified results.
+attachments. [`claude_code_dialogue_cron`](./auto_resource.md#scheduled-claude-code-dialogue-collection) does the same
+for Claude Code. Each Job first saves JSONL with tool calls and results, then publishes a separate Markdown conversation
+to `auto_memory` and `todo_follow_up`. The trace stays local by default and can be sent to `auto_dream_procedural`.
+`screen_capture_cron` independently captures all displays and sends to `auto_memory`. All run every five minutes.
+Dialogue initialization establishes a baseline at the current position. Tool calls record attempted actions and tool
+results supply evidence for evaluating their outcome.
 
 See [Services and Deployment](./services.md#proactive-runtime) for configuration and interfaces.
 

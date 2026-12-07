@@ -71,18 +71,24 @@ jobs:
     remote_client: cloud
 ```
 
-`proactive` 默认将本机采集结果写入自己的工作区。`service.accept_resource_uploads: true` 允许其他设备向此服务投放资源包。只有配置了 `remote_client` 的 Connector 才会向远端发送文件和事件，分两次投递：
+`proactive` 默认将本机采集结果写入自己的工作区。`service.accept_resource_uploads: true` 允许其他设备上传资源包。上例中 Markdown 继承 Job 的 `cloud` 客户端，JSONL 执行记录按第一步的 `remote_client: null` 保存在本地。需要上传 JSONL 时，在执行记录 Step 上指定 HTTP 客户端。两个 Step 可以指向不同的实例。
 
 1. `POST /files?action=resource` 使用 multipart。`path` 是接收端工作区内**完整的资源包目录**，包含最后一级包名。`metadata` 是原生 `metadata.json` 的 JSON 文本，每个 `files` 部件的文件名对应清单里的一个相对路径。成功返回 `{"path":"…"}`。相同内容重试返回同一路径，已有不同内容返回 HTTP 409。
-2. `POST /manage_connector` 使用 JSON，包含 `action: send`、`runtime_names` 和 `events`。对话事件引用远端的清单、Markdown 和图片。完整 JSONL 随包上传。配置空的 `runtime_names` 可以只上传资源。
+2. 有接收方时，上传成功后调用 `POST /manage_connector`，提交 `action: send`、`runtime_names` 和 `events`。执行记录事件引用其清单、JSONL 和图片，对话事件引用另一份清单、Markdown 和对话图片。`runtime_names: []` 表示上传后只归档。
 
-例如，在已有资源包目录内运行下列命令，`REME_URL` 指向接收端：
+接收端通过 `get_client_info.resource_upload_handoffs` 声明上传交接保护。内置采集器会自动在 multipart 的可选
+`handoff` 字段中提交冻结的资源根目录和待入队事件，例如
+`{"resource_dir":"resource","pending":{"event-id":["auto_memory"]}}`。
+接收端将交接状态写入包内 `.upload.json`，在上传完成到事件入队的间隙保留资源；每个接收方持久入队或明确拒绝后解除其保护。
+可重试错误会继续保留资料。调用方手动分两步上传和投递时，也应使用该字段；不传该字段的普通归档上传直接遵循资源 TTL。
+
+例如，从一个没有图片的 Markdown 包目录上传到 `REME_URL` 指向的接收端。有图片时，为清单中的每张图片追加一个 `files` 部件。
 
 ```bash
 curl --fail-with-body "$REME_URL/files?action=resource" \
   -H "X-ReMe-API-Token: $REME_REMOTE_API_TOKEN" \
-  -F 'path=imports/codex/example' -F 'metadata=<metadata.json' \
-  -F 'files=@dialogue.md' -F 'files=@dialogue.jsonl'
+  -F 'path=resource/codex_dialogue/2026-11-15/120000_a1b2c3' \
+  -F 'metadata=<metadata.json' -F 'files=@dialogue.md'
 ```
 
 ## Streaming 与 SSE

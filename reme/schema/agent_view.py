@@ -155,6 +155,7 @@ class ClientInfo(ClientModel):
     asr: bool
     tts: bool
     accept_resource_uploads: bool = False
+    resource_upload_handoffs: bool = False
     speech_revision: str
     location: LocationCapability | None = Field(default=None, exclude_if=lambda capability: capability is None)
 

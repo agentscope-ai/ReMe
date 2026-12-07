@@ -5,6 +5,9 @@ from .screen_capture import ScreenCaptureStep
 from .daily_memory import DailyMemoryStep
 from .harness import (
     BaseHarnessConnectorStep,
+    HarnessDialogueStep,
+    CodexTraceStep,
+    ClaudeCodeTraceStep,
     CodexDialogueStep,
     CodexDialogueInitStep,
     ClaudeCodeDialogueStep,
@@ -15,6 +18,9 @@ from .finance import FinanceNewsStep, TencentQuotesStep, BtcQuotesStep
 __all__ = [
     "BaseConnectorStep",
     "BaseHarnessConnectorStep",
+    "HarnessDialogueStep",
+    "CodexTraceStep",
+    "ClaudeCodeTraceStep",
     "ScreenCaptureStep",
     "DailyMemoryStep",
     "CodexDialogueStep",

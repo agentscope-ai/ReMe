@@ -55,9 +55,34 @@ workspace/
 
 ## 资源保留与 TTL
 
-默认配置和 `proactive` 配置均保留原始资料。定制 file catalog 可使用 `ttl_days` 和 `cleanup_catalog_step`
-清理按日期保存的临时目录，但必须保留待处理 Proactive 事件引用的资料。命名 Agent 使用持久事件回执确认消费，
-不使用 catalog 的处理标记。永久资料保留在用户管理的工作区路径中。
+`default` 配置保留原始资料。`proactive` 内置 `resource_cleanup_cron`，每小时整点检查一次，启动时不立即清理。
+默认保留 3 天，截图目录保留 1 天。直接修改 `proactive.yaml` 中的任务即可：
+
+```yaml
+jobs:
+  resource_cleanup_cron:
+    backend: cron
+    cron: '0 * * * *'
+    ttl_days: 3
+    overrides:
+      screenshot: 1
+    steps:
+      - backend: cleanup_resource_step
+```
+
+清理自动读取 `resource_dir`，递归发现 `YYYY-MM-DD` 日期目录，新采集源自动继承默认 TTL。
+`overrides` 的键是相对 `resource_dir` 的目录路径，作用于整个子树；更具体的目录规则优先，不支持通配符或包内覆盖。
+天数必须是正整数。按应用时区计算 `今天 - 目录日期 >= TTL`，不是按修改时间或精确的 24/72 小时计算。
+
+清理保留非日期目录中的散文件和采集进度；正在写入、待投递、待处理或处理中的事件引用的资源会延后删除，
+消费完成后在后续检查中清理。禁用或尚未加载的 Runtime 的未读事件同样受保护。状态文件损坏时本轮停止清理。
+清理只作用于工作区内的资源目录，不跟随目录符号链接。永久资料应放在 `resource_dir` 外。
+清理与采集、上传和事件入队在同一进程内通过锁协调；不支持多个 ReMe 进程共享工作区时的并发清理。
+平台不支持安全的目录删除时，本轮清理会失败并保留资料。
+设置 `jobs.resource_cleanup_cron.enabled=false` 可关闭任务。
+
+资源清理独立于 file catalog：旧 catalog TTL 参数、过期过滤和清理 Step 已移除，无需配置额外组件。
+文件删除后的派生记录由现有文件变更处理路径更新。财经新闻的短期去重记录保存在源目录的 `progress.json`，不随日期资源删除。
 
 ## 定时屏幕采集
 
@@ -77,7 +102,7 @@ resource/screenshot/YYYY-MM-DD/hhmmss_<uuid4前六位>/
 
 目录按采集器 `source`、应用时区日期、时分秒和 UUID4 前六位组织。截图的 `source` 为 `screenshot`。
 `metadata.json` 是本次采集的资源清单，通过包内相对路径关联原始文件。事件 ID 由包的工作区相对路径生成。
-旧资源包不移动，已保存的路径引用仍有效。
+目录规则变化不会迁移已有资源包；资源的可用期限遵循上述 TTL 与待处理引用保护。
 
 manifest 使用 `ResourceMetadata`：带时区的创建/更新时间、source、description、采集 Step 类名和包内文件列表。
 任一屏幕失败都会清理未完成的资源包，不投递事件；取消时等待同步采集退出并清理。macOS 需要实际宿主进程的屏幕录制权限，
@@ -91,33 +116,39 @@ manifest 使用 `ResourceMetadata`：带时区的创建/更新时间、source、
 
 ## 定时 Codex 对话采集
 
-`codex_dialogue_cron` 启动时先执行 `codex_dialogue_init_step`，建立初始读取基线。从基线起，每 5 分钟读取
-`${CODEX_HOME:-~/.codex}/sessions` 中新增的用户消息、发给用户的进度文字和最终回答，以 `codex_dialogue` 事件投递。
-推理、工具调用和结果、子 Agent 会话以及 ReMe 自己的会话均不采集。
+`codex_dialogue_cron` 每五分钟读取 `${CODEX_HOME:-~/.codex}/sessions` 中的新增记录。首次启动建立基线，
+重启从已有游标继续。采集覆盖用户输入、助手的可见进度和最终回答、工具调用和结果。推理、ReMe 自身及子 Agent 会话不进入资源包。
 
-每批对话保存在 `resource/codex_dialogue/YYYY-MM-DD/HHMMSS_<suffix>/`。事件提供 `dialogue.md` 和图片附件路径。
-Markdown 按“工作目录 → 会话 → 轮次 → 消息”组织，路径放在“工作目录”标题下面，会话和轮次 ID 放在对应标题下面。
-消息标题标明用户、Codex 进度或 Codex 最终回答，下面分别标注时间和消息 ID，再列出原文和图片链接。同一轮插入的用户消息各占一节。
-随记和其他 Proactive Runtime 一样，按事件中的路径展开阅读对话和图片，再用 `todo` 和 `idea` 核对项目和条目 ID。
-`resource/codex_dialogue/progress.jsonl` 保存已提交的读取位置和消息 ID；`pending.json` 固定未完成的批次，
-先重试投递，再读取后续变化。这些采集状态文件不放入事件路径。重启后沿用已保存的进度，不重复投递已完成对话。
-空闲扫描不追加进度记录；只有工具记录变化时仍推进偏移，但不产生对话事件。
+每个 Job 使用两个 Step。下表的目录均相对于配置的 `resource_dir`，同一批次共用 `YYYY-MM-DD/HHMMSS_<suffix>`。
+
+| Step | 文件与用途 | 默认上传和投递 |
+| --- | --- | --- |
+| `codex_trace_step` | `codex_trace/<批次>/dialogue.jsonl` 和内嵌图片。工具行用 `role=tool_call/tool_result` 和 `call_id` 关联，保留工具名、参数、结果及来源提供的状态。 | 显式 `remote_client: null`，`runtime_names: []`，只保存本地文件。 |
+| `harness_dialogue_step` | 从本批 JSONL 生成 `codex_dialogue/<批次>/dialogue.md`，按工作目录、会话、轮次和消息排列，仅附正文引用的图片。只有工具活动时跳过。 | 继承 Job 的 `remote_client`，默认接收方为 `[auto_memory, todo_follow_up]`。 |
+
+每一行 JSONL 都带有稳定的 `harness` 标识（`codex` 或 `claude_code`）、带时区的消息时间、原会话工作目录 `cwd`、
+会话 ID、线程 ID 及来源可提供的轮次 ID。Markdown 的 YAML 文件头和新事件也带有相同的 Harness 标识。
+两个 `metadata.json` 的主文件条目（`files[0]`）都声明 `harness`、`working_directories`、`first_event_at`、
+`last_event_at`，范围按各自实际收录的消息计算。清单的 `created_at` 表示采集时间。上传后工作目录仍指向原会话。
+
+上传地址和接收方可在每个 Step 独立配置。将第一步的 `remote_client` 设为已配置的 HTTP 客户端名称，例如桌面使用的
+`remote`，即可单独上传执行记录。接收方为空时只归档，设为 `[auto_dream_procedural]` 时还会通知流程记忆 Runtime。
+客户端为空时，通知交给同一进程的 Runtime。`proactive` 预设提供这些 Runtime，独立的 `collector` 预设不启动 Runtime。在后者上使用 HTTP 客户端通知远端，或将接收方留空以便在本机归档。两个包各带清单和所需图片，可以发给不同实例。Studio 的连接器开关控制整个 Job，接收方设置作用于 Markdown。
+
+写盘前会遮盖文本中的常见凭证，包括敏感字段、带凭证的 URL 和 Bearer token。长工具参数和输出保留首尾并标记截断。
+图片保留原始字节，未嵌入日志的图片只记录缺失数量。工具调用与结果可能位于不同批次，可用会话 ID 和调用 ID 配对。
+
+`codex_dialogue/progress.jsonl` 保留原读取位置和去重记录，`pending.json` 记录未完成批次。发布或投递中断后沿用该包的路径和接收方。
+JSONL 在本地发布后，一个目的地投递失败时，同批的另一份包仍可投递。下次运行只重试未完成的投递，完成后推进读取位置。
+升级前已生成的合并包仍可读取，未完成的旧批次按原配置完成，后续批次采用双包布局。
 
 ## 定时 Claude Code 对话采集
 
 `claude_code_dialogue_cron` 每五分钟扫描 `${CLAUDE_CONFIG_DIR:-~/.claude}/projects/*/*.jsonl`。
-和 Codex 一样，启动时通过 `init_steps` 建立基线，不导入旧历史。两路对话默认都投递给
-`runtime_names: [auto_memory, todo_follow_up]`，支持同一套 `manage_connector` 控制。
-
-Claude Code 按消息 ID 合并 API 内容块，保留用户输入、可见进度和最终回答，过滤工具结果、思考、合成输入、
-压缩摘要、团队和子 Agent 记录。用户 UUID 作为轮次锚点；只有明确的 `end_turn` 才标记为最终回答。
-未完成内容块跨扫描和重启保留。内嵌图片复制进资源包；无法读取的图片只记录数量，不打开外部路径。
-ReMe 默认位于 `mem_session_dir` 下的私有 Claude 配置不在此采集范围内。
-
-资源保存到 `resource/claude_code_dialogue/YYYY-MM-DD/HHMMSS_<suffix>/`，与 Codex 使用相同的清单、
-Markdown 层次、JSONL 消息字段和图片文件。Event 仅来源及资源路径不同。两路采集均返回
-`event_ids`、`dialogue_messages`、`scanned_bytes`、`errors`，存在拒收目标时附带 `rejected`。
-各来源分别保存 `progress.jsonl`、`pending.json`；未完成批次沿用原接收人和事件 ID。
+第一步为 `claude_code_trace_step`，写入 `claude_code_trace/<批次>/dialogue.jsonl`；第二步共用
+`harness_dialogue_step`，写入 `claude_code_dialogue/<批次>/dialogue.md`。上传、投递、图片和恢复机制与 Codex 相同。
+Claude Code 的 `tool_use` 和 `tool_result` 归入执行记录。用户 UUID 标识轮次，助手的 `end_turn` 标识最终回答，
+未完成的文本块跨扫描保留。采集排除合成输入、思考、压缩摘要、团队及子 Agent 记录。
 
 ## 定时财经采集
 
@@ -231,7 +262,8 @@ daily/
 
 解读后的 daily note 负责“好读”，原始资源负责“可信”。
 
-Auto Resource 不会把原始文件挪走：它仍然留在 `resource/` 下的原路径。这样，文本与图像资料会进入 daily 记忆流，原始文件也始终保留在它来时的位置。
+Auto Resource 解读资料时不会挪动原始文件。启用[资源 TTL](#资源保留与-ttl) 后，过期来源文件会按保留策略删除；
+需要长期保留的原件应放在 `resource_dir` 之外。
 
 ## 后续流向
 

@@ -12,6 +12,7 @@ from threading import Event as ThreadEvent
 from uuid import uuid4
 
 from ....schema.resource_metadata import RESOURCE_METADATA_FILENAME
+from ....schema.resource_delivery import ResourceUploadHandoff
 from ....schema.proactive_agent import validate_runtime_names
 from ....schema.proactive_runtime import validate_agent_name
 from ....components.client.http_client import HttpClient
@@ -288,15 +289,36 @@ class BaseConnectorStep(BaseStep):
         """Persist the chosen receiver directory before either HTTP request can be retried."""
         files = WorkspaceFiles(self.workspace_path)
         package = manifest.parent
-        if not batch.get("uploaded_path"):
+        suffix = package.relative_to(files.path(self.config_value("resource_dir")))
+        if "upload_resource_dir" not in batch:
+            info = await client.job_result("get_client_info")
             if not batch.get("target_path"):
-                info = await client.job_result("get_client_info")
-                suffix = package.relative_to(files.path(self.config_value("resource_dir")))
                 batch["target_path"] = (PurePosixPath(info["resource_dir"]) / suffix).as_posix()
-                await save(batch)
+            root = PurePosixPath(batch["target_path"])
+            for _ in suffix.parts:
+                root = root.parent
+            batch["upload_resource_dir"] = root.as_posix() if info.get("resource_upload_handoffs") else None
+            await save(batch)
+        remaining = [
+            name
+            for name in batch["runtime_names"]
+            if name not in batch["delivered_to"] and name not in batch.get("rejected", {})
+        ]
+        handoff = (
+            ResourceUploadHandoff(
+                resource_dir=batch["upload_resource_dir"],
+                pending={event.id: remaining for event in events},
+            )
+            if batch["upload_resource_dir"] and remaining
+            else None
+        )
+        if not batch.get("uploaded_path") or handoff and not batch.get("upload_handoff_registered"):
             metadata = ResourceMetadata.model_validate_json(await complete_in_thread(files.read, manifest))
             self.require_paths(manifest, *(package / item.path for item in metadata.files))
-            batch["uploaded_path"] = await client.upload_resource(batch["target_path"], package, metadata)
+            options = {"handoff": handoff} if handoff else {}
+            batch["uploaded_path"] = await client.upload_resource(batch["target_path"], package, metadata, **options)
+            if handoff:
+                batch["upload_handoff_registered"] = True
             await save(batch)
         local = package.relative_to(files.workspace).as_posix()
         remote = PurePosixPath(batch["uploaded_path"])

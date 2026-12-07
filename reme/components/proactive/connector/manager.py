@@ -296,7 +296,7 @@ class ConnectorManager(BaseComponent):
                 if options.get("connector_job") != name:
                     continue
                 implementation = self.app_context.registry.get(ComponentEnum.STEP, options["backend"])
-                source = getattr(implementation, "source", "")
+                source = options.get("source") or getattr(implementation, "source", "")
                 if not source and options.get("instrument"):
                     source = f"{options['instrument']}_quotes"
                 values[f"preset:{name}"] = {

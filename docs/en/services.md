@@ -69,18 +69,26 @@ jobs:
     remote_client: cloud
 ```
 
-The `proactive` preset keeps its own collections in its workspace. Its `service.accept_resource_uploads: true` setting lets other devices send packages to this service. A connector sends files and events to another instance only when it has a `remote_client`. It makes two requests:
+The `proactive` preset keeps its own collections in its workspace. Its `service.accept_resource_uploads: true` setting lets other devices upload packages. In the example above, Markdown inherits the Job's `cloud` client. The JSONL trace stays local because the trace Step sets `remote_client: null`. To upload JSONL, set an HTTP client on the trace Step. The two Steps can target different instances.
 
 1. `POST /files?action=resource` takes multipart fields. Set `path` to the **complete package directory relative to the receiving workspace**, including the package name. Send the native manifest JSON as the text field `metadata` and one binary `files` part per manifest entry, with its relative path as the filename. Success returns `{"path":"…"}`. Repeating an identical upload succeeds. Conflicting content returns HTTP 409.
-2. `POST /manage_connector` takes JSON with `action: send`, `runtime_names`, and `events`. A dialogue event references the remote manifest, Markdown and images. The upload also contains the full JSONL. An empty recipient list publishes only the resource.
+2. When recipients are configured, the sender calls `POST /manage_connector` after upload with `action: send`, `runtime_names` and `events`. The trace event references its manifest, JSONL and images. The dialogue event references its own manifest, Markdown and dialogue images. With `runtime_names: []`, the receiver archives the package.
 
-For a dialogue package containing two files, run this command from its directory with `REME_URL` set to the receiver:
+The receiver advertises upload handoff protection through `get_client_info.resource_upload_handoffs`. Built-in
+collectors automatically include the optional multipart `handoff` field with the frozen resource root and pending
+events, for example `{"resource_dir":"resource","pending":{"event-id":["auto_memory"]}}`.
+The receiver saves this state in the package's `.upload.json`, retaining the resource between upload and event
+admission. Durable admission or an explicit rejection releases that recipient; retryable failures keep it protected.
+Manual clients using the two-request upload/send sequence should include this field too. Ordinary archival uploads
+without it follow resource TTL directly.
+
+Run this example from a Markdown package directory with no images, with `REME_URL` set to the receiver. For a package with images, add one `files` part per image listed in its manifest.
 
 ```bash
 curl --fail-with-body "$REME_URL/files?action=resource" \
   -H "X-ReMe-API-Token: $REME_REMOTE_API_TOKEN" \
-  -F 'path=imports/codex/example' -F 'metadata=<metadata.json' \
-  -F 'files=@dialogue.md' -F 'files=@dialogue.jsonl'
+  -F 'path=resource/codex_dialogue/2026-11-15/120000_a1b2c3' \
+  -F 'metadata=<metadata.json' -F 'files=@dialogue.md'
 ```
 
 ## Streaming and SSE

@@ -24,6 +24,10 @@ falls back to `Asia/Shanghai` when unavailable, and can be overridden with `time
 | auto_dream_procedural_cron | 23:15 | auto_dream_procedural |
 | auto_dream_wiki_cron | 23:30 | auto_dream_wiki |
 
+`auto_dream_procedural` can also receive JSONL traces directly from the Codex and Claude Code collectors. This is
+opt-in on each trace Step. The Runtime can read a tool's arguments and recorded outcome in the original session.
+See [Harness collector routing](./auto_resource.md#scheduled-codex-dialogue-collection).
+
 Each Step binds `source_runtime: auto_memory` and uses that Runtime's record namespace:
 `daily/YYYY-MM-DD/auto_memory_HHMMSS.md`, including numeric collision suffixes. Other tasks' notes and handwritten
 daily files are excluded. Each recipient keeps its own path/mtime checkpoint in

@@ -108,7 +108,7 @@ Agent 按 TASK.md 整理 digest，按需提交系统赋予 P2 的修改摘要。
 
 ![Proactive Runtime：从信息采集、事件收件箱到 Agent 执行、工作区文件和提醒发件箱](../figure/proactive-runtime.svg)
 
-图中从左到右是接收信息、处理一批输入和生成提醒；下方是这一轮会读取或更新的文件。两张图均按当前默认目录绘制：工作区根目录 `workspace_dir=.reme`，资源目录 `resource_dir=resource`，日记目录 `daily_dir=daily`，Agent 目录 `reme_agent_dir=reme_agents`；修改配置后，实际路径随之调整。Codex、Claude Code 对话和截图已有内置采集器，完整工具执行轨迹可通过事件接口扩展接入。
+图中从左到右是接收信息、处理一批输入和生成提醒，下方是这一轮会读取或更新的文件。两张图使用默认工作区 `workspace_dir=.reme`、资源目录 `resource_dir=resource`、日记目录 `daily_dir=daily` 和 Agent 目录 `reme_agent_dir=reme_agents`。Codex、Claude Code 的内置采集器都保存工具执行记录和对话，截图独立采集。
 
 ### 数据采集：把新变化交给 Agent
 
@@ -252,7 +252,7 @@ Studio 的任务「对话」打开最近一次成功提交的会话，追问继�
 
 你可能收到：“项目 A 的修改已完成，目前还缺一次验证；项目 B 的两种方案各有一个限制，需要你选一下方向。”之后可以继续问“把两种方案的依据列给我”，相关记录仍然可以查回。
 
-Codex、Claude Code 对话和截图每五分钟独立采集。两路对话均投递给 `auto_memory` 和 `todo_follow_up`，截图投递给 `auto_memory`。对话采集包含新增用户输入、可见进度、最终回答及图片附件，启动时先建立基线，不导入旧历史。更完整的工具执行轨迹可通过事件接口扩展。分析时要区分用户要求、尝试过的操作和已验证的结果。配置与资源约定见[服务配置](./services.md#proactive-runtime)和[资料采集](./auto_resource.md#定时-claude-code-对话采集)。
+Codex、Claude Code 对话和截图每五分钟独立采集。两个对话 Job 在首次启动时建立基线，之后各自从新增记录生成两份资源。JSONL 保留工具调用、结果和图片，默认留在本机，可单独投递给 `auto_dream_procedural`。Markdown 包含用户输入、可见进度、最终回答及对话图片，默认投递给 `auto_memory` 和 `todo_follow_up`。截图投递给 `auto_memory`。配置与资源约定见[服务配置](./services.md#proactive-runtime)和[资料采集](./auto_resource.md#定时-claude-code-对话采集)。
 
 ### 实验与长任务监控：去做别的事，等关键结果
 

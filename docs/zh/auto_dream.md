@@ -22,6 +22,8 @@
 | auto_dream_procedural_cron | 23:15 | auto_dream_procedural |
 | auto_dream_wiki_cron | 23:30 | auto_dream_wiki |
 
+`auto_dream_procedural` 也可以直接接收 Codex 和 Claude Code 的 JSONL 执行记录。分别在对应采集 Job 的第一步开启投递后，流程记忆可以读取原会话中的工具参数和执行结果。[采集投递配置](./auto_resource.md#定时-codex-对话采集)
+
 来源由 Step 的 `source_runtime: auto_memory` 绑定，沿用 Runtime 的记录路径规则，
 只选 `daily/YYYY-MM-DD/auto_memory_HHMMSS.md` 及数字重名后缀，不接收其他任务或手写 daily。
 每个接收任务在 `{metadata_dir}/memory_dream/{runtime_name}.json` 独立记录路径和修改时间，避免先运行的任务抢走其他任务的进度。

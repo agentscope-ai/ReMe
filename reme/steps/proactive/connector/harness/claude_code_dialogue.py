@@ -8,11 +8,12 @@ from ._claude_code_index import ClaudeCodeDialogueIndex
 from .....core.registry import R
 
 
-@R.register("claude_code_dialogue_step")
-class ClaudeCodeDialogueStep(BaseHarnessConnectorStep):
-    """Collect new user prompts, visible progress, final answers and embedded images."""
+@R.register("claude_code_trace_step")
+class ClaudeCodeTraceStep(BaseHarnessConnectorStep):
+    """Collect dialogue, tool calls, results and images from Claude Code transcripts."""
 
-    source = "claude_code_dialogue"
+    source = "claude_code_trace"
+    dialogue_source = "claude_code_dialogue"
     index_class = ClaudeCodeDialogueIndex
 
     def __init__(self, claude_config_dir=None, **kwargs):
@@ -22,8 +23,18 @@ class ClaudeCodeDialogueStep(BaseHarnessConnectorStep):
         )
 
 
+@R.register("claude_code_dialogue_step")
+class ClaudeCodeDialogueStep(ClaudeCodeTraceStep):
+    """Run the two Steps for configurations using the original single backend."""
+
+    source = "claude_code_dialogue"
+
+    async def execute(self):
+        return await self.run_dialogue(ClaudeCodeTraceStep)
+
+
 @R.register("claude_code_dialogue_init_step")
-class ClaudeCodeDialogueInitStep(ClaudeCodeDialogueStep):
+class ClaudeCodeDialogueInitStep(ClaudeCodeTraceStep):
     """Establish the first reading baseline without importing existing history."""
 
     async def execute(self):

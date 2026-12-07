@@ -46,7 +46,7 @@ AgentManager 管理具名后台 Runtime。事件触发任务接收新增对话�
 
 ![Proactive Runtime 如何把新观察交给 Work Agent，并将进展、来源和提醒决定写入同一记录](../figure/proactive-runtime.svg)
 
-图中是现有的 Work 原型。原型配置内置了 Codex 对话和截图采集。图中的 Claude Code 执行轨迹演示了其他来源如何通过事件接口接入。
+图中展示 Work 原型。Proactive 配置内置 Codex、Claude Code 和截图采集。两个 Harness 采集器都能生成工具执行记录和可阅读的对话。
 [运行时指南](./proactive_runtime.md)
 
 1. **采集与排队。** 采集器提交事件，并附上来源和相关文件。到了约定时间，Cron 也会提交一条定时事件。每个任务有独立的收件箱，

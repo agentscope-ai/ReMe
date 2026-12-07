@@ -41,7 +41,7 @@ class ClientInfoStep(BaseStep):
             for name, job in config.jobs.items()
             if job.enabled
             and job.enable_serve
-            and job.backend != "background"
+            and job.backend not in {"background", "cron"}
             and (allowlist is None or name in allowlist)
         )
         components = config.components
@@ -67,6 +67,7 @@ class ClientInfoStep(BaseStep):
             asr="asr" in jobs,
             tts="tts" in jobs,
             accept_resource_uploads=getattr(self.app_context.service, "accept_resource_uploads", False),
+            resource_upload_handoffs=getattr(self.app_context.service, "accept_resource_uploads", False),
             speech_revision=sha256(json.dumps(speech, sort_keys=True).encode()).hexdigest(),
             location=capability,
         ).model_dump(mode="json")
