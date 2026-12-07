@@ -1,6 +1,7 @@
 """File-native SSE subscriptions with durable, independently retried delivery."""
 
 import asyncio
+from datetime import datetime
 from hashlib import sha256
 import json
 import math
@@ -22,7 +23,13 @@ from ....enumeration import ComponentEnum
 from ....schema.cloud_event import CloudEvent
 from ....schema.event import Event
 from ....schema.proactive_agent import validate_runtime_names
-from ....schema.proactive_connector import ConnectorSource, ConnectorView
+from ....schema.proactive_runtime import validate_agent_name
+from ....schema.proactive_connector import (
+    ConnectorSource,
+    ConnectorView,
+    ConnectorOutputView,
+    ManageConnectorRequest,
+)
 from ....schema.proactive_trace import SourceRef
 from ....utils.async_utils import complete_in_thread, finish_cleanup
 from ....utils.files.path_lock import get_path_lock
@@ -205,24 +212,49 @@ class ConnectorManager(BaseComponent):
 
     async def update(self, source_id, **changes):
         """Replace recipients or pause/resume; saved deliveries keep their original recipients."""
-        if not changes or changes.keys() - {"name", "runtime_names", "enabled"}:
-            raise ValueError("Connector updates accept name, runtime_names or enabled")
+        request = ManageConnectorRequest(action="update", source_id=source_id, **changes)
+        changes = request.model_dump(exclude_unset=True, exclude={"action", "source_id"})
         async with self.operations:
             self._check_open()
-            if "runtime_names" in changes:
-                await self._validate_targets(changes["runtime_names"])
             preset = self.presets().get(source_id)
             if preset is not None:
+                outputs = preset["outputs"]
+                for source, targets in changes.get("outputs", {}).items():
+                    if source not in outputs:
+                        raise ValueError(f"Unknown Connector output: {source}")
+                    if outputs[source]["remote_client"] is None:
+                        await self._validate_targets(targets)
                 await self.controls.update(preset["job"], **changes)
                 notify_overview(self)
                 return await self.status(source_id)
             self.source_directory(source_id)
             if source_id not in self.sources:
                 raise ValueError(f"Connector source not found: {source_id}")
+            if "outputs" in changes:
+                outputs = changes.pop("outputs")
+                if set(outputs) != {"cloudevents"}:
+                    raise ValueError("SSE subscriptions have one cloudevents output")
+                changes["runtime_names"] = outputs["cloudevents"]
+                await self._validate_targets(changes["runtime_names"])
             original = self.sources[source_id]
             source = ConnectorSource.model_validate({**original.model_dump(), **changes})
             await finish_cleanup(self._apply_source(source, original=original, start=changes.get("enabled") is True))
             return await self.status(source_id)
+
+    async def _output_status(self, job, source, configured, overrides):
+        key = (job, source)
+        try:
+            if key not in self.collectors:
+                root = self.files.path(f"{self.app_context.app_config.resource_dir}/{source}")
+                self.collectors[key] = CollectorFacts(self.files, [root], job, self.logger)
+            facts = await self.collectors[key].read()
+        except (OSError, ValueError, RuntimeError) as exc:
+            facts = {"last_error": str(exc)[:2000]}
+        return ConnectorOutputView(
+            source=source,
+            **{**configured, "runtime_names": overrides.get(source, configured["runtime_names"])},
+            **facts,
+        )
 
     async def status(self, source_id, *, presets=None):
         """Report saved configuration separately from connection and pending handoff state."""
@@ -238,32 +270,52 @@ class ConnectorManager(BaseComponent):
         if preset is not None:
             control = await self.controls.read(preset["job"])
             job = self.app_context.jobs.get(preset["job"])
-            if preset["job"] not in self.collectors:
-                roots = [
-                    self.files.path(f"{self.app_context.app_config.resource_dir}/{source}")
-                    for source in preset["sources"]
-                ]
-                self.collectors[preset["job"]] = CollectorFacts(self.files, roots, preset["job"], self.logger)
+            outputs = [
+                await self._output_status(preset["job"], source, configured, control["outputs"])
+                for source, configured in preset["outputs"].items()
+            ]
+            stamps = [output.last_collected_at for output in outputs if output.last_collected_at]
+            pending = [output.pending_delivery_count for output in outputs if output.pending_delivery_count is not None]
             return ConnectorView(
                 source_id=source_id,
                 name=control.get("name", preset["name"]),
                 trigger_type="event",
-                runtime_names=control.get("runtime_names", preset["runtime_names"]),
+                outputs=outputs,
                 enabled=control["enabled"],
                 available=bool(job and job.enabled and job.is_started),
                 schedule=preset["schedule"],
-                **await self.collectors[preset["job"]].read(),
+                last_collected_at=(max(stamps, key=datetime.fromisoformat) if stamps else None),
+                pending_delivery_count=sum(pending) if pending else None,
+                last_error=(
+                    outputs[0].last_error
+                    if len(outputs) == 1
+                    else "; ".join(f"{output.source}: {output.last_error}" for output in outputs if output.last_error)[
+                        :2000
+                    ]
+                    or None
+                ),
             ).model_dump(mode="json")
         source = self.sources[source_id]
         state = await self._read_state(source_id)
+        status = self.statuses.get(source_id, {"connected": False, "last_error": None})
+        pending = len(state.pending.remaining) if state.pending else 0
         return ConnectorView(
             **{
-                **source.model_dump(mode="json"),
+                **source.model_dump(mode="json", exclude={"runtime_names"}),
+                "outputs": [
+                    ConnectorOutputView(
+                        source="cloudevents",
+                        kind="event",
+                        runtime_names=source.runtime_names,
+                        pending_delivery_count=pending,
+                        last_error=status.get("last_error"),
+                    ),
+                ],
                 "trigger_type": "event",
                 "available": not self.closed,
                 "last_event_id": state.cursor,
-                **self.statuses.get(source_id, {"connected": False, "last_error": None}),
-                "pending_delivery_count": len(state.pending.remaining) if state.pending else 0,
+                **status,
+                "pending_delivery_count": pending,
             },
         ).model_dump(mode="json")
 
@@ -295,7 +347,8 @@ class ConnectorManager(BaseComponent):
         for name, job in self.app_context.app_config.jobs.items():
             live = self.app_context.jobs.get(name)
             steps = live.step_configs if live and live.step_configs else [step.model_dump() for step in job.steps]
-            for options in steps:
+            for raw in steps:
+                options = raw if isinstance(raw, dict) else raw.model_dump()
                 if options.get("connector_job") != name:
                     continue
                 implementation = self.app_context.registry.get(ComponentEnum.STEP, options["backend"])
@@ -306,20 +359,27 @@ class ConnectorManager(BaseComponent):
                     f"preset:{name}",
                     {
                         "job": name,
-                        "sources": [],
                         "name": (live.description if live else job.description) or name,
                         "schedule": getattr(job, "cron", None),
+                        "outputs": {},
                     },
                 )
-                preset["sources"].append(source)
-                # Harness recipient controls belong to the final, readable-dialogue Step.
-                preset["runtime_names"] = options.get("runtime_names") or []
+                validate_agent_name(source)
+                if source.casefold() in {key.casefold() for key in preset["outputs"]}:
+                    raise ValueError(f"Connector {name} requires distinct, nonempty output sources: {source!r}")
+                defaults = live.kwargs if live else job.model_extra
+                preset["outputs"][source] = {
+                    "kind": getattr(implementation, "output_kind", "resource"),
+                    "runtime_names": options.get("runtime_names") or [],
+                    "remote_client": options.get("remote_client", defaults.get("remote_client")),
+                }
         return values
 
     def package_changed(self, job, directory):
         """Invalidate the published package if this process already has a read view."""
-        if job in self.collectors:
-            self.collectors[job].changed(directory)
+        for (owner, _), facts in self.collectors.items():
+            if owner == job:
+                facts.changed(directory)
 
     async def _read_state(self, source_id):
         path = self.source_directory(source_id) / "state.json"
@@ -361,7 +421,13 @@ class ConnectorManager(BaseComponent):
             source="cloudevents",
             description=cloud.type + (f": {cloud.subject}" if cloud.subject else ""),
             paths=[self.to_workspace_relative(path)],
-            metadata={"cloudevents": {"id": cloud.id, "source": cloud.source, "type": cloud.type}},
+            metadata={
+                "cloudevents": {
+                    "id": cloud.id,
+                    "source": cloud.source,
+                    "type": cloud.type,
+                },
+            },
         )
 
     async def _deliver_pending(self, source, state):
@@ -407,7 +473,10 @@ class ConnectorManager(BaseComponent):
         while not self.closed:
             try:
                 state = await self._deliver_pending(source, await self._read_state(source.source_id))
-                headers = {b"Accept": SSE_MEDIA_TYPE.encode(), b"Cache-Control": b"no-cache"}
+                headers = {
+                    b"Accept": SSE_MEDIA_TYPE.encode(),
+                    b"Cache-Control": b"no-cache",
+                }
                 if state.cursor:
                     headers[b"Last-Event-ID"] = state.cursor.encode("utf-8")
                 async with self.client.stream("GET", str(source.binding.url), headers=headers) as response:

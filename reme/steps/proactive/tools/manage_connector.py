@@ -43,7 +43,7 @@ class ManageConnectorStep(BaseAgentStep):
                 result = await manager.create(request.model_dump(include={"name", "binding", "runtime_names"}))
             else:
                 changes = request.model_dump(exclude_unset=True, exclude={"action", "source_id"})
-                if "runtime_names" in changes or request.enabled is True:
+                if "outputs" in changes or request.enabled is True:
                     self.require_paths(manager.resource_root, self.agent_manager.registry.directory)
                 result = await manager.update(request.source_id, **changes)
         self.context.response.answer = result

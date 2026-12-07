@@ -182,16 +182,36 @@ P0 可以进入正在执行的前台原生轮次，P1/P2 等待前台空闲。�
 | --- | --- |
 | `list` | 只传 action；通过 items/total 返回统一来源视图。 |
 | `create` | name、非空 runtime_names，以及 `binding: {url: "https://example.com/events"}`；固定 SSE/CloudEvents，不需要 format、trigger_type。 |
-| `update` | source_id，以及 name、runtime_names、enabled 中至少一项；未传字段保持原值，不接受 null 修改。 |
+| `update` | source_id，以及 name、outputs、enabled 中至少一项；未传字段保持原值，不接受 null 修改。 |
 | `send` | runtime_names 和非空 events；按目标返回 deliveries、rejected、errors。 |
 
-runtime_names 完整替换目标；[] 表示继续采集、不投递新事件。目标必须已存在、为事件型且忽略大小写不重复。
-`update enabled=false` 暂停，`enabled=true` 恢复；改名不改变身份。已保存批次保留原目标和来源名称，
+`list` 为每个来源返回 `outputs`，每个产物独立携带 `source`、`kind`、`runtime_names`、`remote_client`、
+最近采集时间、待投递数和错误。产物直接从现有 Job Steps 推导；YAML 仍在各 Step 配置 `runtime_names`
+和 `remote_client`，不新增一套 outputs 配置。Studio 总览保留一个采集节点，来源详情中分别编辑各产物。
+预设采集器的接收名单修改按产物保存在 `{metadata_dir}/proactive/connectors` 中；
+未覆盖的产物使用对应 Step 的 YAML 名单，界面不回写 YAML 文件。
+
+更新时，`outputs` 将产物的 `source` 映射到完整接收名单；省略的产物保持原值，[] 表示该产物只归档、
+不投递新事件。SSE 订阅只有一个 `cloudevents` 产物。本地目标必须已存在且能接收事件，远端目标由接收服务校验，
+名单忽略大小写不能重复。`remote_client` 仍通过 YAML 配置。
+`update enabled=false` 暂停整个采集任务，`enabled=true` 恢复；改名不改变身份。已保存批次保留原目标和来源名称，
 来源开关与 Runtime 的执行开关相互独立。
 
 ```json
 {"action":"update","source_id":"preset:screen_capture_cron","name":"项目观察","enabled":false}
 ```
+
+只修改 Codex Markdown 的接收方、保留 JSONL 的投递设置：
+
+```json
+{"action":"update","source_id":"preset:codex_dialogue_cron","outputs":{"codex_dialogue":["auto_memory","todo_follow_up"]}}
+```
+
+本次移除 Job 级接收方更新接口：`update runtime_names` 会被拒绝，`create`、`send` 仍使用 `runtime_names`。
+`{metadata_dir}/proactive/connectors` 中的预设控制文件改用 `schema_version: 2` 和 `outputs` 映射。
+升级已有工作区前，先停服务并备份这些控制文件，明确将旧接收名单分配给对应的产物 source，保留
+`connector_job`、`enabled`、`name`、`updated_at`，移除顶层 `runtime_names`，将版本改为 2。
+旧版文件会阻止对应采集器运行，不自动迁移或删除。资源文件和待投递记录的格式及原接收方保持不变。
 
 采集器先发布完整工作区资料包，再投递 Event。SSE GET 接口返回 text/event-stream，每条 data 是一个
 CloudEvents 1.0 JSON 对象。原文和首次接收时间保存在 `{resource_dir}/cloudevents`，订阅定义和投递检查点
@@ -213,7 +233,7 @@ HTTP 204 停止重连，直到显式恢复或重启。SSE 单行及事件缓冲�
 输入回执落盘后，通知交接可在重启后恢复，无需重新推理。
 
 通知可以引用 daily 记录，也可以直接携带摘要。记录型通知从 daily Markdown 读取正文及等级；记忆整理任务使用私有
-submit_summary 工具将内联 P2 摘要直接写入发件箱，不创建 daily 文件。同一轮重复提交相同正文保持幂等，提交不同正文会报错。
+`submit_summary(messages, priority="P2")` 将一句提醒直接写入发件箱，不创建 daily 文件。仅在需要用户决策或有值得同步的实质变化时提醒，空 messages 不写入发件箱，普通整理、小事和无变化保持静默。需要用户决策时用 P1，明确需要立即处理时才用 P0。同一轮重复提交相同提醒保持幂等，提交不同提醒会报错。
 已入箱摘要在后续模型失败时保留，重启后继续恢复投递。AgentReminder.id 是源记录路径或内联通知 ID，读取详情时原样传入。
 接收方 InboxReceipt 保存 send/skip 处理事实，
 发送方 Outbox 只保存交付事实；ChatOutbox 关联原生消息。`read_at` 表示 Remy 已处理，不表示用户已读。
@@ -223,7 +243,7 @@ ChatOutbox 在调用原生写入前持久化 `dispatching`；结果不确定时�
 只有尚未开始投递的意图或原生会话保护、协议明确拒绝的请求可以撤销并重新决策；一次空历史不能证明已开始投递的回复被拒绝。
 
 `agent_manager_loop` 调度后台任务，`chat_notifications_loop` 调度提醒，二者均为 BackgroundJob。
-`run_chat_agent`、`run_proactive_agent`、`process_chat_notifications`、submit_chat_reply 和 submit_summary 均不对服务公开。
+`run_chat_agent`、`run_proactive_agent`、`process_chat_notifications`、`submit_chat_reply`、`check_markdown` 和 `submit_summary` 均不对服务公开。
 前台 ask_agent 负责外层流的 DONE。任务页通过 `run_id` 指定正在查看的运行。缺省时选择正在执行的一轮，空闲时选择最近一次成功运行。目标运行成功提交后，问题和回答作为只读问答写入同一会话。目标运行失败或取消时返回错误。
 
 每个 Runtime 按名称绑定 ReMe 技能。Remy 打开主会话时，按配置语言将绑定的内置技能渲染到

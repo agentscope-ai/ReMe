@@ -17,7 +17,7 @@ from reme.steps.proactive.connector.harness import ClaudeCodeDialogueInitStep, C
 from reme.steps.proactive.connector.harness._claude_code_index import ClaudeCodeDialogueIndex
 from reme.steps.proactive.connector.harness import _package as harness_base
 from reme.utils.files.workspace_files import WorkspaceFiles
-from .proactive_helpers import running_system
+from .proactive_helpers import running_system, runtime_config
 
 NOW = datetime(2026, 11, 27, tzinfo=timezone.utc)
 SESSION = "a71c17e3-b981-40a7-b30f-33d2ef709240"
@@ -264,6 +264,8 @@ async def test_configured_time_initializes_before_polling_and_delivers_both_targ
     async with running_system(
         tmp_path / "workspace",
         runtimes=[
+            runtime_config("auto_dream_personal", name="auto_dream_personal"),
+            runtime_config("auto_dream_wiki", name="auto_dream_wiki"),
             {"agent_type": "event", "agent_name": "auto_memory"},
             {"agent_type": "event", "agent_name": "todo_follow_up"},
         ],
@@ -303,6 +305,8 @@ async def test_publishes_same_resource_contract_and_delivers_both_tasks(tmp_path
         tmp_path / "workspace",
         language="zh",
         runtimes=[
+            runtime_config("auto_dream_personal", name="auto_dream_personal"),
+            runtime_config("auto_dream_wiki", name="auto_dream_wiki"),
             {"agent_type": "event", "agent_name": "auto_memory"},
             {"agent_type": "event", "agent_name": "todo_follow_up"},
         ],
@@ -328,6 +332,7 @@ async def test_publishes_same_resource_contract_and_delivers_both_tasks(tmp_path
             events = (await (await manager.resolve(name)).inbox.claim())["items"]
             assert [event["id"] for event in events] == response.answer["event_ids"]
             assert events[0]["source"] == "claude_code_dialogue"
+            assert len(events[0]["completed_turn_ids"]) == 1
             paths = [tmp_path / "workspace" / value for value in events[0]["paths"]]
             metadata = ResourceMetadata.model_validate_json(paths[0].read_text())
             assert {entry.path for entry in metadata.files} == {"dialogue.md"}

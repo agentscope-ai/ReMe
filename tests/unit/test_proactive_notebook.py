@@ -29,7 +29,7 @@ async def test_notebook_reads_full_history_updates_progress_and_hands_off_decisi
 
         async def generate(query, **options):
             assert "sandbox" not in options
-            assert options["job_tools"] == ["manage_notebook"]
+            assert options["job_tools"] == ["manage_notebook", "check_markdown"]
             assert [spec["name"] for spec in options["skills"]] == [
                 "proactive-record",
                 "manage-notebook",
@@ -114,6 +114,7 @@ async def test_restore_preserves_notebook_bindings_and_task_document(tmp_path):
         await manager.delete("notes")
         await manager.create({"agent_type": "event", "agent_name": "notes"})
         runtime = await manager.resolve("notes")
-        assert runtime.binding.job_tools == ["manage_notebook"] and runtime.task_path.read_text() == "Keep"
+        assert runtime.binding.job_tools == ["manage_notebook", "check_markdown"]
+        assert runtime.task_path.read_text() == "Keep"
         with pytest.raises(ValueError):
             await manager.update("notes", {"schedule": "0 8 * * *"})

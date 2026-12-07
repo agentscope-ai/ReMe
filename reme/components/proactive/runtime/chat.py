@@ -163,7 +163,10 @@ class ChatAgentRuntime(BaseAgentRuntime):
         return {
             **reminder.model_dump(mode="json"),
             "from_agent_name": reference.source_agent,
-            "delivered_at": reference.created_at.isoformat(),
+            "created_at": reference.created_at.isoformat(),
+            "record_path": reference.record_path,
+            "paths": reference.paths,
+            "run_id": reference.trace.run_id if reference.trace else None,
             "notification_id": reference.id,
             **({"required": True} if reference.required else {}),
         }, version

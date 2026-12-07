@@ -176,7 +176,12 @@ def test_preset_harness_routes_and_receivers(preset):
         assert trace["backend"] == f"{provider}_trace_step"
         assert trace["remote_client"] is None and trace["runtime_names"] == []
         assert dialogue["backend"] == "harness_dialogue_step" and dialogue["source"] == f"{provider}_dialogue"
-        assert "remote_client" not in dialogue and dialogue["runtime_names"] == ["auto_memory", "todo_follow_up"]
+        assert "remote_client" not in dialogue and dialogue["runtime_names"] == [
+            "auto_memory",
+            "todo_follow_up",
+            "auto_dream_personal",
+            "auto_dream_wiki",
+        ]
 
 
 @pytest.mark.asyncio

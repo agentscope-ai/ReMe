@@ -125,7 +125,7 @@ async def test_generic_job_uses_runtime_skills_and_tools(tmp_path, monkeypatch, 
         assert [spec["name"] for spec in options["skills"]] == expected_skills
         assert f"`{options['skills'][0]['name']}`" in calls[0][0]
         assert f"`{runtime.to_workspace_relative(record)}`" in calls[0][0]
-        assert options["job_tools"] == expected_tools
+        assert options["job_tools"] == [*expected_tools, "check_markdown"]
         assert len(calls) == len(wrapper.created) == 1
         assert "system_prompt" not in options
         if preset == "todo_follow_up":

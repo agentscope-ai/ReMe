@@ -1,0 +1,128 @@
+"""Shared parser checks and the framework's validation-before-consumption guarantee."""
+
+# pylint: disable=missing-function-docstring,protected-access,redefined-outer-name
+
+import pytest
+
+from reme.utils.files.workspace_files import WorkspaceFiles
+from reme.utils.documents.markdown_validation import MarkdownRun, parse_markdown
+from .proactive_helpers import running_system, runtime_config, queue_event
+from .test_memory_dream import reply_end
+
+
+def write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def topic(path, body="Current, useful memory.", description="Useful topic"):
+    write(path, f'---\nname: "{path.stem}"\ndescription: "{description}"\n---\n{body}\n')
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "No header",
+        "---\nname: other\ndescription: useful\n---\nBody",
+        '---\nname: topic\ndescription: ""\n---\nBody',
+        "---\nname: topic\ndescription: useful\n---\n",
+        "---\nname: [broken\n---\nBody",
+    ],
+)
+def test_invalid_topic_returns_actionable_errors(tmp_path, text):
+    root = tmp_path / "digest/personal"
+    run = MarkdownRun(WorkspaceFiles(tmp_path), root, profile="digest")
+    write(root / "topic.md", text)
+    report = run.check()
+    assert not report["valid"] and report["errors"][0]["path"] == "digest/personal/topic.md"
+    topic(root / "topic.md")
+    assert run.check()["valid"]
+
+
+def test_links_and_deletions_are_checked_without_changing_files(tmp_path):
+    root = tmp_path / "digest/personal"
+    old, kept = root / "old.md", root / "kept.md"
+    topic(old)
+    topic(kept, "[old](old.md)")
+    run = MarkdownRun(WorkspaceFiles(tmp_path), root, profile="digest", link_root=root.parent)
+    old.unlink()
+    assert not run.check()["valid"]
+    topic(kept, "New memory. ` [not a link](missing.md) `")
+    report = run.check()
+    assert report["valid"] and report["deleted_paths"] == ["digest/personal/old.md"]
+
+
+def test_frontmatter_preserves_indented_separators_and_rejects_duplicate_keys():
+    metadata, body = parse_markdown("---\nname: topic\ndescription: |\n  ---\n  Useful topic\n---\nBody")
+    assert metadata["description"] == "---\nUseful topic" and body == "Body"
+    with pytest.raises(ValueError, match="duplicate keys"):
+        parse_markdown("---\nname: topic\nname: other\n---\nBody")
+
+
+def test_other_categories_report_warnings_without_blocking_the_bound_category(tmp_path):
+    root = tmp_path / "digest/personal"
+    old = root / "old.md"
+    topic(old)
+    topic(root.parent / "wiki/related.md", "[Old](../personal/old.md)\n[Nonportable](/outside.md)")
+    run = MarkdownRun(WorkspaceFiles(tmp_path), root, profile="digest", link_root=root.parent)
+    old.unlink()
+    report = run.check()
+    assert report["valid"] and report["warnings"]
+    assert all(warning["path"] == "digest/wiki/related.md" for warning in report["warnings"])
+
+
+def test_record_profile_allows_empty_body_but_requires_valid_reminder(tmp_path):
+    path = tmp_path / "daily/2026-12-07/record.md"
+    run = MarkdownRun(WorkspaceFiles(tmp_path), path.parent, profile="record", record_path=path)
+    assert not run.check()["valid"]
+    write(path, '---\nreminder_priority: skip\nreminder_message: ""\n---\n')
+    assert run.check()["valid"]
+    write(path, '---\nreminder_priority: P1\nreminder_message: ""\n---\n')
+    assert not run.check()["valid"]
+
+
+@pytest.mark.asyncio
+async def test_model_can_fix_errors_and_framework_rechecks_before_ack(tmp_path, monkeypatch):
+    async with running_system(tmp_path, runtimes=[runtime_config("auto_dream_personal")]) as (
+        manager,
+        context,
+        wrapper,
+    ):
+        await queue_event(manager)
+        runtime = await manager.resolve("monitor")
+        path = tmp_path / "digest/personal/topic.md"
+
+        async def invalid(_query, **options):
+            write(path, "Malformed output")
+            result = await context.jobs["check_markdown"](**options["injected_job_kwargs"])
+            assert result.success and not result.answer["valid"]
+            yield reply_end(options["resume"])
+
+        monkeypatch.setattr(wrapper, "reply_stream", invalid)
+        assert not (await context.jobs["run_proactive_agent"](agent_name="monitor")).success
+        assert await runtime.inbox.pending_ids() == {"event-1"}
+
+        async def unchanged(_query, **options):
+            yield reply_end(options["resume"])
+
+        monkeypatch.setattr(wrapper, "reply_stream", unchanged)
+        assert not (await context.jobs["run_proactive_agent"](agent_name="monitor")).success
+        assert await runtime.inbox.pending_ids() == {"event-1"}
+
+        async def repair(_query, **options):
+            topic(path)
+            result = await context.jobs["check_markdown"](**options["injected_job_kwargs"])
+            assert result.success and result.answer["valid"]
+            sent = await context.jobs["submit_summary"](
+                messages="Please confirm this preference.",
+                priority="P1",
+                **options["injected_job_kwargs"],
+            )
+            assert sent.success
+            yield reply_end(options["resume"])
+
+        monkeypatch.setattr(wrapper, "reply_stream", repair)
+        assert (await context.jobs["run_proactive_agent"](agent_name="monitor")).success
+        assert not await runtime.inbox.pending_ids()
+        notification = (await runtime.outbox.entries())[0].notification
+        assert notification.priority == "P1" and notification.paths == ["digest/personal/topic.md"]

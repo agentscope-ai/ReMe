@@ -7,6 +7,7 @@ from .manage_notebook import ManageNotebookStep
 from .list_digest_memory import ListDigestMemoryStep
 from .submit_summary import SubmitSummaryStep
 from .control_proactive_runtime import ControlProactiveRuntimeStep
+from .check_markdown import CheckMarkdownStep
 
 __all__ = [
     "ManageProactiveRuntimeStep",
@@ -16,4 +17,5 @@ __all__ = [
     "ListDigestMemoryStep",
     "SubmitSummaryStep",
     "ControlProactiveRuntimeStep",
+    "CheckMarkdownStep",
 ]

@@ -38,6 +38,7 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
         first_delay_minutes=0,
         interval_minutes=None,
         min_trigger_interval_seconds=0,
+        event_trigger=None,
         max_batch_events=20,
         notify_windows=None,
         initial_task=None,
@@ -46,6 +47,8 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
         **kwargs,
     ):
         kwargs.setdefault("skills", ["proactive-record"])
+        if {"proactive-record", "memory-dream"}.intersection(kwargs["skills"]):
+            kwargs["job_tools"] = list(dict.fromkeys([*kwargs.get("job_tools", []), "check_markdown"]))
         super().__init__(**kwargs)
         if initial_task is not None and (not isinstance(initial_task, str) or not initial_task.strip()):
             raise ValueError("initial_task must not be blank")
@@ -59,6 +62,7 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
             first_delay_minutes=first_delay_minutes,
             interval_minutes=interval_minutes,
             min_trigger_interval_seconds=min_trigger_interval_seconds,
+            event_trigger=event_trigger,
             max_batch_events=max_batch_events,
             notify_windows=default_notification_windows() if notify_windows is None else notify_windows,
             max_local_search_calls=max_local_search_calls,
@@ -74,6 +78,8 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
         self.schedule_lock = asyncio.Lock()
         self.retry_at = None
         self.retry_items = None
+        self.draining_items = []
+        self.markdown_run = None
         self.retry_delay = 0
         self.delivery_error = None
         self.retiring = False
@@ -254,6 +260,7 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
             "task_path": self.to_workspace_relative(self.task_path),
             "running": self.worker is not None or self.execution_lock.locked(),
             "pending_events": snapshot["pending_count"],
+            "pending_turns": snapshot["pending_turns"],
             "in_flight_events": snapshot["in_flight_count"],
             "last_started_at": self.last_started_at.isoformat() if self.last_started_at else None,
             "last_completed_at": receipt.consume_ts.isoformat() if receipt else None,
@@ -285,11 +292,27 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
                 reason, until = "waiting_schedule", self.interval_trigger(definition, snapshot)
             else:
                 reason = "waiting_input"
+        elif definition.agent_type == "event" and definition.event_trigger is not None:
+            remaining = self.remaining_events(snapshot)
+            policy = definition.event_trigger
+            receipt = snapshot["receipt"]
+            anchor = receipt.consume_ts if receipt else datetime.fromisoformat(snapshot["oldest_received_at"])
+            deadline = anchor + timedelta(hours=policy.max_interval_hours)
+            if not remaining and snapshot["pending_turns"] <= policy.pending_turns_threshold and now <= deadline:
+                reason, until = "waiting_batch", deadline
         elif definition.agent_type == "event" and snapshot["receipt"] is not None:
             deadline = snapshot["receipt"].consume_ts + timedelta(seconds=definition.min_trigger_interval_seconds)
             if deadline.timestamp() > now.timestamp():
                 reason, until = "cooldown", deadline
         return reason, until
+
+    @staticmethod
+    def remaining_events(snapshot):
+        """Resume a triggered backlog across bounded claims and process restarts."""
+        receipt = snapshot["receipt"]
+        remaining = receipt.metadata.get("remaining_events", []) if receipt else []
+        pending = set(snapshot["pending_ids"])
+        return [key for key in remaining if key in pending]
 
     async def initialize_task(self, initial_task=None):
         """Create missing task requirements without rewriting user-owned content."""
@@ -396,6 +419,11 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
                 "started_at": self.last_started_at.isoformat() if self.last_started_at else None,
                 **interval,
             }
+            if self.draining_items:
+                consumed = {item["id"] for item in batch["items"]}
+                metadata["remaining_events"] = [key for key in self.draining_items if key not in consumed]
+            if self.markdown_run is not None:
+                metadata["markdown_check"] = self.markdown_run.last_report
             await self.inbox.ack(batch["token"], metadata=metadata, retain=reference is not None)
             self.live_turns.invalidate_history()
             if self.active_run is not None:

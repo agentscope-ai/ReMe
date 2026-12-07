@@ -148,11 +148,18 @@ class ProcessChatNotificationsRequest(BaseModel):
 
 
 class SubmitSummaryRequest(BaseModel):
-    """Verified summary text written directly to the caller's outbox."""
+    """One concise reminder; ordinary updates default to P2."""
 
     model_config = ConfigDict(extra="forbid")
 
-    content: str = Field(max_length=100000)
+    priority: InboxPriority = "P2"
+    messages: str = Field(max_length=100000)
+
+    @field_validator("messages")
+    @classmethod
+    def normalize_messages(cls, value):
+        """Empty or whitespace-only messages deliberately request silence."""
+        return value.strip()
 
 
 class SubmitChatReplyRequest(BaseModel):

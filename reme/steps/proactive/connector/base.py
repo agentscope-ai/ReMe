@@ -78,6 +78,9 @@ def resource_event(workspace, directory, metadata, paths, source_ref=None):
         event_ts=metadata.created_at,
         source=metadata.source,
         description=metadata.description,
+        completed_turn_ids=list(
+            dict.fromkeys(turn for entry in metadata.files for turn in entry.completed_turn_ids),
+        ),
         metadata={"source_ref": source_ref.model_dump(mode="json")} if source_ref else {},
         paths=list(
             dict.fromkeys(
@@ -91,6 +94,7 @@ class BaseConnectorStep(BaseStep):
     """Subclasses write all payloads in ``collect`` and return their file entries."""
 
     source: str = ""
+    output_kind = "resource"
     description: str = ""
     _cancelled: ThreadEvent
     agent_manager = Ref(BaseAgentManager, ComponentEnum.AGENT_MANAGER)
@@ -131,7 +135,7 @@ class BaseConnectorStep(BaseStep):
     async def load_control(self):
         """Capture recipients for one new collection batch; saved batches keep their own."""
         control = await read_connector_control(self, self.connector_job)
-        self.runtime_names = control.get("runtime_names", self._configured_runtime_names)
+        self.runtime_names = control["outputs"].get(self.source, self._configured_runtime_names)
         config = self.app_context.app_config.jobs.get(self.connector_job) if self.app_context else None
         self.source_ref = SourceRef(
             source_id=f"preset:{self.connector_job}",

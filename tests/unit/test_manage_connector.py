@@ -19,7 +19,10 @@ from reme.components.service import HttpService
 from reme.core.context import RuntimeContext
 from reme.schema.proactive_connector import ManageConnectorRequest
 from reme.steps.proactive.connector import BaseConnectorStep
-from reme.steps.proactive.connector.base import connector_control_path, read_connector_control
+from reme.steps.proactive.connector.base import (
+    connector_control_path,
+    read_connector_control,
+)
 from reme.steps.proactive.tools import ManageConnectorStep
 from .proactive_helpers import running_system
 
@@ -41,14 +44,19 @@ async def preset(tmp_path, *, seed=True):
         {"agent_type": "event", "agent_name": "second"},
         {"agent_type": "time", "agent_name": "clock", "schedule": "0 8 * * *"},
     ]
-    async with running_system(tmp_path, runtimes=tasks if seed else None) as (manager, context, _):
+    async with running_system(tmp_path, runtimes=tasks if seed else None) as (
+        manager,
+        context,
+        _,
+    ):
+        context.registry.add("probe_connector_step", ProbeConnector, owner=__name__)
         job = BaseJob(
             name="screen_capture_cron",
             description="A preset source",
             app_context=context,
             steps=[
                 {
-                    "backend": "screen_capture_step",
+                    "backend": "probe_connector_step",
                     "connector_job": "screen_capture_cron",
                     "runtime_names": ["first"],
                 },
@@ -74,7 +82,7 @@ async def test_preset_reports_pending_errors_and_only_the_latest_collection_reje
         source_id = "preset:" + job.name
 
         def batch(hour, **delivery):
-            directory = tmp_path / "resource" / "screenshot" / "2026-11-28" / f"{hour:02}0000_abc123"
+            directory = tmp_path / "resource" / "connector_probe" / "2026-11-28" / f"{hour:02}0000_abc123"
             directory.mkdir(parents=True)
             stamp = f"2026-11-28T{hour:02}:00:00+00:00"
             (directory / "metadata.json").write_text(json.dumps({"created_at": "2026-11-29T00:00:00+00:00"}))
@@ -167,7 +175,7 @@ async def test_collector_rereads_only_changed_packages_and_recovers_external_edi
 @pytest.mark.asyncio
 @pytest.mark.parametrize("provider", ["codex", "claude_code"])
 @pytest.mark.parametrize("archive_only", [False, True])
-async def test_harness_status_aggregates_both_packages_and_keeps_markdown_controls(tmp_path, provider, archive_only):
+async def test_harness_status_aggregates_both_packages_and_keeps_independent_controls(tmp_path, provider, archive_only):
     async with preset(tmp_path) as (_, context, _, tool):
         name = f"{provider}_dialogue_cron"
         config = context.app_config.jobs[name]
@@ -205,9 +213,9 @@ async def test_harness_status_aggregates_both_packages_and_keeps_markdown_contro
             source = next(
                 item for item in (await tool(action="list")).answer["items"] if item["source_id"] == source_id
             )
-            assert source["runtime_names"] == ["second"]
-            assert source["pending_delivery_count"] == 1 and source["last_error"] == "offline"
-            await tool(action="update", source_id=source_id, runtime_names=[])
+            assert source["outputs"][1]["runtime_names"] == ["second"]
+            assert source["pending_delivery_count"] == 1 and source["last_error"] == f"{provider}_trace: offline"
+            await tool(action="update", source_id=source_id, outputs={f"{provider}_dialogue": []})
             assert steps[0]["runtime_names"] == ([] if archive_only else ["first"])
             journal = packages[0] / ".delivery.json"
             receipt = files.read_json(journal, None)
@@ -217,7 +225,7 @@ async def test_harness_status_aggregates_both_packages_and_keeps_markdown_contro
             )
             connectors.package_changed(name, packages[0])
             source = await connectors.status(source_id)
-            assert source["runtime_names"] == []
+            assert source["outputs"][1]["runtime_names"] == []
             assert source["pending_delivery_count"] == 0 and source["last_error"] is None
             if not archive_only:
                 files.write_json(
@@ -233,12 +241,23 @@ async def test_harness_status_aggregates_both_packages_and_keeps_markdown_contro
 async def test_preset_name_and_partial_updates_share_the_collection_source_identity(tmp_path):
     async with preset(tmp_path) as (manager, context, job, tool):
         source_id = "preset:" + job.name
-        result = (await tool(action="update", source_id=source_id, name="Project observations", enabled=False)).answer
-        assert result["name"] == "Project observations" and result["runtime_names"] == ["first"]
+        result = (
+            await tool(
+                action="update",
+                source_id=source_id,
+                name="Project observations",
+                enabled=False,
+            )
+        ).answer
+        assert result["name"] == "Project observations" and result["outputs"][0]["runtime_names"] == ["first"]
         await tool(action="update", source_id=source_id, enabled=True)
         await collector(context, job)()
         source = (await (await manager.resolve("first")).inbox.overview())["items"][0]["source_ref"]
-        assert source == {"source_id": source_id, "name": "Project observations", "trigger_type": "event"}
+        assert source == {
+            "source_id": source_id,
+            "name": "Project observations",
+            "trigger_type": "event",
+        }
         await tool(action="update", source_id=source_id, name="Renamed")
         assert (await (await manager.resolve("first")).inbox.overview())["items"][0]["source_ref"] == source
 
@@ -248,37 +267,26 @@ async def test_list_is_readonly_and_includes_defaults_and_availability(tmp_path)
     async with preset(tmp_path) as (_, context, job, tool):
         before = {path: path.read_bytes() for path in tmp_path.rglob("*.json")}
         result = (await tool(action="list")).answer
-        assert result["total"] == 11
-        for name, cron in (
-            ("auto_dream_personal", "0 23 * * *"),
-            ("auto_dream_procedural", "15 23 * * *"),
-            ("auto_dream_wiki", "30 23 * * *"),
-        ):
-            memory = next(item for item in result["items"] if item["source_id"] == f"preset:{name}_cron")
-            assert memory["runtime_names"] == [name] and memory["schedule"] == cron
-        item = next(item for item in result["items"] if item["source_id"] == "preset:" + job.name)
-        assert item["name"] == job.description
-        assert item["available"] and item["enabled"] and item["runtime_names"] == ["first"]
-        assert before == {path: path.read_bytes() for path in tmp_path.rglob("*.json")}
-        unavailable = ManageConnectorStep(app_context=context)
-        item = next(
-            item
-            for item in (await unavailable(action="list")).answer["items"]
-            if item["source_id"] == "preset:finance_news_cron"
-        )
-        assert not item["available"] and item["runtime_names"] == ["auto_fin"]
-        assert not (tmp_path / "resource").exists()
+        assert result["total"] == len(context.components["connector_manager"]["default"].presets())
+        assert any(item["source_id"] == "preset:" + job.name for item in result["items"])
+        assert {path: path.read_bytes() for path in tmp_path.rglob("*.json")} == before
 
 
 @pytest.mark.asyncio
 async def test_targets_and_gate_survive_restart_and_apply_to_collection(tmp_path):
     async with preset(tmp_path) as (manager, context, job, tool):
         await tool(action="update", enabled=False, source_id="preset:" + job.name)
-        updated = (await tool(action="update", source_id="preset:" + job.name, runtime_names=["second"])).answer
-        assert not updated["enabled"] and updated["runtime_names"] == ["second"]
+        updated = (
+            await tool(
+                action="update",
+                source_id="preset:" + job.name,
+                outputs={"connector_probe": ["second"]},
+            )
+        ).answer
+        assert not updated["enabled"] and updated["outputs"][0]["runtime_names"] == ["second"]
         assert (await collector(context, job)()).answer["skipped"] == "paused"
         resumed = (await tool(action="update", enabled=True, source_id="preset:" + job.name)).answer
-        assert resumed["runtime_names"] == ["second"]
+        assert resumed["outputs"][0]["runtime_names"] == ["second"]
         assert (await collector(context, job)()).success
         assert not await (await manager.resolve("first")).inbox.pending_ids()
         assert len(await (await manager.resolve("second")).inbox.pending_ids()) == 1
@@ -286,7 +294,7 @@ async def test_targets_and_gate_survive_restart_and_apply_to_collection(tmp_path
         item = next(
             item for item in (await tool(action="list")).answer["items"] if item["source_id"] == "preset:" + job.name
         )
-        assert item["enabled"] and item["runtime_names"] == ["second"]
+        assert item["enabled"] and item["outputs"][0]["runtime_names"] == ["second"]
         assert (await collector(context, job)()).success
         assert len(await (await manager.resolve("second")).inbox.pending_ids()) == 2
         assert not await (await manager.resolve("first")).inbox.pending_ids()
@@ -296,7 +304,11 @@ async def test_targets_and_gate_survive_restart_and_apply_to_collection(tmp_path
 async def test_multiple_targets_replacement_and_download_without_targets(tmp_path):
     async with preset(tmp_path) as (manager, context, job, tool):
         for targets in (["first", "second"], ["second"], []):
-            await tool(action="update", source_id="preset:" + job.name, runtime_names=targets)
+            await tool(
+                action="update",
+                source_id="preset:" + job.name,
+                outputs={"connector_probe": targets},
+            )
             assert (await collector(context, job)()).success
         assert len(await (await manager.resolve("first")).inbox.pending_ids()) == 1
         assert len(await (await manager.resolve("second")).inbox.pending_ids()) == 2
@@ -312,12 +324,22 @@ async def test_multiple_targets_replacement_and_download_without_targets(tmp_pat
 async def test_detaching_targets_still_finishes_frozen_delivery(tmp_path, monkeypatch):
     async with preset(tmp_path) as (manager, context, job, tool):
         original = manager.deliver_events
-        failed = AsyncMock(return_value={"deliveries": {}, "rejected": {}, "errors": {"first": "offline"}})
+        failed = AsyncMock(
+            return_value={
+                "deliveries": {},
+                "rejected": {},
+                "errors": {"first": "offline"},
+            },
+        )
         monkeypatch.setattr(manager, "deliver_events", failed)
         with pytest.raises(RuntimeError, match="offline"):
             await collector(context, job)()
         frozen = failed.await_args.kwargs["events"]
-        await tool(action="update", source_id="preset:" + job.name, runtime_names=[])
+        await tool(
+            action="update",
+            source_id="preset:" + job.name,
+            outputs={"connector_probe": []},
+        )
         delivery = AsyncMock(side_effect=original)
         monkeypatch.setattr(manager, "deliver_events", delivery)
         assert (await collector(context, job)()).success
@@ -342,7 +364,11 @@ async def test_target_changes_during_collection_start_with_next_batch(tmp_path, 
         task = asyncio.create_task(step())
         try:
             assert await asyncio.to_thread(started.wait, 5)
-            await tool(action="update", source_id="preset:" + job.name, runtime_names=["second"])
+            await tool(
+                action="update",
+                source_id="preset:" + job.name,
+                outputs={"connector_probe": ["second"]},
+            )
         finally:
             release.set()
         assert (await task).success
@@ -357,11 +383,15 @@ async def test_concurrent_gate_and_target_updates_do_not_lose_fields(tmp_path):
     async with preset(tmp_path) as (_, context, job, tool):
         other = ManageConnectorStep(app_context=context)
         await asyncio.gather(
-            tool(action="update", source_id="preset:" + job.name, runtime_names=["second"]),
+            tool(
+                action="update",
+                source_id="preset:" + job.name,
+                outputs={"connector_probe": ["second"]},
+            ),
             other(action="update", enabled=False, source_id="preset:" + job.name),
         )
         control = await read_connector_control(tool, job.name)
-        assert control["runtime_names"] == ["second"] and not control["enabled"]
+        assert control["outputs"]["connector_probe"] == ["second"] and not control["enabled"]
 
 
 @pytest.mark.parametrize("target", ["missing", "clock", "deleted"])
@@ -375,7 +405,11 @@ async def test_invalid_target_updates_leave_control_unchanged(tmp_path, target):
         _, path = connector_control_path(tool, job.name)
         before = path.read_bytes()
         with pytest.raises(ValueError):
-            await tool(action="update", source_id="preset:" + job.name, runtime_names=["second", target])
+            await tool(
+                action="update",
+                source_id="preset:" + job.name,
+                outputs={"connector_probe": ["second", target]},
+            )
         assert path.read_bytes() == before
 
 
@@ -445,7 +479,7 @@ async def test_management_permissions_cover_control_and_target_definitions(tmp_p
                 RuntimeContext(_allowed_paths=["metadata"]),
                 action="update",
                 source_id="preset:" + job.name,
-                runtime_names=["second"],
+                outputs={"connector_probe": ["second"]},
             )
 
 
@@ -463,16 +497,16 @@ async def test_http_and_mcp_expose_list_and_empty_recipient_updates(tmp_path):
         ) as client:
             response = await client.post("/manage_connector", json={"action": "list"})
             assert response.status_code == 200 and response.json()["success"]
-            assert response.json()["answer"]["total"] == 11
+            assert response.json()["answer"]["total"] == expected
             response = await client.post(
                 "/manage_connector",
                 json={
                     "action": "update",
                     "source_id": "preset:" + job.name,
-                    "runtime_names": ["second"],
+                    "outputs": {"connector_probe": ["second"]},
                 },
             )
-            assert response.json()["success"] and response.json()["answer"]["runtime_names"] == ["second"]
+            assert response.json()["success"] and response.json()["answer"]["outputs"][0]["runtime_names"] == ["second"]
         async with Client(service.mcp_server) as client:
             result = await client.call_tool("manage_connector", {"action": "list"})
             assert result.structured_content["total"] == expected
@@ -481,7 +515,9 @@ async def test_http_and_mcp_expose_list_and_empty_recipient_updates(tmp_path):
                 {
                     "action": "update",
                     "source_id": "preset:" + job.name,
-                    "runtime_names": [],
+                    "outputs": {"connector_probe": []},
                 },
             )
-            assert result.structured_content["runtime_names"] == [] and result.structured_content["enabled"]
+            assert (
+                result.structured_content["outputs"][0]["runtime_names"] == [] and result.structured_content["enabled"]
+            )

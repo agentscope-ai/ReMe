@@ -8,6 +8,7 @@ from tempfile import mkdtemp
 import shutil
 from threading import Event as ThreadEvent
 
+from ._trace import completed_turn_ids
 from ..base import BaseConnectorStep, resource_event
 from .....schema import ApplicationConfig, ResourceMetadata
 from .....schema.proactive_trace import SourceRef
@@ -59,6 +60,7 @@ class HarnessPackageStep(BaseConnectorStep):
                 first_event_at=min(timestamps).isoformat(),
                 last_event_at=max(timestamps).isoformat(),
                 working_directories=sorted({row["cwd"] for row in rows}),
+                completed_turn_ids=sorted(completed_turn_ids(rows)),
             )
             metadata = ResourceMetadata(
                 dataclass=type(self).__name__,

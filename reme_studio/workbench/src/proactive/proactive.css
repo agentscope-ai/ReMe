@@ -92,6 +92,12 @@
   padding-inline: 5px;
   font-size: 12px;
 }
+.flow-output {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
 .flow-check {
   display: flex;
   align-items: center;

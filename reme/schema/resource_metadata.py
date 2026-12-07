@@ -15,6 +15,7 @@ class ResourceFile(BaseModel):
 
     path: str
     description: str | None = None
+    completed_turn_ids: list[str] = Field(default_factory=list)
 
     @field_validator("path")
     @classmethod

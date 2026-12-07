@@ -189,17 +189,40 @@ Preset IDs are `preset:<job-name>`; custom subscriptions use `source_<uuid>`.
 | --- | --- |
 | `list` | Only action; returns a shared source view in `items/total`. |
 | `create` | `name`, nonempty `runtime_names`, `binding: {url: "https://example.com/events"}`. SSE/CloudEvents is fixed; no format or trigger_type parameter. |
-| `update` | `source_id` and any nonempty subset of `name`, `runtime_names`, `enabled`. Omitted fields are untouched; null patches are rejected. |
+| `update` | `source_id` and any nonempty subset of `name`, `outputs`, `enabled`. Omitted fields are untouched; null patches are rejected. |
 | `send` | `runtime_names` and nonempty `events`; returns per-target deliveries, rejected and errors. |
 
-`runtime_names` replaces the full target list; [] collects without delivering new events. Targets must exist,
-be event-triggered and be unique ignoring case. Pause with `update enabled=false`; resume with `enabled=true`.
+`list` returns `outputs` for each source. Every output has its own stable `source`, `kind`, `runtime_names`,
+`remote_client`, collection time, pending delivery count and error. These outputs come from the existing Job Steps;
+YAML continues to configure each Step's `runtime_names` and `remote_client`, with no separate outputs configuration.
+Studio keeps one collection node and edits each output independently in its source details.
+Preset recipient edits are saved as per-output overrides under `{metadata_dir}/proactive/connectors`;
+outputs without an override use their Step's YAML recipients. The interface does not rewrite YAML files.
+
+For updates, `outputs` maps an output's `source` to its complete recipient list. Omit other outputs to preserve them;
+[] archives that output without delivering new events. SSE subscriptions have one output, `cloudevents`.
+Local targets must exist and accept event input; remote targets are validated by the receiving service.
+Names must be unique ignoring case. `remote_client` remains a YAML setting. Pause the whole collection Job with
+`update enabled=false`; resume with `enabled=true`.
 Names do not change identities. Saved batches retain original recipients and source display names;
 source gates remain independent of Runtime enabled settings.
 
 ```json
 {"action":"update","source_id":"preset:screen_capture_cron","name":"Project observations","enabled":false}
 ```
+
+To change only Codex Markdown recipients while preserving JSONL routing:
+
+```json
+{"action":"update","source_id":"preset:codex_dialogue_cron","outputs":{"codex_dialogue":["auto_memory","todo_follow_up"]}}
+```
+
+This replaces the Job-level recipient update API: `update runtime_names` is rejected; `create` and `send` still use
+`runtime_names`. Preset control files under `{metadata_dir}/proactive/connectors` now use `schema_version: 2` and an
+`outputs` map. Before upgrading an existing workspace, stop the service, back up these files and explicitly assign
+each old recipient list to the intended output source. Preserve `connector_job`, `enabled`, `name` and `updated_at`,
+remove the top-level `runtime_names`, and set `schema_version` to 2. Version 1 files fail closed; they are not migrated
+or deleted automatically. Resources and pending delivery journals retain their original formats and recipients.
 
 Collectors publish complete workspace resource packages before delivering Events. SSE GET endpoints return
 text/event-stream with one CloudEvents 1.0 JSON envelope per data field. Original JSON and the first reception time
@@ -226,8 +249,10 @@ Model failure, timeout or invalid output removes this round's unchanged draft an
 Once an input receipt is durable, reminder handoff can recover after restart without another model call.
 
 Notifications either reference a daily record or contain an inline summary. Record references read priority and content
-from daily Markdown. Memory tasks use the private `submit_summary` tool to persist an inline P2 message directly in their
-Outbox, without creating a daily file. The same nonempty submission is idempotent within a round; a different submission
+from daily Markdown. Memory tasks use private `submit_summary(messages, priority="P2")` to persist one concise reminder
+directly in their Outbox, without creating a daily file. Empty messages create no entry. Routine organization, minor edits
+and no change stay silent; remind only for a user decision or a substantial change worth sharing. Use P1 for a decision and
+P0 only when immediate action is required. The same nonempty submission is idempotent within a round; a different submission
 is rejected. Queued summaries survive a later model failure and recover after restart.
 `AgentReminder.id` is the record path or inline notification ID; use it unchanged when reading reminder details.
 Receiver InboxReceipt owns send/skip processing facts, sender Outbox owns delivery facts, and ChatOutbox links native messages.
@@ -239,7 +264,7 @@ An intention can be aborted for a new decision only before dispatch or after an 
 An empty history read does not prove that a dispatched reply was rejected.
 
 agent_manager_loop schedules tasks; chat_notifications_loop schedules reminders. Both are private BackgroundJobs.
-run_chat_agent, run_proactive_agent, process_chat_notifications, submit_chat_reply and submit_summary are private execution endpoints.
+run_chat_agent, run_proactive_agent, process_chat_notifications, submit_chat_reply, check_markdown and submit_summary are private execution endpoints.
 The public ask_agent stream owns DONE. For tasks, pass the displayed `run_id` to ask about that run. By default the request selects the active run or latest committed run. After a successful commit, each question adds a read-only turn to the selected session. A failed or interrupted target returns an error.
 
 Each Runtime binds ReMe skills by name. When Remy opens a primary session, it renders the bound built-ins in the

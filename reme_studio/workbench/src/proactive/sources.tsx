@@ -11,6 +11,7 @@ import { formatDate, useResource } from "../resources.ts";
 import { Switch } from "../ui.tsx";
 import { sourceIcon, sourceLabel } from "./flow.ts";
 import { SourceStatus } from "./status.tsx";
+import { localRecipients } from "./outputs.ts";
 import SourceEditor from "./source-editor.tsx";
 import "./sources.css";
 
@@ -144,8 +145,8 @@ export default function SourcePage({
           <aside className="source-context">
             <section>
               <h2>{t("flowConnectedRuntimes")}</h2>
-              {source.runtime_names.length ? (
-                source.runtime_names.map((name) => (
+              {localRecipients(source).length ? (
+                localRecipients(source).map((name) => (
                   <button
                     type="button"
                     key={name}

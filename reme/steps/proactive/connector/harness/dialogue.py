@@ -19,6 +19,8 @@ from .....utils.timezone_utils import resolve_timezone
 class HarnessDialogueStep(HarnessPackageStep):
     """Render and deliver only visible dialogue from the previous Step's JSONL."""
 
+    output_kind = "dialogue"
+
     def __init__(self, source, **kwargs):
         super().__init__(**kwargs)
         self.source = source

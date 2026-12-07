@@ -29,6 +29,7 @@ class BaseHarnessConnectorStep(HarnessPackageStep):
     index_class: type[BaseDialogueIndex]
     source_root: Path
     dialogue_source: str
+    output_kind = "trace"
 
     def __init__(self, max_scan_bytes=32 * 1024 * 1024, **kwargs):
         super().__init__(**kwargs)
@@ -127,8 +128,7 @@ class BaseHarnessConnectorStep(HarnessPackageStep):
             self.context.response.answer = {"skipped": "paused"}
             return self.context.response
         async with await get_path_lock(self._authorize()):
-            # The public connector controls its Markdown recipients. Trace recipients are opt-in per Step.
-            if not await connector_enabled(self, self.connector_job):
+            if not await self.load_control():
                 self.context.response.answer = {"skipped": "paused"}
                 return self.context.response
             index = self._index()
