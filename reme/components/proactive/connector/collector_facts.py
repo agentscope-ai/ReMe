@@ -8,6 +8,27 @@ from typing import NamedTuple
 from ....utils.async_utils import complete_in_thread
 
 
+def read_collection_journal(files, directory, job, *, allow_unowned=False):
+    """Read a package's collection time and frozen delivery state."""
+    value = files.read_json(directory / ".delivery.json", {})
+    collection = files.read_json(directory / ".collection.json", {})
+    if not isinstance(value, dict) or not isinstance(collection, dict):
+        raise ValueError("Invalid collection journal")
+    owner = collection.get("connector_job", value.get("connector_job"))
+    if owner != job and not (allow_unowned and owner is None):
+        return None
+    for key in ("runtime_names", "delivered_to"):
+        if not isinstance(value.get(key, []), list) or any(not isinstance(item, str) for item in value.get(key, [])):
+            raise ValueError("Invalid collection delivery targets")
+    if not isinstance(value.get("rejected", {}), dict):
+        raise ValueError("Invalid collection delivery rejections")
+    stamp = collection.get("collected_at") or value.get("collected_at")
+    instant = datetime.fromisoformat(stamp) if isinstance(stamp, str) else None
+    if stamp is not None and (instant is None or instant.tzinfo is None):
+        raise ValueError("Collection time must include a timezone")
+    return instant, value
+
+
 class PackageFact(NamedTuple):
     """Delivery and collection facts retained for one published package."""
 
@@ -37,24 +58,11 @@ class CollectorFacts:
             self.dirty.add(directory)
 
     def _package(self, directory):
-        value = self.files.read_json(directory / ".delivery.json", {})
-        collection = self.files.read_json(directory / ".collection.json", {})
-        if not isinstance(value, dict) or not isinstance(collection, dict):
-            raise ValueError("Invalid collection journal")
-        if collection.get("connector_job", value.get("connector_job")) != self.job:
+        journal = read_collection_journal(self.files, directory, self.job)
+        if journal is None:
             return None
-        for key in ("runtime_names", "delivered_to"):
-            if not isinstance(value.get(key, []), list) or any(
-                not isinstance(item, str) for item in value.get(key, [])
-            ):
-                raise ValueError("Invalid collection delivery targets")
+        instant, value = journal
         rejected = value.get("rejected", {})
-        if not isinstance(rejected, dict):
-            raise ValueError("Invalid collection delivery rejections")
-        stamp = collection.get("collected_at") or value.get("collected_at")
-        instant = datetime.fromisoformat(stamp) if isinstance(stamp, str) else None
-        if stamp is not None and (instant is None or instant.tzinfo is None):
-            raise ValueError("Collection time must include a timezone")
         remaining = set(value.get("runtime_names", [])) - set(value.get("delivered_to", [])) - rejected.keys()
         return PackageFact(
             instant,

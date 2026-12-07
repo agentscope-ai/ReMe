@@ -194,10 +194,12 @@ export const messages = {
   flowSourceName: ["来源名称", "Source name"],
   flowSourceId: ["来源 ID", "Source ID"],
   flowSourceUrl: ["SSE 订阅地址", "SSE subscription URL"],
+  flowRoomUrl: ["直播间地址", "Room URL"],
   flowSourceTargets: ["连接 Proactive Runtime", "Connect Proactive Runtime"],
   flowSourceEnabled: ["启用采集", "Collection enabled"],
   flowSourceType: ["来源类型", "Source type"],
-  flowEventType: ["事件来源", "Event source"],
+  flowEventType: ["SSE", "SSE"],
+  flowLivestreamType: ["直播间", "Livestream"],
   flowTimeType: ["时间来源", "Time source"],
   flowTimeHint: [
     "时间来源随任务计划自动生成，不需要重复登记。",

@@ -1,6 +1,7 @@
-"""File-native SSE subscriptions with durable, independently retried delivery."""
+"""File-native subscriptions with independent workers and durable delivery."""
 
 import asyncio
+from collections import defaultdict
 from hashlib import sha256
 import json
 import math
@@ -12,7 +13,8 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, JsonValue
 
 from .sse import read_sse
 from .controls import ConnectorControls
-from .collector_facts import CollectorFacts
+from .collector_facts import CollectorFacts, read_collection_journal
+from ...asr import BaseASR
 from ...base import BaseComponent
 from ..manager import BaseAgentManager
 from ....utils.proactive_overview import notify_overview
@@ -66,6 +68,7 @@ class ConnectorManager(BaseComponent):
         agent_manager="default",
         reconnect_seconds=1.0,
         max_event_bytes=1024 * 1024,
+        allowed_providers=(),
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -84,6 +87,13 @@ class ConnectorManager(BaseComponent):
         )
         self.reconnect_seconds = float(reconnect_seconds)
         self.max_event_bytes = max_event_bytes
+        if not isinstance(allowed_providers, (list, tuple)):
+            raise ValueError("allowed_providers must be a list of livestream providers")
+        try:
+            self.room_url_resolvers = [self.live_step.providers[name] for name in allowed_providers]
+        except (KeyError, TypeError) as exc:
+            raise ValueError(f"Unknown livestream provider in allowed_providers: {exc}") from exc
+        self.asr = self.bind("default", BaseASR) if allowed_providers else None
         self.files = WorkspaceFiles(self.workspace_path)
         metadata = self.app_context.app_config.metadata_dir if self.app_context else "metadata"
         self.collectors = {}
@@ -91,10 +101,19 @@ class ConnectorManager(BaseComponent):
         self.sources = {}
         self.issues = {}
         self.statuses = {}
+        self.live_collections = defaultdict(self._new_room_collection)
         self.tasks = {}
         self.client = None
         self.closed = True
         self.operations = asyncio.Lock()
+
+    @property
+    def live_step(self):
+        """Resolve the collector only when a livestream source is configured."""
+        return self.app_context.registry.get(ComponentEnum.STEP, "streaming_live_step")
+
+    def _new_room_collection(self):
+        return self.live_step.collection_type()
 
     @property
     def directory(self):
@@ -126,9 +145,12 @@ class ConnectorManager(BaseComponent):
 
     def _load_sources(self):
         sources, issues = {}, {}
+        self.live_collections.clear()
         for path in sorted(self.directory.glob("*/config.json")):
             try:
                 source = self._load_source(path.parent.name)
+                if source.binding.type == "livestream":
+                    self.live_collections[source.source_id].restore(self, source.source_id)
                 sources[source.source_id] = source
             except (OSError, ValueError) as exc:
                 issues[path.parent.name] = str(exc)[:2000]
@@ -162,8 +184,16 @@ class ConnectorManager(BaseComponent):
     def _spawn(self, source):
         self.statuses.setdefault(source.source_id, {"connected": False, "last_error": None})
         self.statuses[source.source_id]["connected"] = False
-        if source.enabled:
+        if source.enabled and self._source_url(source):
             self.tasks[source.source_id] = asyncio.create_task(self._run(source), name=f"connector:{source.source_id}")
+
+    def _source_url(self, source):
+        if source.binding.type == "sse":
+            return source.binding.url
+        for room_url in self.room_url_resolvers:
+            if url := room_url(source.binding.url):
+                return url
+        return None
 
     async def _stop(self, source_id):
         task = self.tasks.pop(source_id, None)
@@ -176,21 +206,29 @@ class ConnectorManager(BaseComponent):
             if (await self.agent_manager.definition(name)).agent_type != "event":
                 raise ValueError("Connector targets must be event-triggered Runtimes")
 
-    async def _apply_source(self, source, *, original=None, start=False):
-        """Publish a definition and reconcile its worker without reconnecting for target changes."""
-        path = self.source_directory(source.source_id) / "config.json"
+    async def _save_source(self, source_id, **changes):
+        """Apply fields to the current subscription without changing its worker."""
+        original = self.sources.get(source_id)
+        values = original.model_dump() if original else {"source_id": source_id}
+        source = ConnectorSource.model_validate({**values, **changes})
+        path = self.source_directory(source_id) / "config.json"
         async with await get_path_lock(path):
-            if original is not None and await asyncio.to_thread(self._load_source, source.source_id) != original:
+            if original is not None and await asyncio.to_thread(self._load_source, source_id) != original:
                 raise ValueError("Connector definition changed on disk; restart to load the edited source")
             if source != original:
                 await complete_in_thread(self.files.write_json, path, source.model_dump(mode="json"))
-            self.sources[source.source_id] = source
+            self.sources[source_id] = source
             notify_overview(self)
-            task = self.tasks.get(source.source_id)
-            if not source.enabled:
-                await self._stop(source.source_id)
-            elif start and (task is None or task.done()):
-                self._spawn(source)
+        return source
+
+    async def _apply_source(self, source_id, **changes):
+        """An explicit enable or pause also controls the subscription's worker."""
+        source = await self._save_source(source_id, **changes)
+        task = self.tasks.get(source_id)
+        if changes.get("enabled") is False:
+            await self._stop(source_id)
+        elif changes.get("enabled") is True and (task is None or task.done()):
+            self._spawn(source)
 
     async def create(self, values):
         """Persist the definition before starting an enabled subscription."""
@@ -199,8 +237,17 @@ class ConnectorManager(BaseComponent):
         async with self.operations:
             self._check_open()
             await self._validate_targets(source.runtime_names)
-
-            await finish_cleanup(self._apply_source(source, start=True))
+            if source.binding.type == "livestream":
+                url = self._source_url(source)
+                if url is None:
+                    raise ValueError("Expected a room URL from a provider enabled in allowed_providers")
+                source.binding.url = url
+                for existing in self.sources.values():
+                    if existing.binding == source.binding:
+                        if not set(source.runtime_names).issubset(existing.runtime_names):
+                            raise ValueError(f"Source {existing.source_id} already exists; update its runtime_names")
+                        return await self.status(existing.source_id)
+            await finish_cleanup(self._apply_source(**source.model_dump()))
             return await self.status(source.source_id)
 
     async def update(self, source_id, **changes):
@@ -219,9 +266,9 @@ class ConnectorManager(BaseComponent):
             self.source_directory(source_id)
             if source_id not in self.sources:
                 raise ValueError(f"Connector source not found: {source_id}")
-            original = self.sources[source_id]
-            source = ConnectorSource.model_validate({**original.model_dump(), **changes})
-            await finish_cleanup(self._apply_source(source, original=original, start=changes.get("enabled") is True))
+            if changes.get("enabled") and not self._source_url(self.sources[source_id]):
+                raise ValueError("Livestream provider is not enabled in allowed_providers")
+            await finish_cleanup(self._apply_source(source_id, **changes))
             return await self.status(source_id)
 
     async def status(self, source_id, *, presets=None):
@@ -252,15 +299,22 @@ class ConnectorManager(BaseComponent):
                 **await self.collectors[preset["job"]].read(),
             ).model_dump(mode="json")
         source = self.sources[source_id]
-        state = await self._read_state(source_id)
+        facts = self.statuses.get(source_id, {"connected": False, "last_error": None}).copy()
+        if source.binding.type == "livestream":
+            media = self.live_collections[source_id].view()
+            facts.update(media, last_error=media["last_error"] or facts.get("last_error"))
+        else:
+            state = await self._read_state(source_id)
+            facts.update(
+                last_event_id=state.cursor,
+                pending_delivery_count=len(state.pending.remaining) if state.pending else 0,
+            )
         return ConnectorView(
             **{
                 **source.model_dump(mode="json"),
                 "trigger_type": "event",
-                "available": not self.closed,
-                "last_event_id": state.cursor,
-                **self.statuses.get(source_id, {"connected": False, "last_error": None}),
-                "pending_delivery_count": len(state.pending.remaining) if state.pending else 0,
+                "available": not self.closed and bool(self._source_url(source)),
+                **facts,
             },
         ).model_dump(mode="json")
 
@@ -307,6 +361,11 @@ class ConnectorManager(BaseComponent):
                     "schedule": getattr(job, "cron", None),
                 }
         return values
+
+    def collection_journal(self, path, connector_job, *, allow_unowned=False):
+        """Read one package's collection time and frozen delivery state."""
+        directory = self.files.checked(path).parent
+        return read_collection_journal(self.files, directory, connector_job, allow_unowned=allow_unowned)
 
     def package_changed(self, job, directory):
         """Invalidate the published package if this process already has a read view."""
@@ -393,11 +452,28 @@ class ConnectorManager(BaseComponent):
         self.statuses[source.source_id]["last_error"] = None
         return state
 
+    async def _run_livestream(self, source):
+        step = self.live_step(
+            app_context=self.app_context,
+            connector_job=source.source_id,
+            connector_manager=self,
+            agent_manager=self.agent_manager,
+            asr=self.asr,
+        )
+        result = await step(uri=str(source.binding.url))
+        if failure := result.answer.get("failure"):
+            async with self.operations:
+                self.statuses[source.source_id]["last_error"] = failure
+                await self._save_source(source.source_id, enabled=False)
+
     async def _run(self, source):
         delay = self.reconnect_seconds
         status = self.statuses[source.source_id]
         while not self.closed:
             try:
+                if source.binding.type == "livestream":
+                    await self._run_livestream(source)
+                    return
                 state = await self._deliver_pending(source, await self._read_state(source.source_id))
                 headers = {b"Accept": SSE_MEDIA_TYPE.encode(), b"Cache-Control": b"no-cache"}
                 if state.cursor:

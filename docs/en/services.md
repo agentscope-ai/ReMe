@@ -111,8 +111,8 @@ If the selected agent cannot read Remy's current history, `watch_agent_session` 
 
 ## Proactive Runtime
 
-The proactive preset starts one Remy Chat Runtime and four background Runtimes for project memory, Notebook follow-up,
-finance and technology news. Configure them under `components.agent_runtime`; `components.agent_manager.default` manages
+The proactive preset starts Remy and background Runtimes including project memory, Notebook follow-up, finance,
+technology news and livestream monitoring. Configure them under `components.agent_runtime`. `components.agent_manager.default` manages
 background identities only. Runtimes own sessions, execution locks, Inbox and Outbox resources. Jobs own execution and
 scheduling; each call creates fresh Steps. The Application owns the shared AgentWrapper and App Server.
 
@@ -171,13 +171,21 @@ P0 can reach an active native foreground turn; P1/P2 wait for idle. The sender's
 ### Collection and Connector controls
 
 After starting `reme start config=proactive`, call `manage_connector` through HTTP or MCP.
-Configured collectors and custom SSE subscriptions share one source catalog and stable `source_id`.
+Configured collectors and subscriptions share one source catalog and stable `source_id`.
 Preset IDs are `preset:<job-name>`; custom subscriptions use `source_<uuid>`.
+
+New workspaces start with no livestream subscriptions. To subscribe, send Remy a room URL. You can also tell Remy
+what to watch for in that room. Set the supported providers in `components.connector_manager.default.allowed_providers`.
+Each room can be paused or resumed independently.
+
+Remy sends clips to `proactive_live` by default. You can choose another event task to receive them. Capture requires
+FFmpeg. The configured ASR service transcribes the audio. If transcription fails, the task still receives the frames
+and audio.
 
 | Action | Inputs and behavior |
 | --- | --- |
 | `list` | Only action; returns a shared source view in `items/total`. |
-| `create` | `name`, nonempty `runtime_names`, `binding: {url: "https://example.com/events"}`. SSE/CloudEvents is fixed; no format or trigger_type parameter. |
+| `create` | `name`, nonempty `runtime_names`, and `binding: {url: "https://example.com/events"}` for SSE (default). For a room URL use `{type: "livestream", url}`. |
 | `update` | `source_id` and any nonempty subset of `name`, `runtime_names`, `enabled`. Omitted fields are untouched; null patches are rejected. |
 | `send` | `runtime_names` and nonempty `events`; returns per-target deliveries, rejected and errors. |
 
@@ -200,7 +208,7 @@ Invalid subscription definitions are reported per source without stopping other 
 Repair the original file and restart to load it. Manual subscription definition edits require a restart;
 updates refuse to overwrite unloaded edits.
 
-Subscriptions reconnect with the committed Last-Event-ID after restart; replay depends on upstream support.
+SSE subscriptions reconnect with the committed Last-Event-ID after restart; replay depends on upstream support.
 Errors/rejections retain the pending event and block cursor advancement. HTTP 204 stops reconnect until explicitly
 resumed or restarted. SSE lines/events are limited to 1 MiB; custom authentication and provider-specific handshakes
 are not configured. Custom HTTP collectors continue to send workspace-relative Events through action=send;

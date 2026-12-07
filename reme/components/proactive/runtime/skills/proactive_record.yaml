@@ -1,6 +1,6 @@
 name: proactive-record
-description: After completing a background task, organize key information, check history, avoid duplicate records and reminders, decide reminder priority and content, and write and verify this run's Markdown.
-description_zh: 完成后台任务的业务处理后，整理关键信息、检索历史、避免重复记录和提醒，决定提醒等级与内容，写入并校验本轮 Markdown。
+description: Use this skill after processing inputs for the {agent_name} task to record the results and decide whether to send a reminder.
+description_zh: 供 {agent_name} 任务处理完本轮输入后使用，用于记录结果并判断是否需要提醒用户。
 content: |
   # Proactive records and reminders
 

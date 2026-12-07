@@ -43,6 +43,7 @@ class RuntimeSkills:
             if name in _TEMPLATES:
                 path = self.files.checked(self.directory / ".generated" / name / "SKILL.md")
                 description = _template(name, self.runtime.prompt.language).get_prompt("description")
+                description = description.replace("{agent_name}", self.runtime.name)
             else:
                 path = self.files.checked(self.directory / name / "SKILL.md")
                 manifest = frontmatter.loads(self.files.read(path))

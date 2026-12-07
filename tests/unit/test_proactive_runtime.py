@@ -26,6 +26,7 @@ def test_builtin_configuration_has_domain_and_memory_runtimes_and_private_execut
     assert set(components["agent_runtime"]) == {
         "Remy",
         "proactive_memory",
+        "proactive_live",
         "proactive_note",
         "proactive_fin",
         "proactive_news",
