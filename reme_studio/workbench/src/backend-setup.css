@@ -16,11 +16,13 @@
 }
 .backend-setup-inner {
   --setup-gutter: 36px;
+  --setup-safe-top: max(
+    env(safe-area-inset-top, 0px),
+    var(--mobile-safe-top, 0px)
+  );
   width: min(100%, 1120px);
   margin: 0 auto;
-  padding: calc(
-      max(env(safe-area-inset-top, 0px), var(--mobile-safe-top, 0px)) + 24px
-    )
+  padding: calc(var(--setup-safe-top) + 24px)
     calc(
       max(env(safe-area-inset-right, 0px), var(--mobile-safe-right, 0px)) +
         var(--setup-gutter)
@@ -191,28 +193,6 @@
   font-weight: var(--weight-medium);
   line-height: 1.5;
 }
-.backend-setup-connection .connection-form {
-  margin-top: 18px;
-}
-.backend-setup-connection input {
-  height: 48px;
-  padding-inline: 14px;
-  border-radius: 12px;
-  background: var(--page-opaque);
-}
-.backend-setup-connection .primary {
-  justify-content: center;
-  justify-self: stretch;
-  min-height: 46px;
-  border-radius: 12px;
-  background: var(--setup-accent);
-  color: light-dark(#fff, #183527);
-}
-.backend-setup-connection button {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
 .backend-setup-error {
   display: flex;
   align-items: flex-start;
@@ -380,4 +360,76 @@
     opacity: 1;
     transform: translateY(0);
   }
+}
+
+.backend-setup[data-mobile] .backend-setup-inner {
+  width: min(100%, 560px);
+  padding-top: 0;
+}
+.backend-setup[data-mobile] .backend-setup-header {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  isolation: isolate;
+  margin-bottom: 22px;
+  padding-top: calc(var(--setup-safe-top) + 24px);
+  padding-bottom: 10px;
+}
+.backend-setup[data-mobile] .backend-setup-header::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0 calc(-1 * var(--setup-gutter)) -6px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--page-opaque) 88%, transparent) 72%,
+    transparent
+  );
+  backdrop-filter: blur(12px);
+  pointer-events: none;
+  content: "";
+}
+.backend-setup[data-mobile] .backend-setup-layout {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 28px;
+}
+.backend-setup[data-mobile] .backend-welcome {
+  padding: 0;
+}
+.backend-setup[data-app] .backend-setup-content {
+  gap: 16px;
+}
+.backend-setup-connection.desktop-connections {
+  gap: 18px;
+}
+.backend-setup-connection.desktop-connections > .setting-group {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.backend-setup-connection.desktop-connections .desktop-connection-form {
+  margin: 0;
+  padding: 0;
+}
+.connection-feedback {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--error) 16%, var(--line));
+  border-radius: var(--radius-sm);
+  color: var(--error);
+  background: var(--error-soft);
+  font-size: var(--text-caption);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.backend-setup[data-app] .backend-settings footer {
+  position: static;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.backend-setup [data-local-setup] .backend-section {
+  gap: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
 }

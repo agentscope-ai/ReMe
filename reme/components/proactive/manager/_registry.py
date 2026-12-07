@@ -8,7 +8,12 @@ from ....constants import CHAT_AGENT_NAME
 from ....utils.cron_utils import next_cron_time
 from ....utils.files.workspace_files import WorkspaceFiles
 from ....schema.proactive_runtime import validate_agent_name
-from ....schema.proactive_agent import CreateProactiveRuntimeConfig, ProactiveRuntimeDefinition, ProactiveRuntimeConfig
+from ....schema.proactive_agent import (
+    CreateProactiveRuntimeConfig,
+    ProactiveRuntimeDefinition,
+    ProactiveRuntimeConfig,
+    ProactiveRuntimeSettings,
+)
 
 
 class RuntimeRegistry:
@@ -107,6 +112,8 @@ class RuntimeRegistry:
             if name.casefold() in self.configured_names():
                 raise ValueError("An unavailable definition already owns this name")
             values = {**defaults, **supplied}
+            if supplied.get("agent_type") == "interval" and "interval_minutes" not in supplied:
+                raise ValueError("Interval tasks require interval_minutes (null for one run)")
         else:
             if previous.agent_name != name or previous.deleted_at is None:
                 raise ValueError("Task already exists")
@@ -115,7 +122,7 @@ class RuntimeRegistry:
             if any(supplied[key] != value for key, value in previous.wiring().items() if key in supplied):
                 raise ValueError("Proactive Runtime wiring cannot change on restore")
             values = {
-                **previous.model_dump(exclude={"created_at", "deleted_at"}),
+                **previous.model_dump(exclude={"created_at", "deleted_at", "interval_override"}),
                 **supplied,
                 "enabled": supplied.get("enabled", True),
             }
@@ -124,18 +131,23 @@ class RuntimeRegistry:
         agent = ProactiveRuntimeDefinition(
             **config.model_dump(exclude={"task_description"}),
             created_at=previous.created_at if previous else now,
+            interval_override=previous.interval_override if previous else None,
         )
         agents[agent.agent_name] = agent
         if issues := self._name_issues(agents):
             raise ValueError(next(iter(issues.values())))
         return agent, previous is not None
 
-    def update(self, agent_name, patch, now: datetime):
+    def update(self, agent_name, patch, now: datetime, *, interval_override=None):
         """Only operational settings can be changed after creation."""
-        if not patch or set(patch) - {"enabled", "schedule", "min_trigger_interval_seconds", "notify_windows"}:
+        if not (patch or interval_override) or set(patch) - ProactiveRuntimeSettings.model_fields.keys():
             raise ValueError("Update requires supported runtime settings")
         agent = self.get(agent_name)
-        candidate = ProactiveRuntimeDefinition.model_validate({**agent.model_dump(), **patch})
+        if agent.agent_type != "interval" and ("interval_minutes" in patch or interval_override is not None):
+            raise ValueError("Only interval tasks accept interval settings")
+        candidate = ProactiveRuntimeDefinition.model_validate(
+            {**agent.model_dump(), **patch, "interval_override": interval_override or agent.interval_override},
+        )
         if candidate.schedule != agent.schedule or candidate.enabled and not agent.enabled:
             self._validate_schedule(candidate, now)
         self.save(candidate)

@@ -2,8 +2,11 @@
 
 import json
 import re
+from urllib.parse import urlsplit
 
 import httpx
+
+from deploy.space_cli import parse_space_url, resolve_slug
 
 OFFICIAL = "AgentScope/ReMe"
 TOKEN = "MODELSCOPE_API_KEY"
@@ -18,6 +21,42 @@ def request(method, path, token, **kwargs):
     if not result["success"]:
         raise RuntimeError(f"ModelScope {method} {path}: {result.get('code')}")
     return result.get("data")
+
+
+def resolve_url(url, token):
+    """Resolve repository URLs and the two ModelScope-hosted app domains."""
+    host, name = parse_space_url(url, {"modelscope.cn", "www.modelscope.cn"}, "/studios/")
+    if name:
+        return name
+    direct = re.fullmatch(r"studio-([a-z0-9-]+)\.api-inference\.modelscope\.net", host)
+    web = re.fullmatch(r"([a-z0-9-]+)\.ms\.show", host)
+    if not (direct or web):
+        raise ValueError("Expected a ModelScope Studio URL")
+    slug = (direct or web).group(1)
+
+    def lookup(candidate):
+        try:
+            info = request("GET", f"/{candidate}", token)
+        except httpx.HTTPStatusError as error:
+            if error.response.status_code == 404:
+                return None
+            raise
+        if urlsplit(info.get("host") or "").hostname in {host, f"{slug}.ms.show"}:
+            return info["id"]
+        return None
+
+    return resolve_slug(slug, lookup)
+
+
+def set_secret(name, token, key, value):
+    """Add or replace a runtime secret on a private Studio."""
+    info = request("GET", f"/{name}", token)
+    if info["visibility"] != "private":
+        raise ValueError("Set runtime secrets on a private Studio")
+    path = f"/{name}/secrets"
+    existing = request("GET", path, token)["secrets"]
+    method = "PUT" if any(secret["key"] == key for secret in existing) else "POST"
+    request(method, path, token, json={"key": key, "value": value})
 
 
 def prepare(name, token, *, public):
@@ -77,7 +116,8 @@ def ready(name, token, _revision, fingerprint, committed_at):
             )
         except httpx.TransportError:
             return False
-        return response.status_code == 200 and response.text == fingerprint
+        if response.status_code != 200 or response.text != fingerprint:
+            return False
     logs = request("GET", f"/{name}/logs/run", token)["logs"]
     markers = re.findall(r"ReMe Space ready (\d+) ([a-f0-9]{64})", json.dumps(logs))
     latest = max(((int(stamp), digest) for stamp, digest in markers), default=(0, ""))

@@ -12,6 +12,7 @@ const subscribe = <T>(channel: string, callback: (value: T) => void) => {
 const api: DesktopApi = {
   bootstrap: () => ipcRenderer.invoke(channels.bootstrap),
   action: (action) => ipcRenderer.invoke(channels.action, action),
+  chooseWorkspace: () => ipcRenderer.invoke(channels.chooseWorkspace),
   workspace: (request) => ipcRenderer.invoke(channels.workspace, request),
   transcribe: (request) => ipcRenderer.invoke(channels.transcribe, request),
   onState: (callback) => subscribe(channels.state, callback),

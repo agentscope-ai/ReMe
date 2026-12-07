@@ -16,7 +16,7 @@ async def notifications_allowed(manager, items):
             definition = await manager.definition(item["from_agent_name"])
         except ValueError:
             return False
-        if not definition.enabled or not definition.allows_notifications(manager.now()):
+        if not (definition.enabled or item.get("required")) or not definition.allows_notifications(manager.now()):
             return False
     return True
 
@@ -62,6 +62,13 @@ class ProcessChatNotificationsStep(BaseChatNotificationsStep):
                 format_item=self.format_item,
                 eligible=lambda items: notifications_allowed(self.agent_manager, items),
             ) as turn:
+                if turn.items[0].get("required"):
+                    self.context.response.answer = await runtime.submit_reply(
+                        turn.id,
+                        "send",
+                        turn.items[0]["message"],
+                    )
+                    return self.context.response
                 hint = self.prompt_format(
                     "hint",
                     inbox_items="\n\n---\n\n".join(self.format_item(item) for item in turn.items),
@@ -149,14 +156,17 @@ class ChatNotificationsLoopStep(BaseChatNotificationsStep):
                         continue
                 elif runtime.busy or idle < getattr(runtime.notification_config, f"{priority.lower()}_idle_seconds"):
                     continue
-                size = len(self.format_item(item).encode())
+                # Required reminders are delivered individually without a model prompt.
+                size = 0 if reference.required else len(self.format_item(item).encode())
                 if size > runtime.inbox.claim_max_bytes:
                     runtime.error = f"Reminder is too large for one batch: {reference.version_key}"
                     continue
-                choices.setdefault(priority, []).append((reference.created_at, reference.id, size))
+                choices.setdefault((priority, not reference.required), []).append(
+                    (reference.created_at, reference.id, size),
+                )
             except (OSError, ValueError) as exc:
                 runtime.error = str(exc)
-        for priority, values in sorted(choices.items()):
+        for (priority, optional), values in sorted(choices.items()):
             selected, size = [], 0
             for _, identifier, length in sorted(values):
                 length += 7 if selected else 0
@@ -164,6 +174,8 @@ class ChatNotificationsLoopStep(BaseChatNotificationsStep):
                     break
                 selected.append(identifier)
                 size += length
+                if not optional:
+                    break
             if selected:
                 runtime.notification_worker = asyncio.create_task(
                     self._process(priority, selected),

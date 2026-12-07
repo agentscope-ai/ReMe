@@ -1,3 +1,4 @@
+import CoreLocation
 import os
 import UIKit
 import WebKit
@@ -6,6 +7,7 @@ final class StudioViewController: UIViewController, WKNavigationDelegate, WKUIDe
     private static let bridgeName = "remeStudio"
     private static let log = Logger(subsystem: "io.agentscope.reme.studio", category: "web")
     private let settingsStore = StudioSettings()
+    private let location = StudioLocation()
     private static let settingsQueue = DispatchQueue(label: "io.agentscope.reme.studio.settings", qos: .userInitiated)
     private static let pageURL = URL(string: "\(StudioAssets.origin)/index.html")!
 
@@ -147,6 +149,7 @@ final class StudioViewController: UIViewController, WKNavigationDelegate, WKUIDe
     }
 
     @objc private func suspendRecording() {
+        location.cancel()
         webView.setMicrophoneCaptureState(.none, completionHandler: nil)
     }
 
@@ -291,6 +294,11 @@ final class StudioViewController: UIViewController, WKNavigationDelegate, WKUIDe
         let value = payload["value"] as? String
         let id = payload["id"] as? Int
         switch action {
+        case "location.sample":
+            location.request(prompt: payload["prompt"] as? Bool == true) { reply($0, nil) }
+        case "location.cancel":
+            location.cancel()
+            complete(true)
         case "settings.read", "settings.replace", "settings.seal", "settings.open":
             Self.settingsQueue.async { [settingsStore] in
                 let result = (try? settingsStore.handle(action, payload)) ?? ["success": false]
@@ -342,6 +350,83 @@ final class StudioViewController: UIViewController, WKNavigationDelegate, WKUIDe
         default:
             complete(false)
         }
+    }
+}
+
+private final class StudioLocation: NSObject, CLLocationManagerDelegate {
+    private let manager = CLLocationManager()
+    private var reply: (([String: Any]) -> Void)?
+    private var timeout: Timer?
+    private var requesting = false
+
+    override init() {
+        super.init()
+        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        manager.delegate = self
+    }
+
+    func request(prompt: Bool, reply: @escaping ([String: Any]) -> Void) {
+        guard self.reply == nil, UIApplication.shared.applicationState == .active else {
+            reply(["success": false])
+            return
+        }
+        self.reply = reply
+        if manager.authorizationStatus == .notDetermined && prompt {
+            manager.requestWhenInUseAuthorization()
+        } else {
+            authorized()
+        }
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        guard manager.authorizationStatus != .notDetermined else { return }
+        authorized()
+    }
+
+    private func authorized() {
+        guard reply != nil, !requesting else { return }
+        switch manager.authorizationStatus {
+        case .authorizedAlways, .authorizedWhenInUse:
+            requesting = true
+            timeout = Timer.scheduledTimer(withTimeInterval: 12, repeats: false) { [weak self] _ in
+                self?.cancel()
+            }
+            manager.requestLocation()
+        default:
+            finish(["success": false, "denied": true])
+        }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let sample = locations.last, sample.horizontalAccuracy >= 0 else {
+            cancel()
+            return
+        }
+        let fix: [String: Any] = [
+            "latitude": sample.coordinate.latitude,
+            "longitude": sample.coordinate.longitude,
+            "accuracy_m": sample.horizontalAccuracy,
+            "captured_at": ISO8601DateFormatter().string(from: sample.timestamp),
+        ]
+        finish(["success": true, "fix": fix])
+    }
+
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        finish(["success": false, "denied": (error as? CLError)?.code == .denied])
+    }
+
+    func cancel() {
+        finish(["success": false])
+    }
+
+    private func finish(_ result: [String: Any]) {
+        let callback = reply
+        reply = nil
+        requesting = false
+        timeout?.invalidate()
+        timeout = nil
+        manager.stopUpdatingLocation()
+        callback?(result)
     }
 }
 

@@ -15,7 +15,7 @@ from ...core.registry import R
 from ...enumeration import ChunkEnum
 from ...schema import AgentActivity, TokenUsage, collect_reply
 from ...schema.proactive_runtime import AgentReminder
-from ...schema.proactive_agent import ProactiveRecordDecision
+from ...schema.proactive_agent import INTERVAL_CONTROL_SKILL, INTERVAL_CONTROL_TOOL, ProactiveRecordDecision
 from ...utils.proactive_overview import notify_overview
 from ...utils.async_utils import complete_in_thread, finish_cleanup
 from ...utils.counter import global_counter_add_many
@@ -196,7 +196,7 @@ class ProactiveAgentStep(BaseAgentStep):
                     self.context.response.answer = {"agent_name": agent.agent_name, "skipped": "disabled"}
                     return self.context.response
                 batch = await self.runtime.inbox.claim(
-                    limit=1 if agent.agent_type == "time" else agent.max_batch_events,
+                    limit=agent.max_batch_events if agent.agent_type == "event" else 1,
                     item_ids=self.runtime.retry_items,
                 )
                 if batch is None:
@@ -214,7 +214,7 @@ class ProactiveAgentStep(BaseAgentStep):
                     started_at=self.runtime.last_started_at,
                 )
                 try:
-                    if any((item["source"] == "time") != (agent.agent_type == "time") for item in batch["items"]):
+                    if any((item["source"] == "time") != (agent.agent_type != "event") for item in batch["items"]):
                         raise ValueError("Inputs do not match the task trigger type")
                     reminder, session_id = await self._execute(agent, batch["items"], record=record)
                     self.context.response.answer = await finish_cleanup(
@@ -266,7 +266,8 @@ class ProactiveAgentStep(BaseAgentStep):
         """Run one query with its skills and validate a record only when enabled."""
         runtime = self.runtime
         agent_type = agent.agent_type
-        is_time = agent_type == "time"
+        is_time = agent_type != "event"
+        recurring_interval = agent_type == "interval" and agent.interval_minutes is not None
         stats = {
             "agent_type": agent_type,
             "session_id": None,
@@ -304,6 +305,12 @@ class ProactiveAgentStep(BaseAgentStep):
             {k: self.to_workspace_relative(paths[k]) for k in ("daily_dir", "record_path")} if record else {}
         )
         query = self.build_query(events, record_context, task_content, is_time=is_time)
+        if agent_type == "interval":
+            query += "\n\n" + self.prompt_format(
+                "interval_recurring" if recurring_interval else "interval_once",
+                interval_minutes=agent.interval_minutes,
+                now=now.isoformat(),
+            )
         started = monotonic()
         label = f"Proactive agent={agent.agent_name} agent_type={agent_type}"
         session_id = turn_id = None
@@ -363,11 +370,14 @@ class ProactiveAgentStep(BaseAgentStep):
             if self.runtime.activity is not None:
                 self.runtime.activity = tracker.update(chunk)
                 self.runtime.activity = self.runtime.activity.model_copy(update={"session_id": session_id or ""})
-            publish(chunk)
+            runtime.live_turns.notify()
 
         deadline = self._timeout.when()
-        async with runtime.skills.use(**record_context):
+        extra_skills = (INTERVAL_CONTROL_SKILL,) if recurring_interval else ()
+        async with runtime.skills.use(extra_skills=extra_skills, **record_context):
             options = await complete_in_thread(runtime.session_options, now=now)
+            if recurring_interval:
+                options["job_tools"] = [*options["job_tools"], INTERVAL_CONTROL_TOOL]
             options["injected_job_kwargs"]["_run_id"] = runtime.active_run["run_id"]
             try:
                 try:
@@ -377,16 +387,15 @@ class ProactiveAgentStep(BaseAgentStep):
                             runtime.active_run["session_id"] = session_id
                         label += f" session={session_id}"
                         self.logger.info(f"{label} result=started path={paths.get('record_path')}")
-                        with runtime.live_turns.observe(agent.agent_name, session_id, query) as publish:
-                            try:
-                                reply = await collect_reply(
-                                    runtime.agent_wrapper.reply_stream(query, resume=session_id, **options),
-                                    on_chunk=observe,
-                                )
-                            finally:
-                                if record is not None:
-                                    async with await get_path_lock(record.path):
-                                        await complete_in_thread(record.capture)
+                        try:
+                            reply = await collect_reply(
+                                runtime.agent_wrapper.reply_stream(query, resume=session_id, **options),
+                                on_chunk=observe,
+                            )
+                        finally:
+                            if record is not None:
+                                async with await get_path_lock(record.path):
+                                    await complete_in_thread(record.capture)
                         if reply["status"] != "completed" or stream_error is not None:
                             raise RuntimeError(
                                 stream_error or reply.get("error") or f"Proactive agent {reply['status']}",

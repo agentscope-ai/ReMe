@@ -5,7 +5,9 @@ WORKDIR /build
 COPY reme/_version.py reme/_version.py
 COPY reme_studio/ reme_studio/
 RUN --mount=type=cache,target=/root/.npm npm ci --prefix reme_studio --ignore-scripts
-RUN npm run build:static --prefix reme_studio && test -f reme_studio/web/dist-static/index.html
+ARG REME_STUDIO_REVISION
+RUN REME_STUDIO_REVISION="${REME_STUDIO_REVISION}" npm run build:static --prefix reme_studio \
+    && test -f reme_studio/web/dist-static/index.html
 
 FROM python:3.11-slim-bookworm AS python-builder
 RUN apt-get update \

@@ -175,17 +175,7 @@ class WorkspaceFiles:
         with os.fdopen(descriptor, "ab+") as handle:
             if not S_ISREG(os.fstat(handle.fileno()).st_mode):
                 raise ValueError("session history must be a regular file")
-            handle.seek(0, os.SEEK_END)
-            size = handle.tell()
-            if size:
-                handle.seek(-1, os.SEEK_END)
-                if handle.read(1) != b"\n":
-                    handle.seek(max(0, size - DEFAULT_MAX_FILE_BYTES))
-                    tail = handle.read()
-                    if b"\n" not in tail and size > len(tail):
-                        raise ValueError("JSONL contains an oversized incomplete record")
-                    size -= len(tail) - tail.rfind(b"\n") - 1
-                    handle.truncate(size)
+            size = self._truncate_jsonl_tail(handle)
             try:
                 handle.write(data)
                 handle.flush()
@@ -196,3 +186,32 @@ class WorkspaceFiles:
                 handle.flush()
                 sync_file(handle.fileno())
                 raise
+
+    def recover_jsonl_tail(self, path: Path) -> None:
+        """Remove an interrupted last write before rolling an active segment."""
+        path = self.checked(path)
+        flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        with os.fdopen(os.open(path, flags), "rb+") as handle:
+            if not S_ISREG(os.fstat(handle.fileno()).st_mode):
+                raise ValueError("session history must be a regular file")
+            size = handle.seek(0, os.SEEK_END)
+            if self._truncate_jsonl_tail(handle) != size:
+                handle.flush()
+                sync_file(handle.fileno())
+
+    @staticmethod
+    def _truncate_jsonl_tail(handle) -> int:
+        size = handle.seek(0, os.SEEK_END)
+        if not size:
+            return size
+        handle.seek(-1, os.SEEK_END)
+        if handle.read(1) == b"\n":
+            return size
+        handle.seek(max(0, size - DEFAULT_MAX_FILE_BYTES))
+        tail = handle.read()
+        newline = tail.rfind(b"\n")
+        if newline == -1 and size > len(tail):
+            raise ValueError("JSONL contains an oversized incomplete record")
+        size -= len(tail) - newline - 1
+        handle.truncate(size)
+        return size

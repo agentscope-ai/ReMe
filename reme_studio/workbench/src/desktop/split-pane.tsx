@@ -1,10 +1,9 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { translator, type Language } from "../../client/src/i18n.ts";
-import { useMobileContentMotion } from "./mobile/motion.ts";
-import WorkspaceTitlebar, {
-  WorkspaceLayout,
+import { translator, type Language } from "../../../client/src/i18n.ts";
+import DesktopTitlebar, {
+  DesktopLayout,
   type Breadcrumb,
-} from "./workspace-titlebar.tsx";
+} from "./titlebar.tsx";
 
 export function SidebarHeading({
   eyebrow,
@@ -45,12 +44,7 @@ export default function SplitPane({
   resizeLabel,
   path,
   actions,
-  mobileView = "content",
-  keepMobileSidebar = false,
-  mobileNavigation,
-  home,
-  mobileTitle,
-  contentKey,
+  sidebarAsContent = false,
 }: {
   name: string;
   sidebar: ReactNode;
@@ -66,27 +60,13 @@ export default function SplitPane({
   resizeLabel?: string;
   path?: readonly Breadcrumb[];
   actions?: ReactNode;
-  mobileView?: "navigation" | "content";
-  keepMobileSidebar?: boolean;
-  mobileNavigation?: ReactNode;
-  home?: boolean;
-  mobileTitle?: string;
-  contentKey?: string;
+  sidebarAsContent?: boolean;
 }) {
-  const layout = useContext(WorkspaceLayout);
+  const layout = useContext(DesktopLayout);
   const hasTitlebar = Boolean(layout && path);
-  const mobile = Boolean(hasTitlebar && layout?.mobile);
-  const inlineNavigation = mobile && mobileView === "navigation";
-  const sidebarHidden = mobile ? !inlineNavigation : collapsed;
+  const sidebarHidden = !sidebarAsContent && collapsed;
   const sidebarId = `sidebar-${name}`;
   const root = useRef<HTMLDivElement>(null);
-  const main = useRef<HTMLDivElement>(null);
-  const sidebarRoot = useRef<HTMLElement>(null);
-  useMobileContentMotion(
-    inlineNavigation ? sidebarRoot : main,
-    contentKey ?? JSON.stringify(path?.map((item) => item.label) ?? []),
-    mobile,
-  );
   const [available, setAvailable] = useState<number>();
   const storageKey =
     defaultRatio === undefined ? `split:${name}` : `split:${name}:ratio`;
@@ -104,13 +84,12 @@ export default function SplitPane({
     }
   });
   useEffect(() => {
-    if (mobile) return;
     const observer = new ResizeObserver(([entry]) =>
       setAvailable(entry.contentRect.width),
     );
     observer.observe(root.current!);
     return () => observer.disconnect();
-  }, [mobile]);
+  }, []);
   const availableWidth =
     available || (defaultRatio ? defaultWidth / defaultRatio : Infinity);
   const maximum = Math.max(
@@ -135,8 +114,7 @@ export default function SplitPane({
   };
   const panel = (
     <aside
-      ref={sidebarRoot}
-      id={mobile ? undefined : sidebarId}
+      id={sidebarId}
       className="workspace-sidebar"
       hidden={sidebarHidden}
       inert={sidebarHidden}
@@ -149,29 +127,24 @@ export default function SplitPane({
     <div
       ref={root}
       data-resizing={resizing || undefined}
-      data-mobile-view={mobile ? mobileView : undefined}
+      data-sidebar-as-content={sidebarAsContent || undefined}
       className={`split-pane ${hasTitlebar ? "workspace-split" : ""} ${className}`}
       style={{ "--sidebar-width": `${width}px` } as React.CSSProperties}
     >
       {layout && path && (
-        <WorkspaceTitlebar
+        <DesktopTitlebar
           {...layout}
           path={path}
           sidebar={sidebar == null ? undefined : sidebarId}
           collapsed={collapsed}
-          home={home}
-          mobileTitle={mobileTitle}
         >
           {actions}
-        </WorkspaceTitlebar>
+        </DesktopTitlebar>
       )}
-      {mobile && mobileNavigation && (
-        <div className="mobile-local-navigation">{mobileNavigation}</div>
-      )}
-      {(!mobile || inlineNavigation || keepMobileSidebar) && panel}
+      {panel}
       <div
         className="split-handle"
-        hidden={collapsed || mobile}
+        hidden={collapsed}
         role="separator"
         aria-orientation="vertical"
         aria-label={resizeLabel ?? translator(language)("resizeSidebar")}
@@ -213,9 +186,8 @@ export default function SplitPane({
       />
       <div
         className="workspace-main"
-        ref={main}
-        hidden={inlineNavigation}
-        inert={inlineNavigation}
+        hidden={sidebarAsContent}
+        inert={sidebarAsContent}
       >
         {children}
       </div>

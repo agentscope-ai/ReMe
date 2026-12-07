@@ -1,16 +1,8 @@
 import { useId, useRef } from "react";
-import { Bell, BookOpenText, Inbox, MessageCircle } from "lucide-react";
-import type { AgentView, StudioState } from "../../client/src/protocol.ts";
-import { translator } from "../../client/src/i18n.ts";
+import type { AgentView, StudioState } from "../../../client/src/protocol.ts";
+import { translator } from "../../../client/src/i18n.ts";
+import { remySections, type RemySection } from "../remy-sections.ts";
 import { SidebarHeading } from "./split-pane.tsx";
-
-export const remySections = [
-  ["chat", "conversationTab", MessageCircle],
-  ["reminders", "reminders", Bell],
-  ["document", "memoryTab", BookOpenText],
-  ["inbox", "inbox", Inbox],
-] as const;
-export type RemySection = (typeof remySections)[number][0];
 
 export function AgentStatus({
   agent,
@@ -25,9 +17,11 @@ export function AgentStatus({
     ? (["disabled", "agentDisabled"] as const)
     : agent.error || agent.status === "error"
       ? (["error", "agentError"] as const)
-      : agent.status === "active"
-        ? (["running", "agentRunning"] as const)
-        : (["idle", "agentIdle"] as const);
+      : agent.waiting_reason === "completed"
+        ? (["disabled", "taskCompleted"] as const)
+        : agent.status === "active"
+          ? (["running", "agentRunning"] as const)
+          : (["idle", "agentIdle"] as const);
   const descriptionId = useId();
   const detail = useRef<
     HTMLSpanElement & { showPopover(options: { source: HTMLElement }): void }

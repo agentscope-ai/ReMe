@@ -49,7 +49,7 @@ the restart and returns a nonzero exit status.
 
 ## Remote connectors
 
-Desktop opens Remy and restores the selected service, defaulting to local. It starts the bundled backend when the local port is free. Mobile opens the connection chooser until a service is selected. For a remote workspace, open **Settings → Connection** to enable Codex or Claude Code collection on this computer. Both sources start disabled. Desktop saves source choices and cursors per endpoint and workspace. First activation starts from the current position. Re-enabling a source resumes its saved cursor. Mobile connects directly to the selected service.
+Desktop opens Remy and restores the selected service, defaulting to local. It starts the bundled backend when the local port is free. Mobile opens the connection chooser until a service is selected. For a remote workspace, open **Settings → Data reporting** to enable Codex or Claude Code collection on this computer. Both sources start disabled. Desktop saves source choices per endpoint and workspace in `settings.json`. First activation starts from the current position. Re-enabling a source resumes its saved cursor in the collector workspace. Mobile connects directly to the selected service.
 
 Desktop runs the `collector` preset in a local process while at least one dialogue source is enabled. This preset shares the two dialogue cron definitions with `proactive`. Each job selects a named HTTP client through `remote_client`. Credentials come from the process environment. Desktop pins each request to the selected workspace. A standalone collector can set the HTTP client’s `expected_workspace` to the receiver’s `workspace_dir` for the same check. To run the same collector independently, save this configuration and run `reme start config=./desktop.yaml`.
 
@@ -151,12 +151,12 @@ workspace's per-task `config.json`.
 Management responses expose settings under config and execution through running; list returns items/total.
 Client Agent views remain available through list_agents and the session endpoints.
 
-Creation requires `agent_type=event` or `agent_type=time`. Time-triggered tasks require a `schedule` Cron expression
-in the application timezone; event-triggered tasks have no schedule.
-Trigger type, skills and tool bindings are immutable after creation. Update accepts enabled, schedule,
-min_trigger_interval_seconds and notify_windows. Pause allows the current round to finish. Delete cancels execution and
-preserves files; restoring the same name retains its bindings and history. Use task_document action=read/save to edit TASK.md,
-and pass the read response's mtime as expected_mtime when saving.
+Creation requires `agent_type=event`, `agent_type=time`, or `agent_type=interval`. Cron tasks use `schedule` in the
+application timezone. Interval tasks use `first_delay_minutes` and `interval_minutes`, with null for a single run.
+Trigger type, skills and tool bindings are immutable after creation. Update accepts execution settings, including
+`interval_minutes` and a one-time `next_delay_minutes` for a waiting interval task. Pause allows the current round to finish. Delete cancels execution and
+preserves files; restoring the same name retains its bindings and history. `manage_proactive_runtime action=status` returns the workspace-relative `task_path` of `TASK.md`.
+Studio uses `load_file` and `save_file` at that path. Pass `metadata.mtime` from the load response as `expected_mtime` when saving.
 
 `notify_windows` is a list of `{start,end}` periods in HH:MM, using the application timezone. The default is
 `[{"start":"09:00","end":"12:00"},{"start":"14:00","end":"23:00"}]`. Any matching period permits reminders;
@@ -166,7 +166,8 @@ files must use the same list field.
 
 components.agent_runtime.Remy.initial_memory creates `{reme_agent_dir}/Remy/MEMORY.md` only when absent.
 Remy's notification_config sets the P0 delay (0 seconds), P1 idle threshold (10 seconds) and P2 idle threshold (1800 seconds).
-P0 can reach an active native foreground turn; P1/P2 wait for idle. The sender's enabled and notify_windows settings also apply.
+P0 can reach an active native foreground turn, while P1/P2 wait for idle. Ordinary reminders follow the sender's enabled
+and notify_windows settings. A committed final interval reminder still follows the notification window.
 
 ### Collection and Connector controls
 
@@ -261,7 +262,7 @@ See [components](../../reme/components/proactive/), [workflows](../../reme/steps
 ### Proactive overview subscription
 
 After starting `reme start config=proactive`, subscribe through HTTP `POST /watch_proactive_overview`
-with `{}` or `{"agent_names":["proactive_memory"]}`. The optional filter selects background Runtimes;
+with `{}` or `{"agent_names":["auto_memory"]}`. The optional filter selects background Runtimes;
 shared Remy is included automatically. This read-only StreamJob does not run models, create native sessions,
 claim inputs or acknowledge reminders. Existing conversation and detail Jobs remain available.
 
@@ -386,7 +387,7 @@ the closure time and note.
 Active Todos are ordered by target date by default. Use `reme manage_notebook kind=todo action=list order=created` for newest creation
 time first, with older records that lack a creation time at the end. Studio offers both orders in the Todos view.
 
-The event-triggered `proactive_note` runtime receives the same new Codex and Claude Code dialogue as `proactive_memory`. It loads `manage-notebook`
+The event-triggered `todo_follow_up` runtime receives the same new Codex and Claude Code dialogue as `auto_memory`. It loads `manage-notebook`
 to find related Todos and Ideas and read the full progress history before updating a Todo. It adds new progress, corrects
 or removes individual notes when the evidence changes, and can move a Todo to `in_progress`. Remy handles creation,
 closure, Idea updates, link changes, and other follow-up

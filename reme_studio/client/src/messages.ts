@@ -1,4 +1,4 @@
-import { translator } from "./i18n.ts";
+import { translator, UiError } from "./i18n.ts";
 import type { Language } from "./i18n.ts";
 import { finishItems } from "./transcript.ts";
 import type { ReplyProgress } from "./transcript.ts";
@@ -12,6 +12,42 @@ import type {
 
 export const terminal = (phase: ClientActivity["phase"]) =>
   ["completed", "failed", "interrupted"].includes(phase);
+
+export function readRemyReminder(
+  answer: unknown,
+  id: string,
+  sessionId?: string,
+) {
+  const value = answer as {
+    message?: {
+      id?: string;
+      session_id?: string;
+      content?: string;
+      delivered_at?: string | null;
+    };
+  } | null;
+  const message = value?.message;
+  if (
+    message?.id !== id ||
+    typeof message.session_id !== "string" ||
+    (sessionId !== undefined && message.session_id !== sessionId) ||
+    typeof message.content !== "string" ||
+    !message.content.trim()
+  )
+    throw new UiError("itemUnavailable");
+  return {
+    id,
+    originSessionId: message.session_id,
+    content: message.content,
+    createdAt:
+      typeof message.delivered_at === "string" ? message.delivered_at : null,
+    role: "assistant",
+    source: "proactive",
+    completed: true,
+    streaming: false,
+    status: null,
+  } satisfies DisplayMessage;
+}
 
 export function activityNotice(
   activity: ClientActivity,
@@ -68,7 +104,13 @@ export function displayMessages(
     return {
       id: message.id,
       turnId: message.turn_id ?? undefined,
-      createdAt: message.created_at,
+      createdAt:
+        message.created_at ??
+        (message.turn_id === pending?.turnId
+          ? message.role === "user"
+            ? pending?.createdAt
+            : (live?.assistantCreatedAt ?? activity?.started_at)
+          : null),
       originSessionId:
         message.origin_session_id ?? state.sessionId ?? undefined,
       role: message.role,
@@ -106,6 +148,7 @@ export function displayMessages(
   if (pending && !matches("user"))
     result.push({
       id: `local-user:${pending.id}`,
+      createdAt: pending.createdAt,
       role: "user",
       source: "chat",
       turnId: pending.turnId,
@@ -117,6 +160,11 @@ export function displayMessages(
   if (pending && !matches("assistant"))
     result.push({
       id: `local-assistant:${pending.id}`,
+      createdAt:
+        state.reply?.created_at ??
+        pending.assistantCreatedAt ??
+        activity?.started_at ??
+        pending.createdAt,
       role: "assistant",
       source: "chat",
       turnId: pending.turnId,
@@ -156,6 +204,7 @@ export function displayMessages(
   ) {
     current = {
       id: `turn:${activity.turn_id}`,
+      createdAt: activity.started_at,
       turnId: activity.turn_id,
       role: "assistant",
       source: "chat",

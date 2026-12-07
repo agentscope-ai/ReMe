@@ -53,7 +53,7 @@ async def collector_runtime(tmp_path):
     async with running_system(
         tmp_path,
         language="zh",
-        runtimes=[{"agent_type": "event", "agent_name": "proactive_fin"}],
+        runtimes=[{"agent_type": "event", "agent_name": "auto_fin"}],
     ) as (
         manager,
         context,
@@ -61,7 +61,7 @@ async def collector_runtime(tmp_path):
     ):
         append = AsyncMock(side_effect=manager.deliver_events)
         manager.deliver_events = append
-        yield context, (await manager.resolve("proactive_fin")).inbox, append
+        yield context, (await manager.resolve("auto_fin")).inbox, append
 
 
 def news_row(identifier, when, content="<b>AI news</b><script>untrusted()</script> full text"):
@@ -143,7 +143,7 @@ def btc_statistics(clock):
 async def test_failed_delivery_retries_original_package_before_collecting_again(tmp_path, clock, mock_http):
     mock_http(lambda _: gold_response(clock))
     async with collector_runtime(tmp_path) as (context, inbox, append):
-        append.return_value = {"deliveries": {}, "rejected": {}, "errors": {"proactive_fin": "queue full"}}
+        append.return_value = {"deliveries": {}, "rejected": {}, "errors": {"auto_fin": "queue full"}}
         append.side_effect = lambda **_: append.return_value
         with pytest.raises(RuntimeError, match="queue full"):
             await TencentQuotesStep(connector_job="quotes_time", instrument="gold", app_context=context)()
@@ -159,7 +159,7 @@ async def test_failed_delivery_retries_original_package_before_collecting_again(
             runtime_names=["another_task"],
         )()
         assert append.await_args.kwargs["events"] == [original]
-        assert append.await_args.kwargs["runtime_names"] == ["proactive_fin"]
+        assert append.await_args.kwargs["runtime_names"] == ["auto_fin"]
         assert (await inbox.snapshot())["pending_count"] == 1
     assert len(list(tmp_path.glob("resource/**/metadata.json"))) == 1
 
@@ -172,7 +172,7 @@ async def test_rejected_finance_target_gets_a_terminal_receipt(tmp_path, clock, 
             connector_job="quotes_time",
             instrument="gold",
             app_context=context,
-            runtime_names=["proactive_fin", "missing"],
+            runtime_names=["auto_fin", "missing"],
         )
         assert (await step()).success
         (receipt,) = tmp_path.glob("resource/**/.delivery.json")
@@ -411,7 +411,7 @@ async def test_btc_failed_delivery_reuses_the_saved_batch_after_restart(tmp_path
     requests = mock_http(lambda _: httpx.Response(200, json=btc_statistics(clock)))
     async with collector_runtime(tmp_path) as (context, _, append):
         append.side_effect = None
-        append.return_value = {"deliveries": {}, "rejected": {}, "errors": {"proactive_fin": "queue full"}}
+        append.return_value = {"deliveries": {}, "rejected": {}, "errors": {"auto_fin": "queue full"}}
         with pytest.raises(RuntimeError, match="queue full"):
             await BtcQuotesStep(connector_job="btc_quotes_cron", app_context=context)()
         original = append.await_args.kwargs["events"]
@@ -491,7 +491,7 @@ async def test_news_uses_existing_job_and_source_files_deduplicate_after_restart
         assert response.success
         event = (await inbox.claim())["items"][0]
         assert event["source"] == "finance_news"
-        assert append.await_args.kwargs["runtime_names"] == ["proactive_fin"]
+        assert append.await_args.kwargs["runtime_names"] == ["auto_fin"]
         assert append.await_args.kwargs["events"][0].id == event["id"]
         _, markdown_path = event["paths"]
         markdown = tmp_path / markdown_path
@@ -502,7 +502,7 @@ async def test_news_uses_existing_job_and_source_files_deduplicate_after_restart
         assert item.news_id == "2" and item.content == "AI news full text"
         assert item.url == "https://www.cls.cn/detail/2"
         assert WorkspaceFiles(tmp_path).read_json(markdown.with_name(".delivery.json"), {})["delivered_to"] == [
-            "proactive_fin",
+            "auto_fin",
         ]
     async with collector_runtime(tmp_path) as (context, inbox, append):
         response = await FinanceNewsStep(connector_job="finance_news_cron", app_context=context, request_interval=0)()

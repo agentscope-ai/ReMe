@@ -26,7 +26,7 @@ def snapshot(root):
 async def test_migration_is_readonly_by_default_and_preserves_existing_data(tmp_path, custom_task):
     note = source_note(tmp_path)
     wanted = note.relative_to(tmp_path).as_posix()
-    other = wanted.replace("proactive_memory_", "proactive_fin_")
+    other = wanted.replace("auto_memory_", "auto_fin_")
     source = SourceRef(source_id="preset:daily_memory_cron", name="Old scan", trigger_type="event")
     async with running_system(tmp_path, runtimes=memory_runtimes()) as (manager, _, _):
         for name in NAMES:
@@ -59,7 +59,7 @@ async def test_migration_is_readonly_by_default_and_preserves_existing_data(tmp_
         path = files.path(f"reme_agents/{name}/config.json")
         definition = files.read_json(path, None)
         files.write_json(path, {**definition, "max_batch_events": 20})
-    task_path = files.path("reme_agents/proactive_memory/TASK.md")
+    task_path = files.path("reme_agents/auto_memory/TASK.md")
     task = "User-specific task requirements" if custom_task else _OLD_TASK + "\n"
     files.write(task_path, task)
     await ConnectorControls(tmp_path, "metadata").update("daily_memory_cron", enabled=False, runtime_names=[NAMES[0]])
@@ -68,10 +68,10 @@ async def test_migration_is_readonly_by_default_and_preserves_existing_data(tmp_
     assert snapshot(tmp_path) == before
     assert preview["snapshot_entries"] == {name: 1 for name in NAMES}
     assert preview["skipped_events"] == {name: 1 for name in NAMES}
-    assert preview["tasks"]["proactive_memory"] == ("preserve_custom" if custom_task else "update_default")
+    assert preview["tasks"]["auto_memory"] == ("preserve_custom" if custom_task else "update_default")
     result = await migrate(tmp_path, apply=True)
     assert Path(result["backup"]).is_dir()
-    assert (Path(result["backup"]) / "reme_agents/proactive_memory/TASK.md").read_text() == task
+    assert (Path(result["backup"]) / "reme_agents/auto_memory/TASK.md").read_text() == task
     assert files.read_json(files.path("metadata/memory_dream.json"), {}) == {wanted: 1, other: 2}
     assert note.read_text() == "Evidence"
     for name in NAMES:
@@ -118,7 +118,7 @@ async def test_migration_drains_excluded_events_across_byte_limited_claims(tmp_p
                     event_ts=manager.now(),
                     source="daily_memory",
                     description="x" * 3000,
-                    paths=["daily/2026-12-01/proactive_fin_120000.md"],
+                    paths=["daily/2026-12-01/auto_fin_120000.md"],
                 ),
                 source_ref=source,
             )

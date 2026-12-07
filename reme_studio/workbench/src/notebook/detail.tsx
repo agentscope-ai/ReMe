@@ -18,6 +18,7 @@ import {
   type TodoStatus,
 } from "../../../client/src/notebook.ts";
 import { formatDate, useResource } from "../resources.ts";
+import SelectField from "../select-field.tsx";
 import { DetailHeading } from "../timeline.tsx";
 
 const statuses = {
@@ -123,12 +124,14 @@ export default function RecordDetail({
             {todo && (
               <label>
                 <span className="sr-only">{t("notebookStatus")}</span>
-                <select
-                  aria-label={t("notebookStatus")}
+                <SelectField
+                  label={t("notebookStatus")}
                   value={item.status}
                   disabled={busy}
-                  onChange={(event) => {
-                    const status = event.target.value as TodoStatus;
+                  options={(Object.keys(statuses) as TodoStatus[]).map(
+                    (value) => ({ value, label: t(statuses[value]) }),
+                  )}
+                  onChange={(status) => {
                     if (status === "closed") {
                       onCloseTodo(item);
                       return;
@@ -140,13 +143,7 @@ export default function RecordDetail({
                       status,
                     });
                   }}
-                >
-                  {Object.entries(statuses).map(([value, key]) => (
-                    <option key={value} value={value}>
-                      {t(key)}
-                    </option>
-                  ))}
-                </select>
+                />
               </label>
             )}
             {todo && item.due_date && (

@@ -1,12 +1,15 @@
 import {
+  Fragment,
   useCallback,
-  useContext,
   useEffect,
   useId,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type ComponentType,
+  type ReactNode,
+  type RefObject,
 } from "react";
 import {
   deserializeError,
@@ -21,7 +24,10 @@ import MessageBody, {
   isCompletedTurn,
   splitReminderSource,
 } from "../message-body.tsx";
-import type { StudioState } from "../../../client/src/protocol.ts";
+import type {
+  StudioState,
+  StudioAction,
+} from "../../../client/src/protocol.ts";
 import { useBackLayer } from "../mobile/back-layers.tsx";
 import { useCapture } from "../speech/use-capture.ts";
 import { messageKey } from "../../../client/src/message-key.ts";
@@ -38,10 +44,9 @@ import {
   Sparkle,
   Square,
 } from "lucide-react";
-import { WorkspaceLayout } from "../workspace-titlebar.tsx";
 import { useNavigationState } from "../navigation.tsx";
-import { useHoldToTalk } from "../mobile/hold-to-talk.ts";
-import RecordingField from "../mobile/recording-field.tsx";
+import MessageTime, { useCalendarTime } from "../message-time.tsx";
+import { dayCaption, messageDate, messageDay } from "../time.ts";
 
 const speechIcons = {
   idle: Headphones,
@@ -50,6 +55,45 @@ const speechIcons = {
   error: RotateCcw,
 };
 
+export type ChatProps = {
+  draft: string;
+  onDraft: (value: string) => void;
+  state: StudioState;
+  active: boolean;
+  canClearContext: boolean;
+  clearDialogOpen: boolean;
+  onClearDialogChange: (open: boolean) => void;
+};
+type EditorView = {
+  placeholder: string;
+  rows: number;
+  readOnly?: boolean;
+  hint?: string;
+};
+export interface ComposerProps {
+  state: StudioState;
+  active: boolean;
+  clearing: boolean;
+  home: boolean;
+  isRemy: boolean;
+  agentName: string;
+  draft: string;
+  currentDraft: () => string;
+  input: RefObject<HTMLTextAreaElement | null>;
+  busy: boolean;
+  ready: boolean;
+  capture: ReturnType<typeof useCapture>;
+  voiceAvailable: boolean;
+  narrationLabel: string | null;
+  narrationProgress: { part: number; total: number } | null;
+  showConnectionNotice: boolean;
+  connectHere: () => void;
+  submit: () => void;
+  submitLabel: string;
+  canSubmit: boolean;
+  run: (action: StudioAction) => Promise<boolean>;
+  editor: (options: EditorView) => ReactNode;
+}
 export default function Chat({
   state,
   active,
@@ -58,23 +102,27 @@ export default function Chat({
   canClearContext,
   clearDialogOpen,
   onClearDialogChange,
-}: {
-  draft: string;
-  onDraft: (value: string) => void;
-  state: StudioState;
-  active: boolean;
-  canClearContext: boolean;
-  clearDialogOpen: boolean;
-  onClearDialogChange: (open: boolean) => void;
+  Composer,
+  Narration,
+  touch = false,
+}: ChatProps & {
+  Composer: ComponentType<ComposerProps>;
+  Narration?: ComponentType<
+    Pick<
+      ComposerProps,
+      "state" | "narrationLabel" | "narrationProgress" | "run"
+    >
+  >;
+  touch?: boolean;
 }) {
   const { action } = useHost();
-  const mobile = Boolean(useContext(WorkspaceLayout)?.mobile);
   const [, setSettingsSection] = useNavigationState<string | null>(
     "settings",
     "section",
     null,
   );
   const language = state.settings.language;
+  const calendarTime = useCalendarTime(active);
   const t = translator(language);
   const isRemy = (state.selectedAgentName ?? "Remy") === "Remy";
   const composerId = useId();
@@ -137,8 +185,9 @@ export default function Chat({
   const ready =
     state.chatConnection === "connected" &&
     !!state.clientInfo?.jobs.includes("ask_agent") &&
-    !state.newerTaskRun &&
-    (isRemy || (Boolean(state.taskRunId) && state.status !== "error"));
+    (isRemy ||
+      (Boolean(state.taskRunId && state.sessionId) &&
+        state.status !== "not_loaded"));
   const capture = useCapture(
     { ...state, chatVisible: state.chatVisible && active },
     (text, releaseAction) => {
@@ -166,22 +215,27 @@ export default function Chat({
     setError,
   );
   const recordingField = capture.releaseAction && capture.phase;
-  const holdEnabled = mobile && active && ready && !capture.phase;
-  const fieldHoldEnabled = holdEnabled && !query;
   const voiceAvailable = state.speech.asr && state.speech.ready;
-  const hold = useHoldToTalk({
-    enabled: holdEnabled,
-    fieldEnabled: fieldHoldEnabled,
-    scope: JSON.stringify([active, state.sessionId, state.settings.endpoint]),
-    tap: (microphone) => {
-      if (microphone) capture.toggle();
-      else input.current?.focus();
-    },
-    start: () => capture.start(!queryRef.current && !busy ? "send" : "draft"),
-    finish: capture.finish,
-    cancel: capture.cancel,
-  });
   const voice = state.speech.playback;
+  const narrationLabel =
+    voice &&
+    t(
+      voice.phase === "loading"
+        ? "speechLoading"
+        : voice.phase === "error"
+          ? "speechPaused"
+          : "speechPlaying",
+    );
+  const narrationProgress =
+    voice && voice.total > 1
+      ? {
+          part:
+            voice.phase === "loading"
+              ? (voice.preparing ?? voice.part)
+              : voice.part,
+          total: voice.total,
+        }
+      : null;
   const displayedError =
     error ?? (state.speech.error ? deserializeError(state.speech.error) : null);
   const focusedMessage = useRef("");
@@ -196,7 +250,7 @@ export default function Chat({
       message.content.trim(),
   );
   const proactiveSignature = readableReminders
-    .map((message) => message.id)
+    .map((message) => JSON.stringify([message.id, message.originSessionId]))
     .join("\n");
   const readIds = useRef(new Set<string>());
   readIds.current = new Set(state.readMessageIds);
@@ -284,11 +338,6 @@ export default function Chat({
   useBackLayer(Boolean(clearDialogOpen), "overlay", () =>
     clearDialog.current?.close(),
   );
-  const focusSession = isRemy ? state.sessionId : null;
-  useEffect(() => {
-    if (!mobile && state.chatVisible && active && !clearing)
-      input.current?.focus();
-  }, [mobile, state.chatVisible, active, focusSession, clearing]);
   useEffect(() => {
     const dialog = clearDialog.current;
     if (!dialog || dialog.open === clearDialogOpen) return;
@@ -306,16 +355,28 @@ export default function Chat({
       !state.chatFocused
     )
       return;
-    const readable = new Set(readableReminders.map((message) => message.id));
+    const sessions = new Map(
+      readableReminders.map((message) => [
+        message.id,
+        message.originSessionId ?? state.sessionId!,
+      ]),
+    );
     const visible = new Set<string>();
     const receipt = watchReadReceipt(async () => {
       const ids = [...visible].filter((id) => !readIds.current.has(id));
       if (!ids.length) return false;
-      await action({
-        type: "messages.read",
-        sessionId: state.sessionId!,
-        ids,
-      });
+      const bySession = new Map<string, string[]>();
+      for (const id of ids) {
+        const sessionId = sessions.get(id)!;
+        const batch = bySession.get(sessionId);
+        if (batch) batch.push(id);
+        else bySession.set(sessionId, [id]);
+      }
+      await Promise.all(
+        [...bySession].map(([sessionId, ids]) =>
+          action({ type: "messages.read", sessionId, ids }),
+        ),
+      );
       return true;
     });
     const observer = new IntersectionObserver(
@@ -332,7 +393,7 @@ export default function Chat({
     root
       .querySelectorAll<HTMLElement>("[data-read-anchor]")
       .forEach((element) => {
-        if (readable.has(element.dataset.readAnchor!))
+        if (sessions.has(element.dataset.readAnchor!))
           observer.observe(element);
       });
     return () => {
@@ -391,8 +452,7 @@ export default function Chat({
   };
 
   const home = isRemy && messages.length === 0;
-  const mobileHome = mobile && home;
-  const mobileChat = mobile && isRemy;
+  const mobileHome = touch && home;
   const canReconnect = state.chatConnection === "reconnecting";
   const connectHere = () => {
     if (canReconnect) return void run({ type: "connection.retry" });
@@ -425,7 +485,7 @@ export default function Chat({
       {displayedError !== null && (
         <div className="action-error" role="alert">
           <span>{errorText(displayedError, language)}</span>
-          {mobile &&
+          {touch &&
             displayedError instanceof UiError &&
             displayedError.key === "speechAsrUnavailable" && (
               <button
@@ -449,10 +509,18 @@ export default function Chat({
           </button>
         </div>
       )}
+      {Narration && voice && (
+        <Narration
+          state={state}
+          run={run}
+          narrationLabel={narrationLabel}
+          narrationProgress={narrationProgress}
+        />
+      )}
       {home && (
         <div className="empty-chat">
           <h2>{t("welcomeTitle")}</h2>
-          {!mobile && (
+          {!touch && (
             <>
               <p>{t("welcomeHint")}</p>
               {state.chatConnection !== "connected" &&
@@ -465,6 +533,48 @@ export default function Chat({
             </>
           )}
         </div>
+      )}
+      {!isRemy && state.chatConnection === "connected" && (
+        <>
+          {(state.taskRunStatus || state.newerTaskRun) && (
+            <div className="task-conversation-status">
+              {state.taskRunStatus && (
+                <span
+                  className={`message-status ${state.taskRunStatus.tone}`}
+                  role="status"
+                >
+                  {state.taskRunStatus.tone === "working" && (
+                    <LoaderCircle
+                      size={15}
+                      className="activity-spinner"
+                      aria-hidden
+                    />
+                  )}
+                  {state.taskRunStatus.text}
+                </span>
+              )}
+              {state.newerTaskRun && (
+                <button
+                  type="button"
+                  disabled={streaming}
+                  onClick={() => void run({ type: "task.session.latest" })}
+                >
+                  {t("viewLatestTaskRun")}
+                </button>
+              )}
+            </div>
+          )}
+          {!state.taskRunId && (
+            <p className="document-loading" role="status">
+              {t("waitingForFirstTaskRun")}
+            </p>
+          )}
+          {state.status === "not_loaded" && (
+            <p className="document-loading" role="status">
+              {t("historyUnavailable")}
+            </p>
+          )}
+        </>
       )}
       <div
         hidden={home}
@@ -489,7 +599,12 @@ export default function Chat({
               {t("loadEarlierMessages")}
             </button>
           )}
-          {historyMessages.map(({ message, source }) => {
+          {historyMessages.map(({ message, source }, index) => {
+            const date = messageDate(message.createdAt);
+            const day = messageDay(message.createdAt);
+            const showDay =
+              date &&
+              day !== messageDay(historyMessages[index - 1]?.message.createdAt);
             const proactive = message.source === "proactive";
             const reminder = proactive && message.role === "assistant";
             const completed = isCompletedTurn(message);
@@ -507,7 +622,11 @@ export default function Chat({
               !message.error &&
               message.status?.tone !== "error";
             const playback = voice?.messageId === message.id ? voice : null;
-            const SpeechIcon = speechIcons[playback?.phase ?? "idle"];
+            const loadingSpeech = playback?.phase === "loading";
+            const SpeechIcon =
+              touch && loadingSpeech
+                ? Square
+                : speechIcons[playback?.phase ?? "idle"];
             const speakLabel = playback
               ? playback.phase === "error"
                 ? "speechRetry"
@@ -527,57 +646,69 @@ export default function Chat({
               />
             );
             return (
-              <article
-                key={messageKey(message)}
-                data-message-id={message.id}
-                data-proactive={proactive}
-                data-task-input={message.taskInput}
-                className={`message ${message.role} ${focusedId === message.id ? "message-focused" : ""}`}
-              >
-                {proactive && (
-                  <span
-                    className="message-read-anchor"
-                    data-read-anchor={message.id}
-                    aria-hidden
-                  />
-                )}
-                {proactive && message.role === "user" && (
-                  <div className="proactive-label">
-                    <Sparkle size={15} aria-hidden />
-                    {t("automaticTurn")}
+              <Fragment key={messageKey(message)}>
+                {showDay && (
+                  <div className="conversation-day">
+                    <time dateTime={day!}>
+                      {dayCaption(date, language, calendarTime)}
+                    </time>
                   </div>
                 )}
-                {message.taskInput ? (
-                  <details className="task-input">
-                    <summary>
-                      <List size={15} aria-hidden />
-                      <span>{t("taskInput")}</span>
-                      <ChevronRight
-                        size={13}
-                        className="activity-chevron"
-                        aria-hidden
-                      />
-                    </summary>
-                    {body}
-                  </details>
-                ) : (
-                  body
-                )}
-                {(reminder || completed || canAct) && (
+                <article
+                  data-message-id={message.id}
+                  data-proactive={proactive}
+                  data-task-input={message.taskInput}
+                  className={`message ${message.role} ${focusedId === message.id ? "message-focused" : ""}`}
+                >
+                  {proactive && (
+                    <span
+                      className="message-read-anchor"
+                      data-read-anchor={message.id}
+                      aria-hidden
+                    />
+                  )}
+                  {proactive && message.role === "user" && (
+                    <div className="proactive-label">
+                      <Sparkle size={15} aria-hidden />
+                      {t("automaticTurn")}
+                    </div>
+                  )}
+                  {message.taskInput ? (
+                    <details className="task-input">
+                      <summary>
+                        <List size={15} aria-hidden />
+                        <span>{t("taskInput")}</span>
+                        <ChevronRight
+                          size={13}
+                          className="activity-chevron"
+                          aria-hidden
+                        />
+                      </summary>
+                      {body}
+                    </details>
+                  ) : (
+                    body
+                  )}
                   <footer className="message-footer">
-                    {(reminder || completed) && (
-                      <span
-                        className="message-footer-status"
-                        title={reminder ? t("proactiveLabel") : undefined}
-                      >
-                        {reminder ? (
-                          <Sparkle size={15} aria-hidden />
-                        ) : (
-                          <Check size={15} aria-hidden />
-                        )}
-                        {t(reminder ? "proactiveStatus" : "completed")}
-                      </span>
-                    )}
+                    <div className="message-metadata">
+                      <MessageTime
+                        value={message.createdAt}
+                        language={language}
+                      />
+                      {(reminder || completed) && (
+                        <span
+                          className="message-footer-status"
+                          title={reminder ? t("proactiveLabel") : undefined}
+                        >
+                          {reminder ? (
+                            <Sparkle size={15} aria-hidden />
+                          ) : (
+                            <Check size={15} aria-hidden />
+                          )}
+                          {t(reminder ? "proactiveStatus" : "completed")}
+                        </span>
+                      )}
+                    </div>
                     {source && (
                       <a
                         className="message-source-link"
@@ -625,7 +756,7 @@ export default function Chat({
                             size={15}
                             aria-hidden
                             className={
-                              playback?.phase === "loading"
+                              !touch && loadingSpeech
                                 ? "activity-spinner"
                                 : undefined
                             }
@@ -651,39 +782,16 @@ export default function Chat({
                       </div>
                     )}
                   </footer>
-                )}
-              </article>
+                </article>
+              </Fragment>
             );
           })}
-          {state.taskRunStatus && (
-            <div
-              className={`task-run-status message-status ${state.taskRunStatus.tone}`}
-              role="status"
-            >
-              {state.taskRunStatus.tone === "working" && (
-                <LoaderCircle
-                  size={15}
-                  className="activity-spinner"
-                  aria-hidden
-                />
-              )}
-              {state.taskRunStatus.text}
-            </div>
-          )}
-          {state.newerTaskRun && !streaming && (
-            <button
-              type="button"
-              onClick={() => void run({ type: "agent.select", agentName })}
-            >
-              {t("viewLatestTaskRun")}
-            </button>
-          )}
         </div>
         {!following && messages.length > 0 && (
           <button
             type="button"
             className="jump-to-latest"
-            onClick={() => jumpToLatest(mobile ? "smooth" : "instant")}
+            onClick={() => jumpToLatest(touch ? "smooth" : "instant")}
           >
             {t("jumpToLatest")}
           </button>
@@ -721,324 +829,113 @@ export default function Chat({
           </footer>
         </dialog>
       )}
-      <footer
-        className={`chat-composer${home && !mobile ? " welcome-composer" : ""}`}
-        data-mobile-chat={mobileChat || undefined}
-      >
-        {showConnectionNotice && (
-          <div className="mobile-connection-notice" role="status">
-            <span>
-              {t(
-                state.chatConnection === "connecting"
-                  ? "backendConnecting"
-                  : state.chatConnection === "reconnecting"
-                    ? "serviceReconnecting"
-                    : "serviceDisconnected",
-              )}
-            </span>
-            {state.chatConnection !== "connecting" && (
-              <button type="button" onClick={connectHere}>
-                {t(canReconnect ? "retryConnection" : "openConnectionSettings")}
-                <ChevronRight size={14} aria-hidden />
-              </button>
-            )}
-          </div>
-        )}
-        {capture.notice && (
-          <div className="voice-notice" role="status">
-            {t(capture.notice)}
-          </div>
-        )}
-        {!capture.releaseAction && (capture.phase || voice) && (
-          <div className="voice-status" role="status">
-            <span>
-              {capture.phase
-                ? t(
-                    capture.phase === "starting"
-                      ? "speechOpeningMic"
-                      : capture.phase === "transcribing"
-                        ? "speechTranscribing"
-                        : capture.limited
-                          ? "speechRecordingLimit"
-                          : mobile
-                            ? "speechTapRecording"
-                            : "speechRecording",
-                    { seconds: capture.seconds },
-                  )
-                : t(
-                    voice!.phase === "loading"
-                      ? "speechLoading"
-                      : voice!.phase === "error"
-                        ? "speechPaused"
-                        : "speechPlaying",
-                  )}
-            </span>
-            {capture.phase === "recording" && (
-              <meter
-                min={0}
-                max={1}
-                value={capture.level}
-                aria-label={t("speechListening")}
-              />
-            )}
-            {voice && voice.total > 1 && (
-              <small>
-                {t(
-                  voice.phase === "loading" && voice.preparing
-                    ? "speechPreparingProgress"
-                    : "speechProgress",
-                  {
-                    part:
-                      voice.phase === "loading"
-                        ? (voice.preparing ?? voice.part)
-                        : voice.part,
-                    total: voice.total,
-                  },
-                )}
-              </small>
-            )}
-            {voice?.phase === "error" && (
-              <button
-                type="button"
-                className="subtle"
-                onClick={() => void run({ type: "speech.retry" })}
+      <Composer
+        state={state}
+        active={active}
+        clearing={clearing}
+        home={home}
+        isRemy={isRemy}
+        agentName={agentName}
+        draft={query}
+        currentDraft={() => queryRef.current}
+        input={input}
+        busy={busy}
+        ready={ready}
+        capture={capture}
+        voiceAvailable={voiceAvailable}
+        narrationLabel={narrationLabel}
+        narrationProgress={narrationProgress}
+        showConnectionNotice={showConnectionNotice}
+        connectHere={connectHere}
+        submit={submit}
+        submitLabel={submitCommand?.label ?? t("sendMessage")}
+        canSubmit={Boolean(submitCommand || (!busy && ready && query.trim()))}
+        run={run}
+        editor={({ placeholder, rows, readOnly, hint }) => (
+          <>
+            {" "}
+            {matchingCommands.length > 0 && (
+              <div
+                className="chat-command-menu"
+                id={`${composerId}-commands`}
+                role="listbox"
+                aria-label={t("chatActions")}
               >
-                {t("speechRetry")}
-              </button>
+                {matchingCommands.map((command) => (
+                  <button
+                    key={command.name}
+                    type="button"
+                    id={commandId(command.name)}
+                    role="option"
+                    aria-selected={command === selectedCommand}
+                    tabIndex={-1}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => chooseCommand(command)}
+                  >
+                    <strong>{command.name}</strong>
+                    <span>{command.label}</span>
+                    {command === selectedCommand && <kbd aria-hidden>↵</kbd>}
+                  </button>
+                ))}
+              </div>
             )}
-            <button
-              type="button"
-              className="subtle"
-              aria-label={t(capture.phase ? "cancelRecording" : "stopSpeech")}
-              onClick={() =>
-                capture.phase
-                  ? capture.cancel()
-                  : void run({ type: "speech.stop" })
-              }
-            >
-              ×
-            </button>
-          </div>
-        )}
-        <form
-          {...hold.handlers}
-          data-hold-to-talk={fieldHoldEnabled || hold.held}
-          data-recording={Boolean(recordingField)}
-          onSubmit={(event) => {
-            event.preventDefault();
-            submit();
-          }}
-        >
-          {recordingField && (
-            <RecordingField
-              phase={recordingField}
-              canceling={hold.canceling}
-              canSend={
-                capture.releaseAction === "send" && ready && !busy && !query
-              }
-              limited={capture.limited}
-              seconds={capture.seconds}
-              level={capture.level}
-              language={language}
-              onCancel={capture.cancel}
-            />
-          )}
-          {matchingCommands.length > 0 && (
-            <div
-              className="chat-command-menu"
-              id={`${composerId}-commands`}
-              role="listbox"
-              aria-label={t("chatActions")}
-            >
-              {matchingCommands.map((command) => (
-                <button
-                  key={command.name}
-                  type="button"
-                  id={commandId(command.name)}
-                  role="option"
-                  aria-selected={command === selectedCommand}
-                  tabIndex={-1}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => chooseCommand(command)}
-                >
-                  <strong>{command.name}</strong>
-                  <span>{command.label}</span>
-                  {command === selectedCommand && <kbd aria-hidden>↵</kbd>}
-                </button>
-              ))}
-            </div>
-          )}
-          <textarea
-            ref={input}
-            value={query}
-            readOnly={Boolean(recordingField)}
-            onChange={(event) => setQuery(event.target.value)}
-            onPointerDown={() => {
-              void action({ type: "interaction" });
-            }}
-            placeholder={
-              busy
-                ? t("draftWhileBusy")
-                : mobile && ready && voiceAvailable
-                  ? t("mobileMessagePlaceholder")
-                  : mobileHome
-                    ? t("mobileWelcomePlaceholder")
-                    : isRemy
-                      ? t("agentMessagePlaceholder", { name: agentName })
-                      : t("taskQueryPlaceholder")
-            }
-            aria-label={t("message")}
-            aria-description={
-              fieldHoldEnabled && voiceAvailable
-                ? t("mobileComposerHint")
-                : undefined
-            }
-            aria-controls={selectedCommand && `${composerId}-commands`}
-            aria-activedescendant={
-              selectedCommand && commandId(selectedCommand.name)
-            }
-            aria-autocomplete={isRemy ? "list" : undefined}
-            rows={mobile ? 1 : 2}
-            maxLength={100000}
-            onKeyDown={(event) => {
-              void action({ type: "interaction" });
-              if (
-                event.nativeEvent.isComposing ||
-                event.nativeEvent.keyCode === 229
-              )
-                return;
-              if (selectedCommand && event.key === "Escape") {
-                event.preventDefault();
-                setCommandHidden(true);
-                return;
-              }
-              if (selectedCommand && event.key === "Tab" && !event.shiftKey) {
-                event.preventDefault();
-                setQuery(selectedCommand.name);
-                setCommandHidden(true);
-                return;
-              }
-              if (
-                selectedCommand &&
-                (event.key === "ArrowDown" || event.key === "ArrowUp")
-              ) {
-                event.preventDefault();
-                const count = matchingCommands.length;
-                const direction = event.key === "ArrowDown" ? 1 : -1;
-                setCommandIndex(
-                  (current) => (current + direction + count) % count,
-                );
-                return;
-              }
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault();
-                submit();
-              }
-            }}
-          />
-          <button
-            type="button"
-            className={`mic-button ${capture.phase === "recording" ? "recording" : ""}`}
-            aria-label={t(
-              capture.phase === "recording"
-                ? "finishRecording"
-                : mobile
-                  ? "startRecording"
-                  : "holdToSpeak",
-            )}
-            aria-pressed={capture.phase === "recording"}
-            title={t(
-              !state.speech.asr
-                ? "speechAsrUnavailable"
-                : mobile
-                  ? "startRecording"
-                  : "voiceShortcut",
-            )}
-            disabled={
-              !ready ||
-              (!mobile && !voiceAvailable) ||
-              capture.phase === "transcribing"
-            }
-            onPointerDown={(event) => {
-              if (mobile || event.button !== 0) return;
-              event.preventDefault();
-              event.currentTarget.setPointerCapture(event.pointerId);
-              capture.start();
-            }}
-            onPointerUp={mobile ? undefined : capture.finish}
-            onPointerCancel={mobile ? undefined : capture.cancel}
-            onLostPointerCapture={mobile ? undefined : capture.finish}
-            onClick={(event) => {
-              if (mobile || event.detail === 0) capture.toggle();
-            }}
-          >
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              aria-hidden="true"
-            >
-              <rect x="9" y="2" width="6" height="12" rx="3" />
-              <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8" />
-            </svg>
-          </button>
-          {state.pending?.streaming ? (
-            <button
-              type="button"
-              className="stop-button"
-              aria-label={t("stopReply")}
-              onClick={() => void run({ type: "chat.stop" })}
-            >
-              ■
-            </button>
-          ) : (
-            <button
-              type="submit"
-              className="send-button"
-              onMouseDown={(event) => {
-                if (mobile && document.activeElement === input.current)
-                  event.preventDefault();
+            <textarea
+              ref={input}
+              value={query}
+              readOnly={readOnly}
+              onChange={(event) => setQuery(event.target.value)}
+              onPointerDown={() => {
+                void action({ type: "interaction" });
               }}
-              hidden={mobileChat && !query.trim()}
-              aria-label={submitCommand?.label ?? t("sendMessage")}
-              disabled={!submitCommand && (busy || !ready || !query.trim())}
-            >
-              ↑
-            </button>
-          )}
-        </form>
-        <div className="composer-meta">
-          <span className="composer-location">
-            <span
-              className={`connection-dot ${state.chatConnection === "connected" ? "online" : ""}`}
-              aria-hidden
+              placeholder={placeholder}
+              aria-label={t("message")}
+              aria-description={hint}
+              aria-controls={selectedCommand && `${composerId}-commands`}
+              aria-activedescendant={
+                selectedCommand && commandId(selectedCommand.name)
+              }
+              aria-autocomplete={isRemy ? "list" : undefined}
+              rows={rows}
+              maxLength={100000}
+              onKeyDown={(event) => {
+                void action({ type: "interaction" });
+                if (
+                  event.nativeEvent.isComposing ||
+                  event.nativeEvent.keyCode === 229
+                )
+                  return;
+                if (selectedCommand && event.key === "Escape") {
+                  event.preventDefault();
+                  setCommandHidden(true);
+                  return;
+                }
+                if (selectedCommand && event.key === "Tab" && !event.shiftKey) {
+                  event.preventDefault();
+                  setQuery(selectedCommand.name);
+                  setCommandHidden(true);
+                  return;
+                }
+                if (
+                  selectedCommand &&
+                  (event.key === "ArrowDown" || event.key === "ArrowUp")
+                ) {
+                  event.preventDefault();
+                  const count = matchingCommands.length;
+                  const direction = event.key === "ArrowDown" ? 1 : -1;
+                  setCommandIndex(
+                    (current) => (current + direction + count) % count,
+                  );
+                  return;
+                }
+                if (event.key === "Enter" && !event.shiftKey) {
+                  event.preventDefault();
+                  submit();
+                }
+              }}
             />
-            {state.chatConnection === "connected"
-              ? t("memoryLocation")
-              : t("waitingService")}
-          </span>
-          <span className="keyboard-hint">
-            {state.speech.asr && (
-              <ShortcutHint template={t("voiceShortcutHint")} keys="Ctrl + R" />
-            )}
-            <ShortcutHint template={t("newlineHint")} keys="Shift + Enter" />
-          </span>
-        </div>
-      </footer>
+          </>
+        )}
+      />
     </main>
-  );
-}
-
-function ShortcutHint({ template, keys }: { template: string; keys: string }) {
-  const [before, after] = template.split("{shortcut}");
-  return (
-    <span>
-      {before}
-      <kbd>{keys}</kbd>
-      {after}
-    </span>
   );
 }

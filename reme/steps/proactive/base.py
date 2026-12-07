@@ -1,7 +1,5 @@
 """Shared workflow dependencies, authorization and read-only task queries."""
 
-from contextlib import nullcontext
-
 from ...components.proactive.manager import BaseAgentManager
 from ...components.proactive.runtime import BaseAgentRuntime
 from ...enumeration import ComponentEnum, ChunkEnum
@@ -22,15 +20,10 @@ class BaseAgentStep(BaseStep):
         options = {"job_tools": [], "skills": [], "sandbox": "read-only", "approval_mode": "deny_all"}
         options.update(runtime.reasoning_options())
         async with runtime.query_session(run_id, wait_timeout=wait_timeout) as session_id:
-            with (
-                runtime.live_turns.observe(agent_name, session_id, query)
-                if runtime.active_run is None and runtime.sessions.active_session_id in (None, session_id)
-                else nullcontext()
-            ) as publish:
+            with runtime.live_turns.observe(agent_name, session_id, query) as publish:
 
                 async def observe(chunk):
-                    if publish is not None:
-                        publish(chunk)
+                    publish(chunk)
                     if chunk.chunk_type == ChunkEnum.ERROR and chunk.metadata.get("will_retry") is not True:
                         self.context.stream_error = str(chunk.chunk)
                     if on_chunk is not None:

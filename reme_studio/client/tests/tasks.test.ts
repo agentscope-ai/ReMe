@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { requestWorkspace } from "../src/workspace.ts";
 import type { ReMeClient } from "../src/reme-client.ts";
+import type { WorkspaceRequest } from "../src/protocol.ts";
 import {
   changedTaskSettings,
   taskPayload,
@@ -16,8 +17,9 @@ const settings: ProactiveRuntimeSettings = {
   notify_windows: [],
 };
 
-test("task management forwards settings and document operations for a tmp task", async () => {
+test("task settings and task files use the management and workspace jobs", async () => {
   const calls: unknown[] = [];
+  const path = "reme_agents/tmp/TASK.md";
   const client = {
     request: async (job: string, body: object) => {
       calls.push({ job, body });
@@ -39,15 +41,14 @@ test("task management forwards settings and document operations for a tmp task",
       agent_name: "tmp",
       settings: { enabled: false, notify_windows: [] },
     },
-    { type: "task", action: "read", agent_name: "tmp" },
+    { type: "load", path },
     {
-      type: "task",
-      action: "save",
-      agent_name: "tmp",
+      type: "save",
+      path,
       content: "New\n",
-      expected_mtime: "revision",
+      expectedMtime: "revision",
     },
-  ] satisfies TaskRequest[])
+  ] satisfies WorkspaceRequest[])
     await requestWorkspace(client, request, new AbortController().signal);
   assert.deepEqual(calls, [
     {
@@ -69,12 +70,11 @@ test("task management forwards settings and document operations for a tmp task",
         notify_windows: [],
       },
     },
-    { job: "task_document", body: { action: "read", agent_name: "tmp" } },
+    { job: "load_file", body: { path } },
     {
-      job: "task_document",
+      job: "save_file",
       body: {
-        action: "save",
-        agent_name: "tmp",
+        path,
         content: "New\n",
         expected_mtime: "revision",
       },
@@ -84,9 +84,9 @@ test("task management forwards settings and document operations for a tmp task",
 
 test("task IPC rejects unrelated identities, unsafe writes and retired operations", () => {
   for (const request of [
-    { action: "read", agent_name: "Remy" },
-    { action: "read", agent_name: "REMY" },
-    { action: "read", agent_name: "../task" },
+    { action: "update", agent_name: "Remy", settings: { enabled: true } },
+    { action: "update", agent_name: "REMY", settings: { enabled: true } },
+    { action: "update", agent_name: "../task", settings: { enabled: true } },
     { action: "save", agent_name: "task", content: "Text" },
     {
       action: "save",
@@ -104,6 +104,39 @@ test("task IPC rejects unrelated identities, unsafe writes and retired operation
     assert.throws(() =>
       taskPayload({ type: "task", ...request } as TaskRequest),
     );
+});
+
+test("interval creation and one-time rescheduling reach the management job", () => {
+  const create = {
+    type: "task",
+    action: "create",
+    agent_name: "follow_up",
+    agent_type: "interval",
+    task_description: "Remind me.",
+    settings: {
+      ...settings,
+      schedule: null,
+      first_delay_minutes: 30,
+      interval_minutes: null,
+    },
+  } satisfies TaskRequest;
+  assert.deepEqual(taskPayload(create), {
+    action: "create",
+    agent_name: create.agent_name,
+    agent_type: create.agent_type,
+    task_description: create.task_description,
+    ...create.settings,
+  });
+  assert.deepEqual(
+    taskPayload({
+      type: "task",
+      action: "update",
+      agent_name: create.agent_name,
+      settings: { next_delay_minutes: 0 },
+    }),
+    { action: "update", agent_name: create.agent_name, next_delay_minutes: 0 },
+  );
+  assert.throws(() => taskPayload({ ...create, agent_type: "event" }));
 });
 
 test("settings edits only patch changed fields, preserving concurrent pause and notification changes", () => {

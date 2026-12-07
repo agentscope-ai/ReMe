@@ -278,7 +278,6 @@ class CodexAgentWrapper(BaseAgentWrapper):
         thread = None
         try:
             async with self._session(options, keep_empty=True) as thread:
-                await self.app_server.confirm_history(thread.id, creating=True)
                 return thread.id
         except BaseException:
             if created and thread is not None:
@@ -306,11 +305,6 @@ class CodexAgentWrapper(BaseAgentWrapper):
         """Hold the conversation lock until native compaction has finished."""
         async with self._session({"session_id": session_id}, compact=True) as thread:
             await self.app_server.compact(thread)
-        # The native RPC only queues compaction. Exiting the lease waits for it to finish.
-        await self.app_server.confirm_history(session_id)
-
-    async def confirm_session(self, session_id: str, *, message_id: str | None = None) -> None:
-        await self.app_server.confirm_history(session_id, message_id=message_id)
 
     async def get_session_path(self, session_id: str) -> Path | None:
         """Locate the native session file without loading its history or waiting for a turn."""
@@ -326,13 +320,11 @@ class CodexAgentWrapper(BaseAgentWrapper):
         """Read history without acquiring the generation lease."""
         async with self._session_request():
             snapshot = await self.app_server.read_session(session_id)
-            messages = await asyncio.to_thread(
-                session_history.read_appends,
-                snapshot.path,
+            return await asyncio.to_thread(
+                session_history.restore_history,
+                snapshot,
                 self.app_server.session_path,
-                session_id=session_id,
             )
-            return session_history.merge_appends(snapshot, messages)
 
     @asynccontextmanager
     async def session_guard(self, session_id: str, *, expected_revision: str):
@@ -379,7 +371,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
                     else nullcontext()
                 )
                 async with lease:
-                    message = await self._append_message(
+                    return await self._append_message(
                         session_id,
                         content,
                         message_id,
@@ -389,8 +381,6 @@ class CodexAgentWrapper(BaseAgentWrapper):
                         expected_revision,
                         pending,
                     )
-                    await self.confirm_session(session_id, message_id=message_id)
-                    return message
 
     async def _append_message(
         self,
@@ -703,10 +693,6 @@ class CodexAgentWrapper(BaseAgentWrapper):
                 if completed is None:
                     await self._interrupt(turn)
                 await stream.aclose()
-            await self.app_server.confirm_history(
-                thread.id,
-                turn_id=turn.id if result["status"] == "completed" else None,
-            )
         terminal.chunk = {key: value for key, value in result.items() if key != "events"}
         terminal.status = result["status"]
         terminal.metadata["error"] = result["error"]

@@ -291,6 +291,11 @@ export class DesktopWindows {
   closeChat(): void {
     this.chat.hide();
   }
+
+  openSettings(): void {
+    this.openChat();
+    this.command({ type: "settings.open" });
+  }
   showCompanion(): void {
     if (this.visible) return;
     this.visible = true;

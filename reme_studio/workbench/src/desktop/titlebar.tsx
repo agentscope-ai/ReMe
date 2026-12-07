@@ -15,28 +15,23 @@ import {
   Sun,
   X,
 } from "lucide-react";
-import { errorText, translator } from "../../client/src/i18n.ts";
-import type { StudioAction, Settings } from "../../client/src/protocol.ts";
-import { useHost } from "./host.ts";
-import { useNavigation } from "./navigation.tsx";
-import MobileTitlebar from "./mobile/titlebar.tsx";
+import { errorText, translator } from "../../../client/src/i18n.ts";
+import type { StudioAction, Settings } from "../../../client/src/protocol.ts";
+import { githubUrl } from "../links.ts";
+import { useHost } from "../host.ts";
+import { useNavigation } from "../navigation.tsx";
 
 export type Breadcrumb = {
   label: string;
   title?: string;
   onSelect?: () => void;
-  revealSidebar?: boolean;
 };
 
-export const WorkspaceLayout = createContext<{
+export const DesktopLayout = createContext<{
   settings: Pick<Settings, "language" | "theme">;
   platform?: string;
   setSidebarCollapsed: (collapsed: boolean) => void;
-  mobile?: boolean;
-  mobileNavigation?: { open: boolean; setOpen: (open: boolean) => void };
 } | null>(null);
-
-export const githubUrl = "https://github.com/agentscope-ai/ReMe";
 
 const darkPreference = "(prefers-color-scheme: dark)";
 
@@ -46,27 +41,15 @@ function subscribeToColorScheme(onChange: () => void) {
   return () => preference.removeEventListener("change", onChange);
 }
 
-export type TitlebarProps = NonNullable<
-  React.ContextType<typeof WorkspaceLayout>
-> & {
+type TitlebarProps = NonNullable<React.ContextType<typeof DesktopLayout>> & {
   path: readonly Breadcrumb[];
   sidebar?: string;
   collapsed?: boolean;
   children?: ReactNode;
   status?: ReactNode;
-  home?: boolean;
-  mobileTitle?: string;
 };
 
-export default function WorkspaceTitlebar(props: TitlebarProps) {
-  return props.mobile ? (
-    <MobileTitlebar {...props} />
-  ) : (
-    <DesktopTitlebar {...props} />
-  );
-}
-
-function DesktopTitlebar({
+export default function DesktopTitlebar({
   path,
   sidebar,
   collapsed = true,
@@ -173,7 +156,7 @@ function DesktopTitlebar({
       <nav className="workspace-breadcrumb" aria-label={t("workspacePath")}>
         {historyControls}
         <ol>
-          {path.map(({ label, title, onSelect, revealSidebar }, index) => {
+          {path.map(({ label, title, onSelect }, index) => {
             const current = index === path.length - 1;
             return (
               <li key={index}>
@@ -189,15 +172,7 @@ function DesktopTitlebar({
                   <button
                     type="button"
                     title={title ?? label}
-                    onClick={() => {
-                      onSelect();
-                      if (revealSidebar && sidebar) {
-                        setSidebarCollapsed(false);
-                        requestAnimationFrame(() =>
-                          document.getElementById(sidebar)?.focus(),
-                        );
-                      }
-                    }}
+                    onClick={onSelect}
                   >
                     {label}
                   </button>

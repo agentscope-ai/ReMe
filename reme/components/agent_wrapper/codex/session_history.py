@@ -52,20 +52,42 @@ def _entries(path: Path, home: Path, seen: set[Path], session_id: str, *, byte_l
 
 def read_appends(path: str | None, home: Path, *, session_id: str | None = None) -> list[SessionMessage]:
     """Recover accepted appends from native files, including immutable fork prefixes."""
+    return _read_history(path, home, session_id=session_id)[0]
+
+
+def _read_history(path: str | None, home: Path, *, session_id: str | None = None):
+    """Read append provenance and legacy turn timestamps in one pass."""
     if path is None:
-        return []
+        return [], {}
     resolved, home = Path(path).resolve(), home.resolve()
     if not resolved.is_relative_to(home):
         raise ValueError("Codex session path is outside its configured home")
     if not resolved.exists():
-        return []
+        return [], {}
     messages: dict[str, SessionMessage] = {}
+    times: dict[tuple[str, str], str] = {}
+    current_turn = None
     for entry in _entries(resolved, home, set(), session_id or resolved.stem):
+        payload = entry.get("payload", {})
+        kind = payload.get("type")
+        stamp = entry.get("timestamp")
+        if entry.get("type") == "turn_context":
+            current_turn = payload.get("turn_id")
+        elif entry.get("type") == "event_msg" and kind == "task_started":
+            current_turn = payload.get("turn_id") or current_turn
+        identifier = payload.get("id")
+        proactive = isinstance(identifier, str) and identifier.startswith(_PREFIX)
+        if current_turn and isinstance(stamp, str) and not proactive:
+            role = None
+            if entry.get("type") == "response_item":
+                role = payload.get("role") if kind == "message" else "assistant"
+            elif entry.get("type") == "event_msg" and kind == "item_started":
+                role = "user" if payload.get("item", {}).get("type") == "UserMessage" else "assistant"
+            if role in {"user", "assistant"}:
+                times.setdefault((current_turn, role), stamp)
         if entry.get("type") != "response_item":
             continue
-        payload = entry.get("payload", {})
-        identifier = payload.get("id")
-        if payload.get("type") != "message" or not isinstance(identifier, str) or not identifier.startswith(_PREFIX):
+        if kind != "message" or not proactive:
             continue
         _, origin, delivery, turn_id, message_id = identifier.split(":", 4)
         message = SessionMessage(
@@ -84,7 +106,16 @@ def read_appends(path: str | None, home: Path, *, session_id: str | None = None)
         if previous is not None and (previous.content, previous.role) != (message.content, message.role):
             raise ValueError("Codex append ID belongs to different content or role")
         messages.setdefault(message.id, message)
-    return list(messages.values())
+    return list(messages.values()), times
+
+
+def restore_history(snapshot: SessionSnapshot, home: Path) -> SessionSnapshot:
+    """Use original timestamps when older SDK history omits them; never rewrite native files."""
+    messages, times = _read_history(snapshot.path, home, session_id=snapshot.session_id)
+    for message in snapshot.messages:
+        if message.created_at is None:
+            message.created_at = SessionMessage.timestamp_timezone(times.get((message.turn_id, message.role)))
+    return merge_appends(snapshot, messages)
 
 
 def read_tool_calls(

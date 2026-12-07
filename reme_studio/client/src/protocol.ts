@@ -114,6 +114,7 @@ export interface Settings {
   sleepMinutes: number;
   quietUntil: number;
   notifications: boolean;
+  companionReminders: boolean;
   voiceAutoSend: boolean;
   voiceEnabled: boolean;
   voiceReplies: boolean;
@@ -147,6 +148,8 @@ export interface PendingTurn {
   runId?: string;
   id: string;
   query: string;
+  createdAt?: string;
+  assistantCreatedAt?: string;
   outcome?: NonNullable<AgentMessage["outcome"]>;
   sessionId: string | null;
   turnId?: string;
@@ -191,6 +194,7 @@ export interface StudioState {
   credentialRequired?: "instance" | "platform";
   settings: Settings;
   clientInfo: ClientInfo | null;
+  location?: import("./location.ts").LocationState;
   sessionId: string | null;
   status: SessionStatus | null;
   messages: DisplayMessage[];
@@ -206,7 +210,12 @@ export interface StudioState {
   documentTarget: { path: string; request: number } | null;
   chatVisible: boolean;
   chatFocused: boolean;
-  focusTarget: ItemTarget | null;
+  systemNotificationStatus: import("./notifications.ts").SystemNotificationStatus;
+  focusTarget:
+    | ItemTarget
+    | { kind: "conversation" }
+    | { kind: "reminders"; id: string; sessionId: string }
+    | null;
   focusRequest: number;
   behavior: Behavior;
   speech: SpeechState;
@@ -242,6 +251,7 @@ export interface SpeechAudio {
 export interface ConnectionSummary {
   mode: import("./settings.ts").ConnectionMode;
   name?: string;
+  builtIn?: boolean;
   hasApiToken: boolean;
   hasPlatformToken: boolean;
 }
@@ -250,6 +260,7 @@ export type ConnectionUpdate =
   | { type: "connection.connect"; endpoint: string }
   | {
       type: "connection.add" | "connection.edit";
+      activate?: boolean;
       name?: string;
       mode?: import("./settings.ts").ConnectionMode;
       endpoint: string;
@@ -263,6 +274,10 @@ export type StudioAction =
   | { type: "settings.reset"; revision: number }
   | { type: "settings.reload" }
   | { type: "connection.retry" }
+  | ({
+      type: "location.update";
+      scope: string;
+    } & import("./location.ts").LocationSettings)
   | { type: "speech.ready"; ready: boolean; token: string }
   | { type: "speech.capture"; id: string }
   | { type: "speech.recording"; id: string }
@@ -274,10 +289,12 @@ export type StudioAction =
   | { type: "speech.report"; id: number; status: PlaybackStatus }
   | { type: "interaction" }
   | { type: "item.action"; target: ItemTarget; action: ItemAction }
+  | { type: "remy.conversation"; visible: boolean }
   | { type: "chat.send"; query: string }
   | { type: "chat.stop" }
   | { type: "page.select"; page: StudioPage }
   | { type: "agent.select"; agentName: string | null }
+  | { type: "task.session.latest" }
   | { type: "agent.reveal"; agentName: string }
   | { type: "session.new"; expectedSessionId?: string }
   | { type: "messages.read"; sessionId: string; ids: string[] }

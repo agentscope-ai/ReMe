@@ -43,6 +43,19 @@ class AgentRequest(BaseModel):
     agent_name: AgentName = CHAT_AGENT_NAME
 
 
+class AgentSessionRequest(AgentRequest):
+    """Read a task conversation by committed run, or select its latest on entry."""
+
+    run_id: RequestId | None = None
+
+    @model_validator(mode="after")
+    def validate_run(self):
+        """Keep task run identifiers out of Remy requests."""
+        if self.agent_name == CHAT_AGENT_NAME and self.run_id is not None:
+            raise ValueError("run_id is only valid for task conversations")
+        return self
+
+
 class CreateChatSessionRequest(BaseModel):
     """Rotate the named unreadable session once across clients, or start fresh explicitly."""
 
@@ -78,27 +91,6 @@ class AskAgentRequest(AgentRequest):
         return self
 
 
-class TaskDocumentRequest(BaseModel):
-    """Read or save a task's original TASK.md without accepting arbitrary paths."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    action: Literal["read", "save"]
-    agent_name: AgentName
-    content: str | None = Field(default=None, min_length=1, max_length=100000)
-    expected_mtime: str | None = Field(default=None, min_length=1, max_length=80)
-
-    @model_validator(mode="after")
-    def validate_action(self):
-        """Require an editor revision for every write and reject irrelevant read inputs."""
-        if self.action == "save":
-            if self.content is None or not self.content.strip() or not self.expected_mtime:
-                raise ValueError("save requires nonblank content and expected_mtime")
-        elif self.model_fields_set & {"content", "expected_mtime"}:
-            raise ValueError("read does not accept content or expected_mtime")
-        return self
-
-
 class ClientActivity(ClientModel):
     """For task activities, turn_id identifies a run and session_id may be empty during preparation."""
 
@@ -116,6 +108,7 @@ class AgentSessionView(ClientModel):
     agent: AgentView
     messages: list[AgentMessage] = Field(default_factory=list)
     activities: dict[str, ClientActivity] = Field(default_factory=dict)
+    latest_task_run_id: str | None = None
 
 
 class AgentSnapshot(AgentSessionView):
@@ -143,6 +136,12 @@ class AgentHeartbeat(ClientModel):
     type: Literal["heartbeat"] = "heartbeat"
 
 
+class LocationCapability(ClientModel):
+    """Location history wire revision understood by Studio."""
+
+    version: Literal[1] = 1
+
+
 class ClientInfo(ClientModel):
     """Client capabilities independent of component wiring and model credentials."""
 
@@ -157,6 +156,7 @@ class ClientInfo(ClientModel):
     tts: bool
     accept_resource_uploads: bool = False
     speech_revision: str
+    location: LocationCapability | None = Field(default=None, exclude_if=lambda capability: capability is None)
 
 
 class AgentPageRequest(AgentRequest):

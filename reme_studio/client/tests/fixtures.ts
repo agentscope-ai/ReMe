@@ -34,6 +34,7 @@ export function snapshot(
   return {
     type: "snapshot",
     agent: agent(name, sessionId),
+    latest_task_run_id: name === "Remy" ? null : `run-${sessionId}`,
     messages,
     activities: {},
   };

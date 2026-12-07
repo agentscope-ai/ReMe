@@ -165,6 +165,7 @@ class ChatAgentRuntime(BaseAgentRuntime):
             "from_agent_name": reference.source_agent,
             "delivered_at": reference.created_at.isoformat(),
             "notification_id": reference.id,
+            **({"required": True} if reference.required else {}),
         }, version
 
     @asynccontextmanager
@@ -192,7 +193,10 @@ class ChatAgentRuntime(BaseAgentRuntime):
             snapshot = await self.agent_wrapper.read_session(session_id)
             if self.chat_revision != revision or self.foreground_waiting:
                 raise RuntimeError("Chat conversation changed; reassess notifications")
-            if len("\n\n---\n\n".join(format_item(item) for item in items).encode()) > self.inbox.claim_max_bytes:
+            if any(item.get("required") for item in items):
+                if len(items) != 1:
+                    raise ValueError("A required reminder must be delivered on its own")
+            elif len("\n\n---\n\n".join(format_item(item) for item in items).encode()) > self.inbox.claim_max_bytes:
                 raise ValueError("Notification content exceeds the batch byte budget")
             turn = NotificationTurn(
                 session_id=session_id,

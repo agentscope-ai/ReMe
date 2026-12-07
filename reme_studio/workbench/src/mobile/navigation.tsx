@@ -1,4 +1,4 @@
-import { useContext, useState, type RefObject } from "react";
+import { useState, type RefObject } from "react";
 import {
   Bell,
   BookOpen,
@@ -13,7 +13,7 @@ import type { StudioPage, StudioState } from "../../../client/src/protocol.ts";
 import type { NavigationGuard } from "../../../client/src/backend.ts";
 import { useHost } from "../host.ts";
 import { useNavigation } from "../navigation.tsx";
-import { WorkspaceLayout } from "../workspace-titlebar.tsx";
+import { useMobileLayout } from "./context.ts";
 import MobileDrawer from "./drawer.tsx";
 import { useMobilePageMotion } from "./motion.ts";
 
@@ -31,21 +31,21 @@ export function MobileNavigation({
   onClearContext: () => void;
 }) {
   const { action } = useHost();
-  const menu = useContext(WorkspaceLayout)!.mobileNavigation!;
+  const menu = useMobileLayout()!;
   const navigation = useNavigation();
   const [error, setError] = useState<unknown>(null);
   const t = translator(state.settings.language);
   useMobilePageMotion(
     pages,
     state.activePage,
-    true,
+    !menu.open,
     navigation?.direction ?? 1,
   );
   const select = (page: StudioPage, section?: string) => {
     if (navigation?.blocked) return;
     navigate(() => {
       setError(null);
-      navigation?.openMobileSection(page, section);
+      navigation?.resetLocation(page, section ? { section } : {});
       const move = async () => {
         if (state.activePage !== page)
           await action({ type: "page.select", page });

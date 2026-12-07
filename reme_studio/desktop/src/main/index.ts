@@ -17,6 +17,7 @@ import {
   ipcMain,
   nativeImage,
   nativeTheme,
+  powerMonitor,
   protocol,
   shell,
   Tray,
@@ -33,10 +34,11 @@ import {
 } from "../../../client/src/controller.ts";
 import { loadAssets } from "./assets.ts";
 import { Storage } from "./storage.ts";
+import { desktopLocation } from "./location.ts";
 import { DesktopCollector } from "./collector.ts";
 import { DesktopBackend } from "./backend.ts";
 import { DesktopWindows } from "./windows.ts";
-import { desktopMenu } from "./menu.ts";
+import { desktopMenu, macSettingsMenu } from "./menu.ts";
 import { SystemNotifications } from "./system-notifications.ts";
 import { isTrustedSender } from "./ipc.ts";
 import { viewState } from "./view-state.ts";
@@ -51,6 +53,8 @@ import studioIconPath from "../../../workbench/public/reme-app-icon.png?asset";
 import macIconPath from "../../assets/reme-mac-icon.png?asset";
 import trayTemplatePath from "../../assets/remeTrayTemplate.png?asset";
 import trayTemplateRetinaPath from "../../assets/remeTrayTemplate@2x.png?asset";
+
+declare const __STUDIO_VERSION__: string;
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 app.setName("ReMe Studio");
@@ -134,6 +138,7 @@ else {
   void app
     .whenReady()
     .then(async () => {
+      app.setAboutPanelOptions({ applicationVersion: __STUDIO_VERSION__ });
       const directory = app.isPackaged
         ? path.join(process.resourcesPath, "remy")
         : path.resolve(here, "../../assets/remy");
@@ -163,19 +168,6 @@ else {
       nativeTheme.themeSource = storage.settings.theme;
       if (process.env.REME_DESKTOP_API_URL)
         storage.profile.useStartupEndpoint(process.env.REME_DESKTOP_API_URL);
-      else if (!storage.profile.hasConnectionSelection)
-        await storage.profile.saveConnection(
-          storage.profile.defaults.endpoint,
-          "local",
-          {},
-          true,
-        );
-      else if (
-        !storage.settings.connectionMode &&
-        !storage.profile.connectionError &&
-        storage.profile.preferenceError?.key !== "reconfigureSettings"
-      )
-        storage.profile.useStartupEndpoint(storage.profile.defaults.endpoint);
       if (quitting) return;
       const bundle = app.isPackaged
         ? path.join(process.resourcesPath, "backend")
@@ -183,9 +175,12 @@ else {
       backend = new DesktopBackend(
         bundle,
         path.join(storage.directory, "backend"),
-        storage.settings.connectionMode === "local"
+        !storage.profile.localBackend &&
+          storage.settings.connectionMode === "local"
           ? storage.settings.endpoint
-          : storage.profile.defaults.endpoint,
+          : storage.profile.localEndpoint,
+        storage.localBackend,
+        (error) => controller?.reportSettingsError(error),
       );
       collector = new DesktopCollector(bundle, () => {
         const state = controller?.state;
@@ -212,7 +207,9 @@ else {
         const available =
           info.accept_resource_uploads === true &&
           info.jobs.includes("manage_connector");
-        const sources = available ? (storage.dialogueSources[scope] ?? []) : [];
+        const sources = available
+          ? storage.profile.getDialogueSources(scope)
+          : [];
         collector!.configure(
           sources.length
             ? {
@@ -231,6 +228,11 @@ else {
           phase: collector!.phase,
         };
       }
+      const locationSource = desktopLocation(
+        app.isPackaged
+          ? path.join(process.resourcesPath, "location")
+          : path.resolve(here, "../../location.noindex"),
+      );
       controller = new ClientController(
         storage,
         (state) => {
@@ -239,14 +241,20 @@ else {
             nativeTheme.themeSource = state.settings.theme;
           syncCollector();
           windows?.update(state);
-          notifications?.update(state);
           refreshTray();
         },
         new BehaviorController(assets.manifest),
-        (notice, shown) => notifications?.show(notice, shown),
+        {
+          status: () => notifications?.status() ?? "unavailable",
+          show: (notice, done) =>
+            notifications ? notifications.show(notice, done) : done(false),
+        },
         (command) => windows?.command(command),
         backend.fetch,
+        locationSource,
       );
+      powerMonitor.on("suspend", () => controller?.location?.visible(false));
+      powerMonitor.on("resume", () => controller?.location?.visible(true));
       windows = new DesktopWindows(
         storage,
         {
@@ -258,8 +266,7 @@ else {
         (focused) => controller!.setChatFocused(focused),
         (visible) => {
           if (quitting) return;
-          if (visible) notifications?.close();
-          else closeCompanionMenu();
+          if (!visible) closeCompanionMenu();
           controller!.setCompanionVisible(visible);
           refreshTray();
         },
@@ -298,19 +305,9 @@ else {
       windows.chat.webContents.on("render-process-gone", () =>
         controller!.speech.rendererReady(false),
       );
-      notifications = new SystemNotifications(
-        (notice) => {
-          if (!controller!.canOpenNotice(notice)) return;
-          windows!.openChat();
-          controller!.setChatVisible(
-            true,
-            notice.messageId
-              ? { kind: "message", id: notice.messageId }
-              : undefined,
-          );
-        },
-        (notice) => controller!.canNotify(notice),
-      );
+      notifications = new SystemNotifications((notice) => {
+        if (controller!.openNotice(notice)) windows!.openChat();
+      });
       windows.companion.webContents.on("did-start-loading", () =>
         controller!.setCompanionReady(false),
       );
@@ -372,7 +369,7 @@ else {
           manifest: assets.manifest,
           layout: windows!.layout,
           platform: process.platform,
-          version: app.getVersion(),
+          version: __STUDIO_VERSION__,
         };
       });
       const dispatch = async (
@@ -492,8 +489,7 @@ else {
             closeCompanionMenu();
             return;
           case "settings.open":
-            windows!.openChat();
-            controller!.selectPage("settings");
+            windows!.openSettings();
             return;
           case "animation.play":
             if (
@@ -525,20 +521,31 @@ else {
                 controller!.preview("happy");
               windows!.openChat();
             } else windows!.closeChat();
-            controller!.setChatVisible(visible, target);
+            if (target) controller!.openItem(target);
+            controller!.setChatVisible(visible);
             return;
           }
           case "item.action": {
             validateItemTarget(action.target);
-            if (
-              event.sender.id !== windows!.chat.webContents.id &&
-              action.action !== "open"
-            )
-              throw new UiError("invalidSender");
+            if (event.sender.id !== windows!.chat.webContents.id) {
+              const bubble = controller!.state.surface;
+              if (
+                action.action !== "open" &&
+                (action.action !== "explain" ||
+                  bubble?.kind !== "message" ||
+                  bubble.message.source !== "proactive" ||
+                  bubble.target.kind !== action.target.kind ||
+                  bubble.target.id !== action.target.id ||
+                  (bubble.target.kind === "mail" &&
+                    action.target.kind === "mail" &&
+                    bubble.target.agentName !== action.target.agentName))
+              )
+                throw new UiError("invalidSender");
+            }
             switch (action.action) {
               case "open":
+                controller!.openItem(action.target);
                 windows!.openChat();
-                controller!.setChatVisible(true, action.target);
                 return;
               case "remind":
                 if (await controller!.remind(action.target))
@@ -556,6 +563,13 @@ else {
                 throw new UiError("invalidAction");
             }
           }
+          case "location.update":
+            if (
+              event.sender.id !== windows!.chat.webContents.id ||
+              !controller!.location
+            )
+              throw new UiError("invalidSender");
+            return controller!.location.configure(action.scope, action);
           case "chat.send":
             if (event.sender.id !== windows!.chat.webContents.id)
               throw new UiError("invalidSender");
@@ -573,6 +587,14 @@ else {
             )
               throw new UiError("invalidAction");
             controller!.selectPage(action.page);
+            return;
+          case "remy.conversation":
+            if (
+              event.sender.id !== windows!.chat.webContents.id ||
+              typeof action.visible !== "boolean"
+            )
+              throw new UiError("invalidAction");
+            controller!.setRemyConversationVisible(action.visible);
             return;
           case "window.minimize":
             windows!.chat.minimize();
@@ -595,6 +617,11 @@ else {
             )
               throw new UiError("invalidAction");
             controller!.selectAgent(action.agentName);
+            return;
+          case "task.session.latest":
+            if (event.sender.id !== windows!.chat.webContents.id)
+              throw new UiError("invalidSender");
+            controller!.selectLatestTaskSession();
             return;
           case "agent.reveal": {
             if (event.sender.id !== windows!.chat.webContents.id)
@@ -666,21 +693,23 @@ else {
             const state = controller!.state;
             if (
               event.sender.id !== windows!.chat.webContents.id ||
+              state.connection !== "connected" ||
               !state.collector?.available ||
               action.scope !== state.collector.scope ||
               !dialogueSources.includes(action.source) ||
               typeof action.enabled !== "boolean"
             )
               throw new UiError("invalidAction");
-            const selected = new Set(state.collector.sources);
-            if (action.enabled) selected.add(action.source);
-            else selected.delete(action.source);
-            storage.dialogueSources[action.scope] = [...selected].sort();
-            storage.changed();
+            await storage.profile.setDialogueSource(
+              action.scope,
+              action.source,
+              action.enabled,
+            );
             syncCollector();
+            state.settingsRevision = storage.profile.revision;
             state.revision++;
             windows!.update(state);
-            return storage.flush();
+            return;
           }
           case "connection.retry":
             if (event.sender.id !== windows!.chat.webContents.id)
@@ -692,7 +721,10 @@ else {
               throw new UiError("invalidSender");
             const previous = storage.settings;
             if (action.type === "settings.reset")
-              await controller!.resetSettings(action.revision);
+              await backend!.reset(
+                () => controller!.resetSettings(action.revision),
+                storage.profile.defaults.endpoint,
+              );
             else await controller!.refreshSettings();
             if (!quitting) windows!.restorePlacement(previous);
             return;
@@ -730,6 +762,9 @@ else {
                 : {}),
               ...(action.notifications !== undefined
                 ? { notifications: action.notifications }
+                : {}),
+              ...(action.companionReminders !== undefined
+                ? { companionReminders: action.companionReminders }
                 : {}),
               ...(action.voiceAutoSend !== undefined
                 ? { voiceAutoSend: action.voiceAutoSend }
@@ -793,12 +828,43 @@ else {
           return serializeError(error);
         }
       });
+      ipcMain.handle(channels.chooseWorkspace, async (event) => {
+        trusted(event);
+        if (event.sender.id !== windows!.chat.webContents.id)
+          throw new UiError("invalidSender");
+        const choice = await dialog.showOpenDialog(windows!.chat, {
+          title: translate(
+            controller!.state.settings.language,
+            "chooseWorkspaceFolder",
+          ),
+          properties: ["openDirectory", "createDirectory"],
+        });
+        return choice.canceled ? undefined : choice.filePaths[0];
+      });
       ipcMain.handle(channels.workspace, async (event, request) => {
         try {
           trusted(event);
           if (event.sender.id !== windows!.chat.webContents.id)
             throw new UiError("invalidSender");
-          return await controller!.workspace(request);
+          const invoke = () => controller!.workspace(request);
+          if (
+            request?.type !== "backend" ||
+            !backend!.owns(controller!.state.settings.endpoint)
+          )
+            return await invoke();
+          if (request.action === "restart_service")
+            return await backend!.restart(request, (next) =>
+              controller!.workspace(next),
+            );
+          const result = await invoke();
+          if (request.action === "get_launch_config") {
+            const launch =
+              result.answer as import("../../../client/src/backend.ts").LaunchConfig;
+            launch.metadata.desktop_owned = true;
+            if (launch.answer.cli_args.config === "setup")
+              launch.answer.cli_args.workspace_dir = backend!.workspace;
+          }
+          return result;
         } catch (error) {
           return { error: serializeError(error) };
         }
@@ -856,6 +922,10 @@ else {
       }
       if (quitting) return;
       tray = new Tray(trayIcon);
+      const refreshSettingsMenu = macSettingsMenu(
+        windows!,
+        storage.settings.language,
+      );
       const menu = () =>
         desktopMenu(
           controller!,
@@ -892,6 +962,7 @@ else {
         ]);
         if (next !== menuState) {
           menuState = next;
+          refreshSettingsMenu?.(state.settings.language);
           tray!.setContextMenu(menu());
           tray!.setToolTip(translate(state.settings.language, "trayTooltip"));
         }

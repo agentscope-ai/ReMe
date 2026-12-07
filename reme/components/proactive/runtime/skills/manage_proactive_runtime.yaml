@@ -6,35 +6,91 @@ content: |
 
   Use manage_proactive_runtime with all parameters at the top level.
 
-  ## Set up the task
+  Use list to find related tasks. status returns the settings and the workspace-relative task_path of TASK.md. Create a task when the request needs its own workflow. Use a short lowercase name with underscores. Names must be unique ignoring case, and Remy is reserved.
 
-  1. Use list to find related tasks, then read status and TASK.md. Reuse a suitable task before creating another. Use short lowercase names with underscores; names must be unique ignoring case, and Remy is reserved.
-  2. Use agent_type="time" with a schedule for work at agreed times; use agent_type="event" without a schedule for incoming material. Create separate tasks if both are needed.
-  3. Put the goal, sources, material time range, decision criteria and reminder conditions in task_description. It becomes the initial TASK.md; omitting it uses generic instructions. Say whether every run must report.
-  4. For event tasks, Remy uses manage-connector to choose preset collection, CloudEvents SSE or a custom script. Complete the feed as well as creating the task. Background tasks pass source changes to Remy.
-  5. Check the saved requirements and actual results. For time tasks, check next_trigger_at and ensure notify_windows covers the agreed reminder time. For event tasks, check collection, event acceptance and processing. Report what is configured, running and verified separately.
+  Put the goal, sources, time range, decision criteria and when to remind the user in TASK.md. On creation, task_description becomes that file. Put execution times and notification windows in task settings. Check the saved settings first, then check what actually ran or was sent.
+
+  ## Four workflow examples
+
+  ### 1. Adjust an existing preset task
+
+  “Keep collecting my observations. Remind me only when something is blocked or needs my decision.”
+
+  Use the existing auto_memory task if it matches.
+
+  - Call manage_proactive_runtime with `{"action":"status","agent_name":"auto_memory"}` to get task_path.
+  - Use the workspace file tools to read and edit that TASK.md. Keep existing recording requirements and revise the reminder criteria. Reread to verify the edit.
+  - If the user also asks for afternoon reminders, call manage_proactive_runtime with `{"action":"update","agent_name":"auto_memory","notify_windows":[{"start":"14:00","end":"18:00"}]}`. Keep its current sources when the request only changes reminders.
+
+  ### 2. Create an experiment event task
+
+  “When I send an experiment log, keep track of progress and tell me if it fails or finishes.”
+
+  `{"action":"create","agent_type":"event","agent_name":"experiment_watch","task_description":"Read the referenced experiment logs. Record normal progress. Remind me on failure, invalid key metrics, or successful completion and include the source."}`
+
+  For continuous input, use manage_connector to subscribe to CloudEvents SSE or reuse an existing subscription. For manual or scripted input, send a batch to experiment_watch when the material is available. Background tasks ask Remy to change their sources. Check that the event arrived, then verify processing in the task inbox and record.
+
+  ### 3. Send an AI briefing every morning
+
+  “Send me a short AI briefing every day at 08:00, with links.”
+
+  `{"action":"create","agent_type":"time","agent_name":"ai_briefing","schedule":"0 8 * * *","notify_windows":[{"start":"08:00","end":"12:00"},{"start":"14:00","end":"23:00"}],"task_description":"Search for important AI news from the preceding calendar day in the application timezone. Verify original sources and send a concise briefing with links every run. Say when there are no major updates."}`
+
+  Check next_trigger_at for 08:00 in the application timezone. Verify the briefing after the first run.
+
+  ### 4. One-time reminders and adaptive follow-up
+
+  #### One-time reminder
+
+  “Remind me to review the changes in 30 minutes.” Use `{"action":"create","agent_type":"interval","agent_name":"review_reminder","first_delay_minutes":30,"interval_minutes":null,"notify_windows":[],"task_description":"Remind me to review the changes."}`.
+  The task submits the reminder and completes on its first successful run.
+
+  #### Follow a release
+
+  “Watch this release starting tomorrow at 10:00. Check every 15 minutes during the build. After deployment, check every five minutes until health has held for ten minutes. Tell me immediately if it fails, or tell me at 11:30 if it is still incomplete.”
+
+  Create `release_watch` as an interval task with `interval_minutes=15`. Convert tomorrow at 10:00 in the application timezone to `first_delay_minutes`. In TASK.md, identify the build logs and health history and write the completion, failure, and 11:30 deadline rules.
+
+  - At 10:00 the build is still running. Record progress quietly and let the default interval schedule the next check around 10:15.
+  - Around 10:15 the release is deployed. The running task calls its private `control_proactive_runtime` tool with `{"action":"reschedule","delay_minutes":5}` for the next check. Repeat the override while health is still unconfirmed. During both stages, bring the next check forward if the chosen interval would take it past 11:30.
+  - When the health history confirms ten continuous healthy minutes, write and verify a final reminder, then call `{"action":"finish"}` on the same tool. On failure or at the deadline without confirmed success, report the blocker or current status with the relevant log and finish in the same way.
+
+  #### Wait for meeting confirmation
+
+  “Start checking on Wednesday morning whether our partner has confirmed Friday's meeting time. Tell me when it is confirmed. If it is still unclear at 16:00 Thursday, remind me to follow up.”
+
+  Create a recurring `meeting_confirmation` interval task. Use the agreed Wednesday start for `first_delay_minutes` and a positive default `interval_minutes`. Put the source for replies and Thursday's 16:00 deadline in TASK.md.
+
+  - The Wednesday check finds a promise to reply by Thursday noon. Use `reschedule` to check again at 12:30 Thursday. If the time is still unconfirmed then, schedule a final check at 16:00. Convert each chosen time to a delay from the end of the current run.
+  - When a check finds a clear reply, record the confirmed time and its source, write and verify a final reminder, then call `finish`. If the 16:00 check still finds no confirmation, send one reminder to follow up and finish.
+
+  Check `next_trigger_at` after creating or rescheduling a task. Make sure the reminder windows cover the agreed times. On completion, check `waiting_reason=completed` and the final reminder. A user-requested change to a waiting occurrence uses `update` with `next_delay_minutes`.
 
   ## Calls and settings
 
   | Action | Parameters |
   | --- | --- |
   | list | action only |
-  | create | agent_name, agent_type; optional task_description, skills, job_tools and settings below |
+  | create | agent_name, agent_type and the settings for that type. task_description, skills and job_tools are optional. |
   | status, delete | agent_name |
   | query | agent_name and question. Pass run_id from status to select a particular run. Otherwise continues the active run after it succeeds, or the most recent committed run, in its own session with read-only access. |
   | update | agent_name and at least one setting below; omitted settings stay unchanged |
 
   Type, skills and job_tools are fixed after creation. Defaults are skills=["proactive-record"] and job_tools=[].
-  Without proactive-record in skills, there are no daily record checks or record-based reminders. Use only service-allowed tools; write permissions follow service settings.
+  Interval tasks require proactive-record. Recurring rounds also load plan-next-wakeup automatically. Other tasks can omit proactive-record to run without daily record checks or record-based reminders.
+  Use service-allowed tools and follow the service's write permissions.
 
   | Setting | Meaning |
   | --- | --- |
   | enabled | false pauses the task; true resumes it. Defaults to true. |
-  | schedule | Cron in the application timezone. Required for a new time task; omit or use null for an event task. |
+  | schedule | Cron in the application timezone. Required for a new time task. |
   | min_trigger_interval_seconds | Nonnegative seconds to wait after a successful event run before starting the next. Defaults to 0, meaning no wait. Collection frequency is separate. |
+  | first_delay_minutes | Interval creation only. Minutes before the first run. 0 makes it eligible immediately. |
+  | interval_minutes | Required for a new interval task. Positive minutes after a successful run, or explicit null to complete after the next successful run with a reminder. |
+  | next_delay_minutes | Update a waiting interval task once. Nonnegative minutes from now. |
   | notify_windows | Application-local HH:MM periods with start/end. Defaults to 09:00–12:00 and 14:00–23:00; [] is unrestricted. Any matching period allows reminders. Periods include the start, exclude the end and may cross midnight; equal endpoints mean all day. This controls automatic reminders, not execution or collection. |
 
-  ## Complete request examples
+  ## Other request examples
 
   Each row is an independent request.
 
@@ -43,8 +99,6 @@ content: |
   | Find tasks | `{"action":"list"}` |
   | Check status | `{"action":"status","agent_name":"experiment_watch"}` |
   | Ask about progress | `{"action":"query","agent_name":"experiment_watch","question":"What has progressed, and what still needs confirmation?"}` |
-  | Create an experiment event task | `{"action":"create","agent_type":"event","agent_name":"experiment_watch","task_description":"On log updates, read the referenced files. Report error exits, NaN in key metrics or experiment completion with source links. Only record normal progress."}` |
-  | Create a daily briefing | `{"action":"create","agent_type":"time","agent_name":"ai_briefing","schedule":"0 8 * * *","notify_windows":[{"start":"08:00","end":"12:00"},{"start":"14:00","end":"23:00"}],"task_description":"At 08:00 daily, search the previous calendar day in the application timezone for important AI news. Verify original sources and send a concise briefing with links on every run."}` |
   | Create Notebook event follow-up | `{"action":"create","agent_type":"event","agent_name":"notebook_watch","skills":["proactive-record","manage-notebook"],"job_tools":["manage_notebook"],"task_description":"Track existing Todos and Ideas. Update evidence-backed progress; send decisions to Remy."}` |
   | Create a finance event task | `{"action":"create","agent_type":"event","agent_name":"market_watch","task_description":"Track XAU/USD, WTI, BTC/USDT and Nasdaq; remind on a verified absolute change of at least 3%."}` |
   | Pause a task | `{"action":"update","agent_name":"experiment_watch","enabled":false}` |
@@ -59,12 +113,7 @@ content: |
 
   ## Change requirements or stop monitoring
 
-  Read TASK.md at task_path before editing. Use POST /task_document to save the complete revised text with the mtime returned by read; reread on a version conflict. update changes settings, not TASK.md.
-
-  | Operation | Complete request |
-  | --- | --- |
-  | Read | `{"action":"read","agent_name":"experiment_watch"}` |
-  | Save | `{"action":"save","agent_name":"experiment_watch","content":"On log updates, read the referenced files. Report error exits, NaN in key metrics or completion with source links and the experiment name. Only record normal progress.","expected_mtime":"mtime_from_read"}` |
+  Get task_path from status and use the workspace file tools to read, edit, and verify TASK.md. Use update for execution settings.
 
   Pausing a task still allows incoming events. To end monitoring, pause its dedicated sources and stop its dedicated scripts. For shared sources, remove only this task from runtime_names, then wait for earlier batches addressed to it to finish delivery before deleting it. Changing recipients affects new batches only.
 
@@ -74,35 +123,93 @@ content_zh: |
 
   用 manage_proactive_runtime 管理任务，参数放在同一层。
 
-  ## 怎么安排
+  先用 list 找相关任务。status 返回设置和 TASK.md 的工作区相对路径 task_path。需要独立跟进时才新建。
+  名称用简短的小写英文和下划线，忽略大小写不能重名，Remy 是保留名。
 
-  1. 先用 list 找相关任务，再看 status 和 TASK.md，能复用就复用。新任务用简短的小写英文和下划线命名，忽略大小写不能重名，Remy 是保留名。
-  2. 到点做事用 agent_type="time" 并设置 schedule；收到新资料再处理用 agent_type="event"，不设 schedule。两种都需要时分别建任务。
-  3. task_description 写清目标、资料来源和时间范围、判断标准、提醒条件，以及是否每轮汇报。首次创建时写成 TASK.md，省略则用通用要求。
-  4. 事件任务由 Remy 用 manage-connector 接入资料，选择预设采集、CloudEvents SSE 或自建脚本。建好任务后还要接通来源；后台任务需要调整来源时，把需求交给 Remy。
-  5. 核对要求是否保存、任务是否真正完成。定时任务看 next_trigger_at，提醒窗口要覆盖约定时间；事件任务看采集、接收和处理结果。分清已配置、正在运行和已验证。
+  TASK.md 写清要做什么、去哪找资料、看哪个时段、按什么标准判断，以及何时提醒。创建时用 task_description 写入这份文件。
+  执行时间和提醒窗口填在任务设置里。先确认配置已保存，再核对实际执行和提醒结果。
+
+  ## 四类任务示例
+
+  ### 1. 修改已有预设任务
+
+  「继续采集我的工作记录，以后只在有阻塞或需要我决定时提醒。」
+
+  已有的 auto_memory 适合这项工作就直接用它。
+
+  - 调用 manage_proactive_runtime，传 `{"action":"status","agent_name":"auto_memory"}` 获取 task_path。
+  - 用工作区文件工具读取并修改该 TASK.md。保留原有记录要求，只调整提醒条件。修改后回读核对。
+  - 如果用户同时要求下午再提醒，用 manage_proactive_runtime 更新 `{"action":"update","agent_name":"auto_memory","notify_windows":[{"start":"14:00","end":"18:00"}]}`。只改提醒时沿用现有来源。
+
+  ### 2. 新建实验事件任务
+
+  「我发来实验日志时帮我看一下。平时记进展，失败或跑完再告诉我。」
+
+  `{"action":"create","agent_type":"event","agent_name":"experiment_watch","task_description":"读取事件引用的实验日志。正常进展只记录。失败、关键指标异常或实验完成时提醒，并附来源。"}`
+
+  要持续接收就用 manage_connector 订阅 CloudEvents SSE，或复用已有订阅。人工或脚本有资料时，直接向 experiment_watch 投递。后台任务需要调整来源时交给 Remy。先确认事件入队，再看任务收件箱和记录，确认这批资料已处理。
+
+  ### 3. 每天早上发送 AI 日报
+
+  「每天早上 8 点给我一份 AI 日报，简单一点，附原文链接。」
+
+  `{"action":"create","agent_type":"time","agent_name":"ai_briefing","schedule":"0 8 * * *","notify_windows":[{"start":"08:00","end":"12:00"},{"start":"14:00","end":"23:00"}],"task_description":"检索应用时区前一自然日的重要 AI 新闻，核实原始来源。每轮发送简洁早报并附链接，没有重大进展也简要说明。"}`
+
+  核对 next_trigger_at 是否为应用时区的 08:00。首轮运行后查看日报。
+
+  ### 4. 一次性提醒与自主跟进
+
+  #### 一次性提醒
+
+  「30 分钟后提醒我检查改动。」用 `{"action":"create","agent_type":"interval","agent_name":"review_reminder","first_delay_minutes":30,"interval_minutes":null,"notify_windows":[],"task_description":"提醒我检查这次改动。"}`。
+  到点执行一轮，成功提交提醒后自动完成。
+
+  #### 跟进一次发布
+
+  「明天 10:00 开始盯这次发布。构建时每 15 分钟查一次，部署后每 5 分钟查一次。确认连续健康 10 分钟就告诉我。失败立即提醒，11:30 还没成功也告诉我。」
+
+  创建 `release_watch`，设 `agent_type=interval`、`interval_minutes=15`，把应用时区的明天 10:00 换算为 `first_delay_minutes`。在 TASK.md 写明构建日志、健康历史，以及完成、失败和 11:30 截止条件。
+
+  - 10:00 构建还在跑。只记录进展，按默认间隔约 10:15 再查。
+  - 约 10:15 已经部署。运行中的任务调用私有工具 `control_proactive_runtime`，传 `{"action":"reschedule","delay_minutes":5}`。仍未确认健康时，每轮改一次。构建和部署后的检查都要考虑 11:30 截止，默认或临时间隔会跨过截止时就提前下一轮。
+  - 健康历史确认连续健康 10 分钟时，写好并核对结束提醒，再调用同一个工具，传 `{"action":"finish"}`。确认失败，或到 11:30 仍未确认成功时，带上相关日志汇报卡点或当前状态，按同样的流程结束。
+
+  #### 等合作方确认会议时间
+
+  「周三上午开始帮我等合作方确认周五的会议时间。确认了就告诉我。周四 16:00 还没确认，就提醒我去催。」
+
+  创建循环跟进任务 `meeting_confirmation`，把约定的周三开始时间换算成 `first_delay_minutes`，设置正数的默认 `interval_minutes`。在 TASK.md 写明去哪里查看回复，以及周四 16:00 的截止条件。
+
+  - 周三查到对方预计周四中午回复，就用 `reschedule` 改到周四 12:30。12:30 还没确认，就安排 16:00 最后查一次。每次按本轮结束到目标时刻的时间换算延迟分钟。
+  - 查到明确答复的这一轮，记录会议时间和原始来源，写好并核对结束提醒，再调用 `finish`。16:00 仍未确认，就提醒一次该去催，并结束任务。
+
+  创建或改期后用 `next_trigger_at` 核对下次执行，并确认提醒窗口覆盖约定时段。完成后检查 `waiting_reason=completed` 和结束提醒。用户要临时改动等待中的一轮，用 `update` 传 `next_delay_minutes`。
 
   ## 怎么调用
 
   | action | 参数 |
   | --- | --- |
   | list | 只传 action |
-  | create | agent_name、agent_type；可加 task_description、skills、job_tools 和下表设置 |
+  | create | agent_name、agent_type 和该类型所需的设置。task_description、skills、job_tools 可选。 |
   | status、delete | agent_name |
   | query | 提供 agent_name 和 question。在原会话只读追问。可用 status 返回的 run_id 指定某一轮。默认等待正在执行的一轮成功，空闲时询问最近一次成功运行。 |
   | update | agent_name，以及下表中至少一项设置；没传的保持原值 |
 
   类型、skills 和 job_tools 创建后固定。默认 skills=["proactive-record"]、job_tools=[]。
-  skills 不含 proactive-record 时，不校验每日记录，也不通过记录提醒。工具只能选服务允许的，写入权限按服务设置。
+  间隔任务必须使用 proactive-record。循环跟进的执行轮次还会自动加载 plan-next-wakeup。其他任务省略 proactive-record 时，可以不写每日记录。通过记录产生的提醒需要此技能。
+  工具只能选服务允许的，写入权限按服务设置。
 
   | 设置 | 用法 |
   | --- | --- |
   | enabled | false 暂停任务，true 恢复，默认 true。 |
-  | schedule | 应用时区的 Cron 表达式。新建 time 任务必填，event 任务省略或传 null。 |
+  | schedule | 应用时区的 Cron 表达式。新建 time 任务必填。 |
   | min_trigger_interval_seconds | 上轮事件处理成功后，至少等多少秒再开下一轮。非负数，默认 0，表示不用等；采集频率另设。 |
+  | first_delay_minutes | 仅间隔任务创建时用。首次执行前等待的分钟数，0 表示立即可执行。 |
+  | interval_minutes | 新建间隔任务必填。正整数表示上一轮成功后等待的分钟数。一次性任务显式填 null，成功提醒后结束。 |
+  | next_delay_minutes | 修改等待中的间隔任务。只改变下一次，从现在起等待的非负分钟数。 |
   | notify_windows | 应用本地时间的 start/end 时段，格式 HH:MM。默认 09:00–12:00、14:00–23:00，[] 表示不限；落在任一时段就可提醒。可跨午夜，包含开始时间、不含结束时间，起止相同表示全天。只控制自动提醒，不影响任务执行和采集。 |
 
-  ## 完整请求示例
+  ## 其他请求示例
 
   每行都可单独调用。
 
@@ -111,8 +218,6 @@ content_zh: |
   | 查找任务 | `{"action":"list"}` |
   | 查看状态 | `{"action":"status","agent_name":"experiment_watch"}` |
   | 询问进展 | `{"action":"query","agent_name":"experiment_watch","question":"有什么进展，还有哪些事项需要确认？"}` |
-  | 创建实验事件任务 | `{"action":"create","agent_type":"event","agent_name":"experiment_watch","task_description":"日志更新时读取事件引用的文件。发生错误退出、关键指标 NaN 或实验完成时提醒，附来源链接；正常进展只记录。"}` |
-  | 创建每日早报 | `{"action":"create","agent_type":"time","agent_name":"ai_briefing","schedule":"0 8 * * *","notify_windows":[{"start":"08:00","end":"12:00"},{"start":"14:00","end":"23:00"}],"task_description":"每天 08:00 检索应用时区前一自然日的重要 AI 新闻，核实原始来源，每轮发送简洁早报并附链接。"}` |
   | 创建 Notebook 事件跟进 | `{"action":"create","agent_type":"event","agent_name":"notebook_watch","skills":["proactive-record","manage-notebook"],"job_tools":["manage_notebook"],"task_description":"跟进已有 Todo 和 Idea，更新有依据的进展，将需要决定的事项交给 Remy。"}` |
   | 创建金融事件任务 | `{"action":"create","agent_type":"event","agent_name":"market_watch","task_description":"关注黄金、WTI 原油、BTC/USDT 和纳指，核实涨跌幅绝对值达到 3% 时提醒。"}` |
   | 暂停任务 | `{"action":"update","agent_name":"experiment_watch","enabled":false}` |
@@ -127,12 +232,7 @@ content_zh: |
 
   ## 改要求、停止和恢复
 
-  修改前先读 task_path 指向的 TASK.md。用 POST /task_document 保存完整的新要求，expected_mtime 填读取返回的 mtime；版本冲突就重新读。update 只改运行设置。
-
-  | 操作 | 完整请求 |
-  | --- | --- |
-  | 读取 | `{"action":"read","agent_name":"experiment_watch"}` |
-  | 保存 | `{"action":"save","agent_name":"experiment_watch","content":"日志更新时读取事件引用的文件。发生错误退出、关键指标 NaN 或实验完成时提醒，附来源链接和实验名称；正常进展只记录。","expected_mtime":"mtime_from_read"}` |
+  从 status 取 task_path，用工作区文件工具读取、修改并核对 TASK.md。执行设置通过 update 修改。
 
   暂停任务后，来源仍能送入事件。结束监控时，暂停独占来源、停止独占脚本；共享来源只从 runtime_names 移除本任务，等此前发给它的批次送完再删除。改接收名单只影响新批次。
 

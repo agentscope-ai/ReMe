@@ -2,10 +2,7 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import lockfile from "proper-lockfile";
 import { randomUUID } from "node:crypto";
 import { dirname } from "node:path";
-import type {
-  SettingsBackend,
-  Credentials,
-} from "../../../client/src/settings-profile.ts";
+import type { SettingsBackend } from "../../../client/src/settings-profile.ts";
 
 export class SettingsFile implements SettingsBackend {
   constructor(readonly path: string) {}
@@ -47,14 +44,14 @@ export class SettingsFile implements SettingsBackend {
     return safeStorage;
   }
 
-  async seal(endpoint: string, field: keyof Credentials, value: string) {
+  async seal(endpoint: string, field: string, value: string) {
     const storage = await this.safeStorage();
     return (
       await storage.encryptStringAsync(JSON.stringify([endpoint, field, value]))
     ).toString("base64");
   }
 
-  async open(endpoint: string, field: keyof Credentials, value: string) {
+  async open(endpoint: string, field: string, value: string) {
     const storage = await this.safeStorage();
     const { result } = await storage.decryptStringAsync(
       Buffer.from(value, "base64"),

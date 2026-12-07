@@ -142,7 +142,9 @@ async def test_all_round_turns_are_projected_without_mutating_native_history(tmp
         runtime = (
             context.components["agent_runtime"]["Remy"] if agent_name == "Remy" else await manager.resolve(agent_name)
         )
-        sid = await runtime.ensure_session({})
+        sid = (
+            await runtime.ensure_session({}) if agent_name == "Remy" else await completed_task_session(manager, runtime)
+        )
         snapshot = SessionSnapshot(
             session_id=sid,
             last_turn_id="latest",
@@ -175,35 +177,59 @@ async def test_all_round_turns_are_projected_without_mutating_native_history(tmp
 
 
 @pytest.mark.asyncio
-async def test_subscriptions_append_turns_replace_sessions_and_release_listeners(tmp_path):
+async def test_task_conversation_pins_a_committed_run_and_advertises_new_results(tmp_path):
     async with running_system(tmp_path, runtimes=[{"agent_type": "event", "agent_name": "monitor"}]) as (
         manager,
         context,
         wrapper,
     ):
         runtime = await manager.resolve("monitor")
-        sid = await runtime.ensure_session({})
-        snapshot = SessionSnapshot(
-            session_id=sid,
-            last_turn_id="one",
-            state=SessionStatus(session_id=sid, status="idle"),
-            messages=[SessionMessage(id="input-1", role="user", content="First", turn_id="one")],
-        )
-        wrapper.read_session = AsyncMock(side_effect=lambda _: snapshot)
         views = AgentViews(AgentSessionStep(app_context=context, agent_runtime="Remy"))
-        events = views.events("monitor", interval=0.01)
-        try:
-            assert (await anext(events))["type"] == "snapshot"
+        async with aclosing(views.events("monitor", interval=0.01)) as events:
+            initial = await anext(events)
+            assert initial["type"] == "snapshot" and initial["agent"]["run_id"] is None
+            assert initial["messages"] == []
+            sid = await completed_task_session(manager, runtime)
+            first_run, _ = await runtime.inbox.session_for_run()
+            snapshot = SessionSnapshot(
+                session_id=sid,
+                last_turn_id="one",
+                state=SessionStatus(session_id=sid, status="idle"),
+                messages=[SessionMessage(id="input-1", role="user", content="First", turn_id="one")],
+            )
+            wrapper.read_session = AsyncMock(side_effect=lambda _: snapshot)
+            first = await asyncio.wait_for(anext(events), 1)
+            assert first["type"] == "snapshot" and first["agent"]["run_id"] == first_run
             snapshot.last_turn_id = "two"
             snapshot.messages.append(SessionMessage(id="input-2", role="user", content="Second", turn_id="two"))
             changed = await asyncio.wait_for(anext(events), 1)
             assert changed["type"] == "update" and [row["id"] for row in changed["messages"]] == ["input-2"]
-            next_sid = await runtime.ensure_session({}, new=True)
-            snapshot.session_id = next_sid
-            snapshot.state.session_id = next_sid
-            assert (await asyncio.wait_for(anext(events), 1))["agent"]["session_id"] == next_sid
-        finally:
-            await events.aclose()
+
+            await queue_event(manager, runtime.name, "failed-input")
+            batch = await runtime.inbox.claim(item_ids=["failed-input"])
+            runtime.last_started_at = runtime.now()
+            runtime.begin_run(batch)
+            await runtime.ensure_session({}, new=True)
+            runtime.finish_run("failed", "Test failure")
+            await runtime.inbox.nack(batch["token"])
+            assert (await views.read("monitor"))["agent"]["session_id"] == sid
+
+            next_sid = await completed_task_session(manager, runtime, "next-input")
+            next_run, _ = await runtime.inbox.session_for_run()
+            next_snapshot = SessionSnapshot(
+                session_id=next_sid,
+                state=SessionStatus(session_id=next_sid, status="idle"),
+            )
+            wrapper.read_session.side_effect = {sid: snapshot, next_sid: next_snapshot}.__getitem__
+            async with asyncio.timeout(1):
+                while (changed := await anext(events))["latest_task_run_id"] != next_run:
+                    assert changed["agent"]["run_id"] == first_run
+            assert changed["agent"]["session_id"] == sid and changed["messages"] == []
+
+            async with aclosing(views.events("monitor", run_id=first_run)) as resumed:
+                assert (await anext(resumed))["agent"]["session_id"] == sid
+            async with aclosing(views.events("monitor")) as latest:
+                assert (await anext(latest))["agent"]["session_id"] == next_sid
         assert not runtime.live_turns.listeners
 
 
@@ -357,7 +383,7 @@ async def test_slow_history_allows_heartbeats_and_live_output(tmp_path, monkeypa
             assert (await anext(events))["type"] == "snapshot"
             started = asyncio.Event()
 
-            async def stall(_name):
+            async def stall(_name, _run_id):
                 started.set()
                 await asyncio.Future()
 
@@ -412,8 +438,11 @@ async def test_foreground_reconnect_and_cancel_use_one_execution(tmp_path, monke
         await asyncio.gather(attached, duplicate)
         assert calls == ["Hello"]
         assert list(queue._queue)[-1].chunk["outcome"] == "completed"
-        _, replay = subscribe(resume=True)
+        created_at = list(queue._queue)[-1].chunk["created_at"]
+        assert created_at is not None
+        replay_queue, replay = subscribe(resume=True)
         await replay
+        assert list(replay_queue._queue)[-1].chunk["created_at"] == created_at
         for overrides, error in [
             ({"query": "Other"}, "different query"),
             ({"request_id": "lost", "resume": True}, "unavailable"),

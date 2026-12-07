@@ -21,6 +21,7 @@ export type WorkbenchHost = Omit<StudioApi, "action"> & {
       enabled: boolean,
     ): Promise<void>;
     companionAvatar: string;
+    chooseWorkspace(): Promise<string | undefined>;
     minimize(): Promise<void>;
     toggleMaximize(): Promise<void>;
     close(): Promise<void>;

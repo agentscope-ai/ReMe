@@ -16,7 +16,12 @@ export type ScheduleDraft = {
 
 export type TaskTrigger =
   | { type: "event"; minIntervalSeconds: number }
-  | { type: "time"; schedule: ScheduleDraft };
+  | { type: "time"; schedule: ScheduleDraft }
+  | {
+      type: "interval";
+      firstDelayMinutes: number;
+      intervalMinutes: number | null;
+    };
 
 export type TaskSettingsDraft = Pick<
   ProactiveRuntimeSettings,
@@ -68,21 +73,33 @@ export function scheduleAtTime(preset: ClockPreset, time: string): string {
 }
 
 export function defaultTaskTrigger(type: TaskTrigger["type"]): TaskTrigger {
+  if (type === "interval")
+    return { type, firstDelayMinutes: 0, intervalMinutes: null };
   return type === "event"
     ? { type, minIntervalSeconds: defaultSettings.min_trigger_interval_seconds }
     : { type, schedule: { preset: "daily", schedule: schedulePresets.daily } };
 }
 
 export function taskSettingsDraft(
-  settings: ProactiveRuntimeSettings = defaultSettings,
-  agentType: "event" | "time" = "event",
+  settings?: ProactiveRuntimeSettings,
+  agentType: TaskTrigger["type"] = "event",
 ): TaskSettingsDraft {
   const { schedule, min_trigger_interval_seconds, enabled, notify_windows } =
-    settings;
+    settings ?? defaultSettings;
   const shared = {
     enabled,
     notify_windows: notify_windows.map((window) => ({ ...window })),
   };
+  if (!settings) return { ...shared, trigger: defaultTaskTrigger(agentType) };
+  if (agentType === "interval")
+    return {
+      ...shared,
+      trigger: {
+        type: "interval",
+        firstDelayMinutes: 0,
+        intervalMinutes: settings.interval_minutes ?? null,
+      },
+    };
   if (agentType === "event")
     return {
       ...shared,
@@ -114,5 +131,8 @@ export function toRuntimeSettings(
       trigger.type === "event"
         ? trigger.minIntervalSeconds
         : baseline.min_trigger_interval_seconds,
+    ...(trigger.type === "interval"
+      ? { interval_minutes: trigger.intervalMinutes }
+      : {}),
   };
 }

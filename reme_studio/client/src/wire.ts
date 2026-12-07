@@ -30,6 +30,7 @@ export type AgentSnapshot = {
   agent: AgentView;
   messages: Array<AgentMessage>;
   activities: Record<string, ClientActivity>;
+  latest_task_run_id: string | null;
   type: "snapshot";
 };
 
@@ -37,16 +38,18 @@ export type AgentUpdate = {
   agent: AgentView;
   messages: Array<AgentMessage>;
   activities: Record<string, ClientActivity>;
+  latest_task_run_id: string | null;
   type: "update";
 };
 
 export type AgentView = {
   enabled: boolean;
   schedule: string | null;
+  interval_minutes: number | null;
   min_trigger_interval_seconds: number;
   notify_windows: Array<NotificationWindow>;
   agent_name: string;
-  agent_type: "chat" | "event" | "time";
+  agent_type: "chat" | "event" | "time" | "interval";
   status: "active" | "idle" | "not_loaded" | "error";
   session_id: string | null;
   run_id: string | null;
@@ -94,6 +97,7 @@ export type ClientInfo = {
   tts: boolean;
   accept_resource_uploads: boolean;
   speech_revision: string;
+  location?: LocationCapability | null;
 };
 
 export type ConnectorView = {
@@ -131,6 +135,10 @@ export type InputTrace = {
 
 export type JsonValue = unknown;
 
+export type LocationCapability = {
+  version: 1;
+};
+
 export type NotificationDelivery = {
   schema_version?: 1;
   id: string;
@@ -151,6 +159,7 @@ export type NotificationRef = {
   priority?: "P0" | "P1" | "P2" | null;
   created_at: string;
   trace?: InputTrace | null;
+  required?: boolean;
 };
 
 export type NotificationWindow = {
@@ -161,10 +170,11 @@ export type NotificationWindow = {
 export type OverviewAgent = {
   enabled: boolean;
   schedule: string | null;
+  interval_minutes: number | null;
   min_trigger_interval_seconds: number;
   notify_windows: Array<NotificationWindow>;
   agent_name: string;
-  agent_type: "chat" | "event" | "time";
+  agent_type: "chat" | "event" | "time" | "interval";
   status: "active" | "idle" | "not_loaded" | "error";
   session_id: string | null;
   run_id: string | null;
@@ -319,6 +329,7 @@ export type ProactiveOverview = {
 export type ProactiveRuntimeSettings = {
   enabled: boolean;
   schedule: string | null;
+  interval_minutes: number | null;
   min_trigger_interval_seconds: number;
   notify_windows: Array<NotificationWindow>;
 };

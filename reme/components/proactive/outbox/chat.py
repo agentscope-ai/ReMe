@@ -57,8 +57,6 @@ class ChatOutbox(BaseOutbox):
                     if first_attempt:
                         await self.save(delivery.model_copy(update={"status": "aborted", "last_error": str(exc)}))
                     raise
-            else:
-                await self.wrapper.confirm_session(delivery.session_id, message_id=delivery.message_id)
             if message.content != delivery.content:
                 raise ValueError("Native message conflicts with the prepared Chat reply")
             saved = await self.save(

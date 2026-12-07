@@ -1,9 +1,10 @@
 """Exercise the huggingface template through its public and private entry points."""
 
+from contextlib import nullcontext
 from importlib import import_module
 import json
 import sys
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from zipfile import ZipFile
 
 import httpx
@@ -48,15 +49,46 @@ def test_hf_identity_uses_platform_environment(monkeypatch, hf):
     assert hf.instance() is None
 
 
+def test_hf_workspace_installs_versioned_wheels_without_a_file_manifest(tmp_path, monkeypatch, hf):
+    """Minimal release metadata is sufficient to prepare the isolated worker."""
+    release = tmp_path / "reme-space.json"
+    release.write_text(json.dumps({"platform": "huggingface", "version": "1.2.3", "revision": "a" * 40}))
+    monkeypatch.setattr(hf, "HERE", tmp_path)
+    monkeypatch.setattr(
+        hf.venv.EnvBuilder,
+        "create",
+        lambda _self, target: (
+            target / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
+        ).mkdir(parents=True),
+    )
+    install = Mock()
+    monkeypatch.setattr(hf.subprocess, "run", install)
+    python = hf.workspace_python(release, tmp_path / "worker")
+    assert python == tmp_path / "worker/bin/python"
+    args = install.call_args.args[0]
+    assert args[0] == python
+    assert args[-2:] == [
+        str(tmp_path / "reme_ai-1.2.3-py3-none-any.whl") + "[as,web]",
+        tmp_path / "reme_studio-1.2.3-py3-none-any.whl",
+    ]
+
+
 def test_private_entry_preserves_the_supervisor_contract(tmp_path, monkeypatch):
     """A cloud worker uses the same listener and plugin handoff as local Studio."""
     monkeypatch.setattr(space, "HERE", tmp_path)
     monkeypatch.setenv("LLM_API_KEY", "test")
     monkeypatch.setattr(space, "verify_private", AsyncMock(return_value=True))
+    storage = Mock()
+    monkeypatch.setattr(space, "snapshot_store", lambda: storage)
+    monkeypatch.setattr(space, "restore_workspace", Mock())
+    monkeypatch.setattr(space, "supervise_backup", lambda _entry: nullcontext())
+    monkeypatch.setenv("REME_HF_BUCKET_TOKEN", "private-bucket-token")
     calls = []
     monkeypatch.setattr("reme.daemon.supervisor.run_supervised", lambda *args, **kwargs: calls.append((args, kwargs)))
     space.serve((CATALOG, ORIGIN, str(tmp_path)), template=CATALOG)
     args, kwargs = calls[0]
+    space.restore_workspace.assert_called_once_with(tmp_path, storage)
+    assert "REME_HF_BUCKET_TOKEN" not in args[2]
     assert args[1] == {"service": {"host": "0.0.0.0", "port": space.PORT}, "plugins": []}
     assert kwargs["worker"] == (str(tmp_path / "app.py"), "--worker")
 
@@ -76,16 +108,17 @@ def test_space_codex_mode_and_english_defaults(mode):
     assert components["agent_manager"]["default"]["runtime_defaults"]["sandbox"] is None
 
 
-@pytest.mark.parametrize("preset", ["proactive", "proactive_as"])
+@pytest.mark.parametrize("preset", ["proactive", "proactive_as", "proactive_cc"])
 @pytest.mark.parametrize("value, enabled", [(None, False), ("true", True), ("false", False)])
-def test_hosted_job_defaults_follow_the_copy_across_presets(tmp_path, monkeypatch, preset, value, enabled):
-    """Executor presets keep platform defaults and explicit job overrides."""
+def test_hosted_defaults_follow_the_copy_across_presets(tmp_path, monkeypatch, preset, value, enabled):
+    """Executor presets keep platform defaults and explicit launch overrides."""
     monkeypatch.setattr("reme.daemon.worker.managed_server", lambda manager, *_args, **_kwargs: manager)
     args = {"config": preset}
     launch = {"cli_args": args, "env": {}}
     inputs = {"launch": launch, "sources": {}, "dotenv": {}, "run_id": "running", "token": None}
     environment = {"REME_SPEECH_ENABLED": value} if value else {}
     manager = space.private_server(inputs, environment, None, target=(CATALOG, ORIGIN, str(tmp_path)))
+    assert manager.config["timezone"] == "America/New_York"
     jobs = manager.config["jobs"]
     assert jobs["asr"]["enabled"] is enabled
     assert jobs["tts"]["enabled"] is enabled
@@ -93,7 +126,10 @@ def test_hosted_job_defaults_follow_the_copy_across_presets(tmp_path, monkeypatc
         jobs[name]["enabled"] is False
         for name in ("screen_capture_cron", "codex_dialogue_cron", "claude_code_dialogue_cron")
     )
-    config, _ = manager.resolve({**launch, "cli_args": {**args, "jobs": {"asr": {"enabled": not enabled}}}})
+    config, _ = manager.resolve(
+        {**launch, "cli_args": {**args, "timezone": "Etc/UTC", "jobs": {"asr": {"enabled": not enabled}}}},
+    )
+    assert config["timezone"] == "Etc/UTC"
     assert config["jobs"]["asr"]["enabled"] is not enabled
     assert config["jobs"]["tts"]["enabled"] is enabled
 

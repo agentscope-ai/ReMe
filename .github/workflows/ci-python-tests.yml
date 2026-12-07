@@ -51,7 +51,7 @@ jobs:
           cache: pip
       - name: Test the ModelScope template and storage
         run: |
-          python -m pip install -e reme_studio/web/python -e ".[as,web]" 'openai-codex>=0.174.0' pytest pytest-asyncio
+          python -m pip install -e reme_studio/web/python -e ".[as,web]" 'openai-codex>=0.174.0' 'claude-agent-sdk>=0.2.189' pytest pytest-asyncio
           python -m pytest -q tests/unit/test_modelscope_*.py tests/integration/test_modelscope_codex_restore.py
 
   unit-tests:

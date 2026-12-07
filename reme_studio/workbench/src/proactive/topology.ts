@@ -42,7 +42,7 @@ export function connections(overview: ProactiveOverview): Connection[] {
   for (const agent of agents) {
     const common = {
       enabled: agent.enabled,
-      time: agent.agent_type === "time",
+      time: agent.agent_type !== "event",
       agentName: agent.agent_name,
     };
     add({

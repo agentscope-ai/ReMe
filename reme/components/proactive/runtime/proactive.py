@@ -2,7 +2,7 @@
 
 import asyncio
 from contextlib import asynccontextmanager, nullcontext
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from .base import BaseAgentRuntime
 from ..inbox import EventInbox
 from ..outbox import NotificationOutbox
@@ -10,6 +10,7 @@ from ....utils.proactive_overview import notify_overview
 from ....core.registry import R
 from ....schema.agent_inbox import NotificationRef
 from ....schema.proactive_agent import (
+    IntervalOverride,
     ProactiveRuntimeConfig,
     ProactiveRuntimeDefinition,
     default_notification_windows,
@@ -34,6 +35,8 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
         notification_target="Remy",
         enabled=True,
         schedule=None,
+        first_delay_minutes=0,
+        interval_minutes=None,
         min_trigger_interval_seconds=0,
         max_batch_events=20,
         notify_windows=None,
@@ -53,6 +56,8 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
             agent_type=agent_type,
             enabled=enabled,
             schedule=schedule,
+            first_delay_minutes=first_delay_minutes,
+            interval_minutes=interval_minutes,
             min_trigger_interval_seconds=min_trigger_interval_seconds,
             max_batch_events=max_batch_events,
             notify_windows=default_notification_windows() if notify_windows is None else notify_windows,
@@ -66,6 +71,7 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
             else notification_target
         )
         self.schedule = None
+        self.schedule_lock = asyncio.Lock()
         self.retry_at = None
         self.retry_items = None
         self.retry_delay = 0
@@ -112,6 +118,7 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
         self.active_run = None
         self._run_finished.set_result(self.last_run)
         self._run_finished = None
+        self.live_turns.notify()
         notify_overview(
             self,
             "run_completed" if outcome == "completed" else "run_failed",
@@ -138,7 +145,10 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
                     and self.last_run["phase"] != "completed"
                 ):
                     raise ValueError(f"Task run {run_id} {self.last_run['phase']}: {self.last_run['error']}")
-                run_id, session_id = await self.inbox.session_for_run(run_id)
+                session = await self.inbox.session_for_run(run_id)
+                if session is None:
+                    raise ValueError("No completed task run yet")
+                run_id, session_id = session
 
             deadline = asyncio.timeout(wait_timeout)
             try:
@@ -230,7 +240,11 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
         snapshot = await self.inbox.snapshot()
         receipt = snapshot["receipt"]
         run = self.active_run or self.last_run or (receipt.metadata if receipt else {})
-        next_trigger = self.next_trigger(definition)
+        next_trigger = (
+            self.interval_trigger(definition, snapshot)
+            if definition.agent_type == "interval"
+            else self.next_trigger(definition)
+        )
         reason, until = self.waiting_state(definition, snapshot)
         return {
             "agent_name": self.name,
@@ -258,6 +272,8 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
             reason = "stopped"
         elif self.worker is not None or self.execution_lock.locked():
             reason = "execution_wait" if self.activity and self.activity.phase == "waiting" else None
+        elif definition.agent_type == "interval" and self.interval_completed(snapshot["receipt"]):
+            reason = "completed"
         elif not definition.enabled:
             reason = "paused"
         elif self.retry_at is not None and self.retry_at.timestamp() > now.timestamp():
@@ -265,6 +281,8 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
         elif not snapshot["pending_count"]:
             if definition.agent_type == "time":
                 reason, until = "waiting_schedule", self.next_trigger(definition)
+            elif definition.agent_type == "interval":
+                reason, until = "waiting_schedule", self.interval_trigger(definition, snapshot)
             else:
                 reason = "waiting_input"
         elif definition.agent_type == "event" and snapshot["receipt"] is not None:
@@ -329,7 +347,25 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
             raise ValueError("A reminder requires a round record")
         reference = None
         delivery = None
-        async with await get_path_lock(record.path) if record is not None else nullcontext():
+        is_interval = self.initial_config.agent_type == "interval"
+        interval = {}
+        async with (
+            self.schedule_lock if is_interval else nullcontext(),
+            await get_path_lock(record.path) if record is not None else nullcontext(),
+        ):
+            if is_interval:
+                if self.active_run:
+                    self.active_run["phase"] = "committing"
+                definition = await self.definition()
+                control = self.active_run.get("interval_control") if self.active_run else None
+                delay = definition.interval_minutes
+                if delay is not None and control:
+                    delay = control["delay_minutes"]
+                if delay is None and reminder is None:
+                    raise ValueError("Completing an interval task requires a final reminder")
+                interval["interval_next_at"] = (
+                    self.interval_after(self.now(), delay).isoformat() if delay is not None else None
+                )
             if record is not None:
                 await asyncio.to_thread(record.check_version, record.path)
             if reminder is not None:
@@ -343,6 +379,7 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
                     reminder.id,
                     self.now(),
                     trace=self.input_trace(batch),
+                    required=bool(interval) and interval["interval_next_at"] is None,
                 )
             record_paths = (
                 [self.to_workspace_relative(record.path)] if record is not None and record.written is not None else []
@@ -357,8 +394,10 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
                 **self.input_trace(batch).model_dump(mode="json"),
                 "record_paths": record_paths,
                 "started_at": self.last_started_at.isoformat() if self.last_started_at else None,
+                **interval,
             }
             await self.inbox.ack(batch["token"], metadata=metadata, retain=reference is not None)
+            self.live_turns.invalidate_history()
             if self.active_run is not None:
                 self.active_run.update(
                     session_id=session_id,
@@ -444,6 +483,51 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
         if self.schedule is None or self.schedule[0] != key:
             self.schedule = (key, self._next_cron_time(definition.schedule, self.now()))
         return self.schedule[1]
+
+    @staticmethod
+    def interval_after(now, minutes):
+        """Use elapsed minutes across timezone changes."""
+        return now.astimezone(timezone.utc) + timedelta(minutes=minutes)
+
+    @staticmethod
+    def interval_completed(receipt):
+        """A committed terminal round has no next occurrence."""
+        return receipt is not None and receipt.metadata.get("interval_next_at", False) is None
+
+    def interval_trigger(self, definition, snapshot):
+        """Project the one unconsumed occurrence from configuration and round receipts."""
+        receipt = snapshot["receipt"]
+        if not definition.enabled or snapshot["pending_count"] or self.interval_completed(receipt):
+            return None
+        override = definition.interval_override
+        if override and override.after_run_id == (receipt.metadata.get("run_id") if receipt else None):
+            trigger = override.trigger_at
+        elif receipt:
+            next_at = receipt.metadata.get("interval_next_at")
+            if not isinstance(next_at, str):
+                raise ValueError("Interval receipt is missing its next trigger")
+            trigger = datetime.fromisoformat(next_at)
+        else:
+            trigger = self.interval_after(definition.created_at, definition.first_delay_minutes)
+        return trigger.astimezone(self.now().tzinfo)
+
+    async def manual_interval_override(self, definition, delay):
+        """Anchor a user-selected wakeup to this unclaimed occurrence."""
+        if definition.agent_type != "interval":
+            raise ValueError("Only interval tasks can be rescheduled by delay")
+        snapshot = await self.inbox.snapshot()
+        receipt = snapshot["receipt"]
+        if (
+            self.worker is not None
+            or self.execution_lock.locked()
+            or snapshot["pending_count"]
+            or self.interval_completed(receipt)
+        ):
+            raise ValueError("Only a waiting interval task can be rescheduled")
+        return IntervalOverride(
+            trigger_at=self.interval_after(self.now(), delay),
+            after_run_id=receipt.metadata["run_id"] if receipt else None,
+        )
 
     def _next_cron_time(self, expression, now):
         from croniter import CroniterBadDateError

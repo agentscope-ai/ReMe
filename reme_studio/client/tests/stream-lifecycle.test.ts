@@ -539,8 +539,6 @@ for (const target of ["Remy", "monitor"]) {
     t.mock.method(storage, "flush", async () => {});
     const controller = new ClientController(storage, () => {});
     const task = snapshot([], "task-session", "monitor");
-    task.agent.session_id = null;
-    task.agent.status = "active";
     type Ask = {
       request_id: string;
       resume: boolean;
@@ -608,7 +606,7 @@ for (const target of ["Remy", "monitor"]) {
       if (target === "monitor") {
         controller.selectAgent(target);
         await until(() => controller.state.taskRunId === task.agent.run_id);
-        assert.equal(controller.state.sessionId, null);
+        assert.equal(controller.state.sessionId, "task-session");
       }
       const sending = controller.send("Hello");
       await until(() => controller.state.pending?.reconnecting === true);

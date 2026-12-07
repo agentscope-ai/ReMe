@@ -1,8 +1,11 @@
 import { UiError } from "./i18n.ts";
+import type { LocationData } from "./location.ts";
 import {
   activityLevels,
+  dialogueSources,
   sleepDurations,
   type ConnectionSummary,
+  type DialogueSource,
   type Settings,
 } from "./protocol.ts";
 import {
@@ -72,6 +75,14 @@ function serializeDocument(doc: Document): string {
       }))
     : undefined;
   return JSON.stringify({ ...doc, connections }, null, 2) + "\n";
+}
+
+function readLocation(doc: Document): LocationData {
+  if (!Object.hasOwn(doc, "location")) return { profiles: {} };
+  const location = doc.location;
+  if (!object(location) || !object(location.profiles))
+    throw new UiError("invalidSettingsJson", { file: "settings.json" });
+  return location as LocationData;
 }
 
 function record(doc: Document, endpoint: string): Document {
@@ -171,12 +182,73 @@ export class SettingsProfile {
     return "connections" in this.document || "activeEndpoint" in this.document;
   }
 
+  get localBackend(): unknown {
+    return this.builtInLocal ? this.document.localBackend : undefined;
+  }
+
+  get localEndpoint(): string {
+    const backend = this.localBackend;
+    const endpoint = object(backend) ? backend.endpoint : undefined;
+    if (typeof endpoint === "string") {
+      try {
+        const url = new URL(normalizeEndpoint(endpoint));
+        if (url.protocol === "http:" && url.pathname === "/") return url.origin;
+      } catch {
+        // Keep the default local entry available to repair the saved launch.
+      }
+    }
+    return this.defaults.endpoint;
+  }
+
   constructor(
     private readonly backend: SettingsBackend,
     defaults: Settings = defaultSettings,
+    private readonly builtInLocal = false,
+    private readonly remoteOnly = false,
   ) {
     this.defaults = { ...defaults, connectionMode: null };
     this.settings = { ...this.defaults };
+    if (builtInLocal) this.adopt(this.document);
+  }
+
+  allowsConnection(mode: ConnectionMode): boolean {
+    return mode !== "local" || !this.remoteOnly;
+  }
+
+  modeAt(endpoint: string): ConnectionMode {
+    return this.builtInLocal && endpoint === this.localEndpoint
+      ? "local"
+      : connectionMode(endpoint);
+  }
+
+  prepareLocalBackendWrite() {
+    if (!this.builtInLocal) throw new UiError("invalidAction");
+    const base = this.document;
+    return (
+      value: Document,
+      move?: {
+        from: string;
+        endpoint: string;
+        credentials: Partial<Credentials>;
+      },
+    ) => {
+      const edits: Edit[] = [{ path: ["localBackend"], value }];
+      if (move) {
+        const { from, endpoint, credentials } = move;
+        edits.push({
+          path: ["connections", endpoint, "mode"],
+          value: "local",
+        });
+        for (const key of secrets)
+          edits.push({
+            path: ["connections", endpoint, key],
+            value: credentials[key],
+          });
+        if (this.settings.endpoint === from && this.settings.connectionMode)
+          edits.push({ path: ["activeEndpoint"], value: endpoint });
+      }
+      return this.commit(edits, undefined, base);
+    };
   }
 
   useStartupEndpoint(value: string) {
@@ -208,8 +280,8 @@ export class SettingsProfile {
           if (normalizeEndpoint(endpoint) !== endpoint || !object(item))
             continue;
           const mode = item.mode;
-          if (mode !== "selfHosted" && mode !== connectionMode(endpoint))
-            continue;
+          if (mode !== "selfHosted" && mode !== this.modeAt(endpoint)) continue;
+          if (!this.allowsConnection(mode as ConnectionMode)) continue;
           this.connections[endpoint] = {
             mode: mode as ConnectionMode,
             name: typeof item.name === "string" ? item.name : undefined,
@@ -221,11 +293,23 @@ export class SettingsProfile {
         }
       }
     }
-    const active = this.startupEndpoint ?? doc.activeEndpoint;
+    if (this.builtInLocal) {
+      const endpoint = this.localEndpoint;
+      this.connections[endpoint] ??= {
+        mode: "local",
+        hasApiToken: false,
+        hasPlatformToken: false,
+      };
+      this.connections[endpoint].builtIn = true;
+    }
+    const active =
+      this.startupEndpoint ??
+      doc.activeEndpoint ??
+      (this.builtInLocal && !this.reconfigure ? this.localEndpoint : undefined);
     if (active === undefined) return;
     if (this.startupEndpoint && !this.connections[this.startupEndpoint]) {
       this.connections[this.startupEndpoint] = {
-        mode: connectionMode(this.startupEndpoint),
+        mode: this.modeAt(this.startupEndpoint),
         hasApiToken: false,
         hasPlatformToken: false,
       };
@@ -284,6 +368,64 @@ export class SettingsProfile {
     });
   }
 
+  getDialogueSources(scope: string): DialogueSource[] {
+    const choices = this.document.dialogueSources;
+    const selected =
+      object(choices) && Object.hasOwn(choices, scope) && choices[scope];
+    return Array.isArray(selected)
+      ? dialogueSources.filter((source) => selected.includes(source))
+      : [];
+  }
+
+  setDialogueSource(scope: string, source: DialogueSource, enabled: boolean) {
+    const selected = new Set(this.getDialogueSources(scope));
+    if (enabled) selected.add(source);
+    else selected.delete(source);
+    return this.commit([
+      { path: ["dialogueSources", scope], value: [...selected].sort() },
+    ]);
+  }
+
+  async importDialogueSources(choices: Record<string, unknown>) {
+    if (this.reconfigure) return;
+    if (!Object.hasOwn(this.document, "dialogueSources")) {
+      try {
+        await this.commit([{ path: ["dialogueSources"], value: choices }]);
+      } catch (error) {
+        if (!(error instanceof UiError) || error.key !== "settingsConflict")
+          throw error;
+      }
+      await this.load();
+    }
+    const stored = this.document.dialogueSources;
+    if (object(stored)) return stored;
+  }
+
+  async readLocation(): Promise<LocationData> {
+    return readLocation(parse(await this.backend.read()));
+  }
+
+  updateLocation<T>(edit: (location: LocationData) => T): Promise<T> {
+    return this.serialize(async () => {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const previous = await this.backend.read();
+        const doc = parse(previous);
+        const location = readLocation(doc);
+        const before = JSON.stringify(location);
+        const result = edit(location);
+        if (JSON.stringify(location) === before) return result;
+        const next = serializeDocument({ ...doc, location });
+        if (!(await this.backend.replace(previous, next))) continue;
+        if (previous === this.observed) {
+          this.observe(next);
+          this.document = { ...this.document, location };
+        }
+        return result;
+      }
+      throw new UiError("settingsConflict");
+    });
+  }
+
   private async replaceObserved(doc: Document) {
     const next = serializeDocument(doc);
     if (!(await this.backend.replace(this.observed, next)))
@@ -336,6 +478,7 @@ export class SettingsProfile {
     activate: boolean,
     name?: string,
   ) {
+    if (!this.allowsConnection(mode)) throw new UiError("invalidEndpoint");
     const base = this.document;
     const stored = record(base, endpoint);
     const edits: Edit[] = [
@@ -363,6 +506,7 @@ export class SettingsProfile {
   }
 
   async forget(endpoint: string) {
+    if (this.connections[endpoint]?.builtIn) throw new UiError("invalidAction");
     const edits: Edit[] = [{ path: ["connections", endpoint] }];
     if (
       this.document.activeEndpoint === endpoint ||

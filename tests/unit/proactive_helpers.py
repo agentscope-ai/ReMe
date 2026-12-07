@@ -163,10 +163,15 @@ def restore_session_reference(runtime, session_id):
     )
 
 
-async def completed_task_session(manager, runtime):
+async def completed_task_session(manager, runtime, identifier="completed-input"):
     """Commit a real task receipt with a resumable session for follow-up questions."""
-    await queue_event(manager, runtime.name, identifier="completed-input")
-    batch = await runtime.inbox.claim(item_ids=["completed-input"])
+    if runtime.initial_config.agent_type == "time":
+        from reme.schema import Event
+
+        await runtime.inbox.append([Event(id=identifier, event_ts=runtime.now(), source="time", description="Tick")])
+    else:
+        await queue_event(manager, runtime.name, identifier=identifier)
+    batch = await runtime.inbox.claim(item_ids=[identifier])
     session_id = await runtime.ensure_session({}, new=True)
     await runtime.commit_round(batch, None, session_id, None)
     return session_id

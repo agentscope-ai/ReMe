@@ -104,7 +104,7 @@ class LocalAgentManager(BaseAgentManager):
             notification_target=self.notification_target,
             app_context=self.app_context,
             initial_task=initial_task,
-            **definition.model_dump(exclude={"agent_name", "created_at", "deleted_at"}),
+            **definition.model_dump(exclude={"agent_name", "created_at", "deleted_at", "interval_override"}),
         )
 
     async def _resolve_locked(self, definition, *, candidate=None):
@@ -174,10 +174,20 @@ class LocalAgentManager(BaseAgentManager):
     async def update(self, agent_name, settings):
         async with self.lock:
             self._check_open()
-            await self.definition(agent_name)
-            definition = await complete_in_thread(self.registry.update, agent_name, settings, self.now())
+            definition = await self.definition(agent_name)
             runtime = await self._resolve_locked(definition)
-            runtime.next_trigger(definition)
+            patch = dict(settings)
+            delay = patch.pop("next_delay_minutes", None)
+            async with runtime.schedule_lock:
+                override = await runtime.manual_interval_override(definition, delay) if delay is not None else None
+                definition = await complete_in_thread(
+                    self.registry.update,
+                    agent_name,
+                    patch,
+                    self.now(),
+                    interval_override=override,
+                )
+                runtime.next_trigger(definition)
         return await self.status(agent_name)
 
     async def delete(self, agent_name):

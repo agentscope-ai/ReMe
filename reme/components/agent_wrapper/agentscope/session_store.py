@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
@@ -104,7 +105,14 @@ def record_chunk(session: AsSessionData, chunk: StreamChunk) -> None:
                 event.turn_id = turn_id
     message = next((msg for msg in reversed(session.messages) if msg.id == turn_id and msg.role == "assistant"), None)
     if message is None:
-        message = SessionMessage(id=turn_id, role="assistant", content="", turn_id=turn_id, completed=False)
+        message = SessionMessage(
+            id=turn_id,
+            role="assistant",
+            content="",
+            turn_id=turn_id,
+            completed=False,
+            created_at=datetime.now(timezone.utc).isoformat(),
+        )
         session.messages.append(message)
     if message.completed:
         message.chunks = [event for event in message.chunks if event.chunk_type != ChunkEnum.REPLY_END]
@@ -161,8 +169,8 @@ def record_end(session: AsSessionData, terminal: StreamChunk, native: Msg | None
             ),
         )
     record_chunk(session, terminal)
-    if native is not None and message is not None:
-        message.created_at = native.created_at
+    if native is not None and message is not None and message.created_at is None:
+        message.created_at = SessionMessage.timestamp_timezone(native.created_at)
 
 
 class AsSessionStore:

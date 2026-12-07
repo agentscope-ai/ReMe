@@ -257,8 +257,8 @@ async def test_configured_time_initializes_before_polling_and_delivers_both_targ
     async with running_system(
         tmp_path / "workspace",
         runtimes=[
-            {"agent_type": "event", "agent_name": "proactive_memory"},
-            {"agent_type": "event", "agent_name": "proactive_note"},
+            {"agent_type": "event", "agent_name": "auto_memory"},
+            {"agent_type": "event", "agent_name": "todo_follow_up"},
         ],
     ) as (manager, context, _):
         jobs = resolve_app_config(config="proactive", log_config=False)["jobs"]
@@ -296,8 +296,8 @@ async def test_publishes_same_resource_contract_and_delivers_both_tasks(tmp_path
         tmp_path / "workspace",
         language="zh",
         runtimes=[
-            {"agent_type": "event", "agent_name": "proactive_memory"},
-            {"agent_type": "event", "agent_name": "proactive_note"},
+            {"agent_type": "event", "agent_name": "auto_memory"},
+            {"agent_type": "event", "agent_name": "todo_follow_up"},
         ],
     ) as (manager, context, _):
         config = resolve_app_config(config="proactive", log_config=False)["jobs"]["claude_code_dialogue_cron"]
@@ -312,7 +312,7 @@ async def test_publishes_same_resource_contract_and_delivers_both_tasks(tmp_path
             "errors",
         }
         assert response.answer["dialogue_messages"] == 2
-        for name in ("proactive_memory", "proactive_note"):
+        for name in ("auto_memory", "todo_follow_up"):
             events = (await (await manager.resolve(name)).inbox.claim())["items"]
             assert [event["id"] for event in events] == response.answer["event_ids"]
             assert events[0]["source"] == "claude_code_dialogue"

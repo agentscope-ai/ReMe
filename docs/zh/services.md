@@ -51,7 +51,7 @@ curl -s http://127.0.0.1:2333/search \
 
 ## 远端 Connector
 
-桌面端启动直接进入 Remy，恢复当前连接，默认连接本机。端口空闲时由桌面启动随包后端。移动端首次打开显示连接页。选择远端后，打开「设置 → 连接」即可按来源开启本机 Codex 和 Claude Code 采集。两个开关默认关闭，按远端地址和工作区保存。首次开启从当前进度开始，暂停再开启会从上次游标继续。移动端只连接所选服务。
+桌面端启动直接进入 Remy，恢复当前连接，默认连接本机。端口空闲时由桌面启动随包后端。移动端首次打开显示连接页。选择远端后，打开「设置 → 数据上报」即可按来源开启本机 Codex 和 Claude Code 采集。两个开关默认关闭，按远端地址和工作区保存到 `settings.json`。首次开启从当前进度开始，暂停再开启会从采集器工作区保存的游标继续。移动端只连接所选服务。
 
 启用至少一个对话源后，桌面端才会启动本机进程运行 `collector` 配置。该配置与 `proactive` 共享两个对话 Cron。每个 Job 通过 `remote_client` 选择目的地，凭据从进程环境读取。桌面端的每次请求都会校验接收方工作区。独立运行时，可将 HTTP 客户端的 `expected_workspace` 设为接收方的 `workspace_dir`，启用同样的校验。下面的配置也可以独立保存，用 `reme start config=./desktop.yaml` 运行。
 
@@ -151,10 +151,11 @@ Runtime 只在 TASK.md 不存在时写入初始文本，每轮执行读取当前
 创建、状态和更新返回原始运行信息：运行设置在 `config`，`running` 表示正在执行；列表返回 `items/total`。
 客户端 Agent 视图仍由 `list_agents` 和会话接口提供。
 
-创建时必须传 `agent_type=event` 或 `agent_type=time`。时间任务必须设置 `schedule` Cron 表达式，按应用时区执行；事件任务没有日程。
-创建后触发类型、skills 和工具绑定固定。`update` 仅修改 enabled、schedule、
-min_trigger_interval_seconds、notify_windows。暂停让当前轮完成，删除取消执行并保留工作区文件；同名恢复沿用工具绑定和历史。
-读取或修改任务要求使用 `task_document action=read/save agent_name=...`，保存必须提交读取返回的 `mtime` 作为 expected_mtime。
+创建时须传 `agent_type=event`、`agent_type=time` 或 `agent_type=interval`。固定日程用 `schedule` Cron 表达式，按应用时区执行。
+间隔任务通过 `first_delay_minutes` 和 `interval_minutes` 设置首次延迟和成功后的等待时间，后者传 `null` 表示只执行一次。
+创建后触发类型、skills 和工具绑定固定。`update` 可修改已有执行设置和默认间隔，等待中的间隔任务可用 `next_delay_minutes` 单次改期。
+暂停让当前轮完成，删除取消执行并保留工作区文件。同名恢复沿用工具绑定和历史。
+`manage_proactive_runtime action=status` 返回 `TASK.md` 的工作区相对路径 `task_path`。Studio 用通用的 `load_file` 和 `save_file` 读写该路径。保存时将读取返回的 `metadata.mtime` 作为 `expected_mtime` 提交。
 
 `notify_windows` 使用应用时区的 `{start,end}` 时段列表，格式 HH:MM，默认
 `[{"start":"09:00","end":"12:00"},{"start":"14:00","end":"23:00"}]`。命中任一时段即可提醒，`[]` 表示不限时段。
@@ -163,7 +164,7 @@ min_trigger_interval_seconds、notify_windows。暂停让当前轮完成，删�
 
 Remy 的个人记忆通过 `components.agent_runtime.Remy.initial_memory` 创建到 `{reme_agent_dir}/Remy/MEMORY.md`，
 已有内容保留。`components.agent_runtime.Remy.notification_config` 控制 P0 延迟（默认 0 秒）、P1 空闲（10 秒）、P2 空闲（1800 秒）。
-P0 可以进入正在执行的前台原生轮次；P1/P2 等待前台空闲。发送方 enabled 和 notify_windows 仍限制提醒资格。
+P0 可以进入正在执行的前台原生轮次，P1/P2 等待前台空闲。普通提醒受任务 enabled 和 notify_windows 限制，间隔任务已提交的结束提醒继续遵守提醒窗口。
 
 ### 资料接入与采集控制
 
@@ -242,7 +243,7 @@ Notebook 自动写入限制由可信 Runtime 配置注入，在 manage_notebook 
 ### 主动智能总览订阅
 
 先启动 `reme start config=proactive`，再通过 HTTP `POST /watch_proactive_overview` 订阅，
-请求为 `{}` 或 `{"agent_names":["proactive_memory"]}`。可选名单筛选后台 Runtime，共享 Remy 自动包含。
+请求为 `{}` 或 `{"agent_names":["auto_memory"]}`。可选名单筛选后台 Runtime，共享 Remy 自动包含。
 该只读 StreamJob 不执行模型、不创建原生会话、不领取输入，也不确认提醒；现有会话和详情 Job 继续保留。
 
 每个 `data` 类型的 StreamChunk 携带以下一种事件：
@@ -366,7 +367,7 @@ Todo 默认 `pending`（待开始），开始后可设为 `in_progress`（进行
 活跃待办默认按计划日期排序。用 `reme manage_notebook kind=todo action=list order=created` 可按创建时间倒序查看，旧待办缺少创建时间时排在末尾。
 Studio 的待办视图也可以切换这两种顺序。
 
-`proactive_note` 由事件触发，与 `proactive_memory` 接收同一份新增 Codex 和 Claude Code 对话。随记使用 `manage-notebook` 查找相关
+`todo_follow_up` 由事件触发，与 `auto_memory` 接收同一份新增 Codex 和 Claude Code 对话。随记使用 `manage-notebook` 查找相关
 Todo 和 Idea，先读完 Todo 的进展，再按新依据追加、更正或撤回进展，也可以把已开工的 Todo 改为 `in_progress`。
 条目的新增、关闭、Idea 修改和关联变更交给 Remy。需要用户决定的事项逐条写入 Markdown，说明条目、新依据和下一步，再按统一流程投递。
 

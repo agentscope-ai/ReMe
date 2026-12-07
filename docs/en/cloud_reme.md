@@ -14,19 +14,18 @@ curl -fsS "$REME_URL/health_check" -H "Authorization: Bearer $PLATFORM_TOKEN" \
   -H 'Content-Type: application/json' -d '{}'
 ```
 
-For a new Hugging Face copy, create a private Storage Bucket and mount it read-write at `/data` before first use. Replace `OWNER` and `SPACE` with your account and Space name. If the copy already has mounts, list them with `hf spaces volumes ls OWNER/SPACE` and include each one you want to keep as another `-v` argument. The command replaces the full mount list. [Hugging Face CLI reference](https://huggingface.co/docs/huggingface_hub/en/package_reference/cli#hf-spaces-volumes-set)
+For a new Hugging Face copy, create a private Storage Bucket. Set the Variable `REME_HF_BUCKET` to its `owner/name` ID and add `REME_HF_BUCKET_TOKEN` as a Secret with read and write access. The backup process uses the Bucket API and verifies uploaded objects before publishing a manifest under `snapshots/`. The Studio worker runs without the bucket token.
 
-```sh
-hf buckets create OWNER/reme-data --private
-hf spaces volumes set OWNER/SPACE -v hf://buckets/OWNER/reme-data:/data
-```
+Both platforms run the active workspace on local disk at `/tmp/reme-runtime/workspace`. A separate process scans for changes every 30 seconds and publishes incremental snapshots. ModelScope stores them at `/mnt/workspace/reme-data/snapshots`; back up that persistent directory before renaming or transferring the Studio. If ModelScope cannot identify a Docker copy automatically, set the Studio variable `STUDIO_ID` to that copy’s exact `owner/name` and restart. Requests complete after local writes. Background jobs pause during sleep. Model and storage providers may charge separately.
 
-ReMe saves the workspace under `/data/reme`. Without a writable volume, it uses temporary storage under `~/.local/share/reme`.
+Before uploading, the writer freezes the candidate and checks it against a second scan of all included files. Any detected addition, deletion, rewrite, unreadable file, or incomplete Codex lineage defers the whole candidate and keeps the previous snapshot. Capture waits for Codex history recovery to finish. Continuous writes can delay publication beyond the scan interval.
 
-ModelScope provides persistent storage at `/mnt/workspace/reme-data`. Back up this directory before renaming or transferring the Studio. If ModelScope cannot identify a Docker copy automatically, set the Studio variable `STUDIO_ID` to that copy’s exact `owner/name` and restart. Background jobs pause during sleep. Model and storage providers may charge separately.
+An HTTP worker restart reuses the local workspace. When the container is replaced, the entry point restores the latest verified snapshot before starting ReMe. A new snapshot directory starts with an empty workspace. Abrupt container loss can discard changes made after the last restorable snapshot. Run one writer per Studio.
 
-ModelScope checkpoints new Codex sessions in `metadata/codex-snapshots/`. A Studio restart must keep the same checkpoint directory while the container's Codex home is bound to it. Before upgrading an older copy, back up its workspace `.codex/` directory. Earlier transcripts remain there and are not imported into the checkpoint store.
+To publish a release to a private copy, run **Publish ReMe to Hugging Face** or **Publish ReMe to ModelScope** in your GitHub fork. Supply the release tag and private copy ID. Configure the Actions secret `HF_TOKEN` or `MODELSCOPE_API_KEY` for that platform.
 
-To upgrade a private copy, run **Publish ReMe to Hugging Face** or **Publish ReMe to ModelScope** in your GitHub fork. Supply the release tag and the private copy ID. Configure the Actions secret `HF_TOKEN` or `MODELSCOPE_API_KEY` for that platform. Updates preserve the URL, Secrets and persistent workspace and report conflicts with customized template files.
+Publishing overwrites the release's deployment files, including `reme.yaml`, and removes older ReMe and Studio wheels.
+Keep instance settings in Secrets and Variables, and user memory in the workspace. The workflows verify the downloaded
+release ZIP against its GitHub release SHA-256 digest.
 
 The two workflows independently build and verify `reme-huggingface.zip` and `reme-modelscope.zip`. Each archive contains its own launcher and configuration plus the ReMe and Studio wheels for the release.

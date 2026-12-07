@@ -487,6 +487,8 @@ async def test_reads_are_nonblocking_and_append_waits_for_the_generation_lease(w
         snapshot = await wrapper.read_session(session_id)
     assert [message.content for message in snapshot.messages] == ["question", "partial"]
     assert not snapshot.messages[-1].completed
+    assert all(message.created_at is not None for message in snapshot.messages)
+    assert (await wrapper.read_session(session_id)).messages[-1].created_at == snapshot.messages[-1].created_at
     with pytest.raises(TimeoutError):
         await wrapper.append_session(session_id, "later", message_id="timeout", timeout=0.01)
     pending = asyncio.create_task(wrapper.append_session(session_id, "later", message_id="later", role="user"))
