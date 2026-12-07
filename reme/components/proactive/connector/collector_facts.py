@@ -5,6 +5,7 @@ from datetime import datetime
 from time import monotonic, perf_counter
 from typing import NamedTuple
 
+from ....schema.resource_delivery import ResourceDeliveryReceipt
 from ....utils.async_utils import complete_in_thread
 
 
@@ -20,9 +21,9 @@ class PackageFact(NamedTuple):
 class CollectorFacts:
     """Only committed package paths need rereading between external-file reconciliations."""
 
-    def __init__(self, files, root, job, logger):
+    def __init__(self, files, roots, job, logger):
         self.files = files
-        self.root = root
+        self.roots = set(roots)
         self.job = job
         self.logger = logger
         self.lock = asyncio.Lock()
@@ -33,41 +34,34 @@ class CollectorFacts:
 
     def changed(self, directory):
         """Mark a package belonging to this collector for the next read."""
-        if directory.parent.parent == self.root:
+        if directory.parent.parent in self.roots:
             self.dirty.add(directory)
 
     def _package(self, directory):
-        value = self.files.read_json(directory / ".delivery.json", {})
+        value = self.files.read_json(directory / ".delivery.json", {"runtime_names": [], "delivered_to": []})
         collection = self.files.read_json(directory / ".collection.json", {})
         if not isinstance(value, dict) or not isinstance(collection, dict):
             raise ValueError("Invalid collection journal")
         if collection.get("connector_job", value.get("connector_job")) != self.job:
             return None
-        for key in ("runtime_names", "delivered_to"):
-            if not isinstance(value.get(key, []), list) or any(
-                not isinstance(item, str) for item in value.get(key, [])
-            ):
-                raise ValueError("Invalid collection delivery targets")
-        rejected = value.get("rejected", {})
-        if not isinstance(rejected, dict):
-            raise ValueError("Invalid collection delivery rejections")
+        delivery = ResourceDeliveryReceipt.model_validate(value)
         stamp = collection.get("collected_at") or value.get("collected_at")
         instant = datetime.fromisoformat(stamp) if isinstance(stamp, str) else None
         if stamp is not None and (instant is None or instant.tzinfo is None):
             raise ValueError("Collection time must include a timezone")
-        remaining = set(value.get("runtime_names", [])) - set(value.get("delivered_to", [])) - rejected.keys()
+        pending = delivery.pending_count
         return PackageFact(
             instant,
-            rejected,
-            len(remaining),
-            str(value.get("last_error") or "") if remaining else "",
+            delivery.rejected,
+            pending,
+            str(value.get("last_error") or "") if pending else "",
         )
 
     def _refresh(self, dirty, reconcile):
         started = perf_counter()
         parsed = 0
         if reconcile:
-            paths = {self.files.checked(path).parent for path in self.root.glob("*/*/metadata.json")}
+            paths = {self.files.checked(path).parent for root in self.roots for path in root.glob("*/*/metadata.json")}
             for directory in self.packages.keys() - paths:
                 del self.packages[directory]
         else:
@@ -87,8 +81,7 @@ class CollectorFacts:
                     # Keep a damaged journal visible without repeatedly parsing it until it changes.
                     fact = str(exc)
                 self.packages[directory] = (version, fact)
-        collected, pending, found = None, 0, False
-        errors, rejections = set(), {}
+        pending, latest, errors = 0, {}, set()
         for directory in sorted(self.packages):
             fact = self.packages[directory][1]
             if isinstance(fact, str):
@@ -96,24 +89,30 @@ class CollectorFacts:
                 continue
             if fact is None:
                 continue
-            instant, rejected, remaining, error = fact
-            found = True
-            if collected is None or (instant is not None and instant >= collected):
-                collected, rejections = instant, rejected
+            instant, _, remaining, error = fact
+            root = directory.parent.parent
+            previous = latest.get(root)
+            if (
+                previous is None
+                or previous.collected_at is None
+                or (instant is not None and instant >= previous.collected_at)
+            ):
+                latest[root] = fact
             pending += remaining
             if error:
                 errors.add(error)
-        messages = sorted(errors)
-        if rejections:
-            reasons = "; ".join(f"{target}: {reason}" for target, reason in sorted(rejections.items()))
-            messages.insert(0, f"{collected.isoformat()} — {reasons}" if collected else reasons)
+        collected = max((fact.collected_at for fact in latest.values() if fact.collected_at is not None), default=None)
+        for instant, rejected, _, _ in latest.values():
+            if rejected:
+                reasons = "; ".join(f"{target}: {reason}" for target, reason in sorted(rejected.items()))
+                errors.add(f"{instant.isoformat()} — {reasons}" if instant else reasons)
         elapsed = perf_counter() - started
         if elapsed >= 1:
             self.logger.info(f"Collector {self.job} read {elapsed:.2f}s: checked={len(paths)} parsed={parsed}")
         return {
             "last_collected_at": collected.isoformat() if collected else None,
-            "pending_delivery_count": pending if found else None,
-            "last_error": "; ".join(messages)[:2000] or None,
+            "pending_delivery_count": pending if latest else None,
+            "last_error": "; ".join(sorted(errors))[:2000] or None,
         }
 
     async def read(self):

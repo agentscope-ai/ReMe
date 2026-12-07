@@ -84,8 +84,9 @@ Globs and overrides inside resource packages are rejected. Retention values must
 
 Loose files outside dated trees and collection checkpoints remain. In-progress publication, unresolved deliveries,
 and resources referenced by pending or processing events defer deletion until a later check. Unread events belonging
-to disabled or unloaded Runtimes are protected too. Corrupt reference state stops that cleanup pass. Cleanup stays
-inside the workspace and does not follow directory symlinks. Keep permanent material outside `resource_dir`.
+to disabled or unloaded Runtimes are protected too. Corrupt or incomplete resource references stop the pass before
+any deletion. Cleanup stays inside the workspace and does not follow directory symlinks. Keep permanent material
+outside `resource_dir`.
 Locks coordinate collection, upload, event admission and cleanup within one process; concurrent cleanup across
 multiple ReMe processes sharing a workspace is not supported. Platforms without safe directory deletion fail the
 cleanup pass and retain the resources.
@@ -159,7 +160,8 @@ Set `runtime_names: [auto_dream_procedural]` to also notify Procedural memory. W
 in the collector's own process. The `proactive` preset supplies these Runtimes. The standalone `collector` preset
 has none, so use an HTTP client for notifications or an empty recipient list for local archival.
 Each package carries its own manifest and images and can be uploaded to a different instance. The Studio connector switch
-pauses the Job, and its recipient control configures Markdown delivery.
+pauses the Job, and its recipient control configures Markdown delivery. Connector status combines pending deliveries
+and errors from both packages, including an unfinished upload with no recipients.
 
 Text redaction masks common credential fields, URL credentials and bearer tokens before persistence. Long tool arguments
 and results retain their head and tail with a truncation marker. Images retain their original bytes. Unavailable image

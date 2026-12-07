@@ -1,11 +1,35 @@
-"""Validated delivery state used to protect temporary resource packages."""
+"""Validated collection and delivery references for temporary resource packages."""
 
+from pathlib import PurePosixPath
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, StrictStr, field_validator, model_validator
 
 from .event import Event
 from .proactive_agent import validate_runtime_names
+
+
+def collection_resource_paths(checkpoint) -> list[str]:
+    """Read only collection references; parser cursors and other payloads remain opaque."""
+    if not isinstance(checkpoint, dict) or not {"resource", "trace", "dialogue"}.intersection(checkpoint):
+        raise ValueError("pending.json must identify a resource collection checkpoint")
+    references = [checkpoint[key] for key in ("trace", "dialogue") if key in checkpoint]
+    # Older tool-only batches can legitimately have no resource.
+    if "resource" in checkpoint and (checkpoint["resource"] is not None or "stage" in checkpoint):
+        references.append(checkpoint)
+    paths = []
+    for reference in references:
+        resource = reference.get("resource") if isinstance(reference, dict) else None
+        if not isinstance(resource, dict) or not isinstance(resource.get("path"), str):
+            raise ValueError("pending resource must identify a resource path")
+        path = resource["path"]
+        paths.extend(Event.validate_paths([path]))
+        if "stage" in reference:
+            stage = reference["stage"]
+            if not isinstance(stage, str) or PurePosixPath(stage).name != stage or not stage.startswith(".harness-"):
+                raise ValueError("Invalid pending resource staging directory")
+            paths.extend(Event.validate_paths([(PurePosixPath(path).parent / stage).as_posix()]))
+    return paths
 
 
 class ResourceDeliveryReceipt(BaseModel):
@@ -37,13 +61,15 @@ class ResourceDeliveryReceipt(BaseModel):
         return self
 
     @property
+    def pending_count(self) -> int:
+        """Count unresolved recipients, or one upload when archiving without recipients."""
+        remaining = set(self.runtime_names) - set(self.delivered_to) - self.rejected.keys()
+        return len(remaining) or int(bool(self.destination and not self.uploaded_path))
+
+    @property
     def pending(self) -> bool:
         """Publication is complete only after upload and all recipient handoffs."""
-        return bool(
-            set(self.runtime_names) - set(self.delivered_to) - self.rejected.keys()
-            or self.destination
-            and not self.uploaded_path,
-        )
+        return bool(self.pending_count)
 
 
 class ResourceUploadHandoff(BaseModel):

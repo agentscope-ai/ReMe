@@ -389,7 +389,22 @@ async def test_malformed_delivery_receipts_cannot_authorize_deletion(tmp_path, r
     assert path.exists()
 
 
-@pytest.mark.parametrize("checkpoint", [{}, {"resource": []}, {"trace": []}, {"dialogue": "invalid"}])
+@pytest.mark.parametrize(
+    "checkpoint",
+    [
+        {},
+        {"resource": []},
+        {"trace": []},
+        {"dialogue": "invalid"},
+        {"trace": {}},
+        {"trace": None},
+        {"dialogue": {"stage": ".harness-live"}},
+        {"trace": {"resource": None}},
+        {"trace": {"resource": {}}},
+        {"trace": {"resource": {"path": None}}},
+        {"trace": {"resource": {"path": "resource/source/2026-12-01/batch"}, "stage": None}},
+    ],
+)
 @pytest.mark.asyncio
 async def test_malformed_pending_checkpoints_stop_before_deletion(tmp_path, checkpoint):
     path = write(tmp_path, "resource/source/2026-12-01/batch/a.txt")
@@ -397,6 +412,31 @@ async def test_malformed_pending_checkpoints_stop_before_deletion(tmp_path, chec
     with pytest.raises(ValueError):
         await cleanup(tmp_path)()
     assert path.exists()
+
+
+@pytest.mark.asyncio
+async def test_invalid_projection_checkpoint_preserves_both_packages_before_cleanup(tmp_path):
+    trace = write(tmp_path, "resource/codex_trace/2026-12-01/batch/dialogue.jsonl")
+    stage = write(tmp_path, "resource/codex_dialogue/2026-12-01/.harness-live/dialogue.md")
+    write(
+        tmp_path,
+        "resource/codex_dialogue/pending.json",
+        {
+            "trace": {"resource": {"path": trace.parent.relative_to(tmp_path).as_posix()}},
+            "dialogue": {"stage": stage.parent.name},
+        },
+    )
+    with pytest.raises(ValueError, match="resource path"):
+        await cleanup(tmp_path)()
+    assert trace.exists() and stage.exists()
+
+
+@pytest.mark.asyncio
+async def test_legacy_tool_only_checkpoint_does_not_pin_unrelated_resources(tmp_path):
+    expired = write(tmp_path, "resource/source/2026-12-01/batch/a.txt")
+    pending = write(tmp_path, "resource/codex_dialogue/pending.json", {"resource": None, "updates": {"opaque": []}})
+    assert (await cleanup(tmp_path)()).success
+    assert pending.exists() and not expired.exists()
 
 
 @pytest.mark.asyncio

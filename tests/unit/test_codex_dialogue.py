@@ -16,6 +16,7 @@ import pytest
 
 from reme.core.context import ApplicationContext, RuntimeContext
 from reme.utils.files.workspace_files import WorkspaceFiles
+from reme.utils.files import workspace_files
 from reme.components.job import BaseJob, CronJob
 from reme.config import resolve_app_config
 from reme.schema import ResourceMetadata
@@ -713,6 +714,66 @@ async def test_partial_resource_publication_resumes_without_rescanning(tmp_path,
         devices.assert_not_called()
         assert (await inbox["auto_memory"].snapshot())["pending_count"] == 1
         assert not pending.exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("slot", ["trace", "dialogue"])
+@pytest.mark.parametrize("after_replace", [False, True])
+async def test_checkpoint_failure_keeps_only_referenced_staging_and_resumes(
+    tmp_path,
+    source,
+    monkeypatch,
+    slot,
+    after_replace,
+):
+    home, path = source
+    async with runtime(tmp_path) as (context, inbox, _):
+        await CodexDialogueInitStep(**options(context, home))()
+        append(path, record("UserMessage", "recover once"))
+        steps = resolve_app_config(config="collector", log_config=False)["jobs"]["codex_dialogue_cron"]["steps"]
+        steps[0]["codex_home"] = home
+        steps[1]["runtime_names"] = ["auto_memory"]
+        job = BaseJob(name="codex_dialogue_cron", app_context=context, steps=steps)
+        pending = progress(context).with_name("pending.json")
+        before = progress(context).read_bytes()
+        write_json, sync = WorkspaceFiles.write_json, workspace_files.sync_directory
+
+        def fail_write(files, target, value):
+            if target == pending and slot in value:
+                raise OSError("checkpoint interrupted")
+            return write_json(files, target, value)
+
+        def fail_sync(directory):
+            if directory == pending.parent and pending.exists() and slot in json.loads(pending.read_text()):
+                raise OSError("checkpoint interrupted")
+            return sync(directory)
+
+        async with job:
+            with monkeypatch.context() as patch:
+                if after_replace:
+                    patch.setattr(workspace_files, "sync_directory", fail_sync)
+                else:
+                    patch.setattr(WorkspaceFiles, "write_json", fail_write)
+                with pytest.raises(OSError, match="checkpoint interrupted"):
+                    await job._run_steps(RuntimeContext())
+            assert progress(context).read_bytes() == before
+            stages = list(workspace(context).glob("resource/*/*/.harness-*"))
+            if after_replace:
+                saved = json.loads(pending.read_text())[slot]
+                stage = workspace(context) / saved["resource"]["path"]
+                assert stages == [stage.with_name(saved["stage"])]
+            else:
+                assert not stages
+            if pending.exists():
+                monkeypatch.setattr(
+                    CodexDialogueIndex,
+                    "scan",
+                    Mock(side_effect=AssertionError("must resume checkpoint")),
+                )
+            assert (await job._run_steps(RuntimeContext())).success
+        assert not pending.exists()
+        assert [row["content"] for row in messages(context)] == ["recover once"]
+        assert (await inbox["auto_memory"].snapshot())["pending_count"] == 1
 
 
 @pytest.mark.asyncio

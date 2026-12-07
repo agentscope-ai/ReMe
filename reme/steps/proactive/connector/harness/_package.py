@@ -11,6 +11,7 @@ from threading import Event as ThreadEvent
 from ..base import BaseConnectorStep, resource_event
 from .....schema import ApplicationConfig, ResourceMetadata
 from .....schema.proactive_trace import SourceRef
+from .....schema.resource_delivery import collection_resource_paths
 from .....schema.resource_metadata import RESOURCE_METADATA_FILENAME
 from .....utils.async_utils import finish_cleanup
 from .....utils.files.file_sync import sync_directory
@@ -81,7 +82,11 @@ class HarnessPackageStep(BaseConnectorStep):
             sync_directory(stage.parent)
             files.write_json(index.pending_path, batch)
         except BaseException:
-            shutil.rmtree(files.checked(stage))
+            # Replacement may have committed before fsync failed. Keep referenced or unreadable state recoverable.
+            with suppress(OSError, ValueError):
+                saved = files.read_json(index.pending_path, {"resource": None})
+                if stage.relative_to(files.workspace).as_posix() not in collection_resource_paths(saved):
+                    shutil.rmtree(files.checked(stage))
             raise
 
     def _publish(self, index, saved):

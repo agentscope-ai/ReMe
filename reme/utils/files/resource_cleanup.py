@@ -14,7 +14,7 @@ from .resource_handoff import UPLOAD_HANDOFF_FILENAME
 from ...schema.agent_inbox import NotificationRef
 from ...schema.event import Event
 from ...schema.resource_cleanup import ResourceCleanupPolicy
-from ...schema.resource_delivery import ResourceDeliveryReceipt, ResourceUploadHandoff
+from ...schema.resource_delivery import ResourceDeliveryReceipt, ResourceUploadHandoff, collection_resource_paths
 
 _INBOX_REFERENCE = TypeAdapter(Event | NotificationRef)
 
@@ -77,26 +77,6 @@ class ResourceCleanup:
             if path.is_relative_to(self.root) or self.root.is_relative_to(path):
                 self.protected[self.files.checked(path)] = reason
 
-    def _pending(self, value):
-        """A Harness checkpoint can reference both a trace and its projection."""
-        if not isinstance(value, dict):
-            raise ValueError("pending.json must contain a collection checkpoint object")
-        resource = value.get("resource")
-        if resource is not None and not isinstance(resource, dict):
-            raise ValueError("pending resource must contain a resource object")
-        if isinstance(resource, dict):
-            path = resource["path"]
-            self._protect([path], "pending collection")
-            if stage := value.get("stage"):
-                if Path(stage).name != stage or not stage.startswith(".harness-"):
-                    raise ValueError("Invalid pending resource staging directory")
-                self._protect([(Path(path).parent / stage).as_posix()], "pending collection")
-        for key in ("trace", "dialogue"):
-            if value.get(key) is not None:
-                if not isinstance(value[key], dict):
-                    raise ValueError(f"pending {key} must contain a resource checkpoint")
-                self._pending(value[key])
-
     def _read_protected(self):
         """Read every admission, including disabled Runtimes and claimed events."""
         try:
@@ -114,14 +94,11 @@ class ResourceCleanup:
                     self._protect(item.paths, "pending event")
         for directory, subdirs, names in os.walk(self.root, followlinks=False, onerror=self._read_error):
             parent = self.files.checked(Path(directory))
-            subdirs[:] = [name for name in subdirs if not (parent / name).is_symlink()]
-            subdirs[:] = [name for name in subdirs if not name.startswith(".")]
+            subdirs[:] = [name for name in subdirs if not name.startswith(".") and not (parent / name).is_symlink()]
             state_directory = not any(resource_date(part) for part in parent.relative_to(self.root).parts)
             if state_directory and "pending.json" in names:
                 checkpoint = self.files.read_json(parent / "pending.json", None)
-                if not isinstance(checkpoint, dict) or not {"resource", "trace", "dialogue"}.intersection(checkpoint):
-                    raise ValueError("pending.json must identify a resource collection checkpoint")
-                self._pending(checkpoint)
+                self._protect(collection_resource_paths(checkpoint), "pending collection")
             if ".delivery.json" in names:
                 delivery = ResourceDeliveryReceipt.model_validate(self.files.read_json(parent / ".delivery.json", None))
                 if delivery.pending:
