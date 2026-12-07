@@ -36,7 +36,7 @@ Configure thresholds through YAML or Studio task settings. `event_trigger: null`
 
 ## Task requirements and Skill
 
-The framework embeds task requirements and the claimed events in the query. The Agent uses those requirements directly; their storage mechanism is not part of the execution instructions.
+Each task's requirements live in `TASK.md` under its Runtime directory. Built-in `initial_task` text in `reme/config/proactive.yaml` creates missing task files only; existing files remain user-controlled. To change requirements, get `task_path` from `manage_proactive_runtime(action="status", agent_name=...)` and edit that file with the workspace file tools. Each run reads the current file and embeds its contents with the claimed events in the query, so the Agent can use the requirements directly.
 
 - Personal keeps explicitly provided or confirmed preferences, background, collaboration practices and long-term requirements, with their scope.
 - Procedural keeps verified methods, prerequisites, steps, outcomes and failure boundaries.
@@ -74,4 +74,4 @@ submit_summary(priority="P1", messages="Should this project use Chinese or Engli
 
 Routine organization, minor edits and no change stay silent. Omit the call or pass empty `messages`; neither creates an outbox entry. The tool submits reminders; the framework owns task completion and inbox acknowledgement. References include actual modified files and run provenance; notification IDs are not file paths. Outbox delivery is reliable, but submission does not mean the user has seen it.
 
-Initial task requirements create missing files only and preserve user customizations. Restart after changing built-in Skill templates to refresh their process cache.
+Restart after changing built-in Skill templates to refresh their process cache.

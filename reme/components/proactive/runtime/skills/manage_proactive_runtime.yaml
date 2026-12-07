@@ -6,9 +6,9 @@ content: |
 
   Use manage_proactive_runtime with all parameters at the top level.
 
-  Use list to find related tasks. status returns the settings and the workspace-relative task_path for editing task requirements. Create a task when the request needs its own workflow. Use a short lowercase name with underscores. Names must be unique ignoring case, and Remy is reserved.
+  Use list to find related tasks. status returns the settings and the workspace-relative task_path of TASK.md. Create a task when the request needs its own workflow. Use a short lowercase name with underscores. Names must be unique ignoring case, and Remy is reserved.
 
-  Task requirements specify the goal, sources, time range, decision criteria and when to remind the user. Supply them through task_description on creation. Put execution times and notification windows in task settings. Check the saved settings first, then check what actually ran or was sent.
+  Put the goal, sources, time range, decision criteria and when to remind the user in TASK.md. On creation, task_description becomes that file. Put execution times and notification windows in task settings. Check the saved settings first, then check what actually ran or was sent.
 
   ## Four workflow examples
 
@@ -19,7 +19,7 @@ content: |
   Use the existing auto_memory task if it matches.
 
   - Call manage_proactive_runtime with `{"action":"status","agent_name":"auto_memory"}` to get task_path.
-  - Use the workspace file tools to read and edit the task requirements at task_path. Keep existing recording requirements and revise the reminder criteria. Reread to verify the edit.
+  - Use the workspace file tools to read and edit that TASK.md. Keep existing recording requirements and revise the reminder criteria. Reread to verify the edit.
   - If the user also asks for afternoon reminders, call manage_proactive_runtime with `{"action":"update","agent_name":"auto_memory","notify_windows":[{"start":"14:00","end":"18:00"}]}`. Keep its current sources when the request only changes reminders.
 
   ### 2. Create an experiment event task
@@ -49,7 +49,7 @@ content: |
 
   “Watch this release starting tomorrow at 10:00. Check every 15 minutes during the build. After deployment, check every five minutes until health has held for ten minutes. Tell me immediately if it fails, or tell me at 11:30 if it is still incomplete.”
 
-  Create `release_watch` as an interval task with `interval_minutes=15`. Convert tomorrow at 10:00 in the application timezone to `first_delay_minutes`. In the task requirements, identify the build logs and health history and write the completion, failure, and 11:30 deadline rules.
+  Create `release_watch` as an interval task with `interval_minutes=15`. Convert tomorrow at 10:00 in the application timezone to `first_delay_minutes`. In TASK.md, identify the build logs and health history and write the completion, failure, and 11:30 deadline rules.
 
   - At 10:00 the build is still running. Record progress quietly and let the default interval schedule the next check around 10:15.
   - Around 10:15 the release is deployed. The running task calls its private `control_proactive_runtime` tool with `{"action":"reschedule","delay_minutes":5}` for the next check. Repeat the override while health is still unconfirmed. During both stages, bring the next check forward if the chosen interval would take it past 11:30.
@@ -59,7 +59,7 @@ content: |
 
   “Start checking on Wednesday morning whether our partner has confirmed Friday's meeting time. Tell me when it is confirmed. If it is still unclear at 16:00 Thursday, remind me to follow up.”
 
-  Create a recurring `meeting_confirmation` interval task. Use the agreed Wednesday start for `first_delay_minutes` and a positive default `interval_minutes`. Specify the source for replies and Thursday's 16:00 deadline in the task requirements.
+  Create a recurring `meeting_confirmation` interval task. Use the agreed Wednesday start for `first_delay_minutes` and a positive default `interval_minutes`. Put the source for replies and Thursday's 16:00 deadline in TASK.md.
 
   - The Wednesday check finds a promise to reply by Thursday noon. Use `reschedule` to check again at 12:30 Thursday. If the time is still unconfirmed then, schedule a final check at 16:00. Convert each chosen time to a delay from the end of the current run.
   - When a check finds a clear reply, record the confirmed time and its source, write and verify a final reminder, then call `finish`. If the 16:00 check still finds no confirmation, send one reminder to follow up and finish.
@@ -114,20 +114,20 @@ content: |
 
   ## Change requirements or stop monitoring
 
-  Get task_path from status and use the workspace file tools to read, edit, and verify the task requirements at that path. Use update for execution settings.
+  Get task_path from status and use the workspace file tools to read, edit, and verify TASK.md. Use update for execution settings.
 
   Pausing a task still allows incoming events. To end monitoring, pause its dedicated sources and stop its dedicated scripts. For shared sources, remove only this task from runtime_names, then wait for earlier batches addressed to it to finish delivery before deleting it. Changing recipients affects new batches only.
 
-  delete retains files. Restore with create, the same name and original agent_type. Task requirements, history, skills and tools stay; omitted settings stay except enabled, which defaults to true. Pass enabled=false to restore paused. Edit task requirements separately when they change, and recheck sources, recipients and collector processes after restoring.
+  delete retains files. Restore with create, the same name and original agent_type. TASK.md, history, skills and tools stay; omitted settings stay except enabled, which defaults to true. Pass enabled=false to restore paused. Edit TASK.md separately when requirements change, and recheck sources, recipients and collector processes after restoring.
 content_zh: |
   # 管理后台任务
 
   用 manage_proactive_runtime 管理任务，参数放在同一层。
 
-  先用 list 找相关任务。status 返回设置和用于修改任务要求的工作区相对路径 task_path。需要独立跟进时才新建。
+  先用 list 找相关任务。status 返回设置和 TASK.md 的工作区相对路径 task_path。需要独立跟进时才新建。
   名称用简短的小写英文和下划线，忽略大小写不能重名，Remy 是保留名。
 
-  任务要求写清要做什么、去哪找资料、看哪个时段、按什么标准判断，以及何时提醒。创建时通过 task_description 提供。
+  TASK.md 写清要做什么、去哪找资料、看哪个时段、按什么标准判断，以及何时提醒。创建时用 task_description 写入这份文件。
   执行时间和提醒窗口填在任务设置里。先确认配置已保存，再核对实际执行和提醒结果。
 
   ## 四类任务示例
@@ -139,7 +139,7 @@ content_zh: |
   已有的 auto_memory 适合这项工作就直接用它。
 
   - 调用 manage_proactive_runtime，传 `{"action":"status","agent_name":"auto_memory"}` 获取 task_path。
-  - 用工作区文件工具读取并修改 task_path 指向的任务要求。保留原有记录要求，只调整提醒条件。修改后回读核对。
+  - 用工作区文件工具读取并修改该 TASK.md。保留原有记录要求，只调整提醒条件。修改后回读核对。
   - 如果用户同时要求下午再提醒，用 manage_proactive_runtime 更新 `{"action":"update","agent_name":"auto_memory","notify_windows":[{"start":"14:00","end":"18:00"}]}`。只改提醒时沿用现有来源。
 
   ### 2. 新建实验事件任务
@@ -169,7 +169,7 @@ content_zh: |
 
   「明天 10:00 开始盯这次发布。构建时每 15 分钟查一次，部署后每 5 分钟查一次。确认连续健康 10 分钟就告诉我。失败立即提醒，11:30 还没成功也告诉我。」
 
-  创建 `release_watch`，设 `agent_type=interval`、`interval_minutes=15`，把应用时区的明天 10:00 换算为 `first_delay_minutes`。任务要求写明构建日志、健康历史，以及完成、失败和 11:30 截止条件。
+  创建 `release_watch`，设 `agent_type=interval`、`interval_minutes=15`，把应用时区的明天 10:00 换算为 `first_delay_minutes`。在 TASK.md 写明构建日志、健康历史，以及完成、失败和 11:30 截止条件。
 
   - 10:00 构建还在跑。只记录进展，按默认间隔约 10:15 再查。
   - 约 10:15 已经部署。运行中的任务调用私有工具 `control_proactive_runtime`，传 `{"action":"reschedule","delay_minutes":5}`。仍未确认健康时，每轮改一次。构建和部署后的检查都要考虑 11:30 截止，默认或临时间隔会跨过截止时就提前下一轮。
@@ -179,7 +179,7 @@ content_zh: |
 
   「周三上午开始帮我等合作方确认周五的会议时间。确认了就告诉我。周四 16:00 还没确认，就提醒我去催。」
 
-  创建循环跟进任务 `meeting_confirmation`，把约定的周三开始时间换算成 `first_delay_minutes`，设置正数的默认 `interval_minutes`。任务要求写明去哪里查看回复，以及周四 16:00 的截止条件。
+  创建循环跟进任务 `meeting_confirmation`，把约定的周三开始时间换算成 `first_delay_minutes`，设置正数的默认 `interval_minutes`。在 TASK.md 写明去哪里查看回复，以及周四 16:00 的截止条件。
 
   - 周三查到对方预计周四中午回复，就用 `reschedule` 改到周四 12:30。12:30 还没确认，就安排 16:00 最后查一次。每次按本轮结束到目标时刻的时间换算延迟分钟。
   - 查到明确答复的这一轮，记录会议时间和原始来源，写好并核对结束提醒，再调用 `finish`。16:00 仍未确认，就提醒一次该去催，并结束任务。
@@ -234,8 +234,8 @@ content_zh: |
 
   ## 改要求、停止和恢复
 
-  从 status 取 task_path，用工作区文件工具读取、修改并核对对应的任务要求。执行设置通过 update 修改。
+  从 status 取 task_path，用工作区文件工具读取、修改并核对 TASK.md。执行设置通过 update 修改。
 
   暂停任务后，来源仍能送入事件。结束监控时，暂停独占来源、停止独占脚本；共享来源只从 runtime_names 移除本任务，等此前发给它的批次送完再删除。改接收名单只影响新批次。
 
-  delete 保留文件。同名 create 并传原 agent_type 即可恢复，沿用任务要求、历史、skills 和工具；没传的设置沿用原值，但 enabled 默认 true，想暂停恢复就传 enabled=false。要求有变仍需单独修改；恢复后再看来源、接收名单和采集进程是否正常。
+  delete 保留文件。同名 create 并传原 agent_type 即可恢复，沿用 TASK.md、历史、skills 和工具；没传的设置沿用原值，但 enabled 默认 true，想暂停恢复就传 enabled=false。要求有变仍需改 TASK.md；恢复后再看来源、接收名单和采集进程是否正常。

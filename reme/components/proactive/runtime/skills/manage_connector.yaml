@@ -11,7 +11,7 @@ content: |
 
   ## 1. Adjust a preset
 
-  If the user only wants fewer project reminders, use manage-proactive-runtime to revise the existing task requirements.
+  If the user only wants fewer project reminders, use manage-proactive-runtime to revise the existing task's TASK.md.
   If the user asks to pause desktop screenshot collection, call `{"action":"list"}` and confirm the existing source.
   The built-in source can be paused with `{"action":"update","source_id":"preset:screen_capture_cron","enabled":false}`.
   Omit outputs when keeping the current recipients. Use list to verify the source is paused.
@@ -104,7 +104,7 @@ content_zh: |
 
   ## 1. 调整预设
 
-  如果用户只是想少收项目提醒，用 manage-proactive-runtime 修改已有任务的要求。
+  如果用户只是想少收项目提醒，用 manage-proactive-runtime 修改已有任务的 TASK.md。
   如果用户要求暂停桌面截图采集，先调用 `{"action":"list"}` 核对已有来源。
   暂停内置截图采集用 `{"action":"update","source_id":"preset:screen_capture_cron","enabled":false}`。
   沿用当前接收名单时省略 outputs，更新后用 list 确认来源已暂停。

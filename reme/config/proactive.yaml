@@ -567,7 +567,7 @@ jobs:
   manage_proactive_runtime:
     backend: base
     description: 'Manage background Runtimes: list/create/status/update/delete/query. Configure task text, skills and
-      allowed Job tools on creation. Status returns task_path for editing task requirements with workspace file tools. Follow
+      allowed Job tools on creation. Status returns task_path for editing TASK.md with workspace file tools. Follow
       manage-proactive-runtime.'
     parameters:
       type: object
@@ -584,7 +584,7 @@ jobs:
           type: string
           minLength: 1
           maxLength: 100000
-          description: 'Create only: initial task requirements. Existing task requirements are preserved.'
+          description: 'Create only: initial TASK.md text. Existing task files are preserved.'
         enabled: {type: boolean}
         agent_type:
           type: string
