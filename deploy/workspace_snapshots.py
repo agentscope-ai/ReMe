@@ -426,7 +426,7 @@ class WorkspaceSnapshots:
         except FileExistsError as exc:
             self._next_audit = 0
             raise WorkspaceChanged(
-                f"Workspace snapshot {name} already exists; will recheck committed snapshots"
+                f"Workspace snapshot {name} already exists; will recheck committed snapshots",
             ) from exc
         if _retry_read(self._read_manifest, name) != files:
             raise ValueError("Workspace manifest readback differs")
