@@ -123,59 +123,27 @@ def test_pid_on_port_ignores_non_listen_and_mismatched(monkeypatch):
 # ----------------------------------------------------------------------
 
 
-def test_scan_reme_procs_parses_host_and_port(monkeypatch):
+def test_scan_reme_procs_parses_cli_arguments_defaults_and_skips_unrelated_processes(monkeypatch):
     procs = [
+        _RaisingInfoProc(psutil.AccessDenied(pid=99)),
+        _FakeProc(1, cmdline=["reme", "find_reme"]),
+        _FakeProc(2, cmdline=["python", "-m", "http.server", "start"]),
+        _FakeProc(3, cmdline=[]),
         _FakeProc(
             123,
             cmdline=["python", "-m", "reme.reme", "start", "service.host=0.0.0.0", "service.port=8123"],
         ),
+        _FakeProc(124, cmdline=["reme", "start", "--service.host=0.0.0.0", "-service.port=8123"]),
+        _FakeProc(7, cmdline=["reme", "start"]),
+        _FakeProc(9, cmdline=["reme", "start", "service.port=notaport"]),
     ]
     _patch_iter(monkeypatch, procs)
-    assert list(su._scan_reme_procs()) == [(123, "0.0.0.0", 8123)]
-
-
-def test_scan_reme_procs_accepts_prefixed_cli_arguments(monkeypatch):
-    procs = [
-        _FakeProc(
-            123,
-            cmdline=["reme", "start", "--service.host=0.0.0.0", "-service.port=8123"],
-        ),
+    assert list(su._scan_reme_procs()) == [
+        (123, "0.0.0.0", 8123),
+        (124, "0.0.0.0", 8123),
+        (7, su.REME_DEFAULT_HOST, su.REME_DEFAULT_PORT),
+        (9, su.REME_DEFAULT_HOST, su.REME_DEFAULT_PORT),
     ]
-    _patch_iter(monkeypatch, procs)
-    assert list(su._scan_reme_procs()) == [(123, "0.0.0.0", 8123)]
-
-
-def test_scan_reme_procs_defaults_when_args_absent(monkeypatch):
-    procs = [_FakeProc(7, cmdline=["reme", "start"])]
-    _patch_iter(monkeypatch, procs)
-    assert list(su._scan_reme_procs()) == [(7, su.REME_DEFAULT_HOST, su.REME_DEFAULT_PORT)]
-
-
-def test_scan_reme_procs_filters_unrelated(monkeypatch):
-    procs = [
-        _FakeProc(1, cmdline=["reme", "find_reme"]),  # no 'start' token
-        _FakeProc(2, cmdline=["python", "-m", "http.server", "start"]),  # no reme token
-        _FakeProc(3, cmdline=[]),  # empty cmdline
-    ]
-    _patch_iter(monkeypatch, procs)
-    assert not list(su._scan_reme_procs())
-
-
-def test_scan_reme_procs_ignores_non_digit_port(monkeypatch):
-    """A malformed service.port= falls back to the default port, not a crash."""
-    procs = [_FakeProc(9, cmdline=["reme", "start", "service.port=notaport"])]
-    _patch_iter(monkeypatch, procs)
-    assert list(su._scan_reme_procs()) == [(9, su.REME_DEFAULT_HOST, su.REME_DEFAULT_PORT)]
-
-
-def test_scan_reme_procs_skips_access_denied(monkeypatch):
-    """A process that denies cmdline access is skipped, others still scanned."""
-    procs = [
-        _RaisingInfoProc(psutil.AccessDenied(pid=99)),
-        _FakeProc(5, cmdline=["reme", "start"]),
-    ]
-    _patch_iter(monkeypatch, procs)
-    assert list(su._scan_reme_procs()) == [(5, su.REME_DEFAULT_HOST, su.REME_DEFAULT_PORT)]
 
 
 def test_connect_host_converts_wildcard_bind_address():
