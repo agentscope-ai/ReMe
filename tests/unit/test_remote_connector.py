@@ -335,7 +335,11 @@ async def test_legacy_receiver_does_not_receive_an_unsupported_handoff_field(tmp
     event = Event(event_ts=now, source="probe", description="probe", paths=[f"{target}/payload.txt"])
     async with client:
         events = await step.upload_events(
-            client, [event], manifest, {"runtime_names": ["reader"], "delivered_to": []}, AsyncMock()
+            client,
+            [event],
+            manifest,
+            {"runtime_names": ["reader"], "delivered_to": []},
+            AsyncMock(),
         )
     assert events[0].paths == event.paths
 
