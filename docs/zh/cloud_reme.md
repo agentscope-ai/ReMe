@@ -14,16 +14,11 @@ curl -fsS "$REME_URL/health_check" -H "Authorization: Bearer $PLATFORM_TOKEN" \
   -H 'Content-Type: application/json' -d '{}'
 ```
 
-首次使用新 HF 副本前，创建私有 Storage Bucket 并以读写方式挂载到 `/data`。将 `OWNER` 和 `SPACE` 换成自己的账号和空间名称。`volumes set` 会替换整个挂载列表。如果副本已有挂载，先运行 `hf spaces volumes ls OWNER/SPACE` 查看，再为每个要保留的挂载添加一个 `-v` 参数。[Hugging Face CLI 文档](https://huggingface.co/docs/huggingface_hub/en/package_reference/cli#hf-spaces-volumes-set)
+首次使用新 HF 副本前，创建私有 Storage Bucket。将普通变量 `REME_HF_BUCKET` 设为其 `所有者/名称`，并在 Secrets 中填写对该 Bucket 有读写权限的 `REME_HF_BUCKET_TOKEN`。备份进程通过 Bucket API 上传并回读校验对象，再在 `snapshots/` 下发布清单。Studio 工作进程不携带 Bucket 令牌。
 
-```sh
-hf buckets create OWNER/reme-data --private
-hf spaces volumes set OWNER/SPACE -v hf://buckets/OWNER/reme-data:/data
-```
+两个平台的活动工作区都运行在容器本地的 `/tmp/reme-runtime/workspace`。独立进程每 30 秒扫描变更，并发布增量快照。魔搭将快照保存在持久化挂载的 `/mnt/workspace/reme-data/snapshots`；重命名或转移创空间前，请先备份该目录。若魔搭未自动识别 Docker 副本，将创空间变量 `STUDIO_ID` 设为此副本的 `所有者/空间名` 后重启。请求在本地写入后返回。休眠期间后台任务暂停。模型调用与存储分别按提供方规则计费。
 
-ReMe 在 `/data/reme` 保存工作区。没有可写卷时使用临时目录 `~/.local/share/reme`。
-
-魔搭工作区运行在容器本地的 `/tmp/reme-runtime/workspace`。独立进程每 30 秒扫描变更，并同步到持久化挂载的 `/mnt/workspace/reme-data/workspace-snapshots`。请求在本地写入后返回。重命名或转移创空间前，请先备份该持久化目录。若魔搭未自动识别 Docker 副本，将创空间变量 `STUDIO_ID` 设为此副本的 `所有者/空间名` 后重启。休眠期间后台任务暂停。模型调用与存储分别按提供方规则计费。
+上传前，写入进程先冻结整轮候选，再复查全部纳入备份的源文件。发现新增、删除、改写、读取失败或不完整的 Codex 父子历史时，放弃整轮候选，保留上一份快照。Codex 历史恢复期间暂停采集。持续写入可能使快照发布晚于扫描间隔。
 
 ReMe 进程重启时沿用本地工作区。容器重建时，入口先恢复最新的可验证快照，再启动 ReMe。新快照目录首次启动时使用空工作区。容器突然销毁可能丢失上次可恢复快照之后的改动。每个工作区由一个独立进程写快照。
 

@@ -379,50 +379,25 @@ class WorkspaceSnapshots:
                     return False
         return True
 
-    @staticmethod
-    def _history_file(relative):
-        path = Path(relative)
-        return _native(path) or _journal(path)
-
     def _capture(self, stage):
+        if recovery_plan(self.workspace).is_file():
+            raise WorkspaceChanged("Codex history recovery is in progress")
         previous = self._files or {}
-        files, history_scan = {}, {}
-        recovering = recovery_plan(self.workspace).is_file()
-        history_changed = recovering
+        files = {}
         for relative, signature, directory in self._walk():
             name = relative.as_posix()
-            history = self._history_file(name)
-            if history:
-                if recovering:
-                    continue
-                history_scan[name] = signature
             try:
                 files[name] = self._freeze(relative, signature, directory, stage, previous.get(name))
-            except (
-                WorkspaceChanged,
-                FileNotFoundError,
-                NotADirectoryError,
-                PermissionError,
-                ValueError,
-                zstandard.ZstdError,
-            ):
-                if name in previous:
-                    files[name] = previous[name]
-                history_changed |= history
-                _LOGGER.debug("Deferred workspace file %s", name)
-        for name in previous.keys() - files.keys():
-            path = self.workspace / name
-            if path.is_file() and not path.is_symlink():
-                files[name] = previous[name]
-                history_changed |= self._history_file(name)
-        if not recovering and (history_scan or any(map(self._history_file, previous))):
-            observed = {path.as_posix(): signature for path, signature, _ in self._walk() if self._history_file(path)}
-            history_changed |= observed != history_scan or not self._valid_history(files)
-        if history_changed:
-            files = {name: entry for name, entry in files.items() if not self._history_file(name)}
-            files.update({name: entry for name, entry in previous.items() if self._history_file(name)})
-        if any(parent.as_posix() in files for name in files for parent in Path(name).parents):
-            raise WorkspaceChanged("A workspace path changed between a file and a directory")
+            except (OSError, ValueError, zstandard.ZstdError) as exc:
+                raise WorkspaceChanged(f"Could not capture workspace file {name}") from exc
+        # Receipts and their referenced files must come from the same stable pass.
+        observed = {path.as_posix(): signature for path, signature, _ in self._walk()}
+        if observed != {name: entry["source"] for name, entry in files.items()}:
+            raise WorkspaceChanged("Workspace changed during capture")
+        if recovery_plan(self.workspace).is_file():
+            raise WorkspaceChanged("Codex history recovery is in progress")
+        if not self._valid_history(files):
+            raise WorkspaceChanged("Workspace snapshot has an incomplete Codex lineage")
         return files
 
     def sync(self):

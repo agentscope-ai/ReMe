@@ -1,5 +1,6 @@
 """Exercise backup and cold recovery on isolated filesystems."""
 
+import asyncio
 import json
 import os
 import shutil
@@ -9,6 +10,8 @@ import pytest
 import zstandard
 
 from deploy import workspace_snapshots as snapshots
+
+from .proactive_helpers import emit_notification, running_system
 
 
 @pytest.fixture(name="store")
@@ -127,11 +130,13 @@ def test_bad_object_does_not_evict_the_last_recoverable_version(store):
     assert (store.workspace / "notes.md").read_text() == "new local data"
 
 
-def test_active_file_does_not_block_unrelated_files(store, monkeypatch):
-    """Defer a racing file and commit an independent edit in the same pass."""
+@pytest.mark.parametrize("failure", ["rewrite", "unreadable"])
+def test_failed_capture_retains_the_whole_previous_snapshot(store, monkeypatch, failure):
+    """A busy or unreadable source cannot mix old bytes with newly committed files."""
     busy = store.workspace / "busy.log"
     busy.write_text("previous")
     store.sync()
+    committed = sorted(store.storage.root.rglob("*"))
     busy.write_text("queued update")
     notes = store.workspace / "notes.md"
     notes.write_text("saved")
@@ -139,15 +144,111 @@ def test_active_file_does_not_block_unrelated_files(store, monkeypatch):
 
     def race(relative, *args):
         if relative.name == busy.name:
+            if failure == "unreadable":
+                raise PermissionError("source unavailable")
             busy.write_text("changed during scan")
         return freeze(relative, *args)
 
-    monkeypatch.setattr(store, "_freeze", race)
+    with monkeypatch.context() as overlap:
+        overlap.setattr(store, "_freeze", race)
+        with pytest.raises(snapshots.WorkspaceChanged):
+            store.sync()
+    assert sorted(store.storage.root.rglob("*")) == committed
+    local = store.workspace.with_name("saved-local")
+    store.workspace.rename(local)
+    store.restore()
+    assert busy.read_text() == "previous"
+    assert not notes.exists()
+    shutil.rmtree(store.workspace)
+    local.rename(store.workspace)
     store.sync()
     shutil.rmtree(store.workspace)
     store.restore()
-    assert busy.read_text() == "previous"
+    assert busy.read_text() == ("queued update" if failure == "unreadable" else "changed during scan")
     assert notes.read_text() == "saved"
+
+
+@pytest.mark.parametrize("change", ["add", "delete", "rewrite"])
+def test_changes_after_freezing_defer_the_whole_snapshot(store, monkeypatch, change):
+    """A second full scan detects changed paths even after their individual copies succeeded."""
+    record = store.workspace / "record.md"
+    record.write_text("draft")
+    store.sync()
+    committed = sorted(store.storage.root.rglob("*"))
+    walk = store._walk  # pylint: disable=protected-access
+
+    def overlap():
+        yield from walk()
+        if change == "add":
+            (store.workspace / "added.md").write_text("new record")
+        elif change == "delete":
+            record.unlink(missing_ok=True)
+        else:
+            record.write_text("final record")
+
+    with monkeypatch.context() as writing:
+        writing.setattr(store, "_walk", overlap)
+        with pytest.raises(snapshots.WorkspaceChanged, match="changed during capture"):
+            store.sync()
+    assert sorted(store.storage.root.rglob("*")) == committed
+    store.sync()
+    shutil.rmtree(store.workspace)
+    store.restore()
+    if change == "add":
+        assert (store.workspace / "added.md").read_text() == "new record"
+    elif change == "delete":
+        assert not record.exists()
+    else:
+        assert record.read_text() == "final record"
+
+
+@pytest.mark.asyncio
+async def test_task_receipt_cannot_be_published_without_its_daily_record(store, monkeypatch):
+    """Commit a real task after daily/ was scanned, then verify rejection and cold recovery."""
+    anchor = store.workspace / "daily" / "anchor.md"
+    anchor.parent.mkdir()
+    anchor.write_text("previous record")
+    async with running_system(store.workspace) as (manager, context, _wrapper):
+        await manager.create({"agent_type": "event", "agent_name": "monitor", "notify_windows": []})
+        receipts = (await manager.resolve("monitor")).inbox.directory / "inbox_read.jsonl"
+        await asyncio.to_thread(store.sync)
+        committed = sorted(store.storage.root.rglob("*"))
+        scanned, finished = Event(), Event()
+        walk = store._walk  # pylint: disable=protected-access
+        fwalk = os.fwalk
+
+        def daily_first(*args, **kwargs):
+            for row in fwalk(*args, **kwargs):
+                row[1].sort(key=lambda name: name != "daily")
+                yield row
+
+        def overlap():
+            for row in walk():
+                yield row
+                if row[0].name == anchor.name and not scanned.is_set():
+                    scanned.set()
+                    if not finished.wait(10):
+                        raise RuntimeError("Task commit did not finish")
+
+        with monkeypatch.context() as writing:
+            writing.setattr(snapshots.os, "fwalk", daily_first)
+            writing.setattr(store, "_walk", overlap)
+            syncing = asyncio.create_task(asyncio.to_thread(store.sync))
+            try:
+                assert await asyncio.to_thread(scanned.wait, 10)
+                reference = await emit_notification(manager, context, suffix=1)
+            finally:
+                finished.set()
+            with pytest.raises(snapshots.WorkspaceChanged, match="changed during capture"):
+                await syncing
+        assert sorted(store.storage.root.rglob("*")) == committed
+        await asyncio.to_thread(store.sync)
+
+    shutil.rmtree(store.workspace)
+    store.restore()
+    assert (store.workspace / reference.record_path).read_text().endswith("Evidence\n")
+    receipt = json.loads(receipts.read_text().splitlines()[-1])
+    assert receipt["metadata"]["notification"]["record_path"] == reference.record_path
 
 
 def test_rewriting_the_same_size_and_mtime_still_updates_the_snapshot(store):
@@ -187,7 +288,9 @@ def test_codex_history_uses_complete_records_and_archive_intent(store):
 
 
 def test_native_child_and_parent_are_committed_together(store):
-    """A missing fork ancestor defers the history group while the rest of the workspace moves ahead."""
+    """A missing fork ancestor defers the whole candidate, including ordinary files."""
+    store.sync()
+    committed = sorted(store.storage.root.rglob("*"))
     home = store.workspace / ".codex/sessions"
     home.mkdir(parents=True)
     child = home / "rollout-child.jsonl"
@@ -195,9 +298,9 @@ def test_native_child_and_parent_are_committed_together(store):
     child_meta = {"id": "child", "history_base": {"thread_id": "parent", "end_byte_offset": len(parent_data)}}
     child.write_text(json.dumps({"type": "session_meta", "payload": child_meta}) + "\n")
     (store.workspace / "notes.md").write_text("saved")
-    store.sync()
-    manifest = json.loads(max((store.storage.root / "commits").iterdir()).read_bytes())
-    assert set(manifest["files"]) == {"notes.md"}
+    with pytest.raises(snapshots.WorkspaceChanged, match="incomplete Codex lineage"):
+        store.sync()
+    assert sorted(store.storage.root.rglob("*")) == committed
     parent = home / "rollout-parent.jsonl"
     parent.write_text(parent_data)
     store.sync()
@@ -207,6 +310,26 @@ def test_native_child_and_parent_are_committed_together(store):
         ".codex/sessions/rollout-child.jsonl",
         ".codex/sessions/rollout-parent.jsonl",
     }
+
+
+def test_codex_recovery_defers_all_workspace_changes(store):
+    """Index rebuilding cannot publish an intermediate workspace or lose its pending changes."""
+    notes = store.workspace / "notes.md"
+    notes.write_text("previous")
+    store.sync()
+    committed = sorted(store.storage.root.rglob("*"))
+    notes.write_text("after recovery")
+    plan = snapshots.recovery_plan(store.workspace)
+    plan.parent.mkdir()
+    plan.write_text("{}")
+    with pytest.raises(snapshots.WorkspaceChanged, match="recovery is in progress"):
+        store.sync()
+    assert sorted(store.storage.root.rglob("*")) == committed
+    plan.unlink()
+    store.sync()
+    shutil.rmtree(store.workspace)
+    store.restore()
+    assert notes.read_text() == "after recovery"
 
 
 def test_cold_codex_rollout_survives_native_compression(store):

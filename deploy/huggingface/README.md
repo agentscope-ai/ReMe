@@ -29,7 +29,8 @@ For API access, send your platform access token as `Authorization: Bearer <token
 If you set the optional `REME_API_TOKEN` secret, also send `X-ReMe-API-Token`.
 Set the Variable `REME_HF_BUCKET` to a private Hugging Face Storage Bucket ID and add `REME_HF_BUCKET_TOKEN` as a Secret with read and write access to that bucket. The backup process uses the token to access the Bucket API. The Studio worker runs without it.
 
-ReMe runs in `/tmp/reme-runtime/workspace`. It restores the latest verified backup from the bucket’s `snapshots/` prefix on a cold start and publishes incremental snapshots every 30 seconds. ReMe and Codex operate on local disk. The backup preserves workspace files and native Codex rollouts and rebuilds Codex indexes after restore.
+ReMe runs in `/tmp/reme-runtime/workspace`. It restores the latest verified backup from the bucket’s `snapshots/` prefix on a cold start. A separate process scans every 30 seconds and publishes incremental snapshots. ReMe and Codex operate on local disk. The backup preserves workspace files and native Codex rollouts and rebuilds Codex indexes after restore.
+Each candidate is frozen locally and checked against a second scan of all included files. Any detected addition, deletion, rewrite, unreadable file, or incomplete Codex lineage defers the whole candidate, retaining the previous snapshot. Capture also waits for Codex history recovery to finish. Continuous writes can delay publication beyond the scan interval; container loss can discard changes after the last recoverable snapshot.
 Background tasks pause while the instance sleeps.
 
 Use **Publish ReMe to Hugging Face** in your GitHub fork to upgrade a private copy. Supply the release tag and your copy ID.

@@ -10,7 +10,7 @@ from reme.components.agent_wrapper import CodexAgentWrapper
 from reme.components.codex_app_server import SdkCodexAppServer
 from reme.core.context import ApplicationContext
 from reme.enumeration import ComponentEnum
-from deploy.modelscope.workspace_snapshots import WorkspaceSnapshots, recovery_plan, restored_threads
+from deploy.workspace_snapshots import DirectorySnapshotStore, WorkspaceSnapshots, recovery_plan, restored_threads
 
 
 @pytest.mark.asyncio
@@ -22,7 +22,7 @@ async def test_cold_restore_projects_native_history_before_the_first_read(tmp_pa
 
     @asynccontextmanager
     async def worker(*, rebuild=True):
-        snapshots = WorkspaceSnapshots(workspace, tmp_path / "backup")
+        snapshots = WorkspaceSnapshots(workspace, DirectorySnapshotStore(tmp_path / "backup", lambda _path: None))
         snapshots.restore()
         context = ApplicationContext(workspace_dir=str(workspace))
         server = SdkCodexAppServer(

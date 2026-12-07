@@ -33,7 +33,7 @@ class BucketSnapshotStore:
                 raise ValueError("Workspace snapshots require a private Hugging Face Bucket")
         except HfHubHTTPError as error:
             raise OSError(
-                f"Cannot access the Hugging Face workspace Bucket (HTTP {error.response.status_code})"
+                f"Cannot access the Hugging Face workspace Bucket (HTTP {error.response.status_code})",
             ) from None
 
     def list(self, prefix):
@@ -53,7 +53,9 @@ class BucketSnapshotStore:
         """Retrieve persisted bytes independently of the container mount."""
         try:
             self.api.download_bucket_files(
-                self.bucket, [(self._key(key), target) for key, target in files], raise_on_missing_files=True
+                self.bucket,
+                [(self._key(key), target) for key, target in files],
+                raise_on_missing_files=True,
             )
         except EntryNotFoundError:
             raise FileNotFoundError("Hugging Face snapshot object is not visible") from None

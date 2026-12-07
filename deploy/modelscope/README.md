@@ -24,6 +24,7 @@ Keep instance settings in Secrets and Variables, and user memory in the workspac
 downloaded release ZIP against its GitHub release SHA-256 digest.
 
 A new workspace starts empty. An HTTP worker restart reuses local files. After container replacement, ReMe restores the latest verified snapshot before serving requests. Changes made after that snapshot may be lost. Use one writer per workspace.
+Each candidate is frozen locally and checked against a second scan of all included files. Any detected addition, deletion, rewrite, unreadable file, or incomplete Codex lineage defers the whole candidate, retaining the previous snapshot. Capture also waits for Codex history recovery to finish. Continuous writes can delay publication beyond the 30-second scan interval.
 
 ## Local publishing and secrets
 
