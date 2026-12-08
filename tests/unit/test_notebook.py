@@ -6,6 +6,7 @@ import asyncio
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+from stat import S_IMODE
 from types import SimpleNamespace
 
 from fastmcp import Client
@@ -113,6 +114,181 @@ async def test_project_files_archive_move_and_restore(jobs, tmp_path, kind):
     assert read(target / f"{kind}s.json")[0]["id"] == item["id"]
     assert not list((tmp_path / "project").glob(".notebook-*.tmp"))
     assert not (tmp_path / "project/.pending.json").exists()
+
+
+@pytest.mark.parametrize("kind", ["todo", "idea"])
+@pytest.mark.parametrize("archived", [False, True])
+@pytest.mark.asyncio
+async def test_filesystem_project_aliases_cannot_change_records(jobs, tmp_path, kind, archived):
+    """Case-insensitive directory aliases cannot become separate move destinations."""
+    item = await call(jobs, kind, action="create", project="σ", text="Keep this record")
+    source, alias = tmp_path / "project/σ", tmp_path / "project/ς"
+    if not alias.exists() or not source.samefile(alias):
+        pytest.skip("filesystem distinguishes the two project names")
+    if archived:
+        item = await call(
+            jobs,
+            kind,
+            action="update" if kind == "todo" else "archive",
+            id=item["id"],
+            **({"status": "closed"} if kind == "todo" else {}),
+        )
+    before = {path: path.read_bytes() for path in (tmp_path / "project").rglob("*") if path.is_file()}
+    requests = [
+        {"action": "update", "id": item["id"], "project": "ς"},
+        {"action": "create", "project": "ς", "text": "Alias creation"},
+    ]
+    if kind == "todo" and not archived:
+        requests.append({"action": "update", "id": item["id"], "project": "ς", "status": "closed"})
+    for request in requests:
+        response = await jobs["manage_notebook"](kind=kind, **request)
+        assert not response.success
+        assert all(path.read_bytes() == content for path, content in before.items())
+        assert not (tmp_path / "project/.pending.json").exists()
+        assert not list((tmp_path / "project").glob(".notebook-*.tmp"))
+        assert await call(jobs, kind, action="get", id=item["id"]) == item
+
+
+@pytest.mark.asyncio
+async def test_distinct_directories_with_equal_casefold_names_can_move_records(jobs, tmp_path):
+    """Filesystem identity, rather than Unicode casefold alone, determines aliases."""
+    item = await call(jobs, "todo", action="create", project="σ", text="Move normally")
+    if (tmp_path / "project/ς").exists():
+        pytest.skip("filesystem aliases the two project names")
+    await call(jobs, "todo", action="create", project="ς", text="Independent record")
+    moved = await call(jobs, "todo", action="update", id=item["id"], project="ς")
+    assert moved["project"] == "ς"
+    assert (await call(jobs, "todo", action="list", project="σ"))["total"] == 0
+    assert (await call(jobs, "todo", action="list", project="ς"))["total"] == 2
+
+
+def test_aliased_file_targets_are_rejected_before_staging(tmp_path, monkeypatch):
+    """Distinct directory entries sharing one source inode cannot enter a transaction."""
+    item = Todo(id="stable", project="a", text="Preserve both links")
+    source, target = tmp_path / "project/a/todos.json", tmp_path / "project/b/todos.json"
+    source.parent.mkdir(parents=True)
+    target.parent.mkdir()
+    source.write_text(_store.encode([_store.stored_record(item)]), encoding="utf-8")
+    target.hardlink_to(source)
+    store = _store.NotebookStore(tmp_path, "project")
+
+    def unexpected_stage(*_args, **_kwargs):
+        pytest.fail("aliased targets reached staging")
+
+    monkeypatch.setattr(store, "_stage", unexpected_stage)
+    with store.lease(write=True):
+        with pytest.raises(ValueError, match="alias"):
+            store.put("todos", item.model_copy(update={"project": "b"}), item)
+    assert source.samefile(target)
+    assert read(source)[0]["id"] == item.id
+    assert not store.journal.exists()
+
+
+@pytest.mark.parametrize("kind", ["todo", "idea"])
+@pytest.mark.parametrize("readonly_archive", [False, True])
+@pytest.mark.asyncio
+async def test_readonly_files_fail_before_committing_a_transaction(jobs, tmp_path, kind, readonly_archive):
+    """A predictable write denial leaves sources intact and unrelated queries usable."""
+    item = await call(jobs, kind, action="create", project="a", text="Keep active")
+    await call(jobs, kind, action="create", project="b", text="Unrelated")
+    root = tmp_path / "project"
+    path = root / "a" / f"{kind}s{'_archive.jsonl' if readonly_archive else '.json'}"
+    mode = S_IMODE(path.stat().st_mode)
+    path.chmod(0o444)
+    try:
+        try:
+            with path.open("rb+"):
+                pass
+        except PermissionError:
+            pass
+        else:
+            pytest.skip("filesystem or privileges do not enforce read-only files")
+        before = {entry: entry.read_bytes() for entry in root.rglob("*") if entry.is_file()}
+        response = await jobs["manage_notebook"](
+            kind=kind,
+            action="update" if kind == "todo" else "archive",
+            id=item["id"],
+            **({"status": "closed", "progress_text": "Close once"} if kind == "todo" else {}),
+        )
+        assert not response.success and "PermissionError" in response.answer
+        assert all(entry.read_bytes() == content for entry, content in before.items())
+        assert not (root / ".pending.json").exists()
+        assert not list(root.glob(".notebook-*.tmp"))
+        assert await call(jobs, kind, action="get", id=item["id"]) == item
+        assert (await call(jobs, kind, action="list", project="b"))["total"] == 1
+    finally:
+        path.chmod(mode)
+    closed = await call(
+        jobs,
+        kind,
+        action="update" if kind == "todo" else "archive",
+        id=item["id"],
+        **({"status": "closed", "progress_text": "Close once"} if kind == "todo" else {}),
+    )
+    if kind == "todo":
+        assert [note["text"] for note in closed["progress"]] == ["Close once"]
+    assert (await call(jobs, kind, action="list", scope="archive"))["total"] == 1
+
+
+@pytest.mark.asyncio
+async def test_readonly_project_directory_cannot_commit_a_transaction(jobs, tmp_path):
+    """Writable files inside a read-only directory still cannot be replaced."""
+    item = await call(jobs, "todo", action="create", project="a", text="Keep active")
+    await call(jobs, "todo", action="create", project="b", text="Independent")
+    directory = tmp_path / "project/a"
+    mode = S_IMODE(directory.stat().st_mode)
+    directory.chmod(0o555)
+    try:
+        probe = directory / ".permission-probe"
+        try:
+            probe.touch()
+        except PermissionError:
+            pass
+        else:
+            probe.unlink()
+            pytest.skip("filesystem or privileges do not enforce read-only directories")
+        response = await jobs["manage_notebook"](kind="todo", action="update", id=item["id"], status="closed")
+        assert not response.success
+        assert not (tmp_path / "project/.pending.json").exists()
+        assert await call(jobs, "todo", action="get", id=item["id"]) == item
+        assert (await call(jobs, "todo", action="list", project="b"))["total"] == 1
+    finally:
+        directory.chmod(mode)
+
+
+@pytest.mark.asyncio
+async def test_recovery_checks_all_write_permissions_before_publishing(jobs, tmp_path, monkeypatch):
+    """Recovery cannot partially publish when a remaining destination became read-only."""
+    item = await call(jobs, "todo", action="create", text="Recover without removing the source early")
+
+    def interrupt(*_args):
+        raise OSError("interrupted before publication")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(_store.NotebookStore, "_publish", interrupt)
+        assert not (await jobs["manage_notebook"](kind="todo", action="update", id=item["id"], status="closed")).success
+    root = tmp_path / "project"
+    archive = root / "default/todos_archive.jsonl"
+    mode = S_IMODE(archive.stat().st_mode)
+    archive.chmod(0o444)
+    try:
+        try:
+            with archive.open("rb+"):
+                pass
+        except PermissionError:
+            pass
+        else:
+            pytest.skip("filesystem or privileges do not enforce read-only files")
+        before = {entry: entry.read_bytes() for entry in root.rglob("*") if entry.is_file()}
+        response = await jobs["manage_notebook"](kind="todo", action="get", id=item["id"])
+        assert not response.success
+        assert all(entry.read_bytes() == content for entry, content in before.items())
+        assert read(root / "default/todos.json")[0]["id"] == item["id"]
+        assert (root / ".pending.json").exists()
+    finally:
+        archive.chmod(mode)
+    assert (await call(jobs, "todo", action="get", id=item["id"]))["status"] == "closed"
+    assert not (root / ".pending.json").exists()
 
 
 @pytest.mark.asyncio

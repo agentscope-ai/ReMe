@@ -6,7 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
-from stat import S_ISREG, S_IMODE
+from stat import S_ISDIR, S_ISREG, S_IMODE
 from uuid import uuid4
 
 from ...file_io import check_path_permission
@@ -168,13 +168,54 @@ class NotebookStore:
             stages.add(change["stage"])
         return changes
 
-    def _open(self, path):
+    def _open(self, path, *, write=False):
         path = self.files.checked(path)
-        descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+        flags = os.O_RDWR if write else os.O_RDONLY
+        descriptor = os.open(path, flags | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
         if not S_ISREG(os.fstat(descriptor).st_mode):
             os.close(descriptor)
             raise ValueError("Notebook source must be a regular file")
-        return os.fdopen(descriptor, "rb")
+        return os.fdopen(descriptor, "rb+" if write else "rb")
+
+    def _check_aliases(self, relatives):
+        """Reject alternate project spellings and targets sharing a filesystem identity."""
+        directories = {}
+        with os.scandir(self.root) as entries:
+            for entry in entries:
+                info = entry.stat(follow_symlinks=False)
+                if S_ISDIR(info.st_mode):
+                    directories[info.st_dev, info.st_ino] = entry.name
+        targets = {}
+        for relative in relatives:
+            path = self.path(relative)
+            try:
+                parent = path.parent.stat()
+            except FileNotFoundError:
+                continue
+            name = directories.get((parent.st_dev, parent.st_ino))
+            if name != path.parent.name:
+                raise ValueError(f"project {path.parent.name!r} aliases another directory or changed outside ReMe")
+            try:
+                info = path.stat()
+            except FileNotFoundError:
+                continue
+            identity = info.st_dev, info.st_ino
+            if identity in targets:
+                raise ValueError(f"Notebook targets alias the same file: {targets[identity]!r}, {relative!r}")
+            targets[identity] = relative
+
+    def _require_writable(self, path):
+        """Check replacement access without changing user files or creating a transaction."""
+        directory = path.parent
+        while not directory.exists():
+            directory = directory.parent
+        if not os.access(directory, os.W_OK | os.X_OK):
+            raise PermissionError(f"no permission to replace files in {directory}")
+        try:
+            with self._open(path, write=True):
+                pass
+        except FileNotFoundError:
+            pass
 
     def fingerprint(self, path):
         """Hash arbitrarily long archives without buffering them."""
@@ -326,9 +367,11 @@ class NotebookStore:
         """Stage affected files and initialize authorized files in the destination project."""
         target = self.relative(kind, record.project, record.closed_at is not None)
         source = self.relative(kind, original.project, original.closed_at is not None) if original else None
+        relatives = sorted({source, target} - {None})
+        self._check_aliases(relatives)
         changes = []
         try:
-            for relative in sorted({source, target} - {None}):
+            for relative in relatives:
                 changes.append(
                     self._stage(
                         relative,
@@ -340,9 +383,12 @@ class NotebookStore:
                 relative = f"{record.project}/{filename}"
                 if relative != target and self.can_access(self.root / relative) and not self.path(relative).exists():
                     changes.append(self._stage(relative))
+            self._check_aliases(change["path"] for change in changes)
             for change in changes:
                 if self.fingerprint(self.path(change["path"])) != change["before"]:
                     raise ValueError(f'{change["path"]} changed outside ReMe; reload before updating')
+                if change["before"] != change["after"]:
+                    self._require_writable(self.path(change["path"]))
             self.files.write_json(self.journal, changes)
             self.recover()
         finally:
@@ -365,7 +411,7 @@ class NotebookStore:
         target.parent.mkdir(parents=True, exist_ok=True)
         self.files.checked(target)
         if target.exists():
-            with target.open("rb+") as handle:
+            with self._open(target, write=True) as handle:
                 os.chmod(stage, S_IMODE(os.fstat(handle.fileno()).st_mode))
         if self.files.version(target) != version:
             raise ValueError(f'{change["path"]} changed outside ReMe; pending operation retained')
@@ -377,12 +423,14 @@ class NotebookStore:
         changes = self._changes()
         if not changes:
             return
+        self._check_aliases(change["path"] for change in changes)
         pending = []
         for change in changes:
             actual = self.fingerprint(self.path(change["path"]))
             if actual not in {change["before"], change["after"]}:
                 raise ValueError(f'{change["path"]} changed outside ReMe; pending operation retained')
             if actual != change["after"]:
+                self._require_writable(self.path(change["path"]))
                 stage = self.files.checked(self.root / change["stage"])
                 if self.fingerprint(stage) != change["after"]:
                     raise ValueError("Notebook transaction staging file is missing or changed")

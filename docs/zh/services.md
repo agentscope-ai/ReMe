@@ -405,6 +405,8 @@ project/<project>/
 未归档文件保存 JSON 数组，归档文件每行保存一条完整记录，不限制条数、不按编号分片。
 项目归属由目录决定，落盘条目不重复保存 `project`，API 返回时补上。归档、恢复和调整项目时移动条目，
 保留 ID 和 Idea 关联。归档逐行读取；修订或恢复时安全重写相关归档，跨文件操作支持中断恢复。
+提交事务日志前检查文件和目录的写入权限，拒绝指向同一实际目录或文件的不同目标。
+恢复时也会先检查所有尚待写入的目标，再开始发布。
 
 `manage_notebook action=list_projects` 扫描项目目录，返回 `total` 和 `items`，每项包含
 `project`、`todo_count`、`idea_count`。空项目保留并显示零条；`scope=active|archive|all`
