@@ -38,27 +38,6 @@ def _merge_chunks(chunks) -> dict:
     return merged
 
 
-def _deep_merge_full(a, b):
-    """Recursively merge *b* into *a*, handling both dicts and arrays."""
-    if isinstance(a, dict) and isinstance(b, dict):
-        result = dict(a)
-        for k, v in b.items():
-            if k in result:
-                result[k] = _deep_merge_full(result[k], v)
-            else:
-                result[k] = v
-        return result
-    if isinstance(a, list) and isinstance(b, list):
-        result = list(a)
-        for i, v in enumerate(b):
-            if i < len(result):
-                result[i] = _deep_merge_full(result[i], v)
-            else:
-                result.append(v)
-        return result
-    return b
-
-
 def _all_leaf_values(data):
     """Yield all scalar leaf values from a JSON structure in DFS order."""
     if isinstance(data, dict):

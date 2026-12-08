@@ -19,21 +19,6 @@ from reme.components.job.cron_job import CronJob
 from reme.components.job.stream_job import StreamJob
 from reme.schema import ComponentConfig, StreamChunk
 
-# -- helpers ------------------------------------------------------------------
-
-
-def _make_registry_and_context(step_classes=None):
-    """Build a fresh registry + minimal app_context for job tests."""
-    reg = ComponentRegistry()
-    if step_classes:
-        for name, cls in step_classes.items():
-            reg.register(cls, name)
-
-    ctx = MagicMock()
-    ctx.components = {}
-    return reg, ctx
-
-
 # -- BaseJob._resolve_step ---------------------------------------------------
 
 
