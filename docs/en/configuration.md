@@ -69,6 +69,7 @@ Keep secrets in `.env` or the process environment, never in committed configurat
 | `resource_dir` | `resource` | External resources |
 | `daily_dir` | `daily` | Daily memory |
 | `digest_dir` | `digest` | Consolidated long-term memory |
+| `project_dir` | `project` | Project directories, each containing active Todo/Idea JSON and archive JSONL files |
 | `timezone` | System timezone, falling back to `Asia/Shanghai` | IANA timezone used for dates and cron jobs |
 | `language` | empty | Default language for LLM interactions |
 | `plugins` | `[]` | Installed plugins enabled for this Application |
@@ -117,13 +118,18 @@ jobs:
         connector_job: codex_dialogue_cron
         codex_home: &codex_home ${CODEX_HOME:-~/.codex}
     steps:
-      - backend: codex_dialogue_step
+      - backend: codex_trace_step
         connector_job: codex_dialogue_cron
-        runtime_names: [proactive_memory, proactive_note]
         codex_home: *codex_home
+        remote_client: null
+        runtime_names: []  # [auto_dream_procedural]
+      - backend: harness_dialogue_step
+        source: codex_dialogue
+        connector_job: codex_dialogue_cron
+        runtime_names: [auto_memory, notebook_follow_up]
 ```
 
-Set `runtime_names` on the collector Step. Pending deliveries retain the recipients saved with each batch.
+Set `remote_client` and `runtime_names` on each Step independently. The Markdown Step above inherits the Job's HTTP client if one is configured. An empty recipient list still allows upload. To send traces to Procedural memory, set the trace Step's recipients to `[auto_dream_procedural]` and select the HTTP client for its instance, or leave the client null for a local Runtime. Pending deliveries retain their saved destination and recipients.
 
 The Connector recipient field was renamed from `task_names` to `runtime_names`. Update custom configurations and
 collectors. Before restarting with an existing workspace, also rename this key in saved Connector control files
@@ -269,9 +275,11 @@ See [Context compaction with decision models](./context_compaction.md) for the s
 
 ## Speech recognition and synthesis
 
-The `proactive` configuration exposes `asr` and `tts` for Desktop voice input and playback.
-The `demo` preset extends it with the `speech_demo` TTS-to-ASR round trip.
-Set `DASHSCOPE_API_KEY`, then start the service:
+The `proactive` preset starts with speech recognition and synthesis off. To use either feature, set
+`DASHSCOPE_API_KEY` in **Settings → Voice**, enable the feature, and apply the settings.
+For a CLI launch, set the key in the environment and pass `jobs.asr.enabled=true` or `jobs.tts.enabled=true` independently.
+
+The `demo` preset enables both jobs for the `speech_demo` round trip. Set `DASHSCOPE_API_KEY` and start the service:
 
 ```bash
 reme start config=demo

@@ -54,8 +54,8 @@ Each task has its own inbox and calls the model when it has work.
 
 ![Proactive Runtime showing how observations reach the Work agent and become daily records with sources and reminder decisions](../figure/proactive-runtime.svg)
 
-The diagram shows the current Work prototype. Codex dialogue and screen capture are built-in sources in the prototype
-configuration. Claude Code traces illustrate how another source can publish through the event interface.
+The diagram shows the Work prototype. The proactive preset has built-in collectors for Codex, Claude Code and screen
+capture. Both Harness collectors produce tool execution traces and readable conversations.
 [Runtime guide](./proactive_runtime.md#current-work-observations)
 
 1. **Collect and queue.** A connector gathers an observation and submits an event with its source and associated files.

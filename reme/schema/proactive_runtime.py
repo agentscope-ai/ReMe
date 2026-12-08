@@ -32,7 +32,8 @@ def validate_agent_name(value: str) -> str:
 
 
 AgentName = Annotated[str, Field(min_length=1, max_length=80, pattern=r"^[\w-]+$"), AfterValidator(validate_agent_name)]
-AgentType = Literal["chat", "event", "time"]
+RequestId = Annotated[str, Field(min_length=1, max_length=80, pattern=r"^[a-zA-Z0-9_-]+$")]
+AgentType = Literal["chat", "event", "time", "interval"]
 ChatMessageId = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,128}$")]
 InboxPriority = Literal["P0", "P1", "P2"]
 
@@ -57,7 +58,11 @@ class AgentRuntimeBinding(BaseModel):
     job_tools: list[str] = Field(default_factory=list)
     injected_job_kwargs: dict[str, Any] = Field(default_factory=dict)
     effort: str | None = None
-    sandbox: Literal["read-only", "workspace-write", "danger-full-access"] | None = "workspace-write"
+    sandbox: Literal["read-only", "workspace-write", "full-access"] | None = "workspace-write"
+    sandbox_network_access: bool | None = Field(
+        default=None,
+        description="Shell network access in workspace-write mode",
+    )
     approval_mode: str = "deny_all"
     prompt_dict: dict[str, str] = Field(default_factory=dict)
 
@@ -83,14 +88,10 @@ class NotificationConfig(BaseModel):
 
 
 class AgentSession(BaseModel):
-    """One durable native session reference; temporary branches never select the current session."""
-
-    model_config = ConfigDict(extra="forbid")
+    """A durable primary native session reference."""
 
     session_id: str = Field(min_length=1, max_length=128)
     created_at: AwareDatetime
-    temporary: bool = False
-    signature: str | None = None
 
 
 class ChatAgentConfig(BaseModel):
@@ -147,11 +148,18 @@ class ProcessChatNotificationsRequest(BaseModel):
 
 
 class SubmitSummaryRequest(BaseModel):
-    """Verified summary text written directly to the caller's outbox."""
+    """One concise reminder; ordinary updates default to P2."""
 
     model_config = ConfigDict(extra="forbid")
 
-    content: str = Field(max_length=100000)
+    priority: InboxPriority = "P2"
+    messages: str = Field(max_length=100000)
+
+    @field_validator("messages")
+    @classmethod
+    def normalize_messages(cls, value):
+        """Empty or whitespace-only messages deliberately request silence."""
+        return value.strip()
 
 
 class SubmitChatReplyRequest(BaseModel):

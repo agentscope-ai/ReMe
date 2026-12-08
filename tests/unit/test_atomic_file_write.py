@@ -1,6 +1,7 @@
 """Memory writers publish complete files to concurrent index readers."""
 
 import asyncio
+import codecs
 import os
 from pathlib import Path
 import stat
@@ -12,7 +13,10 @@ import pytest
 
 from reme.steps.file_io._file_io import write_file_safe
 from reme.core.context import ApplicationContext
+from reme.steps.file_io.edit import EditStep
+from reme.steps.file_io.load import LoadStep
 from reme.steps.file_io.save import SaveStep
+from reme.steps.file_io.write import WriteStep
 
 
 @pytest.mark.asyncio
@@ -61,6 +65,27 @@ async def test_new_encoded_file_and_binary_payload(tmp_path):
     assert target.read_bytes() == "中文".encode("gbk")
     await write_file_safe(target, b"\x00\xff")
     assert target.read_bytes() == b"\x00\xff"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("codec,bom", [("utf-16-be", codecs.BOM_UTF16_BE), ("utf-16-le", codecs.BOM_UTF16_LE)])
+@pytest.mark.parametrize("step_type", [SaveStep, WriteStep, EditStep])
+async def test_overwrite_preserves_utf16_byte_order(tmp_path, step_type, codec, bom):
+    """Retain both the signature and byte order even when applying a small edit."""
+    target = tmp_path / "note.txt"
+    original = "\ufeff开头\r\nold\r\n🍀"
+    target.write_bytes(bom + original.encode(codec))
+    app = ApplicationContext(workspace_dir=str(tmp_path))
+    loaded = await LoadStep(app_context=app)(path=target.name)
+    assert loaded.success and loaded.answer == original
+    assert loaded.metadata["encoding"] == "utf-16"
+    expected = original.replace("old", "new")
+    params = {"old": "old", "new": "new"} if step_type is EditStep else {"content": expected}
+    if step_type is SaveStep:
+        params["expected_mtime"] = loaded.metadata["mtime"]
+    response = await step_type(app_context=app)(path=target.name, **params)
+    assert response.success, response.answer
+    assert target.read_bytes() == bom + expected.encode(codec)
 
 
 @pytest.mark.asyncio

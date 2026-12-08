@@ -292,7 +292,7 @@ async def test_registered_job_and_http_endpoint_use_the_updated_schema(step, tmp
         service.add_job(job)
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=service.service),
-            base_url="http://test",
+            base_url="http://localhost",
         ) as client:
             response = await client.post(
                 "/daily_list",

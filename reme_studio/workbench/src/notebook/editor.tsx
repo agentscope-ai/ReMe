@@ -1,12 +1,13 @@
 import { translator, type Language } from "../../../client/src/i18n.ts";
-import {
-  DEFAULT_PROJECT,
-  projectLabel,
-  projectValue,
-  type NotebookKind,
+import { useId } from "react";
+import type {
+  NotebookKind,
+  NotebookProjects,
 } from "../../../client/src/notebook.ts";
 
 import { DetailHeading } from "../timeline.tsx";
+import TemporalField from "../mobile/temporal-field.tsx";
+import ProjectField from "./project-field.tsx";
 
 export interface RecordDraft {
   id?: string;
@@ -23,6 +24,10 @@ export default function RecordEditor({
   onCancel,
   busy,
   language,
+  projects,
+  projectsLoading,
+  projectsError,
+  retryProjects,
 }: {
   kind: NotebookKind;
   draft: RecordDraft;
@@ -31,8 +36,13 @@ export default function RecordEditor({
   onCancel: () => void;
   busy: boolean;
   language: Language;
+  projects: NotebookProjects["items"];
+  projectsLoading: boolean;
+  projectsError?: string;
+  retryProjects: () => void;
 }) {
   const t = translator(language);
+  const dueId = useId();
   return (
     <form
       className="detail-article notebook-editor"
@@ -79,39 +89,30 @@ export default function RecordEditor({
           onChange={(event) => onChange({ ...draft, text: event.target.value })}
         />
       </label>
-      <label>
-        <span>{t("notebookProject")}</span>
-        <input
-          aria-label={t("notebookProject")}
-          value={
-            draft.project === DEFAULT_PROJECT
-              ? projectLabel(draft.project, language)
-              : draft.project
-          }
-          placeholder={t("notebookDefaultProject")}
-          disabled={busy}
-          maxLength={100000}
-          onChange={(event) =>
-            onChange({
-              ...draft,
-              project: projectValue(event.target.value, language),
-            })
-          }
-        />
-      </label>
+      <ProjectField
+        value={draft.project}
+        projects={projects}
+        loading={projectsLoading}
+        error={projectsError}
+        retry={retryProjects}
+        disabled={busy}
+        language={language}
+        kind={kind}
+        onChange={(project) => onChange({ ...draft, project })}
+      />
       {kind === "todo" && (
-        <label>
-          <span>{t("notebookDeadline")}</span>
-          <input
+        <div className="notebook-date-field">
+          <label htmlFor={dueId}>{t("notebookDeadline")}</label>
+          <TemporalField
+            id={dueId}
             type="date"
-            aria-label={t("notebookDeadline")}
+            label={t("notebookDeadline")}
+            language={language}
             value={draft.due_date}
             disabled={busy}
-            onChange={(event) =>
-              onChange({ ...draft, due_date: event.target.value })
-            }
+            onChange={(due_date) => onChange({ ...draft, due_date })}
           />
-        </label>
+        </div>
       )}
     </form>
   );

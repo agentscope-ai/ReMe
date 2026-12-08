@@ -7,7 +7,7 @@ import {
 } from "../../../client/src/i18n.ts";
 import type { UpdateCommand, UpdateState } from "../protocol.ts";
 import { useHost } from "../../../workbench/src/host.ts";
-import { githubUrl } from "../../../workbench/src/workspace-titlebar.tsx";
+import { githubUrl } from "../../../workbench/src/links.ts";
 
 const messages = {
   checking: "desktopUpdateChecking",

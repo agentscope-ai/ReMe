@@ -1,6 +1,7 @@
 """ReMe memory management application entry point."""
 
 import asyncio
+import json
 import os
 import socket
 import sys
@@ -10,10 +11,10 @@ import psutil
 from yaml import YAMLError
 
 from .core.application import Application
-from .constants import REME_DEFAULT_HOST, REME_DEFAULT_PORT, normalize_connect_host
+from .constants import REME_API_CHALLENGE, REME_API_TOKEN, REME_DEFAULT_HOST, REME_DEFAULT_PORT, normalize_connect_host
 from .components.service.cli_service import (
     prepare_start_config,
-    prepare_start_service,
+    prepare_start_connection,
     SERVICE_CONFIG_SECTIONS,
     should_precheck_start,
 )
@@ -33,14 +34,25 @@ def _parse_cli_invocation(argv: Sequence[str]) -> tuple[str, tuple[str, ...]]:
 
 
 async def find_reme(host: str, port: int) -> str:
-    """Probe host:port. Returns 'reme', 'occupied', or 'free'."""
+    """Identify a ReMe listener without sending the instance token to an unknown port."""
+    from httpx import HTTPStatusError
+
     from .components.client.http_client import HttpClient
 
     try:
-        async with HttpClient(host=normalize_connect_host(host), port=port, timeout=2.0) as client:
-            async for _ in client(action="health_check"):
-                break
-        return "reme"
+        async with HttpClient(
+            host=normalize_connect_host(host),
+            port=port,
+            timeout=2.0,
+            send_api_token=False,
+        ) as client:
+            async for chunk in client.stream_chunks("health_check"):
+                health = json.loads(chunk.chunk)["metadata"]["health"]
+                if isinstance(health.get("healthy"), bool):
+                    return "reme"
+    except HTTPStatusError as error:
+        if error.response.status_code == 401 and error.response.headers.get("www-authenticate") == REME_API_CHALLENGE:
+            return "reme"
     except Exception:
         pass
     family = socket.AF_INET6 if ":" in host else socket.AF_INET
@@ -101,11 +113,28 @@ def _start_arguments(cmdline: list[str]) -> list[str] | None:
     return [argument for argument in cmdline[action_index + 1 :] if "=" in argument]
 
 
+def running_http_workers():
+    """Read each worker's listener and enabled plugin names from its public arguments."""
+    for proc in psutil.process_iter(["pid", "ppid", "cmdline"]):
+        try:
+            cmd = proc.info["cmdline"] or []
+            if len(cmd) >= 5 and cmd[1:3] == ["-m", "reme.daemon.worker"]:
+                yield proc.info["pid"], proc.info["ppid"], cmd[3], int(cmd[4]), cmd[5:]
+        except (psutil.NoSuchProcess, psutil.AccessDenied, ValueError):
+            continue
+
+
 def _iter_running_configs(*, allow_partial: bool = False) -> Iterator[tuple[int, dict]]:
     """Replay running ReMe configurations and allow startup overrides for port probes."""
+    parents = set()
+    for pid, parent, host, port, plugins in running_http_workers():
+        parents.add(parent)
+        yield pid, {"service": {"backend": "http", "host": host, "port": port}, "plugins": plugins}
     for proc in psutil.process_iter(["pid", "cmdline"]):
         try:
             info = proc.info
+            if info["pid"] in parents:
+                continue
             cmdline = info["cmdline"] or []
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             continue
@@ -249,17 +278,31 @@ def cli_find_reme() -> None:
 
 def _start_application(arguments: dict, environment: dict, inherited: dict[str, str]) -> None:
     """Resolve startup configuration and run the application."""
-    service = prepare_start_service(arguments)
+    exit_on_stdin_eof = arguments.pop("exit_on_stdin_eof", False)
+    if not isinstance(exit_on_stdin_eof, bool):
+        raise ValueError("exit_on_stdin_eof must be a boolean")
+    connection = prepare_start_connection(arguments)
+    service = connection["service"]
+    if exit_on_stdin_eof and service.get("backend") != "http":
+        raise ValueError("exit_on_stdin_eof requires an HTTP service")
     if service.get("backend") != "cli" and not precheck_start(service):
         return
     if service.get("backend") == "http":
-        from .daemon.service import run_supervised  # pylint: disable=import-outside-toplevel
+        from .daemon.supervisor import run_supervised  # pylint: disable=import-outside-toplevel
 
-        run_supervised(arguments, service, inherited)
+        run_supervised(arguments, connection, inherited, environment, exit_on_stdin_eof=exit_on_stdin_eof)
         return
-    kwargs = prepare_start_config(arguments)
-    kwargs["environment"] = environment
-    Application(**kwargs).run_app()
+    token = os.environ.pop(REME_API_TOKEN, None)
+    try:
+        kwargs = prepare_start_config(arguments)
+        kwargs["environment"] = {key: value for key, value in environment.items() if key != REME_API_TOKEN}
+        app = Application(**kwargs)
+        if service.get("backend") == "mcp":
+            app.context.service.api_token = token or ""
+        app.run_app()
+    finally:
+        if token is not None:
+            os.environ[REME_API_TOKEN] = token
 
 
 def main() -> None:

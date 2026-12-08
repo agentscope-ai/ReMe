@@ -434,6 +434,7 @@ def test_application_respects_job_enabled_switch(cls, enabled):
         app._started_components = []
         app.logger = MagicMock()
         app.context = SimpleNamespace(thread_pool=None)
+        app._component_mutation_lock = asyncio.Lock()
         context = SimpleNamespace(registry=ComponentRegistry(), metadata={})
         options = {"cron": "0 23 * * *"} if cls is CronJob else {}
         job = cls(
@@ -493,7 +494,7 @@ def test_application_can_call_non_servable_job():
     asyncio.run(run())
 
 
-def test_application_start_failure_propagates_and_closes_started_components():
+def test_application_start_failure_propagates_and_closes_started_components(tmp_path):
     async def run():
         class GoodComponent(BaseComponent):
             component_type = ComponentEnum.TOKENIZER
@@ -513,19 +514,11 @@ def test_application_start_failure_propagates_and_closes_started_components():
 
         good = GoodComponent(name="good")
         bad = BrokenComponent(name="bad")
-        app = object.__new__(Application)
-        app.context = SimpleNamespace(
-            app_config=SimpleNamespace(thread_pool_max_workers=0),
-            jobs={},
-            thread_pool=None,
-        )
-        app._started_components = []
-        app._component_mutation_lock = asyncio.Lock()
+        app = Application(workspace_dir=str(tmp_path), service={"backend": "cli"}, log_to_file=False)
         app._topological_order = lambda: [good, bad]
-        app.logger = MagicMock()
 
         with pytest.raises(RuntimeError, match="boom"):
-            await Application._start(app)
+            await app.start()
 
         assert good.closed is True
         assert not app._started_components

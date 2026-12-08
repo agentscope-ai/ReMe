@@ -36,11 +36,16 @@
   width: 100%;
   min-width: 0;
   border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border-radius: var(--field-radius);
   padding: 9px 11px;
   background: var(--surface);
   color: var(--ink);
   font: inherit;
+  font-size: var(--field-text-size);
+}
+.task-field > .number-field {
+  width: min(100%, 14rem);
+  align-self: flex-start;
 }
 .task-editor textarea {
   resize: vertical;

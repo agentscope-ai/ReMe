@@ -3,7 +3,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { BookOpen, Clock, Plug } from "lucide-react";
+import { Clock, Plug } from "lucide-react";
 import { createServer } from "vite";
 import { flowAnchor, sourceIcon, sourceLabel } from "../src/proactive/flow.ts";
 import {
@@ -24,7 +24,7 @@ const action = (
   type,
   occurred_at: "2026-11-30T06:16:05Z",
   source_id: null,
-  agent_name: "proactive_memory",
+  agent_name: "auto_memory",
   target_agent: null,
   event_ids: [],
   run_id: null,
@@ -37,11 +37,11 @@ const action = (
 
 test("source wiring follows many-to-many subscriptions without inventing unknown recipients", () => {
   const overview = overviewFixture();
-  overview.sources[0].runtime_names = [
-    "proactive_memory",
-    "proactive_fin",
+  overview.sources[0].outputs[0].runtime_names = [
+    "auto_memory",
+    "auto_fin",
     "missing",
-    "proactive_memory",
+    "auto_memory",
   ];
   const routes = connections(overview);
   const source = routes.filter(
@@ -49,12 +49,12 @@ test("source wiring follows many-to-many subscriptions without inventing unknown
   );
   assert.deepEqual(
     source.map((route) => route.to),
-    [port("inbox", "proactive_memory"), port("inbox", "proactive_fin")],
+    [port("inbox", "auto_memory"), port("inbox", "auto_fin")],
   );
   assert.equal(new Set(routes.map((route) => route.id)).size, routes.length);
   assert.equal(routes.filter((route) => route.kind === "delivery").length, 4);
   assert.equal(routes.filter((route) => route.kind === "reminder").length, 1);
-  overview.sources[0].runtime_names = [];
+  overview.sources[0].outputs[0].runtime_names = [];
   assert.equal(
     connections(overview).filter(
       (route) => route.sourceId === overview.sources[0].source_id,
@@ -102,7 +102,7 @@ test("transfers target only the confirmed source, recipient and processing bound
     1,
     "a source's other subscriber must not flash",
   );
-  assert.equal(admitted[0].agentName, "proactive_memory");
+  assert.equal(admitted[0].agentName, "auto_memory");
   assert.deepEqual(transitionConnections(action("event_admitted"), routes), []);
   assert.deepEqual(
     transitionConnections(
@@ -221,7 +221,6 @@ test("preset sources retain distinct icons with a default for custom subscriptio
     "oil_quotes_cron",
     "btc_quotes_cron",
     "nasdaq_quotes_cron",
-    "dream_personal_cron",
   ];
   assert.equal(
     new Set(
@@ -239,23 +238,10 @@ test("preset sources retain distinct icons with a default for custom subscriptio
     sourceIcon({ source_id: "time:briefing", trigger_type: "time" }),
     Clock,
   );
-  for (const [name, category, zh] of [
-    ["personal", "Personal", "个人记忆整理"],
-    ["procedural", "Procedural", "方法记忆整理"],
-    ["wiki", "Wiki", "知识记忆整理"],
-  ]) {
-    const source = {
-      source_id: `preset:dream_${name}_cron`,
-      name: `Deliver changed proactive_memory daily records to ${category} memory.`,
-    };
-    assert.equal(sourceIcon({ ...source, trigger_type: "event" }), BookOpen);
-    assert.equal(sourceLabel(source, "zh"), zh);
-    assert.equal(sourceLabel(source, "en"), `${category} memory`);
-    assert.equal(
-      sourceLabel({ ...source, name: "我的日记" }, "en"),
-      "我的日记",
-    );
-  }
+  assert.equal(
+    sourceLabel({ source_id: "time:tech_news", name: "tech_news" }, "en"),
+    "Tech News",
+  );
 });
 
 test("three-layer overview and grouped navigation preserve queue and liveness facts", async (t) => {
@@ -265,17 +251,23 @@ test("three-layer overview and grouped navigation preserve queue and liveness fa
     server: { middlewareMode: true, watch: null, hmr: false, ws: false },
   });
   t.after(() => server.close());
-  const { default: Overview, runtimePhase } = await server.ssrLoadModule(
+  const { default: Overview } = await server.ssrLoadModule(
     "/workbench/src/proactive/index.tsx",
   );
   const { default: Sidebar } = await server.ssrLoadModule(
-    "/workbench/src/tasks/sidebar.tsx",
+    "/workbench/src/desktop/task-sidebar.tsx",
   );
   const { default: SourceEditor } = await server.ssrLoadModule(
     "/workbench/src/proactive/source-editor.tsx",
   );
-  const { default: Workbench } = await server.ssrLoadModule(
-    "/workbench/src/workspace.tsx",
+  const { default: MobileWorkbench } = await server.ssrLoadModule(
+    "/workbench/src/mobile/workbench.tsx",
+  );
+  const { default: MobileOverview } = await server.ssrLoadModule(
+    "/workbench/src/mobile/task-overview.tsx",
+  );
+  const { runtimePhase } = await server.ssrLoadModule(
+    "/workbench/src/proactive/status.tsx",
   );
   const { HostContext } = await server.ssrLoadModule("/workbench/src/host.ts");
   const state = proactiveState();
@@ -297,23 +289,41 @@ test("three-layer overview and grouped navigation preserve queue and liveness fa
     page,
     /flow-drawer|flow-stage-toggle|aria-hidden="true" inert/,
   );
+  assert.match(page, /<strong title="Auto Memory">Auto Memory<\/strong>/);
+  assert.match(page, /<strong title="Auto Fin">Auto Fin<\/strong>/);
+  assert.doesNotMatch(page, /aria-label="添加来源"/);
   assert.match(page, /收件箱与提醒/);
   assert.match(page, /示意动画 · 每 5 秒/);
-  assert.match(page, /data-priority="P0">P0<b>1<\/b>/);
+  assert.match(page, /data-priority="P0" data-pending="true">P0<b>1<\/b>/);
   assert.match(page, /data-priority="P1">P1<b>0<\/b>/);
-  assert.match(page, /data-priority="P2">P2<b>1<\/b>/);
+  assert.match(page, /data-priority="P2" data-pending="true">P2<b>1<\/b>/);
   assert.match(page, /web_search/);
   for (const empty of [false, true]) {
     const mobile = structuredClone(state);
     if (empty) mobile.proactive!.overview!.sources = [];
-    const html = render(Workbench, {
+    const html = render(MobileWorkbench, {
       state: mobile,
-      mobile: true,
       version: "test",
     });
-    assert.doesNotMatch(html, /task-sidebar/);
-    assert.equal((html.match(/aria-label="添加来源"/g) ?? []).length, 1);
+    assert.match(html, /mobile-task-directory/);
+    assert.doesNotMatch(html, /task-sidebar|class="proactive-overview"/);
+    const mobileOverview = render(MobileOverview, {
+      state: mobile,
+      onSelect() {},
+    });
+    assert.doesNotMatch(mobileOverview, /flow-canvas|flow-runtime-pipeline/);
+    assert.equal(
+      (mobileOverview.match(/aria-label="添加来源"/g) ?? []).length,
+      1,
+    );
+    assert.doesNotMatch(mobileOverview, /aria-label="新建任务"/);
   }
+  const collapsedOverview = render(Overview, {
+    state,
+    onSelect() {},
+    showCreateActions: true,
+  });
+  assert.match(collapsedOverview, /aria-label="添加来源"/);
   assert.equal(
     (page.match(/class="flow-runtime-foot"/g) ?? []).length,
     2,
@@ -321,16 +331,17 @@ test("three-layer overview and grouped navigation preserve queue and liveness fa
   );
   const expanded = structuredClone(state);
   const overview = expanded.proactive!.overview!;
-  const dreams = ["dream_personal", "dream_procedural", "dream_wiki"];
+  const dreams = [
+    "auto_dream_personal",
+    "auto_dream_procedural",
+    "auto_dream_wiki",
+  ];
   for (const name of dreams)
     overview.agents.push({ ...overview.agents[0], agent_name: name });
-  for (const name of dreams)
-    overview.sources.push({
-      ...overview.sources[0],
-      source_id: `preset:${name}_cron`,
-      name,
-      runtime_names: [name],
-    });
+  const codexSource = overview.sources.find(
+    (source) => source.source_id === "preset:codex_dialogue_cron",
+  )!;
+  codexSource.outputs = [{ ...codexSource.outputs[0], runtime_names: dreams }];
   overview.agents[0].status = "error";
   overview.agents[0].error = "Execution failed";
   overview.agents[1].error = "Earlier failure";
@@ -340,8 +351,8 @@ test("three-layer overview and grouped navigation preserve queue and liveness fa
     7,
   );
   assert.equal(
-    connections(overview).filter((route) =>
-      route.sourceId?.startsWith("preset:dream_"),
+    connections(overview).filter(
+      (route) => route.sourceId === "preset:codex_dialogue_cron",
     ).length,
     3,
   );
@@ -379,6 +390,8 @@ test("three-layer overview and grouped navigation preserve queue and liveness fa
     busy: false,
   };
   const sidebar = render(Sidebar, props);
+  for (const label of ["添加来源", "新建任务"])
+    assert.equal(sidebar.split(`aria-label="${label}"`).length - 1, 1, label);
   assert.match(sidebar, /aria-expanded="false"[^>]*>.*?数据源/);
   assert.match(sidebar, /aria-expanded="true"[^>]*>.*?Proactive Runtime/);
   const selected = render(Sidebar, {
@@ -401,7 +414,7 @@ test("three-layer overview and grouped navigation preserve queue and liveness fa
   assert.match(editor, /连接 Proactive Runtime/);
   assert.doesNotMatch(
     editor,
-    />proactive_news<\/label>/,
+    />科技新闻<\/label>/,
     "time-only runtimes are not offered as event recipients",
   );
   assert.equal(

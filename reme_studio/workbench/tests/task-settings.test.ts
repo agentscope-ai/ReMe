@@ -22,18 +22,21 @@ test("creating a task sends only the selected mode's settings", () => {
       enabled: true,
       schedule: null,
       min_trigger_interval_seconds: 12.5,
+      event_trigger: null,
       notify_windows: [
         { start: "09:00", end: "12:00" },
         { start: "14:00", end: "23:00" },
       ],
     },
   );
-  const timed = toRuntimeSettings({
-    ...draft,
-    trigger: defaultTaskTrigger("time"),
-  });
+  const timedDraft = taskSettingsDraft(undefined, "time");
+  assert.deepEqual(timedDraft.trigger, defaultTaskTrigger("time"));
+  const timed = toRuntimeSettings(timedDraft);
   assert.equal(timed.schedule, "0 8 * * *");
   assert.equal(timed.min_trigger_interval_seconds, 0);
+  const interval = toRuntimeSettings(taskSettingsDraft(undefined, "interval"));
+  assert.equal(interval.schedule, null);
+  assert.equal(interval.interval_minutes, null);
 });
 
 test("a timed task round-trips an existing schedule and unrelated settings", () => {
@@ -41,6 +44,7 @@ test("a timed task round-trips an existing schedule and unrelated settings", () 
     enabled: true,
     schedule: "05  09 * * 1-5",
     min_trigger_interval_seconds: 30,
+    event_trigger: null,
     notify_windows: [{ start: "22:00", end: "06:00" }],
   };
   const draft = taskSettingsDraft(baseline, "time");
@@ -94,4 +98,24 @@ test("notification periods are isolated between drafts and edits only patch the 
     ),
     { notify_windows: [] },
   );
+});
+
+test("QA batching settings round-trip and can be changed without losing the other threshold", () => {
+  const settings = {
+    enabled: true,
+    schedule: null,
+    min_trigger_interval_seconds: 0,
+    notify_windows: [],
+    event_trigger: { pending_turns_threshold: 20, max_interval_hours: 6 },
+  };
+  const draft = taskSettingsDraft(settings, "event");
+  assert.deepEqual(toRuntimeSettings(draft), settings);
+  if (draft.trigger.type !== "event") throw new Error("Expected event trigger");
+  draft.trigger.batching = {
+    ...settings.event_trigger,
+    max_interval_hours: 12,
+  };
+  assert.deepEqual(changedTaskSettings(settings, toRuntimeSettings(draft)), {
+    event_trigger: { pending_turns_threshold: 20, max_interval_hours: 12 },
+  });
 });

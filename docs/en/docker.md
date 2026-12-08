@@ -31,8 +31,7 @@ docker compose up --build -d
 ```
 
 For model-powered memory evolution, copy the repository's `example.env` to `.env` if you do not already have one, then
-fill in your model credentials. Set `REME_ENCRYPTION_KEY` in the container's runtime environment before saving model
-or speech credentials. Generate a Fernet key once and retain it across restarts. Compose injects the optional `.env`
+fill in your model credentials. Compose injects the optional `.env`
 file at runtime. `--env-file` controls variable interpolation, and `REME_ENV_FILE` selects the file injected into the container.
 
 ## Use a published image
@@ -42,13 +41,12 @@ publish their package version and `latest`; prereleases do not update `latest`. 
 before their combined tags are published. Publication starts when the workflow is enabled in the repository.
 
 ```bash
-mkdir -p "$HOME/.reme" "$HOME/.reme-state"
+mkdir -p "$HOME/.reme"
 docker run -d --name reme \
   --user "$(id -u):$(id -g)" \
   -p 127.0.0.1:2333:2333 \
-  -e REME_ADMIN_PUBLISHED_HOST=127.0.0.1 \
+  -e REME_API_TOKEN \
   --mount "type=bind,source=$HOME/.reme,target=/data" \
-  --mount "type=bind,source=$HOME/.reme-state,target=/state" \
   --restart unless-stopped \
   ghcr.io/agentscope-ai/reme:main
 ```
@@ -57,7 +55,7 @@ Add `--env-file /path/to/model.env` before the image name when using model crede
 replace `main` with a released version or image digest. To use the image with Compose, set `REME_IMAGE`, then run
 `docker compose pull` and `docker compose up -d --no-build`.
 
-For this container, read the local management token with `docker exec reme cat /state/admin-token`.
+To enable instance authentication with the `docker run` command above, export a random `REME_API_TOKEN` in the shell. With Docker Compose, set `REME_API_TOKEN` in the runtime environment file selected by `REME_ENV_FILE` (default `.env`). An unset or blank value disables token authentication.
 
 ## Paths, configuration, and ports
 
@@ -86,9 +84,9 @@ in the configuration or startup arguments takes precedence over `TZ`. To overrid
 
 The image writes logs to the container output by default. `log_to_file=true` enables file logs under `/app/logs`, which
 requires a separate mount to persist them.
-The temporary home directory `/tmp/reme-home` and probe address file are disposable, not workspace storage.
+The container uses `/tmp/reme-home` as its temporary home directory.
 
-Compose stores backend settings in the `reme-state` volume. The entrypoint assigns the volume to the configured UID/GID before starting ReMe as that user. On the default published loopback address, unlock **Settings → Backend** with the instance token from `docker compose exec reme cat /state/admin-token`. When `REME_ADMIN_TOKEN` is set, use that value. Remote management requires the explicitly configured token and HTTPS.
+Studio launch overrides live in memory until the container stops. Set durable values in the deployment environment or mounted config file. Docker health checks discover the running ReMe listener.
 
 To customize the full job/component configuration, copy `reme/config/default.yaml` to `reme.yaml`, edit it, set
 `REME_CONFIG=/etc/reme/config.yaml` in `.env`, and add `compose.override.yaml`:
@@ -127,9 +125,9 @@ Set `REME_CONFIG=proactive` in the container environment to use the shared Studi
 `host.docker.internal` on Docker Desktop. On Linux, add `extra_hosts: ["host.docker.internal:host-gateway"]` to the service
 and configure the model URL accordingly. Another Compose service is reachable by its service name.
 
-The HTTP action API has no built-in authentication and includes write/delete operations. Keep the default loopback port
-publication. For access from another machine, place an authenticated TLS proxy in front of the service and restrict direct
-access to its port; the same restriction must cover Studio, HTTP Jobs, and MCP.
+The HTTP API includes write and delete operations. Keep the default loopback publication for local use.
+For remote deployments, use HTTPS and restrict access at the platform ingress. Set `REME_API_TOKEN` when accessing the API through a public hostname or a Compose service name.
+Studio prompts for the token. The container health check and CLI use the environment automatically.
 
 The image includes the configured agent SDK dependencies, but host OAuth files, transcripts, plugins, external MCP
 executables, and host workspace paths are not automatically available. Mount required data explicitly and install extra

@@ -5,7 +5,9 @@ WORKDIR /build
 COPY reme/_version.py reme/_version.py
 COPY reme_studio/ reme_studio/
 RUN --mount=type=cache,target=/root/.npm npm ci --prefix reme_studio --ignore-scripts
-RUN npm run build:static --prefix reme_studio && test -f reme_studio/web/dist-static/index.html
+ARG REME_STUDIO_REVISION
+RUN REME_STUDIO_REVISION="${REME_STUDIO_REVISION}" npm run build:static --prefix reme_studio \
+    && test -f reme_studio/web/dist-static/index.html
 
 FROM python:3.11-slim-bookworm AS python-builder
 RUN apt-get update \
@@ -34,22 +36,20 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 1000 reme \
     && useradd --uid 1000 --gid reme --no-create-home reme \
-    && mkdir -p /app /data /state \
-    && chown reme:reme /app /data /state \
-    && chmod 700 /state
+    && mkdir -p /app /data \
+    && chown reme:reme /app /data
 COPY --from=python-builder /opt/venv /opt/venv
 COPY scripts/reme_container.py /usr/local/lib/reme_container.py
 ENV PATH="/opt/venv/bin:${PATH}" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     HOME=/tmp/reme-home \
-    REME_DAEMON_DIR=/state \
     REME_WORKSPACE_DIR=/data \
     REME_HOST=0.0.0.0
 WORKDIR /app
 USER reme
 EXPOSE 2333
-HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=15s --start-period=120s --retries=3 \
     CMD ["python", "/usr/local/lib/reme_container.py", "--healthcheck"]
 ENTRYPOINT ["/usr/bin/tini", "--", "python", "/usr/local/lib/reme_container.py"]
 CMD ["start"]

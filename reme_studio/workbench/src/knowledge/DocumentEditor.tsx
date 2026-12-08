@@ -1,3 +1,4 @@
+import { useEditorBack } from "../mobile/back-layers.tsx";
 import { useEffect, useState } from "react";
 import {
   errorText,
@@ -5,12 +6,16 @@ import {
   type Language,
 } from "../../../client/src/i18n.ts";
 import { DocumentHeading } from "./DocumentPreview.tsx";
+import type { StudioPage } from "../../../client/src/protocol.ts";
+import { useDesktopEditor } from "../desktop-navigation.tsx";
 
 export default function DocumentEditor({
   path,
   content,
   mtime,
   language,
+  page,
+  active,
   navigationBlocked,
   save,
   onClose,
@@ -19,6 +24,8 @@ export default function DocumentEditor({
   content: string;
   mtime: string;
   language: Language;
+  page: StudioPage;
+  active: boolean;
   navigationBlocked: boolean;
   save: (content: string) => Promise<void>;
   onClose: () => void;
@@ -29,6 +36,8 @@ export default function DocumentEditor({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const dirty = draft !== initialText;
+  useDesktopEditor(page, active, { dirty, saving, leave: onClose });
+  useEditorBack(true, dirty, saving, onClose);
 
   useEffect(() => {
     if (!dirty) return;

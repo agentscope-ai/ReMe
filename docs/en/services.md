@@ -6,7 +6,7 @@ description: Run ReMe through HTTP, SSE, MCP, the CLI, and ReMe Studio while res
 # Services and Deployment
 
 ReMe can run as a local HTTP service, a standalone MCP server, or a one-shot CLI Job. By default HTTP binds to
-`127.0.0.1:2333`; one process serves JSON, SSE, streamable HTTP MCP, and optional ReMe Studio.
+`127.0.0.1:2333`; one public port serves JSON, SSE, streamable HTTP MCP, and optional ReMe Studio.
 
 ## HTTP API
 
@@ -42,6 +42,56 @@ Job arguments live at the request body's top level. A regular response follows t
 
 Unhandled Step failures become unsuccessful responses.
 
+On shutdown or restart, a supervised HTTP worker gives active requests up to two seconds to finish.
+`service.timeout_graceful_shutdown` can shorten that interval. The supervisor allows eight seconds in total for
+requests and application cleanup, then terminates a stalled worker and its descendants. A failed shutdown stops
+the restart and returns a nonzero exit status.
+
+## Remote connectors
+
+Desktop opens Remy and restores the selected service, defaulting to local. It starts the bundled backend when the local port is free. Mobile opens the connection chooser until a service is selected. For a remote workspace, open **Settings → Data reporting** to enable Codex or Claude Code collection on this computer. Both sources start disabled. Desktop saves source choices per endpoint and workspace in `settings.json`. First activation starts from the current position. Re-enabling a source resumes its saved cursor in the collector workspace. Mobile connects directly to the selected service.
+
+Desktop runs the `collector` preset in a local process while at least one dialogue source is enabled. This preset shares the two dialogue cron definitions with `proactive`. Each job selects a named HTTP client through `remote_client`. Credentials come from the process environment. Desktop pins each request to the selected workspace. A standalone collector can set the HTTP client’s `expected_workspace` to the receiver’s `workspace_dir` for the same check. To run the same collector independently, save this configuration and run `reme start config=./desktop.yaml`.
+
+```yaml
+extends: collector
+workspace_dir: ~/.reme-desktop-collector
+components:
+  client:
+    cloud:
+      backend: http
+      base_url: https://example-reme.hf.space
+      api_token_env: REME_REMOTE_API_TOKEN
+      platform_token_env: REME_REMOTE_PLATFORM_TOKEN
+jobs:
+  codex_dialogue_cron:
+    enabled: true
+    remote_client: cloud
+```
+
+The `proactive` preset keeps its own collections in its workspace. Its `service.accept_resource_uploads: true` setting lets other devices upload packages. In the example above, Markdown inherits the Job's `cloud` client. The JSONL trace stays local because the trace Step sets `remote_client: null`. To upload JSONL, set an HTTP client on the trace Step. The two Steps can target different instances.
+
+1. `POST /files?action=resource` takes multipart fields. Set `path` to the **complete package directory relative to the receiving workspace**, including the package name. Send the native manifest JSON as the text field `metadata` and one binary `files` part per manifest entry, with its relative path as the filename. Success returns `{"path":"…"}`. Repeating an identical upload succeeds. Conflicting content returns HTTP 409.
+2. When recipients are configured, the sender calls `POST /manage_connector` after upload with `action: send`, `runtime_names` and `events`. The trace event references its manifest, JSONL and images. The dialogue event references its own manifest, Markdown and dialogue images. With `runtime_names: []`, the receiver archives the package.
+
+The receiver advertises upload handoff protection through `get_client_info.resource_upload_handoffs`. Built-in
+collectors automatically include the optional multipart `handoff` field with the frozen resource root and pending
+events, for example `{"resource_dir":"resource","pending":{"event-id":["auto_memory"]}}`.
+The receiver saves this state in the package's `.upload.json`, retaining the resource between upload and event
+admission. Durable admission or an explicit rejection releases that recipient; retryable failures keep it protected.
+Manual clients using the two-request upload/send sequence should include this field too. Ordinary archival uploads
+without it follow resource TTL directly.
+Collectors require the receiver to advertise upload handoff support before publishing a package.
+
+Run this example from a Markdown package directory with no images, with `REME_URL` set to the receiver. For a package with images, add one `files` part per image listed in its manifest.
+
+```bash
+curl --fail-with-body "$REME_URL/files?action=resource" \
+  -H "X-ReMe-API-Token: $REME_REMOTE_API_TOKEN" \
+  -F 'path=resource/codex_dialogue/2026-11-15/120000_a1b2c3' \
+  -F 'metadata=<metadata.json' -F 'files=@dialogue.md'
+```
+
 ## Streaming and SSE
 
 The HTTP service sends SSE comments during silent waits to keep the connection active. Clients ignore these comments;
@@ -64,6 +114,10 @@ native session; `create_chat_session` selects a fresh session. The `demo` preset
 `list_chat_sessions`, `session_read` and `session_status` for history and native session inspection.
 MCP does not expose Stream Jobs. Studio integration is separate from this backend.
 
+Studio loads the Agent list separately with `list_agents`. The `watch_agent_session` stream carries conversation changes, activity and heartbeats. Supply a client-generated `request_id` to `ask_agent`. After a disconnect, submit the same Agent, query, target run and request ID with `resume: true` to reattach. Use `cancel_agent_turn(agent_name, request_id)` to stop execution. The service retains active requests and the most recent 128 completed receipts in the current process. For a task, include the observed `resume_turn_id` and `run_id` to recover its completed answer from native history after a restart or eviction. A resume request never starts another model turn.
+
+If the selected agent cannot read Remy's current history, `watch_agent_session` emits `history_unavailable` with the affected `session_id`. This can happen when changing agent backends in the same workspace because each backend stores native history separately. Choosing **Start a new conversation** calls `create_chat_session(expected_session_id=...)` and keeps the old history files. If another device has already switched, the service returns the current conversation.
+
 ## Proactive Runtime
 
 The proactive preset starts one Remy Chat Runtime and four background Runtimes for project memory, Notebook follow-up,
@@ -74,13 +128,18 @@ scheduling; each call creates fresh Steps. The Application owns the shared Agent
 For Claude Code, start `reme start config=proactive_cc`. This preset uses Claude Code's native system prompt and appends
 each Runtime's role instructions, including Remy's Chat prompt. Prompt snapshots are disabled so resumed calls use the
 current appended instructions.
+In the Codex and Claude Code presets, Remy’s chat shell can access the network. Background tasks run shell commands offline and retain their web search tools. Set `sandbox_network_access` on a Runtime to configure its shell in `workspace-write` mode.
 Both `proactive` and `proactive_cc` use `LLM_API_KEY`, `LLM_BASE_URL`, and `REME_MODEL_NAME`.
 Claude Code requires an Anthropic-compatible endpoint; its preset defaults to
-`https://dashscope.aliyuncs.com/apps/anthropic`. Codex uses the Responses API. Environment variables initialize a new
-instance; saved server settings take precedence afterward.
-In either preset, select Codex or Claude Code under **Settings → Model**, test the connection, then save and restart.
-Chat and proactive tasks share the selected model. Switching execution backends starts a new conversation and retains
-existing session files.
+`https://dashscope.aliyuncs.com/apps/anthropic`. Codex uses the Responses API. Select the agent preset in the launch command or Studio. Studio submits the launch and waits for the replacement service to become ready.
+
+Start AgentScope with `reme start config=proactive_as`. It shares the default of the two LLM jobs in `demo`,
+Bailian's Responses API at `https://dashscope.aliyuncs.com/compatible-mode/v1` with `qwen4-max`.
+Set `LLM_API_KEY` for authentication and optionally `REME_MODEL_NAME` for the model. To use Bailian Anthropic Messages,
+run `LLM_BASE_URL=https://dashscope.aliyuncs.com/apps/anthropic reme start config=proactive_as components.as_llm.proactive.backend=anthropic`.
+Both protocols support hosted `web_search`. AgentScope runs without a sandbox by default, with Read, Glob, Grep, Edit,
+Write and Bash enabled. Read supports local images. Read-only queries and notification forks keep the read-only workspace tools.
+Remy defaults to xhigh effort and background agents to low. Native context compression uses a 0.6 trigger ratio and a 0.1 reserve ratio.
 
 ```bash
 # Terminal one
@@ -97,17 +156,16 @@ reme manage_proactive_runtime action=create agent_type=event agent_name=experime
 Dynamic creation accepts `task_description`, `skills` and `job_tools`; AgentManager applies `runtime_defaults` and checks
 `allowed_job_tools`. Trusted injected tool constraints are configured by the operator. Existing task files are preserved.
 Trigger type and session bindings are fixed after creation and retained on restoration. Dynamic settings remain in the
-workspace's per-task config.json. Older domain Job names and definitions are unsupported; update task configurations to
-the new binding schema while retaining TASK.md and history.
+workspace's per-task `config.json`.
 Management responses expose settings under config and execution through running; list returns items/total.
 Client Agent views remain available through list_agents and the session endpoints.
 
-Creation requires `agent_type=event` or `agent_type=time`. Time-triggered tasks require a `schedule` Cron expression
-in the application timezone; event-triggered tasks have no schedule.
-Trigger type, skills and tool bindings are immutable after creation. Update accepts enabled, schedule,
-min_trigger_interval_seconds and notify_windows. Pause allows the current round to finish. Delete cancels execution and
-preserves files; restoring the same name retains its bindings and history. Use task_document action=read/save to edit TASK.md,
-and pass the read response's mtime as expected_mtime when saving.
+Creation requires `agent_type=event`, `agent_type=time`, or `agent_type=interval`. Cron tasks use `schedule` in the
+application timezone. Interval tasks use `first_delay_minutes` and `interval_minutes`, with null for a single run.
+Trigger type, skills and tool bindings are immutable after creation. Update accepts execution settings, including
+`interval_minutes` and a one-time `next_delay_minutes` for a waiting interval task. Pause allows the current round to finish. Delete cancels execution and
+preserves files; restoring the same name retains its bindings and history. `manage_proactive_runtime action=status` returns the workspace-relative `task_path` of `TASK.md`.
+Studio uses `load_file` and `save_file` at that path. Pass `metadata.mtime` from the load response as `expected_mtime` when saving.
 
 `notify_windows` is a list of `{start,end}` periods in HH:MM, using the application timezone. The default is
 `[{"start":"09:00","end":"12:00"},{"start":"14:00","end":"23:00"}]`. Any matching period permits reminders;
@@ -117,7 +175,12 @@ files must use the same list field.
 
 components.agent_runtime.Remy.initial_memory creates `{reme_agent_dir}/Remy/MEMORY.md` only when absent.
 Remy's notification_config sets the P0 delay (0 seconds), P1 idle threshold (10 seconds) and P2 idle threshold (1800 seconds).
-P0 can reach an active native foreground turn; P1/P2 wait for idle. The sender's enabled and notify_windows settings also apply.
+P0 can reach an active native foreground turn, while P1/P2 wait for idle. Ordinary reminders follow the sender's enabled
+and notify_windows settings. A committed final interval reminder still follows the notification window.
+
+### Location history
+
+Studio can collect locations per connection into an independent `location/` journal, queried by Remy through `location_list`. See [Location History](./location_history.md) for sampling boundaries, APIs and offline area configuration.
 
 ### Collection and Connector controls
 
@@ -129,16 +192,32 @@ Preset IDs are `preset:<job-name>`; custom subscriptions use `source_<uuid>`.
 | --- | --- |
 | `list` | Only action; returns a shared source view in `items/total`. |
 | `create` | `name`, nonempty `runtime_names`, `binding: {url: "https://example.com/events"}`. SSE/CloudEvents is fixed; no format or trigger_type parameter. |
-| `update` | `source_id` and any nonempty subset of `name`, `runtime_names`, `enabled`. Omitted fields are untouched; null patches are rejected. |
+| `update` | `source_id` and any nonempty subset of `name`, `outputs`, `enabled`. Omitted fields are untouched; null patches are rejected. |
 | `send` | `runtime_names` and nonempty `events`; returns per-target deliveries, rejected and errors. |
 
-`runtime_names` replaces the full target list; [] collects without delivering new events. Targets must exist,
-be event-triggered and be unique ignoring case. Pause with `update enabled=false`; resume with `enabled=true`.
+`list` returns `outputs` for each source. Every output has its own stable `source`, `kind`, `runtime_names`,
+`remote_client`, collection time, pending delivery count and error. These outputs come from the existing Job Steps;
+YAML continues to configure each Step's `runtime_names` and `remote_client`, with no separate outputs configuration.
+Studio keeps one collection node and edits each output independently in its source details.
+Preset recipient edits are saved as per-output overrides under `{metadata_dir}/proactive/connectors`;
+outputs without an override use their Step's YAML recipients. The interface does not rewrite YAML files.
+
+For updates, `outputs` maps an output's `source` to its complete recipient list. Omit other outputs to preserve them;
+[] archives that output without delivering new events. SSE subscriptions have one output, `cloudevents`.
+Local targets must exist and accept event input; remote targets are validated by the receiving service.
+Names must be unique ignoring case. `remote_client` remains a YAML setting. Pause the whole collection Job with
+`update enabled=false`; resume with `enabled=true`.
 Names do not change identities. Saved batches retain original recipients and source display names;
-source gates remain independent of Runtime enabled settings. No legacy enable/pause actions or connector_job request remain.
+source gates remain independent of Runtime enabled settings.
 
 ```json
 {"action":"update","source_id":"preset:screen_capture_cron","name":"Project observations","enabled":false}
+```
+
+To change only Codex Markdown recipients while preserving JSONL routing:
+
+```json
+{"action":"update","source_id":"preset:codex_dialogue_cron","outputs":{"codex_dialogue":["auto_memory","notebook_follow_up"]}}
 ```
 
 Collectors publish complete workspace resource packages before delivering Events. SSE GET endpoints return
@@ -166,8 +245,10 @@ Model failure, timeout or invalid output removes this round's unchanged draft an
 Once an input receipt is durable, reminder handoff can recover after restart without another model call.
 
 Notifications either reference a daily record or contain an inline summary. Record references read priority and content
-from daily Markdown. Memory tasks use the private `submit_summary` tool to persist an inline P2 message directly in their
-Outbox, without creating a daily file. The same nonempty submission is idempotent within a round; a different submission
+from daily Markdown. Memory tasks use private `submit_summary(messages, priority="P2")` to persist one concise reminder
+directly in their Outbox, without creating a daily file. Empty messages create no entry. Routine organization, minor edits
+and no change stay silent; remind only for a user decision or a substantial change worth sharing. Use P1 for a decision and
+P0 only when immediate action is required. The same nonempty submission is idempotent within a round; a different submission
 is rejected. Queued summaries survive a later model failure and recover after restart.
 `AgentReminder.id` is the record path or inline notification ID; use it unchanged when reading reminder details.
 Receiver InboxReceipt owns send/skip processing facts, sender Outbox owns delivery facts, and ChatOutbox links native messages.
@@ -179,18 +260,27 @@ An intention can be aborted for a new decision only before dispatch or after an 
 An empty history read does not prove that a dispatched reply was rejected.
 
 agent_manager_loop schedules tasks; chat_notifications_loop schedules reminders. Both are private BackgroundJobs.
-run_chat_agent, run_proactive_agent, process_chat_notifications, submit_chat_reply and submit_summary are private execution endpoints.
-The public ask_agent stream owns DONE. Task questions use temporary read-only forks of the latest task session without
-consuming inputs or replacing its primary session.
+run_chat_agent, run_proactive_agent, process_chat_notifications, submit_chat_reply, check_markdown and submit_summary are private execution endpoints.
+The public ask_agent stream owns DONE. For tasks, pass the displayed `run_id` to ask about that run. By default the request selects the active run or latest committed run. After a successful commit, each question adds a read-only turn to the selected session. A failed or interrupted target returns an error.
 
-Runtime components load built-in skill templates from `components/proactive/runtime/skills/`, localized through
-PromptHandler, or reference project skills by name. Chat and Proactive Runtimes configure their own skills and tools. Generated
-SKILL.md files are scoped to one invocation and cleaned up afterward. Wrapper skills use SkillSpec lists: name references
-a project skill; name/description/content defines generated content. Wrappers no longer copy packaged Markdown skills.
-Native Wrapper protocols remain unchanged.
-An OS lock protects each generated skill name; a later invocation recovers abandoned links after a process exits.
-Execution Jobs are fixed by the workflow. Runtime definitions no longer contain `run_job`, and notification loops no
-longer accept `process_job`; remove these fields when migrating an earlier configuration.
+Each Runtime binds ReMe skills by name. When Remy opens a primary session, it renders the bound built-ins in the
+configured language under `{reme_agent_dir}/{agent_name}/skills/.generated/`. The Runtime preserves a file edited in place
+and uses an available path for the next render. Queries in the same
+session reuse those files. Opening a new session renders them again. Closing the Runtime removes them.
+Background tasks own their generated files for one automatic execution and release them on completion, failure or
+cancellation. Read-only follow-ups and notification forks receive an empty ReMe skill list.
+
+User-authored skills live at `{reme_agent_dir}/{agent_name}/skills/{name}/SKILL.md`. Keep the name and description
+in YAML frontmatter and any supporting files alongside the manifest.
+
+Wrappers accept a list of `{name, description, path}` references. The system prompt lists only the selected ReMe skills
+with workspace-relative paths. An empty list omits the section. Codex, Claude Code and AgentScope manage their own
+native skill settings. Job tools are bound separately.
+
+For a background task with `proactive-record`, ReMe renders the daily directory, output path, lookback window and
+search limit before opening the session.
+
+The workflow selects the execution Jobs.
 The shared prompt loader is `reme/utils/prompt.py`; Runtime initialization does not inspect execution Steps.
 Per-run query and input templates belong to `reme/steps/proactive/agent.yaml`. Customize them through
 `jobs.run_proactive_agent.steps[0].prompt_dict`, using `query`, `record_instruction`, `event_input` and `time_input`
@@ -203,7 +293,7 @@ See [components](../../reme/components/proactive/), [workflows](../../reme/steps
 ### Proactive overview subscription
 
 After starting `reme start config=proactive`, subscribe through HTTP `POST /watch_proactive_overview`
-with `{}` or `{"agent_names":["proactive_memory"]}`. The optional filter selects background Runtimes;
+with `{}` or `{"agent_names":["auto_memory"]}`. The optional filter selects background Runtimes;
 shared Remy is included automatically. This read-only StreamJob does not run models, create native sessions,
 claim inputs or acknowledge reminders. Existing conversation and detail Jobs remain available.
 
@@ -286,49 +376,94 @@ Disable it with `service.web_enabled=false` or select a build with `service.web_
 
 ### Backend settings
 
-The HTTP `reme start` process supervises the Python service. Studio remains available on the same address during a service restart. Open **Settings → Backend** to edit the workspace or, with the Codex preset, the LLM URL, API key, model, and reasoning effort. Select **Save and restart** to apply the changes. The model connection test runs in a temporary workspace. When a change fails to start, the supervisor tries the previous configuration.
+Run `reme start config=setup` to open Studio before configuring a model. In a second terminal, run `reme get_launch_config` to inspect the current launch. Studio can select Codex (`proactive`), Claude Code (`proactive_cc`), AgentScope (`proactive_as`), or a server-side config file.
 
-Instances with default DashScope speech components or enabled DashScope search steps also accept a DashScope API key. The separate credential takes effect after saving and restarting and is shared by the configured speech recognition, speech synthesis, and search. Settings only displays whether a key is configured.
+The supervisor reads the first project `.env` once at cold start. System environment values take precedence over the file. Each restart rereads YAML, expands it against that initial environment plus the submitted overrides, and applies the explicit CLI arguments. Store durable changes in your launch command, YAML or deployment environment. Studio overrides last for this supervisor session.
 
-Backend settings are grouped into Workspace, Harness and model, and Speech. Studio opens setup when core settings are missing. Speech can be enabled later. Its API base URL uses the native DashScope protocol and defaults to `https://dashscope.aliyuncs.com/api/v1`. Enter model and voice IDs supported by that service. Select **Reset speech defaults** to restore the default speech parameters.
+`POST /get_launch_config` returns the complete restart input in `answer`. Its metadata contains the current `run_id`, editable environment field types and credential presence. `POST /restart_service` accepts both required objects. For example:
 
-User settings are imported once from startup configuration, system environment variables, and the nearest `.env` in the startup directory or up to five parent directories. System environment variables take precedence over `.env` when importing settings. Subsequent starts read the instance's `settings.json`. Change model and speech parameters through Settings. API keys are encrypted with Fernet, using a master key in the server host's system credential store. Servers and containers may supply a separate `REME_ENCRYPTION_KEY`, generated with `Fernet.generate_key()` and retained across restarts.
+```json
+{"cli_args":{"config":"proactive","workspace_dir":"/data/reme"},"env":{"LLM_BASE_URL":"https://provider.example/v1"}}
+```
 
-The supervisor stores settings, credentials, and restart status under `~/.config/reme/instances/`. The startup directory, configuration, listen address, and port identify the default instance. Set `REME_DAEMON_DIR` to choose a private directory outside the workspace. Docker Compose keeps `/state` separate from `/data`. Management is available on a local loopback listener. To enable remote management, configure a random `REME_ADMIN_TOKEN` before starting the backend. LAN clients may read and update settings over HTTP; HTTP transmits tokens and settings in plaintext, so use HTTPS over untrusted networks. Enter the token in Studio when prompted. A separately hosted Web frontend must proxy `/admin/` through its own origin. Management has its own endpoints and is independent of Jobs and MCP.
+Studio converts form fields into CLI and environment overrides. For a custom server-side YAML file, use the complete CLI arguments editor to configure its components. ReMe applies the normal YAML and CLI merge rules, including the enabled flags for speech jobs. Studio unlocks through `get_launch_config` and checks restart readiness independently of the configured jobs.
 
-Studio and all management clients use `X-ReMe-Admin-Token: <token>`. `Authorization: Bearer ...` is no longer accepted; upgrade clients together with the backend.
+Include every override you intend to keep. Omitting an env override restores the cold-start value. A secret override can be retained with `{"keep":true}` or replaced with a new value. Include `If-Match` with the current run ID to detect stale edits. HTTP 202 acknowledges a restart. Studio polls `GET /health_check` with the acknowledged run ID in `If-Match`. Once the worker has started, it returns the matching ID. A stale or missing ID returns HTTP 412. This probe works across a port change without forwarding the API token. The detailed `POST /health_check` job uses the normal instance access policy.
+
+The ReMe child serves Studio and jobs directly. Restarting briefly interrupts the listener. If startup fails after validation, consult the service logs and relaunch. Both routes use the HTTP service’s instance authentication. Agent tools cannot invoke either operation.
 
 When a proxy terminates HTTPS, preserve the public `Host` and set `X-Forwarded-Proto: https`. Enable `service.proxy_headers=true` and restrict `service.forwarded_allow_ips` to trusted proxy IPs or CIDRs. Use `*` only when the listener is reachable exclusively through trusted proxies.
 
-[ModelScope Docker Studios](https://github.com/modelscope/modelscope-skills/blob/main/skills/ms-studio-deploy/SKILL.md#docker-studio-reference) reserve `Authorization` and require port `7860`. Use `REME_PORT=7860`, `REME_CONFIG=proactive`, and the proxy settings above. Store `REME_ADMIN_TOKEN` and a persistent `REME_ENCRYPTION_KEY` in platform Secrets.
+For a private ModelScope Studio or Hugging Face Space, follow the [cloud deployment guide](cloud_reme.md).
 
 ## Notebook projects
+
+Notebook contains Todos and Ideas. The shared operation is `manage_notebook`; its background Runtime is
+`notebook_follow_up`, displayed as Notebook Follow-up. The default project is stored as `default`, displayed as
+“默认” in Chinese and `default` in English. Omitting or supplying a blank project on standalone creation uses this project;
+creating a Todo from an Idea inherits its project when omitted.
 
 Start the service with `reme start config=proactive`, then run these commands in another terminal.
 
 ```bash
 reme manage_notebook action=list_projects
-reme manage_notebook kind=todo action=list project=ReMe scope=all
-reme manage_notebook kind=idea action=list project=ReMe scope=all
+reme manage_notebook kind=todo action=list project=reme scope=all
+reme manage_notebook kind=idea action=list project=reme scope=all
 ```
 
-`manage_notebook action=list_projects` lists projects from both Todo and Idea records. The result includes `total` and `items`,
-with `project`, `todo_count`, and `idea_count` in each item. The default `scope=all` includes active and archived
-records. Set `scope=active` or `scope=archive` to count records in that scope. Use the returned project name to list
-its Todo or Idea records.
+Project names use the same trimming rules on the client and server: remove surrounding Unicode whitespace,
+ASCII separators and BOM (`U+FEFF`), then convert to lowercase and normalize Unicode. For example, ` ReMe `
+and `REME` both select `reme`. Blank names select `default`. Client and server validate one portable
+Windows/macOS/Linux directory name within 255 UTF-8 bytes. Chinese and spaces are allowed; path separators,
+reserved characters, control characters, `.`/`..`, trailing dots and Windows device names are rejected.
+Names `.lock`, `.pending.json` and the `.notebook-` prefix are reserved for transaction files.
+
+The workspace uses `project_dir=project`, alongside `daily/`. The first write initializes four files:
+
+```text
+project/<project>/
+├── todos.json
+├── ideas.json
+├── todos_archive.jsonl
+└── ideas_archive.jsonl
+```
+
+Active files contain JSON arrays; each archive line contains one complete record. Archives have no fixed
+record count or numbered shards. Project membership comes from the directory and is omitted from stored
+records; API results include `project`. Archiving, restoration and project changes move the record while
+retaining its ID and Idea links. Archives are streamed; revisions and restoration safely rewrite the
+affected archive, with recoverable publication across files.
+Transactions reject filesystem aliases and check file and directory write access before committing the journal.
+On macOS, this includes the deletion rights required to replace existing files.
+Recovery checks all remaining targets before publishing any of them.
+
+`manage_notebook action=list_projects` scans project directories and returns `total` and `items`,
+with `project`, `todo_count` and `idea_count` per directory. Empty projects remain listed with zero counts.
+`scope=active|archive|all` selects which records to count; its default is `all`. Read-only requests do
+not create projects. A list with `project` reads that directory; omitting it queries all projects, with
+filtering, sorting and pagination applied to the combined result. ID-based operations need no project hint.
+Calls restricted by `_allowed_paths` discover and read only authorized project files; explicit requests for
+unauthorized projects are denied. File-level grants initialize only authorized files.
+
+Discover and reuse existing projects before creating a name; use `default` when no project is clear.
+Studio provides a searchable project picker for creation and editing. Prefer English `snake_case`,
+such as `release_plan`.
 
 New Todos default to `pending`. Use `in_progress` once work starts and `closed` when it finishes or is cancelled.
 A `closed` Todo is archived. Pass `close_note` with `status=closed` to record the outcome or reason. Reopening clears
 the closure time and note.
 
 Active Todos are ordered by target date by default. Use `reme manage_notebook kind=todo action=list order=created` for newest creation
-time first, with older records that lack a creation time at the end. Studio offers both orders in the Todos view.
+time first, with records that have no creation time at the end. Studio offers both orders in the Todos view.
 
-The event-triggered `proactive_note` runtime receives the same new Codex and Claude Code dialogue as `proactive_memory`. It loads `manage-notebook`
+The event-triggered `notebook_follow_up` runtime receives the same new Codex and Claude Code dialogue as `auto_memory`. It loads `manage-notebook`
 to find related Todos and Ideas and read the full progress history before updating a Todo. It adds new progress, corrects
 or removes individual notes when the evidence changes, and can move a Todo to `in_progress`. Remy handles creation,
 closure, Idea updates, link changes, and other follow-up
 through the standard reminder inbox. Each follow-up is one plain-language Markdown bullet with the record, evidence, and next step.
+
+Studio's internal requests use `type="notebook"`, with `kind="todo"` or `kind="idea"` for record operations.
+The shared `list_projects` action omits `kind`.
 
 ## One-shot Jobs
 
@@ -348,16 +483,15 @@ Ordinary `reme <action>` commands prefer the running service's actual backend, h
 
 ## Security boundary
 
-ReMe is local-first:
+The HTTP service binds to `127.0.0.1` by default. Set `REME_API_TOKEN` in the environment or in `.env` to enable instance authentication. The process environment takes precedence. An unset or whitespace-only token disables this check, including for restart. To rotate the token, change the secret and restart the entire service.
 
-- the default binds to `127.0.0.1`;
-- HTTP CORS allows any origin;
-- Jobs may write, move, or delete files;
-- the service layer has no general-purpose user authentication.
+Without a token, API clients can use `localhost`, a loopback IP, or the configured listener hostname or IP. Wildcard listeners (`0.0.0.0` and `::`) also accept IP addresses on the network. Set `REME_API_TOKEN` when clients use another hostname, including a public proxy domain or a Docker Compose service name.
 
-Remote access must be enabled explicitly with `reme start service.host=0.0.0.0`. Do not expose the service directly to
-the public internet. Place it on a controlled network or behind an authenticated TLS reverse proxy, apply access
-controls and request-size limits, and expose only necessary Jobs.
+When authentication is enabled, HTTP clients send the token in `X-ReMe-API-Token` for Jobs, SSE, launch settings, restart, health checks, OpenAPI and public MCP. A missing or incorrect token returns HTTP 401. The standalone MCP service also checks this header on its network transports. Studio loads its sign-in page and remembers the token for that endpoint in the current browser tab.
+
+Codex supplies its own session credential automatically when calling internal tools. Local MCP over stdio requires no API token.
+
+Serve the Web UI and API on the same origin. For remote access, use HTTPS and restrict the platform ingress or enable the instance token. Jobs can read and modify workspace files. Limit exposed Jobs with `service.jobs`.
 
 ## OpenAPI
 

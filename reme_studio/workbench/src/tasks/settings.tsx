@@ -2,6 +2,9 @@ import { useId } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { type Language, translator } from "../../../client/src/i18n.ts";
 import { Switch } from "../ui.tsx";
+import SelectField from "../select-field.tsx";
+import NumberField from "../number-field.tsx";
+import TemporalField from "../mobile/temporal-field.tsx";
 import {
   changeSchedulePreset,
   scheduleAtTime,
@@ -9,53 +12,57 @@ import {
   defaultNotifyWindows,
   parseScheduleTime,
   type ScheduleDraft,
-  type SchedulePreset,
   type TaskSettingsDraft,
 } from "./settings-draft.ts";
 
 type Translate = ReturnType<typeof translator>;
+const triggerLabels = {
+  time: "taskTimeTrigger",
+  event: "taskEventTrigger",
+  interval: "taskIntervalTrigger",
+} as const;
 
 function ScheduleFields({
   value,
   onChange,
   timezone,
-  t,
+  language,
 }: {
   value: ScheduleDraft;
   onChange: (schedule: ScheduleDraft) => void;
   timezone: string | null;
-  t: Translate;
+  language: Language;
 }) {
+  const t = translator(language);
   const id = useId();
   const { preset, schedule } = value;
   return (
     <div className="task-field">
       <label htmlFor={id}>{t("taskSchedule")}</label>
       <div className="task-field-row">
-        <select
+        <SelectField
           id={id}
+          label={t("taskSchedule")}
           value={preset}
-          onChange={(event) =>
-            onChange(
-              changeSchedulePreset(value, event.target.value as SchedulePreset),
-            )
-          }
-        >
-          <option value="daily">{t("taskDaily")}</option>
-          <option value="weekdays">{t("taskWeekdays")}</option>
-          <option value="hourly">{t("taskHourly")}</option>
-          <option value="custom">{t("taskCustomSchedule")}</option>
-        </select>
+          options={[
+            { value: "daily", label: t("taskDaily") },
+            { value: "weekdays", label: t("taskWeekdays") },
+            { value: "hourly", label: t("taskHourly") },
+            { value: "custom", label: t("taskCustomSchedule") },
+          ]}
+          onChange={(preset) => onChange(changeSchedulePreset(value, preset))}
+        />
         {(preset === "daily" || preset === "weekdays") && (
-          <input
+          <TemporalField
             type="time"
-            aria-label={t("taskTime")}
+            label={t("taskTime")}
+            language={language}
             required
             value={parseScheduleTime(schedule)?.time ?? ""}
-            onChange={(event) =>
+            onChange={(time) =>
               onChange({
                 preset,
-                schedule: scheduleAtTime(preset, event.target.value),
+                schedule: scheduleAtTime(preset, time),
               })
             }
           />
@@ -80,28 +87,95 @@ function ScheduleFields({
 }
 
 function EventFields({
-  minIntervalSeconds,
+  trigger,
   onChange,
   t,
 }: {
-  minIntervalSeconds: number;
-  onChange: (seconds: number) => void;
+  trigger: Extract<TaskSettingsDraft["trigger"], { type: "event" }>;
+  onChange: (
+    trigger: Extract<TaskSettingsDraft["trigger"], { type: "event" }>,
+  ) => void;
   t: Translate;
 }) {
+  const batching = trigger.batching;
   return (
     <>
       <p className="task-hint">{t("taskEventsHint")}</p>
-      <label className="task-field">
-        <span>{t("taskMinInterval")}</span>
-        <input
-          type="number"
-          min="0"
-          step="any"
-          required
-          value={minIntervalSeconds}
-          onChange={(event) => onChange(Number(event.target.value))}
+      <label className="task-field-row">
+        <span>{t("taskBatchTrigger")}</span>
+        <Switch
+          checked={Boolean(batching)}
+          onCheckedChange={(enabled) =>
+            onChange({
+              ...trigger,
+              batching: enabled
+                ? { pending_turns_threshold: 20, max_interval_hours: 6 }
+                : null,
+            })
+          }
         />
       </label>
+      {batching ? (
+        <>
+          <p className="task-hint">{t("taskBatchHint")}</p>
+          <label className="task-field">
+            <span>{t("taskPendingTurns")}</span>
+            <NumberField
+              unit={t("taskQATurnUnit")}
+              min="0"
+              step="1"
+              required
+              value={batching.pending_turns_threshold}
+              onChange={(event) =>
+                onChange({
+                  ...trigger,
+                  batching: {
+                    ...batching,
+                    pending_turns_threshold: Number(event.target.value),
+                  },
+                })
+              }
+            />
+          </label>
+          <label className="task-field">
+            <span>{t("taskMaxIntervalHours")}</span>
+            <NumberField
+              unit={t("durationHours")}
+              min="0.01"
+              step="any"
+              required
+              value={batching.max_interval_hours}
+              onChange={(event) =>
+                onChange({
+                  ...trigger,
+                  batching: {
+                    ...batching,
+                    max_interval_hours: Number(event.target.value),
+                  },
+                })
+              }
+            />
+          </label>
+        </>
+      ) : (
+        <label className="task-field">
+          <span>{t("taskMinInterval")}</span>
+          <NumberField
+            unit={t("durationSeconds")}
+            inputMode="decimal"
+            min="0"
+            step="any"
+            required
+            value={trigger.minIntervalSeconds}
+            onChange={(event) =>
+              onChange({
+                ...trigger,
+                minIntervalSeconds: Number(event.target.value),
+              })
+            }
+          />
+        </label>
+      )}
     </>
   );
 }
@@ -129,27 +203,22 @@ export default function TaskSettingsFields({
       <div className="task-field">
         <label htmlFor={triggerId}>{t("taskTriggers")}</label>
         {create ? (
-          <select
+          <SelectField
             id={triggerId}
+            label={t("taskTriggers")}
             value={trigger.type}
-            onChange={(event) =>
-              patch({
-                trigger: defaultTaskTrigger(
-                  event.target.value === "time" ? "time" : "event",
-                ),
-              })
-            }
-          >
-            <option value="time">{t("taskTimeTrigger")}</option>
-            <option value="event">{t("taskEventTrigger")}</option>
-          </select>
+            options={[
+              { value: "time", label: t("taskTimeTrigger") },
+              { value: "event", label: t("taskEventTrigger") },
+              { value: "interval", label: t("taskIntervalTrigger") },
+            ]}
+            onChange={(type) => patch({ trigger: defaultTaskTrigger(type) })}
+          />
         ) : (
           <input
             id={triggerId}
             readOnly
-            value={t(
-              trigger.type === "time" ? "taskTimeTrigger" : "taskEventTrigger",
-            )}
+            value={t(triggerLabels[trigger.type])}
           />
         )}
       </div>
@@ -160,16 +229,68 @@ export default function TaskSettingsFields({
             patch({ trigger: { type: "time", schedule } })
           }
           timezone={timezone}
+          language={language}
+        />
+      ) : trigger.type === "event" ? (
+        <EventFields
+          trigger={trigger}
+          onChange={(next) => patch({ trigger: next })}
           t={t}
         />
       ) : (
-        <EventFields
-          minIntervalSeconds={trigger.minIntervalSeconds}
-          onChange={(minIntervalSeconds) =>
-            patch({ trigger: { type: "event", minIntervalSeconds } })
-          }
-          t={t}
-        />
+        <>
+          {create && (
+            <label className="task-field">
+              <span>{t("taskFirstDelay")}</span>
+              <NumberField
+                unit={t("durationMinutes")}
+                min="0"
+                max="2147483647"
+                required
+                value={trigger.firstDelayMinutes}
+                onChange={(event) =>
+                  patch({
+                    trigger: {
+                      ...trigger,
+                      firstDelayMinutes: Number(event.target.value),
+                    },
+                  })
+                }
+              />
+            </label>
+          )}
+          <label className="task-switch">
+            <span>{t("taskRunOnce")}</span>
+            <Switch
+              checked={trigger.intervalMinutes === null}
+              onCheckedChange={(once) =>
+                patch({
+                  trigger: { ...trigger, intervalMinutes: once ? null : 15 },
+                })
+              }
+            />
+          </label>
+          {trigger.intervalMinutes !== null && (
+            <label className="task-field">
+              <span>{t("taskRepeatInterval")}</span>
+              <NumberField
+                unit={t("durationMinutes")}
+                min="1"
+                max="2147483647"
+                required
+                value={trigger.intervalMinutes}
+                onChange={(event) =>
+                  patch({
+                    trigger: {
+                      ...trigger,
+                      intervalMinutes: Number(event.target.value),
+                    },
+                  })
+                }
+              />
+            </label>
+          )}
+        </>
       )}
       <label className="task-switch">
         <span>{t("taskEnabled")}</span>
@@ -194,25 +315,28 @@ export default function TaskSettingsFields({
           {notifyWindows.map((window, index) => (
             <div className="task-notify-window" key={index}>
               {(["start", "end"] as const).map((key) => (
-                <label className="task-field" key={key}>
-                  <span>
+                <div className="task-field" key={key}>
+                  <label htmlFor={`${triggerId}-${index}-${key}`}>
                     {t(key === "start" ? "taskWindowStart" : "taskWindowEnd")}
-                  </span>
-                  <input
+                  </label>
+                  <TemporalField
+                    id={`${triggerId}-${index}-${key}`}
                     type="time"
+                    label={t(
+                      key === "start" ? "taskWindowStart" : "taskWindowEnd",
+                    )}
+                    language={language}
                     required
                     value={window[key]}
-                    onChange={(event) =>
+                    onChange={(time) =>
                       patch({
                         notify_windows: notifyWindows.map((item, position) =>
-                          position === index
-                            ? { ...item, [key]: event.target.value }
-                            : item,
+                          position === index ? { ...item, [key]: time } : item,
                         ),
                       })
                     }
                   />
-                </label>
+                </div>
               ))}
               <button
                 type="button"

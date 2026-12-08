@@ -19,6 +19,7 @@ from . import file_chunker
 from . import file_store
 from . import job
 from . import keyword_index
+from . import location
 from . import outbound_proxy
 from . import service
 from . import tag_index
@@ -56,6 +57,7 @@ __all__ = [
     "file_store",
     "job",
     "keyword_index",
+    "location",
     "outbound_proxy",
     "service",
     "tag_index",

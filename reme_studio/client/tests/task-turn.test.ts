@@ -34,10 +34,17 @@ test("automatic task inputs are distinguished from ordinary chat and task follow
     messages: model.messages,
     pending: null,
   };
+  model.messages.push({
+    ...model.messages[0],
+    id: "follow-up:user",
+    turn_id: "second",
+    content: "Why?",
+  });
   const task = displayMessages({ ...base, task: true }, undefined, "zh");
   const chat = displayMessages(base, undefined, "zh");
   assert.equal(task[0].taskInput, true);
   assert.equal(task[1].taskInput, false);
+  assert.equal(task[2].taskInput, false);
   assert.equal(chat[0].taskInput, undefined);
   assert.equal(task[0].content, chat[0].content);
   const query = displayMessages(
@@ -101,13 +108,14 @@ test("only matching conversation activity can mark a reply completed", () => {
   );
 });
 
-test("automatic stages preserve query errors until the next task session", async () => {
+test("a task subscription reconnects to its displayed run when a newer run is available", async () => {
   const model = new SessionModel();
   model.apply(snapshot("old"));
   const pending: PendingTurn = {
     id: "local",
     sessionId: "session",
     turnId: "old",
+    runId: "run-session",
     query: "old input",
     streaming: false,
     error: "Request failed",
@@ -129,6 +137,7 @@ test("automatic stages preserve query errors until the next task session", async
   const abort = new AbortController();
   const observed: Array<{ pending: PendingTurn | null; messages: string[] }> =
     [];
+  const watched: Array<string | undefined> = [];
   controller.children = new Map([["monitor", child]]);
   controller.emit = () =>
     observed.push({
@@ -137,17 +146,18 @@ test("automatic stages preserve query errors until the next task session", async
     });
   controller.client = () => ({
     stream: async (...args) => {
+      watched.push((args[1] as { run_id?: string }).run_id);
       const receive = args[3] as (chunk: unknown) => void;
-      receive({ chunk_type: "data", chunk: snapshot("old") });
-      receive({ chunk_type: "data", chunk: snapshot("new") });
-      receive({ chunk_type: "data", chunk: snapshot("next", "next-session") });
-      abort.abort();
+      receive({
+        chunk_type: "data",
+        chunk: { ...snapshot("old"), latest_task_run_id: "run-next" },
+      });
+      if (watched.length === 2) abort.abort();
     },
   });
   await controller.watchChild("monitor", abort.signal);
-  assert.equal(observed[0].pending, pending);
-  assert.equal(observed[1].pending, pending);
-  assert.deepEqual(observed[1].messages, ["new:assistant"]);
-  assert.equal(observed[2].pending, null);
-  assert.deepEqual(observed[2].messages, ["next:assistant"]);
+  assert.deepEqual(watched, ["run-session", "run-session"]);
+  assert.ok(observed.every((view) => view.pending === pending));
+  assert.deepEqual(observed.at(-1)?.messages, ["old:assistant"]);
+  assert.equal(model.latestTaskRunId, "run-next");
 });

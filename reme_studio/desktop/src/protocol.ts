@@ -1,5 +1,6 @@
 import type { ErrorData } from "../../client/src/i18n.ts";
 import type {
+  DialogueSource,
   ItemTarget,
   PlaybackStatus,
   StudioAction,
@@ -48,6 +49,12 @@ export interface Bootstrap {
 
 export type DesktopAction =
   | StudioAction
+  | {
+      type: "collector.source";
+      scope: string;
+      source: DialogueSource;
+      enabled: boolean;
+    }
   | { type: "playback.report"; id: number; status: PlaybackStatus }
   | {
       type: "bubble.shown";
@@ -79,6 +86,7 @@ export type UpdateState =
 
 export interface DesktopApi extends StudioApi {
   bootstrap(): Promise<Bootstrap>;
+  chooseWorkspace(): Promise<string | undefined>;
   action(action: DesktopAction): Promise<ErrorData | null>;
   onState(callback: (state: DesktopPatch) => void): () => void;
   onLayout(callback: (layout: WindowLayout) => void): () => void;
@@ -98,6 +106,7 @@ export const channels = {
   command: "reme:command",
   transcribe: "reme:transcribe",
   workspace: "reme:workspace",
+  chooseWorkspace: "reme:choose-workspace",
   update: "reme:update",
   updateState: "reme:update-state",
 } as const;

@@ -107,11 +107,12 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22.22.3'
           cache: npm
           cache-dependency-path: reme_studio/package-lock.json
+      - run: python -m pip install uv
       - run: npm ci --prefix reme_studio
       - name: Package desktop installers
         shell: bash
@@ -184,7 +185,7 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '24'
           registry-url: https://registry.npmjs.org
@@ -246,3 +247,25 @@ jobs:
     with:
       release_tag: ${{ needs.prepare.outputs.tag }}
       source_ref: ${{ needs.prepare.outputs.sha }}
+
+  publish-huggingface:
+    needs: [prepare, publish-reme]
+    if: github.event_name == 'release' && github.repository == 'agentscope-ai/ReMe'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish-huggingface.yml
+    with:
+      tag: ${{ needs.prepare.outputs.tag }}
+    secrets:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+
+  publish-modelscope:
+    needs: [prepare, publish-reme]
+    if: github.event_name == 'release' && github.repository == 'agentscope-ai/ReMe'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish-modelscope.yml
+    with:
+      tag: ${{ needs.prepare.outputs.tag }}
+    secrets:
+      MODELSCOPE_API_KEY: ${{ secrets.MODELSCOPE_API_KEY }}

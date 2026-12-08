@@ -6,6 +6,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from hashlib import sha256
 from uuid import uuid4
+from weakref import WeakValueDictionary
 from time import monotonic
 
 from ..schema.proactive_overview import OverviewTransition
@@ -28,7 +29,7 @@ class OverviewState:
         self.capacity = capacity
         self.listeners = set()
         self.projections = OrderedDict()
-        self.projection_lock = asyncio.Lock()
+        self.projection_locks = WeakValueDictionary()
         self.closed = True
         self.reset()
 
@@ -41,12 +42,15 @@ class OverviewState:
         self.projections.clear()
         self.closed = False
 
-    async def project(self, key, token, read, *, force=False, refresh=5):
+    async def project(self, key, token, read, *, refresh=5):
         """Share bounded read views; owner changes invalidate immediately, external files refresh periodically."""
-        async with self.projection_lock:
+        lock = self.projection_locks.setdefault(key, asyncio.Lock())
+        async with lock:
             cached = self.projections.get(key)
-            if force or cached is None or cached[0] != token or monotonic() >= cached[1]:
+            if cached is None or cached[0] != token or monotonic() >= cached[1]:
                 value = await read()
+                if self.closed or self.epoch != token[0]:
+                    return value
                 self.projections[key] = (token, monotonic() + refresh, value)
                 if len(self.projections) > 8:
                     self.projections.popitem(last=False)

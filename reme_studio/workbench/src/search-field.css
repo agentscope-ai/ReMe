@@ -1,0 +1,64 @@
+.search-field {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 38px;
+  border: 1px solid var(--line);
+  border-radius: var(--field-radius);
+  background: var(--soft);
+  color: var(--muted);
+}
+.search-field:focus-within {
+  border-color: var(--mobile-accent, var(--muted));
+  background: var(--surface);
+}
+.search-field > input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  border-radius: 0;
+  appearance: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--field-text-size);
+  text-overflow: ellipsis;
+}
+.search-field > input:last-child {
+  padding-inline-end: 12px;
+}
+.search-field > input:focus-visible {
+  outline: none;
+}
+.search-field > input::placeholder {
+  color: var(--muted);
+}
+.search-field > input::-webkit-search-cancel-button,
+.search-field > input::-webkit-search-decoration {
+  appearance: none;
+}
+.search-field > button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  min-height: 34px;
+  border: 0;
+  border-radius: var(--field-radius);
+  padding: 0;
+  background: transparent;
+  color: inherit;
+}
+.search-field > button:hover:not(:disabled),
+.search-field:focus-within > button[type="submit"] {
+  color: var(--mobile-accent, var(--ink));
+}
+.search-field > button:focus-visible {
+  outline-offset: -3px;
+}
+.mobile-workbench .search-field > button {
+  width: 44px;
+}

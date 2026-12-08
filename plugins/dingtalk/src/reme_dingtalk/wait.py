@@ -4,7 +4,7 @@ import asyncio
 import hashlib
 import json
 import time
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote_plus
 
 from reme.components.agent_wrapper import handle_session_command
@@ -38,7 +38,7 @@ class DingTalkWaitStep(BaseStep):
         app_secret: str = "",
         robot_code: str = "",
         worker_count: int = 4,
-        builtin_tools: list[str] | str | bool = False,
+        builtin_tools: list[str] | Literal["all"] | None = None,
         job_tools: list[str] | None = None,
         **kwargs,
     ):
@@ -47,7 +47,7 @@ class DingTalkWaitStep(BaseStep):
         self.app_secret = app_secret
         self.robot_code = robot_code
         self.worker_count = max(1, worker_count)
-        self.builtin_tools = builtin_tools
+        self.builtin_tools = [] if builtin_tools is None else builtin_tools
         self.job_tools = list(job_tools or [])
 
     async def execute(self):

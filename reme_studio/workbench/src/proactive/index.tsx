@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowUpRight,
   Bell,
@@ -11,12 +11,13 @@ import {
   Workflow,
 } from "lucide-react";
 import type { StudioState } from "../../../client/src/protocol.ts";
-import type { ConnectorView, OverviewAgent } from "../../../client/src/wire.ts";
 import { translator } from "../../../client/src/i18n.ts";
-import type { TaskLocation } from "../tasks/sidebar.tsx";
-import { WorkspaceLayout } from "../workspace-titlebar.tsx";
+import type { TaskLocation } from "../tasks/location.ts";
+import { runtimeLabel } from "../tasks/runtime-label.ts";
+import { runtimePhase, SourceStatus } from "./status.tsx";
 import { plainText } from "../resources.ts";
 import { sourceIcon, sourceLabel } from "./flow.ts";
+import { localRecipients } from "./outputs.ts";
 import {
   connections,
   illustrativeConnections,
@@ -28,58 +29,6 @@ import FlowConnections, { type Pulse } from "./connections.tsx";
 import FlowRow, { LayerHeading } from "./row.tsx";
 import "./proactive.css";
 import "./overview.css";
-
-type T = ReturnType<typeof translator>;
-export function runtimePhase(agent: OverviewAgent, t: T): string {
-  if (!agent.enabled) return t("taskPausedStatus");
-  if (agent.error || agent.status === "error") return t("agentError");
-  const phases = {
-    thinking: "flowThinking",
-    working: "flowWorking",
-    remembering: "flowRemembering",
-    answering: "flowAnswering",
-    committing: "flowCommitting",
-    waiting: "flowExecutionWait",
-  } as const;
-  const current = agent.active_run?.phase;
-  if (current && current in phases)
-    return t(phases[current as keyof typeof phases]);
-  const waiting = {
-    cooldown: "flowCooldown",
-    retry_backoff: "flowRetry",
-    execution_wait: "flowExecutionWait",
-    waiting_input: "flowWaitEvent",
-    waiting_schedule: "flowWaitTime",
-    stopped: "flowInterrupted",
-  } as const;
-  if (agent.waiting_reason && agent.waiting_reason in waiting)
-    return t(waiting[agent.waiting_reason as keyof typeof waiting]);
-  return t(agent.status === "active" ? "agentRunning" : "agentIdle");
-}
-
-export function SourceStatus({
-  source,
-  language,
-}: {
-  source: ConnectorView;
-  language: StudioState["settings"]["language"];
-}) {
-  const t = translator(language);
-  const status = sourceState(source);
-  const labels = {
-    paused: "taskPausedStatus",
-    unavailable: "flowUnavailableSource",
-    error: "agentError",
-    enabled: "taskEnabledStatus",
-    unknown: "flowUnknownStatus",
-  } as const;
-  return (
-    <span className="flow-status" data-status={status}>
-      <i aria-hidden />
-      {t(labels[status])}
-    </span>
-  );
-}
 
 export function FlowPort({
   kind,
@@ -221,12 +170,13 @@ function useFlowPlayback(
 export default function ProactiveOverview({
   state,
   onSelect,
+  showCreateActions = false,
 }: {
   state: StudioState;
   onSelect: (location: TaskLocation) => void;
+  showCreateActions?: boolean;
 }) {
   const t = translator(state.settings.language);
-  const mobile = useContext(WorkspaceLayout)?.mobile;
   const overview = state.proactive?.overview;
   const live = Boolean(state.proactive?.live);
   const routes = overview ? connections(overview) : [];
@@ -255,8 +205,8 @@ export default function ProactiveOverview({
     focused !== id &&
     !overview?.sources.some((item) =>
       source
-        ? item.source_id === id && item.runtime_names.includes(focused)
-        : item.source_id === focused && item.runtime_names.includes(id),
+        ? item.source_id === id && localRecipients(item).includes(focused)
+        : item.source_id === focused && localRecipients(item).includes(id),
     );
   const clock = state.proactive?.asOf
     ? new Date(state.proactive.asOf).toLocaleTimeString(
@@ -299,7 +249,7 @@ export default function ProactiveOverview({
               PROACTIVE FLOW
             </span>
             <h1>
-              {!mobile && t("proactiveOverview")}
+              {t("proactiveOverview")}
               <span className="flow-live-badge" data-live={live}>
                 <i aria-hidden />
                 {status}
@@ -398,18 +348,29 @@ export default function ProactiveOverview({
                       </button>
                     );
                   })}
-                  <button
-                    type="button"
-                    className="flow-empty-card"
-                    aria-label={t("flowAddSource")}
-                    disabled={!live}
-                    onClick={() => onSelect({ section: "source-create" })}
-                  >
-                    {!overview.sources.length && t("flowNoSources")}
-                    <span>
-                      {t("flowAddSource")} <ArrowUpRight size={14} />
-                    </span>
-                  </button>
+                  {showCreateActions ? (
+                    <button
+                      type="button"
+                      className="flow-empty-card"
+                      aria-label={t("flowAddSource")}
+                      disabled={
+                        !live ||
+                        !state.clientInfo?.jobs.includes("manage_connector")
+                      }
+                      onClick={() => onSelect({ section: "source-create" })}
+                    >
+                      {!overview.sources.length && t("flowNoSources")}
+                      <span>
+                        {t("flowAddSource")} <ArrowUpRight size={14} />
+                      </span>
+                    </button>
+                  ) : (
+                    !overview.sources.length && (
+                      <div className="flow-empty-card">
+                        {t("flowNoSources")}
+                      </div>
+                    )
+                  )}
                 </FlowRow>
               </section>
               <section
@@ -427,6 +388,7 @@ export default function ProactiveOverview({
                 >
                   {agents.map((agent) => {
                     const name = agent.agent_name;
+                    const label = runtimeLabel(name, t);
                     const working =
                       live &&
                       agent.enabled &&
@@ -463,7 +425,7 @@ export default function ProactiveOverview({
                             <Bot size={18} />
                           </span>
                           <span>
-                            <strong title={name}>{name}</strong>
+                            <strong title={label}>{label}</strong>
                             <small>{phase}</small>
                           </span>
                           <ArrowUpRight size={14} />
@@ -546,18 +508,26 @@ export default function ProactiveOverview({
                       </article>
                     );
                   })}
-                  {!agents.length && (
-                    <button
-                      type="button"
-                      className="flow-empty-card"
-                      onClick={() => onSelect({ section: "create" })}
-                    >
-                      {t("noAgents")}
-                      <span>
-                        {t("taskCreate")} <ArrowUpRight size={14} />
-                      </span>
-                    </button>
-                  )}
+                  {!agents.length &&
+                    (showCreateActions ? (
+                      <button
+                        type="button"
+                        className="flow-empty-card"
+                        disabled={
+                          !state.clientInfo?.jobs.includes(
+                            "manage_proactive_runtime",
+                          )
+                        }
+                        onClick={() => onSelect({ section: "create" })}
+                      >
+                        {t("noAgents")}
+                        <span>
+                          {t("taskCreate")} <ArrowUpRight size={14} />
+                        </span>
+                      </button>
+                    ) : (
+                      <div className="flow-empty-card">{t("noAgents")}</div>
+                    ))}
                 </FlowRow>
               </section>
               <section
@@ -591,15 +561,20 @@ export default function ProactiveOverview({
                       className="flow-priority-counts"
                       title={t("flowPriorityCounts")}
                     >
-                      {(["P0", "P1", "P2"] as const).map((priority) => (
-                        <span key={priority} data-priority={priority}>
-                          {priority}
-                          <b>
-                            {overview.remy_inbox.priority_counts?.[priority] ??
-                              "—"}
-                          </b>
-                        </span>
-                      ))}
+                      {(["P0", "P1", "P2"] as const).map((priority) => {
+                        const count =
+                          overview.remy_inbox.priority_counts?.[priority];
+                        return (
+                          <span
+                            key={priority}
+                            data-priority={priority}
+                            data-pending={(count ?? 0) > 0 || undefined}
+                          >
+                            {priority}
+                            <b>{count ?? "—"}</b>
+                          </span>
+                        );
+                      })}
                     </span>,
                   )}
                   <div className="flow-remy-agent">

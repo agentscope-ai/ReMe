@@ -2,14 +2,12 @@ import Foundation
 
 @MainActor
 final class StudioRequests {
-    private final class Redirects: NSObject, URLSessionTaskDelegate {
+    private final class BlockRedirects: NSObject, URLSessionTaskDelegate {
         func urlSession(
             _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
             newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
         ) {
-            let management = task.originalRequest?.url?.pathComponents.contains("admin") == true
-            let authenticated = task.originalRequest?.value(forHTTPHeaderField: "X-ReMe-Admin-Token") != nil
-            completionHandler(management || authenticated ? nil : request)
+            completionHandler(nil)
         }
     }
 
@@ -25,13 +23,14 @@ final class StudioRequests {
         config.urlCredentialStorage = nil
         // The shared client controls timeouts. A chat may wait on a long tool call.
         config.timeoutIntervalForRequest = config.timeoutIntervalForResource
-        return URLSession(configuration: config, delegate: Redirects(), delegateQueue: nil)
+        return URLSession(configuration: config)
     }()
     private var active: [Int: Request] = [:]
 
     deinit { session.invalidateAndCancel() }
 
-    func open(id: Int, url: URL, method: String, body: String, accept: String, adminToken: String,
+    func open(id: Int, url: URL, method: String, body: String, accept: String, apiToken: String, platformAuthorization: String, ifMatch: String,
+              followRedirects: Bool,
               reply: @escaping (Any?, String?) -> Void) {
         cancel(id: id)
         var request = URLRequest(url: url)
@@ -41,14 +40,23 @@ final class StudioRequests {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         if !accept.isEmpty { request.setValue(accept, forHTTPHeaderField: "Accept") }
-        if !adminToken.isEmpty { request.setValue(adminToken, forHTTPHeaderField: "X-ReMe-Admin-Token") }
+        if !ifMatch.isEmpty { request.setValue(ifMatch, forHTTPHeaderField: "If-Match") }
+        if !apiToken.isEmpty { request.setValue(apiToken, forHTTPHeaderField: "X-ReMe-API-Token") }
+
+        if url.scheme == "https", url.port == nil || url.port == 443,
+           url.user == nil, url.password == nil,
+           url.host?.range(of: #"^(?:studio-[a-z0-9-]+\.api-inference\.modelscope\.net|[a-z0-9-]+\.hf\.space)$"#, options: .regularExpression) != nil,
+           !platformAuthorization.isEmpty {
+            request.setValue(platformAuthorization, forHTTPHeaderField: "Authorization")
+        }
 
         let entry = Request()
         active[id] = entry
         entry.opening = Task {
             defer { entry.opening = nil }
             do {
-                let (bytes, response) = try await session.bytes(for: request)
+                let delegate = followRedirects && apiToken.isEmpty && platformAuthorization.isEmpty ? nil : BlockRedirects()
+                let (bytes, response) = try await session.bytes(for: request, delegate: delegate)
                 entry.task = bytes.task
                 try Task.checkCancellation()
                 guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }

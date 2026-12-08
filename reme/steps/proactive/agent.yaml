@@ -7,7 +7,7 @@ query: |-
   [is_event] Trigger type: event
   [is_time] Trigger type: time
 
-  ## Task requirements (TASK.md)
+  ## Task requirements
   {task_description}
 
   ## Inputs
@@ -23,15 +23,20 @@ query_zh: |-
   [is_event] 触发类型：event
   [is_time] 触发类型：time
 
-  ## 任务要求（TASK.md）
+  ## 任务要求
   {task_description}
 
   ## 本轮输入
   {event_batch}
 
   {record_instruction}
-record_instruction: After completing the task, use the proactive-record skill to record the results and decide whether to remind the user.
-record_instruction_zh: 完成任务后，使用 proactive-record 技能记录结果，并判断是否需要提醒用户。
+
+interval_once: This task runs once. Save a nonempty reminder in this round's record. Successful submission completes the task automatically.
+interval_once_zh: 此任务只执行一次。请在本轮记录中写一条有效的提醒。记录提交成功后任务自动完成。
+interval_recurring: The round started at {now}. The default delay after a successful round is {interval_minutes} minutes. Use `plan-next-wakeup` to decide when to wake up again or finish.
+interval_recurring_zh: 本轮开始时间为 {now}。每轮成功后默认等待 {interval_minutes} 分钟。用 `plan-next-wakeup` 决定下次何时唤醒或是否结束。
+record_instruction: After completing the task, use the `proactive-record` skill to decide what to record and whether to remind the user. If a record is required, write it to `{record_path}`.
+record_instruction_zh: 完成任务后，使用 `proactive-record` 技能判断本轮应记录的内容以及是否提醒用户。需要记录时，将结果写入 `{record_path}`。
 event_input: |-
   ### Event {number}
   - ID: `{event_id}`

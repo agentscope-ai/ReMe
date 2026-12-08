@@ -1,43 +1,54 @@
 import { useEffect, useState } from "react";
-import type { AgentView, StudioState } from "../../../client/src/protocol.ts";
-import type { TaskDocument as Document } from "../../../client/src/tasks.ts";
-import { errorText, translator } from "../../../client/src/i18n.ts";
+import type { StudioState } from "../../../client/src/protocol.ts";
+import { errorText, translator, UiError } from "../../../client/src/i18n.ts";
 import { useHost } from "../host.ts";
 import DocumentEditor from "../knowledge/DocumentEditor.tsx";
 import DocumentPreview from "../knowledge/DocumentPreview.tsx";
-import { useResource } from "../resources.ts";
+import { useWorkspace } from "../resources.ts";
 
 export default function TaskDocument({
   state,
-  agent,
+  path,
+  lastCompletedAt,
   editing,
   navigationBlocked,
   onEditingChange,
 }: {
   state: StudioState;
-  agent: AgentView;
+  path: string;
+  lastCompletedAt: string | null;
   editing: boolean;
   navigationBlocked: boolean;
   onEditingChange: (editing: boolean) => void;
 }) {
-  const request = useResource();
+  const request = useWorkspace();
   const { action } = useHost();
   const t = translator(state.settings.language);
-  const [document, setDocument] = useState<Document>();
+  const [document, setDocument] = useState<{
+    content: string;
+    mtime?: string;
+  }>();
   const [error, setError] = useState<unknown>(null);
   const [retry, setRetry] = useState(0);
+  const canLoad = state.clientInfo?.jobs.includes("load_file");
+  const canSave = state.clientInfo?.jobs.includes("save_file");
   useEffect(() => {
     if (editing) return;
     let live = true;
     setDocument(undefined);
     setError(null);
-    void request<Document>({
-      type: "task",
-      action: "read",
-      agent_name: agent.agent_name,
-    })
-      .then((value) => {
-        if (live) setDocument(value);
+    if (!canLoad) {
+      setError(new UiError("missingJob", { job: "load_file" }));
+      return;
+    }
+    void request<string>({ type: "load", path })
+      .then(({ answer, metadata }) => {
+        if (live)
+          setDocument({
+            content: answer,
+            mtime:
+              typeof metadata.mtime === "string" ? metadata.mtime : undefined,
+          });
       })
       .catch((reason) => {
         if (live) setError(reason);
@@ -45,7 +56,7 @@ export default function TaskDocument({
     return () => {
       live = false;
     };
-  }, [agent.agent_name, agent.last_completed_at, editing, retry]);
+  }, [path, lastCompletedAt, editing, retry, canLoad]);
   return (
     <div className="agent-document document-pane">
       {error != null ? (
@@ -61,42 +72,47 @@ export default function TaskDocument({
         </p>
       ) : !document ? (
         <p className="document-loading">{t("documentLoading")}</p>
-      ) : editing ? (
+      ) : editing && document.mtime ? (
         <DocumentEditor
-          path={document.path}
+          path={path}
           content={document.content}
           mtime={document.mtime}
           language={state.settings.language}
+          page="tasks"
+          active={state.activePage === "tasks"}
           navigationBlocked={navigationBlocked}
           save={async (content) => {
-            const saved = await request<Pick<Document, "path" | "mtime">>({
-              type: "task",
-              action: "save",
-              agent_name: agent.agent_name,
+            if (
+              !canSave ||
+              !document.mtime ||
+              !content.trim() ||
+              content.length > 100000
+            )
+              throw new UiError("invalidWorkspaceRequest");
+            await request({
+              type: "save",
+              path,
               content,
-              expected_mtime: document.mtime,
+              expectedMtime: document.mtime,
             });
-            setDocument({ ...saved, content });
           }}
           onClose={() => onEditingChange(false)}
         />
       ) : (
         <DocumentPreview
-          path={document.path}
+          path={path}
           content={document.content}
           mtime={document.mtime}
           language={state.settings.language}
           onCopy={(text) => action({ type: "clipboard.copy", text })}
           onEdit={
-            state.connection === "connected"
-              ? () => onEditingChange(true)
-              : undefined
+            canSave && document.mtime ? () => onEditingChange(true) : undefined
           }
           onLink={(url) =>
             void action({
               type: "link.open",
               url,
-              sourcePath: document.path,
+              sourcePath: path,
             }).catch(setError)
           }
         />

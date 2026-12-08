@@ -12,7 +12,7 @@ from ...core.registry import R
 from ...enumeration import ChunkEnum
 from ...schema import StreamChunk
 from ...schema.agent_inbox import NotificationRef
-from ...schema.proactive_connector import ConnectorView
+from ...schema.proactive_connector import ConnectorView, ConnectorOutputView
 from ...schema.proactive_trace import merge_traces
 from ...components.proactive.connector import ConnectorManager
 from ..base_step import Ref
@@ -113,17 +113,28 @@ class ProactiveOverviewViews:
 
     async def read(self, names=None):
         """Assemble six bounded sections, isolating damaged owners in errors."""
-        definitions = await self.manager.discover()
+        started = monotonic()
+        definitions, runtimes, issues = await self.manager.discover()
         if names is not None:
-            missing = set(names) - set(definitions)
+            missing = set(names) - definitions.keys() - issues.keys()
             if missing:
                 raise ValueError(f"Unknown background Agents: {', '.join(sorted(missing))}")
-        selected = sorted(set(definitions) | set(self.manager.registry.issues)) if names is None else names
+        selected = sorted(set(definitions) | set(issues)) if names is None else names
         errors, agents, workspace, references, deliveries = {}, [], {}, {}, {}
+        discovered = monotonic()
         sources = await self.sources(errors)
+        sources_read = monotonic()
         configured_sources = set(sources)
         if names is not None:
-            sources = {key: value for key, value in sources.items() if set(value.runtime_names).intersection(names)}
+            sources = {
+                key: value
+                for key, value in sources.items()
+                if any(
+                    set(output.runtime_names).intersection(names)
+                    for output in value.outputs
+                    if output.remote_client is None
+                )
+            }
         event_inbox, remy_inbox = OverviewInbox(), OverviewNotificationInbox()
 
         def add_file(path, role, agent_name=None, run_id=None):
@@ -148,11 +159,17 @@ class ProactiveOverviewViews:
         config = self.step.app_context.app_config
         add_file(config.resource_dir, "resource")
         add_file(config.daily_dir, "record")
-        add_file(self.chat.to_workspace_relative(self.chat.memory_path), "memory", CHAT_AGENT_NAME)
+        add_file(
+            self.chat.to_workspace_relative(self.chat.memory_path),
+            "memory",
+            CHAT_AGENT_NAME,
+        )
         for name in selected:
             try:
-                runtime = await self.manager.resolve(name)
-                view = await self.views.view(name)
+                if name in issues:
+                    raise ValueError(issues[name])
+                runtime = runtimes[name]
+                view = await self.views.view(name, runtime=runtime, definition=definitions[name])
                 snapshot = await runtime.inbox.overview(limit=_RECENT_ITEMS)
                 entries = await runtime.outbox.entries()
                 for identifier, error in runtime.outbox.issues.items():
@@ -165,15 +182,15 @@ class ProactiveOverviewViews:
                         delivery.notification.record_path,
                         "record",
                         name,
-                        delivery.notification.trace.run_id if delivery.notification.trace else None,
+                        (delivery.notification.trace.run_id if delivery.notification.trace else None),
                     )
                 active = runtime.active_run
                 if active is not None:
                     active = {
                         **active,
-                        "phase": runtime.activity.phase if runtime.activity else active["phase"],
-                        "session_id": runtime.activity.session_id if runtime.activity else None,
-                        "turn_id": runtime.activity.turn_id if runtime.activity else active["run_id"],
+                        "phase": (runtime.activity.phase if runtime.activity else active["phase"]),
+                        "session_id": (runtime.activity.session_id if runtime.activity else None),
+                        "turn_id": (runtime.activity.turn_id if runtime.activity else active["run_id"]),
                         "tool": runtime.activity.tool if runtime.activity else None,
                     }
                     if active["phase"] == "completed":
@@ -218,26 +235,29 @@ class ProactiveOverviewViews:
                     value = sources.get(identifier)
                     if value is None:
                         value = sources[identifier] = ConnectorView(**source)
-                    if identifier not in configured_sources and name not in value.runtime_names:
-                        value.runtime_names.append(name)
+                    if identifier not in configured_sources:
+                        if not value.outputs:
+                            value.outputs.append(ConnectorOutputView(source=identifier, kind="event"))
+                        if name not in value.outputs[0].runtime_names:
+                            value.outputs[0].runtime_names.append(name)
                     value.last_admitted_at = max(
                         filter(None, [value.last_admitted_at, source["last_admitted_at"]]),
                         key=datetime.fromisoformat,
                         default=None,
                     )
-                if view.agent_type == "time":
+                if view.agent_type in {"time", "interval"}:
                     identifier = f"time:{name}"
                     previous = sources.get(identifier)
                     sources[identifier] = ConnectorView(
                         source_id=identifier,
                         name=name,
                         trigger_type="time",
-                        runtime_names=[name],
-                        enabled=view.enabled,
+                        outputs=[ConnectorOutputView(source="time", kind="time", runtime_names=[name])],
+                        enabled=view.enabled and view.waiting_reason != "completed",
                         available=True,
                         schedule=view.schedule,
                         next_trigger_at=view.next_trigger_at,
-                        last_admitted_at=previous.last_admitted_at if previous else None,
+                        last_admitted_at=(previous.last_admitted_at if previous else None),
                     )
             except (OSError, ValueError, RuntimeError) as exc:
                 errors[f"agent:{name}"] = str(exc)[:2000]
@@ -247,7 +267,7 @@ class ProactiveOverviewViews:
                         agents.append(
                             OverviewAgent(
                                 agent_name=name,
-                                agent_type=definitions[name].agent_type if name in definitions else "event",
+                                agent_type=(definitions[name].agent_type if name in definitions else "event"),
                                 directory=self.manager.to_workspace_relative(directory),
                                 task_path=self.manager.to_workspace_relative(directory / "TASK.md"),
                                 status="error",
@@ -256,16 +276,10 @@ class ProactiveOverviewViews:
                         )
                     except ValueError:
                         pass
-        errors.update(
-            {
-                f"agent:{name}": error[:2000]
-                for name, error in self.manager.registry.issues.items()
-                if names is None or name in names
-            },
-        )
         agents.append(OverviewAgent(**(await self.views.view(CHAT_AGENT_NAME)).model_dump(mode="json")))
         chat_deliveries = await self.chat.outbox.entries()
         errors.update({f"chat_delivery:{key}": value[:2000] for key, value in self.chat.outbox.issues.items()})
+        agents_read = monotonic()
         snapshot = await self.chat.inbox.overview(limit=_RECENT_ITEMS, source_agents=names, include_waiting=True)
         self._counts(remy_inbox, CHAT_AGENT_NAME, snapshot)
         for item in snapshot["waiting_items"]:
@@ -302,7 +316,7 @@ class ProactiveOverviewViews:
                     state=row["state"],
                     received_at=row["received_at"],
                     consume_ts=row["consume_ts"],
-                    record_paths=[reference.record_path] if reference.record_path else [],
+                    record_paths=([reference.record_path] if reference.record_path else []),
                     delivery=deliveries.get(reference.id),
                     **merge_traces([reference.trace]),
                     chat_message_ids=[
@@ -315,7 +329,7 @@ class ProactiveOverviewViews:
         reminders = []
         for delivery in sorted(
             chat_deliveries,
-            key=lambda value: value.delivered_at.timestamp() if value.delivered_at else -float("inf"),
+            key=lambda value: (value.delivered_at.timestamp() if value.delivered_at else -float("inf")),
             reverse=True,
         ):
             if delivery.status not in {"sent", "acknowledged"}:
@@ -351,14 +365,14 @@ class ProactiveOverviewViews:
         for queue in (event_inbox, remy_inbox):
             queue.items.sort(
                 key=lambda item: (
-                    datetime.fromisoformat(item.received_at).timestamp() if item.received_at else -float("inf"),
+                    (datetime.fromisoformat(item.received_at).timestamp() if item.received_at else -float("inf")),
                     item.agent_name,
                     item.id,
                 ),
                 reverse=True,
             )
             queue.items = queue.items[:_RECENT_ITEMS]
-        return ProactiveOverview(
+        result = ProactiveOverview(
             sources=sorted(sources.values(), key=lambda value: value.source_id),
             agents=agents,
             event_inbox=event_inbox,
@@ -367,6 +381,15 @@ class ProactiveOverviewViews:
             workspace=sorted(workspace.values(), key=lambda value: value.id),
             errors=errors,
         ).model_dump(mode="json")
+
+        finished = monotonic()
+        if finished - started >= 1:
+            self.step.logger.info(
+                f"Proactive overview read {finished - started:.2f}s: discovery={discovered - started:.2f}s "
+                f"sources={sources_read - discovered:.2f}s agents={agents_read - sources_read:.2f}s "
+                f"reminders/workspace={finished - agents_read:.2f}s",
+            )
+        return result
 
     async def events(self, names=None, *, interval=1, heartbeat=15):
         """Connections always start with a snapshot; recovered actions never replay."""
@@ -387,7 +410,7 @@ class ProactiveOverviewViews:
                 activity = tuple(
                     (
                         runtime.name,
-                        runtime.activity.model_dump_json() if runtime.activity else None,
+                        (runtime.activity.model_dump_json() if runtime.activity else None),
                         bool(runtime.worker),
                         runtime.execution_lock.locked(),
                         runtime.error,
@@ -408,7 +431,6 @@ class ProactiveOverviewViews:
                         ),
                     ),
                     lambda: self.read(names),
-                    force=previous is None,
                 )
                 if journal.epoch != observed_epoch:
                     continue

@@ -17,9 +17,8 @@ system_prompt: |
 
   # Background follow-up
   - When your master asks you to continue a background matter, read its source record and check the current entries by their IDs. Proceed according to the latest instructions and existing authorization.
-
-  # Background tasks and data sources
-  - As needed, use `manage_proactive_runtime` to query current background tasks and `manage_connector` to query preset collectors and their delivery configuration.
+  [tool_manage_proactive_runtime] - Use `manage_proactive_runtime` to query current background tasks as needed.
+  [tool_manage_connector] - Use `manage_connector` to query preset collectors and their delivery configuration as needed.
 
 system_prompt_zh: |
   # 角色
@@ -40,6 +39,5 @@ system_prompt_zh: |
 
   # 接续后台事项
   - 主人要求接续后台事项时，先读源记录，再按相关 ID 核对当前条目，结合最新要求和已有授权继续处理。
-
-  # 后台任务与资料来源
-  - 按需使用 `manage_proactive_runtime` 查询当前后台任务，使用 `manage_connector` 查询预设采集器及其投递配置。
+  [tool_manage_proactive_runtime] - 按需使用 `manage_proactive_runtime` 查询当前后台任务。
+  [tool_manage_connector] - 按需使用 `manage_connector` 查询预设采集器及其投递配置。

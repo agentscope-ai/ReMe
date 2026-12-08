@@ -1,630 +1,595 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useMobileBack, useEditorBack } from "./mobile/back-layers.tsx";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import {
-  harnessEfforts,
-  type BackendOperation,
-  type BackendPatch,
-  type BackendSettings,
-  type BackendStatus,
-  type BackendValues,
+  agentPreset,
+  agentPresets,
+  cliValue,
+  desktopDefaultWorkspace,
+  desktopSetupModelFields,
+  replacementEndpoint,
+  speechPaths,
+  setupModelFields,
+  withAgentPreset,
+  withCliValue,
+  withEnvValue,
+  type LaunchConfig,
+  type LaunchInput,
   type NavigationGuard,
-  type ReasoningEffort,
-  type Harness,
 } from "../../client/src/backend.ts";
+import type { StudioState } from "../../client/src/protocol.ts";
 import { errorText, translator, type Language } from "../../client/src/i18n.ts";
-import {
-  BackendUnlock,
-  needsBackendToken,
-  useBackendRequest,
-} from "./backend-access.tsx";
+import { useBackendRequest } from "./backend-access.tsx";
+import { useDesktopEditor } from "./desktop-navigation.tsx";
+import ContextMenu from "./context-menu.tsx";
+import { useHost } from "./host.ts";
 import TextField from "./backend-field.tsx";
 import SpeechServiceSettings from "./speech/service-settings.tsx";
 import "./backend-settings.css";
 
 export type BackendSettingsSection = "workspace" | "model" | "speech";
 
-const fields = [
-  "workspace_dir",
-  "timezone",
-  "language",
-  "harness",
-  "base_url",
-  "model",
-  "effort",
-  "asr_enabled",
-  "tts_enabled",
-  "speech_base_url",
-  "asr_model",
-  "tts_model",
-  "tts_voice",
-] as const;
-function BackendSection({
-  section,
-  visible,
-  busy,
-  children,
-}: {
-  section: BackendSettingsSection;
-  visible: boolean;
-  busy: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <fieldset
-      disabled={busy}
-      hidden={!visible}
-      className="backend-section"
-      data-settings-section={section}
-    >
-      {children}
-    </fieldset>
-  );
+function initialDraft(input: LaunchInput) {
+  return input.cli_args.config === "setup"
+    ? withCliValue(input, "config", "proactive")
+    : input;
 }
 
 export default function BackendSettingsPanel({
   language,
   active,
-  setup = false,
+  setupLaunch,
   registerGuard,
   section = "workspace",
-  onSectionChange,
   speechPreferences,
+  clientInfo,
+  onBusyChange,
 }: {
   language: Language;
   active: boolean;
-  setup?: boolean;
+  setupLaunch?: LaunchConfig;
   registerGuard?: (guard: NavigationGuard | null) => void;
   section?: BackendSettingsSection;
-  onSectionChange?: (section: BackendSettingsSection) => void;
   speechPreferences?: (disabled: boolean) => ReactNode;
+  clientInfo: StudioState["clientInfo"];
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const t = translator(language);
-  const { request, token } = useBackendRequest();
-  const [config, setConfig] = useState<BackendSettings>();
-  const [draft, setDraft] = useState<BackendValues>();
-  const [key, setKey] = useState("");
-  const [speechKey, setSpeechKey] = useState("");
-  const [status, setStatus] = useState<BackendStatus>();
-  const [operationId, setOperationId] = useState<string>();
-  const [working, setWorking] = useState(false);
-  const [tested, setTested] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  const [loadError, setLoadError] = useState<unknown>(null);
-  const [navigation, setNavigation] = useState<{ next: () => void } | null>(
-    null,
+  const { desktop } = useHost();
+  const { request, endpoint, setLaunch: publishLaunch } = useBackendRequest();
+  const [launch, setLaunch] = useState(setupLaunch);
+  const setup = launch?.answer.cli_args.config === "setup";
+  const desktopSetup = Boolean(
+    setup && setupLaunch && launch?.metadata.desktop_owned,
   );
-  const navigationRef = useRef(navigation);
-  navigationRef.current = navigation;
-  const dialog = useRef<HTMLDialogElement>(null);
-  const form = useRef<HTMLFormElement>(null);
-  const patch: BackendPatch = { revision: config?.revision ?? 0 };
-  if (draft && config) {
-    for (const field of fields) {
-      if (draft[field] !== config[field])
-        Object.assign(patch, { [field]: draft[field] });
-    }
-    if (key.trim()) patch.api_key = key.trim();
-    if (speechKey.trim()) patch.dashscope_api_key = speechKey.trim();
-  }
-  const dirty = Object.keys(patch).length > 1;
-  const restarting =
-    status?.operation?.phase === "accepted" ||
-    status?.operation?.phase === "restarting";
-  const busy = working || Boolean(operationId) || restarting;
-  const stale = Boolean(
-    config && status && config.revision !== status.revision,
-  );
-  const speechEnabled = Boolean(draft?.asr_enabled || draft?.tts_enabled);
-  const complete = Boolean(
-    draft?.workspace_dir?.trim() &&
-    (!config?.model_editable ||
-      (draft.harness &&
-        draft.base_url?.trim() &&
-        draft.model?.trim() &&
-        (key.trim() || config.api_key_set))) &&
-    (!speechEnabled ||
-      ((speechKey.trim() || config?.dashscope_api_key_set) &&
-        draft?.speech_base_url?.trim())) &&
-    (!draft?.asr_enabled || draft.asr_model.trim()) &&
-    (!draft?.tts_enabled || (draft.tts_model.trim() && draft.tts_voice.trim())),
-  );
-
-  const adopt = (saved: BackendSettings) => {
-    setConfig(saved);
-    setDraft(saved);
-    setKey("");
-    setSpeechKey("");
-    setTested(false);
+  const defaults = launch && initialDraft(launch.answer);
+  const [draft, setDraft] = useState<LaunchInput | undefined>(() => defaults);
+  const [secretEdits, setSecretEdits] = useState<Record<string, string>>({});
+  const [error, setError] = useState<unknown>();
+  const [busy, setBusy] = useState(false);
+  const [advanced, setAdvanced] = useState<string>();
+  const [harnessMenu, setHarnessMenu] = useState<HTMLButtonElement>();
+  const harnessLabel = useId();
+  const mounted = useRef(false);
+  const dirty =
+    advanced !== undefined ||
+    Object.keys(secretEdits).length > 0 ||
+    JSON.stringify(draft) !== JSON.stringify(defaults);
+  const mobileBack = useMobileBack();
+  const discardDraft = () => {
+    setAdvanced(undefined);
+    setSecretEdits({});
+    setDraft(defaults);
+    setError(undefined);
   };
+  useDesktopEditor("settings", active && !setupLaunch && (dirty || busy), {
+    dirty,
+    saving: busy,
+    leave: discardDraft,
+  });
+  useEditorBack(active && (busy || dirty), dirty, busy, () => {
+    discardDraft();
+    if (!setupLaunch) mobileBack?.leave();
+  });
   useEffect(() => {
-    if (!active) return;
-    let live = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      try {
-        const next = await request<BackendStatus>({
-          type: "backend",
-          action: "status",
-          operationId,
-        });
-        if (!live) return;
-        setStatus(next);
-        if (
-          (operationId && next.operation?.phase === "succeeded") ||
-          (!operationId && !dirty && next.revision !== config?.revision)
-        ) {
-          const saved = await request<BackendSettings>({
-            type: "backend",
-            action: "config",
-          });
-          if (!live) return;
-          adopt(saved);
-          setOperationId(undefined);
-          if (operationId) {
-            const pending = navigationRef.current;
-            setNavigation(null);
-            pending?.next();
-          }
-        }
-        if (operationId && next.operation?.phase === "failed")
-          setOperationId(undefined);
-        setLoadError(null);
-      } catch (reason) {
-        if (live) setLoadError(reason);
-      } finally {
-        if (live) timer = setTimeout(() => void poll(), 1200);
-      }
+    onBusyChange?.(busy);
+    return () => onBusyChange?.(false);
+  }, [busy, onBusyChange]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
     };
-    void poll();
+  }, []);
+  useEffect(() => {
+    if (!active || setupLaunch) return;
+    let live = true;
+    setError(undefined);
+    request<LaunchConfig>({ type: "backend", action: "get_launch_config" })
+      .then((next) => {
+        if (!live) return;
+        setLaunch(next);
+        publishLaunch(next);
+        setDraft(initialDraft(next.answer));
+        setSecretEdits({});
+        setAdvanced(undefined);
+      })
+      .catch((reason) => {
+        if (live) setError(reason);
+      });
     return () => {
       live = false;
-      clearTimeout(timer);
     };
-  }, [active, operationId, config?.revision, dirty, token]);
+  }, [active, endpoint, setupLaunch]);
   useEffect(() => {
-    registerGuard?.(dirty ? (next) => setNavigation({ next }) : null);
-    const unload = (event: BeforeUnloadEvent) => {
-      if (dirty) event.preventDefault();
-    };
+    if (!active || !dirty || busy) return;
+    if (mobileBack) registerGuard?.((next) => mobileBack.confirm(next));
+    const unload = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener("beforeunload", unload);
     return () => {
-      registerGuard?.(null);
+      if (mobileBack) registerGuard?.(null);
       window.removeEventListener("beforeunload", unload);
     };
-  }, [dirty, registerGuard]);
-  useEffect(() => {
-    if (navigation) dialog.current?.showModal();
-    else dialog.current?.close();
-  }, [navigation]);
-  useEffect(() => {
-    if (setup && config) {
-      form.current?.querySelector<HTMLInputElement>("input:invalid")?.focus();
-    }
-  }, [setup, config?.revision]);
+  }, [active, dirty, busy, registerGuard, mobileBack]);
 
-  const submit = async (action: "apply" | "restart" | "test_model") => {
-    setWorking(true);
-    setError(null);
-    setTested(false);
+  if (!launch || !draft)
+    return (
+      <p role="status">
+        {error ? errorText(error, language) : t("backendLoading")}
+      </p>
+    );
+
+  const { env_fields: envFields } = launch.metadata;
+  function change(next: LaunchInput) {
+    setDraft(next);
+    setAdvanced(undefined);
+    setError(undefined);
+  }
+  function editSecret(name: string, value: string) {
+    setSecretEdits((previous) => {
+      const next = { ...previous };
+      if (value) next[name] = value;
+      else delete next[name];
+      return next;
+    });
+    setError(undefined);
+  }
+  const submit = async () => {
+    if (!launch || !draft || busy) return;
+    setBusy(true);
+    setError(undefined);
     try {
-      const settings =
-        action === "test_model"
-          ? {
-              revision: patch.revision,
-              workspace_dir: draft?.workspace_dir,
-              harness: draft?.harness,
-              base_url: draft?.base_url,
-              model: draft?.model,
-              effort: draft?.effort,
-              ...(key.trim() ? { api_key: key.trim() } : {}),
-            }
-          : patch;
-      const operation = await request<BackendOperation>(
-        action === "restart"
-          ? { type: "backend", action }
-          : { type: "backend", action, settings },
+      const input = desktopSetup
+        ? withCliValue(draft, "language", language)
+        : draft;
+      if (
+        desktopSetup &&
+        !String(cliValue(input, "workspace_dir") ?? "").trim()
+      )
+        throw Error(t("backendWorkspaceRequired"));
+      const settings = { ...input, env: { ...input.env, ...secretEdits } };
+      if (advanced !== undefined) {
+        const parsed: unknown = JSON.parse(advanced);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+          throw Error(t("backendInvalidArgs"));
+        settings.cli_args = parsed as Record<string, unknown>;
+      }
+      const current = desktopSetup
+        ? await request<LaunchConfig>({
+            type: "backend",
+            action: "get_launch_config",
+          })
+        : launch;
+      const reply = await request<{
+        answer: { host: string; port: number; run_id: string };
+      }>({
+        type: "backend",
+        action: "restart_service",
+        runId: current.metadata.run_id,
+        settings,
+      });
+      const address = replacementEndpoint(
+        endpoint,
+        current.metadata.listener,
+        reply.answer,
       );
-      if (action === "test_model") setTested(true);
-      else setOperationId(operation.id);
+      const previousOrigin = new URL(endpoint).origin;
+      const moved = address.origin !== previousOrigin;
+      const sameSite = window.location.origin === previousOrigin;
+      const deadline = Date.now() + 120_000;
+      while (mounted.current && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        if (!mounted.current) return;
+        try {
+          const ready = await request<boolean>({
+            type: "backend",
+            action: "health_check",
+            endpoint: address.href,
+            runId: reply.answer.run_id,
+            followReplacement: moved && !sameSite,
+          });
+          if (!ready) continue;
+        } catch {
+          continue;
+        }
+        if (!mounted.current) return;
+        if (moved) {
+          if (sameSite) {
+            const target = new URL(window.location.href);
+            target.host = address.host;
+            window.location.assign(target.href);
+          }
+        } else {
+          const next = await request<LaunchConfig>({
+            type: "backend",
+            action: "get_launch_config",
+          });
+          setLaunch(next);
+          setDraft(next.answer);
+          setSecretEdits({});
+          setAdvanced(undefined);
+          publishLaunch(next);
+        }
+        return;
+      }
+      if (mounted.current) throw Error(t("backendRestartTimeout"));
+    } catch (reason) {
+      if (mounted.current) setError(reason);
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  };
+
+  const reset = (label: string, clear: () => void) => (
+    <button
+      type="button"
+      className="subtle"
+      aria-label={label + " · " + t("backendDefault")}
+      onClick={clear}
+    >
+      {t("backendDefault")}
+    </button>
+  );
+  const resetEnv = (name: string) =>
+    (draft.env[name] !== undefined || secretEdits[name] !== undefined) &&
+    reset(name, () => {
+      editSecret(name, "");
+      change(withEnvValue(draft, name));
+    });
+  const envInput = (name: string, label = name) => {
+    const field = envFields[name];
+    if (!field) return null;
+    const override = draft.env[name];
+    const secret = field.type === "secret";
+    const value = secret
+      ? (secretEdits[name] ?? "")
+      : String(override ?? field.default_value ?? "");
+    return (
+      <div key={name}>
+        <TextField
+          label={label}
+          required={
+            desktopSetup || (setup && setupModelFields(draft).includes(name))
+          }
+          type={secret ? "password" : field.type === "url" ? "url" : "text"}
+          value={value}
+          configured={
+            secret
+              ? override !== undefined || field.default_set
+              : desktopSetup &&
+                override === undefined &&
+                field.default_set &&
+                field.default_value == null
+          }
+          language={language}
+          hint={
+            desktopSetup
+              ? undefined
+              : override !== undefined || secretEdits[name] !== undefined
+                ? t("backendOverride")
+                : field.source === "override"
+                  ? undefined
+                  : (field.source ?? undefined)
+          }
+          onChange={(value) =>
+            secret
+              ? editSecret(name, value)
+              : change(withEnvValue(draft, name, value || undefined))
+          }
+        />
+        {!desktopSetup && resetEnv(name)}
+      </div>
+    );
+  };
+  const paths = speechPaths(draft);
+  const preset = agentPreset(draft);
+  const effective = (path: string) => cliValue(draft, path);
+  const speechValue = (field: keyof typeof paths) =>
+    paths[field].map(effective).find((v) => v !== undefined && v !== null);
+  const speech = {
+    asr_enabled: Boolean(speechValue("asr_enabled") ?? clientInfo?.asr),
+    tts_enabled: Boolean(speechValue("tts_enabled") ?? clientInfo?.tts),
+    asr_model: String(speechValue("asr_model") ?? ""),
+    tts_model: String(speechValue("tts_model") ?? ""),
+    speech_base_url: String(speechValue("speech_base_url") ?? ""),
+    tts_voice: String(speechValue("tts_voice") ?? ""),
+    asr_available: paths.asr_enabled.length > 0,
+    tts_available: paths.tts_enabled.length > 0,
+    dashscope_api_key_set:
+      draft.env.DASHSCOPE_API_KEY !== undefined ||
+      envFields.DASHSCOPE_API_KEY?.default_set ||
+      false,
+  };
+  const harnessField = (
+    <div className="backend-field">
+      <span id={harnessLabel}>{t("backendHarness")}</span>
+      <button
+        className="backend-select"
+        type="button"
+        aria-labelledby={harnessLabel + " " + harnessLabel + "-value"}
+        aria-haspopup="menu"
+        aria-expanded={Boolean(harnessMenu)}
+        onClick={(event) => setHarnessMenu(event.currentTarget)}
+        onKeyDown={(event) => {
+          if (["ArrowDown", "ArrowUp"].includes(event.key)) {
+            event.preventDefault();
+            setHarnessMenu(event.currentTarget);
+          }
+        }}
+      >
+        <span id={harnessLabel + "-value"}>
+          {preset?.label ?? t("backendCustomHarness")}
+        </span>
+        <ChevronDown size={15} aria-hidden />
+      </button>
+      {harnessMenu && (
+        <ContextMenu
+          anchor={harnessMenu}
+          size={{ width: harnessMenu.offsetWidth, height: 140 }}
+          choiceLabel={t("backendHarness")}
+          onClose={() => setHarnessMenu(undefined)}
+          items={agentPresets.map((option) => ({
+            id: option.config,
+            label: option.label,
+            checked: option === preset,
+            select: () => change(withAgentPreset(draft, option)),
+          }))}
+        />
+      )}
+    </div>
+  );
+  const chooseWorkspace = async () => {
+    try {
+      const path = await desktop?.chooseWorkspace();
+      if (path) change(withCliValue(draft, "workspace_dir", path));
     } catch (reason) {
       setError(reason);
-    } finally {
-      setWorking(false);
     }
   };
-  const update = <K extends keyof BackendValues>(
-    field: K,
-    value: BackendValues[K],
-  ) => {
-    setDraft((previous) =>
-      previous ? { ...previous, [field]: value } : previous,
-    );
-    setTested(false);
-  };
-  const selectHarness = (harness: Harness) => {
-    setDraft((previous) =>
-      previous
-        ? {
-            ...previous,
-            harness,
-            effort:
-              previous.effort &&
-              harnessEfforts(harness).includes(previous.effort)
-                ? previous.effort
-                : null,
-          }
-        : previous,
-    );
-    setTested(false);
-  };
-  const input = (
-    field: "workspace_dir" | "base_url" | "model",
-    label: string,
-    required: boolean,
-    hint?: string,
-    type?: string,
-  ) => (
-    <TextField
-      label={label}
-      value={draft?.[field] ?? ""}
-      required={required}
-      language={language}
-      hint={hint}
-      type={type}
-      onChange={(value) => update(field, value)}
-    />
-  );
-  const issue = error ?? loadError ?? config?.settings_error;
-  const readOnly =
-    !setup &&
-    config &&
-    ((section === "model" && !config.model_editable) ||
-      (section === "speech" && !config.dashscope_editable));
-  const serviceContent = (
-    <>
-      {readOnly && (
-        <p className="settings-note">{t("backendConfigReadOnly")}</p>
-      )}
-      <div hidden={Boolean(readOnly)}>
-        {issue != null && (
-          <p className="action-error" role="alert">
-            {errorText(issue, language)}
-          </p>
-        )}
-        {needsBackendToken(loadError) ? (
-          <BackendUnlock language={language} />
-        ) : !config || !draft ? (
-          issue == null && <p role="status">{t("backendLoading")}</p>
-        ) : (
-          <form
-            ref={form}
-            noValidate
-            onSubmit={(event) => {
-              event.preventDefault();
-              const invalid = form.current?.querySelector<
-                HTMLInputElement | HTMLSelectElement
-              >("input:invalid, select:invalid");
-              if (invalid) {
-                const targetSection = invalid.closest<HTMLElement>(
-                  "[data-settings-section]",
-                )?.dataset.settingsSection as
-                  BackendSettingsSection | undefined;
-                if (!setup && targetSection) onSectionChange?.(targetSection);
-                requestAnimationFrame(() => invalid.reportValidity());
-                return;
-              }
-              void submit("apply");
-            }}
-          >
-            {(busy || (!setup && (section !== "speech" || !status?.ready))) && (
-              <p className="backend-status settings-note" role="status">
-                {t(
-                  busy
-                    ? setup
-                      ? "backendPreparing"
-                      : "backendRestarting"
-                    : status?.ready
-                      ? "backendReady"
-                      : status?.needs_setup
-                        ? "backendSetupNeeded"
-                        : "backendOffline",
-                )}
-              </p>
-            )}
-            {status?.error && status.operation?.phase !== "failed" && (
-              <p className="action-error" role="alert">
-                {status.error}
-              </p>
-            )}
-            {status?.operation?.phase === "failed" && (
-              <p className="action-error" role="alert">
-                {status.operation.error}
-              </p>
-            )}
-            {stale && dirty && (
-              <p className="settings-note">
-                {t("backendSettingsChanged")}{" "}
-                <button
-                  type="button"
-                  className="subtle"
-                  disabled={busy}
-                  onClick={async () => {
-                    try {
-                      adopt(
-                        await request<BackendSettings>({
-                          type: "backend",
-                          action: "config",
-                        }),
-                      );
-                    } catch (reason) {
-                      setError(reason);
-                    }
-                  }}
-                >
-                  {t("backendReload")}
-                </button>
-              </p>
-            )}
-            <BackendSection
-              section="workspace"
-              visible={setup || section === "workspace"}
-              busy={busy}
-            >
-              <legend>{t("backendWorkspaceGroup")}</legend>
-              {input(
-                "workspace_dir",
-                t("backendWorkspace"),
-                true,
-                t("backendWorkspaceHint"),
-              )}
-              {!setup && (
-                <div className="backend-model-fields">
-                  <TextField
-                    label={t("backendTimezone")}
-                    value={draft.timezone}
-                    language={language}
-                    onChange={(value) => update("timezone", value || null)}
-                    hint={t("backendTimezoneHint")}
-                  />
-                  <label className="backend-field">
-                    <span>
-                      {t("backendLanguage")}
-                      <span className="backend-field-rule">
-                        {t("backendOptional")}
-                      </span>
-                    </span>
-                    <select
-                      value={draft.language}
-                      onChange={(event) =>
-                        update("language", event.target.value)
-                      }
-                    >
-                      <option value="">{t("backendDefault")}</option>
-                      <option value="zh">简体中文</option>
-                      <option value="en">English</option>
-                    </select>
-                  </label>
-                </div>
-              )}
-            </BackendSection>
-            {config.model_editable && (
-              <BackendSection
-                section="model"
-                visible={setup || section === "model"}
-                busy={busy}
-              >
-                <legend>{t("backendHarnessGroup")}</legend>
-                <label className="backend-field">
-                  <span>
-                    {t("backendHarness")}
-                    <span className="backend-field-rule">
-                      {t("backendRequired")}
-                    </span>
-                  </span>
-                  <select
-                    value={draft.harness ?? "codex"}
-                    onChange={(event) =>
-                      selectHarness(event.target.value as Harness)
-                    }
-                  >
-                    {config.available_harnesses.map((harness) => (
-                      <option key={harness} value={harness}>
-                        {harness === "claude_code" ? "Claude Code" : "Codex"}
-                      </option>
-                    ))}
-                  </select>
-                  <span className="settings-note">
-                    {t(
-                      draft.harness === "claude_code"
-                        ? "backendClaudeHint"
-                        : "backendHarnessHint",
-                    )}
-                  </span>
-                </label>
-                {input(
-                  "base_url",
-                  t("backendUrl"),
-                  true,
-                  t(
-                    draft.harness === "claude_code"
-                      ? "backendClaudeUrlHint"
-                      : "backendUrlHint",
-                  ),
-                  "url",
-                )}
-                <TextField
-                  label={t("backendKey")}
-                  value={key}
-                  type="password"
-                  required
-                  configured={config.api_key_set}
-                  language={language}
-                  hint={config.api_key_set ? undefined : t("backendKeyHint")}
-                  onChange={(value) => {
-                    setKey(value);
-                    setTested(false);
-                  }}
-                />
-                <div className="backend-model-fields">
-                  {input("model", t("backendModel"), true)}
-                  <label className="backend-field">
-                    <span>
-                      {t("backendEffort")}
-                      <span className="backend-field-rule">
-                        {t("backendOptional")}
-                      </span>
-                    </span>
-                    <select
-                      value={draft.effort ?? ""}
-                      onChange={(event) =>
-                        update(
-                          "effort",
-                          (event.target.value ||
-                            null) as ReasoningEffort | null,
-                        )
-                      }
-                    >
-                      <option value="">{t("backendDefault")}</option>
-                      {harnessEfforts(draft.harness).map((effort) => (
-                        <option key={effort}>{effort}</option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-              </BackendSection>
-            )}
-            {(!setup || speechEnabled) && config.dashscope_editable && (
-              <BackendSection
-                section="speech"
-                visible={setup || section === "speech"}
-                busy={busy}
-              >
-                <SpeechServiceSettings
-                  language={language}
-                  config={config}
-                  draft={draft}
-                  apiKey={speechKey}
-                  onKeyChange={setSpeechKey}
-                  onChange={update}
-                  onReset={() =>
-                    setDraft((previous) =>
-                      previous ? { ...previous, ...config.defaults } : previous,
-                    )
-                  }
-                />
-              </BackendSection>
-            )}
-            {tested && (
-              <p role="status" className="settings-note">
-                {t("backendTestPassed")}
-              </p>
-            )}
-            {patch.workspace_dir !== undefined && !setup && (
-              <p className="settings-note">{t("backendWorkspaceChange")}</p>
-            )}
-            {patch.harness !== undefined && !setup && (
-              <p className="settings-note">{t("backendHarnessChange")}</p>
-            )}
-            <p className="settings-note">
-              {t(
-                !setup && section === "speech"
-                  ? "speechApplyHint"
-                  : "backendStorageHint",
-              )}
-            </p>
-            <footer>
-              {config.model_editable && (setup || section === "model") && (
-                <button
-                  type="button"
-                  className="subtle"
-                  disabled={
-                    busy ||
-                    !draft.base_url?.trim() ||
-                    !draft.model?.trim() ||
-                    !(key.trim() || config.api_key_set)
-                  }
-                  onClick={() => void submit("test_model")}
-                >
-                  {t("backendTest")}
-                </button>
-              )}
-              {!setup && section !== "speech" && (
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={busy || !complete}
-                  onClick={() => void submit("restart")}
-                >
-                  {t("backendRestart")}
-                </button>
-              )}
-              <button
-                type="submit"
-                className="primary"
-                disabled={
-                  busy || stale || !complete || (!dirty && config.initialized)
-                }
-              >
-                {t(
-                  setup
-                    ? "backendFinishSetup"
-                    : section === "speech"
-                      ? "speechApply"
-                      : "backendApply",
-                )}
-              </button>
-            </footer>
-          </form>
-        )}
-      </div>
-    </>
-  );
-  return (
-    <div
-      className="backend-settings"
-      data-setup={setup}
-      data-speech-page={!setup && section === "speech"}
-    >
-      {!setup && section === "speech" && speechPreferences?.(busy)}
-      {serviceContent}
-      <dialog
-        ref={dialog}
-        className="backend-confirm"
-        onCancel={() => setNavigation(null)}
-      >
-        <h3>{t("backendUnsaved")}</h3>
-        <p>{t("backendUnsavedHint")}</p>
-        <footer>
+  const workspaceValue = String(effective("workspace_dir") ?? "");
+  const workspaceField = (
+    <div className="backend-workspace-field">
+      <TextField
+        label={t("backendWorkspace")}
+        language={language}
+        required={desktopSetup}
+        value={workspaceValue}
+        placeholder={
+          desktopSetup
+            ? undefined
+            : (clientInfo?.workspace_dir ?? t("backendInherited"))
+        }
+        onChange={(value) =>
+          change(
+            withCliValue(
+              draft,
+              "workspace_dir",
+              desktopSetup ? value : value || undefined,
+            ),
+          )
+        }
+      />
+      {desktop && launch.metadata.desktop_owned ? (
+        <div className="backend-workspace-actions">
           <button
             type="button"
-            className="subtle"
-            onClick={() => setNavigation(null)}
+            className="secondary"
+            onClick={() => void chooseWorkspace()}
           >
-            {t("backendKeepEditing")}
+            {t("chooseWorkspaceFolder")}
           </button>
           <button
             type="button"
             className="secondary"
-            onClick={() => {
-              const pending = navigation;
-              setNavigation(null);
-              pending?.next();
-            }}
+            title={desktopDefaultWorkspace}
+            disabled={workspaceValue === desktopDefaultWorkspace}
+            onClick={() =>
+              change(
+                withCliValue(draft, "workspace_dir", desktopDefaultWorkspace),
+              )
+            }
           >
-            {t("backendDiscard")}
+            {t("useDefaultWorkspace")}
           </button>
-          <button
-            type="button"
-            className="primary"
-            disabled={!complete || busy || stale}
-            onClick={() => {
-              dialog.current?.close();
-              form.current?.requestSubmit();
-            }}
-          >
-            {t("backendApply")}
-          </button>
-        </footer>
-      </dialog>
+        </div>
+      ) : (
+        effective("workspace_dir") !== undefined &&
+        reset(t("backendWorkspace"), () =>
+          change(withCliValue(draft, "workspace_dir")),
+        )
+      )}
+    </div>
+  );
+  const desktopFields = desktopSetup && (
+    <div className="backend-local-fields">
+      <section>
+        <h2>{t("backendWorkspaceGroup")}</h2>
+        {harnessField}
+        {workspaceField}
+      </section>
+      <section>
+        <h2>{t("backendModelGroup")}</h2>
+        {desktopSetupModelFields.map((name, i) =>
+          envInput(
+            name,
+            t(
+              (
+                [
+                  "backendModelUrl",
+                  "backendModelName",
+                  "backendModelKey",
+                ] as const
+              )[i],
+            ),
+          ),
+        )}
+      </section>
+    </div>
+  );
+  return (
+    <div
+      className="backend-settings"
+      data-local-setup={desktopSetup || undefined}
+    >
+      {section === "speech" && speechPreferences?.(busy)}
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit();
+        }}
+      >
+        <fieldset disabled={busy} className="backend-section">
+          {desktopFields}
+          {!desktopSetup && (setup || section === "model") && harnessField}
+          {!desktopSetup && (setup || section === "workspace") && (
+            <>
+              {workspaceField}
+              {(["timezone", "language"] as const).map((path, i) => (
+                <div key={path}>
+                  <TextField
+                    label={t(
+                      (["backendTimezone", "backendLanguage"] as const)[i],
+                    )}
+                    language={language}
+                    value={String(effective(path) ?? "")}
+                    placeholder={String(
+                      (path === "timezone"
+                        ? clientInfo?.timezone
+                        : undefined) ?? t("backendInherited"),
+                    )}
+                    onChange={(v) =>
+                      change(withCliValue(draft, path, v || undefined))
+                    }
+                  />
+                  {cliValue(draft, path) !== undefined &&
+                    reset(path, () => change(withCliValue(draft, path)))}
+                </div>
+              ))}
+            </>
+          )}
+          {!desktopSetup &&
+            (setup || section === "model") &&
+            Object.keys(envFields)
+              .filter((name) => name !== "DASHSCOPE_API_KEY" || setup)
+              .map((name) => envInput(name))}
+          {!setup && section === "speech" && (
+            <>
+              <SpeechServiceSettings
+                language={language}
+                config={speech}
+                draft={speech}
+                apiKey={secretEdits.DASHSCOPE_API_KEY ?? ""}
+                onKeyChange={(value) => editSecret("DASHSCOPE_API_KEY", value)}
+                onChange={(field, v) =>
+                  change(
+                    paths[field].reduce(
+                      (result, path) =>
+                        withCliValue(result, path, v === "" ? undefined : v),
+                      draft,
+                    ),
+                  )
+                }
+                onReset={() =>
+                  change(
+                    Object.values(paths)
+                      .flat()
+                      .reduce(
+                        (result, path) => withCliValue(result, path),
+                        draft,
+                      ),
+                  )
+                }
+              />
+              {resetEnv("DASHSCOPE_API_KEY")}
+            </>
+          )}
+          {!desktopSetup &&
+            (setup ||
+              section === "workspace" ||
+              (section === "speech" &&
+                !speech.asr_available &&
+                !speech.tts_available)) && (
+              <details className="backend-cli">
+                <summary>
+                  <ChevronRight size={15} aria-hidden />
+                  {t("backendCliArgs")}
+                </summary>
+                <textarea
+                  aria-label={t("backendCliArgs")}
+                  rows={6}
+                  wrap="off"
+                  spellCheck={false}
+                  autoCapitalize="off"
+                  autoCorrect="off"
+                  value={advanced ?? JSON.stringify(draft.cli_args, null, 2)}
+                  onChange={(e) => {
+                    const text = e.target.value;
+                    setAdvanced(text);
+                    try {
+                      const cli_args = JSON.parse(text);
+                      if (
+                        cli_args &&
+                        typeof cli_args === "object" &&
+                        !Array.isArray(cli_args)
+                      )
+                        setDraft({ ...draft, cli_args });
+                    } catch {
+                      /* Allow incomplete JSON while typing. */
+                    }
+                  }}
+                />
+              </details>
+            )}
+          {error != null && (
+            <p role="alert" className="action-error">
+              {errorText(error, language)}
+            </p>
+          )}
+          {busy && <p role="status">{t("backendRestarting")}</p>}
+          {!desktopSetup && (
+            <p className="settings-note">
+              {t(
+                launch.metadata.desktop_owned
+                  ? "backendDesktopStorageHint"
+                  : "backendStorageHint",
+              )}
+            </p>
+          )}
+          <footer>
+            <button type="submit" className="primary">
+              {t(
+                desktopSetup
+                  ? "backendStartLocal"
+                  : setup
+                    ? "backendFinishSetup"
+                    : dirty
+                      ? "backendApply"
+                      : "backendRestart",
+              )}
+            </button>
+          </footer>
+        </fieldset>
+      </form>
     </div>
   );
 }

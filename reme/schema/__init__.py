@@ -20,7 +20,6 @@ from .agent_view import (
     AskAgentRequest,
     AgentRequest,
     AgentSessionView,
-    TaskDocumentRequest,
     AgentView,
     AgentSnapshot,
     AgentUpdate,
@@ -45,7 +44,7 @@ from .emb_node import EmbNode
 from .event import Event
 from .agent_inbox import InboxItem, InboxReceipt, NotificationRef
 from .agent_outbox import NotificationDelivery, ChatDelivery
-from .proactive_connector import ConnectorView, ConnectorSource, ManageConnectorRequest
+from .proactive_connector import ConnectorView, ConnectorOutputView, ConnectorSource, ManageConnectorRequest
 from .proactive_trace import SourceRef, InputTrace
 from .proactive_overview import (
     WatchProactiveOverviewRequest,
@@ -75,6 +74,7 @@ from .file_node import FileNode
 from .request import Request
 from .response import Response
 from .resource_metadata import ResourceFile, ResourceMetadata
+from .resource_cleanup import ResourceCleanupPolicy
 from .stream_chunk import StreamChunk
 from .speech import ASRResult, AudioFormat, TTSResult
 from .token_usage import TokenUsage
@@ -83,6 +83,7 @@ from .traverse_graph import TraverseGraph, TraverseGraphEdge, TraverseGraphNode
 
 __all__ = [
     "ConnectorView",
+    "ConnectorOutputView",
     "ConnectorSource",
     "ManageConnectorRequest",
     "SourceRef",
@@ -137,7 +138,6 @@ __all__ = [
     "AgentView",
     "AgentRequest",
     "AskAgentRequest",
-    "TaskDocumentRequest",
     "AgentSessionView",
     "AgentSession",
     "ChatAgentConfig",
@@ -173,6 +173,7 @@ __all__ = [
     "Response",
     "ResourceFile",
     "ResourceMetadata",
+    "ResourceCleanupPolicy",
     "SessionMessage",
     "SessionSnapshot",
     "SessionStatus",

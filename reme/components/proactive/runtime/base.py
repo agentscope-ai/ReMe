@@ -1,22 +1,18 @@
 """Lifecycle, sessions and execution protection shared by Agent Runtimes."""
 
 import asyncio
-from copy import deepcopy
 from contextlib import asynccontextmanager
 from datetime import datetime
-from hashlib import sha256
-from pathlib import Path
-import re
 
 from ...base import BaseComponent
 from ...agent_wrapper import BaseAgentWrapper
 from ._live_turn import LiveTurns
 from ._sessions import RuntimeSessions
+from ._skills import RuntimeSkills
 from ....enumeration import ComponentEnum
-from ....schema import SkillSpec
 from ....schema.proactive_runtime import AgentRuntimeBinding, validate_agent_name
 from ....utils.prompt import PromptHandler
-from ....utils.async_utils import finish_cleanup
+from ....utils.async_utils import complete_in_thread, finish_cleanup
 from ....utils.files.workspace_files import WorkspaceFiles
 from ....utils.timezone_utils import resolve_timezone
 
@@ -34,6 +30,7 @@ class BaseAgentRuntime(BaseComponent):
         injected_job_kwargs=None,
         effort=None,
         sandbox="workspace-write",
+        sandbox_network_access=None,
         approval_mode="deny_all",
         prompt_dict=None,
         **kwargs,
@@ -51,6 +48,7 @@ class BaseAgentRuntime(BaseComponent):
             injected_job_kwargs=injected_job_kwargs or {},
             effort=effort,
             sandbox=sandbox,
+            sandbox_network_access=sandbox_network_access,
             approval_mode=approval_mode,
             prompt_dict=prompt_dict or {},
         )
@@ -59,10 +57,10 @@ class BaseAgentRuntime(BaseComponent):
         for cls in reversed(type(self).__mro__):
             self.prompt.load_prompt_by_class(cls)
         self.prompt.load_prompt_dict(self.binding.prompt_dict)
-        self._skills = None
         self.files = WorkspaceFiles(self.workspace_path)
         root = self.app_context.app_config.reme_agent_dir if self.app_context else "reme_agents"
         self.directory = self.files.path(f"{root}/{self.name}")
+        self.skills = RuntimeSkills(self)
         self.sessions = RuntimeSessions(self)
         self.live_turns = LiveTurns()
         self.execution_lock = asyncio.Lock()
@@ -76,56 +74,36 @@ class BaseAgentRuntime(BaseComponent):
         self.inbox = None
         self.outbox = None
 
-    def get_skills(self):
-        """Return fresh specs while parsing this Runtime's templates only once."""
-        if self._skills is None:
-            self._skills = self._load_skills()
-        return deepcopy(self._skills)
-
-    def _load_skills(self):
-        """Resolve built-in templates or project skill names for this Runtime."""
-        templates = {path.stem.replace("_", "-"): path for path in Path(__file__).with_name("skills").glob("*.yaml")}
-        values = []
-        for name in self.binding.skills:
-            if name not in templates:
-                values.append(SkillSpec(name=name).model_dump(exclude_none=True))
-                continue
-            path = templates[name]
-            prompt = PromptHandler(language=self.prompt.language).load_prompt_by_file(path)
-            fields = {"name", "description", "content"}
-            if not fields <= prompt.data.keys() <= fields | {"description_zh", "content_zh"}:
-                raise ValueError(f"Skill YAML requires name, description and content: {path}")
-            spec = {key: prompt.get_prompt(key) for key in fields}
-            if spec["name"] != name:
-                raise ValueError("Skill template identity does not match its filename")
-            identity = f"{name}-{self.name.lower()}"
-            if re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", identity) is None:
-                identity = f"{name}-{sha256(self.name.encode()).hexdigest()[:16]}"
-            spec["name"] = identity
-            values.append(SkillSpec.model_validate(spec).model_dump())
-        return values
+    def reasoning_options(self):
+        """Keep a Runtime's reasoning effort on normal turns and restricted forks."""
+        return {"effort": self.binding.effort} if self.binding.effort is not None else {}
 
     def session_options(self, *, now=None):
         """Render a fresh session binding without retaining invocation-owned resources."""
-        now = now or self.now()
-        options = self.binding.model_dump(exclude={"skills", "prompt_dict", "sandbox", "effort"})
+        options = self.binding.model_dump(exclude={"skills", "prompt_dict"}, exclude_none=True)
         options.update(
-            skills=self.get_skills(),
+            skills=[skill.model_dump() for skill in self.skills.references()],
             injected_job_kwargs={**self.binding.injected_job_kwargs, "_agent_name": self.name},
         )
+        if (role := self.session_system_prompt(now=now)) is not None:
+            options["system_prompt"] = role
+        return options
+
+    def session_system_prompt(self, *, now=None, job_tools=None):
+        """Render the role for the tools available to this invocation."""
         if self.prompt.has_prompt("system_prompt"):
+            now = now or self.now()
+            tools = self.binding.job_tools if job_tools is None else job_tools
             prompt = self.prompt.prompt_format(
                 "system_prompt",
                 workspace_dir=self.workspace_path,
                 app_timezone=self.app_context.app_config.timezone if self.app_context else str(now.tzinfo),
                 now=now.isoformat(),
                 memory_path=getattr(self, "memory_path", ""),
+                **{f"tool_{name}": True for name in tools},
             )
-            options["system_prompt"] = self.agent_wrapper.get_session_system_prompt(prompt)
-        for key in ("sandbox", "effort"):
-            if (value := getattr(self.binding, key)) is not None:
-                options[key] = value
-        return options
+            return self.agent_wrapper.get_session_system_prompt(prompt)
+        return None
 
     def now(self):
         """Return application-local time using the configured timezone rules."""
@@ -168,6 +146,7 @@ class BaseAgentRuntime(BaseComponent):
         self.outbox.inbox = self.inbox
         try:
             await self.inbox.start()
+            await complete_in_thread(self.skills.recover)
             await self.outbox.start()
         except BaseException:
             await asyncio.gather(self.outbox.close(), self.inbox.close(), return_exceptions=True)
@@ -200,6 +179,10 @@ class BaseAgentRuntime(BaseComponent):
                 await self.agent_wrapper.release_session(identifier)
         finally:
             errors = []
+            try:
+                await complete_in_thread(self.skills.close)
+            except Exception as exc:
+                errors.append(exc)
             for child in (self.outbox, self.inbox):
                 if child is not None:
                     try:
@@ -213,29 +196,10 @@ class BaseAgentRuntime(BaseComponent):
         """Read the primary session reference without creating a session."""
         return await self.sessions.current()
 
-    async def ensure_session(self, options, *, new=False):
+    async def ensure_session(self, options=None, *, new=False):
         """Prepare a primary session using the role's execution binding."""
-        return await self.sessions.ensure(options, new=new)
-
-    @asynccontextmanager
-    async def query_session(self, options):
-        """Own a temporary read-only query branch without replacing primary history."""
-        async with self.track():
-            source = await self.current_session()
-            if source is None:
-                raise ValueError("Task has no queryable session yet")
-            identifier = None
-            try:
-                identifier = await self.agent_wrapper.create_session(
-                    resume=source.session_id,
-                    fork_session=True,
-                    **options,
-                )
-                await self.sessions.record(identifier, temporary=True)
-                yield identifier
-            finally:
-                if identifier is not None:
-                    await finish_cleanup(self.agent_wrapper.release_session(identifier))
+        async with self.sessions.lock:
+            return await self.sessions.ensure(options, new=new)
 
     async def snapshot(self):
         """Read queue counts and the latest durable receipt without claiming."""

@@ -1,0 +1,4 @@
+backend_instructions: |
+  Use the available AgentScope workspace tools. Read accepts absolute file paths and can show images directly. Resolve relative paths against the workspace before calling Read, Edit or Write. To load a listed skill, read its SKILL.md.
+backend_instructions_zh: |
+  使用当前可用的 AgentScope 工作区工具。Read 接受绝对文件路径，可以直接查看图片。调用 Read、Edit 或 Write 前，将相对路径解析为工作区内的绝对路径。需要使用列出的技能时，读取对应的 SKILL.md。

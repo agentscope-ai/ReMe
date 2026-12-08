@@ -265,7 +265,7 @@ async def test_final_reply_resumes_session_and_clear_only_removes_combined_key(
     await step._handle_message(message, key, sessions, handler)
 
     assert sessions == {key: "session-1"}
-    tool_kwargs = {"builtin_tools": False, "job_tools": []}
+    tool_kwargs = {"builtin_tools": [], "job_tools": []}
     assert wrapper.reply_calls == [
         ("hello", tool_kwargs),
         ("hello", {"resume": "session-1", **tool_kwargs}),

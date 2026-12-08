@@ -15,10 +15,17 @@ import type { NavigationGuard } from "../../client/src/backend.ts";
 import {
   travel,
   visit,
+  type DocumentTarget,
+  type HistoryPolicy,
   type NavigationHistory,
   type NavigationLocation,
   type NavigationValues,
 } from "./navigation-history.ts";
+
+const desktopHistory: HistoryPolicy = {
+  start: (location) => ({ entries: [location], index: 0 }),
+  record: visit,
+};
 
 type Locations = Partial<Record<StudioPage, NavigationValues>>;
 type PendingNavigation = {
@@ -43,7 +50,7 @@ const NavigationContext = createContext<{
   forward: () => void;
   error: unknown;
   direction: -1 | 1;
-  returnTo: (next: () => void) => void;
+  resetLocation: (page: StudioPage, values: NavigationValues) => void;
 } | null>(null);
 
 export function NavigationProvider({
@@ -51,16 +58,26 @@ export function NavigationProvider({
   onSelect,
   navigate,
   children,
+  policy = desktopHistory,
+  documentTarget,
+  initialSettingsSection = null,
 }: {
+  policy?: HistoryPolicy;
+  documentTarget?: DocumentTarget | null;
+  initialSettingsSection?: string | null;
   page: StudioPage;
   onSelect: (page: StudioPage) => Promise<void>;
-  navigate: NavigationGuard;
+  navigate?: NavigationGuard;
   children: ReactNode;
 }) {
-  const [locations, setLocations] = useState<Locations>({});
-  const [history, setHistory] = useState<NavigationHistory>({
-    entries: [{ page, values: {} }],
-    index: 0,
+  const [locations, setLocations] = useState<Locations>(() =>
+    initialSettingsSection
+      ? { settings: { section: initialSettingsSection } }
+      : {},
+  );
+  const [history, setHistory] = useState<NavigationHistory>(() => {
+    const location = { page, values: locations[page] ?? {} };
+    return policy.start(location);
   });
   const [pending, setPending] = useState<PendingNavigation | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -69,6 +86,7 @@ export function NavigationProvider({
   const current = useRef({ page, locations, history });
   current.current = { page, locations, history };
   const request = useRef<PendingNavigation | null>(null);
+  const visitedDocument = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     const location = { page, values: locations[page] ?? {} };
@@ -83,12 +101,22 @@ export function NavigationProvider({
       return;
     }
     // Coalesce a page change and the child effects that open its requested item.
-    const timer = setTimeout(
-      () => setHistory((previous) => visit(previous, location)),
-      0,
-    );
+    const timer = setTimeout(() => {
+      let linked = false;
+      if (!documentTarget) visitedDocument.current = undefined;
+      else if (
+        policy.linkedDocument &&
+        page === "knowledge" &&
+        documentTarget.request !== visitedDocument.current
+      ) {
+        if (!policy.linkedDocument(location, documentTarget)) return;
+        visitedDocument.current = documentTarget.request;
+        linked = true;
+      }
+      setHistory((previous) => policy.record(previous, location, linked));
+    }, 0);
     return () => clearTimeout(timer);
-  }, [page, locations, pending]);
+  }, [page, locations, pending, policy, documentTarget]);
 
   const update = useCallback(
     (
@@ -123,12 +151,18 @@ export function NavigationProvider({
     [],
   );
   const move = (delta: -1 | 1) => {
-    if (request.current || Object.values(blocked).includes(page)) return;
-    navigate(() => {
+    if (request.current || (navigate && Object.values(blocked).includes(page)))
+      return;
+    const apply = () => {
       if (request.current) return;
       const previous = current.current;
-      const next = travel(previous.history, delta);
-      if (next === previous.history) return;
+      const origin =
+        policy.syncBeforeTravel?.(previous.history, {
+          page: previous.page,
+          values: previous.locations[previous.page] ?? {},
+        }) ?? previous.history;
+      const next = travel(origin, delta);
+      if (next === origin) return;
       const target = next.entries[next.index];
       setDirection(delta);
       const operation = { source: previous.page, target, ready: false };
@@ -136,7 +170,7 @@ export function NavigationProvider({
       setPending(operation);
       setError(null);
       setLocations((values) => ({ ...values, [target.page]: target.values }));
-      setHistory(next);
+      setHistory(policy.discardForward?.(next) ?? next);
       void (async () => {
         try {
           if (target.page !== previous.page) await onSelect(target.page);
@@ -151,7 +185,9 @@ export function NavigationProvider({
           setError(reason);
         }
       })();
-    });
+    };
+    if (navigate) navigate(apply);
+    else apply();
   };
   const enabled = !pending && !Object.values(blocked).includes(page);
   return (
@@ -167,11 +203,13 @@ export function NavigationProvider({
         forward: () => move(1),
         error,
         direction,
-        returnTo: (next) =>
-          navigate(() => {
-            next();
-            setDirection(-1);
-          }),
+        resetLocation: (target, values) => {
+          setDirection(1);
+          setLocations((previous) => ({
+            ...previous,
+            [target]: values,
+          }));
+        },
       }}
     >
       {children}

@@ -1,20 +1,14 @@
-import { readFileSync } from "node:fs";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
-
-const source = readFileSync(
-  new URL("../../reme/_version.py", import.meta.url),
-  "utf8",
-);
-const version = source.match(/^__version__ = "([^"]+)"$/m)?.[1];
-if (!version) throw new Error("Missing ReMe version.");
+import { studioVersion } from "../build-version.mts";
 
 export default defineConfig({
   publicDir: "../workbench/public",
   plugins: [react()],
-  define: { __REME_VERSION__: JSON.stringify(version) },
+  define: { __STUDIO_VERSION__: JSON.stringify(studioVersion()) },
   build: {
     outDir: "dist-static",
+    rollupOptions: { input: ["index.html", "space-preview.html"] },
     target: "es2023",
     // Keep light-dark() tied to Studio's color-scheme setting.
     cssTarget: ["chrome123", "edge123", "firefox120", "safari17.5"],

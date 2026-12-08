@@ -17,7 +17,7 @@ from reme.core.registry import R
 from reme.utils import dashscope_speech as transport_module
 from reme.components.asr import BaseASR, DashScopeASR
 from reme.components.tts import BaseTTS, DashScopeTTS
-from reme.config.config_parser import _load_config
+from reme.config.config_parser import _load_config, resolve_app_config
 from reme.enumeration import ComponentEnum
 from reme.schema import TTSResult
 
@@ -485,9 +485,42 @@ async def test_base_tts_collects_and_closes_any_backend(chunks, error):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [None, "asr", "tts"])
+async def test_proactive_speech_is_opt_in(enabled, tmp_path):
+    """Studio advertises only the speech jobs explicitly enabled at launch."""
+    config = resolve_app_config(
+        config="proactive",
+        jobs={enabled: {"enabled": True}} if enabled else {},
+        _environment={},
+        log_config=False,
+    )
+    app = Application(
+        workspace_dir=str(tmp_path),
+        components={name: config["components"][name] for name in ("asr", "tts")},
+        jobs={name: config["jobs"][name] for name in ("asr", "tts", "get_client_info")},
+        service={"backend": "http", "mcp_enabled": False},
+        log_to_file=False,
+    )
+    async with app:
+        service = app.context.service
+        service.build_service(app)
+        service.add_jobs(app)
+        async with AsyncClient(transport=ASGITransport(app=service.service), base_url="http://localhost") as client:
+            info = (await client.post("/get_client_info", json={})).json()["answer"]
+            paths = service.service.openapi()["paths"]
+            for name in ("asr", "tts"):
+                assert info[name] is (name == enabled)
+                assert (f"/{name}" in paths) == (name == enabled)
+
+
+@pytest.mark.asyncio
 async def test_http_speech_contract_for_desktop(provider, tmp_path, monkeypatch, capsys):
     """Desktop receives JSON audio, plain transcription and redacted capabilities."""
-    config = _load_config("proactive.yaml")
+    config = resolve_app_config(
+        config="proactive",
+        jobs={"asr": {"enabled": True}, "tts": {"enabled": True}},
+        log_config=False,
+    )
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("REME_DISABLE_LOGURU", raising=False)
     app = Application(
@@ -501,7 +534,7 @@ async def test_http_speech_contract_for_desktop(provider, tmp_path, monkeypatch,
         service = app.context.service
         service.build_service(app)
         service.add_jobs(app)
-        async with AsyncClient(transport=ASGITransport(app=service.service), base_url="http://reme.test") as client:
+        async with AsyncClient(transport=ASGITransport(app=service.service), base_url="http://localhost") as client:
             payload = (await client.post("/get_client_info", json={})).json()["answer"]
             assert payload["asr"] and payload["tts"]
             assert payload["jobs"] == ["asr", "get_client_info", "tts"]

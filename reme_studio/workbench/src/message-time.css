@@ -1,0 +1,84 @@
+.message-time,
+.message-time-unknown {
+  color: var(--muted);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-normal);
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.message-time {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  text-align: start;
+  transition: color 120ms ease;
+}
+.message-time:hover,
+.message-time[aria-expanded="true"] {
+  color: var(--ink);
+}
+.message-time time {
+  overflow-wrap: anywhere;
+}
+.message-time:not([aria-expanded="true"]) time,
+.message-time-unknown {
+  white-space: nowrap;
+}
+.conversation-day {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-block: 6px 24px;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  line-height: 1.5;
+}
+.conversation-day::before,
+.conversation-day::after {
+  content: "";
+  flex: 1;
+  max-width: 64px;
+  height: 1px;
+  background: var(--line);
+}
+.conversation-day time {
+  text-align: center;
+}
+.message-metadata {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.message-metadata > .message-footer-status::before {
+  content: "·";
+  color: var(--muted);
+}
+.message-metadata:has(.message-time[aria-expanded="true"])
+  > .message-footer-status::before {
+  display: none;
+}
+.message.user .message-footer {
+  justify-content: flex-end;
+  min-height: 0;
+  margin-top: 4px;
+}
+.message.user .message-time {
+  justify-content: flex-end;
+  text-align: end;
+}
+@media (pointer: coarse) {
+  .message-time::after {
+    content: "";
+    position: absolute;
+    inset: -10px -4px;
+    min-height: 44px;
+  }
+}

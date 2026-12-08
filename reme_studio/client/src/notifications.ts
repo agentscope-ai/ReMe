@@ -12,6 +12,14 @@ export interface SystemNotice {
   body: string;
 }
 
+export type SystemNotificationStatus =
+  "unavailable" | "permissionRequired" | "permissionDenied" | "available";
+
+export interface SystemNotificationHost {
+  status(): SystemNotificationStatus;
+  show(notice: SystemNotice, done: (submitted: boolean) => void): void;
+}
+
 /** Observe every phase, including quiet snapshots, so old outcomes never alert later. */
 export class NotificationPolicy {
   private turn = "";

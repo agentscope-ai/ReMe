@@ -6,7 +6,7 @@ from uuid import uuid4
 from agentscope.message import Base64Source, DataBlock, TextBlock, ToolResultState, UserMsg
 from agentscope.tool import FunctionTool, ToolChunk, Toolkit
 
-from reme.components.agent_wrapper.as_agent_wrapper import AsAgentWrapper
+from reme.components.agent_wrapper import AsAgentWrapper
 from reme.steps.base_step import BaseStep
 from reme.steps.file_io import check_path_permission, resolve_path
 
@@ -116,7 +116,7 @@ class MemLensAgenticAnswerStep(BaseStep):
                 system_prompt=prompt,
                 toolkit=Toolkit(tools=tools),
                 job_tools=[],
-                builtin_tools=False,
+                builtin_tools=[],
                 session_id=str(uuid4()),
                 resume="",
                 react_config={"max_iters": max_iters},
