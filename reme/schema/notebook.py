@@ -1,7 +1,6 @@
 """Action-specific requests for the unified Notebook management job."""
 
 from datetime import date, datetime, timezone
-import re
 from typing import Annotated, ClassVar, Literal
 import unicodedata
 
@@ -17,6 +16,10 @@ from pydantic import (
 
 DEFAULT_PROJECT = "default"
 TodoStatus = Literal["pending", "in_progress", "closed"]
+_PROJECT_WHITESPACE = (
+    "\t\n\v\f\r\x1c\x1d\x1e\x1f \x85\xa0\u1680"
+    "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+)
 
 
 def normalize_project(value: str) -> str:
@@ -25,8 +28,7 @@ def normalize_project(value: str) -> str:
     from ..utils.files.filename import validate_filename_component
 
     # Match the client's Unicode whitespace, ASCII separators and BOM trimming.
-    value = re.sub(r"^[\s\ufeff]+|[\s\ufeff]+$", "", value)
-    value = unicodedata.normalize("NFC", value.lower()) or DEFAULT_PROJECT
+    value = unicodedata.normalize("NFC", value.strip(_PROJECT_WHITESPACE).lower()) or DEFAULT_PROJECT
     if value in {".lock", ".pending.json"} or value.startswith(".notebook-"):
         raise ValueError("project conflicts with Notebook transaction filenames")
     if error := validate_filename_component(value, kind="project"):

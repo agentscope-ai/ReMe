@@ -6,13 +6,15 @@ import {
 } from "./i18n.ts";
 
 export const DEFAULT_PROJECT = "default";
+const projectWhitespace = /[\s\u001c-\u001f\u0085]/u;
 
 function trimProject(value: string): string {
   // Match Python's Unicode whitespace and ASCII separators, plus BOM.
-  return value.replace(
-    /^[\s\u001c-\u001f\u0085]+|[\s\u001c-\u001f\u0085]+$/gu,
-    "",
-  );
+  let start = 0;
+  let end = value.length;
+  while (start < end && projectWhitespace.test(value[start])) start++;
+  while (end > start && projectWhitespace.test(value[end - 1])) end--;
+  return value.slice(start, end);
 }
 
 export function normalizeProject(value: string): string {
@@ -38,15 +40,15 @@ export function projectNameError(value: string): TranslationKey | null {
     )
   )
     return "notebookProjectInvalidName";
+  if (new TextEncoder().encode(name).length > 255)
+    return "notebookProjectLongName";
   if (
     /^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³])$/.test(
       name.split(".", 1)[0].replace(/ +$/, "").toUpperCase(),
     )
   )
     return "notebookProjectReservedName";
-  return new TextEncoder().encode(name).length > 255
-    ? "notebookProjectLongName"
-    : null;
+  return null;
 }
 
 /** Translate the built-in project without changing user-owned project names. */
