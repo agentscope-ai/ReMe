@@ -96,6 +96,15 @@ Building a desktop installer requires the host platform. The Electron app uses t
 for previews instead of creating a separate packaged app for every change. Custom preview output directories should
 also end in `.noindex`.
 
+For repeated local macOS installs, run `bash reme_studio/desktop/scripts/install-macos.sh` from the repository root
+(add `--conda` to reuse the active ReMe Conda environment). The script creates and reuses **ReMe Studio Local Signing**
+in your default user keychain, trusted for code signing only. macOS may ask you to approve keychain access during setup.
+The certificate and private key stay outside the repository; keep them to preserve the app's identity across builds.
+Set `CSC_NAME` to select an existing signing identity instead. Local builds are not notarized.
+When switching from an ad-hoc build, quit Studio, remove its old Screen & System Audio Recording entry, add
+`/Applications/ReMe Studio.app` again, enable it, and relaunch. Reusing the signing identity avoids the signature mismatch
+caused by rebuilding with ad-hoc signing; it does not bypass macOS permission prompts.
+
 To upgrade on macOS, quit ReMe Studio and replace `/Applications/ReMe Studio.app` with the new app from the DMG.
 On Windows, run the new installer with the existing installation directory and user scope, or use the in-app updater.
 Windows and Linux AppImage in-app updates replace the installed app and restart it without an installation wizard.

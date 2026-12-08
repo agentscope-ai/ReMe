@@ -124,6 +124,12 @@ PyPI 和 npm 的 Trusted Publishing 绑定到 `release-python.yml`。GitHub 的 
 桌面体验版通过 GitHub Releases 分发，不需要 Apple 或 Windows 发布证书。macOS 使用临时签名，不进行
 Apple 公证；Windows 安装包不签名。首次打开下载的应用时，系统可能要求确认允许运行。
 
+本机反复打包安装可运行 `bash reme_studio/desktop/scripts/install-macos.sh`；复用已激活的 ReMe Conda 环境时加
+`--conda`。脚本会在默认用户钥匙串里创建并复用免费的 `ReMe Studio Local Signing` 证书，仅信任其代码签名用途。
+证书和私钥保存在仓库外，请保留以维持后续构建的应用身份；也可用 `CSC_NAME` 指定已有签名身份。本机包不进行公证。
+首次从临时签名切换后，退出 Studio，在「录屏与系统录音」中移除旧条目，重新添加
+`/Applications/ReMe Studio.app` 并开启权限，再启动应用。复用证书可避免临时签名重建导致的身份不匹配，系统仍可能要求授权。
+
 桌面端左侧「设置」上方提供「检查更新」。Windows 和 Linux AppImage 发布包从 GitHub Releases 检查新版，
 用户选择下载后，再通过「重启安装」覆盖当前应用。下载文件会按发布元数据中的 SHA-512 校验。
 macOS 原生自动更新要求正式签名身份，因此 macOS 和本地预览包通过 GitHub 下载页更新。

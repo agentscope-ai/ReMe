@@ -7,7 +7,7 @@ fail() {
 }
 
 [[ $(uname -s) == Darwin ]] || fail 'This script requires macOS.'
-mac_flags=(--config.mac.identity=- --config.mac.notarize=false)
+mac_flags=(--config.mac.notarize=false --config.mac.timestamp=none)
 case ${1:-} in
   --conda)
     [[ -n ${CONDA_PREFIX:-} && -x $CONDA_PREFIX/bin/python ]] || fail 'Activate the ReMe Conda environment first.'
@@ -23,6 +23,9 @@ done
 node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 22 || major === 22 && minor >= 13 ? 0 : 1)' || fail 'Node.js 22.13 or newer is required.'
 
 studio_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
+signing_identity=${CSC_NAME:-$(bash "$studio_dir/desktop/scripts/setup-macos-signing.sh")}
+[[ $signing_identity != - ]] || fail 'CSC_NAME must select a certificate, not ad-hoc signing.'
+mac_flags+=("--config.mac.identity=$signing_identity" --config.forceCodeSigning=true)
 dist_dir="$studio_dir/desktop/dist.noindex"
 install_dir=/Applications
 installed_app="$install_dir/ReMe Studio.app"
