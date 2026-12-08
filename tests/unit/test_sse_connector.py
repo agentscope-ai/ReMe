@@ -23,7 +23,13 @@ from .proactive_helpers import running_system
 
 
 def cloud_event(**changes):
-    return {"specversion": "1.0", "id": "event-1", "source": "/experiment/a", "type": "experiment.progress", **changes}
+    return {
+        "specversion": "1.0",
+        "id": "event-1",
+        "source": "/experiment/a",
+        "type": "experiment.progress",
+        **changes,
+    }
 
 
 def frame(value, cursor="cursor-1"):
@@ -65,7 +71,11 @@ async def subscription_system(tmp_path, handler, *, seed=True):
         {"agent_type": "event", "agent_name": "second"},
         {"agent_type": "time", "agent_name": "clock", "schedule": "0 8 * * *"},
     ]
-    async with running_system(tmp_path, runtimes=tasks if seed else None) as (agents, context, _):
+    async with running_system(tmp_path, runtimes=tasks if seed else None) as (
+        agents,
+        context,
+        _,
+    ):
         connectors = ConnectorManager(app_context=context, reconnect_seconds=0.01)
         context.components["connector_manager"] = {"default": connectors}
         await connectors.start()
@@ -137,7 +147,10 @@ async def test_sse_decoder_handles_fragmented_utf8_multiline_crlf_and_controls()
 async def test_sse_decoder_discards_unterminated_blocks_and_bounds_lines():
     response = httpx.Response(200, stream=Parts([b"id: lost\ndata: not-complete\n"]))
     assert [value async for value in read_sse(response, 64)] == []
-    for body in (b"data:" + b"x" * 65, b"data: " + b"x" * 40 + b"\ndata: " + b"y" * 40 + b"\n\n"):
+    for body in (
+        b"data:" + b"x" * 65,
+        b"data: " + b"x" * 40 + b"\ndata: " + b"y" * 40 + b"\n\n",
+    ):
         with pytest.raises(ValueError, match="exceeds"):
             _ = [value async for value in read_sse(httpx.Response(200, content=body), 64)]
 
@@ -150,7 +163,9 @@ async def test_sse_comments_do_not_accumulate_as_pending_event_data():
 
 
 @pytest.mark.asyncio
-async def test_partial_source_updates_keep_identity_connection_and_historical_names(tmp_path):
+async def test_partial_source_updates_keep_identity_connection_and_historical_names(
+    tmp_path,
+):
     requests = []
 
     def handler(request):
@@ -168,7 +183,9 @@ async def test_partial_source_updates_keep_identity_connection_and_historical_na
         first = await agents.resolve("first")
         original = (await first.inbox.overview())["items"][0]["source_ref"]
         renamed = (await tool(action="update", source_id=source_id, name="Renamed")).answer
-        assert renamed["name"] == "Renamed" and renamed["enabled"] and renamed["runtime_names"] == ["first"]
+        assert (
+            renamed["name"] == "Renamed" and renamed["enabled"] and renamed["outputs"][0]["runtime_names"] == ["first"]
+        )
         assert len(requests) == 1
         assert (await first.inbox.overview())["items"][0]["source_ref"] == original
         paused = (
@@ -176,11 +193,11 @@ async def test_partial_source_updates_keep_identity_connection_and_historical_na
                 action="update",
                 source_id=source_id,
                 name="Second name",
-                runtime_names=["second"],
+                outputs={"cloudevents": ["second"]},
                 enabled=False,
             )
         ).answer
-        assert not paused["enabled"] and paused["runtime_names"] == ["second"]
+        assert not paused["enabled"] and paused["outputs"][0]["runtime_names"] == ["second"]
         await tool(action="update", source_id=source_id, enabled=True)
         second = await agents.resolve("second")
 
@@ -189,7 +206,11 @@ async def test_partial_source_updates_keep_identity_connection_and_historical_na
 
         await wait_for(admitted)
         source = (await second.inbox.overview())["items"][0]["source_ref"]
-        assert source == {"source_id": source_id, "name": "Second name", "trigger_type": "event"}
+        assert source == {
+            "source_id": source_id,
+            "name": "Second name",
+            "trigger_type": "event",
+        }
 
 
 def test_creation_uses_protocol_defaults_and_rejects_display_only_fields():
@@ -237,7 +258,11 @@ async def test_live_create_delivery_deduplication_and_pause_close_stream(tmp_pat
 
     def handler(request):
         requests.append(request)
-        return httpx.Response(200, headers={"Content-Type": "text/event-stream; charset=utf-8"}, stream=stream)
+        return httpx.Response(
+            200,
+            headers={"Content-Type": "text/event-stream; charset=utf-8"},
+            stream=stream,
+        )
 
     async with subscription_system(tmp_path, handler) as (agents, connectors, _, tool):
         source = (await tool(**create_request())).answer
@@ -280,7 +305,12 @@ async def test_restart_resumes_committed_cursor_and_retries_identical_event(tmp_
     async with subscription_system(tmp_path, handler) as (_, connectors, _, tool):
         source_id = (await tool(**create_request())).answer["source_id"]
         await wait_for(lambda: cursor_is(connectors, source_id, "durable-cursor"))
-    async with subscription_system(tmp_path, handler, seed=False) as (agents, connectors, _, tool):
+    async with subscription_system(tmp_path, handler, seed=False) as (
+        agents,
+        connectors,
+        _,
+        tool,
+    ):
 
         async def reconnected():
             return len(requests) >= 2 and (await connectors.status(source_id))["connected"]
@@ -289,7 +319,12 @@ async def test_restart_resumes_committed_cursor_and_retries_identical_event(tmp_
         assert requests[-1].headers["Last-Event-ID"] == "durable-cursor"
         assert len(await (await agents.resolve("first")).inbox.pending_ids()) == 1
         await tool(action="update", enabled=False, source_id=source_id)
-    async with subscription_system(tmp_path, handler, seed=False) as (_, connectors, _, tool):
+    async with subscription_system(tmp_path, handler, seed=False) as (
+        _,
+        connectors,
+        _,
+        tool,
+    ):
         assert not connectors.tasks
         assert not next(item for item in (await tool(action="list")).answer["items"] if item["source_id"] == source_id)[
             "enabled"
@@ -333,9 +368,14 @@ async def test_partial_delivery_is_durable_and_freezes_original_targets(tmp_path
         assert state.cursor == "" and state.pending.remaining == ["second"]
         assert len(requests) == 1
         await tool(action="update", enabled=False, source_id=source_id)
-        await tool(action="update", source_id=source_id, runtime_names=[])
+        await tool(action="update", source_id=source_id, outputs={"cloudevents": []})
         assert (await connectors._read_state(source_id)).pending.remaining == ["second"]
-    async with subscription_system(tmp_path, handler, seed=False) as (agents, connectors, _, tool):
+    async with subscription_system(tmp_path, handler, seed=False) as (
+        agents,
+        connectors,
+        _,
+        tool,
+    ):
         deliver = agents.deliver_events
         calls.clear()
 
@@ -402,7 +442,10 @@ async def test_permissions_and_target_validation_precede_network_and_files(tmp_p
         return httpx.Response(204)
 
     async with subscription_system(tmp_path, handler) as (_, connectors, _, tool):
-        for values in (create_request(runtime_names=["clock"]), create_request(runtime_names=["missing"])):
+        for values in (
+            create_request(runtime_names=["clock"]),
+            create_request(runtime_names=["missing"]),
+        ):
             with pytest.raises(ValueError):
                 await tool(**values)
         for allowed in (["metadata"], ["resource", "reme_agents"], [], ["../outside"]):
@@ -413,7 +456,7 @@ async def test_permissions_and_target_validation_precede_network_and_files(tmp_p
         await tool(action="update", enabled=False, source_id=source_id)
         before = (connectors.source_directory(source_id) / "config.json").read_bytes()
         with pytest.raises(ValueError):
-            await tool(action="update", source_id=source_id, runtime_names=["clock"])
+            await tool(action="update", source_id=source_id, outputs={"cloudevents": ["clock"]})
         assert before == (connectors.source_directory(source_id) / "config.json").read_bytes()
 
 
@@ -427,8 +470,16 @@ async def test_permissions_and_target_validation_precede_network_and_files(tmp_p
         create_request(trigger_type=None),
         create_request(connector_job="preset"),
         {"action": "pause", "source_id": "../escape"},
-        {"action": "enable", "source_id": "source_" + "a" * 32, "connector_job": "preset"},
-        {"action": "send", "source_id": "source_" + "a" * 32, "runtime_names": ["first"]},
+        {
+            "action": "enable",
+            "source_id": "source_" + "a" * 32,
+            "connector_job": "preset",
+        },
+        {
+            "action": "send",
+            "source_id": "source_" + "a" * 32,
+            "runtime_names": ["first"],
+        },
     ],
 )
 def test_subscription_requests_are_action_specific(values):
@@ -438,7 +489,12 @@ def test_subscription_requests_are_action_specific(values):
 
 @pytest.mark.asyncio
 async def test_http_and_mcp_create_and_control_native_subscriptions(tmp_path):
-    async with subscription_system(tmp_path, lambda _request: httpx.Response(204)) as (_, _, context, _):
+    async with subscription_system(tmp_path, lambda _request: httpx.Response(204)) as (
+        _,
+        _,
+        context,
+        _,
+    ):
         service = HttpService(app_context=context, web_enabled=False, jobs=["manage_connector"])
         app = SimpleNamespace(config=context.app_config, context=context)
         service.build_service(app)
@@ -462,18 +518,26 @@ async def test_http_and_mcp_create_and_control_native_subscriptions(tmp_path):
                 {
                     "action": "update",
                     "source_id": source_id,
-                    "runtime_names": ["second"],
+                    "outputs": {"cloudevents": ["second"]},
                 },
             )
-            assert result.structured_content["runtime_names"] == ["second"]
+            assert result.structured_content["outputs"][0]["runtime_names"] == ["second"]
 
 
 @pytest.mark.parametrize(
     "response",
     [
         {"status_code": 503},
-        {"status_code": 200, "headers": {"content-type": "application/json"}, "content": b"{}"},
-        {"status_code": 200, "headers": {"content-type": "text/event-stream"}, "content": b"id: lost\ndata: {}\n\n"},
+        {
+            "status_code": 200,
+            "headers": {"content-type": "application/json"},
+            "content": b"{}",
+        },
+        {
+            "status_code": 200,
+            "headers": {"content-type": "text/event-stream"},
+            "content": b"id: lost\ndata: {}\n\n",
+        },
     ],
 )
 @pytest.mark.asyncio
@@ -512,11 +576,11 @@ async def test_204_stops_reconnect_and_controls_retain_concurrent_changes(tmp_pa
             ManageConnectorStep(app_context=tool.app_context)(
                 action="update",
                 source_id=source_id,
-                runtime_names=["second"],
+                outputs={"cloudevents": ["second"]},
             ),
         )
         status = await connectors.status(source_id)
-        assert not status["enabled"] and status["runtime_names"] == ["second"]
+        assert not status["enabled"] and status["outputs"][0]["runtime_names"] == ["second"]
         await tool(action="update", enabled=True, source_id=source_id)
         await wait_for(stopped)
         assert len(requests) == 2
@@ -544,7 +608,7 @@ async def test_target_update_affects_only_new_events(tmp_path):
     async with subscription_system(tmp_path, handler) as (agents, connectors, _, tool):
         source_id = (await tool(**create_request())).answer["source_id"]
         await wait_for(lambda: cursor_is(connectors, source_id, "1"))
-        await tool(action="update", source_id=source_id, runtime_names=["second"])
+        await tool(action="update", source_id=source_id, outputs={"cloudevents": ["second"]})
         await tool(action="update", enabled=True, source_id=source_id)
         assert len(streams) == 1 and not streams[0].closed
         next_event.set()
@@ -579,7 +643,12 @@ async def test_connection_recovery_clears_error_without_waiting_for_an_event(tmp
 
 @pytest.mark.asyncio
 async def test_update_does_not_overwrite_manual_source_edits(tmp_path):
-    async with subscription_system(tmp_path, lambda _request: httpx.Response(204)) as (_, connectors, _, tool):
+    async with subscription_system(tmp_path, lambda _request: httpx.Response(204)) as (
+        _,
+        connectors,
+        _,
+        tool,
+    ):
         source_id = (await tool(**create_request())).answer["source_id"]
         await tool(action="update", enabled=False, source_id=source_id)
         path = connectors.source_directory(source_id) / "config.json"
@@ -588,7 +657,11 @@ async def test_update_does_not_overwrite_manual_source_edits(tmp_path):
         path.write_text(json.dumps(value))
         before = path.read_bytes()
         with pytest.raises(ValueError, match="changed"):
-            await tool(action="update", source_id=source_id, runtime_names=["second"])
+            await tool(
+                action="update",
+                source_id=source_id,
+                outputs={"cloudevents": ["second"]},
+            )
         assert path.read_bytes() == before
 
 
@@ -612,14 +685,23 @@ async def test_failed_definition_write_keeps_the_existing_connection_and_targets
 
         monkeypatch.setattr(connectors.files, "write_json", failed)
         with pytest.raises(OSError, match="disk unavailable"):
-            await tool(action="update", source_id=source_id, runtime_names=["second"])
+            await tool(
+                action="update",
+                source_id=source_id,
+                outputs={"cloudevents": ["second"]},
+            )
         assert not stream.closed and (await connectors.status(source_id))["connected"]
         assert connectors.sources[source_id].runtime_names == ["first"]
 
 
 @pytest.mark.asyncio
 async def test_restart_ignores_unpublished_definitions_without_deleting_files(tmp_path):
-    async with subscription_system(tmp_path, lambda _request: httpx.Response(204)) as (_, connectors, _, tool):
+    async with subscription_system(tmp_path, lambda _request: httpx.Response(204)) as (
+        _,
+        connectors,
+        _,
+        tool,
+    ):
         source_id = (await tool(**create_request())).answer["source_id"]
         await tool(action="update", enabled=False, source_id=source_id)
         orphan = connectors.source_directory("source_" + "a" * 32)

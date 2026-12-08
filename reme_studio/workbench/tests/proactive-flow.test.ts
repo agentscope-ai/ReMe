@@ -3,7 +3,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { BookOpen, Clock, Plug } from "lucide-react";
+import { Clock, Plug } from "lucide-react";
 import { createServer } from "vite";
 import { flowAnchor, sourceIcon, sourceLabel } from "../src/proactive/flow.ts";
 import {
@@ -37,7 +37,7 @@ const action = (
 
 test("source wiring follows many-to-many subscriptions without inventing unknown recipients", () => {
   const overview = overviewFixture();
-  overview.sources[0].runtime_names = [
+  overview.sources[0].outputs[0].runtime_names = [
     "auto_memory",
     "auto_fin",
     "missing",
@@ -54,7 +54,7 @@ test("source wiring follows many-to-many subscriptions without inventing unknown
   assert.equal(new Set(routes.map((route) => route.id)).size, routes.length);
   assert.equal(routes.filter((route) => route.kind === "delivery").length, 4);
   assert.equal(routes.filter((route) => route.kind === "reminder").length, 1);
-  overview.sources[0].runtime_names = [];
+  overview.sources[0].outputs[0].runtime_names = [];
   assert.equal(
     connections(overview).filter(
       (route) => route.sourceId === overview.sources[0].source_id,
@@ -221,7 +221,6 @@ test("preset sources retain distinct icons with a default for custom subscriptio
     "oil_quotes_cron",
     "btc_quotes_cron",
     "nasdaq_quotes_cron",
-    "auto_dream_personal_cron",
   ];
   assert.equal(
     new Set(
@@ -243,23 +242,6 @@ test("preset sources retain distinct icons with a default for custom subscriptio
     sourceLabel({ source_id: "time:tech_news", name: "tech_news" }, "en"),
     "Tech News",
   );
-  for (const [name, category, zh] of [
-    ["personal", "Personal", "个人记忆整理"],
-    ["procedural", "Procedural", "方法记忆整理"],
-    ["wiki", "Wiki", "知识记忆整理"],
-  ]) {
-    const source = {
-      source_id: `preset:auto_dream_${name}_cron`,
-      name: `Deliver changed auto_memory daily records to ${category} memory.`,
-    };
-    assert.equal(sourceIcon({ ...source, trigger_type: "event" }), BookOpen);
-    assert.equal(sourceLabel(source, "zh"), zh);
-    assert.equal(sourceLabel(source, "en"), `${category} memory`);
-    assert.equal(
-      sourceLabel({ ...source, name: "我的日记" }, "en"),
-      "我的日记",
-    );
-  }
 });
 
 test("three-layer overview and grouped navigation preserve queue and liveness facts", async (t) => {
@@ -356,13 +338,10 @@ test("three-layer overview and grouped navigation preserve queue and liveness fa
   ];
   for (const name of dreams)
     overview.agents.push({ ...overview.agents[0], agent_name: name });
-  for (const name of dreams)
-    overview.sources.push({
-      ...overview.sources[0],
-      source_id: `preset:${name}_cron`,
-      name,
-      runtime_names: [name],
-    });
+  const codexSource = overview.sources.find(
+    (source) => source.source_id === "preset:codex_dialogue_cron",
+  )!;
+  codexSource.outputs = [{ ...codexSource.outputs[0], runtime_names: dreams }];
   overview.agents[0].status = "error";
   overview.agents[0].error = "Execution failed";
   overview.agents[1].error = "Earlier failure";
@@ -372,8 +351,8 @@ test("three-layer overview and grouped navigation preserve queue and liveness fa
     7,
   );
   assert.equal(
-    connections(overview).filter((route) =>
-      route.sourceId?.startsWith("preset:auto_dream_"),
+    connections(overview).filter(
+      (route) => route.sourceId === "preset:codex_dialogue_cron",
     ).length,
     3,
   );

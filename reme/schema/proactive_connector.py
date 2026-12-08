@@ -1,8 +1,19 @@
 """Connector configuration, management requests and shared source views."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StrictBool, StrictStr, field_validator, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    HttpUrl,
+    StrictBool,
+    StrictStr,
+    field_validator,
+    model_validator,
+)
 
 from .agent_message import ClientModel
 from .event import Event
@@ -36,11 +47,45 @@ class ConnectorSource(BaseModel):
         return validate_runtime_names(value, allow_empty=True)
 
 
+class ConnectorOutputView(ClientModel):
+    """One independently routed output, identified by its existing Event source."""
+
+    source: str
+    kind: Literal["resource", "trace", "dialogue", "event", "time"] = "resource"
+    runtime_names: list[str] = Field(default_factory=list)
+    remote_client: str | None = None
+    last_collected_at: str | None = None
+    pending_delivery_count: int | None = None
+    last_error: str | None = None
+
+
+def validate_output_recipients(value):
+    """Validate lists before coercion, including empty lists that disable new delivery."""
+    if not isinstance(value, dict):
+        raise ValueError("outputs must map sources to recipient lists")
+    return {key: validate_runtime_names(names, allow_empty=True) for key, names in value.items()}
+
+
+OutputRecipients = Annotated[dict[AgentName, list[AgentName]], BeforeValidator(validate_output_recipients)]
+
+
+class ConnectorControl(BaseModel):
+    """Sparse overrides: the Job owns its gate and each source owns its recipients."""
+
+    model_config = ConfigDict(extra="forbid")
+    schema_version: Literal[2] = 2
+    connector_job: AgentName
+    enabled: StrictBool = True
+    name: StrictStr | None = Field(default=None, min_length=1, max_length=80)
+    outputs: OutputRecipients = Field(default_factory=dict)
+    updated_at: AwareDatetime | None = None
+
+
 class ConnectorView(SourceRef, ClientModel):
     """One source representation shared by management and the flow overview."""
 
     model_config = ConfigDict(extra="forbid", frozen=False, json_schema_serialization_defaults_required=True)
-    runtime_names: list[str] = Field(default_factory=list)
+    outputs: list[ConnectorOutputView] = Field(default_factory=list)
     enabled: bool | None = None
     available: bool | None = None
     last_event_id: str | None = None
@@ -62,6 +107,7 @@ class ManageConnectorRequest(BaseModel):
     source_id: str | None = Field(default=None, pattern=r"^(?:source_[0-9a-f]{32}|preset:[\w-]{1,80})$")
     name: StrictStr | None = Field(default=None, min_length=1, max_length=80)
     runtime_names: list[AgentName] | None = None
+    outputs: OutputRecipients | None = None
     enabled: StrictBool | None = None
     binding: SSEConnectorBinding | None = None
     events: list[Event] | None = Field(default=None, min_length=1)
@@ -81,10 +127,11 @@ class ManageConnectorRequest(BaseModel):
             validate_runtime_names(self.runtime_names)
         elif self.action == "update":
             changes = supplied - {"source_id"}
-            if not self.source_id or not changes or not changes <= {"name", "enabled", "runtime_names"}:
-                raise ValueError("update requires source_id and changes to name, enabled or runtime_names")
-            if "runtime_names" in changes:
-                validate_runtime_names(self.runtime_names, allow_empty=True)
+            if not self.source_id or not changes or not changes <= {"name", "enabled", "outputs"}:
+                raise ValueError("update requires source_id and changes to name, enabled or outputs")
+            if "outputs" in changes:
+                if not self.outputs:
+                    raise ValueError("outputs must include at least one source")
         else:
             if supplied != {"runtime_names", "events"}:
                 raise ValueError("send requires runtime_names and events")

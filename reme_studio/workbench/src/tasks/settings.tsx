@@ -87,29 +87,95 @@ function ScheduleFields({
 }
 
 function EventFields({
-  minIntervalSeconds,
+  trigger,
   onChange,
   t,
 }: {
-  minIntervalSeconds: number;
-  onChange: (seconds: number) => void;
+  trigger: Extract<TaskSettingsDraft["trigger"], { type: "event" }>;
+  onChange: (
+    trigger: Extract<TaskSettingsDraft["trigger"], { type: "event" }>,
+  ) => void;
   t: Translate;
 }) {
+  const batching = trigger.batching;
   return (
     <>
       <p className="task-hint">{t("taskEventsHint")}</p>
-      <label className="task-field">
-        <span>{t("taskMinInterval")}</span>
-        <NumberField
-          unit={t("durationSeconds")}
-          inputMode="decimal"
-          min="0"
-          step="any"
-          required
-          value={minIntervalSeconds}
-          onChange={(event) => onChange(Number(event.target.value))}
+      <label className="task-field-row">
+        <span>{t("taskBatchTrigger")}</span>
+        <Switch
+          checked={Boolean(batching)}
+          onCheckedChange={(enabled) =>
+            onChange({
+              ...trigger,
+              batching: enabled
+                ? { pending_turns_threshold: 20, max_interval_hours: 6 }
+                : null,
+            })
+          }
         />
       </label>
+      {batching ? (
+        <>
+          <p className="task-hint">{t("taskBatchHint")}</p>
+          <label className="task-field">
+            <span>{t("taskPendingTurns")}</span>
+            <NumberField
+              unit={t("taskQATurnUnit")}
+              min="0"
+              step="1"
+              required
+              value={batching.pending_turns_threshold}
+              onChange={(event) =>
+                onChange({
+                  ...trigger,
+                  batching: {
+                    ...batching,
+                    pending_turns_threshold: Number(event.target.value),
+                  },
+                })
+              }
+            />
+          </label>
+          <label className="task-field">
+            <span>{t("taskMaxIntervalHours")}</span>
+            <NumberField
+              unit={t("durationHours")}
+              min="0.01"
+              step="any"
+              required
+              value={batching.max_interval_hours}
+              onChange={(event) =>
+                onChange({
+                  ...trigger,
+                  batching: {
+                    ...batching,
+                    max_interval_hours: Number(event.target.value),
+                  },
+                })
+              }
+            />
+          </label>
+        </>
+      ) : (
+        <label className="task-field">
+          <span>{t("taskMinInterval")}</span>
+          <NumberField
+            unit={t("durationSeconds")}
+            inputMode="decimal"
+            min="0"
+            step="any"
+            required
+            value={trigger.minIntervalSeconds}
+            onChange={(event) =>
+              onChange({
+                ...trigger,
+                minIntervalSeconds: Number(event.target.value),
+              })
+            }
+          />
+        </label>
+      )}
     </>
   );
 }
@@ -167,10 +233,8 @@ export default function TaskSettingsFields({
         />
       ) : trigger.type === "event" ? (
         <EventFields
-          minIntervalSeconds={trigger.minIntervalSeconds}
-          onChange={(minIntervalSeconds) =>
-            patch({ trigger: { type: "event", minIntervalSeconds } })
-          }
+          trigger={trigger}
+          onChange={(next) => patch({ trigger: next })}
           t={t}
         />
       ) : (

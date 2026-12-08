@@ -1,6 +1,7 @@
 """Observed events for one background Runtime."""
 
 from datetime import datetime
+from copy import deepcopy
 
 from .base import BaseInbox
 from ....core.registry import R
@@ -33,6 +34,22 @@ class EventInbox(BaseInbox):
     def sort_key(item):
         """Keep producer order unless a typed Inbox supplies an ordering."""
         return datetime.fromisoformat(item["event_ts"]), item["id"]
+
+    async def snapshot(self):
+        """Expose admission time and unique pending QA turns without reading resources."""
+        async with self.changed:
+            self._check_open()
+            completed = {turn for items, _ in self._history for item in items for turn in item["completed_turn_ids"]}
+            pending = {turn for item in self._pending.values() for turn in item["completed_turn_ids"]}
+            received = [self._received_at[key] for key in self._pending if self._received_at.get(key)]
+            return deepcopy(
+                {
+                    **self._snapshot(),
+                    "pending_turns": len(pending - completed),
+                    "pending_ids": list(self._pending),
+                    "oldest_received_at": min(received) if received else None,
+                },
+            )
 
     async def session_for_run(self, run_id=None):
         """Resolve only successful runs from this task's durable receipts."""

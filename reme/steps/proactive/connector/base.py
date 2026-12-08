@@ -11,6 +11,7 @@ import shutil
 from threading import Event as ThreadEvent
 from uuid import uuid4
 
+from ....constants import DEFAULT_INBOX_ITEM_BYTES
 from ....schema.resource_metadata import RESOURCE_METADATA_FILENAME
 from ....schema.resource_delivery import ResourceUploadHandoff
 from ....schema.proactive_agent import validate_runtime_names
@@ -78,6 +79,9 @@ def resource_event(workspace, directory, metadata, paths, source_ref=None):
         event_ts=metadata.created_at,
         source=metadata.source,
         description=metadata.description,
+        completed_turn_ids=list(
+            dict.fromkeys(turn for entry in metadata.files for turn in entry.completed_turn_ids),
+        ),
         metadata={"source_ref": source_ref.model_dump(mode="json")} if source_ref else {},
         paths=list(
             dict.fromkeys(
@@ -91,6 +95,7 @@ class BaseConnectorStep(BaseStep):
     """Subclasses write all payloads in ``collect`` and return their file entries."""
 
     source: str = ""
+    output_kind = "resource"
     description: str = ""
     _cancelled: ThreadEvent
     agent_manager = Ref(BaseAgentManager, ComponentEnum.AGENT_MANAGER)
@@ -131,7 +136,7 @@ class BaseConnectorStep(BaseStep):
     async def load_control(self):
         """Capture recipients for one new collection batch; saved batches keep their own."""
         control = await read_connector_control(self, self.connector_job)
-        self.runtime_names = control.get("runtime_names", self._configured_runtime_names)
+        self.runtime_names = control["outputs"].get(self.source, self._configured_runtime_names)
         config = self.app_context.app_config.jobs.get(self.connector_job) if self.app_context else None
         self.source_ref = SourceRef(
             source_id=f"preset:{self.connector_job}",
@@ -292,12 +297,14 @@ class BaseConnectorStep(BaseStep):
         suffix = package.relative_to(files.path(self.config_value("resource_dir")))
         if batch.get("upload_resource_dir") is None:
             info = await client.job_result("get_client_info")
+            if info.get("resource_upload_handoffs") is not True:
+                raise ValueError("Receiver must support resource upload handoffs")
             if not batch.get("target_path"):
                 batch["target_path"] = (PurePosixPath(info["resource_dir"]) / suffix).as_posix()
             root = PurePosixPath(batch["target_path"])
             for _ in suffix.parts:
                 root = root.parent
-            batch["upload_resource_dir"] = root.as_posix() if info.get("resource_upload_handoffs") is True else None
+            batch["upload_resource_dir"] = root.as_posix()
             await save(batch)
         remaining = [
             name
@@ -312,13 +319,15 @@ class BaseConnectorStep(BaseStep):
             if batch["upload_resource_dir"] and remaining
             else None
         )
-        if not batch.get("uploaded_path") or handoff and not batch.get("upload_handoff_registered"):
+        if not batch.get("uploaded_path"):
             metadata = ResourceMetadata.model_validate_json(await complete_in_thread(files.read, manifest))
             self.require_paths(manifest, *(package / item.path for item in metadata.files))
-            options = {"handoff": handoff} if handoff else {}
-            batch["uploaded_path"] = await client.upload_resource(batch["target_path"], package, metadata, **options)
-            if handoff:
-                batch["upload_handoff_registered"] = True
+            batch["uploaded_path"] = await client.upload_resource(
+                batch["target_path"],
+                package,
+                metadata,
+                handoff=handoff,
+            )
             await save(batch)
         local = package.relative_to(files.workspace).as_posix()
         remote = PurePosixPath(batch["uploaded_path"])
@@ -343,6 +352,8 @@ class BaseConnectorStep(BaseStep):
         if remote and events:
             events = await self.upload_events(remote, events, manifest, batch, save)
         if events and pending:
+            if any(len(event.model_dump_json().encode("utf-8")) + 1 > DEFAULT_INBOX_ITEM_BYTES for event in events):
+                raise ValueError("Resource event exceeds the Inbox byte limit; delivery remains pending")
             if remote:
                 result = await remote.job_result(
                     "manage_connector",

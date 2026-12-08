@@ -13,10 +13,7 @@ ReMe 的主动智能运行时（Proactive Runtime）把本地长期记忆用于�
 
 ## 为什么需要持续跟进
 
-`proactive` 配置也包含 Personal、Procedural、Wiki 三个记忆整理任务：分别在 23:00、23:15、23:30 扫描
-`auto_memory` 的 daily 记录，独立对比 snapshot，变化进入各自收件箱，每轮最多领取 30 个文件。
-Agent 按 TASK.md 整理 digest，按需提交系统赋予 P2 的修改摘要。时间按应用时区，默认跟随系统时区；
-详见 [三个记忆任务](./auto_dream.md#proactive-配置中的三个记忆任务)。
+`proactive` 配置包含 Personal、Procedural、Wiki 三个记忆维护任务。Personal 和 Wiki 默认直接接收 Codex/CC 的 MD 对话；Procedural 使用含工具调用的 JSONL，默认关闭。每个任务在待处理问答超过 20 轮，或距离上次成功超过 6 小时且有输入时运行。Agent 维护各自类别的子主题，检查通过后，仅在需要用户决策或有实质变化值得同步时提交提醒。详见 [Auto Dream](./auto_dream.md)。
 
 一次回答可以帮你解决眼前的问题。持续跟进还要处理回答之后发生的事：实验什么时候结束，昨天卡住的问题有没有解决，新发布的论文和手头项目有没有关系。
 
@@ -173,7 +170,7 @@ Agent 在所有任务共用的 `daily_dir` 中搜索历史记录，核对已有�
 
 ### 提交与投递
 
-未启用 `proactive-record` 时，模型正常完成后确认输入，无需记录校验，也不登记提醒。
+未启用 `proactive-record` 时，无需每日记录。使用 `memory-dream` 的任务通过共用的 `check_markdown()` 检查绑定类别，通过后才确认输入，并按需调用 `submit_summary` 提醒；其他无记录任务正常完成后确认输入。
 
 技能在同一次执行中检查并修正输出。提交前，ReMe 会重新校验整个文件；模型报错、超时、取消或校验失败时，清理本轮未被外部修改的草稿，保留输入等待后续任务重试。
 
@@ -252,7 +249,7 @@ Studio 的任务「对话」打开最近一次成功提交的会话，追问继�
 
 你可能收到：“项目 A 的修改已完成，目前还缺一次验证；项目 B 的两种方案各有一个限制，需要你选一下方向。”之后可以继续问“把两种方案的依据列给我”，相关记录仍然可以查回。
 
-Codex、Claude Code 对话和截图每五分钟独立采集。两个对话 Job 在首次启动时建立基线，之后各自从新增记录生成两份资源。JSONL 保留工具调用、结果和图片，默认留在本机，可单独投递给 `auto_dream_procedural`。Markdown 包含用户输入、可见进度、最终回答及对话图片，默认投递给 `auto_memory` 和 `todo_follow_up`。截图投递给 `auto_memory`。配置与资源约定见[服务配置](./services.md#proactive-runtime)和[资料采集](./auto_resource.md#定时-claude-code-对话采集)。
+Codex、Claude Code 对话和截图每五分钟独立采集。两个对话 Job 在首次启动时建立基线，之后各自从新增记录生成两份资源。JSONL 保留工具调用、结果和图片，默认留在本机，可单独投递给 `auto_dream_procedural`。Markdown 包含用户输入、可见进度、最终回答及对话图片，默认投递给 `auto_memory`、`todo_follow_up`、`auto_dream_personal` 和 `auto_dream_wiki`。截图投递给 `auto_memory`。配置与资源约定见[服务配置](./services.md#proactive-runtime)和[资料采集](./auto_resource.md#定时-claude-code-对话采集)。
 
 ### 实验与长任务监控：去做别的事，等关键结果
 

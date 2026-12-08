@@ -9,7 +9,7 @@ from ..base import BaseAgentStep
 from ....core.registry import R
 from ....enumeration import DreamBucketEnum
 from ....utils.files.workspace_files import WorkspaceFiles
-from ....utils.proactive_record import split_record
+from ....utils.documents.markdown_validation import topic_metadata
 
 
 @R.register("list_digest_memory_step")
@@ -28,7 +28,7 @@ class ListDigestMemoryStep(BaseAgentStep):
                 continue
             item = {"path": path.relative_to(files.workspace).as_posix(), "name": "", "description": ""}
             try:
-                metadata, _ = split_record(files.read(path))
+                metadata, _ = topic_metadata(files.read(path), path)
                 for key in ("name", "description"):
                     value = metadata.get(key, "")
                     if not isinstance(value, str):

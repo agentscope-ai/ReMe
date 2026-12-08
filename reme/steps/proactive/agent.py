@@ -5,23 +5,22 @@ from datetime import datetime
 import json
 import math
 from pathlib import Path
-from posixpath import join, normpath
 import shlex
 from time import monotonic
-from urllib.parse import unquote, urlsplit
 
 from .base import BaseAgentStep, ActivityTracker
 from ...core.registry import R
 from ...enumeration import ChunkEnum
+from ...enumeration import DreamBucketEnum
 from ...schema import AgentActivity, TokenUsage, collect_reply
 from ...schema.proactive_runtime import AgentReminder
 from ...schema.proactive_agent import INTERVAL_CONTROL_SKILL, INTERVAL_CONTROL_TOOL, ProactiveRecordDecision
 from ...utils.proactive_overview import notify_overview
 from ...utils.async_utils import complete_in_thread, finish_cleanup
 from ...utils.counter import global_counter_add_many
-from ...utils.documents.markdown_parser import markdown_link_targets
 from ...utils.files.path_lock import get_path_lock
 from ...utils.proactive_record import RoundRecord, split_record
+from ...utils.documents.markdown_validation import MarkdownRun
 
 _NO_KEY_INFORMATION = "NO_KEY_INFORMATION"
 
@@ -124,28 +123,6 @@ class ProactiveAgentStep(BaseAgentStep):
                 return "local_search_calls"
         return None
 
-    def _warn_local_links(self, path, content):
-        """Check Markdown links relative to their source without blocking submission."""
-        files = self.runtime.files
-        directory = path.parent.relative_to(files.workspace).as_posix()
-        try:
-            targets = markdown_link_targets(content)
-        except (ValueError, RuntimeError) as exc:
-            self.logger.warning(f"Could not parse Markdown links source={path}: {exc}")
-            return
-        for target in sorted(targets):
-            try:
-                url = urlsplit(target)
-                if url.scheme or url.netloc or not url.path:
-                    continue
-                relative_path = normpath(join(directory, unquote(url.path)))
-                if files.path(relative_path).exists():
-                    continue
-                reason = "target does not exist"
-            except (OSError, ValueError, RuntimeError) as exc:
-                reason = str(exc)
-            self.logger.warning(f"Proactive local link source={path} target={target!r}: {reason}")
-
     def _read_record(
         self,
         record: RoundRecord,
@@ -163,13 +140,9 @@ class ProactiveAgentStep(BaseAgentStep):
             if not is_time and reply_text is not None and reply_text.strip() == _NO_KEY_INFORMATION:
                 return None
             raise
-        metadata, body = split_record(text)
+        metadata, _ = split_record(text)
         decision = ProactiveRecordDecision.parse(metadata)
-        self._warn_local_links(path, body)
-        reminder = decision.reminder(path.relative_to(files.workspace).as_posix())
-        if reminder is not None:
-            self._warn_local_links(path, reminder.message)
-        return reminder
+        return decision.reminder(path.relative_to(files.workspace).as_posix())
 
     async def execute(self):
         self._timeout = asyncio.timeout(self.timeout_seconds)
@@ -195,9 +168,12 @@ class ProactiveAgentStep(BaseAgentStep):
                 if not agent.enabled:
                     self.context.response.answer = {"agent_name": agent.agent_name, "skipped": "disabled"}
                     return self.context.response
+                selected = None
+                if agent.event_trigger is not None and self.runtime.retry_items is None:
+                    selected = await self.runtime.select_events()
                 batch = await self.runtime.inbox.claim(
                     limit=agent.max_batch_events if agent.agent_type == "event" else 1,
-                    item_ids=self.runtime.retry_items,
+                    item_ids=self.runtime.retry_items or selected,
                 )
                 if batch is None:
                     self.context.response.answer = {"agent_name": agent.agent_name, "processed": 0}
@@ -220,6 +196,8 @@ class ProactiveAgentStep(BaseAgentStep):
                     self.context.response.answer = await finish_cleanup(
                         self.runtime.commit_round(batch, reminder, session_id, record),
                     )
+                    if self.runtime.markdown_run is not None:
+                        self.context.response.metadata["markdown_check"] = self.runtime.markdown_run.last_report
                     self.runtime.activity = self.runtime.activity.model_copy(
                         update={"session_id": session_id, "phase": "completed"},
                     )
@@ -262,6 +240,32 @@ class ProactiveAgentStep(BaseAgentStep):
                 )
         return self.context.response
 
+    async def _prepare_markdown_run(self, agent, record, paths):
+        """Bind output validation to the round's record or memory category."""
+        runtime = self.runtime
+        if record is not None:
+            return MarkdownRun(
+                runtime.files,
+                paths["record_path"].parent,
+                profile="record",
+                record_path=paths["record_path"],
+            )
+        if "memory-dream" in agent.skills:
+            digest = runtime.files.path(self.config_value("digest_dir"))
+            bucket = runtime.files.checked(
+                digest / DreamBucketEnum(agent.injected_job_kwargs.get("_digest_bucket")).value,
+            )
+            self.require_paths(bucket)
+            return await asyncio.to_thread(
+                MarkdownRun,
+                runtime.files,
+                bucket,
+                profile="digest",
+                link_root=digest,
+                resource_root=runtime.files.path(self.config_value("resource_dir")),
+            )
+        return None
+
     async def _execute(self, agent, events, *, record):
         """Run one query with its skills and validate a record only when enabled."""
         runtime = self.runtime
@@ -289,6 +293,7 @@ class ProactiveAgentStep(BaseAgentStep):
                 receipt_paths=await runtime.receipt_record_paths(),
             )
             await record.prepare(paths["record_path"])
+        runtime.markdown_run = await self._prepare_markdown_run(agent, record, paths)
         task_content = await asyncio.to_thread(runtime.files.read, paths["task_path"])
         notify_overview(
             runtime,
@@ -408,7 +413,7 @@ class ProactiveAgentStep(BaseAgentStep):
                     async with await get_path_lock(record.path):
                         reminder = await complete_in_thread(self._read_record, record, reply["result"], is_time=is_time)
                 self.logger.info(
-                    f"{label} result=validated notifications={int(reminder is not None)} "
+                    f"{label} result=generated notifications={int(reminder is not None)} "
                     f"elapsed={monotonic() - started:.2f}s path={paths.get('record_path')}",
                 )
             except BaseException as exc:

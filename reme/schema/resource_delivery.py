@@ -11,12 +11,9 @@ from .proactive_agent import validate_runtime_names
 
 def collection_resource_paths(checkpoint) -> list[str]:
     """Read only collection references; parser cursors and other payloads remain opaque."""
-    if not isinstance(checkpoint, dict) or not {"resource", "trace", "dialogue"}.intersection(checkpoint):
+    if not isinstance(checkpoint, dict) or "trace" not in checkpoint:
         raise ValueError("pending.json must identify a resource collection checkpoint")
-    references = [checkpoint[key] for key in ("trace", "dialogue") if key in checkpoint]
-    # Older tool-only batches can legitimately have no resource.
-    if "resource" in checkpoint and (checkpoint["resource"] is not None or "stage" in checkpoint):
-        references.append(checkpoint)
+    references = [checkpoint[key] for key in ("trace", "dialogue") if checkpoint.get(key) is not None]
     paths = []
     for reference in references:
         resource = reference.get("resource") if isinstance(reference, dict) else None

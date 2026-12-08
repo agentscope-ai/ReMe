@@ -10,9 +10,9 @@ import yaml
 from .async_utils import complete_in_thread
 from .files.path_lock import get_path_lock
 from .files.workspace_files import WorkspaceFiles
+from .documents.markdown_parser import split_frontmatter
 
 _ROUND_SUFFIX = re.compile(r"[0-9]{6}(?:_[0-9]+)?\.md")
-_FRONTMATTER = re.compile(r"\A(?:[ \t]*\r?\n)*---[ \t]*\r?\n(.*?)^---[ \t]*(?=\r?$)", re.MULTILINE | re.DOTALL)
 
 
 def is_round_record(path, agent_name):
@@ -30,16 +30,9 @@ def is_date_directory(path):
         return False
 
 
-def _split_frontmatter(text):
-    text = text.removeprefix("\ufeff")
-    if match := _FRONTMATTER.match(text):
-        return match[1], text[match.end() :]
-    return None, text
-
-
 def split_record(text):
     """Read YAML metadata while keeping the exact Markdown suffix for state updates."""
-    header, body = _split_frontmatter(text)
+    header, body = split_frontmatter(text)
     if header is not None:
         try:
             metadata = yaml.safe_load(header)

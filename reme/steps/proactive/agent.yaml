@@ -7,7 +7,7 @@ query: |-
   [is_event] Trigger type: event
   [is_time] Trigger type: time
 
-  ## Task requirements (TASK.md)
+  ## Task requirements
   {task_description}
 
   ## Inputs
@@ -23,7 +23,7 @@ query_zh: |-
   [is_event] 触发类型：event
   [is_time] 触发类型：time
 
-  ## 任务要求（TASK.md）
+  ## 任务要求
   {task_description}
 
   ## 本轮输入

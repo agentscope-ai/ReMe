@@ -15,7 +15,7 @@ from reme.core.context import ApplicationContext, RuntimeContext
 from reme.steps.evolve import _evolve
 from reme.steps.evolve.auto_memory import AutoMemoryStep
 from reme.steps.file_io.cleanup_resource import CleanupResourceStep
-from reme.steps.proactive.connector import CodexDialogueStep, ScreenCaptureStep
+from reme.steps.proactive.connector import CodexTraceStep, ScreenCaptureStep
 from reme.utils import timezone_utils
 
 
@@ -55,7 +55,7 @@ async def test_midnight_schedule_and_calendar_dates_share_rules(tmp_path, monkey
     assert instant[0].astimezone(native_rules).date() < midnight.date()
 
     if consumer == "dialogue":
-        day = CodexDialogueStep(connector_job="codex_dialogue_cron", app_context=context)._now().date()
+        day = CodexTraceStep(connector_job="codex_dialogue_cron", app_context=context)._now().date()
     elif consumer == "resource":
         step = ScreenCaptureStep(connector_job="screen_capture_cron", app_context=context)
         step.context = RuntimeContext()

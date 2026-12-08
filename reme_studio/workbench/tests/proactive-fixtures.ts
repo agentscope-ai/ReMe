@@ -62,7 +62,17 @@ export function overviewFixture(): ProactiveOverview {
     ([id, name, runtime_names], index) => ({
       source_id: `preset:${id}`,
       name,
-      runtime_names,
+      outputs: [
+        {
+          source: id,
+          kind: "resource",
+          runtime_names,
+          remote_client: null,
+          last_collected_at: null,
+          pending_delivery_count: null,
+          last_error: null,
+        },
+      ],
       trigger_type: "event",
       enabled: index !== 2,
       available: true,

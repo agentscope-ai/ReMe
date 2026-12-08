@@ -8,7 +8,7 @@ import json
 import pytest
 
 from reme.core.context import RuntimeContext
-from reme.components.proactive import ChatAgentRuntime, ProactiveAgentRuntime
+from reme.components.proactive import ChatAgentRuntime, ProactiveAgentRuntime, LocalAgentManager
 from reme.config import resolve_app_config
 from reme.core.registry import R
 from reme.enumeration import ComponentEnum
@@ -17,6 +17,27 @@ from reme.schema.application_config import ApplicationConfig
 from reme.steps.proactive.agent_api import AgentListStep, AgentSessionStep, AskAgentStep
 from reme.steps.proactive.tools import ManageProactiveRuntimeStep
 from .proactive_helpers import running_system, queue_event, runtime_config
+
+
+@pytest.mark.asyncio
+async def test_manager_defaults_can_create_a_task_with_mandatory_validation(tmp_path):
+    async with running_system(tmp_path) as (_, context, wrapper):
+        manager = LocalAgentManager(
+            app_context=context,
+            agent_wrapper=wrapper,
+            notification_target=context.components["agent_runtime"]["Remy"],
+        )
+        async with manager:
+            await manager.create({"agent_name": "default_task", "agent_type": "event"})
+            runtime = await manager.resolve("default_task")
+            assert runtime.binding.job_tools == ["check_markdown"]
+        with pytest.raises(ValueError, match="disallowed Job tools"):
+            LocalAgentManager(
+                app_context=context,
+                agent_wrapper=wrapper,
+                notification_target=context.components["agent_runtime"]["Remy"],
+                allowed_job_tools=(),
+            )
 
 
 @pytest.mark.parametrize("name", ["proactive", "proactive_cc", "demo"])
@@ -69,15 +90,12 @@ def test_builtin_configuration_has_domain_and_memory_runtimes_and_private_execut
         assert set(runtime["job_tools"]) == {"list_digest_memory", "search_workspace", "submit_summary"}
         assert runtime["max_batch_events"] == 30
     assert "daily_memory_cron" not in jobs
-    for agent_name, cron in (
-        ("auto_dream_personal", "0 23 * * *"),
-        ("auto_dream_procedural", "15 23 * * *"),
-        ("auto_dream_wiki", "30 23 * * *"),
-    ):
-        job = jobs[f"{agent_name}_cron"]
-        assert job["cron"] == cron
-        assert job["steps"][0]["source_runtime"] == "auto_memory"
-        assert job["steps"][0]["runtime_names"] == [agent_name]
+    assert not any(name.startswith("auto_dream_") and name.endswith("_cron") for name in jobs)
+    assert components["agent_runtime"]["auto_dream_procedural"]["enabled"] is False
+    assert components["agent_runtime"]["auto_dream_personal"]["event_trigger"] == {
+        "pending_turns_threshold": 20,
+        "max_interval_hours": 6,
+    }
     assert (
         not {
             "todo",
@@ -303,6 +321,24 @@ async def test_bound_skills_live_for_one_chat_session_or_background_use(tmp_path
     assert all(not (tmp_path / spec["path"]).exists() for spec in first + second)
 
 
+@pytest.mark.parametrize("language", ["en", "zh"])
+@pytest.mark.parametrize(
+    "preset,skill",
+    [("todo_follow_up", "proactive-record"), ("auto_dream_personal", "memory-dream")],
+)
+@pytest.mark.asyncio
+async def test_memory_skills_render_the_current_resource_directory(tmp_path, language, preset, skill):
+    async with running_system(tmp_path, language=language, runtimes=[runtime_config(preset)]) as (manager, context, _):
+        runtime = await manager.resolve("monitor")
+        for directory in ("resource", "captures/原始资料", ""):
+            context.app_config.resource_dir = directory
+            record = {"daily_dir": "daily", "record_path": "daily/example.md"} if skill == "proactive-record" else {}
+            async with runtime.skills.use(**record):
+                reference = next(value for value in runtime.skills.active_references if value.name == skill)
+                text = (tmp_path / reference.path).read_text(encoding="utf-8")
+                assert f"`{directory or 'resource'}`" in text and "{resource_dir}" not in text
+
+
 @pytest.mark.asyncio
 async def test_skill_recovery_finishes_when_a_listed_render_disappears(tmp_path, monkeypatch):
     async with running_system(tmp_path) as (_, context, _wrapper):
@@ -472,7 +508,7 @@ async def test_runtime_initializes_without_jobs_and_restores_its_own_binding(tmp
         await runtime.initialize_task()
         options = runtime.session_options()
         assert runtime.task_path.read_text() == "User edited {requirements}"
-        assert options["job_tools"] == ["manage_notebook"]
+        assert options["job_tools"] == ["manage_notebook", "check_markdown"]
         assert options["injected_job_kwargs"]["_automatic_notebook"] is True
         assert runtime.initial_config.recent_history_hours == 12
         assert not wrapper.created and not wrapper.turns
@@ -502,7 +538,7 @@ async def test_public_creation_selects_capabilities_under_trusted_tool_constrain
         )
         assert response.success, response.answer
         runtime = await manager.resolve("notes")
-        assert runtime.binding.job_tools == ["manage_notebook"]
+        assert runtime.binding.job_tools == ["manage_notebook", "check_markdown"]
         assert runtime.session_options()["injected_job_kwargs"]["_automatic_notebook"] is True
         with pytest.raises(ValueError, match="disallowed"):
             await tool(action="create", agent_name="unsafe", agent_type="event", job_tools=["manage_connector"])

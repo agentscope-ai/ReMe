@@ -142,6 +142,7 @@ function docsSidebar(language: "zh" | "en"): DefaultTheme.SidebarItem[] {
         { text: zh ? "记忆检索" : "Memory Search", link: `/${language}/memory_search` },
         { text: zh ? "自动关联" : "Auto Link", link: `/${language}/auto_link` },
         { text: zh ? "主动智能运行时" : "Proactive Runtime", link: `/${language}/proactive_runtime` },
+        { text: zh ? "位置历史" : "Location History", link: `/${language}/location_history` },
         { text: zh ? "应用场景" : "Application Scenarios", link: `/${language}/reme_scene` },
       ],
     },

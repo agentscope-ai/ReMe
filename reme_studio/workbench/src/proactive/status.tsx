@@ -24,6 +24,7 @@ export function runtimePhase(agent: OverviewAgent, t: T): string {
     cooldown: "flowCooldown",
     retry_backoff: "flowRetry",
     execution_wait: "flowExecutionWait",
+    waiting_batch: "flowWaitBatch",
     waiting_input: "flowWaitEvent",
     waiting_schedule: "flowWaitTime",
     stopped: "flowInterrupted",

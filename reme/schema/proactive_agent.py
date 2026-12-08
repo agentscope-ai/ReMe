@@ -28,6 +28,7 @@ from .proactive_runtime import (
 )
 
 TIME_EVENT_SOURCE = "time"
+MARKDOWN_CHECK_TOOL = "check_markdown"
 INTERVAL_CONTROL_TOOL = "control_proactive_runtime"
 INTERVAL_CONTROL_SKILL = "plan-next-wakeup"
 BackgroundAgentType = Literal["event", "time", "interval"]
@@ -68,6 +69,15 @@ def default_notification_windows() -> list[NotificationWindow]:
     return [NotificationWindow(start="09:00", end="12:00"), NotificationWindow(start="14:00", end="23:00")]
 
 
+class EventTrigger(ClientModel):
+    """Run a nonempty event inbox after enough QA turns or a maximum interval."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    pending_turns_threshold: int = Field(default=20, ge=0, strict=True)
+    max_interval_hours: float = Field(default=6, gt=0, strict=True)
+
+
 class ProactiveRuntimeSettings(ClientModel):
     """One set of editable settings shared by task definitions and client views."""
 
@@ -77,6 +87,7 @@ class ProactiveRuntimeSettings(ClientModel):
     schedule: str | None = None
     interval_minutes: IntervalMinutes | None = None
     min_trigger_interval_seconds: float = Field(default=0, ge=0)
+    event_trigger: EventTrigger | None = None
     notify_windows: list[NotificationWindow] = Field(default_factory=default_notification_windows)
 
     def allows_notifications(self, now: datetime) -> bool:
@@ -111,6 +122,29 @@ class ProactiveRuntimeDefaults(AgentRuntimeBinding):
     max_local_search_calls: int = Field(default=10, ge=1, strict=True)
     recent_history_hours: int = Field(default=24, ge=1, strict=True)
 
+    @model_validator(mode="after")
+    def bind_markdown_check(self):
+        """Record and memory skills share the same mandatory validation capability."""
+        if {"proactive-record", "memory-dream"}.intersection(self.skills):
+            self.job_tools = list(dict.fromkeys([*self.job_tools, MARKDOWN_CHECK_TOOL]))
+        return self
+
+
+class EventBatch(BaseModel):
+    """A durable selection of inputs that one event trigger must drain."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event_ids: list[Annotated[str, Field(min_length=1, max_length=128)]]
+
+    @field_validator("event_ids")
+    @classmethod
+    def distinct_events(cls, values):
+        """Reject ambiguous persisted selections instead of expanding their scope."""
+        if len(values) != len(set(values)):
+            raise ValueError("event batch identities must be distinct")
+        return values
+
 
 class ProactiveRuntimeConfig(ProactiveRuntimeDefaults, ProactiveRuntimeSettings):
     """A named task with internal batching limits; requirements live in TASK.md."""
@@ -140,6 +174,8 @@ class ProactiveRuntimeConfig(ProactiveRuntimeDefaults, ProactiveRuntimeSettings)
             raise ValueError("Time-triggered tasks require a schedule")
         if self.agent_type != "time" and self.schedule is not None:
             raise ValueError("Only Cron tasks can have a schedule")
+        if self.event_trigger is not None and (self.agent_type != "event" or self.min_trigger_interval_seconds):
+            raise ValueError("Event batching requires an event task without a separate cooldown")
         if self.agent_type == "interval":
             if "proactive-record" not in self.skills or self.min_trigger_interval_seconds:
                 raise ValueError("Interval tasks require proactive-record and cannot use event cooldown")

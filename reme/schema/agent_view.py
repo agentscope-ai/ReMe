@@ -25,6 +25,7 @@ class AgentView(ProactiveRuntimeSettings):
     task_path: str | None = None
     directory: str
     pending_events: int = 0
+    pending_turns: int = 0
     in_flight_events: int = 0
     last_started_at: str | None = None
     last_completed_at: str | None = None

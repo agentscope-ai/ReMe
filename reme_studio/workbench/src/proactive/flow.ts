@@ -1,6 +1,5 @@
 import {
   Bitcoin,
-  BookOpen,
   Clock,
   Code,
   Droplet,
@@ -42,12 +41,6 @@ export function sourceIcon(
   if (id.includes("screen")) return Monitor;
   if (id.includes("codex")) return MessageSquare;
   if (id.includes("claude")) return Code;
-  if (
-    ["auto_dream_personal", "auto_dream_procedural", "auto_dream_wiki"].some(
-      (name) => id === `preset:${name}_cron`,
-    )
-  )
-    return BookOpen;
   if (id.includes("news")) return Newspaper;
   if (id.includes("gold_quotes")) return Gem;
   if (id.includes("oil_quotes")) return Droplet;
@@ -90,18 +83,6 @@ export function sourceLabel(
       "flowNasdaqSource",
     ],
     "preset:btc_quotes_cron": ["Download BTC/USDT quotes.", "flowBtcSource"],
-    "preset:auto_dream_personal_cron": [
-      "Deliver changed auto_memory daily records to Personal memory.",
-      "flowPersonalMemorySource",
-    ],
-    "preset:auto_dream_procedural_cron": [
-      "Deliver changed auto_memory daily records to Procedural memory.",
-      "flowProceduralMemorySource",
-    ],
-    "preset:auto_dream_wiki_cron": [
-      "Deliver changed auto_memory daily records to Wiki memory.",
-      "flowWikiMemorySource",
-    ],
   } as const;
   const preset = presets[source.source_id as keyof typeof presets];
   return preset && source.name === preset[0]

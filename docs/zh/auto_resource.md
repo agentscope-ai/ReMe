@@ -124,7 +124,7 @@ manifest 使用 `ResourceMetadata`：带时区的创建/更新时间、source、
 | Step | 文件与用途 | 默认上传和投递 |
 | --- | --- | --- |
 | `codex_trace_step` | `codex_trace/<批次>/dialogue.jsonl` 和内嵌图片。工具行用 `role=tool_call/tool_result` 和 `call_id` 关联，保留工具名、参数、结果及来源提供的状态。 | 显式 `remote_client: null`，`runtime_names: []`，只保存本地文件。 |
-| `harness_dialogue_step` | 从本批 JSONL 生成 `codex_dialogue/<批次>/dialogue.md`，按工作目录、会话、轮次和消息排列，仅附正文引用的图片。只有工具活动时跳过。 | 继承 Job 的 `remote_client`，默认接收方为 `[auto_memory, todo_follow_up]`。 |
+| `harness_dialogue_step` | 从本批 JSONL 生成 `codex_dialogue/<批次>/dialogue.md`，按工作目录、会话、轮次和消息排列，仅附正文引用的图片。只有工具活动时跳过。 | 继承 Job 的 `remote_client`，默认接收方为 `[auto_memory, todo_follow_up, auto_dream_personal, auto_dream_wiki]`。 |
 
 每一行 JSONL 都带有稳定的 `harness` 标识（`codex` 或 `claude_code`）、带时区的消息时间、原会话工作目录 `cwd`、
 会话 ID、线程 ID 及来源可提供的轮次 ID。Markdown 的 YAML 文件头和新事件也带有相同的 Harness 标识。
@@ -137,6 +137,9 @@ manifest 使用 `ResourceMetadata`：带时区的创建/更新时间、source、
 
 写盘前会遮盖文本中的常见凭证，包括敏感字段、带凭证的 URL 和 Bearer token。长工具参数和输出保留首尾并标记截断。
 图片保留原始字节，未嵌入日志的图片只记录缺失数量。工具调用与结果可能位于不同批次，可用会话 ID 和调用 ID 配对。
+
+采集会按待投递执行记录或可读对话的完整事件大小分批，将问答标识和图片路径都计入默认的 32 KiB 收件箱条目上限，跨包保留全部图片和轮次标识。
+单条原生日志无法容纳时报告错误并保留读取位置。远端路径转换后会再次检查完整事件大小；超限时保留待投递状态，不把拒收当作已完成。
 
 `codex_dialogue/progress.jsonl` 保留原读取位置和去重记录，`pending.json` 记录未完成批次。发布或投递中断后沿用该包的路径和接收方。
 JSONL 在本地发布后，一个目的地投递失败时，同批的另一份包仍可投递。下次运行只重试未完成的投递，完成后推进读取位置。
@@ -267,6 +270,6 @@ Auto Resource 解读资料时不会挪动原始文件。启用[资源 TTL](#资�
 
 ## 后续流向
 
-Auto Resource 只生成 daily 层的资源解读。要把资源中的长期知识沉淀进 `digest/`，使用 [Auto Dream](./auto_dream.md)；默认实时检索会
+Auto Resource 生成 daily 层的资源解读；[Auto Dream](./auto_dream.md) 从直接收到的新增事件资料维护 `digest/`，不扫描这些 daily 记录。Codex/CC 的 MD 默认同时投递给两者。默认实时检索会
 索引 daily 卡片和 digest 节点。手动 `reindex` 只基于摄取流程已经接受的 chunks 重建检索索引，不会把原始资源文件加入检索范围。
 详见 [Memory Search](./memory_search.md)。
