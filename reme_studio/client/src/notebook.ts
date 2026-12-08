@@ -7,8 +7,16 @@ import {
 
 export const DEFAULT_PROJECT = "default";
 
+function trimProject(value: string): string {
+  // Match Python's Unicode whitespace and ASCII separators, plus BOM.
+  return value.replace(
+    /^[\s\u001c-\u001f\u0085]+|[\s\u001c-\u001f\u0085]+$/gu,
+    "",
+  );
+}
+
 export function normalizeProject(value: string): string {
-  return value.trim().toLowerCase().normalize("NFC") || DEFAULT_PROJECT;
+  return trimProject(value).toLowerCase().normalize("NFC") || DEFAULT_PROJECT;
 }
 
 /** Check one portable folder name, independently of the host operating system. */
@@ -51,7 +59,7 @@ export function projectLabel(value: string, language: Language): string {
 
 /** A localized default entered in a project field resolves to its stable value. */
 export function projectValue(value: string, language: Language): string {
-  return value.trim() === translator(language)("notebookDefaultProject")
+  return trimProject(value) === translator(language)("notebookDefaultProject")
     ? DEFAULT_PROJECT
     : normalizeProject(value);
 }

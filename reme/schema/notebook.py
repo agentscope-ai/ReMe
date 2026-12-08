@@ -1,6 +1,7 @@
 """Action-specific requests for the unified Notebook management job."""
 
 from datetime import date, datetime, timezone
+import re
 from typing import Annotated, ClassVar, Literal
 import unicodedata
 
@@ -23,7 +24,9 @@ def normalize_project(value: str) -> str:
     # utils also exports schema-based document helpers; load it after schema initialization.
     from ..utils.files.filename import validate_filename_component
 
-    value = unicodedata.normalize("NFC", value.strip().lower()) or DEFAULT_PROJECT
+    # Match the client's Unicode whitespace, ASCII separators and BOM trimming.
+    value = re.sub(r"^[\s\ufeff]+|[\s\ufeff]+$", "", value)
+    value = unicodedata.normalize("NFC", value.lower()) or DEFAULT_PROJECT
     if value in {".lock", ".pending.json"} or value.startswith(".notebook-"):
         raise ValueError("project conflicts with Notebook transaction filenames")
     if error := validate_filename_component(value, kind="project"):

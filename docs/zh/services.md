@@ -386,7 +386,8 @@ reme manage_notebook kind=todo action=list project=reme scope=all
 reme manage_notebook kind=idea action=list project=reme scope=all
 ```
 
-项目名统一去掉首尾空格、转小写并规范 Unicode。例如 ` ReMe ` 和 `REME` 都使用 `reme`；
+项目名的前后端清理规则一致：去掉首尾的 Unicode 空白、ASCII 分隔控制符和 BOM（`U+FEFF`），
+再转小写并规范 Unicode。例如 ` ReMe ` 和 `REME` 都使用 `reme`；
 空白名称使用 `default`。前后端校验单个跨平台目录名，最多 255 个 UTF-8 字节。允许中文和空格；
 拒绝路径分隔符、保留符号、控制字符、`.`、`..`、结尾的点和 Windows 设备保留名。
 `.lock`、`.pending.json` 和 `.notebook-` 前缀保留给内部事务文件。
@@ -409,6 +410,8 @@ project/<project>/
 `project`、`todo_count`、`idea_count`。空项目保留并显示零条；`scope=active|archive|all`
 决定统计范围，默认 `all`。只读查询不创建项目。列表指定 `project` 时只读该目录，
 省略时跨项目查询，统一筛选、排序和分页。按 ID 操作仍无需提供项目。
+调用受到 `_allowed_paths` 限制时，只发现和读取授权范围内的项目文件；显式访问未授权项目会被拒绝。
+只有文件级授权时，仅初始化获准访问的文件。
 
 创建前先发现并复用已有项目；没有明确归属时使用 `default`。Studio 的新建和编辑表单提供可搜索的项目选择器。
 新名称建议使用英文 `snake_case`，例如 `release_plan`。

@@ -64,6 +64,18 @@ def test_project_normalization_matches_shared_client_examples(case):
     assert normalize_project(case["input"]) == case["output"]
 
 
+@pytest.mark.parametrize("case", _PROJECT_NAMES["normalized"])
+@pytest.mark.parametrize("kind", ["todo", "idea"])
+@pytest.mark.asyncio
+async def test_normalized_projects_round_trip_through_requests(jobs, tmp_path, case, kind):
+    """Request validation and directory lookup use the same identity as Studio."""
+    item = await call(jobs, kind, action="create", project=case["input"], text="Entry")
+    assert item["project"] == case["output"]
+    assert (tmp_path / "project" / case["output"]).is_dir()
+    for project in (case["input"], case["output"]):
+        assert (await call(jobs, kind, action="list", project=project))["items"][0]["id"] == item["id"]
+
+
 @pytest.mark.parametrize("kind", ["todo", "idea"])
 @pytest.mark.asyncio
 async def test_project_files_archive_move_and_restore(jobs, tmp_path, kind):
@@ -369,6 +381,116 @@ async def test_custom_root_and_project_permission(jobs, tmp_path):
     task = await call(jobs, "todo", action="create", source_idea=idea["id"], **allowed)
     assert task["source_idea"] == idea["id"]
     assert (tmp_path / "planning/projects/default/todos.json").is_file()
+
+
+@pytest.mark.parametrize("kind", ["todo", "idea"])
+@pytest.mark.parametrize("files_only", [False, True])
+@pytest.mark.asyncio
+async def test_scoped_operations_ignore_unauthorized_projects_and_files(jobs, tmp_path, kind, files_only):
+    """Scoped reads and writes work without exposing or changing other source files."""
+    item = await call(jobs, kind, action="create", project="a", text="Authorized")
+    private = await call(jobs, kind, action="create", project="b", text="Private")
+    other_kind = "idea" if kind == "todo" else "todo"
+    await call(jobs, other_kind, action="create", project="a", text="Other collection")
+    private_path = tmp_path / f"project/b/{kind}s.json"
+    private_path.write_text("Private source must not be opened\n", encoding="utf-8")
+    untouched = {path: path.read_bytes() for path in (tmp_path / "project/b").iterdir()}
+    paths = [f"project/a/{kind}s.json", f"project/a/{kind}s_archive.jsonl"] if files_only else ["project/a"]
+    allowed = {"_allowed_paths": paths}
+
+    assert (await call(jobs, kind, action="get", id=item["id"], **allowed))["text"] == "Authorized"
+    await call(jobs, kind, action="update", id=item["id"], text="Updated", **allowed)
+    await call(
+        jobs,
+        kind,
+        action="update" if kind == "todo" else "archive",
+        id=item["id"],
+        **({"status": "closed"} if kind == "todo" else {}),
+        **allowed,
+    )
+    assert (await call(jobs, kind, action="list", scope="archive", **allowed))["total"] == 1
+    restored = await call(
+        jobs,
+        kind,
+        action="update" if kind == "todo" else "restore",
+        id=item["id"],
+        **({"status": "pending"} if kind == "todo" else {}),
+        **allowed,
+    )
+    assert restored["text"] == "Updated" and "closed_at" not in restored
+    await call(jobs, kind, action="create", project="a", text="Another", **allowed)
+    assert (await call(jobs, kind, action="list", scope="all", **allowed))["total"] == 2
+    counts = {"todo_count": 0, "idea_count": 0, f"{kind}_count": 2}
+    if not files_only:
+        counts[f"{other_kind}_count"] = 1
+    assert await call(jobs, kind, action="list_projects", **allowed) == {
+        "items": [{"project": "a", **counts}],
+        "total": 1,
+    }
+    for payload in (
+        {"action": "list", "project": "b"},
+        {"action": "get", "id": private["id"]},
+        {"action": "update", "id": private["id"], "text": "Denied"},
+        {"action": "update", "id": item["id"], "project": "b"},
+    ):
+        assert not (await jobs["manage_notebook"](kind=kind, **payload, **allowed)).success
+    assert (await call(jobs, kind, action="get", id=item["id"], **allowed))["project"] == "a"
+    assert all(path.read_bytes() == content for path, content in untouched.items())
+    assert not (tmp_path / "project/.pending.json").exists()
+
+
+@pytest.mark.parametrize("kind", ["todo", "idea"])
+@pytest.mark.asyncio
+async def test_file_grant_creates_only_the_authorized_source(jobs, tmp_path, kind):
+    """First writes with an exact file grant do not initialize unauthorized collections."""
+    relative = f"project/a/{kind}s.json"
+    allowed = {"_allowed_paths": [relative]}
+    item = await call(jobs, kind, action="create", project="a", text="Scoped creation", **allowed)
+    assert (await call(jobs, kind, action="get", id=item["id"], **allowed))["text"] == "Scoped creation"
+    assert {path.name for path in (tmp_path / "project/a").iterdir()} == {f"{kind}s.json"}
+
+
+@pytest.mark.parametrize("allowed", [[], ["project/a", "../escape"], ["~/.reme"], {"path": "project/a"}])
+@pytest.mark.asyncio
+async def test_invalid_scopes_cannot_discover_existing_records(jobs, allowed):
+    """Filtering a global query must never turn an invalid scope into unrestricted access."""
+    item = await call(jobs, "todo", action="create", project="a", text="Protected")
+    for action in ("list", "list_projects"):
+        assert await call(jobs, "todo", action=action, _allowed_paths=allowed) == (
+            {"items": [], "total": 0}
+            if action == "list_projects"
+            else {"items": [], "total": 0, "offset": 0, "limit": 20}
+        )
+    response = await jobs["manage_notebook"](kind="todo", action="get", id=item["id"], _allowed_paths=allowed)
+    assert not response.success
+
+
+@pytest.mark.asyncio
+async def test_scoped_recovery_cannot_publish_an_unauthorized_destination(jobs, tmp_path, monkeypatch):
+    """A restricted caller retains the entire interrupted transaction for authorized recovery."""
+    item = await call(jobs, "todo", action="create", project="a", text="Move safely")
+    publish = _store.NotebookStore._publish
+
+    def interrupt(store, change):
+        if change["path"].startswith("b/"):
+            raise OSError("interrupted project move")
+        publish(store, change)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(_store.NotebookStore, "_publish", interrupt)
+        assert not (await jobs["manage_notebook"](kind="todo", action="update", id=item["id"], project="b")).success
+    root = tmp_path / "project"
+    pending = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+    assert root / ".pending.json" in pending
+    response = await jobs["manage_notebook"](
+        kind="todo",
+        action="get",
+        id=item["id"],
+        _allowed_paths=["project/a"],
+    )
+    assert not response.success
+    assert all(path.read_bytes() == content for path, content in pending.items())
+    assert (await call(jobs, "todo", action="get", id=item["id"]))["project"] == "b"
 
 
 def test_notebook_process_lease_rejects_a_second_writer(tmp_path):

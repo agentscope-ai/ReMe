@@ -5,6 +5,7 @@ import {
   notebookPayload,
   normalizeProject,
   projectNameError,
+  projectValue,
 } from "../src/notebook.ts";
 
 const names: {
@@ -22,8 +23,20 @@ const names: {
 );
 
 test("project normalization matches shared server examples", () => {
-  for (const entry of names.normalized)
+  for (const entry of names.normalized) {
     assert.equal(normalizeProject(entry.input), entry.output);
+    for (const kind of ["todo", "idea"] as const)
+      assert.equal(
+        notebookPayload({
+          type: "notebook",
+          kind,
+          action: "list",
+          project: entry.input,
+        }).project,
+        entry.output,
+      );
+  }
+  assert.equal(projectValue("\u0085\ufeff默认\ufeff\u0085", "zh"), "default");
 });
 
 test("project assignments accept portable names without enforcing English or snake_case", () => {

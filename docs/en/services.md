@@ -411,7 +411,8 @@ reme manage_notebook kind=todo action=list project=reme scope=all
 reme manage_notebook kind=idea action=list project=reme scope=all
 ```
 
-Project names are trimmed, converted to lowercase and Unicode-normalized. For example, ` ReMe `
+Project names use the same trimming rules on the client and server: remove surrounding Unicode whitespace,
+ASCII separators and BOM (`U+FEFF`), then convert to lowercase and normalize Unicode. For example, ` ReMe `
 and `REME` both select `reme`. Blank names select `default`. Client and server validate one portable
 Windows/macOS/Linux directory name within 255 UTF-8 bytes. Chinese and spaces are allowed; path separators,
 reserved characters, control characters, `.`/`..`, trailing dots and Windows device names are rejected.
@@ -438,6 +439,8 @@ with `project`, `todo_count` and `idea_count` per directory. Empty projects rema
 `scope=active|archive|all` selects which records to count; its default is `all`. Read-only requests do
 not create projects. A list with `project` reads that directory; omitting it queries all projects, with
 filtering, sorting and pagination applied to the combined result. ID-based operations need no project hint.
+Calls restricted by `_allowed_paths` discover and read only authorized project files; explicit requests for
+unauthorized projects are denied. File-level grants initialize only authorized files.
 
 Discover and reuse existing projects before creating a name; use `default` when no project is clear.
 Studio provides a searchable project picker for creation and editing. Prefer English `snake_case`,

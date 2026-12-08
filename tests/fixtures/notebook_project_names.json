@@ -3,6 +3,18 @@
     { "input": " ReMe ", "output": "reme" },
     { "input": "RELEASE_PLAN", "output": "release_plan" },
     { "input": "CAFE\u0301", "output": "café" },
+    { "input": "\ufeffRelease\ufeff", "output": "release" },
+    { "input": "\u0085Release\u0085", "output": "release" },
+    { "input": "\u001cRelease\u001f", "output": "release" },
+    {
+      "input": "\u0085\ufeff \u001cCAFE\u0301\u001f \ufeff\u0085",
+      "output": "café"
+    },
+    {
+      "input": "\t\n\r\u00a0\u1680\u2000\u200a\u2028\u2029\u202f\u205f\u3000ReMe\u3000",
+      "output": "reme"
+    },
+    { "input": "\u0085\ufeff \u001c\u001f ", "output": "default" },
     { "input": "项目 计划", "output": "项目 计划" },
     { "input": "  ", "output": "default" },
     { "input": "随笔", "output": "随笔" }

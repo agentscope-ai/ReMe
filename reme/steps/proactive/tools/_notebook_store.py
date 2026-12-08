@@ -50,9 +50,13 @@ class NotebookStore:
         """Resolve a fixed data file with both containment and request permissions."""
         self.spec(relative)
         path = self.files.checked(self.root / relative)
-        if not check_path_permission(self.files.workspace, path, self.allowed_paths):
+        if not self.can_access(path):
             raise PermissionError(f"no permission to access {path.relative_to(self.files.workspace)}")
         return path
+
+    def can_access(self, path):
+        """Apply the invocation scope before discovering or opening source files."""
+        return check_path_permission(self.files.workspace, path, self.allowed_paths)
 
     @staticmethod
     def spec(relative):
@@ -75,6 +79,8 @@ class NotebookStore:
             return []
         projects = []
         for path in sorted(self.root.iterdir()):
+            if not any(self.can_access(path / filename) for filename in PROJECT_FILES):
+                continue
             self.files.checked(path)
             if path.is_dir():
                 if normalize_project(path.name) != path.name:
@@ -87,7 +93,12 @@ class NotebookStore:
         projects = set(self.projects())
         if project is not None:
             projects.add(normalize_project(project))
-        paths = {self.root / name / filename for name in projects for filename in PROJECT_FILES}
+        paths = {
+            self.root / name / filename
+            for name in projects
+            for filename in PROJECT_FILES
+            if self.can_access(self.root / name / filename)
+        }
         for change in self._changes():
             paths.add(self.root / change["path"])
         return sorted(paths)
@@ -243,7 +254,10 @@ class NotebookStore:
             for archived in (False, True):
                 if scope != "all" and archived != (scope == "archive"):
                     continue
-                for record in self.iter_file(self.relative(kind, name, archived)):
+                relative = self.relative(kind, name, archived)
+                if project is None and not self.can_access(self.root / relative):
+                    continue
+                for record in self.iter_file(relative):
                     if record.id in seen:
                         raise ValueError(f"duplicate {kind} id across project files: {record.id}")
                     seen.add(record.id)
@@ -309,7 +323,7 @@ class NotebookStore:
             raise
 
     def put(self, kind, record, original=None):
-        """Stage affected files and initialize a new project's four data files."""
+        """Stage affected files and initialize authorized files in the destination project."""
         target = self.relative(kind, record.project, record.closed_at is not None)
         source = self.relative(kind, original.project, original.closed_at is not None) if original else None
         changes = []
@@ -324,7 +338,7 @@ class NotebookStore:
                 )
             for filename in PROJECT_FILES:
                 relative = f"{record.project}/{filename}"
-                if relative != target and not self.path(relative).exists():
+                if relative != target and self.can_access(self.root / relative) and not self.path(relative).exists():
                     changes.append(self._stage(relative))
             for change in changes:
                 if self.fingerprint(self.path(change["path"])) != change["before"]:
