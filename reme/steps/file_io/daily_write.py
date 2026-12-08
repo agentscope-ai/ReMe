@@ -2,12 +2,15 @@
 
 from pathlib import Path
 
+import frontmatter
+
 from ...constants import SESSION_DIALOG_SUBDIR, TRUSTED_SESSION_ID_KWARG
 
 from ._base import _FileIOStep
 from ._daily_index import parse_daily_date, refresh_day_index, scan_notes, validate_session_id
 from ._path import validate_filename_component
 from ...utils.files.paths import normalize_posix_path
+from ...utils.files.path_lock import get_path_lock
 from ...core.registry import R
 from ...steps.evolve import now
 
@@ -67,11 +70,24 @@ class DailyWriteStep(_FileIOStep):
         # ``write`` takes name/description as explicit parameters, not metadata.
         return metadata
 
-    def _notes_by_path(self, day: str, daily_dir: str) -> dict[str, dict]:
-        """Return each existing daily-note path and its frontmatter metadata."""
+    async def _notes_by_path(self, day: str, daily_dir: str) -> dict[str, dict]:
+        """Return note metadata and file versions captured under each path lock."""
         assert self.file_store is not None
         workspace = Path(self.file_store.workspace_path or ".").resolve()
-        return {note["path"]: note["metadata"] for note in scan_notes(workspace, day, daily_dir)}
+        notes = {}
+        for note in scan_notes(workspace, day, daily_dir):
+            path = note["path"]
+            target = (workspace / path).resolve()
+            async with await get_path_lock(target):
+                if not target.is_file():
+                    continue
+                try:
+                    post = frontmatter.loads(target.read_text(encoding="utf-8"))
+                    version = target.stat()
+                except (OSError, UnicodeError, ValueError):
+                    continue
+                notes[path] = {"metadata": dict(post.metadata or {}), "version": version}
+        return notes
 
     async def execute(self):  # pylint: disable=too-many-return-statements
         assert self.context is not None
@@ -104,17 +120,27 @@ class DailyWriteStep(_FileIOStep):
         path = f"{daily_dir}/{day}/{name}.md"
         source_conversation = self._session_link(session_id)
 
+        workspace = Path(self.file_store.workspace_path or ".").resolve()
         write_response = None
-        existing_notes = self._notes_by_path(day, daily_dir)
-        for suffix in range(1, 10000):
+        existing_notes = await self._notes_by_path(day, daily_dir)
+        suffix = 1
+        for _ in range(10000):
             path = f"{daily_dir}/{day}/{name if suffix == 1 else f'{name}-{suffix}'}.md"
             existing = existing_notes.get(path)
             if existing is not None:
-                if existing.get("session_id") != session_id:
+                if existing["metadata"].get("session_id") != session_id:
+                    suffix += 1
                     continue
                 # Rewrites by the owning session keep their existing path.
                 exclusive = False
+                expected_version = existing["version"]
             else:
+                expected_version = None
+                if (workspace / path).exists():
+                    # A non-note or unreadable Markdown file still owns its
+                    # filename; never replace it based on missing metadata.
+                    suffix += 1
+                    continue
                 exclusive = True
 
             write_responses = await self.dispatch_steps(
@@ -125,6 +151,7 @@ class DailyWriteStep(_FileIOStep):
                 content=content,
                 metadata=self._metadata(session_id),
                 _exclusive=exclusive,
+                _expected_version=expected_version,
             )
             write_response = write_responses[0]
             if write_response is None:
@@ -134,8 +161,14 @@ class DailyWriteStep(_FileIOStep):
                 conflict = self.context.response.metadata.pop("conflict", False)
                 if conflict:
                     # Another writer claimed this candidate. Refresh ownership
-                    # before deciding whether to retry or append a suffix.
-                    existing_notes = self._notes_by_path(day, daily_dir)
+                    # before deciding whether to retry the same path or append
+                    # a suffix. Same-session writers reuse the winner's path.
+                    existing_notes = await self._notes_by_path(day, daily_dir)
+                    latest = existing_notes.get(path)
+                    if latest is not None and latest["metadata"].get("session_id") != session_id:
+                        suffix += 1
+                    elif latest is None and (workspace / path).exists():
+                        suffix += 1
                     continue
                 write_response = self.context.response
             break

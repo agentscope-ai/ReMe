@@ -37,6 +37,10 @@ from reme.core.context import ApplicationContext
 from reme.components.file_store import LocalFileStore
 from reme.enumeration import ComponentEnum
 from reme.schema import ApplicationConfig
+from reme.core.context import RuntimeContext
+from reme.components.agent_wrapper import BaseAgentWrapper
+from reme.steps.evolve.auto_memory import AutoMemoryStep
+from reme.steps.file_io.daily_write import DailyWriteStep
 from reme.steps.file_io import (
     daily_list as daily_list_step,
     daily_reindex as daily_reindex_step,
@@ -423,6 +427,147 @@ async def test_daily_write_concurrent_collisions_claim_distinct_paths():
         assert len(notes) == 2
         assert {note.metadata["session_id"] for note in notes} == set(sessions)
         assert {note.content.strip() for note in notes} == {"facts from a", "facts from b"}
+        await store.close()
+
+
+@pytest.mark.asyncio
+async def test_daily_write_same_session_race_reuses_claimed_path():
+    """Overlapping writes from one session retry its claimed path instead of duplicating it."""
+
+    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
+        store = await _make_store_with_dailies([])
+        steps = [await _make_daily_write_step(store, tmp) for _ in range(2)]
+        session_id = "a" * 32
+
+        await asyncio.gather(
+            *(
+                step(
+                    name="shared-topic",
+                    description=f"Revision {index}",
+                    session_id=session_id,
+                    content=f"facts revision {index}",
+                    date="2026-05-18",
+                )
+                for index, step in enumerate(steps)
+            ),
+        )
+
+        note_dir = Path(tmp) / "daily/2026-05-18"
+        notes = sorted(note_dir.glob("*.md"))
+        assert [path.name for path in notes] == ["shared-topic.md"]
+        post = frontmatter.loads(notes[0].read_text(encoding="utf-8"))
+        assert post.metadata["session_id"] == session_id
+        assert post.content.strip() in {"facts revision 0", "facts revision 1"}
+        await store.close()
+
+
+@pytest.mark.asyncio
+async def test_daily_write_rechecks_note_ownership_before_overwriting():
+    """A note replaced by another session after the ownership scan is not overwritten."""
+
+    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
+        store = await _make_store_with_dailies([])
+        step = await _make_daily_write_step(store, tmp)
+        day = "2026-05-18"
+        note_dir = Path(tmp) / "daily" / day
+        note_dir.mkdir(parents=True)
+        base_path = note_dir / "project-plan.md"
+        base_path.write_text(
+            "---\nname: project-plan\nsession_id: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n---\noriginal A\n",
+            encoding="utf-8",
+        )
+        original_dispatch = step.dispatch_steps
+        changed = False
+
+        async def replace_after_ownership_scan(specs, **kwargs):
+            nonlocal changed
+            if not changed:
+                replacement = note_dir / "replacement.tmp"
+                replacement.write_text(
+                    "---\nname: project-plan\nsession_id: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n---\nnew B\n",
+                    encoding="utf-8",
+                )
+                replacement.replace(base_path)
+                changed = True
+            return await original_dispatch(specs, **kwargs)
+
+        step.dispatch_steps = replace_after_ownership_scan
+        await step(
+            name="project-plan",
+            description="Session A",
+            session_id="a" * 32,
+            content="new A",
+            date=day,
+        )
+
+        assert step.context.response.success is True
+        assert step.context.response.metadata["path"] == f"daily/{day}/project-plan-2.md"
+        base = frontmatter.loads(base_path.read_text(encoding="utf-8"))
+        suffixed = frontmatter.loads((note_dir / "project-plan-2.md").read_text(encoding="utf-8"))
+        assert base.metadata["session_id"] == "b" * 32
+        assert base.content.strip() == "new B"
+        assert suffixed.metadata["session_id"] == "a" * 32
+        assert suffixed.content.strip() == "new A"
+        await store.close()
+
+
+@pytest.mark.asyncio
+async def test_auto_memory_keeps_suffixed_daily_note_path_on_unchanged_update():
+    """An unchanged semantic name does not move a collision-allocated note onto another session's file."""
+
+    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
+        workspace = Path(tmp)
+        app_context = ApplicationContext(workspace_dir=tmp)
+        store = await _make_store_with_dailies([])
+        app_context.components[ComponentEnum.FILE_STORE] = {"default": store}
+
+        async def daily_list_job(**kwargs):
+            step = daily_list_step.DailyListStep(app_context=app_context, file_store=store)
+            response = await step(**kwargs)
+            return response or step.context.response
+
+        app_context.jobs["daily_list"] = daily_list_job
+        day = "2026-05-18"
+        session_a = "a" * 32
+        session_b = "b" * 32
+        for session_id, content in ((session_a, "session A"), (session_b, "session B")):
+            writer = DailyWriteStep(app_context=app_context, file_store=store)
+            await writer(
+                name="project-plan",
+                description="Plan",
+                session_id=session_id,
+                content=content,
+                date=day,
+            )
+
+        class NoopWrapper(BaseAgentWrapper):
+            """Return a fixed response without changing the suffixed note."""
+
+            async def reply(self, _inputs, **_kwargs):
+                return self._reply_result(session_id=session_b, result="unchanged", raw={})
+
+        step = AutoMemoryStep(app_context=app_context, file_store=store, agent_wrapper=NoopWrapper())
+        response = await step(
+            RuntimeContext(
+                messages=[
+                    {"name": "user", "role": "user", "content": "remember this", "created_at": f"{day}T12:00:00"},
+                ],
+                session_id=session_b,
+            ),
+        )
+        response = response or step.context.response
+
+        assert response.success is True, response.answer
+        assert response.metadata["path"] == f"daily/{day}/project-plan-2.md"
+        base = frontmatter.loads((workspace / f"daily/{day}/project-plan.md").read_text(encoding="utf-8"))
+        suffix = frontmatter.loads((workspace / f"daily/{day}/project-plan-2.md").read_text(encoding="utf-8"))
+        assert base.metadata["session_id"] == session_a
+        assert suffix.metadata["session_id"] == session_b
+        assert suffix.content.strip() == "session B"
+        assert sorted(path.name for path in (workspace / f"daily/{day}").glob("*.md")) == [
+            "project-plan-2.md",
+            "project-plan.md",
+        ]
         await store.close()
 
 

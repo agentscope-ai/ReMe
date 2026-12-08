@@ -2213,7 +2213,7 @@ async def test_auto_memory_reports_unreadable_index_after_durable_note_write():
         async def ensure_frontmatter(*_args):
             return None
 
-        async def rename_note(path, _day):
+        async def rename_note(path, _day, _previous_name=None):
             return path
 
         new_note_text = "\n".join(

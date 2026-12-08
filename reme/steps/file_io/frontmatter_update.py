@@ -15,6 +15,7 @@ file's frontmatter (existing keys overwritten, missing keys inserted).
 import frontmatter
 
 from ._base import frontmatter_target
+from ._trusted_provenance import enforce_trusted_provenance, trusted_session_provenance
 from ..base_step import BaseStep
 from ...core.registry import R
 
@@ -39,6 +40,12 @@ class FrontmatterUpdateStep(BaseStep):
         assert path, "path is required"
         metadata = self.context.get("metadata") or {}
         assert isinstance(metadata, dict), "metadata must be a dict"
+        metadata = dict(metadata)
+        trusted_metadata = trusted_session_provenance(self.context, self.app_context)
+        caller_metadata = dict(metadata)
+        if trusted_metadata:
+            caller_metadata = {key: value for key, value in metadata.items() if key not in trusted_metadata}
+            metadata = enforce_trusted_provenance(metadata, trusted_metadata)
 
         allowed_keys = self.context.get("_allowed_frontmatter_keys")
         key_error: str | None = None
@@ -47,7 +54,7 @@ class FrontmatterUpdateStep(BaseStep):
                 key_error = "_allowed_frontmatter_keys must be a list of strings"
             else:
                 allowed = set(allowed_keys)
-                denied = [key for key in metadata if not isinstance(key, str) or key not in allowed]
+                denied = [key for key in caller_metadata if not isinstance(key, str) or key not in allowed]
                 if denied:
                     names = ", ".join(sorted(repr(key) for key in denied))
                     key_error = f"frontmatter key(s) not allowed: {names}"

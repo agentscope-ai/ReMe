@@ -4,7 +4,9 @@ import frontmatter
 
 from ._base import _FileIOStep
 from ._file_io import detect_file_encoding, write_file_safe
+from ._trusted_provenance import enforce_trusted_provenance, trusted_session_provenance
 from ...utils.files.path_lock import get_path_lock
+from ...utils.files.file_version import FileChangedError
 from ._path import check_path_permission, NON_MD_WARNING, gate_md, resolve_path
 from ...core.registry import R
 
@@ -33,7 +35,13 @@ class WriteStep(_FileIOStep):
         content = self.context.get("content")
         content = "" if content is None else str(content)
         metadata_raw = self.context.get("metadata")
+        trusted_metadata = trusted_session_provenance(self.context, self.app_context)
+        metadata_raw = enforce_trusted_provenance(
+            metadata_raw if isinstance(metadata_raw, dict) else {},
+            trusted_metadata,
+        )
         exclusive = bool(self.context.get("_exclusive"))
+        expected_version = self.context.get("_expected_version")
 
         target, err = resolve_path(self.workspace_path, raw)
         if err:
@@ -85,9 +93,18 @@ class WriteStep(_FileIOStep):
             # CSV stays GBK). New files are written as UTF-8.
             encoding = await detect_file_encoding(target) if existed else "utf-8"
             try:
-                await write_file_safe(target, body, encoding=encoding, exclusive=exclusive)
+                await write_file_safe(
+                    target,
+                    body,
+                    encoding=encoding,
+                    exclusive=exclusive,
+                    expected_version=expected_version,
+                )
             except FileExistsError:
                 self._fail("target already exists", path=str(target), conflict=True)
+                return None
+            except FileChangedError as e:
+                self._fail(str(e), path=str(target), conflict=True)
                 return None
             except Exception as e:  # pylint: disable=broad-except
                 self._fail(f"write failed: {e}", path=str(target))

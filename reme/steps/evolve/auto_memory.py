@@ -313,13 +313,18 @@ class AutoMemoryStep(BaseStep):
         if not response.success:
             raise RuntimeError(f"frontmatter_update failed: {response.answer}")
 
-    async def _rename_from_frontmatter_name(self, path: str, day: str) -> str:
+    async def _rename_from_frontmatter_name(self, path: str, day: str, previous_name: str | None = None) -> str:
         meta = self._frontmatter(path)
         name = str(meta.get("name", "")).strip()
         if not name:
             return path
         if err := validate_filename_component(name, kind="name"):
             raise RuntimeError(err)
+
+        # A suffixed filename is an allocation decision made by daily_write.
+        # Keep it when the agent left the note's semantic name unchanged.
+        if previous_name is not None and name == previous_name:
+            return path
 
         target_path = self._daily_note_path(day, name)
         if target_path == path:
@@ -627,6 +632,9 @@ class AutoMemoryStep(BaseStep):
         created = note is None
         before_note_path = note_path
         before_note_bytes = self._note_bytes(note_path) if note_path else None
+        before_note_name = None
+        if before_note_bytes is not None:
+            before_note_name = str(frontmatter.loads(before_note_bytes.decode("utf-8")).get("name", "")).strip()
         # Keep attachment provenance even when the Agent uses a full rewrite,
         # or this call updates an image-backed note with images disabled.
         image_sources = []
@@ -707,7 +715,7 @@ class AutoMemoryStep(BaseStep):
         else:
             try:
                 await self._ensure_session_frontmatter(note_path, session_id, image_sources)
-                note_path = await self._rename_from_frontmatter_name(note_path, day)
+                note_path = await self._rename_from_frontmatter_name(note_path, day, before_note_name)
             except RuntimeError as exc:
                 self.context.response.success = False
                 self.context.response.answer = str(exc)

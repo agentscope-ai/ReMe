@@ -72,18 +72,23 @@ async def test_exclusive_write_preserves_existing_target(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_exclusive_write_falls_back_when_hard_links_are_unsupported(tmp_path, monkeypatch):
-    """Exclusive creation remains available on filesystems without hard links."""
+async def test_exclusive_write_fails_without_exposing_placeholder_when_hard_links_are_unsupported(
+    tmp_path,
+    monkeypatch,
+):
+    """Unsupported hard links fail closed without publishing an empty destination."""
     target = tmp_path / "memory.md"
 
     def unsupported_link(_source, _destination):
+        assert not target.exists()
         raise OSError(errno.EOPNOTSUPP, "hard links are unsupported")
 
     monkeypatch.setattr(os, "link", unsupported_link)
-    await write_file_safe(target, "first writer", exclusive=True)
+    with pytest.raises(OSError, match="atomic exclusive publication failed"):
+        await write_file_safe(target, "first writer", exclusive=True)
 
-    assert target.read_text(encoding="utf-8") == "first writer"
-    assert sorted(path.name for path in tmp_path.iterdir()) == ["memory.md"]
+    assert not target.exists()
+    assert not list(tmp_path.iterdir())
 
 
 @pytest.mark.asyncio
@@ -96,7 +101,7 @@ async def test_exclusive_write_fallback_preserves_a_concurrent_claim(tmp_path, m
         raise OSError(errno.EOPNOTSUPP, "hard links are unsupported")
 
     monkeypatch.setattr(os, "link", unsupported_link)
-    with pytest.raises(FileExistsError):
+    with pytest.raises(OSError, match="atomic exclusive publication failed"):
         await write_file_safe(target, "second writer", exclusive=True)
 
     assert target.read_text(encoding="utf-8") == "concurrent writer"

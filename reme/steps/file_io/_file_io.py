@@ -217,29 +217,13 @@ async def write_file_safe(
                     os.link(temporary, file_path)
                 except FileExistsError:
                     raise
-                except OSError:
-                    # Some filesystems do not support hard links. Claim the
-                    # name exclusively, then replace our placeholder with the
-                    # complete temporary file.
-                    claim_fd = os.open(file_path, flags | os.O_CREAT | os.O_EXCL, 0o666)
-                    try:
-                        claimed_stat = os.fstat(claim_fd)
-                    finally:
-                        os.close(claim_fd)
-                    try:
-                        os.replace(temporary, file_path)
-                    except BaseException:
-                        try:
-                            current_stat = os.stat(file_path, follow_symlinks=False)
-                        except FileNotFoundError:
-                            pass
-                        else:
-                            if (current_stat.st_dev, current_stat.st_ino) == (
-                                claimed_stat.st_dev,
-                                claimed_stat.st_ino,
-                            ):
-                                os.unlink(file_path)
-                        raise
+                except OSError as exc:
+                    # Do not expose an empty placeholder while publishing. If
+                    # this filesystem cannot atomically link the complete
+                    # temporary file into place, fail without claiming a path.
+                    raise OSError(
+                        f"atomic exclusive publication failed for {file_path}: {exc}",
+                    ) from exc
             else:
                 if expected_version is not None:
                     try:
