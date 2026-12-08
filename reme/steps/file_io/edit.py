@@ -2,7 +2,6 @@
 
 import re
 
-import frontmatter
 import yaml
 
 from ._base import _FileIOStep
@@ -11,6 +10,7 @@ from ...utils.files.path_lock import get_path_lock
 from ._path import check_path_permission, NON_MD_WARNING, gate_md, resolve_path
 from ...core.registry import R
 from ...constants import MAX_FILE_READ_BYTES
+from ...utils.documents.markdown_parser import split_frontmatter
 
 
 def _replace_normalized_newlines(body: str, old: str, new: str) -> tuple[str, int]:
@@ -55,9 +55,9 @@ def _replace_normalized_newlines(body: str, old: str, new: str) -> tuple[str, in
 class EditStep(_FileIOStep):
     """Replace every occurrence of ``old`` with ``new`` inside the file body.
 
-    The YAML front matter block (if any) is parsed out, kept verbatim and
-    re-emitted unchanged — matches that fall inside front matter are ignored,
-    so a typo in `old` cannot corrupt structured metadata.
+    The YAML front matter block (if any) is validated, then written back
+    unchanged; matches that fall inside front matter are ignored, so a typo
+    in `old` cannot corrupt structured metadata.
 
     Permission: honors the request-scoped ``_allowed_paths`` constraint
     injected by the server into the RuntimeContext.
@@ -110,17 +110,28 @@ class EditStep(_FileIOStep):
             # Markdown: parse frontmatter and operate on body only. Non-markdown:
             # there's no frontmatter convention, so operate on the full text.
             if is_md:
-                try:
-                    post = frontmatter.loads(raw_text)
-                except yaml.YAMLError as exc:
-                    self._fail(f"failed to parse frontmatter in {target}: {exc}", path=str(target))
-                    return None
-                body = post.content
+                header, body = split_frontmatter(raw_text)
+                if header is not None:
+                    try:
+                        metadata = yaml.safe_load(header)
+                    except yaml.YAMLError as exc:
+                        self._fail(f"failed to parse frontmatter in {target}: {exc}", path=str(target))
+                        return None
+                    if metadata is None or isinstance(metadata, dict):
+                        body = body.lstrip("\r\n")
+                    else:
+                        # Two horizontal rules around plain text, not metadata: edit it as body.
+                        body = raw_text.removeprefix("\ufeff")
+                # The body is an untouched suffix of raw_text. Everything before it (header
+                # and the blank lines after it) is written back as is; re-dumping it would
+                # sort keys, drop comments and rewrite scalars (12:30 -> 750).
+                head = raw_text[: len(raw_text) - len(body)]
+                body = body.rstrip()
                 not_found_msg = (
                     f"text to replace was not found in the body of {target} (front matter is excluded from edit)"
                 )
             else:
-                post = None
+                head = ""
                 body = raw_text
                 not_found_msg = f"text to replace was not found in {target}"
 
@@ -134,11 +145,8 @@ class EditStep(_FileIOStep):
                 self._fail(not_found_msg, path=str(target))
                 return None
 
-            if is_md and post is not None:
-                post.content = new_body
-                # Re-serialize: keep front matter when present, otherwise emit body alone
-                # so we don't introduce an empty `---\n---\n` block.
-                new_text = frontmatter.dumps(post) if post.metadata else post.content
+            if is_md:
+                new_text = head + new_body if new_body else head.rstrip("\r\n")
                 if not new_text.endswith("\n"):
                     new_text += "\n"
             else:

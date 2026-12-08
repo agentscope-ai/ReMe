@@ -1042,6 +1042,88 @@ async def test_edit_match_only_in_frontmatter_fails():
         await store.close()
 
 
+@pytest.mark.asyncio
+async def test_edit_keeps_frontmatter_as_written():
+    """A body edit leaves the front matter exactly as written: order, comments, quoting and scalar text."""
+
+    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
+        header = (
+            "---\n"
+            "name: standup\n"
+            "# kept for the calendar sync\n"
+            "meeting_time: 12:30\n"
+            "version: 1.10\n"
+            "ticket: 0755\n"
+            "description: 'Weekly sync'\n"
+            "---\n"
+            "\n"
+        )
+        _seed_md(Path(tmp), "Standup.md", header + "Notes: TODO\n")
+        store = await _make_store()
+        resp = await _edit(store, path="Standup.md", old="TODO", new="done")
+        assert resp.success is True
+        on_disk = (Path(tmp) / "Standup.md").read_text(encoding="utf-8")
+        assert on_disk == header + "Notes: done\n"
+        await store.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "source,old,new,expected",
+    [
+        (
+            "﻿---\r\nname: a\r\n---\r\n\r\nbody TODO\r\n",
+            "TODO",
+            "done",
+            "﻿---\r\nname: a\r\n---\r\n\r\nbody done\n",
+        ),
+        ("---\n---\nbody TODO\n", "TODO", "done", "---\n---\nbody done\n"),
+        ("---\nSection one\n---\nSection two\n", "Section one", "Part one", "---\nPart one\n---\nSection two\n"),
+        ("---\nk: v\n---\n\nhello\n", "hello", "", "---\nk: v\n---\n"),
+    ],
+    ids=["bom-crlf", "empty-header", "horizontal-rules", "empty-body"],
+)
+async def test_edit_frontmatter_edge_cases(source, old, new, expected):
+    """Header detection follows split_frontmatter; only a YAML mapping (or nothing) is treated as front matter."""
+
+    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
+        target = Path(tmp) / "Edge.md"
+        target.write_bytes(source.encode("utf-8"))
+        store = await _make_store()
+        resp = await _edit(store, path="Edge.md", old=old, new=new)
+        assert resp.success is True, resp.answer
+        assert target.read_bytes() == expected.encode("utf-8")
+        await store.close()
+
+
+@pytest.mark.asyncio
+async def test_edit_keeps_leading_indentation_without_frontmatter():
+    """Without front matter the body starts at byte 0, so an indented first line keeps its indent."""
+
+    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
+        _seed_md(Path(tmp), "Setup.md", "    pip install reme\n\nSee TODO\n")
+        store = await _make_store()
+        resp = await _edit(store, path="Setup.md", old="TODO", new="done")
+        assert resp.success is True
+        assert (Path(tmp) / "Setup.md").read_text(encoding="utf-8") == "    pip install reme\n\nSee done\n"
+        await store.close()
+
+
+@pytest.mark.asyncio
+async def test_edit_rejects_invalid_frontmatter():
+    """A header that is not valid YAML still fails the edit and leaves the file alone."""
+
+    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
+        body = "---\nname: [unclosed\n---\nbody TODO\n"
+        _seed_md(Path(tmp), "Broken.md", body)
+        store = await _make_store()
+        resp = await _edit(store, path="Broken.md", old="TODO", new="done")
+        assert resp.success is False
+        assert "failed to parse frontmatter" in str(resp.answer)
+        assert (Path(tmp) / "Broken.md").read_text(encoding="utf-8") == body
+        await store.close()
+
+
 # -- non-markdown degraded mode + encoding edge cases --------------------
 
 
