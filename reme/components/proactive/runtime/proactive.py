@@ -330,25 +330,32 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
         return [key for key in self.event_batch.event_ids if key in pending]
 
     async def select_events(self):
-        """Freeze a trigger before claiming; read back uncertain prior writes on retry."""
+        """Freeze inputs before claiming; project retries also admit new arrivals."""
         self.event_batch = await asyncio.to_thread(self._read_event_batch)
         snapshot = await self.inbox.snapshot()
         selected = self.selected_event_ids(snapshot)
-        if not selected and snapshot["pending_ids"]:
-            definition = await self.definition()
+        project = self.initial_config.memory_scope == "project"
+        if project and selected and not self.event_batch.project_names:
+            raise ValueError("Project batch is missing frozen routing")
+        if snapshot["pending_ids"] and (project or not selected):
             routing = {}
-            if definition.memory_scope == "project":
+            if project:
+                definition = await self.definition()
+                frozen = set(selected)
                 routing = {
-                    item["id"]: match_project(item["metadata"].get("working_directory"), definition.projects)
+                    item["id"]: (
+                        self.event_batch.project_names[item["id"]]
+                        if item["id"] in frozen
+                        else match_project(item["metadata"].get("working_directory"), definition.projects)
+                    )
                     for item in await self.inbox.pending_events()
                     if item["id"] in snapshot["pending_ids"]
                 }
             batch = EventBatch(event_ids=snapshot["pending_ids"], project_names=routing)
-            await complete_in_thread(self.files.write_json, self.event_batch_path, batch.model_dump())
+            if batch != self.event_batch:
+                await complete_in_thread(self.files.write_json, self.event_batch_path, batch.model_dump())
             self.event_batch = batch
             selected = batch.event_ids
-        if self.initial_config.memory_scope == "project" and selected and not self.event_batch.project_names:
-            raise ValueError("Project batch is missing frozen routing")
         return selected
 
     async def claim_events(self, definition, *, item_ids=None):

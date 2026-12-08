@@ -135,7 +135,7 @@ class ProactiveRuntimeDefaults(AgentRuntimeBinding):
 
 
 class EventBatch(BaseModel):
-    """A durable selection of inputs that one event trigger must drain."""
+    """A durable input selection with project assignments frozen until consumption."""
 
     model_config = ConfigDict(extra="forbid")
 

@@ -279,7 +279,8 @@ async def test_failed_project_retries_frozen_target_after_restart_and_mapping_ch
         await manager.append_events("auto_project", [event(manager, "1", "/a"), event(manager, "2", "/b")])
         result = await context.jobs["run_proactive_agent"](agent_name="auto_project")
         assert not result.success and seen == ["a", "b"]
-        await manager.update("auto_project", {"projects": {"c": ["/b"]}})
+        await manager.update("auto_project", {"projects": {"a": ["/a"], "c": ["/b"]}})
+        await manager.append_events("auto_project", [event(manager, "3", "/a")])
     async with running_system(tmp_path, runtimes=[config]) as (manager, context, wrapper):
         seen = []
 
@@ -290,7 +291,7 @@ async def test_failed_project_retries_frozen_target_after_restart_and_mapping_ch
         monkeypatch.setattr(wrapper, "reply_stream", finish)
         result = await context.jobs["run_proactive_agent"](agent_name="auto_project")
         assert result.success, result.answer
-        assert seen == ["b"]
+        assert seen == ["b", "a"]
         assert not await (await manager.resolve("auto_project")).inbox.pending_ids()
 
 
@@ -326,6 +327,7 @@ async def test_project_search_filters_before_ranking_and_link_expansion(tmp_path
     [
         "[source](../../resource/input.md)",
         '<img src="../../resource/input.md">',
+        'Preview <img alt="release *preview*" src="../../resource/input.md">',
         "---\nname: topic\ndescription: useful\nsources: [../../resource/input.md]\n---\nUseful facts.",
     ],
 )
@@ -379,7 +381,7 @@ async def test_failed_project_does_not_block_other_projects(tmp_path, monkeypatc
         async def generate(_query, **options):
             name = options["injected_job_kwargs"]["_memory_target"]["project_name"]
             observed.append(name)
-            failed = name == "a" and observed.count("a") == 1
+            failed = name == "a" and observed.count("a") <= 2
             yield reply_end(options["resume"], status="failed" if failed else "completed")
 
         monkeypatch.setattr(wrapper, "reply_stream", generate)
@@ -390,7 +392,12 @@ async def test_failed_project_does_not_block_other_projects(tmp_path, monkeypatc
         assert observed == ["a", "b"]
         assert await runtime.inbox.pending_ids() == {"a"}
         assert [receipt.metadata["project_name"] for receipt in await runtime.inbox.receipts()] == ["b"]
+        await manager.append_events("auto_project", [event(manager, "b2", "/b")])
+        assert not (await context.jobs["run_proactive_agent"](agent_name="auto_project")).success
+        assert observed == ["a", "b", "a", "b"]
+        assert await runtime.inbox.pending_ids() == {"a"}
+        assert [receipt.metadata["project_name"] for receipt in await runtime.inbox.receipts()] == ["b", "b"]
         retry = await context.jobs["run_proactive_agent"](agent_name="auto_project")
         assert retry.success, retry.answer
-        assert observed == ["a", "b", "a"]
+        assert observed == ["a", "b", "a", "b", "a"]
         assert not await runtime.inbox.pending_ids()

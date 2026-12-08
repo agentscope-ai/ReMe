@@ -95,6 +95,30 @@ def test_long_term_memory_rejects_temporary_sources_even_before_expiry(tmp_path,
     assert not report["valid"] and "temporary resources" in report["errors"][0]["message"]
 
 
+@pytest.mark.parametrize(
+    "content,valid",
+    [
+        ('<img alt="release *preview*" src="../../resource/preview.png">', False),
+        ('Preview <img alt="release *preview*" src="../../resource/preview.png">', False),
+        ('<div>\n<img alt="release *preview*" src="../../resource/preview.png">\n</div>', False),
+        ('Preview <a title="release *preview*" href="../../resource/preview.png">source</a>', False),
+        ('&lt;img src="../../resource/preview.png"&gt;', True),
+        (r'\<img src="../../resource/preview.png">', True),
+        ('`<img src="../../resource/preview.png">`', True),
+        ('```html\n<img src="../../resource/preview.png">\n```', True),
+        ('    <img src="../../resource/preview.png">', True),
+    ],
+)
+def test_project_html_links_distinguish_markup_from_text_examples(tmp_path, content, valid):
+    root = tmp_path / "project/reme"
+    path = root / "PROJECT.md"
+    write(path, content)
+    report = MarkdownRun(WorkspaceFiles(tmp_path), root, profile="memory", plain_paths=[path]).check()
+    assert report["valid"] is valid
+    if not valid:
+        assert "temporary resources" in report["errors"][0]["message"]
+
+
 @pytest.mark.parametrize("profile", ["memory", "record"])
 def test_persistent_memory_and_record_links_survive_resource_cleanup(tmp_path, profile):
     from datetime import date

@@ -8,7 +8,7 @@ from urllib.parse import unquote, urlsplit
 
 from ...schema.file_link import FileLink
 
-# Both Document and MarkdownRenderer use process-wide parser state.
+# Document and renderers use process-wide parser state.
 MARKDOWN_PARSE_LOCK = Lock()
 _FRONTMATTER = re.compile(r"\A(?:[ \t]*\r?\n)*---[ \t]*\r?\n(.*?)^---[ \t]*(?=\r?$)", re.MULTILINE | re.DOTALL)
 
@@ -36,10 +36,11 @@ def markdown_link_targets(content: str) -> set[str]:
     """Collect Markdown links and image targets outside code spans and blocks."""
     if not content:
         return set()
-    from mistletoe.block_token import Document, BlockCode, CodeFence
-    from mistletoe.span_token import Image, Link, InlineCode, RawText
+    from mistletoe.block_token import Document, BlockCode, CodeFence, HtmlBlock
+    from mistletoe.span_token import Image, Link, InlineCode, HtmlSpan
+    from mistletoe.html_renderer import HTMLRenderer
 
-    with MARKDOWN_PARSE_LOCK:
+    with MARKDOWN_PARSE_LOCK, HTMLRenderer():
         document = Document(content.replace("\r\n", "\n"))
 
     targets = set()
@@ -52,7 +53,7 @@ def markdown_link_targets(content: str) -> set[str]:
             targets.add(node.target)
         elif isinstance(node, Image):
             targets.add(node.src)
-        elif isinstance(node, RawText):
+        elif isinstance(node, (HtmlBlock, HtmlSpan)):
             parser = _HtmlLinkTargets()
             parser.feed(node.content)
             targets.update(parser.targets)
