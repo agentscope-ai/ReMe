@@ -5,6 +5,7 @@
 import asyncio
 import json
 
+import frontmatter
 import pytest
 
 from reme.core.context import RuntimeContext
@@ -14,6 +15,7 @@ from reme.core.registry import R
 from reme.enumeration import ComponentEnum
 from reme.schema.proactive_agent import ManageProactiveRuntimeRequest
 from reme.schema.application_config import ApplicationConfig
+from reme.schema.auto_project import MemoryTarget
 from reme.steps.proactive.agent_api import AgentListStep, AgentSessionStep, AskAgentStep
 from reme.steps.proactive.tools import ManageProactiveRuntimeStep
 from .proactive_helpers import running_system, queue_event, runtime_config
@@ -251,14 +253,14 @@ async def test_chat_internal_job_preserves_one_service_response_and_formal_bindi
             "manage_proactive_runtime",
             "manage_connector",
             "manage_notebook",
-            "manage_auto_projects",
+            "manage_projects",
             "location_list",
         ]
         assert [item["name"] for item in wrapper.turns[-1][1]["skills"]] == [
             "manage-proactive-runtime",
             "manage-connector",
             "manage-notebook",
-            "manage-auto-projects",
+            "manage-projects",
         ]
         assert not any(chunk.chunk_type == "done" for chunk in list(queue._queue))
         listing = (await AgentListStep(app_context=context, agent_runtime="Remy")()).answer
@@ -333,6 +335,8 @@ async def test_bound_skills_live_for_one_chat_session_or_background_use(tmp_path
 async def test_memory_skills_render_the_current_resource_directory(tmp_path, language, preset, skill):
     async with running_system(tmp_path, language=language, runtimes=[runtime_config(preset)]) as (manager, context, _):
         runtime = await manager.resolve("monitor")
+        if skill == "memory-dream":
+            runtime.memory_target = MemoryTarget(scope="personal")
         for directory in ("resource", "captures/原始资料", ""):
             context.app_config.resource_dir = directory
             record = {"daily_dir": "daily", "record_path": "daily/example.md"} if skill == "proactive-record" else {}
@@ -340,6 +344,58 @@ async def test_memory_skills_render_the_current_resource_directory(tmp_path, lan
                 reference = next(value for value in runtime.skills.active_references if value.name == skill)
                 text = (tmp_path / reference.path).read_text(encoding="utf-8")
                 assert f"`{directory or 'resource'}`" in text and "{resource_dir}" not in text
+
+
+@pytest.mark.parametrize("language", ["en", "zh"])
+@pytest.mark.asyncio
+async def test_memory_skill_renders_one_target_per_use(tmp_path, language):
+    async with running_system(tmp_path, language=language, runtimes=[runtime_config("auto_project")]) as (
+        manager,
+        context,
+        _,
+    ):
+        runtime = await manager.resolve("monitor")
+        context.app_config.digest_dir = "knowledge/长期记忆"
+        context.app_config.project_dir = "projects/项目"
+        (unbound,) = runtime.skills.references()
+        assert "{memory_subject}" not in unbound.description
+        with pytest.raises(ValueError, match="bound memory target"):
+            async with runtime.skills.use():
+                pytest.fail("An unbound memory skill must not be published")
+        assert runtime.skills.active_references is None
+        assert not list(runtime.directory.rglob("SKILL.md"))
+
+        previous = None
+        for scope, name, label in (
+            ("personal", None, "Personal"),
+            ("procedure", None, "Procedural"),
+            ("wiki", None, "Wiki"),
+            ("project", "reme", "reme"),
+            ("project", "知识库", "知识库"),
+        ):
+            target = MemoryTarget(scope=scope, project_name=name)
+            runtime.memory_target = target
+            # Even a reference captured before claiming a target must be refreshed at publication.
+            runtime.skills.prepare(references=[unbound])
+            try:
+                (reference,) = runtime.session_options()["skills"]
+                path = tmp_path / reference["path"]
+                document = frontmatter.loads(path.read_text(encoding="utf-8"))
+                heading = document.content.splitlines()[0]
+                directory = target.directory(context.app_config)
+                assert document["name"] == reference["name"] == "memory-dream"
+                assert document["description"] == reference["description"]
+                assert label in reference["description"] and label in heading
+                assert f"`{directory}`" in document.content
+                assert not any(key in document.content for key in ("{memory_", "{project_name}", "{resource_dir}"))
+                if previous is not None:
+                    description, old_heading, old_directory = previous
+                    assert description != reference["description"]
+                    assert old_heading not in document.content and f"`{old_directory}`" not in document.content
+                previous = reference["description"], heading, directory
+            finally:
+                runtime.skills.close()
+            assert not path.exists()
 
 
 @pytest.mark.asyncio
@@ -392,11 +448,11 @@ async def test_failed_rotation_preserves_primary_session_and_its_skills(tmp_path
         chat = context.components["agent_runtime"]["Remy"]
         session = await chat.ensure_session()
         original = chat.session_options()["skills"]
-        chat.binding.skills = ["memory-dream"]
+        chat.binding.skills = ["plan-next-wakeup"]
 
         async def fail(**options):
-            (dream,) = options["skills"]
-            assert dream["name"] == "memory-dream" and (tmp_path / dream["path"]).is_file()
+            (skill,) = options["skills"]
+            assert skill["name"] == "plan-next-wakeup" and (tmp_path / skill["path"]).is_file()
             raise RuntimeError("Cannot create native session")
 
         with monkeypatch.context() as patch:
@@ -406,9 +462,9 @@ async def test_failed_rotation_preserves_primary_session_and_its_skills(tmp_path
         assert await chat.ensure_session() == session
         assert chat.session_options()["skills"] == original
         assert all((tmp_path / spec["path"]).is_file() for spec in original)
-        assert not list(chat.directory.rglob("memory-dream/SKILL.md"))
+        assert not list(chat.directory.rglob("plan-next-wakeup/SKILL.md"))
         assert await chat.ensure_session(new=True) != session
-        assert [spec["name"] for spec in chat.session_options()["skills"]] == ["memory-dream"]
+        assert [spec["name"] for spec in chat.session_options()["skills"]] == ["plan-next-wakeup"]
         assert all(not (tmp_path / spec["path"]).exists() for spec in original)
 
 

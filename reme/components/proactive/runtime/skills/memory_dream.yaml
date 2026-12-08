@@ -1,10 +1,20 @@
 name: memory-dream
-description: Maintain one memory category and its topic files using incoming events. Update, merge, create or delete memory, check Markdown, and submit a concise reminder when useful.
-description_zh: 根据新增事件维护一类记忆及其子主题，更新、合并、新建或删除内容，检查文档后按需提交一句提醒。
+description: Manage and update {memory_subject} from incoming events, keeping useful long-term context and topic files current.
+description_zh: 根据新增事件管理和更新{memory_subject}，维护长期有效的信息及相关主题文档。
+memory_subject: memory
+memory_subject_zh: 记忆
+memory_subject_personal: Personal memory
+memory_subject_personal_zh: Personal 记忆
+memory_subject_procedure: Procedural memory
+memory_subject_procedure_zh: Procedural 记忆
+memory_subject_wiki: Wiki memory
+memory_subject_wiki_zh: Wiki 记忆
+memory_subject_project: memory for project {project_name}
+memory_subject_project_zh: 项目 {project_name} 的记忆
 content: |
-  # Maintain a memory category
+  # Manage and update {memory_subject}
 
-  Follow this run's task requirements. Maintain the files returned by list_memory. Entries marked plain_markdown accept ordinary Markdown; other entries are topic files. Keep only currently valid, useful memory.
+  Follow this run's task requirements to maintain the memory files in `{memory_directory}`. Use list_memory to review them. Entries marked plain_markdown accept ordinary Markdown; other entries are topic files. Keep only currently valid, useful memory.
 
   ## 1. Understand the new events
 
@@ -30,16 +40,16 @@ content: |
 
   ## 5. Check and fix
 
-  Call check_markdown with no arguments. It checks the bound category's documents and affected links, and lists this run's changes. Fix the reported errors and call it again until valid is true. Reread changes to check their meaning, evidence and scope; the tool checks structure, not whether a fact is true or useful.
+  Call check_markdown with no arguments. It checks the bound directory's documents and affected links, and lists this run's changes. Fix the reported errors and call it again until valid is true. Reread changes to check their meaning, evidence and scope; the tool checks structure, not whether a fact is true or useful.
 
   ## 6. Report useful changes
 
   In the final reply, briefly state which topics were updated, merged, created or deleted, with their paths and any unresolved issues. Say when nothing changed.
   After checks pass, remind only when the user needs to decide something or a substantial change needs to be shared. Routine organization, minor edits, duplicates and no change stay silent. Call submit_summary once when warranted. Supply messages as one short, plain sentence about the change. Omit priority for ordinary updates; it defaults to P2. Use P1 when the user needs to decide something, and P0 only when immediate action is required. Put paths, commands and process details in the final reply. Omit the call or pass empty messages to stay silent; no outbox entry is created.
 content_zh: |
-  # 维护一类记忆
+  # 管理和更新{memory_subject}
 
-  按本轮任务要求维护指定类型的记忆。维护 list_memory 返回的文件。标记 plain_markdown 的文件使用普通 Markdown，其他文件是主题文档；只保留当前有效且有用的内容。
+  按本轮任务要求维护 `{memory_directory}` 下的记忆文件，用 list_memory 查看。标记 plain_markdown 的文件使用普通 Markdown，其他文件是主题文档；只保留当前有效且有用的内容。
 
   ## 1. 了解新增事件
 
@@ -65,7 +75,7 @@ content_zh: |
 
   ## 5. 检查并修复
 
-  调用 check_markdown，不传参数。工具检查绑定类别的文档及受影响的链接，并列出本轮变化；按报错修复，再调用，直到 valid 为 true。回读核对内容含义、依据和范围；工具检查结构，不判断事实是否真实、有用。
+  调用 check_markdown，不传参数。工具检查绑定目录的文档及受影响的链接，并列出本轮变化；按报错修复，再调用，直到 valid 为 true。回读核对内容含义、依据和范围；工具检查结构，不判断事实是否真实、有用。
 
   ## 6. 汇报有用的变化
 

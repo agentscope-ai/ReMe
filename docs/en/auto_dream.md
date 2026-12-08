@@ -94,12 +94,16 @@ components:
           - /Users/me/work/ReMe/reme_studio/mobile
 ```
 
-The running mapping lives in `reme_agents/auto_project/config.json` and survives restart. Remy uses the `manage-auto-projects` Skill. With the service running, another terminal can use:
+The running mapping lives in `reme_agents/auto_project/config.json` and survives restart. Remy's `manage-projects`
+Skill creates or reuses a project memory Runtime, manages source paths, and connects conversations collected from
+Harness tools such as Codex and Claude Code. The Runtime maintains each project's long-term memory. Adding a project
+normally reuses `auto_project`; create another Runtime when separate execution settings are needed.
+With the service running, another terminal can manage mappings with:
 
 ```bash
-reme manage_auto_projects action=list
-reme manage_auto_projects action=upsert project_name=reme 'paths=["/Users/me/work/ReMe","C:/work/ReMe"]'
-reme manage_auto_projects action=delete project_name=reme
+reme manage_projects action=list
+reme manage_projects action=upsert project_name=reme 'paths=["/Users/me/work/ReMe","C:/work/ReMe"]'
+reme manage_projects action=delete project_name=reme
 ```
 
 Project names use the same portable folder-name validation as Notebook, including Chinese names. Source roots must be absolute POSIX, Windows drive or UNC paths and need not exist on the server. Matching uses `event.metadata.working_directory`, includes descendants, and respects directory boundaries: `ReMe` does not match `ReMe2`. The deepest matching root wins. A normalized root cannot belong to two projects. Every source follows the same rule; missing, invalid or unrelated cwd and empty path lists match nothing.

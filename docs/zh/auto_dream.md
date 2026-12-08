@@ -99,12 +99,15 @@ components:
           - /Users/yuli/workspace/ReMe/reme_studio/mobile
 ```
 
-运行后映射保存在 `reme_agents/auto_project/config.json`，重启保留修改。通过 Remy 的 `manage-auto-projects` Skill，或在另一个终端执行：
+运行后映射保存在 `reme_agents/auto_project/config.json`，重启保留修改。Remy 使用 `manage-projects` Skill
+创建或复用项目记忆 Runtime、管理项目路径，并接入 Codex、Claude Code 等 Harness 的对话记录。
+Runtime 按项目维护长期记忆；新增项目通常复用默认 `auto_project`，独立执行设置才需要另建 Runtime。
+也可以在另一个终端管理映射：
 
 ```bash
-reme manage_auto_projects action=list
-reme manage_auto_projects action=upsert project_name=reme 'paths=["/Users/yuli/workspace/ReMe","C:/work/ReMe"]'
-reme manage_auto_projects action=delete project_name=reme
+reme manage_projects action=list
+reme manage_projects action=upsert project_name=reme 'paths=["/Users/yuli/workspace/ReMe","C:/work/ReMe"]'
+reme manage_projects action=delete project_name=reme
 ```
 
 项目名使用与 Notebook 相同的项目文件夹命名规则，支持中文并通过跨平台文件名校验。`paths` 是来源机器上的绝对目录，支持 POSIX、Windows 盘符和 UNC，不要求在服务器上存在。

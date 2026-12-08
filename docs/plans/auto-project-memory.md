@@ -21,7 +21,7 @@ Auto Project 与 Personal、Procedural、Wiki Dream 共用 `memory-dream` Skill�
 5. 所有来源使用同一条路径规则；无路径、无效路径或没有归属的事件跳过，不交给模型猜测。
 6. 不维护独立的 `project-memory` Skill。项目要求写在 `auto_project.initial_task`；通用方法写在 `memory-dream`。
 7. 代码仅在缺失时创建空的 `PROJECT.md`；主题文件按需创建。已有用户文件不被初始化覆盖。
-8. Remy 使用 `manage-auto-projects` Skill 和 `manage_auto_projects` Job 管理映射。
+8. Remy 使用 `manage-projects` Skill 配置项目长期记忆，`manage_projects` Job 管理项目路径映射。
 
 ## 3. 配置与持久化
 
@@ -182,6 +182,12 @@ Skill 只描述通用步骤：阅读输入、列出目录、阅读相关记忆�
 不规定 `PROJECT.md` 的角色、不复制项目专用 Skill、不写 Todo 流程。
 项目入口的意义、从零完善的方法和内容组织全部放在 `initial_task` / `TASK.md`。
 
+每轮从 `MemoryTarget` 渲染 Skill 的 description、标题和正文目录：Personal、Procedural、Wiki
+分别明确管理哪一类记忆；Auto Project 明确为“管理和更新项目 `{project_name}` 的记忆”。
+Skill 名称始终为 `memory-dream`，中英文共用同一套目标绑定，目录来自配置中的 `digest_dir` 或 `project_dir`。
+会话中的 SkillSpec description 与生成文件的 description 保持一致。未领取事件时只提供通用发现描述，
+生成正文必须已有目标；生成文件随本轮释放，下一个项目重新渲染，避免串用项目名和目录。
+
 ### 6.3 检索和校验
 
 检索在排序前限定到当前项目目录，包含末尾目录边界，避免命中同名前缀或其他项目。
@@ -194,8 +200,13 @@ Skill 的语义要求不能宣称为文件系统硬隔离；工具路径约束�
 
 ## 7. Remy 管理入口
 
-新增标准 Base Job `manage_auto_projects`，供 CLI、HTTP、MCP 和 Remy 共用。
-Skill 名为 `manage-auto-projects`，默认绑定给 Remy。
+新增标准 Base Job `manage_projects`，供 CLI、HTTP、MCP 和 Remy 共用。
+Skill 名为 `manage-projects`，默认绑定给 Remy，覆盖创建或复用项目记忆 Runtime、管理项目路径、
+接入 Harness 对话记录和核对处理结果的完整流程。
+Runtime 创建、启停和执行设置仍由 `manage_proactive_runtime` 负责；`manage_connector` 负责对话来源的采集开关和接收名单。
+优先复用 `auto_project`；需要独立执行设置时创建 `agent_type=event`、`memory_scope=project`、
+`skills=[memory-dream]` 的 Runtime，绑定 `list_memory`、`search_workspace`、`submit_summary`。
+仅向所选 Harness 的 dialogue 产物追加接收方，保留已有接收方及其他产物配置。
 请求字段为 `action`、可选 `agent_name`（默认 `auto_project`）、`project_name` 和 `paths`。
 
 ```json
@@ -212,7 +223,7 @@ Skill 名为 `manage-auto-projects`，默认绑定给 Remy。
 
 `list` 返回当前完整映射；`upsert` 原子替换指定项目的完整路径列表；`delete` 幂等移除指定映射。
 字段组合严格校验。工具只操作 `memory_scope=project` 的 Runtime，保留现有权限和运行状态约束。
-Skill 要求先读取当前值，按用户意图修改并回读核对，不擅自添加本机不存在但推测相关的目录。
+Skill 要求先读取当前值，按用户意图修改并回读核对，不猜测用户未提供的来源目录。
 源路径不要求在 ReMe 服务器上存在。
 
 ## 8. 实施顺序
@@ -245,8 +256,9 @@ Skill 要求先读取当前值，按用户意图修改并回读核对，不擅�
 
 | 检查 | 结果 |
 | --- | --- |
-| `PYTHONPATH=. /Users/yuli/miniconda3/envs/reme/bin/python -m pytest tests/unit -q --tb=short` | 4868 passed，47 skipped；无失败 |
-| `tests/unit/test_auto_project_memory.py` | 38 项通过，覆盖路径、映射、分组、恢复、隔离、暂停和文件保留 |
+| `PYTHONPATH=. /Users/yuli/miniconda3/envs/reme/bin/python -m pytest tests/unit -q --tb=short` | 4873 passed，47 skipped；无失败 |
+| `tests/unit/test_auto_project_memory.py` | 41 项通过，覆盖路径、映射、分组、恢复、隔离、暂停、文件保留和从零接入两类 Harness 对话 |
+| 生成 Skill 格式校验 | 中英文共 10 份通过，覆盖项目管理和四类记忆目标 |
 | `pre-commit run --all-files` | 全部通过 |
 | `python reme_studio/client/scripts/client-contract.py --check` | 通过；客户端类型和真实投影样例已更新 |
 | Studio `npm run typecheck`、`npm test`、`npm run format:check`、`npm run build:static` | 全部通过 |
@@ -255,4 +267,6 @@ Skill 要求先读取当前值，按用户意图修改并回读核对，不擅�
 首次全量检查使用的默认 base 环境依赖版本与仓库声明不符；切换到上述 `reme` 环境后完成全量验收，没有为旧依赖增加代码分支。
 CR 复核先用失败测试确认两处问题，再修复：一个项目先失败时继续整理其他项目，后续只重试失败输入；
 Markdown 链接先做 URL 解码，再拒绝 Windows 盘符、绝对路径和反斜杠。相关 167 项测试和上述最终全量检查通过。
+`manage_projects` / `manage-projects` 的统一命名、项目记忆创建及来源订阅流程、每轮 Skill 目标渲染已纳入最终验收。
+新增验证覆盖 SkillSpec 与文件描述一致、自定义记忆根目录、中英文和中文项目名、连续项目间的目标隔离及生成文件清理。
 未调用真实模型，未运行外部集成测试，未重启或修改正在使用的个人服务，未部署。

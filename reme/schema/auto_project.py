@@ -94,7 +94,7 @@ class MemoryTarget(BaseModel):
         )
 
 
-class ManageAutoProjectsRequest(BaseModel):
+class ManageProjectsRequest(BaseModel):
     """Strict CRUD for one project Runtime's persisted path mapping."""
 
     model_config = ConfigDict(extra="forbid")

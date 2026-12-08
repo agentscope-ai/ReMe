@@ -44,9 +44,9 @@ jobs:
     steps:
       - backend: list_memory_step
 
-  manage_auto_projects:
+  manage_projects:
     backend: base
-    description: Manage an Auto Project Runtime's persistent project-to-source-directory mapping.
+    description: Manage a project memory Runtime's persistent project-to-absolute-source-directory mapping. Follow manage-projects to set up the Runtime and Harness conversation inputs.
     parameters:
       type: object
       additionalProperties: false
@@ -58,7 +58,7 @@ jobs:
         expected_projects: {type: object, additionalProperties: {type: array, items: {type: string}}}
       required: [action]
     steps:
-      - backend: manage_auto_projects_step
+      - backend: manage_projects_step
         agent_manager: default
 
   submit_summary:
@@ -1000,8 +1000,8 @@ components:
       agent_wrapper: default
       enabled: true
       sandbox_network_access: true
-      skills: [manage-proactive-runtime, manage-connector, manage-notebook, manage-auto-projects]
-      job_tools: [manage_proactive_runtime, manage_connector, manage_notebook, manage_auto_projects, location_list]
+      skills: [manage-proactive-runtime, manage-connector, manage-notebook, manage-projects]
+      job_tools: [manage_proactive_runtime, manage_connector, manage_notebook, manage_projects, location_list]
       initial_memory: |
         主人关注 AI 相关的大新闻，以及当前项目的进度、进展、难点和待讨论问题。
       notification_config:

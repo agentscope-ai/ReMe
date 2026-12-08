@@ -5,13 +5,16 @@
 import asyncio
 import json
 
+import frontmatter
 import pytest
 from pydantic import ValidationError
 
+from reme.components.job import BaseJob
 from reme.schema import Event
-from reme.schema.auto_project import ManageAutoProjectsRequest, match_project, source_path, validate_projects
+from reme.schema.auto_project import ManageProjectsRequest, match_project, source_path, validate_projects
 from reme.schema.proactive_agent import ProactiveRuntimeConfig
 from .proactive_helpers import running_system, runtime_config
+from .test_manage_connector import preset
 from .test_memory_dream import reply_end
 
 
@@ -77,7 +80,7 @@ def test_mapping_uses_shared_project_directory_names_and_explicit_memory_scope()
     with pytest.raises(ValidationError):
         ProactiveRuntimeConfig(agent_name="x", agent_type="event", projects={"a": ["/repo"]})
     with pytest.raises(ValidationError):
-        ManageAutoProjectsRequest(action="delete", project_name="a", paths=[])
+        ManageProjectsRequest(action="delete", project_name="a", paths=[])
 
 
 def event(manager, identifier, cwd, source="custom"):
@@ -94,7 +97,7 @@ def event(manager, identifier, cwd, source="custom"):
 async def test_management_is_atomic_persistent_and_retains_memory(tmp_path):
     config = runtime_config("auto_project", "auto_project")
     async with running_system(tmp_path, runtimes=[config]) as (manager, context, _):
-        job = context.jobs["manage_auto_projects"]
+        job = context.jobs["manage_projects"]
         assert (await job(action="list")).answer["projects"] == {}
         results = await asyncio.gather(
             job(action="upsert", project_name="REME", paths=["/work/ReMe"]),
@@ -111,11 +114,76 @@ async def test_management_is_atomic_persistent_and_retains_memory(tmp_path):
         assert (await job(action="delete", project_name="reme", expected_projects=projects)).success
         assert (root / "PROJECT.md").read_text() == "User-owned memory"
     async with running_system(tmp_path, runtimes=[config]) as (manager, context, _):
-        assert (await context.jobs["manage_auto_projects"](action="list")).answer["projects"] == {
+        assert (await context.jobs["manage_projects"](action="list")).answer["projects"] == {
             "中文": ["c:/work/demo"],
         }
         runtime = await manager.resolve("auto_project")
         assert (await runtime.definition()).projects == {"中文": ["c:/work/demo"]}
+
+
+@pytest.mark.parametrize("provider", ["codex", "claude_code"])
+@pytest.mark.asyncio
+async def test_remy_can_create_project_memory_and_connect_harness_dialogues(tmp_path, provider):
+    async with preset(tmp_path) as (manager, context, _, connector):
+        created = await context.jobs["manage_proactive_runtime"](
+            action="create",
+            agent_name="auto_project",
+            agent_type="event",
+            memory_scope="project",
+            skills=["memory-dream"],
+            job_tools=["list_memory", "search_workspace", "submit_summary"],
+            event_trigger={"pending_turns_threshold": 20, "max_interval_hours": 6},
+            task_description="Maintain the current project's long-term memory from relevant Harness conversations.",
+        )
+        assert created.success, created.answer
+        projects = context.jobs["manage_projects"]
+        listed = await projects(action="list")
+        changed = await projects(
+            action="upsert",
+            project_name="reme",
+            paths=["/work/ReMe"],
+            expected_projects=listed.answer["projects"],
+        )
+        assert changed.success and changed.answer["projects"] == {"reme": ["/work/ReMe"]}
+
+        name = f"{provider}_dialogue_cron"
+        steps = [step.model_dump() for step in context.app_config.jobs[name].steps]
+        steps[0]["runtime_names"] = ["first"]
+        steps[1]["runtime_names"] = ["second"]
+        job = BaseJob(name=name, app_context=context, steps=steps)
+        context.jobs[name] = job
+        async with job:
+            sources = (await connector(action="list")).answer["items"]
+            source = next(item for item in sources if item["source_id"] == f"preset:{name}")
+            dialogue = next(item for item in source["outputs"] if item["kind"] == "dialogue")
+            updated = await connector(
+                action="update",
+                source_id=source["source_id"],
+                outputs={dialogue["source"]: [*dialogue["runtime_names"], "auto_project"]},
+                enabled=True,
+            )
+            assert updated.success, updated.answer
+            assert [output["runtime_names"] for output in updated.answer["outputs"]] == [
+                ["first"],
+                ["second", "auto_project"],
+            ]
+            assert updated.answer["available"] and updated.answer["enabled"]
+            delivered = await connector(
+                action="send",
+                runtime_names=["auto_project"],
+                events=[
+                    event(manager, "related", "/work/ReMe/src", source=dialogue["source"]).model_dump(mode="json"),
+                    event(manager, "unrelated", "/work/other", source=dialogue["source"]).model_dump(mode="json"),
+                ],
+            )
+            assert delivered.success, delivered.answer
+            runtime = await manager.resolve("auto_project")
+            assert await runtime.inbox.pending_ids() == {"related"}
+            result = await context.jobs["run_proactive_agent"](agent_name="auto_project")
+            assert result.success, result.answer
+            assert (tmp_path / "project/reme/PROJECT.md").is_file()
+            assert not await runtime.inbox.pending_ids()
+            assert (await runtime.inbox.receipts())[-1].metadata["project_name"] == "reme"
 
 
 @pytest.mark.asyncio
@@ -139,12 +207,13 @@ async def test_empty_mapping_and_all_sources_skip_unrelated_events(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_project_sessions_use_only_their_events_and_shared_tools(tmp_path, monkeypatch):
+@pytest.mark.parametrize("language", ["en", "zh"])
+async def test_project_sessions_use_only_their_events_and_shared_tools(tmp_path, monkeypatch, language):
     config = {
         **runtime_config("auto_project", "auto_project"),
         "projects": {"reme": ["/repo", "/repo2"], "mobile": ["/repo/mobile"]},
     }
-    async with running_system(tmp_path, runtimes=[config]) as (manager, context, wrapper):
+    async with running_system(tmp_path, language=language, runtimes=[config]) as (manager, context, wrapper):
         runtime = await manager.resolve("auto_project")
         observed = []
 
@@ -159,6 +228,12 @@ async def test_project_sessions_use_only_their_events_and_shared_tools(tmp_path,
             assert listing.success, listing.answer
             directory = json.loads(listing.answer)["directory"]
             assert directory == "project/" + name
+            (skill,) = options["skills"]
+            document = frontmatter.loads((tmp_path / skill["path"]).read_text(encoding="utf-8"))
+            assert document["description"] == skill["description"] and name in skill["description"]
+            assert name in document.content.splitlines()[0] and f"`{directory}`" in document.content
+            for project in ("mobile", "reme"):
+                assert (f"`project/{project}`" in document.content) == (name == project)
             root = tmp_path / directory
             assert (root / "PROJECT.md").read_text() == ""
             assert {path.name for path in root.iterdir()} == {"PROJECT.md"}
