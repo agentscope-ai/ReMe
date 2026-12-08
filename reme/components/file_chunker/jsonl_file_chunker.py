@@ -20,8 +20,8 @@ class JsonlFileChunker(BaseFileChunker):
     1. From ``start``, greedily accumulate lines until adding the next line
        would exceed ``max_chars`` or ``max_lines_per_chunk`` → emit that chunk.
     2. From the *end* of the emitted chunk, walk backwards to find the
-       maximum number of trailing lines whose combined size fits within
-       ``max_overlap_chars`` → those lines become the start of the next chunk.
+       longest suffix within ``max_overlap_chars`` that still leaves room
+       for the next record under both the size and line limits.
     3. Repeat until the entire file is covered.
 
     The size metric can be switched between **character count** (default)
@@ -97,23 +97,15 @@ class JsonlFileChunker(BaseFileChunker):
             if end >= n:
                 break
 
-            # -- Overlap: from the end of the just-emitted chunk, walk
-            #    backwards to find trailing lines that fit in max_overlap_chars --
-            overlap_count = 0
-            overlap_size = 0
-            for i in range(end - 1, start - 1, -1):
-                next_size = overlap_size + sizes[i]
-                if next_size > self.max_overlap_chars:
-                    break
-                overlap_size = next_size
-                overlap_count += 1
-
-            # Next chunk starts at (end - overlap_count).
-            # Guard: if overlap somehow covers the whole chunk, advance by 1
-            # to prevent an infinite loop.
-            next_start = end - overlap_count
-            if next_start <= start:
-                next_start = end
+            # Reserve space for the first unseen record before carrying over any lines.
+            overlap_budget = min(self.max_overlap_chars, self.max_chars - sizes[end])
+            earliest_start = start + 1
+            if self.max_lines_per_chunk is not None:
+                earliest_start = max(earliest_start, end + 1 - self.max_lines_per_chunk)
+            next_start = end
+            while next_start > earliest_start and sizes[next_start - 1] <= overlap_budget:
+                next_start -= 1
+                overlap_budget -= sizes[next_start]
             start = next_start
 
         return ranges
