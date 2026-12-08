@@ -79,5 +79,6 @@ class FrontmatterUpdateStep(BaseStep):
         else:
             self.context.response.success = True
             self.context.response.answer = f"Updated {len(metadata)} key(s) on {path}"
-            self.logger.info(f"[{self.name}] path={path} keys={list(metadata.keys())}")
+            # Metadata keys may be supplied by model output; keep them out of logs.
+            self.logger.info(f"[{self.name}] updated {len(metadata)} frontmatter key(s)")
         self.context.response.metadata.update(payload)
