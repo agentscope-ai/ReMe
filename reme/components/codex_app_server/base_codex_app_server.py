@@ -112,6 +112,7 @@ class BaseCodexAppServer(BaseComponent):
         options: dict[str, Any] | None = None,
         turn_options: dict[str, Any] | None = None,
         jobs: list[Any] | None = None,
+        capability_instructions: str = "",
         injected: dict[str, Any] | None = None,
         mcp_startup_timeout: float = 30,
         mcp_tool_timeout: float = 300,

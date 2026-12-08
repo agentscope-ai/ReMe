@@ -69,7 +69,7 @@ Keep secrets in `.env` or the process environment, never in committed configurat
 | `resource_dir` | `resource` | External resources |
 | `daily_dir` | `daily` | Daily memory |
 | `digest_dir` | `digest` | Consolidated long-term memory |
-| `timezone` | `Asia/Shanghai` | IANA timezone used for dates and cron jobs |
+| `timezone` | System timezone, falling back to `Asia/Shanghai` | IANA timezone used for dates and cron jobs |
 | `language` | empty | Default language for LLM interactions |
 | `plugins` | `[]` | Installed plugins enabled for this Application |
 | `service` | HTTP | Service configuration |
@@ -78,6 +78,10 @@ Keep secrets in `.env` or the process environment, never in committed configurat
 | `components` | defaults | Components grouped by type and name |
 
 `session_dir` must remain workspace-relative.
+
+When `timezone` is omitted, ReMe uses a valid IANA name from `TZ` or detects the system's IANA timezone at startup.
+Set `timezone: Asia/Shanghai` to keep the previous default across machines. An explicit `timezone: null` resolves local rules from `TZ` or the host's native timezone configuration. Cron jobs, collectors, daily notes, and retention dates share these rules.
+Set `TZ` to an IANA name such as `America/New_York`, or leave the variable unset. Empty values, invalid names, POSIX rule strings, and file paths raise an error when ReMe resolves the process timezone.
 
 ## Enabling jobs
 
@@ -110,12 +114,26 @@ jobs:
     cron: "*/5 * * * *"
     init_steps:
       - backend: codex_dialogue_init_step
+        connector_job: codex_dialogue_cron
         codex_home: &codex_home ${CODEX_HOME:-~/.codex}
     steps:
-      - backend: codex_dialogue_step
-        agent_name: work
+      - backend: codex_trace_step
+        connector_job: codex_dialogue_cron
         codex_home: *codex_home
+        remote_client: null
+        runtime_names: []  # [auto_dream_procedural]
+      - backend: harness_dialogue_step
+        source: codex_dialogue
+        connector_job: codex_dialogue_cron
+        runtime_names: [auto_memory, todo_follow_up]
 ```
+
+Set `remote_client` and `runtime_names` on each Step independently. The Markdown Step above inherits the Job's HTTP client if one is configured. An empty recipient list still allows upload. To send traces to Procedural memory, set the trace Step's recipients to `[auto_dream_procedural]` and select the HTTP client for its instance, or leave the client null for a local Runtime. Pending deliveries retain their saved destination and recipients.
+
+The Connector recipient field was renamed from `task_names` to `runtime_names`. Update custom configurations and
+collectors. Before restarting with an existing workspace, also rename this key in saved Connector control files
+(`{metadata_dir}/proactive/connectors/*.json`), resource `.delivery.json` files and Harness `pending.json` batches.
+Keep recipient lists, event IDs and delivery results intact. The old field is not an alias.
 
 Only `steps` run at each scheduled time, using the application's timezone. Initialization and each trigger get fresh
 Step instances and separate runtime contexts and execution records. Share durable progress through workspace files
@@ -256,9 +274,11 @@ See [Context compaction with decision models](./context_compaction.md) for the s
 
 ## Speech recognition and synthesis
 
-The `proactive` configuration exposes `asr` and `tts` for Desktop voice input and playback.
-The `demo` preset extends it with the `speech_demo` TTS-to-ASR round trip.
-Set `DASHSCOPE_API_KEY`, then start the service:
+The `proactive` preset starts with speech recognition and synthesis off. To use either feature, set
+`DASHSCOPE_API_KEY` in **Settings → Voice**, enable the feature, and apply the settings.
+For a CLI launch, set the key in the environment and pass `jobs.asr.enabled=true` or `jobs.tts.enabled=true` independently.
+
+The `demo` preset enables both jobs for the `speech_demo` round trip. Set `DASHSCOPE_API_KEY` and start the service:
 
 ```bash
 reme start config=demo
@@ -310,6 +330,8 @@ components:
 ```
 
 Rebuild the embedding index after changing the model or dimensions.
+
+Configure Remy and Proactive Runtimes under `components.agent_runtime`; use `components.agent_manager.default` to select the managed background identities. Each Runtime owns its Inbox and Outbox. See [Proactive Runtime](./services.md#proactive-runtime).
 
 ## Service and Jobs
 

@@ -18,8 +18,7 @@ import yaml
 
 from reme import Application
 from reme.core.registry import R
-from reme.components.agent_wrapper.as_agent_wrapper import AsAgentWrapper
-from reme.components.agent_wrapper.cc_agent_wrapper import CcAgentWrapper
+from reme.components.agent_wrapper import AsAgentWrapper, CcAgentWrapper
 from reme.components.file_store import LocalFileStore
 from reme.components.job import BaseJob
 from reme.components.tag_index import LocalTagIndex

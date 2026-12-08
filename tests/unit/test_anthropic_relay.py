@@ -9,7 +9,7 @@ from starlette.applications import Starlette
 from starlette.responses import Response, StreamingResponse
 from starlette.routing import Route
 
-from reme.components.agent_wrapper.cc_agent_wrapper import CcAgentWrapper
+from reme.components.agent_wrapper import CcAgentWrapper
 from reme.components.anthropic_relay import BailianAnthropicRelay
 from reme.components.anthropic_relay.bailian_anthropic_relay import _search_request
 from reme.core.context import ApplicationContext

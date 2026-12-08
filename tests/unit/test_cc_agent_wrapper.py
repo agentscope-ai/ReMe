@@ -7,9 +7,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from reme.components.agent_wrapper.as_agent_wrapper import AsAgentWrapper
-from reme.components.agent_wrapper.cc_agent_wrapper import CcAgentWrapper
-from reme.components.agent_wrapper.cc_session_store import CcFileSessionStore
+from reme.components.agent_wrapper import AsAgentWrapper, CcAgentWrapper, CcFileSessionStore
+from reme.components.proactive import ChatAgentRuntime
+from reme.config import resolve_app_config
 from reme.core.context import ApplicationContext
 from reme.components.outbound_proxy import FixedHttpOutboundProxy
 from reme.enumeration import ChunkEnum, ComponentEnum
@@ -21,70 +21,90 @@ def _wrapper(tmp_path: Path) -> CcAgentWrapper:
     return CcAgentWrapper(app_context=ApplicationContext(workspace_dir=str(tmp_path)))
 
 
-def _skill_roots(tmp_path: Path) -> tuple[Path, Path]:
-    return (
-        tmp_path / ".claude" / "skills",
-        tmp_path / "mem_session" / "claude_config" / "skills",
+@pytest.mark.parametrize("language", ["en", "zh"])
+def test_proactive_cc_appends_chat_role_to_native_prompt(tmp_path, monkeypatch, language):
+    """The shipped preset keeps native CC instructions and adds the localized Chat role."""
+    config = resolve_app_config(config="proactive_cc", log_config=False)
+    context = ApplicationContext(workspace_dir=str(tmp_path), language=language)
+    wrapper_config = dict(config["components"]["agent_wrapper"]["default"])
+    wrapper_config.pop("backend")
+    wrapper_config["anthropic_relay"] = None
+    wrapper = CcAgentWrapper(app_context=context, **wrapper_config)
+
+    def reject_reme_baseline():
+        raise AssertionError("CC must use its native preset instead of ReMe's base instructions")
+
+    monkeypatch.setattr(wrapper, "get_base_instructions", reject_reme_baseline)
+    chat_config = dict(config["components"]["agent_runtime"]["Remy"])
+    chat_config.pop("backend")
+    chat_config["agent_wrapper"] = wrapper
+    chat = ChatAgentRuntime(name="Remy", app_context=context, **chat_config)
+    role = chat.session_options()["system_prompt"]
+    options = wrapper._build_options("hello", **wrapper._merged_kwargs({"system_prompt": role}))
+
+    assert wrapper.kwargs["system_prompt"] == {"type": "preset", "preset": "claude_code", "snapshot": False}
+    assert options.system_prompt == {**wrapper.kwargs["system_prompt"], "append": role["append"]}
+    assert "Remy" in role["append"] and str(chat.memory_path) in role["append"]
+    assert ("主人" if language == "zh" else "Master") in role["append"]
+    assert "Codex CLI" not in role["append"] and "exec_command" not in role["append"]
+
+
+def test_cc_runtime_prompts_preserve_configured_append_without_accumulating(tmp_path):
+    """Each invocation gets a fresh preset while retaining operator instructions."""
+    preset = {"type": "preset", "preset": "claude_code", "append": "Operator guidance.", "snapshot": False}
+    wrapper = CcAgentWrapper(app_context=ApplicationContext(workspace_dir=str(tmp_path)), system_prompt=preset)
+
+    first = wrapper.get_session_system_prompt("First role.")
+    second = wrapper.get_session_system_prompt("Second role.")
+
+    assert first == {**preset, "append": "Operator guidance.\n\nFirst role."}
+    assert second == {**preset, "append": "Operator guidance.\n\nSecond role."}
+    assert preset["append"] == "Operator guidance."
+
+
+@pytest.mark.parametrize("setting_sources", [None, ["user"], ["project"]])
+def test_claude_skill_catalog_preserves_native_options(tmp_path, setting_sources):
+    """The SDK gets its own skill defaults and the ReMe catalog in the preset append."""
+    wrapper = _wrapper(tmp_path)
+    path = "reme_agents/Remy/skills/one/SKILL.md"
+    (tmp_path / path).parent.mkdir(parents=True)
+    (tmp_path / path).write_text("Private skill body.")
+    reference = {"name": "one", "description": "Use one", "path": path}
+    role = wrapper.get_session_system_prompt("Chat role.")
+    kwargs = {"skills": [reference], "system_prompt": role}
+    if setting_sources is not None:
+        kwargs["setting_sources"] = setting_sources
+    options = wrapper._build_options("hello", **wrapper._merged_kwargs(kwargs))
+    assert options.skills is None and options.setting_sources == setting_sources
+    assert options.system_prompt["snapshot"] is False and options.system_prompt["preset"] == "claude_code"
+    assert role["append"] == "Chat role." and options.system_prompt["append"].startswith(role["append"])
+    assert path in options.system_prompt["append"] and "Private skill body." not in options.system_prompt["append"]
+    assert not (tmp_path / ".claude/skills").exists()
+    assert not (Path(options.env["CLAUDE_CONFIG_DIR"]) / "skills").exists()
+
+
+@pytest.mark.parametrize("form", ["text", "custom", "file"])
+def test_claude_preserves_custom_role_when_appending_a_skill(tmp_path, form):
+    """The catalog works with every SDK custom prompt form."""
+    wrapper = _wrapper(tmp_path)
+    path = tmp_path / "SKILL.md"
+    path.write_text("Skill body.")
+    role_file = tmp_path / "role.md"
+    role_file.write_text("Custom role.")
+    custom = {"type": "custom", "prompt": "Custom role.", "snapshot": False}
+    role = {"text": "Custom role.", "custom": custom, "file": {"type": "file", "path": "role.md"}}[form]
+    options = wrapper._merged_kwargs(
+        {
+            "system_prompt": role,
+            "skills": [{"name": "one", "description": "Read one", "path": "SKILL.md"}],
+        },
     )
-
-
-def test_ensure_claude_skill_dir_adds_selected_skills_without_replacing_existing(
-    tmp_path,
-):
-    """Selected workspace skills are added while unrelated Claude skills remain."""
-    project_skills = tmp_path / "skills"
-    (project_skills / "one").mkdir(parents=True)
-    (project_skills / "two").mkdir()
-    for name in ("one", "two"):
-        (project_skills / name / "SKILL.md").write_text(f"# {name}", encoding="utf-8")
-    config_dir = tmp_path / "mem_session" / "claude_config"
-
-    for root in _skill_roots(tmp_path):
-        existing = root / "existing"
-        existing.mkdir(parents=True)
-        (existing / "SKILL.md").write_text("existing", encoding="utf-8")
-
-    _wrapper(tmp_path)._ensure_claude_skill_dir(config_dir, ["one"])
-
-    for root in _skill_roots(tmp_path):
-        assert (root / "one").is_symlink()
-        assert (root / "one").resolve() == (project_skills / "one").resolve()
-        assert not (root / "two").exists()
-        assert (root / "existing" / "SKILL.md").read_text(encoding="utf-8") == "existing"
-
-
-def test_ensure_claude_skill_dir_all_adds_each_project_skill(tmp_path):
-    """The all selector creates child links instead of replacing the skills root."""
-    project_skills = tmp_path / "skills"
-    (project_skills / "one").mkdir(parents=True)
-    (project_skills / "two").mkdir()
-    for name in ("one", "two"):
-        (project_skills / name / "SKILL.md").write_text(f"# {name}", encoding="utf-8")
-    config_dir = tmp_path / "mem_session" / "claude_config"
-
-    _wrapper(tmp_path)._ensure_claude_skill_dir(config_dir, "all")
-
-    for root in _skill_roots(tmp_path):
-        assert root.is_dir()
-        assert not root.is_symlink()
-        assert {path.name for path in root.iterdir()} == {"one", "two"}
-
-
-def test_ensure_claude_skill_dir_preserves_existing_directory_link(tmp_path):
-    """An existing skills link is user-owned and remains untouched."""
-    project_skills = tmp_path / "skills"
-    (project_skills / "one").mkdir(parents=True)
-    (project_skills / "one" / "SKILL.md").write_text("# one", encoding="utf-8")
-    config_dir = tmp_path / "mem_session" / "claude_config"
-    legacy_root = tmp_path / ".claude" / "skills"
-    legacy_root.parent.mkdir(parents=True)
-    legacy_root.symlink_to(project_skills, target_is_directory=True)
-
-    _wrapper(tmp_path)._ensure_claude_skill_dir(config_dir, ["one"])
-
-    assert legacy_root.is_dir()
-    assert legacy_root.is_symlink()
-    assert (legacy_root / "one").resolve() == (project_skills / "one").resolve()
+    prompt = options["system_prompt"]
+    if form == "custom":
+        assert prompt["snapshot"] is False and custom["prompt"] == "Custom role."
+        prompt = prompt["prompt"]
+    assert prompt.startswith("Custom role.") and "Read one" in prompt
+    assert role_file.read_text() == "Custom role."
 
 
 @pytest.mark.asyncio
@@ -106,49 +126,6 @@ async def test_file_session_store_keeps_dotted_subkeys_distinct(tmp_path):
     assert set(await store.list_subkeys(base)) == {"agent.one", "agent.two"}
     assert await store.load({**base, "subpath": "agent.one"}) == [{"uuid": "agent.one"}]
     assert await store.load({**base, "subpath": "agent.two"}) == [{"uuid": "agent.two"}]
-
-
-def test_ensure_claude_skill_dir_rejects_paths_as_skill_names(tmp_path):
-    """Skill selectors cannot escape the project skills directory."""
-    (tmp_path / "skills").mkdir()
-
-    with pytest.raises(ValueError, match="Invalid skill name"):
-        _wrapper(tmp_path)._ensure_claude_skill_dir(tmp_path / "config", ["../outside"])
-
-
-def test_configured_skills_use_latest_sdk_allowlist(tmp_path):
-    """Selected ReMe skills are passed through using the SDK's list semantics."""
-    project_skills = tmp_path / "skills"
-    (project_skills / "one").mkdir(parents=True)
-    (project_skills / "two").mkdir()
-    for name in ("one", "two"):
-        (project_skills / name / "SKILL.md").write_text(f"# {name}", encoding="utf-8")
-
-    opts = _wrapper(tmp_path)._build_options("hello", skills=["one"])
-
-    assert opts.skills == ["one"]
-    for root in _skill_roots(tmp_path):
-        assert (root / "one").resolve() == (project_skills / "one").resolve()
-        assert not (root / "two").exists()
-
-
-def test_configured_project_path_sources_skills_outside_workspace(tmp_path):
-    """Claude Code links project skills while keeping sessions in the workspace."""
-    project = tmp_path / "project"
-    workspace = project / ".reme"
-    skill = project / "skills" / "serper-search"
-    skill.mkdir(parents=True)
-    (skill / "SKILL.md").write_text("# Serper Search", encoding="utf-8")
-    wrapper = CcAgentWrapper(
-        app_context=ApplicationContext(workspace_dir=str(workspace)),
-        project_path="..",
-    )
-
-    opts = wrapper._build_options("hello", skills=["serper-search"])
-
-    assert opts.cwd == project
-    assert (project / ".claude" / "skills" / "serper-search").resolve() == skill
-    assert (workspace / "mem_session" / "claude_config" / "skills" / "serper-search").resolve() == skill
 
 
 def test_claude_uses_native_tool_defaults(tmp_path):
@@ -292,14 +269,27 @@ def test_native_claude_sandbox_settings_are_preserved(tmp_path):
     assert _wrapper(tmp_path)._build_options("query", sandbox=sandbox).sandbox == sandbox
 
 
-def test_shared_workspace_write_uses_claude_command_sandbox(tmp_path):
+def test_shared_full_access_uses_native_sandbox_settings(tmp_path):
+    """The SDK serializes a sandbox settings object into the CLI launch options."""
+    assert _wrapper(tmp_path)._build_options("query", sandbox="full-access").sandbox == {"enabled": False}
+
+
+@pytest.mark.parametrize(
+    "network_access,domains",
+    [
+        (None, {"allowedDomains": []}),
+        (False, {"allowedDomains": [], "deniedDomains": ["*"]}),
+        (True, {"allowedDomains": ["*"]}),
+    ],
+)
+def test_shared_workspace_write_uses_claude_command_sandbox(tmp_path, network_access, domains):
     """Automatic tasks pass valid Claude settings and cannot retry Bash outside the sandbox."""
-    opts = _wrapper(tmp_path)._build_options("query", sandbox="workspace-write")
+    opts = _wrapper(tmp_path)._build_options("query", sandbox="workspace-write", sandbox_network_access=network_access)
     assert opts.sandbox == {
         "enabled": True,
         "allowUnsandboxedCommands": False,
         "failIfUnavailable": True,
-        "network": {"strictAllowlist": True, "allowedDomains": []},
+        "network": {"strictAllowlist": True, **domains},
     }
 
 
@@ -415,7 +405,10 @@ async def test_agentscope_compact_session_forces_and_persists_compression(tmp_pa
     monkeypatch.setattr(wrapper._sessions, "save", dump_state)  # pylint: disable=protected-access
     await wrapper.compact_session(session_id)
 
-    assert observed["build"] == (None, {"resume": session_id, "state": FakeAgent.state})
+    inputs, options = observed["build"]
+    assert inputs is None
+    assert options["resume"] == session_id and options["state"] is FakeAgent.state
+    assert "skills" not in options and "skills_or_loaders" not in options
     assert observed["config"].trigger_ratio == 1e-9
     assert observed["state"].state is FakeAgent.state
 
@@ -647,3 +640,15 @@ async def test_reply_stream_supports_output_schema(tmp_path, monkeypatch, schema
     monkeypatch.setattr(CcAgentWrapper, "_stream_messages", staticmethod(query))
     chunks = [chunk async for chunk in _wrapper(tmp_path).reply_stream("hello", output_schema=schema)]
     assert chunks[-1].chunk["structured_output"] == {}
+
+
+@pytest.mark.asyncio
+async def test_store_appends_after_a_complete_record_without_a_newline(tmp_path):
+    """Preserve a valid final object when extending an imported JSONL transcript."""
+    store = CcFileSessionStore(tmp_path)
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "session.jsonl").write_bytes(b'{"uuid":"one"}')
+    key = {"project_key": "project", "session_id": "session"}
+    await store.append(key, [{"uuid": "two"}])
+    assert await store.load(key) == [{"uuid": "one"}, {"uuid": "two"}]

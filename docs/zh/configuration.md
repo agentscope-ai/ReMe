@@ -74,7 +74,7 @@ base_url: ${LLM_BASE_URL:-https://example.com/v1}
 | `resource_dir` | `resource` | 外部资料 |
 | `daily_dir` | `daily` | Daily memory |
 | `digest_dir` | `digest` | 长期整理后的记忆 |
-| `timezone` | `Asia/Shanghai` | Cron、日期和梦境流程使用的 IANA 时区 |
+| `timezone` | 系统时区，兜底 `Asia/Shanghai` | Cron、日期和梦境流程使用的 IANA 时区 |
 | `language` | 空 | LLM 交互默认语言 |
 | `plugins` | `[]` | 为当前 Application 启用的已安装插件 |
 | `service` | HTTP | 服务端配置 |
@@ -83,6 +83,10 @@ base_url: ${LLM_BASE_URL:-https://example.com/v1}
 | `components` | 默认组件 | 按类型和名称组织的组件配置 |
 
 `session_dir` 必须保持 workspace-relative。其他 workspace 子目录也应使用清晰、稳定的相对名称。
+
+省略 `timezone` 时，ReMe 启动时优先使用 `TZ` 中有效的 IANA 时区名，否则探测系统时区。
+设置 `timezone: Asia/Shanghai` 可在不同机器上沿用原来的默认时区。显式设置 `timezone: null` 时，从 `TZ` 或主机原生时区配置解析本地规则。Cron、采集器、每日记忆和过期清理日期共用这些规则。
+`TZ` 使用 `America/New_York` 等 IANA 名称，也可不设置该变量。ReMe 解析进程时区时，遇到空值、无效名称、POSIX 规则字符串或文件路径会报错。
 
 ## Job 启停
 
@@ -114,12 +118,26 @@ jobs:
     cron: "*/5 * * * *"
     init_steps:
       - backend: codex_dialogue_init_step
+        connector_job: codex_dialogue_cron
         codex_home: &codex_home ${CODEX_HOME:-~/.codex}
     steps:
-      - backend: codex_dialogue_step
-        agent_name: work
+      - backend: codex_trace_step
+        connector_job: codex_dialogue_cron
         codex_home: *codex_home
+        remote_client: null
+        runtime_names: []  # [auto_dream_procedural]
+      - backend: harness_dialogue_step
+        source: codex_dialogue
+        connector_job: codex_dialogue_cron
+        runtime_names: [auto_memory, todo_follow_up]
 ```
+
+分别在两个 Step 上配置 `remote_client` 和 `runtime_names`。上例中的 Markdown Step 会继承 Job 配置的 HTTP 客户端。接收方为空也可以上传。若要把执行记录交给流程记忆，在第一步设置 `runtime_names: [auto_dream_procedural]`，并指定目标实例的 HTTP 客户端。本机 Runtime 可以使用 `remote_client: null`。待投递包恢复时沿用已保存的目的地和接收方。
+
+Connector 的投递字段已由 `task_names` 改为 `runtime_names`，自定义配置和采集脚本需同步更新。
+使用已有工作区时，重启前还需将 Connector 控制文件（`{metadata_dir}/proactive/connectors/*.json`）、
+资源 `.delivery.json` 和 Harness `pending.json` 批次中的同名字段改为新名称，保留目标名单、事件 ID 和投递结果。
+旧字段不作为兼容别名。
 
 每次按应用时区到达定时时间时，只执行 `steps`。初始化和每次定时执行各自创建新的 Step 实例、运行上下文和执行记录；
 跨轮次进度通过工作区文件或 Component 保存，不依赖初始化的输出。等待调度不创建执行记录。
@@ -251,9 +269,10 @@ schema 定义问题与答案。接口见 `reme/components/as_decision_model/`。
 
 ## 语音识别与合成
 
-`proactive` 配置提供桌面语音输入和播放需要的 `asr`、`tts`。
-`demo` 继承它，并增加串联 TTS 与 ASR 的 `speech_demo`。
-设置 `DASHSCOPE_API_KEY` 后启动服务：
+`proactive` 默认关闭语音识别和语音合成。需要使用时，在 **设置 → 语音** 中填写 `DASHSCOPE_API_KEY`，
+打开需要的功能并应用设置。通过 CLI 启动时，可以在环境中设置密钥，分别传入 `jobs.asr.enabled=true` 或 `jobs.tts.enabled=true`。
+
+`demo` 预设为 `speech_demo` 示例开启了这两个 Job。设置 `DASHSCOPE_API_KEY` 后启动服务：
 
 ```bash
 reme start config=demo
@@ -305,6 +324,8 @@ components:
 ```
 
 修改 embedding 模型或维度后，应重新构建 embedding 索引。
+
+通过 `components.agent_runtime` 配置 Remy、后台任务、执行 Wrapper 和提醒延迟；`components.agent_manager.default` 选择管理的后台身份。Inbox 与 Outbox 由每个 Runtime 持有。参见[主动智能运行时](./services.md#proactive-runtime)。
 
 ## Service 和 Job
 

@@ -1,101 +1,77 @@
-"""One scheduler owns independent task and Chat workers through shutdown."""
+"""Notification scheduling is owned by a Background Job."""
 
-# pylint: disable=missing-function-docstring,protected-access
+# pylint: disable=missing-function-docstring,protected-access,redefined-outer-name
 
 import asyncio
+from datetime import timedelta
 from unittest.mock import AsyncMock
 
 import pytest
 
 from reme.core.context import RuntimeContext
 from reme.schema import Response
-from reme.steps.proactive.agent import AgentLoopStep, InboxChatStep
-from reme.steps.proactive.tools.inbox import ReadInboxStep
-from .test_agent_runtime import running_runtime
-from .test_inbox_fork import prepare
+from reme.steps.proactive.chat import ChatNotificationsLoopStep
+from .proactive_helpers import running_system, emit_notification
+
+
+@pytest.mark.parametrize("priority,delay", [("P0", 0), ("P1", 10), ("P2", 1800)])
+@pytest.mark.asyncio
+async def test_priority_idle_delays_and_busy_foreground(tmp_path, monkeypatch, priority, delay):
+    async with running_system(tmp_path) as (manager, context, _):
+        ref = await emit_notification(manager, context, priority=priority)
+        chat = context.components["agent_runtime"]["Remy"]
+        now = chat.now()
+        monkeypatch.setattr(chat, "now", lambda: now)
+        loop = ChatNotificationsLoopStep(app_context=context, agent_runtime="Remy")
+        loop.context = RuntimeContext()
+        called = AsyncMock(return_value=Response(answer={"sent": False}))
+        monkeypatch.setattr(loop, "run_job", called)
+        chat.last_activity_at = now - timedelta(seconds=max(0, delay - 0.1))
+        if delay:
+            await loop.tick()
+            assert chat.notification_worker is None
+        chat.last_activity_at = now - timedelta(seconds=delay)
+        await loop.tick()
+        worker = chat.notification_worker
+        assert worker is not None
+        await worker
+        called.assert_awaited_once_with("process_chat_notifications", priority=priority, msg_ids=[ref.id])
 
 
 @pytest.mark.asyncio
-async def test_shared_loop_runs_both_consumers_and_releases_their_claims_on_stop(tmp_path):
-    async with running_runtime(tmp_path) as (runtime, context, wrapper):
-        arguments = await prepare(runtime, context)
-        await runtime.append(
-            "monitor",
-            {"id": "next", "event_ts": runtime.now(), "source": "test", "description": "New observation"},
-        )
-        task_started, chat_started, stop = asyncio.Event(), asyncio.Event(), asyncio.Event()
+async def test_priority_batching_skips_oversized_and_missing_records(tmp_path, monkeypatch):
+    async with running_system(tmp_path) as (manager, context, _):
+        await emit_notification(manager, context, suffix=1, priority="P0", message="x" * 2000)
+        missing = await emit_notification(manager, context, suffix=2, priority="P0")
+        (tmp_path / missing.record_path).unlink()
+        selected = await emit_notification(manager, context, suffix=3, priority="P0")
+        chat = context.components["agent_runtime"]["Remy"]
+        chat.inbox.claim_max_bytes = 1000
+        loop = ChatNotificationsLoopStep(app_context=context, agent_runtime="Remy")
+        loop.context = RuntimeContext()
+        call = AsyncMock(return_value=Response())
+        monkeypatch.setattr(loop, "run_job", call)
+        await loop.tick()
+        await chat.notification_worker
+        assert call.await_args.kwargs["msg_ids"] == [selected.id]
 
-        async def execute(_agent, _events):
-            task_started.set()
+
+@pytest.mark.asyncio
+async def test_background_stop_cancels_and_joins_notification_worker(tmp_path, monkeypatch):
+    async with running_system(tmp_path) as (manager, context, _):
+        await emit_notification(manager, context, priority="P0")
+        entered = asyncio.Event()
+
+        async def slow(*_, **__):
+            entered.set()
             await asyncio.Event().wait()
 
-        async def reply(_hint, **options):
-            await ReadInboxStep(app_context=context)(**options["injected_job_kwargs"])
-            chat_started.set()
-            await asyncio.Event().wait()
-
-        async def run_job(name, **kwargs):
-            if name == "run_proactive_agent":
-                return Response(answer=await runtime.run(kwargs["agent_name"], execute))
-            assert name == "process_chat_reminders"
-            return await InboxChatStep(app_context=context)(**kwargs)
-
-        wrapper.reply = AsyncMock(side_effect=reply)
-        step = AgentLoopStep(app_context=context)
-        step.run_job = run_job
-        loop = asyncio.create_task(step(RuntimeContext(stop_event=stop)))
-        try:
-            async with asyncio.timeout(3):
-                await task_started.wait()
-                await chat_started.wait()
-                assert (await runtime.inbox.snapshot("monitor"))["in_flight_count"] == 1
-                assert (await runtime.list_inputs("Remy", state="processing"))["total"] == 1
-                stop.set()
-                await loop
-        finally:
-            loop.cancel()
-            await asyncio.gather(loop, return_exceptions=True)
-        assert not runtime.workers and runtime.notifications.worker is None
-        assert runtime.notifications.active_turn is None
-        assert list(runtime.notifications.pending) == arguments["msg_ids"]
-        snapshot = await runtime.inbox.snapshot("monitor")
-        assert snapshot["pending_count"] == 1 and snapshot["in_flight_count"] == 0
-        assert (await runtime.list_inputs("Remy", state="pending"))["total"] == 1
-
-
-@pytest.mark.asyncio
-async def test_shared_loop_requires_background_job_lifecycle(tmp_path):
-    async with running_runtime(tmp_path) as (_, context, _):
-        with pytest.raises(RuntimeError, match="BackgroundJob stop_event"):
-            await AgentLoopStep(app_context=context)()
-
-
-@pytest.mark.parametrize("failed", ["task", "chat"])
-@pytest.mark.asyncio
-async def test_scheduler_failure_does_not_starve_the_other_consumer(tmp_path, monkeypatch, failed):
-    async with running_runtime(tmp_path) as (runtime, context, _):
-        await prepare(runtime, context)
-        started = asyncio.Event()
-        expected = "process_chat_reminders" if failed == "task" else "run_proactive_agent"
-
-        async def run_job(name, **_kwargs):
-            assert name == expected
-            started.set()
-            return Response(answer={"skipped": "busy"})
-
-        failure = AsyncMock(side_effect=OSError("scheduler unavailable"))
-        if failed == "task":
-            await runtime.create(
-                {"agent_name": "timer", "task_description": "Report", "cron": "* * * * *"},
-            )
-            monkeypatch.setattr(runtime, "_schedule_cron", failure)
-        else:
-            await runtime.append(
-                "monitor",
-                {"id": "next", "event_ts": runtime.now(), "source": "test", "description": "New observation"},
-            )
-            monkeypatch.setattr(runtime.notifications, "tick", failure)
-        with pytest.raises(OSError, match="scheduler unavailable"):
-            await runtime.tick(run_job)
-        async with asyncio.timeout(1):
-            await started.wait()
+        loop = ChatNotificationsLoopStep(app_context=context, agent_runtime="Remy")
+        monkeypatch.setattr(loop, "run_job", slow)
+        stop = asyncio.Event()
+        task = asyncio.create_task(loop(RuntimeContext(stop_event=stop)))
+        await asyncio.wait_for(entered.wait(), 1)
+        worker = context.components["agent_runtime"]["Remy"].notification_worker
+        stop.set()
+        await asyncio.wait_for(task, 2)
+        assert worker.cancelled()

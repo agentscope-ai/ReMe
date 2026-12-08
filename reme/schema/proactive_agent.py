@@ -1,7 +1,7 @@
 """Proactive task definitions and structured model results."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import (
     AwareDatetime,
@@ -9,15 +9,41 @@ from pydantic import (
     ConfigDict,
     Field,
     StrictBool,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
 
 from ..constants import CHAT_AGENT_NAME
-from .agent_runtime import AgentName, AgentNotification
 from .agent_message import ClientModel
+from .agent_skill import SkillName
+from .proactive_runtime import (
+    AgentName,
+    AgentReminder,
+    AgentRuntimeBinding,
+    InboxPriority,
+    RequestId,
+    validate_agent_name,
+    validate_binding_names,
+)
 
-CRON_EVENT_SOURCE = "cron"
+TIME_EVENT_SOURCE = "time"
+MARKDOWN_CHECK_TOOL = "check_markdown"
+INTERVAL_CONTROL_TOOL = "control_proactive_runtime"
+INTERVAL_CONTROL_SKILL = "plan-next-wakeup"
+BackgroundAgentType = Literal["event", "time", "interval"]
+DelayMinutes = Annotated[int, Field(strict=True, ge=0, le=2_147_483_647)]
+IntervalMinutes = Annotated[int, Field(strict=True, gt=0, le=2_147_483_647)]
+
+
+def validate_runtime_names(names, *, allow_empty=False):
+    """Validate recipient identities and preserve their configured order."""
+    if not isinstance(names, list) or not names and not allow_empty:
+        raise ValueError("runtime_names must be a list" if allow_empty else "runtime_names must be a nonempty list")
+    targets = [validate_agent_name(name) for name in names]
+    if len({name.casefold() for name in targets}) != len(targets):
+        raise ValueError("runtime_names must be unique")
+    return targets
 
 
 class NotificationWindow(BaseModel):
@@ -38,15 +64,35 @@ class NotificationWindow(BaseModel):
         return current >= self.start or current < self.end
 
 
-class TaskSettings(ClientModel):
+def default_notification_windows() -> list[NotificationWindow]:
+    """Give each task its own morning and afternoon reminder periods."""
+    return [NotificationWindow(start="09:00", end="12:00"), NotificationWindow(start="14:00", end="23:00")]
+
+
+class EventTrigger(ClientModel):
+    """Run a nonempty event inbox after enough QA turns or a maximum interval."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    pending_turns_threshold: int = Field(default=20, ge=0, strict=True)
+    max_interval_hours: float = Field(default=6, gt=0, strict=True)
+
+
+class ProactiveRuntimeSettings(ClientModel):
     """One set of editable settings shared by task definitions and client views."""
 
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     enabled: StrictBool = True
-    cron: str | None = None
+    schedule: str | None = None
+    interval_minutes: IntervalMinutes | None = None
     min_trigger_interval_seconds: float = Field(default=0, ge=0)
-    notify_window: NotificationWindow | None = None
+    event_trigger: EventTrigger | None = None
+    notify_windows: list[NotificationWindow] = Field(default_factory=default_notification_windows)
+
+    def allows_notifications(self, now: datetime) -> bool:
+        """An empty list is unrestricted; otherwise any matching period permits delivery."""
+        return not self.notify_windows or any(window.allows(now) for window in self.notify_windows)
 
     @field_validator("min_trigger_interval_seconds", mode="before")
     @classmethod
@@ -56,29 +102,62 @@ class TaskSettings(ClientModel):
             raise ValueError("min_trigger_interval_seconds must be a number")
         return value
 
-    @model_validator(mode="after")
-    def validate_trigger(self):
-        """Validate the final task after creation or a partial update."""
-        if self.cron is not None:
+    @field_validator("schedule")
+    @classmethod
+    def validate_schedule(cls, expression):
+        """Validate the optional schedule independently of observation processing."""
+        if expression is not None:
             from croniter import croniter
 
-            if not self.cron or not croniter.is_valid(self.cron):
-                raise ValueError("cron tasks require a valid cron expression")
-            if self.min_trigger_interval_seconds:
-                raise ValueError("cron tasks do not accept an event trigger interval")
+            if not expression or not croniter.is_valid(expression):
+                raise ValueError("schedule must be a valid expression")
+        return expression
+
+
+class ProactiveRuntimeDefaults(AgentRuntimeBinding):
+    """Defaults shared by preset and dynamically created background Runtimes."""
+
+    skills: list[SkillName] = Field(default_factory=lambda: ["proactive-record"])
+    max_batch_events: int = Field(default=20, ge=1, strict=True)
+    max_local_search_calls: int = Field(default=10, ge=1, strict=True)
+    recent_history_hours: int = Field(default=24, ge=1, strict=True)
+
+    @model_validator(mode="after")
+    def bind_markdown_check(self):
+        """Record and memory skills share the same mandatory validation capability."""
+        if {"proactive-record", "memory-dream"}.intersection(self.skills):
+            self.job_tools = list(dict.fromkeys([*self.job_tools, MARKDOWN_CHECK_TOOL]))
         return self
 
 
-class ProactiveAgentConfig(TaskSettings):
+class EventBatch(BaseModel):
+    """A durable selection of inputs that one event trigger must drain."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event_ids: list[Annotated[str, Field(min_length=1, max_length=128)]]
+
+    @field_validator("event_ids")
+    @classmethod
+    def distinct_events(cls, values):
+        """Reject ambiguous persisted selections instead of expanding their scope."""
+        if len(values) != len(set(values)):
+            raise ValueError("event batch identities must be distinct")
+        return values
+
+
+class ProactiveRuntimeConfig(ProactiveRuntimeDefaults, ProactiveRuntimeSettings):
     """A named task with internal batching limits; requirements live in TASK.md."""
 
     agent_name: AgentName
-    max_batch_events: int = Field(default=20, ge=1, strict=True)
+    agent_type: BackgroundAgentType
+    first_delay_minutes: DelayMinutes = 0
 
-    @property
-    def agent_type(self) -> Literal["proactive", "cron"]:
-        """Classify tasks by their trigger."""
-        return "cron" if self.cron is not None else "proactive"
+    def wiring(self):
+        """Separate immutable identity and session bindings from editable settings."""
+        return self.model_dump(
+            include=ProactiveRuntimeConfig.model_fields.keys() - ProactiveRuntimeSettings.model_fields.keys(),
+        )
 
     @field_validator("agent_name")
     @classmethod
@@ -88,47 +167,125 @@ class ProactiveAgentConfig(TaskSettings):
             raise ValueError(f"{CHAT_AGENT_NAME} is a reserved agent name")
         return value
 
+    @model_validator(mode="after")
+    def validate_trigger(self):
+        """The explicit type owns scheduling and event admission policy."""
+        if self.agent_type == "time" and self.schedule is None:
+            raise ValueError("Time-triggered tasks require a schedule")
+        if self.agent_type != "time" and self.schedule is not None:
+            raise ValueError("Only Cron tasks can have a schedule")
+        if self.event_trigger is not None and (self.agent_type != "event" or self.min_trigger_interval_seconds):
+            raise ValueError("Event batching requires an event task without a separate cooldown")
+        if self.agent_type == "interval":
+            if "proactive-record" not in self.skills or self.min_trigger_interval_seconds:
+                raise ValueError("Interval tasks require proactive-record and cannot use event cooldown")
+        elif self.first_delay_minutes or self.interval_minutes is not None:
+            raise ValueError("Only interval tasks accept interval settings")
+        if INTERVAL_CONTROL_TOOL in self.job_tools:
+            raise ValueError("Interval control is bound by the runtime")
+        if INTERVAL_CONTROL_SKILL in self.skills:
+            raise ValueError("plan-next-wakeup is bound by the runtime")
+        return self
 
-class CreateProactiveAgentConfig(ProactiveAgentConfig):
+
+class CreateProactiveRuntimeConfig(ProactiveRuntimeConfig):
     """Accept initial task text only when creating an Agent."""
 
-    task_description: str = Field(min_length=1, max_length=100000)
+    task_description: str | None = Field(default=None, min_length=1, max_length=100000)
 
     @field_validator("task_description")
     @classmethod
     def nonblank_task_description(cls, value: str) -> str:
         """Reject blank task descriptions and preserve the original Markdown."""
-        if not value.strip():
+        if value is not None and not value.strip():
             raise ValueError("task_description must not be blank")
         return value
 
 
-class ProactiveAgent(ProactiveAgentConfig):
+class IntervalOverride(BaseModel):
+    """One user-selected occurrence, tied to the preceding successful run."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    trigger_at: AwareDatetime
+    after_run_id: RequestId | None
+
+
+class ProactiveRuntimeDefinition(ProactiveRuntimeConfig):
     """The creation name is the immutable application identity, including after restoration."""
 
     model_config = ConfigDict(extra="forbid")
 
     created_at: AwareDatetime
     deleted_at: AwareDatetime | None = None
+    interval_override: IntervalOverride | None = None
 
 
-class ProactiveRunResult(BaseModel):
-    """One successful round can intentionally produce no notifications."""
+class ControlProactiveRuntimeRequest(BaseModel):
+    """Propose a schedule change for the calling automatic round."""
 
     model_config = ConfigDict(extra="forbid")
 
-    notifications: list[AgentNotification]
+    action: Literal["reschedule", "finish"]
+    delay_minutes: IntervalMinutes | None = None
+
+    @model_validator(mode="after")
+    def validate_delay(self):
+        """Require a positive delay only for the reschedule action."""
+        if (self.action == "reschedule" and self.delay_minutes is None) or (
+            self.action == "finish" and "delay_minutes" in self.model_fields_set
+        ):
+            raise ValueError("Only reschedule requires delay_minutes")
+        return self
 
 
-class ManageProactiveAgentRequest(TaskSettings):
+class ProactiveRecordDecision(BaseModel):
+    """The inbox delivery decision in a daily record's frontmatter."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reminder_priority: Literal[InboxPriority, "skip"]
+    reminder_message: str = Field(max_length=100000)
+
+    @classmethod
+    def parse(cls, value):
+        """Read only the fields used by the round, including after structured generation."""
+        return cls.model_validate(value, extra="ignore")
+
+    @field_validator("reminder_message", mode="before")
+    @classmethod
+    def validate_reminder_text(cls, value, info: ValidationInfo):
+        """Accept an empty YAML value for a skipped reminder."""
+        if info.data.get("reminder_priority") == "skip":
+            return "" if value is None else value
+        if isinstance(value, str) and not value.strip():
+            raise ValueError("reminder_message must not be blank")
+        return value
+
+    def reminder(self, path: str) -> AgentReminder | None:
+        """Build the reminder identified by its source daily record."""
+        if self.reminder_priority == "skip":
+            return None
+        return AgentReminder(priority=self.reminder_priority, message=self.reminder_message, id=path)
+
+
+class ManageProactiveRuntimeRequest(ProactiveRuntimeSettings):
     """Named task operations expose only the fields relevant to each action."""
 
     model_config = ConfigDict(extra="forbid")
 
     action: Literal["list", "create", "status", "update", "delete", "query"]
     agent_name: AgentName | None = None
+    agent_type: BackgroundAgentType | None = None
+    first_delay_minutes: DelayMinutes | None = None
+    next_delay_minutes: DelayMinutes | None = None
+    skills: list[SkillName] | None = None
+    job_tools: list[str] | None = None
     task_description: str | None = Field(default=None, min_length=1, max_length=100000)
     question: str | None = Field(default=None, min_length=1, max_length=100000)
+    run_id: RequestId | None = None
+
+    _valid_names = field_validator("skills", "job_tools", mode="before")(validate_binding_names)
 
     @field_validator("task_description", "question")
     @classmethod
@@ -141,17 +298,18 @@ class ManageProactiveAgentRequest(TaskSettings):
     @model_validator(mode="after")
     def action_arguments(self):
         """Reject unused fields instead of silently ignoring misspecified calls."""
-        settings = {"enabled", "cron", "min_trigger_interval_seconds", "notify_window"}
+        settings = ProactiveRuntimeSettings.model_fields.keys()
         required, allowed = {
             "list": (set(), set()),
             "create": (
-                {"agent_name", "task_description"},
-                settings | {"agent_name", "task_description"},
+                {"agent_name", "agent_type"},
+                settings
+                | {"agent_name", "agent_type", "task_description", "skills", "job_tools", "first_delay_minutes"},
             ),
             "status": ({"agent_name"}, {"agent_name"}),
-            "update": ({"agent_name"}, settings | {"agent_name"}),
+            "update": ({"agent_name"}, settings | {"agent_name", "next_delay_minutes"}),
             "delete": ({"agent_name"}, {"agent_name"}),
-            "query": ({"agent_name", "question"}, {"agent_name", "question"}),
+            "query": ({"agent_name", "question"}, {"agent_name", "question", "run_id"}),
         }[self.action]
         supplied = self.model_fields_set - {"action"}
         if supplied - allowed:
@@ -159,6 +317,18 @@ class ManageProactiveAgentRequest(TaskSettings):
         missing = {key for key in required if getattr(self, key) is None}
         if missing:
             raise ValueError(f"{self.action} requires: {', '.join(sorted(missing))}")
-        if self.action == "update" and not supplied & settings:
+        if any(key in supplied and getattr(self, key) is None for key in ("first_delay_minutes", "next_delay_minutes")):
+            raise ValueError("Delay minutes cannot be null")
+        if (
+            self.action == "create"
+            and self.agent_type != "interval"
+            and supplied
+            & {
+                "first_delay_minutes",
+                "interval_minutes",
+            }
+        ):
+            raise ValueError("Only interval tasks accept interval settings")
+        if self.action == "update" and not supplied & (settings | {"next_delay_minutes"}):
             raise ValueError("update requires at least one setting")
         return self

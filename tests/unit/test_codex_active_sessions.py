@@ -9,8 +9,10 @@ from unittest.mock import AsyncMock
 import pytest
 
 from reme.components.agent_wrapper import CodexAgentWrapper
+from reme.components.agent_wrapper.session_append import SessionAppendRejected
 from . import test_agent_session_api
 from . import test_codex_agent_wrapper
+from .proactive_helpers import emit_notification, restore_session_reference, running_system
 
 runtime = test_agent_session_api.runtime
 codex_wrapper = test_agent_session_api.codex_wrapper
@@ -137,18 +139,95 @@ async def test_accepted_but_unpersisted_append_is_not_resubmitted_on_retry(codex
 
 
 @pytest.mark.asyncio
-async def test_native_rejection_does_not_leave_an_uncertain_receipt(codex_wrapper):
+@pytest.mark.parametrize("code", [-32600, -32601, -32602])
+@pytest.mark.parametrize("priority", ["P0", "P1"])
+async def test_native_rejection_releases_the_notification_for_a_new_decision(codex_wrapper, tmp_path, code, priority):
+    from openai_codex import InternalRpcError
+
     wrapper, native = codex_wrapper
+    async with running_system(tmp_path) as (manager, context, _):
+        reference = await emit_notification(manager, context, priority=priority)
+        chat = context.components["agent_runtime"]["Remy"]
+        chat.agent_wrapper = chat.outbox.wrapper = wrapper
+        restore_session_reference(chat, "session-1")
+        native.thread.status.root.type = "active" if priority == "P0" else "idle"
+        request = native.client._client.request.side_effect
 
-    class Rejected(ValueError):
-        """A definitive protocol rejection before native acceptance."""
+        async def reject(method, params, **kwargs):
+            if method == "thread/inject_items":
+                raise InternalRpcError(code, "invalid request")
+            return await request(method, params, **kwargs)
 
-        code = -32600
+        native.client._client.request.side_effect = reject
+        async with chat.notification_turn(
+            "session-1",
+            priority,
+            [reference.id],
+            format_item=lambda item: item["message"],
+        ) as turn:
+            with pytest.raises(SessionAppendRejected) as error:
+                await chat.submit_reply(turn.id, "send", "Result")
+        assert not wrapper.app_server._threads["session-1"].appends
+        assert (await chat.outbox.entries())[0].status == "aborted"
+        assert error.value.__cause__.code == code
+        assert not await chat.recover_deliveries()
+        assert await chat.inbox.pending_ids() == {reference.id}
 
-    native.client._client.request.side_effect = Rejected("invalid request")
-    with pytest.raises(Rejected):
-        await wrapper.append_session("session-1", "rejected", message_id="one", delivery="immediate")
-    assert not wrapper.app_server._threads["session-1"].appends
+        native.client._client.request.side_effect = request
+        async with chat.notification_turn(
+            "session-1",
+            priority,
+            [reference.id],
+            format_item=lambda item: item["message"],
+        ) as turn:
+            await chat.submit_reply(turn.id, "send", "Result")
+        assert not await chat.inbox.pending_ids()
+        assert len(native.injections) == 1
+        assert sorted(row.status for row in await chat.outbox.entries()) == ["aborted", "acknowledged"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["internal", "transport"])
+async def test_uncertain_native_failure_keeps_the_notification_reserved_until_persistence(
+    codex_wrapper,
+    tmp_path,
+    failure,
+):
+    from openai_codex import InternalRpcError
+
+    wrapper, native = codex_wrapper
+    async with running_system(tmp_path) as (manager, context, _):
+        reference = await emit_notification(manager, context)
+        chat = context.components["agent_runtime"]["Remy"]
+        chat.agent_wrapper = chat.outbox.wrapper = wrapper
+        restore_session_reference(chat, "session-1")
+        request = native.client._client.request.side_effect
+        queued = []
+        error = InternalRpcError(-32603, "internal error") if failure == "internal" else OSError("lost receipt")
+
+        async def lose_receipt(method, params, **kwargs):
+            if method == "thread/inject_items":
+                queued.append(params)
+                raise error
+            return await request(method, params, **kwargs)
+
+        native.client._client.request.side_effect = lose_receipt
+        async with chat.notification_turn(
+            "session-1",
+            "P1",
+            [reference.id],
+            format_item=lambda item: item["message"],
+        ) as turn:
+            with pytest.raises(type(error)):
+                await chat.submit_reply(turn.id, "send", "Result")
+        assert wrapper.app_server._threads["session-1"].appends
+        assert (await chat.outbox.entries())[0].status == "dispatching"
+        assert await chat.recover_deliveries() == {reference.id}
+        await request("thread/inject_items", queued[0])
+        assert not await chat.recover_deliveries()
+        assert not await chat.inbox.pending_ids()
+        assert (await chat.outbox.entries())[0].status == "acknowledged"
+        assert len(queued) == len(native.injections) == 1
 
 
 @pytest.mark.asyncio

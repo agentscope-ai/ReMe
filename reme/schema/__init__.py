@@ -3,24 +3,23 @@
 from .application_config import ApplicationConfig, ComponentConfig, JobConfig
 from .agent_reply import AgentReply, collect_reply, replay_reply
 from .agent_session import SessionMessage, SessionSnapshot, SessionStatus
-from .agent_runtime import (
+from .agent_skill import SkillSpec
+from .proactive_runtime import (
     AgentName,
     AgentType,
-    AgentNotification,
     AgentSession,
     ChatAgentConfig,
     NotificationConfig,
     AgentReminder,
-    ReminderRef,
-    SendChatMessageRequest,
+    SubmitChatReplyRequest,
+    SubmitSummaryRequest,
 )
 from .agent_activity import AgentActivity
 from .agent_message import AgentMessage, ArtifactItem, SummaryItem, TextItem, ToolAction, ToolItem
 from .agent_view import (
-    AgentChatRequest,
+    AskAgentRequest,
     AgentRequest,
     AgentSessionView,
-    AgentTaskRequest,
     AgentView,
     AgentSnapshot,
     AgentUpdate,
@@ -43,28 +42,39 @@ from .proactive import (
 )
 from .emb_node import EmbNode
 from .event import Event
-from .agent_inbox import InboxItem, InboxReceipt
-from .finance import CryptoQuote, FinanceNewsItem, StockQuote
+from .agent_inbox import InboxItem, InboxReceipt, NotificationRef
+from .agent_outbox import NotificationDelivery, ChatDelivery
+from .proactive_connector import ConnectorView, ConnectorOutputView, ConnectorSource, ManageConnectorRequest
+from .proactive_trace import SourceRef, InputTrace
+from .proactive_overview import (
+    WatchProactiveOverviewRequest,
+    ProactiveOverview,
+    OverviewSnapshot,
+    OverviewUpdate,
+    OverviewHeartbeat,
+    OverviewTransition,
+)
+from .finance import CryptoQuote, FinanceNewsItem, MarketQuote
 from .proactive_agent import (
-    CreateProactiveAgentConfig,
-    ManageProactiveAgentRequest,
+    CreateProactiveRuntimeConfig,
+    ManageProactiveRuntimeRequest,
     NotificationWindow,
-    ProactiveAgent,
-    ProactiveAgentConfig,
-    ProactiveRunResult,
-    TaskSettings,
+    ProactiveRuntimeDefinition,
+    ProactiveRuntimeConfig,
+    ProactiveRuntimeSettings,
 )
 from .file_chunk import FileChunk
 from .file_front_matter import FileFrontMatter
 from .graph_snapshot import GraphSnapshot, GraphSnapshotEdge, GraphSnapshotNode
 from .idea import Idea
 from .job_execution import JobExecution, JobExecutionStatus
-from .notebook import IdeaRequest, TodoRequest
+from .notebook import IdeaRequest, TodoRequest, ManageNotebookRequest, NotebookProjectsRequest
 from .file_link import FileLink
 from .file_node import FileNode
 from .request import Request
 from .response import Response
 from .resource_metadata import ResourceFile, ResourceMetadata
+from .resource_cleanup import ResourceCleanupPolicy
 from .stream_chunk import StreamChunk
 from .speech import ASRResult, AudioFormat, TTSResult
 from .token_usage import TokenUsage
@@ -72,6 +82,24 @@ from .todo import Todo, TodoProgress
 from .traverse_graph import TraverseGraph, TraverseGraphEdge, TraverseGraphNode
 
 __all__ = [
+    "ConnectorView",
+    "ConnectorOutputView",
+    "ConnectorSource",
+    "ManageConnectorRequest",
+    "SourceRef",
+    "InputTrace",
+    "WatchProactiveOverviewRequest",
+    "ProactiveOverview",
+    "OverviewSnapshot",
+    "OverviewUpdate",
+    "OverviewHeartbeat",
+    "OverviewTransition",
+    "NotificationRef",
+    "NotificationDelivery",
+    "ChatDelivery",
+    "ManageNotebookRequest",
+    "NotebookProjectsRequest",
+    "SkillSpec",
     "ASRResult",
     "AudioFormat",
     "TTSResult",
@@ -87,7 +115,7 @@ __all__ = [
     "AgentHeartbeat",
     "ClientActivity",
     "ClientInfo",
-    "TaskSettings",
+    "ProactiveRuntimeSettings",
     "AgentReply",
     "collect_reply",
     "replay_reply",
@@ -105,28 +133,25 @@ __all__ = [
     "InboxReceipt",
     "InboxItem",
     "FinanceNewsItem",
-    "StockQuote",
+    "MarketQuote",
     "CryptoQuote",
     "AgentView",
     "AgentRequest",
-    "AgentChatRequest",
-    "AgentTaskRequest",
+    "AskAgentRequest",
     "AgentSessionView",
     "AgentSession",
     "ChatAgentConfig",
-    "ManageProactiveAgentRequest",
+    "ManageProactiveRuntimeRequest",
     "NotificationWindow",
-    "ProactiveAgent",
-    "ProactiveAgentConfig",
-    "CreateProactiveAgentConfig",
+    "ProactiveRuntimeDefinition",
+    "ProactiveRuntimeConfig",
+    "CreateProactiveRuntimeConfig",
     "AgentReminder",
-    "ReminderRef",
-    "AgentNotification",
     "AgentName",
     "AgentType",
     "NotificationConfig",
-    "SendChatMessageRequest",
-    "ProactiveRunResult",
+    "SubmitChatReplyRequest",
+    "SubmitSummaryRequest",
     "FileChunk",
     "FileFrontMatter",
     "FileLink",
@@ -148,6 +173,7 @@ __all__ = [
     "Response",
     "ResourceFile",
     "ResourceMetadata",
+    "ResourceCleanupPolicy",
     "SessionMessage",
     "SessionSnapshot",
     "SessionStatus",

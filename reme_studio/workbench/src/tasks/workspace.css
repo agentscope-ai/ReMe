@@ -1,0 +1,269 @@
+.task-overview-link {
+  margin: 0 var(--sidebar-inset) 4px;
+}
+.task-overview-link > .agent-row,
+.task-category-heading > button:first-child {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 7px var(--sidebar-row-inset);
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--text-ui);
+  font-weight: var(--weight-strong);
+  text-align: start;
+}
+.task-overview-link > .agent-row > svg,
+.task-category-heading > button:first-child > svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.task-sidebar .task-overview-link > .agent-row[aria-current] {
+  font-weight: var(--weight-strong);
+}
+.task-category-content {
+  margin: 2px var(--sidebar-inset) 8px
+    calc(var(--sidebar-inset) + var(--sidebar-row-inset));
+  padding-inline-start: 8px;
+  border-inline-start: 1px solid var(--line);
+}
+.task-category-content .agent-row {
+  gap: 8px;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-normal);
+}
+.task-sidebar .agent-list,
+.task-pages {
+  display: grid;
+  gap: 3px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.task-sidebar .agent-row-wrapper:nth-child(3) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.task-sidebar .agent-list > .agent-row-wrapper > .agent-row {
+  min-height: 40px;
+}
+.task-expand-indicator {
+  flex-shrink: 0;
+  color: var(--muted);
+  transition: transform 200ms ease;
+}
+.task-sidebar
+  .agent-row-wrapper[data-expanded="true"]
+  > .agent-row
+  > .task-expand-indicator {
+  transform: rotate(90deg);
+}
+.task-sidebar .agent-trigger {
+  flex-shrink: 0;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: light-dark(#e7eff9, #27384e);
+  color: light-dark(#355781, #afcbed);
+  font-size: calc(var(--text-caption) - 2px);
+  line-height: 1.3;
+}
+.task-sidebar
+  .agent-trigger:is([data-trigger="time"], [data-trigger="interval"]) {
+  background: light-dark(#e5f1eb, #233c34);
+  color: light-dark(#32634f, #a5cfbd);
+}
+.task-sidebar .agent-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-caption);
+  font-weight: var(--weight-normal);
+}
+.task-sidebar .agent-row[aria-current] .agent-name {
+  font-weight: var(--weight-medium);
+}
+.task-sidebar [data-disabled] .agent-name {
+  color: var(--muted);
+}
+.task-sidebar .agent-status {
+  gap: 0;
+}
+.task-sidebar .agent-status::before {
+  width: 6px;
+  height: 6px;
+}
+.task-pages-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 200ms ease,
+    opacity 160ms ease;
+}
+.task-pages-panel[data-expanded="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.task-pages-content {
+  min-height: 0;
+  overflow: hidden;
+}
+.task-pages {
+  margin: 4px 0 8px 20px;
+  padding: 0 0 0 10px;
+  border-inline-start: 1px solid var(--line);
+}
+.task-sidebar .task-pages .agent-row {
+  min-height: 32px;
+  font-size: var(--text-caption);
+}
+.task-pages .task-page-actions {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.task-enabled-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: 6px var(--sidebar-row-inset);
+  font-size: var(--text-caption);
+  cursor: pointer;
+}
+.task-enabled-row > svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.task-enabled-row > .ui-switch {
+  margin-inline-start: auto;
+}
+.task-sidebar .agent-list-empty {
+  margin: 0;
+  padding: 8px 20px;
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+.task-category-heading {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 6px var(--sidebar-inset) 0;
+}
+.task-category-heading > button:first-child {
+  flex: 1;
+}
+.task-category-heading > button:first-child > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.task-category-heading small {
+  color: var(--muted);
+  font-size: calc(var(--text-caption) - 1px);
+  font-weight: var(--weight-normal);
+  font-variant-numeric: tabular-nums;
+}
+.task-category-heading > .icon-button {
+  width: 23px;
+  height: 23px;
+}
+.task-category-chevron {
+  transition: transform 200ms ease;
+}
+.task-category-heading [aria-expanded="true"] > .task-category-chevron {
+  transform: rotate(90deg);
+}
+.task-source-row {
+  position: relative;
+  min-width: 0;
+}
+.task-source-row > .agent-row {
+  padding-right: 48px;
+}
+.task-source-toggle {
+  position: absolute;
+  right: 22px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  opacity: 0;
+}
+.task-source-row:hover .task-source-toggle,
+.task-source-row:focus-within .task-source-toggle {
+  opacity: 1;
+}
+.task-source-status {
+  position: absolute;
+  right: 13px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--unread);
+}
+.task-source-status[data-status="error"] {
+  background: var(--error);
+}
+.task-source-status:is(
+  [data-status="paused"],
+  [data-status="unknown"],
+  [data-status="unavailable"]
+) {
+  background: var(--muted);
+  opacity: 0.45;
+}
+.task-delivery-links {
+  margin: 18px var(--sidebar-inset) 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.task-delivery-links .agent-row {
+  min-height: 36px;
+  color: var(--muted);
+  font-size: 12px;
+}
+@media (hover: none) {
+  .task-source-toggle {
+    opacity: 1;
+  }
+  .task-sidebar :is(.agent-row, .icon-button):hover:not([aria-current]) {
+    background: transparent;
+  }
+}
+@media (hover: hover) {
+  .task-category-heading > button:first-child:hover,
+  .task-source-toggle:hover {
+    background: var(--soft);
+  }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .task-sidebar button:enabled {
+    transition: scale 120ms ease-out;
+  }
+  .task-sidebar button:enabled:active {
+    scale: 0.98;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .task-pages-panel,
+  .task-expand-indicator,
+  .task-category-chevron {
+    transition: none;
+  }
+}

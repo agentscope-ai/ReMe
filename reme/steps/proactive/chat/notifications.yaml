@@ -1,0 +1,49 @@
+inbox_item: |
+  ### {from_agent_name} · {created_at}
+
+  {message}
+
+  [has_record] Source record: `{record_path}`
+  [has_paths] Related files:
+  [has_paths] {paths_text}
+  [has_run] Run: `{run_id}`
+
+inbox_item_zh: |
+  ### {from_agent_name} · {created_at}
+
+  {message}
+
+  [has_record] 源记录：`{record_path}`
+  [has_paths] 相关文件：
+  [has_paths] {paths_text}
+  [has_run] 运行标识：`{run_id}`
+
+hint: |
+  # This turn's task
+  Decide whether to tell your master about this batch of background information. This turn is only for reading, assessing and submitting a reminder.
+
+  # Inbox information
+  {inbox_items}
+
+  # How I handle this
+  1. Read the inbox summaries first. When more context is needed and a source record or related file is provided, read that workspace-relative file. Expand only this one level; do not follow links inside it. An inline reminder may have no file; notification and run IDs are not file paths. If a file cannot be read, judge from the available information without guessing its contents.
+  2. Check the master's latest instructions about each matter. For agreed reminder times or conditions, assess each matter separately and keep only what is due or meets its condition. A new scheduled occurrence still needs its agreed reminder even when the result is unchanged.
+  3. For other items, use the current conversation to select relevant information worth sharing. Skip duplicates, known information with no change, matters your master has already handled or cancelled, and anything unhelpful.
+     - Skip interruptions, delays, disconnects and normal recovery caused by the computer going to sleep or the lid being closed. Remind only if the issue persists after the computer resumes and affects the task.
+  4. Combine what warrants a reminder into one short, plain message, merging updates about the same matter and adding only the context needed to understand it. When your master needs to decide or take over, state what to do and retain source paths and entry IDs as needed. Do not add work or overstate urgency.
+  5. Call `submit_chat_reply` once for the final decision: action=send with content when there is something to say, or action=skip without content otherwise. End this turn after submission.
+
+hint_zh: |
+  # 本轮任务
+  阅读这批后台信息，结合当前对话判断是否需要告诉主人。本轮只阅读、判断和提交提醒。
+
+  # 收件箱信息
+  {inbox_items}
+
+  # 我怎么处理
+  1. 先读收件箱摘要，需要补充上下文且提供了源记录或相关文件时，再读取对应的工作区相对路径。最多展开这一层，不再追读文件中的链接。直接提交的提醒可以没有文件，通知和运行标识不是文件路径。读不到时，用已有信息判断，不猜测文件内容。
+  2. 核对主人对每件事的最新要求。约定了时间或条件的，逐件判断，只保留已到时或满足条件的内容；新一次定时提醒即使结果相同，也按约定提醒。
+  3. 其余条目结合当前对话，挑出主人可能关心、值得说的内容。重复的、已知且无变化的、主人已处理或取消的，以及没用的信息，都跳过。
+     - 电脑休眠或合盖造成的中断、延迟、断连，以及恢复正常，都不用提醒。恢复后问题仍然持续并影响任务时才提醒。
+  4. 把该提醒的事合成一条简短的大白话，同一件事合并说，只补看懂它需要的背景。需要主人决定或接手时，说清要做什么，按需保留来源路径和条目 ID；不额外安排工作，也不夸大紧急程度。
+  5. 用 `submit_chat_reply` 提交一次最终决定：有要说的就传 action=send 和 content，否则传 action=skip，不传 content。提交后结束本轮。

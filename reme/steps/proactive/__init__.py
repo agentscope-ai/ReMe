@@ -1,19 +1,5 @@
-"""Chat and proactive agents sharing application-owned runtime infrastructure."""
+"""Proactive workflows and service facade registration."""
 
-from . import agent, data_connectors, tools
-from .agent import (
-    BaseAgentStep,
-    InboxChatStep,
-    ListChatSessionsStep,
-    ProactiveAgentStep,
-)
+from . import agent, agent_api, chat, connector, overview, scheduler, tools
 
-__all__ = [
-    "BaseAgentStep",
-    "InboxChatStep",
-    "ListChatSessionsStep",
-    "ProactiveAgentStep",
-    "agent",
-    "data_connectors",
-    "tools",
-]
+__all__ = ["agent", "agent_api", "chat", "connector", "overview", "scheduler", "tools"]

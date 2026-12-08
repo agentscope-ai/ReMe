@@ -14,6 +14,7 @@ from ._path import (
 from .daily_list import DailyListStep
 from .daily_reindex import DailyReindexStep
 from .daily_write import DailyWriteStep
+from .cleanup_resource import CleanupResourceStep
 from .delete import DeleteStep
 from .edit import EditStep
 from .frontmatter_delete import FrontmatterDeleteStep
@@ -44,6 +45,7 @@ __all__ = [
     "DailyListStep",
     "DailyReindexStep",
     "DailyWriteStep",
+    "CleanupResourceStep",
     "DeleteStep",
     "EditStep",
     "FrontmatterDeleteStep",

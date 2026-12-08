@@ -1,0 +1,404 @@
+.proactive-overview {
+  --flow-blue: light-dark(#6468e9, #a3a6ff);
+  --flow-purple: light-dark(#a06fca, #c8a1ee);
+  --flow-green: light-dark(#37846d, #8bccb1);
+  --flow-amber: light-dark(#a87127, #e2b66f);
+  position: relative;
+  padding-top: var(--titlebar-height, 0px);
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  flex-direction: column;
+  background: var(--page-opaque);
+  color: var(--ink);
+}
+.proactive-overview[data-embedded] {
+  height: 100%;
+  padding-top: 0;
+}
+.proactive-overview[data-embedded] .flow-focus-chip {
+  top: 68px;
+}
+.flow-type {
+  padding: 2px 6px;
+  border-radius: 5px;
+  color: var(--flow-blue);
+  background: color-mix(in srgb, var(--flow-blue) 8%, transparent);
+  font:
+    10px/1.5 ui-monospace,
+    SFMono-Regular,
+    monospace;
+  white-space: nowrap;
+}
+.flow-type[data-time="true"] {
+  color: var(--flow-purple);
+  background: color-mix(in srgb, var(--flow-purple) 9%, transparent);
+}
+.flow-file {
+  border: 0;
+  padding: 5px 0;
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  width: 100%;
+  background: none;
+  color: var(--ink);
+  font-size: 11px;
+  text-align: start;
+}
+.flow-file:hover {
+  color: var(--flow-blue);
+}
+.flow-file > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.flow-file > svg {
+  flex-shrink: 0;
+}
+.flow-source-form {
+  display: flex;
+  flex-direction: column;
+  gap: 19px;
+}
+.flow-source-form label:not(.flow-check) {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.flow-source-form input:not([type="checkbox"]) {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--line);
+  background: var(--page-opaque);
+  border-radius: var(--field-radius);
+  padding: 9px 11px;
+  color: inherit;
+  font-size: var(--field-text-size);
+}
+.flow-source-form fieldset {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  margin: 0;
+}
+.flow-source-form legend {
+  padding-inline: 5px;
+  font-size: 12px;
+}
+.flow-output {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.flow-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  padding: 5px 0;
+}
+.flow-check input {
+  accent-color: var(--flow-blue);
+}
+.flow-hint,
+.flow-source-form small {
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 400;
+  margin: 0;
+  line-height: 1.8;
+}
+.flow-source-types {
+  display: flex;
+  border-radius: 9px;
+  background: var(--soft);
+  padding: 3px;
+  gap: 3px;
+}
+.flow-source-types button {
+  flex: 1;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+}
+.flow-source-types button[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--surface-opaque);
+  box-shadow: 0 1px 4px #0001;
+}
+.flow-facts {
+  margin: 20px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  font-size: 12px;
+}
+.flow-facts > div {
+  display: grid;
+  grid-template-columns: 95px minmax(0, 1fr);
+  gap: 12px;
+}
+.flow-facts dt {
+  color: var(--muted);
+}
+.flow-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.flow-detail-files .flow-file {
+  border-bottom: 1px solid var(--line);
+  padding: 11px 0;
+}
+.flow-detail-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--flow-blue);
+}
+.flow-message-body {
+  font-size: 13px;
+}
+.flow-spin {
+  animation: flow-spin 1s linear infinite;
+}
+@keyframes flow-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.flow-status-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 15px 17px;
+  border: 1px solid color-mix(in srgb, var(--flow-blue) 13%, var(--line));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--flow-blue) 3%, var(--surface-opaque));
+}
+.flow-detail-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  color: var(--muted);
+  font-size: 11px;
+  margin-bottom: 18px;
+}
+.flow-state-pill {
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: var(--flow-blue);
+  background: color-mix(in srgb, var(--flow-blue) 7%, transparent);
+}
+.flow-state-pill[data-state="processed"] {
+  color: var(--flow-green);
+  background: color-mix(in srgb, var(--flow-green) 8%, transparent);
+}
+.flow-detail-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 20px;
+}
+.flow-detail-sources > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.flow-detail-section {
+  margin-top: 25px;
+}
+.flow-detail-section h3 {
+  margin: 0 0 12px;
+  font-weight: 550;
+}
+.flow-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+}
+.flow-section-heading h3 {
+  margin: 0;
+}
+.flow-section-heading > span {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.flow-run-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.flow-technical {
+  margin-top: 24px;
+  padding: 16px 0 0;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--muted);
+}
+.flow-technical > summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.flow-technical .flow-facts {
+  margin-bottom: 0;
+  font:
+    11px/1.7 ui-monospace,
+    monospace;
+}
+.flow-technical dt {
+  font-family: inherit;
+}
+.flow-text-link,
+.flow-pending-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0;
+  border: 0;
+  background: transparent;
+  color: var(--flow-blue);
+  font: inherit;
+  font-size: 12px;
+}
+.flow-pending-link {
+  margin-top: 20px;
+}
+.flow-detail-files .flow-file > span {
+  min-width: 0;
+  flex: 1;
+}
+.flow-detail-files .flow-file strong {
+  display: block;
+  font-size: 12px;
+  font-weight: 450;
+  overflow-wrap: anywhere;
+}
+.flow-detail-files .flow-file small {
+  display: block;
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--muted);
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.flow-source-form .flow-facts,
+.flow-source-form .flow-technical,
+.flow-source-form .flow-detail-meta {
+  margin: 0;
+}
+.resource-embedded-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 22px;
+  border-bottom: 1px solid var(--line);
+}
+.resource-embedded-controls > span {
+  color: var(--muted);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+.flow-drawer .timeline-pane {
+  flex: 1;
+  min-height: 0;
+}
+.flow-detail-files .flow-file:last-child {
+  border-bottom: 0;
+}
+.flow-time-plan {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.flow-time-plan strong {
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: -0.025em;
+}
+.flow-time-plan small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+@container (max-width: 780px) {
+  .flow-stage {
+    --flow-gap: 10px;
+    padding-inline: 16px;
+  }
+  .flow-node-header {
+    padding-inline: 12px;
+  }
+  .flow-node-heading {
+    gap: 5px;
+  }
+  .flow-node h2 {
+    font-size: 12px;
+  }
+  .flow-node-icon {
+    width: 18px;
+  }
+  .flow-node-icon > svg {
+    width: 18px;
+    height: 18px;
+  }
+  .flow-node-total {
+    font-size: 30px;
+  }
+  .flow-node-metric {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .flow-source-list,
+  .flow-entries,
+  .flow-agent-list {
+    padding-inline: 12px;
+  }
+  .flow-execution {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 18px 12px;
+  }
+  .flow-execution-steps {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .flow-execution-open {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+
+.flow-source-form .primary,
+.flow-source-form .secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .flow-spin {
+    animation: none;
+  }
+}

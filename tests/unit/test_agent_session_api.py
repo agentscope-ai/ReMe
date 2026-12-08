@@ -3,23 +3,25 @@
 # pylint: disable=protected-access,redefined-outer-name,missing-function-docstring,too-many-locals
 
 import asyncio
+from datetime import datetime
 import json
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 import pytest_asyncio
 from openai_codex.generated.v2_all import ThreadItem
 
 from reme.components.agent_wrapper import AsAgentWrapper, BaseAgentWrapper, CodexAgentWrapper
-from reme.components.agent_wrapper import codex_session_history
+from reme.components.agent_wrapper.codex import session_history
+from reme.components.codex_app_server import rollout_records
 from reme.components.codex_app_server import _session_history as history
 from reme.core.context import ApplicationContext
 from reme.components.codex_app_server import SdkCodexAppServer
 from reme.enumeration import ComponentEnum
 from reme.schema import SessionMessage, SessionSnapshot, SessionStatus
-from reme.components.agent_wrapper.as_state_io import AsStateHandler
+from reme.components.agent_wrapper.agentscope.state_io import AsStateHandler
 
 
 @pytest.mark.asyncio
@@ -66,7 +68,7 @@ def test_read_native_usage_rejects_escaped_paths_and_complete_corruption(tmp_pat
         history.read_token_usage(SimpleNamespace(path=str(tmp_path.parent / "outside.jsonl")), tmp_path)
     path = tmp_path / "bad.jsonl"
     path.write_text("{broken}\n")
-    with pytest.raises(json.JSONDecodeError):
+    with pytest.raises(rollout_records.RolloutRecordError, match="bad.jsonl line=1 offset=0"):
         history.read_token_usage(SimpleNamespace(path=str(path)), tmp_path)
 
 
@@ -136,6 +138,97 @@ async def test_session_snapshot_exposes_the_validated_native_file_and_turn(runti
 
 
 @pytest.mark.asyncio
+async def test_codex_message_times_use_native_item_start_and_turn_fallback(runtime):
+    server, native = runtime
+    first = native.thread.turns[0]
+    first.started_at = 1796607660
+    first.items[0].root.started_at_ms = 1796607660123
+    first.items[1].root.started_at_ms = 1796607720456
+    second = turn("turn-2", "C", "D")
+    second.started_at = 1796607800
+    native.thread.turns.append(second)
+    snapshot = await server.read_session("session-1")
+    assert [datetime.fromisoformat(message.created_at).timestamp() for message in snapshot.messages] == [
+        1796607660.123,
+        1796607720.456,
+        1796607800,
+        1796607800,
+    ]
+    assert (await server.read_session("session-1")).messages == snapshot.messages
+
+
+@pytest.mark.parametrize("user_time", ["2026-12-07T01:41:00Z", "2026-12-07T09:41:00"])
+def test_legacy_codex_times_and_reminder_provenance_recover_without_rewriting_sources(tmp_path, user_time):
+    path = tmp_path / "rollout.jsonl"
+    records = [
+        {"type": "turn_context", "payload": {"turn_id": "old"}},
+        {
+            "type": "response_item",
+            "timestamp": user_time,
+            "payload": {"type": "message", "role": "user"},
+        },
+        {
+            "type": "event_msg",
+            "timestamp": "2026-12-07T01:42:00Z",
+            "payload": {"type": "item_started", "item": {"type": "Reasoning"}},
+        },
+        {
+            "type": "response_item",
+            "timestamp": "2026-12-07T01:43:00Z",
+            "payload": {"type": "message", "role": "assistant"},
+        },
+        {
+            "type": "response_item",
+            "timestamp": "2026-12-07T02:06:00Z",
+            "payload": {
+                "type": "message",
+                "role": "assistant",
+                "id": session_history.item_id("session-1", "reminder", "old", "idle"),
+                "content": [{"type": "output_text", "text": "reminder"}],
+            },
+        },
+    ]
+    original = "".join(json.dumps(record) + "\n" for record in records)
+    path.write_text(original)
+    snapshot = SessionSnapshot(
+        session_id="session-1",
+        state=SessionStatus(session_id="session-1", status="idle"),
+        path=str(path),
+        messages=[
+            SessionMessage(id="user", turn_id="old", role="user", content="question"),
+            SessionMessage(id="assistant", turn_id="old", role="assistant", content="answer"),
+            SessionMessage(id="unknown", turn_id="missing", role="assistant", content="undated"),
+            SessionMessage(
+                id="known",
+                turn_id="old",
+                role="assistant",
+                content="known",
+                created_at="2026-12-07T01:42:01Z",
+            ),
+        ],
+    )
+    restored = session_history.restore_history(snapshot, tmp_path)
+    by_id = {message.id: message.created_at for message in restored.messages}
+    assert by_id == {
+        "user": user_time if user_time.endswith("Z") else datetime.fromisoformat(user_time).astimezone().isoformat(),
+        "assistant": "2026-12-07T01:42:00Z",
+        "unknown": None,
+        "known": "2026-12-07T01:42:01Z",
+        "reme-proactive-reminder": "2026-12-07T02:06:00Z",
+    }
+    assert path.read_text() == original
+    assert datetime.fromisoformat(by_id["user"]).tzinfo is not None
+
+
+def test_legacy_provider_local_times_include_the_host_offset_before_transport():
+    value = "2026-12-07T09:41:00"
+    message = SessionMessage(id="local", role="user", content="question", created_at=value)
+    assert datetime.fromisoformat(message.created_at) == datetime.fromisoformat(value).astimezone()
+    aware = "2026-12-07T01:41:00Z"
+    assert SessionMessage(id="utc", role="user", content="question", created_at=aware).created_at == aware
+
+
+@pytest.mark.asyncio
 async def test_session_path_lookup_returns_the_native_file_without_reading_history(runtime):
     server, native = runtime
     assert await server.get_session_path("session-1") == Path(native.thread.path).resolve()
@@ -182,6 +275,48 @@ async def test_session_path_lookup_propagates_native_lookup_errors(runtime):
     native.client._client.thread_read.side_effect = RuntimeError("session not found")
     with pytest.raises(RuntimeError, match="session not found"):
         await server.get_session_path("missing-session")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("active", [False, True])
+async def test_new_thread_observation_waits_for_native_metadata_without_losing_the_subscription(runtime, active):
+    from openai_codex import InternalRpcError
+    from reme.components.codex_app_server.sdk_codex_app_server import _ThreadState
+
+    server, native = runtime
+    state = _ThreadState()
+    state.initializing = True
+    if active:
+        state.completion = asyncio.get_running_loop().create_future()
+    server._threads["session-1"] = state
+    native.client._client.thread_read.side_effect = InternalRpcError(-32603, "rollout at /native/new.jsonl is empty")
+    assert await server.session_exists("session-1")
+    assert await server.get_session_path("session-1") is None
+    assert (await server.get_session_status("session-1")).status == ("active" if active else "idle")
+    initial = await server.read_session("session-1")
+    assert initial.session_id == "session-1" and not initial.messages
+    native.client._client.thread_read.side_effect = native.read
+    assert (await server.read_session("session-1")).messages
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "initializing,message",
+    [(False, "rollout at /native/old.jsonl is empty"), (True, "permission denied"), (True, "corrupt session metadata")],
+)
+async def test_other_native_metadata_errors_remain_visible(runtime, initializing, message):
+    from openai_codex import InternalRpcError
+    from reme.components.codex_app_server.sdk_codex_app_server import _ThreadState
+
+    server, native = runtime
+    server._threads["session-1"] = _ThreadState(
+        initializing=initializing,
+        completion=asyncio.get_running_loop().create_future(),
+    )
+    native.client._client.thread_read.side_effect = InternalRpcError(-32603, message)
+    for read in [server.get_session_path, server.get_session_status, server.read_session]:
+        with pytest.raises(InternalRpcError):
+            await read("session-1")
 
 
 @pytest_asyncio.fixture
@@ -344,20 +479,64 @@ def test_codex_native_appends_tolerate_only_an_incomplete_tail(tmp_path):
         "type": "response_item",
         "payload": {
             "type": "message",
-            "id": codex_session_history.item_id("session-1", "one", None, "idle"),
+            "id": session_history.item_id("session-1", "one", None, "idle"),
             "role": "assistant",
             "content": [{"type": "output_text", "text": "native text"}],
         },
     }
     path.write_text(json.dumps(record) + '\n{"type":')
-    assert codex_session_history.read_appends(str(path), tmp_path)[0].content == "native text"
+    assert session_history.read_appends(str(path), tmp_path)[0].content == "native text"
     path.write_bytes((json.dumps(record) + "\n").encode() + b'{"type":"\xe4')
-    assert codex_session_history.read_appends(str(path), tmp_path)[0].content == "native text"
+    assert session_history.read_appends(str(path), tmp_path)[0].content == "native text"
     path.write_text(json.dumps(record) + "\n{broken}\n")
-    with pytest.raises(json.JSONDecodeError):
-        codex_session_history.read_appends(str(path), tmp_path)
+    with pytest.raises(rollout_records.RolloutRecordError, match="rollout.jsonl line=2"):
+        session_history.read_appends(str(path), tmp_path)
     with pytest.raises(ValueError, match="outside"):
-        codex_session_history.read_appends(str(tmp_path.parent / "outside.jsonl"), tmp_path)
+        session_history.read_appends(str(tmp_path.parent / "outside.jsonl"), tmp_path)
+
+
+def test_padded_rollout_recovers_provenance_and_usage_without_rewriting(tmp_path, monkeypatch):
+    path = tmp_path / "rollout-test.jsonl"
+    logger = Mock()
+    monkeypatch.setattr(rollout_records, "get_logger", lambda: logger)
+    now = 100.0
+    monkeypatch.setattr(rollout_records, "monotonic", lambda: now)
+    payload = {
+        "type": "message",
+        "id": session_history.item_id("s", "one", None, "idle"),
+        "role": "assistant",
+        "content": [{"type": "output_text", "text": "会话正文"}],
+    }
+    usage = {"type": "token_count", "info": {"total_token_usage": {"input_tokens": 7}}}
+    raw = (
+        b'{"type":"session_meta"}\n'
+        + b"\0" * 824
+        + json.dumps({"type": "response_item", "payload": payload}, ensure_ascii=False).encode()
+        + b"\n"
+        + json.dumps({"type": "event_msg", "payload": usage}).encode()
+        + b"\n"
+    )
+    path.write_bytes(raw)
+    for _ in range(2):
+        messages = session_history.read_appends(str(path), tmp_path, session_id="s")
+        assert [(item.content, item.id) for item in messages] == [("会话正文", "reme-proactive-one")]
+    assert logger.warning.call_count == 1
+    now += 61
+    assert history.read_token_usage(SimpleNamespace(path=path, id="s"), tmp_path).input_tokens == 7
+    assert logger.warning.call_count == 2
+    message = logger.warning.call_args.args[0]
+    assert all(
+        part in message
+        for part in (
+            "session=s",
+            "line=2",
+            "offset=24",
+            "leading_nuls=824",
+            "retry=recovered",
+            "occurrences=2",
+        )
+    )
+    assert "会话正文" not in message and path.read_bytes() == raw
 
 
 def test_codex_append_projection_keeps_initial_and_missing_anchors():
@@ -371,7 +550,7 @@ def test_codex_append_projection_keeps_initial_and_missing_anchors():
         SessionMessage(id="after", role="assistant", content="after", turn_id="turn-1"),
         SessionMessage(id="old", role="assistant", content="old", turn_id="missing"),
     ]
-    result = codex_session_history.merge_appends(snapshot, appends)
+    result = session_history.merge_appends(snapshot, appends)
     assert [message.content for message in result.messages] == ["initial", "answer", "after", "old"]
 
 
@@ -384,11 +563,11 @@ def test_codex_native_fork_inherits_only_its_immutable_prefix(tmp_path, archived
     child.parent.mkdir(exist_ok=True)
     payload = {
         "type": "message",
-        "id": codex_session_history.item_id("parent", "one", None, "immediate"),
+        "id": session_history.item_id("parent", "one", None, "immediate"),
         "role": "assistant",
         "content": [{"type": "output_text", "text": "已继承的消息"}],
     }
-    prefix = (json.dumps({"type": "response_item", "payload": payload}, ensure_ascii=False) + "\n").encode()
+    prefix = b"\0" * 8 + (json.dumps({"type": "response_item", "payload": payload}, ensure_ascii=False) + "\n").encode()
     source.write_bytes(prefix + b"{later malformed parent content}\n")
     child.write_text(
         json.dumps(
@@ -399,7 +578,7 @@ def test_codex_native_fork_inherits_only_its_immutable_prefix(tmp_path, archived
         )
         + "\n",
     )
-    messages = codex_session_history.read_appends(str(child), tmp_path)
+    messages = session_history.read_appends(str(child), tmp_path)
     assert len(messages) == 1 and messages[0].content == "已继承的消息"
     assert messages[0].origin_session_id == "parent" and messages[0].delivery == "immediate"
 
@@ -419,7 +598,7 @@ def test_codex_native_fork_rejects_invalid_missing_or_cyclic_bases(tmp_path, inv
         + "\n",
     )
     with pytest.raises((ValueError, FileNotFoundError)):
-        codex_session_history.read_appends(str(path), tmp_path)
+        session_history.read_appends(str(path), tmp_path)
 
 
 @pytest.mark.asyncio
@@ -509,3 +688,35 @@ async def test_optional_base_capabilities_fail_explicitly():
     ):
         with pytest.raises(NotImplementedError, match="UnsupportedAgent"):
             await operation("session-1", **kwargs)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("missing_metadata", [False, True])
+async def test_missing_source_rollout_only_tolerated_before_first_history(runtime, missing_metadata):
+    from openai_codex import InvalidRequestError, InternalRpcError
+    from reme.schema.agent_session import SessionHistoryUnavailable
+    from reme.components.codex_app_server.sdk_codex_app_server import _ThreadState
+
+    server, native = runtime
+    server._threads["session-1"] = _ThreadState(initializing=True)
+    read = native.client._client.thread_read
+    missing = InvalidRequestError(-32600, "invalid paginated history lineage for session-1: missing source rollout")
+    if missing_metadata:
+        missing = InternalRpcError(
+            -32603,
+            "failed to read thread: thread-store internal error: failed to read session metadata "
+            "/native/rollout-date-session-1.jsonl: No such file or directory (os error 2)",
+        )
+    read.side_effect = missing
+    assert not (await server.read_session("session-1")).messages
+    read.side_effect = native.read
+    assert (await server.read_session("session-1")).messages
+    read.side_effect = missing
+    with pytest.raises(SessionHistoryUnavailable):
+        await server.read_session("session-1")
+    read.side_effect = InvalidRequestError(
+        -32600,
+        "invalid paginated history lineage for another: missing source rollout",
+    )
+    with pytest.raises(InvalidRequestError):
+        await server.read_session("session-1")

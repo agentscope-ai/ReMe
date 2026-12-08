@@ -1,15 +1,29 @@
 """HTTP client for ReMe services."""
 
 import json
+import os
+import re
+from contextlib import ExitStack
+from hashlib import sha256
+from pathlib import Path
 from collections.abc import AsyncGenerator
 
 import httpx
 
-from ...constants import OPENAPI_SCHEMA_PATH, REME_SSE_DONE_MARKER, SSE_MEDIA_TYPE
+from ...constants import (
+    OPENAPI_SCHEMA_PATH,
+    REME_API_TOKEN_HEADER,
+    REME_SSE_DONE_MARKER,
+    REME_WORKSPACE_HEADER,
+    SSE_MEDIA_TYPE,
+)
 from .base_client import BaseClient
+from ...utils.env_utils import api_token_headers
 from ...core.registry import R
 from ...enumeration import ChunkEnum
-from ...schema import StreamChunk
+from ...schema import ResourceMetadata, StreamChunk
+from ...schema.resource_delivery import ResourceUploadHandoff
+from ...utils.files.workspace_files import WorkspaceFiles
 
 
 @R.register("http")
@@ -22,19 +36,90 @@ class HttpClient(BaseClient):
         port: int | None = None,
         timeout: float = 3600.0,
         show_metadata: bool = False,
+        send_api_token: bool = True,
+        base_url: str | None = None,
+        api_token_env: str | None = None,
+        platform_token_env: str | None = None,
+        expected_workspace: str | None = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
 
-        host, port = self._resolve_service_address(host, port)
-        self.base_url = self._build_service_url(host, port)
+        self.headers = api_token_headers() if base_url is None and send_api_token and not api_token_env else {}
+        if base_url is None:
+            host, port = self._resolve_service_address(host, port)
+            base_url = self._build_service_url(host, port)
+        url = httpx.URL(base_url)
+        if url.scheme not in {"http", "https"} or not url.host or url.userinfo or url.query or url.fragment:
+            raise ValueError("Expected an HTTP service URL without credentials, query or fragment")
+        self.base_url = str(url).rstrip("/")
+        if expected_workspace is not None:
+            self.headers[REME_WORKSPACE_HEADER] = sha256(expected_workspace.encode()).hexdigest()
+        if send_api_token and api_token_env and (token := os.getenv(api_token_env)):
+            self.headers[REME_API_TOKEN_HEADER] = token
+        if platform_token_env and (token := os.getenv(platform_token_env)):
+            if (
+                url.scheme != "https"
+                or url.port not in (None, 443)
+                or not re.fullmatch(
+                    r"(?:[a-z0-9-]+\.hf\.space|studio-[a-z0-9-]+\.api-inference\.modelscope\.net)",
+                    url.host,
+                )
+            ):
+                raise ValueError("Platform credentials require a recognized private Space API origin")
+            self.headers["Authorization"] = f"Bearer {token}"
         self.timeout = timeout
         self.show_metadata = show_metadata
 
     async def _start(self) -> None:
         """Initialize the HTTP client."""
         if self.client is None:
-            self.client = httpx.AsyncClient(base_url=self.base_url, timeout=self.timeout)
+            self.client = httpx.AsyncClient(
+                base_url=self.base_url,
+                timeout=self.timeout,
+                headers=self.headers,
+            )
+
+    async def job_result(self, job: str, **payload) -> dict:
+        """Return the structured result, including per-recipient failures for connector sends."""
+        response = await self.client.post(job, json=payload)
+        response.raise_for_status()
+        result = response.json()
+        if not isinstance(result, dict) or not isinstance(result.get("answer"), dict):
+            raise RuntimeError(f"Remote job {job} returned no structured result")
+        return result["answer"]
+
+    async def upload_resource(
+        self,
+        path: str,
+        directory: Path,
+        metadata: ResourceMetadata,
+        *,
+        handoff: ResourceUploadHandoff | None = None,
+    ) -> str:
+        """Publish the manifest and exactly its listed files under one remote workspace path."""
+        files = WorkspaceFiles(directory)
+        fields = {"path": path, "metadata": metadata.model_dump_json()}
+        if handoff is not None:
+            fields["handoff"] = handoff.model_dump_json()
+        with ExitStack() as stack:
+            uploads = [
+                (
+                    "files",
+                    (item.path, stack.enter_context(files.path(item.path).open("rb")), "application/octet-stream"),
+                )
+                for item in metadata.files
+            ]
+            response = await self.client.post(
+                "files",
+                params={"action": "resource"},
+                data=fields,
+                files=uploads,
+            )
+        response.raise_for_status()
+        if response.json().get("path") != path:
+            raise ValueError("Unexpected uploaded resource path")
+        return path
 
     async def _iter_stream_chunks(self, action: str, payload: dict) -> AsyncGenerator[StreamChunk, None]:
         """Send request and yield raw StreamChunks; auto-detects JSON vs SSE via Content-Type.

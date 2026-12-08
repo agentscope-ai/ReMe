@@ -1,12 +1,21 @@
 """Backend-neutral session history and activity contracts."""
 
 from hashlib import sha256
+from datetime import datetime
 import json
 from typing import Literal
 
-from pydantic import BaseModel, Field, computed_field
+from pydantic import BaseModel, Field, computed_field, field_validator
 
 from .stream_chunk import StreamChunk
+
+
+class SessionHistoryUnavailable(ValueError):
+    """Native storage cannot currently supply an existing conversation."""
+
+    def __init__(self, session_id, message):
+        self.session_id = session_id
+        super().__init__(message)
 
 
 class SessionStatus(BaseModel):
@@ -30,6 +39,18 @@ class SessionMessage(BaseModel):
     delivery: Literal["idle", "immediate"] = "idle"
     origin_session_id: str | None = None
     chunks: list[StreamChunk] = Field(default_factory=list)
+
+    @field_validator("created_at")
+    @classmethod
+    def timestamp_timezone(cls, value: str | None) -> str | None:
+        """Legacy local provider timestamps need the host offset before reaching another device."""
+        if value is None or len(value) < 16:
+            return value
+        try:
+            stamp = datetime.fromisoformat(value)
+            return stamp.astimezone().isoformat() if stamp.tzinfo is None else value
+        except (ValueError, OverflowError, OSError):
+            return value
 
 
 class SessionSnapshot(BaseModel):

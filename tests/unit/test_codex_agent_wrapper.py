@@ -4,11 +4,13 @@
 # pylint: disable=too-many-lines
 
 import asyncio
+from datetime import datetime
 import json
 from pathlib import Path
 import socket
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -31,9 +33,10 @@ from pydantic import BaseModel
 
 from reme import Application
 from reme.core.context import ApplicationContext
-from reme.components.agent_wrapper.codex_agent_wrapper import CodexAgentWrapper
+from reme.components.agent_wrapper import CodexAgentWrapper
 from reme.components.codex_app_server import SdkCodexAppServer
 from reme.components.job import BackgroundJob, StreamJob
+from reme.components.proactive import ChatAgentRuntime
 from reme.components.service.scoped_mcp import ScopedMCP
 from reme.enumeration import ChunkEnum, ComponentEnum
 from reme.schema import Response, TokenUsage
@@ -336,6 +339,52 @@ async def test_wrapper_locates_an_empty_session_before_its_rollout_exists(system
 
 
 @pytest.mark.asyncio
+async def test_restore_archives_without_first_unsubscribing(system, monkeypatch):
+    """With immediate native unload, archive must own the restored thread's shutdown."""
+    _, _, server, _ = system
+    codex = SimpleNamespace(thread_unarchive=AsyncMock(), thread_resume=AsyncMock(), thread_archive=AsyncMock())
+    unsubscribe = AsyncMock()
+    monkeypatch.setattr(server, "_get_client", AsyncMock(return_value=codex))
+    monkeypatch.setattr(server, "_unsubscribe", unsubscribe)
+
+    await server._reindex_restored_threads([("archived", True, True), ("active", False, False)])
+
+    codex.thread_unarchive.assert_awaited_once_with("archived")
+    codex.thread_archive.assert_awaited_once_with("archived")
+    unsubscribe.assert_awaited_once_with(codex, "active")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", ["ready", "expired", "unrelated"])
+async def test_read_after_first_turn_retries_only_unmaterialized_history(system, monkeypatch, outcome):
+    from openai_codex import InvalidRequestError
+    from reme.schema.agent_session import SessionHistoryUnavailable
+
+    wrapper, _, server, _ = system
+    session_id = (await wrapper.reply("first"))["session_id"]
+    native = _Codex.instances[0]
+    message = f"thread {session_id} is not materialized yet; includeTurns is unavailable before first user message"
+    error = InvalidRequestError(-32600, "other error" if outcome == "unrelated" else message)
+    history = SimpleNamespace(turns=[object()])
+    read = AsyncMock(side_effect=[error, SimpleNamespace(thread=history)])
+    monkeypatch.setattr(native._client, "thread_read", read)
+    clock = iter([0, 4 if outcome == "expired" else 0])
+    monkeypatch.setattr("reme.components.codex_app_server.sdk_codex_app_server.monotonic", lambda: next(clock))
+    if outcome == "ready":
+        assert await server._read_thread(native, session_id, include_turns=True) is history
+        assert read.await_count == 2
+    elif outcome == "expired":
+        with pytest.raises(SessionHistoryUnavailable) as caught:
+            await server._read_thread(native, session_id, include_turns=True)
+        assert caught.value.session_id == session_id and read.await_count == 1
+    else:
+        with pytest.raises(InvalidRequestError) as caught:
+            await server._read_thread(native, session_id, include_turns=True)
+        assert caught.value is error and read.await_count == 1
+    assert native.threads[session_id].inputs == ["first"]
+
+
+@pytest.mark.asyncio
 async def test_tool_statistics_use_the_sdk_reported_rollout_path(system, monkeypatch):
     first, _, server, _ = system
     session_id = await first.create_session(job_tools=[])
@@ -367,6 +416,49 @@ async def test_releasing_a_superseded_empty_session_keeps_other_threads(system):
     assert server._threads[current].pending is not None
     assert client.unsubscribed == [previous]
     assert not client.threads[previous].inputs and not client.threads[current].inputs
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", ["en", "zh"])
+async def test_wrapper_defaults_and_chat_role_reach_separate_native_channels(system, monkeypatch, language):
+    first, _, _, _ = system
+    context = first.app_context
+    context.app_config.language = language
+    context.app_config.timezone = "Asia/Shanghai"
+    now = datetime(2026, 11, 27, 12, tzinfo=ZoneInfo("Asia/Shanghai"))
+    monkeypatch.setattr(
+        "reme.components.agent_wrapper.base_agent_wrapper.datetime",
+        SimpleNamespace(now=now.astimezone),
+    )
+    async with CodexAgentWrapper(app_context=context) as wrapper:
+        chat = ChatAgentRuntime(name="Remy", app_context=context, agent_wrapper=wrapper)
+        role = chat.session_options()["system_prompt"]
+        await wrapper.create_session(system_prompt=role)
+        options = _Codex.instances[0].opened[0][2]
+        baseline = options["base_instructions"]
+        assert options["developer_instructions"] == role
+        assert "Remy" in role and str(chat.memory_path) in role
+        assert "Remy" not in baseline
+        assert baseline.count("Codex CLI") == 1
+        assert str(context.app_config.workspace_dir) in baseline
+        assert context.app_config.timezone in baseline and now.isoformat() in baseline
+        assert ("指令生成时间" if language == "zh" else "Instructions rendered at") in baseline
+        assert "{workspace_dir}" not in baseline and "{memory_path}" not in role
+        assert "exec_command" in baseline and "*** Update File:" in baseline
+        assert "exec_command" not in role
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("instructions", ["Custom baseline.", "", None])
+async def test_explicit_base_instructions_override_wrapper_defaults(system, instructions):
+    first, _, _, _ = system
+    first.kwargs["base_instructions"] = "Component baseline."
+    await first.create_session(system_prompt="Role instructions.")
+    await first.create_session(base_instructions=instructions, system_prompt="Role instructions.")
+    opened = _Codex.instances[0].opened
+    assert opened[0][2]["base_instructions"] == "Component baseline."
+    assert opened[1][2]["base_instructions"] == instructions
+    assert all(options["developer_instructions"] == "Role instructions." for _, _, options in opened)
 
 
 @pytest.mark.asyncio
@@ -669,17 +761,32 @@ async def test_resume_fork_and_sdk_options_remain_explicit(system, approval_mode
 
 
 @pytest.mark.asyncio
+async def test_live_resume_keeps_workspace_network_without_a_turn_override(system):
+    first, _, _, _ = system
+    original = await first.reply("one", sandbox="workspace-write", sandbox_network_access=True)
+    thread_id = original["session_id"]
+    await first.reply("two", resume=thread_id)
+    client = _Codex.instances[0]
+    assert client.opened[0][2]["config"]["sandbox_workspace_write.network_access"] is True
+    assert client.opened[-1][2]["sandbox"] is None
+    assert all("sandbox" not in turn for turn in client.threads[thread_id].options)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "changes",
     [
         {"tool_context_id": "other"},
         {"job_tools": []},
+        {"sandbox": "workspace-write", "sandbox_network_access": False},
         {"injected_job_kwargs": {"_allowed_paths": ["other.md"]}},
     ],
 )
 async def test_loaded_thread_constraints_cannot_be_changed_by_another_wrapper(system, changes):
     first, second, server, _ = system
     binding = {
+        "sandbox": "workspace-write",
+        "sandbox_network_access": True,
         "job_tools": ["search"],
         "tool_context_id": "one",
         "injected_job_kwargs": {"_allowed_paths": ["one.md"]},
@@ -951,6 +1058,7 @@ def test_server_config_authentication_environment_and_home(tmp_path):
         base_url="https://proxy.test/v1",
     )
     config = server._client_config()
+    assert 'cli_auth_credentials_store="ephemeral"' in config.config_overrides
     assert config.env["CUSTOM"] == "preserved"
     assert config.env["CODEX_HOME"] == str(tmp_path / ".codex")
     assert 'forced_login_method="api"' in config.config_overrides
@@ -961,7 +1069,7 @@ def test_server_config_authentication_environment_and_home(tmp_path):
     oauth = SdkCodexAppServer(app_context=context, auth_mode="oauth", api_key="ignored", base_url="ignored")
     assert SdkCodexAppServer(codex_home="~/.codex").session_path == Path.home() / ".codex"
     assert SdkCodexAppServer(app_context=context, codex_home="other-home").session_path == tmp_path / "other-home"
-    assert oauth._client_config().config_overrides == ('forced_login_method="chatgpt"',)
+    assert oauth._client_config().config_overrides == ("thread_unload_delay_secs=0", 'forced_login_method="chatgpt"')
     with pytest.raises(ValueError, match="requires a non-empty"):
         SdkCodexAppServer(app_context=context, auth_mode="api_key")._client_config()
 
@@ -973,10 +1081,11 @@ def test_custom_provider_websocket_support_and_explicit_overrides_are_preserved(
         api_key="key",
         base_url="https://proxy.test/v1",
         supports_websockets=True,
-        config_overrides=['model_provider="custom"'],
+        config_overrides=['model_provider="custom"', 'cli_auth_credentials_store="keyring"'],
     )
     overrides = server._client_config().config_overrides
     assert "model_providers.reme.supports_websockets=true" in overrides
+    assert 'cli_auth_credentials_store="ephemeral"' not in overrides
     assert overrides.index('model_provider="custom"') > overrides.index('model_provider="reme"')
 
 
@@ -1081,7 +1190,7 @@ async def test_http_service_mounts_scoped_tools_without_another_listener(tmp_pat
         },
     )
     service = app.context.service
-    service.build_service(app)
+    service.build_service(app, api_token="owner-token")
     server = app.context.components["codex_app_server"]["default"]
     writer = SimpleNamespace(close=lambda: None, wait_closed=AsyncMock())
     monkeypatch.setattr(asyncio, "open_connection", AsyncMock(return_value=(None, writer)))
@@ -1093,6 +1202,9 @@ async def test_http_service_mounts_scoped_tools_without_another_listener(tmp_pat
 
     async with service.service.router.lifespan_context(service.service):
         url = await server._mcp_url()
+        async with factory(base_url="http://127.0.0.1") as http:
+            assert (await http.post("/mcp", headers={"Authorization": f"Bearer {token}"})).status_code == 401
+            assert (await http.post(url, headers={"X-ReMe-API-Token": "owner-token"})).status_code == 403
         async with Client(
             StreamableHttpTransport(
                 url,
@@ -1226,6 +1338,49 @@ async def test_failed_cleanup_preserves_the_original_request_error(system, monke
     monkeypatch.setattr(server, "wait_idle", AsyncMock(side_effect=RuntimeError("cleanup failure")))
     with pytest.raises(ValueError, match="original failure"):
         await first.reply("failed")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["new", "fork", "resume"])
+async def test_cancelled_creation_releases_only_its_new_native_session(system, monkeypatch, operation):
+    first, _, server, _ = system
+    source = await first.create_session()
+    client = _Codex.instances[0]
+    entered, release = asyncio.Event(), asyncio.Event()
+    cleanup_entered, cleanup_release = asyncio.Event(), asyncio.Event()
+    identifiers = []
+
+    async def wait_idle(thread):
+        identifiers.append(thread.id)
+        if len(identifiers) == 1:
+            entered.set()
+            await release.wait()
+        else:
+            cleanup_entered.set()
+            await cleanup_release.wait()
+
+    monkeypatch.setattr(server, "wait_idle", wait_idle)
+    options = {} if operation == "new" else {"resume": source, "fork_session": operation == "fork"}
+    task = asyncio.create_task(first.create_session(**options))
+    try:
+        await asyncio.wait_for(entered.wait(), 2)
+        task.cancel("original cancellation")
+        release.set()
+        if operation != "resume":
+            await asyncio.wait_for(cleanup_entered.wait(), 2)
+            task.cancel("repeated cancellation")
+    finally:
+        release.set()
+        cleanup_release.set()
+        with pytest.raises(asyncio.CancelledError, match="original cancellation"):
+            await task
+    identifier = identifiers[0]
+    assert server._threads[source].pending is not None
+    assert source not in client.unsubscribed
+    if operation != "resume":
+        assert server._threads[identifier].pending is None
+        assert identifier in client.unsubscribed
+    assert all(not thread.inputs for thread in client.threads.values())
 
 
 @pytest.mark.asyncio
@@ -1479,84 +1634,25 @@ def test_event_to_chunks_preserves_new_turn_scoped_notifications():
     assert chunk.metadata == {"codex_method": "turn/diff/updated"}
 
 
-def test_codex_skills_add_all_without_deleting_existing_content(tmp_path):
-    wrapper, _job = _wrapper(tmp_path)
-    for name in ("reme_memory", "qwenpaw_memory"):
-        source = tmp_path / "skills" / name
-        source.mkdir(parents=True)
-        (source / "SKILL.md").write_text(f"# {name}", encoding="utf-8")
-    existing = tmp_path / ".agents" / "skills" / "user_skill"
-    existing.mkdir(parents=True)
-    marker = existing / "marker"
-    marker.write_text("keep", encoding="utf-8")
-
-    wrapper._ensure_skills("all")  # pylint: disable=protected-access
-
-    assert marker.read_text(encoding="utf-8") == "keep"
-    for name in ("reme_memory", "qwenpaw_memory"):
-        target = tmp_path / ".agents" / "skills" / name
-        assert target.is_symlink()
-        assert target.resolve() == (tmp_path / "skills" / name).resolve()
-
-
-def test_codex_skills_support_single_name_and_are_idempotent(tmp_path):
-    wrapper, _job = _wrapper(tmp_path)
-    source = tmp_path / "skills" / "one"
-    source.mkdir(parents=True)
-    (source / "SKILL.md").write_text("# one", encoding="utf-8")
-
-    wrapper._ensure_skills("one")  # pylint: disable=protected-access
-    wrapper._ensure_skills(["one"])  # pylint: disable=protected-access
-
-    assert (tmp_path / ".agents" / "skills" / "one").resolve() == source.resolve()
-
-
-@pytest.mark.parametrize("kind", ["directory", "external_link"])
-def test_codex_skills_preserve_conflicts(tmp_path, kind):
-    wrapper, _job = _wrapper(tmp_path)
-    source = tmp_path / "skills" / "one"
-    source.mkdir(parents=True)
-    (source / "SKILL.md").write_text("# one", encoding="utf-8")
-    target = tmp_path / ".agents" / "skills" / "one"
-    target.parent.mkdir(parents=True)
-    if kind == "directory":
-        target.mkdir()
-        (target / "marker").write_text("keep", encoding="utf-8")
-    else:
-        external = tmp_path / "external"
-        external.mkdir()
-        target.symlink_to(external, target_is_directory=True)
-
-    with pytest.raises(FileExistsError, match="Codex skill conflict"):
-        wrapper._ensure_skills("one")  # pylint: disable=protected-access
-    assert target.exists()
-
-
-@pytest.mark.parametrize("create_dir", [False, True])
-def test_codex_skills_reject_missing_or_invalid_skill(tmp_path, create_dir):
-    wrapper, _job = _wrapper(tmp_path)
-    if create_dir:
-        (tmp_path / "skills" / "missing_manifest").mkdir(parents=True)
-        name = "missing_manifest"
-    else:
-        name = "missing"
-    with pytest.raises(FileNotFoundError):
-        wrapper._ensure_skills(name)  # pylint: disable=protected-access
-
-
-def test_codex_skills_do_not_modify_codex_home(tmp_path):
-    codex_home = tmp_path / "codex-home"
-    marker = codex_home / "skills" / "marker"
-    marker.parent.mkdir(parents=True)
-    marker.write_text("keep", encoding="utf-8")
-    wrapper, _job = _wrapper(tmp_path, codex_home=codex_home)
-    source = tmp_path / "skills" / "one"
-    source.mkdir(parents=True)
-    (source / "SKILL.md").write_text("# one", encoding="utf-8")
-
-    wrapper._ensure_skills("one")  # pylint: disable=protected-access
-
-    assert marker.read_text(encoding="utf-8") == "keep"
+@pytest.mark.asyncio
+async def test_codex_keeps_reme_catalog_in_replaceable_base_instructions(system):
+    first, _, _, _ = system
+    path = "reme_agents/background/skills/run-task/SKILL.md"
+    manifest = first.workspace_path / path
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text("Private body.")
+    native = first.cwd / ".agents/skills/run-task/SKILL.md"
+    skill = {"name": "run-task", "description": "Run the task", "path": path}
+    options = {"skills": [skill], "system_prompt": "Background role."}
+    session = await first.create_session(**options)
+    assert (await first.reply("execute", resume=session, **options))["status"] == "completed"
+    sdk = _Codex.instances[0]
+    for _, _, native_options in sdk.opened:
+        assert native_options["developer_instructions"] == "Background role."
+        prompt = native_options["base_instructions"]
+        assert prompt.count(path) == 1
+        assert "Private body." not in prompt and not any("skill" in key for key in native_options["config"])
+    assert not native.parent.exists() and manifest.is_file()
 
 
 @pytest.mark.parametrize("review_status", ["approved", "denied"])
@@ -1614,6 +1710,36 @@ async def test_fork_model_override_preserves_source_and_wrapper_defaults(system)
     assert native.threads[forked["session_id"]].options[-1]["model"] == "task-model"
     assert server._threads[source["session_id"]].turn_options["model"] == "chat-model"
     assert second.kwargs["model"] == "wrapper-default"
+
+
+@pytest.mark.asyncio
+async def test_transient_history_and_closing_errors_retry_only_native_setup(system, monkeypatch):
+    from openai_codex import InvalidRequestError
+
+    wrapper, _, _, _ = system
+    source = (await wrapper.reply("source"))["session_id"]
+    native = _Codex.instances[0]
+    thread = native.threads[source]
+    resume = AsyncMock(
+        side_effect=[
+            InvalidRequestError(-32600, f"invalid paginated history lineage for {source}: missing source rollout"),
+            InvalidRequestError(-32600, f"thread {source} is closing; retry thread/resume after the thread is closed"),
+            thread,
+        ],
+    )
+    monkeypatch.setattr(native, "thread_resume", resume)
+    await wrapper.reply("question", resume=source)
+    assert resume.await_count == 3
+    assert all(call.kwargs["include_turns"] is False for call in resume.await_args_list)
+    assert thread.inputs == ["source", "question"]
+
+
+@pytest.mark.asyncio
+async def test_resume_honors_explicit_native_options(system):
+    _, _, server, _ = system
+    native = SimpleNamespace(thread_resume=AsyncMock())
+    await server._resume(native, "session", {"include_turns": True})
+    native.thread_resume.assert_awaited_once_with("session", include_turns=True)
 
 
 @pytest.mark.asyncio
@@ -1774,6 +1900,7 @@ async def test_application_bound_tool_approval_preserves_native_read_only_and_ex
 async def test_native_session_liveness_handles_empty_and_missing_history(system, monkeypatch, tmp_path):
     first, _, server, _ = system
     identifier = await first.create_session()
+    assert server._threads[identifier].initializing
     assert await first.session_exists(identifier)
     server._threads.clear()  # A cold process has no live empty-thread handle.
     monkeypatch.setattr(server, "get_session_path", AsyncMock(return_value=None))
@@ -1789,6 +1916,15 @@ async def test_native_session_liveness_handles_empty_and_missing_history(system,
     server.get_session_path.side_effect = ConnectionError("offline")
     with pytest.raises(ConnectionError, match="offline"):
         await first.session_exists(identifier)
+
+
+@pytest.mark.asyncio
+async def test_first_turn_ends_the_native_metadata_initialization_period(system):
+    first, _, server, _ = system
+    identifier = await first.create_session()
+    assert server._threads[identifier].initializing
+    await first.reply("hello", resume=identifier)
+    assert not server._threads[identifier].initializing
 
 
 @pytest.mark.asyncio
@@ -1943,9 +2079,15 @@ async def test_sessions_use_current_configuration_without_sidecar_files(system, 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("restore", ["live", "persisted", "restart"])
-async def test_empty_source_fork_uses_current_configuration(system, restore):
+@pytest.mark.parametrize("ephemeral", [False, True])
+async def test_empty_source_fork_uses_current_configuration(system, restore, ephemeral):
     first, second, server, job = system
-    source_id = await first.create_session(model="old-model", effort="low")
+    source_id = await first.create_session(
+        model="old-model",
+        effort="low",
+        sandbox="workspace-write",
+        sandbox_network_access=True,
+    )
     native = _Codex.instances[0]
     source = native.threads[source_id]
     source.path = str(server.session_path / "sessions" / "source.jsonl")
@@ -1957,11 +2099,20 @@ async def test_empty_source_fork_uses_current_configuration(system, restore):
         server.jobs_mcp.scopes.clear()
         native.loaded.clear()
     second.kwargs.update(model="current-model", effort="high", job_tools=[job.name])
-    result = await second.reply("fork", resume=source_id, fork_session=True)
+    result = await second.reply("fork", resume=source_id, fork_session=True, ephemeral=ephemeral)
     assert result["status"] == "completed" and result["session_id"] != source_id
     assert source.inputs == []
-    assert native.opened[-1][0] == ("start" if restore == "live" else "fork")
-    assert native.opened[-1][2]["model"] == "current-model"
+    operation, _, options = native.opened[-1]
+    assert operation == ("start" if restore == "live" else "fork")
+    assert options["model"] == "current-model"
+    if operation == "start":
+        assert options["sandbox"].value == "workspace-write"
+        assert options["config"]["sandbox_workspace_write.network_access"] is True
+    assert options["ephemeral"] is ephemeral
+    if ephemeral and operation == "fork":
+        assert options["include_turns"] is False
+    else:
+        assert "include_turns" not in options
     assert native.threads[result["session_id"]].options[-1]["effort"].value == "high"
     token = server._threads[result["session_id"]].token
     await server.jobs_mcp.scopes[token][0].fn(query="memory")

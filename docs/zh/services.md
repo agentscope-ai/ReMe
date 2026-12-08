@@ -6,7 +6,7 @@ description: 使用 ReMe 的 HTTP、SSE、MCP 和 Studio 服务，并理解默�
 # 服务与部署
 
 ReMe 可以作为本地 HTTP 服务、独立 MCP Server 或一次性 CLI Job 运行。默认 HTTP 服务监听
-`127.0.0.1:2333`；同一进程提供 JSON API、SSE、MCP 与可选的 ReMe Studio。
+`127.0.0.1:2333`；JSON API、SSE、MCP 与可选的 ReMe Studio 使用同一个对外端口。
 
 ## HTTP 服务
 
@@ -46,7 +46,55 @@ curl -s http://127.0.0.1:2333/search \
 
 未被 Step 捕获的错误会转换成 `success: false` 的响应。
 
+关闭或重启时，受监管的 HTTP 工作进程最多等待两秒，让正在处理的请求完成。
+`service.timeout_graceful_shutdown` 可以缩短这段时间。请求处理和应用清理合计最多八秒，超时后监管进程会终止卡住的工作进程及其子进程。关闭失败会中止重启，并返回非零退出码。
+
+## 远端 Connector
+
+桌面端启动直接进入 Remy，恢复当前连接，默认连接本机。端口空闲时由桌面启动随包后端。移动端首次打开显示连接页。选择远端后，打开「设置 → 数据上报」即可按来源开启本机 Codex 和 Claude Code 采集。两个开关默认关闭，按远端地址和工作区保存到 `settings.json`。首次开启从当前进度开始，暂停再开启会从采集器工作区保存的游标继续。移动端只连接所选服务。
+
+启用至少一个对话源后，桌面端才会启动本机进程运行 `collector` 配置。该配置与 `proactive` 共享两个对话 Cron。每个 Job 通过 `remote_client` 选择目的地，凭据从进程环境读取。桌面端的每次请求都会校验接收方工作区。独立运行时，可将 HTTP 客户端的 `expected_workspace` 设为接收方的 `workspace_dir`，启用同样的校验。下面的配置也可以独立保存，用 `reme start config=./desktop.yaml` 运行。
+
+```yaml
+extends: collector
+workspace_dir: ~/.reme-desktop-collector
+components:
+  client:
+    cloud:
+      backend: http
+      base_url: https://example-reme.hf.space
+      api_token_env: REME_REMOTE_API_TOKEN
+      platform_token_env: REME_REMOTE_PLATFORM_TOKEN
+jobs:
+  codex_dialogue_cron:
+    enabled: true
+    remote_client: cloud
+```
+
+`proactive` 默认将本机采集结果写入自己的工作区。`service.accept_resource_uploads: true` 允许其他设备上传资源包。上例中 Markdown 继承 Job 的 `cloud` 客户端，JSONL 执行记录按第一步的 `remote_client: null` 保存在本地。需要上传 JSONL 时，在执行记录 Step 上指定 HTTP 客户端。两个 Step 可以指向不同的实例。
+
+1. `POST /files?action=resource` 使用 multipart。`path` 是接收端工作区内**完整的资源包目录**，包含最后一级包名。`metadata` 是原生 `metadata.json` 的 JSON 文本，每个 `files` 部件的文件名对应清单里的一个相对路径。成功返回 `{"path":"…"}`。相同内容重试返回同一路径，已有不同内容返回 HTTP 409。
+2. 有接收方时，上传成功后调用 `POST /manage_connector`，提交 `action: send`、`runtime_names` 和 `events`。执行记录事件引用其清单、JSONL 和图片，对话事件引用另一份清单、Markdown 和对话图片。`runtime_names: []` 表示上传后只归档。
+
+接收端通过 `get_client_info.resource_upload_handoffs` 声明上传交接保护。内置采集器会自动在 multipart 的可选
+`handoff` 字段中提交冻结的资源根目录和待入队事件，例如
+`{"resource_dir":"resource","pending":{"event-id":["auto_memory"]}}`。
+接收端将交接状态写入包内 `.upload.json`，在上传完成到事件入队的间隙保留资源；每个接收方持久入队或明确拒绝后解除其保护。
+可重试错误会继续保留资料。调用方手动分两步上传和投递时，也应使用该字段；不传该字段的普通归档上传直接遵循资源 TTL。
+内置采集器在发布资料包前要求接收端声明支持上传交接保护。
+
+例如，从一个没有图片的 Markdown 包目录上传到 `REME_URL` 指向的接收端。有图片时，为清单中的每张图片追加一个 `files` 部件。
+
+```bash
+curl --fail-with-body "$REME_URL/files?action=resource" \
+  -H "X-ReMe-API-Token: $REME_REMOTE_API_TOKEN" \
+  -F 'path=resource/codex_dialogue/2026-11-15/120000_a1b2c3' \
+  -F 'metadata=<metadata.json' -F 'files=@dialogue.md'
+```
+
 ## Streaming 与 SSE
+
+HTTP 服务会在等待输出时发送 SSE 注释以保持连接。客户端忽略注释，以终止事件判断流结束；断开连接会取消本次请求的 Job。
 
 `backend: stream` 的 Job 仍使用 `POST /<job-name>`，但响应类型是 `text/event-stream`。每个 chunk 使用统一的 streaming schema；失败时会发出错误 chunk，并以终止事件结束。
 
@@ -58,157 +106,197 @@ curl -N http://127.0.0.1:2333/chat \
   -d '{"query":"总结我的长期偏好"}'
 ```
 
-`proactive` 的工作区接口为 `list_workspace`、`search_workspace`、`load_file` 和 `get_client_info`；
-默认配置提供 `list`、`search`、`load` 和 `app_config`。
+`proactive` 的工作区接口为 `list_workspace`、`search_workspace`、`load_file`、`save_file` 和 `get_client_info`。
+Studio 保存时提交完整原文，并将 `load_file` 返回的 `mtime` 作为 `expected_mtime`。文件已变化时返回 `file_conflict`。
+默认配置提供 `list`、`search`、`load`、`save` 和 `app_config`。
 
 `proactive` 配置提供 `ask_agent(query, agent_name=Remy)`，使用固定 Chat Agent 的当前原生会话，
 `create_chat_session` 创建并选中新会话。`demo` 继承这两个 Job，并提供 `list_chat_sessions`、
 `session_read` 和 `session_status` 用于查看历史与原生会话。MCP 不暴露 Stream Job。
 
-## Agent 运行时
+Studio 通过 `list_agents` 独立读取 Agent 列表。`watch_agent_session` 只推送当前会话、活动与心跳。发送 `ask_agent` 时，客户端生成 `request_id`。连接中断后，以相同的 Agent、问题、目标运行和请求 ID 加上 `resume: true` 接回原回复。主动停止使用 `cancel_agent_turn(agent_name, request_id)`。服务在当前进程内保留运行中的请求和最近 128 个完成回执。服务重启或回执过期后，任务客户端可携带原 `run_id` 和已收到的 `resume_turn_id` 从原生会话恢复完成的回答。重新连接不会重复提问。
 
-[Proactive Agent](./proactive_runtime.md) 介绍持续任务、工作区文件和提醒的整体流程；本节说明对应的服务配置和接口。
+所选执行器无法读取 Remy 当前历史时，`watch_agent_session` 发送 `history_unavailable` 和对应的 `session_id`。各执行器分别保存原生历史，在同一工作区切换执行器时也可能出现此提示。选择「开始新会话」会调用 `create_chat_session(expected_session_id=...)`，旧历史文件会保留。若另一台设备已经切换，服务返回当前会话。
 
-`agent_runtime` 组件协调原生会话、任务事件收件箱、提醒投递和调度，通过 `components.agent_runtime.default` 配置。
-工作区相对目录 `reme_agent_dir` 默认为 `reme_agents`。每个任务目录包含 `config.json`、`TASK.md`、
-`sessions.jsonl`、`inbox/` 和按日期保存的提醒文件。`Remy/` 保存 `MEMORY.md` 和自己的 `sessions.jsonl`。
-服务启动时从这些文件恢复运行状态。
-会话登记保留追加中断前的完整记录；读取时忽略不完整尾行，下次追加时清理尾行，完整记录损坏时明确报错。
-先保存校验通过的提醒，再提交事件消费回执，Outbox 独立重试投递；未提交就中断的轮次允许重新执行。
-消费回执关联提醒引用，在接收方完成交接前保留对应确认记录。
+## 主动智能运行时 {#proactive-runtime}
 
-下图概览 Chat、临时 Reminder fork、共享 Inbox 与后台任务如何通过工作区协作；生活任务为接入示例。
+`proactive` 初始化一个 Remy 和四个后台 Runtime：项目记忆、随记跟进、金融、科技早报。
+它们位于 `components.agent_runtime`；`components.agent_manager.default` 只管理后台任务。
+Runtime 持有会话引用、执行锁、独立 Inbox 和 Outbox，Job 负责单轮执行和调度，Step 每次调用重新创建。
+共享的 AgentWrapper 和 App Server 仍由 Application 管理。
 
-<p align="center">
-  <img src="../figure/personal-runtime.svg" alt="Personal Runtime：Chat 与临时 Reminder fork、收件箱、后台任务及共享工作区" width="100%">
-</p>
+使用 Claude Code 时，启动 `reme start config=proactive_cc`。该配置使用 Claude Code 原生默认提示词，
+通过追加方式注入 Runtime 的角色指令，包括 Remy 的 Chat 提示词。关闭提示词快照，使续聊使用当前追加的指令。
+在 Codex 和 Claude Code 预设中，Remy 聊天时可以在 shell 中联网。后台任务的 shell 默认离线，仍可调用网页搜索工具。可在各 Runtime 上设置 `sandbox_network_access`，控制 `workspace-write` 模式下的 shell 联网权限。
+`proactive` 和 `proactive_cc` 共用 `LLM_API_KEY`、`LLM_BASE_URL`、`REME_MODEL_NAME`。
+Claude Code 的地址需要支持 Anthropic API，预设默认使用 `https://dashscope.aliyuncs.com/apps/anthropic`；
+Codex 使用 Responses API。在启动命令或 Studio 中选择执行器预设。Studio 提交启动参数并等待新的服务就绪。
 
-在一个终端配置 `LLM_API_KEY`、`LLM_BASE_URL` 和可选的 `REME_MODEL_NAME`，启动服务：
+使用 AgentScope 时，启动 `reme start config=proactive_as`。与 `demo` 的两个 LLM 示例一样，默认使用百炼
+`https://dashscope.aliyuncs.com/compatible-mode/v1` 的 Responses API 和 `qwen4-max`。
+通过 `LLM_API_KEY` 配置密钥，可用 `REME_MODEL_NAME` 切换模型。切换到百炼 Anthropic Messages 时，使用
+`LLM_BASE_URL=https://dashscope.aliyuncs.com/apps/anthropic reme start config=proactive_as components.as_llm.proactive.backend=anthropic`。
+两个协议均提供服务端 `web_search`。AgentScope 默认关闭沙箱并启用 Read、Glob、Grep、Edit、Write 和 Bash，
+可用 Read 查看本地图片。只读查询和通知分支仅保留只读工作区工具。Remy 默认使用 xhigh，后台使用 low。
+原生上下文压缩的触发比例为 0.6，保留比例为 0.1。
 
 ```bash
+# 终端一：启动服务
 reme start config=proactive
+# 终端二：查询或创建任务
+reme manage_proactive_runtime action=list
+reme manage_proactive_runtime action=create agent_type=event agent_name=experiment_watch \
+  task_description='跟进实验日志；异常和结束时提醒，正常进展只记录。'
 ```
 
-如需使用 Claude Code，配置 `CC_LLM_API_KEY` 和 Anthropic 兼容的 `CC_LLM_BASE_URL`，再运行
-`reme start config=proactive_cc`。两种预设共用 `.reme` 工作区及 `REME_MODEL_NAME` 指定的模型。
-两个预设的 Chat、Proactive 和 Cron 统一使用 `xhigh` 和 `workspace-write`。Claude Code 通过 Bash 沙箱和
-内置文件工具的工作区写入限制实现这一策略。Shell 默认禁用网络访问。Codex 开启实时 `web_search`，
-Claude Code 使用默认工具，包括受支持的原生 `WebSearch` 和 `WebFetch`。这些网页工具独立于 Shell 运行，
-实际可用性取决于模型供应商。
-`proactive_cc` 启动本地转发组件，以上游 `CC_LLM_BASE_URL` 接入百炼。组件为原生 `WebSearch` 的搜索请求设置
-`cc_entrypoint=cli`，并将上游响应透传给 Claude Code。
-两个预设都声明 983,616 token 的上下文窗口，并以 600,000 token 为自动压缩触发目标。Claude Code 的压缩窗口
-参数设为 633,000 token，包含它的原生预留。Codex 按 95% 计算可用窗口，两端各自统计上下文用量。
+`manage_proactive_runtime` 支持 `list/create/status/update/delete/query`。所有后台任务共用私有 Job `run_proactive_agent`。
+预设 Runtime 的 `initial_task`、`skills`、`job_tools` 和会话选项统一配置在 `components.agent_runtime` 下。
+Runtime 只在 TASK.md 不存在时写入初始文本，每轮执行读取当前文档，保留用户修改。
+动态创建支持 `task_description`、`skills`、`job_tools`，由 AgentManager 应用 `runtime_defaults` 并检查
+`allowed_job_tools`；工具的可信注入约束由部署配置指定。触发类型和会话绑定创建后固定，同名恢复时保留。
+每个任务的动态运行配置保存在工作区内的 `config.json` 中。
+创建、状态和更新返回原始运行信息：运行设置在 `config`，`running` 表示正在执行；列表返回 `items/total`。
+客户端 Agent 视图仍由 `list_agents` 和会话接口提供。
 
-另一个终端调用：
+创建时须传 `agent_type=event`、`agent_type=time` 或 `agent_type=interval`。固定日程用 `schedule` Cron 表达式，按应用时区执行。
+间隔任务通过 `first_delay_minutes` 和 `interval_minutes` 设置首次延迟和成功后的等待时间，后者传 `null` 表示只执行一次。
+创建后触发类型、skills 和工具绑定固定。`update` 可修改已有执行设置和默认间隔，等待中的间隔任务可用 `next_delay_minutes` 单次改期。
+暂停让当前轮完成，删除取消执行并保留工作区文件。同名恢复沿用工具绑定和历史。
+`manage_proactive_runtime action=status` 返回 `TASK.md` 的工作区相对路径 `task_path`。Studio 用通用的 `load_file` 和 `save_file` 读写该路径。保存时将读取返回的 `metadata.mtime` 作为 `expected_mtime` 提交。
 
-```bash
-reme manage_proactive_agent action=list
-reme manage_proactive_agent action=create agent_name=experiment_watch \
-  'task_description=分析实验日志，失败或结束时提醒我。'
-reme list_agent_inbox
-```
+`notify_windows` 使用应用时区的 `{start,end}` 时段列表，格式 HH:MM，默认
+`[{"start":"09:00","end":"12:00"},{"start":"14:00","end":"23:00"}]`。命中任一时段即可提醒，`[]` 表示不限时段。
+含起点、不含终点，可跨午夜，起止相同表示全天。只控制提醒处理和发送，不改变任务执行时间。
+已有任务的 config.json 需要使用此列表字段。
 
-`manage_proactive_agent` 支持 `list/create/status/update/delete/query`，参数直接放在顶层，以 `agent_name` 指定任务。
-名称建议使用常见的小写英文单词，多个单词以下划线连接。`Remy` 是保留名。创建时传入
-`task_description`，定时任务另传 `cron`。更新只传需要修改的运行配置。询问进展时传入
-`question`，通过已有任务会话的临时只读分支回答。
-六个 action 的完整请求与返回示例见 `skills/manage-proactive-agent/SKILL.md`。
+Remy 的个人记忆通过 `components.agent_runtime.Remy.initial_memory` 创建到 `{reme_agent_dir}/Remy/MEMORY.md`，
+已有内容保留。`components.agent_runtime.Remy.notification_config` 控制 P0 延迟（默认 0 秒）、P1 空闲（10 秒）、P2 空闲（1800 秒）。
+P0 可以进入正在执行的前台原生轮次，P1/P2 等待前台空闲。普通提醒受任务 enabled 和 notify_windows 限制，间隔任务已提交的结束提醒继续遵守提醒窗口。
 
-创建时将 `task_description` 原样写入尚不存在的 `TASK.md`。创建、状态查询和更新返回 Agent 视图，
-其中 `task_path` 是工作区相对路径。列表用 `{items,total}` 包装 Agent 视图。
-修改任务要求前先读取文件，保留有效背景，保存后核对结果。调整约定时间时同时更新 `cron` 和任务说明。
-修改对后续轮次生效。删除停止框架内的调度和执行，保留历史文件。外部采集器需单独停止。恢复同名任务时沿用原任务说明和历史，按新要求核对任务说明。
-`reme_agent_dir` 指定工作区相对的 Agent 目录，默认是 `reme_agents`。
+### 位置历史
 
-通过 `components.agent_runtime.default.chat.initial_memory` 配置 Chat 的初始个人记忆。Runtime 启动时创建缺失的
-Remy `MEMORY.md`，重启和切换会话保留已有个人记忆。Chat 的 `job_tools` 在 Step 配置中选择。
+Studio 可按连接开启位置采集，原始记录写入独立的 `location/` 日志，Remy 通过 `location_list` 读取。开关、采样边界、接口和离线行政区配置见[位置历史](./location_history.md)。
 
-固定对话 Agent 使用 `agent_name=Remy`、`agent_type=chat`。名称是稳定身份，接口、返回值、工作区目录和 Desktop
-统一使用该名称，文件位于 `{reme_agent_dir}/Remy/`。任务名称忽略大小写不能重名。
+### 资料接入与采集控制
 
-通过 proactive 预置配置的 `components.agent_runtime.default.agents` 声明初始任务，使用创建接口的同一组字段，
-包括 `task_description`。启动只创建缺失的身份，保留已有的任务说明、配置和删除状态。
-默认启用两个事件任务。`finance` 分析采集的新闻和行情，`work` 根据新观察资料跟踪主人正在做的项目，
-整理各项目的进度、进展、难点和待讨论问题。`codex_dialogue_cron` 只采集 Codex 新增用户消息和最终回答，
-`screen_capture_cron` 独立采集全部显示器；两者默认每五分钟执行，统一投递给 `work`。
-对话 Job 启动时先执行 `init_steps` 建立读取基线，不导入已有对话，初始化成功后才开始定时采集。
-同时默认启用定时任务 `tech_news`，每天按应用时区 08:00 整理过去 24 小时的重要科技新闻并在完成后提醒。
+先启动 `reme start config=proactive`，再通过 HTTP 或 MCP 调用 `manage_connector`。
+预设采集器和自定义 SSE 订阅使用同一来源视图；预设 ID 为 `preset:<job-name>`，订阅 ID 为 `source_<uuid>`。
 
-单个 Proactive Runtime 消费事件、基于工作区文件重建上下文，再将保存的提醒经 Outbox 投递到 Chat Inbox。
-下图以工作场景中的潜在问题和待办提醒为例；Claude Code 轨迹可通过事件 API 接入，提醒消息仅作示意。
-
-<p align="center">
-  <img src="../figure/proactive-runtime.svg" alt="工作 Proactive Runtime：Codex 与 Claude Code 轨迹、截图、带时间的事件、提醒和工作区文件路径" width="100%">
-</p>
-
-任务配置仅以 `cron` 决定事件或定时触发，客户端视图中的 `agent_type` 由后端推导，不接受写入。Remy 由 Runtime 初始化。
-
-`proactive` 通过 `append_agent_events(agent_name, events)` 接收观察，每条包含 `event_ts`、`source`、`description`，
-可附工作区相对 `paths`、`id` 和 `metadata`。`cron` 要求 cron 表达式，到点执行完整任务，不接收外部观察。
-两类使用应用时区，每个 Agent 串行执行；事件任务可用 `max_batch_events` 限制每轮领取量（默认 20），进程内失败重试保持原批次，新输入留待后续轮次。`source=cron` 保留给框架。事件任务可设置 `min_trigger_interval_seconds`，从上一轮成功完成时开始计时，冷却期间的输入保留在队列中。内置 finance 任务冷却 10 秒，每轮最多领取 20 个事件。
-
-使用 `config=proactive` 时，Chat、proactive、cron 和临时分支共用 Codex App Server 的原生工具配置，包括 `web_search`。
-临时 `query` 分支使用后端的只读模式。`notify_window={start,end}` 限制提醒投递和 Chat 自动评估时段，
-任务在时段外仍可执行并保存结果。删除任务会停止执行并保留源文件和历史。重启后从下一次未来时间恢复 cron，已入队事件继续处理，不补跑停机期间未入队的触发；
-Chat 空闲计时和失败重试计时在内存中重新开始。
-日记 `daily/YYYY-MM-DD/<agent_name>.md` 保存累计交接，`<agent_name>_HHMMSS.md` 保存本轮明细，
-Agent 自己的 `reminder/YYYY-MM-DD/HHMMSS.md` 以 Markdown 正文保存唯一的提醒内容，以 frontmatter 保存投递和已读时间，
-由框架维护；同秒重名增加数字后缀，日记明细与提醒使用相同的时间和冲突后缀。已有提醒文件保留原路径。
-
-`components.agent_inbox.default` 使用 `event` 后端（`AgentEventInbox`），继承通用的本地 Inbox 实现；
-`components.agent_runtime.default.inbox` 引用该组件。每个任务的待处理输入保存在
-`inbox/inbox_unread.jsonl`，已处理批次保存在 `inbox/inbox_read.jsonl`，批次字段为 `items`、`consume_ts`、`metadata`。
-领取可以指定消息 ID，执行成功后提交消费回执。观察与定时触发均使用 `Event`，已处理输入默认保留最近
-1000 条。Remy 收件箱从已提交的提醒 Markdown 及其确认字段生成视图，按优先级和创建时间选择一批符合条件
-的提醒，应用配置的条数和字节上限。文件监听器和定期扫描处理文件编辑与中断交接。
-
-单个提醒缺失或损坏时保留原文件和事件回执、
-报告具体路径并隔离故障，不阻断其他提醒或应用启动；修复原文件后自动恢复。
-
-P0 在 Chat 会话允许 fork 时立即处理，延迟由 `components.agent_runtime.default.notifications.p0_delay_seconds` 配置，默认 0。
-P1 等待连续空闲 10 秒，P2 等待 1800 秒，分别由 `notifications.p1_idle_seconds`、`notifications.p2_idle_seconds` 配置，
-继续遵守提醒时间窗口。只有前台 Chat 轮次重置空闲计时。
-临时分支继承当前对话，使用后端的只读模式，执行结束、失败或取消后清理。提示和工具过程留在分支中。
-
-Codex、Claude Code 和 AgentScope 使用统一会话契约：fork 复制最新已接受的上下文，不等待或打断源会话，也不复制正在执行的工具。P0 提醒分支可与前台 Chat 并行；已有排队的用户输入时仍延后处理，新用户指令或会话切换会使旧提醒决定失效。
-
-`append_session(delivery="immediate")` 在生成期间提交；`delivery="idle"` 等待当前轮次结束。两者都在确认持久化后才成功返回，输入也在确认后才被消费。超时或取消后，使用同一消息 ID、角色和内容重试；待确认的重试不会重复提交。各后端的实际处理时机不同：
-
-| 后端 | 快照与运行中注入 |
+| 动作 | 输入和行为 |
 | --- | --- |
-| Codex | 使用原生 fork 和输入队列，接受与落盘是两个阶段；原有轮次可能继续推理以处理排队输入。原生临时会话继承模型上下文，但无法返回完整轮次或提供持久化注入回执。 |
-| Claude Code | CLI 原生 fork 包含当前排队输入；注入复用正在运行的客户端，另开恢复进程无法更新原客户端的上下文。assistant 输入需要隐藏的空 user 输入来提交；原生批次串行，防止相邻排队的 user 帧被合并。 |
-| AgentScope | 复制内存 SDK 状态，只在分支中结束未完成工作；观察消息排队到模型输入前或本轮结束时写入，避免被 SDK 压缩覆盖。 |
+| `list` | 只传 action；通过 items/total 返回统一来源视图。 |
+| `create` | name、非空 runtime_names，以及 `binding: {url: "https://example.com/events"}`；固定 SSE/CloudEvents，不需要 format、trigger_type。 |
+| `update` | source_id，以及 name、outputs、enabled 中至少一项；未传字段保持原值，不接受 null 修改。 |
+| `send` | runtime_names 和非空 events；按目标返回 deliveries、rejected、errors。 |
 
-公共契约见 `reme/components/agent_wrapper/base_agent_wrapper.py`。Claude Code、AgentScope 的分支保留文件历史；释放运行资源不会删除历史。两者的公共只读提示通过限制内置工具实现，原生命令沙箱和网络设置仍由各自 SDK 配置。
+`list` 为每个来源返回 `outputs`，每个产物独立携带 `source`、`kind`、`runtime_names`、`remote_client`、
+最近采集时间、待投递数和错误。产物直接从现有 Job Steps 推导；YAML 仍在各 Step 配置 `runtime_names`
+和 `remote_client`，不新增一套 outputs 配置。Studio 总览保留一个采集节点，来源详情中分别编辑各产物。
+预设采集器的接收名单修改按产物保存在 `{metadata_dir}/proactive/connectors` 中；
+未覆盖的产物使用对应 Step 的 YAML 名单，界面不回写 YAML 文件。
 
-只有提醒 fork 绑定 `read_chat_reminders()` 和 `submit_chat_reminder(content=...)`。框架已经选定优先级和批次，
-`read_chat_reminders` 不接受参数，读取范围限定为本轮选中的消息。
-非空内容作为标记 `source="proactive"` 的 assistant 消息注入主会话；空内容表示静默，不追加消息。
-决定成功提交后，框架自动消费本轮读取的消息，独立于主人已读状态；失败保留重试，主会话切换或收到新用户轮次后拒绝旧 fork 的结果。
-提醒判断默认限时 120 秒，主动执行默认限时 1200 秒，可在对应 Step 设置 `timeout_seconds`。
-收件箱临时故障按指数退避重试（最长 300 秒），SDK 类型或导入错误停止重试，修复环境并重启后恢复。
-`list_agents` 的 Chat 状态会显示收件箱故障，cron 返回的部分采集失败也会写入日志。
-fork 的普通回复不会发送给主人。桌面端从这些已标记的消息生成提醒列表。
-`list_agent_inbox agent_name=<name>` 统一分页查询所有 Agent 待处理、处理中和已处理的事件，省略 `agent_name` 时查询 Chat，
-不会领取或消费事件。`list_agent_outbox agent_name=<name>` 查询任务产出的提醒；
-`read_agent_reminder message_id=<id>` 读取原始提醒，`mark_read=true` 仅确认用户已读。
-Chat 收件条目附带从原始 Markdown 解析的 `reminder` 展示视图。
-`read_agent_reminder agent_name=Remy` 也接受合并后的 Chat 消息 ID，返回 `{id,items}` 并确认其全部保留的原始提醒；
-原始提醒已清理时返回空列表，重复确认仍然成功。对应关系保存在 frontmatter 的 `chat_message_ids` 中。
-桌面仅将用户明确阅读产生的回执写回，历史消息初始化、静默抑制和仅显示弹窗不算用户已读。
+更新时，`outputs` 将产物的 `source` 映射到完整接收名单；省略的产物保持原值，[] 表示该产物只归档、
+不投递新事件。SSE 订阅只有一个 `cloudevents` 产物。本地目标必须已存在且能接收事件，远端目标由接收服务校验，
+名单忽略大小写不能重复。`remote_client` 仍通过 YAML 配置。
+`update enabled=false` 暂停整个采集任务，`enabled=true` 恢复；改名不改变身份。已保存批次保留原目标和来源名称，
+来源开关与 Runtime 的执行开关相互独立。
 
-单个后台 `proactive_loop` 调度任务执行和 Chat 提醒判断，各自保留独立 worker 与重试。
+```json
+{"action":"update","source_id":"preset:screen_capture_cron","name":"项目观察","enabled":false}
+```
 
-`read_agent_session` 和 `watch_agent_session` 对 Chat 返回当前会话的历史，对任务返回最近一个原生轮次。
-订阅使用 `snapshot` 整体替换视图，`update` 新增或替换完整消息，`heartbeat` 仅表示连接存活。
-事件与定时任务的每轮自动执行都新建原生会话，通过任务说明和今昨总结重建上下文；历史会话保留执行过程；主 Chat 继续自己的会话，任务问答从最新任务会话创建只读分支，不修改任务执行历史。主动任务的 `proactive_agent_step` 默认总超时为 1200 秒，原生上下文自动压缩沿用 Codex App Server 的全局设置。每日摘要用于交接当前状态，逐轮过程与完整证据保存在明细文件。
+只修改 Codex Markdown 的接收方、保留 JSONL 的投递设置：
 
-`run_proactive_agent` 和 `process_chat_reminders` 为服务私有 Job。`proactive` 包含桌面运行时、初始任务以及独立运行的
-财经、Codex 对话和截图采集任务。采集器显式投递观察并保留源文件。`demo` 继承该预设并增加独立示例。
+```json
+{"action":"update","source_id":"preset:codex_dialogue_cron","outputs":{"codex_dialogue":["auto_memory","todo_follow_up"]}}
+```
 
-内置 proactive 配置默认使用 CodexAgentWrapper；Claude Code、AgentScope 已实现相同的会话 API 和调度行为。
+采集器先发布完整工作区资料包，再投递 Event。SSE GET 接口返回 text/event-stream，每条 data 是一个
+CloudEvents 1.0 JSON 对象。原文和首次接收时间保存在 `{resource_dir}/cloudevents`，订阅定义和投递检查点
+保存在 `{metadata_dir}/proactive/sources`。事件身份由 CloudEvents source + id 决定，同身份内容变化会报错。
+配置成功不等于已连接、投递成功或已处理；统一来源视图区分 enabled、available、connected、待投递数和错误。
+单个订阅定义损坏时，按来源报告错误，不阻止其他订阅及服务启动；修复原文件后重启加载。
+手工修改订阅定义后需重启加载，更新接口会拒绝覆盖尚未加载的改动。
+
+重启携带已提交的 Last-Event-ID 恢复，历史补发依赖上游。错误或拒绝保留待投递事件并阻止游标推进。
+HTTP 204 停止重连，直到显式恢复或重启。SSE 单行及事件缓冲上限为 1 MiB；不配置自定义鉴权头或平台特有握手。
+自建采集脚本继续通过 action=send 投递工作区相对路径的 Event，source=time 保留给框架。
+时间来源直接从 Runtime 计划生成；Studio 按来源类型显示默认图标。
+
+### 提醒提交与恢复
+
+后台任务使用 EventInbox，输出经 NotificationOutbox 交给 Remy 的 NotificationInbox；Remy 用 ChatOutbox 向原生用户会话追加回复。
+任务成功完成且输出校验通过后才确认输入。使用 proactive-record 时，文件头包含提醒决策 reminder_priority（P0/P1/P2/skip）及 reminder_message；
+记录技能要求 Agent 在结束前回读并修正输出。模型失败、超时或输出校验失败时，清理本轮未被外部修改的草稿，保留输入，下一轮重新执行。
+输入回执落盘后，通知交接可在重启后恢复，无需重新推理。
+
+通知可以引用 daily 记录，也可以直接携带摘要。记录型通知从 daily Markdown 读取正文及等级；记忆整理任务使用私有
+`submit_summary(messages, priority="P2")` 将一句提醒直接写入发件箱，不创建 daily 文件。仅在需要用户决策或有值得同步的实质变化时提醒，空 messages 不写入发件箱，普通整理、小事和无变化保持静默。需要用户决策时用 P1，明确需要立即处理时才用 P0。同一轮重复提交相同提醒保持幂等，提交不同提醒会报错。
+已入箱摘要在后续模型失败时保留，重启后继续恢复投递。AgentReminder.id 是源记录路径或内联通知 ID，读取详情时原样传入。
+接收方 InboxReceipt 保存 send/skip 处理事实，
+发送方 Outbox 只保存交付事实；ChatOutbox 关联原生消息。`read_at` 表示 Remy 已处理，不表示用户已读。
+提醒分支只读源记录，通过 `submit_chat_reply(action="send", content=...)` 或 `action="skip"` 提交；skip 不传 content。
+提交前重新检查源文件、前台轮次、原生会话版本及发送方设置，过期决定不能发送或确认。
+ChatOutbox 在调用原生写入前持久化 `dispatching`；结果不确定时，继续占用原批次，重启后也一样，直到历史确认原来的固定消息 ID。
+只有尚未开始投递的意图或原生会话保护、协议明确拒绝的请求可以撤销并重新决策；一次空历史不能证明已开始投递的回复被拒绝。
+
+`agent_manager_loop` 调度后台任务，`chat_notifications_loop` 调度提醒，二者均为 BackgroundJob。
+`run_chat_agent`、`run_proactive_agent`、`process_chat_notifications`、`submit_chat_reply`、`check_markdown` 和 `submit_summary` 均不对服务公开。
+前台 ask_agent 负责外层流的 DONE。任务页通过 `run_id` 指定正在查看的运行。缺省时选择正在执行的一轮，空闲时选择最近一次成功运行。目标运行成功提交后，问题和回答作为只读问答写入同一会话。目标运行失败或取消时返回错误。
+
+每个 Runtime 按名称绑定 ReMe 技能。Remy 打开主会话时，按配置语言将绑定的内置技能渲染到
+`{reme_agent_dir}/{agent_name}/skills/.generated/` 下。如果生成的文件已被编辑，Runtime 会保留原文件，在可用路径重新生成。同一会话的多次提问复用这些文件。
+开启新会话时重新生成，关闭 Runtime 时清理。后台任务在每次自动执行期间持有自己的技能文件，完成、失败或取消时清理。
+后台任务的只读追问和 Remy 通知分支使用空技能清单。
+
+用户自建技能位于 `{reme_agent_dir}/{agent_name}/skills/{name}/SKILL.md`，在 YAML frontmatter 中填写 `name` 和 `description`，配套文件可放在旁边。
+
+Wrapper 的 `skills` 接受 `{name, description, path}` 列表。system prompt 只列出选中的 ReMe 技能和工作区相对路径，列表为空时省略整段。
+Codex、Claude Code 和 AgentScope 各自管理原生技能设置。Job 工具由 `job_tools` 单独绑定。
+
+绑定 `proactive-record` 的后台任务在创建会话前，将每日记录目录、本轮输出路径、回看时长和搜索次数写入技能文件。
+
+工作流负责选择执行 Job。
+公共提示词加载器位于 `reme/utils/prompt.py`，Runtime 初始化不再反查执行 Step。
+本轮 query 和输入模板位于 `reme/steps/proactive/agent.yaml`，通过 `jobs.run_proactive_agent.steps[0].prompt_dict`
+定制，使用 `query`、`record_instruction`、`event_input`、`time_input` 及对应的 `_zh` 键。
+Runtime 的 `prompt_dict` 用于角色和初始化文本。
+Notebook 自动写入限制由可信 Runtime 配置注入，在 manage_notebook 工具中检查。
+
+源码见 [组件](../../reme/components/proactive/)、[工作流](../../reme/steps/proactive/) 与 [配置](../../reme/config/proactive.yaml)。
+
+### 主动智能总览订阅
+
+先启动 `reme start config=proactive`，再通过 HTTP `POST /watch_proactive_overview` 订阅，
+请求为 `{}` 或 `{"agent_names":["auto_memory"]}`。可选名单筛选后台 Runtime，共享 Remy 自动包含。
+该只读 StreamJob 不执行模型、不创建原生会话、不领取输入，也不确认提醒；现有会话和详情 Job 继续保留。
+
+每个 `data` 类型的 StreamChunk 携带以下一种事件：
+
+- `snapshot {epoch, revision, as_of, overview}`：整体替换 `sources`、`agents`、`event_inbox`、
+  `remy_inbox`、`reminders`、`workspace` 六部分；`errors` 单独报告无法读取的事实。
+- `update {epoch, previous_revision, revision, as_of, changes, transitions}`：按集合和业务身份替换、移除对象，
+  change 的 value 为 null 时移除。动作带稳定 ID，关联成功入队、领取批次、提交记录、投递提醒和形成最终消息。
+- `heartbeat`：通常每 15 秒发送一次存活信号。错误和结束沿用 StreamChunk 的 `error`、`done` 契约。
+
+每次连接都先返回权威快照；慢客户端落后于有界动作缓冲时也重新接收快照。
+版本水位取读取开始时的值，快照读取期间发生的变化仍由后续增量补齐，不要求生产者空闲。
+增量的 epoch 和 previous_revision 必须与本地匹配，否则重连；快照历史不播放动画，实时动作按 ID 去重。
+Studio 共享客户端提供 `watchProactiveOverview` 和 `ProactiveOverviewModel`，包含重连、版本检查和减少动态效果支持。
+订阅共享有界读取投影，内部持久变更和执行活动会及时刷新，外部文件修改最长约五秒校验一次。
+Agent 的 `waiting_reason / waiting_until / retry_at` 与调度器共用判断；当前执行提供工具和 turn_id，
+执行记录保留本轮输入和产物，等待信息不重复存入每份执行记录。
+
+收件箱待处理数和处理中数互不重叠。入队时间和来源快照由 Inbox 入箱记录保存，独立于原始 Event。
+提交回执保留输入、来源、执行和文件关联，包括有记录但没有提醒的情况。
+提醒只包括已发送的原生消息，投递、Remy 处理和用户阅读分别表示。
+提醒查询区分创建时间和真实投递时间，未确认投递时 delivered_at 为空；delivery 与 remy_processing
+分别表示发送方和接收方状态，尚未入队时接收状态为空。
+工作区返回原始相对路径，正文和编辑仍使用已有文件 Job。契约见[公共模型](../../reme/schema/proactive_overview.py)。
+已登记来源的目标以当前配置为准，历史事件保留原来源快照，不恢复已经移除的连线。
+工作区保留配置入口、每个任务最近三条投递的记录、当前/最近执行产物，以及最近列表所引用的文件；
+历史投递不会全部加入工作区。完整历史继续通过原有详情和分页 Job 查询。
+
 
 ## MCP
 
@@ -246,7 +334,7 @@ service:
 
 ## ReMe Studio
 
-安装 `reme-ai[web]` 或 `reme-ai[core]` 后，默认 HTTP 地址同时提供 ReMe Studio：
+安装 `reme-ai[core]` 后，运行 `reme start config=proactive` 启用 ReMe Studio：
 
 ```text
 http://127.0.0.1:2333/
@@ -261,6 +349,52 @@ service:
 ```
 
 静态资源缺失不会阻止 Job API 启动。
+
+### 后端设置
+
+首次配置模型时，先运行 `reme start config=setup` 打开 Studio，再在另一终端运行 `reme get_launch_config` 查看启动输入。Studio 可以选择 Codex（`proactive`）、Claude Code（`proactive_cc`）、AgentScope（`proactive_as`），或服务端的配置文件路径。
+
+父进程在冷启动时读取一次项目的 `.env`，同名系统环境变量优先。每次重启重新读取 YAML，用初始环境和本次环境覆盖展开变量，再合并显式 CLI 参数。Studio 修改仅在当前父进程生命周期内有效。需要持久保留的设置写入启动命令、YAML 或部署环境。
+
+`POST /get_launch_config` 的 `answer` 可直接作为重启请求。元数据包含 `run_id`、可管理的环境变量类型和凭据是否已设置。`POST /restart_service` 要求完整提交两个对象，例如
+
+```json
+{"cli_args":{"config":"proactive","workspace_dir":"/data/reme"},"env":{"LLM_BASE_URL":"https://provider.example/v1"}}
+```
+
+Studio 将表单转换为 CLI 和环境覆盖。自定义服务端 YAML 的组件可通过完整 CLI 参数编辑。ReMe 按常规 YAML 与 CLI 合并规则启动，语音 Job 的启用状态由配置决定。Studio 通过 `get_launch_config` 解锁，重启就绪探针独立于配置的 Job。
+
+省略覆盖项会恢复首次环境或 YAML 默认值。已覆盖的密钥可用 `{"keep":true}` 保留，也可输入新值替换。使用 `If-Match` 携带当前 run ID 可检测过期编辑。HTTP 202 表示已接受重启。Studio 用 `If-Match` 携带重启返回的 run ID，轮询 `GET /health_check`。新进程就绪后返回匹配的 ID，缺少 ID 或值不符时返回 HTTP 412。切换端口时无需转发 API 令牌。需要详细健康信息时，按实例的鉴权设置调用 `POST /health_check`。
+
+ReMe 子进程直接提供 Studio 和 Job，替换进程期间监听会短暂中断。如果校验通过后启动仍失败，请查看服务日志并重新启动。两个接口使用统一的 HTTP 实例鉴权。Agent 工具无法调用这两个操作。
+
+由代理终止 HTTPS 时，保留公网 `Host` 并设置 `X-Forwarded-Proto: https`。启用 `service.proxy_headers=true`，将 `service.forwarded_allow_ips` 限定为可信代理的 IP 或 CIDR。仅在监听端口只能由可信代理访问时使用 `*`。
+
+部署私有魔搭创空间或 Hugging Face Space 时，参见[云端部署指南](cloud_reme.md)。
+
+## 随记项目
+
+先用 `reme start config=proactive` 启动服务，再在另一个终端查询项目和明细。
+
+```bash
+reme manage_notebook action=list_projects
+reme manage_notebook kind=todo action=list project=ReMe scope=all
+reme manage_notebook kind=idea action=list project=ReMe scope=all
+```
+
+`manage_notebook action=list_projects` 从 Todo 和 Idea 记录汇总项目，返回项目总数 `total` 和列表 `items`，
+每项包含 `project`、`todo_count` 和 `idea_count`。默认 `scope=all`，包含活跃和归档记录。传入
+`scope=active` 或 `scope=archive` 可按范围统计。使用返回的项目名查询该项目的 Todo 或 Idea 明细。
+
+Todo 默认 `pending`（待开始），开始后可设为 `in_progress`（进行中）。完成或取消时设为 `closed` 并自动归档，
+可同时用 `close_note` 记录结果或原因。重新打开会清除本次关闭时间和备注。
+
+活跃待办默认按计划日期排序。用 `reme manage_notebook kind=todo action=list order=created` 可按创建时间倒序查看，旧待办缺少创建时间时排在末尾。
+Studio 的待办视图也可以切换这两种顺序。
+
+`todo_follow_up` 由事件触发，与 `auto_memory` 接收同一份新增 Codex 和 Claude Code 对话。随记使用 `manage-notebook` 查找相关
+Todo 和 Idea，先读完 Todo 的进展，再按新依据追加、更正或撤回进展，也可以把已开工的 Todo 改为 `in_progress`。
+条目的新增、关闭、Idea 修改和关联变更交给 Remy。需要用户决定的事项逐条写入 Markdown，说明条目、新依据和下一步，再按统一流程投递。
 
 ## 一次性 Job
 
@@ -282,15 +416,15 @@ ReMe 会记录本机运行服务的启动参数。普通 `reme <action>` 优先�
 
 ## 安全边界
 
-ReMe 默认定位为本地服务：
+HTTP 服务默认绑定 `127.0.0.1`。可在环境变量或 `.env` 中设置 `REME_API_TOKEN` 来启用实例鉴权，进程环境变量优先。未设置或值仅含空白时关闭令牌校验，包括重启接口。更换令牌时，修改部署配置并重启整个服务。
 
-- 默认绑定 `127.0.0.1`；
-- HTTP CORS 配置允许任意 origin；
-- Job 可进行文件写入、移动和删除；
-- 当前服务层不提供通用用户认证。
+未设置令牌时，API 客户端可通过 `localhost`、回环 IP 或监听配置中的主机名或 IP 访问。通配监听（`0.0.0.0` 和 `::`）也接受网络 IP 地址。通过其他主机名访问时需要设置 `REME_API_TOKEN`，包括公网代理域名和 Docker Compose 服务名。
 
-远程访问必须通过 `reme start service.host=0.0.0.0` 显式启用。不要直接把服务暴露到公网。请在受控网络或带
-身份认证、TLS、访问控制和请求大小限制的反向代理后部署，并通过 `service.jobs` 只开放必要 Job。
+启用鉴权后，HTTP 客户端通过 `X-ReMe-API-Token` 请求头访问 Job、SSE、启动配置、重启、健康检查、OpenAPI 和公共 MCP 端点。令牌缺失或错误时返回 HTTP 401。独立 MCP 服务的网络传输也校验这个请求头。Studio 可以直接加载登录页，输入正确令牌后，当前浏览器标签页会按服务地址记住它。
+
+Codex 调用内部工具时自动携带会话凭据，模型无需填写令牌。本地 MCP 的 stdio 传输无需 API 令牌。
+
+Web 与 API 使用同源部署。远程使用时启用 HTTPS，并通过平台入口限制访问或设置实例令牌。Job 可读写工作区文件，可用 `service.jobs` 限制对外开放的 Job。
 
 ## OpenAPI
 

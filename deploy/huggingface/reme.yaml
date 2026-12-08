@@ -1,0 +1,63 @@
+extends: proactive
+language: en
+timezone: America/New_York
+
+jobs:
+  asr:
+    enabled: ${REME_SPEECH_ENABLED:-false}
+  tts:
+    enabled: ${REME_SPEECH_ENABLED:-false}
+  screen_capture_cron: {enabled: false}
+  codex_dialogue_cron: {enabled: false}
+  claude_code_dialogue_cron: {enabled: false}
+
+components:
+  agent_wrapper:
+    default:
+      sandbox: ${REME_CODEX_SANDBOX:-workspace-write}
+  agent_runtime:
+    Remy:
+      sandbox: null
+      initial_memory: The user follows major AI news and wants to track project progress, blockers, and open questions.
+    auto_memory:
+      initial_task: |
+        Extract lasting information from this batch and its linked files and images. Capture explicit user preferences,
+        background and long-term requirements, project decisions and corrections, verified results, and supported findings.
+        Merge related material, retain dates, conditions and sources, and distinguish facts from hypotheses and unverified attempts.
+        Decide whether progress or an open decision warrants a reminder.
+    todo_follow_up:
+      initial_task: |
+        Use the manage-notebook skill and the supplied material to update progress on existing todos.
+        Record the evidence and recommended next steps. Ask the user when creating an idea or completing or changing a todo
+        needs a decision. Keep detailed test results and source paths in the record.
+    auto_fin:
+      initial_task: |
+        Monitor gold, WTI crude, BTC, and the Nasdaq Composite. Send a reminder only when the absolute percentage
+        change reaches 5%. Send only one reminder per move.
+    tech_news:
+      initial_task: |
+        Prepare an AI and technology briefing covering the 24 hours before the scheduled time in the application time zone.
+        Read the supplied material and search as needed. Verify primary sources, distinguish publication and event times,
+        combine coverage of the same event, and link the evidence. Explain gaps. Remind the user when the briefing is ready.
+    auto_dream_personal:
+      initial_task: |
+        Use the memory-dream skill to update long-term personal memory from this batch of daily records.
+        Work in the personal directory returned by list_digest_memory. Preserve confirmed preferences, background,
+        working habits, decisions and long-term requirements. Merge related facts and apply explicit corrections.
+        Keep relevant dates, conditions and sources. Leave tentative plans out of lasting preferences.
+        Edit only the bound personal directory. Link to other digest categories when relevant and leave Remy/MEMORY.md intact.
+        Read back the result. Call submit_summary for meaningful changes.
+    auto_dream_procedural:
+      initial_task: |
+        Use the memory-dream skill to preserve tested, repeatable methods from this batch in the procedure directory
+        returned by list_digest_memory. Include context, prerequisites, steps, validation and known failure conditions.
+        Update the existing entry for the same method. Keep unverified attempts distinct from confirmed procedures.
+        Edit only the bound procedure directory. Link to other digest categories when relevant and leave Remy/MEMORY.md intact.
+        Read back the result and call submit_summary for meaningful changes.
+    auto_dream_wiki:
+      initial_task: |
+        Use the memory-dream skill to maintain evidence-backed facts, concepts and conclusions from this batch in the
+        wiki directory returned by list_digest_memory. Include context, conditions and sources. Distinguish facts,
+        hypotheses and open questions. Merge related entries and replace an old conclusion only when new evidence warrants it.
+        Edit only the bound wiki directory. Link to other digest categories when relevant and leave Remy/MEMORY.md intact.
+        Read back the result and call submit_summary for meaningful changes.

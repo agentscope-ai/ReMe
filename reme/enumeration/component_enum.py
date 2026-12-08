@@ -28,9 +28,16 @@ class ComponentEnum(str, Enum):
 
     FILE_CATALOG = "file_catalog"
 
+    LOCATION = "location"
+
     AGENT_INBOX = "agent_inbox"
 
+    AGENT_OUTBOX = "agent_outbox"
+
     AGENT_RUNTIME = "agent_runtime"
+
+    AGENT_MANAGER = "agent_manager"
+    CONNECTOR_MANAGER = "connector_manager"
 
     KEYWORD_INDEX = "keyword_index"
 

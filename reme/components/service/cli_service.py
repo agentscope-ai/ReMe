@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from ...core.application import Application
 
 _APP_CONFIG_KEYS = set(ApplicationConfig.model_fields)
+SERVICE_CONFIG_SECTIONS = frozenset({"service", "plugins"})
 
 
 def prepare_start_config(kwargs: dict) -> dict:
@@ -23,6 +24,20 @@ def prepare_start_config(kwargs: dict) -> dict:
     if "job" not in kwargs:
         return resolve_app_config(**kwargs)
     return _prepare_job_start_config(dict(kwargs))
+
+
+def prepare_start_connection(arguments: dict) -> dict:
+    """Resolve the service and its enabled plugins before starting it."""
+    if "job" in arguments:
+        return {"service": {"backend": "cli"}}
+    from ...plugin import resolve_plugin_runtime
+
+    config = resolve_app_config(
+        log_config=False,
+        _sections=SERVICE_CONFIG_SECTIONS,
+        **arguments,
+    )
+    return {"service": resolve_plugin_runtime(config).config.get("service") or {}, "plugins": config.get("plugins", [])}
 
 
 def should_precheck_start(config: dict) -> bool:

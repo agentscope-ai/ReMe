@@ -14,9 +14,11 @@ from agentscope.message import AssistantMsg, Base64Source, DataBlock, HintBlock,
 from agentscope.model import ChatResponse, ChatUsage
 
 from reme.components.agent_wrapper import AsAgentWrapper
+from reme.components.agent_wrapper.session_append import SessionAppendRejected
 from reme.core.context import ApplicationContext
 from reme.enumeration import ChunkEnum
-from reme.components.agent_wrapper.as_state_io import AsStateHandler
+from reme.components.agent_wrapper.agentscope.state_io import AsStateHandler
+from .proactive_helpers import emit_notification, restore_session_reference, running_system
 
 
 class OfflineModel:
@@ -120,6 +122,8 @@ async def test_live_history_and_status_do_not_wait_for_generation(wrapper):
         assert snapshot.state.status == "active"
         assert [message.content for message in snapshot.messages] == ["question", "draft"]
         assert not snapshot.messages[-1].completed
+        reply_time = snapshot.messages[-1].created_at
+        assert reply_time is not None
         snapshot.messages[-1].content = "mutated"
         assert (await wrapper.read_session(session_id)).messages[-1].content == "draft"
         with pytest.raises(TimeoutError):
@@ -137,6 +141,7 @@ async def test_live_history_and_status_do_not_wait_for_generation(wrapper):
     assert result["status"] == "completed" and message.turn_id == snapshot.last_turn_id
     assert snapshot.state.status == "idle"
     assert [message.content for message in snapshot.messages] == ["question", "final answer", "later"]
+    assert snapshot.messages[1].created_at == reply_time
     assert snapshot.messages[1].completed
     assert not wrapper._sessions._runtimes
 
@@ -291,8 +296,22 @@ async def test_parked_tool_calls_are_not_idle_after_restart(wrapper):
     await handler.dump(state)
     status = await wrapper.get_session_status(session_id)
     assert status.status == "active" and status.active_flags
-    with pytest.raises(RuntimeError, match="idle"):
-        await wrapper.append_session(session_id, "not yet", message_id="parked")
+    async with running_system(wrapper.workspace_path) as (manager, context, _):
+        reference = await emit_notification(manager, context, priority="P0")
+        chat = context.components["agent_runtime"]["Remy"]
+        chat.agent_wrapper = chat.outbox.wrapper = wrapper
+        restore_session_reference(chat, session_id)
+        async with chat.notification_turn(
+            session_id,
+            "P0",
+            [reference.id],
+            format_item=lambda item: item["message"],
+        ) as turn:
+            with pytest.raises(SessionAppendRejected, match="idle"):
+                await chat.submit_reply(turn.id, "send", "not yet")
+        assert (await chat.outbox.entries())[0].status == "aborted"
+        assert not await chat.recover_deliveries()
+        assert await chat.inbox.pending_ids() == {reference.id}
 
 
 @pytest.mark.asyncio

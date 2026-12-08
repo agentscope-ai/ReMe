@@ -1,7 +1,8 @@
 """Base agent wrapper component."""
 
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
+from datetime import datetime
 from importlib import metadata
 from pathlib import Path
 from typing import Any, ClassVar, Literal, TYPE_CHECKING
@@ -11,9 +12,13 @@ from pydantic import BaseModel
 from ..base import BaseComponent
 from ..outbound_proxy import BaseOutboundProxy
 from ...enumeration import ChunkEnum, ComponentEnum
-from ...schema import AgentReply, SessionMessage, SessionSnapshot, SessionStatus, StreamChunk, TokenUsage
+from ...schema import AgentReply, SessionMessage, SessionSnapshot, SessionStatus, SkillSpec, StreamChunk, TokenUsage
+from ...schema.agent_skill import SKILL_LIST
 from ...schema.agent_reply import AgentReplyStatus, collect_reply
 from ...utils.counter import global_counter_add_many
+from ...utils.files.workspace_files import WorkspaceFiles
+from ...utils.prompt import PromptHandler
+from ...utils.timezone_utils import resolve_timezone
 
 if TYPE_CHECKING:
     from ..job.base_job import BaseJob
@@ -43,6 +48,7 @@ class BaseAgentWrapper(BaseComponent):
     """
 
     component_type = ComponentEnum.AGENT_WRAPPER
+    _SKILL_PROMPT_KEY: ClassVar[str] = "system_prompt"
     SDK_PACKAGE: ClassVar[str | None] = None
     TOKEN_COUNTER_PREFIX: ClassVar[str] = "__token_counter"
 
@@ -55,6 +61,10 @@ class BaseAgentWrapper(BaseComponent):
         super().__init__(**kwargs)
         self._cwd = cwd
         self._project_path = project_path
+        language = self.app_context.app_config.language if self.app_context else ""
+        self.prompt = PromptHandler(language=language)
+        for cls in reversed(type(self).__mro__):
+            self.prompt.load_prompt_by_class(cls)
         self.outbound_proxy = self.bind(
             "default",
             BaseOutboundProxy,
@@ -84,63 +94,44 @@ class BaseAgentWrapper(BaseComponent):
         self.kwargs["system_prompt"] = prompt
         return self
 
+    def get_session_system_prompt(self, prompt: str) -> str | dict[str, Any]:
+        """Adapt a Runtime's role instructions to the backend's native prompt format."""
+        return prompt
+
+    def get_base_instructions(self) -> str:
+        """Render shared defaults and backend guidance separately from role instructions."""
+        timezone = self.app_context.app_config.timezone if self.app_context else None
+        now = datetime.now(resolve_timezone(timezone))
+        return "\n\n".join(
+            self.prompt.prompt_format(
+                key,
+                workspace_dir=self.workspace_path,
+                app_timezone=timezone or str(now.tzinfo),
+                now=now.isoformat(),
+            )
+            for key in ("base_instructions", "backend_instructions")
+            if self.prompt.has_prompt(key)
+        )
+
     def add_job_tools(self, job_tools: list[str]) -> "BaseAgentWrapper":
         """Append job names as tools to the agent. Returns self for chaining."""
         self.kwargs.setdefault("job_tools", []).extend(job_tools)
         return self
 
-    def add_skills(self, skills: list[str] | str) -> "BaseAgentWrapper":
-        """Set agent skill names. Returns self for chaining."""
-        self.kwargs["skills"] = skills
+    def set_skills(self, skills: list[SkillSpec | dict]) -> "BaseAgentWrapper":
+        """Set workspace file references for the ReMe skills prompt."""
+        self.kwargs["skills"] = [spec.model_dump() for spec in SKILL_LIST.validate_python(skills)]
         return self
 
     @property
     def project_path(self) -> Path:
-        """Project root containing shared assets such as skills.
-
-        A relative configured path resolves from the workspace so applications
-        can keep runtime data in a subdirectory such as ``.reme`` while loading
-        project assets from its parent. Defaults to the workspace.
-        """
+        """Default working directory, resolved relative to the ReMe workspace."""
         if not self._project_path:
             return self.workspace_path
         project_path = Path(self._project_path).expanduser()
         if not project_path.is_absolute():
             project_path = self.workspace_path / project_path
         return project_path.resolve(strict=False)
-
-    @property
-    def project_skills_root(self) -> Path:
-        """Project-level skills directory shared by agent backends."""
-        return self.project_path / "skills"
-
-    def _resolve_project_skills(self, skills: list[str] | str | None) -> dict[str, Path]:
-        """Resolve selected skill names to validated project directories."""
-        if skills is None:
-            return {}
-        if skills == "all":
-            if not self.project_skills_root.is_dir():
-                raise FileNotFoundError(f"Project skills directory not found: {self.project_skills_root}")
-            names = sorted(
-                path.name
-                for path in self.project_skills_root.iterdir()
-                if path.is_dir() and (path / "SKILL.md").is_file()
-            )
-        else:
-            names = [skills] if isinstance(skills, str) else list(skills)
-            names = list(dict.fromkeys(names))
-
-        sources: dict[str, Path] = {}
-        for name in names:
-            if not name or Path(name).name != name or name in {".", ".."}:
-                raise ValueError(f"Invalid skill name: {name!r}")
-            source = self.project_skills_root / name
-            if not source.is_dir():
-                raise FileNotFoundError(f"Skill directory not found: {source}")
-            if not (source / "SKILL.md").is_file():
-                raise FileNotFoundError(f"Skill '{name}' is missing SKILL.md: {source}")
-            sources[name] = source
-        return sources
 
     @property
     def subprocess_environment(self) -> dict[str, str]:
@@ -230,9 +221,30 @@ class BaseAgentWrapper(BaseComponent):
             resolved.append(job)
         return resolved
 
+    def _append_system_prompt(self, prompt, section):
+        """Append one ReMe skills section to the effective role prompt."""
+        return "\n\n".join(filter(None, (prompt, section)))
+
     def _merged_kwargs(self, kwargs: dict[str, Any]) -> dict[str, Any]:
         """Merge component defaults with call-time kwargs; call-time values win."""
         merged = {**self.kwargs, **kwargs}
+        skills = SKILL_LIST.validate_python(merged.pop("skills", []))
+        if skills:
+            if len({skill.name for skill in skills}) != len(skills):
+                raise ValueError("Duplicate ReMe skill name")
+            files = WorkspaceFiles(self.workspace_path)
+            lines = []
+            for skill in skills:
+                if not files.path(skill.path).is_file():
+                    raise FileNotFoundError(f"ReMe skill file is missing: {skill.path}")
+                lines.append(f"- {skill.name}: {' '.join(skill.description.split())} (`{skill.path}`)")
+            section = self.prompt.prompt_format(
+                "reme_skills",
+                workspace_dir=self.workspace_path,
+                entries="\n".join(lines),
+            )
+            key = self._SKILL_PROMPT_KEY
+            merged[key] = self._append_system_prompt(merged.get(key), section)
         if "output_schema" in merged:
             merged["output_schema"] = self._normalize_output_schema(merged["output_schema"])
         return merged
@@ -365,6 +377,12 @@ class BaseAgentWrapper(BaseComponent):
         raise NotImplementedError(f"{type(self).__name__} does not support session appending")
 
     async def reply_stream(self, inputs: Any, **kwargs) -> AsyncGenerator[StreamChunk, None]:
-        """Stream agent events as unified StreamChunk objects."""
+        """Close the backend stream on completion, error or cancellation."""
+        async with aclosing(self._reply_stream(inputs, **kwargs)) as stream:
+            async for chunk in stream:
+                yield chunk
+
+    async def _reply_stream(self, inputs: Any, **kwargs) -> AsyncGenerator[StreamChunk, None]:
+        """Implement one backend execution."""
         raise NotImplementedError
         yield  # pylint: disable=unreachable

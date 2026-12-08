@@ -1,1 +1,1 @@
-"""Deployment and benchmark infrastructure."""
+"""Deployment tooling for the ReMe cloud templates."""

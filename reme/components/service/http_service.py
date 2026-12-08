@@ -1,6 +1,7 @@
 """HTTP service: expose jobs through JSON/SSE endpoints and MCP tools."""
 
 import asyncio
+import os
 import warnings
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
@@ -12,21 +13,25 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from starlette.routing import Route
+from starlette.routing import BaseRoute, Route
 
+from .api_access import ApiAccess
 from .base_service import BaseService
 from ...core.registry import R
 from ..job import BaseJob, StreamJob
 from ...constants import (
     DEFAULT_MCP_PATH,
     OPENAPI_SCHEMA_PATH,
+    REME_API_TOKEN,
     REME_DEFAULT_HOST,
     REME_DEFAULT_PORT,
     REME_SSE_DONE_MARKER,
     SSE_MEDIA_TYPE,
 )
 from ...schema import Request, Response
+from ...utils.async_utils import finish_cleanup
 from ...utils.streaming import execute_stream_task
+from .resource_upload import register_resource_upload
 from .web_static import resolve_web_static_dir
 from .mcp_tools import add_mcp_job
 
@@ -40,6 +45,7 @@ _WEBSOCKET_DEPRECATION_PATTERNS = (
     r".*websockets\.legacy is deprecated.*",
     r".*WebSocketServerProtocol is deprecated.*",
 )
+_SSE_HEARTBEAT_INTERVAL = 15
 
 
 @R.register("http")
@@ -50,19 +56,25 @@ class HttpService(BaseService):
         self,
         host: str = REME_DEFAULT_HOST,
         port: int = REME_DEFAULT_PORT,
-        web_enabled: bool = True,
+        web_enabled: bool = False,
+        accept_resource_uploads: bool = False,
         web_static_dir: str | None = None,
         mcp_enabled: bool = True,
         mcp_path: str = DEFAULT_MCP_PATH,
         mcp_stateless_http: bool = False,
         injected_job_kwargs: dict[str, Any] | None = None,
         tool_error_on_failure: bool = False,
+        public_origins: list[str] | None = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
         self.host: str = host
+        self.public_origins = public_origins or []
         self.port: int = port
         self.web_enabled = web_enabled
+        self.accept_resource_uploads = accept_resource_uploads
+        if accept_resource_uploads and mcp_enabled and mcp_path == "/files":
+            raise ValueError("MCP endpoint conflicts with /files")
         self.web_static_dir = web_static_dir
         self.mcp_enabled = mcp_enabled
         self.mcp_path = self._validate_mcp_path(mcp_path)
@@ -71,10 +83,11 @@ class HttpService(BaseService):
         self.tool_error_on_failure = tool_error_on_failure
         self.mcp_server = None
         self.mcp_app = None
+        self._public_routes: list[BaseRoute] = []
 
     # ----- BaseService contract ------------------------------------------
 
-    def build_service(self, app: "Application") -> None:
+    def build_service(self, app: "Application", *, api_token: str | None = None) -> None:
         """Create one FastAPI app containing JSON/SSE and optional MCP routes."""
         from fastmcp.utilities.lifespan import combine_lifespans
 
@@ -99,13 +112,26 @@ class HttpService(BaseService):
             lifespan=lifespan,
             openapi_url=OPENAPI_SCHEMA_PATH,
         )
+        self._public_routes.clear()
+        self.service.add_middleware(
+            ApiAccess,
+            host=self.host,
+            public_origins=self.public_origins,
+            token=os.getenv(REME_API_TOKEN, "") if api_token is None else api_token,
+            routes=self.service.routes,
+            public_routes=self._public_routes,
+            workspace=app.config.workspace_dir if self.accept_resource_uploads else None,
+        )
+        if self.accept_resource_uploads:
+            register_resource_upload(self.service, Path(app.config.workspace_dir), app.config.resource_dir)
         for server in servers.values():
             gateway = server.jobs_mcp
             self.service.router.lifespan_context = combine_lifespans(
                 gateway.app.lifespan,
                 self.service.router.lifespan_context,
             )
-            self.service.router.routes.append(Route(gateway.path, endpoint=gateway, methods=["GET", "POST", "DELETE"]))
+            route = Route(gateway.path, endpoint=gateway, methods=["GET", "POST", "DELETE"])
+            self.add_public_route(route)
         cors_origins = ["*"]
         self.service.add_middleware(
             CORSMiddleware,  # type: ignore[arg-type]
@@ -126,30 +152,27 @@ class HttpService(BaseService):
                 ),
             )
 
+    def add_public_route(self, route: BaseRoute) -> None:
+        """Install a route that owns its own access check."""
+        self.service.router.routes.append(route)
+        self._public_routes.append(route)
+
     def add_jobs(self, app: "Application") -> None:
         """Validate reserved routes before the shared tolerant registration loop."""
-        if self.mcp_enabled:
-            conflicts = sorted(
-                job.name
-                for name, job in app.context.jobs.items()
-                if job.enabled
-                and job.enable_serve
-                and (self.jobs is None or name in self.jobs)
-                and f"/{job.name}" == self.mcp_path
-            )
-            if conflicts:
-                names = ", ".join(conflicts)
-                raise ValueError(
-                    f"Job name conflicts with the MCP endpoint {self.mcp_path!r}: {names}",
-                )
+        for name, job in app.context.jobs.items():
+            if job.enabled and job.enable_serve and (self.jobs is None or name in self.jobs):
+                self._check_job_route(name)
         super().add_jobs(app)
+
+    def _check_job_route(self, name: str) -> None:
+        if self.accept_resource_uploads and name == "files":
+            raise ValueError("Job name 'files' conflicts with the /files endpoint")
+        if self.mcp_enabled and f"/{name}" == self.mcp_path:
+            raise ValueError(f"Job name '{name}' conflicts with the MCP endpoint {self.mcp_path!r}")
 
     def add_job(self, job: BaseJob) -> bool:
         """Register HTTP routes for every job and MCP tools for non-stream jobs."""
-        if self.mcp_enabled and f"/{job.name}" == self.mcp_path:
-            raise ValueError(
-                f"Job name '{job.name}' conflicts with the MCP endpoint {self.mcp_path!r}",
-            )
+        self._check_job_route(job.name)
         if isinstance(job, StreamJob):
             self._add_stream_job(job)
         else:
@@ -184,6 +207,7 @@ class HttpService(BaseService):
             self.logger.info("Web workspace is unavailable; no static build was found")
             return
 
+        start = len(self.service.routes)
         index_file = static_dir / "index.html"
         assets_dir = static_dir / "assets"
         if assets_dir.is_dir():
@@ -218,6 +242,8 @@ class HttpService(BaseService):
                     return FileResponse(static_file)
 
             return FileResponse(index_file, headers=no_cache_headers)
+
+        self._public_routes.extend(self.service.routes[start:])
 
     # ----- Endpoint factories --------------------------------------------
 
@@ -255,16 +281,42 @@ class HttpService(BaseService):
 
         async def endpoint(request: Request) -> StreamingResponse:
             stream_queue: asyncio.Queue = asyncio.Queue(maxsize=job.stream_queue_size)
-            task = asyncio.create_task(
-                job(stream_queue=stream_queue, **request.model_dump(exclude_unset=True)),
-            )
 
             async def body() -> AsyncGenerator[bytes, None]:
+                task = asyncio.create_task(
+                    job(stream_queue=stream_queue, **request.model_dump(exclude_unset=True)),
+                )
                 async with aclosing(execute_stream_task(stream_queue, task, job.name)) as chunks:
-                    async for chunk in chunks:
-                        payload = REME_SSE_DONE_MARKER if chunk.done else chunk.model_dump_json()
-                        yield f"data:{payload}\n\n".encode()
+                    pending = None
+                    try:
+                        yield b": keep-alive\n\n"
+                        while True:
+                            pending = asyncio.create_task(anext(chunks))
+                            while not (await asyncio.wait({pending}, timeout=_SSE_HEARTBEAT_INTERVAL))[0]:
+                                yield b": keep-alive\n\n"
+                            try:
+                                chunk = pending.result()
+                            except StopAsyncIteration:
+                                return
+                            payload = REME_SSE_DONE_MARKER if chunk.done else chunk.model_dump_json()
+                            yield f"data:{payload}\n\n".encode()
+                            if chunk.done:
+                                return
+                    finally:
+                        if not task.done():
+                            self.logger.info(f"Stream job '{job.name}' connection closed before completion")
+                        if pending is not None and not pending.done():
+                            pending.cancel()
+                        if not task.done():
+                            task.cancel()
+                        await finish_cleanup(
+                            asyncio.gather(*([pending] if pending else []), task, return_exceptions=True),
+                        )
 
-            return StreamingResponse(body(), media_type=SSE_MEDIA_TYPE)
+            return StreamingResponse(
+                body(),
+                media_type=SSE_MEDIA_TYPE,
+                headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            )
 
         self.service.post(f"/{job.name}")(endpoint)

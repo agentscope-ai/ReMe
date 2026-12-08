@@ -163,7 +163,8 @@ source_conversation: [[session/dialog/abc.jsonl]]
 The current code recognizes `name` and `description` explicitly. Other fields are preserved as additional metadata. The
 write interface merges `name`, `description`, and `metadata` into frontmatter.
 
-Treat frontmatter as a node-level summary and the body as evidence, explanation, and relationships. For example:
+Treat frontmatter as a node-level summary and the body as evidence, explanation, and relationships. For example,
+`digest/personal/documentation-style.md`:
 
 ```markdown
 ---
@@ -175,21 +176,35 @@ confidence: observed
 
 The user repeatedly asks documentation to explain motivation, boundaries, and examples while avoiding marketing language.
 
-Apply this preference when following [[digest/procedure/technical-documentation.md]].
+Apply this preference when following [technical documentation practices](../procedure/technical-documentation.md).
 
 ## Sources
 
-This preference was recorded in [[daily/2026-06-20/documentation-style.md]], which captures the user's repeated guidance.
+This preference was recorded in [the source note](../../daily/2026-06-20/documentation-style.md), which captures the user's repeated guidance.
 ```
 
 This has three benefits:
 
 1. `name` and `description` serve as lightweight summaries in lists, recall results, and agent decisions.
 2. The body can carry fuller facts, conditions, counterexamples, and sources.
-3. Ordinary wikilinks can be parsed by the graph and maintained when files move.
+3. Markdown links can be parsed by the graph to retrieve related memories and trace source evidence.
 
 Frontmatter is best for stable, short, structured fields; the body is best for explanations meant for people. Do not put
 long body text into YAML fields.
+
+### Markdown Links
+
+Prefer standard Markdown inline links `[label](relative/path.md)` for new readable memories. Paths are relative to the
+directory containing the file. For example, link from `digest/personal/preferences.md` to `digest/wiki/writing.md` as:
+
+```markdown
+See [writing methods](../wiki/writing.md).
+```
+
+During normal ingestion, ReMe parses these links to `.md` files inside the workspace into `FileLink` edges with
+workspace-relative paths, allowing outgoing and incoming link expansion. Links may include `#anchors`; external URLs
+and code examples do not create these file relationships. Move and retarget currently rewrite only `[[...]]` links;
+check ordinary Markdown links after moving files.
 
 ### Wikilink
 
@@ -210,9 +225,6 @@ ReMe wikilinks use **literal path semantics**:
 
 ReMe does not append `.md` automatically, search by filename, or automatically resolve folder notes. Use complete
 workspace-relative paths with their extensions.
-
-Ordinary Markdown links such as `[label](../wiki/example.md)` do not create `FileLink` edges and are not rewritten by
-move or retarget operations.
 
 Anchors such as `#L9`, `#L9-L10`, and `#L9-L10,L15-L20` remain ordinary `target_anchor` strings in the graph. The graph
 parser does not validate line-anchor syntax, so values such as `#L0`, `#L10-L9`, and `#L9,` are also stored. The `read`
@@ -249,21 +261,22 @@ the derived graph.
 
 The two most important link types in ReMe are source links and conceptual relationship links.
 
-A Sources section records where a long-term memory came from:
+A Sources section records where a long-term memory came from. This example is in `digest/personal/preferences.md`:
 
 ```markdown
 ## Sources
 
-The preference was observed in [[daily/2026-06-20/documentation-style.md]], and the supporting report evidence is retained in
-[[resource/2026-06-20/report.pdf]].
+The preference was observed in [the source note](../../daily/2026-06-20/documentation-style.md), and the supporting report evidence is retained in
+[the report](../../resource/2026-06-20/report.pdf).
 ```
 
-A conceptual relationship link explains which other long-term memories relate to the node. Weave it into natural prose:
+A conceptual relationship link explains which other long-term memories relate to the node. Weave it into natural prose,
+as in `digest/wiki/research.md`:
 
 ```markdown
-This analysis extends [[digest/wiki/solar-supply-chain.md]], follows
-[[digest/procedure/research-report-analysis.md]], and contrasts with
-[[digest/wiki/central-inverter.md]].
+This analysis extends [the solar supply chain](solar-supply-chain.md), follows
+[research report analysis](../procedure/research-report-analysis.md), and contrasts with
+[central inverters](central-inverter.md).
 ```
 
 ## Human and Agent Editing
@@ -273,18 +286,18 @@ through ReMe's file tools. Both follow the same conventions:
 
 | Operation     | Guidance                                                                                                                                          |
 |---------------|---------------------------------------------------------------------------------------------------------------------------------------------------|
-| Add memory    | Write to the appropriate directory, use frontmatter for Markdown, and prefer complete workspace-relative wikilinks.                               |
-| Edit a body   | Preserve existing sources and important wikilinks. When correcting an old conclusion, explain how the new material changes the previous judgment. |
-| Move a file   | ReMe's move tool rewrites old paths in inbound edges by default. After a manual move, inspect inbound links again.                                |
+| Add memory    | Write to the appropriate directory, use frontmatter for Markdown, and prefer standard Markdown links relative to the current file.             |
+| Edit a body   | Preserve existing sources and important links. When correcting an old conclusion, explain how the new material changes the previous judgment. |
+| Move a file   | ReMe's move tool rewrites inbound wikilinks by default. Check ordinary Markdown links separately.                                               |
 | Delete a file | Check inbound links first. ReMe's delete tool returns source files that still point to the target, making dangling references easier to clean up. |
 | Edit metadata | Use frontmatter for short fields. When the body changes substantially, update `description` as well.                                              |
 
 A practical rule is: **an agent may rewrite the wording, but it must not lose evidence edges**. In particular, Sources
-entries and existing digest-to-digest wikilinks are the basis for traceable and extensible long-term memory.
+entries and existing digest-to-digest links are the basis for traceable and extensible long-term memory.
 
 ## Path Semantics
 
-All file tools and wikilinks use workspace-relative paths as their basic unit:
+File paths in inputs, ReMe file tools and search results are relative to the workspace root, for example:
 
 ```text
 digest/wiki/solar.md
@@ -292,14 +305,25 @@ daily/2026-06-20/documentation-style.md
 resource/2026-06-20/report.pdf
 ```
 
+When writing links, distinguish the formats:
+
+| Context | Path base |
+| --- | --- |
+| File paths in inputs and ReMe tool results | Workspace root |
+| `[label](../wiki/solar.md)` | Directory containing the current Markdown file |
+| `[[digest/wiki/solar.md]]` | Workspace root, with literal path semantics |
+
+The shared background execution prompt supplies the actual workspace directory. Agents locate targets from that root,
+then convert paths for document-relative links. TASK.md and memory links need no hardcoded local absolute paths.
+
 This creates a clear boundary: ReMe does not treat `[[solar]]` as a repository-wide title search and does not assume
 Obsidian-style same-name resolution. `[[digest/wiki/solar.md]]` points to that exact path.
 
 Recommended practices:
 
 1. Include `.md` when linking a Markdown file.
-2. Use the complete source path when linking from digest to daily or resource.
-3. Rename or move files through ReMe's move tool whenever possible to avoid stale paths.
+2. Resolve standard Markdown links from digest to daily or resource relative to the current file's directory too.
+3. Rename or move files through ReMe's move tool whenever possible, and check ordinary Markdown links for stale paths.
 4. Put external source material under `resource/YYYY-MM-DD/...` and long-term abstractions under `digest/...`. Do not
    put raw source material directly into digest.
 

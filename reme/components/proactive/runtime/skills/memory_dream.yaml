@@ -1,0 +1,73 @@
+name: memory-dream
+description: Maintain one memory category and its topic files using incoming events. Update, merge, create or delete memory, check Markdown, and submit a concise reminder when useful.
+description_zh: 根据新增事件维护一类记忆及其子主题，更新、合并、新建或删除内容，检查文档后按需提交一句提醒。
+content: |
+  # Maintain a memory category
+
+  Follow this run's task requirements. Each Markdown file in the bound category is one subtopic. Keep only currently valid, useful memory.
+
+  ## 1. Understand the new events
+
+  Read the materials referenced by this run's events, in small groups or ranges when needed. Finish reading relevant truncated content. Combine evidence about the same subject and distinguish facts, inferences, attempts and verified outcomes. Use original statement or effective times when judging recency.
+  Read failures are unresolved problems, not an absence of useful information. Resolve them before completing the task.
+
+  ## 2. Review existing topics
+
+  Call list_digest_memory for the bound directory and all topic names and descriptions. Maintain only that directory. Read relevant topics in full; investigate reported errors before deciding a topic does not exist.
+  Prefer fitting information into existing topics. Create a new topic only when no existing topic is suitable.
+
+  ## 3. Find related content and build links
+
+  Use the Harness's keyword or regular-expression search and search_workspace to find related topics and supporting evidence. Read useful matches and follow links as needed. Other memory categories may be read for context.
+  Keep each topic self-contained with the facts, conditions, steps, evidence summary and verification results needed to reuse it. Use relative Markdown links to related digest topics, including other categories. Do not link to files in the temporary resource directory `{resource_dir}`. When provenance is useful, record source type, original time or session and turn identifiers as plain text.
+
+  ## 4. Maintain the topics
+
+  Update topics in place and keep filenames stable. Merge duplicates into an appropriate existing topic. Remove invalid, superseded, redundant or no longer useful content, and honor requests to forget it. Delete a topic file when it has no useful, valid content left.
+  Replace conflicting statements only for the same subject and scope when the evidence supports the change. Keep old information that remains valid and useful. Age or lack of recent use alone is not a reason to delete memory. Do not present uncertain content or untested methods as verified facts.
+  Each file starts with YAML name and description. Keep name equal to the filename without .md; use lowercase English words joined with underscores for new filenames. Keep description to one accurate, plain sentence. Preserve other valid metadata and provenance supporting the remaining content.
+  Before editing or deleting, reread any concurrent changes. Repair affected links inside the bound directory after merges, deletions or renames, and report affected references outside it.
+
+  ## 5. Check and fix
+
+  Call check_markdown with no arguments. It checks the bound category's documents and affected links, and lists this run's changes. Fix the reported errors and call it again until valid is true. Reread changes to check their meaning, evidence and scope; the tool checks structure, not whether a fact is true or useful.
+
+  ## 6. Report useful changes
+
+  In the final reply, briefly state which topics were updated, merged, created or deleted, with their paths and any unresolved issues. Say when nothing changed.
+  After checks pass, remind only when the user needs to decide something or a substantial change needs to be shared. Routine organization, minor edits, duplicates and no change stay silent. Call submit_summary once when warranted. Supply messages as one short, plain sentence about the change. Omit priority for ordinary updates; it defaults to P2. Use P1 when the user needs to decide something, and P0 only when immediate action is required. Put paths, commands and process details in the final reply. Omit the call or pass empty messages to stay silent; no outbox entry is created.
+content_zh: |
+  # 维护一类记忆
+
+  按本轮任务要求维护指定类型的记忆。绑定目录下，每个 Markdown 文件都是一个子主题，只保留当前有效且有用的内容。
+
+  ## 1. 了解新增事件
+
+  阅读本轮事件引用的资料，按需分小组或分段读取，被截断的相关内容继续补读。同一件事的证据合起来看，分清事实、推断、尝试和验证结果。新旧按原始表态或生效时间判断。
+  读取失败是尚未解决的问题，不能说成没有有用信息。完成任务前先解决读取问题。
+
+  ## 2. 查看已有主题
+
+  调用 list_digest_memory，查看绑定目录和全部主题的 name、description。只维护该目录。读完相关主题正文；工具报告问题时先核实，不能据此认定主题不存在。
+  尽量合并到已有主题，没有合适位置时再新建主题。
+
+  ## 3. 查找关联并建立链接
+
+  用 Harness 内置关键词或正则搜索和 search_workspace 查找相关主题及依据，阅读有用的结果，按需沿链接补充背景。可以查阅其他记忆类别。
+  每个主题都要自包含，正文写清事实、条件、步骤、必要证据摘要和验证结果。用相对 Markdown 链接关联其他 digest 主题，可以跨类别；不链接临时资源目录 `{resource_dir}` 下的文件。需要溯源时，用普通文字记录来源类型、原始时间或会话和轮次标识。
+
+  ## 4. 维护主题内容
+
+  已有主题原地更新，保持文件名稳定；重复主题合并到合适的已有文件。清理失效、被替代、重复或没有保留价值的内容，遵循用户的遗忘要求。主题没有有效且有用的内容时，删除文档。
+  同一对象、同一范围内，有明确依据时替换冲突旧表述。年代久但仍有效、有用的信息继续保留，不能只因最近没用到就删除。不把未确认内容或未验证的方法写成确定事实。
+  文件开头写 YAML name 和 description。name 与去掉 .md 的文件名一致，新文件名用小写英文、下划线连接单词；description 用一句大白话准确概括当前正文。保留其他有效字段，以及支持现有内容的溯源信息。
+  编辑或删除前，有其他人的修改就先重读合并。合并、删除或更名后修复绑定目录内的相关链接，报告其他目录中受影响的引用。
+
+  ## 5. 检查并修复
+
+  调用 check_markdown，不传参数。工具检查绑定类别的文档及受影响的链接，并列出本轮变化；按报错修复，再调用，直到 valid 为 true。回读核对内容含义、依据和范围；工具检查结构，不判断事实是否真实、有用。
+
+  ## 6. 汇报有用的变化
+
+  最终回复简述更新、合并、新建或删除了哪些主题，附路径和尚未解决的问题；没有变化就如实说明。
+  检查通过后，只在需要用户决策或有值得同步的实质变化时提醒；普通整理、小修小改、重复信息和无变化保持静默。确需提醒时调用一次 submit_summary。messages 只写一句简短的大白话，说明变化。普通更新不填 priority，默认 P2；需要用户决策时用 P1，明确需要立即处理时才用 P0。路径、命令和过程细节放最终回复。无需提醒时不调用，或传空 messages，均不会写入发件箱。

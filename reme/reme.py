@@ -1,6 +1,8 @@
 """ReMe memory management application entry point."""
 
 import asyncio
+import json
+import os
 import socket
 import sys
 from collections.abc import Iterator, Sequence
@@ -9,8 +11,13 @@ import psutil
 from yaml import YAMLError
 
 from .core.application import Application
-from .constants import REME_DEFAULT_HOST, REME_DEFAULT_PORT, normalize_connect_host
-from .components.service.cli_service import prepare_start_config, should_precheck_start
+from .constants import REME_API_CHALLENGE, REME_API_TOKEN, REME_DEFAULT_HOST, REME_DEFAULT_PORT, normalize_connect_host
+from .components.service.cli_service import (
+    prepare_start_config,
+    prepare_start_connection,
+    SERVICE_CONFIG_SECTIONS,
+    should_precheck_start,
+)
 from .config import parse_action, parse_kwargs, resolve_app_config
 from .enumeration import ComponentEnum
 from .plugin import resolve_plugin_runtime
@@ -27,14 +34,25 @@ def _parse_cli_invocation(argv: Sequence[str]) -> tuple[str, tuple[str, ...]]:
 
 
 async def find_reme(host: str, port: int) -> str:
-    """Probe host:port. Returns 'reme', 'occupied', or 'free'."""
+    """Identify a ReMe listener without sending the instance token to an unknown port."""
+    from httpx import HTTPStatusError
+
     from .components.client.http_client import HttpClient
 
     try:
-        async with HttpClient(host=normalize_connect_host(host), port=port, timeout=2.0) as client:
-            async for _ in client(action="health_check"):
-                break
-        return "reme"
+        async with HttpClient(
+            host=normalize_connect_host(host),
+            port=port,
+            timeout=2.0,
+            send_api_token=False,
+        ) as client:
+            async for chunk in client.stream_chunks("health_check"):
+                health = json.loads(chunk.chunk)["metadata"]["health"]
+                if isinstance(health.get("healthy"), bool):
+                    return "reme"
+    except HTTPStatusError as error:
+        if error.response.status_code == 401 and error.response.headers.get("www-authenticate") == REME_API_CHALLENGE:
+            return "reme"
     except Exception:
         pass
     family = socket.AF_INET6 if ":" in host else socket.AF_INET
@@ -60,7 +78,8 @@ def _pid_on_port(port: int) -> int | None:
             for conn in proc.net_connections(kind="tcp"):
                 if conn.status == psutil.CONN_LISTEN and conn.laddr and conn.laddr.port == port:
                     return proc.info["pid"]
-        except (psutil.AccessDenied, psutil.NoSuchProcess, psutil.ZombieProcess):
+        except (psutil.Error, RuntimeError):
+            # macOS can fail to enumerate descriptors while a process is closing them.
             continue
     return None
 
@@ -94,11 +113,28 @@ def _start_arguments(cmdline: list[str]) -> list[str] | None:
     return [argument for argument in cmdline[action_index + 1 :] if "=" in argument]
 
 
+def running_http_workers():
+    """Read each worker's listener and enabled plugin names from its public arguments."""
+    for proc in psutil.process_iter(["pid", "ppid", "cmdline"]):
+        try:
+            cmd = proc.info["cmdline"] or []
+            if len(cmd) >= 5 and cmd[1:3] == ["-m", "reme.daemon.worker"]:
+                yield proc.info["pid"], proc.info["ppid"], cmd[3], int(cmd[4]), cmd[5:]
+        except (psutil.NoSuchProcess, psutil.AccessDenied, ValueError):
+            continue
+
+
 def _iter_running_configs(*, allow_partial: bool = False) -> Iterator[tuple[int, dict]]:
     """Replay running ReMe configurations and allow startup overrides for port probes."""
+    parents = set()
+    for pid, parent, host, port, plugins in running_http_workers():
+        parents.add(parent)
+        yield pid, {"service": {"backend": "http", "host": host, "port": port}, "plugins": plugins}
     for proc in psutil.process_iter(["pid", "cmdline"]):
         try:
             info = proc.info
+            if info["pid"] in parents:
+                continue
             cmdline = info["cmdline"] or []
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             continue
@@ -112,7 +148,12 @@ def _iter_running_configs(*, allow_partial: bool = False) -> Iterator[tuple[int,
         if "job" in overrides:
             continue
         try:
-            config = resolve_app_config(log_config=False, _get_config_dir=proc.cwd, **overrides)
+            config = resolve_app_config(
+                log_config=False,
+                _get_config_dir=proc.cwd,
+                _sections=SERVICE_CONFIG_SECTIONS,
+                **overrides,
+            )
         except psutil.NoSuchProcess:
             continue
         except (OSError, ValueError, psutil.AccessDenied, YAMLError):
@@ -139,7 +180,7 @@ def _scan_reme_procs() -> Iterator[tuple[int, str, int]]:
 
 
 def running_app_config() -> dict | None:
-    """Return a running ReMe's application config, including enabled plugins."""
+    """Return a running ReMe's connection settings and enabled plugins."""
     return next((config for _, config in _iter_running_configs()), None)
 
 
@@ -172,11 +213,9 @@ async def call_server(job_name: str, /, **kwargs):
     if isinstance(kwargs.get("service"), dict):
         resolve_kwargs["service"] = kwargs.pop("service")
 
-    # Prefer the running server's complete config so its enabled client plugins
-    # are available even when the caller does not repeat config=<name>.
     app_config = running_app_config()
     if app_config is None:
-        app_config = resolve_app_config(log_config=False, **resolve_kwargs)
+        app_config = resolve_app_config(log_config=False, _sections=SERVICE_CONFIG_SECTIONS, **resolve_kwargs)
     runtime = resolve_plugin_runtime(app_config)
     app_config = runtime.config
     service = app_config.get("service")
@@ -237,13 +276,33 @@ def cli_find_reme() -> None:
     print(f"HOST={host} PORT={port} PID={pid or 'unknown'}")
 
 
-def _start_application(kwargs: dict, environment: dict) -> None:
+def _start_application(arguments: dict, environment: dict, inherited: dict[str, str]) -> None:
     """Resolve startup configuration and run the application."""
-    kwargs = prepare_start_config(kwargs)
-    kwargs["environment"] = environment
-    if should_precheck_start(kwargs) and not precheck_start(kwargs.get("service")):
+    exit_on_stdin_eof = arguments.pop("exit_on_stdin_eof", False)
+    if not isinstance(exit_on_stdin_eof, bool):
+        raise ValueError("exit_on_stdin_eof must be a boolean")
+    connection = prepare_start_connection(arguments)
+    service = connection["service"]
+    if exit_on_stdin_eof and service.get("backend") != "http":
+        raise ValueError("exit_on_stdin_eof requires an HTTP service")
+    if service.get("backend") != "cli" and not precheck_start(service):
         return
-    Application(**kwargs).run_app()
+    if service.get("backend") == "http":
+        from .daemon.supervisor import run_supervised  # pylint: disable=import-outside-toplevel
+
+        run_supervised(arguments, connection, inherited, environment, exit_on_stdin_eof=exit_on_stdin_eof)
+        return
+    token = os.environ.pop(REME_API_TOKEN, None)
+    try:
+        kwargs = prepare_start_config(arguments)
+        kwargs["environment"] = {key: value for key, value in environment.items() if key != REME_API_TOKEN}
+        app = Application(**kwargs)
+        if service.get("backend") == "mcp":
+            app.context.service.api_token = token or ""
+        app.run_app()
+    finally:
+        if token is not None:
+            os.environ[REME_API_TOKEN] = token
 
 
 def main() -> None:
@@ -256,10 +315,11 @@ def main() -> None:
         _run_plugin_command(arguments)
         return
 
+    inherited = dict(os.environ)
     environment = load_env()
     kwargs = parse_kwargs(*arguments)
     if action == "start":
-        _start_application(kwargs, environment)
+        _start_application(kwargs, environment, inherited)
     elif action == "find_reme":
         cli_find_reme()
     else:

@@ -1,11 +1,13 @@
 """Execution phases are presentation facts, never transcript content."""
 
+# pylint: disable=missing-function-docstring,protected-access,redefined-outer-name
+
 from datetime import datetime
 
 import pytest
 
 from reme.schema import AgentActivity, StreamChunk
-from reme.steps.proactive.agent._activity import ActivityTracker
+from reme.steps.proactive.base import ActivityTracker
 
 
 def test_task_activity_requires_a_run_identity_and_keeps_it_through_phase_changes():
@@ -31,7 +33,7 @@ def test_task_activity_requires_a_run_identity_and_keeps_it_through_phase_change
     [
         ({"chunk_type": "think", "chunk": "reason"}, "thinking"),
         ({"chunk_type": "content", "chunk": "answer"}, "answering"),
-        ({"chunk_type": "tool_call", "tool_call_name": "read_chat_reminders"}, "remembering"),
+        ({"chunk_type": "tool_call", "tool_call_name": "search_memory"}, "remembering"),
         ({"chunk_type": "tool_call", "tool_call_name": "web_search"}, "working"),
         ({"chunk_type": "tool_result", "status": "running"}, "working"),
         ({"chunk_type": "tool_result", "status": "failed"}, "thinking"),

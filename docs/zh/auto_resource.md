@@ -55,19 +55,43 @@ workspace/
 
 ## 资源保留与 TTL
 
-默认配置和 `proactive` 配置均保留原始资料。定制 file catalog 可使用 `ttl_days` 和 `cleanup_catalog_step`
-清理按日期保存的临时目录，但必须保留待处理 Proactive 事件引用的资料。命名 Agent 使用持久事件回执确认消费，
-不使用 catalog 的处理标记。永久资料保留在用户管理的工作区路径中。
+`default` 配置保留原始资料。`proactive` 内置 `resource_cleanup_cron`，每小时整点检查一次，启动时不立即清理。
+默认保留 3 天，截图目录保留 1 天。直接修改 `proactive.yaml` 中的任务即可：
+
+```yaml
+jobs:
+  resource_cleanup_cron:
+    backend: cron
+    cron: '0 * * * *'
+    ttl_days: 3
+    overrides:
+      screenshot: 1
+    steps:
+      - backend: cleanup_resource_step
+```
+
+清理自动读取 `resource_dir`，递归发现 `YYYY-MM-DD` 日期目录，新采集源自动继承默认 TTL。
+`overrides` 的键是相对 `resource_dir` 的目录路径，作用于整个子树；更具体的目录规则优先，不支持通配符或包内覆盖。
+天数必须是正整数。按应用时区计算 `今天 - 目录日期 >= TTL`，不是按修改时间或精确的 24/72 小时计算。
+
+清理保留非日期目录中的散文件和采集进度；正在写入、待投递、待处理或处理中的事件引用的资源会延后删除，
+消费完成后在后续检查中清理。禁用或尚未加载的 Runtime 的未读事件同样受保护。资源引用损坏或缺少必要字段时，在删除任何资料之前停止本轮清理。
+清理只作用于工作区内的资源目录，不跟随目录符号链接。永久资料应放在 `resource_dir` 外。
+清理与采集、上传和事件入队在同一进程内通过锁协调；不支持多个 ReMe 进程共享工作区时的并发清理。
+平台不支持安全的目录删除时，本轮清理会失败并保留资料。
+设置 `jobs.resource_cleanup_cron.enabled=false` 可关闭任务。
+
+资源清理独立于 file catalog：旧 catalog TTL 参数、过期过滤和清理 Step 已移除，无需配置额外组件。
+文件删除后的派生记录由现有文件变更处理路径更新。财经新闻的短期去重记录保存在源目录的 `progress.json`，不随日期资源删除。
 
 ## 定时屏幕采集
 
 `config=proactive` 默认启用 `screen_capture_cron`，按应用时区每 5 分钟采集截图，启动时不立即采集。
-截图独立投递给 `work` 事件 Agent，与 Codex 对话采集互不依赖。可用 `jobs.screen_capture_cron.enabled=false`
-关闭，或通过 `jobs.screen_capture_cron.agent_name` 改为其他事件 Agent。
+截图独立投递给 `auto_memory` Runtime，与 Codex 对话采集互不依赖。可用 `jobs.screen_capture_cron.enabled=false` 关闭，
+或在 `screen_capture_step` 中设置 `runtime_names`，指定接收截图的事件触发 Runtime。
 
-`BaseConnectorStep` 将资料直接写入资源目录，最后原子写入 `metadata.json`；`ScreenCaptureStep` 为每个显示器保留一张原尺寸 PNG。
-随后 `ResourceEventStep` 向指定 Agent 投递带稳定 ID 的观察事件，包含资源描述、manifest 与全部文件的
-工作区相对路径。采集器在写入完成后决定投递事件，重复投递同一包不会重复入队。
+截图步骤为每个显示器保存一张原尺寸 PNG，并在发布 `metadata.json` 前保存接收方名单。
+观察事件列出全部 PNG 的工作区相对路径，投递中断后沿用已保存的目标和事件 ID。
 
 ```text
 resource/screenshot/YYYY-MM-DD/hhmmss_<uuid4前六位>/
@@ -78,11 +102,11 @@ resource/screenshot/YYYY-MM-DD/hhmmss_<uuid4前六位>/
 
 目录按采集器 `source`、应用时区日期、时分秒和 UUID4 前六位组织。截图的 `source` 为 `screenshot`。
 `metadata.json` 是本次采集的资源清单，通过包内相对路径关联原始文件。事件 ID 由包的工作区相对路径生成。
-旧资源包不移动，已保存的路径引用仍有效。
+目录规则变化不会迁移已有资源包；资源的可用期限遵循上述 TTL 与待处理引用保护。
 
 manifest 使用 `ResourceMetadata`：带时区的创建/更新时间、source、description、采集 Step 类名和包内文件列表。
 任一屏幕失败都会清理未完成的资源包，不投递事件；取消时等待同步采集退出并清理。macOS 需要实际宿主进程的屏幕录制权限，
-无图形会话或显示器不可用时该轮失败。采集不调用 LLM，由接收事件的 Proactive Agent 独立解读。
+无图形会话或显示器不可用时该轮失败。采集不调用 LLM，由事件触发的 Proactive Agent 独立解读。
 
 截图逐屏与最近保存的一组比较，以 RGB 完全相同的像素占比作为相似度。显示器布局和图像尺寸不变，且每屏相似度都超过 99% 时，
 不生成截图资源包或事件；否则保留全部屏幕供理解上下文。恰好 99% 仍保存，比较基准不会随跳过的截图更新。
@@ -92,46 +116,64 @@ manifest 使用 `ResourceMetadata`：带时区的创建/更新时间、source、
 
 ## 定时 Codex 对话采集
 
-`codex_dialogue_cron` 启动时先通过 `init_steps` 执行 `codex_dialogue_init_step`，建立初始读取基线，不导入旧历史。
-初始化成功后，每 5 分钟读取
-`${CODEX_HOME:-~/.codex}/sessions` 中新增的用户消息和最终回答，以 `codex_dialogue` 为来源投递给同一个 `work` Agent。
-它不截图，也不采集进度消息、推理、工具输出、子 Agent 或 ReMe 自己的会话。
+`codex_dialogue_cron` 每五分钟读取 `${CODEX_HOME:-~/.codex}/sessions` 中的新增记录。首次启动建立基线，
+重启从已有游标继续。采集覆盖用户输入、助手的可见进度和最终回答、工具调用和结果。推理、ReMe 自身及子 Agent 会话不进入资源包。
 
-每批对话保存在 `resource/codex_dialogue/YYYY-MM-DD/HHMMSS_<suffix>/`，包含 `dialogue.jsonl` 和 `metadata.json`。
-`resource/codex_dialogue/progress.jsonl` 保存已提交的读取位置和消息 ID；`pending.json` 固定未完成的批次，
-先重试投递，再读取后续变化。这些采集状态文件不放入事件路径。重启后沿用已保存的进度，不重复投递已完成对话。
-空闲扫描不追加进度记录；只有工具记录变化时仍推进偏移，但不产生对话事件。
+每个 Job 使用两个 Step。下表的目录均相对于配置的 `resource_dir`，同一批次共用 `YYYY-MM-DD/HHMMSS_<suffix>`。
+
+| Step | 文件与用途 | 默认上传和投递 |
+| --- | --- | --- |
+| `codex_trace_step` | `codex_trace/<批次>/dialogue.jsonl` 和内嵌图片。工具行用 `role=tool_call/tool_result` 和 `call_id` 关联，保留工具名、参数、结果及来源提供的状态。 | 显式 `remote_client: null`，`runtime_names: []`，只保存本地文件。 |
+| `harness_dialogue_step` | 从本批 JSONL 生成 `codex_dialogue/<批次>/dialogue.md`，按工作目录、会话、轮次和消息排列，仅附正文引用的图片。只有工具活动时跳过。 | 继承 Job 的 `remote_client`，默认接收方为 `[auto_memory, todo_follow_up, auto_dream_personal, auto_dream_wiki]`。 |
+
+每一行 JSONL 都带有稳定的 `harness` 标识（`codex` 或 `claude_code`）、带时区的消息时间、原会话工作目录 `cwd`、
+会话 ID、线程 ID 及来源可提供的轮次 ID。Markdown 的 YAML 文件头和新事件也带有相同的 Harness 标识。
+两个 `metadata.json` 的主文件条目（`files[0]`）都声明 `harness`、`working_directories`、`first_event_at`、
+`last_event_at`，范围按各自实际收录的消息计算。清单的 `created_at` 表示采集时间。上传后工作目录仍指向原会话。
+
+上传地址和接收方可在每个 Step 独立配置。将第一步的 `remote_client` 设为已配置的 HTTP 客户端名称，例如桌面使用的
+`remote`，即可单独上传执行记录。接收方为空时只归档，设为 `[auto_dream_procedural]` 时还会通知流程记忆 Runtime。
+客户端为空时，通知交给同一进程的 Runtime。`proactive` 预设提供这些 Runtime，独立的 `collector` 预设不启动 Runtime。在后者上使用 HTTP 客户端通知远端，或将接收方留空以便在本机归档。两个包各带清单和所需图片，可以发给不同实例。Studio 的连接器开关控制整个 Job，接收方设置作用于 Markdown。连接器状态汇总两个包的待投递数量和错误，也包含没有接收方但尚未完成的上传。
+
+写盘前会遮盖文本中的常见凭证，包括敏感字段、带凭证的 URL 和 Bearer token。长工具参数和输出保留首尾并标记截断。
+图片保留原始字节，未嵌入日志的图片只记录缺失数量。工具调用与结果可能位于不同批次，可用会话 ID 和调用 ID 配对。
+
+采集会按待投递执行记录或可读对话的完整事件大小分批，将问答标识和图片路径都计入默认的 32 KiB 收件箱条目上限，跨包保留全部图片和轮次标识。
+单条原生日志无法容纳时报告错误并保留读取位置。远端路径转换后会再次检查完整事件大小；超限时保留待投递状态，不把拒收当作已完成。
+
+`codex_dialogue/progress.jsonl` 保留原读取位置和去重记录，`pending.json` 记录未完成批次。发布或投递中断后沿用该包的路径和接收方。
+JSONL 在本地发布后，一个目的地投递失败时，同批的另一份包仍可投递。下次运行只重试未完成的投递，完成后推进读取位置。
+升级前已生成的合并包仍可读取，未完成的旧批次按原配置完成，后续批次采用双包布局。
+
+## 定时 Claude Code 对话采集
+
+`claude_code_dialogue_cron` 每五分钟扫描 `${CLAUDE_CONFIG_DIR:-~/.claude}/projects/*/*.jsonl`。
+第一步为 `claude_code_trace_step`，写入 `claude_code_trace/<批次>/dialogue.jsonl`；第二步共用
+`harness_dialogue_step`，写入 `claude_code_dialogue/<批次>/dialogue.md`。上传、投递、图片和恢复机制与 Codex 相同。
+Claude Code 的 `tool_use` 和 `tool_result` 归入执行记录。用户 UUID 标识轮次，助手的 `end_turn` 标识最终回答，
+未完成的文本块跨扫描保留。采集排除合成输入、思考、压缩摘要、团队及子 Agent 记录。
 
 ## 定时财经采集
 
-`config=proactive` 默认启用三个采集任务：`finance_news_cron` 每 5 分钟采集新增财联社新闻，
-`stock_quotes_cron` 在相应市场交易时段每 5 分钟采集小米（01810.HK）、阿里巴巴（09988.HK）、腾讯（00700.HK）、
-苹果（AAPL）、亚马逊（AMZN）和 Meta（META）的行情。交易日历需要安装 `reme-ai[finance]`，`[core]` 已包含该依赖；
-日历处理节假日、半日市、午休和美国夏令时。行情可能延迟，记录同时保留报价时间和采集时间，收市即停止采集。
-未成功投递的批次等到批次所属市场重新开市后补投。每只股票与最近保存的交易日、价格和昨收比较，仅保存变化项，忽略时间倒退的报价。
+`config=proactive` 每五分钟独立运行各采集任务。
 
-`btc_quotes_cron` 独立每 5 分钟、7×24 小时采集 BTC/USDT 现货行情，使用 Binance 的公开
-[纯行情接口](https://developers.binance.com/en/docs/products/spot/faqs/market_data_only)，无需 API key。
-BTC 使用滚动 24 小时涨跌幅，保存统计窗口和采集时间；USDT 报价及涨跌幅口径与股票分别标明。
-股票休市或采集失败不会阻止 BTC 采集。
-价格和 24 小时基准价不变时，不生成新资源或事件；仅采集时间或统计窗口推进不算新增信息，时间倒退的统计窗口会被跳过。
+| 任务 | 数据源和文件 |
+| --- | --- |
+| `finance_news_cron` | [财联社电报](https://www.cls.cn/telegraph)写入 `news.md`，`news.jsonl` 用于去重 |
+| `gold_quotes_cron` | 腾讯现货黄金（XAU/USD），写入 `gold.md` 和 `gold.jsonl`，单位为美元/金衡盎司 |
+| `oil_quotes_cron` | 腾讯 WTI 原油期货（CL），写入 `oil.md` 和 `oil.jsonl`，单位为美元/桶 |
+| `nasdaq_quotes_cron` | 腾讯纳斯达克综合指数（IXIC），写入 `nasdaq.md` 和 `nasdaq.jsonl`，单位为指数点 |
+| `btc_quotes_cron` | [Binance BTC/USDT 现货行情](https://developers.binance.com/en/docs/products/spot/faqs/market_data_only)，写入 `btc.md` 和 `btc.jsonl` |
 
-采集器将 `news.jsonl`、`quotes.jsonl` 或 `btc.jsonl` 保存到 `resource/<source>/YYYY-MM-DD/hhmmss_<suffix>/`，
-随后调用已有 `append_agent_events` Job，投递给 `finance` 事件 Agent。采集不调用 LLM；无新增时不创建文件或事件。
-新闻首次回看最近 24 小时，按保留新闻文件中的 ID 去重；成功拉取后保存来源进度，后续从上次检查时间向前重叠十分钟拉取，
-最多回看 24 小时。删除进度文件后恢复完整回看，保留的新闻 ID 仍防止重复；超过回看窗口的停机可能留下缺口。
-已落盘但缺少投递回执的批次会在采集新数据前补投，股票批次还受交易时段限制；
-每个资源包的 `delivery-finance.json` 记录成功投递，资源文件继续保留。
+黄金、原油和纳指按相对昨收的涨跌幅判断，BTC 使用滚动 24 小时涨跌幅。默认 `auto_fin` 任务在绝对涨跌幅达到 3% 时
+提醒，相关财联社电报用于补充背景。
 
-先在一个终端运行 `reme start config=proactive`。内置 `finance` 任务收到观察事件后执行。在另一个终端查询任务：
+新增电报或行情有变化时，在 `resource/<source>/YYYY-MM-DD/hhmmss_<suffix>/` 发布资源包。行情事件引用 Markdown，JSONL 保留用于历史恢复和去重。
+Markdown 明确列出价格、单位、比较基准和采集时间；腾讯行情标注报价时间，BTC 标注滚动统计的起止时间。
+电报回看最多 24 小时，按新闻 ID 去重。已发布但投递未完成的事件会重试。
 
-```bash
-reme manage_proactive_agent action=status agent_name=finance
-```
-
-按返回的 `task_path` 编辑 `TASK.md` 中的任务说明和 AI 新闻偏好，修改在重启后仍然有效。
-启动时可用 `jobs.finance_news_cron.enabled=false`、`jobs.stock_quotes_cron.enabled=false` 或
-`jobs.btc_quotes_cron.enabled=false` 分别关闭采集任务。
+在一个终端运行 `reme start config=proactive`，在另一个终端运行 `reme manage_proactive_runtime action=status agent_name=auto_fin`
+查看任务的 `TASK.md`。启动时用 `jobs.<任务名>.enabled=false` 关闭对应采集任务。
 
 ## 图像资源
 
@@ -223,10 +265,11 @@ daily/
 
 解读后的 daily note 负责“好读”，原始资源负责“可信”。
 
-Auto Resource 不会把原始文件挪走：它仍然留在 `resource/` 下的原路径。这样，文本与图像资料会进入 daily 记忆流，原始文件也始终保留在它来时的位置。
+Auto Resource 解读资料时不会挪动原始文件。启用[资源 TTL](#资源保留与-ttl) 后，过期来源文件会按保留策略删除；
+需要长期保留的原件应放在 `resource_dir` 之外。
 
 ## 后续流向
 
-Auto Resource 只生成 daily 层的资源解读。要把资源中的长期知识沉淀进 `digest/`，使用 [Auto Dream](./auto_dream.md)；默认实时检索会
+Auto Resource 生成 daily 层的资源解读；[Auto Dream](./auto_dream.md) 从直接收到的新增事件资料维护 `digest/`，不扫描这些 daily 记录。Codex/CC 的 MD 默认同时投递给两者。默认实时检索会
 索引 daily 卡片和 digest 节点。手动 `reindex` 只基于摄取流程已经接受的 chunks 重建检索索引，不会把原始资源文件加入检索范围。
 详见 [Memory Search](./memory_search.md)。

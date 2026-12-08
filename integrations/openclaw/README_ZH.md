@@ -51,7 +51,7 @@ curl -fsS -X POST http://127.0.0.1:3458/health_check \
   -H 'Content-Type: application/json' -d '{}'
 ```
 
-ReMe HTTP 本身不增加 API Key 认证。应保持 loopback，或在可信的认证代理之后部署。
+若服务启用了实例令牌，将适配器连接到可信代理，由代理向上游请求添加 `X-ReMe-API-Token`。远程部署请参阅 [HTTP 服务访问设置](../../docs/zh/services.md#安全边界)。
 
 ## 2. 安装插件
 

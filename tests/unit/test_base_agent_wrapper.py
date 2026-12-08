@@ -16,8 +16,8 @@ from reme.components.agent_wrapper import (
     CodexAgentWrapper,
     handle_session_command,
 )
-from reme.components.agent_wrapper.as_agent_wrapper import WorkspaceBackend
-from reme.components.agent_wrapper import as_agent_wrapper
+from reme.components.agent_wrapper.agentscope.wrapper import WorkspaceBackend
+from reme.components.agent_wrapper.agentscope import wrapper as agentscope_wrapper
 from reme.components.agent_wrapper import base_agent_wrapper
 from reme.core.context import ApplicationContext
 from reme.components.outbound_proxy import FixedHttpOutboundProxy
@@ -118,25 +118,6 @@ def test_project_path_is_independent_from_runtime_workspace(tmp_path):
     assert wrapper.workspace_path == workspace
     assert wrapper.project_path == tmp_path / "project"
     assert wrapper.cwd == tmp_path / "project"
-    assert wrapper.project_skills_root == tmp_path / "project" / "skills"
-
-
-@pytest.mark.parametrize("wrapper_class", [AsAgentWrapper, CcAgentWrapper, CodexAgentWrapper])
-def test_agent_wrappers_share_project_skill_resolution(tmp_path, wrapper_class):
-    """Every backend resolves selected skills through the base project root."""
-    workspace = tmp_path / "project" / ".reme"
-    skill = tmp_path / "project" / "skills" / "one"
-    skill.mkdir(parents=True)
-    (skill / "SKILL.md").write_text("# one", encoding="utf-8")
-    kwargs = {
-        "app_context": ApplicationContext(workspace_dir=str(workspace)),
-        "project_path": "..",
-    }
-    if wrapper_class is AsAgentWrapper:
-        kwargs["as_llm"] = ""
-    wrapper = wrapper_class(**kwargs)
-
-    assert wrapper._resolve_project_skills(["one", "one"]) == {"one": skill}  # pylint: disable=protected-access
 
 
 @pytest.mark.asyncio
@@ -228,7 +209,7 @@ async def test_agentscope_bash_uses_managed_proxy_without_changing_subprocess_en
     ("reply_kwargs", "expected"),
     [
         ({}, []),
-        ({"use_builtin_tools": True}, "all"),
+        ({"builtin_tools": "all"}, "all"),
         ({"builtin_tools": ["read"]}, ["read"]),
     ],
 )
@@ -250,7 +231,7 @@ async def test_agentscope_builtin_tools_are_opt_in(tmp_path, monkeypatch, reply_
             self.state = kwargs["state"]
 
     monkeypatch.setattr(wrapper, "_builtin_tools", builtin_tools)
-    monkeypatch.setattr(as_agent_wrapper, "Agent", FakeAgent)
+    monkeypatch.setattr(agentscope_wrapper, "Agent", FakeAgent)
 
     await wrapper._build_agent("hello", **reply_kwargs)  # pylint: disable=protected-access
 

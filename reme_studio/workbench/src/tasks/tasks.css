@@ -1,0 +1,128 @@
+.task-editor {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-6) clamp(16px, 4vw, 40px);
+  overflow: auto;
+  font-size: var(--text-ui);
+}
+.task-editor > * {
+  max-width: 44rem;
+  margin-inline: auto;
+}
+.task-editor fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}
+.task-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.task-field-row {
+  display: flex;
+  gap: 16px;
+}
+.task-field-row > * {
+  flex: 1;
+  min-width: 0;
+}
+.task-editor :is(input, select, textarea) {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--field-radius);
+  padding: 9px 11px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--field-text-size);
+}
+.task-field > .number-field {
+  width: min(100%, 14rem);
+  align-self: flex-start;
+}
+.task-editor textarea {
+  resize: vertical;
+  line-height: 1.65;
+  min-height: 140px;
+}
+.task-editor :is(input, select, textarea):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.task-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.task-notify-windows {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.task-notify-window {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+.task-notify-window > .task-field {
+  flex: 1;
+}
+.task-notify-window > .icon-button {
+  flex-shrink: 0;
+  min-height: 38px;
+}
+.task-add-window {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.task-hint,
+.task-field small {
+  color: var(--muted);
+  font-size: var(--text-caption);
+  line-height: 1.65;
+  margin: 0;
+}
+.task-editor footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 24px;
+}
+.task-editor footer [role="status"] {
+  margin-right: auto;
+  color: var(--accent);
+}
+.task-editor footer button {
+  min-height: 34px;
+  padding: 7px 18px;
+  border-radius: var(--radius-sm);
+}
+.task-editor-error {
+  margin-bottom: 16px;
+  color: var(--error);
+  overflow-wrap: anywhere;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.task-editor-error button {
+  flex-shrink: 0;
+}
+.task-editor > .task-hint {
+  margin-top: 18px;
+}

@@ -47,7 +47,7 @@ def test_http_service_serves_workspace_without_shadowing_jobs(tmp_path: Path) ->
     """Serve workspace files and preserve explicitly registered job routes."""
     static_dir = _static_build(tmp_path)
     app = _FakeApplication()
-    service = HttpService(web_static_dir=str(static_dir))
+    service = HttpService(web_enabled=True, web_static_dir=str(static_dir))
     service.build_service(app)  # type: ignore[arg-type]
 
     @service.service.post("/status")
@@ -56,7 +56,7 @@ def test_http_service_serves_workspace_without_shadowing_jobs(tmp_path: Path) ->
 
     service.finalize_service(app)  # type: ignore[arg-type]
 
-    with TestClient(service.service) as client:
+    with TestClient(service.service, base_url="http://localhost") as client:
         assert client.get("/").text == "<main>ReMe workspace</main>"
         assert client.get("/memory/topic").text == "<main>ReMe workspace</main>"
         assert client.get("/favicon.svg").text == "<svg></svg>"
@@ -70,6 +70,41 @@ def test_http_service_serves_workspace_without_shadowing_jobs(tmp_path: Path) ->
     assert app.closed is True
 
 
+@pytest.mark.parametrize("token", [None, "", "   ", " secret "])
+def test_instance_token_protects_api_before_dispatch_and_leaves_studio_public(tmp_path, monkeypatch, token):
+    """Cover the optional credential on data routes and the public Studio shell."""
+    if token is None:
+        monkeypatch.delenv("REME_API_TOKEN", raising=False)
+    else:
+        monkeypatch.setenv("REME_API_TOKEN", token)
+    service = HttpService(web_enabled=True, web_static_dir=str(_static_build(tmp_path)))
+    app = _FakeApplication()
+    service.build_service(app)
+    calls = []
+
+    @service.service.post("/work")
+    async def work():
+        calls.append(True)
+        return {"ok": True}
+
+    service.add_job(StreamJob(name="stream"))
+    service.finalize_service(app)
+    with TestClient(service.service, base_url="http://localhost") as client:
+        assert client.get("/").status_code == client.get("/assets/app.js").status_code == 200
+        expected = 401 if token and token.strip() else 200
+        for headers in ({}, {"X-ReMe-API-Token": "wrong"}):
+            assert client.post("/work", headers=headers).status_code == expected
+            assert client.get("/docs", headers=headers).status_code == expected
+            assert client.get("/openapi.json", headers=headers).status_code == expected
+        if expected == 401:
+            assert not calls
+            assert client.post("/stream", json={}).status_code == 401
+        headers = {"X-ReMe-API-Token": "secret"}
+        assert client.post("/work", headers=headers).json() == {"ok": True}
+        stream = client.post("/stream", headers=headers, json={})
+        assert stream.status_code == 200 and "data:[DONE]" in stream.text
+
+
 def test_http_service_can_disable_workspace(tmp_path: Path) -> None:
     """Leave the root route unregistered when workspace serving is disabled."""
     app = _FakeApplication()
@@ -80,7 +115,7 @@ def test_http_service_can_disable_workspace(tmp_path: Path) -> None:
     service.build_service(app)  # type: ignore[arg-type]
     service.finalize_service(app)  # type: ignore[arg-type]
 
-    with TestClient(service.service) as client:
+    with TestClient(service.service, base_url="http://localhost") as client:
         assert client.get("/").status_code == 404
 
 
@@ -149,7 +184,7 @@ def test_http_service_uses_exact_mcp_path_and_runs_one_application_lifespan() ->
 
     service.mcp_app.add_middleware(VerifyFastMCPAppMiddleware)
 
-    with TestClient(service.service, follow_redirects=False) as client:
+    with TestClient(service.service, base_url="http://localhost", follow_redirects=False) as client:
         response = client.post(
             "/mcp",
             headers={
@@ -181,7 +216,7 @@ def test_http_service_can_disable_mcp() -> None:
     service = HttpService(web_enabled=False, mcp_enabled=False)
     service.build_service(_FakeApplication())  # type: ignore[arg-type]
 
-    with TestClient(service.service) as client:
+    with TestClient(service.service, base_url="http://localhost") as client:
         assert client.post("/mcp", json={}).status_code == 404
 
 
@@ -245,11 +280,11 @@ def test_http_service_does_not_serve_symlinks_outside_static_dir(
         pytest.skip(f"Symbolic links are unavailable: {error}")
 
     app = _FakeApplication()
-    service = HttpService(web_static_dir=str(static_dir))
+    service = HttpService(web_enabled=True, web_static_dir=str(static_dir))
     service.build_service(app)  # type: ignore[arg-type]
     service.finalize_service(app)  # type: ignore[arg-type]
 
-    with TestClient(service.service) as client:
+    with TestClient(service.service, base_url="http://localhost") as client:
         assert client.get("/escape.txt").text == "<main>ReMe workspace</main>"
 
 
@@ -279,7 +314,7 @@ def test_static_dir_uses_optional_studio_package(monkeypatch, tmp_path: Path) ->
 def test_static_dir_uses_repository_build_from_another_directory(monkeypatch, tmp_path: Path) -> None:
     """Resolve the source-tree build even when the caller starts outside the repository."""
     repository = tmp_path / "checkout"
-    static_dir = repository / "reme_studio" / "dist-static"
+    static_dir = repository / "reme_studio" / "web" / "dist-static"
     static_dir.mkdir(parents=True)
     (static_dir / "index.html").write_text("<main>Studio</main>", encoding="utf-8")
     monkeypatch.setattr(web_static, "__file__", str(repository / "reme" / "components" / "service" / "web_static.py"))
@@ -288,3 +323,42 @@ def test_static_dir_uses_repository_build_from_another_directory(monkeypatch, tm
     monkeypatch.chdir(tmp_path)
 
     assert resolve_web_static_dir() == static_dir.resolve()
+
+
+def test_proxy_origin_accepts_only_the_configured_studio(monkeypatch):
+    """Only the configured public browser origin and the Android host can unlock the backend."""
+    monkeypatch.setenv("REME_API_TOKEN", "test")
+    service = HttpService(host="0.0.0.0", public_origins=["https://owner-reme.ms.show"], mcp_enabled=False)
+    service.build_service(_FakeApplication())
+    with TestClient(service.service, base_url="http://internal-proxy:7860") as client:
+        for origin, expected in [
+            ("https://owner-reme.ms.show", 200),
+            ("https://appassets.androidplatform.net", 200),
+            ("https://other.ms.show", 403),
+        ]:
+            assert (
+                client.get("/openapi.json", headers={"origin": origin, "X-ReMe-API-Token": "test"}).status_code
+                == expected
+            )
+        assert client.get("/openapi.json", headers={"origin": "https://owner-reme.ms.show"}).status_code == 401
+
+
+def test_tokenless_cloud_hosts_are_explicit(monkeypatch):
+    """Both cloud gateways work without trusting arbitrary Host names."""
+    monkeypatch.delenv("REME_API_TOKEN", raising=False)
+    origins = ["https://owner-reme.ms.show", "https://studio-owner-reme.api-inference.modelscope.net"]
+    service = HttpService(host="0.0.0.0", public_origins=origins, mcp_enabled=False)
+    service.build_service(_FakeApplication())
+    with TestClient(service.service) as client:
+        for origin in origins:
+            assert client.get("/openapi.json", headers={"host": origin.removeprefix("https://")}).status_code == 200
+        assert client.get("/openapi.json", headers={"host": "other.ms.show"}).status_code == 403
+
+
+@pytest.mark.parametrize("origin", ["http://example.org", "https://example.org/path", "https://user@example.org"])
+def test_invalid_proxy_origins_fail_before_serving(origin):
+    """Trusted origins must be complete HTTPS origins without credentials or paths."""
+    service = HttpService(public_origins=[origin], mcp_enabled=False)
+    service.build_service(_FakeApplication())
+    with pytest.raises(ValueError, match="public_origins"), TestClient(service.service):
+        pass

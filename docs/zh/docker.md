@@ -8,6 +8,8 @@ description: 使用 Docker 运行 ReMe 和 Studio，并将持久记忆保存在�
 镜像包含 ReMe 的 `core`、HEIF 图片依赖和 Studio 静态前端。一个 HTTP 进程同时提供 API、根路径 `/` 上的 Studio 和
 `/mcp` 上的 MCP。默认配置关闭 embedding；基础文件操作和 BM25 检索不需要模型凭证。
 
+要让 Web、Mac 和安卓连接同一个个人云端实例，见[搭建自己的云端 ReMe](./cloud_reme.md)。
+
 ## 使用 Compose 构建并启动
 
 需要 Docker Engine 或 Docker Desktop，以及 **2.24.0 或更新版本**的 Compose。在仓库根目录运行：
@@ -29,9 +31,8 @@ export REME_GID=$(id -g)
 docker compose up --build -d
 ```
 
-需要模型驱动的记忆演化时，如果尚无 `.env`，将 `deploy/docker/example.env` 复制为 `.env`，再填写模型凭证。
-Compose 在运行时注入这个可选文件；Docker 构建排除 `.env` 文件。Compose 的 `--env-file` 用于配置变量替换，
-`REME_ENV_FILE` 则选择实际注入容器的环境文件。
+需要模型驱动的记忆演化时，如果尚无 `.env`，将仓库根目录的 `example.env` 复制为 `.env`，再填写模型凭证。
+Compose 在运行时注入可选的 `.env` 文件。`--env-file` 用于配置变量替换，`REME_ENV_FILE` 选择实际注入容器的文件。
 
 ## 使用发布镜像
 
@@ -44,6 +45,7 @@ mkdir -p "$HOME/.reme"
 docker run -d --name reme \
   --user "$(id -u):$(id -g)" \
   -p 127.0.0.1:2333:2333 \
+  -e REME_API_TOKEN \
   --mount "type=bind,source=$HOME/.reme,target=/data" \
   --restart unless-stopped \
   ghcr.io/agentscope-ai/reme:main
@@ -52,6 +54,8 @@ docker run -d --name reme \
 需要模型凭证时，在镜像名之前添加 `--env-file /path/to/model.env`。需要固定部署版本时，将 `main` 替换为发布版本或
 镜像 digest。使用 Compose 拉取镜像时，设置 `REME_IMAGE`，再运行 `docker compose pull` 和
 `docker compose up -d --no-build`。
+
+使用上面的 `docker run` 命令时，在 shell 中导出随机的 `REME_API_TOKEN` 即可启用实例鉴权。使用 Docker Compose 时，将 `REME_API_TOKEN` 写入 `REME_ENV_FILE` 指定的运行时环境文件（默认 `.env`）。未设置或值为空白时关闭令牌鉴权。
 
 ## 路径、配置和端口
 
@@ -65,16 +69,21 @@ docker run -d --name reme \
 | `REME_CONFIG` | 已有配置名称或挂载的 YAML/JSON 路径；未设置时使用内置默认配置 |
 | `REME_HOST` | HTTP 监听地址；镜像和 Compose 使用 `0.0.0.0` |
 | `REME_PORT` | 容器端口覆盖；Compose 默认 `2333` |
-| `REME_TIMEZONE` | 可选的应用时区覆盖；未设置时沿用应用默认值 |
+| `TZ` | 可选的容器 IANA 时区，例如 `Asia/Shanghai` |
 | `REME_DATA_DIR` | Compose 的宿主机工作区目录；默认 `./.reme` |
 | `REME_PUBLISHED_PORT` | Compose 的宿主机端口；默认 `2333`，与容器端口独立 |
 | `REME_BIND_ADDRESS` | Compose 的宿主机监听地址；默认 `127.0.0.1` |
 | `REME_UID`、`REME_GID` | Compose 的运行用户；均默认 `1000` |
 | `REME_ENV_FILE` | 可选的 Compose 运行时环境文件；默认 `.env` |
 
-显式的 `start key=value` 参数优先于容器环境配置；容器环境配置再覆盖文件中的对应键。其他键继续采用 ReMe 的正常
-深合并规则。镜像默认关闭文件日志，使用容器日志查看运行情况。显式传入 `log_to_file=true` 可启用 `/app/logs` 下的文件
-日志，需要另外挂载才能持久保存。临时 home `/tmp/reme-home` 和探针地址文件均为可丢弃数据，不承担工作区存储职责。
+显式的 `start key=value` 参数优先于容器的 `REME_*` 配置，后者覆盖配置文件中的对应键。在 Compose 运行时环境文件中
+设置 `TZ` 可指定默认时区。配置文件或启动参数显式指定的 `timezone` 优先于 `TZ`。
+要覆盖配置文件中的时区，传入 `start timezone=America/New_York`。
+
+镜像默认将日志写到容器输出。传入 `log_to_file=true` 可启用 `/app/logs` 下的文件日志，需要另外挂载才能持久保存。
+临时 home `/tmp/reme-home` 为可丢弃数据，不承担工作区存储职责。
+
+Studio 的启动覆盖保存在内存中，容器结束后释放。需要持久化的值写入部署环境或挂载的配置文件。Docker 健康检查会发现当前 ReMe 的监听地址。
 
 需要自定义完整的 Job/Component 配置时，将 `reme/config/default.yaml` 复制为 `reme.yaml` 并修改，在 `.env` 中设置
 `REME_CONFIG=/etc/reme/config.yaml`，再添加 `compose.override.yaml`：
@@ -93,8 +102,9 @@ MCP stdio 时，请通过 `--no-healthcheck` 关闭 Docker 探针，Compose 中�
 
 ```bash
 docker run --rm -p 127.0.0.1:2444:2444 \
+  --env TZ=UTC \
   --mount "type=bind,source=$HOME/.reme,target=/data" \
-  reme:local start service.port=2444 timezone=UTC
+  reme:local start service.port=2444
 docker compose exec reme reme health_check
 docker compose exec reme reme status
 ```
@@ -102,14 +112,15 @@ docker compose exec reme reme status
 宿主机 CLI 应明确指定发布地址，例如 `reme health_check host=127.0.0.1 port=2444`；宿主机的进程发现无法还原容器内
 启动参数。Agent 集成应连接发布的 HTTP 或 MCP 地址，避免对同一工作区再启动第二个本机 ReMe。
 
+使用共用 Studio 工作台时，请在容器环境中设置 `REME_CONFIG=proactive`。
+
 ## 网络和可选工具
 
 容器内的 `127.0.0.1` 指向容器自身。宿主机上的模型服务需要使用可访问的宿主机地址，例如 Docker Desktop 的
 `host.docker.internal`。在 Linux 上，可为服务添加 `extra_hosts: ["host.docker.internal:host-gateway"]`，再配置模型 URL。
 另一个 Compose 服务可以通过其服务名访问。
 
-HTTP action API 没有内置认证，并包含写入和删除操作。保留默认的回环地址端口映射。需要跨主机访问时，在服务前配置
-带认证的 TLS 代理，并限制服务端口的直接访问；Studio、HTTP Job 和 MCP 都应受到同样的访问限制。
+HTTP API 包含写入和删除操作。本地使用时保留默认的回环端口映射。远程部署时使用 HTTPS，并在平台入口限制访问。通过公网域名或 Compose 服务名访问 API 时需要设置 `REME_API_TOKEN`。Studio 会提示输入令牌，容器健康检查和 CLI 会自动读取环境变量。
 
 镜像包含配置使用的 Agent SDK 依赖，但不会自动获取宿主机 OAuth 文件、对话记录、插件、外部 MCP 可执行程序或宿主机
 工作区路径。需要的数据应显式挂载，额外插件和工具应安装在派生镜像中，使重建容器后仍能保留安装内容。

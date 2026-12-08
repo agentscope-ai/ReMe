@@ -1,5 +1,6 @@
 """Bounded, workspace-contained persistence for agent configuration and receipts."""
 
+import errno
 import json
 import os
 from pathlib import Path, PureWindowsPath
@@ -8,6 +9,7 @@ from uuid import uuid4
 
 from ...constants import DEFAULT_MAX_FILE_BYTES
 from .file_sync import sync_directory, sync_file
+from .file_version import stat_version
 
 
 class WorkspaceFiles:
@@ -32,6 +34,13 @@ class WorkspaceFiles:
         if path.resolve() != path or not path.is_relative_to(self.workspace):
             raise ValueError("agent runtime paths must stay inside the workspace without symlinks")
         return path
+
+    def version(self, path: Path) -> tuple[int, ...] | None:
+        """Read the current version of a workspace file, including atomic replacements."""
+        try:
+            return stat_version(self.checked(path).stat())
+        except FileNotFoundError:
+            return None
 
     def read(self, path: Path) -> str:
         """Read a complete regular UTF-8 file within the application byte limit."""
@@ -62,7 +71,7 @@ class WorkspaceFiles:
         for directory in reversed(missing):
             sync_directory(directory.parent)
 
-    def write(self, path: Path, content: str, *, create_only: bool = False, on_write=None) -> None:
+    def write(self, path: Path, content: str, *, create_only: bool = False) -> None:
         """Finish a bounded, atomic replacement before its caller acknowledges work."""
         path = self.checked(path)
         data = content.encode("utf-8")
@@ -84,19 +93,35 @@ class WorkspaceFiles:
                 handle.write(data)
                 handle.flush()
                 sync_file(handle.fileno())
-                stat = os.fstat(handle.fileno())
             if create_only:
                 try:
-                    os.link(temporary, path)
+                    try:
+                        os.link(temporary, path)
+                    except OSError as error:
+                        if error.errno not in {errno.ENOSYS, errno.ENOTSUP, errno.EOPNOTSUPP}:
+                            raise
+                        # Object-backed mounts can support exclusive creation but not hard links.
+                        self._create_exclusive(path, data)
                 except FileExistsError:
                     return
             else:
                 os.replace(temporary, path)
-            if on_write is not None:
-                on_write((content, (stat.st_ino, stat.st_mtime_ns, stat.st_size)))
             sync_directory(path.parent)
         finally:
             temporary.unlink(missing_ok=True)
+
+    @staticmethod
+    def _create_exclusive(path: Path, data: bytes) -> None:
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "wb") as handle:
+            try:
+                handle.write(data)
+                handle.flush()
+                sync_file(descriptor)
+            except BaseException:
+                if path.exists() and os.path.samestat(path.lstat(), os.fstat(descriptor)):
+                    path.unlink()
+                raise
 
     def remove(self, path: Path) -> None:
         """Remove a workspace file and sync its parent directory."""
@@ -150,17 +175,7 @@ class WorkspaceFiles:
         with os.fdopen(descriptor, "ab+") as handle:
             if not S_ISREG(os.fstat(handle.fileno()).st_mode):
                 raise ValueError("session history must be a regular file")
-            handle.seek(0, os.SEEK_END)
-            size = handle.tell()
-            if size:
-                handle.seek(-1, os.SEEK_END)
-                if handle.read(1) != b"\n":
-                    handle.seek(max(0, size - DEFAULT_MAX_FILE_BYTES))
-                    tail = handle.read()
-                    if b"\n" not in tail and size > len(tail):
-                        raise ValueError("JSONL contains an oversized incomplete record")
-                    size -= len(tail) - tail.rfind(b"\n") - 1
-                    handle.truncate(size)
+            size = self._truncate_jsonl_tail(handle)
             try:
                 handle.write(data)
                 handle.flush()
@@ -171,3 +186,32 @@ class WorkspaceFiles:
                 handle.flush()
                 sync_file(handle.fileno())
                 raise
+
+    def recover_jsonl_tail(self, path: Path) -> None:
+        """Remove an interrupted last write before rolling an active segment."""
+        path = self.checked(path)
+        flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        with os.fdopen(os.open(path, flags), "rb+") as handle:
+            if not S_ISREG(os.fstat(handle.fileno()).st_mode):
+                raise ValueError("session history must be a regular file")
+            size = handle.seek(0, os.SEEK_END)
+            if self._truncate_jsonl_tail(handle) != size:
+                handle.flush()
+                sync_file(handle.fileno())
+
+    @staticmethod
+    def _truncate_jsonl_tail(handle) -> int:
+        size = handle.seek(0, os.SEEK_END)
+        if not size:
+            return size
+        handle.seek(-1, os.SEEK_END)
+        if handle.read(1) == b"\n":
+            return size
+        handle.seek(max(0, size - DEFAULT_MAX_FILE_BYTES))
+        tail = handle.read()
+        newline = tail.rfind(b"\n")
+        if newline == -1 and size > len(tail):
+            raise ValueError("JSONL contains an oversized incomplete record")
+        size -= len(tail) - newline - 1
+        handle.truncate(size)
+        return size
