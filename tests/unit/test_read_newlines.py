@@ -9,6 +9,32 @@ from reme.core.context import ApplicationContext
 from reme.components.file_chunker import DefaultFileChunker
 from reme.steps.file_io import edit as edit_module
 from reme.steps.file_io import read as read_module
+from reme.steps.file_io.save import SaveStep
+
+
+@pytest.mark.parametrize(
+    ("filename", "encoding", "source"),
+    [
+        ("note.md", "utf-8-sig", "a" * 8188 + "雪"),
+        ("note.md", "utf-16", "a" * 4094 + "🌙"),
+        ("note.csv", "gbk", "中" + "a" * 8189 + "雪"),
+        ("note.csv", "utf-8", "a" * 8190 + "雪"),
+        # The GBK bytes E9 80 are also the beginning of a UTF-8 sequence.
+        ("note.csv", "gbk", "a" * 8190 + "閫" + " tail"),
+    ],
+    ids=["utf8-bom", "utf16-surrogate", "gbk-lead", "utf8-csv", "gbk-ambiguous-prefix"],
+)
+@pytest.mark.asyncio
+async def test_save_preserves_encoding_when_sample_ends_inside_character(tmp_path, filename, encoding, source):
+    """A bounded encoding sample can stop inside a character in an otherwise valid file."""
+    path = tmp_path / filename
+    path.write_bytes(source.encode(encoding))
+    step = SaveStep(app_context=ApplicationContext(workspace_dir=str(tmp_path)))
+
+    response = await step(path=filename, content="已保存")
+
+    assert response.success, response.answer
+    assert path.read_bytes() == "已保存".encode(encoding)
 
 
 @pytest.mark.parametrize("newline,suffix", [("\n", ".md"), ("\r\n", ".txt")])
