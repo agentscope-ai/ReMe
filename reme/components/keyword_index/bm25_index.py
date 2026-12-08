@@ -452,21 +452,31 @@ class BM25Index(BaseKeywordIndex):
             tmp.unlink(missing_ok=True)
 
     async def load(self) -> None:
-        """Load from disk; missing file is a no-op, corrupt file resets state."""
-        if not self.index_file.exists():
-            return
+        """Load a snapshot, preserving it for retry when the filesystem read fails."""
         try:
             data = await asyncio.to_thread(self._load_sync)
+            if data is None:
+                return
             self._restore(data)
             self.logger.info(f"Loaded {self.n_docs} docs from {self.index_file}")
+        except OSError:
+            raise
         except Exception as e:
             self.logger.exception(f"Failed to load index: {e}")
             self.index_file.unlink(missing_ok=True)
             await self.clear()
 
-    def _load_sync(self) -> dict:
-        with open(self.index_file, "rb") as file:
-            return pickle.load(file)
+    def _load_sync(self) -> dict | None:
+        target = self.index_file
+        try:
+            file = open(target, "rb")
+        except FileNotFoundError:
+            return None
+        with file:
+            snapshot = pickle.load(file)
+        if not isinstance(snapshot, dict):
+            raise ValueError("Expected a BM25 snapshot dictionary")
+        return snapshot
 
     async def clear(self) -> None:
         """Reset in-memory state and remove the persisted file."""

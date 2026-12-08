@@ -10,6 +10,7 @@ single-char ASCII words dropped).
 
 from contextlib import chdir as temp_chdir
 import asyncio
+import errno
 import os
 import tempfile
 import threading
@@ -435,6 +436,31 @@ async def test_runtime_parameter_update_survives_restart():
         reopened = await create_bm25()
         assert (reopened.k1, reopened.b) == (2.0, 0.4)
         await reopened.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [OSError(errno.EIO, "read failed"), FileNotFoundError("read interrupted")])
+async def test_start_retries_bm25_read_error_without_removing_checkpoint(tmp_path, monkeypatch, error):
+    """An error reading an open snapshot must preserve it for the next start."""
+    with temp_chdir(tmp_path):
+        async with BM25Index() as seed:
+            await seed.add_docs({"doc": "persistent keyword"})
+            path = seed.index_file
+        saved = path.read_bytes()
+        reopened = BM25Index()
+
+        def fail_after_read(handle):
+            assert handle.read(1)
+            raise error
+
+        with monkeypatch.context() as fault:
+            fault.setattr("reme.components.keyword_index.bm25_index.pickle.load", fail_after_read)
+            with pytest.raises(OSError) as raised:
+                await reopened.start()
+        assert raised.value is error
+        assert not reopened.is_started and path.read_bytes() == saved
+        async with reopened:
+            assert list(await reopened.retrieve("keyword")) == ["doc"]
 
 
 @pytest.mark.asyncio
