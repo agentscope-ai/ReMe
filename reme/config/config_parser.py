@@ -239,7 +239,7 @@ def _read_config_file(
     """Read YAML or JSON file based on extension. Expands ${ENV_VAR}."""
     with path.open(encoding=encoding) as f:
         if path.suffix == ".json":
-            result = json.load(f)
+            result = json.loads(f.read().removeprefix("\ufeff"))
         else:
             result = yaml.safe_load(f)
     if result is None:
