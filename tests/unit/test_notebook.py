@@ -169,6 +169,8 @@ async def test_delete_denial_fails_before_committing_a_transaction(jobs, tmp_pat
     def access(path, mode):
         if mode == 1 << 12:
             return Path(path) != denied
+        if mode == (1 << 10) | (1 << 11):
+            return original_access(path, _store.os.W_OK | _store.os.X_OK)
         return original_access(path, mode)
 
     monkeypatch.setattr(_store, "sys", SimpleNamespace(platform="darwin"), raising=False)

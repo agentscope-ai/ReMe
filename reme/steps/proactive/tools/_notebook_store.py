@@ -20,7 +20,11 @@ from ....utils.files.workspace_files import WorkspaceFiles
 PROJECT_FILES = ("todos.json", "ideas.json", "todos_archive.jsonl", "ideas_archive.jsonl")
 _STAGE_NAME = re.compile(r"\.notebook-[0-9a-f]{32}\.tmp")
 _DIGEST = re.compile(r"[0-9a-f]{64}")
-_DARWIN_DELETE_OK = 1 << 12  # _DELETE_OK in Darwin's <sys/unistd.h>.
+# Extended access masks from Darwin's <sys/unistd.h>.
+_DARWIN_ADD_FILE_OK = 1 << 10
+_DARWIN_SEARCH_OK = 1 << 11
+_DARWIN_DELETE_OK = 1 << 12
+_DARWIN_ADD_SUBDIRECTORY_OK = 1 << 13
 
 
 def encode(value):
@@ -211,7 +215,12 @@ class NotebookStore:
         directory = path.parent
         while not directory.exists():
             directory = directory.parent
-        if not os.access(directory, os.W_OK | os.X_OK):
+        mode = os.W_OK | os.X_OK
+        if sys.platform == "darwin":
+            mode = _DARWIN_SEARCH_OK | (
+                _DARWIN_ADD_FILE_OK if directory == path.parent else _DARWIN_ADD_SUBDIRECTORY_OK
+            )
+        if not os.access(directory, mode):
             raise PermissionError(f"no permission to replace files in {directory}")
         try:
             with self._open(path, write=True):
