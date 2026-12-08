@@ -27,38 +27,14 @@ jobs:
     steps:
       - backend: health_check_step
 
-  auto_dream_personal_cron:
-    backend: cron
-    description: Deliver changed auto_memory daily records to Personal memory.
-    cron: '0 23 * * *'
+  check_markdown:
+    backend: base
+    enable_serve: false
+    description: Check this run's Markdown outputs and affected links. Fix reported errors and check again.
+    parameters: {type: object, additionalProperties: false, properties: {}}
     steps:
-      - backend: daily_memory_step
-        connector_job: auto_dream_personal_cron
+      - backend: check_markdown_step
         agent_manager: default
-        source_runtime: auto_memory
-        runtime_names: [auto_dream_personal]
-
-  auto_dream_procedural_cron:
-    backend: cron
-    description: Deliver changed auto_memory daily records to Procedural memory.
-    cron: '15 23 * * *'
-    steps:
-      - backend: daily_memory_step
-        connector_job: auto_dream_procedural_cron
-        agent_manager: default
-        source_runtime: auto_memory
-        runtime_names: [auto_dream_procedural]
-
-  auto_dream_wiki_cron:
-    backend: cron
-    description: Deliver changed auto_memory daily records to Wiki memory.
-    cron: '30 23 * * *'
-    steps:
-      - backend: daily_memory_step
-        connector_job: auto_dream_wiki_cron
-        agent_manager: default
-        source_runtime: auto_memory
-        runtime_names: [auto_dream_wiki]
 
   list_digest_memory:
     backend: base
@@ -71,13 +47,14 @@ jobs:
   submit_summary:
     backend: base
     enable_serve: false
-    description: Write a verified change summary directly to this task's outbox as a P2 reminder. Call once after edits and checks; no changes need no call. Empty content does nothing.
+    description: Submit one concise reminder after edits and checks. Only remind for a user decision or a substantial change worth sharing. Defaults to P2; empty messages stay silent.
     parameters:
       type: object
       additionalProperties: false
       properties:
-        content: {type: string, maxLength: 100000}
-      required: [content]
+        priority: {type: string, enum: [P0, P1, P2], default: P2}
+        messages: {type: string, maxLength: 100000}
+      required: [messages]
     steps:
       - backend: submit_summary_step
         agent_manager: default
@@ -631,6 +608,13 @@ jobs:
           minimum: 0
           maximum: 2147483647
           description: 'Update only. Replace the next waiting interval occurrence with this delay.'
+        event_trigger:
+          type: [object, 'null']
+          additionalProperties: false
+          description: Event tasks only. Run when pending QA turns exceed the threshold or the nonempty inbox reaches the maximum interval.
+          properties:
+            pending_turns_threshold: {type: integer, minimum: 0, default: 20}
+            max_interval_hours: {type: number, exclusiveMinimum: 0, default: 6}
         min_trigger_interval_seconds:
           type: number
           minimum: 0
@@ -691,7 +675,7 @@ jobs:
 
   manage_connector:
     backend: base
-    description: List sources, create SSE subscriptions, update source names/targets/enabled, or send Events. Follow manage-connector.
+    description: List sources and outputs, create SSE subscriptions, update output recipients or collection gates, or send Events. Follow manage-connector.
     parameters:
       type: object
       additionalProperties: false
@@ -709,7 +693,16 @@ jobs:
           type: array
           uniqueItems: true
           items: {type: string, minLength: 1, maxLength: 80, pattern: '^[\w-]+$'}
-          description: Existing event Runtime names. Update replaces the list; empty means collection without new delivery.
+          description: 'Create/send only: existing event Runtime names.'
+        outputs:
+          type: object
+          minProperties: 1
+          propertyNames: {type: string, minLength: 1, maxLength: 80, pattern: '^[\w-]+$'}
+          additionalProperties:
+            type: array
+            uniqueItems: true
+            items: {type: string, minLength: 1, maxLength: 80, pattern: '^[\w-]+$'}
+          description: 'Update only: map output source from list to its full recipient list. Omitted outputs stay unchanged; [] archives without new delivery. Remote targets belong to the receiving service.'
         binding:
           type: object
           additionalProperties: false
@@ -728,6 +721,7 @@ jobs:
               source: {type: string}
               description: {type: string}
               paths: {type: array, items: {type: string}}
+              completed_turn_ids: {type: array, uniqueItems: true, items: {type: string, minLength: 1, maxLength: 256}}
               metadata: {type: object}
             required: [event_ts, source, description]
             additionalProperties: false
@@ -768,8 +762,12 @@ jobs:
         id: {type: string, minLength: 1, description: Existing record ID; never supplied on create.}
         project:
           type: string
-          description: Project name. Defaults to 随笔 (Notes in English); blank also means 随笔. Omit on create to inherit
-            the source Idea's project. Omit on update to retain. Exact filter for list; use 随笔 for Notes.
+          description: Project name. Defaults to default (displayed as 默认 in Chinese); blank also means default.
+            Use list_projects to discover and reuse existing names before choosing a project. Omit on create to inherit
+            the source Idea's project. Omit on update to retain. Exact filter for list; use default for the default project.
+            Names are trimmed, lowercased and Unicode-normalized before validating a portable Windows/macOS/Linux
+            folder name within 255 UTF-8 bytes. Files live under project_dir/<project>/.
+            Prefer English snake_case; Chinese and spaces are allowed. Reuse existing projects.
         text: {type: string, minLength: 1, description: One-sentence content; create/update only.}
         status:
           type: string
@@ -1007,15 +1005,15 @@ components:
 
         根据进展的重要性和待讨论、待决策事项判断是否提醒。
 
-    todo_follow_up:
+    notebook_follow_up:
       <<: *proactive_runtime
       skills: [proactive-record, manage-notebook]
       job_tools: [manage_notebook]
       injected_job_kwargs:
         _automatic_notebook: true
       initial_task: |
-        根据本轮材料及其引用的文件、图片，使用 manage-notebook 技能跟进并更新已有 Todo 的进展。
-        正文写清进展更新、证据和建议。需要我决定是否新建 Idea，或是否完成、调整已有 Todo 时，提醒我需要决定的事项及最关键的新依据；详细测试结果和资料路径放正文。
+        根据本轮材料及其引用的文件、图片，使用 manage-notebook 技能查找相关待办和想法，跟进已有待办的进展，并评估想法是否需要进一步讨论或创建关联待办。
+        正文写清进展更新、新依据和建议。需要我决定是否新增、完成、调整或归档条目时，提醒我需要决定的事项及最关键的新依据；详细测试结果和资料路径放正文。
 
     auto_fin:
       <<: *proactive_runtime
@@ -1039,27 +1037,28 @@ components:
       skills: [memory-dream]
       job_tools: [list_digest_memory, search_workspace, submit_summary]
       max_batch_events: 30
+      event_trigger: {pending_turns_threshold: 20, max_interval_hours: 6}
       injected_job_kwargs:
         _digest_bucket: personal
         _search_scope: digest
       initial_task: |
-        使用 memory-dream 整理本轮 daily 材料中的长期个人记忆，目标目录以 list_digest_memory 返回的 personal 目录为准。
+        使用 memory-dream 持续维护 Personal 类型的长期个人记忆，目标目录以 list_digest_memory 返回的 personal 目录为准。
         保留用户明确提供或确认的偏好、背景、协作方式和长期要求，写清适用范围，不把临时要求扩大成永久偏好，不把猜测写成事实。
-        同一对象、同一适用范围内，新要求明确替代旧要求时，删除冲突的旧表述，保留其他有效信息；新旧依据原始表态或生效时间，不依据文件修改时间。
-        遵循用户最新要求和遗忘要求。只修改绑定的 personal 目录，可以读取其他 digest 类别寻找有依据的关联；不改写 Remy/MEMORY.md。
-        回读检查后概括修改了什么。有值得告知的修改时调用 submit_summary；没有修改时不提交摘要。
+        遵循用户最新要求和遗忘要求。只修改绑定的 personal 目录，可以读取其他 digest 类别寻找有依据的关联。
+        需要用户决策或有值得同步的实质变化时调用 submit_summary；无变化和小修小改保持静默。
 
     auto_dream_procedural:
       <<: *memory_dream_runtime
+      enabled: false
       injected_job_kwargs:
         _digest_bucket: procedure
         _search_scope: digest
       initial_task: |
-        使用 memory-dream 将本轮 daily 材料或执行记录中经过实际验证、可以重复使用的方法整理到 list_digest_memory 返回的 procedure 目录。
+        使用 memory-dream 持续维护 Procedural 类型的方法记忆，目标目录以 list_digest_memory 返回的 procedure 目录为准。
+        依据本轮 JSONL 执行记录中的对话、工具调用和结果，保留经过实际验证、可以重复使用的方法。
         写清适用场景、前提、步骤和验证结果，保留关键条件与失败边界；没有验证的尝试不能写成已经有效的方法。
-        同一方法优先更新已有条目；新步骤明确替代旧步骤时，删除过时或冲突的部分，保留仍然有效的步骤。相似方法适用条件不同时，写清区别。
-        只修改绑定的 procedure 目录，可以读取其他 digest 类别，关联前提、相关方法和后续步骤，并保留原始验证来源。
-        回读检查后概括修改了什么。有值得告知的修改时调用 submit_summary；没有修改时不提交摘要。
+        只修改绑定的 procedure 目录，可以读取其他 digest 类别，关联前提、相关方法和后续步骤。
+        需要用户决策或有值得同步的实质变化时调用 submit_summary；无变化和小修小改保持静默。
 
     auto_dream_wiki:
       <<: *memory_dream_runtime
@@ -1067,11 +1066,10 @@ components:
         _digest_bucket: wiki
         _search_scope: digest
       initial_task: |
-        使用 memory-dream 将本轮 daily 材料中有依据、值得长期查阅的知识整理到 list_digest_memory 返回的 wiki 目录。
+        使用 memory-dream 持续维护 Wiki 类型的知识记忆，目标目录以 list_digest_memory 返回的 wiki 目录为准。
         写清概念、事实、结论、必要背景和适用范围，区分事实、推断和未确认信息，不把单次经历扩大成普遍规律。
-        同一主题优先补充或纠正已有条目；新证据明确推翻旧结论时替换冲突部分，保留仍然有效的内容。不同时间或条件下的结论要写清范围。
-        只修改绑定的 wiki 目录，可以读取其他 digest 类别，关联相关概念、前提和应用场景，并保留原始证据。
-        回读检查后概括修改了什么。有值得告知的修改时调用 submit_summary；没有修改时不提交摘要。
+        只修改绑定的 wiki 目录，可以读取其他 digest 类别，关联相关概念、前提和应用场景。
+        需要用户决策或有值得同步的实质变化时调用 submit_summary；无变化和小修小改保持静默。
 
   agent_manager:
     default:
@@ -1080,13 +1078,13 @@ components:
       notification_target: Remy
       runtimes:
       - auto_memory
-      - todo_follow_up
+      - notebook_follow_up
       - auto_fin
       - tech_news
       - auto_dream_personal
       - auto_dream_procedural
       - auto_dream_wiki
-      allowed_job_tools: [manage_notebook, list_digest_memory, search_workspace, submit_summary]
+      allowed_job_tools: [manage_notebook, list_digest_memory, search_workspace, check_markdown, submit_summary]
       runtime_defaults:
         skills: [proactive-record]
         effort: low

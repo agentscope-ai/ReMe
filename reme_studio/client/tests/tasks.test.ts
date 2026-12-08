@@ -14,6 +14,7 @@ const settings: ProactiveRuntimeSettings = {
   enabled: false,
   schedule: "0 8 * * *",
   min_trigger_interval_seconds: 0,
+  event_trigger: null,
   notify_windows: [],
 };
 

@@ -176,7 +176,12 @@ def test_preset_harness_routes_and_receivers(preset):
         assert trace["backend"] == f"{provider}_trace_step"
         assert trace["remote_client"] is None and trace["runtime_names"] == []
         assert dialogue["backend"] == "harness_dialogue_step" and dialogue["source"] == f"{provider}_dialogue"
-        assert "remote_client" not in dialogue and dialogue["runtime_names"] == ["auto_memory", "todo_follow_up"]
+        assert "remote_client" not in dialogue and dialogue["runtime_names"] == [
+            "auto_memory",
+            "notebook_follow_up",
+            "auto_dream_personal",
+            "auto_dream_wiki",
+        ]
 
 
 @pytest.mark.asyncio
@@ -200,7 +205,7 @@ async def test_remote_dialogue_retries_lost_event_response(tmp_path, monkeypatch
     local = Application(**config, workspace_dir=str(tmp_path / "sender"))
     runtimes = [
         {"agent_name": name, "agent_type": "event", "task_description": name}
-        for name in ["auto_memory", "todo_follow_up"]
+        for name in ["auto_memory", "notebook_follow_up"]
     ]
     async with running_system(tmp_path / "receiver", runtimes=runtimes) as (manager, context, _):
         context.app_config.resource_dir = "imports/dialogue"
@@ -236,7 +241,7 @@ async def test_remote_dialogue_retries_lost_event_response(tmp_path, monkeypatch
             assert (await cron._execute_steps()).answer["dialogue_messages"] == 0
         assert requests == ["/get_client_info", "/files", lost, "/manage_connector"]
         root = tmp_path / "receiver"
-        for name in ("auto_memory", "todo_follow_up"):
+        for name in ("auto_memory", "notebook_follow_up"):
             (event,) = (await manager.runtimes[name].inbox.claim())["items"]
             metadata, dialogue = event["paths"]
             assert metadata.startswith(f"imports/dialogue/{source}_dialogue/")
@@ -303,50 +308,36 @@ async def test_resource_upload_path_auth_and_immutable_content(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_legacy_receiver_negotiates_upload_handoffs_after_an_upgrade(tmp_path):
-    """Old receivers stay usable; a saved upload is pinned when the receiver later supports TTL."""
-    package = tmp_path / "resource/probe/2000-01-01/batch"
-    package.mkdir(parents=True)
-    (package / "payload.txt").write_text("payload")
-    now = datetime.now(timezone.utc)
-    metadata = ResourceMetadata(
-        source="probe",
-        dataclass="Probe",
-        created_at=now,
-        modified_at=now,
-        description="probe",
-        files=[{"path": "payload.txt"}],
-    )
-    manifest = package / "metadata.json"
-    manifest.write_text(metadata.model_dump_json())
-    target = package.relative_to(tmp_path).as_posix()
-    upgraded = False
-    uploads = []
-
-    async def legacy(request):
-        if request.url.path == "/get_client_info":
-            return httpx.Response(
-                200,
-                json={"answer": {"resource_dir": "resource", "resource_upload_handoffs": upgraded}},
-            )
-        assert request.url.path == "/files"
-        has_handoff = b'name="handoff"' in await request.aread()
-        uploads.append(has_handoff)
-        assert has_handoff == upgraded
-        return httpx.Response(200, json={"path": target})
-
-    client = HttpClient(base_url="http://legacy")
-    client.client = httpx.AsyncClient(base_url=client.base_url, transport=httpx.MockTransport(legacy))
+async def test_remote_collection_requires_upload_protection_before_publication(tmp_path):
+    """An unsupported receiver cannot accept an unprotected resource package."""
+    client = HttpClient(base_url="http://receiver")
+    client.job_result = AsyncMock(return_value={"resource_dir": "resource", "resource_upload_handoffs": False})
+    client.upload_resource = AsyncMock()
     step = BaseConnectorStep(connector_job="probe", app_context=ApplicationContext(workspace_dir=str(tmp_path)))
     step.context = RuntimeContext()
-    event = Event(event_ts=now, source="probe", description="probe", paths=[f"{target}/payload.txt"])
-    batch = {"runtime_names": ["reader"], "delivered_to": []}
-    async with client:
-        events = await step.upload_events(client, [event], manifest, batch, AsyncMock())
-        upgraded = True
-        events = await step.upload_events(client, [event], manifest, batch, AsyncMock())
-    assert events[0].paths == event.paths
-    assert uploads == [False, True] and batch["upload_handoff_registered"]
+    manifest = tmp_path / "resource/probe/2026-12-07/batch/metadata.json"
+    with pytest.raises(ValueError, match="upload handoffs"):
+        await step.upload_events(client, [], manifest, {"runtime_names": [], "delivered_to": []}, AsyncMock())
+    client.upload_resource.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_remote_path_expansion_cannot_turn_an_oversized_event_into_a_terminal_rejection(tmp_path):
+    """A changed receiver root must fail before admission without committing a rejection."""
+    context = ApplicationContext(workspace_dir=str(tmp_path))
+    client = HttpClient(base_url="http://receiver")
+    client.job_result = AsyncMock()
+    context.components = {"client": {"cloud": client}}
+    step = BaseConnectorStep(connector_job="probe", app_context=context, remote_client="cloud")
+    step.context = RuntimeContext()
+    event = Event(event_ts=datetime.now(timezone.utc), source="probe", description="x" * 30000, paths=["resource/item"])
+    expanded = event.model_copy(update={"paths": ["nested/" * 500 + "metadata.json"]})
+    step.upload_events = AsyncMock(return_value=[expanded])
+    batch = {"destination": client.base_url, "runtime_names": ["reader"], "delivered_to": []}
+    with pytest.raises(ValueError, match="delivery remains pending"):
+        await step.deliver_batch([event], batch, AsyncMock(), tmp_path / "resource/probe/metadata.json")
+    client.job_result.assert_not_awaited()
+    assert not batch["delivered_to"] and not batch["rejected"]
 
 
 @pytest.mark.parametrize(

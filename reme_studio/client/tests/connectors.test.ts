@@ -24,13 +24,13 @@ test("source updates preserve false and empty targets without sending omitted se
       action: "update",
       source_id: "preset:screen_capture_cron",
       name: " 项目动态 ",
-      runtime_names: [],
+      outputs: { screenshot: [] },
     }),
     {
       action: "update",
       source_id: "preset:screen_capture_cron",
       name: "项目动态",
-      runtime_names: [],
+      outputs: { screenshot: [] },
     },
   );
 });
@@ -85,8 +85,12 @@ test("the host rejects presentation data, retired actions and malformed source o
     { ...base, connector_job: "other", enabled: false },
     { ...base, source_id: "../other", enabled: false },
     { ...base, name: " " },
-    { ...base, runtime_names: ["Notes", "notes"] },
-    { ...base, runtime_names: ["../task"] },
+    { ...base, runtime_names: [] },
+    { ...base, outputs: {} },
+    { ...base, outputs: { screenshot: null } },
+    { ...base, outputs: { "../escape": [] } },
+    { ...base, outputs: { screenshot: ["Notes", "notes"] } },
+    { ...base, outputs: { screenshot: ["../task"] } },
     {
       type: "connector",
       action: "create",

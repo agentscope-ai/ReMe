@@ -29,7 +29,7 @@ import {
   type NotebookItem,
   type NotebookKind,
   type NotebookProjects,
-  type NotebookRequest,
+  type NotebookRecordRequest,
   type Todo,
 } from "../../../client/src/notebook.ts";
 import { usePollingResource, useResource } from "../resources.ts";
@@ -156,14 +156,15 @@ export default function NotebookWorkspace({
     ...(query ? { query } : {}),
     ...(project ? { project } : {}),
   };
-  const listRequest: NotebookRequest =
+  const listRequest: NotebookRecordRequest =
     kind === "todo"
       ? {
-          type: "todo",
+          type: "notebook",
+          kind: "todo",
           ...listOptions,
           ...(order === "created" && scope === "active" ? { order } : {}),
         }
-      : { type: "idea", ...listOptions };
+      : { type: "notebook", kind: "idea", ...listOptions };
   const {
     data: page,
     error: pageError,
@@ -177,7 +178,7 @@ export default function NotebookWorkspace({
   );
   const [projectFilterUsed, setProjectFilterUsed] = useState(false);
   const projects = usePollingResource<NotebookProjects>(
-    { type: "todo", action: "list_projects", scope: "all" },
+    { type: "notebook", action: "list_projects", scope: "all" },
     ready && (expandProjects || projectFilterUsed || editing),
     revision,
     60_000,
@@ -216,7 +217,8 @@ export default function NotebookWorkspace({
     setDetailLoading(true);
     setDetailError(null);
     void requestResource<NotebookItem>({
-      type: kind,
+      type: "notebook",
+      kind,
       action: "get",
       id: selected,
     })
@@ -235,7 +237,7 @@ export default function NotebookWorkspace({
     };
   }, [ready, kind, selected, editor, revision, summary]);
 
-  async function write(request: NotebookRequest): Promise<boolean> {
+  async function write(request: NotebookRecordRequest): Promise<boolean> {
     if (disabled || writing.current) return false;
     writing.current = true;
     const origin = latest.current;
@@ -247,21 +249,21 @@ export default function NotebookWorkspace({
       const result = await requestResource<NotebookItem>(request);
       if (!mounted.current) return false;
       if (request.action === "create") {
-        setSelection((current) => ({ ...current, [request.type]: result.id }));
-        setDetails((current) => ({ ...current, [request.type]: result }));
+        setSelection((current) => ({ ...current, [request.kind]: result.id }));
+        setDetails((current) => ({ ...current, [request.kind]: result }));
         if (
           latest.current.kind === origin.kind &&
           latest.current.selected === origin.selected
         ) {
-          setKind(request.type);
+          setKind(request.kind);
           setScope("active");
           setOffset(0);
           setQuery("");
           setQueryDraft("");
           setProject((current) => (current === result.project ? current : ""));
         }
-      } else if (latest.current.selection[request.type] === result.id) {
-        setDetails((current) => ({ ...current, [request.type]: result }));
+      } else if (latest.current.selection[request.kind] === result.id) {
+        setDetails((current) => ({ ...current, [request.kind]: result }));
       }
       setNotice(t("notebookSaved"));
       return true;
@@ -288,7 +290,8 @@ export default function NotebookWorkspace({
     const note = closeNote.trim();
     if (
       await write({
-        type: "todo",
+        type: "notebook",
+        kind: "todo",
         action: "update",
         id: closingTodo.id,
         status: "closed",
@@ -334,14 +337,26 @@ export default function NotebookWorkspace({
       setEditors((current) => ({ ...current, [kind]: undefined }));
       return;
     }
-    const request: NotebookRequest =
+    const request: NotebookRecordRequest =
       kind === "todo"
         ? original
-          ? { type: "todo", action: "update", id: original.id, ...values }
-          : { type: "todo", action: "create", ...values }
+          ? {
+              type: "notebook",
+              kind: "todo",
+              action: "update",
+              id: original.id,
+              ...values,
+            }
+          : { type: "notebook", kind: "todo", action: "create", ...values }
         : original
-          ? { type: "idea", action: "update", id: original.id, ...values }
-          : { type: "idea", action: "create", ...values };
+          ? {
+              type: "notebook",
+              kind: "idea",
+              action: "update",
+              id: original.id,
+              ...values,
+            }
+          : { type: "notebook", kind: "idea", action: "create", ...values };
     if ((await write(request)) && mounted.current)
       setEditors((current) => ({ ...current, [kind]: undefined }));
   }
@@ -477,11 +492,6 @@ export default function NotebookWorkspace({
                       ? projectLabel(name, language)
                       : t("notebookAllProjects")}
                   </span>
-                  {name === DEFAULT_PROJECT && (
-                    <span className="notebook-project-default">
-                      {t("notebookDefaultProjectBadge")}
-                    </span>
-                  )}
                 </button>
               </li>
             ))}
@@ -636,7 +646,8 @@ export default function NotebookWorkspace({
                     if (record.status !== "closed") openCloseDialog(record);
                     else
                       void write({
-                        type: "todo",
+                        type: "notebook",
+                        kind: "todo",
                         action: "update",
                         id: record.id,
                         status: "pending",
@@ -688,6 +699,12 @@ export default function NotebookWorkspace({
               draft={editor.draft}
               busy={disabled}
               language={language}
+              projects={projects.data?.items ?? []}
+              projectsLoading={projects.loading}
+              projectsError={
+                projects.error ? errorText(projects.error, language) : undefined
+              }
+              retryProjects={projects.refresh}
               onChange={(draft) =>
                 setEditors((current) => ({
                   ...current,

@@ -23,16 +23,6 @@ class ClaudeCodeTraceStep(BaseHarnessConnectorStep):
         )
 
 
-@R.register("claude_code_dialogue_step")
-class ClaudeCodeDialogueStep(ClaudeCodeTraceStep):
-    """Run the two Steps for configurations using the original single backend."""
-
-    source = "claude_code_dialogue"
-
-    async def execute(self):
-        return await self.run_dialogue(ClaudeCodeTraceStep)
-
-
 @R.register("claude_code_dialogue_init_step")
 class ClaudeCodeDialogueInitStep(ClaudeCodeTraceStep):
     """Establish the first reading baseline without importing existing history."""

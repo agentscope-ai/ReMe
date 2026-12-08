@@ -2,16 +2,14 @@
 
 from .base import BaseHarnessConnectorStep
 from .dialogue import HarnessDialogueStep
-from .codex_dialogue import CodexTraceStep, CodexDialogueStep, CodexDialogueInitStep
-from .claude_code_dialogue import ClaudeCodeTraceStep, ClaudeCodeDialogueStep, ClaudeCodeDialogueInitStep
+from .codex_dialogue import CodexTraceStep, CodexDialogueInitStep
+from .claude_code_dialogue import ClaudeCodeTraceStep, ClaudeCodeDialogueInitStep
 
 __all__ = [
     "BaseHarnessConnectorStep",
     "HarnessDialogueStep",
     "CodexTraceStep",
-    "CodexDialogueStep",
     "CodexDialogueInitStep",
     "ClaudeCodeTraceStep",
-    "ClaudeCodeDialogueStep",
     "ClaudeCodeDialogueInitStep",
 ]

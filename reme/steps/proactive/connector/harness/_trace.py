@@ -2,6 +2,7 @@
 
 import json
 import re
+from hashlib import sha256
 
 from .....utils.redaction import is_secret_field, redact_url
 
@@ -16,6 +17,18 @@ _AUTH_HEADER = re.compile(r"(?i)(\bAuthorization[ \t]*:[ \t]*(?:Basic|Bearer))[ 
 _COOKIE_HEADER = re.compile(r"""(?im)(\b(?:Set-)?Cookie[ \t]*:[ \t]*)[^"'\r\n]+""")
 _URL = re.compile(r"""https?://[^\s"'<>]+""")
 _TOOL_BYTES = 8192
+
+# Bound QA metadata; the scanner also checks the complete output event sizes.
+MAX_PACKAGE_TURNS = 256
+
+
+def completed_turn_ids(rows):
+    """Identify completed QA turns independently of messages, tools and packages."""
+    return {
+        sha256(f"{row['harness']}\0{row['session_id']}\0{row['turn_id']}".encode()).hexdigest()
+        for row in rows
+        if row["role"] == "assistant" and row.get("phase") == "final_answer" and row.get("turn_id")
+    }
 
 
 def redact_text(value):

@@ -146,7 +146,7 @@ Both packages share the same `YYYY-MM-DD/HHMMSS_<suffix>` batch path.
 | Step | Output | Default upload and recipients |
 | --- | --- | --- |
 | `codex_trace_step` | `codex_trace/<batch>/dialogue.jsonl` and embedded images. Tool rows use the roles `tool_call` and `tool_result` and retain the call ID, available tool name, arguments, result and reported status. | Explicit `remote_client: null` and `runtime_names: []` keep the archive local. |
-| `harness_dialogue_step` | Reads that JSONL and writes `codex_dialogue/<batch>/dialogue.md` with the referenced dialogue images. It groups by directory, session, turn and message. Tool-only batches produce no Markdown. | Inherits the Job's `remote_client` and defaults to `[auto_memory, todo_follow_up]`. |
+| `harness_dialogue_step` | Reads that JSONL and writes `codex_dialogue/<batch>/dialogue.md` with the referenced dialogue images. It groups by directory, session, turn and message. Tool-only batches produce no Markdown. | Inherits the Job's `remote_client` and defaults to `[auto_memory, notebook_follow_up, auto_dream_personal, auto_dream_wiki]`. |
 
 Each JSONL row includes the stable `harness` ID (`codex` or `claude_code`), timezone-aware message timestamp,
 working directory (`cwd`), session, thread and available turn ID. The Markdown frontmatter and each new event also carry
@@ -166,6 +166,11 @@ and errors from both packages, including an unfinished upload with no recipients
 Text redaction masks common credential fields, URL credentials and bearer tokens before persistence. Long tool arguments
 and results retain their head and tail with a truncation marker. Images retain their original bytes. Unavailable image
 attachments are counted. Calls and results can arrive in separate batches and can be matched by session and call ID.
+
+Collection splits batches before a routed trace or readable dialogue event exceeds the default 32 KiB Inbox item limit,
+including QA identities and image paths. Images and turn identities are retained across packages. If one native
+record cannot fit, collection reports an error and keeps its cursor. Delivery also checks the complete event after
+remote path mapping; an oversized event remains pending instead of being recorded as a completed rejection.
 
 `codex_dialogue/progress.jsonl` retains cursor and deduplication state. `pending.json` tracks unfinished publication
 and delivery using stable package paths and recipients. Once the JSONL is published locally, both packages can be
@@ -315,7 +320,8 @@ outside `resource_dir`.
 
 ## What Happens Next
 
-Auto Resource only creates resource interpretations in the daily layer. To distill long-term knowledge from resources
-into `digest/`, use [Auto Dream](./auto_dream.md). The default live index covers daily cards and digest nodes. Manual
+Auto Resource creates resource interpretations in the daily layer. [Auto Dream](./auto_dream.md) maintains `digest/`
+from event materials delivered directly to it, without scanning those daily records. Codex/CC Markdown is delivered to
+both by default. The default live index covers daily cards and digest nodes. Manual
 `reindex` only rebuilds search indexes from chunks already accepted by an ingestion path; it does not add the original
 resource files to search. See [Memory Search](./memory_search.md).

@@ -45,7 +45,7 @@ async def test_interval_follow_up_override_retry_restart_and_finish(tmp_path, mo
         decision, send_reminder = {"action": "reschedule", "delay_minutes": 5}, False
 
         async def reply(query, **options):
-            assert options["job_tools"] == ["control_proactive_runtime"]
+            assert options["job_tools"] == ["check_markdown", "control_proactive_runtime"]
             skills = {skill["name"]: skill["path"] for skill in options["skills"]}
             assert set(skills) == {"proactive-record", "plan-next-wakeup"}
             assert runtime.files.path(skills["plan-next-wakeup"]).is_file()

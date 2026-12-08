@@ -81,8 +81,7 @@ The receiver saves this state in the package's `.upload.json`, retaining the res
 admission. Durable admission or an explicit rejection releases that recipient; retryable failures keep it protected.
 Manual clients using the two-request upload/send sequence should include this field too. Ordinary archival uploads
 without it follow resource TTL directly.
-Both sender and receiver must support this protocol, so older collectors need updating too. Updated collectors
-register protection when retrying an older pending batch, even if its upload had already succeeded.
+Collectors require the receiver to advertise upload handoff support before publishing a package.
 
 Run this example from a Markdown package directory with no images, with `REME_URL` set to the receiver. For a package with images, add one `files` part per image listed in its manifest.
 
@@ -179,6 +178,10 @@ Remy's notification_config sets the P0 delay (0 seconds), P1 idle threshold (10 
 P0 can reach an active native foreground turn, while P1/P2 wait for idle. Ordinary reminders follow the sender's enabled
 and notify_windows settings. A committed final interval reminder still follows the notification window.
 
+### Location history
+
+Studio can collect locations per connection into an independent `location/` journal, queried by Remy through `location_list`. See [Location History](./location_history.md) for sampling boundaries, APIs and offline area configuration.
+
 ### Collection and Connector controls
 
 After starting `reme start config=proactive`, call `manage_connector` through HTTP or MCP.
@@ -189,16 +192,32 @@ Preset IDs are `preset:<job-name>`; custom subscriptions use `source_<uuid>`.
 | --- | --- |
 | `list` | Only action; returns a shared source view in `items/total`. |
 | `create` | `name`, nonempty `runtime_names`, `binding: {url: "https://example.com/events"}`. SSE/CloudEvents is fixed; no format or trigger_type parameter. |
-| `update` | `source_id` and any nonempty subset of `name`, `runtime_names`, `enabled`. Omitted fields are untouched; null patches are rejected. |
+| `update` | `source_id` and any nonempty subset of `name`, `outputs`, `enabled`. Omitted fields are untouched; null patches are rejected. |
 | `send` | `runtime_names` and nonempty `events`; returns per-target deliveries, rejected and errors. |
 
-`runtime_names` replaces the full target list; [] collects without delivering new events. Targets must exist,
-be event-triggered and be unique ignoring case. Pause with `update enabled=false`; resume with `enabled=true`.
+`list` returns `outputs` for each source. Every output has its own stable `source`, `kind`, `runtime_names`,
+`remote_client`, collection time, pending delivery count and error. These outputs come from the existing Job Steps;
+YAML continues to configure each Step's `runtime_names` and `remote_client`, with no separate outputs configuration.
+Studio keeps one collection node and edits each output independently in its source details.
+Preset recipient edits are saved as per-output overrides under `{metadata_dir}/proactive/connectors`;
+outputs without an override use their Step's YAML recipients. The interface does not rewrite YAML files.
+
+For updates, `outputs` maps an output's `source` to its complete recipient list. Omit other outputs to preserve them;
+[] archives that output without delivering new events. SSE subscriptions have one output, `cloudevents`.
+Local targets must exist and accept event input; remote targets are validated by the receiving service.
+Names must be unique ignoring case. `remote_client` remains a YAML setting. Pause the whole collection Job with
+`update enabled=false`; resume with `enabled=true`.
 Names do not change identities. Saved batches retain original recipients and source display names;
 source gates remain independent of Runtime enabled settings.
 
 ```json
 {"action":"update","source_id":"preset:screen_capture_cron","name":"Project observations","enabled":false}
+```
+
+To change only Codex Markdown recipients while preserving JSONL routing:
+
+```json
+{"action":"update","source_id":"preset:codex_dialogue_cron","outputs":{"codex_dialogue":["auto_memory","notebook_follow_up"]}}
 ```
 
 Collectors publish complete workspace resource packages before delivering Events. SSE GET endpoints return
@@ -226,8 +245,10 @@ Model failure, timeout or invalid output removes this round's unchanged draft an
 Once an input receipt is durable, reminder handoff can recover after restart without another model call.
 
 Notifications either reference a daily record or contain an inline summary. Record references read priority and content
-from daily Markdown. Memory tasks use the private `submit_summary` tool to persist an inline P2 message directly in their
-Outbox, without creating a daily file. The same nonempty submission is idempotent within a round; a different submission
+from daily Markdown. Memory tasks use private `submit_summary(messages, priority="P2")` to persist one concise reminder
+directly in their Outbox, without creating a daily file. Empty messages create no entry. Routine organization, minor edits
+and no change stay silent; remind only for a user decision or a substantial change worth sharing. Use P1 for a decision and
+P0 only when immediate action is required. The same nonempty submission is idempotent within a round; a different submission
 is rejected. Queued summaries survive a later model failure and recover after restart.
 `AgentReminder.id` is the record path or inline notification ID; use it unchanged when reading reminder details.
 Receiver InboxReceipt owns send/skip processing facts, sender Outbox owns delivery facts, and ChatOutbox links native messages.
@@ -239,7 +260,7 @@ An intention can be aborted for a new decision only before dispatch or after an 
 An empty history read does not prove that a dispatched reply was rejected.
 
 agent_manager_loop schedules tasks; chat_notifications_loop schedules reminders. Both are private BackgroundJobs.
-run_chat_agent, run_proactive_agent, process_chat_notifications, submit_chat_reply and submit_summary are private execution endpoints.
+run_chat_agent, run_proactive_agent, process_chat_notifications, submit_chat_reply, check_markdown and submit_summary are private execution endpoints.
 The public ask_agent stream owns DONE. For tasks, pass the displayed `run_id` to ask about that run. By default the request selects the active run or latest committed run. After a successful commit, each question adds a read-only turn to the selected session. A failed or interrupted target returns an error.
 
 Each Runtime binds ReMe skills by name. When Remy opens a primary session, it renders the bound built-ins in the
@@ -377,31 +398,72 @@ For a private ModelScope Studio or Hugging Face Space, follow the [cloud deploym
 
 ## Notebook projects
 
+Notebook contains Todos and Ideas. The shared operation is `manage_notebook`; its background Runtime is
+`notebook_follow_up`, displayed as Notebook Follow-up. The default project is stored as `default`, displayed as
+“默认” in Chinese and `default` in English. Omitting or supplying a blank project on standalone creation uses this project;
+creating a Todo from an Idea inherits its project when omitted.
+
 Start the service with `reme start config=proactive`, then run these commands in another terminal.
 
 ```bash
 reme manage_notebook action=list_projects
-reme manage_notebook kind=todo action=list project=ReMe scope=all
-reme manage_notebook kind=idea action=list project=ReMe scope=all
+reme manage_notebook kind=todo action=list project=reme scope=all
+reme manage_notebook kind=idea action=list project=reme scope=all
 ```
 
-`manage_notebook action=list_projects` lists projects from both Todo and Idea records. The result includes `total` and `items`,
-with `project`, `todo_count`, and `idea_count` in each item. The default `scope=all` includes active and archived
-records. Set `scope=active` or `scope=archive` to count records in that scope. Use the returned project name to list
-its Todo or Idea records.
+Project names use the same trimming rules on the client and server: remove surrounding Unicode whitespace,
+ASCII separators and BOM (`U+FEFF`), then convert to lowercase and normalize Unicode. For example, ` ReMe `
+and `REME` both select `reme`. Blank names select `default`. Client and server validate one portable
+Windows/macOS/Linux directory name within 255 UTF-8 bytes. Chinese and spaces are allowed; path separators,
+reserved characters, control characters, `.`/`..`, trailing dots and Windows device names are rejected.
+Names `.lock`, `.pending.json` and the `.notebook-` prefix are reserved for transaction files.
+
+The workspace uses `project_dir=project`, alongside `daily/`. The first write initializes four files:
+
+```text
+project/<project>/
+├── todos.json
+├── ideas.json
+├── todos_archive.jsonl
+└── ideas_archive.jsonl
+```
+
+Active files contain JSON arrays; each archive line contains one complete record. Archives have no fixed
+record count or numbered shards. Project membership comes from the directory and is omitted from stored
+records; API results include `project`. Archiving, restoration and project changes move the record while
+retaining its ID and Idea links. Archives are streamed; revisions and restoration safely rewrite the
+affected archive, with recoverable publication across files.
+Transactions reject filesystem aliases and check file and directory write access before committing the journal.
+On macOS, this includes the deletion rights required to replace existing files.
+Recovery checks all remaining targets before publishing any of them.
+
+`manage_notebook action=list_projects` scans project directories and returns `total` and `items`,
+with `project`, `todo_count` and `idea_count` per directory. Empty projects remain listed with zero counts.
+`scope=active|archive|all` selects which records to count; its default is `all`. Read-only requests do
+not create projects. A list with `project` reads that directory; omitting it queries all projects, with
+filtering, sorting and pagination applied to the combined result. ID-based operations need no project hint.
+Calls restricted by `_allowed_paths` discover and read only authorized project files; explicit requests for
+unauthorized projects are denied. File-level grants initialize only authorized files.
+
+Discover and reuse existing projects before creating a name; use `default` when no project is clear.
+Studio provides a searchable project picker for creation and editing. Prefer English `snake_case`,
+such as `release_plan`.
 
 New Todos default to `pending`. Use `in_progress` once work starts and `closed` when it finishes or is cancelled.
 A `closed` Todo is archived. Pass `close_note` with `status=closed` to record the outcome or reason. Reopening clears
 the closure time and note.
 
 Active Todos are ordered by target date by default. Use `reme manage_notebook kind=todo action=list order=created` for newest creation
-time first, with older records that lack a creation time at the end. Studio offers both orders in the Todos view.
+time first, with records that have no creation time at the end. Studio offers both orders in the Todos view.
 
-The event-triggered `todo_follow_up` runtime receives the same new Codex and Claude Code dialogue as `auto_memory`. It loads `manage-notebook`
+The event-triggered `notebook_follow_up` runtime receives the same new Codex and Claude Code dialogue as `auto_memory`. It loads `manage-notebook`
 to find related Todos and Ideas and read the full progress history before updating a Todo. It adds new progress, corrects
 or removes individual notes when the evidence changes, and can move a Todo to `in_progress`. Remy handles creation,
 closure, Idea updates, link changes, and other follow-up
 through the standard reminder inbox. Each follow-up is one plain-language Markdown bullet with the record, evidence, and next step.
+
+Studio's internal requests use `type="notebook"`, with `kind="todo"` or `kind="idea"` for record operations.
+The shared `list_projects` action omits `kind`.
 
 ## One-shot Jobs
 

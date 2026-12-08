@@ -12,7 +12,7 @@ from ...core.registry import R
 from ...enumeration import ChunkEnum
 from ...schema import StreamChunk
 from ...schema.agent_inbox import NotificationRef
-from ...schema.proactive_connector import ConnectorView
+from ...schema.proactive_connector import ConnectorView, ConnectorOutputView
 from ...schema.proactive_trace import merge_traces
 from ...components.proactive.connector import ConnectorManager
 from ..base_step import Ref
@@ -126,7 +126,15 @@ class ProactiveOverviewViews:
         sources_read = monotonic()
         configured_sources = set(sources)
         if names is not None:
-            sources = {key: value for key, value in sources.items() if set(value.runtime_names).intersection(names)}
+            sources = {
+                key: value
+                for key, value in sources.items()
+                if any(
+                    set(output.runtime_names).intersection(names)
+                    for output in value.outputs
+                    if output.remote_client is None
+                )
+            }
         event_inbox, remy_inbox = OverviewInbox(), OverviewNotificationInbox()
 
         def add_file(path, role, agent_name=None, run_id=None):
@@ -151,7 +159,11 @@ class ProactiveOverviewViews:
         config = self.step.app_context.app_config
         add_file(config.resource_dir, "resource")
         add_file(config.daily_dir, "record")
-        add_file(self.chat.to_workspace_relative(self.chat.memory_path), "memory", CHAT_AGENT_NAME)
+        add_file(
+            self.chat.to_workspace_relative(self.chat.memory_path),
+            "memory",
+            CHAT_AGENT_NAME,
+        )
         for name in selected:
             try:
                 if name in issues:
@@ -170,15 +182,15 @@ class ProactiveOverviewViews:
                         delivery.notification.record_path,
                         "record",
                         name,
-                        delivery.notification.trace.run_id if delivery.notification.trace else None,
+                        (delivery.notification.trace.run_id if delivery.notification.trace else None),
                     )
                 active = runtime.active_run
                 if active is not None:
                     active = {
                         **active,
-                        "phase": runtime.activity.phase if runtime.activity else active["phase"],
-                        "session_id": runtime.activity.session_id if runtime.activity else None,
-                        "turn_id": runtime.activity.turn_id if runtime.activity else active["run_id"],
+                        "phase": (runtime.activity.phase if runtime.activity else active["phase"]),
+                        "session_id": (runtime.activity.session_id if runtime.activity else None),
+                        "turn_id": (runtime.activity.turn_id if runtime.activity else active["run_id"]),
                         "tool": runtime.activity.tool if runtime.activity else None,
                     }
                     if active["phase"] == "completed":
@@ -223,8 +235,11 @@ class ProactiveOverviewViews:
                     value = sources.get(identifier)
                     if value is None:
                         value = sources[identifier] = ConnectorView(**source)
-                    if identifier not in configured_sources and name not in value.runtime_names:
-                        value.runtime_names.append(name)
+                    if identifier not in configured_sources:
+                        if not value.outputs:
+                            value.outputs.append(ConnectorOutputView(source=identifier, kind="event"))
+                        if name not in value.outputs[0].runtime_names:
+                            value.outputs[0].runtime_names.append(name)
                     value.last_admitted_at = max(
                         filter(None, [value.last_admitted_at, source["last_admitted_at"]]),
                         key=datetime.fromisoformat,
@@ -237,12 +252,12 @@ class ProactiveOverviewViews:
                         source_id=identifier,
                         name=name,
                         trigger_type="time",
-                        runtime_names=[name],
+                        outputs=[ConnectorOutputView(source="time", kind="time", runtime_names=[name])],
                         enabled=view.enabled and view.waiting_reason != "completed",
                         available=True,
                         schedule=view.schedule,
                         next_trigger_at=view.next_trigger_at,
-                        last_admitted_at=previous.last_admitted_at if previous else None,
+                        last_admitted_at=(previous.last_admitted_at if previous else None),
                     )
             except (OSError, ValueError, RuntimeError) as exc:
                 errors[f"agent:{name}"] = str(exc)[:2000]
@@ -252,7 +267,7 @@ class ProactiveOverviewViews:
                         agents.append(
                             OverviewAgent(
                                 agent_name=name,
-                                agent_type=definitions[name].agent_type if name in definitions else "event",
+                                agent_type=(definitions[name].agent_type if name in definitions else "event"),
                                 directory=self.manager.to_workspace_relative(directory),
                                 task_path=self.manager.to_workspace_relative(directory / "TASK.md"),
                                 status="error",
@@ -301,7 +316,7 @@ class ProactiveOverviewViews:
                     state=row["state"],
                     received_at=row["received_at"],
                     consume_ts=row["consume_ts"],
-                    record_paths=[reference.record_path] if reference.record_path else [],
+                    record_paths=([reference.record_path] if reference.record_path else []),
                     delivery=deliveries.get(reference.id),
                     **merge_traces([reference.trace]),
                     chat_message_ids=[
@@ -314,7 +329,7 @@ class ProactiveOverviewViews:
         reminders = []
         for delivery in sorted(
             chat_deliveries,
-            key=lambda value: value.delivered_at.timestamp() if value.delivered_at else -float("inf"),
+            key=lambda value: (value.delivered_at.timestamp() if value.delivered_at else -float("inf")),
             reverse=True,
         ):
             if delivery.status not in {"sent", "acknowledged"}:
@@ -350,7 +365,7 @@ class ProactiveOverviewViews:
         for queue in (event_inbox, remy_inbox):
             queue.items.sort(
                 key=lambda item: (
-                    datetime.fromisoformat(item.received_at).timestamp() if item.received_at else -float("inf"),
+                    (datetime.fromisoformat(item.received_at).timestamp() if item.received_at else -float("inf")),
                     item.agent_name,
                     item.id,
                 ),
@@ -395,7 +410,7 @@ class ProactiveOverviewViews:
                 activity = tuple(
                     (
                         runtime.name,
-                        runtime.activity.model_dump_json() if runtime.activity else None,
+                        (runtime.activity.model_dump_json() if runtime.activity else None),
                         bool(runtime.worker),
                         runtime.execution_lock.locked(),
                         runtime.error,

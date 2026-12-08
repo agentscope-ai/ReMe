@@ -15,7 +15,11 @@ export type ScheduleDraft = {
 };
 
 export type TaskTrigger =
-  | { type: "event"; minIntervalSeconds: number }
+  | {
+      type: "event";
+      minIntervalSeconds: number;
+      batching?: ProactiveRuntimeSettings["event_trigger"];
+    }
   | { type: "time"; schedule: ScheduleDraft }
   | {
       type: "interval";
@@ -39,6 +43,7 @@ const defaultSettings: ProactiveRuntimeSettings = {
   enabled: true,
   schedule: null,
   min_trigger_interval_seconds: 0,
+  event_trigger: null,
   notify_windows: defaultNotifyWindows(),
 };
 
@@ -106,6 +111,7 @@ export function taskSettingsDraft(
       trigger: {
         type: "event",
         minIntervalSeconds: min_trigger_interval_seconds,
+        batching: settings.event_trigger ?? null,
       },
     };
   if (schedule === null)
@@ -127,9 +133,12 @@ export function toRuntimeSettings(
   return {
     ...shared,
     schedule: trigger.type === "time" ? trigger.schedule.schedule : null,
+    event_trigger: trigger.type === "event" ? (trigger.batching ?? null) : null,
     min_trigger_interval_seconds:
       trigger.type === "event"
-        ? trigger.minIntervalSeconds
+        ? trigger.batching
+          ? 0
+          : trigger.minIntervalSeconds
         : baseline.min_trigger_interval_seconds,
     ...(trigger.type === "interval"
       ? { interval_minutes: trigger.intervalMinutes }

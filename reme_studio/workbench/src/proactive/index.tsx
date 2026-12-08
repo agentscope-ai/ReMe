@@ -17,6 +17,7 @@ import { runtimeLabel } from "../tasks/runtime-label.ts";
 import { runtimePhase, SourceStatus } from "./status.tsx";
 import { plainText } from "../resources.ts";
 import { sourceIcon, sourceLabel } from "./flow.ts";
+import { localRecipients } from "./outputs.ts";
 import {
   connections,
   illustrativeConnections,
@@ -204,8 +205,8 @@ export default function ProactiveOverview({
     focused !== id &&
     !overview?.sources.some((item) =>
       source
-        ? item.source_id === id && item.runtime_names.includes(focused)
-        : item.source_id === focused && item.runtime_names.includes(id),
+        ? item.source_id === id && localRecipients(item).includes(focused)
+        : item.source_id === focused && localRecipients(item).includes(id),
     );
   const clock = state.proactive?.asOf
     ? new Date(state.proactive.asOf).toLocaleTimeString(

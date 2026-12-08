@@ -4,14 +4,18 @@ import type {
 } from "./wire.ts";
 
 export type TaskAgentType = Exclude<AgentView["agent_type"], "chat">;
-export type ProactiveRuntimeSettings = Omit<WireSettings, "interval_minutes"> &
-  Partial<Pick<WireSettings, "interval_minutes">>;
+export type ProactiveRuntimeSettings = Omit<
+  WireSettings,
+  "interval_minutes" | "event_trigger"
+> &
+  Partial<Pick<WireSettings, "interval_minutes" | "event_trigger">>;
 
 export function taskSettings(status: AgentView): ProactiveRuntimeSettings {
   return {
     enabled: status.enabled,
     schedule: status.schedule,
     min_trigger_interval_seconds: status.min_trigger_interval_seconds,
+    event_trigger: status.event_trigger,
     notify_windows: status.notify_windows,
     ...(status.agent_type === "interval"
       ? { interval_minutes: status.interval_minutes ?? null }
@@ -76,6 +80,7 @@ export function taskPayload(request: TaskRequest): object {
     "enabled",
     "schedule",
     "min_trigger_interval_seconds",
+    "event_trigger",
     "notify_windows",
   ];
   const keys = [
@@ -90,7 +95,11 @@ export function taskPayload(request: TaskRequest): object {
     if (!Object.keys(settings).length) throw new Error("Empty task update");
     return body;
   }
-  if (shared.some((key) => !(key in settings)))
+  if (
+    shared
+      .filter((key) => key !== "event_trigger")
+      .some((key) => !(key in settings))
+  )
     throw new Error("Incomplete task settings");
   const { agent_type, task_description } = request;
   if (!["event", "time", "interval"].includes(agent_type))

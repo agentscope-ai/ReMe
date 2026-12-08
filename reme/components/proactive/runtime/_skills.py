@@ -9,7 +9,7 @@ from pathlib import Path
 
 import frontmatter
 
-from ....schema import SkillSpec
+from ....schema import ApplicationConfig, SkillSpec
 from ....utils.async_utils import complete_in_thread
 from ....utils.prompt import PromptHandler
 
@@ -98,15 +98,21 @@ class RuntimeSkills:
                     prepared.append(spec)
                     continue
                 template = _template(spec.name, self.runtime.prompt.language)
-                if spec.name == "proactive-record":
-                    if not record_context:
-                        raise ValueError("proactive-record requires a background run with a record path")
-                    body = template.prompt_format(
-                        "content",
-                        recent_history_hours=self.runtime.initial_config.recent_history_hours,
-                        max_local_search_calls=self.runtime.initial_config.max_local_search_calls,
+                if spec.name in {"proactive-record", "memory-dream"}:
+                    config = self.runtime.app_context.app_config if self.runtime.app_context else ApplicationConfig()
+                    resource_dir = config.resource_dir or ApplicationConfig().resource_dir
+                    values = {
                         **record_context,
-                    )
+                        "resource_dir": self.runtime.to_workspace_relative(self.files.path(resource_dir)),
+                    }
+                    if spec.name == "proactive-record":
+                        if not record_context:
+                            raise ValueError("proactive-record requires a background run with a record path")
+                        values.update(
+                            recent_history_hours=self.runtime.initial_config.recent_history_hours,
+                            max_local_search_calls=self.runtime.initial_config.max_local_search_calls,
+                        )
+                    body = template.prompt_format("content", **values)
                 else:
                     body = template.get_prompt("content")
                 text = frontmatter.dumps(frontmatter.Post(body, name=spec.name, description=spec.description)) + "\n"

@@ -14,7 +14,7 @@ content: |
   If the user only wants fewer project reminders, use manage-proactive-runtime to revise the existing task's TASK.md.
   If the user asks to pause desktop screenshot collection, call `{"action":"list"}` and confirm the existing source.
   The built-in source can be paused with `{"action":"update","source_id":"preset:screen_capture_cron","enabled":false}`.
-  Omit runtime_names when keeping the current recipients. Use list to verify the source is paused.
+  Omit outputs when keeping the current recipients. Use list to verify the source is paused.
 
   ## 2. Deliver input to a new event task
 
@@ -79,11 +79,15 @@ content: |
   | --- | --- |
   | list | action only; returns sources and their state |
   | create | name, nonempty runtime_names, binding with an HTTP(S) SSE url |
-  | update | source_id and at least one of name, runtime_names, enabled |
+  | update | source_id and at least one of name, outputs, enabled |
   | send | nonempty runtime_names and events |
 
-  Use the source_id returned by list/create. runtime_names is the whole recipient list: keep other tasks
-  that still need the source; [] saves material without new delivery. enabled=false pauses collection,
+  Use the source_id and output sources returned by list/create. Each output has independent runtime_names and remote_client.
+  Update with `{"action":"update","source_id":"preset:codex_dialogue_cron","outputs":{"codex_dialogue":["auto_memory","notebook_follow_up"]}}`.
+  This changes Markdown recipients only; codex_trace JSONL keeps its own recipients. SSE uses the output source cloudevents.
+  Each supplied output replaces its full recipient list; omitted outputs stay unchanged, and [] archives without new delivery.
+  Local targets must exist and accept events; remote targets belong to the receiving service. remote_client is configured in YAML.
+  Top-level runtime_names is for create/send only. Do not use it in update calls. enabled=false pauses collection,
   enabled=true resumes it, retaining files and progress. Task schedules and execution are managed through manage_proactive_runtime.
 
   ## Check the result
@@ -103,7 +107,7 @@ content_zh: |
   如果用户只是想少收项目提醒，用 manage-proactive-runtime 修改已有任务的 TASK.md。
   如果用户要求暂停桌面截图采集，先调用 `{"action":"list"}` 核对已有来源。
   暂停内置截图采集用 `{"action":"update","source_id":"preset:screen_capture_cron","enabled":false}`。
-  沿用当前接收名单时省略 runtime_names，更新后用 list 确认来源已暂停。
+  沿用当前接收名单时省略 outputs，更新后用 list 确认来源已暂停。
 
   ## 2. 给新建事件任务投递资料
 
@@ -166,11 +170,14 @@ content_zh: |
   | --- | --- |
   | list | 只传 action，返回来源和运行情况 |
   | create | name、非空 runtime_names，以及带 HTTP(S) SSE url 的 binding |
-  | update | source_id，以及 name、runtime_names、enabled 中至少一项 |
+  | update | source_id，以及 name、outputs、enabled 中至少一项 |
   | send | 非空 runtime_names 和 events |
 
-  source_id 用 list/create 的返回值。runtime_names 是完整接收名单，修改时保留其他仍需接收的任务；
-  [] 表示只保存资料、不新投递。enabled=false 暂停采集，true 恢复，文件和进度保留。
+  source_id 和产物 source 用 list/create 的返回值，每个产物都有独立的 runtime_names 和 remote_client。
+  更新示例：`{"action":"update","source_id":"preset:codex_dialogue_cron","outputs":{"codex_dialogue":["auto_memory","notebook_follow_up"]}}`。
+  这只修改 Markdown 接收方，codex_trace JSONL 保持自己的名单；SSE 产物的 source 为 cloudevents。
+  每个传入产物完整替换接收名单，省略的产物不变，[] 表示只归档、不新投递。本地目标要已存在且能接收事件，
+  远端目标由接收服务校验，remote_client 通过 YAML 配置。顶层 runtime_names 只用于 create/send，不用于 update。enabled=false 暂停采集，true 恢复，文件和进度保留。
   定时任务的时间和执行开关用 manage_proactive_runtime 改。
 
   ## 核对结果

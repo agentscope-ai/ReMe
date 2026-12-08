@@ -47,6 +47,7 @@ export type AgentView = {
   schedule: string | null;
   interval_minutes: number | null;
   min_trigger_interval_seconds: number;
+  event_trigger: EventTrigger | null;
   notify_windows: Array<NotificationWindow>;
   agent_name: string;
   agent_type: "chat" | "event" | "time" | "interval";
@@ -57,6 +58,7 @@ export type AgentView = {
   task_path: string | null;
   directory: string;
   pending_events: number;
+  pending_turns: number;
   in_flight_events: number;
   last_started_at: string | null;
   last_completed_at: string | null;
@@ -101,11 +103,21 @@ export type ClientInfo = {
   location?: LocationCapability | null;
 };
 
+export type ConnectorOutputView = {
+  source: string;
+  kind: "resource" | "trace" | "dialogue" | "event" | "time";
+  runtime_names: Array<string>;
+  remote_client: string | null;
+  last_collected_at: string | null;
+  pending_delivery_count: number | null;
+  last_error: string | null;
+};
+
 export type ConnectorView = {
   source_id: string;
   name: string;
   trigger_type: "event" | "time";
-  runtime_names: Array<string>;
+  outputs: Array<ConnectorOutputView>;
   enabled: boolean | null;
   available: boolean | null;
   last_event_id: string | null;
@@ -125,7 +137,13 @@ export type Event = {
   source: string;
   description: string;
   paths?: Array<string>;
+  completed_turn_ids?: Array<string>;
   metadata?: Record<string, JsonValue>;
+};
+
+export type EventTrigger = {
+  pending_turns_threshold: number;
+  max_interval_hours: number;
 };
 
 export type InputTrace = {
@@ -156,6 +174,7 @@ export type NotificationRef = {
   id: string;
   source_agent: string;
   record_path?: string | null;
+  paths?: Array<string>;
   message?: string | null;
   priority?: "P0" | "P1" | "P2" | null;
   created_at: string;
@@ -173,6 +192,7 @@ export type OverviewAgent = {
   schedule: string | null;
   interval_minutes: number | null;
   min_trigger_interval_seconds: number;
+  event_trigger: EventTrigger | null;
   notify_windows: Array<NotificationWindow>;
   agent_name: string;
   agent_type: "chat" | "event" | "time" | "interval";
@@ -183,6 +203,7 @@ export type OverviewAgent = {
   task_path: string | null;
   directory: string;
   pending_events: number;
+  pending_turns: number;
   in_flight_events: number;
   last_started_at: string | null;
   last_completed_at: string | null;
@@ -332,6 +353,7 @@ export type ProactiveRuntimeSettings = {
   schedule: string | null;
   interval_minutes: number | null;
   min_trigger_interval_seconds: number;
+  event_trigger: EventTrigger | null;
   notify_windows: Array<NotificationWindow>;
 };
 

@@ -1,5 +1,5 @@
 import type { ConnectorView } from "./wire.ts";
-export type { ConnectorView } from "./wire.ts";
+export type { ConnectorView, ConnectorOutputView } from "./wire.ts";
 
 export type ConnectorRequest = { type: "connector" } & (
   | { action: "list" }
@@ -14,7 +14,7 @@ export type ConnectorRequest = { type: "connector" } & (
       source_id: string;
       name?: string;
       enabled?: boolean;
-      runtime_names?: string[];
+      outputs?: Record<string, string[]>;
     }
 );
 
@@ -28,7 +28,7 @@ export function connectorPayload(request: ConnectorRequest): object {
       ? []
       : action === "create"
         ? ["name", "runtime_names", "binding"]
-        : ["source_id", "name", "enabled", "runtime_names"]),
+        : ["source_id", "name", "enabled", "outputs"]),
   ];
   if (
     !["list", "create", "update"].includes(action) ||
@@ -65,11 +65,10 @@ export function connectorPayload(request: ConnectorRequest): object {
       throw new Error("Invalid source name");
     result.name = request.name.trim();
   }
-  if ("runtime_names" in request && request.runtime_names !== undefined) {
-    const names = request.runtime_names;
+  const validateTargets = (names: string[], allowEmpty: boolean) => {
     if (
       !Array.isArray(names) ||
-      (action === "create" && !names.length) ||
+      (!allowEmpty && !names.length) ||
       names.some(
         (name) =>
           typeof name !== "string" || !/^[\p{L}\p{N}_-]{1,80}$/u.test(name),
@@ -77,7 +76,24 @@ export function connectorPayload(request: ConnectorRequest): object {
       new Set(names.map((name) => name.toLowerCase())).size !== names.length
     )
       throw new Error("Invalid source targets");
-    result.runtime_names = names;
+    return names;
+  };
+  if (action === "create") {
+    result.runtime_names = validateTargets(request.runtime_names, false);
+  } else if (request.outputs !== undefined) {
+    if (
+      !request.outputs ||
+      typeof request.outputs !== "object" ||
+      Array.isArray(request.outputs) ||
+      !Object.keys(request.outputs).length
+    )
+      throw new Error("Invalid source outputs");
+    for (const [source, names] of Object.entries(request.outputs)) {
+      if (!/^[\p{L}\p{N}_-]{1,80}$/u.test(source))
+        throw new Error("Invalid output source");
+      validateTargets(names, true);
+    }
+    result.outputs = request.outputs;
   }
   if (action === "create" && (!result.name || !result.runtime_names))
     throw new Error("Incomplete source definition");

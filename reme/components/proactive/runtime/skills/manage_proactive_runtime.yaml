@@ -76,7 +76,7 @@ content: |
   | query | agent_name and question. Pass run_id from status to select a particular run. Otherwise continues the active run after it succeeds, or the most recent committed run, in its own session with read-only access. |
   | update | agent_name and at least one setting below; omitted settings stay unchanged |
 
-  Type, skills and job_tools are fixed after creation. Defaults are skills=["proactive-record"] and job_tools=[].
+  Type, skills and job_tools are fixed after creation. Defaults are skills=["proactive-record"]. The record and memory skills automatically bind check_markdown; other Job tools are selected explicitly.
   Interval tasks require proactive-record. Recurring rounds also load plan-next-wakeup automatically. Other tasks can omit proactive-record to run without daily record checks or record-based reminders.
   Use service-allowed tools and follow the service's write permissions.
 
@@ -84,6 +84,7 @@ content: |
   | --- | --- |
   | enabled | false pauses the task; true resumes it. Defaults to true. |
   | schedule | Cron in the application timezone. Required for a new time task. |
+  | event_trigger | Event batching: pending_turns_threshold=20 and max_interval_hours=6. Run for a nonempty inbox when pending QA turns exceed the threshold or the interval has passed. null disables batching. Cannot combine with a cooldown. |
   | min_trigger_interval_seconds | Nonnegative seconds to wait after a successful event run before starting the next. Defaults to 0, meaning no wait. Collection frequency is separate. |
   | first_delay_minutes | Interval creation only. Minutes before the first run. 0 makes it eligible immediately. |
   | interval_minutes | Required for a new interval task. Positive minutes after a successful run, or explicit null to complete after the next successful run with a reminder. |
@@ -195,7 +196,7 @@ content_zh: |
   | query | 提供 agent_name 和 question。在原会话只读追问。可用 status 返回的 run_id 指定某一轮。默认等待正在执行的一轮成功，空闲时询问最近一次成功运行。 |
   | update | agent_name，以及下表中至少一项设置；没传的保持原值 |
 
-  类型、skills 和 job_tools 创建后固定。默认 skills=["proactive-record"]、job_tools=[]。
+  类型、skills 和 job_tools 创建后固定。默认 skills=["proactive-record"]；记录和记忆技能自动绑定 check_markdown，其他 Job 工具按需选择。
   间隔任务必须使用 proactive-record。循环跟进的执行轮次还会自动加载 plan-next-wakeup。其他任务省略 proactive-record 时，可以不写每日记录。通过记录产生的提醒需要此技能。
   工具只能选服务允许的，写入权限按服务设置。
 
@@ -203,6 +204,7 @@ content_zh: |
   | --- | --- |
   | enabled | false 暂停任务，true 恢复，默认 true。 |
   | schedule | 应用时区的 Cron 表达式。新建 time 任务必填。 |
+  | event_trigger | 事件批处理：pending_turns_threshold 默认 20、max_interval_hours 默认 6。有输入且问答轮数超过阈值或间隔到期时运行；null 关闭批处理，不能与单独冷却间隔叠加。 |
   | min_trigger_interval_seconds | 上轮事件处理成功后，至少等多少秒再开下一轮。非负数，默认 0，表示不用等；采集频率另设。 |
   | first_delay_minutes | 仅间隔任务创建时用。首次执行前等待的分钟数，0 表示立即可执行。 |
   | interval_minutes | 新建间隔任务必填。正整数表示上一轮成功后等待的分钟数。一次性任务显式填 null，成功提醒后结束。 |

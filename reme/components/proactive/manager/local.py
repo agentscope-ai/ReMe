@@ -9,7 +9,12 @@ from ..runtime.proactive import ProactiveAgentRuntime
 from ...agent_wrapper import BaseAgentWrapper
 from ....core.registry import R
 from ....schema.event import Event
-from ....schema.proactive_agent import TIME_EVENT_SOURCE, ProactiveRuntimeDefaults, validate_runtime_names
+from ....schema.proactive_agent import (
+    MARKDOWN_CHECK_TOOL,
+    TIME_EVENT_SOURCE,
+    ProactiveRuntimeDefaults,
+    validate_runtime_names,
+)
 from ....schema.proactive_runtime import validate_binding_names
 from ....utils.proactive_overview import OverviewState
 from ....utils.async_utils import complete_in_thread, finish_cleanup
@@ -26,7 +31,7 @@ class LocalAgentManager(BaseAgentManager):
         agent_wrapper="default",
         notification_target="Remy",
         runtime_defaults=None,
-        allowed_job_tools=(),
+        allowed_job_tools=(MARKDOWN_CHECK_TOOL,),
         **kwargs,
     ):
         super().__init__(**kwargs)

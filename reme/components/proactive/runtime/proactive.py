@@ -10,6 +10,7 @@ from ....utils.proactive_overview import notify_overview
 from ....core.registry import R
 from ....schema.agent_inbox import NotificationRef
 from ....schema.proactive_agent import (
+    EventBatch,
     IntervalOverride,
     ProactiveRuntimeConfig,
     ProactiveRuntimeDefinition,
@@ -38,6 +39,7 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
         first_delay_minutes=0,
         interval_minutes=None,
         min_trigger_interval_seconds=0,
+        event_trigger=None,
         max_batch_events=20,
         notify_windows=None,
         initial_task=None,
@@ -59,11 +61,13 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
             first_delay_minutes=first_delay_minutes,
             interval_minutes=interval_minutes,
             min_trigger_interval_seconds=min_trigger_interval_seconds,
+            event_trigger=event_trigger,
             max_batch_events=max_batch_events,
             notify_windows=default_notification_windows() if notify_windows is None else notify_windows,
             max_local_search_calls=max_local_search_calls,
             recent_history_hours=recent_history_hours,
         )
+        self.binding.job_tools = self.initial_config.job_tools
         self.skills.references()
         self.notification_target = (
             self.bind(notification_target, BaseAgentRuntime, optional=False)
@@ -74,6 +78,8 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
         self.schedule_lock = asyncio.Lock()
         self.retry_at = None
         self.retry_items = None
+        self.event_batch = EventBatch(event_ids=[])
+        self.markdown_run = None
         self.retry_delay = 0
         self.delivery_error = None
         self.retiring = False
@@ -184,6 +190,15 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
         return self.files.checked(self.directory / "TASK.md")
 
     @property
+    def event_batch_path(self):
+        """Keep trigger selection separate from successful input receipts."""
+        return self.files.checked(self.directory / "event_batch.json")
+
+    def _read_event_batch(self):
+        """Validate stored selection before either scheduling or retrying it."""
+        return EventBatch.model_validate(self.files.read_json(self.event_batch_path, {"event_ids": []}))
+
+    @property
     def daily_directory(self):
         """Locate the shared file-native daily record root."""
         name = self.app_context.app_config.daily_dir if self.app_context else "daily"
@@ -211,6 +226,7 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
             app_context=self.app_context,
         )
         await self.start_children()
+        self.event_batch = await asyncio.to_thread(self._read_event_batch)
         for receipt in await self.inbox.receipts():
             if receipt.metadata.get("notification"):
                 self._handoffs[receipt.metadata["notification"]["id"]] = receipt
@@ -254,6 +270,7 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
             "task_path": self.to_workspace_relative(self.task_path),
             "running": self.worker is not None or self.execution_lock.locked(),
             "pending_events": snapshot["pending_count"],
+            "pending_turns": snapshot["pending_turns"],
             "in_flight_events": snapshot["in_flight_count"],
             "last_started_at": self.last_started_at.isoformat() if self.last_started_at else None,
             "last_completed_at": receipt.consume_ts.isoformat() if receipt else None,
@@ -285,11 +302,36 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
                 reason, until = "waiting_schedule", self.interval_trigger(definition, snapshot)
             else:
                 reason = "waiting_input"
+        elif definition.agent_type == "event" and definition.event_trigger is not None:
+            remaining = self.selected_event_ids(snapshot)
+            policy = definition.event_trigger
+            receipt = snapshot["receipt"]
+            anchor = receipt.consume_ts if receipt else datetime.fromisoformat(snapshot["oldest_received_at"])
+            deadline = anchor + timedelta(hours=policy.max_interval_hours)
+            if not remaining and snapshot["pending_turns"] <= policy.pending_turns_threshold and now <= deadline:
+                reason, until = "waiting_batch", deadline
         elif definition.agent_type == "event" and snapshot["receipt"] is not None:
             deadline = snapshot["receipt"].consume_ts + timedelta(seconds=definition.min_trigger_interval_seconds)
             if deadline.timestamp() > now.timestamp():
                 reason, until = "cooldown", deadline
         return reason, until
+
+    def selected_event_ids(self, snapshot):
+        """Resume only the trigger's durable selection that is still pending."""
+        pending = set(snapshot["pending_ids"])
+        return [key for key in self.event_batch.event_ids if key in pending]
+
+    async def select_events(self):
+        """Freeze a trigger before claiming; read back uncertain prior writes on retry."""
+        self.event_batch = await asyncio.to_thread(self._read_event_batch)
+        snapshot = await self.inbox.snapshot()
+        selected = self.selected_event_ids(snapshot)
+        if not selected and snapshot["pending_ids"]:
+            batch = EventBatch(event_ids=snapshot["pending_ids"])
+            await complete_in_thread(self.files.write_json, self.event_batch_path, batch.model_dump())
+            self.event_batch = batch
+            selected = batch.event_ids
+        return selected
 
     async def initialize_task(self, initial_task=None):
         """Create missing task requirements without rewriting user-owned content."""
@@ -396,6 +438,11 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
                 "started_at": self.last_started_at.isoformat() if self.last_started_at else None,
                 **interval,
             }
+            if self.markdown_run is not None:
+                metadata["markdown_check"] = await asyncio.to_thread(
+                    self.markdown_run.require_valid,
+                    allow_missing_record=record is not None and record.written is None,
+                )
             await self.inbox.ack(batch["token"], metadata=metadata, retain=reference is not None)
             self.live_turns.invalidate_history()
             if self.active_run is not None:

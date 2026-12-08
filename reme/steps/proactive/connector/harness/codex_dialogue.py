@@ -21,16 +21,6 @@ class CodexTraceStep(BaseHarnessConnectorStep):
         self.source_root = Path(codex_home or os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "sessions"
 
 
-@R.register("codex_dialogue_step")
-class CodexDialogueStep(CodexTraceStep):
-    """Run the two Steps for configurations using the original single backend."""
-
-    source = "codex_dialogue"
-
-    async def execute(self):
-        return await self.run_dialogue(CodexTraceStep)
-
-
 @R.register("codex_dialogue_init_step")
 class CodexDialogueInitStep(CodexTraceStep):
     """Establish source cursors without importing existing dialogue."""

@@ -8,7 +8,7 @@ import type {
 } from "../../client/src/wire.ts";
 
 export function overviewFixture(): ProactiveOverview {
-  const names = ["auto_memory", "todo_follow_up", "auto_fin", "tech_news"];
+  const names = ["auto_memory", "notebook_follow_up", "auto_fin", "tech_news"];
   const agents: OverviewAgent[] = names.map((name, index) => ({
     ...agent(name),
     agent_type: index === 3 ? "time" : "event",
@@ -62,7 +62,17 @@ export function overviewFixture(): ProactiveOverview {
     ([id, name, runtime_names], index) => ({
       source_id: `preset:${id}`,
       name,
-      runtime_names,
+      outputs: [
+        {
+          source: id,
+          kind: "resource",
+          runtime_names,
+          remote_client: null,
+          last_collected_at: null,
+          pending_delivery_count: null,
+          last_error: null,
+        },
+      ],
       trigger_type: "event",
       enabled: index !== 2,
       available: true,

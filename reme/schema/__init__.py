@@ -44,7 +44,7 @@ from .emb_node import EmbNode
 from .event import Event
 from .agent_inbox import InboxItem, InboxReceipt, NotificationRef
 from .agent_outbox import NotificationDelivery, ChatDelivery
-from .proactive_connector import ConnectorView, ConnectorSource, ManageConnectorRequest
+from .proactive_connector import ConnectorView, ConnectorOutputView, ConnectorSource, ManageConnectorRequest
 from .proactive_trace import SourceRef, InputTrace
 from .proactive_overview import (
     WatchProactiveOverviewRequest,
@@ -83,6 +83,7 @@ from .traverse_graph import TraverseGraph, TraverseGraphEdge, TraverseGraphNode
 
 __all__ = [
     "ConnectorView",
+    "ConnectorOutputView",
     "ConnectorSource",
     "ManageConnectorRequest",
     "SourceRef",

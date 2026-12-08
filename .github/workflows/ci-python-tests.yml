@@ -54,6 +54,23 @@ jobs:
           python -m pip install -e reme_studio/web/python -e ".[as,web]" 'openai-codex>=0.174.0' 'claude-agent-sdk>=0.2.189' pytest pytest-asyncio
           python -m pytest -q tests/unit/test_modelscope_*.py tests/integration/test_modelscope_codex_restore.py
 
+  notebook-macos:
+    name: Notebook filesystem - macOS
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install dependencies
+        run: python -m pip install -e ".[dev,as]"
+      - name: Run Notebook filesystem and native ACL tests
+        run: python -m pytest tests/unit/test_notebook.py tests/integration/test_notebook_permissions.py -v --tb=short
+
   unit-tests:
     name: Unit Tests - py${{ matrix.python-version }}
     runs-on: ubuntu-latest

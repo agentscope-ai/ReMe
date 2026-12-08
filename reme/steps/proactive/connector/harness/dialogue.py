@@ -19,6 +19,8 @@ from .....utils.timezone_utils import resolve_timezone
 class HarnessDialogueStep(HarnessPackageStep):
     """Render and deliver only visible dialogue from the previous Step's JSONL."""
 
+    output_kind = "dialogue"
+
     def __init__(self, source, **kwargs):
         super().__init__(**kwargs)
         self.source = source
@@ -102,12 +104,9 @@ class HarnessDialogueStep(HarnessPackageStep):
             if batch is None or batch["id"] != batch_id:
                 # Another invocation already finished the same handoff.
                 return self.context.response
-            if "trace" not in batch:
-                saved = batch if batch["resource"] else None
-            else:
-                if batch["dialogue_messages"] and "dialogue" not in batch:
-                    await self._offload(self._project, index, batch, harness, description)
-                saved = batch.get("dialogue")
+            if batch["dialogue_messages"] and "dialogue" not in batch:
+                await self._offload(self._project, index, batch, harness, description)
+            saved = batch.get("dialogue")
             if saved:
                 published = await self._offload(self._publish, index, saved)
                 result = await self._deliver(index, *published)

@@ -26,7 +26,14 @@ class BaseChatNotificationsStep(BaseChatAgentStep):
 
     def format_item(self, item):
         """Render one reminder with the invocation's language and prompt overrides."""
-        return self.prompt_format("inbox_item", **item)
+        return self.prompt_format(
+            "inbox_item",
+            **item,
+            has_record=bool(item.get("record_path")),
+            has_paths=bool(item.get("paths")),
+            paths_text="\n".join(f"- {path}" for path in item.get("paths", [])),
+            has_run=bool(item.get("run_id")),
+        )
 
 
 @R.register("process_chat_notifications_step")

@@ -25,11 +25,12 @@ components:
         background and long-term requirements, project decisions and corrections, verified results, and supported findings.
         Merge related material, retain dates, conditions and sources, and distinguish facts from hypotheses and unverified attempts.
         Decide whether progress or an open decision warrants a reminder.
-    todo_follow_up:
+    notebook_follow_up:
       initial_task: |
-        Use the manage-notebook skill and the supplied material to update progress on existing todos.
-        Record the evidence and recommended next steps. Ask the user when creating an idea or completing or changing a todo
-        needs a decision. Keep detailed test results and source paths in the record.
+        Use the manage-notebook skill and the supplied material to find related todos and ideas, update existing todo
+        progress, and assess whether ideas need discussion or linked todos. Record the evidence and recommended next steps.
+        Ask the user to decide on creating, completing, changing or archiving entries. Keep detailed test results and source
+        paths in the record.
     auto_fin:
       initial_task: |
         Monitor gold, WTI crude, BTC, and the Nasdaq Composite. Send a reminder only when the absolute percentage

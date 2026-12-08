@@ -50,3 +50,11 @@ jobs:
             tests/unit/test_auto_dream.py::test_dream_extract_matches_posix_catalog_paths `
             tests/unit/test_read_with_neighbors.py::test_read_with_neighbors_uses_posix_nested_path `
             -v
+
+      - name: Run Notebook filesystem tests
+        run: |
+          python -m pytest `
+            tests/unit/test_notebook.py::test_existing_project_supports_repeated_writes `
+            tests/unit/test_notebook.py::test_project_files_archive_move_and_restore `
+            tests/unit/test_notebook.py::test_aliased_file_targets_are_rejected_before_staging `
+            -v
