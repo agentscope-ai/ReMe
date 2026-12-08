@@ -167,7 +167,9 @@ async def test_delete_denial_fails_before_committing_a_transaction(jobs, tmp_pat
     original_access = _store.os.access
 
     def access(path, mode):
-        return False if Path(path) == denied and mode == 1 << 12 else original_access(path, mode)
+        if mode == 1 << 12:
+            return Path(path) != denied
+        return original_access(path, mode)
 
     monkeypatch.setattr(_store, "sys", SimpleNamespace(platform="darwin"), raising=False)
     monkeypatch.setattr(_store.os, "access", access)
@@ -178,6 +180,7 @@ async def test_delete_denial_fails_before_committing_a_transaction(jobs, tmp_pat
         **({"status": "closed"} if kind == "todo" else {}),
     )
     assert not response.success and "PermissionError" in response.answer
+    assert str(denied) in response.answer
     assert all(path.read_bytes() == content for path, content in before.items())
     assert not (root / ".pending.json").exists()
     assert not list(root.glob(".notebook-*.tmp"))
