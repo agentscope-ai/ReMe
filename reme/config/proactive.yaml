@@ -762,8 +762,12 @@ jobs:
         id: {type: string, minLength: 1, description: Existing record ID; never supplied on create.}
         project:
           type: string
-          description: Project name. Defaults to 随笔 (Notes in English); blank also means 随笔. Omit on create to inherit
-            the source Idea's project. Omit on update to retain. Exact filter for list; use 随笔 for Notes.
+          description: Project name. Defaults to default (displayed as 默认 in Chinese); blank also means default.
+            Use list_projects to discover and reuse existing names before choosing a project. Omit on create to inherit
+            the source Idea's project. Omit on update to retain. Exact filter for list; use default for the default project.
+            Names are trimmed, lowercased and Unicode-normalized before validating a portable Windows/macOS/Linux
+            folder name within 255 UTF-8 bytes. Files live under project_dir/<project>/.
+            Prefer English snake_case; Chinese and spaces are allowed. Reuse existing projects.
         text: {type: string, minLength: 1, description: One-sentence content; create/update only.}
         status:
           type: string
@@ -1001,15 +1005,15 @@ components:
 
         根据进展的重要性和待讨论、待决策事项判断是否提醒。
 
-    todo_follow_up:
+    notebook_follow_up:
       <<: *proactive_runtime
       skills: [proactive-record, manage-notebook]
       job_tools: [manage_notebook]
       injected_job_kwargs:
         _automatic_notebook: true
       initial_task: |
-        根据本轮材料及其引用的文件、图片，使用 manage-notebook 技能跟进并更新已有 Todo 的进展。
-        正文写清进展更新、证据和建议。需要我决定是否新建 Idea，或是否完成、调整已有 Todo 时，提醒我需要决定的事项及最关键的新依据；详细测试结果和资料路径放正文。
+        根据本轮材料及其引用的文件、图片，使用 manage-notebook 技能查找相关待办和想法，跟进已有待办的进展，并评估想法是否需要进一步讨论或创建关联待办。
+        正文写清进展更新、新依据和建议。需要我决定是否新增、完成、调整或归档条目时，提醒我需要决定的事项及最关键的新依据；详细测试结果和资料路径放正文。
 
     auto_fin:
       <<: *proactive_runtime
@@ -1074,7 +1078,7 @@ components:
       notification_target: Remy
       runtimes:
       - auto_memory
-      - todo_follow_up
+      - notebook_follow_up
       - auto_fin
       - tech_news
       - auto_dream_personal

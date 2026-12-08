@@ -311,15 +311,19 @@ def test_call_server_passes_client_kwargs_to_client(monkeypatch, capsys):
 
 
 def test_cli_preserves_job_action_argument(monkeypatch, capsys):
-    """The route name and a Todo/Idea action can coexist in one CLI invocation."""
+    """The Notebook job name and its action can coexist in one CLI invocation."""
     seen = {}
     _set_client_backend(monkeypatch, _recording_client(seen))
     monkeypatch.setattr(reme_module, "running_app_config", lambda: None)
     monkeypatch.setattr(reme_module, "load_env", lambda: {})
-    monkeypatch.setattr(sys, "argv", ["reme", "todo", "action=create", "project=ReMe", "text=记录事项"])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["reme", "manage_notebook", "kind=todo", "action=create", "project=ReMe", "text=记录事项"],
+    )
     reme_module.main()
-    assert seen["action"] == "todo"
-    assert seen["payload"] == {"action": "create", "project": "ReMe", "text": "记录事项"}
+    assert seen["action"] == "manage_notebook"
+    assert seen["payload"] == {"kind": "todo", "action": "create", "project": "ReMe", "text": "记录事项"}
     assert capsys.readouterr().out == "ok\n"
 
 

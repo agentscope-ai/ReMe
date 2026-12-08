@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-ReMe Studio 在网页、桌面、Android 和 iOS 提供 Remy、主动智能、随记和记忆。
+ReMe Studio 在网页、桌面、Android 和 iOS 提供 Remy、主动智能、笔记和记忆。
 桌面和网页使用带全局导航栏、模块侧栏和内容区的工作台，桌面端另有桌宠、托盘和系统通知。
 Android 和 iOS 通过抽屉切换模块，逐页打开列表和详情。在「主动智能 → 总览」可以查看数据源和任务状态。会话、任务状态和工作区文件由 ReMe 服务管理。
 

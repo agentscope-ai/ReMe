@@ -108,7 +108,7 @@ When another run completes, select **View latest task run** to switch. The page 
 [`codex_dialogue_cron`](./auto_resource.md#scheduled-codex-dialogue-collection) collects new Codex dialogue and
 attachments. [`claude_code_dialogue_cron`](./auto_resource.md#scheduled-claude-code-dialogue-collection) does the same
 for Claude Code. Each Job first saves JSONL with tool calls and results, then publishes a separate Markdown conversation
-to `auto_memory`, `todo_follow_up`, `auto_dream_personal` and `auto_dream_wiki`. The trace stays local by default and can be sent to `auto_dream_procedural`.
+to `auto_memory`, `notebook_follow_up`, `auto_dream_personal` and `auto_dream_wiki`. The trace stays local by default and can be sent to `auto_dream_procedural`.
 `screen_capture_cron` independently captures all displays and sends to `auto_memory`. All run every five minutes.
 Dialogue initialization establishes a baseline at the current position. Tool calls record attempted actions and tool
 results supply evidence for evaluating their outcome.

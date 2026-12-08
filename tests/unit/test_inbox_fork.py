@@ -3,6 +3,7 @@
 # pylint: disable=missing-function-docstring,protected-access,redefined-outer-name
 
 import asyncio
+from datetime import datetime
 from unittest.mock import AsyncMock
 
 import pytest
@@ -78,13 +79,33 @@ async def test_fork_requires_explicit_decision_and_keeps_formal_chat_binding(
 
 
 @pytest.mark.parametrize(
-    "change",
-    ["source_message", "source_priority", "foreground", "native", "disabled", "deleted", "window"],
+    "change,clock_time",
+    [
+        pytest.param("source_message", None, id="source_message"),
+        pytest.param("source_priority", None, id="source_priority"),
+        pytest.param("foreground", None, id="foreground"),
+        pytest.param("native", None, id="native"),
+        pytest.param("disabled", None, id="disabled"),
+        pytest.param("deleted", None, id="deleted"),
+        pytest.param("window", "2026-12-08T11:59:59.999999+08:00", id="window"),
+        pytest.param("window", "2026-12-08T23:59:59.999999+08:00", id="window-before-midnight"),
+        pytest.param("window", "2026-12-09T00:00:00+08:00", id="window-at-midnight"),
+    ],
 )
 @pytest.mark.parametrize("action", ["send", "skip"])
 @pytest.mark.asyncio
-async def test_changed_context_prevents_stale_delivery_and_consumption(tmp_path, monkeypatch, change, action):
+async def test_changed_context_prevents_stale_delivery_and_consumption(
+    tmp_path,
+    monkeypatch,
+    change,
+    clock_time,
+    action,
+):
     async with running_system(tmp_path) as (manager, context, wrapper):
+        if clock_time is not None:
+            # Disk I/O must not advance this test into its newly configured notification window.
+            fixed_now = datetime.fromisoformat(clock_time)
+            monkeypatch.setattr(manager, "now", lambda: fixed_now)
         ref = await emit_notification(manager, context)
         chat = context.components["agent_runtime"]["Remy"]
 
@@ -117,6 +138,7 @@ async def test_changed_context_prevents_stale_delivery_and_consumption(tmp_path,
                     "monitor",
                     {"notify_windows": [{"start": f"{hour:02}:00", "end": f"{hour:02}:01"}]},
                 )
+                assert not (await manager.definition("monitor")).allows_notifications(manager.now())
             return await SubmitChatReplyStep(app_context=context, agent_runtime="Remy")(
                 action=action,
                 **({"content": "Stale"} if action == "send" else {}),
@@ -124,7 +146,10 @@ async def test_changed_context_prevents_stale_delivery_and_consumption(tmp_path,
             )
 
         monkeypatch.setattr(wrapper, "reply", reply)
-        with pytest.raises((RuntimeError, ValueError)):
+        with pytest.raises(
+            (RuntimeError, ValueError),
+            match="Notifications are no longer eligible" if change == "window" else None,
+        ):
             await ProcessChatNotificationsStep(app_context=context, agent_runtime="Remy")(
                 priority="P1",
                 msg_ids=[ref.id],

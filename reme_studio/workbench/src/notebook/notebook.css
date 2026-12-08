@@ -44,11 +44,6 @@
 .notebook-projects .notebook-project-name {
   flex: 1;
 }
-.notebook-project-default {
-  flex-shrink: 0;
-  color: var(--muted);
-  font-size: var(--text-caption);
-}
 .notebook-project-context {
   max-width: min(24cqi, 180px);
   padding: 1px 7px;
@@ -186,6 +181,178 @@
 }
 .notebook-editor input[type="date"] {
   max-width: 240px;
+}
+.notebook-project-field {
+  display: grid;
+  gap: 7px;
+}
+.notebook-project-field > label {
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+.notebook-project-trigger {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--field-radius);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  transition:
+    border-color 140ms ease,
+    background 140ms ease;
+}
+.notebook-project-trigger:hover,
+.notebook-project-trigger[aria-expanded="true"] {
+  border-color: color-mix(in srgb, var(--notebook-tone) 55%, var(--line));
+  background: var(--notebook-tint);
+}
+.notebook-project-trigger > svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.notebook-project-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notebook-project-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+.notebook-project-picker {
+  --notebook-tone: light-dark(#33614e, #9bd1b6);
+  --notebook-tint: color-mix(in srgb, var(--notebook-tone) 10%, var(--surface));
+  position: fixed;
+  inset: auto;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 6px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-opaque);
+  color: var(--ink);
+  box-shadow:
+    0 12px 40px light-dark(#182b2324, #0006),
+    0 2px 8px light-dark(#182b2310, #0003);
+  font: inherit;
+}
+.notebook-project-picker-idea {
+  --notebook-tone: light-dark(#795722, #e8bf7b);
+}
+.notebook-project-picker[data-mobile] {
+  --text-caption: 13px;
+  --text-ui: 14px;
+}
+.notebook-project-search {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 9px;
+  margin: 2px 4px 6px;
+  padding: 5px 4px 10px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+}
+.notebook-project-search > svg {
+  flex-shrink: 0;
+}
+.notebook-project-search input {
+  width: 100%;
+  min-width: 0;
+  padding: 4px 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--field-text-size);
+}
+.notebook-project-options {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.notebook-project-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 56px;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+}
+.notebook-project-option[data-active="true"] {
+  background: var(--notebook-tint);
+}
+.notebook-project-icon {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--notebook-tint);
+  color: var(--notebook-tone);
+}
+.notebook-project-option-copy {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
+}
+.notebook-project-option-copy > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-ui);
+}
+.notebook-project-option-copy > small {
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+.notebook-project-option > svg,
+.notebook-project-option.create {
+  color: var(--notebook-tone);
+}
+.notebook-project-option.create {
+  margin-top: 4px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 9px 9px;
+}
+.notebook-project-status {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px;
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+.notebook-project-status > span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.notebook-project-name-error {
+  color: var(--error);
 }
 .notebook-actions {
   display: flex;

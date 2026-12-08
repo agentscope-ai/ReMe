@@ -10,7 +10,7 @@ Auto Dream consumes new Codex and Claude Code events directly and maintains Pers
 | auto_dream_wiki | The same Markdown dialogue | digest/wiki/ | On |
 | auto_dream_procedural | JSONL execution traces, including tool arguments and results | digest/procedure/ | Off |
 
-Paths follow `digest_dir`. A collector publishes one MD resource and delivers it independently to Auto Memory, Todo Follow-up, Personal and Wiki. Each task owns its inbox and progress. Dream no longer scans Auto Memory daily notes.
+Paths follow `digest_dir`. A collector publishes one MD resource and delivers it independently to Auto Memory, Notebook Follow-up, Personal and Wiki. Each task owns its inbox and progress. Dream no longer scans Auto Memory daily notes.
 
 Start with `reme start config=proactive`; `proactive_cc` and `proactive_as` use the same workflow. To enable Procedural, enable its Runtime and add `auto_dream_procedural` to the Codex/CC trace outputs' recipients. No trace events accumulate for it by default. See [Auto Resource](./auto_resource.md) for collection and routing.
 

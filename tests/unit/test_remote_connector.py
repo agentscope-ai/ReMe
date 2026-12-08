@@ -178,7 +178,7 @@ def test_preset_harness_routes_and_receivers(preset):
         assert dialogue["backend"] == "harness_dialogue_step" and dialogue["source"] == f"{provider}_dialogue"
         assert "remote_client" not in dialogue and dialogue["runtime_names"] == [
             "auto_memory",
-            "todo_follow_up",
+            "notebook_follow_up",
             "auto_dream_personal",
             "auto_dream_wiki",
         ]
@@ -205,7 +205,7 @@ async def test_remote_dialogue_retries_lost_event_response(tmp_path, monkeypatch
     local = Application(**config, workspace_dir=str(tmp_path / "sender"))
     runtimes = [
         {"agent_name": name, "agent_type": "event", "task_description": name}
-        for name in ["auto_memory", "todo_follow_up"]
+        for name in ["auto_memory", "notebook_follow_up"]
     ]
     async with running_system(tmp_path / "receiver", runtimes=runtimes) as (manager, context, _):
         context.app_config.resource_dir = "imports/dialogue"
@@ -241,7 +241,7 @@ async def test_remote_dialogue_retries_lost_event_response(tmp_path, monkeypatch
             assert (await cron._execute_steps()).answer["dialogue_messages"] == 0
         assert requests == ["/get_client_info", "/files", lost, "/manage_connector"]
         root = tmp_path / "receiver"
-        for name in ("auto_memory", "todo_follow_up"):
+        for name in ("auto_memory", "notebook_follow_up"):
             (event,) = (await manager.runtimes[name].inbox.claim())["items"]
             metadata, dialogue = event["paths"]
             assert metadata.startswith(f"imports/dialogue/{source}_dialogue/")

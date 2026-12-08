@@ -10,7 +10,7 @@ Auto Dream 直接读取 Codex 和 Claude Code 的新增事件，持续维护 Per
 | auto_dream_wiki | 同上 | digest/wiki/ | 开启 |
 | auto_dream_procedural | JSONL 执行记录，含工具参数、结果和对话 | digest/procedure/ | 关闭 |
 
-目录遵循 `digest_dir`。采集一次，MD 分别投递给 Auto Memory、Todo Follow-up、Personal 和 Wiki；各自有独立收件箱和处理进度。Dream 不再扫描 Auto Memory 的 daily 记录。
+目录遵循 `digest_dir`。采集一次，MD 分别投递给 Auto Memory、Notebook Follow-up、Personal 和 Wiki；各自有独立收件箱和处理进度。Dream 不再扫描 Auto Memory 的 daily 记录。
 
 用 `reme start config=proactive` 启动；`proactive_cc` 和 `proactive_as` 使用相同的工作流。Procedural 需要同时开启执行开关，并在 Codex/CC 的 trace 输出接收名单中加入 `auto_dream_procedural`。默认不投递 JSONL，因此不会为关闭的任务积压资料。采集和路由配置见 [Auto Resource](./auto_resource.md)。
 

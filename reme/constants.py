@@ -45,8 +45,12 @@ WINDOWS_RESERVED_DEVICE_NAMES = frozenset(
         "PRN",
         "AUX",
         "NUL",
+        "CONIN$",
+        "CONOUT$",
         *(f"COM{i}" for i in range(1, 10)),
         *(f"LPT{i}" for i in range(1, 10)),
+        *(f"COM{i}" for i in "¹²³"),
+        *(f"LPT{i}" for i in "¹²³"),
     },
 )
 
