@@ -696,7 +696,7 @@ export const messages = {
   backendRequired: ["必填", "Required"],
   backendOptional: ["选填", "Optional"],
   backendTimezone: ["时区", "Time zone"],
-  backendLanguage: ["后端默认语言", "Backend language"],
+  backendLanguage: ["默认语言", "Default language"],
   backendSpeechGroup: ["语音服务", "Speech service"],
   backendEnableAsr: ["启用语音识别", "Enable speech recognition"],
   backendEnableTts: ["启用语音合成", "Enable speech synthesis"],
@@ -707,10 +707,6 @@ export const messages = {
   backendSpeechUrlHint: [
     "需要支持 DashScope 原生语音协议。",
     "Requires the native DashScope speech protocol.",
-  ],
-  backendStorageHint: [
-    "更改在此次 ReMe 运行期间生效。恢复默认会移除对应的启动覆盖。",
-    "Changes apply for this supervisor session. Reset removes the explicit launch override.",
   ],
   backendDesktopStorageHint: [
     "本机后端配置保存在桌面设置中，退出或升级后可恢复。",
@@ -724,7 +720,11 @@ export const messages = {
     "无法恢复保存的本机后端配置，请重新配置模型与凭据。",
     "Could not restore the local backend settings. Configure the model and credentials again.",
   ],
-  backendHarness: ["Harness 后端", "Harness backend"],
+  backendHarness: ["智能体引擎", "Agent engine"],
+  backendHarnessHint: [
+    "选择运行对话和主动任务的引擎。",
+    "Choose the engine that runs chats and proactive tasks.",
+  ],
   backendCustomHarness: ["自定义配置", "Custom configuration"],
   backendCliArgs: ["完整 CLI 参数（JSON）", "Complete CLI arguments (JSON)"],
   backendInvalidArgs: [
@@ -789,9 +789,41 @@ export const messages = {
   ],
   backendModelGroup: ["模型", "Model"],
   backendWorkspaceGroup: ["工作区", "Workspace"],
+  backendWorkspaceHint: [
+    "笔记、知识和会话保存在这个目录中。",
+    "Notes, knowledge, and conversations are stored in this directory.",
+  ],
+  backendRegionGroup: ["语言与时间", "Language and time"],
+  backendRegionHint: [
+    "设置任务使用的时区和默认回复语言。",
+    "Set the time zone for tasks and the default response language.",
+  ],
   backendModelUrl: ["API 地址", "API base URL"],
   backendModelName: ["模型名称", "Model ID"],
   backendModelKey: ["模型 API 密钥", "Model API key"],
+  backendModelService: ["模型服务", "Model service"],
+  backendModelServiceHint: [
+    "对话和主动任务共用这套模型配置。",
+    "Chats and proactive tasks share this model configuration.",
+  ],
+  backendModelReasoning: ["推理设置", "Reasoning"],
+  backendModelReasoningHint: [
+    "按模型支持的级别填写，留空沿用服务默认值。",
+    "Use a level supported by your model, or leave blank for the service default.",
+  ],
+  backendModelEffort: ["推理强度", "Reasoning effort"],
+  backendModelKeyHint: [
+    "填写模型服务提供的 API 密钥。",
+    "Enter the API key from your model provider.",
+  ],
+  backendModelKeyReplacement: [
+    "保存后将替换当前密钥。",
+    "Saving replaces the current key.",
+  ],
+  backendSessionStorageHint: [
+    "保存后重启服务生效。远端更改仅在本次服务运行期间保留。",
+    "Saving restarts the service. Remote changes last for the current service session.",
+  ],
   backendWorkspaceRequired: ["请选择工作区路径。", "Choose a workspace path."],
   chooseWorkspaceFolder: ["选择文件夹", "Choose folder"],
   useDefaultWorkspace: ["使用默认路径", "Use default path"],
@@ -813,18 +845,24 @@ export const messages = {
   savedSecretHint: ["已设置，留空以保留", "Set. Leave blank to keep it."],
   showSecret: ["显示密钥", "Show secret"],
   hideSecret: ["隐藏密钥", "Hide secret"],
-  backendOverride: ["启动覆盖", "Launch override"],
   backendSpeechCli: [
     "可在完整 CLI 参数中编辑此配置的语音 Job 和组件。",
     "Edit the speech jobs and components for this configuration in the complete CLI arguments.",
   ],
   backendInherited: ["使用配置文件默认值", "Use config default"],
   backendDefault: ["使用默认值", "Use default"],
-  backendRestart: ["重启后端", "Restart backend"],
+  backendRestart: ["重启服务", "Restart service"],
   backendApply: ["保存并重启", "Save and restart"],
-  backendRestarting: ["正在重启后端…", "Restarting backend…"],
+  backendRestarting: ["正在重启服务…", "Restarting service…"],
   appearance: ["外观", "Appearance"],
   advancedSettings: ["高级", "Advanced"],
+  advancedSettingsHint: [
+    "管理这台设备的设置与恢复选项。",
+    "Manage settings and recovery options for this device.",
+  ],
+  notificationDelivery: ["提醒方式", "Reminder delivery"],
+  companionBehavior: ["大小与互动", "Size and behavior"],
+  localDialogueCollection: ["本机对话采集", "Local conversation collection"],
   setupRecovery: ["恢复选项", "Recovery options"],
   desktopCompanion: ["角色", "Companion"],
   workspaceSettings: ["工作区", "Workspace"],
@@ -1011,7 +1049,7 @@ export const messages = {
   ],
   speechConnection: ["服务连接", "Service connection"],
   speechApply: ["保存语音配置", "Save speech settings"],
-  speechPreferences: ["使用偏好", "Usage preferences"],
+  speechPreferences: ["本机使用偏好", "Device preferences"],
   speechSendBehavior: ["发送方式", "Sending"],
   speechPlaybackBehavior: ["朗读方式", "Narration"],
   speechAutoSendHint: [
@@ -1023,12 +1061,12 @@ export const messages = {
     "With automatic narration off, you can still play individual messages.",
   ],
   speechNeedsRecognition: [
-    "语音识别暂不可用，请检查下方的语音服务配置。",
-    "Speech recognition is unavailable. Check the speech service configuration below.",
+    "语音识别暂不可用，请检查语音服务配置。",
+    "Speech recognition is unavailable. Check the speech service configuration.",
   ],
   speechNeedsSynthesis: [
-    "语音合成暂不可用，请检查下方的语音服务配置。",
-    "Speech synthesis is unavailable. Check the speech service configuration below.",
+    "语音合成暂不可用，请检查语音服务配置。",
+    "Speech synthesis is unavailable. Check the speech service configuration.",
   ],
   speechRecordingHelp: ["录音方式与快捷键", "Recording and shortcuts"],
   speechUnavailable: [
