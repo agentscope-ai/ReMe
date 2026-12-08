@@ -98,7 +98,7 @@ jobs:
         app_secret: ${DINGTALK_APP_SECRET}
         robot_code: ${DINGTALK_ROBOT_CODE}
         worker_count: 4
-        builtin_tools: false
+        builtin_tools: []
         job_tools: [search, read]
 ```
 

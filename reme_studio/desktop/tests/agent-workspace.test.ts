@@ -41,19 +41,19 @@ test("Remy keeps its navigation and proactive tasks retain a workflow overview a
       createElement(HostContext.Provider, { value: {} }, element),
     );
   const { default: Workbench } = await server.ssrLoadModule(
-    "/workbench/src/workspace.tsx",
+    "/workbench/src/desktop/workbench.tsx",
   );
   const { default: AgentWorkspace } = await server.ssrLoadModule(
-    "/workbench/src/agent-workspace.tsx",
+    "/workbench/src/desktop/remy.tsx",
   );
-  const { WorkspaceLayout } = await server.ssrLoadModule(
-    "/workbench/src/workspace-titlebar.tsx",
+  const { DesktopLayout } = await server.ssrLoadModule(
+    "/workbench/src/desktop/titlebar.tsx",
   );
   const agents = [
     makeAgent("Remy"),
-    makeAgent("proactive_memory"),
+    makeAgent("auto_memory"),
     {
-      ...makeAgent("proactive_news"),
+      ...makeAgent("tech_news"),
       agent_type: "time",
       schedule: "0 8 * * *",
     },
@@ -67,6 +67,7 @@ test("Remy keeps its navigation and proactive tasks retain a workflow overview a
   ];
   const state = {
     ...controller.state,
+    settings: { ...controller.state.settings, language: "zh" as const },
     activePage: "remy",
     connection: "connected",
     clientInfo,
@@ -76,7 +77,7 @@ test("Remy keeps its navigation and proactive tasks retain a workflow overview a
   };
   const remy = render(
     createElement(
-      WorkspaceLayout.Provider,
+      DesktopLayout.Provider,
       { value: { settings: state.settings, setSidebarCollapsed() {} } },
       createElement(AgentWorkspace, { state, onNavigate() {} }),
     ),
@@ -149,16 +150,16 @@ test("Remy keeps its navigation and proactive tasks retain a workflow overview a
   );
   assert.match(taskPage, /id="sidebar-tasks"/);
   assert.match(taskPage, /data-has-sidebar="true"/);
-  assert.match(taskPage, /aria-current="page"[^>]*>总览<\/span>/);
+  assert.match(taskPage, /aria-current="page"[^>]*>主动智能<\/span>/);
   assert.match(taskPage, /class="agent-list" aria-label="Proactive Runtime"/);
   assert.match(taskPage, /class="agent-row"[^>]*>.*总览<\/button>/);
   assert.doesNotMatch(
     taskPage,
-    /sidebar-search|task-filter-tabs|aria-label="搜索任务"|agent-row-menu|aria-haspopup="menu"/,
+    /search-field|task-filter-tabs|aria-label="搜索任务"|agent-row-menu|aria-haspopup="menu"/,
   );
   for (const name of [
-    "proactive_memory",
-    "proactive_news",
+    "Auto Memory",
+    "科技新闻",
     "我的自定义任务",
     "我的定时任务",
   ])
@@ -193,12 +194,12 @@ test("Remy keeps its navigation and proactive tasks retain a workflow overview a
   assert.doesNotMatch(graph, /<textarea\b|清空当前对话的上下文/);
 
   const { default: TaskSidebar } = await server.ssrLoadModule(
-    "/workbench/src/tasks/sidebar.tsx",
+    "/workbench/src/desktop/task-sidebar.tsx",
   );
   const tasks = render(
     createElement(TaskSidebar, {
       state: taskState,
-      location: { agentName: "proactive_memory", section: "inbox" },
+      location: { agentName: "auto_memory", section: "inbox" },
       onSelect() {},
       onToggle() {},
       onToggleSource() {},
@@ -206,10 +207,10 @@ test("Remy keeps its navigation and proactive tasks retain a workflow overview a
       busy: false,
     }),
   );
-  for (const label of ["进展", "TASK.md", "收件箱", "发件箱", "设置"])
+  for (const label of ["对话", "TASK.md", "收件箱", "发件箱", "设置"])
     assert.ok(tasks.includes(`${label}</button>`), label);
   assert.match(tasks, /aria-current="page"[^>]*>.*收件箱<\/button>/);
-  assert.match(tasks, /title="proactive_memory"[^>]*aria-expanded="true"/);
+  assert.match(tasks, /title="Auto Memory"[^>]*aria-expanded="true"/);
   assert.match(
     tasks,
     /class="task-pages-panel" data-expanded="false" aria-hidden="true" inert=""/,

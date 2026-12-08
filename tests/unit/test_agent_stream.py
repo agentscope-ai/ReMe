@@ -16,9 +16,7 @@ from openai_codex.generated.v2_all import (
     WebSearchThreadItem,
 )
 
-from reme.components.agent_wrapper.as_agent_wrapper import AsAgentWrapper
-from reme.components.agent_wrapper.cc_agent_wrapper import CcAgentWrapper
-from reme.components.agent_wrapper.codex_agent_wrapper import CodexAgentWrapper
+from reme.components.agent_wrapper import AsAgentWrapper, CcAgentWrapper, CodexAgentWrapper
 from reme.components.codex_app_server._session_history import item_chunks
 from reme.core.context import ApplicationContext, RuntimeContext
 from reme.components.client.http_client import HttpClient

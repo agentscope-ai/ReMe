@@ -2,6 +2,7 @@ import type {
   ProactiveOverview,
   OverviewTransition,
 } from "../../../client/src/wire.ts";
+import { localRecipients } from "./outputs.ts";
 
 export type Connection = {
   id: string;
@@ -24,7 +25,7 @@ export function connections(overview: ProactiveOverview): Connection[] {
   const add = (value: Omit<Connection, "id">) =>
     result.push({ ...value, id: JSON.stringify([value.from, value.to]) });
   for (const source of overview.sources) {
-    for (const name of new Set(source.runtime_names)) {
+    for (const name of localRecipients(source)) {
       const agent = agents.find((item) => item.agent_name === name);
       if (!agent) continue;
       add({
@@ -42,7 +43,7 @@ export function connections(overview: ProactiveOverview): Connection[] {
   for (const agent of agents) {
     const common = {
       enabled: agent.enabled,
-      time: agent.agent_type === "time",
+      time: agent.agent_type !== "event",
       agentName: agent.agent_name,
     };
     add({

@@ -9,11 +9,11 @@ from typing import Any, ClassVar, Literal, TYPE_CHECKING
 
 from pydantic import BaseModel
 
-from .skills import SkillScope, skill_specs
 from ..base import BaseComponent
 from ..outbound_proxy import BaseOutboundProxy
 from ...enumeration import ChunkEnum, ComponentEnum
 from ...schema import AgentReply, SessionMessage, SessionSnapshot, SessionStatus, SkillSpec, StreamChunk, TokenUsage
+from ...schema.agent_skill import SKILL_LIST
 from ...schema.agent_reply import AgentReplyStatus, collect_reply
 from ...utils.counter import global_counter_add_many
 from ...utils.files.workspace_files import WorkspaceFiles
@@ -48,6 +48,7 @@ class BaseAgentWrapper(BaseComponent):
     """
 
     component_type = ComponentEnum.AGENT_WRAPPER
+    _SKILL_PROMPT_KEY: ClassVar[str] = "system_prompt"
     SDK_PACKAGE: ClassVar[str | None] = None
     TOKEN_COUNTER_PREFIX: ClassVar[str] = "__token_counter"
 
@@ -118,54 +119,19 @@ class BaseAgentWrapper(BaseComponent):
         return self
 
     def set_skills(self, skills: list[SkillSpec | dict]) -> "BaseAgentWrapper":
-        """Set file references or generated skill definitions."""
-        self.kwargs["skills"] = [spec.model_dump(exclude_none=True) for spec in skill_specs(skills)]
+        """Set workspace file references for the ReMe skills prompt."""
+        self.kwargs["skills"] = [spec.model_dump() for spec in SKILL_LIST.validate_python(skills)]
         return self
 
     @property
     def project_path(self) -> Path:
-        """Project root containing shared assets such as skills.
-
-        A relative configured path resolves from the workspace so applications
-        can keep runtime data in a subdirectory such as ``.reme`` while loading
-        project assets from its parent. Defaults to the workspace.
-        """
+        """Default working directory, resolved relative to the ReMe workspace."""
         if not self._project_path:
             return self.workspace_path
         project_path = Path(self._project_path).expanduser()
         if not project_path.is_absolute():
             project_path = self.workspace_path / project_path
         return project_path.resolve(strict=False)
-
-    @property
-    def project_skills_root(self) -> Path:
-        """Project-level skills directory shared by agent backends."""
-        return self.project_path / "skills"
-
-    @asynccontextmanager
-    async def skill_scope(self, **kwargs):
-        """Prepare skills once for session creation, execution and follow-up calls."""
-        options = self._merged_kwargs(kwargs)
-        specs = skill_specs(options.get("skills", []))
-        prepared = {**kwargs, "skills": [spec.model_dump(exclude_none=True) for spec in specs]}
-        if (scope := options.get("_skills")) is not None:
-            if not isinstance(scope, SkillScope) or not scope.active or scope.specs != specs:
-                raise ValueError("Prepared skills must belong to the current run and match its definitions")
-            prepared["_skills"] = scope
-            yield prepared
-            return
-        metadata_dir = self.app_context.app_config.metadata_dir if self.app_context is not None else "metadata"
-        scope = SkillScope(
-            specs,
-            self.project_skills_root,
-            WorkspaceFiles(self.workspace_path).path(metadata_dir) / "agent_skills",
-        )
-        prepared["_skills"] = scope
-        try:
-            scope.prepare()
-            yield prepared
-        finally:
-            scope.close()
 
     @property
     def subprocess_environment(self) -> dict[str, str]:
@@ -255,9 +221,30 @@ class BaseAgentWrapper(BaseComponent):
             resolved.append(job)
         return resolved
 
+    def _append_system_prompt(self, prompt, section):
+        """Append one ReMe skills section to the effective role prompt."""
+        return "\n\n".join(filter(None, (prompt, section)))
+
     def _merged_kwargs(self, kwargs: dict[str, Any]) -> dict[str, Any]:
         """Merge component defaults with call-time kwargs; call-time values win."""
         merged = {**self.kwargs, **kwargs}
+        skills = SKILL_LIST.validate_python(merged.pop("skills", []))
+        if skills:
+            if len({skill.name for skill in skills}) != len(skills):
+                raise ValueError("Duplicate ReMe skill name")
+            files = WorkspaceFiles(self.workspace_path)
+            lines = []
+            for skill in skills:
+                if not files.path(skill.path).is_file():
+                    raise FileNotFoundError(f"ReMe skill file is missing: {skill.path}")
+                lines.append(f"- {skill.name}: {' '.join(skill.description.split())} (`{skill.path}`)")
+            section = self.prompt.prompt_format(
+                "reme_skills",
+                workspace_dir=self.workspace_path,
+                entries="\n".join(lines),
+            )
+            key = self._SKILL_PROMPT_KEY
+            merged[key] = self._append_system_prompt(merged.get(key), section)
         if "output_schema" in merged:
             merged["output_schema"] = self._normalize_output_schema(merged["output_schema"])
         return merged
@@ -323,11 +310,6 @@ class BaseAgentWrapper(BaseComponent):
         raise NotImplementedError(f"{type(self).__name__} does not support session compaction")
 
     async def create_session(self, **kwargs) -> str:
-        """Create a session while keeping its configured skills available."""
-        async with self.skill_scope(**kwargs) as options:
-            return await self._create_session(**options)
-
-    async def _create_session(self, **kwargs) -> str:
         """Create a resumable session without generating a reply.
 
         With resume and fork_session=True, capture source context in an independent
@@ -395,13 +377,12 @@ class BaseAgentWrapper(BaseComponent):
         raise NotImplementedError(f"{type(self).__name__} does not support session appending")
 
     async def reply_stream(self, inputs: Any, **kwargs) -> AsyncGenerator[StreamChunk, None]:
-        """Keep generated skills alive until the backend stream has closed."""
-        async with self.skill_scope(**kwargs) as options:
-            async with aclosing(self._reply_stream(inputs, **options)) as stream:
-                async for chunk in stream:
-                    yield chunk
+        """Close the backend stream on completion, error or cancellation."""
+        async with aclosing(self._reply_stream(inputs, **kwargs)) as stream:
+            async for chunk in stream:
+                yield chunk
 
     async def _reply_stream(self, inputs: Any, **kwargs) -> AsyncGenerator[StreamChunk, None]:
-        """Implement one backend execution using the prepared skill scope."""
+        """Implement one backend execution."""
         raise NotImplementedError
         yield  # pylint: disable=unreachable

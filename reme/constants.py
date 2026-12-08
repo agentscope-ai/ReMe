@@ -1,5 +1,9 @@
 """Shared ReMe protocol, workspace, and default values."""
 
+REME_API_TOKEN = "REME_API_TOKEN"
+REME_API_TOKEN_HEADER = "X-ReMe-API-Token"
+REME_WORKSPACE_HEADER = "X-ReMe-Workspace"
+REME_API_CHALLENGE = 'ReMe realm="ReMe"'
 REME_SERVICE_INFO = "REME_SERVICE_INFO"
 
 REME_IPV4_LOOPBACK_HOST = "127.0.0.1"
@@ -41,8 +45,12 @@ WINDOWS_RESERVED_DEVICE_NAMES = frozenset(
         "PRN",
         "AUX",
         "NUL",
+        "CONIN$",
+        "CONOUT$",
         *(f"COM{i}" for i in range(1, 10)),
         *(f"LPT{i}" for i in range(1, 10)),
+        *(f"COM{i}" for i in "¹²³"),
+        *(f"LPT{i}" for i in "¹²³"),
     },
 )
 
@@ -58,6 +66,9 @@ DEFAULT_MAX_IMAGE_BYTES = 5 * 1024 * 1024
 # Background content-processing jobs skip files above this size. File watchers
 # and catalogs still track them so deletes and later size reductions are seen.
 DEFAULT_MAX_FILE_BYTES = 20 * 1024 * 1024
+
+# Durable Inbox items include their file references and trigger metadata.
+DEFAULT_INBOX_ITEM_BYTES = 32 * 1024
 
 # Memory-tag generation and indexing defaults.
 DEFAULT_MEMORY_TAG_KEY = "memory_tags"

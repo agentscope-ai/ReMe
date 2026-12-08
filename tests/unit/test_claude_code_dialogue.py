@@ -5,6 +5,7 @@
 from base64 import b64encode
 import asyncio
 from datetime import datetime, timedelta, timezone
+from functools import partial
 import json
 from unittest.mock import Mock
 
@@ -13,11 +14,13 @@ import pytest
 from reme.config import resolve_app_config
 from reme.components.job import CronJob
 from reme.schema import ResourceMetadata
-from reme.steps.proactive.connector.harness import ClaudeCodeDialogueInitStep, ClaudeCodeDialogueStep
+from reme.steps.proactive.connector.harness import ClaudeCodeDialogueInitStep, ClaudeCodeTraceStep
 from reme.steps.proactive.connector.harness._claude_code_index import ClaudeCodeDialogueIndex
-from reme.steps.proactive.connector.harness import base as harness_base
+from reme.steps.proactive.connector.harness import _package as harness_base
 from reme.utils.files.workspace_files import WorkspaceFiles
-from .proactive_helpers import running_system
+from .proactive_helpers import running_system, runtime_config, collect_harness
+
+collect_dialogue = partial(collect_harness, ClaudeCodeTraceStep)
 
 NOW = datetime(2026, 11, 27, tzinfo=timezone.utc)
 SESSION = "a71c17e3-b981-40a7-b30f-33d2ef709240"
@@ -91,10 +94,17 @@ def test_groups_api_blocks_and_keeps_real_user_turn(tmp_path, source):
     )
     result = scan(current)
     assert not result["errors"]
-    assert [row["content"] for row in result["messages"]] == ["Question", "Working", "Complete"]
-    assert [row.get("phase") for row in result["messages"]] == [None, "commentary", "final_answer"]
+    dialogue = [row for row in result["messages"] if row["role"] in {"user", "assistant"}]
+    assert [row["content"] for row in dialogue] == ["Question", "Working", "Complete"]
+    assert [row.get("phase") for row in dialogue] == [None, "commentary", "final_answer"]
     assert {row["turn_id"] for row in result["messages"]} == {"user-1-0"}
-    assert [row["message_id"] for row in result["messages"]] == ["user-1-0", "msg-progress", "msg-answer"]
+    assert [row["message_id"] for row in result["messages"]] == [
+        "user-1-0",
+        "msg-progress",
+        "tool_call:tool",
+        "tool_result:tool",
+        "msg-answer",
+    ]
     assert not scan(index(tmp_path, home))["messages"]
 
 
@@ -257,13 +267,15 @@ async def test_configured_time_initializes_before_polling_and_delivers_both_targ
     async with running_system(
         tmp_path / "workspace",
         runtimes=[
-            {"agent_type": "event", "agent_name": "proactive_memory"},
-            {"agent_type": "event", "agent_name": "proactive_note"},
+            runtime_config("auto_dream_personal", name="auto_dream_personal"),
+            runtime_config("auto_dream_wiki", name="auto_dream_wiki"),
+            {"agent_type": "event", "agent_name": "auto_memory"},
+            {"agent_type": "event", "agent_name": "notebook_follow_up"},
         ],
     ) as (manager, context, _):
         jobs = resolve_app_config(config="proactive", log_config=False)["jobs"]
         config = jobs["claude_code_dialogue_cron"]
-        assert config["steps"][0]["runtime_names"] == jobs["codex_dialogue_cron"]["steps"][0]["runtime_names"]
+        assert config["steps"][1]["runtime_names"] == jobs["codex_dialogue_cron"]["steps"][1]["runtime_names"]
         for key in ("init_steps", "steps"):
             config[key][0]["claude_config_dir"] = str(home)
         job = CronJob(name="claude_code_dialogue_cron", app_context=context, **config)
@@ -282,7 +294,7 @@ async def test_configured_time_initializes_before_polling_and_delivers_both_targ
         job._wait_or_stop = wait
         async with job:
             await asyncio.wait_for(job._task, 2)
-        for name in config["steps"][0]["runtime_names"]:
+        for name in config["steps"][1]["runtime_names"]:
             assert (await (await manager.resolve(name)).inbox.snapshot())["pending_count"] == 1
 
 
@@ -296,15 +308,22 @@ async def test_publishes_same_resource_contract_and_delivers_both_tasks(tmp_path
         tmp_path / "workspace",
         language="zh",
         runtimes=[
-            {"agent_type": "event", "agent_name": "proactive_memory"},
-            {"agent_type": "event", "agent_name": "proactive_note"},
+            runtime_config("auto_dream_personal", name="auto_dream_personal"),
+            runtime_config("auto_dream_wiki", name="auto_dream_wiki"),
+            {"agent_type": "event", "agent_name": "auto_memory"},
+            {"agent_type": "event", "agent_name": "notebook_follow_up"},
         ],
     ) as (manager, context, _):
         config = resolve_app_config(config="proactive", log_config=False)["jobs"]["claude_code_dialogue_cron"]
-        options = {**config["steps"][0], "app_context": context, "claude_config_dir": home}
+        options = {
+            "connector_job": "claude_code_dialogue_cron",
+            "runtime_names": config["steps"][1]["runtime_names"],
+            "app_context": context,
+            "claude_config_dir": home,
+        }
         await ClaudeCodeDialogueInitStep(**options)()
         append(path, record(), record("assistant", "完成", "answer", stop="end_turn"))
-        response = await ClaudeCodeDialogueStep(**options)()
+        response = await collect_dialogue(**options)
         assert response.success and set(response.answer) == {
             "event_ids",
             "dialogue_messages",
@@ -312,12 +331,41 @@ async def test_publishes_same_resource_contract_and_delivers_both_tasks(tmp_path
             "errors",
         }
         assert response.answer["dialogue_messages"] == 2
-        for name in ("proactive_memory", "proactive_note"):
+        for name in ("auto_memory", "notebook_follow_up"):
             events = (await (await manager.resolve(name)).inbox.claim())["items"]
             assert [event["id"] for event in events] == response.answer["event_ids"]
             assert events[0]["source"] == "claude_code_dialogue"
+            assert len(events[0]["completed_turn_ids"]) == 1
             paths = [tmp_path / "workspace" / value for value in events[0]["paths"]]
             metadata = ResourceMetadata.model_validate_json(paths[0].read_text())
-            assert {entry.path for entry in metadata.files} == {"dialogue.md", "dialogue.jsonl"}
+            assert {entry.path for entry in metadata.files} == {"dialogue.md"}
             assert "Claude Code 最终回答" in paths[1].read_text()
-        assert not (await ClaudeCodeDialogueStep(**options)()).answer["event_ids"]
+        assert not (await collect_dialogue(**options)).answer["event_ids"]
+
+
+def test_restarted_assistant_keeps_redacted_progress_and_tool_order(tmp_path, source):
+    home, path = source
+    current = index(tmp_path, home)
+    current.load(NOW)
+    append(path, record(), record("assistant", "checking password='sensitive fixture'", "answer"))
+    assert len(scan(current)["messages"]) == 1
+    assert "sensitive fixture" not in current.progress_path.read_text()
+    append(
+        path,
+        record(
+            "assistant",
+            identifier="answer",
+            block=1,
+            stop="end_turn",
+            parts=[
+                {"type": "tool_use", "id": "check", "name": "check", "input": {}},
+                {"type": "text", "text": "done"},
+            ],
+        ),
+    )
+    rows = scan(index(tmp_path, home))["messages"]
+    assert [row["role"] for row in rows] == ["assistant", "tool_call", "assistant"]
+    assert rows[0]["content"] == "checking password='***'" and rows[-1]["content"] == "done"
+    assert [row.get("phase") for row in rows] == ["commentary", None, "final_answer"]
+    assert len({row["message_id"] for row in rows}) == 3
+    assert {row["harness"] for row in rows} == {"claude_code"}

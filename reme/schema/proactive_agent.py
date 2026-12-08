@@ -1,7 +1,7 @@
 """Proactive task definitions and structured model results."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import (
     AwareDatetime,
@@ -22,11 +22,18 @@ from .proactive_runtime import (
     AgentReminder,
     AgentRuntimeBinding,
     InboxPriority,
+    RequestId,
     validate_agent_name,
     validate_binding_names,
 )
 
 TIME_EVENT_SOURCE = "time"
+MARKDOWN_CHECK_TOOL = "check_markdown"
+INTERVAL_CONTROL_TOOL = "control_proactive_runtime"
+INTERVAL_CONTROL_SKILL = "plan-next-wakeup"
+BackgroundAgentType = Literal["event", "time", "interval"]
+DelayMinutes = Annotated[int, Field(strict=True, ge=0, le=2_147_483_647)]
+IntervalMinutes = Annotated[int, Field(strict=True, gt=0, le=2_147_483_647)]
 
 
 def validate_runtime_names(names, *, allow_empty=False):
@@ -62,6 +69,15 @@ def default_notification_windows() -> list[NotificationWindow]:
     return [NotificationWindow(start="09:00", end="12:00"), NotificationWindow(start="14:00", end="23:00")]
 
 
+class EventTrigger(ClientModel):
+    """Run a nonempty event inbox after enough QA turns or a maximum interval."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    pending_turns_threshold: int = Field(default=20, ge=0, strict=True)
+    max_interval_hours: float = Field(default=6, gt=0, strict=True)
+
+
 class ProactiveRuntimeSettings(ClientModel):
     """One set of editable settings shared by task definitions and client views."""
 
@@ -69,7 +85,9 @@ class ProactiveRuntimeSettings(ClientModel):
 
     enabled: StrictBool = True
     schedule: str | None = None
+    interval_minutes: IntervalMinutes | None = None
     min_trigger_interval_seconds: float = Field(default=0, ge=0)
+    event_trigger: EventTrigger | None = None
     notify_windows: list[NotificationWindow] = Field(default_factory=default_notification_windows)
 
     def allows_notifications(self, now: datetime) -> bool:
@@ -104,12 +122,36 @@ class ProactiveRuntimeDefaults(AgentRuntimeBinding):
     max_local_search_calls: int = Field(default=10, ge=1, strict=True)
     recent_history_hours: int = Field(default=24, ge=1, strict=True)
 
+    @model_validator(mode="after")
+    def bind_markdown_check(self):
+        """Record and memory skills share the same mandatory validation capability."""
+        if {"proactive-record", "memory-dream"}.intersection(self.skills):
+            self.job_tools = list(dict.fromkeys([*self.job_tools, MARKDOWN_CHECK_TOOL]))
+        return self
+
+
+class EventBatch(BaseModel):
+    """A durable selection of inputs that one event trigger must drain."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event_ids: list[Annotated[str, Field(min_length=1, max_length=128)]]
+
+    @field_validator("event_ids")
+    @classmethod
+    def distinct_events(cls, values):
+        """Reject ambiguous persisted selections instead of expanding their scope."""
+        if len(values) != len(set(values)):
+            raise ValueError("event batch identities must be distinct")
+        return values
+
 
 class ProactiveRuntimeConfig(ProactiveRuntimeDefaults, ProactiveRuntimeSettings):
     """A named task with internal batching limits; requirements live in TASK.md."""
 
     agent_name: AgentName
-    agent_type: Literal["event", "time"]
+    agent_type: BackgroundAgentType
+    first_delay_minutes: DelayMinutes = 0
 
     def wiring(self):
         """Separate immutable identity and session bindings from editable settings."""
@@ -130,8 +172,19 @@ class ProactiveRuntimeConfig(ProactiveRuntimeDefaults, ProactiveRuntimeSettings)
         """The explicit type owns scheduling and event admission policy."""
         if self.agent_type == "time" and self.schedule is None:
             raise ValueError("Time-triggered tasks require a schedule")
-        if self.agent_type == "event" and self.schedule is not None:
-            raise ValueError("Event-triggered tasks cannot have a schedule")
+        if self.agent_type != "time" and self.schedule is not None:
+            raise ValueError("Only Cron tasks can have a schedule")
+        if self.event_trigger is not None and (self.agent_type != "event" or self.min_trigger_interval_seconds):
+            raise ValueError("Event batching requires an event task without a separate cooldown")
+        if self.agent_type == "interval":
+            if "proactive-record" not in self.skills or self.min_trigger_interval_seconds:
+                raise ValueError("Interval tasks require proactive-record and cannot use event cooldown")
+        elif self.first_delay_minutes or self.interval_minutes is not None:
+            raise ValueError("Only interval tasks accept interval settings")
+        if INTERVAL_CONTROL_TOOL in self.job_tools:
+            raise ValueError("Interval control is bound by the runtime")
+        if INTERVAL_CONTROL_SKILL in self.skills:
+            raise ValueError("plan-next-wakeup is bound by the runtime")
         return self
 
 
@@ -149,6 +202,15 @@ class CreateProactiveRuntimeConfig(ProactiveRuntimeConfig):
         return value
 
 
+class IntervalOverride(BaseModel):
+    """One user-selected occurrence, tied to the preceding successful run."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    trigger_at: AwareDatetime
+    after_run_id: RequestId | None
+
+
 class ProactiveRuntimeDefinition(ProactiveRuntimeConfig):
     """The creation name is the immutable application identity, including after restoration."""
 
@@ -156,6 +218,25 @@ class ProactiveRuntimeDefinition(ProactiveRuntimeConfig):
 
     created_at: AwareDatetime
     deleted_at: AwareDatetime | None = None
+    interval_override: IntervalOverride | None = None
+
+
+class ControlProactiveRuntimeRequest(BaseModel):
+    """Propose a schedule change for the calling automatic round."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["reschedule", "finish"]
+    delay_minutes: IntervalMinutes | None = None
+
+    @model_validator(mode="after")
+    def validate_delay(self):
+        """Require a positive delay only for the reschedule action."""
+        if (self.action == "reschedule" and self.delay_minutes is None) or (
+            self.action == "finish" and "delay_minutes" in self.model_fields_set
+        ):
+            raise ValueError("Only reschedule requires delay_minutes")
+        return self
 
 
 class ProactiveRecordDecision(BaseModel):
@@ -195,11 +276,14 @@ class ManageProactiveRuntimeRequest(ProactiveRuntimeSettings):
 
     action: Literal["list", "create", "status", "update", "delete", "query"]
     agent_name: AgentName | None = None
-    agent_type: Literal["event", "time"] | None = None
+    agent_type: BackgroundAgentType | None = None
+    first_delay_minutes: DelayMinutes | None = None
+    next_delay_minutes: DelayMinutes | None = None
     skills: list[SkillName] | None = None
     job_tools: list[str] | None = None
     task_description: str | None = Field(default=None, min_length=1, max_length=100000)
     question: str | None = Field(default=None, min_length=1, max_length=100000)
+    run_id: RequestId | None = None
 
     _valid_names = field_validator("skills", "job_tools", mode="before")(validate_binding_names)
 
@@ -214,17 +298,18 @@ class ManageProactiveRuntimeRequest(ProactiveRuntimeSettings):
     @model_validator(mode="after")
     def action_arguments(self):
         """Reject unused fields instead of silently ignoring misspecified calls."""
-        settings = {"enabled", "schedule", "min_trigger_interval_seconds", "notify_windows"}
+        settings = ProactiveRuntimeSettings.model_fields.keys()
         required, allowed = {
             "list": (set(), set()),
             "create": (
                 {"agent_name", "agent_type"},
-                settings | {"agent_name", "agent_type", "task_description", "skills", "job_tools"},
+                settings
+                | {"agent_name", "agent_type", "task_description", "skills", "job_tools", "first_delay_minutes"},
             ),
             "status": ({"agent_name"}, {"agent_name"}),
-            "update": ({"agent_name"}, settings | {"agent_name"}),
+            "update": ({"agent_name"}, settings | {"agent_name", "next_delay_minutes"}),
             "delete": ({"agent_name"}, {"agent_name"}),
-            "query": ({"agent_name", "question"}, {"agent_name", "question"}),
+            "query": ({"agent_name", "question"}, {"agent_name", "question", "run_id"}),
         }[self.action]
         supplied = self.model_fields_set - {"action"}
         if supplied - allowed:
@@ -232,6 +317,18 @@ class ManageProactiveRuntimeRequest(ProactiveRuntimeSettings):
         missing = {key for key in required if getattr(self, key) is None}
         if missing:
             raise ValueError(f"{self.action} requires: {', '.join(sorted(missing))}")
-        if self.action == "update" and not supplied & settings:
+        if any(key in supplied and getattr(self, key) is None for key in ("first_delay_minutes", "next_delay_minutes")):
+            raise ValueError("Delay minutes cannot be null")
+        if (
+            self.action == "create"
+            and self.agent_type != "interval"
+            and supplied
+            & {
+                "first_delay_minutes",
+                "interval_minutes",
+            }
+        ):
+            raise ValueError("Only interval tasks accept interval settings")
+        if self.action == "update" and not supplied & (settings | {"next_delay_minutes"}):
             raise ValueError("update requires at least one setting")
         return self

@@ -1,16 +1,27 @@
 import { errorText, languages, translate, UiError } from "./i18n.ts";
+import type { Credentials } from "./settings-profile.ts";
+import { LocationReporter, type LocationSource } from "./location.ts";
 import { BubbleQueue } from "./bubbles.ts";
 import type { Reminder } from "./bubbles.ts";
 import { PresentationController } from "./presentation.ts";
-import { activityNotice, displayMessages } from "./messages.ts";
+import {
+  activityNotice,
+  displayMessages,
+  readRemyReminder,
+} from "./messages.ts";
 import { surfaceKey, replyText } from "./surface.ts";
 import { NotificationPolicy } from "./notifications.ts";
 import { emptySpeech, SpeechController } from "./speech-controller.ts";
-import type { SystemNotice } from "./notifications.ts";
-import { delay, ReMeClient } from "./reme-client.ts";
+import type { SystemNotice, SystemNotificationHost } from "./notifications.ts";
+import { delay, ReMeClient, requiredCredential } from "./reme-client.ts";
 import { SessionModel } from "./session-model.ts";
 import { watchProactiveOverview } from "./proactive-overview.ts";
-import { normalizeEndpoint, type ClientStorage } from "./settings.ts";
+import {
+  cloudProvider,
+  connectionMode,
+  normalizeEndpoint,
+  type ClientStorage,
+} from "./settings.ts";
 import { requestWorkspace } from "./workspace.ts";
 import { resolveWorkspaceFile } from "./links.ts";
 import { emptyReply, failureOutcome, reduceReply } from "./transcript.ts";
@@ -19,9 +30,13 @@ import type {
   StudioState,
   PendingTurn,
   ClientInfo,
+  ConnectionUpdate,
+  Settings,
   Presentation,
   Receipt,
   AgentMessage,
+  AgentView,
+  StreamChunk,
   Activities,
   Behavior,
   PlaybackStatus,
@@ -68,6 +83,58 @@ export interface CompanionBehavior {
   ): Behavior;
 }
 
+function checkReply(reply: ReplyProgress) {
+  if (reply.error) throw new Error(reply.error);
+  if (reply.outcome === "interrupted") throw new UiError("interrupted");
+  if (reply.outcome !== "completed" && reply.outcome !== "waiting")
+    throw new UiError("replyIncomplete");
+}
+
+function validateClientInfo(info: ClientInfo): ClientInfo {
+  if (!Array.isArray(info?.jobs) || typeof info.workspace_dir !== "string")
+    throw new UiError("invalidReMeService");
+  return info;
+}
+
+export function initialStudioState(
+  settings: StudioState["settings"],
+  behavior?: Behavior,
+): StudioState {
+  return {
+    revision: 0,
+    connection: "connecting",
+    chatConnection: "connecting",
+    chatError: "",
+    connectionError: "",
+    connections: {},
+    settingsRevision: 0,
+    settings,
+    clientInfo: null,
+    selectedAgentName: "Remy",
+    agents: [],
+    sessionId: null,
+    status: null,
+    messages: [],
+    reminders: [],
+    pending: null,
+    surface: null,
+    unread: 0,
+    readMessageIds: [],
+    activePage: "remy",
+    documentTarget: null,
+    chatVisible: false,
+    chatFocused: false,
+    systemNotificationStatus: "unavailable",
+    focusTarget: null,
+    focusRequest: 0,
+    behavior: behavior ?? {
+      animation: { id: 0, clip: "idle", mode: "hold" },
+      label: "",
+    },
+    speech: emptySpeech(),
+  };
+}
+
 export class ClientController {
   readonly model = new SessionModel();
   readonly bubbles: BubbleQueue;
@@ -91,32 +158,47 @@ export class ClientController {
   private replay: { target: ItemTarget; message: AgentMessage } | null = null;
   private replayRequest = 0;
   private menuOpen = false;
+  private agentListVersion = 0;
   private menuSequence = 0;
   readonly state: StudioState;
   readonly speech: SpeechController;
+  readonly location?: LocationReporter;
   private readonly presentationController = new PresentationController();
   private messageInputs: unknown[] = [];
   private visibleReminder: Reminder | null = null;
   private scope = "";
   private lifecycle: AbortController | null = null;
+  private subscriptionAttempt?: AbortController;
   private stream: AbortController | null = null;
   private running: Promise<void> = Promise.resolve();
   private clock: ReturnType<typeof setInterval> | undefined;
-  private ready = false;
+  private remyConnection: StudioState["chatConnection"] = "connecting";
+  private sessionIssue: unknown = null;
+  private get ready() {
+    return this.remyConnection === "connected";
+  }
   private companionVisible: boolean;
   private companionReady = false;
+  private remyConversationVisible = true;
   private readonly notificationPolicy = new NotificationPolicy();
   private readonly notified = new Set<string>();
+  private readonly systemReminders = new Map<string, "pending" | "failed">();
+  private pendingNotice: SystemNotice | null = null;
   private generation = 0;
+  private tryingDefault = false;
   private documentRequest = 0;
-  private endpoint: string;
+  private openedFile?: {
+    path: string;
+    type: "load" | "image";
+    response: Awaited<ReturnType<typeof requestWorkspace>>;
+  };
+  private credentials: Credentials = { apiToken: "", platformToken: "" };
   private settingsWrites: Promise<void> = Promise.resolve();
   private closed = false;
   private flushedAt = 0;
   private connectionIssue: unknown = null;
   private pendingIssue: unknown = null;
   private chatPending: PendingTurn | null = null;
-  private selectedTask?: string;
   private childWatch: AbortController | null = null;
   private overviewWatch: AbortController | null = null;
   private overviewWatching: Promise<void> = Promise.resolve();
@@ -139,44 +221,25 @@ export class ClientController {
     readonly storage: ClientStorage,
     private readonly publish: (state: StudioState) => void,
     private readonly behavior?: CompanionBehavior,
-    private readonly notify: (
-      notice: SystemNotice,
-      shown: () => void,
-    ) => void = () => {},
+    private readonly notifications?: SystemNotificationHost,
     command: (command: StudioCommand) => void = () => {},
     private readonly fetchRequest: typeof fetch = (...args) =>
       globalThis.fetch(...args),
+    locationSource?: LocationSource,
   ) {
     this.companionVisible = Boolean(behavior);
-    this.endpoint = storage.settings.endpoint;
-    this.state = {
-      revision: 0,
-      connection: "connecting",
-      connectionError: "",
-      settings: storage.settings,
-      clientInfo: null,
-      selectedAgentName: "Remy",
-      agents: [],
-      sessionId: null,
-      status: null,
-      messages: [],
-      reminders: [],
-      pending: null,
-      surface: null,
-      unread: 0,
-      readMessageIds: [],
-      activePage: "remy",
-      documentTarget: null,
-      chatVisible: false,
-      chatFocused: false,
-      focusTarget: null,
-      focusRequest: 0,
-      behavior: behavior?.value ?? {
-        animation: { id: 0, clip: "idle", mode: "hold" },
-        label: "",
-      },
-      speech: emptySpeech(),
-    };
+    this.state = initialStudioState(storage.settings, behavior?.value);
+    if (locationSource)
+      this.location = new LocationReporter(
+        locationSource,
+        storage.profile,
+        (state) => {
+          this.state.location = state;
+          this.emit();
+        },
+      );
+    this.state.systemNotificationStatus =
+      notifications?.status() ?? "unavailable";
     this.bubbles = new BubbleQueue(
       10 * 60_000,
       (id) => {
@@ -207,42 +270,106 @@ export class ClientController {
     );
   }
 
-  start(): void {
-    this.restart();
+  get connectionCredentials() {
+    return { ...this.credentials };
+  }
+
+  async initialize(discoverDefault = true) {
+    try {
+      await this.storage.load();
+      if (!this.closed) {
+        this.tryingDefault =
+          discoverDefault && !this.storage.profile.hasConnectionSelection;
+        this.start(
+          !this.storage.profile.connectionError &&
+            (this.tryingDefault ||
+              Boolean(this.storage.settings.connectionMode)),
+        );
+        if (this.storage.profile.connectionError)
+          this.reportSettingsError(this.storage.profile.connectionError);
+      }
+    } catch (error) {
+      if (!this.closed) {
+        this.start(false);
+        this.reportSettingsError(error);
+      }
+    }
+  }
+
+  reportSettingsError(error: unknown) {
+    this.state.settingsError = errorText(error, this.state.settings.language);
+    this.emit();
+  }
+
+  start(connect = true): void {
+    this.state.settings = { ...this.storage.settings };
+    this.showPreferenceIssue();
+    if (connect && this.state.settings.connectionMode) {
+      this.lifecycle = new AbortController();
+      void this.queueSettings(async () => {
+        try {
+          const saved = await this.storage.profile.credentials(
+            this.state.settings.endpoint,
+          );
+          if (this.closed) return;
+          this.credentials = saved;
+          this.restart();
+        } catch (error) {
+          if (this.closed) return;
+          this.restart(
+            error instanceof UiError ? error : new UiError("apiTokenRequired"),
+          );
+          this.reportSettingsError(error);
+        }
+      });
+    } else if (connect) this.restart();
+    else {
+      this.lifecycle = new AbortController();
+      this.state.connection = "unconfigured";
+      this.emit();
+    }
     this.clock = setInterval(() => {
       this.tick();
       if (Date.now() - this.flushedAt < 1000) return;
       this.flushedAt = Date.now();
       void this.storage.flush().catch((error) => {
-        this.connectionIssue = new UiError("saveSettingsFailed", {
-          error: errorText(error, this.state.settings.language),
-        });
-        this.emit();
+        this.reportSettingsError(
+          new UiError("saveSettingsFailed", {
+            error: errorText(error, this.state.settings.language),
+          }),
+        );
       });
     }, 100);
   }
 
-  private restart(): void {
+  private restart(
+    authError?: UiError,
+    connect = true,
+    verified?: ClientInfo,
+  ): void {
     this.overviewWatch?.abort();
     this.overviewWatch = null;
     this.state.proactive = undefined;
+    this.state.clientInfo = null;
+    this.location?.disconnect();
     this.speech.reset();
     this.childWatch?.abort();
     for (const child of this.children.values()) child.stream?.abort();
     this.children.clear();
-    this.selectedTask = undefined;
+    this.childWatch = null;
     this.state.selectedAgentName = "Remy";
     this.state.agents = [];
     this.lifecycle?.abort();
     this.stream?.abort();
     this.generation++;
-    this.endpoint = this.storage.settings.endpoint;
-    this.ready = false;
+    this.remyConnection = "connecting";
+    this.sessionIssue = null;
     this.model.clear();
     this.behavior?.reset();
     this.presentationController.reset();
     this.notificationPolicy.reset();
     this.notified.clear();
+    this.systemReminders.clear();
     this.bubbles.clear();
     this.instantBubbles.clear();
     this.replayBubbles.clear();
@@ -253,73 +380,165 @@ export class ClientController {
     this.state.surface = null;
     this.chatPending = null;
     this.pendingIssue = null;
-    this.state.clientInfo = null;
+    this.openedFile = undefined;
     this.state.documentTarget = null;
+    this.state.focusTarget = null;
     this.scope = "";
-    this.state.connection = "connecting";
-    this.connectionIssue = null;
+    this.state.connection = authError
+      ? "locked"
+      : connect
+        ? "connecting"
+        : "unconfigured";
+    this.state.credentialRequired = requiredCredential(authError);
+    this.state.unreadableSessionId = undefined;
+    this.connectionIssue = authError ?? null;
     this.lifecycle = new AbortController();
     const previous = this.running;
     const generation = this.generation;
     const signal = this.lifecycle.signal;
-    this.running = previous
-      .catch(() => {})
-      .then(() => this.connect(generation, signal));
+    if (connect && !authError)
+      this.running = previous
+        .catch(() => {})
+        .then(() => this.connect(generation, signal, verified));
     this.emit();
   }
 
   private client(): ReMeClient {
-    return new ReMeClient(this.endpoint, this.fetchRequest);
+    const generation = this.generation;
+    return new ReMeClient(
+      this.state.settings.endpoint,
+      this.fetchRequest,
+      this.credentials.apiToken,
+      (error) => {
+        if (!this.closed && generation === this.generation) this.restart(error);
+      },
+      this.credentials.platformToken,
+    );
+  }
+
+  private async loadAgents(client: ReMeClient, signal: AbortSignal) {
+    const version = ++this.agentListVersion;
+    let backoff = 1000;
+    while (!signal.aborted && version === this.agentListVersion) {
+      try {
+        const { items } = await client.call<{ items: AgentView[] }>(
+          "list_agents",
+          {},
+          signal,
+        );
+        if (signal.aborted || version !== this.agentListVersion) return;
+        this.state.agents = items;
+        this.syncAgentSelection();
+        this.emit();
+        return;
+      } catch {
+        if (signal.aborted || version !== this.agentListVersion) return;
+        await delay(backoff, signal).catch(() => {});
+        backoff = Math.min(backoff * 2, 15000);
+      }
+    }
+  }
+
+  reconnect(): void {
+    if (
+      this.state.connection !== "reconnecting" &&
+      this.remyConnection !== "reconnecting"
+    )
+      return;
+    if (!this.state.clientInfo) this.state.connection = "connecting";
+    this.remyConnection = "connecting";
+    this.sessionIssue = null;
+    this.connectionIssue = null;
+    this.subscriptionAttempt?.abort();
+    this.emit();
   }
 
   private async connect(
     generation: number,
     signal: AbortSignal,
+    verified?: ClientInfo,
   ): Promise<void> {
     let attempt = 0;
+    let recheckAt = 0;
     while (!signal.aborted) {
+      const retry = new AbortController();
+      this.subscriptionAttempt = retry;
+      const subscription = AbortSignal.any([signal, retry.signal]);
+      let checkingService = !this.state.clientInfo || Date.now() >= recheckAt;
       try {
         const client = this.client();
-        const config = await client.call<ClientInfo>(
-          "get_client_info",
-          {},
-          signal,
-        );
-        if (signal.aborted) return;
-        for (const job of [
-          "watch_agent_session",
-          "ask_agent",
-          "create_chat_session",
-          "list_task_reminders",
-          "read_agent_reminder",
-          "list_agent_inbox",
-        ]) {
-          if (!config.jobs.includes(job))
-            throw new UiError("missingJob", { job });
-        }
-        this.speech.configure(
-          config.asr,
-          config.tts,
-          JSON.stringify([
+        if (checkingService) {
+          const config =
+            verified ??
+            validateClientInfo(
+              await client.call<ClientInfo>(
+                "get_client_info",
+                {},
+                subscription,
+              ),
+            );
+          verified = undefined;
+          subscription.throwIfAborted();
+          checkingService = false;
+          recheckAt = Date.now() + 30_000;
+          if (this.tryingDefault) {
+            await this.queueSettings(async () => {
+              if (signal.aborted || !this.tryingDefault) return;
+              const mode = connectionMode(client.endpoint);
+              await this.storage.profile.saveConnection(
+                client.endpoint,
+                mode,
+                {},
+                true,
+              );
+              this.tryingDefault = false;
+              this.state.settings = { ...this.storage.settings };
+            });
+            if (signal.aborted) return;
+          }
+          this.speech.configure(
+            config.asr,
+            config.tts,
+            JSON.stringify([
+              client.endpoint,
+              config.workspace_dir,
+              config.speech_revision,
+            ]),
+          );
+          const scope = this.storage.scope(
             client.endpoint,
             config.workspace_dir,
-            config.speech_revision,
-          ]),
-        );
-        const scope = this.storage.scope(client.endpoint, config.workspace_dir);
-        if (scope !== this.scope) {
-          this.model.clear();
-          this.bubbles.clear();
-          this.instantBubbles.clear();
+          );
+          if (this.scope && this.scope !== scope) {
+            this.restart(undefined, true, config);
+            return;
+          }
           this.scope = scope;
+          const first = !this.state.clientInfo;
+          this.state.clientInfo = config;
+          this.state.connection = "connected";
+          if (config.location?.version === 1)
+            this.location?.connect(scope, client, config.workspace_dir);
+          else if (this.state.location) this.location?.disconnect();
+          this.connectionIssue = null;
+          this.emit();
+          if (first && config.jobs.includes("list_agents"))
+            void this.loadAgents(client, signal);
+          if (!config.jobs.includes("watch_agent_session")) {
+            this.remyConnection = "error";
+            this.sessionIssue = new UiError("missingJob", {
+              job: "watch_agent_session",
+            });
+            this.emit();
+            return;
+          }
         }
-        this.state.clientInfo = config;
         await client.stream(
           "watch_agent_session",
           { agent_name: "Remy" },
-          signal,
+          subscription,
           (chunk) => {
-            if (signal.aborted || generation !== this.generation) return;
+            if (subscription.aborted || generation !== this.generation) return;
             if (chunk.chunk_type === "error") {
               if (typeof chunk.chunk === "string") throw new Error(chunk.chunk);
               throw new UiError("subscriptionError");
@@ -327,22 +546,23 @@ export class ClientController {
             if (chunk.chunk_type !== "data" || !chunk.chunk) return;
             const previous = this.model.sessionId;
             const event = this.model.apply(chunk.chunk);
-            if (event.type !== "heartbeat" && event.agents) {
-              this.state.agents = event.agents;
-              this.syncAgentSelection();
-            }
-            const live = this.ready && previous === this.model.sessionId;
-            if (
-              event.type === "heartbeat" &&
-              this.state.connection === "connected"
-            )
+            if (event.type === "heartbeat") return;
+            if (event.type === "history_unavailable") {
+              this.remyConnection = "error";
+              this.state.unreadableSessionId = event.session_id;
+              this.sessionIssue = new UiError("historyUnavailable");
+              this.emit();
               return;
+            }
+            this.state.unreadableSessionId = undefined;
+            const live = this.ready && previous === this.model.sessionId;
             if (previous !== this.model.sessionId) {
               this.speech.reset();
               this.behavior?.reset();
               this.presentationController.reset();
               this.notificationPolicy.reset();
               this.notified.clear();
+              this.systemReminders.clear();
               this.bubbles.clear();
               this.instantBubbles.clear();
               this.replayBubbles.clear();
@@ -352,48 +572,55 @@ export class ClientController {
               this.visibleReminder = null;
               this.state.focusTarget = null;
             }
-            if (event.type !== "heartbeat") {
-              this.presentationController.observe(
-                this.model.activities.Remy,
-                live,
-              );
-              this.behavior?.observe(this.model.activities, live, Date.now());
-            }
-            this.ready = true;
-            this.state.connection = "connected";
-            this.connectionIssue = null;
-            if (event.type !== "heartbeat") {
-              const notice = this.notificationPolicy.observe(
-                this.model.activities.Remy,
-                live,
-                this.notificationEligible(),
-                Date.now(),
-                this.state.settings.language,
-              );
-              if (notice && this.model.sessionId)
-                this.notifyOnce({
+            this.presentationController.observe(
+              this.model.activities.Remy,
+              live,
+            );
+            this.behavior?.observe(this.model.activities, live, Date.now());
+            this.remyConnection = "connected";
+            this.sessionIssue = null;
+            const notice = this.notificationPolicy.observe(
+              this.model.activities.Remy,
+              live,
+              this.notificationEligible(),
+              Date.now(),
+              this.state.settings.language,
+            );
+            if (
+              notice &&
+              this.model.sessionId &&
+              !this.notified.has(notice.id)
+            ) {
+              this.notified.add(notice.id);
+              this.notifications?.show(
+                {
                   ...notice,
                   scope: this.scope,
                   sessionId: this.model.sessionId,
-                });
+                },
+                () => {},
+              );
             }
-            if (event.type !== "heartbeat") {
-              if (event.type === "snapshot") {
-                if (live) {
-                  for (const message of this.model.messages)
-                    this.speech.observe(message);
-                } else this.speech.baseline(this.model.messages);
-                this.observeMessages(this.model.messages, !live);
-              } else {
-                this.observeMessages(event.messages, false);
-                for (const message of event.messages)
+            if (event.type === "snapshot") {
+              if (live) {
+                for (const message of this.model.messages)
                   this.speech.observe(message);
-              }
-              if (live) this.speech.finish(this.model.activities.Remy);
+              } else this.speech.baseline(this.model.messages);
+              this.observeMessages(this.model.messages, !live);
+            } else {
+              this.observeMessages(event.messages, false);
+              for (const message of event.messages)
+                this.speech.observe(message);
             }
+            if (live) this.speech.finish(this.model.activities.Remy);
             this.syncPending(this.model, this.chatPending);
             this.reconcilePending();
             attempt = 0;
+            const pendingNotice = this.pendingNotice;
+            if (pendingNotice) {
+              this.pendingNotice = null;
+              this.openNotice(pendingNotice);
+            }
             this.tick();
             this.emit();
           },
@@ -401,19 +628,24 @@ export class ClientController {
         if (!signal.aborted) throw new UiError("subscriptionEnded");
       } catch (error) {
         if (signal.aborted) return;
+        if (retry.signal.aborted) continue;
         console.warn("Remy subscription failed:", error);
-        this.ready = false;
+        this.remyConnection = "reconnecting";
         this.speech.cancel();
-        this.state.connection = "reconnecting";
-        this.connectionIssue = error;
+        this.state.unreadableSessionId = undefined;
+        this.sessionIssue = error;
+        if (checkingService) {
+          this.state.connection = "reconnecting";
+          this.connectionIssue = error;
+        }
         this.emit();
         try {
           await delay(
             Math.min(30_000, 1_000 * 2 ** Math.min(attempt++, 5)),
-            signal,
+            subscription,
           );
         } catch {
-          return;
+          if (signal.aborted) return;
         }
       }
     }
@@ -487,7 +719,10 @@ export class ClientController {
     const now = Date.now();
     this.synchronize();
     this.speech.tick(now);
-    let settingsChanged = false;
+    const notificationStatus = this.notifications?.status() ?? "unavailable";
+    let settingsChanged =
+      notificationStatus !== this.state.systemNotificationStatus;
+    this.state.systemNotificationStatus = notificationStatus;
     if (
       this.state.settings.quietUntil &&
       this.state.settings.quietUntil <= now
@@ -496,6 +731,7 @@ export class ClientController {
       this.storage.changed();
       settingsChanged = true;
     }
+    const quiet = this.state.settings.quietUntil > now;
     this.instantBubbles.retain(
       new Set(
         this.model.messages
@@ -528,9 +764,13 @@ export class ClientController {
         (receipt.userRead && !receipt.snoozeUntil)
       )
         continue;
-      if (!message.notification_eligible) {
+      if (
+        !message.notification_eligible ||
+        (quiet && (!receipt.presented || receipt.snoozeUntil))
+      ) {
         receipt.suppressed = true;
         this.bubbles.dismiss(message.id);
+        this.instantBubbles.dismiss(message.id);
         this.storage.changed();
         continue;
       }
@@ -546,12 +786,17 @@ export class ClientController {
         });
     }
     const before = surfaceKey(this.state.surface);
-    const native =
-      (!this.companionVisible || !this.companionReady) &&
-      this.notificationEligible();
-    const immediateNative =
-      (!this.companionVisible || !this.companionReady) &&
-      this.notificationEligible(true);
+    const system = this.notificationEligible();
+    const companion =
+      this.companionVisible &&
+      this.companionReady &&
+      this.state.settings.companionReminders &&
+      !quiet &&
+      !(
+        this.state.chatFocused &&
+        this.state.activePage === "remy" &&
+        this.remyConversationVisible
+      );
     const replay = this.replayBubbles.tick(
       now,
       this.menuOpen ||
@@ -563,7 +808,7 @@ export class ClientController {
       now,
       this.menuOpen ||
         Boolean(replay) ||
-        !(immediateNative || (this.companionVisible && this.companionReady)) ||
+        !(system || companion) ||
         Boolean(this.behavior?.dragging) ||
         !this.ready,
     );
@@ -571,21 +816,32 @@ export class ClientController {
       now,
       this.menuOpen ||
         Boolean(replay) ||
-        !(native || (this.companionVisible && this.companionReady)) ||
+        !(system || companion) ||
         Boolean(this.behavior?.dragging) ||
         Boolean(this.chatPending?.streaming) ||
         this.behavior?.foregroundActive ||
-        (this.companionVisible &&
-          this.companionReady &&
-          this.presentationController.foregroundActive) ||
+        (!system && this.presentationController.foregroundActive) ||
         this.model.status === "active" ||
-        this.state.settings.quietUntil > now ||
         !this.ready ||
         Boolean(immediate),
     );
-    const bubble = replay ?? immediate ?? ordinary;
-    this.visibleReminder =
-      this.companionVisible && this.companionReady ? bubble : null;
+    const reminder = immediate ?? ordinary;
+    const delivery = reminder && this.systemReminders.get(reminder.id);
+    const message = reminder && this.notificationMessage(reminder.id);
+    const receipt =
+      message && this.notificationPresentation(message)?.receipts[message.id];
+    const sendToSystem =
+      system &&
+      !replay &&
+      reminder &&
+      receipt &&
+      !delivery &&
+      (!receipt.presented || receipt.snoozeUntil) &&
+      this.visibleReminder?.id !== reminder.id;
+    const bubble =
+      replay ??
+      (companion && !sendToSystem && delivery !== "pending" ? reminder : null);
+    this.visibleReminder = bubble;
     this.resolvePresentation();
     this.bubbles.holdForSpeech(
       Boolean(
@@ -619,37 +875,13 @@ export class ClientController {
         this.state.speech.playback.messageId !== this.state.surface.message.id)
     )
       this.speech.stop();
-    if (
-      !replay &&
-      (immediate ? immediateNative : native) &&
-      bubble &&
-      this.model.sessionId
-    ) {
-      const sessionId = this.model.sessionId;
-      this.notifyOnce(
-        {
-          id: `reminder:${sessionId}:${bubble.id}:${bubble.presentationId}`,
-          scope: this.scope,
-          sessionId,
-          messageId: bubble.id,
-          expiresAt: now + 24 * 60 * 60_000,
-          title: translate(this.state.settings.language, "reminderTitle"),
-          body: bubble.text.replace(/\s+/g, " ").slice(0, 140),
-        },
-        () => {
-          if (
-            !this.confirmPresentation(
-              sessionId,
-              bubble.id,
-              bubble.presentationId,
-            )
-          )
-            return;
-          (immediate ? this.instantBubbles : this.bubbles).dismiss(bubble.id);
-          this.tick();
-        },
+    if (sendToSystem)
+      this.submitSystemReminder(
+        reminder,
+        immediate ? this.instantBubbles : this.bubbles,
+        receipt,
+        now,
       );
-    }
     const previous = this.state.behavior;
     this.resolveBehavior();
     if (
@@ -660,7 +892,57 @@ export class ClientController {
       this.emit();
   }
 
+  private submitSystemReminder(
+    reminder: Reminder,
+    queue: BubbleQueue,
+    receipt: Receipt,
+    now: number,
+  ): void {
+    const sessionId = this.model.sessionId;
+    if (!sessionId || !this.notifications) return;
+    const scope = this.scope;
+    this.systemReminders.set(reminder.id, "pending");
+    this.notifications.show(
+      {
+        id: `reminder:${sessionId}:${reminder.id}:${reminder.presentationId}`,
+        scope,
+        sessionId:
+          this.notificationMessage(reminder.id)?.origin_session_id ?? sessionId,
+        messageId: reminder.id,
+        expiresAt: now + 24 * 60 * 60_000,
+        title: translate(this.state.settings.language, "reminderTitle"),
+        body: reminder.text.replace(/\s+/g, " ").slice(0, 140),
+      },
+      (submitted) => {
+        if (
+          this.closed ||
+          scope !== this.scope ||
+          sessionId !== this.model.sessionId
+        )
+          return;
+        if (submitted) {
+          this.systemReminders.delete(reminder.id);
+          queue.presented(reminder.id, reminder.presentationId, Date.now());
+          this.recordPresentation(receipt);
+          queue.dismiss(reminder.id);
+        } else if (
+          this.companionVisible &&
+          this.state.settings.companionReminders
+        ) {
+          this.systemReminders.set(reminder.id, "failed");
+        } else {
+          this.systemReminders.delete(reminder.id);
+          receipt.suppressed = true;
+          queue.dismiss(reminder.id);
+          this.storage.changed();
+        }
+      },
+    );
+  }
+
   private emit(): void {
+    this.state.connections = this.storage.profile.connections;
+    this.state.settingsRevision = this.storage.profile.revision;
     this.syncOverview();
     this.state.revision++;
     this.synchronize();
@@ -671,7 +953,9 @@ export class ClientController {
 
   private syncOverview(): void {
     const active =
-      this.state.activePage === "tasks" && this.ready && !this.closed;
+      this.state.activePage === "tasks" &&
+      this.state.connection === "connected" &&
+      !this.closed;
     if (!active) {
       this.overviewWatch?.abort();
       this.overviewWatch = null;
@@ -700,14 +984,18 @@ export class ClientController {
       onChange: (model, actions) => {
         if (signal.aborted || this.overviewWatch !== controller) return;
         if (model.live) issue = null;
-        if (model.overview) this.state.agents = model.overview.agents;
+        if (model.overview) {
+          this.agentListVersion++;
+          this.state.agents = model.overview.agents;
+          this.syncAgentSelection();
+        }
         const retained = this.state.proactive?.live
           ? this.state.proactive.actions
           : [];
         this.state.proactive = {
-          overview: model.overview,
+          overview: model.overview ?? this.state.proactive?.overview ?? null,
           live: model.live,
-          asOf: model.asOf,
+          asOf: model.asOf ?? this.state.proactive?.asOf ?? null,
           // Preserve short actions across batched React renders and desktop IPC patches.
           actions: model.live ? [...retained, ...actions].slice(-48) : [],
           error: issue,
@@ -719,6 +1007,13 @@ export class ClientController {
   }
 
   private synchronize(): void {
+    this.state.chatConnection =
+      this.state.connection === "connected"
+        ? this.remyConnection
+        : this.state.connection;
+    this.state.chatError = this.sessionIssue
+      ? errorText(this.sessionIssue, this.state.settings.language)
+      : "";
     this.state.pending = this.chatPending;
     this.state.sessionId = this.model.sessionId;
     this.state.status = this.model.status;
@@ -762,7 +1057,10 @@ export class ClientController {
       pending?.sessionId,
       pending?.outcome,
       pending?.streaming,
+      pending?.reconnecting,
       pending?.error,
+      pending?.createdAt,
+      pending?.assistantCreatedAt,
     ];
     if (inputs.some((value, index) => value !== this.messageInputs[index])) {
       this.messageInputs = inputs;
@@ -779,21 +1077,36 @@ export class ClientController {
     const selected = this.state.selectedAgentName ?? "Remy";
     const child = this.children.get(selected);
     this.state.taskRunStatus = undefined;
+    this.state.taskRunId = undefined;
+    this.state.newerTaskRun = false;
     if (selected !== "Remy" && child) {
+      const runId = child.model.agent?.run_id;
+      const latestRunId = child.model.latestTaskRunId;
       const activity = child.model.activities[selected];
       const taskRun = activity?.source === "task";
-      if (taskRun && child.connected && activity.phase !== "completed")
-        this.state.taskRunStatus = activityNotice(
-          activity,
-          this.state.settings.language,
-        );
+      if (taskRun && child.connected && activity.phase !== "completed") {
+        const notice = activityNotice(activity, this.state.settings.language);
+        this.state.taskRunStatus = {
+          ...notice,
+          text: translate(
+            this.state.settings.language,
+            activity.phase === "failed"
+              ? "taskRunFailed"
+              : activity.phase === "interrupted"
+                ? "taskRunInterrupted"
+                : "taskRunInProgress",
+          ),
+        };
+      }
+      this.state.newerTaskRun = Boolean(latestRunId && latestRunId !== runId);
+      this.state.taskRunId = runId ?? undefined;
       this.state.sessionId = child.model.sessionId;
       this.state.status = child.connected ? child.model.status : "error";
       this.state.pending = child.pending;
       this.state.messages = displayMessages(
         {
-          sessionId: child.pending?.sessionId ?? child.model.sessionId,
-          messages: child.pending ? [] : child.model.messages,
+          sessionId: this.state.sessionId,
+          messages: child.model.messages,
           pending: child.pending,
           reply: child.reply,
           task: true,
@@ -801,8 +1114,14 @@ export class ClientController {
         child.pending || taskRun ? undefined : activity,
         this.state.settings.language,
       );
+      this.state.chatConnection = child.connected
+        ? "connected"
+        : child.error
+          ? "error"
+          : "connecting";
+      this.state.chatError = "";
       if (child.error)
-        this.state.connectionError = errorText(
+        this.state.chatError = errorText(
           child.error,
           this.state.settings.language,
         );
@@ -842,22 +1161,16 @@ export class ClientController {
       return;
     }
     const instant =
-      this.visibleReminder && this.notificationMessage(this.visibleReminder.id);
-    if (instant?.delivery === "immediate" && this.visibleReminder) {
+      this.visibleReminder === this.instantBubbles.active &&
+      this.state.reminders.find(
+        (message) => message.id === this.visibleReminder?.id,
+      );
+    if (instant && this.visibleReminder) {
       this.state.surface = {
         kind: "message",
         target: { kind: "message", id: instant.id },
         canSnooze: true,
-        message: {
-          id: instant.id,
-          createdAt: instant.created_at,
-          role: "assistant",
-          source: "proactive",
-          content: instant.content,
-          completed: true,
-          streaming: false,
-          status: null,
-        },
+        message: instant,
         presentationId: this.visibleReminder.presentationId,
         paused: this.visibleReminder.paused,
       };
@@ -887,40 +1200,44 @@ export class ClientController {
     );
   }
 
-  private notificationEligible(immediate = false): boolean {
+  private notificationEligible(): boolean {
     return (
       !this.closed &&
       this.state.settings.notifications &&
-      this.state.connection === "connected" &&
+      this.notifications?.status() === "available" &&
+      this.ready &&
       !this.state.chatFocused &&
-      (immediate || this.state.settings.quietUntil <= Date.now())
+      this.state.settings.quietUntil <= Date.now()
     );
   }
 
-  private notifyOnce(notice: SystemNotice, shown: () => void = () => {}): void {
-    if (!this.canNotify(notice) || this.notified.has(notice.id)) return;
-    this.notified.add(notice.id);
-    this.notify(notice, () => {
-      if (this.canNotify(notice)) shown();
-    });
-  }
-
-  canNotify(notice: SystemNotice): boolean {
-    const immediate =
-      this.notificationMessage(notice.messageId)?.delivery === "immediate";
-    if (!this.notificationEligible(immediate) || !this.canOpenNotice(notice))
+  openNotice(notice: SystemNotice): boolean {
+    if (
+      this.closed ||
+      (notice.expiresAt !== undefined && notice.expiresAt <= Date.now()) ||
+      (this.scope && notice.scope !== this.scope)
+    )
       return false;
-    if (!notice.messageId) return true;
+    if (!this.ready) {
+      this.pendingNotice = notice;
+      return true;
+    }
     const message = this.notificationMessage(notice.messageId);
-    return Boolean(message && message.notification_eligible);
-  }
-
-  canOpenNotice(notice: SystemNotice): boolean {
-    return (
-      !this.closed &&
-      notice.scope === this.scope &&
-      notice.sessionId === this.model.sessionId
+    this.openAgent("Remy");
+    this.focus(
+      !notice.messageId
+        ? { kind: "conversation" }
+        : message &&
+            (notice.sessionId === this.model.sessionId ||
+              notice.sessionId === message.origin_session_id)
+          ? { kind: "message", id: message.id }
+          : {
+              kind: "reminders",
+              id: notice.messageId,
+              sessionId: notice.sessionId,
+            },
     );
+    return true;
   }
 
   bubbleShown(sessionId: string, id: string, presentationId: number): void {
@@ -991,31 +1308,45 @@ export class ClientController {
     const receipt =
       message && this.notificationPresentation(message)?.receipts[id];
     if (!receipt) return false;
-    receipt.presented = true;
-    delete receipt.snoozeUntil;
-    this.storage.changed();
+    this.systemReminders.delete(id);
+    this.recordPresentation(receipt);
     return true;
   }
 
-  setChatVisible(visible: boolean, target?: ItemTarget): void {
-    if (target) validateItemTarget(target);
+  private recordPresentation(receipt: Receipt): void {
+    receipt.presented = true;
+    delete receipt.snoozeUntil;
+    this.storage.changed();
+  }
+
+  openItem(target: ItemTarget): void {
+    validateItemTarget(target);
+    this.openAgent(target.kind === "mail" ? target.agentName : "Remy");
+    this.focus(target);
+  }
+
+  private focus(target: NonNullable<StudioState["focusTarget"]>): void {
+    this.state.focusTarget = target;
+    this.state.focusRequest++;
+    this.tick();
+    this.emit();
+  }
+
+  setChatVisible(visible: boolean): void {
     this.state.chatVisible = visible;
-    if (!visible) this.state.chatFocused = false;
     if (!visible) {
+      this.state.chatFocused = false;
       this.documentRequest++;
       this.speech.cancelCapture();
       if (this.state.speech.playback?.kind === "manual") this.speech.stop();
     }
-    if (target) {
-      const agentName = target.kind === "mail" ? target.agentName : "Remy";
-      this.openAgent(agentName);
-    }
-    this.state.focusTarget = target ?? null;
-    if (target) {
-      this.state.focusRequest++;
-    }
     this.tick();
     this.emit();
+  }
+
+  setRemyConversationVisible(visible: boolean): void {
+    this.remyConversationVisible = visible;
+    this.tick();
   }
 
   setChatFocused(focused: boolean): void {
@@ -1063,25 +1394,222 @@ export class ClientController {
     this.tick();
   }
 
-  settings(update: SettingsUpdate): Promise<void> {
-    const write = this.settingsWrites.then(() => this.applySettings(update));
+  private queueSettings(operation: () => Promise<void>): Promise<void> {
+    const write = this.settingsWrites.then(operation);
     this.settingsWrites = write.catch(() => {});
     return write;
   }
 
-  private async applySettings(update: SettingsUpdate): Promise<void> {
-    if (this.closed) throw new UiError("closed");
+  updateConnection(target: ConnectionUpdate): Promise<void> {
+    return this.queueSettings(async () => {
+      if (!this.lifecycle || this.closed) throw new UiError("closed");
+      const signal = this.lifecycle.signal;
+      const endpoint = normalizeEndpoint(target.endpoint);
+      const profile = this.storage.profile;
+      const existing = profile.connections[endpoint];
+      if (target.type === "connection.add" && existing)
+        throw new UiError("connectionExists");
+      if (target.type !== "connection.add" && !existing)
+        throw new UiError("invalidEndpoint");
+
+      const changes = target.type === "connection.connect" ? undefined : target;
+      const mode = existing?.mode ?? changes?.mode ?? profile.modeAt(endpoint);
+      if (
+        !profile.allowsConnection(mode) ||
+        (mode !== "selfHosted" && mode !== profile.modeAt(endpoint))
+      )
+        throw new UiError("invalidEndpoint");
+      const hasTokens =
+        changes?.token !== undefined || changes?.platformToken !== undefined;
+      if (
+        target.type === "connection.edit" &&
+        !hasTokens &&
+        target.name !== undefined
+      ) {
+        await profile.rename(endpoint, target.name);
+        this.emit();
+        return;
+      }
+      const active =
+        this.state.settings.connectionMode && this.state.settings.endpoint;
+      const activate =
+        target.type === "connection.connect" ||
+        (target.type === "connection.add" &&
+          (target.activate || !active || !profile.settings.connectionMode)) ||
+        active === endpoint;
+      if (activate) this.requireIdleConnection();
+      const supplied = {
+        apiToken: changes?.token?.trim(),
+        platformToken: changes?.platformToken?.trim(),
+      };
+      const saved = await profile.credentials(endpoint, supplied);
+      const info = await this.verifyConnection(endpoint, saved, signal);
+      if (activate) this.requireIdleConnection();
+      await profile.saveConnection(
+        endpoint,
+        mode,
+        supplied,
+        activate,
+        changes?.name,
+      );
+      if (this.closed) return;
+      if (activate) this.activate(endpoint, mode, saved, info);
+      else this.emit();
+    });
+  }
+
+  private async verifyConnection(
+    endpoint: string,
+    saved: Credentials,
+    signal: AbortSignal,
+  ) {
+    const { apiToken: token, platformToken } = saved;
+    if (platformToken && !cloudProvider(endpoint))
+      throw new UiError("invalidEndpoint");
+    const candidate = new ReMeClient(
+      endpoint,
+      this.fetchRequest,
+      token,
+      undefined,
+      platformToken,
+    );
+    const info = await candidate.call<ClientInfo>(
+      "get_client_info",
+      {},
+      signal,
+    );
+    signal.throwIfAborted();
+    return validateClientInfo(info);
+  }
+
+  private requireIdleConnection() {
     if (
-      update.endpoint !== undefined &&
-      (this.chatPending?.streaming ||
-        [...this.children.values()].some((child) => child.pending?.streaming))
+      this.chatPending?.streaming ||
+      [...this.children.values()].some((child) => child.pending?.streaming)
     )
       throw new UiError("stopBeforeEndpoint");
-    const settings = this.storage.settings;
-    const endpoint =
-      update.endpoint === undefined
-        ? settings.endpoint
-        : normalizeEndpoint(update.endpoint);
+  }
+
+  private showPreferenceIssue() {
+    const issue =
+      this.storage.profile.connectionError ??
+      this.storage.profile.preferenceError;
+    this.state.settingsError =
+      issue && errorText(issue, this.state.settings.language);
+  }
+
+  private activate(
+    endpoint: string,
+    mode: Settings["connectionMode"],
+    saved: Credentials,
+    verified?: ClientInfo,
+  ) {
+    this.tryingDefault = false;
+    this.state.settings = {
+      ...this.storage.settings,
+      endpoint,
+      connectionMode: mode,
+    };
+    this.showPreferenceIssue();
+    this.credentials = saved;
+    this.restart(undefined, Boolean(mode), verified);
+  }
+
+  resetSettings(revision: number) {
+    return this.queueSettings(async () => {
+      if (this.closed) throw new UiError("closed");
+      this.requireIdleConnection();
+      await this.storage.profile.reset(revision);
+      const { endpoint, connectionMode } = this.storage.settings;
+      this.activate(endpoint, connectionMode ?? null, {
+        apiToken: "",
+        platformToken: "",
+      });
+    });
+  }
+
+  forgetConnection(address: string) {
+    return this.queueSettings(async () => {
+      const endpoint = normalizeEndpoint(address);
+      const active =
+        this.state.settings.connectionMode &&
+        endpoint === this.state.settings.endpoint;
+      if (active) this.requireIdleConnection();
+      await this.storage.profile.forget(endpoint);
+      if (!active) {
+        this.emit();
+        return;
+      }
+      const next = this.storage.settings;
+      try {
+        const credentials = await this.storage.profile.credentials(
+          next.endpoint,
+        );
+        this.activate(next.endpoint, next.connectionMode ?? null, credentials);
+      } catch (error) {
+        this.activate(next.endpoint, next.connectionMode ?? null, {
+          apiToken: "",
+          platformToken: "",
+        });
+        this.reportSettingsError(error);
+      }
+    });
+  }
+
+  refreshSettings() {
+    return this.queueSettings(async () => {
+      if (this.closed || !this.lifecycle) return;
+      const previous = this.state.settings;
+      const changed = await this.storage.profile.load();
+      const next = this.storage.settings;
+      const connectionChanged =
+        previous.endpoint !== next.endpoint ||
+        previous.connectionMode !== next.connectionMode;
+      if (!changed && !connectionChanged && !this.state.settingsError) return;
+      this.state.settings = {
+        ...next,
+        endpoint: previous.endpoint,
+        connectionMode: previous.connectionMode,
+      };
+      if (this.storage.profile.connectionError)
+        throw this.storage.profile.connectionError;
+      const credentials = next.connectionMode
+        ? await this.storage.profile.credentials(next.endpoint)
+        : { apiToken: "", platformToken: "" };
+      if (
+        connectionChanged ||
+        credentials.apiToken !== this.credentials.apiToken ||
+        credentials.platformToken !== this.credentials.platformToken
+      ) {
+        this.requireIdleConnection();
+        const verified = next.connectionMode
+          ? await this.verifyConnection(
+              next.endpoint,
+              credentials,
+              this.lifecycle.signal,
+            )
+          : undefined;
+        if (!this.closed)
+          this.activate(
+            next.endpoint,
+            next.connectionMode,
+            credentials,
+            verified,
+          );
+      }
+      this.showPreferenceIssue();
+      this.emit();
+    });
+  }
+
+  settings(update: SettingsUpdate): Promise<void> {
+    return this.queueSettings(() => this.applySettings(update));
+  }
+
+  private async applySettings(update: SettingsUpdate): Promise<void> {
+    if (this.closed) throw new UiError("closed");
+    if ("endpoint" in update || "connectionMode" in update)
+      throw new UiError("invalidAction");
     if (
       update.scale !== undefined &&
       (!Number.isFinite(update.scale) ||
@@ -1096,7 +1624,6 @@ export class ClientController {
         update.quietUntil > Date.now() + 86_400_000)
     )
       throw new UiError("invalidQuiet");
-    const changedEndpoint = endpoint !== settings.endpoint;
     if (
       (update.activityLevel !== undefined &&
         !activityLevels.includes(update.activityLevel)) ||
@@ -1117,8 +1644,10 @@ export class ClientController {
     if (update.language !== undefined && !languages.includes(update.language))
       throw new UiError("invalidLanguage");
     if (
-      update.notifications !== undefined &&
-      typeof update.notifications !== "boolean"
+      (update.notifications !== undefined &&
+        typeof update.notifications !== "boolean") ||
+      (update.companionReminders !== undefined &&
+        typeof update.companionReminders !== "boolean")
     )
       throw new UiError("invalidNotifications");
     for (const key of [
@@ -1136,26 +1665,16 @@ export class ClientController {
         update.voiceVolume > 1)
     )
       throw new UiError("invalidVoiceSettings");
-    this.storage.settings = { ...settings, ...update, endpoint };
-    this.storage.changed();
-    try {
-      await this.storage.flush();
-    } catch (error) {
-      this.storage.settings = settings;
-      this.storage.changed();
-      throw error;
-    }
+    await this.storage.profile.preferences(update);
     if (this.closed) return;
-    this.state.settings = this.storage.settings;
-    if (
-      changedEndpoint ||
-      (update.endpoint !== undefined && this.state.connection !== "connected")
-    )
-      this.restart();
-    else {
-      this.tick();
-      this.emit();
-    }
+    this.state.settings = {
+      ...this.storage.settings,
+      endpoint: this.state.settings.endpoint,
+      connectionMode: this.state.settings.connectionMode,
+    };
+    this.showPreferenceIssue();
+    this.tick();
+    this.emit();
   }
 
   markRead(sessionId: string, ids: string[]): void {
@@ -1166,6 +1685,7 @@ export class ClientController {
     )
       return;
     const messages: AgentMessage[] = [];
+    const focus = this.state.focusTarget;
     for (const id of ids.slice(0, 100)) {
       const message = this.notificationMessage(id);
       if (
@@ -1173,6 +1693,20 @@ export class ClientController {
         (message.origin_session_id ?? this.model.sessionId) === sessionId
       )
         messages.push(message);
+      else if (
+        this.scope &&
+        focus?.kind === "reminders" &&
+        focus.sessionId === sessionId &&
+        focus.id === id
+      ) {
+        const receipt = this.storage.presentation(`${this.scope}:${sessionId}`)
+          .receipts[id];
+        if (receipt && !receipt.userRead) {
+          receipt.userRead = true;
+          delete receipt.snoozeUntil;
+          this.storage.changed();
+        }
+      }
     }
     this.readMessages(messages);
   }
@@ -1184,6 +1718,8 @@ export class ClientController {
       const receipt = this.notificationPresentation(message)?.receipts[id];
       if (!receipt || receipt.userRead) continue;
       receipt.userRead = true;
+      if (this.systemReminders.get(id) === "failed")
+        this.systemReminders.delete(id);
       changed = true;
       delete receipt.snoozeUntil;
       if (this.bubbles.active?.id !== id) this.bubbles.dismiss(id);
@@ -1198,6 +1734,7 @@ export class ClientController {
 
   selectPage(page: StudioPage): void {
     this.documentRequest++;
+    if (page !== "knowledge") this.openedFile = undefined;
     this.state.activePage = page;
     this.syncAgentSelection();
     if (page !== "remy") this.speech.cancelCapture();
@@ -1207,7 +1744,46 @@ export class ClientController {
 
   async workspace(request: WorkspaceRequest) {
     if (!this.lifecycle || this.closed) throw new UiError("closed");
-    return requestWorkspace(this.client(), request, this.lifecycle.signal);
+    if (this.state.connection === "unconfigured")
+      throw new UiError("selectConnection");
+    if (this.state.connection === "locked")
+      throw new UiError("apiTokenRequired");
+    const signal = this.lifecycle.signal;
+    if (
+      (request.type === "load" || request.type === "image") &&
+      this.openedFile?.type === request.type &&
+      this.openedFile.path === request.path
+    ) {
+      const { response } = this.openedFile;
+      this.openedFile = undefined;
+      return response;
+    }
+    if (request.type === "save" && request.path === this.openedFile?.path)
+      this.openedFile = undefined;
+    const response = await requestWorkspace(this.client(), request, signal);
+    signal.throwIfAborted();
+    if (
+      request.type === "backend" &&
+      request.action === "health_check" &&
+      response.answer === true
+    ) {
+      const endpoint = normalizeEndpoint(request.endpoint);
+      if (endpoint === this.state.settings.endpoint) this.restart();
+      else if (request.followReplacement)
+        await this.queueSettings(async () => {
+          signal.throwIfAborted();
+          const mode =
+            this.state.settings.connectionMode === "selfHosted"
+              ? "selfHosted"
+              : this.storage.profile.modeAt(endpoint);
+          const saved = await this.storage.profile.credentials(endpoint);
+          const verified = await this.verifyConnection(endpoint, saved, signal);
+          this.requireIdleConnection();
+          await this.storage.profile.saveConnection(endpoint, mode, {}, true);
+          this.activate(endpoint, mode, saved, verified);
+        });
+    }
+    return response;
   }
 
   markAllRead(): void {
@@ -1224,16 +1800,16 @@ export class ClientController {
     if (!target) throw new UiError("invalidWorkspaceRequest");
     const request = ++this.documentRequest;
     const generation = this.generation;
-    await this.workspace({
-      type: /\.(png|jpe?g|webp|gif|bmp)$/i.test(target) ? "image" : "load",
-      path: target,
-    });
+    this.openedFile = undefined;
+    const type = /\.(png|jpe?g|webp|gif|bmp)$/i.test(target) ? "image" : "load";
+    const response = await this.workspace({ type, path: target });
     if (
       this.closed ||
       generation !== this.generation ||
       request !== this.documentRequest
     )
       return false;
+    this.openedFile = { type, path: target, response };
     this.state.documentTarget = {
       path: target,
       request: (this.state.documentTarget?.request ?? 0) + 1,
@@ -1301,18 +1877,29 @@ export class ClientController {
   }
 
   async explain(target: ItemTarget): Promise<void> {
+    validateItemTarget(target);
     const generation = this.generation;
     const sessionId = this.model.sessionId;
-    const message = await this.item(target);
+    const message =
+      target.kind === "message" && !this.notificationMessage(target.id)
+        ? readRemyReminder(
+            (
+              await this.workspace({
+                type: "reminder",
+                agentName: "Remy",
+                id: target.id,
+              })
+            ).answer,
+            target.id,
+          )
+        : await this.item(target);
     if (generation !== this.generation || sessionId !== this.model.sessionId)
       throw new UiError("itemUnavailable");
-    this.state.focusTarget = null;
-    this.state.focusRequest++;
-    this.selectPage("remy");
     await this.send(
       translate(this.state.settings.language, "explainItemQuery", {
         content: message.content,
       }),
+      true,
     );
   }
 
@@ -1377,7 +1964,10 @@ export class ClientController {
         message && this.notificationPresentation(message)?.receipts[id];
       if (receipt) {
         receipt.presented = true;
-        if (action === "snooze") receipt.snoozeUntil = Date.now() + 10 * 60_000;
+        if (action === "snooze") {
+          receipt.snoozeUntil = Date.now() + 10 * 60_000;
+          this.systemReminders.delete(id);
+        }
         this.storage.changed();
       }
       queue.dismiss(id);
@@ -1388,22 +1978,34 @@ export class ClientController {
 
   private syncAgentSelection(): void {
     const agents = this.state.agents ?? [];
-    if (this.state.activePage === "tasks") {
-      const tasks = agents.filter((agent) => agent.agent_type !== "chat");
-      const task = tasks.find(
-        (agent) => agent.agent_name === this.selectedTask,
-      );
-      this.activateAgent(task?.agent_name ?? tasks[0]?.agent_name ?? "Remy");
-    } else if (
-      this.state.activePage === "remy" ||
+    if (
+      this.state.activePage !== "tasks" ||
       !agents.some((agent) => agent.agent_name === this.state.selectedAgentName)
-    ) {
+    )
       this.activateAgent("Remy");
-    }
   }
 
-  selectAgent(agentName: string): void {
+  selectAgent(agentName: string | null): void {
+    if (agentName === null) {
+      if (this.state.activePage === "tasks") {
+        this.activateAgent("Remy");
+        this.emit();
+      }
+      return;
+    }
     this.openAgent(agentName);
+    this.emit();
+  }
+
+  selectLatestTaskSession(): void {
+    const agentName = this.state.selectedAgentName;
+    const child = agentName ? this.children.get(agentName) : undefined;
+    if (!agentName || !child || !this.state.newerTaskRun)
+      throw new UiError("invalidAction");
+    if (child.pending?.streaming) throw new UiError("busy");
+    this.location?.query();
+    this.speech.cancel();
+    this.startChildWatch(agentName);
     this.emit();
   }
 
@@ -1428,7 +2030,6 @@ export class ClientController {
     this.state.focusTarget = null;
     this.childWatch?.abort();
     if (agentName !== "Remy") {
-      this.selectedTask = agentName;
       if (!this.children.has(agentName))
         this.children.set(agentName, {
           model: new SessionModel(),
@@ -1437,14 +2038,24 @@ export class ClientController {
           error: null,
           connected: false,
         });
-      const controller = new AbortController();
-      this.childWatch = controller;
-      const signal = AbortSignal.any([
-        controller.signal,
-        this.lifecycle!.signal,
-      ]);
-      this.childWatching = this.watchChild(agentName, signal);
+      this.startChildWatch(agentName);
     }
+  }
+
+  private startChildWatch(agentName: string): void {
+    this.childWatch?.abort();
+    const child = this.children.get(agentName)!;
+    if (!child.pending?.streaming) {
+      child.model.clear();
+      child.pending = null;
+      child.reply = emptyReply();
+    }
+    child.connected = false;
+    child.error = null;
+    const controller = new AbortController();
+    this.childWatch = controller;
+    const signal = AbortSignal.any([controller.signal, this.lifecycle!.signal]);
+    this.childWatching = this.watchChild(agentName, signal);
   }
 
   private async watchChild(
@@ -1452,25 +2063,35 @@ export class ClientController {
     signal: AbortSignal,
   ): Promise<void> {
     const child = this.children.get(agentName)!;
+    let runId = child.model.agent?.run_id;
+    let backoff = 1000;
     while (!signal.aborted) {
       try {
         await this.client().stream(
           "watch_agent_session",
-          { agent_name: agentName },
+          { agent_name: agentName, ...(runId ? { run_id: runId } : {}) },
           signal,
           (chunk) => {
             if (signal.aborted) return;
             if (chunk.chunk_type === "error")
               throw new Error(String(chunk.chunk));
             if (chunk.chunk_type !== "data") return;
-            const previousSession = child.model.sessionId;
-            child.model.apply(chunk.chunk);
+            const event = child.model.apply(chunk.chunk);
+            if (event.type === "heartbeat") return;
+            if (event.type === "history_unavailable") {
+              child.connected = false;
+              child.error = new UiError("historyUnavailable");
+              this.emit();
+              return;
+            }
+            runId ??= event.agent.run_id;
             if (
-              child.pending &&
-              !child.pending.streaming &&
-              child.model.sessionId !== previousSession
-            )
+              child.pending?.outcome === "completed" &&
+              this.acceptedReply(child.model, child.pending)
+            ) {
               child.pending = null;
+            }
+            backoff = 1000;
             child.connected = true;
             child.error = null;
             this.emit();
@@ -1483,10 +2104,69 @@ export class ClientController {
         child.error = error;
         this.emit();
         try {
-          await delay(1000, signal);
+          await delay(backoff, signal);
+          backoff = Math.min(backoff * 2, 30000);
         } catch {
           return;
         }
+      }
+    }
+  }
+
+  private async streamReply(
+    client: ReMeClient,
+    agentName: string,
+    pending: PendingTurn,
+    signal: AbortSignal,
+    onChunk: (chunk: StreamChunk) => void,
+  ) {
+    const body = {
+      ...(agentName === "Remy" ? {} : { agent_name: agentName }),
+      query: pending.query,
+      ...(pending.runId ? { run_id: pending.runId } : {}),
+    };
+    if (!this.state.clientInfo?.jobs.includes("cancel_agent_turn"))
+      return client.stream("ask_agent", body, signal, onChunk);
+    let resume = false;
+    let backoff = 500;
+    for (;;) {
+      try {
+        await client.stream(
+          "ask_agent",
+          {
+            ...body,
+            request_id: pending.id,
+            resume,
+            ...(resume && pending.runId && pending.turnId
+              ? { resume_turn_id: pending.turnId }
+              : {}),
+          },
+          signal,
+          (chunk) => {
+            pending.reconnecting = false;
+            onChunk(chunk);
+          },
+        );
+        return;
+      } catch (error) {
+        if (
+          signal.aborted ||
+          !(error instanceof UiError) ||
+          !(
+            error.key === "streamInterrupted" ||
+            error.key === "idleConnection" ||
+            (error.key === "httpError" &&
+              [408, 425, 429, 500, 502, 503, 504].includes(
+                Number(error.values.status),
+              ))
+          )
+        )
+          throw error;
+        pending.reconnecting = true;
+        this.emit();
+        await delay(backoff, signal);
+        resume = true;
+        backoff = Math.min(backoff * 2, 10000);
       }
     }
   }
@@ -1495,7 +2175,9 @@ export class ClientController {
     const child = this.children.get(agentName);
     if (
       !child?.connected ||
+      !child.model.agent?.run_id ||
       !child.model.sessionId ||
+      child.model.status === "not_loaded" ||
       !this.lifecycle ||
       !query.trim() ||
       query.length > 100000
@@ -1509,7 +2191,9 @@ export class ClientController {
     const pending: PendingTurn = {
       id: globalThis.crypto.randomUUID(),
       query: query.trim(),
+      createdAt: new Date().toISOString(),
       sessionId: child.model.sessionId,
+      runId: child.model.agent.run_id,
       streaming: true,
     };
     child.pending = pending;
@@ -1519,27 +2203,26 @@ export class ClientController {
     this.emit();
     const sending = (async () => {
       try {
-        await client.stream(
-          "ask_agent",
-          { agent_name: agentName, query: pending.query },
+        await this.streamReply(
+          client,
+          agentName,
+          pending,
           AbortSignal.any([controller.signal, lifecycle]),
           (chunk) => {
             if (generation !== this.generation) return;
             const progress = (child.reply = reduceReply(child.reply, chunk));
+            if (progress.turn_id)
+              pending.assistantCreatedAt ??=
+                progress.created_at ?? new Date().toISOString();
             Object.assign(pending, {
               turnId: progress.turn_id ?? undefined,
               outcome: progress.outcome ?? undefined,
-              sessionId: progress.session_id ?? pending.sessionId,
+              sessionId: progress.session_id || pending.sessionId,
             });
             this.emit();
           },
         );
-        if (child.reply.error) throw new Error(child.reply.error);
-        if (
-          child.reply.outcome !== "completed" &&
-          child.reply.outcome !== "waiting"
-        )
-          throw new UiError("replyIncomplete");
+        checkReply(child.reply);
       } catch (error) {
         pending.outcome = failureOutcome(
           pending.outcome,
@@ -1552,7 +2235,13 @@ export class ClientController {
         );
       } finally {
         if (generation !== this.generation) return;
+        pending.reconnecting = false;
         pending.streaming = false;
+        if (
+          pending.outcome === "completed" &&
+          this.acceptedReply(child.model, pending)
+        )
+          child.pending = null;
         child.stream = undefined;
         this.emit();
       }
@@ -1561,7 +2250,7 @@ export class ClientController {
     await sending;
   }
 
-  async newSession(): Promise<void> {
+  async newSession(expectedSessionId?: string): Promise<void> {
     const generation = this.generation;
     if ((this.state.selectedAgentName ?? "Remy") !== "Remy")
       throw new UiError("invalidAction");
@@ -1576,33 +2265,52 @@ export class ClientController {
       throw new UiError("sessionBusy");
     // Reported activity also includes reminder work. The service owns the Chat lock.
     this.speech.cancel();
-    await this.client().call("create_chat_session", {}, this.lifecycle!.signal);
+    await this.client().call(
+      "create_chat_session",
+      { expected_session_id: expectedSessionId },
+      this.lifecycle.signal,
+    );
     if (generation !== this.generation) throw new UiError("sessionUnavailable");
     this.chatPending = null;
     this.emit();
   }
 
-  async send(query: string): Promise<void> {
-    const agentName = this.state.selectedAgentName ?? "Remy";
-    if (agentName !== "Remy") return this.sendChild(agentName, query);
+  async send(query: string, explain = false): Promise<void> {
+    const agentName = explain
+      ? "Remy"
+      : (this.state.selectedAgentName ?? "Remy");
     const generation = this.generation;
     await this.settingsWrites;
     if (generation !== this.generation) throw new UiError("sessionUnavailable");
+    if (agentName !== "Remy") return this.sendChild(agentName, query);
     query = query.trim();
     if (!query || query.length > 100_000) throw new UiError("invalidQuery");
-    if (this.closed || !this.ready || this.model.status === "error")
+    // A readable Remy snapshot can also report errors from earlier background work.
+    if (
+      !this.state.clientInfo?.jobs.includes("ask_agent") ||
+      this.closed ||
+      !this.ready
+    )
       throw new UiError("sessionUnavailable");
     if (this.chatPending?.streaming || this.model.status === "active")
       throw new UiError("busy");
+    if (!explain) this.location?.query();
     this.speech.cancel();
     const pending: PendingTurn = {
       id: globalThis.crypto.randomUUID(),
       query,
+      createdAt: new Date().toISOString(),
       sessionId: this.model.sessionId,
       streaming: true,
     };
     this.chatPending = pending;
-    this.state.focusTarget = null;
+    if (explain) {
+      this.openAgent("Remy");
+      this.state.focusTarget = { kind: "conversation" };
+      this.state.focusRequest++;
+    } else {
+      this.state.focusTarget = null;
+    }
     this.pendingIssue = null;
     const controller = new AbortController();
     this.stream = controller;
@@ -1610,29 +2318,28 @@ export class ClientController {
     this.tick();
     this.emit();
     try {
-      await this.client().stream(
-        "ask_agent",
-        { query },
+      await this.streamReply(
+        this.client(),
+        agentName,
+        pending,
         AbortSignal.any([controller.signal, this.lifecycle!.signal]),
         (chunk) => {
           if (generation !== this.generation) return;
           progress = reduceReply(progress, chunk);
+          if (progress.turn_id)
+            pending.assistantCreatedAt ??=
+              progress.created_at ?? new Date().toISOString();
           if (this.chatPending !== pending) return;
           Object.assign(pending, {
             turnId: progress.turn_id ?? undefined,
             outcome: progress.outcome ?? undefined,
-            sessionId: progress.session_id ?? pending.sessionId,
+            sessionId: progress.session_id || pending.sessionId,
           });
           this.syncPending(this.model, pending);
           this.emit();
         },
       );
-      if (progress.error)
-        throw typeof progress.error === "string"
-          ? new Error(progress.error)
-          : progress.error;
-      if (progress.outcome !== "completed" && progress.outcome !== "waiting")
-        throw new UiError("replyIncomplete");
+      checkReply(progress);
     } catch (error) {
       if (generation === this.generation && this.chatPending === pending) {
         pending.outcome = failureOutcome(
@@ -1646,6 +2353,7 @@ export class ClientController {
       }
     } finally {
       if (generation === this.generation && this.chatPending === pending) {
+        pending.reconnecting = false;
         pending.streaming = false;
         this.stream = null;
         this.emit();
@@ -1688,7 +2396,7 @@ export class ClientController {
       !pending?.turnId ||
       pending.streaming ||
       pending.outcome === "waiting" ||
-      model.status === "active"
+      (model.agent?.agent_type === "chat" && model.status === "active")
     )
       return;
     const replies = model.messages.filter(
@@ -1705,14 +2413,20 @@ export class ClientController {
     );
   }
 
-  stopReply(): void {
-    const selected = this.state.selectedAgentName ?? "Remy";
-    if (selected !== "Remy") {
-      this.children.get(selected)?.stream?.abort();
-      return;
-    }
-    this.speech.cancel();
-    this.stream?.abort();
+  async stopReply(): Promise<void> {
+    const agent = this.state.selectedAgentName ?? "Remy";
+    const child = this.children.get(agent);
+    const pending = agent === "Remy" ? this.chatPending : child?.pending;
+    const stream = agent === "Remy" ? this.stream : child?.stream;
+    if (agent === "Remy") this.speech.cancel();
+    if (!pending?.streaming || !stream) return;
+    if (this.state.clientInfo?.jobs.includes("cancel_agent_turn"))
+      await this.client().call(
+        "cancel_agent_turn",
+        { agent_name: agent, request_id: pending.id },
+        this.lifecycle!.signal,
+      );
+    stream.abort();
   }
 
   async close(): Promise<void> {
@@ -1724,6 +2438,7 @@ export class ClientController {
     this.overviewWatch?.abort();
     this.stream?.abort();
     this.generation++;
+    await this.location?.close();
     await this.speech.close();
     await this.settingsWrites;
     await this.running;

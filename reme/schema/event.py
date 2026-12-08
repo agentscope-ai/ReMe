@@ -16,7 +16,16 @@ class Event(BaseModel):
     source: str = Field(min_length=1)
     description: str
     paths: list[str] = Field(default_factory=list)
+    completed_turn_ids: list[str] = Field(default_factory=list, description="Stable identities of completed QA turns.")
     metadata: dict[str, JsonValue] = Field(default_factory=dict)
+
+    @field_validator("completed_turn_ids")
+    @classmethod
+    def validate_turn_ids(cls, values):
+        """Count a completed conversation turn once, independently of tools and packages."""
+        if any(not value.strip() or len(value) > 256 for value in values):
+            raise ValueError("completed turn identities must be nonblank and at most 256 characters")
+        return list(dict.fromkeys(values))
 
     @field_validator("paths")
     @classmethod

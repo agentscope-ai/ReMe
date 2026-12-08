@@ -1,20 +1,12 @@
 import { Mic, Volume2 } from "lucide-react";
 import type {
-  BackendSettings,
-  BackendValues,
+  SpeechCapabilities,
+  SpeechValues,
 } from "../../../client/src/backend.ts";
 import { translator, type Language } from "../../../client/src/i18n.ts";
 import TextField from "../backend-field.tsx";
 import { Switch } from "../ui.tsx";
 import "./settings.css";
-
-type SpeechField =
-  | "asr_enabled"
-  | "tts_enabled"
-  | "speech_base_url"
-  | "asr_model"
-  | "tts_model"
-  | "tts_voice";
 
 export default function SpeechServiceSettings({
   language,
@@ -26,11 +18,14 @@ export default function SpeechServiceSettings({
   onReset,
 }: {
   language: Language;
-  config: BackendSettings;
-  draft: BackendValues;
+  config: SpeechCapabilities;
+  draft: SpeechValues;
   apiKey: string;
   onKeyChange: (value: string) => void;
-  onChange: <K extends SpeechField>(field: K, value: BackendValues[K]) => void;
+  onChange: <K extends keyof SpeechValues>(
+    field: K,
+    value: SpeechValues[K],
+  ) => void;
   onReset: () => void;
 }) {
   const t = translator(language);
@@ -42,7 +37,7 @@ export default function SpeechServiceSettings({
     <TextField
       label={t(label)}
       value={draft[name]}
-      required={name === "asr_model" ? draft.asr_enabled : draft.tts_enabled}
+      placeholder={t("backendInherited")}
       language={language}
       onChange={(value) => onChange(name, value)}
     />
@@ -52,7 +47,7 @@ export default function SpeechServiceSettings({
       <legend>{t("backendSpeechGroup")}</legend>
       <p className="settings-note">{t("backendSpeechHint")}</p>
       {!config.asr_available && !config.tts_available && (
-        <p className="settings-note">{t("speechUnavailable")}</p>
+        <p className="settings-note">{t("backendSpeechCli")}</p>
       )}
       <div className="speech-services">
         {(
@@ -106,37 +101,39 @@ export default function SpeechServiceSettings({
             ),
         )}
       </div>
-      <div className="speech-connection">
-        <h3>{t("speechConnection")}</h3>
-        <TextField
-          label={t("backendDashscopeKey")}
-          value={apiKey}
-          type="password"
-          required={enabled}
-          configured={config.dashscope_api_key_set}
-          language={language}
-          hint={t("backendSpeechKeyHint")}
-          onChange={onKeyChange}
-        />
-        <div className="speech-connection-options">
+      {(config.asr_available || config.tts_available) && (
+        <div className="speech-connection">
+          <h3>{t("speechConnection")}</h3>
           <TextField
-            label={t("backendSpeechUrl")}
-            value={draft.speech_base_url}
-            type="url"
+            label={t("backendDashscopeKey")}
+            value={apiKey}
+            type="password"
             required={enabled}
+            configured={config.dashscope_api_key_set}
             language={language}
-            hint={t("backendSpeechUrlHint")}
-            onChange={(value) => onChange("speech_base_url", value)}
+            hint={t("backendSpeechKeyHint")}
+            onChange={onKeyChange}
           />
-          <button
-            type="button"
-            className="subtle speech-reset"
-            onClick={onReset}
-          >
-            {t("backendResetSpeech")}
-          </button>
+          <div className="speech-connection-options">
+            <TextField
+              label={t("backendSpeechUrl")}
+              value={draft.speech_base_url}
+              type="url"
+              placeholder={t("backendInherited")}
+              language={language}
+              hint={t("backendSpeechUrlHint")}
+              onChange={(value) => onChange("speech_base_url", value)}
+            />
+            <button
+              type="button"
+              className="subtle speech-reset"
+              onClick={onReset}
+            >
+              {t("backendResetSpeech")}
+            </button>
+          </div>
         </div>
-      </div>
+      )}
     </>
   );
 }

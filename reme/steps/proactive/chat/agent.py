@@ -1,6 +1,7 @@
 """Remy's foreground conversation workflow and native output relay."""
 
 import asyncio
+from time import monotonic
 from uuid import uuid4
 
 from ..base import BaseAgentStep, ActivityTracker
@@ -8,31 +9,43 @@ from ....core.registry import R
 from ....enumeration import ChunkEnum
 from ....schema import AgentActivity, collect_reply
 from ....schema.agent_view import AskAgentRequest
+from ....utils.async_utils import complete_in_thread
 
 
 class BaseChatAgentStep(BaseAgentStep):
     """Prepare the formal Chat binding independently of a reminder fork's tools."""
 
-    async def ensure_session(self, *, new=False):
-        """Prepare a primary session using the role's execution binding."""
-        return await self.agent_runtime.ensure_session(self.agent_runtime.session_options(), new=new)
-
-    async def new_session(self):
+    async def new_session(self, *, expected_session_id=None):
         """Rotate the foreground conversation only while Chat is idle."""
         runtime = self.agent_runtime
-        if runtime.busy:
-            raise RuntimeError("Chat Agent is busy; retry after its turn completes")
-        async with runtime.chat_turn():
-            return await self.ensure_session(new=True)
+        async with runtime.session_rotation_lock:
+            async with runtime.sessions.lock:
+                current = await runtime.current_session()
+            previous = current.session_id if current else None
+            if expected_session_id is not None and expected_session_id != previous:
+                self.logger.info(f"Chat session already changed expected={expected_session_id} current={previous}")
+                return previous
+            if runtime.busy:
+                raise RuntimeError("Chat Agent is busy; retry after its turn completes")
+            async with runtime.chat_turn():
+                identifier = await runtime.ensure_session(new=True)
+            reason = "history_unavailable" if expected_session_id else "user_requested"
+            self.logger.info(f"Chat session rotated previous={previous} new={identifier} reason={reason}")
+            return identifier
 
     async def chat(self, query, *, on_chunk=None):
-        """Run one foreground turn within a scoped set of native skills."""
+        """Run one foreground turn with its ReMe skill references."""
         runtime = self.agent_runtime
+        started = monotonic()
         async with runtime.chat_turn():
-            options = self.agent_runtime.session_options()
-            async with runtime.agent_wrapper.skill_scope(**options) as options:
-                session_id = await runtime.ensure_session(options)
-                return await self.stream_reply(query, session_id=session_id, on_chunk=on_chunk, **options)
+            acquired = monotonic()
+            session_id = await runtime.ensure_session()
+            options = await complete_in_thread(runtime.session_options)
+            self.logger.debug(
+                f"Chat setup session={session_id} lock_ms={(acquired - started) * 1000:.0f} "
+                f"setup_ms={(monotonic() - acquired) * 1000:.0f}",
+            )
+            return await self.stream_reply(query, session_id=session_id, on_chunk=on_chunk, **options)
 
     async def stream_reply(self, query, *, session_id, on_chunk=None, **options):
         """Relay portable model events while retaining the Runtime live snapshot."""
@@ -48,7 +61,15 @@ class BaseChatAgentStep(BaseAgentStep):
         )
         runtime.activity = tracker.activity
 
+        started = monotonic()
+        first = {ChunkEnum.REPLY_START, ChunkEnum.CONTENT}
+
         async def observe(chunk):
+            if chunk.chunk_type in first:
+                first.remove(chunk.chunk_type)
+                self.logger.debug(
+                    f"Chat session={session_id} {chunk.chunk_type}_ms={(monotonic() - started) * 1000:.0f}",
+                )
             if chunk.chunk_type == ChunkEnum.ERROR and chunk.metadata.get("will_retry") is not True:
                 self.context.stream_error = str(chunk.chunk)
             if chunk.turn_id:

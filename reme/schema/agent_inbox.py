@@ -2,7 +2,7 @@
 
 from hashlib import sha256
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
 
 from .event import Event
 from .proactive_runtime import AgentName, InboxPriority
@@ -37,10 +37,14 @@ class NotificationRef(BaseModel):
     id: str = Field(min_length=1, max_length=128)
     source_agent: AgentName
     record_path: str | None = None
+    paths: list[str] = Field(default_factory=list)
     message: str | None = Field(default=None, min_length=1, max_length=100000)
     priority: InboxPriority | None = None
     created_at: AwareDatetime
     trace: InputTrace | None = None
+    required: bool = Field(default=False, exclude_if=lambda value: not value)
+
+    _valid_paths = field_validator("paths")(Event.validate_paths.__func__)
 
     @staticmethod
     def identity(path: str) -> str:
@@ -74,7 +78,7 @@ class NotificationRef(BaseModel):
         return self.record_path or self.id
 
     @classmethod
-    def from_record(cls, source_agent, record_path, created_at, *, trace=None):
+    def from_record(cls, source_agent, record_path, created_at, *, trace=None, required=False):
         """Freeze the reference once the source input batch is committed."""
         return cls(
             id=cls.identity(record_path),
@@ -82,4 +86,5 @@ class NotificationRef(BaseModel):
             record_path=record_path,
             created_at=created_at,
             trace=trace,
+            required=required,
         )

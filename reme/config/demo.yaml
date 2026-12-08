@@ -60,7 +60,7 @@ jobs:
           description: "optional system prompt for the agent"
     steps:
       - backend: llm_demo_step
-        agent_wrapper: codex
+        agent_wrapper: as
 
   stream_llm_demo:
     backend: stream
@@ -79,7 +79,7 @@ jobs:
           description: "optional system prompt for the agent"
     steps:
       - backend: stream_llm_demo_step
-        agent_wrapper: codex
+        agent_wrapper: as
 
   stream_demo:
     backend: stream
@@ -103,6 +103,9 @@ jobs:
     steps:
       - backend: stream_demo_step1
       - backend: stream_demo_step2
+
+  asr: {enabled: true}
+  tts: {enabled: true}
 
   speech_demo:
     backend: base
@@ -188,17 +191,17 @@ components:
 
   as_llm:
     default:
-      backend: openai
-      model: qwen3.7-max
+      backend: openai_response
+      model: ${REME_MODEL_NAME:-qwen4-max}
       stream: true
-      context_size: 200000
+      context_size: 983616
       max_retries: 3
       credential:
         api_key: ${LLM_API_KEY:-}
         base_url: ${LLM_BASE_URL:-https://dashscope.aliyuncs.com/compatible-mode/v1}
       parameters:
         max_tokens: 65536
-        thinking_enable: false
+        thinking_enable: true
 
   codex_app_server:
     demo:
@@ -252,13 +255,18 @@ components:
     as:
       backend: agentscope
       as_llm: default
+      tools: [web_search]
+      builtin_tools: all
+      dynamic_instructions: true
+      sandbox: full-access
+      effort: low
       job_tools:
         - add
       permission_mode: bypass
       react_config:
         max_iters: 100
       context_config:
-        trigger_ratio: 0.89
+        trigger_ratio: 0.6
         reserve_ratio: 0.1
         tool_result_limit: 50000
       model_config:

@@ -1,6 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { useEffect, useSyncExternalStore } from "react";
-import Workbench from "../../workbench/src/workspace.tsx";
+import Workbench from "../../workbench/src/desktop/workbench.tsx";
 import { HostContext, workbenchHost } from "../../workbench/src/host.ts";
 import { BrowserHost } from "../../client/src/browser-host.ts";
 import { defaultSettings } from "../../client/src/settings.ts";
@@ -14,6 +14,9 @@ const endpoint = (
 ).replace(/\/$/, "");
 const browser = new BrowserHost({
   defaultEndpoint: endpoint,
+  defaultLanguage: /\.(hf\.space|ms\.show)$/.test(location.hostname)
+    ? "en"
+    : undefined,
   fetchRequest: import.meta.env.DEV
     ? (input, init) => {
         const url = new URL(
@@ -47,7 +50,7 @@ function App() {
   }, [language, theme]);
   return (
     <HostContext.Provider value={host}>
-      <Workbench state={state} version={__REME_VERSION__} />
+      <Workbench state={state} version={__STUDIO_VERSION__} />
     </HostContext.Provider>
   );
 }

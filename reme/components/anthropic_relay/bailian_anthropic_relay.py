@@ -53,12 +53,18 @@ def _search_request(body: bytes) -> bytes:
         return body
 
     system = payload.get("system")
+    if system is not None and not isinstance(system, (str, list)):
+        return body
+    payload["system"] = bailian_search_system(system)
+    return json.dumps(payload, ensure_ascii=False).encode()
+
+
+def bailian_search_system(system: str | list | None) -> list:
+    """Preserve system blocks and supply Bailian's hosted-search entrypoint."""
     if isinstance(system, str):
         system = [{"type": "text", "text": system}]
     elif system is None:
         system = []
-    if not isinstance(system, list):
-        return body
 
     for block in system:
         text = block.get("text") if isinstance(block, dict) else None
@@ -72,8 +78,7 @@ def _search_request(body: bytes) -> bytes:
             break
     else:
         system.insert(0, {"type": "text", "text": f"{_BILLING_PREFIX} cc_entrypoint=cli;"})
-    payload["system"] = system
-    return json.dumps(payload, ensure_ascii=False).encode()
+    return system
 
 
 @R.register("bailian")

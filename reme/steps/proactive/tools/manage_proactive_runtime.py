@@ -17,11 +17,13 @@ class ManageProactiveRuntimeStep(BaseAgentStep):
             self.require_paths(self.workspace_path)
         values = request.model_dump(exclude_unset=True, exclude={"action", "agent_name", "question"})
         if request.action == "list":
-            definitions = await manager.discover()
+            definitions, runtimes, issues = await manager.discover()
             items = []
-            for name in definitions:
+            for name in sorted(definitions.keys() | issues.keys()):
                 try:
-                    items.append(await manager.status(name))
+                    if name in issues:
+                        raise ValueError(issues[name])
+                    items.append(await runtimes[name].status(definitions[name]))
                 except (OSError, ValueError, RuntimeError) as exc:
                     items.append({"agent_name": name, "error": str(exc)})
             answer = {"items": items, "total": len(items)}
@@ -35,7 +37,15 @@ class ManageProactiveRuntimeStep(BaseAgentStep):
         elif request.action == "status":
             answer = await manager.status(request.agent_name)
         else:
-            reply = await self.query_reply(request.agent_name, request.question)
+            # Leave time for the synchronous tool to return its target if the task is still busy.
+            wrapper = self.agent_runtime.agent_wrapper
+            wait_timeout = wrapper.kwargs.get("mcp_tool_timeout", 300) * 0.9
+            reply = await self.query_reply(
+                request.agent_name,
+                request.question,
+                run_id=request.run_id,
+                wait_timeout=wait_timeout,
+            )
             self.context.response.success = reply["status"] == "completed" and self.context.stream_error is None
             answer = (
                 reply["result"]

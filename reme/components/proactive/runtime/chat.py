@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from hashlib import sha256
 from uuid import uuid4
 
+from ._requests import ForegroundRequests
 from .base import BaseAgentRuntime
 from ..inbox import NotificationInbox
 from ..outbox import ChatOutbox
@@ -46,6 +47,8 @@ class ChatAgentRuntime(BaseAgentRuntime):
 
     def __init__(self, initial_memory="", notification_config=None, enabled=True, **kwargs):
         super().__init__(**kwargs)
+        self.reminder_validity = {}
+        self.reminder_validity_lock = asyncio.Lock()
         if self.name != CHAT_AGENT_NAME:
             raise ValueError(f"The Chat Runtime must be named {CHAT_AGENT_NAME}")
         if type(enabled) is not bool:
@@ -53,8 +56,10 @@ class ChatAgentRuntime(BaseAgentRuntime):
         self.enabled = enabled
         self.initial_memory = ChatAgentConfig(initial_memory=initial_memory).initial_memory
         self.notification_config = NotificationConfig.model_validate(notification_config or {})
+        self.session_rotation_lock = asyncio.Lock()
         self.chat_revision = 0
         self.last_activity_at = self.now()
+        self.requests = ForegroundRequests()
         self.foreground_tasks = set()
         self.foreground_task = None
         self.notification_worker = None
@@ -71,7 +76,36 @@ class ChatAgentRuntime(BaseAgentRuntime):
     @property
     def current_tasks(self):
         """Include every owned active worker and queued invocation."""
-        return super().current_tasks | ({self.notification_worker} if self.notification_worker is not None else set())
+        return (
+            super().current_tasks
+            | self.requests.tasks
+            | ({self.notification_worker} if self.notification_worker else set())
+        )
+
+    async def ensure_session(self, options=None, *, new=False):
+        """Share the rendered files across queries until this primary session is replaced."""
+        async with self.sessions.lock:
+            previous = self.skills.active_references
+            if previous is not None and not new:
+                return await self.sessions.ensure(options)
+            try:
+                if previous is not None:
+                    await complete_in_thread(self.skills.close)
+                await complete_in_thread(self.skills.prepare)
+                return await self.sessions.ensure(options, new=new)
+            except BaseException:
+                await complete_in_thread(self.skills.close)
+                if previous is not None:
+                    await complete_in_thread(self.skills.prepare, references=previous)
+                raise
+
+    async def _close(self):
+        async with self.reminder_validity_lock:
+            self.reminder_validity.clear()
+        try:
+            await super()._close()
+        finally:
+            self.requests.completed.clear()
 
     async def _start(self):
         self.inbox = NotificationInbox(
@@ -129,8 +163,12 @@ class ChatAgentRuntime(BaseAgentRuntime):
         return {
             **reminder.model_dump(mode="json"),
             "from_agent_name": reference.source_agent,
-            "delivered_at": reference.created_at.isoformat(),
+            "created_at": reference.created_at.isoformat(),
+            "record_path": reference.record_path,
+            "paths": reference.paths,
+            "run_id": reference.trace.run_id if reference.trace else None,
             "notification_id": reference.id,
+            **({"required": True} if reference.required else {}),
         }, version
 
     @asynccontextmanager
@@ -158,7 +196,10 @@ class ChatAgentRuntime(BaseAgentRuntime):
             snapshot = await self.agent_wrapper.read_session(session_id)
             if self.chat_revision != revision or self.foreground_waiting:
                 raise RuntimeError("Chat conversation changed; reassess notifications")
-            if len("\n\n---\n\n".join(format_item(item) for item in items).encode()) > self.inbox.claim_max_bytes:
+            if any(item.get("required") for item in items):
+                if len(items) != 1:
+                    raise ValueError("A required reminder must be delivered on its own")
+            elif len("\n\n---\n\n".join(format_item(item) for item in items).encode()) > self.inbox.claim_max_bytes:
                 raise ValueError("Notification content exceeds the batch byte budget")
             turn = NotificationTurn(
                 session_id=session_id,

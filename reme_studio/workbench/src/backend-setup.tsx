@@ -1,65 +1,86 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
-  ArrowRight,
   AlertCircle,
-  Cable,
-  Check,
-  Circle,
   FolderOpen,
   MessageCircle,
   Sparkles,
   Terminal,
 } from "lucide-react";
-import type { BackendStatus } from "../../client/src/backend.ts";
+import type { LaunchConfig } from "../../client/src/backend.ts";
 import type { StudioState } from "../../client/src/protocol.ts";
 import { errorText, translator } from "../../client/src/i18n.ts";
-import {
-  BackendUnlock,
-  needsBackendToken,
-  useBackendRequest,
-} from "./backend-access.tsx";
+import { requiredCredential } from "../../client/src/reme-client.ts";
+import { useBackendRequest } from "./backend-access.tsx";
 import { useHost } from "./host.ts";
+import { useMobileLayout } from "./mobile/context.ts";
+import DeviceSettingsReset from "./device-settings-reset.tsx";
+import { DesktopConnections } from "./desktop/connection-list.tsx";
 import BackendSettingsPanel from "./backend-settings.tsx";
 import studioIcon from "../public/reme-app-icon.png";
 import "./backend-setup.css";
 
 /** Keep model-dependent pages behind setup while the management service stays reachable. */
 export default function BackendSetup({
+  desktop = false,
   state,
-  editableEndpoint,
   onBlockingChange,
+  connections,
 }: {
+  desktop?: boolean;
   state: StudioState;
-  editableEndpoint: boolean;
   onBlockingChange: (blocking: boolean) => void;
+  connections: ReactNode;
 }) {
-  const { request, token } = useBackendRequest();
+  const { request, launch: status, setLaunch: setStatus } = useBackendRequest();
   const { action } = useHost();
   const t = translator(state.settings.language);
-  const [status, setStatus] = useState<BackendStatus>();
+  const [resetCount, setResetCount] = useState(0);
   const [error, setError] = useState<unknown>(null);
-  const [endpoint, setEndpoint] = useState(state.settings.endpoint);
-  const [changing, setChanging] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const mobile = useMobileLayout() !== null;
+  const app = desktop || mobile;
+  const unconfigured =
+    state.connection === "unconfigured" ||
+    Boolean(mobile && !state.settings.connectionMode);
+  const locked = state.connection === "locked";
+  const canChat = state.clientInfo?.jobs.includes("ask_agent");
+  const showRecovery = mobile
+    ? Boolean(state.settingsError) ||
+      (Boolean(state.settings.connectionMode) &&
+        (locked ||
+          state.connection === "reconnecting" ||
+          state.connection === "error"))
+    : state.settingsRevision > 0 || Boolean(state.settingsError);
   useEffect(() => {
-    setEndpoint(state.settings.endpoint);
-    setStatus(undefined);
     setError(null);
+    if (locked || unconfigured) {
+      setStatus(undefined);
+      return;
+    }
     let live = true;
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
       try {
-        const next = await request<BackendStatus>({
+        const next = await request<LaunchConfig>({
           type: "backend",
-          action: "status",
+          action: "get_launch_config",
         });
         if (live) {
           setStatus(next);
           setError(null);
+          if (
+            app &&
+            next.answer.cli_args.config === "setup" &&
+            !next.metadata.desktop_owned
+          )
+            timer = setTimeout(() => void poll(), 2000);
         }
       } catch (reason) {
-        if (live) setError(reason);
-      } finally {
-        if (live) timer = setTimeout(() => void poll(), 2000);
+        if (live) {
+          setError(reason);
+          if (!requiredCredential(reason))
+            timer = setTimeout(() => void poll(), 2000);
+        }
       }
     };
     queueMicrotask(() => {
@@ -69,15 +90,45 @@ export default function BackendSetup({
       live = false;
       clearTimeout(timer);
     };
-  }, [state.settings.endpoint, token]);
-  const setup = status?.needs_setup;
-  const connecting = !state.clientInfo && !status?.ready;
+  }, [state.settings.endpoint, canChat, locked, unconfigured, app]);
+  const setup = status?.answer.cli_args.config === "setup";
+  const connecting = locked || (!state.clientInfo && !status);
+  const localSetup = Boolean(
+    desktop && setup && status?.metadata.desktop_owned,
+  );
+  const remoteSetup = app && setup && !localSetup;
   useEffect(() => {
     onBlockingChange(Boolean(setup || connecting));
   }, [setup, connecting, onBlockingChange]);
   if (!setup && !connecting) return null;
+  const setupError = !locked && error != null && !requiredCredential(error) && (
+    <div role="alert" className="backend-setup-error">
+      <AlertCircle size={17} aria-hidden />
+      <p>{errorText(error, state.settings.language)}</p>
+    </div>
+  );
+  const remoteStatus = remoteSetup && (
+    <p role="status" className="backend-setup-waiting">
+      {t("backendRemoteSetupRequired")}
+    </p>
+  );
+  const panel = setup && status && !locked && !unconfigured && (
+    <BackendSettingsPanel
+      key={localSetup ? undefined : status.metadata.run_id}
+      clientInfo={state.clientInfo}
+      language={state.settings.language}
+      active
+      setupLaunch={status}
+      onBusyChange={localSetup ? setStarting : undefined}
+    />
+  );
   return (
-    <section className="backend-setup" aria-labelledby="backend-welcome-title">
+    <section
+      className="backend-setup"
+      data-mobile={mobile || undefined}
+      data-app={app || undefined}
+      aria-labelledby="backend-welcome-title"
+    >
       <div className="backend-setup-inner">
         <header className="backend-setup-header">
           <span className="backend-brand">
@@ -113,161 +164,127 @@ export default function BackendSetup({
             <span className="backend-welcome-eyebrow">MEET REMY</span>
             <h1 id="backend-welcome-title">{t("backendWelcomeTitle")}</h1>
             <p className="backend-welcome-hint">{t("backendWelcomeHint")}</p>
-            <ul className="backend-welcome-features">
-              {(
-                [
+            {!mobile && (
+              <ul className="backend-welcome-features">
+                {(
                   [
-                    MessageCircle,
-                    "backendWelcomeChat",
-                    "backendWelcomeChatHint",
-                  ],
-                  [
-                    FolderOpen,
-                    "backendWelcomeMemory",
-                    "backendWelcomeMemoryHint",
-                  ],
-                  [
-                    Sparkles,
-                    "backendWelcomeProactive",
-                    "backendWelcomeProactiveHint",
-                  ],
-                ] as const
-              ).map(([Icon, label, hint]) => (
-                <li key={label}>
-                  <span className="backend-feature-icon">
-                    <Icon size={19} aria-hidden />
-                  </span>
-                  <div>
-                    <h2>{t(label)}</h2>
-                    <p>{t(hint)}</p>
-                  </div>
-                </li>
-              ))}
-            </ul>
+                    [
+                      MessageCircle,
+                      "backendWelcomeChat",
+                      "backendWelcomeChatHint",
+                    ],
+                    [
+                      FolderOpen,
+                      "backendWelcomeMemory",
+                      "backendWelcomeMemoryHint",
+                    ],
+                    [
+                      Sparkles,
+                      "backendWelcomeProactive",
+                      "backendWelcomeProactiveHint",
+                    ],
+                  ] as const
+                ).map(([Icon, label, hint]) => (
+                  <li key={label}>
+                    <span className="backend-feature-icon">
+                      <Icon size={19} aria-hidden />
+                    </span>
+                    <div>
+                      <h2>{t(label)}</h2>
+                      <p>{t(hint)}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
           </aside>
           <main className="backend-setup-content">
-            <section
-              className="backend-connection backend-setup-connection"
-              aria-labelledby="backend-connect-title"
-            >
-              <div className="backend-connection-heading">
-                <span className="backend-connect-icon" aria-hidden>
-                  <Cable size={20} />
-                </span>
-                <h2 id="backend-connect-title">{t("backendConnectTitle")}</h2>
-                <span
-                  className="backend-connection-state"
-                  data-connected={Boolean(status && !error)}
-                >
-                  {status && !error ? (
-                    <Check size={13} aria-hidden />
-                  ) : (
-                    <Circle size={10} aria-hidden />
-                  )}
-                  {t(
-                    status && !error
-                      ? "connected"
-                      : error
-                        ? "backendNotConnected"
-                        : "reconnecting",
-                  )}
-                </span>
-              </div>
-              <p className="backend-connection-hint">
-                {t("backendConnectHint")}
-              </p>
-              {editableEndpoint ? (
-                <form
-                  className="backend-endpoint-form"
-                  onSubmit={async (event) => {
-                    event.preventDefault();
-                    setChanging(true);
-                    setError(null);
-                    try {
-                      await action({ type: "settings.update", endpoint });
-                    } catch (reason) {
-                      setError(reason);
-                    } finally {
-                      setChanging(false);
-                    }
-                  }}
-                >
-                  <label className="backend-field">
-                    <span>{t("endpoint")}</span>
-                    <input
-                      type="url"
-                      inputMode="url"
-                      autoCapitalize="none"
-                      autoComplete="url"
-                      spellCheck={false}
-                      aria-label={t("endpoint")}
-                      required
-                      placeholder="http://127.0.0.1:2333"
-                      value={endpoint}
-                      onChange={(event) => setEndpoint(event.target.value)}
-                    />
-                  </label>
-                  <button
-                    type="submit"
-                    className="primary"
-                    aria-label={t("connectService")}
-                    disabled={changing || !endpoint.trim()}
-                  >
-                    {t("connect")}
-                    <ArrowRight size={14} aria-hidden />
-                  </button>
-                </form>
-              ) : (
-                <p className="backend-current-endpoint">
-                  {state.settings.endpoint}
-                </p>
-              )}
-              {needsBackendToken(error) && (
-                <BackendUnlock language={state.settings.language} />
-              )}
-              {error != null && !needsBackendToken(error) && (
-                <div role="alert" className="backend-setup-error">
-                  <AlertCircle size={17} aria-hidden />
-                  <p>{errorText(error, state.settings.language)}</p>
-                </div>
-              )}
-            </section>
-            {setup ? (
-              <>
-                <div className="backend-setup-heading">
-                  <h2>{t("backendSetupTitle")}</h2>
-                  <p>{t("backendSetupHint")}</p>
-                </div>
-                <BackendSettingsPanel
-                  language={state.settings.language}
-                  active
-                  setup
-                />
-                <p className="backend-setup-later">{t("backendSetupLater")}</p>
-              </>
+            {desktop ? (
+              <DesktopConnections
+                key={resetCount}
+                state={state}
+                native
+                welcome
+                localSetup={localSetup ? panel : undefined}
+                localStatus={
+                  state.settings.connectionMode === "local" &&
+                  (remoteStatus || setupError)
+                }
+                remoteStatus={
+                  state.settings.connectionMode !== "local" &&
+                  (remoteStatus || setupError)
+                }
+                busy={starting}
+              />
             ) : (
-              <div className="backend-setup-waiting">
-                <p role="status">
-                  {status?.error ??
-                    t(
+              <section
+                className="backend-setup-connection"
+                aria-labelledby="backend-connect-title"
+              >
+                <Fragment key={resetCount}>{connections}</Fragment>
+                {state.settingsError && (
+                  <p role="alert" className="action-error">
+                    {state.settingsError}
+                  </p>
+                )}
+                {setupError}
+              </section>
+            )}
+            {desktop && state.settingsError && (
+              <p role="alert" className="action-error">
+                {state.settingsError}
+              </p>
+            )}
+            {mobile && remoteStatus}
+            {showRecovery &&
+              (!app ||
+                Boolean(state.settingsError) ||
+                (mobile && !unconfigured && !setup)) && (
+                <details className="setup-recovery">
+                  <summary>
+                    {t(mobile ? "setupRecovery" : "advancedSettings")}
+                  </summary>
+                  <DeviceSettingsReset
+                    state={state}
+                    desktop={desktop}
+                    onReset={() => setResetCount((key) => key + 1)}
+                  />
+                </details>
+              )}
+            {!app &&
+              (locked || unconfigured ? null : setup ? (
+                <>
+                  <div className="backend-setup-heading">
+                    <h2>{t("backendSetupTitle")}</h2>
+                    <p>{t("backendSetupHint")}</p>
+                  </div>
+                  {panel}
+                  <p className="backend-setup-later">
+                    {t("backendSetupLater")}
+                  </p>
+                </>
+              ) : (
+                <div className="backend-setup-waiting">
+                  <p role="status">
+                    {t(
                       status
                         ? "backendStarting"
                         : error
                           ? "backendConnectHelp"
                           : "backendConnecting",
                     )}
-                </p>
-                {!status && !needsBackendToken(error) && (
-                  <div className="backend-start-command">
-                    <span>
-                      <Terminal size={15} aria-hidden />
-                      {t("backendStartCommand")}
-                    </span>
-                    <code>reme start config=proactive</code>
-                  </div>
-                )}
-              </div>
-            )}
+                  </p>
+                  {!desktop && !status && !requiredCredential(error) && (
+                    <div className="backend-start-command">
+                      <span>
+                        <Terminal size={15} aria-hidden />
+                        {t("backendStartCommand")}
+                      </span>
+                      <code>reme start config=setup</code>
+                    </div>
+                  )}
+                </div>
+              ))}
           </main>
         </div>
       </div>

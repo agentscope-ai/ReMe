@@ -28,9 +28,9 @@ DSH 启动新会话时，插件向根 Agent 注入一段“如何使用长期记
 - ReMe Python 服务已安装，且配置中提供 `search`、`auto_memory` 和 `auto_dream` Job。
 - DeepSeek Harness `0.1.7-rc.2`、`0.2.0-rc.2`、`0.2.1-alpha.2`、`0.2.1-alpha.4`、`0.2.1-rc.2` 或 `0.2.2-alpha.2`。
 - Node.js `^22.19.0` 或 `>=24.0.0`，与当前 DSH 的 engine 范围一致（DSH `0.2.2` 需要 Node 24.9 以上）。
-- DSH 页面能够访问 ReMe HTTP 地址；跨机器部署时还要允许 DSH 页面所在的浏览器 Origin。
+- 通过反向代理在 DSH 页面同源地址提供 ReMe API。若 ReMe 启用了实例令牌，由网关向上游请求添加 `X-ReMe-API-Token`。
 
-ReMe HTTP 服务默认监听 `http://127.0.0.1:2333`，不使用 API Key 认证。因此不建议未经网络隔离直接暴露到公网。
+默认地址为 `http://127.0.0.1:2333`。远程部署请参阅 [HTTP 服务访问设置](../../docs/zh/services.md#安全边界)。
 
 peer 范围覆盖已测试的预发布系列及兼容的 `0.1.x` / `0.2.x` 正式版本；其他预发布系列需验证后再加入，不包含 `0.3.x`。
 

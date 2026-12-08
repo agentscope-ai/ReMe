@@ -34,7 +34,9 @@ export async function readStream(
   };
   try {
     while (true) {
-      const { value, done } = await reader.read();
+      const { value, done } = await reader.read().catch(() => {
+        throw new UiError("streamInterrupted");
+      });
       if (value?.byteLength) onActivity?.();
       buffer += decoder.decode(value, { stream: !done });
       const events = buffer.split(/\r?\n\r?\n/);

@@ -14,7 +14,7 @@ from agentscope.tool import FunctionTool, ToolChunk, Toolkit
 
 from reme.components.agent_wrapper import AsAgentWrapper
 from reme.core.context import ApplicationContext
-from reme.components.agent_wrapper.as_state_io import AsStateHandler
+from reme.components.agent_wrapper.agentscope.state_io import AsStateHandler
 from .test_as_agent_sessions import OfflineModel
 
 
@@ -31,6 +31,12 @@ def make_wrapper(root, model=None, context=None, **kwargs):
 
 
 @pytest.mark.asyncio
+async def test_unsupported_sandbox_is_rejected_before_building_an_agent(tmp_path):
+    with pytest.raises(ValueError, match="workspace-write"):
+        await make_wrapper(tmp_path)._build_agent(None, sandbox="workspace-write")
+
+
+@pytest.mark.asyncio
 async def test_shared_read_only_hint_excludes_write_and_exec_even_with_a_custom_toolkit(tmp_path):
     source = make_wrapper(tmp_path)
     custom = Toolkit(tools=source._builtin_tools(["write"]))
@@ -38,7 +44,7 @@ async def test_shared_read_only_hint_excludes_write_and_exec_even_with_a_custom_
         None,
         state=AgentState(),
         toolkit=custom,
-        use_builtin_tools=True,
+        builtin_tools="all",
         sandbox="read-only",
     )
     names = {schema["function"]["name"] for schema in await agent.toolkit.get_tool_schemas()}

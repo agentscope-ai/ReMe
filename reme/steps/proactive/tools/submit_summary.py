@@ -1,4 +1,6 @@
-"""Write one verified P2 summary directly to the caller's outbox."""
+"""Submit one concise reminder, defaulting to P2."""
+
+import asyncio
 
 from ..base import BaseAgentStep
 from ....core.registry import R
@@ -22,16 +24,18 @@ class SubmitSummaryStep(BaseAgentStep):
         ):
             raise ValueError("Summary submission requires the active background round")
         self.require_paths(runtime.directory)
-        content = request.content.strip()
-        if not content:
+        if not request.messages:
             self.context.response.answer = {"submitted": False}
             return self.context.response
+        if runtime.markdown_run is not None:
+            await asyncio.to_thread(runtime.markdown_run.require_valid)
         trace = InputTrace.model_validate(run, extra="ignore")
         notification = NotificationRef(
             id=NotificationRef.message_identity(runtime.name, trace.run_id),
             source_agent=runtime.name,
-            message=content,
-            priority="P2",
+            message=request.messages,
+            priority=request.priority,
+            paths=runtime.markdown_run.last_report["changed_paths"] if runtime.markdown_run is not None else [],
             created_at=runtime.now(),
             trace=trace,
         )

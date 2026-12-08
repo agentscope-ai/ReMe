@@ -734,7 +734,10 @@ async def test_default_query_job_works_through_http_and_step_internal_calls(cont
     service = HttpService(web_enabled=False, mcp_enabled=False)
     service.build_service(app)
     service.add_jobs(app)
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=service.service), base_url="http://test") as client:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=service.service),
+        base_url="http://localhost",
+    ) as client:
         response = await client.post("/job_status", json={"name": "work", "status": "succeeded", "limit": 1})
     assert response.status_code == 200
     assert response.json()["answer"]["work"][0]["status"] == "succeeded"

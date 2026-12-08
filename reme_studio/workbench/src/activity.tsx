@@ -32,6 +32,15 @@ function isFileAction(action: ToolAction): boolean {
   return ["read", "edit", "image"].includes(action.kind);
 }
 
+function fileLabel(path: string): string {
+  const parts = path.split(/[\\/]/);
+  const filename = parts.pop();
+  const parent = parts.pop();
+  if (filename === "SKILL.md" && parent && parent !== "." && parent !== "..")
+    return `${parent}/${filename}`;
+  return filename || path;
+}
+
 const kinds = {
   read: {
     icon: BookOpen,
@@ -146,14 +155,11 @@ function ActionLabel({
   const t = translator(language);
   const { kind, target, query } = action;
   const style = kinds[kind];
-  const displayTarget =
-    target && ["read", "edit", "image"].includes(kind)
-      ? target.split(/[\\/]/).at(-1) || target
-      : target;
-  const link = target && ["read", "edit", "image", "browse"].includes(kind);
+  const fileAction = isFileAction(action);
+  const displayTarget = target && fileAction ? fileLabel(target) : target;
+  const link = target && (fileAction || kind === "browse");
   const recorded =
-    isFileAction(action) ||
-    (kind === "browse" && !/^https?:\/\//i.test(target ?? ""));
+    fileAction || (kind === "browse" && !/^https?:\/\//i.test(target ?? ""));
   if (kind === "search" && target && query) {
     const [before, after] = t(
       status === "running" ? "actionSearchInRunning" : "actionSearchIn",
@@ -304,7 +310,7 @@ const ToolDetail = memo(function ToolDetail({
                   onClick={() => onOpenFile(path)}
                 >
                   <ArrowUpRight size={14} />
-                  {t("openCurrentFile")} · {path.split(/[\\/]/).at(-1)}
+                  {t("openCurrentFile")} · {fileLabel(path)}
                 </button>
               ))}
             </div>

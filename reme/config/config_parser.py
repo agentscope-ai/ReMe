@@ -31,11 +31,11 @@ class UndefinedEnvironmentVariableError(ValueError):
     """A configuration placeholder has no environment value or fallback."""
 
 
-def _repl(m: re.Match) -> str:
+def _repl(m: re.Match, environment: Mapping[str, str]) -> str:
     name: str = m.group(1)
     # group(2) is None when the placeholder has no `:-default` part
     default: str | None = m.group(2)
-    v = os.environ.get(name)
+    v = environment.get(name)
     if v is None:
         if default is not None:
             return default
@@ -43,20 +43,24 @@ def _repl(m: re.Match) -> str:
     return v
 
 
-def expand_env_vars(value: Any, *, defer_undefined: bool = False) -> Any:
+def expand_env_vars(value: Any, *, defer_undefined: bool = False, environment: Mapping[str, str] | None = None) -> Any:
     """Expand placeholders, optionally keeping undefined-variable errors as values for merging."""
+    if environment is None:
+        environment = os.environ
     if isinstance(value, str):
         try:
-            expanded = _ENV_VAR_RE.sub(_repl, value)
+            expanded = _ENV_VAR_RE.sub(lambda match: _repl(match, environment), value)
         except UndefinedEnvironmentVariableError as error:
             if defer_undefined:
                 return error
             raise
         return _convert_value(expanded) if expanded != value else value
     if isinstance(value, dict):
-        return {k: expand_env_vars(v, defer_undefined=defer_undefined) for k, v in value.items()}
+        return {
+            k: expand_env_vars(v, defer_undefined=defer_undefined, environment=environment) for k, v in value.items()
+        }
     if isinstance(value, list):
-        return [expand_env_vars(v, defer_undefined=defer_undefined) for v in value]
+        return [expand_env_vars(v, defer_undefined=defer_undefined, environment=environment) for v in value]
     return value
 
 
@@ -157,6 +161,7 @@ def _load_config(
     *,
     get_config_dir: Callable[[], str] | None = None,
     sections: frozenset[str] | None = None,
+    environment: Mapping[str, str] | None = None,
 ) -> dict:
     """Load a built-in, installed-plugin, or direct YAML/JSON config."""
     if name_or_path in _stack:
@@ -168,12 +173,12 @@ def _load_config(
     if built_in is not None and external_entries:
         raise ValueError(f"Config '{name_or_path}' is provided by both ReMe and an installed distribution")
     if built_in is not None:
-        return _load_config_path(built_in, name_or_path, encoding, _stack, get_config_dir, sections)
+        return _load_config_path(built_in, name_or_path, encoding, _stack, get_config_dir, sections, environment)
 
     external_entry = unique_entry_point(external_entries, name_or_path, provider="Config")
     external = _external_config_path(name_or_path, external_entry)
     if external is not None:
-        return _load_config_path(external, name_or_path, encoding, _stack, get_config_dir, sections)
+        return _load_config_path(external, name_or_path, encoding, _stack, get_config_dir, sections, environment)
 
     p = Path(name_or_path)
     if p.suffix in _SUPPORTED_EXTS:
@@ -184,7 +189,7 @@ def _load_config(
         for candidate in candidates:
             if candidate.exists():
                 identity = str(candidate.resolve())
-                return _load_config_path(candidate, identity, encoding, _stack, get_config_dir, sections)
+                return _load_config_path(candidate, identity, encoding, _stack, get_config_dir, sections, environment)
         raise FileNotFoundError(f"Config file not found: {p}")
 
     known = ", ".join(sorted(_CONFIG_REGISTRY)) if _CONFIG_REGISTRY else "none"
@@ -198,9 +203,10 @@ def _load_config_path(
     stack: tuple[str, ...],
     get_config_dir: Callable[[], str] | None,
     sections: frozenset[str] | None,
+    environment: Mapping[str, str] | None,
 ) -> dict:
     """Load one config and merge its optional parents before its own values."""
-    config = _read_config_file(path, encoding, sections=sections)
+    config = _read_config_file(path, encoding, sections=sections, environment=environment)
     raw_parents = config.pop("extends", ())
     parents = [raw_parents] if isinstance(raw_parents, str) else list(raw_parents or ())
     merged: dict = {}
@@ -217,12 +223,19 @@ def _load_config_path(
             (*stack, identity),
             get_config_dir=get_config_dir,
             sections=sections,
+            environment=environment,
         )
         merged = deep_merge_config(merged, parent_config)
     return deep_merge_config(merged, config)
 
 
-def _read_config_file(path: Path, encoding: str = "utf-8", *, sections: frozenset[str] | None = None) -> dict:
+def _read_config_file(
+    path: Path,
+    encoding: str = "utf-8",
+    *,
+    sections: frozenset[str] | None = None,
+    environment: Mapping[str, str] | None = None,
+) -> dict:
     """Read YAML or JSON file based on extension. Expands ${ENV_VAR}."""
     with path.open(encoding=encoding) as f:
         if path.suffix == ".json":
@@ -235,7 +248,7 @@ def _read_config_file(path: Path, encoding: str = "utf-8", *, sections: frozense
         raise ValueError(f"Config root must be a mapping/object: {path}")
     if sections is not None:
         result = {key: value for key, value in result.items() if key in sections or key == "extends"}
-    return expand_env_vars(result)
+    return expand_env_vars(result, environment=environment)
 
 
 def deep_merge_config(base: Mapping[str, Any], update: Mapping[str, Any]) -> dict[str, Any]:
@@ -296,6 +309,7 @@ def resolve_app_config(
     log_config: bool = True,
     _get_config_dir: Callable[[], str] | None = None,
     _sections: frozenset[str] | None = None,
+    _environment: Mapping[str, str] | None = None,
     **kwargs,
 ) -> dict:
     """Resolve full app-start config: load `config=path` file, fall back to
@@ -322,11 +336,13 @@ def resolve_app_config(
         kwargs.pop("config")
         if log_config:
             logger.info(f"Loading config: {config_value}")
-        configs.append(_load_config(config_value, get_config_dir=_get_config_dir, sections=_sections))
+        configs.append(
+            _load_config(config_value, get_config_dir=_get_config_dir, sections=_sections, environment=_environment),
+        )
     elif "default" in _CONFIG_REGISTRY:
         if log_config:
             logger.info("No config specified, loading 'default'")
-        configs.append(_load_config("default", sections=_sections))
+        configs.append(_load_config("default", sections=_sections, environment=_environment))
 
     configs.append(kwargs if _sections is None else {key: value for key, value in kwargs.items() if key in _sections})
 

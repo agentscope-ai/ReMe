@@ -356,11 +356,11 @@ test("reasoning stays inside activity disclosure while prose, plans and completi
   }
 });
 
-test("task fork replies display independently of automatic history", () => {
+test("task follow-ups display after the native task result", () => {
   const model = modelFor(assistant);
   const pending: PendingTurn = {
     id: "question",
-    sessionId: "query-fork",
+    sessionId: model.sessionId,
     turnId: "query-turn",
     query: "当前进展？",
     streaming: true,
@@ -375,15 +375,20 @@ test("task fork replies display independently of automatic history", () => {
   });
   const task = () =>
     displayMessages(
-      { sessionId: pending.sessionId, messages: [], pending, reply },
+      {
+        sessionId: pending.sessionId,
+        messages: model.messages,
+        pending,
+        reply,
+      },
       undefined,
       "zh",
     );
   assert.deepEqual(
     task().map((message) => message.content),
-    ["当前进展？", "正在核实"],
+    [assistant.content, "当前进展？", "正在核实"],
   );
-  assert.equal(task()[1].streaming, true);
+  assert.equal(task()[2].streaming, true);
   assert.equal(
     displayMessages(
       { ...model, sessionId: model.sessionId, pending: null },
@@ -398,12 +403,12 @@ test("task fork replies display independently of automatic history", () => {
   });
   pending.streaming = false;
   pending.outcome = "completed";
-  assert.equal(task()[1].content, "已确认进展");
-  assert.equal(task()[1].completed, true);
-  assert.equal(task()[1].streaming, false);
+  assert.equal(task()[2].content, "已确认进展");
+  assert.equal(task()[2].completed, true);
+  assert.equal(task()[2].streaming, false);
   pending.outcome = "interrupted";
   pending.error = "查询已停止";
-  assert.equal(task()[1].error, "查询已停止");
+  assert.equal(task()[2].error, "查询已停止");
   assert.deepEqual(
     model.messages.map((message) => message.id),
     [assistant.id],

@@ -30,15 +30,25 @@ class NotificationOutbox(BaseOutbox):
         return self.path(NotificationDelivery.identity(notification_id, self.target.name))
 
     @classmethod
+    def retained_path(cls, files, agent_directory, notification_id, target_agent):
+        """Return the retained sender path without starting its runtime."""
+        identifier = NotificationDelivery.identity(notification_id, target_agent)
+        return files.checked(cls.directory_for(agent_directory) / f"{identifier}.json")
+
+    @classmethod
     async def read_reference(cls, files, agent_directory, notification_id, target_agent):
         """Read retained sender state without creating or starting its Runtime."""
-        identifier = NotificationDelivery.identity(notification_id, target_agent)
-        path = files.checked(cls.directory_for(agent_directory) / f"{identifier}.json")
-        value = await asyncio.to_thread(files.read_json, path, None)
+        path = cls.retained_path(files, agent_directory, notification_id, target_agent)
+        return await asyncio.to_thread(cls.read_retained, files, path)
+
+    @staticmethod
+    def read_retained(files, path):
+        """Validate the durable delivery against its identity."""
+        value = files.read_json(path, None)
         if value is None:
             return None
         delivery = NotificationDelivery.model_validate(value)
-        if delivery.id != identifier:
+        if delivery.id != path.stem:
             raise ValueError("Delivery identity does not match its filename")
         return delivery
 
