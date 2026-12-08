@@ -283,7 +283,7 @@ async def test_repeated_cancellation_finishes_owned_openai_client_close():
     assert not llm.is_started
     model_cls.return_value.client.close.assert_awaited_once_with()
     assert not any(
-        not task.done() and getattr(task.get_coro(), "__qualname__", "") == "OpenAIAsLLM._release_model"
+        not task.done() and getattr(task.get_coro(), "__qualname__", "") == llm._release_model.__qualname__
         for task in asyncio.all_tasks()
     )
 

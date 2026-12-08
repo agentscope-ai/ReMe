@@ -9,6 +9,15 @@ from ...schema.file_link import FileLink
 
 # Both Document and MarkdownRenderer use process-wide parser state.
 MARKDOWN_PARSE_LOCK = Lock()
+_FRONTMATTER = re.compile(r"\A(?:[ \t]*\r?\n)*---[ \t]*\r?\n(.*?)^---[ \t]*(?=\r?$)", re.MULTILINE | re.DOTALL)
+
+
+def split_frontmatter(text: str) -> tuple[str | None, str]:
+    """Split a YAML header after optional blank lines without changing the Markdown body."""
+    text = text.removeprefix("\ufeff")
+    if match := _FRONTMATTER.match(text):
+        return match[1], text[match.end() :]
+    return None, text
 
 
 def markdown_link_targets(content: str) -> set[str]:

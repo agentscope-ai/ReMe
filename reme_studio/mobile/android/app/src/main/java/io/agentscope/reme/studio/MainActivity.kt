@@ -7,18 +7,22 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.net.DnsResolver
 import android.net.InetAddresses
 import android.net.IpPrefix
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
@@ -45,11 +49,18 @@ class MainActivity : ComponentActivity() {
     private lateinit var webView: WebView
     private var rendererExited = false
     private var studioLoaded = false
+    private val settingsWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val settingsStore by lazy { StudioSettings(filesDir) }
     private val recorder = AndroidRecorder()
+    private val location = StudioLocation(this)
+    private val requests = StudioRequests()
     private var microphoneRequest: MicrophoneRequest? = null
     private var microphonePending = false
     private var pendingNetwork: ((Boolean) -> Unit)? = null
     private var safeArea = Insets.NONE
+    private var backGeneration = 0
+    private var backPending = false
+    private var startupExitDeadline = 0L
     private var keyboardVisible = false
 
     private val microphone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -133,6 +144,11 @@ class MainActivity : ComponentActivity() {
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
         webView.webViewClient = object : WebViewClientCompat() {
+            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                studioLoaded = false
+                resetBack()
+            }
+
             override fun onPageFinished(view: WebView, url: String) {
                 studioLoaded = isStudioOrigin(url.toUri())
                 publishWindowInsets()
@@ -167,17 +183,57 @@ class MainActivity : ComponentActivity() {
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                webView.evaluateJavascript("window.remeHandleBack?.() === true") { handled ->
-                    if (handled != "true") {
+                if (keyboardVisible) {
+                    WindowInsetsControllerCompat(window, webView).hide(WindowInsetsCompat.Type.ime())
+                    return
+                }
+                if (!studioLoaded || rendererExited || backPending) return
+                val generation = backGeneration
+                backPending = true
+                webView.evaluateJavascript("window.remeBack?.commit('android')") { result ->
+                    if (generation != backGeneration || isDestroyed || rendererExited) return@evaluateJavascript
+                    backPending = false
+                    // A finished page may have failed before the workbench installed its bridge.
+                    val missingBridge = result == null || result == "null"
+                    val startupExit = missingBridge && confirmStartupExit()
+                    if (!missingBridge) startupExitDeadline = 0
+                    if (result == "\"exit\"" || startupExit) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && isTaskRoot && moveTaskToBack(false))
+                            return@evaluateJavascript
                         isEnabled = false
-                        onBackPressedDispatcher.onBackPressed()
-                        isEnabled = true
+                        try {
+                            onBackPressedDispatcher.onBackPressed()
+                        } finally {
+                            isEnabled = true
+                        }
                     }
                 }
             }
         })
 
         webView.loadUrl("$STUDIO_ORIGIN/assets/index.html")
+    }
+
+    private fun confirmStartupExit(): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (now < startupExitDeadline) {
+            startupExitDeadline = 0
+            return true
+        }
+        startupExitDeadline = now + 2000
+        Toast.makeText(this, R.string.press_back_to_exit, Toast.LENGTH_SHORT).show()
+        return false
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_UP) startupExitDeadline = 0
+        return super.dispatchTouchEvent(event)
+    }
+
+    private fun resetBack() {
+        backGeneration++
+        backPending = false
+        startupExitDeadline = 0
     }
 
     private fun publishWindowInsets() {
@@ -202,9 +258,23 @@ class MainActivity : ComponentActivity() {
             }
         }
         when (message.optString("action")) {
+            "settings.read", "settings.replace", "settings.open", "settings.seal" -> {
+                settingsWorker.execute {
+                    val response = runCatching { settingsStore.handle(message) }.getOrNull()
+                    runOnUiThread { if (!isDestroyed) complete(response != null, response ?: JSONObject()) }
+                }
+            }
+            "request.open", "request.read", "request.cancel" -> requests.handle(message) { ok, payload ->
+                runOnUiThread { if (!isDestroyed && !rendererExited) complete(ok, payload) }
+            }
             "openExternal" -> complete(openExternal(Uri.parse(message.optString("value"))))
             "network.access" -> requestNetworkAccess(Uri.parse(message.optString("value")).host) { granted ->
                 complete(granted)
+            }
+            "location.sample" -> location.request(message.optBoolean("prompt")) { ok, payload -> complete(ok, payload) }
+            "location.cancel" -> {
+                location.cancel()
+                complete(true)
             }
             "recording.start" -> {
                 val start: (Boolean) -> Unit = { granted ->
@@ -266,7 +336,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        resetBack()
+        if (studioLoaded && !rendererExited) webView.evaluateJavascript("window.remeBack?.reset()", null)
         cancelRecording()
+        location.cancel()
         super.onStop()
     }
 
@@ -297,6 +370,8 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         microphoneRequest = null
         pendingNetwork = null
+        settingsWorker.shutdown()
+        requests.close()
         recorder.close()
         if (!rendererExited) disposeWebView(webView)
         super.onDestroy()

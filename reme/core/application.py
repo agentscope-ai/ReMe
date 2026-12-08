@@ -16,6 +16,7 @@ from ..components.service import BaseService
 from ..enumeration import ComponentEnum, ComponentType, component_type_name
 from ..plugin import resolve_plugin_runtime
 from ..schema import ComponentConfig, Response, StreamChunk
+from ..utils.async_utils import finish_cleanup
 from ..utils.streaming import execute_stream_task
 from .banner import print_logo
 from ..utils.logger_utils import get_logger
@@ -185,18 +186,14 @@ class Application(BaseComponent):
             if pool_size > 0:
                 self.context.thread_pool = ThreadPoolExecutor(max_workers=pool_size)
                 self.logger.info(f"Thread pool created with max_workers={pool_size}")
-            try:
-                components = self._topological_order()
-                jobs = list(self.context.jobs.values())
-                base_jobs = [j for j in jobs if not isinstance(j, (StreamJob, BackgroundJob))]
-                stream_jobs = [j for j in jobs if isinstance(j, StreamJob)]
-                background_jobs = [j for j in jobs if isinstance(j, BackgroundJob) and not isinstance(j, CronJob)]
-                cron_jobs = [j for j in jobs if isinstance(j, CronJob)]
-                for c in components + base_jobs + stream_jobs + background_jobs + cron_jobs:
-                    await self._start_one(c)
-            except Exception:
-                await self._close_started_components()
-                raise
+            components = self._topological_order()
+            jobs = list(self.context.jobs.values())
+            base_jobs = [j for j in jobs if not isinstance(j, (StreamJob, BackgroundJob))]
+            stream_jobs = [j for j in jobs if isinstance(j, StreamJob)]
+            background_jobs = [j for j in jobs if isinstance(j, BackgroundJob) and not isinstance(j, CronJob)]
+            cron_jobs = [j for j in jobs if isinstance(j, CronJob)]
+            for c in components + base_jobs + stream_jobs + background_jobs + cron_jobs:
+                await self._start_one(c)
 
     async def _start_one(self, c: BaseComponent) -> None:
         """Start one component and record it for ordered shutdown."""
@@ -214,37 +211,26 @@ class Application(BaseComponent):
 
     async def _close(self) -> None:
         """Close in reverse start order so every peer outlives its dependents."""
-        async with self._component_mutation_lock:
-            await self._close_started_components()
+        await finish_cleanup(self._close_started_components())
 
     async def _close_started_components(self) -> None:
-        """Close resources while the caller serializes component mutations."""
-        cancelled_error: asyncio.CancelledError | None = None
-        for c in reversed(self._started_components):
-            close_task = asyncio.create_task(c.close())
-            try:
-                # Keep this component alive until its shutdown finishes, so a
-                # cancelled host cannot tear down a running worker's dependencies.
-                # Re-shield after each cancellation; awaiting the task directly
-                # would let a second cancellation interrupt its cleanup.
-                while not close_task.done():
-                    try:
-                        await asyncio.shield(close_task)
-                    except asyncio.CancelledError as exc:
-                        if cancelled_error is None:
-                            cancelled_error = exc
-                close_task.result()
-            except asyncio.CancelledError as exc:
-                if cancelled_error is None:
-                    cancelled_error = exc
-            except Exception as e:
-                self.logger.exception(f"Failed to close {component_type_name(c.component_type)}:{c.name}: {e}")
-        self._started_components.clear()
-        if self.context.thread_pool is not None:
-            self.context.thread_pool.shutdown(wait=True)
-            self.context.thread_pool = None
-        if cancelled_error is not None:
-            raise cancelled_error
+        async with self._component_mutation_lock:
+            first_error = None
+            while self._started_components:
+                component = self._started_components.pop()
+                try:
+                    await component.close()
+                except (Exception, asyncio.CancelledError) as exc:
+                    self.logger.exception(
+                        f"Failed to close {component_type_name(component.component_type)}:{component.name}",
+                    )
+                    if first_error is None:
+                        first_error = exc
+            if self.context.thread_pool is not None:
+                await asyncio.to_thread(self.context.thread_pool.shutdown, wait=True)
+                self.context.thread_pool = None
+            if first_error is not None:
+                raise first_error
 
     async def update_component(self, component_enum: ComponentType, name: str, /, **kwargs) -> BaseComponent:
         """Update an existing component by type/name; never creates missing components."""

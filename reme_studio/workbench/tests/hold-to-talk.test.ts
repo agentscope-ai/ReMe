@@ -56,6 +56,20 @@ test("holding starts once and releasing finishes once despite the resulting lost
   assert.equal(captured.size, 0);
 });
 
+test("a WebKit click without pointerup settles the tap before the hold timer starts recording", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { gesture, calls, captured, pointer } = recording();
+  gesture.press(pointer());
+  gesture.tapIfPending(pointer(2));
+  assert.deepEqual(calls, []);
+  gesture.tapIfPending(pointer());
+  gesture.release(pointer());
+  gesture.tapIfPending(pointer());
+  t.mock.timers.tick(1000);
+  assert.deepEqual(calls, ["tap"]);
+  assert.equal(captured.size, 0);
+});
+
 test("sliding up switches to cancel and releasing discards the recording", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { gesture, calls, phases, pointer } = recording();
@@ -63,7 +77,7 @@ test("sliding up switches to cancel and releasing discards the recording", (t) =
   t.mock.timers.tick(360);
   gesture.move(pointer(1, 40, 430));
   assert.deepEqual(phases, ["pending", "holding", "canceling"]);
-  gesture.release(pointer());
+  gesture.release(pointer(1, 40, 430));
   assert.deepEqual(calls, ["start", "cancel"]);
 });
 
@@ -138,6 +152,15 @@ test("slide and release follow the owning pointer rather than changing DOM captu
   captured.clear();
   gesture.move(pointer(1, 40, 430));
   assert.equal(phases.at(-1), "canceling");
-  gesture.release(pointer());
+  gesture.release(pointer(1, 40, 430));
+  assert.deepEqual(calls, ["start", "cancel"]);
+});
+
+test("a release above the field cancels even without a final pointermove", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { gesture, calls, pointer } = recording();
+  gesture.press(pointer());
+  t.mock.timers.tick(360);
+  gesture.release(pointer(1, 40, 410));
   assert.deepEqual(calls, ["start", "cancel"]);
 });

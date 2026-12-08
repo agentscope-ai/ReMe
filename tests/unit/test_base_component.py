@@ -65,10 +65,11 @@ def test_bind_returns_none_for_empty_name():
 
 
 def test_bind_returns_dependency_placeholder():
-    result = BaseComponent.bind("my_index", DepTarget)
+    result = BaseComponent.bind("my_index", DepTarget, optional=False)
     assert isinstance(result, Dependency)
     assert result.ctype == ComponentEnum.KEYWORD_INDEX
     assert result.name == "my_index"
+    assert result.optional is False
 
 
 def test_bind_rejects_base_component_type():
@@ -95,20 +96,6 @@ def test_bind_accepts_plugin_defined_component_type():
 
     assert isinstance(result, Dependency)
     assert result.ctype == "example.reranker"
-
-
-def test_bind_with_default_factory():
-    def factory():
-        return DepTarget(name="default")
-
-    result = BaseComponent.bind("idx", DepTarget, default_factory=factory)
-    assert isinstance(result, Dependency)
-    assert result.default_factory is factory
-
-
-def test_bind_optional_flag():
-    dep = BaseComponent.bind("idx", DepTarget, optional=False)
-    assert dep.optional is False
 
 
 # -- dependencies property ----------------------------------------------------
@@ -138,6 +125,7 @@ def test_dependency_bindings_survive_resolution():
         assert comp.dep is target
         assert comp.dependencies[0].name == "real_index"
         assert comp.dependency_bindings["dep"].ctype == "keyword_index"
+        await comp.close()
 
     asyncio.run(run())
 
@@ -268,23 +256,6 @@ def test_resolve_standalone_optional_becomes_none():
     asyncio.run(run())
 
 
-def test_resolve_standalone_with_default_factory():
-    async def run():
-        comp = StubComponent()
-        comp.dep = BaseComponent.bind(
-            "idx",
-            DepTarget,
-            default_factory=lambda: DepTarget(name="auto"),
-        )
-        await comp.start()
-        assert isinstance(comp.dep, DepTarget)
-        assert comp.dep.name == "auto"
-        assert comp.dep in comp._owned
-        await comp.close()
-
-    asyncio.run(run())
-
-
 def test_resolve_standalone_required_no_factory_keeps_placeholder():
     async def run():
         comp = StubComponent()
@@ -309,6 +280,9 @@ def test_owned_components_started_and_closed():
             default_factory=lambda: owned,
         )
         await parent.start()
+        assert parent.dep is owned
+        assert parent.dep.name == "owned"
+        assert owned in parent._owned
         assert owned.is_started is True
 
         await parent.close()
@@ -318,23 +292,6 @@ def test_owned_components_started_and_closed():
 
 
 # -- context-bound resolution -------------------------------------------------
-
-
-def test_resolve_from_context():
-    async def run():
-        from reme.core.context import ApplicationContext
-
-        target = DepTarget(name="real_index")
-        ctx = ApplicationContext()
-        ctx.components = {ComponentEnum.KEYWORD_INDEX: {"real_index": target}}
-
-        comp = StubComponent(app_context=ctx)
-        comp.dep = BaseComponent.bind("real_index", DepTarget)
-        await comp.start()
-        assert comp.dep is target
-        await comp.close()
-
-    asyncio.run(run())
 
 
 def test_resolve_from_context_optional_missing():

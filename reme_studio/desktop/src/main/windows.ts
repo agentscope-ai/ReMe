@@ -25,6 +25,7 @@ export class DesktopWindows {
   private readonly companionUpdates = new StateUpdates(true);
   private readonly chatUpdates = new StateUpdates(false);
   private companionBounds = "";
+  private restoredBounds?: Electron.Rectangle;
 
   constructor(
     readonly storage: Storage,
@@ -123,8 +124,11 @@ export class DesktopWindows {
         this.chat.isFullScreen()
       )
         return;
-      storage.settings.windowBounds = this.chat.getBounds();
-      storage.changed();
+      const bounds = this.chat.getBounds();
+      if (JSON.stringify(bounds) === JSON.stringify(this.restoredBounds))
+        return;
+      this.restoredBounds = undefined;
+      storage.rememberWindow({ windowBounds: bounds });
     };
     this.chat.on("move", rememberBounds);
     this.chat.on("resize", rememberBounds);
@@ -201,6 +205,34 @@ export class DesktopWindows {
     return this.visible && id === this.companion.webContents.id;
   }
 
+  restorePlacement(previous: StudioState["settings"]) {
+    const next = this.storage.settings;
+    const display = screen.getDisplayMatching(this.chat.getBounds());
+    if (
+      JSON.stringify(previous.windowBounds) !==
+      JSON.stringify(next.windowBounds)
+    ) {
+      this.restoredBounds = workspacePlacement(
+        display.workArea,
+        display.bounds,
+        next.windowBounds,
+      );
+      this.chat.setBounds(this.restoredBounds);
+    }
+    if (JSON.stringify(previous.anchor) !== JSON.stringify(next.anchor)) {
+      const area = display.workArea;
+      this.anchor = next.anchor ?? {
+        x: area.x + area.width - 110,
+        y: area.y + area.height - 24,
+      };
+      this.reposition();
+    }
+    if (previous.companionVisible !== next.companionVisible) {
+      if (next.companionVisible) this.showCompanion();
+      else this.hideCompanion();
+    }
+  }
+
   update(state: StudioState): void {
     this.state = state;
     this.reposition();
@@ -259,6 +291,11 @@ export class DesktopWindows {
   closeChat(): void {
     this.chat.hide();
   }
+
+  openSettings(): void {
+    this.openChat();
+    this.command({ type: "settings.open" });
+  }
   showCompanion(): void {
     if (this.visible) return;
     this.visible = true;
@@ -273,8 +310,7 @@ export class DesktopWindows {
   }
 
   setCompanionVisibility(visible: boolean): void {
-    this.storage.settings.companionVisible = visible;
-    this.storage.changed();
+    this.storage.rememberWindow({ companionVisible: visible });
     if (visible) this.showCompanion();
     else this.hideCompanion();
   }
@@ -291,8 +327,7 @@ export class DesktopWindows {
       y: area.y + area.height - 24,
     };
     this.reposition();
-    this.storage.settings.anchor = { ...this.anchor };
-    this.storage.changed();
+    this.storage.rememberWindow({ anchor: { ...this.anchor } });
     this.showCompanion();
   }
 
@@ -328,8 +363,7 @@ export class DesktopWindows {
       }
       if (phase === "end") {
         this.dragging = null;
-        this.storage.settings.anchor = { ...this.anchor };
-        this.storage.changed();
+        this.storage.rememberWindow({ anchor: { ...this.anchor } });
       }
     }
     return true;

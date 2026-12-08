@@ -1,12 +1,21 @@
+import { useMobileBack, useEditorBack } from "../mobile/back-layers.tsx";
+import { useDesktopEditor } from "../desktop-navigation.tsx";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowUpRight, LoaderCircle } from "lucide-react";
 import type { ConnectorView, AgentView } from "../../../client/src/wire.ts";
 import type { StudioState } from "../../../client/src/protocol.ts";
 import type { ConnectorRequest } from "../../../client/src/connectors.ts";
 import { translator, errorText } from "../../../client/src/i18n.ts";
+import { runtimeLabel } from "../tasks/runtime-label.ts";
 import { formatDate, useResource } from "../resources.ts";
 import { Facts, TraceDetails } from "./details.tsx";
 import { parseScheduleTime } from "../tasks/settings-draft.ts";
+import {
+  localRecipients,
+  outputLabel,
+  outputTargets,
+  outputPatch,
+} from "./outputs.ts";
 
 export default function SourceEditor({
   state,
@@ -34,10 +43,10 @@ export default function SourceEditor({
   );
   const [name, setName] = useState(source?.name ?? "");
   const [url, setUrl] = useState("");
-  const [targets, setTargets] = useState(source?.runtime_names ?? []);
+  const [targets, setTargets] = useState(() => outputTargets(source));
   const [baseline, setBaseline] = useState({
     name: source?.name ?? "",
-    targets: source?.runtime_names ?? [],
+    targets: outputTargets(source),
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -60,7 +69,7 @@ export default function SourceEditor({
           type: "connector",
           action: "create",
           name,
-          runtime_names: targets,
+          runtime_names: targets.cloudevents,
           binding: { url },
         });
         id = value.source_id;
@@ -71,8 +80,8 @@ export default function SourceEditor({
           source_id: source.source_id,
         };
         if (name.trim() !== baseline.name) patch.name = name.trim();
-        if (JSON.stringify(targets) !== JSON.stringify(baseline.targets))
-          patch.runtime_names = targets;
+        const changed = outputPatch(targets, baseline.targets);
+        if (Object.keys(changed).length) patch.outputs = changed;
         if (Object.keys(patch).length > 3) await request(patch);
       }
       if (id && live.current) {
@@ -86,14 +95,24 @@ export default function SourceEditor({
       if (live.current) setBusy(false);
     }
   };
-  const remoteChanged =
+  const hasChanges =
     !source ||
     (kind !== "time" &&
       (name.trim() !== baseline.name ||
         JSON.stringify(targets) !== JSON.stringify(baseline.targets)));
   const dirty = source
-    ? remoteChanged
-    : Boolean(name.trim() || url || targets.length);
+    ? hasChanges
+    : Boolean(name.trim() || url || targets.cloudevents.length);
+  useDesktopEditor("tasks", state.activePage === "tasks" && (dirty || busy), {
+    dirty,
+    saving: busy,
+    leave: onDiscard,
+  });
+  const back = useMobileBack();
+  useEditorBack(dirty || busy, dirty, busy, () => {
+    onDiscard?.();
+    back?.leave();
+  });
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
@@ -136,7 +155,7 @@ export default function SourceEditor({
           />
         </>
       )}
-      {source?.last_error && (
+      {source?.last_error && source.outputs.length < 2 && (
         <p className="action-error" role="alert">
           {source.last_error}
         </p>
@@ -173,7 +192,7 @@ export default function SourceEditor({
               <button
                 type="button"
                 className="secondary"
-                onClick={() => onTask(source.runtime_names[0])}
+                onClick={() => onTask(localRecipients(source)[0])}
               >
                 {t("flowEditTime")}
                 <ArrowUpRight size={14} />
@@ -183,7 +202,10 @@ export default function SourceEditor({
           {!source && (
             <>
               {agents
-                .filter((agent) => agent.agent_type === "time")
+                .filter(
+                  (agent) =>
+                    agent.agent_type !== "event" && agent.agent_type !== "chat",
+                )
                 .map((agent) => (
                   <button
                     className="flow-file"
@@ -191,7 +213,7 @@ export default function SourceEditor({
                     type="button"
                     onClick={() => onTask(agent.agent_name)}
                   >
-                    <span>⏰ {agent.agent_name}</span>
+                    <span>⏰ {runtimeLabel(agent.agent_name, t)}</span>
                     <ArrowUpRight size={14} />
                   </button>
                 ))}
@@ -209,6 +231,7 @@ export default function SourceEditor({
             <input
               value={name}
               maxLength={80}
+              disabled={busy}
               required
               onChange={(event) => setName(event.target.value)}
             />
@@ -220,35 +243,90 @@ export default function SourceEditor({
                 type="url"
                 placeholder="https://example.com/events"
                 value={url}
+                disabled={busy}
                 required
                 onChange={(event) => setUrl(event.target.value)}
               />
             </label>
           )}
-          <fieldset>
-            <legend>{t("flowSourceTargets")}</legend>
-            {agents
-              .filter((agent) => agent.agent_type === "event")
-              .map((agent) => (
-                <label className="flow-check" key={agent.agent_name}>
-                  <input
-                    type="checkbox"
-                    checked={targets.includes(agent.agent_name)}
-                    onChange={(event) =>
-                      setTargets((value) =>
-                        event.target.checked
-                          ? [...value, agent.agent_name]
-                          : value.filter((name) => name !== agent.agent_name),
-                      )
-                    }
-                  />
-                  {agent.agent_name}
-                </label>
-              ))}
-            {source && !targets.length && (
-              <p className="flow-hint">{t("flowTargetHint")}</p>
-            )}
-          </fieldset>
+          {(
+            source?.outputs ?? [
+              {
+                source: "cloudevents",
+                kind: "event" as const,
+                remote_client: null,
+                runtime_names: [],
+                last_error: null,
+                pending_delivery_count: null,
+                last_collected_at: null,
+              },
+            ]
+          ).map((output) => (
+            <fieldset
+              className="flow-output"
+              key={output.source}
+              disabled={busy}
+            >
+              <legend>
+                {source ? outputLabel(output, t) : t("flowSourceTargets")}
+                {source &&
+                  source.outputs.filter((item) => item.kind === output.kind)
+                    .length > 1 &&
+                  ` · ${output.source}`}
+              </legend>
+              {source && (
+                <p className="flow-hint">
+                  {output.remote_client === null
+                    ? t("flowLocalOutput")
+                    : t("flowRemoteOutput", { client: output.remote_client })}
+                </p>
+              )}
+              <OutputRecipients
+                targets={targets[output.source] ?? []}
+                remote={output.remote_client !== null}
+                agents={agents}
+                t={t}
+                onChange={(names) =>
+                  setTargets((value) => ({ ...value, [output.source]: names }))
+                }
+              />
+              {source && !targets[output.source]?.length && (
+                <p className="flow-hint">{t("flowTargetHint")}</p>
+              )}
+              {source && (
+                <Facts
+                  values={[
+                    [
+                      t("flowCollectedAt"),
+                      output.last_collected_at &&
+                        formatDate(
+                          output.last_collected_at,
+                          state.settings.language,
+                        ),
+                    ],
+                    [
+                      t("flowDelivery"),
+                      (output.pending_delivery_count ?? 0) > 0 &&
+                        t("flowDelivering", {
+                          count: output.pending_delivery_count!,
+                        }),
+                    ],
+                  ]}
+                />
+              )}
+              {output.last_error && source && source.outputs.length > 1 && (
+                <p className="action-error" role="alert">
+                  {output.last_error}
+                </p>
+              )}
+              {source && (
+                <TraceDetails
+                  label={t("originalInformation")}
+                  values={[["source", output.source]]}
+                />
+              )}
+            </fieldset>
+          ))}
         </>
       )}
       {(source || kind === "event") && (
@@ -289,10 +367,11 @@ export default function SourceEditor({
               className="primary"
               disabled={
                 busy ||
-                (Boolean(source) && !remoteChanged) ||
-                (remoteChanged &&
+                (Boolean(source) && !hasChanges) ||
+                (hasChanges &&
                   (!state.proactive?.live || source?.available === false)) ||
-                (!source && (!targets.length || !name.trim() || !url))
+                (!source &&
+                  (!targets.cloudevents.length || !name.trim() || !url))
               }
             >
               {busy && <LoaderCircle size={14} className="flow-spin" />}
@@ -312,5 +391,64 @@ export default function SourceEditor({
         </>
       )}
     </form>
+  );
+}
+
+function OutputRecipients({
+  targets,
+  remote,
+  agents,
+  t,
+  onChange,
+}: {
+  targets: string[];
+  remote: boolean;
+  agents: AgentView[];
+  t: ReturnType<typeof translator>;
+  onChange: (targets: string[]) => void;
+}) {
+  const [text, setText] = useState(() => targets.join(", "));
+  if (remote)
+    return (
+      <label>
+        {t("flowSourceTargets")}
+        <input
+          value={text}
+          placeholder={t("flowRemoteTargets")}
+          onChange={(event) => {
+            setText(event.target.value);
+            onChange(event.target.value.split(/[,\s]+/u).filter(Boolean));
+          }}
+        />
+        <small>{t("flowRemoteTargets")}</small>
+      </label>
+    );
+  const names = [
+    ...new Set([
+      ...agents
+        .filter((agent) => agent.agent_type === "event")
+        .map((agent) => agent.agent_name),
+      ...targets,
+    ]),
+  ];
+  return (
+    <div role="group" aria-label={t("flowSourceTargets")}>
+      {names.map((name) => (
+        <label className="flow-check" key={name}>
+          <input
+            type="checkbox"
+            checked={targets.includes(name)}
+            onChange={(event) =>
+              onChange(
+                event.target.checked
+                  ? [...targets, name]
+                  : targets.filter((value) => value !== name),
+              )
+            }
+          />
+          {runtimeLabel(name, t)}
+        </label>
+      ))}
+    </div>
   );
 }

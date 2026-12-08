@@ -1,11 +1,11 @@
-import { useContext, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { translator } from "../../../client/src/i18n.ts";
 import type {
   StudioAction,
   StudioState,
 } from "../../../client/src/protocol.ts";
 import { Switch } from "../ui.tsx";
-import { WorkspaceLayout } from "../workspace-titlebar.tsx";
+import { useMobileLayout } from "../mobile/context.ts";
 import "./settings.css";
 
 export default function VoiceSettings({
@@ -18,7 +18,7 @@ export default function VoiceSettings({
   disabled?: boolean;
 }) {
   const t = translator(state.settings.language);
-  const mobile = useContext(WorkspaceLayout)?.mobile;
+  const mobile = useMobileLayout() !== null;
   const [volume, setVolume] = useState(state.settings.voiceVolume);
   const [saving, setSaving] = useState(false);
   const volumeId = useId();

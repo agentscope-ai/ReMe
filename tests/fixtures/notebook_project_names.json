@@ -1,0 +1,73 @@
+{
+  "normalized": [
+    { "input": " ReMe ", "output": "reme" },
+    { "input": "RELEASE_PLAN", "output": "release_plan" },
+    { "input": "CAFE\u0301", "output": "café" },
+    { "input": "\ufeffRelease\ufeff", "output": "release" },
+    { "input": "\u0085Release\u0085", "output": "release" },
+    { "input": "\u001cRelease\u001f", "output": "release" },
+    {
+      "input": "\u0085\ufeff \u001cCAFE\u0301\u001f \ufeff\u0085",
+      "output": "café"
+    },
+    {
+      "input": "\t\n\r\u00a0\u1680\u2000\u200a\u2028\u2029\u202f\u205f\u3000ReMe\u3000",
+      "output": "reme"
+    },
+    { "input": "\u0085\ufeff \u001c\u001f ", "output": "default" },
+    { "input": "项目 计划", "output": "项目 计划" },
+    { "input": "  ", "output": "default" },
+    { "input": "随笔", "output": "随笔" }
+  ],
+  "valid": [
+    "ReMe",
+    "release_plan",
+    "My Project",
+    "个人生活",
+    "项目 计划",
+    "v1.0",
+    ".hidden",
+    "a-b",
+    "COM0",
+    "COM10",
+    "auxiliary",
+    "con_notes",
+    "📚笔记"
+  ],
+  "invalid": [
+    ".lock",
+    ".pending.json",
+    ".notebook-transaction.tmp",
+    ".",
+    "..",
+    "../escape",
+    "a/b",
+    "a\\b",
+    "C:temp",
+    "a<b",
+    "a>b",
+    "a\"b",
+    "a|b",
+    "a?b",
+    "a*b",
+    "a\u0000b",
+    "a\u001fb",
+    "a\nb",
+    "name.",
+    "CON",
+    "con.txt",
+    "con .txt",
+    "PRN",
+    "aux",
+    "NUL",
+    "COM1",
+    "com9.log",
+    "LPT1",
+    "lpt9",
+    "COM¹",
+    "COM².txt",
+    "LPT³",
+    "CONIN$",
+    "conout$"
+  ]
+}

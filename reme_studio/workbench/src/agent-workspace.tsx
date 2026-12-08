@@ -1,35 +1,33 @@
-import { useEffect, useRef, useState } from "react";
 import {
-  ArrowUpRight,
-  CheckCheck,
-  Ellipsis,
-  Eraser,
-  RefreshCw,
-} from "lucide-react";
+  useEffect,
+  useRef,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from "react";
+import { ArrowUpRight, CheckCheck, RefreshCw } from "lucide-react";
 import type { StudioState } from "../../client/src/protocol.ts";
 import { errorText, translator } from "../../client/src/i18n.ts";
 import { useHost } from "./host.ts";
-import Chat from "./chat/index.tsx";
-import SplitPane from "./split-pane.tsx";
-import ContextMenu, { type MenuPosition } from "./context-menu.tsx";
-import AgentSidebar, {
-  remySections,
-  type RemySection,
-} from "./agent-sidebar.tsx";
+import type { ChatProps } from "./chat/index.tsx";
+import { remySections, type RemySection } from "./remy-sections.ts";
 import AgentDocument from "./agent-document.tsx";
 import AgentResources from "./agent-resources.tsx";
 import Reminders from "./reminders.tsx";
 import { useNavigationState } from "./navigation.tsx";
 
 /** Remy's conversation, document and mailbox navigation. */
-export default function AgentWorkspace({
+export default function RemyWorkspace({
   state,
-  collapsed,
+  Chat,
+  render,
   onNavigate,
-}: {
-  state: StudioState;
-  collapsed?: boolean;
-  onNavigate: () => void;
+  canClearContext,
+  clearDialogOpen,
+  onClearDialogChange,
+}: RemyProps & {
+  Chat: ComponentType<ChatProps>;
+  render: (view: RemyView) => ReactNode;
 }) {
   const { action } = useHost();
   const t = translator(state.settings.language);
@@ -40,19 +38,24 @@ export default function AgentWorkspace({
     "section",
     "chat",
   );
+  const [, selectReminder] = useNavigationState("remy", "reminder", "");
+  const [, selectMail] = useNavigationState("remy", "Remy:inbox:selected", "");
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [inboxRevision, setInboxRevision] = useState(0);
   const [marking, setMarking] = useState(false);
-  const [clearDialogOpen, setClearDialogOpen] = useState(false);
-  const [menu, setMenu] = useState<MenuPosition | null>(null);
   const focus = useRef(0);
   useEffect(() => {
     if (!active || section !== "chat") {
-      setClearDialogOpen(false);
-      setMenu(null);
+      onClearDialogChange(false);
     }
-  }, [active, section]);
+  }, [active, section, onClearDialogChange]);
+  useEffect(() => {
+    void action({
+      type: "remy.conversation",
+      visible: section === "chat",
+    }).catch(setError);
+  }, [action, section]);
   useEffect(() => {
     if (
       !active ||
@@ -62,18 +65,29 @@ export default function AgentWorkspace({
     )
       return;
     focus.current = state.focusRequest;
-    setSection(
-      state.focusTarget.kind === "mail"
-        ? "inbox"
-        : state.focusTarget.kind === "message"
-          ? "reminders"
-          : "chat",
-    );
-  }, [active, state.focusRequest, state.focusTarget]);
+    const target = state.focusTarget;
+    if (target.kind === "mail") {
+      if (target.agentName !== "Remy") return;
+      selectMail(target.id);
+      setSection("inbox");
+    } else if (target.kind === "reminders") {
+      setError(null);
+      selectReminder(target.id);
+      setSection("reminders");
+    } else {
+      setError(null);
+      setSection("chat");
+    }
+  }, [
+    active,
+    state.focusRequest,
+    state.focusTarget,
+    selectMail,
+    selectReminder,
+    setSection,
+  ]);
   const connected = state.connection === "connected";
-  const canClearContext =
-    connected && !!state.clientInfo && !state.pending?.streaming;
-  const canMarkAllRead = connected && state.unread > 0 && !marking;
+  const canMarkAllRead = state.unread > 0 && !marking;
   const markAllRead = () => {
     if (!canMarkAllRead) return;
     setMarking(true);
@@ -85,95 +99,62 @@ export default function AgentWorkspace({
   const navigate = (value: RemySection) => {
     setError(null);
     setSection(value);
-    onNavigate();
+    onNavigate?.();
   };
   const label = remySections.find(([id]) => id === section)![1];
-  return (
-    <SplitPane
-      name="remy"
-      home={section === "chat"}
-      mobileTitle={section === "chat" ? "Remy" : t(label)}
-      onBack={section !== "chat" ? () => navigate("chat") : undefined}
-      language={state.settings.language}
-      collapsed={collapsed}
-      path={[
-        {
-          label: "Remy",
-          revealSidebar: true,
-          onSelect: () => navigate("chat"),
-        },
-        { label: t(label) },
-      ]}
-      actions={
-        <div className="remy-page-actions">
-          {section === "chat" && (
-            <button
-              type="button"
-              className="titlebar-button"
-              aria-label={t("sectionActions", { name: t("conversationTab") })}
-              title={t("sectionActions", { name: t("conversationTab") })}
-              aria-haspopup="menu"
-              aria-expanded={Boolean(menu)}
-              onClick={(event) => {
-                event.currentTarget.focus({ preventScroll: true });
-                const bounds = event.currentTarget.getBoundingClientRect();
-                setMenu(
-                  menu ? null : { x: bounds.right - 200, y: bounds.bottom + 6 },
-                );
-              }}
-            >
-              <Ellipsis size={17} aria-hidden />
-            </button>
-          )}
-          {section === "reminders" && (
-            <button
-              type="button"
-              className="titlebar-button"
-              disabled={!canMarkAllRead}
-              aria-label={t("markAllRead")}
-              title={t("markAllRead")}
-              onClick={markAllRead}
-            >
-              <CheckCheck size={16} aria-hidden />
-              <span className="remy-action-label">{t("markAllRead")}</span>
-            </button>
-          )}
-          {section === "document" && (
-            <button
-              type="button"
-              className="titlebar-button"
-              aria-label={t("openInKnowledge")}
-              title={t("openInKnowledge")}
-              disabled={!connected || !agent?.memory_path}
-              onClick={() => {
-                if (agent?.memory_path)
-                  void action({
-                    type: "document.open",
-                    path: agent.memory_path,
-                  }).catch(setError);
-              }}
-            >
-              <ArrowUpRight size={17} aria-hidden />
-            </button>
-          )}
-          {section === "inbox" && (
-            <button
-              type="button"
-              className="titlebar-button"
-              aria-label={t("refreshInbox")}
-              title={t("refreshInbox")}
-              disabled={!connected}
-              onClick={() => setInboxRevision((value) => value + 1)}
-            >
-              <RefreshCw size={16} aria-hidden />
-            </button>
-          )}
-        </div>
-      }
-      sidebar={
-        <AgentSidebar state={state} section={section} onSelect={navigate} />
-      }
-    >
+
+  return render({
+    section,
+    title: section === "chat" ? "Remy" : t(label),
+    navigate,
+    actions: (
+      <div className="remy-page-actions">
+        {section === "reminders" && (
+          <button
+            type="button"
+            className="titlebar-button"
+            disabled={!canMarkAllRead}
+            aria-label={t("markAllRead")}
+            title={t("markAllRead")}
+            onClick={markAllRead}
+          >
+            <CheckCheck size={16} aria-hidden />
+            <span className="remy-action-label">{t("markAllRead")}</span>
+          </button>
+        )}
+        {section === "document" && (
+          <button
+            type="button"
+            className="titlebar-button"
+            aria-label={t("openInKnowledge")}
+            title={t("openInKnowledge")}
+            disabled={!connected || !agent?.memory_path}
+            onClick={() => {
+              if (agent?.memory_path)
+                void action({
+                  type: "document.open",
+                  path: agent.memory_path,
+                }).catch(setError);
+            }}
+          >
+            <ArrowUpRight size={17} aria-hidden />
+          </button>
+        )}
+        {section === "inbox" && (
+          <button
+            type="button"
+            className="titlebar-button"
+            aria-label={t("refreshInbox")}
+            title={t("refreshInbox")}
+            disabled={!connected}
+            onClick={() => setInboxRevision((value) => value + 1)}
+          >
+            <RefreshCw size={16} aria-hidden />
+          </button>
+        )}
+      </div>
+    ),
+    content: (
       <section className="agent-workspace">
         {error != null && (
           <p className="action-error" role="alert">
@@ -188,7 +169,7 @@ export default function AgentWorkspace({
                 active={active}
                 canClearContext={canClearContext}
                 clearDialogOpen={clearDialogOpen}
-                onClearDialogChange={setClearDialogOpen}
+                onClearDialogChange={onClearDialogChange}
                 draft={draft}
                 onDraft={setDraft}
               />
@@ -219,23 +200,21 @@ export default function AgentWorkspace({
             </section>
           )}
         </div>
-        {active && section === "chat" && menu && (
-          <ContextMenu
-            position={menu}
-            size={{ width: 200, height: 380 }}
-            onClose={() => setMenu(null)}
-            items={[
-              {
-                id: "clear-context",
-                label: t("clearContext"),
-                icon: Eraser,
-                disabled: !canClearContext,
-                select: () => setClearDialogOpen(true),
-              },
-            ]}
-          />
-        )}
       </section>
-    </SplitPane>
-  );
+    ),
+  });
+}
+export type RemyProps = {
+  state: StudioState;
+  onNavigate?: () => void;
+  canClearContext: boolean;
+  clearDialogOpen: boolean;
+  onClearDialogChange: (open: boolean) => void;
+};
+interface RemyView {
+  section: RemySection;
+  title: string;
+  navigate: (section: RemySection) => void;
+  actions: ReactNode;
+  content: ReactNode;
 }

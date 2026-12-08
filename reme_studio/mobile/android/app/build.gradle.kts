@@ -11,6 +11,14 @@ val remeVersion = Regex("""(?m)^__version__ = "(\d+\.\d+\.\d+)"$""")
 val (major, minor, patch) = remeVersion.split(".").map(String::toInt)
 require(major < 2100 && minor < 1000 && patch < 1000) { "ReMe version exceeds the Android version code range" }
 
+val studioRevision = providers.exec {
+    workingDir(studio)
+    commandLine(
+        "node", "--experimental-strip-types", "--input-type=module", "-e",
+        "import { studioRevision } from './build-version.mts'; process.stdout.write(studioRevision());",
+    )
+}.standardOutput.asText
+
 abstract class BundleStudio : Exec() {
     @get:OutputDirectory
     abstract val outputDirectory: DirectoryProperty
@@ -41,10 +49,14 @@ androidComponents {
         val bundle = tasks.register<BundleStudio>("bundle${name}Studio") {
             workingDir(mobile)
             commandLine("node", studio.resolve("node_modules/vite/bin/vite.js"), "build", "--emptyOutDir")
+            val revision = studioRevision.get()
+            environment("REME_STUDIO_REVISION", revision)
+            inputs.property("studioRevision", revision)
             inputs.files(
                 mobile.resolve("index.html"),
                 mobile.resolve("package.json"),
                 mobile.resolve("vite.config.mts"),
+                studio.resolve("build-version.mts"),
                 studio.resolve("package-lock.json"),
             )
             inputs.files(

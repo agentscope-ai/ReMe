@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import type { StudioState } from "../../client/src/protocol.ts";
+import type { DisplayMessage, StudioState } from "../../client/src/protocol.ts";
 import { errorText, translator } from "../../client/src/i18n.ts";
+import { readRemyReminder } from "../../client/src/messages.ts";
 import { useHost } from "./host.ts";
 import ResourcePane, {
   ResourceMessage,
@@ -9,6 +10,7 @@ import ResourcePane, {
 import { TimelineBadge } from "./timeline.tsx";
 import { watchReadReceipt } from "./read-receipt.ts";
 import { useNavigationState } from "./navigation.tsx";
+import { useResource } from "./resources.ts";
 
 export default function Reminders({
   state,
@@ -18,15 +20,50 @@ export default function Reminders({
   page?: "remy" | "tasks";
 }) {
   const { action } = useHost();
+  const request = useResource();
   const t = translator(state.settings.language);
   const [selected, setSelected] = useNavigationState(page, "reminder", "");
   const [error, setError] = useState<unknown>(null);
-  const message = state.reminders.find((item) => item.id === selected);
-  const read = state.readMessageIds.includes(selected);
+  const live = state.reminders.find((item) => item.id === selected);
+  const focus = state.focusTarget;
+  const archiveSession =
+    focus?.kind === "reminders" && focus.id === selected
+      ? focus.sessionId
+      : undefined;
+  const archiveKey =
+    !live && selected && state.activePage === "remy" && state.clientInfo
+      ? JSON.stringify([
+          state.settings.endpoint,
+          state.clientInfo.workspace_dir,
+          selected,
+          archiveSession,
+        ])
+      : "";
+  const [archive, setArchive] = useState<{
+    key: string;
+    message: DisplayMessage | null;
+  }>();
+  const message =
+    live ?? (archive?.key === archiveKey ? archive.message : null);
   useEffect(() => {
-    if (state.focusTarget?.kind === "message")
-      setSelected(state.focusTarget.id);
-  }, [state.focusTarget, state.focusRequest]);
+    if (!archiveKey) return;
+    let active = true;
+    void request<unknown>({ type: "reminder", agentName: "Remy", id: selected })
+      .then((answer) => {
+        if (active)
+          setArchive({
+            key: archiveKey,
+            message: readRemyReminder(answer, selected, archiveSession),
+          });
+      })
+      .catch(() => {
+        if (active) setArchive({ key: archiveKey, message: null });
+      });
+    return () => {
+      active = false;
+    };
+  }, [archiveKey, archiveSession, selected]);
+  const read = state.readMessageIds.includes(selected);
   useEffect(() => {
     if (
       !message?.originSessionId ||
@@ -63,6 +100,7 @@ export default function Reminders({
         selected={selected}
         onSelect={setSelected}
         view="reminders"
+        loading={Boolean(archiveKey && archive?.key !== archiveKey)}
         rows={state.reminders.toReversed().map((item) => {
           const unread = !state.readMessageIds.includes(item.id);
           return {
@@ -89,9 +127,11 @@ export default function Reminders({
             message={message}
             sender="Remy"
             metadata={
-              <TimelineBadge tone={read ? undefined : "accent"}>
-                {t(read ? "inboxUserRead" : "inboxUserUnread")}
-              </TimelineBadge>
+              live && (
+                <TimelineBadge tone={read ? undefined : "accent"}>
+                  {t(read ? "inboxUserRead" : "inboxUserUnread")}
+                </TimelineBadge>
+              )
             }
             target={{ kind: "message", id: message.id }}
           />

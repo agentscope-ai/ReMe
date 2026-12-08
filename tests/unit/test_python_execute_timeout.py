@@ -23,7 +23,6 @@ def mock_backend(monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("key", ["python_timeout", "timeout"])
 @pytest.mark.parametrize(
     ("requested", "expected"),
     [
@@ -37,9 +36,9 @@ def mock_backend(monkeypatch):
         (10**400, 86400),
     ],
 )
-async def test_timeout_is_capped_before_execution(backend, key, requested, expected):
-    """Both supported request keys use a finite deadline and report the effective value."""
-    response = await PythonExecuteStep()(code="pass", **{key: requested})
+async def test_timeout_is_capped_before_execution(backend, requested, expected):
+    """Timeout conversion uses a finite deadline and reports the effective value."""
+    response = await PythonExecuteStep()(code="pass", python_timeout=requested)
     assert response.success
     assert backend.exec_shell.await_args.kwargs["timeout"] == expected
     assert response.metadata["python_timeout"] == expected

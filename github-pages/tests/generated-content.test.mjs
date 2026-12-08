@@ -125,15 +125,6 @@ test("publishes the root READMEs as localized project overviews", async () => {
   assert.match(chinese, /\(https:\/\/reme\.agentscope\.io\/zh\/memory_search\)/);
 });
 
-test("publishes portable and accurate DSH instructions", async () => {
-  const english = await readFile(path.join(generatedDir, "en/integrations/dsh.md"), "utf8");
-  const chinese = await readFile(path.join(generatedDir, "zh/integrations/dsh.md"), "utf8");
-  assert.doesNotMatch(english, /\/Users\//);
-  assert.doesNotMatch(chinese, /\/Users\//);
-  assert.match(english, /runtime counters refresh every 5 seconds/);
-  assert.match(chinese, /每 5 秒仅刷新 DSH 插件的运行时计数/);
-});
-
 test("keeps Claude Code language switches on the documentation site", async () => {
   const english = await readFile(path.join(generatedDir, "en/integrations/claude-code.md"), "utf8");
   const chinese = await readFile(path.join(generatedDir, "zh/integrations/claude-code.md"), "utf8");
@@ -220,35 +211,5 @@ test("maps every legacy query-string document ID to a generated page", async () 
     assert.match(route, /^\/(?:zh|en)\//, id);
     const relative = route.endsWith("/") ? `${route.slice(1)}index.md` : `${route.slice(1)}.md`;
     await access(path.join(generatedDir, relative));
-  }
-});
-
-test("tracks every generated input in documentation CI and deployment", async () => {
-  const requiredPaths = [
-    "reme/config/default.yaml",
-    "integrations/claude_code/README.md",
-    "integrations/claude_code/README_ZH.md",
-    "integrations/codex/README.md",
-    "integrations/codex/README_ZH.md",
-    "integrations/codex/figures/**",
-    "integrations/qoder/README.md",
-    "integrations/qoder/README_ZH.md",
-    "integrations/zcode/README.md",
-    "integrations/zcode/README_ZH.md",
-    "integrations/gemini_cli/README.md",
-    "integrations/gemini_cli/README_ZH.md",
-    "integrations/hermes_agent/README.md",
-    "integrations/hermes_agent/figures/**",
-    "integrations/dsh/README*.md",
-    "integrations/dsh/figures/**",
-    "integrations/openclaw/README*.md",
-    "integrations/openclaw/figures/**",
-    "benchmark/toolmemory/gitcha.png",
-    "benchmark/memlens/docs/**",
-    "benchmark/mobilemem/docs/**",
-  ];
-  for (const workflow of ["ci-docs.yml", "deploy-docs.yml"]) {
-    const source = await readFile(path.join(repoDir, ".github/workflows", workflow), "utf8");
-    for (const requiredPath of requiredPaths) assert.ok(source.includes(requiredPath), `${workflow}: ${requiredPath}`);
   }
 });

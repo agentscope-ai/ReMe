@@ -1,10 +1,8 @@
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   BookOpen,
   CalendarDays,
   FolderTree,
-  Search,
-  RefreshCw,
   Tags,
   X,
   ChevronRight,
@@ -18,13 +16,12 @@ import type { StudioState, TagFiles } from "../../../client/src/protocol.ts";
 import { errorText, translator, UiError } from "../../../client/src/i18n.ts";
 import { useHost } from "../host.ts";
 import { useWorkspace } from "../resources.ts";
-import SplitPane, { SidebarHeading } from "../split-pane.tsx";
 import { buildTree, type FileTree } from "./model.ts";
 import DocumentPreview from "./DocumentPreview.tsx";
 import DocumentEditor from "./DocumentEditor.tsx";
+import SearchField from "../search-field.tsx";
 import { useNavigationBlocker, useNavigationState } from "../navigation.tsx";
-import { WorkspaceLayout } from "../workspace-titlebar.tsx";
-import MobileMenu from "../mobile/menu.tsx";
+import { useDesktopNavigation } from "../desktop-navigation.tsx";
 import {
   TimelineHeading,
   TimelineList,
@@ -32,7 +29,7 @@ import {
   timelineDay,
 } from "../timeline.tsx";
 
-const sources = [
+export const sources = [
   ["workspace", FolderTree, "workspaceTab"],
   ["daily", CalendarDays, "dailyTab"],
   ["digest", BookOpen, "digestTab"],
@@ -124,25 +121,24 @@ function TreeNode({
   );
 }
 
-export default function Knowledge({
+export default function KnowledgeWorkspace({
   state,
-  collapsed,
+  render,
+  stack = false,
   onNavigate,
 }: {
   state: StudioState;
-  collapsed?: boolean;
+  stack?: boolean;
+  render: (view: KnowledgeView) => ReactNode;
   onNavigate?: () => void;
 }) {
-  const mobile = useContext(WorkspaceLayout)?.mobile;
+  const desktopNavigate = useDesktopNavigation();
   const request = useWorkspace();
   const { action } = useHost();
   const t = translator(state.settings.language);
   const active = state.activePage === "knowledge";
   const config = state.clientInfo;
-  const available = Boolean(
-    config?.jobs.includes("list_workspace") &&
-    config.jobs.includes("load_file"),
-  );
+  const connected = state.connection === "connected";
   const [source, setSource] = useNavigationState<KnowledgeSource>(
     "knowledge",
     "source",
@@ -180,14 +176,26 @@ export default function Knowledge({
     1,
   );
   const [refresh, setRefresh] = useState(0);
+  const [fileRevision, setFileRevision] = useState(0);
+  const [tagRevision, setTagRevision] = useState(0);
+  const refreshSelection = () => {
+    if (selected && !editorOpen) setFileRevision((n) => n + 1);
+    setRefresh((n) => n + 1);
+    setTagsPage(1);
+    setTagRevision((n) => n + 1);
+  };
+  const [showHidden, setShowHidden] = useNavigationState(
+    "knowledge",
+    "showHidden",
+    false,
+  );
+  const includeHidden = source === "workspace" && showHidden;
   const [loading, setLoading] = useState(false);
   const [fileLoading, setFileLoading] = useState(false);
   const [requestError, setError] = useState<unknown>(null);
-  const error =
-    config && !available ? new UiError("workspaceUnavailable") : requestError;
   const [fileError, setFileError] = useState<unknown>(null);
   const [editorOpen, setEditorOpen] = useState(false);
-  useNavigationBlocker("knowledge", active && editorOpen);
+  useNavigationBlocker("knowledge", Boolean(stack && active && editorOpen));
   useEffect(() => setDraft(query), [query]);
   const [navigationBlocked, setNavigationBlocked] = useState(false);
   const editButton = useRef<HTMLButtonElement>(null);
@@ -204,13 +212,23 @@ export default function Knowledge({
     )
       ?.replace(/\\/g, "/")
       .replace(/^\/+|\/+$/g, "") ?? "";
-  const supportsTags = Boolean(
-    config?.jobs.includes("list_tags") &&
-    config.jobs.includes("list_tag_files"),
-  );
+  const supportsTags = Boolean(config?.jobs.includes("list_tags"));
   const browsingTags = source === "tags";
   const activeTags = browsingTags ? selectedTags : undefined;
   const showFiles = !browsingTags || Boolean(query || activeTags?.length);
+  const listJob = query
+    ? "search_workspace"
+    : activeTags?.length
+      ? "list_tag_files"
+      : "list_workspace";
+  const available = Boolean(config?.jobs.includes(listJob));
+  const isImage = /\.(png|jpe?g|webp|gif|bmp)$/i.test(selected);
+  const fileJob = isImage ? "read_image" : "load_file";
+  const canRead = Boolean(config?.jobs.includes(fileJob));
+  const error =
+    config && showFiles && !available
+      ? new UiError("missingJob", { job: listJob })
+      : requestError;
   const daily = source === "daily";
   const showTimeline = daily || (browsingTags && showFiles);
   const timelineItems = useMemo(() => {
@@ -257,7 +275,7 @@ export default function Knowledge({
     setSelectedTags([]);
     setPage(1);
     setSelected(target.path);
-    setRefresh((value) => value + 1);
+    setFileRevision((value) => value + 1);
   }, [state.documentTarget, editorOpen]);
   useEffect(() => {
     if (!editorOpen && restoreEditFocus.current) {
@@ -266,27 +284,19 @@ export default function Knowledge({
     }
   }, [editorOpen]);
   useEffect(() => {
-    if (!active || !browsingTags || !supportsTags) return;
+    if (!active || !connected || !browsingTags || !supportsTags) return;
     let live = true;
     setTagsLoading(true);
-    void Promise.all(
-      Array.from({ length: tagsPage }, (_, index) =>
-        request<{ items: [string, number][]; total_pages: number }>({
-          type: "tags",
-          page: index + 1,
-        }),
-      ),
-    )
-      .then((results) => {
+    void request<{ items: [string, number][]; total_pages: number }>({
+      type: "tags",
+      page: tagsPage,
+    })
+      .then(({ answer }) => {
         if (!live) return;
-        setTags([
-          ...new Map(
-            results
-              .flatMap(({ answer }) => answer.items)
-              .map((item) => [item[0], item]),
-          ).values(),
+        setTags((previous) => [
+          ...new Map([...(tagsPage === 1 ? [] : previous), ...answer.items]),
         ]);
-        setMoreTags(tagsPage < results[0].answer.total_pages);
+        setMoreTags(tagsPage < answer.total_pages);
         setTagError(null);
       })
       .catch((error) => {
@@ -298,7 +308,7 @@ export default function Knowledge({
     return () => {
       live = false;
     };
-  }, [active, browsingTags, config, supportsTags, tagsPage, refresh]);
+  }, [active, connected, browsingTags, supportsTags, tagsPage, tagRevision]);
   useEffect(() => {
     if (!active || !showFiles || !available || state.connection !== "connected")
       return;
@@ -337,7 +347,11 @@ export default function Knowledge({
           setLimited(false);
         }
       } else {
-        const result = await request<string>({ type: "list", path: root });
+        const result = await request<string>({
+          type: "list",
+          path: root,
+          includeHidden,
+        });
         next = (result.metadata.items as string[] | undefined) ?? [];
         if (live) {
           setLimited(next.length >= 5000);
@@ -373,6 +387,7 @@ export default function Knowledge({
     active,
     source,
     showFiles,
+    includeHidden,
     available,
     state.connection,
     root,
@@ -382,21 +397,44 @@ export default function Knowledge({
     refresh,
   ]);
   useEffect(() => {
-    if (!active || !config) return;
+    if (
+      !active ||
+      !config ||
+      loading ||
+      (browsingTags && supportsTags && tagsLoading)
+    )
+      return;
+    const foreground = () => {
+      if (window.document.hidden) return;
+      setRefresh((n) => n + 1);
+      setFileRevision((n) => n + 1);
+      setTagsPage(1);
+      setTagRevision((n) => n + 1);
+    };
+    window.document.addEventListener("visibilitychange", foreground);
     const timer = window.setInterval(() => {
       if (!window.document.hidden) setRefresh((n) => n + 1);
     }, 30_000);
-    return () => clearInterval(timer);
-  }, [active, config]);
+    return () => {
+      clearInterval(timer);
+      window.document.removeEventListener("visibilitychange", foreground);
+    };
+  }, [active, config, loading, browsingTags, supportsTags, tagsLoading]);
   useEffect(() => {
-    if (!selected || editorOpen) return;
+    if (!active || !connected || !selected || editorOpen) return;
+    if (!canRead) {
+      setFileError(new UiError("missingJob", { job: fileJob }));
+      setDocument(undefined);
+      setFileLoading(false);
+      return;
+    }
     let live = true;
     if (loadedPath.current !== selected) {
       setFileLoading(true);
       if (documentScroll.current) documentScroll.current.scrollTop = 0;
     }
     setFileError(null);
-    const image = /\.(png|jpe?g|webp|gif|bmp)$/i.test(selected);
+    const image = isImage;
     void request<string>({ type: image ? "image" : "load", path: selected })
       .then((result) => {
         if (
@@ -433,21 +471,28 @@ export default function Knowledge({
     return () => {
       live = false;
     };
-  }, [selected, refresh, editorOpen]);
+  }, [
+    active,
+    connected,
+    selected,
+    fileRevision,
+    editorOpen,
+    canRead,
+    fileJob,
+    isImage,
+  ]);
   const mtime = document?.mtime;
   const canEdit = Boolean(
     mtime &&
     config?.jobs.includes("save_file") &&
     /\.(mdx?|txt|csv|jsonl?|ya?ml)$/i.test(selected),
   );
-  const tree = useMemo(() => buildTree(paths, root), [paths, root]);
-  const selectSource = (next: KnowledgeSource) => {
-    if (next === source) return;
-    if (editorOpen) {
-      setNavigationBlocked(true);
-      return;
-    }
-    if (mobile || next === "daily" || source === "daily" || next === "tags")
+  const tree = useMemo(
+    () => buildTree(paths, root, includeHidden),
+    [paths, root, includeHidden],
+  );
+  const showSource = (next: KnowledgeSource) => {
+    if (stack || next === "daily" || source === "daily" || next === "tags")
       setSelected("");
     setDailyPage(1);
     setSource(next);
@@ -456,36 +501,38 @@ export default function Knowledge({
     setLimited(false);
     setPaths([]);
   };
+  const leaveDocument = (next: () => void) => {
+    if (desktopNavigate) desktopNavigate(next);
+    else if (editorOpen) setNavigationBlocked(true);
+    else next();
+  };
+  const selectSource = (next: KnowledgeSource) => {
+    if (next !== source) leaveDocument(() => showSource(next));
+  };
   const chooseTag = (tag: string) => {
-    if (editorOpen) {
-      setNavigationBlocked(true);
-      return;
-    }
-    setSelected("");
-    if (!browsingTags) {
-      selectSource("tags");
-      setSelectedTags([tag]);
-      setDraft("");
-      setQuery("");
-      return;
-    }
-    setPage(1);
-    setSelectedTags((previous) =>
-      previous.includes(tag)
-        ? previous.filter((value) => value !== tag)
-        : [...previous, tag],
-    );
+    leaveDocument(() => {
+      setSelected("");
+      if (!browsingTags) {
+        showSource("tags");
+        setSelectedTags([tag]);
+        setDraft("");
+        setQuery("");
+        return;
+      }
+      setPage(1);
+      setSelectedTags((previous) =>
+        previous.includes(tag)
+          ? previous.filter((value) => value !== tag)
+          : [...previous, tag],
+      );
+    });
   };
   const openLink = (url: string) =>
     void action({ type: "link.open", url, sourcePath: selected }).catch(
       setFileError,
     );
   const selectDocument = (path: string) => {
-    if (editorOpen && path !== selected) {
-      setNavigationBlocked(true);
-      return;
-    }
-    setSelected(path);
+    if (path !== selected) leaveDocument(() => setSelected(path));
   };
   const preview = selected && (
     <div className="document-pane">
@@ -495,7 +542,7 @@ export default function Knowledge({
             {errorText(fileError, state.settings.language)}
             <button
               className="secondary"
-              onClick={() => setRefresh((n) => n + 1)}
+              onClick={() => setFileRevision((n) => n + 1)}
             >
               {t("retry")}
             </button>
@@ -516,6 +563,8 @@ export default function Knowledge({
               content={document.content}
               mtime={mtime}
               language={state.settings.language}
+              page="knowledge"
+              active={active}
               navigationBlocked={navigationBlocked}
               save={async (content) => {
                 const { metadata } = await request({
@@ -559,270 +608,179 @@ export default function Knowledge({
     </div>
   );
 
-  return (
-    <SplitPane
-      name="knowledge"
-      path={
-        selected
-          ? [
-              {
-                label: t("memory"),
-                onSelect: () => selectDocument(""),
-                revealSidebar: !editorOpen,
-              },
-              {
-                label: selected.split(/[\\/]/).at(-1) || selected,
-                title: selected,
-              },
-            ]
-          : [
-              { label: t("memory") },
-              { label: t(sources.find(([id]) => id === source)![2]) },
-            ]
-      }
-      collapsed={collapsed}
-      mobileView={
-        mobile && !selected && !showTimeline ? "navigation" : "content"
-      }
-      contentKey={JSON.stringify([source, selected, editorOpen])}
-      onBack={selected ? () => selectDocument("") : undefined}
-      mobileTitle={selected ? selected.split(/[\\/]/).at(-1) : undefined}
-      mobileNavigation={
-        !selected && (
-          <MobileMenu
-            label={t("memory")}
-            value={source}
-            items={sources.map(([value, , key]) => ({
-              value,
-              label: t(key),
-            }))}
-            disabled={editorOpen}
-            onSelect={(value) => {
-              selectSource(value);
-              onNavigate?.();
-            }}
-          />
-        )
-      }
-      language={state.settings.language}
-      actions={
-        mobile && (
-          <button
-            type="button"
-            className="titlebar-button"
-            aria-label={t("refreshMemory")}
-            disabled={editorOpen}
-            onClick={() => setRefresh((value) => value + 1)}
-          >
-            <RefreshCw size={20} aria-hidden />
-          </button>
-        )
-      }
-      sidebar={
-        <>
-          <SidebarHeading eyebrow="KNOWLEDGE & HISTORY" title={t("memory")}>
+  return render({
+    source,
+    selectSource,
+    selected,
+    closeDocument: () => selectDocument(""),
+    editorOpen,
+    showTimeline,
+    loading:
+      (showFiles && loading) || (browsingTags && supportsTags && tagsLoading),
+    refresh: refreshSelection,
+    search: (
+      <div className="sidebar-controls">
+        <SearchField
+          label={t("searchKnowledge")}
+          language={state.settings.language}
+          value={draft}
+          onSearch={(query) => {
+            setQuery(query);
+            setPage(1);
+            setDailyPage(1);
+          }}
+          onChange={(value) => {
+            setDraft(value);
+            if (query && !value.trim()) {
+              setQuery("");
+              setPage(1);
+              setDailyPage(1);
+            }
+          }}
+        />
+      </div>
+    ),
+    tags: browsingTags && (
+      <section
+        className="knowledge-tags"
+        data-show-files={showFiles}
+        aria-label={t("memoryTags")}
+      >
+        <div className="tags-heading">
+          <p>{t("tagsGlobalHint")}</p>
+          {showFiles && (
             <button
-              type="button"
-              className="icon-button"
-              aria-label={t("refreshMemory")}
-              title={t("refreshMemory")}
-              onClick={() => setRefresh((n) => n + 1)}
-            >
-              <RefreshCw
-                size={15}
-                aria-hidden
-                className={
-                  (showFiles && loading) ||
-                  (browsingTags && supportsTags && tagsLoading)
-                    ? "spinning"
-                    : ""
-                }
-              />
-            </button>
-          </SidebarHeading>
-          <div className="sidebar-controls">
-            {!mobile && (
-              <div
-                className="source-tabs knowledge-source-tabs"
-                data-source={source}
-                role="group"
-                aria-label={t("memory")}
-              >
-                {sources.map(([id, Icon, key]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    aria-pressed={source === id}
-                    className={source === id ? "active" : ""}
-                    onClick={() => {
-                      selectSource(id);
-                      onNavigate?.();
-                    }}
-                  >
-                    <Icon size={14} aria-hidden />
-                    <span>{t(key)}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-            <form
-              className="sidebar-search"
-              onSubmit={(event) => {
-                event.preventDefault();
-                setQuery(draft.trim());
+              aria-label={t("clearFilters")}
+              onClick={() => {
+                setSelectedTags([]);
+                setDraft("");
+                setQuery("");
                 setPage(1);
-                setDailyPage(1);
+                setPaths([]);
               }}
             >
-              <Search size={15} aria-hidden />
-              <input
-                aria-label={t("searchKnowledge")}
-                placeholder={t("searchKnowledge")}
-                value={draft}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  setDraft(value);
-                  if (query && !value.trim()) {
-                    setQuery("");
-                    setPage(1);
-                    setDailyPage(1);
-                  }
-                }}
-              />
-              <button type="submit" aria-label={t("searchAction")}>
-                <ArrowRight size={14} aria-hidden />
-              </button>
-            </form>
-          </div>
-          {browsingTags && (
-            <section
-              className="knowledge-tags"
-              data-show-files={showFiles}
-              aria-label={t("memoryTags")}
-            >
-              <div className="tags-heading">
-                <p>{t("tagsGlobalHint")}</p>
-                {showFiles && (
-                  <button
-                    aria-label={t("clearFilters")}
-                    onClick={() => {
-                      setSelectedTags([]);
-                      setDraft("");
-                      setQuery("");
-                      setPage(1);
-                      setPaths([]);
-                    }}
-                  >
-                    <X size={13} />
-                  </button>
-                )}
-              </div>
-              <div
-                className="knowledge-tags-content"
-                aria-busy={tagsLoading && supportsTags}
-              >
-                {(!supportsTags && config) || tagError !== null ? (
-                  <p className="navigator-note" role="status">
-                    {t("tagsUnavailable")}
-                  </p>
-                ) : tagsLoading && tags.length === 0 ? (
-                  <div className="tree-skeleton">
-                    <i />
-                    <i />
-                    <i />
-                  </div>
-                ) : tags.length === 0 ? (
-                  <p className="navigator-note">{t("noMemoryTags")}</p>
-                ) : (
-                  <div className="tag-cloud">
-                    {tags.map(([tag, count]) => (
-                      <button
-                        key={tag}
-                        aria-pressed={selectedTags.includes(tag)}
-                        className={selectedTags.includes(tag) ? "selected" : ""}
-                        onClick={() => chooseTag(tag)}
-                      >
-                        <span>{tag}</span>
-                        <small className="count-badge">{count}</small>
-                      </button>
-                    ))}
-                  </div>
-                )}
-                {moreTags && supportsTags && tagError === null && (
-                  <button
-                    className="text-action more-tags"
-                    disabled={tagsLoading}
-                    onClick={() => setTagsPage(tagsPage + 1)}
-                  >
-                    {t("moreTags")}
-                    <ChevronDown size={13} />
-                  </button>
-                )}
-              </div>
-            </section>
+              <X size={13} />
+            </button>
           )}
-          {showFiles && (
-            <div className="knowledge-navigator">
-              <div className="list-section-label">
-                <span>{t("files")}</span>
-                <span className="count-badge">{paths.length}</span>
-              </div>
-              {error !== null && (
-                <div className="navigator-error" role="alert">
-                  {errorText(error, state.settings.language)}
-                  <button
-                    className="text-action"
-                    onClick={() => setRefresh((n) => n + 1)}
-                  >
-                    {t("retry")}
-                  </button>
-                </div>
-              )}
-              {!error && !loading && tree.length === 0 && (
-                <p className="navigator-empty">
-                  {t(activeTags?.length || query ? "noMatches" : "noFiles")}
-                </p>
-              )}
-              {loading && (
-                <div className="tree-skeleton">
-                  <i />
-                  <i />
-                  <i />
-                </div>
-              )}
-              <Tree
-                nodes={tree}
-                selected={selected}
-                onOpen={(path) => {
-                  selectDocument(path);
-                  onNavigate?.();
-                }}
-              />
-              {limited && <p className="navigator-note">{t("limitedFiles")}</p>}
-              {pages > 1 && (
-                <div className="pagination">
-                  <button
-                    aria-label={t("previousPage")}
-                    disabled={page <= 1}
-                    onClick={() => setPage(page - 1)}
-                  >
-                    <ArrowLeft size={14} />
-                  </button>
-                  <span>{t("pageLabel", { page, total: pages })}</span>
-                  <button
-                    aria-label={t("nextPage")}
-                    disabled={page >= pages}
-                    onClick={() => setPage(page + 1)}
-                  >
-                    <ArrowRight size={14} />
-                  </button>
-                </div>
-              )}
+        </div>
+        <div
+          className="knowledge-tags-content"
+          aria-busy={tagsLoading && supportsTags}
+        >
+          {(!supportsTags && config) || tagError !== null ? (
+            <p className="navigator-note" role="status">
+              {t("tagsUnavailable")}
+            </p>
+          ) : tagsLoading && tags.length === 0 ? (
+            <div className="tree-skeleton">
+              <i />
+              <i />
+              <i />
+            </div>
+          ) : tags.length === 0 ? (
+            <p className="navigator-note">{t("noMemoryTags")}</p>
+          ) : (
+            <div className="tag-cloud">
+              {tags.map(([tag, count]) => (
+                <button
+                  key={tag}
+                  aria-pressed={selectedTags.includes(tag)}
+                  className={selectedTags.includes(tag) ? "selected" : ""}
+                  onClick={() => chooseTag(tag)}
+                >
+                  <span>{tag}</span>
+                  <small className="count-badge">{count}</small>
+                </button>
+              ))}
             </div>
           )}
-        </>
-      }
-    >
+          {moreTags && supportsTags && tagError === null && (
+            <button
+              className="text-action more-tags"
+              disabled={tagsLoading}
+              onClick={() => setTagsPage(tagsPage + 1)}
+            >
+              {t("moreTags")}
+              <ChevronDown size={13} />
+            </button>
+          )}
+        </div>
+      </section>
+    ),
+    tree: showFiles && (
+      <div className="knowledge-navigator">
+        <div className="list-section-label">
+          <span className="knowledge-file-count">
+            {t("files")}
+            {(!loading || paths.length > 0) && (
+              <span className="count-badge">{paths.length}</span>
+            )}
+          </span>
+          {source === "workspace" && !query && (
+            <label className="hidden-files-option">
+              <input
+                type="checkbox"
+                checked={showHidden}
+                onChange={(event) => setShowHidden(event.currentTarget.checked)}
+              />
+              {t("showHiddenFiles")}
+            </label>
+          )}
+        </div>
+        {error !== null && (
+          <div className="navigator-error" role="alert">
+            {errorText(error, state.settings.language)}
+            <button
+              className="text-action"
+              onClick={() => setRefresh((n) => n + 1)}
+            >
+              {t("retry")}
+            </button>
+          </div>
+        )}
+        {!error && !loading && tree.length === 0 && (
+          <p className="navigator-empty">
+            {t(activeTags?.length || query ? "noMatches" : "noFiles")}
+          </p>
+        )}
+        {loading && (
+          <div className="tree-skeleton">
+            <i />
+            <i />
+            <i />
+          </div>
+        )}
+        <Tree
+          nodes={tree}
+          selected={selected}
+          onOpen={(path) => {
+            selectDocument(path);
+            onNavigate?.();
+          }}
+        />
+        {limited && <p className="navigator-note">{t("limitedFiles")}</p>}
+        {pages > 1 && (
+          <div className="pagination">
+            <button
+              aria-label={t("previousPage")}
+              disabled={page <= 1}
+              onClick={() => setPage(page - 1)}
+            >
+              <ArrowLeft size={14} />
+            </button>
+            <span>{t("pageLabel", { page, total: pages })}</span>
+            <button
+              aria-label={t("nextPage")}
+              disabled={page >= pages}
+              onClick={() => setPage(page + 1)}
+            >
+              <ArrowRight size={14} />
+            </button>
+          </div>
+        )}
+      </div>
+    ),
+    content: (
       <div className="knowledge-content">
         {showTimeline ? (
           <TimelinePane
@@ -830,7 +788,7 @@ export default function Knowledge({
             language={state.settings.language}
             listKey={JSON.stringify([source, query, timelinePage, activeTags])}
             detailKey={selected}
-            onClose={editorOpen ? undefined : () => selectDocument("")}
+            onClose={stack && editorOpen ? undefined : () => selectDocument("")}
             heading={
               <TimelineHeading
                 title={t(daily ? "dailyTab" : "memoryTagsTab")}
@@ -940,12 +898,26 @@ export default function Knowledge({
               <span />
               <span />
             </div>
-            <span className="eyebrow">A LITTLE MORE CONNECTED</span>
             <h2>{t("selectDocument")}</h2>
             <p>{t("selectDocumentHint")}</p>
           </div>
         )}
       </div>
-    </SplitPane>
-  );
+    ),
+  });
+}
+
+interface KnowledgeView {
+  source: KnowledgeSource;
+  selectSource: (source: KnowledgeSource) => void;
+  selected: string;
+  closeDocument: () => void;
+  editorOpen: boolean;
+  showTimeline: boolean;
+  loading: boolean;
+  refresh: () => void;
+  search: ReactNode;
+  tags: ReactNode;
+  tree: ReactNode;
+  content: ReactNode;
 }

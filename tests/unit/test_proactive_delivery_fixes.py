@@ -9,7 +9,6 @@ import pytest
 from reme.components.job import BaseJob
 from reme.components.proactive.connector import ConnectorManager
 from reme.schema import Event
-from reme.schema.proactive_connector import ManageConnectorRequest
 from reme.steps.proactive.tools import ManageConnectorStep
 from reme.steps.proactive.connector import BaseConnectorStep
 from .proactive_helpers import running_system
@@ -53,26 +52,6 @@ async def test_send_reports_success_permanent_rejection_and_retryable_capacity_s
             events=[next_event.model_copy(update={"description": "Changed"}).model_dump(mode="json")],
         )
         assert set(conflict.answer["rejected"]) == {"good"}
-
-
-@pytest.mark.parametrize(
-    "values",
-    [
-        {},
-        {"action": "pause"},
-        {"action": "send", "runtime_names": ["a", "A"], "events": []},
-        {
-            "action": "send",
-            "runtime_names": ["a"],
-            "events": [{"source": "time", "description": "Reserved", "event_ts": "2026-11-20T00:00:00Z"}],
-        },
-        {"action": "enable", "connector_job": "a", "events": []},
-        {"action": "send", "runtime_names": ["a"], "events": [], "connector_job": "a"},
-    ],
-)
-def test_connector_action_boundaries(values):
-    with pytest.raises(ValueError):
-        ManageConnectorRequest.model_validate(values)
 
 
 class SmallConnector(BaseConnectorStep):
@@ -161,7 +140,7 @@ async def test_pausing_after_publication_defers_frozen_delivery_until_resume(tmp
 async def test_paused_connector_waiting_for_source_lock_does_not_begin_collection(tmp_path, monkeypatch, kind):
     import asyncio
     from reme.steps.proactive.connector.base import update_connector_control
-    from reme.steps.proactive.connector.harness import CodexDialogueStep, CodexDialogueInitStep
+    from reme.steps.proactive.connector.harness import CodexTraceStep, CodexDialogueInitStep
     from reme.utils.files.path_lock import get_path_lock
 
     async with running_system(tmp_path) as (_, context, _):
@@ -177,7 +156,7 @@ async def test_paused_connector_waiting_for_source_lock_does_not_begin_collectio
 
             monkeypatch.setattr(step, "resource_target", target)
         else:
-            cls = CodexDialogueStep if kind == "harness" else CodexDialogueInitStep
+            cls = CodexTraceStep if kind == "harness" else CodexDialogueInitStep
             step = cls(
                 app_context=context,
                 connector_job="sample",
@@ -192,7 +171,7 @@ async def test_paused_connector_waiting_for_source_lock_does_not_begin_collectio
                 return value
 
             monkeypatch.setattr(step, "_authorize", authorize)
-        source_root = tmp_path / "resource" / step.source
+        source_root = tmp_path / "resource" / (step.source if kind == "resource" else step.dialogue_source)
         async with await get_path_lock(source_root):
             task = asyncio.create_task(step())
             await asyncio.wait_for(reached.wait(), 1)

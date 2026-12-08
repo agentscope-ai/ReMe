@@ -19,21 +19,6 @@ from reme.components.job.cron_job import CronJob
 from reme.components.job.stream_job import StreamJob
 from reme.schema import ComponentConfig, StreamChunk
 
-# -- helpers ------------------------------------------------------------------
-
-
-def _make_registry_and_context(step_classes=None):
-    """Build a fresh registry + minimal app_context for job tests."""
-    reg = ComponentRegistry()
-    if step_classes:
-        for name, cls in step_classes.items():
-            reg.register(cls, name)
-
-    ctx = MagicMock()
-    ctx.components = {}
-    return reg, ctx
-
-
 # -- BaseJob._resolve_step ---------------------------------------------------
 
 
@@ -90,42 +75,26 @@ def test_call_preserves_cause_when_outer_exception_message_is_empty():
     asyncio.run(run())
 
 
-def test_call_runs_steps_in_order():
-    async def run():
-        call_order = []
-
-        async def step1(ctx):
-            call_order.append("s1")
-
-        async def step2(ctx):
-            call_order.append("s2")
-
-        job = BaseJob(name="j")
-        job.app_context = MagicMock()
-        job.step_specs = []
-        job._build_steps = lambda: [step1, step2]
-
-        response = await job()
-        assert response.success is True
-        assert call_order == ["s1", "s2"]
-
-    asyncio.run(run())
-
-
-def test_base_job_merges_config_kwargs_into_context():
+def test_base_job_runs_steps_in_order_with_call_overrides():
     async def run():
         seen = {}
+        call_order = []
 
-        async def step(ctx):
+        async def first(ctx):
+            call_order.append("first")
             seen.update(ctx.data)
+
+        async def second(_ctx):
+            call_order.append("second")
 
         job = BaseJob(name="j", default_value="from-config")
         job.app_context = MagicMock()
         job.step_specs = []
-        job._build_steps = lambda: [step]
+        job._build_steps = lambda: [first, second]
 
         response = await job(default_value="from-call", call_only=True)
         assert response.success is True
+        assert call_order == ["first", "second"]
         assert seen == {"default_value": "from-call", "call_only": True}
 
     asyncio.run(run())
@@ -268,26 +237,18 @@ def test_start_without_app_context_raises():
 # -- BackgroundJob._backoff_delay --------------------------------------------
 
 
-def test_backoff_delay_increases():
-    job = BackgroundJob(
-        name="bg",
-        backoff_base=1.0,
-        backoff_cap=60.0,
-    )
-    delays = [job._backoff_delay(i) for i in range(10)]
-    # Delay should generally increase (with jitter, so we check trend).
-    assert delays[-1] >= delays[0] or delays[-1] == job.backoff_cap
+def test_backoff_applies_exponential_growth_jitter_and_cap(monkeypatch):
+    job = BackgroundJob(name="bg", backoff_base=2.0, backoff_cap=10.0)
+    monkeypatch.setattr("reme.components.job.background_job.random.random", lambda: 0.5)
+    assert [job._backoff_delay(attempt) for attempt in (0, 1, 2, 20)] == [2.0, 4.0, 8.0, 10.0]
 
+    monkeypatch.setattr("reme.components.job.background_job.random.random", lambda: 0.0)
+    assert job._backoff_delay(0) == 1.0
+    assert job._backoff_delay(20) == 5.0
 
-def test_backoff_delay_capped():
-    job = BackgroundJob(
-        name="bg",
-        backoff_base=1.0,
-        backoff_cap=10.0,
-    )
-    for _ in range(100):
-        delay = job._backoff_delay(20)
-        assert delay <= job.backoff_cap
+    monkeypatch.setattr("reme.components.job.background_job.random.random", lambda: 0.99)
+    assert job._backoff_delay(0) == pytest.approx(2.98)
+    assert job._backoff_delay(20) == 10.0
 
 
 @pytest.mark.parametrize("base", [0.0, 1.0, 1e-300])
@@ -296,27 +257,6 @@ def test_backoff_remains_bounded_after_many_failures(base):
     job = BackgroundJob(backoff_base=base, backoff_cap=10.0)
     delay = job._backoff_delay(10000)
     assert delay == 0 if base == 0 else 5.0 <= delay <= 10.0
-
-
-def test_backoff_delay_has_jitter():
-    job = BackgroundJob(
-        name="bg",
-        backoff_base=1.0,
-        backoff_cap=60.0,
-    )
-    delays = {job._backoff_delay(5) for _ in range(20)}
-    assert len(delays) > 1
-
-
-def test_backoff_delay_attempt_zero():
-    job = BackgroundJob(
-        name="bg",
-        backoff_base=2.0,
-        backoff_cap=60.0,
-    )
-    for _ in range(50):
-        delay = job._backoff_delay(0)
-        assert 0 < delay <= 2.0 * 1.5
 
 
 # -- BackgroundJob supervisor loop -------------------------------------------
@@ -434,6 +374,7 @@ def test_application_respects_job_enabled_switch(cls, enabled):
         app._started_components = []
         app.logger = MagicMock()
         app.context = SimpleNamespace(thread_pool=None)
+        app._component_mutation_lock = asyncio.Lock()
         context = SimpleNamespace(registry=ComponentRegistry(), metadata={})
         options = {"cron": "0 23 * * *"} if cls is CronJob else {}
         job = cls(
@@ -493,7 +434,7 @@ def test_application_can_call_non_servable_job():
     asyncio.run(run())
 
 
-def test_application_start_failure_propagates_and_closes_started_components():
+def test_application_start_failure_propagates_and_closes_started_components(tmp_path):
     async def run():
         class GoodComponent(BaseComponent):
             component_type = ComponentEnum.TOKENIZER
@@ -513,19 +454,11 @@ def test_application_start_failure_propagates_and_closes_started_components():
 
         good = GoodComponent(name="good")
         bad = BrokenComponent(name="bad")
-        app = object.__new__(Application)
-        app.context = SimpleNamespace(
-            app_config=SimpleNamespace(thread_pool_max_workers=0),
-            jobs={},
-            thread_pool=None,
-        )
-        app._started_components = []
-        app._component_mutation_lock = asyncio.Lock()
+        app = Application(workspace_dir=str(tmp_path), service={"backend": "cli"}, log_to_file=False)
         app._topological_order = lambda: [good, bad]
-        app.logger = MagicMock()
 
         with pytest.raises(RuntimeError, match="boom"):
-            await Application._start(app)
+            await app.start()
 
         assert good.closed is True
         assert not app._started_components

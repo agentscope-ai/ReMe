@@ -1,0 +1,11 @@
+.memory-source-nav {
+  display: grid;
+  gap: 2px;
+  padding: 0 var(--sidebar-inset) 12px;
+}
+.memory-source-nav h3 {
+  margin: 0 var(--sidebar-row-inset) 4px;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
+}

@@ -13,6 +13,7 @@ export class SessionModel {
   agent: AgentView | null = null;
   messages: AgentMessage[] = [];
   activities: Activities = {};
+  latestTaskRunId: string | null = null;
 
   get sessionId(): string | null {
     return this.agent?.session_id ?? null;
@@ -25,12 +26,23 @@ export class SessionModel {
     this.agent = null;
     this.messages = [];
     this.activities = {};
+    this.latestTaskRunId = null;
   }
 
   apply(value: unknown): AgentEvent {
     const event = value as AgentEvent;
-    if (!event || !["snapshot", "update", "heartbeat"].includes(event.type))
+    if (
+      !event ||
+      !["snapshot", "update", "heartbeat", "history_unavailable"].includes(
+        event.type,
+      )
+    )
       throw new UiError("invalidEvent");
+    if (event.type === "history_unavailable") {
+      if (typeof event.session_id !== "string" || !event.session_id)
+        throw new UiError("invalidEvent");
+      return event;
+    }
     if (event.type === "heartbeat") return event;
     if (
       !event.agent ||
@@ -38,6 +50,8 @@ export class SessionModel {
       !clientEnums.sessionStatus.includes(event.agent.status) ||
       !event.activities ||
       Array.isArray(event.activities) ||
+      (event.latest_task_run_id != null &&
+        typeof event.latest_task_run_id !== "string") ||
       !Array.isArray(event.messages)
     )
       throw new UiError("invalidSnapshot");
@@ -63,6 +77,7 @@ export class SessionModel {
     else {
       if (
         event.agent.session_id !== this.sessionId ||
+        event.agent.run_id !== this.agent?.run_id ||
         event.agent.agent_name !== this.agent?.agent_name
       )
         throw new UiError("sessionMismatch");
@@ -79,6 +94,7 @@ export class SessionModel {
     }
     this.agent = event.agent;
     this.activities = event.activities;
+    this.latestTaskRunId = event.latest_task_run_id ?? null;
     return event;
   }
 }

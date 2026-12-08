@@ -46,7 +46,7 @@ test("iOS management preserves API tokens and their endpoint scope", async () =>
     },
   });
   try {
-    const { iosFetch } = await import("../src/native-bridge.ts");
+    const { mobileFetch: iosFetch } = await import("../src/native-bridge.ts");
     assert.ok(iosFetch);
     const token = "test-token";
     const client = new ReMeClient(endpoint, iosFetch, token);

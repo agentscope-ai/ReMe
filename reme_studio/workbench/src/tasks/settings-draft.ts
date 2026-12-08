@@ -15,8 +15,17 @@ export type ScheduleDraft = {
 };
 
 export type TaskTrigger =
-  | { type: "event"; minIntervalSeconds: number }
-  | { type: "time"; schedule: ScheduleDraft };
+  | {
+      type: "event";
+      minIntervalSeconds: number;
+      batching?: ProactiveRuntimeSettings["event_trigger"];
+    }
+  | { type: "time"; schedule: ScheduleDraft }
+  | {
+      type: "interval";
+      firstDelayMinutes: number;
+      intervalMinutes: number | null;
+    };
 
 export type TaskSettingsDraft = Pick<
   ProactiveRuntimeSettings,
@@ -34,6 +43,7 @@ const defaultSettings: ProactiveRuntimeSettings = {
   enabled: true,
   schedule: null,
   min_trigger_interval_seconds: 0,
+  event_trigger: null,
   notify_windows: defaultNotifyWindows(),
 };
 
@@ -68,27 +78,40 @@ export function scheduleAtTime(preset: ClockPreset, time: string): string {
 }
 
 export function defaultTaskTrigger(type: TaskTrigger["type"]): TaskTrigger {
+  if (type === "interval")
+    return { type, firstDelayMinutes: 0, intervalMinutes: null };
   return type === "event"
     ? { type, minIntervalSeconds: defaultSettings.min_trigger_interval_seconds }
     : { type, schedule: { preset: "daily", schedule: schedulePresets.daily } };
 }
 
 export function taskSettingsDraft(
-  settings: ProactiveRuntimeSettings = defaultSettings,
-  agentType: "event" | "time" = "event",
+  settings?: ProactiveRuntimeSettings,
+  agentType: TaskTrigger["type"] = "event",
 ): TaskSettingsDraft {
   const { schedule, min_trigger_interval_seconds, enabled, notify_windows } =
-    settings;
+    settings ?? defaultSettings;
   const shared = {
     enabled,
     notify_windows: notify_windows.map((window) => ({ ...window })),
   };
+  if (!settings) return { ...shared, trigger: defaultTaskTrigger(agentType) };
+  if (agentType === "interval")
+    return {
+      ...shared,
+      trigger: {
+        type: "interval",
+        firstDelayMinutes: 0,
+        intervalMinutes: settings.interval_minutes ?? null,
+      },
+    };
   if (agentType === "event")
     return {
       ...shared,
       trigger: {
         type: "event",
         minIntervalSeconds: min_trigger_interval_seconds,
+        batching: settings.event_trigger ?? null,
       },
     };
   if (schedule === null)
@@ -110,9 +133,15 @@ export function toRuntimeSettings(
   return {
     ...shared,
     schedule: trigger.type === "time" ? trigger.schedule.schedule : null,
+    event_trigger: trigger.type === "event" ? (trigger.batching ?? null) : null,
     min_trigger_interval_seconds:
       trigger.type === "event"
-        ? trigger.minIntervalSeconds
+        ? trigger.batching
+          ? 0
+          : trigger.minIntervalSeconds
         : baseline.min_trigger_interval_seconds,
+    ...(trigger.type === "interval"
+      ? { interval_minutes: trigger.intervalMinutes }
+      : {}),
   };
 }

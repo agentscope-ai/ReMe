@@ -17,8 +17,8 @@ from reme.components.agent_wrapper import AsAgentWrapper
 from reme.components.agent_wrapper.session_append import SessionAppendRejected
 from reme.core.context import ApplicationContext
 from reme.enumeration import ChunkEnum
-from reme.components.agent_wrapper.as_state_io import AsStateHandler
-from .proactive_helpers import emit_notification, running_system
+from reme.components.agent_wrapper.agentscope.state_io import AsStateHandler
+from .proactive_helpers import emit_notification, restore_session_reference, running_system
 
 
 class OfflineModel:
@@ -122,6 +122,8 @@ async def test_live_history_and_status_do_not_wait_for_generation(wrapper):
         assert snapshot.state.status == "active"
         assert [message.content for message in snapshot.messages] == ["question", "draft"]
         assert not snapshot.messages[-1].completed
+        reply_time = snapshot.messages[-1].created_at
+        assert reply_time is not None
         snapshot.messages[-1].content = "mutated"
         assert (await wrapper.read_session(session_id)).messages[-1].content == "draft"
         with pytest.raises(TimeoutError):
@@ -139,6 +141,7 @@ async def test_live_history_and_status_do_not_wait_for_generation(wrapper):
     assert result["status"] == "completed" and message.turn_id == snapshot.last_turn_id
     assert snapshot.state.status == "idle"
     assert [message.content for message in snapshot.messages] == ["question", "final answer", "later"]
+    assert snapshot.messages[1].created_at == reply_time
     assert snapshot.messages[1].completed
     assert not wrapper._sessions._runtimes
 
@@ -297,7 +300,7 @@ async def test_parked_tool_calls_are_not_idle_after_restart(wrapper):
         reference = await emit_notification(manager, context, priority="P0")
         chat = context.components["agent_runtime"]["Remy"]
         chat.agent_wrapper = chat.outbox.wrapper = wrapper
-        await chat.sessions.record(session_id)
+        restore_session_reference(chat, session_id)
         async with chat.notification_turn(
             session_id,
             "P0",

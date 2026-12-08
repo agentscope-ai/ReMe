@@ -48,6 +48,31 @@
 .context-menu-label {
   flex: 1;
 }
+.context-menu[data-choice] {
+  padding: 5px;
+  border-radius: 12px;
+  background: var(--surface-opaque);
+}
+.context-menu[data-choice] > button {
+  min-height: 40px;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: var(--text-body);
+}
+.context-menu[data-choice] .context-menu-icon {
+  width: 18px;
+  color: var(--muted);
+}
+.context-menu[data-choice] .context-menu-icon svg {
+  width: 17px;
+  height: 17px;
+}
+.context-menu[data-choice] > [aria-checked="true"],
+.context-menu[data-choice] > [aria-checked="true"] .context-menu-icon {
+  color: var(--unread);
+  background: var(--unread-soft);
+}
 .context-menu-status {
   flex-shrink: 0;
   color: var(--muted);

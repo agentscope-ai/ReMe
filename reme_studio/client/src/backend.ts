@@ -30,13 +30,19 @@ export type LaunchConfig = {
     run_id: string;
     listener: { host: string; port: number };
     env_fields: Record<string, EnvField>;
+    desktop_owned?: boolean;
   };
 };
 export type BackendRequest = {
   type: "backend";
 } & (
   | { action: "get_launch_config" }
-  | { action: "health_check"; endpoint: string; runId: string }
+  | {
+      action: "health_check";
+      endpoint: string;
+      runId: string;
+      followReplacement?: boolean;
+    }
   | { action: "restart_service"; settings: LaunchInput; runId: string }
 );
 
@@ -106,18 +112,47 @@ export function replacementEndpoint(
   return url;
 }
 
+export const agentPresets = [
+  { config: "proactive", backend: "codex", label: "Codex" },
+  { config: "proactive_cc", backend: "claude_code", label: "Claude Code" },
+  { config: "proactive_as", backend: "agentscope", label: "AgentScope" },
+] as const;
+
+const wrapper = "components.agent_wrapper.default";
+
+export function agentPreset(input: LaunchInput) {
+  const backend = cliValue(input, wrapper + ".backend");
+  return agentPresets.find(
+    (preset) =>
+      preset.config === input.cli_args.config &&
+      (backend === undefined || backend === preset.backend),
+  );
+}
+
+export function withAgentPreset(
+  input: LaunchInput,
+  preset: (typeof agentPresets)[number],
+) {
+  const next = withCliValue(input, "config", preset.config);
+  // A conflicting CLI override would take precedence over the selected preset.
+  return cliValue(next, wrapper + ".backend") === preset.backend
+    ? next
+    : withCliValue(next, wrapper + ".backend");
+}
+
+export const desktopDefaultWorkspace = "~/.reme/";
+
+export const desktopSetupModelFields = [
+  "LLM_BASE_URL",
+  "REME_MODEL_NAME",
+  "LLM_API_KEY",
+] as const;
+
 /** Only the built-in API-key presets impose form requirements on first-time setup. */
 export function setupModelFields(input: LaunchInput): string[] {
-  const preset = input.cli_args.config;
-  const wrapper = "components.agent_wrapper.default";
-  const backend = cliValue(input, wrapper + ".backend");
-  if (
-    preset === "proactive_cc" &&
-    (backend === undefined || backend === "claude_code")
-  )
-    return ["LLM_API_KEY"];
-  if (preset !== "proactive" || (backend !== undefined && backend !== "codex"))
-    return [];
+  const preset = agentPreset(input);
+  if (!preset) return [];
+  if (preset.backend !== "codex") return ["LLM_API_KEY"];
   const server =
     "components.codex_app_server." +
     (cliValue(input, wrapper + ".app_server") ?? "default");
@@ -133,9 +168,9 @@ export function setupModelFields(input: LaunchInput): string[] {
 
 /** Studio knows the speech bindings of its bundled presets. A custom binding must be explicit in the CLI. */
 export function speechPaths(input: LaunchInput) {
-  const builtin =
-    input.cli_args.config === "proactive" ||
-    input.cli_args.config === "proactive_cc";
+  const builtin = agentPresets.some(
+    ({ config }) => config === input.cli_args.config,
+  );
   function component(kind: "asr" | "tts") {
     const steps = cliValue(input, `jobs.${kind}.steps`);
     let name: unknown;

@@ -115,6 +115,7 @@ jobs:
           platforms: linux/${{ matrix.arch }}
           load: true
           tags: reme:smoke
+          build-args: REME_STUDIO_REVISION=${{ inputs.source_ref || github.sha }}
           labels: ${{ steps.metadata.outputs.labels }}
           cache-from: type=gha,scope=reme-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=reme-${{ matrix.arch }}
@@ -138,6 +139,7 @@ jobs:
           context: .
           platforms: linux/${{ matrix.arch }}
           outputs: type=image,name=${{ steps.image.outputs.name }},push-by-digest=true,name-canonical=true,push=true
+          build-args: REME_STUDIO_REVISION=${{ inputs.source_ref || github.sha }}
           labels: ${{ steps.metadata.outputs.labels }}
           cache-from: type=gha,scope=reme-${{ matrix.arch }}
           provenance: mode=max

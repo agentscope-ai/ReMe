@@ -14,7 +14,7 @@ from reme_home.evaluation.docker.docker_sandbox import (
 )
 
 
-@pytest.mark.parametrize("version", ["2.0.9", "2.0.10", "2.0.11"])
+@pytest.mark.parametrize("version", ["2.0.10", "2.0.11"])
 def test_host_version_guard(monkeypatch, version):
     """The configured dependency can create a workspace; stale hosts fail early."""
     pytest.importorskip("aiodocker")
@@ -28,7 +28,7 @@ def test_host_version_guard(monkeypatch, version):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("version", ["2.0.9", "2.0.10", "2.0.11"])
+@pytest.mark.parametrize("version", ["2.0.10", "2.0.11"])
 async def test_candidate_version_guard(monkeypatch, version):
     """Candidate validation rejects stale images even on a supported host."""
     sandbox = DockerReMeSandbox(

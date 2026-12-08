@@ -76,6 +76,7 @@ export function usePollingResource<T>(
   request: WorkspaceRequest,
   active: boolean,
   revision?: number,
+  interval = 5000,
 ) {
   const requestResource = useResource();
   const key = JSON.stringify(request);
@@ -109,12 +110,14 @@ export function usePollingResource<T>(
       }
     };
     void refresh();
-    const timer = setInterval(() => void refresh(), 5000);
+    const timer = setInterval(() => void refresh(), interval);
+    document.addEventListener("visibilitychange", refresh);
     return () => {
       live = false;
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
     };
-  }, [key, active, revision, retry]);
+  }, [key, active, revision, retry, interval]);
   const current = result?.key === key ? result : undefined;
   return {
     data: current?.data ?? null,

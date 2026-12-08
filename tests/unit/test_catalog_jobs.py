@@ -1,7 +1,6 @@
-"""Resource changes, atomic processing confirmation, and TTL precedence."""
+"""Resource changes and atomic processing confirmation."""
 
 import os
-from datetime import datetime, timezone
 
 import pytest
 
@@ -10,28 +9,11 @@ from reme.components.file_catalog import LocalFileCatalog
 from reme.schema import FileNode
 
 
-@pytest.fixture(name="clock")
-def _clock(monkeypatch):
-    """Control the catalog's calendar without sleeping."""
-
-    class Clock(datetime):
-        """A mutable test instant with real timezone conversion."""
-
-        instant = datetime(2026, 11, 5, 0, 30, tzinfo=timezone.utc)
-
-        @classmethod
-        def now(cls, tz=None):
-            return cls.instant.astimezone(tz)
-
-    monkeypatch.setattr("reme.components.file_catalog.base_file_catalog.datetime", Clock)
-    return Clock
-
-
 @pytest.fixture(name="catalog")
-def _catalog(tmp_path, clock):  # pylint: disable=unused-argument
-    """Use a fixed workspace timezone for calendar-boundary assertions."""
+def _catalog(tmp_path):
+    """Keep catalog checkpoints in an isolated workspace."""
     app = ApplicationContext(workspace_dir=str(tmp_path), timezone="Asia/Shanghai")
-    result = LocalFileCatalog(name="resource", app_context=app, watch_dirs=["resource_dir"], ttl_days=7)
+    result = LocalFileCatalog(name="resource", app_context=app, watch_dirs=["resource_dir"])
     app.components["file_catalog"] = {"resource": result}
     return result
 
@@ -129,22 +111,18 @@ async def test_processed_accepts_empty_batches_and_rejects_directories(catalog, 
 
 
 @pytest.mark.asyncio
-async def test_ttl_precedes_changes_processed_and_cleanup(catalog, tmp_path, clock):
-    """An in-flight consumer cannot revive an expired catalog entry after cleanup."""
-    path = "resource/2026-10-30/a.txt"
+async def test_catalog_observes_old_sources_until_the_files_are_deleted(catalog, tmp_path):
+    """Only source existence controls changes; retention belongs to its own Job."""
+    path = "resource/2000-01-01/a.txt"
     target = _write(tmp_path, path)
+    assert await catalog.changes() == [path]
     assert await catalog.processed([path]) is True
     _write(tmp_path, path, 2000)
-    changes = await catalog.changes()
-    clock.instant = datetime(2026, 11, 5, 16, 30, tzinfo=timezone.utc)
-    assert target.exists()
+    assert await catalog.changes() == [path]
+    assert await catalog.processed([path]) is True
+    target.unlink()
     assert await catalog.changes() == []
-    assert await catalog.processed(changes) is False
-    await catalog.cleanup_expired()
-    assert not target.exists()
-    assert await catalog.get_nodes() == []
-    assert await catalog.processed(changes) is False
-    assert await catalog.get_nodes() == []
+    assert await catalog.processed([path]) is False
 
 
 @pytest.mark.asyncio

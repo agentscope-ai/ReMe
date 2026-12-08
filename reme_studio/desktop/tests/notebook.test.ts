@@ -32,13 +32,14 @@ test("localized project names round trip through IPC with one stable default", a
   for (const language of ["zh", "en"] as const) {
     assert.equal(
       projectLabel(DEFAULT_PROJECT, language),
-      language === "zh" ? "随笔" : "Notes",
+      language === "zh" ? "默认" : "default",
     );
-    for (const type of ["todo", "idea"] as const) {
+    for (const kind of ["todo", "idea"] as const) {
       await requestWorkspace(
         client,
         {
-          type,
+          type: "notebook",
+          kind,
           action: "create",
           text: "一句话",
           project: projectValue(
@@ -49,8 +50,8 @@ test("localized project names round trip through IPC with one stable default", a
         signal,
       );
     }
-    assert.equal(projectLabel("ReMe", language), "ReMe");
-    assert.equal(projectValue("ReMe", language), "ReMe");
+    assert.equal(projectLabel("ReMe", language), "reme");
+    assert.equal(projectValue("ReMe", language), "reme");
   }
   assert.equal(calls.length, 4);
   for (const [index, [, body]] of calls.entries())
@@ -58,20 +59,20 @@ test("localized project names round trip through IPC with one stable default", a
       action: "create",
       kind: index % 2 === 0 ? "todo" : "idea",
       text: "一句话",
-      project: "随笔",
+      project: "default",
     });
   await requestWorkspace(
     client,
-    { type: "todo", action: "list", project: "  " },
+    { type: "notebook", kind: "todo", action: "list", project: "  " },
     signal,
   );
   assert.deepEqual(calls.at(-1), [
     "manage_notebook",
-    { kind: "todo", action: "list", project: "随笔" },
+    { kind: "todo", action: "list", project: "default" },
   ]);
   await requestWorkspace(
     client,
-    { type: "todo", action: "list", order: "created" },
+    { type: "notebook", kind: "todo", action: "list", order: "created" },
     signal,
   );
   assert.deepEqual(calls.at(-1), [
@@ -80,7 +81,7 @@ test("localized project names round trip through IPC with one stable default", a
   ]);
   await requestWorkspace(
     client,
-    { type: "todo", action: "list_projects", scope: "all" },
+    { type: "notebook", action: "list_projects", scope: "all" },
     signal,
   );
   assert.deepEqual(calls.at(-1), [
@@ -100,13 +101,14 @@ test("notebook IPC preserves task patches, explicit clearing and source links", 
   const signal = new AbortController().signal;
   await requestWorkspace(
     client,
-    { type: "todo", action: "create", source_idea: "i1" },
+    { type: "notebook", kind: "todo", action: "create", source_idea: "i1" },
     signal,
   );
   await requestWorkspace(
     client,
     {
-      type: "todo",
+      type: "notebook",
+      kind: "todo",
       action: "update",
       id: "t1",
       status: "in_progress",
@@ -117,7 +119,8 @@ test("notebook IPC preserves task patches, explicit clearing and source links", 
   await requestWorkspace(
     client,
     {
-      type: "todo",
+      type: "notebook",
+      kind: "todo",
       action: "update",
       id: "t1",
       due_date: null,
@@ -128,7 +131,8 @@ test("notebook IPC preserves task patches, explicit clearing and source links", 
   await requestWorkspace(
     client,
     {
-      type: "todo",
+      type: "notebook",
+      kind: "todo",
       action: "update",
       id: "t1",
       status: "closed",
@@ -138,13 +142,14 @@ test("notebook IPC preserves task patches, explicit clearing and source links", 
   );
   await requestWorkspace(
     client,
-    { type: "idea", action: "archive", id: "i1" },
+    { type: "notebook", kind: "idea", action: "archive", id: "i1" },
     signal,
   );
   await requestWorkspace(
     client,
     {
-      type: "todo",
+      type: "notebook",
+      kind: "todo",
       action: "list",
       source_idea: "i1",
       scope: "all",
@@ -208,37 +213,77 @@ test("notebook IPC rejects untrusted fields and invalid actions before HTTP", as
     },
   } as unknown as ReMeClient;
   for (const request of [
-    { type: "todo", action: "archive", id: "t1" },
-    { type: "idea", action: "create", text: " " },
-    { type: "todo", action: "create", text: "目标", id: "caller-id" },
-    { type: "todo", action: "update", id: "t1" },
-    { type: "todo", action: "update", id: "t1", status: "doing" },
-    { type: "todo", action: "update", id: "t1", status: "done" },
+    { type: "notebook", action: "list" },
+    { type: "notebook", kind: "unknown", action: "list" },
+    { type: "notebook", kind: "todo", action: "list_projects" },
+    { type: "notebook", kind: "todo", action: "archive", id: "t1" },
+    { type: "notebook", kind: "idea", action: "create", text: " " },
     {
-      type: "todo",
+      type: "notebook",
+      kind: "todo",
+      action: "create",
+      text: "目标",
+      id: "caller-id",
+    },
+    { type: "notebook", kind: "todo", action: "update", id: "t1" },
+    {
+      type: "notebook",
+      kind: "todo",
+      action: "update",
+      id: "t1",
+      status: "doing",
+    },
+    {
+      type: "notebook",
+      kind: "todo",
+      action: "update",
+      id: "t1",
+      status: "done",
+    },
+    {
+      type: "notebook",
+      kind: "todo",
       action: "update",
       id: "t1",
       status: "pending",
       close_note: "已完成",
     },
     {
-      type: "todo",
+      type: "notebook",
+      kind: "todo",
       action: "update",
       id: "t1",
       status: "closed",
       close_note: " ",
     },
-    { type: "todo", action: "list", progress_text: "不能忽略" },
-    { type: "todo", action: "list", limit: 101 },
-    { type: "todo", action: "list", order: "unknown" },
-    { type: "idea", action: "list", order: "created" },
-    { type: "todo", action: "list_projects", limit: 20 },
-    { type: "todo", action: "list_projects", scope: "invalid" },
-    { type: "idea", action: "list_projects" },
-    { type: "idea", action: "list", offset: -1 },
-    { type: "idea", action: "list", status: "closed" },
-    { type: "todo", action: "create", text: "目标", _allowed_paths: ["/"] },
-    { type: "idea", action: "get", id: "i1", path: "../outside.json" },
+    {
+      type: "notebook",
+      kind: "todo",
+      action: "list",
+      progress_text: "不能忽略",
+    },
+    { type: "notebook", kind: "todo", action: "list", limit: 101 },
+    { type: "notebook", kind: "todo", action: "list", order: "unknown" },
+    { type: "notebook", kind: "idea", action: "list", order: "created" },
+    { type: "notebook", action: "list_projects", limit: 20 },
+    { type: "notebook", action: "list_projects", scope: "invalid" },
+    { type: "notebook", kind: "idea", action: "list_projects" },
+    { type: "notebook", kind: "idea", action: "list", offset: -1 },
+    { type: "notebook", kind: "idea", action: "list", status: "closed" },
+    {
+      type: "notebook",
+      kind: "todo",
+      action: "create",
+      text: "目标",
+      _allowed_paths: ["/"],
+    },
+    {
+      type: "notebook",
+      kind: "idea",
+      action: "get",
+      id: "i1",
+      path: "../outside.json",
+    },
   ])
     await assert.rejects(
       requestWorkspace(
@@ -274,24 +319,39 @@ test("Workspace modules share their default sidebar width and headings", async (
     await rm(directory, { recursive: true, force: true });
   });
   const { default: Notebook } = await server.ssrLoadModule(
-    "/workbench/src/notebook/index.tsx",
+    "/workbench/src/desktop/notebook.tsx",
   );
   const { default: Knowledge } = await server.ssrLoadModule(
-    "/workbench/src/knowledge/index.tsx",
+    "/workbench/src/desktop/knowledge.tsx",
   );
   const { HostContext } = await server.ssrLoadModule("/workbench/src/host.ts");
+  const { TimelineLayout } = await server.ssrLoadModule(
+    "/workbench/src/timeline.tsx",
+  );
+  const { default: DesktopTimeline } = await server.ssrLoadModule(
+    "/workbench/src/desktop/timeline.tsx",
+  );
   const render = (element: ReturnType<typeof createElement>) =>
     renderToStaticMarkup(
-      createElement(HostContext.Provider, { value: {} }, element),
+      createElement(
+        HostContext.Provider,
+        { value: {} },
+        createElement(
+          TimelineLayout.Provider,
+          { value: DesktopTimeline },
+          element,
+        ),
+      ),
     );
   const { default: AgentWorkspace } = await server.ssrLoadModule(
-    "/workbench/src/agent-workspace.tsx",
+    "/workbench/src/desktop/remy.tsx",
   );
   const { default: Settings } = await server.ssrLoadModule(
-    "/workbench/src/settings.tsx",
+    "/workbench/src/desktop/settings.tsx",
   );
   const state = {
     ...controller.state,
+    settings: { ...controller.state.settings, language: "zh" as const },
     activePage: "notebook",
     connection: "connected",
     clientInfo: {
@@ -315,26 +375,28 @@ test("Workspace modules share their default sidebar width and headings", async (
       version: "test",
       companionVisible: false,
       desktop: false,
-      editableEndpoint: false,
     }),
   );
-  for (const [html, eyebrow] of [
-    [notebook, "NOTES &amp; TO-DOS"],
-    [knowledge, "KNOWLEDGE &amp; HISTORY"],
-    [remy, null],
-    [settings, "YOUR SPACE"],
-  ]) {
+  for (const html of [notebook, knowledge, remy, settings]) {
     assert.match(html, /--sidebar-width:256px/);
     assert.match(html, /class="module-sidebar-heading"/);
-    if (eyebrow)
-      assert.ok(
-        html.includes(
-          `<span class="eyebrow" aria-hidden="true">${eyebrow}</span>`,
-        ),
-      );
   }
-  assert.doesNotMatch(knowledge, /YOUR SECOND MEMORY/);
-  assert.match(notebook, /随记/);
+  assert.match(settings, /class="settings-nav".*连接与服务.*界面与提醒.*维护/s);
+  assert.match(settings, /class="desktop-settings-overview".*连接.*已连接/s);
+  assert.deepEqual(
+    Array.from(
+      settings.matchAll(
+        /class="desktop-settings-card"[^>]*aria-label="([^"]+)"/g,
+      ),
+      (match) => match[1],
+    ),
+    ["连接", "位置", "工作区", "模型", "语音", "外观", "通知", "高级", "关于"],
+  );
+  assert.match(settings, /id="settings-summary-appearance"[^>]*>跟随系统</);
+  assert.doesNotMatch(settings, /mobile-settings-home|界面语言|theme-options/);
+  assert.match(knowledge, /class="memory-source-nav"/);
+  assert.doesNotMatch(knowledge, /knowledge-source-tabs|mobile-section-menu/);
+  assert.match(notebook, /笔记/);
   assert.match(notebook, /class="timeline-pane" data-variant="todo"/);
   assert.doesNotMatch(notebook, /服务未启用/);
   const unavailable = render(

@@ -12,11 +12,20 @@ from reme.enumeration import ChunkEnum
 # -- dict-like access ---------------------------------------------------------
 
 
-def test_getitem_setitem():
+def test_dict_like_access():
     ctx = RuntimeContext(foo="bar")
     assert ctx["foo"] == "bar"
+    assert "foo" in ctx
+    assert "missing" not in ctx
     ctx["baz"] = 42
     assert ctx["baz"] == 42
+    assert ctx.get("foo") == "bar"
+    assert ctx.get("missing", "fallback") == "fallback"
+    assert ctx.get("missing") is None
+    assert ctx.update({"b": 2, "c": 3}) is ctx
+    assert ctx["b"] == 2 and ctx["c"] == 3
+    del ctx["foo"]
+    assert "foo" not in ctx
 
 
 def test_getitem_missing_raises():
@@ -25,70 +34,28 @@ def test_getitem_missing_raises():
         _ = ctx["nope"]
 
 
-def test_contains():
-    ctx = RuntimeContext(a=1)
-    assert "a" in ctx
-    assert "b" not in ctx
-
-
-def test_delitem():
-    ctx = RuntimeContext(a=1)
-    del ctx["a"]
-    assert "a" not in ctx
-
-
-def test_get_with_default():
-    ctx = RuntimeContext(a=1)
-    assert ctx.get("a") == 1
-    assert ctx.get("b", "fallback") == "fallback"
-    assert ctx.get("b") is None
-
-
-def test_update_merges_and_returns_self():
-    ctx = RuntimeContext(a=1)
-    result = ctx.update({"b": 2, "c": 3})
-    assert result is ctx
-    assert ctx["b"] == 2
-    assert ctx["c"] == 3
-
-
 # -- from_context -------------------------------------------------------------
 
 
-def test_from_context_creates_new_when_none():
-    ctx = RuntimeContext.from_context(None, x=10)
-    assert ctx["x"] == 10
-
-
-def test_from_context_reuses_existing():
-    original = RuntimeContext(a=1)
+def test_from_context_creates_and_reuses_context():
+    original = RuntimeContext.from_context(None, x=10)
+    assert original["x"] == 10
     reused = RuntimeContext.from_context(original, b=2)
     assert reused is original
-    assert reused["a"] == 1
-    assert reused["b"] == 2
+    assert reused["x"] == 10 and reused["b"] == 2
 
 
 # -- apply_mapping ------------------------------------------------------------
 
 
-def test_apply_mapping_copies_values():
+def test_apply_mapping_copies_values_and_ignores_missing_sources():
     ctx = RuntimeContext(src="hello")
-    result = ctx.apply_mapping({"src": "dst"})
-    assert result is ctx
-    assert ctx["dst"] == "hello"
-    assert ctx["src"] == "hello"
-
-
-def test_apply_mapping_skips_missing_source():
-    ctx = RuntimeContext(a=1)
+    assert ctx.apply_mapping({"src": "dst"}) is ctx
+    assert ctx["dst"] == "hello" and ctx["src"] == "hello"
     ctx.apply_mapping({"missing_key": "target"})
     assert "target" not in ctx
-
-
-def test_apply_mapping_empty_is_noop():
-    ctx = RuntimeContext(a=1)
-    result = ctx.apply_mapping({})
-    assert result is ctx
+    assert ctx.apply_mapping({}) is ctx
+    assert ctx["dst"] == "hello" and ctx["src"] == "hello"
 
 
 # -- streaming ----------------------------------------------------------------
@@ -143,16 +110,13 @@ def test_add_stream_done():
 # -- response -----------------------------------------------------------------
 
 
-def test_default_response():
+def test_response_defaults_and_explicit_response():
+    from reme.schema import Response
+
     ctx = RuntimeContext()
     assert ctx.response.success is True
     assert ctx.response.answer == ""
-
-
-def test_custom_response():
-    from reme.schema import Response
-
-    resp = Response(answer="ok", success=False)
-    ctx = RuntimeContext(response=resp)
-    assert ctx.response is resp
-    assert ctx.response.success is False
+    response = Response(answer="ok", success=False)
+    custom = RuntimeContext(response=response)
+    assert custom.response is response
+    assert custom.response.success is False

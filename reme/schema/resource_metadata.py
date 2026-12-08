@@ -15,6 +15,7 @@ class ResourceFile(BaseModel):
 
     path: str
     description: str | None = None
+    completed_turn_ids: list[str] = Field(default_factory=list)
 
     @field_validator("path")
     @classmethod
@@ -39,7 +40,7 @@ class ResourceFile(BaseModel):
 
 
 class ResourceMetadata(BaseModel):
-    """Describe one complete resource package; processing state belongs to the catalog."""
+    """Describe one complete resource package independently of delivery and consumption state."""
 
     model_config = ConfigDict(extra="forbid")
 

@@ -1,43 +1,58 @@
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Plus, RefreshCw } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from "react";
+import { ArrowUpRight, RefreshCw } from "lucide-react";
 import type { AgentView, StudioState } from "../../../client/src/protocol.ts";
 import { errorText, translator } from "../../../client/src/i18n.ts";
 import AgentResources from "../agent-resources.tsx";
-import Chat from "../chat/index.tsx";
+import type { ChatProps } from "../chat/index.tsx";
 import { useHost } from "../host.ts";
-import { useNavigationBlocker, useNavigationState } from "../navigation.tsx";
-import ProactiveOverview from "../proactive/index.tsx";
+import { useDesktopNavigation } from "../desktop-navigation.tsx";
+import {
+  useNavigation,
+  useNavigationBlocker,
+  useNavigationState,
+} from "../navigation.tsx";
+import { sourceLabel } from "../proactive/flow.ts";
 import SourcePage from "../proactive/sources.tsx";
 import Reminders from "../reminders.tsx";
 import type { ConnectorView } from "../../../client/src/wire.ts";
 import { useResource } from "../resources.ts";
-import SplitPane from "../split-pane.tsx";
-import MobileMenu from "../mobile/menu.tsx";
-import { WorkspaceLayout } from "../workspace-titlebar.tsx";
+import { runtimeLabel } from "./runtime-label.ts";
 import TaskEditor from "./editor.tsx";
 import TaskDocument from "./document.tsx";
-import TaskSidebar, { taskSections, type TaskLocation } from "./sidebar.tsx";
+import { taskSections, type TaskLocation } from "./location.ts";
 import "./workspace.css";
 
-export default function Tasks({
+export default function TaskWorkspace({
   state,
-  collapsed,
+  Chat,
+  renderOverview,
+  render,
+  initialLocation,
   onNavigate,
 }: {
   state: StudioState;
-  collapsed?: boolean;
-  onNavigate: () => void;
+  Chat: ComponentType<ChatProps>;
+  renderOverview: (select: (location: TaskLocation) => void) => ReactNode;
+  render: (view: TaskView) => ReactNode;
+  initialLocation: TaskLocation;
+  onNavigate?: () => void;
 }) {
   const { action } = useHost();
-  const mobile = useContext(WorkspaceLayout)?.mobile;
+  const mobileStack = initialLocation.section === "directory";
+  const desktopNavigate = useDesktopNavigation();
   const request = useResource();
   const t = translator(state.settings.language);
   const active = state.activePage === "tasks";
-  const [location, setLocation] = useNavigationState<TaskLocation>(
-    "tasks",
-    "location",
-    { section: "overview" },
-  );
+  const [location, setLocation] = useNavigationState<
+    TaskLocation & { viaOverview?: true }
+  >("tasks", "location", initialLocation);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -48,10 +63,12 @@ export default function Tasks({
     setEditing(value);
     if (!value) setNavigationBlocked(false);
   }, []);
-  useNavigationBlocker("tasks", active && editing);
+  useNavigationBlocker("tasks", Boolean(mobileStack && active && editing));
   const name = "agentName" in location ? location.agentName : undefined;
   const agent = state.agents?.find((item) => item.agent_name === name);
+  const draftKey = `${name}:${state.taskRunId ?? ""}`;
   const { section } = location;
+  const updateLocation = useNavigation()?.update;
   const focus = useRef(0);
   const pendingFocus = Boolean(
     state.focusRequest &&
@@ -59,21 +76,17 @@ export default function Tasks({
     state.focusTarget,
   );
   useEffect(() => {
-    if (
-      !active ||
-      pendingFocus ||
-      editing ||
-      !agent ||
-      state.selectedAgentName === agent.agent_name
-    )
-      return;
-    void action({ type: "agent.select", agentName: agent.agent_name }).catch(
+    if (!active || pendingFocus || editing) return;
+    const selected = section === "chat" ? agent?.agent_name : undefined;
+    if ((selected ?? "Remy") === state.selectedAgentName) return;
+    void action({ type: "agent.select", agentName: selected ?? null }).catch(
       setError,
     );
   }, [
     active,
     pendingFocus,
     editing,
+    section,
     agent?.agent_name,
     state.selectedAgentName,
   ]);
@@ -92,9 +105,19 @@ export default function Tasks({
     focus.current = state.focusRequest;
     const agentName = state.selectedAgentName;
     if (!agentName || agentName === "Remy") return;
+    const target = state.focusTarget;
+    if (target.kind === "mail") {
+      if (target.agentName !== agentName) return;
+      updateLocation?.(
+        "tasks",
+        `${agentName}:outbox:selected`,
+        "",
+        () => target.id,
+      );
+    }
     setLocation({
       agentName,
-      section: state.focusTarget.kind === "mail" ? "outbox" : "chat",
+      section: target.kind === "mail" ? "outbox" : "chat",
     });
   }, [
     active,
@@ -102,15 +125,24 @@ export default function Tasks({
     state.focusRequest,
     state.focusTarget,
     state.selectedAgentName,
+    updateLocation,
   ]);
-  const select = (value: TaskLocation) => {
-    if (editing) {
-      setNavigationBlocked(true);
-      return;
-    }
+  const showLocation = (value: TaskLocation) => {
     setError(null);
-    setLocation(value);
-    onNavigate();
+    const viaOverview =
+      mobileStack &&
+      value.section !== "directory" &&
+      value.section !== "overview" &&
+      (section === "overview" || location.viaOverview);
+    setLocation(viaOverview ? { ...value, viaOverview: true } : value);
+    onNavigate?.();
+  };
+  const select = (value: TaskLocation) => {
+    if (desktopNavigate) {
+      if (JSON.stringify(value) !== JSON.stringify(location))
+        desktopNavigate(() => showLocation(value));
+    } else if (editing) setNavigationBlocked(true);
+    else showLocation(value);
   };
   const manage = async (operation: () => Promise<unknown>) => {
     if (busy) return;
@@ -148,139 +180,87 @@ export default function Tasks({
       }),
     );
   const sectionLabel =
-    section === "overview"
-      ? "proactiveOverview"
-      : section === "create"
-        ? "taskCreate"
-        : section === "source-create"
-          ? "flowAddSource"
-          : section === "source"
-            ? "flowSourceSettings"
-            : section === "remy-inbox"
-              ? "flowRemyInbox"
-              : section === "reminders"
-                ? "flowReminders"
-                : taskSections.find(([id]) => id === section)![1];
-  const path = [
-    {
-      label: t("proactiveIntelligence"),
-      revealSidebar: true,
-      onSelect: () => select({ section: "overview" }),
-    },
-    ...(name
-      ? [
-          {
-            label: name,
-            title: name,
-            onSelect: () => select({ agentName: name, section: "chat" }),
-          },
-        ]
-      : []),
-    { label: source?.name ?? t(sectionLabel) },
-  ];
-  const connected = state.connection === "connected";
-  return (
-    <SplitPane
-      name="tasks"
-      contentKey={JSON.stringify([location, editing])}
-      language={state.settings.language}
-      collapsed={collapsed}
-      path={path}
-      mobileTitle={name ?? undefined}
-      mobileNavigation={
-        name ? (
-          <MobileMenu
-            label={name}
-            value={section}
-            disabled={editing}
-            items={taskSections.map(([value, key]) => ({
-              value,
-              label: t(key),
-            }))}
-            onSelect={(section) =>
-              select({
-                agentName: name,
-                section: section as (typeof taskSections)[number][0],
-              })
+    section === "directory"
+      ? "proactiveIntelligence"
+      : section === "overview"
+        ? "proactiveOverview"
+        : section === "create"
+          ? "taskCreate"
+          : section === "source-create"
+            ? "flowAddSource"
+            : section === "source"
+              ? "flowSourceSettings"
+              : section === "remy-inbox"
+                ? "flowRemyInbox"
+                : section === "reminders"
+                  ? "flowReminders"
+                  : taskSections.find(([id]) => id === section)![1];
+
+  const jobs = state.clientInfo?.jobs;
+  return render({
+    location,
+    name,
+    label: name && runtimeLabel(name, t),
+    title: source
+      ? sourceLabel(source, state.settings.language)
+      : t(sectionLabel),
+    editing,
+    busy,
+    select,
+    toggle,
+    toggleSource,
+    reveal: (agentName) =>
+      void manage(() => action({ type: "agent.reveal", agentName })),
+    actions: (
+      <>
+        {section === "document" && agent?.task_path && (
+          <button
+            type="button"
+            className="titlebar-button"
+            aria-label={t("openInKnowledge")}
+            title={t("openInKnowledge")}
+            disabled={!jobs?.includes("load_file") || editing}
+            onClick={() =>
+              void action({
+                type: "document.open",
+                path: agent.task_path!,
+              }).catch(setError)
             }
-          />
-        ) : undefined
-      }
-      onBack={
-        section !== "overview"
-          ? () => select({ section: "overview" })
-          : undefined
-      }
-      actions={
-        <>
-          {mobile &&
-            section === "overview" &&
-            state.agents?.some((item) => item.agent_type !== "chat") && (
-              <button
-                type="button"
-                className="titlebar-button"
-                aria-label={t("taskCreate")}
-                disabled={!connected || busy || editing}
-                onClick={() => select({ section: "create" })}
-              >
-                <Plus size={22} aria-hidden />
-              </button>
+          >
+            <ArrowUpRight size={16} aria-hidden />
+          </button>
+        )}
+        {(section === "inbox" || section === "outbox") && (
+          <button
+            type="button"
+            className="titlebar-button"
+            aria-label={t(
+              section === "inbox" ? "refreshInbox" : "refreshOutbox",
             )}
-          {section === "document" && agent?.task_path && (
-            <button
-              type="button"
-              className="titlebar-button"
-              aria-label={t("openInKnowledge")}
-              title={t("openInKnowledge")}
-              disabled={!connected || editing}
-              onClick={() =>
-                void action({
-                  type: "document.open",
-                  path: agent.task_path!,
-                }).catch(setError)
-              }
-            >
-              <ArrowUpRight size={16} aria-hidden />
-            </button>
-          )}
-          {(section === "inbox" || section === "outbox") && (
-            <button
-              type="button"
-              className="titlebar-button"
-              aria-label={t(
-                section === "inbox" ? "refreshInbox" : "refreshOutbox",
-              )}
-              title={t(section === "inbox" ? "refreshInbox" : "refreshOutbox")}
-              disabled={!connected}
-              onClick={() => setRevision((value) => value + 1)}
-            >
-              <RefreshCw size={16} aria-hidden />
-            </button>
-          )}
-        </>
-      }
-      sidebar={
-        <TaskSidebar
-          state={state}
-          location={location}
-          onSelect={select}
-          onToggle={toggle}
-          onToggleSource={toggleSource}
-          onReveal={(agentName) =>
-            void manage(() => action({ type: "agent.reveal", agentName }))
-          }
-          busy={busy}
-        />
-      }
-    >
+            title={t(section === "inbox" ? "refreshInbox" : "refreshOutbox")}
+            disabled={
+              !jobs?.includes(
+                section === "inbox"
+                  ? "list_agent_inbox"
+                  : "list_task_reminders",
+              )
+            }
+            onClick={() => setRevision((value) => value + 1)}
+          >
+            <RefreshCw size={16} aria-hidden />
+          </button>
+        )}
+      </>
+    ),
+    content: (
       <section className="agent-workspace tasks-workspace">
         {error != null && (
           <p className="action-error" role="alert">
             {errorText(error, state.settings.language)}
           </p>
         )}
-        {section === "overview" ? (
-          <ProactiveOverview state={state} onSelect={select} />
+        {section === "directory" ? null : section === "overview" ? (
+          renderOverview(select)
         ) : section === "source" || section === "source-create" ? (
           <SourcePage
             key={sourceId ?? "new"}
@@ -293,8 +273,8 @@ export default function Tasks({
               setEditing(false);
               setNavigationBlocked(false);
               if (!sourceId) {
-                setLocation({ section: "source", sourceId: id });
-                onNavigate();
+                setLocation({ ...location, section: "source", sourceId: id });
+                onNavigate?.();
               }
             }}
           />
@@ -315,7 +295,10 @@ export default function Tasks({
               initialTrigger={
                 location.section === "create" ? location.trigger : undefined
               }
-              onCreated={(agentName) => select({ agentName, section: "chat" })}
+              onEditingChange={sourceEditing}
+              onCreated={(agentName) =>
+                showLocation({ agentName, section: "chat" })
+              }
             />
           </section>
         ) : agent ? (
@@ -326,11 +309,11 @@ export default function Tasks({
                   <Chat
                     state={state}
                     active={active}
-                    draft={drafts[agent.agent_name] ?? ""}
+                    draft={drafts[draftKey] ?? ""}
                     onDraft={(value) =>
                       setDrafts((previous) => ({
                         ...previous,
-                        [agent.agent_name]: value,
+                        [draftKey]: value,
                       }))
                     }
                     canClearContext={false}
@@ -350,8 +333,10 @@ export default function Tasks({
                 {section === "document" &&
                   (agent.task_path ? (
                     <TaskDocument
+                      key={agent.task_path}
                       state={state}
-                      agent={agent}
+                      path={agent.task_path}
+                      lastCompletedAt={agent.last_completed_at}
                       editing={editing}
                       navigationBlocked={navigationBlocked}
                       onEditingChange={(value) => {
@@ -366,6 +351,7 @@ export default function Tasks({
                   <TaskEditor
                     state={state}
                     agent={agent}
+                    onEditingChange={sourceEditing}
                     onCreated={() => {}}
                   />
                 )}
@@ -386,6 +372,20 @@ export default function Tasks({
           <p className="document-loading">{t("noAgents")}</p>
         )}
       </section>
-    </SplitPane>
-  );
+    ),
+  });
+}
+interface TaskView {
+  location: TaskLocation;
+  name?: string;
+  label?: string;
+  title: string;
+  editing: boolean;
+  busy: boolean;
+  select: (location: TaskLocation) => void;
+  toggle: (agent: AgentView) => void;
+  toggleSource: (source: ConnectorView) => void;
+  reveal: (agentName: string) => void;
+  actions: ReactNode;
+  content: ReactNode;
 }

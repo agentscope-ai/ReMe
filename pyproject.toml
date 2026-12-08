@@ -23,6 +23,7 @@ classifiers = [
 dependencies = [
     "aiofiles>=24.1.0",
     "croniter>=7.0.0",
+    "python-multipart>=0.0.20",
     "fastapi>=0.162.0",
     "fastmcp>=4.1.4,<5",
     "httpx[socks]>=0.28.1",
@@ -54,22 +55,25 @@ decision = [
 web = [
     "reme_studio==0.4.3",
 ]
-core = [
+proactive = [
     "reme-ai[as]",
     "dashscope>=1.26.0",
     "pillow>=13.0.0",
     "mss>=10.2.0",
-    "claude-agent-sdk>=0.2.182",
-    "openai-codex>=0.172.0",
+    "claude-agent-sdk>=0.2.189",
+    "openai-codex>=0.174.0",
     "pproxy>=2.7.9,<3",
+    "networkx>=3.6.1; python_version < '3.12'",
+    "networkx>=3.6; python_full_version == '3.14.1'",
+    "networkx>=3.7; python_version >= '3.12' and python_full_version != '3.14.1'",
+]
+core = [
+    "reme-ai[proactive]",
     "faiss-cpu>=1.15.1",
     "zvec>=0.8.0",
     "jieba>=0.42.1",
     "rjieba>=0.2.2",
     "neo4j>=6.4.1",
-    "networkx>=3.6.1; python_version < '3.12'",
-    "networkx>=3.6; python_full_version == '3.14.1'",
-    "networkx>=3.7; python_version >= '3.12' and python_full_version != '3.14.1'",
     "polars>=2.1.0",
     "reme-ai[web]",
 ]
@@ -79,6 +83,9 @@ qwen-tokenizer = [
 image-heif = [
     "pillow>=13.0.0",
     "pillow-heif>=1.8.1",
+]
+location = [
+    "shapely>=2.1,<3",
 ]
 dev = [
     "packaging>=26.3",
@@ -119,6 +126,7 @@ build-backend = "setuptools.build_meta"
 
 [tool.pytest.ini_options]
 asyncio_default_fixture_loop_scope = "function"
-testpaths = ["tests"]
+pythonpath = ["."]
+testpaths = ["tests/unit"]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]

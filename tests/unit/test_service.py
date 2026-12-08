@@ -125,6 +125,30 @@ async def test_mcp_services_list_and_call_jobs_without_explicit_object_schema(se
     assert job.parameters == original_parameters
 
 
+@pytest.mark.asyncio
+async def test_create_chat_session_advertises_conditional_rotation():
+    """MCP clients can describe both unconditional and guarded session rotation."""
+    from fastmcp import Client
+    from jsonschema import Draft202012Validator
+    from reme.config import resolve_app_config
+
+    name = "create_chat_session"
+    jobs = resolve_app_config(config="proactive", log_config=False)["jobs"]
+    service = MCPService()
+    service.build_service(_dummy_app())
+    service.add_job(BaseJob(name=name, **jobs[name]))
+    async with Client(service.service) as client:
+        (tool,) = await client.list_tools()
+    schema = Draft202012Validator(tool.input_schema)
+    assert schema.is_valid({})
+    assert schema.is_valid({"expected_session_id": None})
+    assert schema.is_valid({"expected_session_id": "session_1-A"})
+    assert schema.is_valid({"expected_session_id": "x" * 128})
+    for invalid in ("", "bad/id", "x" * 129, 42):
+        assert not schema.is_valid({"expected_session_id": invalid})
+    assert not schema.is_valid({"session_id": "other"})
+
+
 def test_mcp_service_reports_stream_job_skipped():
     """MCPService intentionally does not expose StreamJob tools."""
     service = MCPService()

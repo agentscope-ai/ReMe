@@ -77,10 +77,10 @@
   width: 100%;
   border: 1px solid var(--line);
   background: var(--page-opaque);
-  border-radius: 8px;
+  border-radius: var(--field-radius);
   padding: 9px 11px;
   color: inherit;
-  font-size: 12px;
+  font-size: var(--field-text-size);
 }
 .flow-source-form fieldset {
   border: 1px solid var(--line);
@@ -91,6 +91,12 @@
 .flow-source-form legend {
   padding-inline: 5px;
   font-size: 12px;
+}
+.flow-output {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
 }
 .flow-check {
   display: flex;

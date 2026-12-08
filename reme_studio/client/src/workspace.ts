@@ -55,15 +55,15 @@ export async function requestWorkspace(
       break;
     }
     case "task": {
+      job = "manage_proactive_runtime";
       try {
-        ({ job, body } = taskPayload(request));
+        body = taskPayload(request);
       } catch {
         throw new UiError("invalidWorkspaceRequest");
       }
       break;
     }
-    case "todo":
-    case "idea":
+    case "notebook":
       job = "manage_notebook";
       try {
         body = notebookPayload(request);
@@ -117,10 +117,18 @@ export async function requestWorkspace(
       };
       break;
     case "list":
+      if (
+        request.includeHidden !== undefined &&
+        typeof request.includeHidden !== "boolean"
+      )
+        throw new UiError("invalidWorkspaceRequest");
       job = "list_workspace";
       body = {
         path: relativePath(request.path),
         recursive: true,
+        ...(request.includeHidden !== undefined && {
+          include_hidden: request.includeHidden,
+        }),
         sort_by: "mtime",
         extensions: [
           "md",

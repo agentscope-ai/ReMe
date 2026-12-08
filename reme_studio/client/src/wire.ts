@@ -4,6 +4,11 @@ export type AgentHeartbeat = {
   type: "heartbeat";
 };
 
+export type AgentHistoryUnavailable = {
+  type: "history_unavailable";
+  session_id: string;
+};
+
 export type AgentMessage = {
   id: string;
   session_id: string;
@@ -25,31 +30,35 @@ export type AgentSnapshot = {
   agent: AgentView;
   messages: Array<AgentMessage>;
   activities: Record<string, ClientActivity>;
+  latest_task_run_id: string | null;
   type: "snapshot";
-  agents: Array<AgentView> | null;
 };
 
 export type AgentUpdate = {
   agent: AgentView;
   messages: Array<AgentMessage>;
   activities: Record<string, ClientActivity>;
+  latest_task_run_id: string | null;
   type: "update";
-  agents: Array<AgentView> | null;
 };
 
 export type AgentView = {
   enabled: boolean;
   schedule: string | null;
+  interval_minutes: number | null;
   min_trigger_interval_seconds: number;
+  event_trigger: EventTrigger | null;
   notify_windows: Array<NotificationWindow>;
   agent_name: string;
-  agent_type: "chat" | "event" | "time";
+  agent_type: "chat" | "event" | "time" | "interval";
   status: "active" | "idle" | "not_loaded" | "error";
   session_id: string | null;
+  run_id: string | null;
   memory_path: string | null;
   task_path: string | null;
   directory: string;
   pending_events: number;
+  pending_turns: number;
   in_flight_events: number;
   last_started_at: string | null;
   last_completed_at: string | null;
@@ -88,14 +97,27 @@ export type ClientInfo = {
   jobs: Array<string>;
   asr: boolean;
   tts: boolean;
+  accept_resource_uploads: boolean;
+  resource_upload_handoffs: boolean;
   speech_revision: string;
+  location?: LocationCapability | null;
+};
+
+export type ConnectorOutputView = {
+  source: string;
+  kind: "resource" | "trace" | "dialogue" | "event" | "time";
+  runtime_names: Array<string>;
+  remote_client: string | null;
+  last_collected_at: string | null;
+  pending_delivery_count: number | null;
+  last_error: string | null;
 };
 
 export type ConnectorView = {
   source_id: string;
   name: string;
   trigger_type: "event" | "time";
-  runtime_names: Array<string>;
+  outputs: Array<ConnectorOutputView>;
   enabled: boolean | null;
   available: boolean | null;
   last_event_id: string | null;
@@ -115,7 +137,13 @@ export type Event = {
   source: string;
   description: string;
   paths?: Array<string>;
+  completed_turn_ids?: Array<string>;
   metadata?: Record<string, JsonValue>;
+};
+
+export type EventTrigger = {
+  pending_turns_threshold: number;
+  max_interval_hours: number;
 };
 
 export type InputTrace = {
@@ -125,6 +153,10 @@ export type InputTrace = {
 };
 
 export type JsonValue = unknown;
+
+export type LocationCapability = {
+  version: 1;
+};
 
 export type NotificationDelivery = {
   schema_version?: 1;
@@ -142,10 +174,12 @@ export type NotificationRef = {
   id: string;
   source_agent: string;
   record_path?: string | null;
+  paths?: Array<string>;
   message?: string | null;
   priority?: "P0" | "P1" | "P2" | null;
   created_at: string;
   trace?: InputTrace | null;
+  required?: boolean;
 };
 
 export type NotificationWindow = {
@@ -156,16 +190,20 @@ export type NotificationWindow = {
 export type OverviewAgent = {
   enabled: boolean;
   schedule: string | null;
+  interval_minutes: number | null;
   min_trigger_interval_seconds: number;
+  event_trigger: EventTrigger | null;
   notify_windows: Array<NotificationWindow>;
   agent_name: string;
-  agent_type: "chat" | "event" | "time";
+  agent_type: "chat" | "event" | "time" | "interval";
   status: "active" | "idle" | "not_loaded" | "error";
   session_id: string | null;
+  run_id: string | null;
   memory_path: string | null;
   task_path: string | null;
   directory: string;
   pending_events: number;
+  pending_turns: number;
   in_flight_events: number;
   last_started_at: string | null;
   last_completed_at: string | null;
@@ -313,7 +351,9 @@ export type ProactiveOverview = {
 export type ProactiveRuntimeSettings = {
   enabled: boolean;
   schedule: string | null;
+  interval_minutes: number | null;
   min_trigger_interval_seconds: number;
+  event_trigger: EventTrigger | null;
   notify_windows: Array<NotificationWindow>;
 };
 
@@ -360,7 +400,7 @@ export type ToolItem = {
   actions: Array<ToolAction>;
 };
 
-export type AgentEvent = AgentSnapshot | AgentUpdate | AgentHeartbeat;
+export type AgentEvent = AgentSnapshot | AgentUpdate | AgentHeartbeat | AgentHistoryUnavailable;
 export type OverviewEvent = OverviewSnapshot | OverviewUpdate | OverviewHeartbeat;
 export type TranscriptItem = AgentMessage["items"][number];
 export type Activities = Record<string, ClientActivity>;

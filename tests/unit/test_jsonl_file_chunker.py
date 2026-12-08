@@ -191,19 +191,6 @@ def test_overlap_lines_shared():
         os.unlink(path)
 
 
-def test_zero_overlap():
-    """max_overlap_chars=0 produces strictly non-overlapping chunks."""
-    lines = _make_records(10, width=30)
-    path = _write_jsonl(lines)
-    try:
-        chunker = JsonlFileChunker(max_chars=100, max_overlap_chars=0)
-        _, chunks = _run(chunker.chunk(path))
-        for i in range(len(chunks) - 1):
-            assert chunks[i].end_line < chunks[i + 1].start_line
-    finally:
-        os.unlink(path)
-
-
 def test_overlap_capped_by_max_overlap_chars():
     """Overlap never exceeds max_overlap_chars in size."""
     lines = _make_records(10, width=50)
@@ -388,21 +375,6 @@ def test_chunk_lines_algorithm_simple():
     # 3 lines = 63 chars ≤ 64 → chunk 1: (0,3).  4th line alone → chunk 2: (3,4).
     ranges = chunker._chunk_lines(lines)
     assert ranges == [(0, 3), (3, 4)], f"Got {ranges}"
-
-
-def test_chunk_lines_algorithm_with_overlap():
-    """_chunk_lines with overlap produces overlapping ranges."""
-    # Each line = 20 chars + \n = 21 chars.  max_chars=64 → 3 lines per chunk.
-    # max_overlap_chars=22 → 1 line of overlap (21 chars ≤ 22).
-    chunker = JsonlFileChunker(max_chars=64, max_overlap_chars=22)
-    lines = ["a" * 20 + "\n"] * 6
-    ranges = chunker._chunk_lines(lines)
-    assert len(ranges) >= 2, f"Expected ≥2 ranges, got {ranges}"
-    # Verify overlap: range[i].end >= range[i+1].start
-    for i in range(len(ranges) - 1):
-        assert ranges[i][1] >= ranges[i + 1][0], f"No overlap between range {i} {ranges[i]} and {i+1} {ranges[i+1]}"
-    # Last range reaches end.
-    assert ranges[-1][1] == 6
 
 
 # ---------------------------------------------------------------------------

@@ -5,9 +5,7 @@
 from contextlib import chdir as temp_chdir
 import json
 import tempfile
-import tomllib
 import warnings
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -455,18 +453,6 @@ async def test_zvec_stale_embedding_dimension_rebuilds_from_backfill():
         assert store._indexed_ids == {"a"}
         assert [c.id for c in await store.vector_search("alpha", 5, {})] == ["a"]
         await store.close()
-
-
-# -- packaging ------------------------------------------------------------
-
-
-def test_zvec_declared_as_installable_dependency():
-    """The registered backend needs a supported installation path in pyproject."""
-    pyproject = Path(__file__).resolve().parents[2] / "pyproject.toml"
-    if not pyproject.exists():  # running against an installed package, not the repo
-        pytest.skip("pyproject.toml is not available")
-    optional = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["optional-dependencies"]
-    assert any(dep.replace(" ", "").startswith("zvec") for dep in optional["core"])
 
 
 # -- maintenance ------------------------------------------------------------

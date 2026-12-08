@@ -46,14 +46,14 @@ def _job(context, cls=BaseJob, name="test", **kwargs):
 
 
 @pytest.mark.parametrize("cls,default", [(BaseJob, False), (StreamJob, False), (BackgroundJob, True), (CronJob, True)])
-@pytest.mark.parametrize("option", [None, True, False])
-def test_tracking_defaults_and_explicit_overrides(context, cls, default, option):
+def test_tracking_defaults_and_explicit_overrides(context, cls, default):
     """Typed defaults select by backend, and explicit switches never leak to job inputs."""
-    config = JobConfig(track_execution=option)
     kwargs = {"cron": "* * * * *"} if cls is CronJob else {}
-    job = _job(context, cls, **kwargs, **config.model_dump(exclude={"backend"}))
-    assert job.track_execution is (default if option is None else option)
-    assert "track_execution" not in job.kwargs
+    for option in (None, not default):
+        config = JobConfig(track_execution=option)
+        job = _job(context, cls, **kwargs, **config.model_dump(exclude={"backend"}))
+        assert job.track_execution is (default if option is None else option)
+        assert "track_execution" not in job.kwargs
 
 
 @pytest.mark.asyncio

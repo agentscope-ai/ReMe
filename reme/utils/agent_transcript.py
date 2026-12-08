@@ -218,13 +218,12 @@ class TranscriptProjector:
             field = "output" if result else "input"
             if inputs is not None:
                 item["input"] = _printable(inputs)
-            if (
-                not result
-                and chunk.event != "delta"
-                or not item["actions"]
-                or native_type in {"commandExecution", "fileChange"}
+            updates_actions = (
+                native_type in {"commandExecution", "fileChange"}
                 or "commandActions" in payload
-            ):
+                or (native_type == "webSearch" and payload.get("action"))
+            )
+            if (not result and chunk.event != "delta") or not item["actions"] or updates_actions:
                 item["actions"] = tool_actions(name, chunk.chunk)
             exit_code = payload.get("exitCode", payload.get("exit_code"))
             failed = (
