@@ -26,9 +26,10 @@ class LocalFileCatalog(BaseFileCatalog):
 
     async def load(self) -> None:
         async with self._io_lock:
-            if not self._catalog_file.exists():
+            try:
+                await self._read_jsonl()
+            except (FileNotFoundError, NotADirectoryError):
                 return
-            await self._read_jsonl()
             self.logger.debug(f"Loaded {len(self._nodes)} nodes from {self._catalog_file}")
 
     async def dump(self) -> None:
@@ -112,10 +113,12 @@ class LocalFileCatalog(BaseFileCatalog):
         return True
 
     async def _read_jsonl(self) -> None:
-        for line in read_jsonl_zst(self._catalog_file, self.encoding):
+        nodes: dict[str, FileNode] = {}
+        for line in read_jsonl_zst(self._catalog_file, self.encoding, missing_ok=False):
             if stripped := line.strip():
                 node = FileNode.model_validate_json(stripped)
-                self._nodes[node.path] = node
+                nodes[node.path] = node
+        self._nodes = nodes
 
     async def _write_jsonl(self) -> None:
         write_jsonl_zst(self._catalog_file, (n.model_dump_json() for n in self._nodes.values()), self.encoding)

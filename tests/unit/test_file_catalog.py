@@ -138,3 +138,32 @@ async def test_start_failure_does_not_overwrite_persisted_catalog(tmp_path):
 
         assert catalog.is_started is False
         assert catalog._catalog_file.read_bytes() == original_bytes
+
+        replacement = make_node("restored.md", mtime=7.0)
+        write_jsonl_zst(catalog._catalog_file, [replacement.model_dump_json()])
+        await catalog.start()
+        assert await catalog.get_nodes() == [replacement]
+        await catalog.close()
+
+
+@pytest.mark.asyncio
+async def test_reload_exposes_only_a_complete_catalog_snapshot(tmp_path, monkeypatch):
+    """A failed reload preserves the active state; a valid empty snapshot replaces it."""
+    monkeypatch.chdir(tmp_path)
+    catalog = LocalFileCatalog()
+    original = make_node("current.md", mtime=1.0)
+    await catalog.start()
+    await catalog.upsert([original])
+    write_jsonl_zst(catalog._catalog_file, [make_node("current.md", mtime=2.0).model_dump_json(), "invalid"])
+    with pytest.raises(ValueError):
+        await catalog.load()
+    assert await catalog.get_nodes() == [original]
+
+    catalog._catalog_file.unlink()
+    await catalog.load()
+    assert await catalog.get_nodes() == [original]
+
+    write_jsonl_zst(catalog._catalog_file, [])
+    await catalog.load()
+    assert await catalog.get_nodes() == []
+    await catalog.close()
