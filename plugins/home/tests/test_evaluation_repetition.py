@@ -120,15 +120,13 @@ async def test_bound_checkout_preserves_init_full_and_candidate_sampled(app, pre
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("direct", [False, True])
-@pytest.mark.parametrize("alias", [False, True])
 @pytest.mark.parametrize(
-    "options",
+    "options,direct,alias",
     [
-        {"sampling": True},
-        {"case_ids": ["1"]},
-        {"case_ids": ["1"], "query_ids": {"1": ["fact:1"]}},
-        {"reuse_construction_from": "evaluations/init/old/1"},
+        pytest.param({"sampling": True}, False, False, id="sampling"),
+        pytest.param({"case_ids": ["1"]}, True, False, id="case-subset-direct"),
+        pytest.param({"reuse_construction_from": "evaluations/init/old/1"}, False, False, id="construction-reuse"),
+        pytest.param({"sampling": True}, True, True, id="initial-commit-on-alias"),
     ],
 )
 async def test_init_rejects_partial_formal_evaluation_before_sandbox(app, prepared, options, direct, alias):
@@ -229,24 +227,24 @@ def test_recovery_order_uses_attempt_ids_within_branch_and_start_time_across_bra
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("options", [{}, {"sampling": True}, {"record_history": False}, {"case_ids": ["1"]}])
-async def test_completed_tree_rejected_before_pool_allocation_or_history_changes(app, prepared, options):
+async def test_completed_tree_rejected_before_pool_allocation_or_history_changes(app, prepared):
     commit_candidate(prepared)
     baseline = await app.run_job("home_evaluate")
     assert baseline.success
     before = artifacts(prepared)
-    repeat = await app.run_job("home_evaluate", **options)
-    assert not repeat.success and "already been evaluated" in str(repeat.answer)
-    assert repeat.answer == {
-        "status": "rejected",
-        "error_code": "UNCHANGED_CANDIDATE",
-        "error": repeat.answer["error"],
-        "result_dir": baseline.answer["result_dir"],
-    }
-    assert "already been evaluated" in repeat.answer["error"]
-    assert repeat.metadata["result_dir"] == baseline.answer["result_dir"]
-    assert "reme.job_error" not in repeat.metadata
-    assert len(FakeFactory.instances) == 1 and artifacts(prepared) == before
+    for options in ({}, {"sampling": True}, {"record_history": False}, {"case_ids": ["1"]}):
+        repeat = await app.run_job("home_evaluate", **options)
+        assert not repeat.success, options
+        assert repeat.answer == {
+            "status": "rejected",
+            "error_code": "UNCHANGED_CANDIDATE",
+            "error": repeat.answer["error"],
+            "result_dir": baseline.answer["result_dir"],
+        }
+        assert "already been evaluated" in repeat.answer["error"]
+        assert repeat.metadata["result_dir"] == baseline.answer["result_dir"]
+        assert "reme.job_error" not in repeat.metadata
+        assert len(FakeFactory.instances) == 1 and artifacts(prepared) == before
 
 
 @pytest.mark.asyncio

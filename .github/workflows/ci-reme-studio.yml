@@ -58,7 +58,7 @@ jobs:
       - name: Check Studio clients
         run: |
           npm run format:check
-          npm run typecheck
+          npm run typecheck -w web -w mobile
           npm test
           npm run build:static
           npm run build:desktop

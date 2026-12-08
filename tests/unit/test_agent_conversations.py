@@ -405,7 +405,9 @@ async def test_foreground_reconnect_and_cancel_use_one_execution(tmp_path, monke
         ctx,
         wrapper,
     ):
-        if agent_name != "Remy":
+        if agent_name == "Remy":
+            await ctx.components["agent_runtime"]["Remy"].ensure_session()
+        else:
             await completed_task_session(manager, manager.runtimes[agent_name])
         started, release = asyncio.Event(), asyncio.Event()
         calls = []

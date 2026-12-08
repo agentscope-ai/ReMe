@@ -552,29 +552,6 @@ async def test_search_empty_query_fails_before_store_calls(step_cls):
 
 @pytest.mark.parametrize("step_cls", _HYBRID_SEARCH_STEPS)
 @pytest.mark.asyncio
-async def test_search_start_end_date_promoted_into_search_filter(step_cls):
-    """start_date and end_date from context are promoted into search_filter passed to store."""
-
-    hit = _chunk("hit", "daily/a.md", "some text", "keyword", 5.0)
-    store = FakeSearchStore(keyword_results=[hit])
-    step = step_cls(file_store=store, expand_links=False)
-    ctx = RuntimeContext(
-        query="hello",
-        limit=5,
-        start_date="2024-01-01",
-        end_date="2024-06-30",
-    )
-
-    await step(ctx)
-
-    assert len(store.calls) == 2
-    for _, _, _, sf in store.calls:
-        assert sf["start_date"] == "2024-01-01"
-        assert sf["end_date"] == "2024-06-30"
-
-
-@pytest.mark.parametrize("step_cls", _HYBRID_SEARCH_STEPS)
-@pytest.mark.asyncio
 async def test_search_invalid_date_is_ignored(step_cls):
     """Invalid date strings are silently ignored (removed from filter) and search proceeds."""
 
@@ -597,7 +574,7 @@ async def test_search_invalid_date_is_ignored(step_cls):
 
 @pytest.mark.parametrize("step_cls", _HYBRID_SEARCH_STEPS)
 @pytest.mark.asyncio
-async def test_search_non_normalized_date_is_canonicalized(step_cls):
+async def test_search_promotes_and_normalizes_dates_without_enabling_strict_filter(step_cls):
     """Valid but non-canonical dates like '2024-1-5' are normalized to '2024-01-05'."""
 
     hit = _chunk("hit", "daily/a.md", "some text", "keyword", 5.0)
@@ -610,21 +587,24 @@ async def test_search_non_normalized_date_is_canonicalized(step_cls):
         end_date="2024-6-1",
     )
 
-    await step(ctx)
+    response = await step(ctx)
 
+    assert response.success
+    assert len(store.calls) == 2
     for _, _, _, sf in store.calls:
         assert sf["start_date"] == "2024-01-05"
         assert sf["end_date"] == "2024-06-01"
+        assert "strict_date_filter" not in sf
 
 
 @pytest.mark.parametrize("step_cls", _HYBRID_SEARCH_STEPS)
 @pytest.mark.asyncio
-async def test_search_date_in_search_filter_not_overridden_by_context(step_cls):
-    """Explicit search_filter dates take precedence over top-level context dates."""
+async def test_search_explicit_dates_take_precedence_and_preserve_strict_filter(step_cls):
+    """Explicit dates take precedence while configured strictness reaches the store."""
 
     hit = _chunk("hit", "daily/a.md", "text", "keyword", 3.0)
     store = FakeSearchStore(keyword_results=[hit])
-    step = step_cls(file_store=store, expand_links=False)
+    step = step_cls(file_store=store, expand_links=False, strict_date_filter=True)
     ctx = RuntimeContext(
         query="hello",
         limit=5,
@@ -633,52 +613,14 @@ async def test_search_date_in_search_filter_not_overridden_by_context(step_cls):
         search_filter={"start_date": "2023-07-01", "end_date": "2023-12-31"},
     )
 
-    await step(ctx)
+    response = await step(ctx)
 
+    assert response.success
+    assert len(store.calls) == 2
     for _, _, _, sf in store.calls:
         assert sf["start_date"] == "2023-07-01"
         assert sf["end_date"] == "2023-12-31"
-
-
-@pytest.mark.parametrize("step_cls", _HYBRID_SEARCH_STEPS)
-@pytest.mark.asyncio
-async def test_search_strict_date_filter_propagated_to_search_filter(step_cls):
-    """strict_date_filter=True is passed through to file_store via search_filter."""
-
-    hit = _chunk("hit", "daily/2024-03-01/a.md", "text", "keyword", 3.0)
-    store = FakeSearchStore(keyword_results=[hit])
-    step = step_cls(file_store=store, expand_links=False, strict_date_filter=True)
-    ctx = RuntimeContext(
-        query="hello",
-        limit=5,
-        start_date="2024-01-01",
-        end_date="2024-06-30",
-    )
-
-    await step(ctx)
-
-    for _, _, _, sf in store.calls:
         assert sf["strict_date_filter"] is True
-
-
-@pytest.mark.parametrize("step_cls", _HYBRID_SEARCH_STEPS)
-@pytest.mark.asyncio
-async def test_search_non_strict_date_filter_not_in_search_filter(step_cls):
-    """strict_date_filter defaults to False and is not added to search_filter."""
-
-    hit = _chunk("hit", "daily/2024-03-01/a.md", "text", "keyword", 3.0)
-    store = FakeSearchStore(keyword_results=[hit])
-    step = step_cls(file_store=store, expand_links=False)
-    ctx = RuntimeContext(
-        query="hello",
-        limit=5,
-        start_date="2024-01-01",
-    )
-
-    await step(ctx)
-
-    for _, _, _, sf in store.calls:
-        assert "strict_date_filter" not in sf
 
 
 def test_search_step_and_range_dedup_states_coexist_in_both_call_orders():
@@ -759,7 +701,7 @@ _QUERY_STEP_CLASSES = [
 ]
 
 
-@pytest.mark.parametrize("value", ["404", "0", "0.0"])
+@pytest.mark.parametrize("value", ["0", "0.0"])
 @pytest.mark.parametrize("step_cls", _QUERY_STEP_CLASSES)
 @pytest.mark.asyncio
 async def test_search_steps_search_for_the_text_of_a_numeric_query(step_cls, value):

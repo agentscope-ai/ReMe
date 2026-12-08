@@ -157,11 +157,10 @@ pytest tests/unit/test_reme_cli.py
 
 如果 `pre-commit` 自动修改了文件，请提交这些修改后重新运行检查，直到全部通过。
 
-当前 pre-commit 配置包括 YAML/TOML/JSON 检查、私钥检测、尾随空格检查、`black`、`flake8`、`pylint` 和 `pyroma`。代码格式主要遵循：
+当前 pre-commit 配置包括 YAML/XML/TOML/JSON 检查、私钥检测、尾随空格检查、`black` 和 `flake8`。代码格式主要遵循：
 
 - `black --line-length=120`
 - `flake8 --max-line-length=120`
-- `pylint --max-line-length=120`
 
 部分集成测试可能依赖 LLM、embedding 或外部服务配置。若无法在本地完整运行，请在 PR 描述中说明跳过原因和已完成的替代验证。
 

@@ -416,9 +416,9 @@ async def test_invalid_target_updates_leave_control_unchanged(tmp_path, target):
 @pytest.mark.parametrize(
     "patch",
     [
-        {"runtime_names": None},
-        {"runtime_names": ["first", "FIRST"]},
-        {"runtime_names": ["../outside"]},
+        {"outputs": None},
+        {"outputs": {"connector_probe": ["first", "FIRST"]}},
+        {"outputs": {"connector_probe": ["../outside"]}},
         {"enabled": "true"},
         {"unexpected": True},
         {"updated_at": "2026-11-27T10:00:00"},
@@ -440,27 +440,22 @@ async def test_corrupt_control_fails_closed_before_collecting(tmp_path, patch):
 @pytest.mark.parametrize(
     "values",
     [
+        {},
+        {"action": "pause"},
         {"action": "list", "connector_job": "sample"},
-        {"action": "update", "connector_job": "sample"},
-        {"action": "update", "connector_job": "sample", "runtime_names": None},
-        {"action": "update", "connector_job": "sample", "runtime_names": ["a", "A"]},
-        {
-            "action": "update",
-            "connector_job": "sample",
-            "runtime_names": [],
-            "events": [],
-        },
-        {"action": "pause", "connector_job": "sample", "runtime_names": []},
+        {"action": "update", "source_id": "preset:sample"},
+        {"action": "update", "source_id": "preset:sample", "outputs": None},
+        {"action": "update", "source_id": "preset:sample", "outputs": {"connector_probe": ["a", "A"]}},
         {
             "action": "send",
             "runtime_names": [],
-            "events": [
-                {
-                    "event_ts": "2026-11-27T10:00:00Z",
-                    "source": "log",
-                    "description": "New data",
-                },
-            ],
+            "events": [{"event_ts": "2026-11-27T10:00:00Z", "source": "log", "description": "New data"}],
+        },
+        {"action": "send", "runtime_names": ["a"], "events": []},
+        {
+            "action": "send",
+            "runtime_names": ["a"],
+            "events": [{"source": "time", "description": "Reserved", "event_ts": "2026-11-20T00:00:00Z"}],
         },
     ],
 )

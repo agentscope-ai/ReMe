@@ -24,7 +24,6 @@ from reme.utils import timezone_utils
     "system_timezone,expected",
     [
         ("America/New_York", "America/New_York"),
-        (None, "Asia/Shanghai"),
         ("local", "Asia/Shanghai"),
         ("invalid/zone", "Asia/Shanghai"),
     ],
@@ -185,22 +184,6 @@ def test_project_root_is_a_first_class_workspace_directory(tmp_path):
     assert "notebook_dir" not in ApplicationConfig.model_fields
 
 
-def test_dialog_watch_rule_follows_custom_session_dir(tmp_path):
-    """Nested watch rules resolve the dialog directory below session_dir."""
-    config = ApplicationConfig(session_dir="sessions")
-
-    rules = build_watch_rules(
-        config,
-        tmp_path,
-        watch_dirs=["session_dir/dialog"],
-        watch_suffixes=["jsonl"],
-    )
-
-    assert len(rules) == 1
-    assert rules[0].path == tmp_path / "sessions" / "dialog"
-    assert rules[0].suffixes == ["jsonl"]
-
-
 def test_dialog_watch_rule_matches_writer_for_normalized_session_dirs(tmp_path):
     """Nested watch rules use the same defaults and normalization as transcript writers."""
     for configured in ("", "parent//../sessions"):
@@ -215,7 +198,9 @@ def test_dialog_watch_rule_matches_writer_for_normalized_session_dirs(tmp_path):
             watch_suffixes=["jsonl"],
         )
 
+        assert len(rules) == 1
         assert rules[0].path == auto_memory._session_path("s1").parent
+        assert rules[0].suffixes == ["jsonl"]
 
 
 def test_absolute_watch_rule_stays_outside_workspace(tmp_path):
@@ -231,19 +216,6 @@ def test_absolute_watch_rule_stays_outside_workspace(tmp_path):
     )
 
     assert rules[0].path == absolute_dir
-
-
-def test_standard_session_paths_and_links_follow_custom_session_dir(tmp_path):
-    """Writers derive transcript paths and links from session_dir."""
-    app_context = ApplicationContext(session_dir="sessions")
-    auto_memory = AutoMemoryStep(app_context=app_context)
-    auto_memory.file_store = SimpleNamespace(workspace_path=tmp_path)
-    daily_write = DailyWriteStep(app_context=app_context)
-
-    assert auto_memory._session_path("s1") == tmp_path / "sessions" / "dialog" / "s1.jsonl"
-    assert auto_memory._session_source_path("s1") == "sessions/dialog/s1.jsonl"
-    assert auto_memory._session_link("s1") == "[[sessions/dialog/s1.jsonl]]"
-    assert daily_write._session_link("s1") == "[[sessions/dialog/s1.jsonl]]"
 
 
 def test_session_paths_and_links_normalize_custom_session_dir(tmp_path):

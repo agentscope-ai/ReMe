@@ -127,62 +127,29 @@ def _install_file_jobs(app_context, file_store) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_build_watch_rules_basic():
-    """Build rules from watch_dirs and watch_suffixes."""
-    app_config = MagicMock()
-    app_config.daily_dir = "daily"
-    app_config.digest_dir = "digest"
-    app_config.resource_dir = "resource"
+def test_build_watch_rules_resolves_config_fields_and_literal_paths():
+    """All resolved directories receive the configured suffixes."""
+    app_config = SimpleNamespace(daily_dir="daily", digest_dir="digest")
     workspace = Path("/fake/workspace")
-
-    rules = build_watch_rules(app_config, workspace, watch_dirs=["daily_dir", "digest_dir"], watch_suffixes=["md"])
-    assert len(rules) == 2
-    assert rules[0].path == workspace / "daily"
-    assert rules[0].suffixes == ["md"]
-    assert rules[1].path == workspace / "digest"
-
-
-def test_build_watch_rules_multiple_suffixes():
-    """Multiple suffixes are forwarded to each rule."""
-    app_config = MagicMock()
-    app_config.daily_dir = "daily"
-    app_config.resource_dir = "resource"
-    workspace = Path("/fake/workspace")
-
     rules = build_watch_rules(
         app_config,
         workspace,
-        watch_dirs=["daily_dir", "resource_dir"],
+        watch_dirs=["daily_dir", "digest_dir", "custom_dir"],
         watch_suffixes=["md", "jsonl"],
     )
-    assert len(rules) == 2
-    assert rules[0].suffixes == ["md", "jsonl"]
-    assert rules[1].suffixes == ["md", "jsonl"]
-
-
-def test_build_watch_rules_fallback_literal():
-    """Unknown field names are used as literal directory names."""
-    app_config = MagicMock(spec=[])  # no attributes
-    workspace = Path("/fake/workspace")
-    rules = build_watch_rules(app_config, workspace, watch_dirs=["custom_dir"], watch_suffixes=["txt"])
-    assert rules[0].path == workspace / "custom_dir"
+    assert rules == [
+        WatchRule(path=workspace / name, suffixes=["md", "jsonl"]) for name in ("daily", "digest", "custom_dir")
+    ]
 
 
 def test_match_file_suffix():
     """match_file accepts files matching suffix under rule path."""
-    rules = [WatchRule(path=Path("/workspace/daily"), suffixes=["md"])]
+    rules = [WatchRule(path=Path("/workspace/daily"), suffixes=["md", ".png"])]
     assert match_file("/workspace/daily/2026-01-01.md", rules)
-    assert match_file("/workspace/daily/sub/note.md", rules)
+    assert match_file("/workspace/daily/sub/note.MD", rules)
+    assert match_file("/workspace/daily/sub/diagram.PNG", rules)
     assert not match_file("/workspace/daily/file.txt", rules)
     assert not match_file("/workspace/other/file.md", rules)
-
-
-def test_match_file_suffix_is_case_insensitive():
-    """Configured suffixes match uppercase file extensions."""
-    rules = [WatchRule(path=Path("/workspace/resource"), suffixes=["jpg", ".png"])]
-    assert match_file("/workspace/resource/photo.JPG", rules)
-    assert match_file("/workspace/resource/sub/diagram.PNG", rules)
-    assert not match_file("/workspace/resource/photo.GIF", rules)
 
 
 def test_match_file_no_suffix_filter():
@@ -201,7 +168,7 @@ def test_collect_existing_filters():
         resource = workspace / "resource"
         write_file(daily / "note.md")
         write_file(daily / "ignore.txt")
-        write_file(resource / "data.json")
+        write_file(resource / "data.JSON")
         write_file(resource / "binary.png")
 
         rules = [
@@ -209,23 +176,7 @@ def test_collect_existing_filters():
             WatchRule(path=resource, suffixes=["json"]),
         ]
         result = collect_existing(rules, recursive=True)
-        paths = set(result.keys())
-        assert str((daily / "note.md").absolute()) in paths
-        assert str((daily / "ignore.txt").absolute()) not in paths
-        assert str((resource / "data.json").absolute()) in paths
-        assert str((resource / "binary.png").absolute()) not in paths
-
-
-def test_collect_existing_matches_uppercase_suffixes():
-    """The initial scan includes files whose extension casing differs from the rule."""
-    with tempfile.TemporaryDirectory() as tmpdir:
-        resource = Path(tmpdir) / "resource"
-        uppercase = write_file(resource / "photo.JPG")
-        write_file(resource / "ignore.GIF")
-
-        result = collect_existing([WatchRule(path=resource, suffixes=["jpg"])], recursive=True)
-
-        assert set(result) == {str(uppercase.absolute())}
+        assert set(result) == {str((daily / "note.md").absolute()), str((resource / "data.JSON").absolute())}
 
 
 # ---------------------------------------------------------------------------
@@ -256,137 +207,6 @@ async def test_clear_and_scan_flow_includes_jsonl_when_configured():
             assert paths == {"note.md", "events.jsonl"}
         finally:
             await fs.close()
-
-
-async def _make_scan_step(workspace_path: Path, watch_dirs=None, watch_suffixes=None, recursive=True):
-    fs = LocalFileStore(name="test_store", embedding_store="")
-    chunker = DefaultFileChunker()
-    await fs.start()
-    await chunker.start()
-    app_ctx = _make_app_context(workspace_path)
-    step = InitChangesStep(
-        store="file_store",
-        recursive=recursive,
-        file_store=fs,
-        file_chunker=chunker,
-        app_context=app_ctx,
-    )
-    context = RuntimeContext(
-        watch_dirs=watch_dirs or ["daily_dir", "digest_dir"],
-        watch_suffixes=watch_suffixes or ["md"],
-    )
-    return step, context, fs, chunker
-
-
-async def _teardown(fs: LocalFileStore, chunker: DefaultFileChunker) -> None:
-    await chunker.close()
-    await fs.close()
-
-
-@pytest.mark.asyncio
-async def test_scan_changes_initial_all_added():
-    """First run on a fresh store emits 'added' for every existing file."""
-
-    with tempfile.TemporaryDirectory() as tmpdir, temp_chdir(tmpdir):
-        cwd = Path.cwd()
-        write_file(cwd / "daily" / "a.md", "alpha")
-        write_file(cwd / "daily" / "b.md", "beta")
-        (cwd / "digest").mkdir(parents=True, exist_ok=True)
-
-        step, ctx, fs, chunker = await _make_scan_step(cwd)
-        try:
-            resp = await step(ctx)
-            counts = resp.metadata["counts"]
-            assert counts == {"added": 2, "modified": 0, "deleted": 0}
-            assert len(ctx["changes"]) == 2
-        finally:
-            await _teardown(fs, chunker)
-
-
-@pytest.mark.asyncio
-async def test_scan_changes_no_changes():
-    """Second run over an unchanged store reports zero counts."""
-
-    with tempfile.TemporaryDirectory() as tmpdir, temp_chdir(tmpdir):
-        cwd = Path.cwd()
-        a = write_file(cwd / "daily" / "a.md", "alpha")
-        (cwd / "digest").mkdir(parents=True, exist_ok=True)
-
-        step, ctx, fs, chunker = await _make_scan_step(cwd)
-        try:
-            node, chunks = await chunker.chunk(a)
-            await fs.upsert([(node, chunks)])
-            resp = await step(ctx)
-            assert resp.metadata["counts"] == {"added": 0, "modified": 0, "deleted": 0}
-            assert ctx["changes"] == []
-        finally:
-            await _teardown(fs, chunker)
-
-
-@pytest.mark.asyncio
-async def test_scan_changes_detect_modify_delete():
-    """Second pass distinguishes added/modified/deleted."""
-
-    with tempfile.TemporaryDirectory() as tmpdir, temp_chdir(tmpdir):
-        cwd = Path.cwd()
-        a = write_file(cwd / "daily" / "a.md", "alpha")
-        b = write_file(cwd / "daily" / "b.md", "beta")
-        (cwd / "digest").mkdir(parents=True, exist_ok=True)
-
-        step, ctx, fs, chunker = await _make_scan_step(cwd)
-        try:
-            for p in (a, b):
-                node, chunks = await chunker.chunk(p)
-                await fs.upsert([(node, chunks)])
-            a.write_text("alpha-v2", encoding="utf-8")
-            os.utime(a, (9_999_999_999, 9_999_999_999))
-            b.unlink()
-            write_file(cwd / "daily" / "c.md", "gamma")
-
-            resp = await step(ctx)
-            counts = resp.metadata["counts"]
-            assert counts == {"added": 1, "modified": 1, "deleted": 1}
-        finally:
-            await _teardown(fs, chunker)
-
-
-@pytest.mark.asyncio
-async def test_scan_changes_missing_dir_skipped():
-    """Non-existent watch_dirs entries are dropped silently."""
-
-    with tempfile.TemporaryDirectory() as tmpdir, temp_chdir(tmpdir):
-        cwd = Path.cwd()
-        (cwd / "daily").mkdir()
-        # digest dir missing
-        step, ctx, fs, chunker = await _make_scan_step(cwd)
-        try:
-            resp = await step(ctx)
-            assert resp.metadata["counts"] == {"added": 0, "modified": 0, "deleted": 0}
-        finally:
-            await _teardown(fs, chunker)
-
-
-@pytest.mark.asyncio
-async def test_scan_changes_resource_dir():
-    """Scanning resource_dir with multiple suffixes works."""
-
-    with tempfile.TemporaryDirectory() as tmpdir, temp_chdir(tmpdir):
-        cwd = Path.cwd()
-        resource = cwd / "resource"
-        write_file(resource / "data.json", "{}")
-        write_file(resource / "note.md", "# Note")
-        write_file(resource / "image.png", "binary")
-
-        step, ctx, fs, chunker = await _make_scan_step(
-            cwd,
-            watch_dirs=["resource_dir"],
-            watch_suffixes=["md", "json"],
-        )
-        try:
-            resp = await step(ctx)
-            assert resp.metadata["counts"]["added"] == 2
-        finally:
-            await _teardown(fs, chunker)
 
 
 @pytest.mark.asyncio
@@ -1087,9 +907,14 @@ def test_index_update_loop_init_dispatch_updates_store_across_batches():
                 assert set(nodes) == {"daily/a.md", "digest/report.md"}
                 assert all(nodes[p].chunk_ids for p in nodes)
 
+                unchanged = await init_step(ctx)
+                assert unchanged.metadata["counts"] == {"added": 0, "modified": 0, "deleted": 0}
+                assert ctx["changes"] == []
+
                 daily_a.write_text("alpha v2\n[[digest/report.md]]\n", encoding="utf-8")
                 os.utime(daily_a, (9_999_999_999, 9_999_999_999))
                 (cwd / "digest" / "report.md").unlink()
+                (cwd / "digest").rmdir()
                 write_file(cwd / "daily" / "c.md", "gamma\n")
 
                 second = await init_step(ctx)
@@ -1377,30 +1202,9 @@ def test_watch_changes_filter_matches_rules():
         step._rules = step._get_watch_rules()
 
         assert step._filter(Change.added, str(workspace / "daily/foo.md"))
-        assert step._filter(Change.added, str(workspace / "digest/bar.md"))
+        assert step._filter(Change.added, str(workspace / "digest/bar.MD"))
         assert not step._filter(Change.added, str(workspace / "daily/foo.txt"))
         assert not step._filter(Change.added, str(workspace / "resource/file.md"))
-
-
-def test_watch_changes_filter_matches_uppercase_suffixes():
-    """The live watcher accepts uppercase extensions configured in lowercase."""
-    with tempfile.TemporaryDirectory() as tmpdir:
-        workspace = Path(tmpdir)
-        (workspace / "resource").mkdir()
-        app_ctx = _make_app_context(workspace)
-
-        step = WatchChangesStep(app_context=app_ctx)
-        step.context = RuntimeContext(watch_dirs=["resource_dir"], watch_suffixes=["jpg"])
-        step._rules = step._get_watch_rules()
-
-        assert step._filter(Change.added, str(workspace / "resource/photo.JPG"))
-        assert not step._filter(Change.added, str(workspace / "resource/photo.PNG"))
-
-
-def test_watch_changes_dispatch_steps_list():
-    """dispatch_steps config is stored by BaseStep."""
-    step = WatchChangesStep(dispatch_steps=["update_catalog_step", "auto_resource_step"])
-    assert step.dispatch_step_specs == ["update_catalog_step", "auto_resource_step"]
 
 
 @pytest.mark.asyncio

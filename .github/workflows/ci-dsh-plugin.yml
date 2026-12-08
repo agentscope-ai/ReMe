@@ -47,6 +47,6 @@ jobs:
       - run: npm ci
       - run: npm run format:check
       - run: npm run lint
-      - run: npm run typecheck
-      - run: npm test
+      # npm ci runs prepare, including the TypeScript build.
+      - run: npm --ignore-scripts test
       - run: npm run test:package

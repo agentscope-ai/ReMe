@@ -120,12 +120,17 @@ termination, and service interfaces where practical. When a contract changes, up
 and concise documentation together. Document intentional migrations and link to implementation details.
 
 - Start with `pytest tests/unit/path/to/test_file.py -v`. Broaden according to risk with
-  `pytest tests/unit -v --tb=long -s --log-cli-level=WARNING`.
+  `pytest tests/unit -q --tb=short`.
 - Mock network, model, and subprocess boundaries in unit tests. Run credentialed or externally mutating integration
   tests only when the task requires them and the environment is supplied or authorized.
 - Run `pre-commit run --all-files` for repository formatting and lint. Black targets Python 3.11. Black and Flake8 use
-  120-character lines, and pre-commit also runs Pylint.
+  120-character lines.
 - For Studio changes, use Node 22.13+ from `reme_studio/` and run the relevant checks among `npm run format:check`,
   `npm run typecheck`, and `npm test`.
 - For docs or theme changes, run `npm test` and `npm run build` from `github-pages/`.
 - Report what passed and which relevant checks were skipped.
+
+Plain `pytest` discovers only `tests/unit`. CI runs the full unit suite across the supported Python version matrix;
+the hosted Studio job includes its Gradio dependencies. One HoMe Docker test on Python 3.11 covers workspace reuse and
+archive export. Docker image smoke tests and isolated wheel installation checks validate packaged artifacts. Keep tests
+focused on behavior and avoid copying dependency pins, source text, or historical repository layouts into assertions.

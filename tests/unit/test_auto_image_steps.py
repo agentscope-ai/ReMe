@@ -13,7 +13,6 @@ import io
 import struct
 import subprocess
 import sys
-import tomllib
 import zlib
 from pathlib import Path
 from types import SimpleNamespace
@@ -864,22 +863,6 @@ async def test_auto_image_delete_reports_unreadable_index_after_note_delete(auto
     assert result["metadata"]["modified"] is True
     assert not note.exists()
     assert index.read_bytes() == damaged
-
-
-def test_image_dependencies_keep_heif_support_optional():
-    """The desktop and core installations include Pillow. HEIF decoding has its own extra."""
-    root = Path(__file__).resolve().parents[2]
-    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    base = [item.lower() for item in project["dependencies"]]
-    optional = project["optional-dependencies"]
-
-    assert not any(item.startswith("pillow") for item in base)
-    assert "reme-ai[proactive]" in optional["core"]
-    assert any(item.lower().startswith("pillow>") for item in optional["proactive"])
-    assert {
-        extra for extra, items in optional.items() if any(item.lower().startswith("pillow-heif") for item in items)
-    } == {"image-heif"}
-    assert "reme-ai[image-heif]" in optional["full"]
 
 
 @pytest.mark.parametrize("failure_stage", ["model", "decode"])

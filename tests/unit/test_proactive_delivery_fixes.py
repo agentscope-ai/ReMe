@@ -9,7 +9,6 @@ import pytest
 from reme.components.job import BaseJob
 from reme.components.proactive.connector import ConnectorManager
 from reme.schema import Event
-from reme.schema.proactive_connector import ManageConnectorRequest
 from reme.steps.proactive.tools import ManageConnectorStep
 from reme.steps.proactive.connector import BaseConnectorStep
 from .proactive_helpers import running_system
@@ -53,26 +52,6 @@ async def test_send_reports_success_permanent_rejection_and_retryable_capacity_s
             events=[next_event.model_copy(update={"description": "Changed"}).model_dump(mode="json")],
         )
         assert set(conflict.answer["rejected"]) == {"good"}
-
-
-@pytest.mark.parametrize(
-    "values",
-    [
-        {},
-        {"action": "pause"},
-        {"action": "send", "runtime_names": ["a", "A"], "events": []},
-        {
-            "action": "send",
-            "runtime_names": ["a"],
-            "events": [{"source": "time", "description": "Reserved", "event_ts": "2026-11-20T00:00:00Z"}],
-        },
-        {"action": "enable", "connector_job": "a", "events": []},
-        {"action": "send", "runtime_names": ["a"], "events": [], "connector_job": "a"},
-    ],
-)
-def test_connector_action_boundaries(values):
-    with pytest.raises(ValueError):
-        ManageConnectorRequest.model_validate(values)
 
 
 class SmallConnector(BaseConnectorStep):

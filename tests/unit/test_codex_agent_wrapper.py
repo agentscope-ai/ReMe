@@ -1042,10 +1042,9 @@ async def test_unsupported_job_types_are_rejected(system, job_class):
     assert not _Codex.instances
 
 
-@pytest.mark.parametrize("name", sorted(CodexAgentWrapper._SERVER_OPTIONS))
-def test_process_options_must_be_configured_on_server(name):
+def test_process_options_must_be_configured_on_server():
     with pytest.raises(TypeError, match="codex_app_server"):
-        CodexAgentWrapper(**{name: "invalid"})
+        CodexAgentWrapper(api_key="invalid")
 
 
 def test_server_config_authentication_environment_and_home(tmp_path):

@@ -467,19 +467,8 @@ async def test_permissions_and_target_validation_precede_network_and_files(tmp_p
         create_request(runtime_names=["first", "FIRST"]),
         create_request(binding={"type": "sse", "url": "file:///etc/passwd"}),
         create_request(binding={"type": "sse", "url": "https://events.example", "format": "json"}),
-        create_request(trigger_type=None),
-        create_request(connector_job="preset"),
-        {"action": "pause", "source_id": "../escape"},
-        {
-            "action": "enable",
-            "source_id": "source_" + "a" * 32,
-            "connector_job": "preset",
-        },
-        {
-            "action": "send",
-            "source_id": "source_" + "a" * 32,
-            "runtime_names": ["first"],
-        },
+        {"action": "update", "source_id": "../escape", "enabled": False},
+        {"action": "send", "source_id": "source_" + "a" * 32, "runtime_names": ["first"]},
     ],
 )
 def test_subscription_requests_are_action_specific(values):

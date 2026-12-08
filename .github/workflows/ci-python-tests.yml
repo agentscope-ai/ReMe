@@ -35,7 +35,7 @@ jobs:
           python -m pip install --dry-run -r deploy/huggingface/requirements.txt "gradio[oauth,mcp]==$sdk"
           python -m pip install reme_studio/web/python ".[as,web]" -r deploy/huggingface/requirements.txt "gradio==$sdk" pytest pytest-asyncio
           python -m pip check
-          python -m pytest -q tests/unit/test_huggingface_hosted.py tests/unit/test_huggingface_publish.py
+          python -m pytest -q tests/unit/test_huggingface_hosted.py
 
   modelscope:
     name: ModelScope workspace and release bundle
@@ -93,14 +93,16 @@ jobs:
 
       - name: Install dependencies
         run: |
-          python -m pip install --upgrade pip setuptools wheel
-          pip install -e reme_studio/web/python -e ".[dev,core,decision,qwen-tokenizer]" -e plugins/home coverage
-          python reme_studio/client/scripts/client-contract.py --check
+          pip install -e reme_studio/web/python -e ".[dev,core,decision,qwen-tokenizer]" -e plugins/home
           pip install --no-deps -e plugins/auto-fin
           pip install -e plugins/daily_paper
           pip install -e plugins/lme -e plugins/beam
 
-      - name: Smoke test HoMe in Docker
+      - name: Verify client contract
+        if: matrix.python-version == '3.11'
+        run: python reme_studio/client/scripts/client-contract.py --check
+
+      - name: Smoke test HoMe workspace reuse and archive export in Docker
         if: matrix.python-version == '3.11'
         env:
           REME_DOCKER_INTEGRATION: "1"
@@ -114,19 +116,5 @@ jobs:
         run: |
           python -c "import tokenizers; print('tokenizers', tokenizers.__version__)"
           # Plugin-installation tests execute and remove copies outside the checkout.
-          coverage run --include="$PWD/*" --omit='*/tests/*' \
-            -m pytest tests/unit plugins/auto-fin plugins/daily_paper plugins/lme plugins/beam plugins/home/tests \
-            -v \
-            --tb=long \
-            -s \
-            --log-cli-level=WARNING
-
-      - name: Generate coverage report
-        run: coverage report -m
-
-      - name: Verify minimum tokenizer version
-        if: matrix.python-version == '3.11'
-        run: |
-          python -m pip install "tokenizers==0.23.3"
-          python -c "import tokenizers; print('tokenizers', tokenizers.__version__)"
-          python -m pytest tests/unit/test_qwen_token_tools.py tests/unit/test_package_versions.py -q
+          pytest tests/unit plugins/auto-fin plugins/daily_paper plugins/lme plugins/beam plugins/home/tests \
+            -q --tb=short

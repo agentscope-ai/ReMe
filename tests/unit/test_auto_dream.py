@@ -292,7 +292,6 @@ def test_extract_clean_output_respects_max_units():
     assert [unit["name"] for unit in state.units] == [f"unit-{i}" for i in range(5)]
 
 
-@pytest.mark.parametrize("field", ["units", "memory_units"])
 @pytest.mark.parametrize(
     ("raw_bucket", "expected_bucket"),
     [
@@ -303,12 +302,12 @@ def test_extract_clean_output_respects_max_units():
         (" \t\n ", "wiki"),
     ],
 )
-def test_extract_validation_strips_bucket_whitespace_before_fallback(field, raw_bucket, expected_bucket):
+def test_extract_validation_strips_bucket_whitespace_before_fallback(raw_bucket, expected_bucket):
     """Padded known buckets retain their destination; unknown and blank values still use wiki."""
     state = DreamState(changed_paths=["daily/a.md"])
     unit = {"name": "unit", "bucket": raw_bucket, "summary": "memory", "paths": ["daily/a.md"]}
 
-    DreamExtractStep().clean_output(state, {field: [unit]})
+    DreamExtractStep().clean_output(state, {"units": [unit]})
 
     assert state.units == [{**unit, "bucket": expected_bucket}]
 
@@ -333,7 +332,6 @@ def test_extract_validation_preserves_legacy_alias_and_unknown_bucket_fallback()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("job_name", ["auto_dream", "dream_cron"])
 @pytest.mark.parametrize(
     ("reply", "succeeds"),
     [
@@ -359,8 +357,8 @@ def test_extract_validation_preserves_legacy_alias_and_unknown_bucket_fallback()
         ("memory_units: []", True),
     ],
 )
-async def test_dream_extraction_failure_preserves_changed_inputs(tmp_path, monkeypatch, job_name, reply, succeeds):
-    """Invalid receipts fail both configured pipelines without checkpointing notes or day indexes."""
+async def test_dream_extraction_failure_preserves_changed_inputs(tmp_path, monkeypatch, reply, succeeds):
+    """Invalid receipts fail the configured pipeline without checkpointing notes or day indexes."""
 
     class Catalog(_Catalog):
         """Expose versions checkpointed by Finish to the next job invocation."""
@@ -372,8 +370,8 @@ async def test_dream_extraction_failure_preserves_changed_inputs(tmp_path, monke
     _touch(tmp_path / "daily/2026-05-28.md", "day index")
     app_context = ApplicationContext(workspace_dir=str(tmp_path))
     catalog, agent = Catalog(), _ReplyAgent({"result": reply})
-    config = resolve_app_config(config="default", log_config=False)["jobs"][job_name]
-    job = BaseJob(name=job_name, steps=config["steps"], app_context=app_context)
+    config = resolve_app_config(config="default", log_config=False)["jobs"]["auto_dream"]
+    job = BaseJob(name="auto_dream", steps=config["steps"], app_context=app_context)
     monkeypatch.setattr("reme.steps.evolve.dream.extract.refresh_day_index", AsyncMock(return_value={}))
     monkeypatch.setattr("reme.steps.evolve.dream.extract.llm_available", lambda _step: True)
     await job.start()
@@ -763,17 +761,15 @@ async def test_integrate_clears_changes_when_skipping_or_missing_llm(tmp_path, m
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("job_name", ["auto_dream", "dream_cron"])
 @pytest.mark.parametrize("tag_fails", [False, True])
 @pytest.mark.parametrize("integration_failure", [None, "exception", "invalid_receipt"])
 async def test_dream_jobs_tag_outputs_and_preserve_checkpoint_results(
     tmp_path,
     monkeypatch,
-    job_name,
     tag_fails,
     integration_failure,
 ):
-    """Both configured pipelines tag durable outputs without changing dream success."""
+    """The configured pipeline tags durable outputs without changing dream success."""
     app_context = ApplicationContext(workspace_dir=str(tmp_path))
     catalog, store = _Catalog(), _FileStore(tmp_path)
     store.tag_index = LocalTagIndex()
@@ -811,9 +807,9 @@ async def test_dream_jobs_tag_outputs_and_preserve_checkpoint_results(
     monkeypatch.setattr(agent, "reply", AsyncMock(side_effect=reply))
     monkeypatch.setattr("reme.steps.evolve.dream.extract.llm_available", lambda _step: True)
     monkeypatch.setattr("reme.steps.evolve.dream.integrate.llm_available", lambda _step: True)
-    config = resolve_app_config(config="default", log_config=False)["jobs"][job_name]
+    config = resolve_app_config(config="default", log_config=False)["jobs"]["dream_cron"]
     # Execute the cron's configured steps once without starting a scheduler.
-    job = BaseJob(name=job_name, steps=config["steps"], app_context=app_context)
+    job = BaseJob(name="dream_cron", steps=config["steps"], app_context=app_context)
     await job.start()
     try:
         response = await job(

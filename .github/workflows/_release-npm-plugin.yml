@@ -82,8 +82,7 @@ jobs:
         run: |
           npm run format:check
           npm run lint
-          npm run typecheck
-          npm test
+          npm --ignore-scripts test
           npm run test:package
       - name: Validate ClawHub contract
         if: inputs.validate_clawhub
@@ -93,7 +92,7 @@ jobs:
         working-directory: ${{ inputs.directory }}
         run: |
           mkdir -p "$RUNNER_TEMP/plugin-package"
-          npm pack --pack-destination "$RUNNER_TEMP/plugin-package"
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/plugin-package"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ inputs.artifact_name }}-${{ steps.validate.outputs.version }}

@@ -52,14 +52,8 @@ jobs:
           python-version: '3.11'
           cache: pip
 
-      - name: Update setuptools
-        run: |
-          pip install -U setuptools wheel
-
-      - name: Install
-        run: |
-          pip install -q -e reme_studio/web/python -e ".[dev,core]"
-          pip install -q --no-deps -e plugins/auto-fin -e plugins/daily_paper -e plugins/lme -e plugins/beam
+      - name: Install check runner
+        run: python -m pip install "pre-commit>=4.7.0"
 
       - name: Pre-commit starts
         run: pre-commit run --all-files
