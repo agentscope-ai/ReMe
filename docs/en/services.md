@@ -434,6 +434,7 @@ records; API results include `project`. Archiving, restoration and project chang
 retaining its ID and Idea links. Archives are streamed; revisions and restoration safely rewrite the
 affected archive, with recoverable publication across files.
 Transactions reject filesystem aliases and check file and directory write access before committing the journal.
+On macOS, this includes the deletion rights required to replace existing files.
 Recovery checks all remaining targets before publishing any of them.
 
 `manage_notebook action=list_projects` scans project directories and returns `total` and `items`,

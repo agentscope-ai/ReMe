@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 from stat import S_ISDIR, S_ISREG, S_IMODE
+import sys
 from uuid import uuid4
 
 from ...file_io import check_path_permission
@@ -19,6 +20,7 @@ from ....utils.files.workspace_files import WorkspaceFiles
 PROJECT_FILES = ("todos.json", "ideas.json", "todos_archive.jsonl", "ideas_archive.jsonl")
 _STAGE_NAME = re.compile(r"\.notebook-[0-9a-f]{32}\.tmp")
 _DIGEST = re.compile(r"[0-9a-f]{64}")
+_DARWIN_DELETE_OK = 1 << 12  # _DELETE_OK in Darwin's <sys/unistd.h>.
 
 
 def encode(value):
@@ -182,7 +184,7 @@ class NotebookStore:
         directories = {}
         with os.scandir(self.root) as entries:
             for entry in entries:
-                info = entry.stat(follow_symlinks=False)
+                info = os.stat(entry.path, follow_symlinks=False)
                 if S_ISDIR(info.st_mode):
                     directories[info.st_dev, info.st_ino] = entry.name
         targets = {}
@@ -213,7 +215,8 @@ class NotebookStore:
             raise PermissionError(f"no permission to replace files in {directory}")
         try:
             with self._open(path, write=True):
-                pass
+                if sys.platform == "darwin" and not os.access(path, _DARWIN_DELETE_OK):
+                    raise PermissionError(f"no permission to replace {path}")
         except FileNotFoundError:
             pass
 

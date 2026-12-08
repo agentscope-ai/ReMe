@@ -3,6 +3,7 @@
 # pylint: disable=protected-access,redefined-outer-name
 
 import asyncio
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -114,6 +115,74 @@ async def test_project_files_archive_move_and_restore(jobs, tmp_path, kind):
     assert read(target / f"{kind}s.json")[0]["id"] == item["id"]
     assert not list((tmp_path / "project").glob(".notebook-*.tmp"))
     assert not (tmp_path / "project/.pending.json").exists()
+
+
+@pytest.mark.parametrize("kind", ["todo", "idea"])
+@pytest.mark.parametrize("zero_entry_identity", [False, True])
+@pytest.mark.asyncio
+async def test_existing_project_supports_repeated_writes(jobs, tmp_path, monkeypatch, kind, zero_entry_identity):
+    """Cached Windows DirEntry identities must not reject ordinary existing projects."""
+    first = await call(jobs, kind, action="create", project="a", text="First")
+    if zero_entry_identity:
+        scandir = _store.os.scandir
+
+        class WindowsEntry:
+            """Windows directory enumeration does not provide inode or device IDs."""
+
+            def __init__(self, entry):
+                self.entry = entry
+
+            def __getattr__(self, name):
+                return getattr(self.entry, name)
+
+            def stat(self, *, follow_symlinks=True):
+                """Match the zero IDs returned by Windows directory enumeration."""
+                info = self.entry.stat(follow_symlinks=follow_symlinks)
+                return SimpleNamespace(st_mode=info.st_mode, st_dev=0, st_ino=0)
+
+        @contextmanager
+        def scan(path):
+            with scandir(path) as entries:
+                yield (WindowsEntry(entry) for entry in entries) if Path(path) == tmp_path / "project" else entries
+
+        monkeypatch.setattr(_store.os, "scandir", scan)
+    second = await call(jobs, kind, action="create", project="a", text="Second")
+    edited = await call(jobs, kind, action="update", id=first["id"], text="Updated")
+    assert edited["text"] == "Updated"
+    items = (await call(jobs, kind, action="list", project="a"))["items"]
+    assert {item["id"] for item in items} == {first["id"], second["id"]}
+    assert not (tmp_path / "project/.pending.json").exists()
+
+
+@pytest.mark.parametrize("kind", ["todo", "idea"])
+@pytest.mark.parametrize("denied_file", ["source", "archive"])
+@pytest.mark.asyncio
+async def test_delete_denial_fails_before_committing_a_transaction(jobs, tmp_path, monkeypatch, kind, denied_file):
+    """Opening a target for writing cannot substitute for permission to replace it."""
+    item = await call(jobs, kind, action="create", project="a", text="Keep active")
+    await call(jobs, kind, action="create", project="b", text="Independent")
+    root = tmp_path / "project"
+    denied = root / "a" / f"{kind}s{'_archive.jsonl' if denied_file == 'archive' else '.json'}"
+    before = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+    original_access = _store.os.access
+
+    def access(path, mode):
+        return False if Path(path) == denied and mode == 1 << 12 else original_access(path, mode)
+
+    monkeypatch.setattr(_store, "sys", SimpleNamespace(platform="darwin"), raising=False)
+    monkeypatch.setattr(_store.os, "access", access)
+    response = await jobs["manage_notebook"](
+        kind=kind,
+        action="update" if kind == "todo" else "archive",
+        id=item["id"],
+        **({"status": "closed"} if kind == "todo" else {}),
+    )
+    assert not response.success and "PermissionError" in response.answer
+    assert all(path.read_bytes() == content for path, content in before.items())
+    assert not (root / ".pending.json").exists()
+    assert not list(root.glob(".notebook-*.tmp"))
+    assert await call(jobs, kind, action="get", id=item["id"]) == item
+    assert (await call(jobs, kind, action="list", project="b"))["total"] == 1
 
 
 @pytest.mark.parametrize("kind", ["todo", "idea"])
