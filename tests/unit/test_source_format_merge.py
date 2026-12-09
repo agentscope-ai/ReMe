@@ -8,6 +8,9 @@ contain one another, or are adjacent are merged into their union by the caller
 assert the union content and line order directly.
 """
 
+import pytest
+from agentscope.message import Msg
+
 from reme.schema import FileChunk
 from reme.steps.index._source_format import join_chunk_entries, merge_session_chunk_intervals, render_chunk_entries
 
@@ -43,6 +46,28 @@ def test_adjacent_session_chunks_merge_end_plus_one_equals_next_start():
     answer = _render([a, b], _SESSION_DIR, include_source=False)
 
     assert answer == "m1\nm2\nm3\nm4\nm5\nm6"
+
+
+@pytest.mark.parametrize("separator", ["\u0085", "\u2028", "\u2029"])
+@pytest.mark.parametrize("adjacent_hit", [False, True])
+def test_unicode_inside_a_message_preserves_jsonl_records(separator: str, adjacent_hit: bool):
+    """Both a single hit and a union render exactly one line per source message."""
+    first = Msg(name="user", role="user", content=[{"type": "text", "text": f"before{separator}after"}])
+    first_record = first.model_dump_json()
+    assert separator in first_record
+    hits = [_chunk(7, 7, first_record + "\r\n")]
+    expected = [f"[user @ {first.created_at}] before after"]
+    if adjacent_hit:
+        second = Msg(name="assistant", role="assistant", content=[{"type": "text", "text": "reply"}])
+        hits.append(_chunk(8, 8, second.model_dump_json()))
+        expected.append(f"[assistant @ {second.created_at}] reply")
+
+    entries = render_chunk_entries(merge_session_chunk_intervals(hits, _SESSION_DIR), _SESSION_DIR)
+
+    assert len(entries) == 1
+    assert entries[0]["start_line"] == "7"
+    assert entries[0]["end_line"] == ("8" if adjacent_hit else "7")
+    assert entries[0]["body"] == "\n".join(expected)
 
 
 def test_session_chunks_with_a_gap_are_not_merged():
