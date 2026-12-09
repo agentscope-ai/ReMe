@@ -253,6 +253,7 @@ lifecycle according to the capabilities of each runtime.
 | **Claude Code** | Start ReMe, then install the [Claude Code plugin](integrations/claude_code/README.md). | Automatic recall, batched completed-turn recording, and MCP tools. |
 | **Qoder** | Start ReMe, then install the [Qoder plugin](integrations/qoder/README.md). | Automatic recall, retryable completed-turn recording, MCP tools, and the bundled skill. |
 | **ZCode** | Start ReMe, then install the [ZCode plugin](integrations/zcode/README.md). | Automatic recall, detached retryable recording, MCP tools, and the bundled skill. |
+| **Gemini CLI** | Start ReMe, then install the [Gemini CLI extension](integrations/gemini_cli/README.md). | Automatic recall, retryable recording, and MCP tools. |
 | **Hermes**                     | Install [the ReMe provider](https://reme.agentscope.io/en/integrations/hermes) and set the ReMe HTTP endpoint.                         | Recall before model calls and asynchronous `auto_memory` after each completed turn.                     |
 | **Codex** | Start ReMe, then install the [Codex plugin](integrations/codex/README.md). | Native hooks for automatic recall and batched recording, plus MCP tools. |
 | **Other CLI agents** | Install or copy the [ReMe Memory skill](skills/reme_memory/SKILL.md). | Search, read, and write memory through the CLI. |

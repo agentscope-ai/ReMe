@@ -237,6 +237,7 @@ runtime 的能力，将记忆指引、召回和捕获接入 Agent 生命周期�
 | **Claude Code** | 启动 ReMe 服务后，安装 [Claude Code 插件](integrations/claude_code/README_ZH.md)。 | 自动召回、完成轮次分批记录，以及 MCP 查询工具。 |
 | **Qoder** | 启动 ReMe 服务后，安装 [Qoder 插件](integrations/qoder/README_ZH.md)。 | 自动召回、可重试的完成轮次记录、MCP 工具和内置 Skill。 |
 | **ZCode** | 启动 ReMe 服务后，安装 [ZCode 插件](integrations/zcode/README_ZH.md)。 | 自动召回、后台可重试记录、MCP 工具和内置 Skill。 |
+| **Gemini CLI** | 启动 ReMe 服务后，安装 [Gemini CLI 扩展](integrations/gemini_cli/README_ZH.md)。 | 自动召回、可重试的会话记录和 MCP 工具。 |
 | **Hermes**                 | 安装 [ReMe provider](https://reme.agentscope.io/zh/integrations/hermes)，并配置 ReMe HTTP 服务地址。                                  | 模型调用前召回，每轮对话完成后异步执行 `auto_memory`。                |
 | **Codex** | 启动 ReMe 服务后，安装 [Codex 插件](integrations/codex/README_ZH.md)。 | 原生 Hook 自动召回、分批记录，以及 MCP 查询工具。 |
 | **其他 CLI Agent** | 安装或复制 [ReMe Memory skill](skills/reme_memory/SKILL.md)。 | 通过 CLI 搜索、读取和写入记忆。 |

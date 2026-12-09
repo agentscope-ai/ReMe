@@ -18,6 +18,8 @@ const externalDocuments = [
   ["zh/integrations/qoder.md", "integrations/qoder/README_ZH.md"],
   ["en/integrations/zcode.md", "integrations/zcode/README.md"],
   ["zh/integrations/zcode.md", "integrations/zcode/README_ZH.md"],
+  ["en/integrations/gemini-cli.md", "integrations/gemini_cli/README.md"],
+  ["zh/integrations/gemini-cli.md", "integrations/gemini_cli/README_ZH.md"],
   ["en/integrations/hermes.md", "integrations/hermes_agent/README.md"],
   ["zh/integrations/dsh.md", "integrations/dsh/README_ZH.md"],
   ["en/integrations/dsh.md", "integrations/dsh/README.md"],
@@ -97,6 +99,14 @@ const externalDocumentRewrites = {
   ],
   "integrations/zcode/README_ZH.md": [
     ["(./README.md)", "(/en/integrations/zcode)"],
+  ],
+  "integrations/gemini_cli/README.md": [
+    ["(./reme/config.example.json)", "(https://github.com/agentscope-ai/ReMe/blob/main/integrations/gemini_cli/reme/config.example.json)"],
+    ["(./README_ZH.md)", "(/zh/integrations/gemini-cli)"],
+  ],
+  "integrations/gemini_cli/README_ZH.md": [
+    ["(./reme/config.example.json)", "(https://github.com/agentscope-ai/ReMe/blob/main/integrations/gemini_cli/reme/config.example.json)"],
+    ["(./README.md)", "(/en/integrations/gemini-cli)"],
   ],
   "integrations/dsh/README.md": [
     ["(./README_ZH.md)", "(/zh/integrations/dsh)"],

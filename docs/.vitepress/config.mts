@@ -189,6 +189,7 @@ function integrationsSidebar(language: "zh" | "en"): DefaultTheme.SidebarItem[] 
       { text: "Codex", link: `/${language}/integrations/codex` },
       { text: "Qoder", link: `/${language}/integrations/qoder` },
       { text: "ZCode", link: `/${language}/integrations/zcode` },
+      { text: "Gemini CLI", link: `/${language}/integrations/gemini-cli` },
       { text: "Hermes Agent", link: `/${language}/integrations/hermes` },
       { text: "DeepSeek Harness", link: `/${language}/integrations/dsh` },
       { text: "OpenClaw", link: `/${language}/integrations/openclaw` },
