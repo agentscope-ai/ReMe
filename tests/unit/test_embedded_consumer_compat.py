@@ -259,6 +259,57 @@ def test_replace_component_rebinds_dependents_and_reuses_runtime_model(tmp_path)
     asyncio.run(exercise_api())
 
 
+@pytest.mark.asyncio
+async def test_cancelled_hot_replacement_finishes_closing_old_component(tmp_path, monkeypatch):
+    """After the reference swap, cancelling the caller still closes the old generation."""
+    app = Application(**_qwenpaw_style_config(str(tmp_path)))
+    old = await app.update_component("as_llm", "default", model=object())
+    verified_model = object()
+    entered_close = asyncio.Event()
+    release_close = asyncio.Event()
+    original_close = old._close
+
+    await app.start()
+    with (tmp_path / "old-provider-resource").open("w", encoding="utf-8") as resource:
+
+        async def close_old():
+            entered_close.set()
+            await release_close.wait()
+            resource.close()
+            await original_close()
+
+        monkeypatch.setattr(old, "_close", close_old)
+        task = asyncio.create_task(
+            app.replace_component(
+                "as_llm",
+                "default",
+                config={"backend": "dashscope", "model": "test", "credential": {"api_key": ""}},
+                runtime_updates={"model": verified_model},
+            ),
+        )
+        try:
+            await asyncio.wait_for(entered_close.wait(), timeout=5)
+            replacement = app.context.components[ComponentEnum.AS_LLM]["default"]
+            wrapper = app.context.components[ComponentEnum.AGENT_WRAPPER]["default"]
+            assert replacement is not old and wrapper.as_llm is replacement
+            assert replacement.model is verified_model and replacement.is_started
+            for attempt in range(2):
+                task.cancel(f"cancel replacement {attempt}")
+                await asyncio.sleep(0)
+                assert not task.done()
+                assert old.is_started and not resource.closed
+
+            release_close.set()
+            with pytest.raises(asyncio.CancelledError, match="cancel replacement 0"):
+                await asyncio.wait_for(task, timeout=5)
+            assert resource.closed and not old.is_started
+            assert app.context.components[ComponentEnum.AS_LLM]["default"] is replacement
+        finally:
+            release_close.set()
+            await asyncio.gather(task, return_exceptions=True)
+            await app.close()
+
+
 def test_replace_component_before_start_preserves_dependency_order(tmp_path):
     """Unresolved bind placeholders continue to resolve during normal startup."""
     app = Application(**_qwenpaw_style_config(str(tmp_path)))

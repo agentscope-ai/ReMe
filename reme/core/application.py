@@ -360,7 +360,8 @@ class Application(BaseComponent):
 
             if was_started:
                 try:
-                    await old_component.close()
+                    # The old generation is no longer in the application's shutdown order.
+                    await finish_cleanup(old_component.close())
                 except Exception as exc:  # The committed replacement remains authoritative.
                     self.logger.exception(
                         f"Failed to close replaced component {component_type}:{name}: {exc}",
