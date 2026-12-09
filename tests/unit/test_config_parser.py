@@ -55,6 +55,20 @@ def test_json_config_preserves_explicit_encoding(tmp_path):
     assert _load_config(str(path), encoding="latin-1") == {"app_name": "caf\u00e9"}
 
 
+@pytest.mark.parametrize("encoding", ["utf-8", "UTF8", "utf_8", "utf-8-sig"])
+@pytest.mark.parametrize("signature_count", [0, 1, 2])
+def test_json_config_consumes_at_most_one_signature(tmp_path, encoding, signature_count):
+    """UTF-8 codecs and aliases consume one optional signature, never two."""
+    path = tmp_path / "app.json"
+    path.write_bytes(b"\xef\xbb\xbf" * signature_count + b'{"service": {}}')
+
+    if signature_count == 2:
+        with pytest.raises(json.JSONDecodeError):
+            _load_config(str(path), encoding=encoding)
+    else:
+        assert _load_config(str(path), encoding=encoding) == {"service": {}}
+
+
 @pytest.mark.parametrize("text", ['\ufeff{"service":', '\ufeff\ufeff{"service": {}}'])
 def test_json_config_signature_does_not_hide_invalid_json(tmp_path, text):
     """Ignoring one signature must not repair malformed JSON or multiple signatures."""

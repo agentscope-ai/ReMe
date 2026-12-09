@@ -1,5 +1,6 @@
 """Parser for YAML config with CLI argument overrides."""
 
+import codecs
 import json
 import math
 import os
@@ -237,9 +238,11 @@ def _read_config_file(
     environment: Mapping[str, str] | None = None,
 ) -> dict:
     """Read YAML or JSON file based on extension. Expands ${ENV_VAR}."""
+    if path.suffix == ".json" and codecs.lookup(encoding).name == "utf-8":
+        encoding = "utf-8-sig"
     with path.open(encoding=encoding) as f:
         if path.suffix == ".json":
-            result = json.loads(f.read().removeprefix("\ufeff"))
+            result = json.load(f)
         else:
             result = yaml.safe_load(f)
     if result is None:
