@@ -25,7 +25,7 @@ components:
         background and long-term requirements, project decisions and corrections, verified results, and supported findings.
         Merge related material, retain dates, conditions and sources, and distinguish facts from hypotheses and unverified attempts.
         Decide whether progress or an open decision warrants a reminder.
-    notebook_follow_up:
+    auto_notebook:
       initial_task: |
         Use the manage-notebook skill and the supplied material to find related todos and ideas, update existing todo
         progress, and assess whether ideas need discussion or linked todos. Record the evidence and recommended next steps.

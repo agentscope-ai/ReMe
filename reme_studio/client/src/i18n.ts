@@ -329,7 +329,7 @@ export const messages = {
   runtimeAutoProject: ["Auto Project · 项目记忆", "Auto Project"],
   runtimeAutoMemory: ["Auto Memory", "Auto Memory"],
   runtimeAutoFin: ["Auto Fin", "Auto Fin"],
-  runtimeNotebookFollowUp: ["笔记跟进", "Notebook Follow-up"],
+  runtimeAutoNotebook: ["Auto Notebook", "Auto Notebook"],
   runtimeTechNews: ["科技新闻", "Tech News"],
   runtimeAutoDreamPersonal: ["Auto Dream · 个人", "Auto Dream · Personal"],
   runtimeAutoDreamProcedural: ["Auto Dream · 方法", "Auto Dream · Procedural"],

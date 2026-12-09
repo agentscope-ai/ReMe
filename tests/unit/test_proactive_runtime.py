@@ -49,7 +49,7 @@ def test_builtin_configuration_has_domain_and_memory_runtimes_and_private_execut
     assert set(components["agent_runtime"]) == {
         "Remy",
         "auto_memory",
-        "notebook_follow_up",
+        "auto_notebook",
         "auto_fin",
         "tech_news",
         "auto_dream_personal",
@@ -285,7 +285,7 @@ async def test_task_document_defaults_are_created_without_model_calls(tmp_path):
 @pytest.mark.asyncio
 async def test_bound_skills_live_for_one_chat_session_or_background_use(tmp_path, language, owner, monkeypatch):
     """The same template can be loaded concurrently without changing logical session bindings."""
-    async with running_system(tmp_path, language=language, runtimes=[runtime_config("notebook_follow_up", owner)]) as (
+    async with running_system(tmp_path, language=language, runtimes=[runtime_config("auto_notebook", owner)]) as (
         manager,
         context,
         wrapper,
@@ -329,7 +329,7 @@ async def test_bound_skills_live_for_one_chat_session_or_background_use(tmp_path
 @pytest.mark.parametrize("language", ["en", "zh"])
 @pytest.mark.parametrize(
     "preset,skill",
-    [("notebook_follow_up", "proactive-record"), ("auto_dream_personal", "memory-dream")],
+    [("auto_notebook", "proactive-record"), ("auto_dream_personal", "memory-dream")],
 )
 @pytest.mark.asyncio
 async def test_memory_skills_render_the_current_resource_directory(tmp_path, language, preset, skill):
@@ -583,7 +583,7 @@ async def test_runtime_initializes_without_jobs_and_restores_its_own_binding(tmp
     """Task files and capabilities are component-owned before any inference runs."""
     async with running_system(tmp_path) as (manager, context, wrapper):
         context.app_config.jobs.clear()
-        config = runtime_config("notebook_follow_up")
+        config = runtime_config("auto_notebook")
         config.update(task_description="Original task", recent_history_hours=12, max_local_search_calls=3)
         await manager.create(config)
         runtime = await manager.resolve("monitor")

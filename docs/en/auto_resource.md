@@ -146,7 +146,7 @@ Both packages share the same `YYYY-MM-DD/HHMMSS_<suffix>` batch path.
 | Step | Output | Default upload and recipients |
 | --- | --- | --- |
 | `codex_trace_step` | `codex_trace/<batch>/dialogue.jsonl` and embedded images. Tool rows use the roles `tool_call` and `tool_result` and retain the call ID, available tool name, arguments, result and reported status. | Explicit `remote_client: null` and `runtime_names: []` keep the archive local. |
-| `harness_dialogue_step` | Reads that JSONL and writes `codex_dialogue/<batch>/dialogue-<cwd-hash>.md` with the referenced dialogue images. Each original cwd has its own Markdown slice and Event, with its own images and completed turns. Tool-only batches produce no Markdown. | Inherits the Job's `remote_client` and defaults to `[auto_memory, notebook_follow_up, auto_dream_personal, auto_dream_wiki, auto_project]`. |
+| `harness_dialogue_step` | Reads that JSONL and writes `codex_dialogue/<batch>/dialogue-<cwd-hash>.md` with the referenced dialogue images. Each original cwd has its own Markdown slice and Event, with its own images and completed turns. Tool-only batches produce no Markdown. | Inherits the Job's `remote_client` and defaults to `[auto_memory, auto_notebook, auto_dream_personal, auto_dream_wiki, auto_project]`. |
 
 Each JSONL row includes the stable `harness` ID (`codex` or `claude_code`), timezone-aware message timestamp,
 working directory (`cwd`), session, thread and available turn ID. The Markdown frontmatter and each new event also carry

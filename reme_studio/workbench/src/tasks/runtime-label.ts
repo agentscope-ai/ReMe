@@ -4,7 +4,7 @@ const labels = new Map<string, TranslationKey>([
   ["auto_project", "runtimeAutoProject"],
   ["auto_memory", "runtimeAutoMemory"],
   ["auto_fin", "runtimeAutoFin"],
-  ["notebook_follow_up", "runtimeNotebookFollowUp"],
+  ["auto_notebook", "runtimeAutoNotebook"],
   ["tech_news", "runtimeTechNews"],
   ["auto_dream_personal", "runtimeAutoDreamPersonal"],
   ["auto_dream_procedural", "runtimeAutoDreamProcedural"],

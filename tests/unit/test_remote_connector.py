@@ -178,7 +178,7 @@ def test_preset_harness_routes_and_receivers(preset):
         assert dialogue["backend"] == "harness_dialogue_step" and dialogue["source"] == f"{provider}_dialogue"
         assert "remote_client" not in dialogue and dialogue["runtime_names"] == [
             "auto_memory",
-            "notebook_follow_up",
+            "auto_notebook",
             "auto_dream_personal",
             "auto_dream_wiki",
             "auto_project",
@@ -209,7 +209,7 @@ async def test_remote_dialogue_retries_lost_event_response(tmp_path, monkeypatch
     project["projects"] = {"reme": ["/projects/ReMe2" if project_matches else "/projects/Other"]}
     runtimes = [
         {"agent_name": name, "agent_type": "event", "task_description": "Memory"}
-        for name in ("auto_memory", "notebook_follow_up")
+        for name in ("auto_memory", "auto_notebook")
     ] + [project]
     async with running_system(tmp_path / "receiver", runtimes=runtimes) as (manager, context, _):
         context.app_config.resource_dir = "imports/dialogue"

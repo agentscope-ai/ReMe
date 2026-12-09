@@ -120,7 +120,7 @@ Studio 通过 `list_agents` 独立读取 Agent 列表。`watch_agent_session` �
 
 ## 主动智能运行时 {#proactive-runtime}
 
-`proactive` 初始化 Remy，以及观察记忆、笔记跟进、金融、科技早报、Personal/Procedural/Wiki 和 Auto Project 后台 Runtime。Auto Project 使用持久化项目路径映射，详见 [Auto Dream](./auto_dream.md#auto-project)。
+`proactive` 初始化 Remy，以及观察记忆、Auto Notebook、金融、科技早报、Personal/Procedural/Wiki 和 Auto Project 后台 Runtime。Auto Project 使用持久化项目路径映射，详见 [Auto Dream](./auto_dream.md#auto-project)。
 它们位于 `components.agent_runtime`；`components.agent_manager.default` 只管理后台任务。
 Runtime 持有会话引用、执行锁、独立 Inbox 和 Outbox，Job 负责单轮执行和调度，Step 每次调用重新创建。
 共享的 AgentWrapper 和 App Server 仍由 Application 管理。
@@ -208,7 +208,7 @@ Studio 可按连接开启位置采集，原始记录写入独立的 `location/` 
 只修改 Codex Markdown 的接收方、保留 JSONL 的投递设置：
 
 ```json
-{"action":"update","source_id":"preset:codex_dialogue_cron","outputs":{"codex_dialogue":["auto_memory","notebook_follow_up"]}}
+{"action":"update","source_id":"preset:codex_dialogue_cron","outputs":{"codex_dialogue":["auto_memory","auto_notebook"]}}
 ```
 
 采集器先发布完整工作区资料包，再投递 Event。SSE GET 接口返回 text/event-stream，每条 data 是一个
@@ -375,7 +375,7 @@ ReMe 子进程直接提供 Studio 和 Job，替换进程期间监听会短暂中
 ## 笔记项目
 
 笔记（Notebook）包含待办（Todo）和想法（Idea）。统一入口是 `manage_notebook`，后台跟进任务是
-`notebook_follow_up`，Studio 显示为“笔记跟进”。默认项目存储为 `default`，中文显示“默认”，英文显示 `default`。
+`auto_notebook`，Studio 显示为“Auto Notebook”。默认项目存储为 `default`，中文显示“默认”，英文显示 `default`。
 创建时省略项目或传入空白值会归入默认项目；从 Idea 创建 Todo 时，省略项目则继承 Idea 的项目。
 
 先用 `reme start config=proactive` 启动服务，再在另一个终端查询项目和明细。
@@ -425,7 +425,7 @@ Todo 默认 `pending`（待开始），开始后可设为 `in_progress`（进行
 活跃待办默认按计划日期排序。用 `reme manage_notebook kind=todo action=list order=created` 可按创建时间倒序查看，未记录创建时间的待办排在末尾。
 Studio 的待办视图也可以切换这两种顺序。
 
-`notebook_follow_up` 由事件触发，与 `auto_memory` 接收同一份新增 Codex 和 Claude Code 对话。笔记使用 `manage-notebook` 查找相关
+`auto_notebook` 由事件触发，与 `auto_memory` 接收同一份新增 Codex 和 Claude Code 对话。笔记使用 `manage-notebook` 查找相关
 Todo 和 Idea，先读完 Todo 的进展，再按新依据追加、更正或撤回进展，也可以把已开工的 Todo 改为 `in_progress`。
 条目的新增、关闭、Idea 修改和关联变更交给 Remy。需要用户决定的事项逐条写入 Markdown，说明条目、新依据和下一步，再按统一流程投递。
 

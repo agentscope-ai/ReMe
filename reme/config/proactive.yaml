@@ -1031,7 +1031,7 @@ components:
 
         根据进展的重要性和待讨论、待决策事项判断是否提醒。
 
-    notebook_follow_up:
+    auto_notebook:
       <<: *proactive_runtime
       skills: [proactive-record, manage-notebook]
       job_tools: [manage_notebook]
@@ -1117,7 +1117,7 @@ components:
       notification_target: Remy
       runtimes:
       - auto_memory
-      - notebook_follow_up
+      - auto_notebook
       - auto_fin
       - tech_news
       - auto_dream_personal

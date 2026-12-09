@@ -120,7 +120,7 @@ If the selected agent cannot read Remy's current history, `watch_agent_session` 
 
 ## Proactive Runtime
 
-The proactive preset starts Remy and background Runtimes for observation memory, Notebook follow-up, finance, technology news, Personal/Procedural/Wiki memory and Auto Project. Auto Project uses a persistent project-to-source-directory mapping; see [Auto Dream](./auto_dream.md#auto-project). Configure them under `components.agent_runtime`; `components.agent_manager.default` manages
+The proactive preset starts Remy and background Runtimes for observation memory, Auto Notebook, finance, technology news, Personal/Procedural/Wiki memory and Auto Project. Auto Project uses a persistent project-to-source-directory mapping; see [Auto Dream](./auto_dream.md#auto-project). Configure them under `components.agent_runtime`; `components.agent_manager.default` manages
 background identities only. Runtimes own sessions, execution locks, Inbox and Outbox resources. Jobs own execution and
 scheduling; each call creates fresh Steps. The Application owns the shared AgentWrapper and App Server.
 
@@ -216,7 +216,7 @@ source gates remain independent of Runtime enabled settings.
 To change only Codex Markdown recipients while preserving JSONL routing:
 
 ```json
-{"action":"update","source_id":"preset:codex_dialogue_cron","outputs":{"codex_dialogue":["auto_memory","notebook_follow_up"]}}
+{"action":"update","source_id":"preset:codex_dialogue_cron","outputs":{"codex_dialogue":["auto_memory","auto_notebook"]}}
 ```
 
 Collectors publish complete workspace resource packages before delivering Events. SSE GET endpoints return
@@ -398,7 +398,7 @@ For a private ModelScope Studio or Hugging Face Space, follow the [cloud deploym
 ## Notebook projects
 
 Notebook contains Todos and Ideas. The shared operation is `manage_notebook`; its background Runtime is
-`notebook_follow_up`, displayed as Notebook Follow-up. The default project is stored as `default`, displayed as
+`auto_notebook`, displayed as Auto Notebook. The default project is stored as `default`, displayed as
 “默认” in Chinese and `default` in English. Omitting or supplying a blank project on standalone creation uses this project;
 creating a Todo from an Idea inherits its project when omitted.
 
@@ -455,7 +455,7 @@ the closure time and note.
 Active Todos are ordered by target date by default. Use `reme manage_notebook kind=todo action=list order=created` for newest creation
 time first, with records that have no creation time at the end. Studio offers both orders in the Todos view.
 
-The event-triggered `notebook_follow_up` runtime receives the same new Codex and Claude Code dialogue as `auto_memory`. It loads `manage-notebook`
+The event-triggered `auto_notebook` runtime receives the same new Codex and Claude Code dialogue as `auto_memory`. It loads `manage-notebook`
 to find related Todos and Ideas and read the full progress history before updating a Todo. It adds new progress, corrects
 or removes individual notes when the evidence changes, and can move a Todo to `in_progress`. Remy handles creation,
 closure, Idea updates, link changes, and other follow-up
