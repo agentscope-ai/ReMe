@@ -54,6 +54,10 @@ def test_cron_delay_uses_elapsed_seconds(monkeypatch, timezone, instant, expecte
         ("America/New_York", "2026-11-01T05:59:00+00:00", "* * * * *", 60),
         ("America/New_York", "2026-11-01T06:30:00+00:00", "* * * * *", 60),
         ("Australia/Lord_Howe", "2026-04-04T14:45:00+00:00", "*/20 1 * * *", 1500),
+        # The next calendar match is a year away, but the same wall time repeats today.
+        ("America/New_York", "2026-11-01T05:45:00+00:00", "15 1 1 11 *", 1800),
+        ("Europe/London", "2026-10-25T00:45:00+00:00", "15 1 25 10 *", 1800),
+        ("Australia/Lord_Howe", "2029-03-31T14:55:00+00:00", "40 1 1 4 *", 900),
     ],
 )
 def test_cron_local_time_during_dst_fallback(monkeypatch, with_app_context, zone_name, instant, expression, delay):

@@ -11,9 +11,9 @@ def next_cron_time(expression: str, now: datetime) -> datetime:
         next_fire = croniter(expression, now).get_next(datetime)
     except CroniterBadDateError:
         next_fire = None
-    # An exhausted wall-clock schedule may still have an occurrence in the second fold.
-    next_offset = (next_fire or now.replace(fold=1)).utcoffset()
-    offset_change = next_offset - now.utcoffset()
+    # The current wall time can repeat even if the next calendar match is
+    # months away and has the same UTC offset as the first occurrence.
+    offset_change = now.replace(fold=1).utcoffset() - now.utcoffset()
     if offset_change < timedelta():
         # A rollback can repeat an earlier wall time before croniter's first result.
         repeated = croniter(expression, now.replace(tzinfo=None) + offset_change)
