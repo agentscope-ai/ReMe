@@ -349,6 +349,9 @@ async def test_memory_skills_render_the_current_resource_directory(tmp_path, lan
 @pytest.mark.parametrize("language", ["en", "zh"])
 @pytest.mark.asyncio
 async def test_memory_skill_renders_one_target_per_use(tmp_path, language):
+    from reme.steps.index import SearchStep
+    from .test_search_step import FakeSearchStore
+
     async with running_system(tmp_path, language=language, runtimes=[runtime_config("auto_project")]) as (
         manager,
         context,
@@ -357,6 +360,7 @@ async def test_memory_skill_renders_one_target_per_use(tmp_path, language):
         runtime = await manager.resolve("monitor")
         context.app_config.digest_dir = "knowledge/长期记忆"
         context.app_config.project_dir = "projects/项目"
+        runtime.initial_config.max_local_search_calls = 17
         (unbound,) = runtime.skills.references()
         assert "{memory_subject}" not in unbound.description
         with pytest.raises(ValueError, match="bound memory target"):
@@ -387,7 +391,28 @@ async def test_memory_skill_renders_one_target_per_use(tmp_path, language):
                 assert document["description"] == reference["description"]
                 assert label in reference["description"] and label in heading
                 assert f"`{directory}`" in document.content
-                assert not any(key in document.content for key in ("{memory_", "{project_name}", "{resource_dir}"))
+                assert f"`{tmp_path.resolve().as_posix()}`" in document.content
+                assert "17" in document.content
+                assert not any(
+                    key in document.content
+                    for key in (
+                        "{memory_",
+                        "{workspace_dir}",
+                        "{project_name}",
+                        "{resource_dir}",
+                        "{max_local_search_calls}",
+                    )
+                )
+                # Native search instructions must name the same root as the actual scoped search Job.
+                store = FakeSearchStore()
+                response = await SearchStep(app_context=context, file_store=store, expand_links=False)(
+                    RuntimeContext(query="related memory", _memory_target=target.model_dump()),
+                )
+                assert response.success and store.calls
+                prefixes = {call[-1]["path_prefix"].rstrip("/") for call in store.calls}
+                assert len(prefixes) == 1
+                (search_directory,) = prefixes
+                assert f"`{search_directory}`" in document.content
                 if previous is not None:
                     description, old_heading, old_directory = previous
                     assert description != reference["description"]

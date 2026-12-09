@@ -39,12 +39,15 @@ class RuntimeSkills:
         if target is None:
             return {"memory_subject": template.get_prompt("memory_subject")}
         config = self.runtime.app_context.app_config if self.runtime.app_context else ApplicationConfig()
+        directory = self.files.path(target.directory(config))
+        search_directory = directory if target.scope == "project" else self.files.path(config.digest_dir)
         return {
             "memory_subject": template.prompt_format(
                 f"memory_subject_{target.scope}",
                 project_name=target.project_name or "",
             ),
-            "memory_directory": target.directory(config),
+            "memory_directory": self.runtime.to_workspace_relative(directory),
+            "memory_search_directory": self.runtime.to_workspace_relative(search_directory),
         }
 
     def references(self, *, extra_skills=()):
@@ -122,15 +125,14 @@ class RuntimeSkills:
                     resource_dir = config.resource_dir or ApplicationConfig().resource_dir
                     values = {
                         **record_context,
+                        "workspace_dir": self.files.workspace.as_posix(),
                         "resource_dir": self.runtime.to_workspace_relative(self.files.path(resource_dir)),
+                        "max_local_search_calls": self.runtime.initial_config.max_local_search_calls,
                     }
                     if spec.name == "proactive-record":
                         if not record_context:
                             raise ValueError("proactive-record requires a background run with a record path")
-                        values.update(
-                            recent_history_hours=self.runtime.initial_config.recent_history_hours,
-                            max_local_search_calls=self.runtime.initial_config.max_local_search_calls,
-                        )
+                        values["recent_history_hours"] = self.runtime.initial_config.recent_history_hours
                     else:
                         memory_context = self._memory_context(template)
                         if "memory_directory" not in memory_context:
