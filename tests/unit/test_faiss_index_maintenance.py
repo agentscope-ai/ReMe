@@ -23,6 +23,54 @@ from .file_store_test_support import (
 
 
 @pytest.mark.asyncio
+async def test_faiss_dump_writes_sidecar_in_unicode_workspace(tmp_path, monkeypatch):
+    """Persist and close a real FAISS store beneath a Unicode path."""
+    workspace = tmp_path / "记忆🙂"
+    workspace.mkdir()
+    monkeypatch.chdir(workspace)
+    store = _new_faiss_store("t_faiss_unicode_dump")
+    store.embedding_store = FakeEmbeddingStore()
+    await store.start()
+    try:
+        await store.upsert([(node("a.md"), [chunk("a", "a.md", "alpha memory")])])
+        await store.dump()
+        assert store.faiss_path.is_file()
+        assert store.faiss_idmap_path.is_file()
+    finally:
+        await store.close()
+
+
+@pytest.mark.asyncio
+async def test_faiss_reuses_existing_sidecar_in_unicode_workspace(tmp_path, monkeypatch):
+    """A checkpoint produced elsewhere can be loaded under a Unicode path."""
+    workspace = tmp_path / "ascii"
+    workspace.mkdir()
+    name = "t_faiss_unicode_load"
+    with temp_chdir(workspace):
+        store = _new_faiss_store(name)
+        store.embedding_store = FakeEmbeddingStore()
+        await store.start()
+        try:
+            await store.upsert([(node("a.md"), [chunk("a", "a.md", "alpha memory")])])
+            await store.upsert([(node("a.md"), [chunk("a", "a.md", "beta memory")])])
+            assert store._id_to_row == {"a": 1}
+        finally:
+            await store.close()
+
+    renamed = workspace.rename(tmp_path / "记忆🙂")
+    monkeypatch.chdir(renamed)
+    restored = _new_faiss_store(name)
+    restored.embedding_store = FakeEmbeddingStore()
+    await restored.start()
+    try:
+        assert restored._id_to_row == {"a": 1}
+        hits = await restored.vector_search("beta", 5, {})
+        assert [(hit.id, hit.scores["vector"]) for hit in hits] == [("a", 1.0)]
+    finally:
+        await restored.close()
+
+
+@pytest.mark.asyncio
 async def test_faiss_embedding_reindex_and_close_complete_concurrently(tmp_path, monkeypatch):
     """Shutdown must not take the FAISS lock while reindex holds maintenance."""
     monkeypatch.chdir(tmp_path)
