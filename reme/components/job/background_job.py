@@ -40,9 +40,13 @@ class _ThreadedWorker:
 
     def cancel(self) -> None:
         """Cancel queued work, or signal the coroutine on its own loop."""
-        if self.future.cancel() or self.future.done() or not self._target.done():
+        if self.future.cancel() or self.future.done():
             return
-        loop, task = self._target.result()
+        self._target.add_done_callback(self._cancel_target)
+
+    @staticmethod
+    def _cancel_target(target: Future[tuple[asyncio.AbstractEventLoop, asyncio.Task[None]]]) -> None:
+        loop, task = target.result()
         try:
             loop.call_soon_threadsafe(task.cancel)
         except RuntimeError:
@@ -62,7 +66,7 @@ class BackgroundJob(BaseJob):
 
     On close, the stop_event is set and the task is given up to
     ``close_timeout`` seconds to exit gracefully; after that it is cancelled.
-    For threaded jobs, close waits for the worker loop to finish cleaning up.
+    During application shutdown, dependencies stay open until threaded workers exit.
     If a single run survives at least ``attempt_reset_after`` seconds before
     crashing, the backoff attempt counter resets — so a long-stable job that
     eventually crashes restarts quickly rather than at the capped delay.
@@ -93,6 +97,7 @@ class BackgroundJob(BaseJob):
         self._stop_event: asyncio.Event | threading.Event | None = None
         self._task: asyncio.Future[None] | None = None
         self._thread_worker: _ThreadedWorker | None = None
+        self._draining_threads: set[asyncio.Future] = set()
 
     async def _start(self) -> None:
         await super()._start()
@@ -129,11 +134,18 @@ class BackgroundJob(BaseJob):
             else:
                 # Cancelling the asyncio proxy cannot stop an executing thread.
                 self._thread_worker.cancel()
-                await asyncio.gather(self._task, return_exceptions=True)
+                completion = asyncio.gather(self._task, return_exceptions=True)
+                self._draining_threads.add(completion)
+                completion.add_done_callback(self._draining_threads.discard)
         except Exception:
             self.logger.exception(f"Background task '{self.name}' raised during close")
         self._task = None
         self._thread_worker = None
+
+    async def wait_for_thread_cleanup(self) -> None:
+        """Keep application dependencies available until previously stopped workers exit."""
+        if self._draining_threads:
+            await asyncio.gather(*self._draining_threads)
 
     def _backoff_delay(self, attempt: int) -> float:
         """Exponential backoff with ±50% jitter, capped at backoff_cap."""

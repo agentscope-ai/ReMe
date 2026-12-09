@@ -226,6 +226,9 @@ class Application(BaseComponent):
                     )
                     if first_error is None:
                         first_error = exc
+                finally:
+                    if isinstance(component, BackgroundJob):
+                        await component.wait_for_thread_cleanup()
             if self.context.thread_pool is not None:
                 await asyncio.to_thread(self.context.thread_pool.shutdown, wait=True)
                 self.context.thread_pool = None
