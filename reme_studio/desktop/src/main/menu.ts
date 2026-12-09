@@ -1,4 +1,4 @@
-import { dialog, Menu } from "electron";
+import { dialog, Menu, MenuItem } from "electron";
 import type { AnimationManifest } from "../protocol.ts";
 import type { ClientController } from "../../../client/src/controller.ts";
 import type { DesktopWindows } from "./windows.ts";
@@ -7,7 +7,30 @@ import {
   errorText,
   languages,
   translator,
+  type Language,
 } from "../../../client/src/i18n.ts";
+
+export function macSettingsMenu(windows: DesktopWindows, language: Language) {
+  if (process.platform !== "darwin") return;
+  const menu = Menu.getApplicationMenu();
+  const appMenu = menu?.items[0]?.submenu;
+  if (!menu || !appMenu) return;
+  const settings = new MenuItem({
+    label: translator(language)("settingsMenu"),
+    accelerator: "Command+,",
+    click: () => windows.openSettings(),
+  });
+  appMenu.insert(1, new MenuItem({ type: "separator" }));
+  appMenu.insert(2, settings);
+  Menu.setApplicationMenu(menu);
+  return (language: Language) => {
+    const label = translator(language)("settingsMenu");
+    if (settings.label !== label) {
+      settings.label = label;
+      Menu.setApplicationMenu(menu);
+    }
+  };
+}
 
 /** The desktop pet and operating system tray share native controls. */
 export function desktopMenu(
@@ -16,6 +39,7 @@ export function desktopMenu(
   manifest: AnimationManifest,
   quit: () => void,
   refresh: () => void,
+  ownsBackend: boolean,
 ): Menu {
   const { state } = controller;
   const t = translator(state.settings.language);
@@ -42,7 +66,7 @@ export function desktopMenu(
     {
       id: "read-all",
       label: t("markAllRead"),
-      enabled: state.connection === "connected",
+      enabled: state.unread > 0,
       click: () => controller.markAllRead(),
     },
     { type: "separator" },
@@ -85,10 +109,7 @@ export function desktopMenu(
     {
       id: "settings",
       label: t("settingsMenu"),
-      click: () => {
-        windows.openChat();
-        windows.command({ type: "settings.open" });
-      },
+      click: () => windows.openSettings(),
     },
     {
       id: "voice",
@@ -130,6 +151,10 @@ export function desktopMenu(
       },
     },
     { type: "separator" },
-    { id: "quit", label: t("quit"), click: quit },
+    {
+      id: "quit",
+      label: t(ownsBackend ? "quitWithBackend" : "quit"),
+      click: quit,
+    },
   ]);
 }

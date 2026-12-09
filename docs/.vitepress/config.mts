@@ -131,6 +131,7 @@ function docsSidebar(language: "zh" | "en"): DefaultTheme.SidebarItem[] {
         { text: zh ? "基础配置" : "Configuration", link: `/${language}/configuration` },
         { text: zh ? "服务与部署" : "Services and Deployment", link: `/${language}/services` },
         { text: zh ? "Docker 部署" : "Docker Deployment", link: `/${language}/docker` },
+        { text: zh ? "搭建自己的云端 ReMe" : "Deploy your own cloud ReMe", link: `/${language}/cloud_reme` },
       ],
     },
     {
@@ -141,6 +142,7 @@ function docsSidebar(language: "zh" | "en"): DefaultTheme.SidebarItem[] {
         { text: zh ? "记忆检索" : "Memory Search", link: `/${language}/memory_search` },
         { text: zh ? "自动关联" : "Auto Link", link: `/${language}/auto_link` },
         { text: zh ? "主动智能运行时" : "Proactive Runtime", link: `/${language}/proactive_runtime` },
+        { text: zh ? "位置历史" : "Location History", link: `/${language}/location_history` },
         { text: zh ? "应用场景" : "Application Scenarios", link: `/${language}/reme_scene` },
       ],
     },
@@ -187,6 +189,7 @@ function integrationsSidebar(language: "zh" | "en"): DefaultTheme.SidebarItem[] 
       { text: "Codex", link: `/${language}/integrations/codex` },
       { text: "Qoder", link: `/${language}/integrations/qoder` },
       { text: "ZCode", link: `/${language}/integrations/zcode` },
+      { text: "Gemini CLI", link: `/${language}/integrations/gemini-cli` },
       { text: "Hermes Agent", link: `/${language}/integrations/hermes` },
       { text: "DeepSeek Harness", link: `/${language}/integrations/dsh` },
       { text: "OpenClaw", link: `/${language}/integrations/openclaw` },

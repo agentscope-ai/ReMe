@@ -16,7 +16,8 @@ import type {
 } from "../../client/src/protocol.ts";
 import { translator } from "../../client/src/i18n.ts";
 import { useHost } from "./host.ts";
-import { formatDate, plainText } from "./resources.ts";
+import { plainText } from "./resources.ts";
+import MessageTime from "./message-time.tsx";
 import ContextMenu from "./context-menu.tsx";
 import MessageBody, { splitReminderSource } from "./message-body.tsx";
 import {
@@ -78,7 +79,7 @@ export default function ResourcePane({
   children?: ReactNode;
   embedded?: boolean;
 }) {
-  const { action } = useHost();
+  const { action, desktop } = useHost();
   const language = state.settings.language;
   const t = translator(language);
   const [menu, setMenu] = useState<{
@@ -136,7 +137,7 @@ export default function ResourcePane({
                 items={rows}
                 language={language}
                 selected={selected}
-                onSelect={onSelect}
+                onSelect={(id) => onSelect(id === selected ? "" : id)}
                 holdNew={
                   pagination?.offset === undefined || pagination.offset === 0
                 }
@@ -208,21 +209,23 @@ export default function ResourcePane({
               ["explain", "explainReminder"],
               ["copy", "copyContent"],
             ] as const
-          ).map(([id, label]) => ({
-            id,
-            label: t(label),
-            disabled:
-              id === "explain" &&
-              (state.connection !== "connected" ||
-                state.status === "active" ||
-                !!state.pending?.streaming),
-            select: () =>
-              void action({
-                type: "item.action",
-                action: id,
-                target: menu.target,
-              }).catch((reason) => setError(String(reason))),
-          }))}
+          )
+            .filter(([id]) => id !== "remind" || desktop)
+            .map(([id, label]) => ({
+              id,
+              label: t(label),
+              disabled:
+                id === "explain" &&
+                (state.chatConnection !== "connected" ||
+                  state.status === "active" ||
+                  !!state.pending?.streaming),
+              select: () =>
+                void action({
+                  type: "item.action",
+                  action: id,
+                  target: menu.target,
+                }).catch((reason) => setError(String(reason))),
+            }))}
         />
       )}
     </>
@@ -258,11 +261,11 @@ export function ResourceMessage({
       <header className="detail-meta resource-message-meta">
         {sender && <span>{sender}</span>}
         {metadata}
-        {message.createdAt && (
-          <time dateTime={message.createdAt}>
-            {formatDate(message.createdAt, state.settings.language)}
-          </time>
-        )}
+        <MessageTime
+          value={message.createdAt}
+          language={state.settings.language}
+          format="date"
+        />
       </header>
       {error && (
         <p className="action-error" role="alert">
@@ -298,7 +301,7 @@ export function ResourceMessage({
             <button
               className="subtle"
               disabled={
-                state.connection !== "connected" ||
+                state.chatConnection !== "connected" ||
                 state.status === "active" ||
                 !!state.pending?.streaming
               }

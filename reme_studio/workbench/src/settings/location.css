@@ -1,0 +1,37 @@
+.setting-group.location-settings > .setting-row {
+  padding-inline: 16px;
+}
+.location-settings .setting-row > strong {
+  font-weight: var(--weight-medium);
+}
+.location-settings .number-field {
+  flex: none;
+}
+.location-settings .number-field > input {
+  width: 4.25ch;
+  text-align: end;
+}
+.location-status {
+  display: grid;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: var(--text-caption);
+  overflow-wrap: anywhere;
+}
+.location-status p {
+  margin: 0;
+}
+.location-permission,
+.location-last-sent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.location-last-sent time {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}

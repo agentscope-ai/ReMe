@@ -70,13 +70,14 @@
 }
 .companion .message-bubble {
   display: grid;
-  grid-template-rows: 24px minmax(0, 1fr) 28px;
+  grid-template-rows: auto minmax(0, 1fr) 28px;
   gap: 8px;
   padding: 12px;
   border-radius: var(--radius-lg);
 }
 .companion .message-bubble header {
   min-width: 0;
+  min-height: 24px;
 }
 .bubble-heading {
   display: flex;
@@ -146,6 +147,11 @@
 .companion .message-bubble footer .subtle {
   width: 28px;
   padding: 0;
+}
+.companion .message-bubble header .message-time,
+.companion .message-bubble header .message-time-unknown {
+  margin-inline-start: auto;
+  max-width: 55%;
 }
 html[data-platform="win32"] .companion .status-notice,
 html[data-platform="win32"] .companion .message-bubble {

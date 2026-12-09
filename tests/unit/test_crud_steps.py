@@ -29,6 +29,7 @@ outside the workspace are rejected.
 from contextlib import chdir as temp_chdir
 import os
 import tempfile
+import threading
 import warnings
 from pathlib import Path, PureWindowsPath
 from types import SimpleNamespace
@@ -114,22 +115,6 @@ async def test_stat_indexed_file():
 
 
 @pytest.mark.asyncio
-async def test_stat_directory_fallback():
-    """stat on a non-indexed directory falls back to a plain join + type=dir."""
-
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        store = await _make_store()
-        (Path(tmp) / "topics").mkdir(parents=True, exist_ok=True)
-        step = crud_stat.StatStep(file_store=store)
-        await step(path="topics")
-        payload = _metadata(step)
-        assert payload["exists"] is True
-        assert payload["type"] == "dir"
-        assert step.context.response.answer == f"stat: topics (dir, mtime {payload['mtime']})"
-        await store.close()
-
-
-@pytest.mark.asyncio
 async def test_stat_directory_wins_over_same_name_index():
     """stat prefers an existing directory over its same-name ``.md`` index.
 
@@ -150,6 +135,7 @@ async def test_stat_directory_wins_over_same_name_index():
         payload = _metadata(step)
         assert payload["exists"] is True
         assert payload["type"] == "dir"
+        assert step.context.response.answer == f"stat: daily/2026-08-10 (dir, mtime {payload['mtime']})"
         assert payload["absolute_path"].endswith("2026-08-10")
         assert "resolved_path" not in payload
 
@@ -222,8 +208,16 @@ async def test_stat_missing_reports_probed_md_path():
 
 
 @pytest.mark.asyncio
-async def test_list_lists_files():
-    """list returns paths relative to the workspace for files under the given directory."""
+async def test_list_lists_files(monkeypatch):
+    """List workspace-relative paths without blocking HTTP and SSE on the event loop."""
+    event_loop_thread = threading.get_ident()
+    walk = crud_list.ListStep._walk_files
+
+    def checked_walk(*args):
+        assert threading.get_ident() != event_loop_thread
+        return walk(*args)
+
+    monkeypatch.setattr(crud_list.ListStep, "_walk_files", staticmethod(checked_walk))
 
     with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
         store = await _make_store(
@@ -241,6 +235,12 @@ async def test_list_lists_files():
         answer = step.context.response.answer
         assert answer.startswith("Listed 3 file(s) under topics:\n")
         assert all(f"- {item}" in answer for item in payload["items"])
+        _seed_md(Path(tmp), "topics/.internal/agent.md", "metadata")
+        studio = crud_list.ListStep(file_store=store, include_hidden=False)
+        await studio(path="topics", recursive=True)
+        assert "topics/.internal/agent.md" not in _metadata(studio)["items"]
+        await studio(path="topics", recursive=True, include_hidden=True)
+        assert "topics/.internal/agent.md" in _metadata(studio)["items"]
         await store.close()
 
 
@@ -307,6 +307,18 @@ def test_list_can_sort_by_most_recent_modification():
         )
 
         assert [path.name for path in files] == ["newer.md", "older.md"]
+
+
+def test_studio_list_prunes_hidden_directories_before_limiting(tmp_path):
+    """Agent caches must not displace visible documents from the sorted list."""
+    shown = _seed_md(tmp_path, "notes/report.md", "visible")
+    hidden = _seed_md(tmp_path, "notes/.cache/cache.md", "internal")
+    _seed_md(tmp_path, ".codex/session.md", "internal")
+    _seed_md(tmp_path, "notes/.draft.md", "internal")
+    os.utime(hidden, (2_000_000_000, 2_000_000_000))
+    walk = crud_list.ListStep._walk_files
+    assert walk(tmp_path, True, 1, "mtime", include_hidden=False) == [shown]
+    assert walk(tmp_path, True, 1, "mtime") == [hidden]
 
 
 def test_list_mtime_sort_skips_files_deleted_during_scan(tmp_path):
@@ -631,43 +643,17 @@ async def _edit(store: LocalFileStore, **kwargs):
 
 
 @pytest.mark.asyncio
-async def test_read_relative_path():
-    """`read path=Templates/Recipe.md` returns the file body from the workspace."""
-
+async def test_read_accepts_relative_extensionless_and_workspace_absolute_paths():
+    """All supported workspace path spellings return the same Markdown body."""
     with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
         body = "# Recipe\n\nMix flour and water.\n"
-        _seed_md(Path(tmp), "Templates/Recipe.md", body)
+        target = _seed_md(Path(tmp), "Templates/Recipe.md", body)
         store = await _make_store()
-        resp = await _read(store, path="Templates/Recipe.md")
-        assert resp.success is True
-        assert "# Recipe" in str(resp.answer)
-        assert "flour and water" in str(resp.answer)
-        await store.close()
-
-
-@pytest.mark.asyncio
-async def test_read_no_suffix_autoappends_md():
-    """A bare path with no suffix auto-appends `.md`."""
-
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        _seed_md(Path(tmp), "Templates/Recipe.md", "auto-md\n")
-        store = await _make_store()
-        resp = await _read(store, path="Templates/Recipe")
-        assert resp.success is True
-        assert "auto-md" in str(resp.answer)
-        await store.close()
-
-
-@pytest.mark.asyncio
-async def test_read_absolute_path_inside_workspace_accepted():
-    """Absolute paths that resolve inside the workspace are accepted."""
-
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        target = _seed_md(Path(tmp), "Abs.md", "x\n")
-        store = await _make_store()
-        resp = await _read(store, path=str(target.resolve()))
-        assert resp.success is True
-        assert "x" in str(resp.answer)
+        for path in ("Templates/Recipe.md", "Templates/Recipe", str(target.resolve())):
+            response = await _read(store, path=path)
+            assert response.success is True
+            assert "# Recipe" in str(response.answer)
+            assert "flour and water" in str(response.answer)
         await store.close()
 
 
@@ -744,19 +730,6 @@ async def test_read_start_after_end():
         resp = await _read(store, path="Range.md", start_line=3, end_line=1)
         assert resp.success is False
         assert "start_line" in str(resp.answer)
-        await store.close()
-
-
-@pytest.mark.asyncio
-async def test_read_start_line_exceeds_total():
-    """start_line beyond total line count is invalid."""
-
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        _seed_md(Path(tmp), "Short.md", "only-one-line\n")
-        store = await _make_store()
-        resp = await _read(store, path="Short.md", start_line=99)
-        assert resp.success is False
-        assert "exceeds" in str(resp.answer).lower()
         await store.close()
 
 
@@ -875,25 +848,31 @@ async def test_read_format_session_with_non_normalized_session_dir():
 
 
 @pytest.mark.asyncio
-async def test_write_basic_with_frontmatter():
-    """`write path=... name=... description=... content=...` writes a YAML front matter block."""
-
+async def test_write_creates_nested_parents_and_only_supported_frontmatter():
+    """Create nested parents while writing supported fields and ignoring unrelated extras."""
     with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
         store = await _make_store()
-        resp = await _write(
+        assert not (Path(tmp) / "Notes").exists()
+        response = await _write(
             store,
-            path="Notes/A.md",
+            path="Notes/nested/A.md",
             name="Greetings",
             description="a friendly hello note",
             content="# Hello",
+            title="ignored",
+            author="ignored",
+            tags='["x","y"]',
         )
-        assert resp.success is True
-        assert "Wrote" in str(resp.answer)
-        on_disk = (Path(tmp) / "Notes/A.md").read_text(encoding="utf-8")
+        assert response.success is True
+        assert "Wrote" in str(response.answer)
+        on_disk = (Path(tmp) / "Notes/nested/A.md").read_text(encoding="utf-8")
         assert on_disk.startswith("---\n"), on_disk
         assert "name: Greetings" in on_disk
         assert "description: a friendly hello note" in on_disk
         assert "# Hello" in on_disk
+        assert "title:" not in on_disk
+        assert "author:" not in on_disk
+        assert "tags:" not in on_disk
         await store.close()
 
 
@@ -949,18 +928,6 @@ async def test_write_overwrites_with_notice():
 
 
 @pytest.mark.asyncio
-async def test_write_creates_parent_dirs():
-    """Nested-non-existent parents are auto-created."""
-
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        store = await _make_store()
-        resp = await _write(store, path="a/b/c/D.md", content="hi")
-        assert resp.success is True
-        assert (Path(tmp) / "a/b/c/D.md").exists()
-        await store.close()
-
-
-@pytest.mark.asyncio
 async def test_write_no_frontmatter_when_all_empty():
     """When both `name` and `description` are empty strings, the file is body-only.
 
@@ -974,36 +941,6 @@ async def test_write_no_frontmatter_when_all_empty():
         on_disk = (Path(tmp) / "Plain.md").read_text(encoding="utf-8")
         assert not on_disk.startswith("---"), on_disk
         assert "# Hello" in on_disk
-        await store.close()
-
-
-@pytest.mark.asyncio
-async def test_write_ignores_arbitrary_extra_fields():
-    """Extra kwargs beyond name/description are silently ignored (schema is strict)."""
-
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        store = await _make_store()
-        # Extras below should NOT appear in front matter under the
-        # hardcoded-fields schema.
-        resp = await _write(
-            store,
-            path="Custom.md",
-            name="My Note",
-            description="short summary",
-            content="body",
-            title="ignored",
-            author="ignored",
-            tags='["x","y"]',
-        )
-        assert resp.success is True
-        on_disk = (Path(tmp) / "Custom.md").read_text(encoding="utf-8")
-        assert on_disk.startswith("---\n"), on_disk
-        assert "name: My Note" in on_disk
-        assert "description: short summary" in on_disk
-        assert "title:" not in on_disk
-        assert "author:" not in on_disk
-        assert "tags:" not in on_disk
-        assert "body" in on_disk
         await store.close()
 
 

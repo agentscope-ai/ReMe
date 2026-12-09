@@ -37,7 +37,10 @@ test("speech settings separate service capabilities from device playback prefere
     "/workbench/src/speech/settings.tsx",
   );
   const { HostContext } = await server.ssrLoadModule("/workbench/src/host.ts");
-  const service = (changes: Partial<SpeechCapabilities & SpeechValues>) =>
+  const service = (
+    changes: Partial<SpeechCapabilities & SpeechValues>,
+    apiKey = "",
+  ) =>
     renderToStaticMarkup(
       createElement(
         "fieldset",
@@ -46,7 +49,7 @@ test("speech settings separate service capabilities from device playback prefere
           language: "zh",
           config: { ...config, ...changes },
           draft: { ...config, ...changes },
-          apiKey: "",
+          apiKey,
           onKeyChange: () => {},
           onChange: () => {},
           onReset: () => {},
@@ -113,20 +116,26 @@ test("speech settings separate service capabilities from device playback prefere
     },
   );
   await t.test(
-    "saved credentials remain blank and the key hint appears once",
+    "saved credentials show a placeholder and only new credentials can be revealed",
     () => {
       const html = service({ asr_enabled: true, tts_enabled: true });
       const key = html.match(/<input[^>]*type="password"[^>]*>/)?.[0];
       assert.ok(key);
       assert.match(key, /value=""/);
       assert.doesNotMatch(key, /required=/);
-      assert.equal((html.match(/已设置，留空以保留/g) ?? []).length, 1);
+      assert.match(key, /placeholder="\*\*\*"/);
+      assert.match(key, /aria-description="已设置，留空以保留"/);
+      assert.doesNotMatch(html, /aria-label="显示密钥"/);
+      const replacement = service({ asr_enabled: true }, "replacement");
+      assert.match(input(replacement, "replacement"), /type="password"/);
+      assert.match(replacement, /aria-label="显示密钥"/);
       assert.doesNotMatch(input(html, config.speech_base_url!), /required=/);
       assert.doesNotMatch(html, /<details\b|<summary\b/);
       const missingKey = service({
         asr_enabled: true,
         dashscope_api_key_set: false,
       });
+      assert.doesNotMatch(missingKey, /placeholder="\*\*\*"/);
       assert.match(
         missingKey.match(/<input[^>]*type="password"[^>]*>/)![0],
         /required=/,

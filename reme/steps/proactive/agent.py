@@ -5,23 +5,22 @@ from datetime import datetime
 import json
 import math
 from pathlib import Path
-from posixpath import join, normpath
 import shlex
 from time import monotonic
-from urllib.parse import unquote, urlsplit
 
 from .base import BaseAgentStep, ActivityTracker
 from ...core.registry import R
 from ...enumeration import ChunkEnum
+from ...enumeration import DreamBucketEnum
 from ...schema import AgentActivity, TokenUsage, collect_reply
 from ...schema.proactive_runtime import AgentReminder
-from ...schema.proactive_agent import ProactiveRecordDecision
+from ...schema.proactive_agent import INTERVAL_CONTROL_SKILL, INTERVAL_CONTROL_TOOL, ProactiveRecordDecision
 from ...utils.proactive_overview import notify_overview
 from ...utils.async_utils import complete_in_thread, finish_cleanup
 from ...utils.counter import global_counter_add_many
-from ...utils.documents.markdown_parser import markdown_link_targets
 from ...utils.files.path_lock import get_path_lock
 from ...utils.proactive_record import RoundRecord, split_record
+from ...utils.documents.markdown_validation import MarkdownRun
 
 _NO_KEY_INFORMATION = "NO_KEY_INFORMATION"
 
@@ -38,25 +37,7 @@ class ProactiveAgentStep(BaseAgentStep):
         self._timeout = None
         self.runtime = None
 
-    def round_options(self, paths, *, now):
-        """Render invocation-owned skill content from the Runtime's stable binding."""
-        runtime = self.runtime
-        options = runtime.session_options(now=now)
-        options["injected_job_kwargs"]["_run_id"] = runtime.active_run["run_id"]
-        timezone_name = self.app_context.app_config.timezone if self.app_context else None
-        for name, skill in zip(runtime.binding.skills, options["skills"], strict=True):
-            if name == "proactive-record":
-                skill["content"] = skill["content"].format(
-                    now=now.isoformat(),
-                    app_timezone=timezone_name or str(now.tzinfo),
-                    daily_dir=self.to_workspace_relative(paths["daily_dir"]),
-                    record_path=self.to_workspace_relative(paths["record_path"]),
-                    recent_history_hours=runtime.initial_config.recent_history_hours,
-                    max_local_search_calls=runtime.initial_config.max_local_search_calls,
-                )
-        return options
-
-    def build_query(self, events, paths, task_content, *, is_time):
+    def build_query(self, events, record_context, task_content, *, is_time):
         """Render the task requirements and claimed inputs for this invocation."""
         sections = []
         for number, event in enumerate(events, 1):
@@ -79,14 +60,7 @@ class ProactiveAgentStep(BaseAgentStep):
                     no_files=not attachments,
                 ),
             )
-        record_context = {
-            "has_record": "record_path" in paths,
-            "daily_dir": self.to_workspace_relative(paths["daily_dir"]) if "daily_dir" in paths else "",
-            "record_path": self.to_workspace_relative(paths["record_path"]) if "record_path" in paths else "",
-        }
-        record_instruction = (
-            self.prompt_format("record_instruction", **record_context) if record_context["has_record"] else ""
-        )
+        record_instruction = self.prompt_format("record_instruction", **record_context) if record_context else ""
         return self.prompt_format(
             "query",
             workspace_dir=self.workspace_path,
@@ -149,28 +123,6 @@ class ProactiveAgentStep(BaseAgentStep):
                 return "local_search_calls"
         return None
 
-    def _warn_local_links(self, path, content):
-        """Check Markdown links relative to their source without blocking submission."""
-        files = self.runtime.files
-        directory = path.parent.relative_to(files.workspace).as_posix()
-        try:
-            targets = markdown_link_targets(content)
-        except (ValueError, RuntimeError) as exc:
-            self.logger.warning(f"Could not parse Markdown links source={path}: {exc}")
-            return
-        for target in sorted(targets):
-            try:
-                url = urlsplit(target)
-                if url.scheme or url.netloc or not url.path:
-                    continue
-                relative_path = normpath(join(directory, unquote(url.path)))
-                if files.path(relative_path).exists():
-                    continue
-                reason = "target does not exist"
-            except (OSError, ValueError, RuntimeError) as exc:
-                reason = str(exc)
-            self.logger.warning(f"Proactive local link source={path} target={target!r}: {reason}")
-
     def _read_record(
         self,
         record: RoundRecord,
@@ -188,13 +140,9 @@ class ProactiveAgentStep(BaseAgentStep):
             if not is_time and reply_text is not None and reply_text.strip() == _NO_KEY_INFORMATION:
                 return None
             raise
-        metadata, body = split_record(text)
+        metadata, _ = split_record(text)
         decision = ProactiveRecordDecision.parse(metadata)
-        self._warn_local_links(path, body)
-        reminder = decision.reminder(path.relative_to(files.workspace).as_posix())
-        if reminder is not None:
-            self._warn_local_links(path, reminder.message)
-        return reminder
+        return decision.reminder(path.relative_to(files.workspace).as_posix())
 
     async def execute(self):
         self._timeout = asyncio.timeout(self.timeout_seconds)
@@ -220,9 +168,12 @@ class ProactiveAgentStep(BaseAgentStep):
                 if not agent.enabled:
                     self.context.response.answer = {"agent_name": agent.agent_name, "skipped": "disabled"}
                     return self.context.response
+                selected = None
+                if agent.event_trigger is not None and self.runtime.retry_items is None:
+                    selected = await self.runtime.select_events()
                 batch = await self.runtime.inbox.claim(
-                    limit=1 if agent.agent_type == "time" else agent.max_batch_events,
-                    item_ids=self.runtime.retry_items,
+                    limit=agent.max_batch_events if agent.agent_type == "event" else 1,
+                    item_ids=self.runtime.retry_items or selected,
                 )
                 if batch is None:
                     self.context.response.answer = {"agent_name": agent.agent_name, "processed": 0}
@@ -239,12 +190,14 @@ class ProactiveAgentStep(BaseAgentStep):
                     started_at=self.runtime.last_started_at,
                 )
                 try:
-                    if any((item["source"] == "time") != (agent.agent_type == "time") for item in batch["items"]):
+                    if any((item["source"] == "time") != (agent.agent_type != "event") for item in batch["items"]):
                         raise ValueError("Inputs do not match the task trigger type")
                     reminder, session_id = await self._execute(agent, batch["items"], record=record)
                     self.context.response.answer = await finish_cleanup(
                         self.runtime.commit_round(batch, reminder, session_id, record),
                     )
+                    if self.runtime.markdown_run is not None:
+                        self.context.response.metadata["markdown_check"] = self.runtime.markdown_run.last_report
                     self.runtime.activity = self.runtime.activity.model_copy(
                         update={"session_id": session_id, "phase": "completed"},
                     )
@@ -287,11 +240,38 @@ class ProactiveAgentStep(BaseAgentStep):
                 )
         return self.context.response
 
+    async def _prepare_markdown_run(self, agent, record, paths):
+        """Bind output validation to the round's record or memory category."""
+        runtime = self.runtime
+        if record is not None:
+            return MarkdownRun(
+                runtime.files,
+                paths["record_path"].parent,
+                profile="record",
+                record_path=paths["record_path"],
+            )
+        if "memory-dream" in agent.skills:
+            digest = runtime.files.path(self.config_value("digest_dir"))
+            bucket = runtime.files.checked(
+                digest / DreamBucketEnum(agent.injected_job_kwargs.get("_digest_bucket")).value,
+            )
+            self.require_paths(bucket)
+            return await asyncio.to_thread(
+                MarkdownRun,
+                runtime.files,
+                bucket,
+                profile="digest",
+                link_root=digest,
+                resource_root=runtime.files.path(self.config_value("resource_dir")),
+            )
+        return None
+
     async def _execute(self, agent, events, *, record):
         """Run one query with its skills and validate a record only when enabled."""
         runtime = self.runtime
         agent_type = agent.agent_type
-        is_time = agent_type == "time"
+        is_time = agent_type != "event"
+        recurring_interval = agent_type == "interval" and agent.interval_minutes is not None
         stats = {
             "agent_type": agent_type,
             "session_id": None,
@@ -313,6 +293,7 @@ class ProactiveAgentStep(BaseAgentStep):
                 receipt_paths=await runtime.receipt_record_paths(),
             )
             await record.prepare(paths["record_path"])
+        runtime.markdown_run = await self._prepare_markdown_run(agent, record, paths)
         task_content = await asyncio.to_thread(runtime.files.read, paths["task_path"])
         notify_overview(
             runtime,
@@ -325,8 +306,16 @@ class ProactiveAgentStep(BaseAgentStep):
         )
         if not task_content.strip():
             raise ValueError("TASK.md must not be blank")
-        options = self.round_options(paths, now=now)
-        query = self.build_query(events, paths, task_content, is_time=is_time)
+        record_context = (
+            {k: self.to_workspace_relative(paths[k]) for k in ("daily_dir", "record_path")} if record else {}
+        )
+        query = self.build_query(events, record_context, task_content, is_time=is_time)
+        if agent_type == "interval":
+            query += "\n\n" + self.prompt_format(
+                "interval_recurring" if recurring_interval else "interval_once",
+                interval_minutes=agent.interval_minutes,
+                now=now.isoformat(),
+            )
         started = monotonic()
         label = f"Proactive agent={agent.agent_name} agent_type={agent_type}"
         session_id = turn_id = None
@@ -386,10 +375,15 @@ class ProactiveAgentStep(BaseAgentStep):
             if self.runtime.activity is not None:
                 self.runtime.activity = tracker.update(chunk)
                 self.runtime.activity = self.runtime.activity.model_copy(update={"session_id": session_id or ""})
-            publish(chunk)
+            runtime.live_turns.notify()
 
         deadline = self._timeout.when()
-        async with runtime.agent_wrapper.skill_scope(**options) as options:
+        extra_skills = (INTERVAL_CONTROL_SKILL,) if recurring_interval else ()
+        async with runtime.skills.use(extra_skills=extra_skills, **record_context):
+            options = await complete_in_thread(runtime.session_options, now=now)
+            if recurring_interval:
+                options["job_tools"] = [*options["job_tools"], INTERVAL_CONTROL_TOOL]
+            options["injected_job_kwargs"]["_run_id"] = runtime.active_run["run_id"]
             try:
                 try:
                     async with asyncio.timeout_at(deadline):
@@ -398,16 +392,15 @@ class ProactiveAgentStep(BaseAgentStep):
                             runtime.active_run["session_id"] = session_id
                         label += f" session={session_id}"
                         self.logger.info(f"{label} result=started path={paths.get('record_path')}")
-                        with runtime.live_turns.observe(agent.agent_name, session_id, query) as publish:
-                            try:
-                                reply = await collect_reply(
-                                    runtime.agent_wrapper.reply_stream(query, resume=session_id, **options),
-                                    on_chunk=observe,
-                                )
-                            finally:
-                                if record is not None:
-                                    async with await get_path_lock(record.path):
-                                        await complete_in_thread(record.capture)
+                        try:
+                            reply = await collect_reply(
+                                runtime.agent_wrapper.reply_stream(query, resume=session_id, **options),
+                                on_chunk=observe,
+                            )
+                        finally:
+                            if record is not None:
+                                async with await get_path_lock(record.path):
+                                    await complete_in_thread(record.capture)
                         if reply["status"] != "completed" or stream_error is not None:
                             raise RuntimeError(
                                 stream_error or reply.get("error") or f"Proactive agent {reply['status']}",
@@ -420,7 +413,7 @@ class ProactiveAgentStep(BaseAgentStep):
                     async with await get_path_lock(record.path):
                         reminder = await complete_in_thread(self._read_record, record, reply["result"], is_time=is_time)
                 self.logger.info(
-                    f"{label} result=validated notifications={int(reminder is not None)} "
+                    f"{label} result=generated notifications={int(reminder is not None)} "
                     f"elapsed={monotonic() - started:.2f}s path={paths.get('record_path')}",
                 )
             except BaseException as exc:

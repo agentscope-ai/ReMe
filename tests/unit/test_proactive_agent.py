@@ -4,6 +4,7 @@
 
 import asyncio
 from datetime import timedelta
+import re
 from unittest.mock import AsyncMock
 
 import pytest
@@ -33,15 +34,17 @@ def install_round(
     text=None,
     result="Finished",
     status="completed",
+    observed_skills=None,
 ):
     calls = []
 
     async def generate(query, **options):
         calls.append((query, options))
         for spec in options["skills"]:
-            if spec.get("content"):
-                manifest = options["_skills"].sources[spec["name"]] / "SKILL.md"
-                assert spec["content"] in manifest.read_text(encoding="utf-8")
+            manifest = runtime.files.path(spec["path"])
+            assert manifest.is_file() and set(spec) == {"name", "description", "path"}
+            if observed_skills is not None:
+                observed_skills[spec["name"]] = manifest.read_text()
         if text is not None:
             runtime.files.write(record, text)
         yield StreamChunk(
@@ -62,7 +65,7 @@ def install_round(
     return calls
 
 
-@pytest.mark.parametrize("preset", ["proactive_memory", "proactive_note", "proactive_fin", "proactive_news"])
+@pytest.mark.parametrize("preset", ["auto_memory", "notebook_follow_up", "auto_fin", "tech_news"])
 @pytest.mark.parametrize("agent_type", ["event", "time"])
 @pytest.mark.parametrize("language", ["en", "zh"])
 @pytest.mark.asyncio
@@ -116,16 +119,76 @@ async def test_generic_job_uses_runtime_skills_and_tools(tmp_path, monkeypatch, 
         assert options["approval_mode"] == "deny_all" and "output_schema" not in options
         expected_skills = ["proactive-record"]
         expected_tools = []
-        if preset == "proactive_note":
+        if preset == "notebook_follow_up":
             expected_skills.append("manage-notebook")
             expected_tools.append("manage_notebook")
-        assert [spec["name"].rsplit("-", 1)[0] for spec in options["skills"]] == expected_skills
-        assert options["job_tools"] == expected_tools
+        assert [spec["name"] for spec in options["skills"]] == expected_skills
+        assert f"`{options['skills'][0]['name']}`" in calls[0][0]
+        assert f"`{runtime.to_workspace_relative(record)}`" in calls[0][0]
+        assert options["job_tools"] == [*expected_tools, "check_markdown"]
         assert len(calls) == len(wrapper.created) == 1
         assert "system_prompt" not in options
-        if preset == "proactive_note":
+        if preset == "notebook_follow_up":
             assert "sandbox" not in options and options["injected_job_kwargs"]["_automatic_notebook"]
-        assert all(not source.exists() for source in options["_skills"].sources.values())
+        for spec in options["skills"]:
+            assert not runtime.files.path(spec["path"]).exists()
+
+
+@pytest.mark.asyncio
+async def test_concurrent_tasks_select_their_own_record_skill_and_file(tmp_path, monkeypatch):
+    names = ("auto_memory", "notebook_follow_up")
+    definitions = [{"agent_name": name, "agent_type": "event"} for name in names]
+    async with running_system(tmp_path, runtimes=definitions) as (manager, context, wrapper):
+        native_skills = tmp_path / ".agents" / "skills"
+        ready = asyncio.Barrier(len(names))
+        reply = wrapper.reply_stream
+
+        async def generate(query, **options):
+            await asyncio.wait_for(ready.wait(), timeout=5)
+            name = options["injected_job_kwargs"]["_agent_name"]
+            (skill,) = [spec for spec in options["skills"] if spec["name"] == "proactive-record"]
+            assert not native_skills.exists()
+            (path,) = re.findall(r"`(daily/[^`]+\.md)`", query)
+            assert skill["path"] == f"reme_agents/{name}/skills/.generated/proactive-record/SKILL.md"
+            assert f"`{path}`" in (tmp_path / skill["path"]).read_text()
+            runtime = await manager.resolve(name)
+            runtime.files.write(runtime.files.path(path), SKIP + name)
+            async for chunk in reply(query, **options):
+                yield chunk
+
+        monkeypatch.setattr(wrapper, "reply_stream", generate)
+        for name in names:
+            await queue_event(manager, name)
+        results = await asyncio.gather(*(context.jobs["run_proactive_agent"](agent_name=name) for name in names))
+        for name, result in zip(names, results, strict=True):
+            assert result.success, result.answer
+            runtime = await manager.resolve(name)
+            (receipt,) = await runtime.inbox.receipts()
+            (path,) = receipt.metadata["record_paths"]
+            assert (tmp_path / path).read_text() == SKIP + name
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("edit_during_run", [False, True])
+async def test_record_skill_preserves_user_owned_files(tmp_path, monkeypatch, edit_during_run):
+    async with running_system(tmp_path, runtimes=[runtime_config("notebook_follow_up")]) as (manager, context, wrapper):
+        runtime, _ = await prepare_round(manager, context, monkeypatch)
+        path = runtime.directory / "skills/.generated/proactive-record/SKILL.md"
+        if edit_during_run:
+
+            async def replace(*_args, **_options):
+                assert path.is_file()
+                path.write_text("User replacement")
+                yield StreamChunk(chunk_type="error", chunk="Model interrupted")
+
+            monkeypatch.setattr(wrapper, "reply_stream", replace)
+        else:
+            path.parent.mkdir(parents=True)
+            path.write_text("User replacement")
+        await queue_event(manager)
+        response = await context.jobs["run_proactive_agent"](agent_name="monitor")
+        assert not response.success and path.read_text() == "User replacement"
+        assert await runtime.inbox.pending_ids() == {"event-1"}
 
 
 @pytest.mark.parametrize("skills", [[], ["manage-notebook"]])
@@ -164,7 +227,7 @@ async def test_tasks_without_record_skill_complete_without_a_record(
         assert options["injected_job_kwargs"]["_run_id"] == receipt.metadata["run_id"]
         assert runtime.task_path.read_text() in query
         assert "Record path for this run" not in query and "本轮记录路径" not in query
-        assert [spec["name"].rsplit("-", 1)[0] for spec in options["skills"]] == skills
+        assert [spec["name"] for spec in options["skills"]] == skills
 
 
 @pytest.mark.parametrize("agent_type", ["event", "time"])
@@ -272,18 +335,18 @@ async def test_default_record_skill_requires_a_record_except_for_an_explicit_eve
 @pytest.mark.parametrize("agent_type", ["event", "time"])
 @pytest.mark.parametrize("language", ["en", "zh"])
 @pytest.mark.asyncio
-async def test_record_skill_refreshes_context_each_round_without_changing_cached_templates(
+async def test_record_skill_refreshes_context_each_round_at_the_same_path(
     tmp_path,
     monkeypatch,
     agent_type,
     language,
 ):
-    definition = runtime_config("proactive_note")
+    definition = runtime_config("notebook_follow_up")
     definition.update(agent_type=agent_type, schedule="0 8 * * *" if agent_type == "time" else None)
     definition.update(recent_history_hours=36, max_local_search_calls=7)
     async with running_system(tmp_path, language=language, runtimes=[definition]) as (manager, context, wrapper):
         runtime = await manager.resolve("monitor")
-        templates = runtime.get_skills()
+        templates = runtime.session_options()["skills"]
         first_time = runtime.now().replace(hour=9, minute=0, second=0, microsecond=0)
         previous = None
         for index in range(2):
@@ -301,14 +364,17 @@ async def test_record_skill_refreshes_context_each_round_without_changing_cached
             else:
                 await queue_event(manager, identifier=f"event-{index}")
             _, record = await prepare_round(manager, context, monkeypatch)
-            calls = install_round(wrapper, runtime, record, monkeypatch, text=SKIP)
+            observed = {}
+            calls = install_round(wrapper, runtime, record, monkeypatch, text=SKIP, observed_skills=observed)
             response = await context.jobs["run_proactive_agent"](agent_name="monitor")
             assert response.success, response.answer
             skills = calls[0][1]["skills"]
-            content = skills[0]["content"]
+            content = observed["proactive-record"]
+            assert "Asia/Shanghai" not in content and now.isoformat() not in content
+            assert not runtime.files.path(skills[0]["path"]).exists()
             directory = runtime.to_workspace_relative(runtime.daily_directory)
             relative = runtime.to_workspace_relative(record)
-            expected = [now.isoformat(), "Asia/Shanghai", f"`{directory}`", f"`{relative}`"]
+            expected = [f"`{directory}`", f"`{relative}`"]
             if language == "zh":
                 expected.extend(["最近 36 小时", "用了 7 次本地搜索工具"])
             else:
@@ -318,7 +384,7 @@ async def test_record_skill_refreshes_context_each_round_without_changing_cached
                 assert all(value not in content for value in previous)
             previous = now.isoformat(), relative
             assert skills[1] == templates[1]
-            assert runtime.get_skills() == templates
+            assert runtime.session_options()["skills"] == templates
 
 
 @pytest.mark.parametrize("disabled", [False, True])
@@ -559,7 +625,7 @@ async def test_failed_round_preserves_an_existing_record_at_the_original_path(tm
 async def test_timeout_releases_claim_and_scoped_skills(tmp_path, monkeypatch, phase):
     async with running_system(
         tmp_path,
-        runtimes=[runtime_config("proactive_note")],
+        runtimes=[runtime_config("notebook_follow_up")],
     ) as (manager, context, wrapper):
         runtime, record = await prepare_round(manager, context, monkeypatch)
         await queue_event(manager)
@@ -567,14 +633,14 @@ async def test_timeout_releases_claim_and_scoped_skills(tmp_path, monkeypatch, p
         step = ProactiveAgentStep(app_context=context, timeout_seconds=10)
 
         async def stall(**options):
-            sources.extend(options["_skills"].sources.values())
-            assert len(sources) == 2 and all((source / "SKILL.md").is_file() for source in sources)
+            sources.extend(runtime.files.path(spec["path"]) for spec in options["skills"])
+            assert len(sources) == 2 and all(source.is_file() for source in sources)
             step._timeout.reschedule(asyncio.get_running_loop().time())
             await asyncio.Event().wait()
 
         async def stream(*_, **options):
-            sources.extend(options["_skills"].sources.values())
-            assert len(sources) == 2 and all((source / "SKILL.md").is_file() for source in sources)
+            sources.extend(runtime.files.path(spec["path"]) for spec in options["skills"])
+            assert len(sources) == 2 and all(source.is_file() for source in sources)
             runtime.files.write(record, REMIND.format(priority="P1", body="\nEvidence\n"))
             step._timeout.reschedule(asyncio.get_running_loop().time())
             await asyncio.Event().wait()
@@ -589,7 +655,7 @@ async def test_timeout_releases_claim_and_scoped_skills(tmp_path, monkeypatch, p
         assert (
             await runtime.inbox.pending_ids() == {"event-1"} and not (await runtime.inbox.snapshot())["in_flight_count"]
         )
-        assert sources and all(not source.exists() for source in sources)
+        assert len(sources) == 2 and all(not path.exists() for path in sources)
         assert not record.exists()
 
 

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 from collections.abc import Callable
 from contextlib import suppress
 from uuid import uuid4
@@ -408,7 +409,12 @@ class FaissLocalFileStore(LocalFileStore):
         if not (self.faiss_path.exists() and self.faiss_idmap_path.exists()):
             return False
         try:
-            index = self._faiss.read_index(str(self.faiss_path))
+            if os.name == "nt":
+                # Python opens Unicode paths on Windows. FAISS's filename API uses narrow fopen.
+                with self.faiss_path.open("rb") as stream:
+                    index = self._faiss.read_index(self._faiss.PyCallbackIOReader(stream.read))
+            else:
+                index = self._faiss.read_index(str(self.faiss_path))
             # Reject legacy / incompatible index types (e.g. a pre-HNSW IndexFlatIP
             # sidecar) up front: they load fine and pass the dim/id_map checks but
             # lack the ``.hnsw`` attribute, so _set_ef_search would raise
@@ -508,7 +514,11 @@ class FaissLocalFileStore(LocalFileStore):
             },
         )
         try:
-            self._faiss.write_index(self._faiss_index, str(tmp_index))
+            if os.name == "nt":
+                with tmp_index.open("wb") as stream:
+                    self._faiss.write_index(self._faiss_index, self._faiss.PyCallbackIOWriter(stream.write))
+            else:
+                self._faiss.write_index(self._faiss_index, str(tmp_index))
             async with aiofiles.open(tmp_idmap, "w", encoding=self.encoding) as f:
                 await f.write(payload)
 

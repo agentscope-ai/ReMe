@@ -1,5 +1,6 @@
 """Encoding-aware file IO, output truncation, and per-path write locks."""
 
+import codecs
 import os
 from pathlib import Path
 from secrets import token_hex
@@ -141,6 +142,21 @@ async def detect_file_encoding(file_path, sniff_bytes: int = 8192) -> str:
     return enc
 
 
+async def _encode_utf16_for_file(path: Path, content: str) -> bytes:
+    """Keep an existing UTF-16 signature, using native order for a new file."""
+    try:
+        async with aiofiles.open(path, "rb") as f:
+            signature = await f.read(2)
+    except (FileNotFoundError, PermissionError):
+        # Direct writers also support new and write-only destinations.
+        signature = b""
+    if signature == codecs.BOM_UTF16_BE:
+        return signature + content.encode("utf-16-be")
+    if signature == codecs.BOM_UTF16_LE:
+        return signature + content.encode("utf-16-le")
+    return content.encode("utf-16")
+
+
 async def write_file_safe(
     file_path: Path,
     content: str | bytes,
@@ -152,7 +168,10 @@ async def write_file_safe(
     """Publish complete bytes, optionally requiring the original file version."""
     if isinstance(content, str):
         try:
-            payload = content.encode(encoding)
+            if codecs.lookup(encoding).name == "utf-16":
+                payload = await _encode_utf16_for_file(file_path, content)
+            else:
+                payload = content.encode(encoding)
         except (UnicodeEncodeError, LookupError):
             logger.warning(
                 "write_file_safe: %r cannot encode all chars, falling back to utf-8",

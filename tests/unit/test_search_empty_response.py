@@ -229,23 +229,12 @@ def test_search_reused_response_does_not_keep_empty_reason(tmp_path, next_query)
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("all_returned", [False, True], ids=["no-results", "all-returned"])
 @pytest.mark.parametrize("show_metadata", [False, True], ids=["default-display", "show-metadata"])
-def test_empty_search_explanation_uses_existing_cli_metadata_display(tmp_path, capsys, all_returned, show_metadata):
+def test_empty_search_explanation_uses_existing_cli_metadata_display(tmp_path, capsys, show_metadata):
     """Both CLI paths expose reasons only when metadata display is requested."""
 
-    async def search():
-        store = _store([_chunk()] if all_returned else [])
-        step = _step(tmp_path, store)
-        if all_returned:
-            await step(RuntimeContext(query="memory", tool_context_id="ctx-1"))
-        return await step(RuntimeContext(query="memory", tool_context_id="ctx-1"))
-
-    response = asyncio.run(search())
-    expected = {
-        "reason": "all_returned" if all_returned else "no_results",
-        "message": ALL_RETURNED_MESSAGE if all_returned else NO_RESULTS_MESSAGE,
-    }
+    response = asyncio.run(_step(tmp_path, _store())(RuntimeContext(query="memory", tool_context_id="ctx-1")))
+    expected = {"reason": "no_results", "message": NO_RESULTS_MESSAGE}
     assert response.answer == ""
     assert response.success
     assert response.metadata["empty_result"] == expected

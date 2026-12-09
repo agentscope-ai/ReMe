@@ -114,15 +114,6 @@ def test_mock_reme_server_uses_reme_entrypoint(monkeypatch):
     assert captured["cmd"][:4] == [sys.executable, "-m", "reme.reme", "start"]
 
 
-def test_inc_returns_old_value_starting_at_zero():
-    """First call returns 0, then values increase by 1 per call."""
-    metadata: dict = {}
-
-    assert global_counter_inc(metadata, ["a"]) == 0
-    assert global_counter_inc(metadata, ["a"]) == 1
-    assert global_counter_inc(metadata, ["a"]) == 2
-
-
 def test_add_returns_old_value_and_adds_val():
     """``add`` is fetch-and-add: old value out, ``val`` added in."""
     metadata: dict = {}

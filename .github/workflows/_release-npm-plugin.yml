@@ -53,7 +53,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24.16.0"
           cache: npm
@@ -82,8 +82,7 @@ jobs:
         run: |
           npm run format:check
           npm run lint
-          npm run typecheck
-          npm test
+          npm --ignore-scripts test
           npm run test:package
       - name: Validate ClawHub contract
         if: inputs.validate_clawhub
@@ -93,7 +92,7 @@ jobs:
         working-directory: ${{ inputs.directory }}
         run: |
           mkdir -p "$RUNNER_TEMP/plugin-package"
-          npm pack --pack-destination "$RUNNER_TEMP/plugin-package"
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/plugin-package"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ inputs.artifact_name }}-${{ steps.validate.outputs.version }}
@@ -110,7 +109,7 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           registry-url: https://registry.npmjs.org

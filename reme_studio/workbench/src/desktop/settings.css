@@ -1,0 +1,191 @@
+.settings-nav-group + .settings-nav-group {
+  margin-top: 12px;
+}
+
+.settings-nav-group h3 {
+  margin: 8px var(--sidebar-row-inset) 4px;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
+}
+
+.settings-category-select {
+  max-width: min(160px, 25vw);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  padding: 4px 8px;
+  font-size: var(--text-caption);
+}
+
+.desktop-settings-overview {
+  display: grid;
+  gap: 22px;
+  margin-top: 24px;
+  container-type: inline-size;
+}
+
+.desktop-settings-overview h3 {
+  margin: 0 0 9px;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
+}
+
+.desktop-settings-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.desktop-settings-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: "icon title status arrow" "icon summary summary arrow";
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 2px;
+  min-height: 66px;
+  min-width: 0;
+  padding: 10px 13px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.desktop-settings-card[data-wide] {
+  grid-column: 1 / -1;
+}
+
+.desktop-settings-card:has(.desktop-settings-card-status) {
+  grid-template-areas: "icon title status arrow" "icon summary status arrow";
+}
+
+.desktop-settings-card:hover {
+  background: var(--soft);
+}
+
+.desktop-settings-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.desktop-settings-card-icon {
+  grid-area: icon;
+  display: grid;
+  place-items: center;
+  align-self: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  background: var(--soft);
+  color: var(--ink);
+}
+
+.desktop-settings-card-title {
+  grid-area: title;
+  overflow-wrap: anywhere;
+  font-size: var(--text-body);
+  font-weight: var(--weight-strong);
+}
+
+.desktop-settings-card-summary {
+  grid-area: summary;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desktop-settings-card-status {
+  grid-area: status;
+  justify-self: end;
+  padding: 2px 7px;
+  border-radius: 20px;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: var(--text-caption);
+  white-space: nowrap;
+}
+
+.desktop-settings-card-status[data-connected] {
+  background: var(--unread-soft);
+  color: var(--unread);
+}
+
+.desktop-settings-card-arrow {
+  grid-area: arrow;
+  color: var(--muted);
+}
+
+@container (max-width: 530px) {
+  .desktop-settings-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.desktop-settings-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.collector-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  padding: 18px 20px;
+}
+
+.collector-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--soft);
+  color: var(--muted);
+}
+
+.collector-header p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  line-height: 1.6;
+}
+
+.collector-header .collector-phase[data-phase="running"] {
+  color: var(--unread);
+}
+
+.collector-header .collector-phase[data-phase="retrying"] {
+  color: var(--warning);
+}
+
+.collector-settings .collector-source {
+  min-height: 48px;
+  padding: 10px 20px 10px 72px;
+  font-size: var(--text-body);
+  border-top: 1px solid var(--line);
+}
+
+.collector-header h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--text-body);
+  font-weight: var(--weight-strong);
+}
+
+@media (max-width: 520px) {
+  .collector-settings .collector-source {
+    padding-inline-start: 20px;
+  }
+}

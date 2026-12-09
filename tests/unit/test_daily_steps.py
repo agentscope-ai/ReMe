@@ -122,27 +122,6 @@ async def test_daily_list_default_date_is_today():
 
 
 @pytest.mark.asyncio
-async def test_daily_list_filters_by_date():
-    """Explicit ``date`` scopes to that day's folder."""
-
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        store = await _make_store_with_dailies(
-            [
-                ("2026-05-18", "a", "a"),
-                ("2026-05-17", "b", "b"),
-            ],
-        )
-        step = daily_list_step.DailyListStep(file_store=store)
-        await step(date="2026-05-18")
-        payload = _metadata(step)
-        assert payload["date"] == "2026-05-18"
-        assert payload["count"] == 1
-        answer = step.context.response.answer
-        assert "daily/2026-05-18/a.md" in answer
-        await store.close()
-
-
-@pytest.mark.asyncio
 async def test_daily_list_returns_path_and_frontmatter_notes():
     """Each note row exposes path plus the full frontmatter dict."""
 
@@ -157,9 +136,12 @@ async def test_daily_list_returns_path_and_frontmatter_notes():
             session_id="session-123",
             source_conversation='"[[sessions/dialog/session-123.jsonl]]"',
         )
+        await _seed_note("2026-05-17", "outside", name="Outside")
         step = daily_list_step.DailyListStep(file_store=store)
         await step(date="2026-05-18")
         payload = _metadata(step)
+        assert set(payload) == {"date", "count", "notes"}
+        assert payload["date"] == "2026-05-18"
         assert payload["count"] == 1
         assert payload["notes"] == [
             {
@@ -237,24 +219,6 @@ async def test_daily_list_does_not_refresh_index():
         await step(date="2026-05-18")
 
         assert not index_path.exists(), "daily_list must not refresh the day index — use daily_reindex"
-        await store.close()
-
-
-@pytest.mark.asyncio
-async def test_daily_list_response_shape():
-    """daily_list returns {date, count, notes}."""
-
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        store = await _make_store_with_dailies(
-            [
-                ("2026-05-18", "alpha", "a"),
-            ],
-        )
-        step = daily_list_step.DailyListStep(file_store=store)
-        await step(date="2026-05-18")
-        payload = _metadata(step)
-        assert set(payload.keys()) == {"date", "count", "notes"}
-        assert payload["notes"] == [{"path": "daily/2026-05-18/alpha.md", "name": "alpha"}]
         await store.close()
 
 
@@ -453,25 +417,6 @@ def _day_index_text(tmp: str, day: str) -> str:
 
 
 @pytest.mark.asyncio
-async def test_day_index_lists_each_note():
-    """Multiple notes all show up in the index notes block with name."""
-
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        store = LocalFileStore(name="t", embedding_store="")
-        await store.start()
-        await _seed_note("2026-05-18", "alpha", name="Alpha Project")
-        await _seed_note("2026-05-18", "beta", name="Beta Project")
-
-        await daily_reindex_step.DailyReindexStep(file_store=store)(date="2026-05-18")
-        text = _day_index_text(tmp, "2026-05-18")
-        assert "[[daily/2026-05-18/alpha.md]]" in text
-        assert "[[daily/2026-05-18/beta.md]]" in text
-        assert "Alpha Project" in text
-        assert "Beta Project" in text
-        await store.close()
-
-
-@pytest.mark.asyncio
 async def test_day_index_includes_note_descriptions():
     """Each note line inlines the full frontmatter (single-line, key: value pairs)."""
 
@@ -531,26 +476,6 @@ async def test_day_index_hides_conversation_metadata():
 
 
 @pytest.mark.asyncio
-async def test_day_index_description_is_note_count():
-    """The typed ``description`` field carries a one-line note-count digest."""
-
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        store = await _make_store_with_dailies(
-            [
-                ("2026-05-18", "a", "a body"),
-                ("2026-05-18", "b", "b body"),
-            ],
-        )
-        step = daily_reindex_step.DailyReindexStep(file_store=store)
-        await step(date="2026-05-18")
-
-        text = _day_index_text(tmp, "2026-05-18")
-        assert "description:" in text
-        assert "2 note(s) today." in text
-        await store.close()
-
-
-@pytest.mark.asyncio
 async def test_day_index_description_updates_when_note_count_changes():
     """Reindexing an existing day index refreshes the note-count description."""
 
@@ -565,7 +490,7 @@ async def test_day_index_description_updates_when_note_count_changes():
         await reindex(date="2026-05-18")
 
         text = _day_index_text(tmp, "2026-05-18")
-        assert "2 note(s) today." in text
+        assert "2 note(s) today." in frontmatter.loads(text)["description"]
         assert "1 note(s) today." not in text
         await store.close()
 
@@ -688,27 +613,8 @@ async def test_daily_reindex_returns_write_view():
         text = _day_index_text(tmp, "2026-05-18")
         assert "[[daily/2026-05-18/alpha.md]]" in text
         assert "[[daily/2026-05-18/beta.md]]" in text
-        await store.close()
-
-
-@pytest.mark.asyncio
-async def test_daily_reindex_created_flag_flips_on_rerun():
-    """First call creates the index (created=True); re-run reports created=False."""
-
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        store = await _make_store_with_dailies(
-            [("2026-05-18", "alpha", "a")],
-        )
-        step = daily_reindex_step.DailyReindexStep(file_store=store)
-
         await step(date="2026-05-18")
-        payload_first = _metadata(step)
-        assert payload_first["created"] is True
-
-        await step(date="2026-05-18")
-        payload_second = _metadata(step)
-        assert payload_second["created"] is False
-        assert payload_second["notes_count"] == 1
+        assert _metadata(step) == {**payload, "created": False}
         await store.close()
 
 

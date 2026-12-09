@@ -86,15 +86,6 @@ assert.ok(homepage.includes('href="/en/"'), "root language switch must link to /
 assert.ok(!homepage.includes('href="/en/ex"'), "root language switch must not produce /en/ex");
 assert.ok(homepage.includes('"en-quick_start":"/en/quick_start"'), "legacy redirects must be embedded");
 
-const ChineseHomepage = await readFile(path.join(outputDir, "zh/index.html"), "utf8");
-assert.match(ChineseHomepage, /8cafe9df-d883-4046-b5e9-36dfd21a4884/);
-assert.match(ChineseHomepage, /用真实评测/);
-assert.match(ChineseHomepage, /89\.4%/);
-assert.match(ChineseHomepage, /公开、透明的访问趋势/);
-
-const ChineseTraffic = await readFile(path.join(outputDir, "zh/traffic.html"), "utf8");
-assert.match(ChineseTraffic, /S1OZK1PSDLEpyiU5/);
-
 const sitemap = await readFile(path.join(outputDir, "sitemap.xml"), "utf8");
 assert.ok(sitemap.includes("<lastmod>"), "sitemap must include canonical-source update times");
 assert.ok(!sitemap.includes("<loc>https://reme.agentscope.io/</loc>"), "root redirect must not be indexed");

@@ -2,292 +2,20 @@
 
 # pylint: disable=missing-function-docstring,protected-access,redefined-outer-name
 
-import asyncio
-from contextlib import asynccontextmanager
 import json
-import os
 
 import pytest
 
 from reme.core.context import ApplicationContext, RuntimeContext
-from reme.components.proactive.connector.controls import ConnectorControls
 from reme.constants import PROACTIVE_MESSAGE_ID_PREFIX
 from reme.schema import FileLink, StreamChunk
 from reme.steps.index import SearchStep
-from reme.steps.proactive.connector.daily_memory import DailyMemoryStep
 from reme.steps.proactive.tools.list_digest_memory import ListDigestMemoryStep
 from reme.utils.documents.markdown_parser import markdown_file_links
-from reme.utils.proactive_record import RoundRecord
 from .proactive_helpers import queue_event, running_system, runtime_config
 from .test_search_step import TaggedFakeSearchStore, _chunk
 
-NAMES = ["dream_personal", "dream_procedural", "dream_wiki"]
-
-
-def memory_runtimes():
-    return [
-        runtime_config("proactive_memory", name="proactive_memory"),
-        *[runtime_config(name, name=name) for name in NAMES],
-    ]
-
-
-def scanner(context, manager, name=NAMES[0], source="proactive_memory"):
-    return DailyMemoryStep(
-        app_context=context,
-        agent_manager=manager,
-        connector_job=f"{name}_cron",
-        source_runtime=source,
-        runtime_names=[name],
-    )
-
-
-def source_note(tmp_path, suffix="120000", daily="daily"):
-    path = tmp_path / daily / "2026-12-01" / f"proactive_memory_{suffix}.md"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("Evidence", encoding="utf-8")
-    return path
-
-
-@pytest.mark.parametrize("daily", ["daily", "journal"])
-@pytest.mark.asyncio
-async def test_source_filter_and_independent_checkpoints_survive_restart(tmp_path, daily):
-    note = source_note(tmp_path, daily=daily)
-    for path in (
-        note.with_name("proactive_fin_120000.md"),
-        note.with_name("manual.md"),
-        note.with_name("proactive_memory_invalid.md"),
-        note.with_name("proactive_memory_120000_extra.md"),
-        note.parent / "nested/proactive_memory_120000.md",
-        note.parent.parent / "not-a-date/proactive_memory_120000.md",
-    ):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("Not an upstream record", encoding="utf-8")
-    snapshots = tmp_path / "metadata/memory_dream"
-    relative = note.relative_to(tmp_path).as_posix()
-    observed = note.stat().st_mtime_ns
-    async with running_system(tmp_path, runtimes=memory_runtimes()) as (manager, context, _):
-        context.app_config.daily_dir = daily
-        first = await scanner(context, manager)(RuntimeContext())
-        assert first.answer["scanned"] == first.answer["queued"] == 1
-        assert len(await (await manager.resolve(NAMES[0])).inbox.pending_ids()) == 1
-        assert not await (await manager.resolve(NAMES[1])).inbox.pending_ids()
-        assert not (snapshots / f"{NAMES[1]}.json").exists()
-        for name in NAMES:
-            if name != NAMES[0]:
-                assert (await scanner(context, manager, name)(RuntimeContext())).answer["queued"] == 1
-            assert json.loads((snapshots / f"{name}.json").read_text()) == {relative: observed}
-            runtime = await manager.resolve(name)
-            batch = await runtime.inbox.claim()
-            assert batch["items"][0]["paths"] == [relative]
-            await runtime.inbox.ack(batch["token"])
-    async with running_system(tmp_path, runtimes=memory_runtimes()) as (manager, context, _):
-        context.app_config.daily_dir = daily
-        assert (await scanner(context, manager)(RuntimeContext())).answer["queued"] == 0
-        note.write_text("New evidence", encoding="utf-8")
-        os.utime(note, ns=(observed + 2_000_000_000, observed + 2_000_000_000))
-        for name in NAMES:
-            assert (await scanner(context, manager, name)(RuntimeContext())).answer["queued"] == 1
-            assert len(await (await manager.resolve(name)).inbox.pending_ids()) == 1
-        note.unlink()
-        for name in NAMES:
-            assert (await scanner(context, manager, name)(RuntimeContext())).answer["queued"] == 0
-            assert json.loads((snapshots / f"{name}.json").read_text()) == {}
-
-
-@pytest.mark.asyncio
-async def test_failed_admission_keeps_checkpoint_and_other_recipients_independent(tmp_path, monkeypatch):
-    for index in range(32):
-        source_note(tmp_path, f"120000_{index}")
-    async with running_system(tmp_path, runtimes=memory_runtimes()) as (manager, context, _):
-        append = manager.append_events
-        calls = 0
-
-        async def fail_after_first_batch(name, events, **kwargs):
-            nonlocal calls
-            calls += 1
-            if calls == 2:
-                raise TimeoutError("Recipient queue is full")
-            return await append(name, events, **kwargs)
-
-        monkeypatch.setattr(manager, "append_events", fail_after_first_batch)
-        with pytest.raises(RuntimeError, match="Daily memory delivery failed"):
-            await scanner(context, manager)(RuntimeContext())
-        snapshot = tmp_path / f"metadata/memory_dream/{NAMES[0]}.json"
-        assert len(json.loads(snapshot.read_text())) == 20
-        assert not await (await manager.resolve(NAMES[1])).inbox.pending_ids()
-        monkeypatch.setattr(manager, "append_events", append)
-        assert (await scanner(context, manager)(RuntimeContext())).answer["queued"] == 12
-        runtime = await manager.resolve(NAMES[0])
-        assert len(await runtime.inbox.pending_ids()) == 32
-        for count in (30, 2):
-            response = await context.jobs["run_proactive_agent"](agent_name=NAMES[0])
-            assert response.success, response.answer
-            assert response.answer["processed"] == count
-            assert len((await runtime.inbox.receipts())[-1].item_ids) == count
-        assert not await runtime.inbox.pending_ids()
-        for name in NAMES[1:]:
-            assert (await scanner(context, manager, name)(RuntimeContext())).answer["queued"] == 32
-
-
-@pytest.mark.asyncio
-async def test_write_interruption_retries_the_same_file_event_without_duplication(tmp_path, monkeypatch):
-    source_note(tmp_path)
-    async with running_system(tmp_path, runtimes=memory_runtimes()) as (manager, context, _):
-        append = manager.append_events
-
-        async def queued_then_interrupted(name, events, **kwargs):
-            await append(name, events, **kwargs)
-            raise TimeoutError("Interrupted after admission")
-
-        monkeypatch.setattr(manager, "append_events", queued_then_interrupted)
-        with pytest.raises(RuntimeError, match="Interrupted after admission"):
-            await scanner(context, manager)(RuntimeContext())
-        assert not (tmp_path / f"metadata/memory_dream/{NAMES[0]}.json").exists()
-        monkeypatch.setattr(manager, "append_events", append)
-        await scanner(context, manager)(RuntimeContext())
-        assert len(await (await manager.resolve(NAMES[0])).inbox.pending_ids()) == 1
-
-
-@pytest.mark.parametrize("order", [NAMES, NAMES[::-1], [NAMES[1], NAMES[0], NAMES[2]]])
-@pytest.mark.asyncio
-async def test_shared_collector_attempts_all_recipients_and_preserves_successful_checkpoints(tmp_path, order):
-    note = source_note(tmp_path)
-    expected = {note.relative_to(tmp_path).as_posix(): note.stat().st_mtime_ns}
-    async with running_system(tmp_path, runtimes=memory_runtimes()) as (manager, context, _):
-        blocked = [await manager.resolve(name) for name in (NAMES[0], NAMES[2])]
-        for runtime in blocked:
-            runtime.inbox.max_pending_items = 1
-            await queue_event(manager, name=runtime.name, identifier="occupied")
-        await ConnectorControls(tmp_path, "metadata").update(f"{NAMES[0]}_cron", runtime_names=order)
-        for _ in range(2):
-            with pytest.raises(RuntimeError) as failure:
-                await scanner(context, manager)(RuntimeContext())
-            assert "Daily memory delivery failed" in str(failure.value)
-            for runtime in blocked:
-                assert runtime.name in str(failure.value) and "capacity" in str(failure.value)
-                assert await runtime.inbox.pending_ids() == {"occupied"}
-                assert not (tmp_path / f"metadata/memory_dream/{runtime.name}.json").exists()
-            healthy = await manager.resolve(NAMES[1])
-            assert len(await healthy.inbox.pending_ids()) == 1
-            checkpoint = tmp_path / f"metadata/memory_dream/{NAMES[1]}.json"
-            assert json.loads(checkpoint.read_text()) == expected
-        for runtime in blocked:
-            batch = await runtime.inbox.claim()
-            await runtime.inbox.ack(batch["token"])
-        assert (await scanner(context, manager)(RuntimeContext())).answer["queued"] == 2
-        for name in NAMES:
-            assert len(await (await manager.resolve(name)).inbox.pending_ids()) == 1
-            assert json.loads((tmp_path / f"metadata/memory_dream/{name}.json").read_text()) == expected
-    async with running_system(tmp_path, runtimes=memory_runtimes()) as (manager, context, _):
-        assert (await scanner(context, manager)(RuntimeContext())).answer["queued"] == 0
-        for name in NAMES:
-            assert len(await (await manager.resolve(name)).inbox.pending_ids()) == 1
-
-
-@pytest.mark.parametrize("invalid", ["missing", "proactive_memory", "clock"])
-@pytest.mark.asyncio
-async def test_invalid_recipient_does_not_block_another_subscriber(tmp_path, invalid):
-    source_note(tmp_path)
-    async with running_system(tmp_path, runtimes=memory_runtimes()) as (manager, context, _):
-        if invalid == "clock":
-            await manager.create({"agent_name": "clock", "agent_type": "time", "schedule": "0 8 * * *"})
-        await ConnectorControls(tmp_path, "metadata").update(
-            f"{NAMES[0]}_cron",
-            runtime_names=[invalid, NAMES[1]],
-        )
-        with pytest.raises(RuntimeError, match=invalid):
-            await scanner(context, manager)(RuntimeContext())
-        assert len(await (await manager.resolve(NAMES[1])).inbox.pending_ids()) == 1
-        assert (tmp_path / f"metadata/memory_dream/{NAMES[1]}.json").exists()
-        assert not (tmp_path / f"metadata/memory_dream/{invalid}.json").exists()
-
-
-@pytest.mark.asyncio
-async def test_collector_cancellation_stops_the_remaining_fanout(tmp_path, monkeypatch):
-    source_note(tmp_path)
-    async with running_system(tmp_path, runtimes=memory_runtimes()) as (manager, context, _):
-        await ConnectorControls(tmp_path, "metadata").update(f"{NAMES[0]}_cron", runtime_names=NAMES[:2])
-        append = manager.append_events
-
-        async def interrupted(name, *args, **kwargs):
-            if name == NAMES[0]:
-                raise asyncio.CancelledError
-            return await append(name, *args, **kwargs)
-
-        monkeypatch.setattr(manager, "append_events", interrupted)
-        with pytest.raises(asyncio.CancelledError):
-            await scanner(context, manager)(RuntimeContext())
-        assert not await (await manager.resolve(NAMES[1])).inbox.pending_ids()
-        assert not (tmp_path / "metadata/memory_dream").exists()
-
-
-@pytest.mark.parametrize("status", ["completed", "failed"])
-@pytest.mark.asyncio
-async def test_scan_waits_for_source_commit_or_failed_draft_cleanup(tmp_path, monkeypatch, status):
-    async with running_system(tmp_path, runtimes=memory_runtimes()) as (manager, context, wrapper):
-        source = await manager.resolve("proactive_memory")
-        target = await manager.resolve(NAMES[0])
-        written, release, waiting = asyncio.Event(), asyncio.Event(), asyncio.Event()
-        prepare, execution = RoundRecord.prepare, source.execution
-        record_path = None
-
-        async def remember_path(record, path):
-            nonlocal record_path
-            await prepare(record, path)
-            record_path = path
-
-        @asynccontextmanager
-        async def observe_execution():
-            if source.execution_lock.locked():
-                waiting.set()
-            async with execution():
-                yield
-
-        async def generate(_query, **options):
-            source.files.write(
-                record_path,
-                '---\nreminder_priority: skip\nreminder_message: ""\n---\nVerified evidence.\n',
-            )
-            written.set()
-            await release.wait()
-            yield reply_end(options["resume"], status)
-
-        monkeypatch.setattr(RoundRecord, "prepare", remember_path)
-        monkeypatch.setattr(source, "execution", observe_execution)
-        monkeypatch.setattr(wrapper, "reply_stream", generate)
-        await queue_event(manager, name=source.name)
-        round_task = asyncio.create_task(context.jobs["run_proactive_agent"](agent_name=source.name))
-        await asyncio.wait_for(written.wait(), timeout=5)
-        scan_task = asyncio.create_task(scanner(context, manager)(RuntimeContext()))
-        try:
-            await asyncio.wait_for(waiting.wait(), timeout=5)
-            assert not scan_task.done() and not await target.inbox.pending_ids()
-        finally:
-            release.set()
-        response, scanned = await asyncio.gather(round_task, scan_task)
-        completed = status == "completed"
-        assert response.success is completed
-        assert scanned.answer["queued"] == int(completed)
-        assert record_path.exists() is completed
-        assert bool(await target.inbox.pending_ids()) is completed
-        assert len(await source.inbox.receipts()) == int(completed)
-
-
-@pytest.mark.parametrize(
-    "source,target,error",
-    [
-        ("missing", NAMES[0], ValueError),
-        (NAMES[0], NAMES[1], ValueError),
-        ("proactive_memory", "proactive_memory", RuntimeError),
-    ],
-)
-@pytest.mark.asyncio
-async def test_invalid_source_never_falls_back_to_scanning_everything(tmp_path, source, target, error):
-    source_note(tmp_path)
-    async with running_system(tmp_path, runtimes=memory_runtimes()) as (manager, context, _):
-        with pytest.raises(error):
-            await scanner(context, manager, target, source)(RuntimeContext())
-        assert not (tmp_path / "metadata/memory_dream").exists()
+NAMES = ["auto_dream_personal", "auto_dream_procedural", "auto_dream_wiki"]
 
 
 @pytest.mark.asyncio
@@ -298,7 +26,7 @@ async def test_list_reads_all_source_metadata_in_the_injected_bucket(tmp_path):
         directory.mkdir(parents=True)
         for i in range(105):
             (directory / f"{i:03}.md").write_text(
-                f"---\nname: Item {i}\ndescription: >-\n  Long\n  description {i}\n---\nBody",
+                f'---\nname: "{i:03}"\ndescription: >-\n  Long\n  description {i}\n---\nBody',
                 encoding="utf-8",
             )
         (directory / "broken.md").write_text("---\nname: [broken\n---\n", encoding="utf-8")
@@ -386,7 +114,7 @@ def reply_end(session_id, status="completed"):
 @pytest.mark.parametrize("language", ["en", "zh"])
 @pytest.mark.asyncio
 async def test_memory_round_queues_one_p2_summary_directly(tmp_path, monkeypatch, preset, language):
-    async with running_system(tmp_path, language=language, runtimes=[runtime_config(preset)]) as (
+    async with running_system(tmp_path, language=language, runtimes=[{**runtime_config(preset), "enabled": True}]) as (
         manager,
         context,
         wrapper,
@@ -397,17 +125,17 @@ async def test_memory_round_queues_one_p2_summary_directly(tmp_path, monkeypatch
         async def generate(query, **options):
             assert runtime.task_path.read_text() in query
             assert f"`{tmp_path.resolve()}`" in query
-            assert len(options["skills"]) == 1 and options["skills"][0]["name"].startswith("memory-dream-")
+            assert len(options["skills"]) == 1 and options["skills"][0]["name"] == "memory-dream"
             injected = options["injected_job_kwargs"]
             rejected = await context.jobs["submit_summary"](
-                content="From an earlier round",
+                messages="From an earlier round",
                 **{**injected, "_run_id": "expired"},
             )
             assert not rejected.success and not await runtime.outbox.entries()
             listing = await context.jobs["list_digest_memory"](**injected)
             assert listing.success, listing.answer
             assert json.loads(listing.answer)["directory"].endswith(injected["_digest_bucket"])
-            response = await context.jobs["submit_summary"](content="Updated a useful memory.", **injected)
+            response = await context.jobs["submit_summary"](messages="Updated a useful memory.", **injected)
             assert response.success, response.answer
             assert runtime.active_run["notification_requested"] is True
             queued = await runtime.outbox.entries()
@@ -415,11 +143,11 @@ async def test_memory_round_queues_one_p2_summary_directly(tmp_path, monkeypatch
             assert queued[0].notification.message == "Updated a useful memory."
             assert queued[0].notification.priority == "P2"
             # Same call is idempotent; another message cannot replace an already queued one.
-            repeated = await context.jobs["submit_summary"](content="Updated a useful memory.", **injected)
+            repeated = await context.jobs["submit_summary"](messages="Updated a useful memory.", **injected)
             assert repeated.success and repeated.answer == response.answer
-            different = await context.jobs["submit_summary"](content="Different", **injected)
+            different = await context.jobs["submit_summary"](messages="Different", **injected)
             assert not different.success
-            empty = await context.jobs["submit_summary"](content=" ", **injected)
+            empty = await context.jobs["submit_summary"](messages=" ", **injected)
             assert empty.success and not empty.answer["submitted"]
             assert len(await runtime.outbox.entries()) == 1
             await runtime.recover_handoffs()
@@ -434,7 +162,6 @@ async def test_memory_round_queues_one_p2_summary_directly(tmp_path, monkeypatch
         receipt = (await runtime.inbox.receipts())[-1]
         assert receipt.metadata["record_paths"] == [] and receipt.metadata["notification"] is None
         assert receipt.metadata["notification_requested"] is True
-        assert receipt.metadata["notification_requested"] is True
         assert runtime.last_run["notification_requested"] is True
         assert not (tmp_path / "daily").exists()
         assert not list(runtime.directory.rglob("summary_*.md"))
@@ -443,11 +170,14 @@ async def test_memory_round_queues_one_p2_summary_directly(tmp_path, monkeypatch
         assert len(references) == 1
         item = await chat.reminder_item(references[0])
         assert item["priority"] == "P2" and item["message"] == "Updated a useful memory."
-        stale = await context.jobs["submit_summary"](content="Late", _agent_name="monitor", _run_id="expired")
+        stale = await context.jobs["submit_summary"](messages="Late", _agent_name="monitor", _run_id="expired")
         assert not stale.success
 
 
-@pytest.mark.parametrize("content,status", [(None, "completed"), (" ", "completed"), ("Saved", "failed")])
+@pytest.mark.parametrize(
+    "content,status",
+    [(None, "completed"), ("", "completed"), (" ", "completed"), ("Saved", "failed")],
+)
 @pytest.mark.asyncio
 async def test_no_submission_is_silent_and_queued_summary_survives_later_model_failure(
     tmp_path,
@@ -455,13 +185,17 @@ async def test_no_submission_is_silent_and_queued_summary_survives_later_model_f
     content,
     status,
 ):
-    async with running_system(tmp_path, runtimes=[runtime_config("dream_personal")]) as (manager, context, wrapper):
+    async with running_system(tmp_path, runtimes=[runtime_config("auto_dream_personal")]) as (
+        manager,
+        context,
+        wrapper,
+    ):
         runtime = await manager.resolve("monitor")
         await queue_event(manager)
 
         async def generate(_query, **options):
             if content is not None:
-                response = await context.jobs["submit_summary"](content=content, **options["injected_job_kwargs"])
+                response = await context.jobs["submit_summary"](messages=content, **options["injected_job_kwargs"])
                 assert response.success
             yield reply_end(options["resume"], status)
 
@@ -511,7 +245,7 @@ def test_container_code_examples_do_not_create_graph_edges(example):
 @pytest.mark.parametrize("later_round", [None, {"run_id": "later", "notification_requested": False}])
 @pytest.mark.asyncio
 async def test_summary_submission_does_not_mutate_a_later_round(tmp_path, monkeypatch, later_round):
-    async with running_system(tmp_path, runtimes=[runtime_config("dream_personal")]) as (manager, context, _):
+    async with running_system(tmp_path, runtimes=[runtime_config("auto_dream_personal")]) as (manager, context, _):
         runtime = await manager.resolve("monitor")
         await queue_event(manager)
         batch = await runtime.inbox.claim()
@@ -527,7 +261,7 @@ async def test_summary_submission_does_not_mutate_a_later_round(tmp_path, monkey
 
         monkeypatch.setattr(runtime.outbox, "prepare_reference", finish_during_write)
         response = await context.jobs["submit_summary"](
-            content="Verified change",
+            messages="Verified change",
             _agent_name=runtime.name,
             _run_id=original["run_id"],
         )
@@ -541,13 +275,13 @@ async def test_summary_submission_does_not_mutate_a_later_round(tmp_path, monkey
 
 @pytest.mark.asyncio
 async def test_queued_summary_recovers_delivery_after_restart(tmp_path, monkeypatch):
-    definition = runtime_config("dream_personal")
+    definition = runtime_config("auto_dream_personal")
     async with running_system(tmp_path, runtimes=[definition]) as (manager, context, wrapper):
         runtime = await manager.resolve("monitor")
         await queue_event(manager)
 
         async def generate(_query, **options):
-            response = await context.jobs["submit_summary"](content="Saved change", **options["injected_job_kwargs"])
+            response = await context.jobs["submit_summary"](messages="Saved change", **options["injected_job_kwargs"])
             assert response.success
             yield reply_end(options["resume"])
 
@@ -604,13 +338,17 @@ async def test_inline_and_record_reminders_share_chat_delivery_and_readonly_view
     from .proactive_helpers import emit_notification
     from .test_proactive_overview import overview_views
 
-    async with running_system(tmp_path, runtimes=[runtime_config("dream_personal")]) as (manager, context, wrapper):
+    async with running_system(tmp_path, runtimes=[runtime_config("auto_dream_personal")]) as (
+        manager,
+        context,
+        wrapper,
+    ):
         runtime = await manager.resolve("monitor")
         await queue_event(manager)
 
         async def generate(_query, **options):
             response = await context.jobs["submit_summary"](
-                content="Updated preference",
+                messages="Updated preference",
                 **options["injected_job_kwargs"],
             )
             assert response.success

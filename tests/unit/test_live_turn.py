@@ -11,6 +11,28 @@ from reme.schema import StreamChunk
 from reme.utils.agent_transcript import TranscriptProjector
 
 
+@pytest.mark.asyncio
+async def test_history_is_shared_between_subscribers_only_until_binding_changes():
+    live = LiveTurns()
+    reads = 0
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def read():
+        nonlocal reads
+        reads += 1
+        started.set()
+        await release.wait()
+        return {"read": reads}
+
+    first = asyncio.create_task(live.history(read, max_age=60))
+    await started.wait()
+    second = asyncio.create_task(live.history(read, max_age=60))
+    release.set()
+    assert await first == await second == {"read": 1}
+    live.clear()
+    assert await live.history(read, max_age=60) == {"read": 2}
+
+
 def test_live_blocks_compact_deltas_and_preserve_order_and_null_snapshots():
     turn = LiveTurn("session", "Hello")
     for _ in range(1000):
@@ -43,6 +65,7 @@ def test_live_overlay_recovers_on_reconnect_and_yields_to_completed_native_histo
         publish(StreamChunk(turn_id="turn", block_id="text", chunk="Partial"))
         first = live.overlay("Remy", source)
         assert first == live.overlay("Remy", source)
+        assert all(message["created_at"] for message in first["snapshot"]["messages"])
         assert first["snapshot"]["revision"] != source["snapshot"]["revision"]
         assert not source["snapshot"]["messages"]
         publish(
@@ -64,6 +87,7 @@ def test_live_overlay_recovers_on_reconnect_and_yields_to_completed_native_histo
                     "id": "native-reply",
                     "turn_id": "turn",
                     "role": "assistant",
+                    "created_at": "2026-12-07T01:42:00Z",
                     "content": "Final",
                     "completed": True,
                     "chunks": [{"chunk_type": "content", "block_id": "text"}],
@@ -73,6 +97,7 @@ def test_live_overlay_recovers_on_reconnect_and_yields_to_completed_native_histo
     }
     incomplete = {**native, "snapshot": {"messages": [{**native["snapshot"]["messages"][0], "chunks": []}]}}
     assert live.overlay("Remy", incomplete)["snapshot"]["messages"][-1]["content"] == "Partial"
+    assert live.overlay("Remy", incomplete)["snapshot"]["messages"][-1]["created_at"] == "2026-12-07T01:42:00Z"
     assert "Remy" in live.turns
     assert live.overlay("Remy", native) is native
     assert not live.turns
@@ -123,14 +148,18 @@ async def test_live_subscription_recovers_partial_output_without_polling_each_to
                 reply = await asyncio.wait_for(anext(events), 1)
                 assert reply["messages"][0]["role"] == "user"
                 assert reply["messages"][-1]["content"] == "Partial"
+                times = {message["id"]: message["created_at"] for message in reply["messages"]}
+                assert all(times.values())
                 assert wrapper.read_session.await_count == 1
                 publish(StreamChunk(turn_id="live-turn", block_id="text", chunk=" output"))
                 update = await asyncio.wait_for(anext(events), 1)
                 assert update["messages"][-1]["content"] == "Partial output"
+                assert all(message["created_at"] == times[message["id"]] for message in update["messages"])
                 assert wrapper.read_session.await_count == 1
                 # Reading/reconnecting observes the same partial turn, without generating anything.
                 restored = await views.read("Remy")
                 assert restored["messages"][-1]["content"] == "Partial output"
+                assert {message["id"]: message["created_at"] for message in restored["messages"]} == times
                 assert not wrapper.turns
         finally:
             await events.aclose()
@@ -156,6 +185,7 @@ async def test_native_handoff_invalidates_every_subscribers_cached_snapshot(tmp_
         try:
             await anext(first)
             await anext(second)
+            assert wrapper.read_session.await_count == 1
             with runtime.live_turns.observe("Remy", sid, "Hello") as publish:
                 publish(StreamChunk(turn_id="turn", block_id="text", chunk="Final", event="end"))
                 publish(StreamChunk(chunk_type="reply_end", event="end", status="completed", chunk={"result": "Final"}))

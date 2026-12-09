@@ -8,7 +8,8 @@ import type {
   ResourcePage,
   WorkspaceRequest,
 } from "../../client/src/protocol.ts";
-import { errorText, translator } from "../../client/src/i18n.ts";
+import { errorText, translator, UiError } from "../../client/src/i18n.ts";
+import { runtimeLabel } from "./tasks/runtime-label.ts";
 import { useHost } from "./host.ts";
 import {
   formatDate,
@@ -23,6 +24,7 @@ import ResourcePane, {
 } from "./resource-pane.tsx";
 import { DetailHeading, TimelineBadge } from "./timeline.tsx";
 import { useNavigationState } from "./navigation.tsx";
+import SelectField from "./select-field.tsx";
 
 type ListedResource =
   InputEvent | (TaskReminder & { state: InputEvent["state"] });
@@ -75,23 +77,22 @@ export default function AgentResources({
         offset,
         state: filter === "processing" ? "pending" : filter,
       };
+  const listJob = inbox ? "list_agent_inbox" : "list_task_reminders";
+  const available = !!state.clientInfo?.jobs.includes(listJob);
   const {
     data: page,
-    error,
+    error: listError,
     loading,
     refresh,
   } = usePollingResource<ResourcePage<ListedResource>>(
     request,
-    active && state.connection === "connected",
+    active && available && state.connection === "connected",
     revision,
   );
-  useEffect(() => {
-    if (
-      state.focusTarget?.kind === "mail" &&
-      state.focusTarget.agentName === agentName
-    )
-      setSelected(state.focusTarget.id);
-  }, [state.focusTarget, state.focusRequest, agentName, inbox]);
+  const error =
+    state.clientInfo && !available
+      ? new UiError("missingJob", { job: listJob })
+      : listError;
   useEffect(() => {
     if (page && offset && offset >= page.total)
       setOffset(Math.max(0, Math.ceil(page.total / 20) - 1) * 20);
@@ -188,10 +189,14 @@ export default function AgentResources({
         view={inbox ? "inbox" : "outbox"}
         listKey={`${filter}:${offset}`}
         loading={
-          loading ||
-          Boolean(
-            selected && !item && !readError && (agentName === "Remy" || !inbox),
-          )
+          !error &&
+          (loading ||
+            Boolean(
+              selected &&
+              !item &&
+              !readError &&
+              (agentName === "Remy" || !inbox),
+            ))
         }
         selected={selected}
         onSelect={setSelected}
@@ -199,30 +204,29 @@ export default function AgentResources({
           <>
             <label className="resource-filter">
               <ListFilter size={14} aria-hidden />
-              <select
+              <SelectField
                 value={filter}
-                aria-label={t("resourceFilter")}
-                onChange={(event) => {
-                  setFilter(event.target.value as EventState);
+                label={t("resourceFilter")}
+                onChange={(value) => {
+                  setFilter(value);
                   setOffset(0);
                   setSelected("");
                 }}
-              >
-                {(
+                options={(
                   [
                     "all",
                     "pending",
                     ...(inbox ? ["processing"] : []),
                     "processed",
                   ] as EventState[]
-                ).map((value) => (
-                  <option key={value} value={value}>
-                    {value === "all"
+                ).map((value) => ({
+                  value,
+                  label:
+                    value === "all"
                       ? t("resourceAllStates")
-                      : stateLabel(value)}
-                  </option>
-                ))}
-              </select>
+                      : stateLabel(value),
+                }))}
+              />
             </label>
             {showRefresh && (
               <button
@@ -279,16 +283,15 @@ export default function AgentResources({
               ),
             };
           }
+          const sender = runtimeLabel(value.from_agent_name, t);
           return {
             id: value.id,
-            title: resourceSummary(value.message, value.from_agent_name),
+            title: resourceSummary(value.message, sender),
             date: value.delivered_at ?? value.created_at,
             metadata: (
               <>
                 {(!embedded || value.from_agent_name !== agentName) && (
-                  <span className="resource-sender">
-                    {value.from_agent_name}
-                  </span>
+                  <span className="resource-sender">{sender}</span>
                 )}
                 {badge}
               </>
@@ -376,7 +379,7 @@ export default function AgentResources({
               sender={
                 embedded && item.from_agent_name === agentName
                   ? ""
-                  : item.from_agent_name
+                  : runtimeLabel(item.from_agent_name, t)
               }
               message={{
                 id: item.id,

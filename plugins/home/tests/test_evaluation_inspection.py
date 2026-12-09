@@ -18,7 +18,7 @@ from test_evaluation import (  # noqa: F401  # pylint: disable=unused-import
 )
 from test_preparation import command
 
-from reme.components.agent_wrapper.as_agent_wrapper import AsAgentWrapper
+from reme.components.agent_wrapper import AsAgentWrapper
 
 
 async def call(app, name, **kwargs):

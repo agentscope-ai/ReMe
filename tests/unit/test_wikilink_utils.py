@@ -1,16 +1,4 @@
-"""Tests for wikilink helpers in ``reme.utils.documents.wikilink_handler``.
-
-Two pure async helpers used by file_move / file_delete:
-
-  * ``retarget_links(src, dst, scope?, dry_run?)`` — rewrite wikilink
-    targets across the workspace, using the file_graph's reverse index to
-    find inbound sources (no fs scan).
-  * ``find_inbound(target, scope?)`` — report inbound count without
-    rewriting.
-
-Retarget only matches the literal full-path form ``[[topics/x.md]]``;
-short ``[[x]]`` and no-ext ``[[topics/x]]`` are left alone by design.
-"""
+"""Wikilink parsing, literal retargeting, and scoped inbound lookup."""
 
 # pylint: disable=protected-access
 
@@ -62,120 +50,69 @@ async def _empty_store() -> LocalFileStore:
     return store
 
 
-@pytest.mark.asyncio
-async def test_retarget_exact_full_path_match():
-    """[[topics/Alice.md]] → [[people/Alice.md]]; non-matching links untouched."""
+def test_extract_links_preserves_supported_targets_and_anchors():
+    text = (
+        "[[bare]] [[anchored#section A]] [[aliased|display text]] [[both#sec|disp]]\n"
+        "related:: [[a]]\n- related:: [[b]]\n[related:: [[c#section]]]\n"
+        "[[x]] [[y#h]] [[daily/2026-06-20/session.md]] [[notes/example.md#L9]] "
+        "[[notes/example.md#L9-L10]] [[notes/example.md#L9-L10,L15-L20]]"
+    )
+    links = WikilinkHandler.extract_links(text, "src.md")
+    assert [(link.target_path, link.target_anchor) for link in links] == [
+        ("bare", None),
+        ("anchored", "section A"),
+        ("aliased", None),
+        ("both", "sec"),
+        ("a", None),
+        ("b", None),
+        ("c", "section"),
+        ("x", None),
+        ("y", "h"),
+        ("daily/2026-06-20/session.md", None),
+        ("notes/example.md", "L9"),
+        ("notes/example.md", "L9-L10"),
+        ("notes/example.md", "L9-L10,L15-L20"),
+    ]
+    assert all(link.source_path == "src.md" for link in links)
+    assert all(set(link.model_dump()) == {"source_path", "target_path", "target_anchor"} for link in links)
 
+
+def test_extract_links_ignores_non_wikilink_text():
+    assert WikilinkHandler.extract_links("no link here :: foo", "src.md") == []
+    assert WikilinkHandler.extract_links("plain text without brackets", "src.md") == []
+    assert WikilinkHandler.extract_links("", "src.md") == []
+
+
+@pytest.mark.asyncio
+async def test_retarget_preserves_link_suffixes_and_surrounding_text():
+    """Rewrite exact targets while preserving aliases, anchors, embeds and literal text."""
+    before = (
+        "See [[topics/Alice.md]] and [[topics/Bob.md]].\n"
+        "Keep [[Alice]] and [[topics/Alice]] literal.\n"
+        "Anchor [[topics/Alice.md#intro]].\n"
+        "Alias [[topics/Alice.md|Alice the Architect]].\n"
+        "Both [[topics/Alice.md#bio|her bio]].\n"
+        "Embed ![[topics/Alice.md]].\n"
+        "colleague:: [[topics/Alice.md]]\n"
+        "She is the [负责:: [[topics/Alice.md]]] for the migration.\n"
+    )
+    expected = (
+        "See [[people/Alice.md]] and [[topics/Bob.md]].\n"
+        "Keep [[Alice]] and [[topics/Alice]] literal.\n"
+        "Anchor [[people/Alice.md#intro]].\n"
+        "Alias [[people/Alice.md|Alice the Architect]].\n"
+        "Both [[people/Alice.md#bio|her bio]].\n"
+        "Embed ![[people/Alice.md]].\n"
+        "colleague:: [[people/Alice.md]]\n"
+        "She is the [负责:: [[people/Alice.md]]] for the migration.\n"
+    )
     with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        root = Path(tmp)
-        store = await _store_with(
-            {
-                "note.md": "See [[topics/Alice.md]] and [[topics/Bob.md]].",
-                "people/Alice.md": "# Alice",
-            },
-        )
+        store = await _store_with({"note.md": before, "people/Alice.md": "# Alice"})
         payload = await WikilinkHandler.retarget_links(store, src="topics/Alice.md", dst="people/Alice.md")
         assert "error" not in payload
-        assert payload["links_changed"] == 1
+        assert payload["links_changed"] == 7
         assert payload["files_touched"] == 1
-        body = (root / "note.md").read_text(encoding="utf-8")
-        assert "[[people/Alice.md]]" in body
-        assert "[[topics/Alice.md]]" not in body
-        assert "[[topics/Bob.md]]" in body
-        await store.close()
-
-
-@pytest.mark.asyncio
-async def test_retarget_short_and_no_ext_forms_ignored():
-    """Short-form [[Alice]] and no-ext [[topics/Alice]] are NOT matched."""
-
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        root = Path(tmp)
-        body_in = "See [[Alice]] and [[topics/Alice]] but also [[topics/Alice.md]]."
-        store = await _store_with(
-            {
-                "note.md": body_in,
-                "people/Alice.md": "# Alice",
-            },
-        )
-        payload = await WikilinkHandler.retarget_links(store, src="topics/Alice.md", dst="people/Alice.md")
-        assert payload["links_changed"] == 1  # only the full-path form
-        body = (root / "note.md").read_text(encoding="utf-8")
-        assert "[[people/Alice.md]]" in body
-        assert "[[Alice]]" in body  # short form untouched
-        assert "[[topics/Alice]]" in body  # no-ext form untouched
-        await store.close()
-
-
-@pytest.mark.asyncio
-async def test_retarget_anchor_preserved():
-    """`[[topics/Alice.md#intro]]` → `[[people/Alice.md#intro]]` (anchor kept verbatim)."""
-
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        root = Path(tmp)
-        store = await _store_with({"note.md": "Jump to [[topics/Alice.md#intro]] please."})
-        payload = await WikilinkHandler.retarget_links(store, src="topics/Alice.md", dst="people/Alice.md")
-        assert payload["links_changed"] == 1
-        body = (root / "note.md").read_text(encoding="utf-8")
-        assert "[[people/Alice.md#intro]]" in body
-        await store.close()
-
-
-@pytest.mark.asyncio
-async def test_retarget_alias_preserved():
-    """`[[topics/Alice.md|Display Name]]` → `[[people/Alice.md|Display Name]]`."""
-
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        root = Path(tmp)
-        store = await _store_with({"note.md": "Meet [[topics/Alice.md|Alice the Architect]]."})
-        payload = await WikilinkHandler.retarget_links(store, src="topics/Alice.md", dst="people/Alice.md")
-        assert payload["links_changed"] == 1
-        body = (root / "note.md").read_text(encoding="utf-8")
-        assert "[[people/Alice.md|Alice the Architect]]" in body
-        await store.close()
-
-
-@pytest.mark.asyncio
-async def test_retarget_anchor_and_alias_together():
-    """`[[A.md#h|disp]]` → `[[B.md#h|disp]]` keeps both suffixes."""
-
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        root = Path(tmp)
-        store = await _store_with({"note.md": "See [[topics/Alice.md#bio|her bio]] now."})
-        payload = await WikilinkHandler.retarget_links(store, src="topics/Alice.md", dst="people/Alice.md")
-        assert payload["links_changed"] == 1
-        body = (root / "note.md").read_text(encoding="utf-8")
-        assert "[[people/Alice.md#bio|her bio]]" in body
-        await store.close()
-
-
-@pytest.mark.asyncio
-async def test_retarget_image_marker_preserved():
-    """`![[topics/diagram.md]]` (embed) keeps its `!` prefix on rewrite."""
-
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        root = Path(tmp)
-        store = await _store_with({"note.md": "Inline embed: ![[topics/diagram.md]] here."})
-        payload = await WikilinkHandler.retarget_links(store, src="topics/diagram.md", dst="diagrams/diagram.md")
-        assert payload["links_changed"] == 1
-        body = (root / "note.md").read_text(encoding="utf-8")
-        assert "![[diagrams/diagram.md]]" in body
-        await store.close()
-
-
-@pytest.mark.asyncio
-async def test_retarget_preserves_surrounding_relation_text():
-    """Retargeting changes only the inner wikilink target."""
-
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        root = Path(tmp)
-        body_in = "colleague:: [[topics/Alice.md]]\n" + "She is the [负责:: [[topics/Alice.md]]] for the migration.\n"
-        store = await _store_with({"note.md": body_in})
-        payload = await WikilinkHandler.retarget_links(store, src="topics/Alice.md", dst="people/Alice.md")
-        assert payload["links_changed"] == 2
-        body = (root / "note.md").read_text(encoding="utf-8")
-        assert "colleague:: [[people/Alice.md]]" in body
-        assert "[负责:: [[people/Alice.md]]]" in body
+        assert (Path(tmp) / "note.md").read_text(encoding="utf-8") == expected
         await store.close()
 
 

@@ -278,14 +278,19 @@ def cli_find_reme() -> None:
 
 def _start_application(arguments: dict, environment: dict, inherited: dict[str, str]) -> None:
     """Resolve startup configuration and run the application."""
+    exit_on_stdin_eof = arguments.pop("exit_on_stdin_eof", False)
+    if not isinstance(exit_on_stdin_eof, bool):
+        raise ValueError("exit_on_stdin_eof must be a boolean")
     connection = prepare_start_connection(arguments)
     service = connection["service"]
+    if exit_on_stdin_eof and service.get("backend") != "http":
+        raise ValueError("exit_on_stdin_eof requires an HTTP service")
     if service.get("backend") != "cli" and not precheck_start(service):
         return
     if service.get("backend") == "http":
         from .daemon.supervisor import run_supervised  # pylint: disable=import-outside-toplevel
 
-        run_supervised(arguments, connection, inherited, environment)
+        run_supervised(arguments, connection, inherited, environment, exit_on_stdin_eof=exit_on_stdin_eof)
         return
     token = os.environ.pop(REME_API_TOKEN, None)
     try:

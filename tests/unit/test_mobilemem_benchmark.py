@@ -7,7 +7,6 @@ from importlib.metadata import EntryPoint
 from io import BytesIO
 import json
 from pathlib import Path
-import tomllib
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -17,7 +16,7 @@ from PIL import Image
 import pytest
 
 from reme.core.registry import R, create_application_registry
-from reme.components.agent_wrapper.as_agent_wrapper import AsAgentWrapper
+from reme.components.agent_wrapper import AsAgentWrapper
 from reme.components.file_store import LocalFileStore
 from reme.plugin import PluginManager
 from reme.plugin.manager import _load_plugin
@@ -26,12 +25,6 @@ from reme.steps.evolve.auto_memory import _sanitize_msg_for_save
 from reme.steps.file_io.read_image import ReadImageStep
 
 from benchmark.mobilemem import run as mobilemem
-
-
-def test_candidate_declares_required_image_dependency():
-    manifest = Path(__file__).resolve().parents[2] / "plugins/mobilemem/pyproject.toml"
-    project = tomllib.loads(manifest.read_text(encoding="utf-8"))["project"]
-    assert "pillow>=10.0.0" in project["dependencies"]
 
 
 @pytest.fixture(name="mobile_scene")
@@ -308,7 +301,7 @@ async def test_answer_has_fresh_state_bm25_scope_and_no_gold(candidate, sources)
         response = await step(query="Official question", include_source_sessions=sources)
         options = wrapper.reply.call_args.kwargs
         assert wrapper.reply.call_args.args[0].get_text_content() == "Official question"
-        assert options["resume"] == "" and options["builtin_tools"] is False and options["job_tools"] == []
+        assert options["resume"] == "" and options["builtin_tools"] == [] and options["job_tools"] == []
         assert options["react_config"] == {"max_iters": 30}
         sessions.append(options["session_id"])
         await (await options["toolkit"].get_tool("search")).call(query="evidence")

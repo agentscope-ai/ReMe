@@ -1,0 +1,50 @@
+# Desktop collection uses a private local workspace and an explicitly configured remote HTTP client.
+service:
+  backend: http
+  host: 127.0.0.1
+  mcp_enabled: false
+
+jobs:
+  codex_dialogue_cron:
+    backend: cron
+    description: Collect Codex execution traces and publish readable conversations.
+    cron: '*/5 * * * *'
+    init_steps:
+    - backend: codex_dialogue_init_step
+      codex_home: ${CODEX_HOME:-~/.codex}
+      agent_manager: default
+      connector_job: codex_dialogue_cron
+    steps:
+    - backend: codex_trace_step
+      codex_home: ${CODEX_HOME:-~/.codex}
+      connector_job: codex_dialogue_cron
+      remote_client: null  # Local archive. Set to a configured HTTP client to upload the trace.
+      runtime_names: []    # Optional: [auto_dream_procedural]
+    - backend: harness_dialogue_step
+      source: codex_dialogue
+      connector_job: codex_dialogue_cron
+      runtime_names: [auto_memory, notebook_follow_up, auto_dream_personal, auto_dream_wiki]
+      # remote_client inherits the Job destination; use null to keep Markdown local.
+    enabled: false
+
+  claude_code_dialogue_cron:
+    backend: cron
+    description: Collect Claude Code execution traces and publish readable conversations.
+    cron: '*/5 * * * *'
+    init_steps:
+    - backend: claude_code_dialogue_init_step
+      claude_config_dir: ${CLAUDE_CONFIG_DIR:-~/.claude}
+      agent_manager: default
+      connector_job: claude_code_dialogue_cron
+    steps:
+    - backend: claude_code_trace_step
+      claude_config_dir: ${CLAUDE_CONFIG_DIR:-~/.claude}
+      connector_job: claude_code_dialogue_cron
+      remote_client: null  # Local archive. Set to a configured HTTP client to upload the trace.
+      runtime_names: []    # Optional: [auto_dream_procedural]
+    - backend: harness_dialogue_step
+      source: claude_code_dialogue
+      connector_job: claude_code_dialogue_cron
+      runtime_names: [auto_memory, notebook_follow_up, auto_dream_personal, auto_dream_wiki]
+      # remote_client inherits the Job destination; use null to keep Markdown local.
+    enabled: false

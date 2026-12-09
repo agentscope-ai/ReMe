@@ -3,12 +3,15 @@ import { ArrowUpRight, FileText, Radio } from "lucide-react";
 import type { StudioState } from "../../../client/src/protocol.ts";
 import type { ConnectorView } from "../../../client/src/wire.ts";
 import { translator, errorText } from "../../../client/src/i18n.ts";
-import type { TaskLocation } from "../tasks/sidebar.tsx";
+import type { TaskLocation } from "../tasks/location.ts";
+import { runtimeLabel } from "../tasks/runtime-label.ts";
 import { useHost } from "../host.ts";
+import { useDesktopNavigation } from "../desktop-navigation.tsx";
 import { formatDate, useResource } from "../resources.ts";
 import { Switch } from "../ui.tsx";
 import { sourceIcon, sourceLabel } from "./flow.ts";
-import { SourceStatus } from "./index.tsx";
+import { SourceStatus } from "./status.tsx";
+import { localRecipients } from "./outputs.ts";
 import SourceEditor from "./source-editor.tsx";
 import "./sources.css";
 
@@ -30,6 +33,7 @@ export default function SourcePage({
   const t = translator(state.settings.language);
   const request = useResource();
   const { action } = useHost();
+  const desktopNavigate = useDesktopNavigation();
   const source = state.proactive?.overview?.sources.find(
     (item) => item.source_id === sourceId,
   );
@@ -141,8 +145,8 @@ export default function SourcePage({
           <aside className="source-context">
             <section>
               <h2>{t("flowConnectedRuntimes")}</h2>
-              {source.runtime_names.length ? (
-                source.runtime_names.map((name) => (
+              {localRecipients(source).length ? (
+                localRecipients(source).map((name) => (
                   <button
                     type="button"
                     key={name}
@@ -151,7 +155,7 @@ export default function SourcePage({
                       onSelect({ agentName: name, section: "chat" })
                     }
                   >
-                    <span>{name}</span>
+                    <span>{runtimeLabel(name, t)}</span>
                     <ArrowUpRight size={14} />
                   </button>
                 ))
@@ -174,7 +178,7 @@ export default function SourcePage({
                   >
                     <small>
                       {formatDate(item.received_at, state.settings.language)} ·{" "}
-                      {item.agent_name}
+                      {runtimeLabel(item.agent_name, t)}
                     </small>
                     <span>{item.event?.description || t("flowInputs")}</span>
                   </button>
@@ -193,11 +197,14 @@ export default function SourcePage({
                       type="button"
                       className="source-context-link"
                       key={path}
-                      onClick={() =>
-                        void action({ type: "document.open", path }).catch(
-                          setError,
-                        )
-                      }
+                      onClick={() => {
+                        const open = () =>
+                          void action({ type: "document.open", path }).catch(
+                            setError,
+                          );
+                        if (desktopNavigate) desktopNavigate(open);
+                        else open();
+                      }}
                     >
                       <FileText size={14} />
                       <span>{path.split("/").at(-1)}</span>

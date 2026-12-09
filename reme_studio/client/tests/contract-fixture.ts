@@ -5,7 +5,9 @@ export const contract = {
   "agent": {
     "enabled": true,
     "schedule": null,
+    "interval_minutes": null,
     "min_trigger_interval_seconds": 0.0,
+    "event_trigger": null,
     "notify_windows": [
       {
         "start": "09:00",
@@ -20,10 +22,12 @@ export const contract = {
     "agent_type": "chat",
     "status": "idle",
     "session_id": "session",
+    "run_id": null,
     "memory_path": "reme_agents/Remy/MEMORY.md",
     "task_path": null,
     "directory": "reme_agents/Remy",
     "pending_events": 0,
+    "pending_turns": 0,
     "in_flight_events": 0,
     "last_started_at": null,
     "last_completed_at": null,
@@ -60,6 +64,6 @@ export const contract = {
     }
   ],
   "activities": {},
-  "type": "snapshot",
-  "agents": null
+  "latest_task_run_id": null,
+  "type": "snapshot"
 } satisfies AgentSnapshot;

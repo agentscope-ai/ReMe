@@ -5,15 +5,18 @@ from contextlib import suppress
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import shutil
 from threading import Event as ThreadEvent
 from uuid import uuid4
 
+from ....constants import DEFAULT_INBOX_ITEM_BYTES
 from ....schema.resource_metadata import RESOURCE_METADATA_FILENAME
+from ....schema.resource_delivery import ResourceUploadHandoff
 from ....schema.proactive_agent import validate_runtime_names
 from ....schema.proactive_runtime import validate_agent_name
+from ....components.client.http_client import HttpClient
 from ....components.proactive.manager import BaseAgentManager
 from ....components.proactive.connector.controls import ConnectorControls
 from ....schema.proactive_trace import SourceRef
@@ -76,6 +79,9 @@ def resource_event(workspace, directory, metadata, paths, source_ref=None):
         event_ts=metadata.created_at,
         source=metadata.source,
         description=metadata.description,
+        completed_turn_ids=list(
+            dict.fromkeys(turn for entry in metadata.files for turn in entry.completed_turn_ids),
+        ),
         metadata={"source_ref": source_ref.model_dump(mode="json")} if source_ref else {},
         paths=list(
             dict.fromkeys(
@@ -89,6 +95,7 @@ class BaseConnectorStep(BaseStep):
     """Subclasses write all payloads in ``collect`` and return their file entries."""
 
     source: str = ""
+    output_kind = "resource"
     description: str = ""
     _cancelled: ThreadEvent
     agent_manager = Ref(BaseAgentManager, ComponentEnum.AGENT_MANAGER)
@@ -106,10 +113,30 @@ class BaseConnectorStep(BaseStep):
             trigger_type="event",
         )
 
+    @property
+    def remote_client(self) -> HttpClient | None:
+        """An explicit job or Step reference opts this collector into remote publication."""
+        name = self.kwargs.get("remote_client", (self.context or {}).get("remote_client"))
+        if name is None:
+            return None
+        client = self.app_context.components.get(ComponentEnum.CLIENT, {}).get(name)
+        if not isinstance(client, HttpClient):
+            raise ValueError(f"Unknown HTTP client for connector: {name!r}")
+        return client
+
+    def delivery_state(self):
+        """Freeze the destination before publishing to prevent cross-instance replay."""
+        client = self.remote_client
+        return {
+            "destination": client.base_url if client else None,
+            "runtime_names": self.runtime_names,
+            "delivered_to": [],
+        }
+
     async def load_control(self):
         """Capture recipients for one new collection batch; saved batches keep their own."""
         control = await read_connector_control(self, self.connector_job)
-        self.runtime_names = control.get("runtime_names", self._configured_runtime_names)
+        self.runtime_names = control["outputs"].get(self.source, self._configured_runtime_names)
         config = self.app_context.app_config.jobs.get(self.connector_job) if self.app_context else None
         self.source_ref = SourceRef(
             source_id=f"preset:{self.connector_job}",
@@ -147,7 +174,7 @@ class BaseConnectorStep(BaseStep):
             if not await self.load_control():
                 self.context.response.answer = {"skipped": "paused", "connector_job": self.connector_job}
                 return self.context.response
-            if self.runtime_names:
+            if self.runtime_names and not self.remote_client:
                 self.require_paths(root, WorkspaceFiles(self.workspace_path).path(self.config_value("reme_agent_dir")))
             if not await self.flush_deliveries(root):
                 self.context.response.answer = {"skipped": "paused"}
@@ -156,7 +183,7 @@ class BaseConnectorStep(BaseStep):
                 self.context.response.answer = {"skipped": "paused", "connector_job": self.connector_job}
                 return self.context.response
             response = await self._collect(target, now)
-            if self.runtime_names and self.context["resource"] is not None:
+            if (self.remote_client or self.runtime_names) and self.context["resource"] is not None:
                 await self.deliver_resource(target / RESOURCE_METADATA_FILENAME)
             return response
 
@@ -170,6 +197,13 @@ class BaseConnectorStep(BaseStep):
     def event_payloads(self, metadata):
         """Choose the published payloads to include in the observation."""
         return [item.path for item in metadata.files]
+
+    def package_changed(self, directory):
+        """Publish source statistics only after the journal write completes."""
+        manager = self.app_context.components.get("connector_manager", {}).get("default") if self.app_context else None
+        if manager is not None:
+            manager.package_changed(self.connector_job, directory)
+        notify_overview(self)
 
     async def _collect(self, target, now):
         cancelled = self._cancelled = ThreadEvent()
@@ -187,7 +221,7 @@ class BaseConnectorStep(BaseStep):
             self.context.response.success = True
             self.context.response.answer = {"skipped": "no_new_data"}
             return self.context.response
-        notify_overview(self)
+        self.package_changed(target)
         result = {"path": self.to_workspace_relative(target / RESOURCE_METADATA_FILENAME), "files": metadata["files"]}
         self.context["resource"] = result
         self.context.response.success = True
@@ -225,12 +259,8 @@ class BaseConnectorStep(BaseStep):
             if cancelled.is_set() or (self.context.stop_event is not None and self.context.stop_event.is_set()):
                 raise RuntimeError("Resource collection stopped before publication")
             result = metadata.model_dump(mode="json", exclude_none=True)
-            store.write(
-                target / ".collection.json",
-                json.dumps({"collected_at": datetime.now(timezone.utc).isoformat()}) + "\n",
-                create_only=True,
-            )
-            if self.runtime_names:
+            self.write_collection(store, target)
+            if self.remote_client or self.runtime_names:
                 self.prepare_delivery(target, metadata)
             store.write_json(target / RESOURCE_METADATA_FILENAME, result)
             published = True
@@ -238,6 +268,11 @@ class BaseConnectorStep(BaseStep):
         finally:
             if not published:
                 shutil.rmtree(store.checked(target))
+
+    def write_collection(self, files, directory):
+        """Record which job collected this package before publishing its manifest."""
+        journal = {"connector_job": self.connector_job, "collected_at": datetime.now(timezone.utc).isoformat()}
+        files.write(directory / ".collection.json", json.dumps(journal) + "\n", create_only=True)
 
     def prepare_delivery(self, directory, metadata):
         """Freeze recipients and Event content before publishing a manifest."""
@@ -248,35 +283,99 @@ class BaseConnectorStep(BaseStep):
             directory / ".delivery.json",
             {
                 "connector_job": self.connector_job,
-                "runtime_names": self.runtime_names,
-                "delivered_to": [],
+                **self.delivery_state(),
                 "rejected": {},
                 "events": [event.model_dump(mode="json")],
                 "collected_at": datetime.now(timezone.utc).isoformat(),
             },
         )
 
-    async def deliver_batch(self, events, batch, save):
+    async def upload_events(self, client, events, manifest, batch, save):
+        """Persist the chosen receiver directory before either HTTP request can be retried."""
+        files = WorkspaceFiles(self.workspace_path)
+        package = manifest.parent
+        suffix = package.relative_to(files.path(self.config_value("resource_dir")))
+        if batch.get("upload_resource_dir") is None:
+            info = await client.job_result("get_client_info")
+            if info.get("resource_upload_handoffs") is not True:
+                raise ValueError("Receiver must support resource upload handoffs")
+            if not batch.get("target_path"):
+                batch["target_path"] = (PurePosixPath(info["resource_dir"]) / suffix).as_posix()
+            root = PurePosixPath(batch["target_path"])
+            for _ in suffix.parts:
+                root = root.parent
+            batch["upload_resource_dir"] = root.as_posix()
+            await save(batch)
+        remaining = [
+            name
+            for name in batch["runtime_names"]
+            if name not in batch["delivered_to"] and name not in batch.get("rejected", {})
+        ]
+        handoff = (
+            ResourceUploadHandoff(
+                resource_dir=batch["upload_resource_dir"],
+                pending={event.id: remaining for event in events},
+            )
+            if batch["upload_resource_dir"] and remaining
+            else None
+        )
+        if not batch.get("uploaded_path"):
+            metadata = ResourceMetadata.model_validate_json(await complete_in_thread(files.read, manifest))
+            self.require_paths(manifest, *(package / item.path for item in metadata.files))
+            batch["uploaded_path"] = await client.upload_resource(
+                batch["target_path"],
+                package,
+                metadata,
+                handoff=handoff,
+            )
+            await save(batch)
+        local = package.relative_to(files.workspace).as_posix()
+        remote = PurePosixPath(batch["uploaded_path"])
+        return [
+            event.model_copy(
+                update={"paths": [(remote / PurePosixPath(p).relative_to(local)).as_posix() for p in event.paths]},
+            )
+            for event in events
+        ]
+
+    async def deliver_batch(self, events, batch, save, manifest):
         """Retry only unresolved recipients and persist each completed handoff."""
         if not await connector_enabled(self, self.connector_job):
             return False
-        targets = validate_runtime_names(batch["runtime_names"]) if batch["runtime_names"] else []
+        targets = validate_runtime_names(batch["runtime_names"], allow_empty=True)
         rejected = batch.setdefault("rejected", {})
         delivered = batch.setdefault("delivered_to", [])
         pending = [name for name in targets if name not in delivered and name not in rejected]
+        remote = self.remote_client
+        if batch.get("destination") != (remote.base_url if remote else None):
+            raise RuntimeError("Pending package belongs to a different ReMe destination")
+        if remote and events:
+            events = await self.upload_events(remote, events, manifest, batch, save)
         if events and pending:
-            self.require_paths(WorkspaceFiles(self.workspace_path).path(self.config_value("reme_agent_dir")))
-            result = await self.agent_manager.deliver_events(runtime_names=pending, events=events)
-            delivered.extend(name for name in result["deliveries"] if name not in delivered)
-            rejected.update(result["rejected"])
-            if result["deliveries"] or result["rejected"]:
-                await save(batch)
-            if result["errors"]:
-                batch["last_error"] = str(result["errors"])[:2000]
-                await save(batch)
-                raise RuntimeError(f"Resource event delivery failed: {result['errors']}")
-            if batch.pop("last_error", None) is not None:
-                await save(batch)
+            if any(len(event.model_dump_json().encode("utf-8")) + 1 > DEFAULT_INBOX_ITEM_BYTES for event in events):
+                raise ValueError("Resource event exceeds the Inbox byte limit; delivery remains pending")
+            if remote:
+                result = await remote.job_result(
+                    "manage_connector",
+                    action="send",
+                    runtime_names=pending,
+                    events=[event.model_dump(mode="json") for event in events],
+                )
+            else:
+                self.require_paths(WorkspaceFiles(self.workspace_path).path(self.config_value("reme_agent_dir")))
+                result = await self.agent_manager.deliver_events(runtime_names=pending, events=events)
+            accepted, refused, errors = result["deliveries"], result["rejected"], result["errors"]
+            if sorted([*accepted, *refused, *errors]) != sorted(pending):
+                raise RuntimeError("Expected exactly one delivery acknowledgement per recipient")
+            delivered.extend(accepted)
+            rejected.update(refused)
+            if errors:
+                batch["last_error"] = str(errors)[:2000]
+            else:
+                batch.pop("last_error", None)
+            await save(batch)
+            if errors:
+                raise RuntimeError(f"Resource event delivery failed: {errors}")
         return True
 
     async def flush_deliveries(self, root):
@@ -304,8 +403,10 @@ class BaseConnectorStep(BaseStep):
             return None
         if state.get("connector_job") != self.connector_job:
             raise ValueError("Resource delivery belongs to another Connector Job")
-        targets = validate_runtime_names(state["runtime_names"])
-        if all(name in state["delivered_to"] or name in state.get("rejected", {}) for name in targets):
+        targets = validate_runtime_names(state["runtime_names"], allow_empty=True)
+        if (not state.get("destination") or state.get("uploaded_path")) and all(
+            name in state["delivered_to"] or name in state.get("rejected", {}) for name in targets
+        ):
             return None
         metadata = ResourceMetadata.model_validate_json(await asyncio.to_thread(files.read, manifest))
         if metadata.source != self.source:
@@ -326,6 +427,6 @@ class BaseConnectorStep(BaseStep):
 
         async def save(value):
             await complete_in_thread(files.write_json, manifest.with_name(".delivery.json"), value)
-            notify_overview(self)
+            self.package_changed(manifest.parent)
 
-        return await self.deliver_batch(events, state, save)
+        return await self.deliver_batch(events, state, save, manifest)

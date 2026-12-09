@@ -1,0 +1,52 @@
+{
+  "hooks": {
+    "BeforeAgent": [
+      {
+        "hooks": [
+          {
+            "name": "reme-BeforeAgent",
+            "type": "command",
+            "command": "python3 \"${extensionPath}/hooks/auto_memory.py\"",
+            "timeout": 15000
+          }
+        ]
+      }
+    ],
+    "AfterAgent": [
+      {
+        "hooks": [
+          {
+            "name": "reme-AfterAgent",
+            "type": "command",
+            "command": "python3 \"${extensionPath}/hooks/auto_memory.py\"",
+            "timeout": 5000
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "name": "reme-SessionStart",
+            "type": "command",
+            "command": "python3 \"${extensionPath}/hooks/auto_memory.py\"",
+            "timeout": 5000
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "name": "reme-SessionEnd",
+            "type": "command",
+            "command": "python3 \"${extensionPath}/hooks/auto_memory.py\"",
+            "timeout": 5000
+          }
+        ]
+      }
+    ]
+  }
+}

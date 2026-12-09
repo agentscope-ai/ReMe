@@ -19,6 +19,7 @@ ReMe 把记忆能力放在独立服务和用户拥有的 workspace 中。Agent �
 | Claude Code | [启动 ReMe 后安装插件](./integrations/claude-code.md) |
 | Qoder | [启动 ReMe 后安装插件](./integrations/qoder.md) |
 | ZCode | [启动 ReMe 后安装插件](./integrations/zcode.md) |
+| Gemini CLI | [启动 ReMe 后安装扩展](./integrations/gemini-cli.md) |
 | Hermes Agent | Memory provider adapter |
 | Codex | [启动 ReMe 后安装插件](./integrations/codex.md) |
 | 其他 coding agent | `reme_memory` Skill 或 MCP |
@@ -120,7 +121,7 @@ ZCode 只提供 7 个 Hook 事件，且当前 `async` 字段仍在主流程执�
 
 ## Hermes Agent
 
-`integrations/hermes_agent/` 提供 HTTP 和 Embedded 双模式 memory provider：模型调用前检索相关记忆，每轮结束后异步调用 `auto_memory`，并通过 Hermes 通用配置面板展示设置。完整配置见该目录 README。
+`integrations/hermes_agent/` 提供连接独立 ReMe HTTP 服务的 memory provider。模型调用前检索相关记忆，每轮结束后异步调用 `auto_memory`，并通过 Hermes 通用配置面板展示设置。完整配置见该目录 README。
 
 ## 生产接入建议
 

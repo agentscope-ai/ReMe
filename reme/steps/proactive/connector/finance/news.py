@@ -50,7 +50,7 @@ def _text(value):
 
 @R.register("finance_news_step")
 class FinanceNewsStep(FinanceCollectorStep):
-    """Use retained news files for restart-safe deduplication of a 24-hour lookback."""
+    """Keep bounded deduplication checkpoints independently of resource retention."""
 
     source = "finance_news"
     description = "New CLS financial news. Read news.md for headlines, publication times, text and source links."
@@ -58,6 +58,7 @@ class FinanceNewsStep(FinanceCollectorStep):
     def __init__(self, request_interval=1, **kwargs):
         super().__init__(**kwargs)
         self.request_interval = request_interval
+        self._recent_ids: dict[str, str] = {}
 
     def event_payloads(self, _metadata):
         return ["news.md"]
@@ -77,7 +78,12 @@ class FinanceNewsStep(FinanceCollectorStep):
         return params
 
     def _known_ids(self, start):
-        known = set()
+        saved = self.files.read_json(self.resource_root / "progress.json", {})
+        known = {
+            key: stamp
+            for key, stamp in saved.get("recent_ids", {}).items()
+            if datetime.fromisoformat(stamp) >= self.collected_at - timedelta(hours=24)
+        }
         first_day = start.astimezone(self.collected_at.tzinfo).date()
         for manifest in self.manifests():
             if date.fromisoformat(manifest.parent.parent.name) < first_day:
@@ -86,7 +92,8 @@ class FinanceNewsStep(FinanceCollectorStep):
             self.require_paths(path)
             for value in self.files.iter_jsonl(path):
                 self.check_stopped()
-                known.add(FinanceNewsItem.model_validate(value).news_id)
+                item = FinanceNewsItem.model_validate(value)
+                known[item.news_id] = item.published_at.isoformat()
         return known
 
     def _fetch(self, start, end):
@@ -140,7 +147,12 @@ class FinanceNewsStep(FinanceCollectorStep):
                 raise ValueError("News collection progress must include a timezone")
             start = max(start, min(checked_until, end) - timedelta(minutes=10))
         known = self._known_ids(start)
-        records = [item for item in self._fetch(start, end) if item.news_id not in known]
+        fetched = self._fetch(start, end)
+        records = [item for item in fetched if item.news_id not in known]
+        known.update({item.news_id: item.published_at.isoformat() for item in fetched})
+        self._recent_ids = {
+            key: stamp for key, stamp in known.items() if datetime.fromisoformat(stamp) >= end - timedelta(hours=24)
+        }
         files = self.write_records(directory, "news.jsonl", records)
         if not files:
             return files
@@ -160,5 +172,11 @@ class FinanceNewsStep(FinanceCollectorStep):
     def _collect_and_publish(self, target, created_at, cancelled):
         result = super()._collect_and_publish(target, created_at, cancelled)
         self.check_stopped()
-        self.files.write_json(self.resource_root / "progress.json", {"checked_until": self.collected_at.isoformat()})
+        self.files.write_json(
+            self.resource_root / "progress.json",
+            {
+                "checked_until": self.collected_at.isoformat(),
+                "recent_ids": self._recent_ids,
+            },
+        )
         return result

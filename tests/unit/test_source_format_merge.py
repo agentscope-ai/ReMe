@@ -8,6 +8,9 @@ contain one another, or are adjacent are merged into their union by the caller
 assert the union content and line order directly.
 """
 
+import pytest
+from agentscope.message import Msg
+
 from reme.schema import FileChunk
 from reme.steps.index._source_format import join_chunk_entries, merge_session_chunk_intervals, render_chunk_entries
 
@@ -23,16 +26,6 @@ def _render(chunks: list[FileChunk], session_dir: str, **kwargs) -> str:
 
 def _chunk(start: int, end: int, text: str, score: float = 1.0, path: str = "session/dialog/s1.jsonl") -> FileChunk:
     return FileChunk(path=path, start_line=start, end_line=end, text=text, scores={"score": score})
-
-
-def test_overlapping_session_chunks_merge_into_union_without_duplicates():
-    """Overlapping ranges collapse to one passage; the shared line is shown once, in order."""
-    a = _chunk(1, 3, "m1\nm2\nm3\n")
-    b = _chunk(3, 5, "m3\nm4\nm5\n")
-
-    answer = _render([a, b], _SESSION_DIR, include_source=False)
-
-    assert answer == "m1\nm2\nm3\nm4\nm5"
 
 
 def test_contained_session_chunk_is_absorbed_by_the_larger_range():
@@ -53,6 +46,28 @@ def test_adjacent_session_chunks_merge_end_plus_one_equals_next_start():
     answer = _render([a, b], _SESSION_DIR, include_source=False)
 
     assert answer == "m1\nm2\nm3\nm4\nm5\nm6"
+
+
+@pytest.mark.parametrize("separator", ["\u0085", "\u2028", "\u2029"])
+@pytest.mark.parametrize("adjacent_hit", [False, True])
+def test_unicode_inside_a_message_preserves_jsonl_records(separator: str, adjacent_hit: bool):
+    """Both a single hit and a union render exactly one line per source message."""
+    first = Msg(name="user", role="user", content=[{"type": "text", "text": f"before{separator}after"}])
+    first_record = first.model_dump_json()
+    assert separator in first_record
+    hits = [_chunk(7, 7, first_record + "\r\n")]
+    expected = [f"[user @ {first.created_at}] before after"]
+    if adjacent_hit:
+        second = Msg(name="assistant", role="assistant", content=[{"type": "text", "text": "reply"}])
+        hits.append(_chunk(8, 8, second.model_dump_json()))
+        expected.append(f"[assistant @ {second.created_at}] reply")
+
+    entries = render_chunk_entries(merge_session_chunk_intervals(hits, _SESSION_DIR), _SESSION_DIR)
+
+    assert len(entries) == 1
+    assert entries[0]["start_line"] == "7"
+    assert entries[0]["end_line"] == ("8" if adjacent_hit else "7")
+    assert entries[0]["body"] == "\n".join(expected)
 
 
 def test_session_chunks_with_a_gap_are_not_merged():
@@ -106,6 +121,7 @@ def test_merged_header_spans_the_union_range_and_keeps_best_score():
     assert answer.count("==========") == 2  # exactly one header (open + close markers)
     assert "session/dialog/s1.jsonl:1-5" in answer
     assert "score=7.0000" in answer
+    assert answer.split("\n", 1)[1] == "m1\nm2\nm3\nm4\nm5"
 
 
 def test_separate_intervals_in_same_file_stay_separate():
@@ -133,13 +149,6 @@ def test_same_file_units_stay_adjacent_and_sorted_even_when_interleaved_by_rank(
     # s1's two units are adjacent and sorted by start_line (1-3 before 10-12),
     # placed at s1's earliest rank (0), so the whole s1 block precedes s2.
     assert answer == "S1a\nS1b\nS1c\n\nS1x\nS1y\nS1z\n\nS2a\nS2b\nS2c"
-
-
-def test_same_file_units_adjacency_with_source_headers():
-    """Header view: same-file units are contiguous and ascending; other files follow."""
-    s1_high = _chunk(10, 12, "S1x\nS1y\nS1z\n", score=9.0, path="session/dialog/s1.jsonl")
-    s2_mid = _chunk(1, 3, "S2a\nS2b\nS2c\n", score=5.0, path="session/dialog/s2.jsonl")
-    s1_low = _chunk(1, 3, "S1a\nS1b\nS1c\n", score=1.0, path="session/dialog/s1.jsonl")
 
     answer = _render([s1_high, s2_mid, s1_low], _SESSION_DIR, include_source=True)
 

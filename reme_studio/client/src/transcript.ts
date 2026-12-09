@@ -9,7 +9,13 @@ import { clientEnums } from "./wire.ts";
 
 export type ReplyProgress = Pick<
   AgentMessage,
-  "content" | "items" | "session_id" | "turn_id" | "outcome" | "error"
+  | "content"
+  | "items"
+  | "session_id"
+  | "turn_id"
+  | "outcome"
+  | "error"
+  | "created_at"
 >;
 
 export const emptyReply = (): ReplyProgress => ({
@@ -19,6 +25,7 @@ export const emptyReply = (): ReplyProgress => ({
   turn_id: null,
   outcome: null,
   error: null,
+  created_at: null,
 });
 
 /** Settle local progress after transport failure; native history can still replace it. */

@@ -57,18 +57,20 @@ export default function NotebookList({
             ? (record.close_note ?? record.progress.at(-1)?.text ?? body)
             : body,
           leading: todo ? (
-            <input
-              type="checkbox"
-              aria-label={t(
-                record.status === "closed"
-                  ? "notebookReopenItem"
-                  : "notebookCloseItem",
-                { text: title },
-              )}
-              checked={record.status === "closed"}
-              disabled={disabled || editing}
-              onChange={() => onToggleTodo(record)}
-            />
+            <label className="notebook-check">
+              <input
+                type="checkbox"
+                aria-label={t(
+                  record.status === "closed"
+                    ? "notebookReopenItem"
+                    : "notebookCloseItem",
+                  { text: title },
+                )}
+                checked={record.status === "closed"}
+                disabled={disabled || editing}
+                onChange={() => onToggleTodo(record)}
+              />
+            </label>
           ) : (
             <span className="timeline-card-leading">
               <Lightbulb size={16} aria-hidden />

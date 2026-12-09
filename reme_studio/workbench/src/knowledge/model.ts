@@ -5,10 +5,19 @@ export interface FileTree {
   path: string;
   children?: FileTree[];
 }
-export function buildTree(paths: string[], root: string): FileTree[] {
+export function buildTree(
+  paths: string[],
+  root: string,
+  includeHidden = false,
+): FileTree[] {
   const tree: FileTree[] = [];
   for (const path of paths) {
-    if (path.split("/").some((part) => !part || part.startsWith("."))) continue;
+    if (
+      path
+        .split("/")
+        .some((part) => !part || (!includeHidden && part.startsWith(".")))
+    )
+      continue;
     const relative =
       root && path.startsWith(root + "/") ? path.slice(root.length + 1) : path;
     const parts = relative.split("/");

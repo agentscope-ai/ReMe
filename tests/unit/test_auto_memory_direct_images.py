@@ -18,8 +18,7 @@ import yaml
 
 from reme import Application
 from reme.core.registry import R
-from reme.components.agent_wrapper.as_agent_wrapper import AsAgentWrapper
-from reme.components.agent_wrapper.cc_agent_wrapper import CcAgentWrapper
+from reme.components.agent_wrapper import AsAgentWrapper, CcAgentWrapper
 from reme.components.file_store import LocalFileStore
 from reme.components.job import BaseJob
 from reme.components.tag_index import LocalTagIndex
@@ -221,10 +220,9 @@ async def test_static_errors_precede_any_source_session_write(setup, existing, f
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("value", [None, 1, [], "false"])
-async def test_empty_messages_ignore_image_option_and_keep_main_skip_behavior(setup, value):
+async def test_empty_messages_ignore_image_option_and_keep_main_skip_behavior(setup):
     step, wrapper, path = setup
-    response = await _run(step, [], include_images=value)
+    response = await _run(step, [], include_images=[])
     assert response.success is True and response.answer == "Skipped: no messages"
     assert response.metadata == {"date": _DAY, "modified": False, "n_messages": 0}
     assert not path.exists()

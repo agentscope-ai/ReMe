@@ -2,81 +2,66 @@
 # Start with LLM_API_KEY, LLM_BASE_URL and optionally REME_MODEL_NAME.
 # reme start config=proactive
 # Studio jobs and their runtime dependencies. Examples live in demo.yaml.
+extends: collector
 language: zh
-reme_agent_dir: reme_agents
 
 service:
-  backend: http
   web_enabled: true
+  accept_resource_uploads: true  # Serve incoming POST /files. Connector jobs send remotely only with remote_client.
   mcp_enabled: true
 
 jobs:
+  resource_cleanup_cron:
+    backend: cron
+    description: Clean expired resource directories hourly; preserve pending resource references.
+    cron: '0 * * * *'
+    ttl_days: 3
+    overrides:
+      screenshot: 1
+    steps:
+      - backend: cleanup_resource_step
+
   health_check:
     backend: base
     description: "Return a health snapshot of ReMe components."
     steps:
       - backend: health_check_step
 
-  dream_personal_cron:
-    backend: cron
-    description: Deliver changed proactive_memory daily records to Personal memory.
-    cron: '0 23 * * *'
+  check_markdown:
+    backend: base
+    enable_serve: false
+    description: Check this run's Markdown outputs and affected links. Fix reported errors and check again.
+    parameters: {type: object, additionalProperties: false, properties: {}}
     steps:
-      - backend: daily_memory_step
-        connector_job: dream_personal_cron
+      - backend: check_markdown_step
         agent_manager: default
-        source_runtime: proactive_memory
-        runtime_names: [dream_personal]
-
-  dream_procedural_cron:
-    backend: cron
-    description: Deliver changed proactive_memory daily records to Procedural memory.
-    cron: '15 23 * * *'
-    steps:
-      - backend: daily_memory_step
-        connector_job: dream_procedural_cron
-        agent_manager: default
-        source_runtime: proactive_memory
-        runtime_names: [dream_procedural]
-
-  dream_wiki_cron:
-    backend: cron
-    description: Deliver changed proactive_memory daily records to Wiki memory.
-    cron: '30 23 * * *'
-    steps:
-      - backend: daily_memory_step
-        connector_job: dream_wiki_cron
-        agent_manager: default
-        source_runtime: proactive_memory
-        runtime_names: [dream_wiki]
 
   list_digest_memory:
     backend: base
     enable_serve: false
     description: List every digest entry's path, name and description in the Runtime-bound category.
-    parameters:
-      type: object
-      additionalProperties: false
-      properties: {}
+    parameters: {type: object, additionalProperties: false, properties: {}}
     steps:
       - backend: list_digest_memory_step
 
   submit_summary:
     backend: base
     enable_serve: false
-    description: Write a verified change summary directly to this task's outbox as a P2 reminder. Call once after edits and checks; no changes need no call. Empty content does nothing.
+    description: Submit one concise reminder after edits and checks. Only remind for a user decision or a substantial change worth sharing. Defaults to P2; empty messages stay silent.
     parameters:
       type: object
       additionalProperties: false
       properties:
-        content: {type: string, maxLength: 100000}
-      required: [content]
+        priority: {type: string, enum: [P0, P1, P2], default: P2}
+        messages: {type: string, maxLength: 100000}
+      required: [messages]
     steps:
       - backend: submit_summary_step
         agent_manager: default
 
   tts:
     backend: base
+    enabled: false
     description: "Synthesize text; returns Base64 audio, format and sample rate; requires DASHSCOPE_API_KEY."
     parameters:
       type: object
@@ -90,6 +75,7 @@ jobs:
 
   asr:
     backend: base
+    enabled: false
     description: "Transcribe Base64-encoded audio; requires DASHSCOPE_API_KEY."
     parameters:
       type: object
@@ -106,53 +92,16 @@ jobs:
   screen_capture_cron:
     backend: cron
     description: Collect desktop screenshots.
-    enabled: true
     cron: '*/5 * * * *'
     steps:
     - backend: screen_capture_step
-      similarity_threshold: 0.99
-      runtime_names:
-      - proactive_memory
+      runtime_names: [auto_memory]
       agent_manager: default
       connector_job: screen_capture_cron
 
-  codex_dialogue_cron:
-    backend: cron
-    description: Collect new Codex user messages, progress and final answers.
-    cron: '*/5 * * * *'
-    init_steps:
-    - backend: codex_dialogue_init_step
-      codex_home: ${CODEX_HOME:-~/.codex}
-      agent_manager: default
-      connector_job: codex_dialogue_cron
-    steps:
-    - backend: codex_dialogue_step
-      runtime_names:
-      - proactive_memory
-      - proactive_note
-      codex_home: ${CODEX_HOME:-~/.codex}
-      agent_manager: default
-      connector_job: codex_dialogue_cron
-    enabled: true
+  codex_dialogue_cron: {enabled: true}
 
-  claude_code_dialogue_cron:
-    backend: cron
-    description: Collect new Claude Code user messages, progress and final answers.
-    cron: '*/5 * * * *'
-    init_steps:
-    - backend: claude_code_dialogue_init_step
-      claude_config_dir: ${CLAUDE_CONFIG_DIR:-~/.claude}
-      agent_manager: default
-      connector_job: claude_code_dialogue_cron
-    steps:
-    - backend: claude_code_dialogue_step
-      runtime_names:
-      - proactive_memory
-      - proactive_note
-      claude_config_dir: ${CLAUDE_CONFIG_DIR:-~/.claude}
-      agent_manager: default
-      connector_job: claude_code_dialogue_cron
-    enabled: true
+  claude_code_dialogue_cron: {enabled: true}
 
   finance_news_cron:
     backend: cron
@@ -160,11 +109,9 @@ jobs:
     cron: '*/5 * * * *'
     steps:
     - backend: finance_news_step
-      runtime_names:
-      - proactive_fin
+      runtime_names: [auto_fin]
       agent_manager: default
       connector_job: finance_news_cron
-    enabled: true
 
   gold_quotes_cron:
     backend: cron
@@ -173,11 +120,9 @@ jobs:
     steps:
     - backend: tencent_quotes_step
       instrument: gold
-      runtime_names:
-      - proactive_fin
+      runtime_names: [auto_fin]
       agent_manager: default
       connector_job: gold_quotes_cron
-    enabled: true
 
   oil_quotes_cron:
     backend: cron
@@ -186,11 +131,9 @@ jobs:
     steps:
     - backend: tencent_quotes_step
       instrument: oil
-      runtime_names:
-      - proactive_fin
+      runtime_names: [auto_fin]
       agent_manager: default
       connector_job: oil_quotes_cron
-    enabled: true
 
   nasdaq_quotes_cron:
     backend: cron
@@ -199,11 +142,9 @@ jobs:
     steps:
     - backend: tencent_quotes_step
       instrument: nasdaq
-      runtime_names:
-      - proactive_fin
+      runtime_names: [auto_fin]
       agent_manager: default
       connector_job: nasdaq_quotes_cron
-    enabled: true
 
   btc_quotes_cron:
     backend: cron
@@ -211,11 +152,9 @@ jobs:
     cron: '*/5 * * * *'
     steps:
     - backend: btc_quotes_step
-      runtime_names:
-      - proactive_fin
+      runtime_names: [auto_fin]
       agent_manager: default
       connector_job: btc_quotes_cron
-    enabled: true
 
   list_task_reminders:
     backend: base
@@ -230,24 +169,10 @@ jobs:
           maxLength: 80
           pattern: ^[\w-]+$
           description: Name of an existing background task.
-        offset:
-          type: integer
-          minimum: 0
-          default: 0
-        limit:
-          type: integer
-          minimum: 1
-          maximum: 100
-          default: 20
-        state:
-          type: string
-          enum:
-          - all
-          - pending
-          - processed
-          default: all
-      required:
-      - agent_name
+        offset: {type: integer, minimum: 0, default: 0}
+        limit: {type: integer, minimum: 1, maximum: 100, default: 20}
+        state: {type: string, enum: [all, pending, processed], default: all}
+      required: [agent_name]
     steps:
     - backend: list_task_reminders_step
       agent_runtime: Remy
@@ -259,7 +184,7 @@ jobs:
       type: object
       additionalProperties: false
       properties:
-        agent_name:
+        agent_name: &visible_agent_name
           type: string
           minLength: 1
           maxLength: 80
@@ -270,8 +195,7 @@ jobs:
           type: string
           minLength: 1
           description: Workspace-relative record path, notification ID or Chat message ID.
-      required:
-      - message_id
+      required: [message_id]
     steps:
     - backend: agent_reminder_step
       agent_runtime: Remy
@@ -284,30 +208,10 @@ jobs:
       type: object
       additionalProperties: false
       properties:
-        agent_name:
-          type: string
-          minLength: 1
-          maxLength: 80
-          pattern: ^[\w-]+$
-          description: Name of a visible Agent. Defaults to Remy.
-          default: Remy
-        offset:
-          type: integer
-          minimum: 0
-          default: 0
-        limit:
-          type: integer
-          minimum: 1
-          maximum: 100
-          default: 20
-        state:
-          type: string
-          enum:
-          - all
-          - pending
-          - processing
-          - processed
-          default: all
+        agent_name: *visible_agent_name
+        offset: {type: integer, minimum: 0, default: 0}
+        limit: {type: integer, minimum: 1, maximum: 100, default: 20}
+        state: {type: string, enum: [all, pending, processing, processed], default: all}
     steps:
     - backend: agent_inbox_step
       agent_runtime: Remy
@@ -315,10 +219,7 @@ jobs:
 
   list_agents:
     backend: base
-    parameters:
-      type: object
-      additionalProperties: false
-      properties: {}
+    parameters: {type: object, additionalProperties: false, properties: {}}
     steps:
     - backend: agent_list_step
       agent_runtime: Remy
@@ -330,49 +231,14 @@ jobs:
       type: object
       additionalProperties: false
       properties:
-        agent_name:
+        agent_name: *visible_agent_name
+        run_id:
           type: string
-          minLength: 1
+          pattern: ^[a-zA-Z0-9_-]+$
           maxLength: 80
-          pattern: ^[\w-]+$
-          description: Name of a visible Agent. Defaults to Remy.
-          default: Remy
+          description: Committed task run to read. Defaults to the task's latest committed run.
     steps:
     - backend: agent_session_step
-      agent_runtime: Remy
-      agent_manager: default
-
-  task_document:
-    backend: base
-    description: Read or save a named task's TASK.md. Pass the mtime from read as expected_mtime when saving.
-    parameters:
-      type: object
-      additionalProperties: false
-      properties:
-        action:
-          type: string
-          enum:
-          - read
-          - save
-        agent_name:
-          type: string
-          minLength: 1
-          maxLength: 80
-          pattern: ^[\w-]+$
-          description: Name of an existing background task.
-        content:
-          type: string
-          minLength: 1
-          maxLength: 100000
-        expected_mtime:
-          type: string
-          minLength: 1
-          maxLength: 80
-      required:
-      - action
-      - agent_name
-    steps:
-    - backend: task_document_step
       agent_runtime: Remy
       agent_manager: default
 
@@ -382,13 +248,12 @@ jobs:
       type: object
       additionalProperties: false
       properties:
-        agent_name:
+        agent_name: *visible_agent_name
+        run_id:
           type: string
-          minLength: 1
+          pattern: ^[a-zA-Z0-9_-]+$
           maxLength: 80
-          pattern: ^[\w-]+$
-          description: Name of a visible Agent. Defaults to Remy.
-          default: Remy
+          description: Committed task run to watch. Defaults to the task's latest committed run on entry.
     steps:
     - backend: watch_agent_session_step
       agent_runtime: Remy
@@ -406,11 +271,7 @@ jobs:
           type: array
           minItems: 1
           uniqueItems: true
-          items:
-            type: string
-            minLength: 1
-            maxLength: 80
-            pattern: ^[\w-]+$
+          items: {type: string, minLength: 1, maxLength: 80, pattern: '^[\w-]+$'}
           description: Optional background Runtime filter; omit for all Runtimes and shared Remy.
     steps:
     - backend: watch_proactive_overview_step
@@ -425,30 +286,49 @@ jobs:
       type: object
       additionalProperties: false
       properties:
-        agent_name:
+        agent_name: *visible_agent_name
+        run_id:
           type: string
-          minLength: 1
+          pattern: ^[a-zA-Z0-9_-]+$
           maxLength: 80
-          pattern: ^[\w-]+$
-          description: Name of a visible Agent. Defaults to Remy.
-          default: Remy
-        query:
+          description: Target task run. Defaults to the active run or latest committed run.
+        request_id: {type: string, pattern: '^[a-zA-Z0-9_-]+$', minLength: 1, maxLength: 80}
+        resume_turn_id:
           type: string
           minLength: 1
-          maxLength: 100000
-      required:
-      - query
+          maxLength: 256
+          description: Last observed task turn when reconnecting to this run.
+        resume: {type: boolean, default: false}
+        query: {type: string, minLength: 1, maxLength: 100000}
+      required: [query]
     steps:
     - backend: ask_agent_step
       agent_runtime: Remy
       agent_manager: default
+
+  cancel_agent_turn:
+    backend: base
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        agent_name: {type: string, pattern: '^[\w-]+$', minLength: 1, maxLength: 80, default: Remy}
+        request_id: {type: string, pattern: '^[a-zA-Z0-9_-]+$', minLength: 1, maxLength: 80}
+      required: [request_id]
+    steps:
+    - backend: cancel_agent_turn_step
+      agent_runtime: Remy
 
   create_chat_session:
     backend: base
     parameters:
       type: object
       additionalProperties: false
-      properties: {}
+      properties:
+        expected_session_id:
+          type: [string, 'null']
+          pattern: '^[A-Za-z0-9_-]{1,128}$'
+          description: Rotate only if this session is still current. Omit or pass null to start a new session.
     steps:
     - backend: agent_new_session_step
       agent_runtime: Remy
@@ -456,34 +336,25 @@ jobs:
 
   list_workspace:
     backend: base
-    description: List files under a workspace path.
+    description: List visible documents under a workspace path.
     parameters:
       type: object
       properties:
-        path:
-          type: string
-          description: workspace-relative dir; empty = root
-          default: ''
-        recursive:
-          type: boolean
-          description: recurse
-          default: false
+        path: {type: string, description: workspace-relative dir; empty = root, default: ''}
+        recursive: {type: boolean, description: recurse, default: false}
+        include_hidden: {type: boolean, default: false, description: include dot-prefixed files and directories}
         sort_by:
           type: string
-          enum:
-          - mtime
+          enum: [mtime]
           description: optional ordering; mtime returns most recently modified files first
         extensions:
           type: array
-          items:
-            type: string
+          items: {type: string}
           description: optional extension allowlist applied before sorting and limiting
-        limit:
-          type: integer
-          description: max results
-          default: 100
+        limit: {type: integer, description: max results, default: 100}
     steps:
     - backend: list_step
+      include_hidden: false
 
   load_file:
     backend: base
@@ -491,14 +362,10 @@ jobs:
     parameters:
       type: object
       properties:
-        path:
-          type: string
-          description: workspace-relative path
-      required:
-      - path
+        path: {type: string, description: workspace-relative path}
+      required: [path]
     steps:
     - backend: load_step
-      max_bytes: 5242880
 
   save_file:
     backend: base
@@ -507,16 +374,9 @@ jobs:
       type: object
       additionalProperties: false
       properties:
-        path:
-          type: string
-          description: workspace-relative path
-        content:
-          type: string
-          description: complete source text, including frontmatter
-        expected_mtime:
-          type: string
-          minLength: 1
-          description: file version returned by load_file
+        path: {type: string, description: workspace-relative path}
+        content: {type: string, description: 'complete source text, including frontmatter'}
+        expected_mtime: {type: string, minLength: 1, description: file version returned by load_file}
       required: [path, content, expected_mtime]
     steps:
       - backend: save_step
@@ -532,11 +392,9 @@ jobs:
         path:
           type: string
           description: workspace-relative path; common image formats supported (png/jpg/jpeg/webp/gif/bmp/tiff/heic)
-      required:
-      - path
+      required: [path]
     steps:
     - backend: read_image_step
-      max_bytes: 5242880
 
   list_tags:
     backend: base
@@ -550,25 +408,9 @@ jobs:
           minimum: 1
           default: 1
           description: 1-based page; values past the end return an empty page
-        order_by:
-          type: string
-          enum:
-          - tag
-          - file_count
-          default: tag
-          description: sort by tag or file count
-        order:
-          type: string
-          enum:
-          - asc
-          - desc
-          description: defaults to asc for tag, desc for file_count
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 1000
-          default: 100
-          description: items per page
+        order_by: {type: string, enum: [tag, file_count], default: tag, description: sort by tag or file count}
+        order: {type: string, enum: [asc, desc], description: 'defaults to asc for tag, desc for file_count'}
+        page_size: {type: integer, minimum: 1, maximum: 1000, default: 100, description: items per page}
     steps:
     - backend: list_tags_step
 
@@ -578,13 +420,8 @@ jobs:
     parameters:
       type: object
       properties:
-        query:
-          type: string
-          description: search query
-        limit:
-          type: integer
-          description: max results
-          default: 5
+        query: {type: string, description: search query}
+        limit: {type: integer, description: max results, default: 5}
         min_score:
           type: number
           description: Minimum returned score; 0 disables filtering (recommended). Uses native vector or BM25 scores when only
@@ -593,8 +430,7 @@ jobs:
           default: 0.0
         tags:
           type: array
-          items:
-            type: string
+          items: {type: string}
           description: optional tags filter; a file matches when it contains at least one valid tag
           default: []
         start_date:
@@ -607,30 +443,22 @@ jobs:
           type: boolean
           description: include wikilink neighbors for matching documents
           default: true
-      required:
-      - query
+      required: [query]
     steps:
     - backend: search_step
-      vector_weight: 0.7
-      candidate_multiplier: 5.0
-      expand_links: true
-      max_links_per_direction: 10
 
   index_update_loop:
     backend: background
     watch_dirs:
     - daily_dir
     - digest_dir
-    watch_suffixes:
-    - md
+    watch_suffixes: [md]
     steps:
     - backend: init_changes_step
       monitor_type: file_store
-      monitor_name: default
       dispatch_steps:
       - update_index_step
     - backend: watch_changes_step
-      watch_mode: awatch
       monitor_type: file_store
       dispatch_steps:
       - backend: update_index_step
@@ -644,23 +472,12 @@ jobs:
       properties:
         tags:
           type: array
-          items:
-            type: string
+          items: {type: string}
           minItems: 1
-        path:
-          type: string
-          default: ''
-        page:
-          type: integer
-          minimum: 1
-          default: 1
-        page_size:
-          type: integer
-          minimum: 1
-          maximum: 1000
-          default: 100
-      required:
-      - tags
+        path: {type: string, default: ''}
+        page: {type: integer, minimum: 1, default: 1}
+        page_size: {type: integer, minimum: 1, maximum: 1000, default: 100}
+      required: [tags]
     steps:
     - backend: list_tag_files_step
 
@@ -669,6 +486,45 @@ jobs:
     description: "Return workspace information and supported client capabilities."
     steps:
       - backend: client_info_step
+
+  location_append:
+    backend: base
+    description: "Save one device-reported location fix and return its workspace path and line. Retry with the same record ID and fields."
+    parameters:
+      type: object
+      additionalProperties: false
+      required: [id, device_id, platform, trigger, captured_at, timezone, latitude, longitude, accuracy_m]
+      properties:
+        id: {type: string, format: uuid}
+        device_id: {type: string, format: uuid}
+        platform: {type: string, enum: [windows, macos, web, android, ios]}
+        trigger: {type: string, enum: [interval, query]}
+        captured_at: {type: string, format: date-time}
+        timezone:
+          anyOf: [{type: string, maxLength: 64}, {type: 'null'}]
+          description: IANA time zone or null if unknown.
+        latitude: {type: number, minimum: -90, maximum: 90}
+        longitude: {type: number, minimum: -180, maximum: 180}
+        accuracy_m:
+          anyOf: [{type: number, minimum: 0}, {type: 'null'}]
+        expected_workspace:
+          type: string
+          description: Workspace directory reported by get_client_info. Reject a different destination when supplied.
+    steps:
+      - backend: location_append_step
+
+  location_list:
+    backend: base
+    description: "Read saved device locations, newest sample first. Use captured_at and accuracy_m to describe recency and precision. Reuse snapshot with next_offset to page."
+    parameters:
+      type: object
+      properties:
+        offset: {type: integer, minimum: 0, default: 0}
+        limit: {type: integer, minimum: 1, maximum: 100, default: 5}
+        device_id: {type: string, format: uuid}
+        snapshot: {type: string}
+    steps:
+      - backend: location_list_step
 
   run_chat_agent:
     backend: base
@@ -684,7 +540,6 @@ jobs:
       - backend: process_chat_notifications_step
         agent_runtime: Remy
         agent_manager: default
-        timeout_seconds: 120
 
   chat_notifications_loop:
     backend: background
@@ -701,7 +556,6 @@ jobs:
     steps:
       - backend: proactive_agent_step
         agent_manager: default
-        timeout_seconds: 1200
 
   agent_manager_loop:
     backend: background
@@ -713,20 +567,13 @@ jobs:
   manage_proactive_runtime:
     backend: base
     description: 'Manage background Runtimes: list/create/status/update/delete/query. Configure task text, skills and
-      allowed Job tools on creation. Requirements live in TASK.md. Follow manage-proactive-runtime.'
+      allowed Job tools on creation. Status returns task_path for editing TASK.md with workspace file tools. Follow
+      manage-proactive-runtime.'
     parameters:
       type: object
       additionalProperties: false
       properties:
-        action:
-          type: string
-          enum:
-          - list
-          - create
-          - status
-          - update
-          - delete
-          - query
+        action: {type: string, enum: [list, create, status, update, delete, query]}
         agent_name:
           type: string
           minLength: 1
@@ -738,17 +585,36 @@ jobs:
           minLength: 1
           maxLength: 100000
           description: 'Create only: initial TASK.md text. Existing task files are preserved.'
-        enabled:
-          type: boolean
+        enabled: {type: boolean}
         agent_type:
           type: string
-          enum: [event, time]
+          enum: [event, time, interval]
           description: Required on create. The trigger type is immutable for the Runtime's lifetime.
         schedule:
-          type:
-          - string
-          - 'null'
-          description: Cron expression in the application timezone. Required for time-triggered tasks; null for event-triggered tasks.
+          type: [string, 'null']
+          description: Cron expression in the application timezone. Required for time tasks.
+        first_delay_minutes:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          description: 'Interval creation only. Minutes to first execution. Defaults to 0 (ready immediately).'
+        interval_minutes:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 2147483647
+          description: 'Interval tasks only. Minutes after successful completion, or null for a single successful run.'
+        next_delay_minutes:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          description: 'Update only. Replace the next waiting interval occurrence with this delay.'
+        event_trigger:
+          type: [object, 'null']
+          additionalProperties: false
+          description: Event tasks only. Run when pending QA turns exceed the threshold or the nonempty inbox reaches the maximum interval.
+          properties:
+            pending_turns_threshold: {type: integer, minimum: 0, default: 20}
+            max_interval_hours: {type: number, exclusiveMinimum: 0, default: 6}
         min_trigger_interval_seconds:
           type: number
           minimum: 0
@@ -762,56 +628,64 @@ jobs:
           items:
             type: object
             properties:
-              start:
-                type: string
-                pattern: ^(?:[01][0-9]|2[0-3]):[0-5][0-9]$
-              end:
-                type: string
-                pattern: ^(?:[01][0-9]|2[0-3]):[0-5][0-9]$
-            required:
-            - start
-            - end
+              start: {type: string, pattern: '^(?:[01][0-9]|2[0-3]):[0-5][0-9]$'}
+              end: {type: string, pattern: '^(?:[01][0-9]|2[0-3]):[0-5][0-9]$'}
+            required: [start, end]
             additionalProperties: false
         question:
           type: string
           minLength: 1
           maxLength: 100000
-          description: 'Query only: question for the latest task session.'
+          description: 'Query only: follow-up question for the selected task run.'
+        run_id:
+          type: string
+          pattern: ^[a-zA-Z0-9_-]+$
+          maxLength: 80
+          description: 'Query only: explicit run from status. Defaults to the active run or latest committed run.'
         skills:
           type: array
-          items:
-            type: string
+          items: {type: string}
           uniqueItems: true
-          description: 'Create only: built-in or project skills. Defaults to proactive-record.'
+          description: 'Create only: built-in or agent-local ReMe skills. Defaults to proactive-record.'
         job_tools:
           type: array
-          items:
-            type: string
+          items: {type: string}
           uniqueItems: true
           description: 'Create only: tools from the AgentManager allowlist. Empty by default.'
-      required:
-      - action
+      required: [action]
     steps:
     - backend: manage_proactive_runtime_step
+      agent_runtime: Remy
       agent_manager: default
+
+  control_proactive_runtime:
+    backend: base
+    enable_serve: false
+    description: 'Interval round only. Propose a one-time delay, or finish after recording a final reminder.'
+    parameters:
+      type: object
+      additionalProperties: false
+      required: [action]
+      properties:
+        action: {type: string, enum: [reschedule, finish]}
+        delay_minutes: {type: integer, minimum: 1, maximum: 2147483647}
+    steps:
+    - backend: control_proactive_runtime_step
+      agent_manager: default
+
   manage_connector:
     backend: base
-    description: List sources, create SSE subscriptions, update source names/targets/enabled, or send Events. Follow manage-connector.
+    description: List sources and outputs, create SSE subscriptions, update output recipients or collection gates, or send Events. Follow manage-connector.
     parameters:
       type: object
       additionalProperties: false
       properties:
-        action:
-          type: string
-          enum: [list, create, update, send]
+        action: {type: string, enum: [list, create, update, send]}
         source_id:
           type: string
           pattern: '^(?:source_[0-9a-f]{32}|preset:[\w-]{1,80})$'
           description: 'Update only: stable source identity returned by list or create.'
-        name:
-          type: string
-          minLength: 1
-          maxLength: 80
+        name: {type: string, minLength: 1, maxLength: 80}
         enabled:
           type: boolean
           description: 'Update only: enable or pause collection without deleting pending deliveries.'
@@ -819,7 +693,16 @@ jobs:
           type: array
           uniqueItems: true
           items: {type: string, minLength: 1, maxLength: 80, pattern: '^[\w-]+$'}
-          description: Existing event Runtime names. Update replaces the list; empty means collection without new delivery.
+          description: 'Create/send only: existing event Runtime names.'
+        outputs:
+          type: object
+          minProperties: 1
+          propertyNames: {type: string, minLength: 1, maxLength: 80, pattern: '^[\w-]+$'}
+          additionalProperties:
+            type: array
+            uniqueItems: true
+            items: {type: string, minLength: 1, maxLength: 80, pattern: '^[\w-]+$'}
+          description: 'Update only: map output source from list to its full recipient list. Omitted outputs stay unchanged; [] archives without new delivery. Remote targets belong to the receiving service.'
         binding:
           type: object
           additionalProperties: false
@@ -838,6 +721,7 @@ jobs:
               source: {type: string}
               description: {type: string}
               paths: {type: array, items: {type: string}}
+              completed_turn_ids: {type: array, uniqueItems: true, items: {type: string, minLength: 1, maxLength: 256}}
               metadata: {type: object}
             required: [event_ts, source, description]
             additionalProperties: false
@@ -846,6 +730,7 @@ jobs:
     - backend: manage_connector_step
       agent_manager: default
       connector_manager: default
+
   submit_chat_reply:
     backend: base
     enable_serve: false
@@ -857,18 +742,14 @@ jobs:
       type: object
       additionalProperties: false
       properties:
-        action:
-          type: string
-          enum:
-          - send
-          - skip
+        action: {type: string, enum: [send, skip]}
         content:
           type: string
           minLength: 1
           maxLength: 100000
           description: Required only for send; omitted for skip.
-      required:
-      - action
+      required: [action]
+
   manage_notebook:
     backend: base
     description: Manage Todo and Idea records using kind and action. list_projects is a common action and accepts
@@ -877,45 +758,27 @@ jobs:
       type: object
       additionalProperties: false
       properties:
-        action:
-          type: string
-          enum:
-          - create
-          - list
-          - get
-          - update
-          - archive
-          - restore
-          - list_projects
-        id:
-          type: string
-          minLength: 1
-          description: Existing record ID; never supplied on create.
+        action: {type: string, enum: [create, list, get, update, archive, restore, list_projects]}
+        id: {type: string, minLength: 1, description: Existing record ID; never supplied on create.}
         project:
           type: string
-          description: Project name. Defaults to 随笔 (Notes in English); blank also means 随笔. Omit on create to inherit
-            the source Idea's project. Omit on update to retain. Exact filter for list; use 随笔 for Notes.
-        text:
-          type: string
-          minLength: 1
-          description: One-sentence content; create/update only.
+          description: Project name. Defaults to default (displayed as 默认 in Chinese); blank also means default.
+            Use list_projects to discover and reuse existing names before choosing a project. Omit on create to inherit
+            the source Idea's project. Omit on update to retain. Exact filter for list; use default for the default project.
+            Names are trimmed, lowercased and Unicode-normalized before validating a portable Windows/macOS/Linux
+            folder name within 255 UTF-8 bytes. Files live under project_dir/<project>/.
+            Prefer English snake_case; Chinese and spaces are allowed. Reuse existing projects.
+        text: {type: string, minLength: 1, description: One-sentence content; create/update only.}
         status:
           type: string
-          enum:
-          - pending
-          - in_progress
-          - closed
+          enum: [pending, in_progress, closed]
           description: 'Todo only: pending, in_progress or closed.'
         due_date:
-          type:
-          - string
-          - 'null'
+          type: [string, 'null']
           format: date
           description: Optional deadline. Update with null to clear; omit to retain.
         source_idea:
-          type:
-          - string
-          - 'null'
+          type: [string, 'null']
           minLength: 1
           description: Idea ID to link or filter by; null removes the link on update.
         progress_text:
@@ -923,9 +786,7 @@ jobs:
           minLength: 1
           description: Append one progress note, or replace the note selected by progress_match.
         progress_time:
-          type:
-          - string
-          - 'null'
+          type: [string, 'null']
           format: date-time
           description: Optional explicit progress time with timezone; requires progress_text.
         progress_match:
@@ -933,60 +794,40 @@ jobs:
           additionalProperties: false
           description: On update, use the original time and text from get. Omit progress_text to remove this note.
           properties:
-            time:
-              type: string
-              format: date-time
-            text:
-              type: string
-              minLength: 1
-          required:
-          - time
-          - text
+            time: {type: string, format: date-time}
+            text: {type: string, minLength: 1}
+          required: [time, text]
         close_note:
-          type:
-          - string
-          - 'null'
+          type: [string, 'null']
           minLength: 1
           description: Confirmed outcome or reason for closure. Requires status=closed; null clears the note.
         scope:
           type: string
-          enum:
-          - active
-          - archive
-          - all
+          enum: [active, archive, all]
           description: Active lists by earliest target date with undated tasks last. Archive lists newest closures
             first. Defaults to active for list and all for list_projects.
         order:
           type: string
-          enum:
-          - due
-          - created
+          enum: [due, created]
           description: List only. Active lists default to earliest target date. Use created for newest creation time
             first, with unknown dates last. Archive lists always use closure time.
-        query:
-          type: string
-          description: List only; case-insensitive substring search.
-        offset:
-          type: integer
-          minimum: 0
-          description: List only; defaults to 0.
-        limit:
-          type: integer
-          minimum: 1
-          maximum: 100
-          description: List only; defaults to 20.
+        query: {type: string, description: List only; case-insensitive substring search.}
+        offset: {type: integer, minimum: 0, description: List only; defaults to 0.}
+        limit: {type: integer, minimum: 1, maximum: 100, description: List only; defaults to 20.}
         kind:
           type: string
-          enum:
-          - todo
-          - idea
+          enum: [todo, idea]
           description: Required for record actions; omitted for list_projects.
-      required:
-      - action
+      required: [action]
     steps:
     - backend: manage_notebook_step
 
 components:
+  location:
+    default:
+      backend: local
+      boundary_file: ${REME_LOCATION_BOUNDARIES:-}
+
   asr:
     default:
       backend: dashscope
@@ -994,6 +835,7 @@ components:
       base_url: https://dashscope.aliyuncs.com/api/v1
       model: qwen-audio-3.1-asr-flash
       timeout: 60
+
   tts:
     default:
       backend: dashscope
@@ -1004,6 +846,7 @@ components:
       audio_format: mp3
       sample_rate: 22050
       timeout: 60
+
   codex_app_server:
     default:
       backend: sdk
@@ -1031,7 +874,6 @@ components:
         - tool_output_token_limit=2500
         # Leave compact_prompt / experimental_compact_prompt_file unset to use the built-in prompt.
 
-        - sandbox_workspace_write.network_access=false
         - 'web_search="live"'
         # Enable JavaScript tool orchestration and waiting.
         - features.code_mode=true
@@ -1091,45 +933,37 @@ components:
     default:
       backend: codex
       app_server: default
-      project_path: ..  # Keep project skills separate from the default .reme workspace.
       cwd: .
-      skills: []  # Each Runtime configures its own session skills and tools.
       model: ${REME_MODEL_NAME:-qwen4-max}
       # Preserve the SDK's literal "none" through environment expansion.
       effort: '"${REME_MODEL_EFFORT:-xhigh}"'
       approval_mode: deny_all  # SDK maps this to approval_policy=never; no approval requests.
       sandbox: workspace-write
+      sandbox_network_access: false
 
   file_graph:
     default:
       backend: local
+
   file_chunker:
     markdown:
       backend: markdown
-      supported_extensions:
-      - md
-      embed_toc: true
-      max_ast_sections: 100
-      include_frontmatter_in_metadata: false
-      include_frontmatter_keys_in_metadata: []
+      supported_extensions: [md]
+
   keyword_index:
     default:
       backend: bm25
-      tokenizer: default
+
   tag_index:
     default:
       backend: local
-      tag_key: memory_tags
-      max_tags_per_file: 3
-      max_tag_length: 64
+
   file_store:
     default:
       backend: local
-      store_name: local
       embedding_store: ''
-      keyword_index: default
-      file_graph: default
       tag_index: default
+
   tokenizer:
     default:
       backend: regex
@@ -1139,15 +973,17 @@ components:
       backend: chat
       agent_wrapper: default
       enabled: true
+      sandbox_network_access: true
       skills: [manage-proactive-runtime, manage-connector, manage-notebook]
-      job_tools: [manage_proactive_runtime, manage_connector, manage_notebook]
+      job_tools: [manage_proactive_runtime, manage_connector, manage_notebook, location_list]
       initial_memory: |
         主人关注 AI 相关的大新闻，以及当前项目的进度、进展、难点和待讨论问题。
       notification_config:
         p0_delay_seconds: 0
         p1_idle_seconds: 10
         p2_idle_seconds: 1800
-    proactive_memory: &proactive_runtime
+
+    auto_memory: &proactive_runtime
       backend: proactive
       agent_type: event
       agent_wrapper: default
@@ -1161,25 +997,32 @@ components:
       recent_history_hours: 24
       max_batch_events: 2
       initial_task: |
-        根据本轮输入及其引用的文件、图片，整理值得保留的新信息：用户明确的偏好、背景和长期要求，项目进展、更正和决定，实际采用的方法及验证结果，以及有依据的知识结论。
-        同一事项合并整理，保留必要的时间、适用条件、验证状态和原始来源，分清事实、推测与未验证尝试。保留足够的事实和条件，供后续长期记忆整理使用。
+        根据本轮输入及其引用的文件、图片，整理值得保留的新信息，包括项目进展、更正和决定。同一事项合并整理，保留必要的时间和可回查的原始来源链接。
+
+        - 用户明确的偏好、背景和要求，以用户原话或确认为依据，写清适用范围（本次、项目内或长期）及提出或生效时间。有更正或撤回时，指明对应的旧要求。
+        - 实际采用的方法，写清前提、关键步骤或命令、验证方式和结果。未验证的尝试标明状态，已验证的失败写清发生条件。
+        - 有依据的知识结论，保留必要背景、适用条件或版本，并说明原始证据支持什么。区分事实、推断和未确认信息。
+
         根据进展的重要性和待讨论、待决策事项判断是否提醒。
-    proactive_note:
+
+    notebook_follow_up:
       <<: *proactive_runtime
       skills: [proactive-record, manage-notebook]
       job_tools: [manage_notebook]
       injected_job_kwargs:
         _automatic_notebook: true
       initial_task: |
-        根据本轮材料及其引用的文件、图片，使用 manage-notebook 技能跟进并更新已有 Todo 的进展。
-        正文写清进展更新、证据和建议。需要我决定是否新建 Idea，或是否完成、调整已有 Todo 时，提醒我需要决定的事项及最关键的新依据；详细测试结果和资料路径放正文。
-    proactive_fin:
+        根据本轮材料及其引用的文件、图片，使用 manage-notebook 技能查找相关待办和想法，跟进已有待办的进展，并评估想法是否需要进一步讨论或创建关联待办。
+        正文写清进展更新、新依据和建议。需要我决定是否新增、完成、调整或归档条目时，提醒我需要决定的事项及最关键的新依据；详细测试结果和资料路径放正文。
+
+    auto_fin:
       <<: *proactive_runtime
       min_trigger_interval_seconds: 10
       max_batch_events: 20
       initial_task: |
         关注黄金、WTI 原油、BTC、纳斯达克综合指数，涨跌幅绝对值达到 5% 才提醒，同一波变动只提醒一次。
-    proactive_news:
+
+    tech_news:
       <<: *proactive_runtime
       agent_type: time
       schedule: 0 8 * * *
@@ -1188,62 +1031,67 @@ components:
         整理一份 AI 与科技简报，以输入的计划时间和应用时区确定统计时段，汇总本轮计划时间之前 24 小时的重要新闻。
         阅读已有材料并按需补充检索，核对原始来源，区分发布时间和事件发生时间，合并同一事件的报道，简述事实和影响并附来源链接，资料不足时如实说明。
         每次整理好简报后，提醒我查看。
-    dream_personal: &memory_dream_runtime
+
+    auto_dream_personal: &memory_dream_runtime
       <<: *proactive_runtime
       skills: [memory-dream]
       job_tools: [list_digest_memory, search_workspace, submit_summary]
       max_batch_events: 30
+      event_trigger: {pending_turns_threshold: 20, max_interval_hours: 6}
       injected_job_kwargs:
         _digest_bucket: personal
         _search_scope: digest
       initial_task: |
-        使用 memory-dream 整理本轮 daily 材料中的长期个人记忆，目标目录以 list_digest_memory 返回的 personal 目录为准。
+        使用 memory-dream 持续维护 Personal 类型的长期个人记忆，目标目录以 list_digest_memory 返回的 personal 目录为准。
         保留用户明确提供或确认的偏好、背景、协作方式和长期要求，写清适用范围，不把临时要求扩大成永久偏好，不把猜测写成事实。
-        同一对象、同一适用范围内，新要求明确替代旧要求时，删除冲突的旧表述，保留其他有效信息；新旧依据原始表态或生效时间，不依据文件修改时间。
-        遵循用户最新要求和遗忘要求。只修改绑定的 personal 目录，可以读取其他 digest 类别寻找有依据的关联；不改写 Remy/MEMORY.md。
-        回读检查后概括修改了什么。有值得告知的修改时调用 submit_summary；没有修改时不提交摘要。
-    dream_procedural:
+        遵循用户最新要求和遗忘要求。只修改绑定的 personal 目录，可以读取其他 digest 类别寻找有依据的关联。
+        需要用户决策或有值得同步的实质变化时调用 submit_summary；无变化和小修小改保持静默。
+
+    auto_dream_procedural:
       <<: *memory_dream_runtime
+      enabled: false
       injected_job_kwargs:
         _digest_bucket: procedure
         _search_scope: digest
       initial_task: |
-        使用 memory-dream 将本轮 daily 材料中经过实际验证、可以重复使用的方法整理到 list_digest_memory 返回的 procedure 目录。
+        使用 memory-dream 持续维护 Procedural 类型的方法记忆，目标目录以 list_digest_memory 返回的 procedure 目录为准。
+        依据本轮 JSONL 执行记录中的对话、工具调用和结果，保留经过实际验证、可以重复使用的方法。
         写清适用场景、前提、步骤和验证结果，保留关键条件与失败边界；没有验证的尝试不能写成已经有效的方法。
-        同一方法优先更新已有条目；新步骤明确替代旧步骤时，删除过时或冲突的部分，保留仍然有效的步骤。相似方法适用条件不同时，写清区别。
-        只修改绑定的 procedure 目录，可以读取其他 digest 类别，关联前提、相关方法和后续步骤，并保留原始验证来源。
-        回读检查后概括修改了什么。有值得告知的修改时调用 submit_summary；没有修改时不提交摘要。
-    dream_wiki:
+        只修改绑定的 procedure 目录，可以读取其他 digest 类别，关联前提、相关方法和后续步骤。
+        需要用户决策或有值得同步的实质变化时调用 submit_summary；无变化和小修小改保持静默。
+
+    auto_dream_wiki:
       <<: *memory_dream_runtime
       injected_job_kwargs:
         _digest_bucket: wiki
         _search_scope: digest
       initial_task: |
-        使用 memory-dream 将本轮 daily 材料中有依据、值得长期查阅的知识整理到 list_digest_memory 返回的 wiki 目录。
+        使用 memory-dream 持续维护 Wiki 类型的知识记忆，目标目录以 list_digest_memory 返回的 wiki 目录为准。
         写清概念、事实、结论、必要背景和适用范围，区分事实、推断和未确认信息，不把单次经历扩大成普遍规律。
-        同一主题优先补充或纠正已有条目；新证据明确推翻旧结论时替换冲突部分，保留仍然有效的内容。不同时间或条件下的结论要写清范围。
-        只修改绑定的 wiki 目录，可以读取其他 digest 类别，关联相关概念、前提和应用场景，并保留原始证据。
-        回读检查后概括修改了什么。有值得告知的修改时调用 submit_summary；没有修改时不提交摘要。
+        只修改绑定的 wiki 目录，可以读取其他 digest 类别，关联相关概念、前提和应用场景。
+        需要用户决策或有值得同步的实质变化时调用 submit_summary；无变化和小修小改保持静默。
+
   agent_manager:
     default:
       backend: local
       agent_wrapper: default
       notification_target: Remy
       runtimes:
-      - proactive_memory
-      - proactive_note
-      - proactive_fin
-      - proactive_news
-      - dream_personal
-      - dream_procedural
-      - dream_wiki
-      allowed_job_tools: [manage_notebook, list_digest_memory, search_workspace, submit_summary]
+      - auto_memory
+      - notebook_follow_up
+      - auto_fin
+      - tech_news
+      - auto_dream_personal
+      - auto_dream_procedural
+      - auto_dream_wiki
+      allowed_job_tools: [manage_notebook, list_digest_memory, search_workspace, check_markdown, submit_summary]
       runtime_defaults:
         skills: [proactive-record]
         effort: low
         sandbox: null
         injected_job_kwargs:
           _automatic_notebook: true
+
   connector_manager:
     default:
       backend: local

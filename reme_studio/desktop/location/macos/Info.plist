@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+    <key>CFBundleExecutable</key>
+    <string>ReMeLocation</string>
+    <key>CFBundleIdentifier</key>
+    <string>io.agentscope.reme.desktop.location</string>
+    <key>CFBundleName</key>
+    <string>ReMe Studio Location</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSLocationUsageDescription</key>
+    <string>ReMe Studio 仅在你开启位置上报后读取设备位置。 Location is used only when you enable location reporting.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>ReMe Studio 仅在你开启位置上报后读取设备位置。 Location is used only when you enable location reporting.</string>
+  </dict>
+</plist>

@@ -9,7 +9,7 @@ import { ReMeClient } from "../../client/src/reme-client.ts";
 import { Storage } from "../src/main/storage.ts";
 import { UiError } from "../../client/src/i18n.ts";
 import type {
-  AgentEvent,
+  AgentSnapshot,
   AgentView,
   AgentMessage,
   StreamChunk,
@@ -28,10 +28,7 @@ const agents: AgentView[] = ["Remy", "monitor"].map((name) =>
 const snapshot = (
   agentName: string,
   messages: AgentMessage[] = [],
-): AgentEvent => ({
-  ...makeSnapshot(messages, agentName + "-session", agentName),
-  agents,
-});
+): AgentSnapshot => makeSnapshot(messages, agentName + "-session", agentName);
 
 test("document navigation checks current files before leaving the page and ignores stale clicks", async (t) => {
   const directory = await mkdtemp(
@@ -143,6 +140,15 @@ test("background transparency defaults off, persists both choices and rejects in
       error instanceof UiError && error.key === "invalidTransparency",
   );
   assert.equal(controller.state.settings.transparentBackground, false);
+  const endpoint = controller.state.settings.endpoint;
+  await assert.rejects(
+    controller.settings({
+      endpoint: "http://localhost:2444",
+    } as SettingsUpdate),
+    (error: unknown) =>
+      error instanceof UiError && error.key === "invalidAction",
+  );
+  assert.equal(controller.state.settings.endpoint, endpoint);
 });
 
 test("animation playback waits for the companion renderer before starting its timeout", async (t) => {
@@ -194,9 +200,17 @@ test("authoritative subscriptions reconcile replies and endpoint changes respect
   let waiting = false;
   let completeClear: (() => void) | undefined;
   let taskStream: ((chunk: StreamChunk) => void) | undefined;
-  let backendInfo = { ...clientInfo, asr: true, tts: true };
+  let latestTask = snapshot("monitor");
+  const taskRequests: Array<string | undefined> = [];
+  let backendInfo = {
+    ...clientInfo,
+    jobs: [...clientInfo.jobs, "list_agents"],
+    asr: true,
+    tts: true,
+  };
   t.mock.method(ReMeClient.prototype, "call", async (job: string) => {
     calls.push(job);
+    if (job === "list_agents") return { items: agents };
     if (job === "create_chat_session")
       return new Promise<void>((resolve) => {
         completeClear = resolve;
@@ -214,20 +228,24 @@ test("authoritative subscriptions reconcile replies and endpoint changes respect
     "stream",
     async (
       job: string,
-      body: { agent_name?: string },
+      body: { agent_name?: string; run_id?: string },
       signal: AbortSignal,
       receive: (chunk: StreamChunk) => void,
     ) => {
       const agentName = body.agent_name ?? "Remy";
       if (job === "watch_agent_session") {
         listeners.set(agentName, receive);
-        receive({ chunk_type: "data", chunk: snapshot(agentName) });
+        receive({
+          chunk_type: "data",
+          chunk: agentName === "monitor" ? latestTask : snapshot(agentName),
+        });
         await untilAbort(signal);
       } else {
         receive({
           chunk_type: "data",
           chunk: makeMessage({
-            session_id: agentName === "Remy" ? "Remy-session" : "query-fork",
+            session_id:
+              agentName === "Remy" ? "Remy-session" : "monitor-session",
             turn_id: "turn",
             content: "",
             completed: false,
@@ -235,13 +253,15 @@ test("authoritative subscriptions reconcile replies and endpoint changes respect
           }),
         });
         if (agentName !== "Remy") {
+          taskRequests.push(body.run_id);
           taskStream = receive;
           if (holdChild) await untilAbort(signal);
         }
         receive({
           chunk_type: "data",
           chunk: makeMessage({
-            session_id: agentName === "Remy" ? "Remy-session" : "query-fork",
+            session_id:
+              agentName === "Remy" ? "Remy-session" : "monitor-session",
             turn_id: "turn",
             content: "Answer",
             outcome: waiting ? "waiting" : "completed",
@@ -283,7 +303,7 @@ test("authoritative subscriptions reconcile replies and endpoint changes respect
   assert.equal(controller.state.pending, null);
   assert.equal(controller.state.messages[0].id, "reply");
   assert.equal(observed.mock.calls.length, 1);
-  assert.deepEqual(calls, ["get_client_info"]);
+  assert.deepEqual(calls, ["get_client_info", "list_agents"]);
 
   waiting = true;
   await controller.send("Wait for confirmation");
@@ -333,47 +353,79 @@ test("authoritative subscriptions reconcile replies and endpoint changes respect
           : "error",
     );
   }
-  const active = snapshot("monitor");
+  const active = snapshot("monitor", [result]);
   active.agent.status = "active";
+  active.agent.run_id = "original-run";
   listeners.get("monitor")!({ chunk_type: "data", chunk: active });
   await controller.send("Current progress?");
   assert.equal(controller.state.sessionId, "monitor-session");
-  assert.equal(controller.state.pending?.sessionId, "query-fork");
+  assert.equal(controller.state.pending?.sessionId, "monitor-session");
   assert.deepEqual(
     controller.state.messages.map((message) => message.content),
-    ["Current progress?", "Answer"],
+    ["Task result", "Current progress?", "Answer"],
   );
-  assert.equal(controller.state.messages[1].completed, true);
+  assert.equal(controller.state.messages[2].completed, true);
   listeners.get("monitor")!({ chunk_type: "data", chunk: active });
-  assert.equal(controller.state.messages[1].content, "Answer");
+  assert.equal(controller.state.messages[2].content, "Answer");
   holdChild = true;
   const sending = controller.send("Check task");
   taskStream!({
     chunk_type: "data",
     chunk: makeMessage({
-      session_id: "query-fork",
+      session_id: "monitor-session",
       content: "Live progress",
       completed: false,
       outcome: null,
     }),
   });
-  assert.equal(controller.state.messages[1].content, "Live progress");
+  assert.equal(controller.state.messages[2].content, "Live progress");
   await assert.rejects(
     controller.send("Another question"),
     (error: unknown) => error instanceof UiError && error.key === "busy",
   );
+  await controller.storage.profile.saveConnection(
+    "http://127.0.0.1:2444",
+    "local",
+    {},
+    false,
+  );
   await assert.rejects(
-    controller.settings({ endpoint: "http://127.0.0.1:2444" }),
+    controller.updateConnection({
+      type: "connection.connect",
+      endpoint: "http://127.0.0.1:2444",
+    }),
     (error: unknown) =>
       error instanceof UiError && error.key === "stopBeforeEndpoint",
   );
+  const nextRun = makeSnapshot([], "next-session", "monitor");
+  nextRun.agent.run_id = "next-run";
+  nextRun.latest_task_run_id = "next-run";
+  latestTask = nextRun;
+  listeners.get("monitor")!({
+    chunk_type: "data",
+    chunk: { ...active, latest_task_run_id: "next-run" },
+  });
+  assert.equal(controller.state.sessionId, "monitor-session");
+  assert.equal(controller.state.taskRunId, "original-run");
+  assert.equal(controller.state.messages[0].content, "Task result");
+  assert.equal(controller.state.newerTaskRun, true);
+  assert.throws(() => controller.selectLatestTaskSession(), UiError);
   controller.stopReply();
   await sending;
+  holdChild = false;
+  await controller.send("Continue the original conversation");
+  assert.equal(taskRequests.at(-1), "original-run");
+  assert.equal(controller.state.newerTaskRun, true);
+  controller.selectLatestTaskSession();
+  assert.equal(controller.state.taskRunId, "next-run");
+  assert.equal(controller.state.newerTaskRun, false);
 
   controller.selectPage("remy");
   assert.equal(controller.state.selectedAgentName, "Remy");
   assert.equal(controller.state.sessionId, "Remy-session");
   controller.selectPage("tasks");
+  assert.equal(controller.state.selectedAgentName, "Remy");
+  controller.selectAgent("monitor");
   assert.equal(controller.state.selectedAgentName, "monitor");
   const load = t.mock.method(controller, "workspace", async () => ({
     success: true,
@@ -383,14 +435,18 @@ test("authoritative subscriptions reconcile replies and endpoint changes respect
   await controller.openDocument("notes.md");
   load.mock.restore();
   assert.equal(controller.state.activePage, "knowledge");
-  controller.setChatVisible(true, {
+  controller.openItem({
     kind: "mail",
     agentName: "monitor",
     id: "task-mail",
   });
   assert.equal(controller.state.activePage, "tasks");
-  assert.equal(controller.state.focusTarget?.id, "task-mail");
-  controller.setChatVisible(true, { kind: "message", id: "reminder" });
+  assert.deepEqual(controller.state.focusTarget, {
+    kind: "mail",
+    agentName: "monitor",
+    id: "task-mail",
+  });
+  controller.openItem({ kind: "message", id: "reminder" });
   assert.equal(controller.state.activePage, "remy");
   assert.equal(controller.state.selectedAgentName, "Remy");
   controller.setChatVisible(false);
@@ -399,7 +455,6 @@ test("authoritative subscriptions reconcile replies and endpoint changes respect
     chunk_type: "data",
     chunk: {
       ...chatSnapshot,
-      agents,
       agent: { ...chatSnapshot.agent, status: "active" },
     },
   });
@@ -413,7 +468,10 @@ test("authoritative subscriptions reconcile replies and endpoint changes respect
     workspace_dir: "/new-workspace",
     timezone: "UTC",
   };
-  await controller.settings({ endpoint: "http://127.0.0.1:2444" });
+  await controller.updateConnection({
+    type: "connection.connect",
+    endpoint: "http://127.0.0.1:2444",
+  });
   assert.equal(controller.state.clientInfo, null);
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(controller.state.clientInfo, backendInfo);
@@ -427,4 +485,134 @@ test("authoritative subscriptions reconcile replies and endpoint changes respect
       error instanceof UiError && error.key === "sessionUnavailable",
   );
   assert.equal(controller.state.pending, pending);
+});
+
+test("unreadable Remy history waits for a user request and recovers on the same subscription", async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "reme-history-"));
+  const controller = new ClientController(new Storage(directory), () => {});
+  t.after(async () => {
+    await controller.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+  const rotations: unknown[] = [];
+  let publish!: (chunk: StreamChunk) => void;
+  t.mock.method(
+    ReMeClient.prototype,
+    "call",
+    async (job: string, body: unknown) => {
+      if (job === "get_client_info") return clientInfo;
+      assert.equal(job, "create_chat_session");
+      rotations.push(body);
+      return {};
+    },
+  );
+  t.mock.method(
+    ReMeClient.prototype,
+    "stream",
+    async (
+      job: string,
+      _body: unknown,
+      signal: AbortSignal,
+      receive: typeof publish,
+    ) => {
+      assert.equal(job, "watch_agent_session");
+      publish = receive;
+      receive({
+        chunk_type: "data",
+        chunk: { type: "history_unavailable", session_id: "old" },
+      });
+      await new Promise<void>((resolve) =>
+        signal.addEventListener("abort", () => resolve(), { once: true }),
+      );
+    },
+  );
+  controller.start();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(rotations, []);
+  publish({ chunk_type: "data", chunk: { type: "heartbeat" } });
+  assert.equal(controller.state.unreadableSessionId, "old");
+  assert.equal(controller.state.connection, "connected");
+  assert.equal(controller.state.chatConnection, "error");
+  await assert.rejects(controller.send("hello"), { key: "sessionUnavailable" });
+  await controller.newSession(controller.state.unreadableSessionId);
+  assert.deepEqual(rotations, [{ expected_session_id: "old" }]);
+  publish({ chunk_type: "data", chunk: makeSnapshot([], "new") });
+  assert.equal(controller.state.connection, "connected");
+  assert.equal(controller.state.sessionId, "new");
+  assert.equal(controller.state.unreadableSessionId, undefined);
+  assert.equal(controller.state.connectionError, "");
+});
+
+test("desktop defaults to the local service and restores a saved remote on upgrade", async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "reme-settings-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const fresh = new Storage(directory);
+  await fresh.load();
+  fresh.changed();
+  await fresh.flush();
+  const restored = new Storage(directory);
+  await restored.load();
+  assert.equal(restored.settings.connectionMode, "local");
+
+  const endpoint = "https://owner-reme.hf.space";
+  await writeFile(
+    path.join(directory, "settings.json"),
+    JSON.stringify({
+      activeEndpoint: endpoint,
+      connections: [{ endpoint, mode: "huggingface" }],
+    }),
+  );
+  await restored.load();
+  assert.equal(restored.settings.connectionMode, "huggingface");
+  assert.equal(restored.settings.endpoint, endpoint);
+});
+
+test("independent settings writers merge unrelated changes and reject conflicting values", async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "reme-writers-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const first = new Storage(directory).profile,
+    second = new Storage(directory).profile;
+  await Promise.all([
+    first.preferences({ theme: "dark" }),
+    second.preferences({ language: "en" }),
+  ]);
+  const read = async () =>
+    JSON.parse(await readFile(path.join(directory, "settings.json"), "utf8"));
+  assert.deepEqual(await read(), { theme: "dark", language: "en" });
+  await Promise.all([first.load(), second.load()]);
+  const edits = await Promise.allSettled([
+    first.preferences({ theme: "system" }),
+    second.preferences({ theme: "light" }),
+  ]);
+  assert.deepEqual(edits.map((e) => e.status).sort(), [
+    "fulfilled",
+    "rejected",
+  ]);
+  const rejected = edits.find((e) => e.status === "rejected");
+  assert.equal(rejected?.reason.key, "settingsConflict");
+});
+
+test("the existing desktop settings file restores the verified URL and preserves other fields", async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "reme-upgrade-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = path.join(directory, "settings.json");
+  const endpoint = "https://owner.hf.space";
+  await writeFile(
+    file,
+    JSON.stringify({
+      activeEndpoint: endpoint,
+      connections: [{ endpoint, mode: "selfHosted" }],
+      theme: "dark",
+      extension: 9,
+    }),
+  );
+  const storage = new Storage(directory);
+  await storage.load();
+  assert.equal(storage.settings.endpoint, endpoint);
+  assert.equal(storage.settings.connectionMode, "selfHosted");
+  await storage.profile.forget(endpoint);
+  await storage.load();
+  assert.equal(storage.settings.connectionMode, "local");
+  assert.equal(storage.settings.theme, "dark");
+  assert.equal(JSON.parse(await readFile(file, "utf8")).extension, 9);
 });

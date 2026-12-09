@@ -8,11 +8,12 @@ from ._codex_index import CodexDialogueIndex
 from .....core.registry import R
 
 
-@R.register("codex_dialogue_step")
-class CodexDialogueStep(BaseHarnessConnectorStep):
-    """Supply the Codex root, normalized parser and dialogue renderer."""
+@R.register("codex_trace_step")
+class CodexTraceStep(BaseHarnessConnectorStep):
+    """Collect dialogue, tool calls, results and images from Codex rollouts."""
 
-    source = "codex_dialogue"
+    source = "codex_trace"
+    dialogue_source = "codex_dialogue"
     index_class = CodexDialogueIndex
 
     def __init__(self, codex_home=None, **kwargs):
@@ -21,7 +22,7 @@ class CodexDialogueStep(BaseHarnessConnectorStep):
 
 
 @R.register("codex_dialogue_init_step")
-class CodexDialogueInitStep(CodexDialogueStep):
+class CodexDialogueInitStep(CodexTraceStep):
     """Establish source cursors without importing existing dialogue."""
 
     async def execute(self):

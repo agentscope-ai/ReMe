@@ -8,15 +8,36 @@ import json
 import pytest
 
 from reme.core.context import RuntimeContext
-from reme.components.proactive import ChatAgentRuntime, ProactiveAgentRuntime
+from reme.components.proactive import ChatAgentRuntime, ProactiveAgentRuntime, LocalAgentManager
 from reme.config import resolve_app_config
 from reme.core.registry import R
 from reme.enumeration import ComponentEnum
 from reme.schema.proactive_agent import ManageProactiveRuntimeRequest
 from reme.schema.application_config import ApplicationConfig
-from reme.steps.proactive.agent_api import AgentListStep, AgentSessionStep, AskAgentStep, TaskDocumentStep
+from reme.steps.proactive.agent_api import AgentListStep, AgentSessionStep, AskAgentStep
 from reme.steps.proactive.tools import ManageProactiveRuntimeStep
 from .proactive_helpers import running_system, queue_event, runtime_config
+
+
+@pytest.mark.asyncio
+async def test_manager_defaults_can_create_a_task_with_mandatory_validation(tmp_path):
+    async with running_system(tmp_path) as (_, context, wrapper):
+        manager = LocalAgentManager(
+            app_context=context,
+            agent_wrapper=wrapper,
+            notification_target=context.components["agent_runtime"]["Remy"],
+        )
+        async with manager:
+            await manager.create({"agent_name": "default_task", "agent_type": "event"})
+            runtime = await manager.resolve("default_task")
+            assert runtime.binding.job_tools == ["check_markdown"]
+        with pytest.raises(ValueError, match="disallowed Job tools"):
+            LocalAgentManager(
+                app_context=context,
+                agent_wrapper=wrapper,
+                notification_target=context.components["agent_runtime"]["Remy"],
+                allowed_job_tools=(),
+            )
 
 
 @pytest.mark.parametrize("name", ["proactive", "proactive_cc", "demo"])
@@ -25,19 +46,25 @@ def test_builtin_configuration_has_domain_and_memory_runtimes_and_private_execut
     components, jobs = config["components"], config["jobs"]
     assert set(components["agent_runtime"]) == {
         "Remy",
-        "proactive_memory",
-        "proactive_note",
-        "proactive_fin",
-        "proactive_news",
-        "dream_personal",
-        "dream_procedural",
-        "dream_wiki",
+        "auto_memory",
+        "notebook_follow_up",
+        "auto_fin",
+        "tech_news",
+        "auto_dream_personal",
+        "auto_dream_procedural",
+        "auto_dream_wiki",
     }
     assert not {"agent_inbox", "proactive_manager"} & components.keys()
     manager = components["agent_manager"]["default"]
     assert set(manager["runtimes"]) == set(components["agent_runtime"]) - {"Remy"}
     assert all(components["agent_runtime"][name]["effort"] == "low" for name in manager["runtimes"])
     assert manager["runtime_defaults"]["effort"] == "low"
+    wrapper = components["agent_wrapper"]["default"]
+    assert wrapper["sandbox"] == "workspace-write"
+    assert wrapper["sandbox_network_access"] is False
+    assert components["agent_runtime"]["Remy"]["sandbox_network_access"] is True
+    for runtime in [manager["runtime_defaults"], *(components["agent_runtime"][name] for name in manager["runtimes"])]:
+        assert runtime.get("sandbox_network_access", wrapper["sandbox_network_access"]) is False
     for job in jobs.values():
         for step in job.get("steps", []) + job.get("init_steps", []):
             assert R.get(ComponentEnum.STEP, step["backend"]) is not None
@@ -53,9 +80,9 @@ def test_builtin_configuration_has_domain_and_memory_runtimes_and_private_execut
     ]:
         assert jobs[job]["enable_serve"] is False
     for agent_name, bucket in (
-        ("dream_personal", "personal"),
-        ("dream_procedural", "procedure"),
-        ("dream_wiki", "wiki"),
+        ("auto_dream_personal", "personal"),
+        ("auto_dream_procedural", "procedure"),
+        ("auto_dream_wiki", "wiki"),
     ):
         runtime = components["agent_runtime"][agent_name]
         assert runtime["agent_type"] == "event" and runtime["skills"] == ["memory-dream"]
@@ -63,15 +90,12 @@ def test_builtin_configuration_has_domain_and_memory_runtimes_and_private_execut
         assert set(runtime["job_tools"]) == {"list_digest_memory", "search_workspace", "submit_summary"}
         assert runtime["max_batch_events"] == 30
     assert "daily_memory_cron" not in jobs
-    for agent_name, cron in (
-        ("dream_personal", "0 23 * * *"),
-        ("dream_procedural", "15 23 * * *"),
-        ("dream_wiki", "30 23 * * *"),
-    ):
-        job = jobs[f"{agent_name}_cron"]
-        assert job["cron"] == cron
-        assert job["steps"][0]["source_runtime"] == "proactive_memory"
-        assert job["steps"][0]["runtime_names"] == [agent_name]
+    assert not any(name.startswith("auto_dream_") and name.endswith("_cron") for name in jobs)
+    assert components["agent_runtime"]["auto_dream_procedural"]["enabled"] is False
+    assert components["agent_runtime"]["auto_dream_personal"]["event_trigger"] == {
+        "pending_turns_threshold": 20,
+        "max_interval_hours": 6,
+    }
     assert (
         not {
             "todo",
@@ -222,8 +246,13 @@ async def test_chat_internal_job_preserves_one_service_response_and_formal_bindi
         step = AskAgentStep(app_context=context, agent_runtime="Remy")
         response = await step(RuntimeContext(stream_queue=queue), query="Hello")
         assert response.success and response.answer == "Processed"
-        assert wrapper.turns[-1][1]["job_tools"] == ["manage_proactive_runtime", "manage_connector", "manage_notebook"]
-        assert [item["name"].rsplit("-", 1)[0] for item in wrapper.turns[-1][1]["skills"]] == [
+        assert wrapper.turns[-1][1]["job_tools"] == [
+            "manage_proactive_runtime",
+            "manage_connector",
+            "manage_notebook",
+            "location_list",
+        ]
+        assert [item["name"] for item in wrapper.turns[-1][1]["skills"]] == [
             "manage-proactive-runtime",
             "manage-connector",
             "manage-notebook",
@@ -240,48 +269,144 @@ async def test_task_document_defaults_are_created_without_model_calls(tmp_path):
         await manager.create(
             {"agent_type": "time", "agent_name": "brief", "schedule": "0 8 * * *"},
         )
-        response = await TaskDocumentStep(app_context=context)(action="read", agent_name="brief")
-        assert response.success and response.answer["content"] and response.answer["mtime"]
+        status = await context.jobs["manage_proactive_runtime"](action="status", agent_name="brief")
+        response = await context.jobs["load_file"](path=status.answer["task_path"])
+        assert response.success and response.answer and response.metadata["mtime"]
         assert not wrapper.turns
 
 
 @pytest.mark.parametrize("language", ["en", "zh"])
 @pytest.mark.parametrize("owner", ["notes", "实验观察", "a" * 80])
 @pytest.mark.asyncio
-async def test_yaml_skill_templates_are_scoped_per_invocation_and_do_not_rotate_chat(tmp_path, language, owner):
+async def test_bound_skills_live_for_one_chat_session_or_background_use(tmp_path, language, owner, monkeypatch):
     """The same template can be loaded concurrently without changing logical session bindings."""
-    async with running_system(tmp_path, language=language, runtimes=[runtime_config("proactive_note", owner)]) as (
+    async with running_system(tmp_path, language=language, runtimes=[runtime_config("notebook_follow_up", owner)]) as (
         manager,
         context,
         wrapper,
     ):
         chat = context.components["agent_runtime"]["Remy"]
         runtime = await manager.resolve(owner)
-        first = chat.get_skills()
-        second = runtime.get_skills()
+        first = chat.session_options()["skills"]
+        second = runtime.session_options()["skills"]
         assert len(first) == 3 and len(second) == 2
-        repeated = runtime.get_skills()
-        for left, right in zip(second, repeated, strict=True):
-            assert left == right
-        assert first[-1]["content"] == second[-1]["content"]
-        async with wrapper.skill_scope(skills=first) as foreground, wrapper.skill_scope(skills=second) as background:
-            with pytest.raises(FileExistsError):
-                async with wrapper.skill_scope(skills=repeated):
-                    pytest.fail("Concurrent scopes must not reuse the same agent's skill names")
-            assert all(
-                (source / "SKILL.md").is_file()
-                for scope in [foreground, background]
-                for source in scope["_skills"].sources.values()
-            )
-        repeated[0]["content"] = "Changed by one invocation"
-        assert runtime.get_skills() == second
-        for _ in range(2):
-            response = await AskAgentStep(app_context=context, agent_runtime="Remy")(
-                RuntimeContext(stream_queue=asyncio.Queue()),
-                query="Hello",
-            )
-            assert response.success
-        assert len(wrapper.created) == 1
+        assert first[-1]["name"] == second[-1]["name"] == "manage-notebook"
+        foreground = tmp_path / first[-1]["path"]
+        background = tmp_path / second[-1]["path"]
+        assert foreground.is_relative_to(chat.directory) and background.is_relative_to(runtime.directory)
+        assert not foreground.exists() and not background.exists()
+        writes = []
+        write = chat.files.write
+
+        def observe(path, content, **kwargs):
+            if path.name == "SKILL.md":
+                writes.append(path)
+            return write(path, content, **kwargs)
+
+        monkeypatch.setattr(chat.files, "write", observe)
+        async with runtime.skills.use(daily_dir="daily", record_path="daily/example.md"):
+            for _ in range(2):
+                response = await AskAgentStep(app_context=context, agent_runtime="Remy")(
+                    RuntimeContext(stream_queue=asyncio.Queue()),
+                    query="Hello",
+                )
+                assert response.success
+                assert foreground.read_bytes() == background.read_bytes()
+            assert len(wrapper.created) == 1 and writes.count(foreground) == 1
+        assert not background.exists() and foreground.is_file()
+        await chat.ensure_session(new=True)
+        assert len(wrapper.created) == 2 and writes.count(foreground) == 2
+        assert not list(tmp_path.glob("**/.agents/skills"))
+        assert not list(tmp_path.glob("**/.claude/skills"))
+    assert all(not (tmp_path / spec["path"]).exists() for spec in first + second)
+
+
+@pytest.mark.parametrize("language", ["en", "zh"])
+@pytest.mark.parametrize(
+    "preset,skill",
+    [("notebook_follow_up", "proactive-record"), ("auto_dream_personal", "memory-dream")],
+)
+@pytest.mark.asyncio
+async def test_memory_skills_render_the_current_resource_directory(tmp_path, language, preset, skill):
+    async with running_system(tmp_path, language=language, runtimes=[runtime_config(preset)]) as (manager, context, _):
+        runtime = await manager.resolve("monitor")
+        for directory in ("resource", "captures/原始资料", ""):
+            context.app_config.resource_dir = directory
+            record = {"daily_dir": "daily", "record_path": "daily/example.md"} if skill == "proactive-record" else {}
+            async with runtime.skills.use(**record):
+                reference = next(value for value in runtime.skills.active_references if value.name == skill)
+                text = (tmp_path / reference.path).read_text(encoding="utf-8")
+                assert f"`{directory or 'resource'}`" in text and "{resource_dir}" not in text
+
+
+@pytest.mark.asyncio
+async def test_skill_recovery_finishes_when_a_listed_render_disappears(tmp_path, monkeypatch):
+    async with running_system(tmp_path) as (_, context, _wrapper):
+        chat = context.components["agent_runtime"]["Remy"]
+        skills = chat.skills
+        skills.prepare()
+        path = tmp_path / skills.active_references[0].path
+        marker = path.with_name(".reme-generated")
+        read = chat.files.read
+
+        def read_after_removal(target):
+            if target == path:
+                target.unlink()
+            return read(target)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(chat.files, "read", read_after_removal)
+            skills.recover()
+        assert not path.exists() and not marker.exists()
+        skills.close()
+        skills.prepare()
+        assert path.is_file() and marker.is_file()
+
+
+@pytest.mark.asyncio
+async def test_edited_generated_skill_survives_session_rotation_and_restart(tmp_path):
+    async with running_system(tmp_path) as (_, context, _):
+        chat = context.components["agent_runtime"]["Remy"]
+        session_id = await chat.ensure_session()
+        edited = tmp_path / chat.skills.active_references[0].path
+        edited.write_text("User edits", encoding="utf-8")
+        replacement = await chat.ensure_session(new=True)
+        rendered = tmp_path / chat.skills.active_references[0].path
+        assert replacement != session_id
+        assert rendered != edited and rendered.is_file()
+    assert not rendered.exists() and edited.read_text(encoding="utf-8") == "User edits"
+
+    async with running_system(tmp_path) as (_, context, _):
+        chat = context.components["agent_runtime"]["Remy"]
+        assert await chat.ensure_session() == replacement
+        assert rendered.is_file()
+        assert edited.read_text(encoding="utf-8") == "User edits"
+
+
+@pytest.mark.asyncio
+async def test_failed_rotation_preserves_primary_session_and_its_skills(tmp_path, monkeypatch):
+    async with running_system(tmp_path) as (_, context, wrapper):
+        chat = context.components["agent_runtime"]["Remy"]
+        session = await chat.ensure_session()
+        original = chat.session_options()["skills"]
+        chat.binding.skills = ["memory-dream"]
+
+        async def fail(**options):
+            (dream,) = options["skills"]
+            assert dream["name"] == "memory-dream" and (tmp_path / dream["path"]).is_file()
+            raise RuntimeError("Cannot create native session")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(wrapper, "create_session", fail)
+            with pytest.raises(RuntimeError, match="Cannot create native session"):
+                await chat.ensure_session(new=True)
+        assert await chat.ensure_session() == session
+        assert chat.session_options()["skills"] == original
+        assert all((tmp_path / spec["path"]).is_file() for spec in original)
+        assert not list(chat.directory.rglob("memory-dream/SKILL.md"))
+        assert await chat.ensure_session(new=True) != session
+        assert [spec["name"] for spec in chat.session_options()["skills"]] == ["memory-dream"]
+        assert all(not (tmp_path / spec["path"]).exists() for spec in original)
 
 
 @pytest.mark.asyncio
@@ -364,7 +489,7 @@ async def test_retired_static_runtime_rejects_already_resolved_query_calls(tmp_p
             await manager.delete("monitor")
             assert runtime.is_started
             with pytest.raises(RuntimeError, match="retir"):
-                async with runtime.query_session({}):
+                async with runtime.query_session():
                     pytest.fail("A previously resolved static Runtime ran after deletion")
             assert len(wrapper.created) == 1
 
@@ -374,7 +499,7 @@ async def test_runtime_initializes_without_jobs_and_restores_its_own_binding(tmp
     """Task files and capabilities are component-owned before any inference runs."""
     async with running_system(tmp_path) as (manager, context, wrapper):
         context.app_config.jobs.clear()
-        config = runtime_config("proactive_note")
+        config = runtime_config("notebook_follow_up")
         config.update(task_description="Original task", recent_history_hours=12, max_local_search_calls=3)
         await manager.create(config)
         runtime = await manager.resolve("monitor")
@@ -383,7 +508,7 @@ async def test_runtime_initializes_without_jobs_and_restores_its_own_binding(tmp
         await runtime.initialize_task()
         options = runtime.session_options()
         assert runtime.task_path.read_text() == "User edited {requirements}"
-        assert options["job_tools"] == ["manage_notebook"]
+        assert options["job_tools"] == ["manage_notebook", "check_markdown"]
         assert options["injected_job_kwargs"]["_automatic_notebook"] is True
         assert runtime.initial_config.recent_history_hours == 12
         assert not wrapper.created and not wrapper.turns
@@ -413,7 +538,7 @@ async def test_public_creation_selects_capabilities_under_trusted_tool_constrain
         )
         assert response.success, response.answer
         runtime = await manager.resolve("notes")
-        assert runtime.binding.job_tools == ["manage_notebook"]
+        assert runtime.binding.job_tools == ["manage_notebook", "check_markdown"]
         assert runtime.session_options()["injected_job_kwargs"]["_automatic_notebook"] is True
         with pytest.raises(ValueError, match="disallowed"):
             await tool(action="create", agent_name="unsafe", agent_type="event", job_tools=["manage_connector"])
@@ -449,11 +574,21 @@ def test_runtime_bindings_reject_paths_duplicates_and_invalid_types(values):
 
 @pytest.mark.parametrize("skill", ["proactive-record-project", "manage_notebook"])
 @pytest.mark.asyncio
-async def test_runtime_accepts_project_skills_without_a_builtin_template(tmp_path, skill):
+async def test_runtime_reads_agent_local_custom_skill_frontmatter(tmp_path, skill):
     async with running_system(tmp_path) as (manager, _, _):
+        relative = f"reme_agents/monitor/skills/{skill}/SKILL.md"
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True)
+        path.write_text(f"---\nname: {skill}\ndescription: Read my notes\n---\nFollow notes.md.")
         await manager.create({"agent_name": "monitor", "agent_type": "event", "skills": [skill]})
         runtime = await manager.resolve("monitor")
-        assert runtime.get_skills() == [{"name": skill}]
+        assert runtime.session_options()["skills"] == [
+            {"name": skill, "description": "Read my notes", "path": relative},
+        ]
+
+        async with runtime.skills.use():
+            assert path.is_file()
+        assert path.read_text().endswith("Follow notes.md.")
 
 
 @pytest.mark.asyncio
@@ -500,16 +635,11 @@ async def test_task_write_failure_leaves_identity_available_for_retry(tmp_path, 
 
 
 @pytest.mark.asyncio
-async def test_skill_validation_failure_does_not_publish_or_reserve_task(tmp_path, monkeypatch):
+async def test_skill_validation_failure_does_not_publish_or_reserve_task(tmp_path):
     async with running_system(tmp_path) as (manager, _, _):
 
-        def invalid_skill(_self):
-            raise ValueError("Invalid skill template")
-
-        with monkeypatch.context() as patch:
-            patch.setattr(ProactiveAgentRuntime, "get_skills", invalid_skill)
-            with pytest.raises(ValueError, match="skill"):
-                await manager.create({"agent_name": "monitor", "agent_type": "event"})
+        with pytest.raises(FileNotFoundError, match="missing"):
+            await manager.create({"agent_name": "monitor", "agent_type": "event", "skills": ["missing"]})
         assert not (manager.registry.directory / "monitor").exists()
         await manager.create({"agent_name": "monitor", "agent_type": "event"})
         assert (await manager.resolve("monitor")).is_started

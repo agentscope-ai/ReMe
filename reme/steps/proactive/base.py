@@ -14,22 +14,25 @@ class BaseAgentStep(BaseStep):
     agent_manager = Ref(BaseAgentManager, ComponentEnum.AGENT_MANAGER)
     agent_runtime = Ref(BaseAgentRuntime, ComponentEnum.AGENT_RUNTIME)
 
-    async def query_reply(self, agent_name, query, *, on_chunk=None):
-        """Answer from a temporary read-only fork of the latest task session."""
+    async def query_reply(self, agent_name, query, *, run_id=None, on_chunk=None, wait_timeout=None):
+        """Continue the selected task round with read-only tools."""
         runtime = await self.agent_manager.resolve(agent_name)
         options = {"job_tools": [], "skills": [], "sandbox": "read-only", "approval_mode": "deny_all"}
-        async with runtime.query_session(options) as session_id:
+        options.update(runtime.reasoning_options())
+        async with runtime.query_session(run_id, wait_timeout=wait_timeout) as session_id:
+            with runtime.live_turns.observe(agent_name, session_id, query) as publish:
 
-            async def observe(chunk):
-                if chunk.chunk_type == ChunkEnum.ERROR and chunk.metadata.get("will_retry") is not True:
-                    self.context.stream_error = str(chunk.chunk)
-                if on_chunk is not None:
-                    await on_chunk(chunk.model_copy(update={"session_id": chunk.session_id or session_id}))
+                async def observe(chunk):
+                    publish(chunk)
+                    if chunk.chunk_type == ChunkEnum.ERROR and chunk.metadata.get("will_retry") is not True:
+                        self.context.stream_error = str(chunk.chunk)
+                    if on_chunk is not None:
+                        await on_chunk(chunk.model_copy(update={"session_id": chunk.session_id or session_id}))
 
-            return await collect_reply(
-                runtime.agent_wrapper.reply_stream(query, resume=session_id, **options),
-                on_chunk=observe,
-            )
+                return await collect_reply(
+                    runtime.agent_wrapper.reply_stream(query, resume=session_id, **options),
+                    on_chunk=observe,
+                )
 
     def require_paths(self, *paths):
         """Check invocation permissions before accessing workspace-owned resources."""

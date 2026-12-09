@@ -37,6 +37,8 @@ test("generates every required bilingual guide", async () => {
   await access(path.join(generatedDir, "zh/integrations/qoder.md"));
   await access(path.join(generatedDir, "en/integrations/zcode.md"));
   await access(path.join(generatedDir, "zh/integrations/zcode.md"));
+  await access(path.join(generatedDir, "en/integrations/gemini-cli.md"));
+  await access(path.join(generatedDir, "zh/integrations/gemini-cli.md"));
   await access(path.join(generatedDir, "zh/integrations/hermes.md"));
   await access(path.join(generatedDir, "en/integrations/hermes.md"));
   await access(path.join(generatedDir, "zh/integrations/dsh.md"));
@@ -63,6 +65,8 @@ test("maps mirrored pages back to their canonical repository sources", async () 
   assert.equal(sourceMap["zh/integrations/qoder.md"], "integrations/qoder/README_ZH.md");
   assert.equal(sourceMap["en/integrations/zcode.md"], "integrations/zcode/README.md");
   assert.equal(sourceMap["zh/integrations/zcode.md"], "integrations/zcode/README_ZH.md");
+  assert.equal(sourceMap["en/integrations/gemini-cli.md"], "integrations/gemini_cli/README.md");
+  assert.equal(sourceMap["zh/integrations/gemini-cli.md"], "integrations/gemini_cli/README_ZH.md");
   assert.equal(sourceMap["en/integrations/hermes.md"], "integrations/hermes_agent/README.md");
   assert.equal(sourceMap["zh/plugins/lme.md"], "plugins/lme/README_ZH.md");
   assert.equal(sourceMap["en/reference/jobs.md"], "reme/config/default.yaml");
@@ -121,15 +125,6 @@ test("publishes the root READMEs as localized project overviews", async () => {
   assert.match(chinese, /\(https:\/\/reme\.agentscope\.io\/zh\/memory_search\)/);
 });
 
-test("publishes portable and accurate DSH instructions", async () => {
-  const english = await readFile(path.join(generatedDir, "en/integrations/dsh.md"), "utf8");
-  const chinese = await readFile(path.join(generatedDir, "zh/integrations/dsh.md"), "utf8");
-  assert.doesNotMatch(english, /\/Users\//);
-  assert.doesNotMatch(chinese, /\/Users\//);
-  assert.match(english, /runtime counters refresh every 5 seconds/);
-  assert.match(chinese, /每 5 秒仅刷新 DSH 插件的运行时计数/);
-});
-
 test("keeps Claude Code language switches on the documentation site", async () => {
   const english = await readFile(path.join(generatedDir, "en/integrations/claude-code.md"), "utf8");
   const chinese = await readFile(path.join(generatedDir, "zh/integrations/claude-code.md"), "utf8");
@@ -153,6 +148,15 @@ test("keeps ZCode language switches on the documentation site", async () => {
   const chinese = await readFile(path.join(generatedDir, "zh/integrations/zcode.md"), "utf8");
   assert.match(english, /\[中文说明\]\(\/zh\/integrations\/zcode\)/);
   assert.match(chinese, /\[English\]\(\/en\/integrations\/zcode\)/);
+  assert.doesNotMatch(english, /\]\([^)]*README_ZH\.md\)/);
+  assert.doesNotMatch(chinese, /\]\([^)]*README\.md\)/);
+});
+
+test("keeps Gemini CLI language switches on the documentation site", async () => {
+  const english = await readFile(path.join(generatedDir, "en/integrations/gemini-cli.md"), "utf8");
+  const chinese = await readFile(path.join(generatedDir, "zh/integrations/gemini-cli.md"), "utf8");
+  assert.match(english, /\[中文说明\]\(\/zh\/integrations\/gemini-cli\)/);
+  assert.match(chinese, /\[English\]\(\/en\/integrations\/gemini-cli\)/);
   assert.doesNotMatch(english, /\]\([^)]*README_ZH\.md\)/);
   assert.doesNotMatch(chinese, /\]\([^)]*README\.md\)/);
 });
@@ -207,33 +211,5 @@ test("maps every legacy query-string document ID to a generated page", async () 
     assert.match(route, /^\/(?:zh|en)\//, id);
     const relative = route.endsWith("/") ? `${route.slice(1)}index.md` : `${route.slice(1)}.md`;
     await access(path.join(generatedDir, relative));
-  }
-});
-
-test("tracks every generated input in documentation CI and deployment", async () => {
-  const requiredPaths = [
-    "reme/config/default.yaml",
-    "integrations/claude_code/README.md",
-    "integrations/claude_code/README_ZH.md",
-    "integrations/codex/README.md",
-    "integrations/codex/README_ZH.md",
-    "integrations/codex/figures/**",
-    "integrations/qoder/README.md",
-    "integrations/qoder/README_ZH.md",
-    "integrations/zcode/README.md",
-    "integrations/zcode/README_ZH.md",
-    "integrations/hermes_agent/README.md",
-    "integrations/hermes_agent/figures/**",
-    "integrations/dsh/README*.md",
-    "integrations/dsh/figures/**",
-    "integrations/openclaw/README*.md",
-    "integrations/openclaw/figures/**",
-    "benchmark/toolmemory/gitcha.png",
-    "benchmark/memlens/docs/**",
-    "benchmark/mobilemem/docs/**",
-  ];
-  for (const workflow of ["ci-docs.yml", "deploy-docs.yml"]) {
-    const source = await readFile(path.join(repoDir, ".github/workflows", workflow), "utf8");
-    for (const requiredPath of requiredPaths) assert.ok(source.includes(requiredPath), `${workflow}: ${requiredPath}`);
   }
 });

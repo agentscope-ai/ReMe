@@ -1,21 +1,14 @@
 .flow-overview-scroll {
-  container-type: inline-size;
+  --flow-green: var(--unread);
+  container: proactive-overview / inline-size;
   flex: 1;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  background:
-    radial-gradient(
-      ellipse at 12% 0,
-      light-dark(#e6f5ef80, #19413425),
-      transparent 48%
-    ),
-    radial-gradient(
-      ellipse at 95% 55%,
-      light-dark(#eeecff75, #41306620),
-      transparent 45%
-    ),
-    var(--page-opaque);
+  background: var(--page-opaque);
+}
+.mobile-workbench .flow-overview-scroll {
+  container-name: none;
 }
 .flow-hero {
   display: flex;
@@ -56,7 +49,7 @@
   gap: 6px;
   padding: 4px 9px;
   color: var(--warning);
-  background: color-mix(in srgb, var(--warning) 7%, var(--surface-opaque));
+  background: var(--warning-soft);
   border: 1px solid color-mix(in srgb, var(--warning) 16%, transparent);
   border-radius: 20px;
   font-size: 10px;
@@ -65,7 +58,7 @@
 }
 .flow-live-badge[data-live="true"] {
   color: var(--flow-green);
-  background: color-mix(in srgb, var(--flow-green) 6%, var(--surface-opaque));
+  background: var(--unread-soft);
   border-color: color-mix(in srgb, var(--flow-green) 16%, transparent);
 }
 .flow-demo-badge {
@@ -84,7 +77,6 @@
   border-radius: 50%;
 }
 .flow-live-badge i,
-.flow-status i,
 .flow-runtime-foot i {
   display: inline-block;
   flex-shrink: 0;
@@ -119,7 +111,7 @@
   isolation: isolate;
   padding: 26px 32px 32px;
   background-image: radial-gradient(
-    color-mix(in srgb, var(--muted) 13%, transparent) 0.6px,
+    color-mix(in srgb, var(--muted) 9%, transparent) 0.6px,
     transparent 0.6px
   );
   background-size: 18px 18px;
@@ -203,12 +195,11 @@
   min-width: 0;
   min-height: 80px;
   padding: 16px 13px;
-  border: 1px solid color-mix(in srgb, var(--flow-green) 14%, var(--line));
+  border: 1px solid var(--line);
   border-radius: 13px;
   background: var(--surface-opaque);
   color: var(--ink);
   text-align: start;
-  box-shadow: 0 2px 6px light-dark(#293f3204, #0001);
   transition:
     transform 200ms,
     box-shadow 200ms,
@@ -222,8 +213,12 @@
   width: 35px;
   height: 38px;
   border-radius: 10px;
-  background: color-mix(in srgb, var(--flow-green) 7%, var(--surface-opaque));
-  color: var(--flow-green);
+  background: var(--soft);
+  color: var(--muted);
+}
+.flow-source-card[data-status="enabled"] .flow-source-symbol {
+  background: var(--unread-soft);
+  color: var(--unread);
 }
 .flow-source-copy {
   display: grid;
@@ -238,24 +233,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.flow-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--flow-green);
-  font-size: 10px;
-  font-weight: 400;
-}
-.flow-status[data-status="error"] {
-  color: var(--error);
-}
-.flow-status:is(
-  [data-status="paused"],
-  [data-status="unknown"],
-  [data-status="unavailable"]
-) {
-  color: var(--muted);
-}
 .flow-card-open {
   flex-shrink: 0;
   color: var(--muted);
@@ -263,8 +240,8 @@
 }
 .flow-source-card:hover {
   transform: translateY(-3px);
-  border-color: color-mix(in srgb, var(--flow-green) 45%, var(--line));
-  box-shadow: 0 8px 22px color-mix(in srgb, var(--flow-green) 10%, transparent);
+  border-color: var(--accent-line);
+  box-shadow: var(--shadow);
 }
 .flow-runtime-grid {
   gap: 12px;
@@ -273,24 +250,17 @@
   position: relative;
   min-width: 0;
   padding: 12px;
-  border: 1px solid color-mix(in srgb, var(--flow-blue) 13%, var(--line));
+  border: 1px solid var(--line);
   border-radius: 17px;
-  background: linear-gradient(
-    155deg,
-    color-mix(in srgb, var(--flow-blue) 3%, var(--surface-opaque)),
-    var(--surface-opaque) 65%
-  );
-  box-shadow: 0 4px 16px light-dark(#41406505, #0002);
+  background: var(--surface-opaque);
   transition:
     border-color 250ms,
     box-shadow 250ms,
     opacity 180ms;
 }
 .flow-runtime-card[data-working="true"] {
-  border-color: color-mix(in srgb, var(--flow-blue) 45%, var(--line));
-  box-shadow:
-    0 0 0 3px color-mix(in srgb, var(--flow-blue) 4%, transparent),
-    0 8px 30px color-mix(in srgb, var(--flow-blue) 10%, transparent);
+  border-color: color-mix(in srgb, var(--unread) 45%, var(--line));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--unread) 7%, transparent);
 }
 .flow-runtime-title {
   position: relative;
@@ -311,10 +281,10 @@
   place-items: center;
   width: 32px;
   height: 32px;
-  border: 1px solid color-mix(in srgb, var(--flow-blue) 13%, var(--line));
+  border: 1px solid var(--line);
   border-radius: 10px;
-  color: var(--flow-blue);
-  background: var(--surface-opaque);
+  color: var(--muted);
+  background: var(--soft);
 }
 .flow-runtime-title > span:nth-child(2) {
   flex: 1;
@@ -376,8 +346,8 @@
     box-shadow 200ms;
 }
 .flow-mini-node:hover {
-  border-color: var(--flow-blue);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--flow-blue) 7%, transparent);
+  border-color: var(--accent-line);
+  box-shadow: var(--shadow);
 }
 .flow-mini-node > span:not(.flow-agent-core) {
   font-size: 10px;
@@ -393,12 +363,15 @@
   font-variant-numeric: tabular-nums;
 }
 .flow-mini-node[data-kind="agent"] {
-  color: var(--flow-blue);
-  border-color: color-mix(in srgb, var(--flow-blue) 23%, var(--line));
-  background: color-mix(in srgb, var(--flow-blue) 4%, var(--surface-opaque));
+  background: var(--soft);
+}
+.flow-runtime-card[data-working="true"]
+  :is(.flow-runtime-symbol, .flow-mini-node[data-kind="agent"]) {
+  color: var(--unread);
+  background: var(--unread-soft);
 }
 .flow-mini-node[data-kind="agent"] > strong {
-  color: var(--flow-blue);
+  color: inherit;
   font-size: 10px;
   font-weight: 500;
 }
@@ -413,7 +386,7 @@
   content: "";
   position: absolute;
   inset: -4px;
-  border: 1px dashed var(--flow-blue);
+  border: 1px dashed var(--unread);
   border-radius: 50%;
   opacity: 0;
 }
@@ -449,12 +422,9 @@
   flex-shrink: 0;
 }
 .flow-runtime-foot i[data-working="true"] {
-  color: var(--flow-blue);
-  box-shadow: 0 0 7px var(--flow-blue);
+  color: var(--unread);
+  box-shadow: 0 0 7px var(--unread);
   animation: flow-status-breathe 2s ease-in-out infinite;
-}
-.flow-runtime-card[data-paused="true"] .flow-runtime-symbol {
-  color: var(--muted);
 }
 .flow-remy-hub {
   position: relative;
@@ -466,20 +436,15 @@
   align-items: center;
   gap: clamp(30px, 5cqw, 90px);
   padding: 26px;
-  border: 1px solid color-mix(in srgb, var(--flow-purple) 20%, var(--line));
+  border: 1px solid var(--line);
   border-radius: 18px;
-  background: linear-gradient(
-    115deg,
-    color-mix(in srgb, var(--flow-purple) 4%, var(--surface-opaque)),
-    var(--surface-opaque)
-  );
+  background: var(--glass-opaque);
 }
 .flow-remy-hub > .flow-mini-node {
   min-height: 110px;
   padding: 16px;
   align-items: flex-start;
-  border-color: color-mix(in srgb, var(--flow-purple) 17%, var(--line));
-  color: var(--flow-purple);
+  color: var(--muted);
 }
 .flow-remy-hub > .flow-mini-node > span {
   margin-top: 2px;
@@ -509,16 +474,18 @@
   gap: 6px;
   min-width: 0;
   padding: 5px 8px;
-  border: 1px solid color-mix(in srgb, currentColor 15%, var(--line));
+  border: 1px solid var(--line);
   border-radius: 6px;
-  color: var(--flow-blue);
-  background: color-mix(in srgb, currentColor 4%, var(--surface-opaque));
+  color: var(--muted);
+  background: var(--soft);
 }
-.flow-priority-counts [data-priority="P0"] {
+.flow-priority-counts [data-priority="P0"][data-pending] {
   color: var(--error);
+  background: var(--error-soft);
 }
-.flow-priority-counts [data-priority="P1"] {
-  color: var(--flow-amber);
+.flow-priority-counts [data-priority="P1"][data-pending] {
+  color: var(--warning);
+  background: var(--warning-soft);
 }
 .flow-priority-counts b {
   font-size: 13px;
@@ -534,7 +501,6 @@
   gap: 3px;
   padding: 6px 10px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--flow-purple) 3%, var(--surface-opaque));
 }
 .flow-remy-orbit {
   position: relative;
@@ -544,23 +510,19 @@
   height: 60px;
   margin-bottom: 9px;
   border-radius: 20px;
-  border: 1px solid color-mix(in srgb, var(--flow-purple) 27%, var(--line));
-  color: var(--flow-purple);
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--flow-purple) 16%, var(--surface-opaque)),
-    var(--surface-opaque)
-  );
-  box-shadow: 0 5px 30px color-mix(in srgb, var(--flow-purple) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--unread) 22%, var(--line));
+  color: var(--unread);
+  background: var(--unread-soft);
 }
 .flow-remy-orbit::before {
   content: "";
   position: absolute;
   inset: -7px;
-  border: 1px dashed color-mix(in srgb, var(--flow-purple) 30%, transparent);
+  border: 1px dashed var(--accent-line);
   border-radius: 26px;
 }
 .flow-remy-hub[data-working="true"] .flow-remy-orbit::before {
+  border-color: var(--unread);
   animation: flow-core-orbit 18s linear infinite;
 }
 .flow-remy-agent > strong {
@@ -577,7 +539,7 @@
   z-index: 3;
   padding: 18px;
   min-width: 0;
-  border: 1px solid color-mix(in srgb, var(--flow-purple) 17%, var(--line));
+  border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface-opaque);
   color: var(--ink);
@@ -587,14 +549,14 @@
     box-shadow 200ms;
 }
 .flow-reminder-node:hover {
-  border-color: var(--flow-purple);
-  box-shadow: 0 5px 20px color-mix(in srgb, var(--flow-purple) 10%, transparent);
+  border-color: var(--accent-line);
+  box-shadow: var(--shadow);
 }
 .flow-reminder-node > div {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: var(--flow-purple);
+  color: var(--muted);
 }
 .flow-reminder-node strong {
   color: var(--ink);
@@ -604,7 +566,7 @@
 .flow-reminder-node > div > span {
   border-radius: 5px;
   padding: 0 5px;
-  background: color-mix(in srgb, var(--flow-purple) 9%, transparent);
+  background: var(--soft);
   font-size: 10px;
 }
 .flow-reminder-node > div > svg:last-child {
@@ -630,7 +592,7 @@
   display: block;
   width: 5px;
   height: 5px;
-  border: 1px solid color-mix(in srgb, var(--flow-blue) 40%, var(--line));
+  border: 1px solid var(--accent-line);
   border-radius: 50%;
   background: var(--surface-opaque);
   pointer-events: none;
@@ -651,9 +613,6 @@
   right: -3px;
   top: calc(50% - 2.5px);
 }
-.flow-source-card .flow-port {
-  border-color: color-mix(in srgb, var(--flow-green) 40%, var(--line));
-}
 .flow-connections {
   position: absolute;
   z-index: 2;
@@ -664,21 +623,17 @@
   pointer-events: none;
 }
 .flow-connections g {
-  color: var(--flow-blue);
+  color: var(--muted);
   transition: opacity 180ms;
 }
-.flow-connections g[data-kind="source"] {
-  color: var(--flow-green);
-}
-.flow-connections
-  g:is([data-kind="delivery"], [data-kind="process"], [data-kind="reminder"]) {
-  color: var(--flow-purple);
+.flow-connections g[data-highlight="true"][data-enabled="true"] {
+  color: var(--unread);
 }
 .flow-wire {
   fill: none;
   stroke: currentColor;
   stroke-width: 1.15;
-  opacity: 0.28;
+  opacity: 0.32;
 }
 .flow-connections [data-enabled="false"] .flow-wire {
   stroke-dasharray: 3 5;
@@ -696,11 +651,11 @@
 }
 .flow-wire-pulse {
   fill: none;
-  stroke: currentColor;
+  stroke: var(--unread);
   stroke-width: 3;
   stroke-linecap: round;
   stroke-dasharray: 0.025 1;
-  filter: drop-shadow(0 0 4px currentColor);
+  filter: drop-shadow(0 0 4px var(--unread));
   animation: flow-transfer 1700ms cubic-bezier(0.25, 0.1, 0.3, 1) both;
 }
 .flow-wire-pulse[data-demo="true"] {
@@ -730,15 +685,15 @@
   display: block;
   width: 15px;
   height: 1px;
-  background: var(--flow-green);
-  opacity: 0.6;
+  background: var(--muted);
+  opacity: 0.45;
 }
 .flow-overview-footer i[data-pulse] {
   width: 5px;
   height: 5px;
   margin-left: 14px;
   border-radius: 50%;
-  color: var(--flow-blue);
+  color: var(--unread);
   background: currentColor;
   box-shadow: 0 0 5px currentColor;
   opacity: 1;
@@ -840,13 +795,13 @@
     transform: translateY(0);
   }
 }
-@container (min-width: 1040px) {
+@container proactive-overview (min-width: 820px) {
   .flow-canvas {
     display: grid;
-    grid-template-columns: 225px minmax(300px, 360px) minmax(280px, 360px);
+    grid-template-columns: minmax(176px, 225px) repeat(2, minmax(242px, 360px));
     align-items: start;
     justify-content: center;
-    gap: clamp(48px, 6cqw, 96px);
+    gap: clamp(32px, 4cqw, 96px);
   }
   .flow-layer + .flow-layer {
     margin-top: 0;
@@ -1047,8 +1002,8 @@
   color: var(--muted);
 }
 .flow-row-controls button:hover:not(:disabled) {
-  border-color: var(--flow-blue);
-  color: var(--flow-blue);
+  border-color: var(--accent-line);
+  color: var(--unread);
 }
 .flow-row-controls button:disabled {
   opacity: 0.3;

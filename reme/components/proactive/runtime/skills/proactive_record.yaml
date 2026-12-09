@@ -8,8 +8,8 @@ content: |
 
   ## 1. Extract key information
 
-  - For a time trigger, collect the findings and deliverables from the work required by TASK.md for this scheduled occurrence.
-  - For an event trigger, extract relevant facts, progress, corrections and questions from the analysis of this run's events and their source materials according to TASK.md.
+  - For a time trigger, collect the findings and deliverables required by this run's task requirements for this scheduled occurrence.
+  - For an event trigger, extract relevant facts, progress, corrections and questions from this run's events and their source materials according to the task requirements.
 
   Keep the relevant times and sources, and distinguish facts from inferences and uncertainty. An agreed reminder time, a met reminder condition or a requirement to send this occurrence's results also counts as key information, even when the result is unchanged.
   Preserve what each timestamp means: event, quotation, collection, record and reminder delivery times are separate; do not substitute one for another.
@@ -19,9 +19,9 @@ content: |
 
   Search for past records only in `{daily_dir}`, shared by all tasks. Choose keywords or a regular expression based on the key information.
 
-  - Using {now} (time zone: {app_timezone}) as the reference time, check records from the last {recent_history_hours} hours first. See what has already been recorded and which reminders have already been written. Apply the respective rules for avoiding duplicate records and reminders in step 3.
+  - Check records from the last {recent_history_hours} hours first. See what has already been recorded and which reminders have already been written. Apply the respective rules for avoiding duplicate records and reminders in step 3.
   - When checking reminders that have already been written, read `reminder_priority` and `reminder_message` from the original record's YAML.
-  - Put related records in time order to see how things have developed and how this run's information relates to earlier progress. You can draw inferences from the records. Label any inference you write down.
+  - Put related past records in chronological order. You may draw reasonable inferences from those records and the facts of this run when doing so helps explain a development, assess its likely impact, or decide what to do next. Label any inference you record and briefly state which facts support it.
 
   Go to step 3 when you have found enough information, cannot find any relevant records, or have used the local search tool {max_local_search_calls} times.
 
@@ -30,11 +30,11 @@ content: |
   ### Body
 
   Record only new information that is relevant to the task and worth keeping, such as progress or a change in timing. Skip repeats and anything the user does not want to keep.
-  Write the body in Markdown. Keep it brief and clear, include the necessary sources and links, and leave out sensitive information. If there is no new information worth keeping, leave the body empty.
+  Write a brief, clear Markdown body with the facts and evidence needed to understand it. Link related past records when useful; do not add file links into the temporary resource directory `{resource_dir}`. Keep external source URLs when the task requires them, and leave out sensitive information. If there is no new information worth keeping, leave the body empty.
 
   ### Reminder
 
-  First use TASK.md to decide whether to remind the user, then choose the priority. New content in the body does not decide whether a reminder is needed.
+  First use the task requirements to decide whether to remind the user, then choose the priority. New content in the body does not decide whether a reminder is needed.
 
   - Follow any reminder time or condition the task specifies; skip if it has not been met. Only when neither is specified should you decide for yourself whether there is new information worth sharing. Also skip anything the user does not want to receive.
   - Use past records to check facts and avoid duplicates, not to change this run's requirements based on what was done before.
@@ -49,7 +49,7 @@ content: |
       - `P1`: There is important progress you can tell the user about later.
       - `P2`: There is new information worth telling the user.
   - `reminder_message`
-    - When a reminder is warranted, use one plain sentence to say what the user most needs to know or decide this run. Put detailed evidence, test steps, internal paths and anything that does not warrant a reminder in the body.
+    - When a reminder is warranted, use one plain sentence to say only what warrants a reminder this run. Put items whose reminder conditions are not met, detailed evidence, process details and internal paths in the body.
     - For `skip`, leave it empty or briefly explain why.
 
   ## 4. Save the record
@@ -70,27 +70,9 @@ content: |
 
   After the round commits, the system puts a `P0`, `P1`, or `P2` reminder in the user's inbox. The user may not have seen it yet.
 
-  ## 5. Reread and verify
+  ## 5. Check and fix
 
-  After saving, reread the body and frontmatter, and check that the content, reminder decision and local links meet the requirements above. Compare the reminder and body against the original sources and relevant history, checking facts, numbers, timestamp meanings and state changes for consistency.
-  When the Python environment has PyYAML, run the following frontmatter format check with the saved file's path as the first argument; fix any errors it reports.
-
-  ```python
-  import sys
-  from pathlib import Path
-  import yaml
-
-  lines = Path(sys.argv[1]).read_text(encoding="utf-8").lstrip("\r\n").splitlines()
-  assert lines[0] == "---"
-  fields = yaml.safe_load("\n".join(lines[1:lines.index("---", 1)]))
-  assert isinstance(fields, dict)
-  priority, message = fields["reminder_priority"], fields["reminder_message"]
-  assert priority in ("P0", "P1", "P2", "skip")
-  if priority == "skip" and message is None:
-      message = ""
-  assert isinstance(message, str) and len(message) <= 100000
-  assert priority == "skip" or message.strip()
-  ```
+  Reread the record and compare its facts, numbers, times and reminder decision against the sources and task requirements. Call check_markdown with no arguments to check this run's record. Fix reported errors and repeat until valid is true. The framework runs the same check before confirming the inputs were processed.
 content_zh: |
   # 主动记录与提醒
 
@@ -98,8 +80,8 @@ content_zh: |
 
   ## 1. 提炼关键信息
 
-  - 时间触发：整理按 TASK.md 和本轮计划时间完成工作的发现与交付结果。
-  - 事件触发：从按 TASK.md 分析本轮事件及来源材料的结果中，提炼相关事实、进展、更正和待讨论事项。
+  - 时间触发：整理按任务要求和本轮计划时间完成工作的发现与交付结果。
+  - 事件触发：从按任务要求分析本轮事件及来源材料的结果中，提炼相关事实、进展、更正和待讨论事项。
 
   保留必要的时间和来源，区分事实、推断和未确认信息。到了约定提醒时间、满足提醒条件，或任务要求本次发送结果，也算关键信息，即使业务结果没有变化。
   保留各时间字段的原意，区分事件发生、报价、采集、记录和提醒投递时间，不要将其中一种写成另一种。
@@ -109,9 +91,9 @@ content_zh: |
 
   只在所有任务共用的 `{daily_dir}` 中查询历史记录，根据关键信息选择关键词或正则。
 
-  - 以 {now}（时区：{app_timezone}）为基准，优先核对最近 {recent_history_hours} 小时内的记录，确认哪些内容和提醒已经写过。第 3 步按各自的规则去重。
+  - 优先核对最近 {recent_history_hours} 小时内的记录，确认哪些内容和提醒已经写过。第 3 步按各自的规则去重。
   - 核对已写提醒时，从原记录的 YAML 读取 `reminder_priority` 和 `reminder_message`。
-  - 把相关记录按时间串起来，看看事情是怎么发展的，以及本轮信息和之前的进展有什么关系。可以根据记录作推断，写下来时注明是推断。
+  - 按时间梳理相关历史记录。可以结合这些记录和本轮事实做合理、有价值的推理，帮助理解事情的进展、判断可能的影响，或决定下一步怎么做。写入记录时，标明“推断”，并简述支持这一判断的事实。
 
   找到足够的信息、找不到相关记录，或已经用了 {max_local_search_calls} 次本地搜索工具，就进入第 3 步。
 
@@ -120,11 +102,11 @@ content_zh: |
   ### 正文
 
   只记录和任务有关、值得保留的新信息，比如事情有了新进展，或者时间有变。跳过重复或用户不想保留的内容。
-  用 Markdown 简洁写清正文，保留必要的来源和链接，省略敏感信息。没有值得记录的新信息时，正文留空。
+  用 Markdown 简洁写清事实及必要依据，按需链接相关历史 record，不添加指向临时资源目录 `{resource_dir}` 下文件的链接。任务要求的外部来源网址可以保留，省略敏感信息。没有值得记录的新信息时，正文留空。
 
   ### 提醒
 
-  先按 TASK.md 判断该不该提醒，再选等级。正文有没有新内容，不决定是否提醒。
+  先按任务要求判断该不该提醒，再选等级。正文有没有新内容，不决定是否提醒。
 
   - 写了提醒时间或条件，就按约定来；没满足就跳过。没写，才自己判断有没有值得提醒的新信息。用户不想收到的也跳过。
   - 历史记录用来核对事实和去重，不能拿过去的做法改变本轮要求。
@@ -139,7 +121,7 @@ content_zh: |
       - `P1`：有重要进展，可以稍后告诉用户。
       - `P2`：有值得告诉用户的新信息。
   - `reminder_message`
-    - 需要提醒时，用一句大白话说清本轮最需要用户知道或决定的事；详细证据、测试过程、内部路径和不用提醒的内容放正文。
+    - 需要提醒时，用一句大白话只说本轮该提醒的事；没满足提醒条件的事项、详细证据、过程和内部路径放正文。
     - `skip` 时留空或简单说明原因。
 
   ## 4. 保存记录
@@ -160,24 +142,6 @@ content_zh: |
 
   本轮提交后，系统会把 `P0`、`P1` 或 `P2` 提醒放进用户的收件箱。用户可能还没看到。
 
-  ## 5. 回读校验
+  ## 5. 检查并修复
 
-  保存后，回读正文和文件头，核对内容、提醒决策和本地链接是否符合上述要求。对照原始来源和相关历史，核对提醒与正文中的事实、数字、时间含义和状态变化是否一致。
-  如果当前 Python 环境有 PyYAML，将刚保存的文件路径作为第一个参数执行下面的文件头格式校验，有报错就修正。
-
-  ```python
-  import sys
-  from pathlib import Path
-  import yaml
-
-  lines = Path(sys.argv[1]).read_text(encoding="utf-8").lstrip("\r\n").splitlines()
-  assert lines[0] == "---"
-  fields = yaml.safe_load("\n".join(lines[1:lines.index("---", 1)]))
-  assert isinstance(fields, dict)
-  priority, message = fields["reminder_priority"], fields["reminder_message"]
-  assert priority in ("P0", "P1", "P2", "skip")
-  if priority == "skip" and message is None:
-      message = ""
-  assert isinstance(message, str) and len(message) <= 100000
-  assert priority == "skip" or message.strip()
-  ```
+  回读记录，对照来源和任务要求核对事实、数字、时间含义及提醒决策。调用 check_markdown，不传参数，检查本轮记录。按报错修复，再调用，直到 valid 为 true。框架在确认输入已处理前会运行同一套检查。

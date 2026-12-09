@@ -9,7 +9,12 @@ from ..runtime.proactive import ProactiveAgentRuntime
 from ...agent_wrapper import BaseAgentWrapper
 from ....core.registry import R
 from ....schema.event import Event
-from ....schema.proactive_agent import TIME_EVENT_SOURCE, ProactiveRuntimeDefaults, validate_runtime_names
+from ....schema.proactive_agent import (
+    MARKDOWN_CHECK_TOOL,
+    TIME_EVENT_SOURCE,
+    ProactiveRuntimeDefaults,
+    validate_runtime_names,
+)
 from ....schema.proactive_runtime import validate_binding_names
 from ....utils.proactive_overview import OverviewState
 from ....utils.async_utils import complete_in_thread, finish_cleanup
@@ -26,7 +31,7 @@ class LocalAgentManager(BaseAgentManager):
         agent_wrapper="default",
         notification_target="Remy",
         runtime_defaults=None,
-        allowed_job_tools=(),
+        allowed_job_tools=(MARKDOWN_CHECK_TOOL,),
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -104,7 +109,7 @@ class LocalAgentManager(BaseAgentManager):
             notification_target=self.notification_target,
             app_context=self.app_context,
             initial_task=initial_task,
-            **definition.model_dump(exclude={"agent_name", "created_at", "deleted_at"}),
+            **definition.model_dump(exclude={"agent_name", "created_at", "deleted_at", "interval_override"}),
         )
 
     async def _resolve_locked(self, definition, *, candidate=None):
@@ -132,17 +137,18 @@ class LocalAgentManager(BaseAgentManager):
             return await self._resolve_locked(definition)
 
     async def discover(self):
-        """Resolve valid file-owned definitions while isolating damaged identities."""
-        definitions = await asyncio.to_thread(self.registry.load)
-        for name, definition in definitions.items():
-            if name in self._deleting:
-                continue
-            try:
-                async with self.lock:
-                    await self._resolve_locked(definition)
-            except (OSError, ValueError, RuntimeError) as exc:
-                self.registry.issues[name] = str(exc)
-        return definitions
+        """Resolve a single registry scan into request-scoped runtimes and errors."""
+        async with self.lock:
+            definitions, issues = await asyncio.to_thread(self.registry.load)
+            runtimes = {}
+            for name, definition in definitions.items():
+                try:
+                    if name in self._deleting:
+                        raise TaskNotFoundError(f"Task is being deleted: {name}")
+                    runtimes[name] = await self._resolve_locked(definition)
+                except (OSError, ValueError, RuntimeError) as exc:
+                    issues[name] = str(exc)
+            return definitions, runtimes, issues
 
     async def create(self, config):
         async with self.lock:
@@ -173,10 +179,20 @@ class LocalAgentManager(BaseAgentManager):
     async def update(self, agent_name, settings):
         async with self.lock:
             self._check_open()
-            await self.definition(agent_name)
-            definition = await complete_in_thread(self.registry.update, agent_name, settings, self.now())
+            definition = await self.definition(agent_name)
             runtime = await self._resolve_locked(definition)
-            runtime.next_trigger(definition)
+            patch = dict(settings)
+            delay = patch.pop("next_delay_minutes", None)
+            async with runtime.schedule_lock:
+                override = await runtime.manual_interval_override(definition, delay) if delay is not None else None
+                definition = await complete_in_thread(
+                    self.registry.update,
+                    agent_name,
+                    patch,
+                    self.now(),
+                    interval_override=override,
+                )
+                runtime.next_trigger(definition)
         return await self.status(agent_name)
 
     async def delete(self, agent_name):

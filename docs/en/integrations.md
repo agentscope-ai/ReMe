@@ -19,6 +19,7 @@ ReMe keeps memory in an independent service and a user-owned workspace. Multiple
 | Claude Code | [Start ReMe, then install the plugin](./integrations/claude-code.md) |
 | Qoder | [Start ReMe, then install the plugin](./integrations/qoder.md) |
 | ZCode | [Start ReMe, then install the plugin](./integrations/zcode.md) |
+| Gemini CLI | [Start ReMe, then install the extension](./integrations/gemini-cli.md) |
 | Hermes Agent | Memory provider adapter |
 | Codex | [Start ReMe, then install the plugin](./integrations/codex.md) |
 | Other coding agents | `reme_memory` Skill or MCP |
@@ -114,7 +115,7 @@ writes remain in the endpoint-scoped local queue.
 
 ## Hermes Agent
 
-`integrations/hermes_agent/` provides a memory provider with HTTP and embedded modes. It recalls context before model calls and asynchronously invokes `auto_memory` after each turn. Its `config_schema.py` is rendered by Hermes' generic memory settings UI.
+`integrations/hermes_agent/` provides a memory provider that connects to an independent ReMe HTTP service. It recalls context before model calls and asynchronously invokes `auto_memory` after each turn. Its `config_schema.py` is rendered by Hermes' generic memory settings UI.
 
 ## Production guidance
 

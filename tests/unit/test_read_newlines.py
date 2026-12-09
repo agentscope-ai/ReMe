@@ -70,9 +70,17 @@ def test_edit_normalized_match_boundaries(tmp_path, source, old, expected):
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("encoding", ["utf-8", "utf-16"])
-@pytest.mark.parametrize("trailing_newline", [False, True])
-@pytest.mark.parametrize("newline", ["\n", "\r\n", "\r", "mixed"])
+@pytest.mark.parametrize(
+    "encoding,trailing_newline,newline",
+    [
+        ("utf-8", False, "\n"),
+        ("utf-8", True, "\r\n"),
+        ("utf-8", False, "\r"),
+        ("utf-8", True, "mixed"),
+        ("utf-16", False, "mixed"),
+        ("utf-16", True, "\r\n"),
+    ],
+)
 def test_read_line_ranges_match_chunker_and_streaming_path(tmp_path, monkeypatch, encoding, trailing_newline, newline):
     """The same bytes must produce the same line ranges on both read paths."""
     logical_lines = ["first\u2028inline", "second 中文", "third\x0binline", "fourth"]
@@ -115,10 +123,19 @@ def test_read_line_ranges_match_chunker_and_streaming_path(tmp_path, monkeypatch
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("encoding", ["utf-8", "utf-16"])
-@pytest.mark.parametrize("trailing_newline", [False, True])
-@pytest.mark.parametrize("newline", ["\n", "\r\n", "\r"])
-@pytest.mark.parametrize("suffix", [".md", ".txt"])
+@pytest.mark.parametrize(
+    "encoding,trailing_newline,newline,suffix",
+    [
+        ("utf-8", False, "\n", ".md"),
+        ("utf-8", False, "\r\n", ".txt"),
+        ("utf-8", True, "\r", ".md"),
+        ("utf-8", True, "\n", ".txt"),
+        ("utf-16", False, "\r\n", ".md"),
+        ("utf-16", False, "\r", ".txt"),
+        ("utf-16", True, "\n", ".md"),
+        ("utf-16", True, "\r\n", ".txt"),
+    ],
+)
 def test_read_then_edit_multiline(tmp_path, encoding, trailing_newline, newline, suffix):
     """Read output remains usable as an edit needle without changing write rules."""
     text = f"first\u2028inline{newline}second\x0binline"

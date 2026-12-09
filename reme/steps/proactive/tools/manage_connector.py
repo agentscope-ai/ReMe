@@ -6,6 +6,7 @@ from ....components.proactive.connector import ConnectorManager
 from ....core.registry import R
 from ....enumeration import ComponentEnum
 from ....schema.proactive_connector import ManageConnectorRequest
+from ....utils.files.resource_handoff import acknowledge_upload_handoffs
 
 
 @R.register("manage_connector_step")
@@ -21,6 +22,11 @@ class ManageConnectorStep(BaseAgentStep):
             for event in request.events:
                 self.require_paths(*(self.agent_manager.files.path(path) for path in event.paths))
             result = await self.agent_manager.deliver_events(request.runtime_names, request.events)
+            await acknowledge_upload_handoffs(
+                self.agent_manager.files,
+                request.events,
+                set(result["deliveries"]) | set(result["rejected"]),
+            )
             self.context.response.success = not (result["rejected"] or result["errors"])
         else:
             manager = self.connector_manager
@@ -37,7 +43,7 @@ class ManageConnectorStep(BaseAgentStep):
                 result = await manager.create(request.model_dump(include={"name", "binding", "runtime_names"}))
             else:
                 changes = request.model_dump(exclude_unset=True, exclude={"action", "source_id"})
-                if "runtime_names" in changes or request.enabled is True:
+                if "outputs" in changes or request.enabled is True:
                     self.require_paths(manager.resource_root, self.agent_manager.registry.directory)
                 result = await manager.update(request.source_id, **changes)
         self.context.response.answer = result

@@ -11,6 +11,7 @@ from pathlib import Path
 from stat import S_ISREG
 from typing import Callable
 
+from ._trace import MAX_PACKAGE_TURNS, completed_turn_ids, redact_text
 from ....file_io._path import IMAGE_MIME_BY_EXT
 from .....utils.files.workspace_files import WorkspaceFiles
 from .....constants import DEFAULT_MAX_FILE_BYTES
@@ -25,6 +26,8 @@ class _OutputFull(Exception):
 
 class BaseDialogueIndex(ABC):
     """Keep source-owned parser state inside durable, shared file cursors."""
+
+    harness: str
 
     def __init__(self, files: WorkspaceFiles, directory: Path, root: Path, check_stopped: Callable):
         self.files = files
@@ -201,6 +204,7 @@ class BaseDialogueIndex(ABC):
     def _pack(self, parsed, handle, offset, known, budget, limit):
         messages, images, identifiers, size = [], {}, set(), 0
         for message, attachments in parsed:
+            message["harness"] = self.harness
             key = f"{message['session_id']}:{message['message_id']}"
             if key in identifiers or any(key in group for group in known):
                 continue
@@ -223,9 +227,10 @@ class BaseDialogueIndex(ABC):
             identifiers.add(key)
         return messages, images, identifiers, size
 
-    def scan(self, state, max_scan_bytes, max_output_bytes):
-        """Bound each pass; tool-only records advance cursors without producing events."""
+    def scan(self, state, max_scan_bytes, max_output_bytes, *, package_fits=None):
+        """Bound each pass and keep native order within each source file."""
         updates, messages, images, message_ids, errors = {}, [], {}, set(), {}
+        turns = set()
         known = state["known_ids"]
         scanned, output_size = 0, 0
         started_at = datetime.fromisoformat(state["started_at"])
@@ -276,6 +281,7 @@ class BaseDialogueIndex(ABC):
                         offset = 0
                     handle.seek(offset)
                     file_messages, file_images, file_ids, file_bytes = [], {}, set(), 0
+                    file_turns = set()
                     while True:
                         self.check_stopped()
                         start = handle.tell()
@@ -307,6 +313,22 @@ class BaseDialogueIndex(ABC):
                                 max_output_bytes - output_size,
                                 max_output_bytes,
                             )
+                            new_turns = completed_turn_ids(rows)
+                            if len(turns | file_turns | new_turns) > MAX_PACKAGE_TURNS:
+                                if not messages and not file_messages:
+                                    raise ValueError("Harness record exceeds the completed-turn limit")
+                                raise _OutputFull
+                            if (
+                                rows
+                                and package_fits is not None
+                                and not package_fits(
+                                    [*messages, *file_messages, *rows],
+                                    {**images, **file_images, **payloads},
+                                )
+                            ):
+                                if not messages and not file_messages:
+                                    raise ValueError("Harness record exceeds the Inbox event byte limit")
+                                raise _OutputFull
                         except _OutputFull:
                             meta = before
                             budget_reached = True
@@ -314,6 +336,7 @@ class BaseDialogueIndex(ABC):
                         file_messages.extend(rows)
                         file_images.update(payloads)
                         file_ids.update(identifiers)
+                        file_turns.update(new_turns)
                         output_size += size
                         offset = handle.tell()
                         file_bytes += len(line)
@@ -325,12 +348,13 @@ class BaseDialogueIndex(ABC):
                     messages.extend(file_messages)
                     images.update(file_images)
                     message_ids.update(file_ids)
+                    turns.update(file_turns)
                     scanned += file_bytes
             except FileNotFoundError:
                 continue
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 output_size = initial_output_size
-                errors[relative] = str(exc)
+                errors[relative] = redact_text(str(exc))
             if budget_reached or scanned >= max_scan_bytes or output_size >= max_output_bytes:
                 next_path = relative + "\x00"
                 break

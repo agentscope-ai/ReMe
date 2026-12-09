@@ -31,6 +31,7 @@ from ...constants import (
 from ...schema import Request, Response
 from ...utils.async_utils import finish_cleanup
 from ...utils.streaming import execute_stream_task
+from .resource_upload import register_resource_upload
 from .web_static import resolve_web_static_dir
 from .mcp_tools import add_mcp_job
 
@@ -56,18 +57,24 @@ class HttpService(BaseService):
         host: str = REME_DEFAULT_HOST,
         port: int = REME_DEFAULT_PORT,
         web_enabled: bool = False,
+        accept_resource_uploads: bool = False,
         web_static_dir: str | None = None,
         mcp_enabled: bool = True,
         mcp_path: str = DEFAULT_MCP_PATH,
         mcp_stateless_http: bool = False,
         injected_job_kwargs: dict[str, Any] | None = None,
         tool_error_on_failure: bool = False,
+        public_origins: list[str] | None = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
         self.host: str = host
+        self.public_origins = public_origins or []
         self.port: int = port
         self.web_enabled = web_enabled
+        self.accept_resource_uploads = accept_resource_uploads
+        if accept_resource_uploads and mcp_enabled and mcp_path == "/files":
+            raise ValueError("MCP endpoint conflicts with /files")
         self.web_static_dir = web_static_dir
         self.mcp_enabled = mcp_enabled
         self.mcp_path = self._validate_mcp_path(mcp_path)
@@ -109,10 +116,14 @@ class HttpService(BaseService):
         self.service.add_middleware(
             ApiAccess,
             host=self.host,
+            public_origins=self.public_origins,
             token=os.getenv(REME_API_TOKEN, "") if api_token is None else api_token,
             routes=self.service.routes,
             public_routes=self._public_routes,
+            workspace=app.config.workspace_dir if self.accept_resource_uploads else None,
         )
+        if self.accept_resource_uploads:
+            register_resource_upload(self.service, Path(app.config.workspace_dir), app.config.resource_dir)
         for server in servers.values():
             gateway = server.jobs_mcp
             self.service.router.lifespan_context = combine_lifespans(
@@ -148,28 +159,20 @@ class HttpService(BaseService):
 
     def add_jobs(self, app: "Application") -> None:
         """Validate reserved routes before the shared tolerant registration loop."""
-        if self.mcp_enabled:
-            conflicts = sorted(
-                job.name
-                for name, job in app.context.jobs.items()
-                if job.enabled
-                and job.enable_serve
-                and (self.jobs is None or name in self.jobs)
-                and f"/{job.name}" == self.mcp_path
-            )
-            if conflicts:
-                names = ", ".join(conflicts)
-                raise ValueError(
-                    f"Job name conflicts with the MCP endpoint {self.mcp_path!r}: {names}",
-                )
+        for name, job in app.context.jobs.items():
+            if job.enabled and job.enable_serve and (self.jobs is None or name in self.jobs):
+                self._check_job_route(name)
         super().add_jobs(app)
+
+    def _check_job_route(self, name: str) -> None:
+        if self.accept_resource_uploads and name == "files":
+            raise ValueError("Job name 'files' conflicts with the /files endpoint")
+        if self.mcp_enabled and f"/{name}" == self.mcp_path:
+            raise ValueError(f"Job name '{name}' conflicts with the MCP endpoint {self.mcp_path!r}")
 
     def add_job(self, job: BaseJob) -> bool:
         """Register HTTP routes for every job and MCP tools for non-stream jobs."""
-        if self.mcp_enabled and f"/{job.name}" == self.mcp_path:
-            raise ValueError(
-                f"Job name '{job.name}' conflicts with the MCP endpoint {self.mcp_path!r}",
-            )
+        self._check_job_route(job.name)
         if isinstance(job, StreamJob):
             self._add_stream_job(job)
         else:

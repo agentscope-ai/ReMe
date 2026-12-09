@@ -172,13 +172,11 @@ pytest tests/unit/test_reme_cli.py
 
 If `pre-commit` modifies files automatically, commit those changes and rerun the checks until everything passes.
 
-The current pre-commit configuration includes YAML/TOML/JSON validation, private-key detection, trailing-whitespace
-checks,
-`black`, `flake8`, `pylint`, and `pyroma`. The main formatting rules are:
+The current pre-commit configuration includes YAML/XML/TOML/JSON validation, private-key detection, trailing-whitespace
+checks, `black`, and `flake8`. The main formatting rules are:
 
 - `black --line-length=120`
 - `flake8 --max-line-length=120`
-- `pylint --max-line-length=120`
 
 Some integration tests may require an LLM, embeddings, or external service configuration. If you cannot run them
 locally, state why they were skipped and what alternative validation you completed in the PR description.

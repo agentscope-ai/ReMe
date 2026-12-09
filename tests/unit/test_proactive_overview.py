@@ -27,26 +27,36 @@ from reme.schema.proactive_overview import (
     WatchProactiveOverviewRequest,
 )
 from reme.schema.proactive_trace import SourceRef
-from reme.steps.proactive.overview import ProactiveOverviewViews, WatchProactiveOverviewStep
-from reme.steps.proactive.connector.base import BaseConnectorStep, update_connector_control
+from reme.steps.proactive.overview import (
+    ProactiveOverviewViews,
+    WatchProactiveOverviewStep,
+)
+from reme.steps.proactive.connector.base import (
+    BaseConnectorStep,
+    update_connector_control,
+)
 from reme.utils.proactive_record import RoundRecord
 from .proactive_helpers import running_system, emit_notification, queue_event
 
 
 def overview_views(manager, context):
+    connectors = context.components.setdefault("connector_manager", {})
+    if "default" not in connectors:
+        connectors["default"] = ConnectorManager(app_context=context, agent_manager=manager)
     step = WatchProactiveOverviewStep(
         app_context=context,
         agent_manager=manager,
         agent_runtime=manager.notification_target,
-        connector_manager=context.components.get("connector_manager", {}).get("default")
-        or ConnectorManager(app_context=context, agent_manager=manager),
+        connector_manager=connectors["default"],
     )
     step.context = RuntimeContext()
     return ProactiveOverviewViews(step)
 
 
 @pytest.mark.asyncio
-async def test_notification_priorities_cover_all_waiting_items_and_exclude_processing(tmp_path):
+async def test_notification_priorities_cover_all_waiting_items_and_exclude_processing(
+    tmp_path,
+):
     async with running_system(tmp_path) as (manager, context, wrapper):
         references = [
             await emit_notification(manager, context, suffix=index, priority=priority)
@@ -67,7 +77,11 @@ async def test_notification_priorities_cover_all_waiting_items_and_exclude_proce
             assert filtered["priority_counts"] == {"P0": 2, "P1": 1, "P2": 2}
             path = chat.files.path(references[-1].record_path)
             path.write_text(path.read_text().replace("reminder_priority: P2", "reminder_priority: P0"))
-            assert (await views.read(["monitor"]))["remy_inbox"]["priority_counts"] == {"P0": 3, "P1": 1, "P2": 1}
+            assert (await views.read(["monitor"]))["remy_inbox"]["priority_counts"] == {
+                "P0": 3,
+                "P1": 1,
+                "P2": 1,
+            }
             assert len(await chat.inbox.pending_ids()) == 7
             assert not wrapper.turns
         finally:
@@ -75,7 +89,9 @@ async def test_notification_priorities_cover_all_waiting_items_and_exclude_proce
 
 
 @pytest.mark.asyncio
-async def test_snapshot_covers_all_sections_without_model_calls_or_consumption(tmp_path):
+async def test_snapshot_covers_all_sections_without_model_calls_or_consumption(
+    tmp_path,
+):
     async with running_system(tmp_path, runtimes=[{"agent_name": "monitor", "agent_type": "event"}]) as (
         manager,
         context,
@@ -126,6 +142,7 @@ async def test_subscribers_share_idle_projections_and_owner_changes_invalidate_t
             await anext(first)
             await anext(second)
             count = read.await_count
+            assert count == 1
             assert (await anext(first))["type"] == "heartbeat"
             assert read.await_count == count
             await queue_event(manager)
@@ -176,7 +193,9 @@ async def test_epoch_reset_during_refresh_discards_the_previous_projection(tmp_p
 
 
 @pytest.mark.asyncio
-async def test_waiting_status_matches_scheduler_eligibility_and_keeps_retry_separate(tmp_path):
+async def test_waiting_status_matches_scheduler_eligibility_and_keeps_retry_separate(
+    tmp_path,
+):
     async with running_system(tmp_path, runtimes=[{"agent_name": "monitor", "agent_type": "event"}]) as (
         manager,
         context,
@@ -252,23 +271,37 @@ async def test_current_source_targets_do_not_include_historical_recipients(tmp_p
                     {
                         "name": "Original name",
                         "runtime_names": ["monitor"],
-                        "binding": {"type": "sse", "url": "https://example.invalid/events"},
+                        "binding": {
+                            "type": "sse",
+                            "url": "https://example.invalid/events",
+                        },
                     },
                 )
                 source_id = source["source_id"]
             await manager.append_events(
                 "monitor",
-                [Event(id="historical", event_ts=manager.now(), source="producer", description="Observed")],
+                [
+                    Event(
+                        id="historical",
+                        event_ts=manager.now(),
+                        source="producer",
+                        description="Observed",
+                    ),
+                ],
                 source_ref=SourceRef(source_id=source_id, name="Original name", trigger_type="event"),
             )
             for targets in (["other"], []):
                 if preset:
-                    await update_connector_control(views.step, "overview_targets", runtime_names=targets)
+                    await update_connector_control(
+                        views.step,
+                        "overview_targets",
+                        outputs={"overview_targets": targets},
+                    )
                 else:
-                    await connector.update(source_id, runtime_names=targets)
+                    await connector.update(source_id, outputs={"cloudevents": targets})
                 overview = await views.read()
                 source = next(item for item in overview["sources"] if item["source_id"] == source_id)
-                assert source["runtime_names"] == targets
+                assert source["outputs"][0]["runtime_names"] == targets
                 assert source["last_admitted_at"]
                 historical = overview["event_inbox"]["items"][0]
                 assert historical["source_refs"][0]["name"] == "Original name"
@@ -277,7 +310,9 @@ async def test_current_source_targets_do_not_include_historical_recipients(tmp_p
 
 
 @pytest.mark.asyncio
-async def test_workspace_keeps_recent_records_and_current_provenance_instead_of_all_history(tmp_path):
+async def test_workspace_keeps_recent_records_and_current_provenance_instead_of_all_history(
+    tmp_path,
+):
     async with running_system(tmp_path) as (manager, context, _):
         references = [await emit_notification(manager, context, suffix=index) for index in range(8)]
         views = overview_views(manager, context)
@@ -329,7 +364,12 @@ async def test_workspace_keeps_recent_records_and_current_provenance_instead_of_
 @pytest.mark.asyncio
 async def test_durable_admission_time_survives_retry_receipt_and_restart(tmp_path):
     context = ApplicationContext(workspace_dir=str(tmp_path))
-    event = Event(id="one", event_ts="2000-01-01T00:00:00Z", source="producer", description="old observation")
+    event = Event(
+        id="one",
+        event_ts="2000-01-01T00:00:00Z",
+        source="producer",
+        description="old observation",
+    )
     ref = SourceRef(source_id="custom", name="Original name", trigger_type="event")
     inbox = EventInbox(directory="inbox", agent_name="monitor", app_context=context)
     async with inbox:
@@ -374,7 +414,9 @@ async def test_invalid_admission_envelopes_fail_closed(tmp_path, invalid_envelop
     if invalid_envelope != "unwrapped":
         value = {
             "item": value,
-            "received_at": "2026-11-28T08:00:00" if invalid_envelope == "missing_timezone" else "2026-11-28T08:00:00Z",
+            "received_at": (
+                "2026-11-28T08:00:00" if invalid_envelope == "missing_timezone" else "2026-11-28T08:00:00Z"
+            ),
             "source_ref": None,
         }
     (directory / "inbox_unread.jsonl").write_text(json.dumps(value) + "\n")
@@ -385,7 +427,9 @@ async def test_invalid_admission_envelopes_fail_closed(tmp_path, invalid_envelop
 
 
 @pytest.mark.asyncio
-async def test_short_lived_actions_are_retained_without_replaying_on_reconnect(tmp_path):
+async def test_short_lived_actions_are_retained_without_replaying_on_reconnect(
+    tmp_path,
+):
     async with running_system(tmp_path) as (manager, context, wrapper):
         views = overview_views(manager, context)
         events = views.events()
@@ -496,7 +540,9 @@ async def test_subscription_progresses_while_every_snapshot_races_with_new_input
 
 
 @pytest.mark.asyncio
-async def test_slow_reader_resnapshots_and_duplicate_delivery_has_no_new_action(tmp_path):
+async def test_slow_reader_resnapshots_and_duplicate_delivery_has_no_new_action(
+    tmp_path,
+):
     async with running_system(tmp_path, runtimes=[{"agent_name": "monitor", "agent_type": "event"}]) as (
         manager,
         context,
@@ -654,7 +700,9 @@ async def test_receiver_admission_is_observed_when_sender_confirmation_fails(tmp
 
 
 @pytest.mark.asyncio
-async def test_record_without_reminder_and_restart_preserve_execution_provenance(tmp_path):
+async def test_record_without_reminder_and_restart_preserve_execution_provenance(
+    tmp_path,
+):
     async with running_system(tmp_path, runtimes=[{"agent_name": "monitor", "agent_type": "event"}]) as (
         manager,
         context,
@@ -667,7 +715,10 @@ async def test_record_without_reminder_and_restart_preserve_execution_provenance
         record = RoundRecord(runtime.files)
         path = runtime.daily_directory / runtime.now().date().isoformat() / "monitor_000001.md"
         await record.prepare(path)
-        runtime.files.write(path, "---\nreminder_priority: null\n---\nA useful record, without a notification.\n")
+        runtime.files.write(
+            path,
+            "---\nreminder_priority: null\n---\nA useful record, without a notification.\n",
+        )
         record.capture()
         await runtime.commit_round(batch, None, "saved-session", record)
         relative = runtime.to_workspace_relative(path)
@@ -687,7 +738,9 @@ async def test_record_without_reminder_and_restart_preserve_execution_provenance
 
 
 @pytest.mark.asyncio
-async def test_public_stream_job_emits_snapshot_updates_done_and_honors_permissions(tmp_path):
+async def test_public_stream_job_emits_snapshot_updates_done_and_honors_permissions(
+    tmp_path,
+):
     async with running_system(tmp_path, runtimes=[{"agent_name": "monitor", "agent_type": "event"}]) as (
         manager,
         context,
@@ -774,7 +827,11 @@ async def test_source_collection_and_admission_are_independent_durable_facts(tmp
             ],
         )
         context.app_config.jobs["overview_collect"] = config
-        job = BaseJob(name="overview_collect", app_context=context, **config.model_dump(exclude={"backend"}))
+        job = BaseJob(
+            name="overview_collect",
+            app_context=context,
+            **config.model_dump(exclude={"backend"}),
+        )
         context.jobs[job.name] = job
         async with job:
             assert (await job()).success
@@ -786,7 +843,11 @@ async def test_source_collection_and_admission_are_independent_durable_facts(tmp
             original = manager.deliver_events
 
             async def blocked(*_args, **_kwargs):
-                return {"deliveries": {}, "rejected": {}, "errors": {"monitor": "offline"}}
+                return {
+                    "deliveries": {},
+                    "rejected": {},
+                    "errors": {"monitor": "offline"},
+                }
 
             monkeypatch.setattr(manager, "deliver_events", blocked)
             assert not (await job()).success
@@ -801,6 +862,11 @@ async def test_source_collection_and_admission_are_independent_durable_facts(tmp
             assert changed["pending_delivery_count"] == 0 and changed["last_error"] is None
             marker = next((tmp_path / "resource" / Collector.source).glob("*/*/.collection.json"))
             marker.write_text("invalid JSON")
+            # A direct workspace edit becomes visible on the next external reconciliation.
+            monkeypatch.setattr(
+                "reme.components.proactive.connector.collector_facts.monotonic",
+                lambda: float("inf"),
+            )
             value = await views.read()
             assert "source:preset:overview_collect" in value["errors"]
             assert any(row["source_id"] == "preset:overview_collect" and row["last_error"] for row in value["sources"])
@@ -818,7 +884,12 @@ def test_request_validation_and_bounded_journal():
     journal = OverviewState(capacity=2)
     old_epoch = journal.epoch
     for index in range(10):
-        journal.publish("event_admitted", identity=str(index), agent_name="one", event_ids=[str(index)])
+        journal.publish(
+            "event_admitted",
+            identity=str(index),
+            agent_name="one",
+            event_ids=[str(index)],
+        )
     assert len(journal.buffer) == 2 and len(journal.identities) <= 8
     assert journal.since(0) is None
     journal.reset()

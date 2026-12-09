@@ -4,12 +4,14 @@ import asyncio
 from collections import OrderedDict
 from copy import deepcopy
 from datetime import datetime, timezone
+from errno import EACCES, EAGAIN
 import json
 import math
 import os
 from uuid import uuid4
 
 from ...base import BaseComponent
+from ....constants import DEFAULT_INBOX_ITEM_BYTES
 from ....enumeration import ComponentEnum
 from ....schema.agent_inbox import InboxItem, InboxReceipt
 from ....schema.agent_outbox import NotificationDelivery
@@ -38,7 +40,7 @@ class BaseInbox(BaseComponent):
         max_read_items=1000,
         max_pending_items=10000,
         max_pending_bytes=16 * 1024 * 1024,
-        max_item_bytes=32 * 1024,
+        max_item_bytes=DEFAULT_INBOX_ITEM_BYTES,
         claim_max_items=20,
         claim_max_bytes=64 * 1024,
         append_timeout_seconds=5,
@@ -132,9 +134,13 @@ class BaseInbox(BaseComponent):
             if os.name == "nt":
                 import msvcrt
 
-                os.write(fd, b"\0")
-                os.lseek(fd, 0, os.SEEK_SET)
-                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                # A Windows byte-range lock can start at byte zero even when the file is empty.
+                try:
+                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                except OSError as exc:
+                    if exc.errno != EACCES:
+                        raise
+                    raise BlockingIOError(EAGAIN, "Inbox already has an active owner", lock) from exc
             else:
                 import fcntl
 
@@ -555,13 +561,15 @@ class BaseInbox(BaseComponent):
         """Read queue counts and the latest durable receipt without claiming."""
         async with self.changed:
             self._check_open()
-            return deepcopy(
-                {
-                    "receipt": self._history[-1][1] if self._history else None,
-                    "pending_count": len(self._pending),
-                    "in_flight_count": len(self._claim[1]) if self._claim else 0,
-                },
-            )
+            return deepcopy(self._snapshot())
+
+    def _snapshot(self):
+        """Project queue state while the caller holds changed."""
+        return {
+            "receipt": self._history[-1][1] if self._history else None,
+            "pending_count": len(self._pending),
+            "in_flight_count": len(self._claim[1]) if self._claim else 0,
+        }
 
     async def read(self, *, state="all", offset=0, limit=20):
         """Return an isolated read-only projection."""
