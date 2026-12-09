@@ -72,6 +72,29 @@ def scan(current, **kwargs):
     return result
 
 
+def test_baseline_turn_recovery_reads_history_linearly(tmp_path, source):
+    home, path = source
+    append(path, record(text="新问题", identifier="active"), {"type": "progress", "text": "长记录" * 9000})
+    append(path, *({"type": "progress", "sequence": seq} for seq in range(512)))
+    offset = path.stat().st_size
+    with path.open("ab") as handle:
+        handle.write(b'{"type":')
+    total = 0
+    with path.open("rb") as handle:
+
+        def counted_read(size):
+            nonlocal total
+            block = handle.read(size)
+            total += len(block)
+            return block
+
+        reader = Mock(wraps=handle)
+        reader.read.side_effect = counted_read
+        meta = index(tmp_path, home)._meta(reader, offset)
+    assert meta["turn_id"] == "active-0"
+    assert total <= 2 * offset
+
+
 def test_groups_api_blocks_and_keeps_real_user_turn(tmp_path, source):
     home, path = source
     current = index(tmp_path, home)

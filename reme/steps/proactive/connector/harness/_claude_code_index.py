@@ -61,19 +61,40 @@ class ClaudeCodeDialogueIndex(BaseDialogueIndex):
     def _tool_result(part):
         return part.get("type", "").endswith("tool_result") and "tool_use_id" in part
 
+    def _previous_lines(self, handle, offset):
+        """Read complete records backwards from a newline boundary, one block at a time."""
+        end = offset - 1  # Exclude the final newline from the last record.
+        fragments = []
+        length = 0
+        while end > 0:
+            self.check_stopped()
+            start = max(0, end - 65536)
+            handle.seek(start)
+            block = handle.read(end - start)
+            if len(block) != end - start:
+                raise ValueError("Claude Code transcript changed while recovering the active turn")
+            for index, fragment in enumerate(reversed(block.split(b"\n"))):
+                if index:
+                    yield b"".join(reversed(fragments))
+                    fragments.clear()
+                    length = 0
+                length += len(fragment)
+                if length >= DEFAULT_MAX_FILE_BYTES:
+                    raise ValueError("Claude Code record exceeds the record limit")
+                fragments.append(fragment)
+            end = start
+        if offset:
+            yield b"".join(reversed(fragments))
+
     def _meta(self, handle, offset=0):
         meta = {"user": True, "turn_id": None, "pending": None}
         # Recover an active pre-baseline turn without importing any of its messages.
-        end = offset
-        while end:
+        for line in self._previous_lines(handle, offset):
             self.check_stopped()
-            start = self._complete_end(handle, end - 1)
-            handle.seek(start)
-            record = json.loads(handle.read(end - start))
+            record = json.loads(line)
             if self._prompt(record):
                 meta["turn_id"] = record["uuid"]
                 break
-            end = start
         return meta
 
     @staticmethod
