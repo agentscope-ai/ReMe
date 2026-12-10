@@ -131,6 +131,6 @@ and concise documentation together. Document intentional migrations and link to 
 - Report what passed and which relevant checks were skipped.
 
 Plain `pytest` discovers only `tests/unit`. CI runs the full unit suite across the supported Python version matrix;
-the hosted Studio job includes its Gradio dependencies. One HoMe Docker test on Python 3.11 covers workspace reuse and
-archive export. Docker image smoke tests and isolated wheel installation checks validate packaged artifacts. Keep tests
-focused on behavior and avoid copying dependency pins, source text, or historical repository layouts into assertions.
+the hosted Studio job includes its Gradio dependencies. Docker image smoke tests and isolated wheel installation checks
+validate packaged artifacts. Keep tests focused on behavior and avoid copying dependency pins, source text, or historical
+repository layouts into assertions.

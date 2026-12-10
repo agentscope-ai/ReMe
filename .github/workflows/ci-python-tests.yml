@@ -97,7 +97,7 @@ jobs:
       - uses: ./.github/actions/build-engine
       - name: Install dependencies
         run: |
-          pip install -e reme_studio/web/python -e ".[dev,core,decision,qwen-tokenizer]" -e plugins/home
+          pip install -e reme_studio/web/python -e ".[dev,core,decision,qwen-tokenizer]"
           pip install --no-deps -e plugins/auto-fin
           pip install -e plugins/daily_paper
           pip install -e plugins/lme -e plugins/beam
@@ -106,19 +106,11 @@ jobs:
         if: matrix.python-version == '3.11'
         run: python reme_studio/client/scripts/client-contract.py --check
 
-      - name: Smoke test HoMe workspace reuse and archive export in Docker
-        if: matrix.python-version == '3.11'
-        env:
-          REME_DOCKER_INTEGRATION: "1"
-        run: >-
-          python -m pytest -q
-          plugins/home/tests/benchmark_docker/test_integration.py::test_real_docker_source_pool_workspace_reuse
-
       - name: Run unit tests
         env:
           FASTMCP_MCP_CAMELCASE_COMPAT: "false"
         run: |
           python -c "import tokenizers; print('tokenizers', tokenizers.__version__)"
           # Plugin-installation tests execute and remove copies outside the checkout.
-          pytest tests/unit plugins/auto-fin plugins/daily_paper plugins/lme plugins/beam plugins/home/tests \
+          pytest tests/unit plugins/auto-fin plugins/daily_paper plugins/lme plugins/beam \
             -q --tb=short

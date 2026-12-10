@@ -96,53 +96,14 @@ agentscope==2.0.4.post1, conda reme env, 32 workers, eval-only（复用预构建
 | single-session-user | 0.986 | 27.4K | 0.4K | 27.8K | 2.60 |
 | temporal-reasoning | 0.902 | 62.7K | 1.0K | 63.7K | 4.97 |
 
-## 3. 使用 HoMe 优化插件
-
-### 3.1 简介
-
-HoMe 从数据集和指定的 Git 版本准备实验工作区，评测基线后迭代优化 LME 插件代码，并返回候选版本的 `commit_sha`；随后可用该版本在配置的评测集上进行独立评测。
-
-### 3.2 如何使用
-
-#### 实验准备
-
-按上文获取数据集，并参照 [HoMe 运行指南](../../plugins/home/README.md#4-run-a-benchmark-experiment) 完成安装。
-[config_home.yaml](config_home.yaml) 默认在 `benchmark/longmemeval/workspaces/home-groups-1-5` 使用
-**group_1–group_5 的 250 个 case** 进行优化。训练 ID 和[独立审阅的证据标注](home_evidence_sessions.jsonl)来自
-`dev_meta` 提交 `b53048e44833937df80a52fccceea78d054790e8`。原始划分使用 seed 42，按问题类型分层抽样。
-
-[config_home_eval.yaml](config_home_eval.yaml) 默认使用 `benchmark/longmemeval/workspaces/home-test-held-out`，
-排除来源实验实际使用的训练 ID。使用默认训练集时，评测 **group_6–group_10 的 250 个 case**。
-若要显式选择 case，将 `exclude_training_cases` 设为 `false`，并把 `all_cases: true` 替换为 `case_ids: [...]`。
-
-从仓库根目录准备优化工作区：
-
-```bash
-python benchmark/longmemeval/run_home.py
-```
-
-#### 实验运行
-
-运行本地一次性优化：
-
-```bash
-python benchmark/longmemeval/run_home.py --optimize
-```
-
-将 `CANDIDATE_SHA` 设为优化器返回的 `commit_sha` 或其唯一十六进制前缀，再运行本地一次性评测：
-
-```bash
-python benchmark/longmemeval/run_home_eval.py --commit "$CANDIDATE_SHA"
-```
-
-服务方式见 [HoMe 评测指南](../../plugins/home/README.md#evaluate-through-the-service)。
-
-### 3.3 结果
+## 3. HoMe 实验结果
 
 HoMe 在 LongMemEval-S 的 250 个训练 case 上优化。ReMe 基线和 HoMe 均在同一组 250 个留出 case 上评测。
 Token 用量和 LLM 调用次数均为问答阶段的每题平均值。
 
-#### ReMe 基线
+分组按题型分层，随机种子为 42。第 1–5 组用于优化，第 6–10 组用于测试。训练集编号和[人工复核的证据标注](https://github.com/agentscope-ai/ReMe/blob/v0.4.2.3/benchmark/longmemeval/home_evidence_sessions.jsonl)来自 `dev_meta` 提交 `b53048e44833937df80a52fccceea78d054790e8`。
+
+### ReMe 基线
 
 | 题型 | 得分 | 总 Token | 输入 Token | 输出 Token | LLM 调用 |
 |---|---:|---:|---:|---:|---:|
@@ -154,7 +115,7 @@ Token 用量和 LLM 调用次数均为问答阶段的每题平均值。
 | Single-session User | 0.971 | 26.6K | 26.3K | 0.3K | 3.5 |
 | Temporal Reasoning | 0.882 | 65.7K | 64.8K | 0.9K | 6.2 |
 
-#### HoMe
+### HoMe
 
 | 题型 | 得分 | 总 Token | 输入 Token | 输出 Token | LLM 调用 |
 |---|---:|---:|---:|---:|---:|

@@ -105,61 +105,17 @@ agentscope==2.0.4.post1, conda reme env, 32 workers, eval-only (reusing prebuilt
 | single-session-user | 0.986 | 27.4K | 0.4K | 27.8K | 2.60 |
 | temporal-reasoning | 0.902 | 62.7K | 1.0K | 63.7K | 4.97 |
 
-## 3. Optimize the plugin with HoMe
-
-### 3.1 Overview
-
-HoMe prepares an experiment workspace from the dataset and a Git revision, evaluates the baseline, and
-iteratively improves the LME plugin code. The optimizer returns a candidate `commit_sha`, which can then be
-evaluated independently on the configured evaluation set.
-
-### 3.2 How to use
-
-#### Experiment setup
-
-Get the dataset above and follow the [HoMe setup and run
-guide](../../plugins/home/README.md#4-run-a-benchmark-experiment).
-[config_home.yaml](config_home.yaml) defaults to `benchmark/longmemeval/workspaces/home-groups-1-5`
-with 250 cases from **groups 1–5** for optimization.
-The training IDs and [reviewed evidence annotations](home_evidence_sessions.jsonl) come from
-`dev_meta` commit `b53048e44833937df80a52fccceea78d054790e8`. The original split used seed 42
-and stratified the dataset by question type.
-
-[config_home_eval.yaml](config_home_eval.yaml) defaults to `benchmark/longmemeval/workspaces/home-test-held-out`
-and excludes the source experiment's training IDs. With the default training split, this selects 250 cases
-from **groups 6–10**. To choose cases explicitly, set `exclude_training_cases: false` and replace
-`all_cases: true` with `case_ids: [...]`.
-
-Prepare the optimization workspace from the repository root:
-
-```bash
-python benchmark/longmemeval/run_home.py
-```
-
-#### Run the experiment
-
-Run local one-shot optimization:
-
-```bash
-python benchmark/longmemeval/run_home.py --optimize
-```
-
-Set `CANDIDATE_SHA` to the optimizer's `commit_sha` or a unique hexadecimal prefix, then run local one-shot evaluation:
-
-```bash
-python benchmark/longmemeval/run_home_eval.py --commit "$CANDIDATE_SHA"
-```
-
-See the [HoMe evaluation guide](../../plugins/home/README.md#evaluate-through-the-service) for service-based
-evaluation.
-
-### 3.3 Results
+## 3. HoMe results
 
 HoMe is optimized on 250 LongMemEval-S training cases. ReMe and HoMe are evaluated on the same 250 held-out
 cases.
 Token counts and LLM calls are per-query averages for the answering stage.
 
-#### ReMe baseline
+The split was stratified by question type with seed 42. Groups 1–5 were used for optimization and groups 6–10 for testing.
+The training IDs and [reviewed evidence annotations](https://github.com/agentscope-ai/ReMe/blob/v0.4.2.3/benchmark/longmemeval/home_evidence_sessions.jsonl)
+come from `dev_meta` commit `b53048e44833937df80a52fccceea78d054790e8`.
+
+### ReMe baseline
 
 | Question category | Score | Total tokens | Input tokens | Output tokens | LLM calls |
 |---|---:|---:|---:|---:|---:|
@@ -171,7 +127,7 @@ Token counts and LLM calls are per-query averages for the answering stage.
 | Single-session User | 0.971 | 26.6K | 26.3K | 0.3K | 3.5 |
 | Temporal Reasoning | 0.882 | 65.7K | 64.8K | 0.9K | 6.2 |
 
-#### HoMe
+### HoMe
 
 | Question category | Score | Total tokens | Input tokens | Output tokens | LLM calls |
 |---|---:|---:|---:|---:|---:|
