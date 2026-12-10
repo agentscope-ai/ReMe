@@ -89,3 +89,8 @@ benchmark/*/results/
 # integration tests outputs
 tests/integration/logs/
 daily/
+
+# ReMe native engine build artifacts
+/rust/target/
+/rust/.venv/
+/rust/dist/

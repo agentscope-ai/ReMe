@@ -1,0 +1,167 @@
+use super::{convert, error::exception, handle::Handle};
+use crate::{RemeIndex, RemeIndexConfig, RemeIndexLimits, RemeIndexStats, RemeTokenizer, api::*};
+use pyo3::{
+    prelude::*,
+    types::{PyBytes, PyDict, PyString, PyTuple},
+};
+
+#[pyclass(name = "RemeIndex", module = "reme_engine", frozen)]
+pub(crate) struct Index {
+    inner: Handle<RemeIndex>,
+    max_documents: usize,
+    max_filter_bytes: usize,
+}
+#[pymethods]
+impl Index {
+    #[new]
+    #[pyo3(signature=(*, tokenizer="regex", encoding="utf-8", lowercase=true, split_identifiers=true, stopwords=None, k1=1.2, b=0.75, index_limits=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        py: Python<'_>,
+        tokenizer: &str,
+        encoding: &str,
+        lowercase: bool,
+        split_identifiers: bool,
+        stopwords: Option<&Bound<'_, PyAny>>,
+        k1: f64,
+        b: f64,
+        index_limits: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<Self> {
+        let tokenizer = match tokenizer {
+            "regex" => RemeTokenizer::Regex,
+            "jieba" => RemeTokenizer::Jieba,
+            _ => {
+                return Err(exception(
+                    py,
+                    RemeError::config("tokenizer must be regex or jieba"),
+                ));
+            }
+        };
+        let configuration = RemeIndexConfig {
+            tokenizer,
+            encoding: encoding.to_owned(),
+            lowercase,
+            split_identifiers,
+            stopwords: convert::strings(py, stopwords, 32768, 1024 * 1024)?,
+            k1,
+            b,
+        };
+        let limits: RemeIndexLimits = convert::model(py, index_limits)?;
+        let max_documents = limits.max_documents;
+        let max_filter_bytes = limits.max_index_bytes;
+        let index = py
+            .detach(|| RemeIndex::new(configuration, limits))
+            .map_err(|error| exception(py, error))?;
+        Ok(Self {
+            inner: Handle::new(index, "index"),
+            max_documents,
+            max_filter_bytes,
+        })
+    }
+    fn upsert(&self, py: Python<'_>, document: &str, content: &Bound<'_, PyAny>) -> PyResult<()> {
+        if let Ok(bytes) = content.cast::<PyBytes>() {
+            let bytes = bytes.as_bytes();
+            self.inner.with(py, |index| index.upsert(document, bytes))
+        } else if let Ok(text) = content.cast::<PyString>() {
+            let text = text.to_str()?;
+            self.inner.with(py, |index| index.upsert_text(document, text))
+        } else {
+            Err(exception(
+                py,
+                RemeError::config("content must be bytes or str"),
+            ))
+        }
+    }
+    fn delete(&self, py: Python<'_>, document: &str) -> PyResult<bool> {
+        self.inner.with(py, |index| index.delete(document))
+    }
+    #[pyo3(signature=(query, limit=5, *, allowed_documents=None))]
+    fn search(
+        &self,
+        py: Python<'_>,
+        query: &str,
+        limit: usize,
+        allowed_documents: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Py<PyTuple>> {
+        let allowed = if allowed_documents.is_some() {
+            Some(convert::strings(
+                py,
+                allowed_documents,
+                self.max_documents,
+                self.max_filter_bytes,
+            )?)
+        } else {
+            None
+        };
+        let hits = self.inner.with(py, |index| index.search(query, limit, allowed.as_deref()))?;
+        let results = hits
+            .into_iter()
+            .map(|hit| {
+                let lines = PyTuple::new(py, hit.lines.iter())?.unbind();
+                Py::new(
+                    py,
+                    IndexHit {
+                        document: hit.document,
+                        score: hit.score,
+                        lines,
+                        lines_truncated: hit.lines_truncated,
+                    },
+                )
+            })
+            .collect::<PyResult<Vec<_>>>()?;
+        Ok(PyTuple::new(py, results)?.unbind())
+    }
+    fn export_bytes(&self, py: Python<'_>) -> PyResult<Py<PyBytes>> {
+        let bytes = self.inner.with(py, |index| index.export_bytes())?;
+        Ok(PyBytes::new(py, &bytes).unbind())
+    }
+    fn import_bytes(&self, py: Python<'_>, data: &Bound<'_, PyBytes>) -> PyResult<()> {
+        let data = data.as_bytes();
+        self.inner.with(py, |index| index.import_bytes(data))
+    }
+    fn stats(&self, py: Python<'_>) -> PyResult<IndexStats> {
+        Ok(self.inner.with(py, |index| index.stats())?.into())
+    }
+    fn close(&self, py: Python<'_>) -> PyResult<()> {
+        self.inner.close(py)
+    }
+
+    fn __enter__(slf: PyRef<'_, Self>) -> PyRef<'_, Self> {
+        slf
+    }
+    fn __exit__(
+        &self,
+        py: Python<'_>,
+        _exception_type: &Bound<'_, PyAny>,
+        _exception: &Bound<'_, PyAny>,
+        _traceback: &Bound<'_, PyAny>,
+    ) -> PyResult<()> {
+        self.close(py)
+    }
+}
+
+#[pyclass(name = "RemeIndexHit", module = "reme_engine", frozen, get_all)]
+pub(crate) struct IndexHit {
+    document: String,
+    score: f64,
+    lines: Py<PyTuple>,
+    lines_truncated: bool,
+}
+
+#[pyclass(name = "RemeIndexStats", module = "reme_engine", frozen, get_all)]
+pub(crate) struct IndexStats {
+    documents: usize,
+    terms: usize,
+    tokens: u64,
+    allocated_bytes: usize,
+}
+impl From<RemeIndexStats> for IndexStats {
+    fn from(stats: RemeIndexStats) -> Self {
+        Self {
+            documents: stats.documents,
+            terms: stats.terms,
+            tokens: stats.tokens,
+            allocated_bytes: stats.allocated_bytes,
+        }
+    }
+}
