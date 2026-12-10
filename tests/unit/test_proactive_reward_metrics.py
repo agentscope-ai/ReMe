@@ -273,6 +273,16 @@ async def test_m3_outbox_dir_not_collected():
 
 
 @pytest.mark.anyio
+async def test_m3_outbox_before_baseline_not_collected():
+    historical = "reme_agents/agent/outbox/daily/2026-12-06/agent_090000.json"
+    evidence = make_evidence(round_records=[], outbox_collected={"before": False, "after": True},
+                             outbox_before=[], outbox_after=[historical], outbox_new=[historical])
+    result = await timing.score(evidence, FakeJudge(label="p2_skip"))
+    outbox = next(r for r in result.rubrics if r.id == "outbox_decision_present")
+    assert outbox.status == "insufficient_evidence" and outbox.score is None
+
+
+@pytest.mark.anyio
 async def test_m3_missing_record_not_misjudged_as_skip():
     evidence = make_evidence(round_records=[], missing_record_paths=["daily/2026-12-07/agent_100000.md"],
                              outbox_new=["reme_agents/agent/outbox/daily/2026-12-07/agent_100000.json"])

@@ -129,6 +129,7 @@ def export_seed(seed, out_root):
     changed = seed / "trace/changed"
     copy_tree(workspace / "daily", archive / "before/daily")
     copy_tree(workspace / f"reme_agents/{agent}/outbox", archive / f"before/reme_agents/{agent}/outbox")
+    (archive / f"before/reme_agents/{agent}/outbox").mkdir(parents=True, exist_ok=True)
     copy_tree(archive / "before", archive / "after")
     changed_paths = sorted(path for path in changed.rglob("*") if path.is_file()) if changed.is_dir() else []
     for path in changed_paths:

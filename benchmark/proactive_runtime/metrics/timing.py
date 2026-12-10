@@ -60,6 +60,8 @@ def _outbox_rubric(evidence):
     spec = RUBRICS[0]
     if not evidence.context.outbox.get("complete"):
         return RubricResult(id=spec.id, status="insufficient_evidence", reason="outbox 归档不完整")
+    if evidence.outbox_collected.get("before") is False:
+        return RubricResult(id=spec.id, status="insufficient_evidence", reason="outbox 轮前基线未采集，无法判定本次新增投递")
     if evidence.outbox_collected.get("after") is False:
         return RubricResult(id=spec.id, status="insufficient_evidence", reason="outbox 目录未采集，无法确认本次投递")
     priority = evidence.reminder_priority

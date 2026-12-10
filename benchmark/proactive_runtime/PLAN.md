@@ -280,8 +280,10 @@ not_applicable（由 M3 判决策对错）；本次不写记录 ⇒ M5 内容项
 - outbox 归档缺失（context.outbox.complete=false 或目录未采集）⇒ 第 4 条
   insufficient_evidence，不猜。
 - outbox 目录采集状态由 `evidence.outbox_collected`（before/after 目录是否存在）记录：
-  complete=true 但 after 目录未采集 ⇒ insufficient_evidence，不得把「无新增投递」当成
-  skip 成功或 remind 失败（2026-12-10 审计）。
+  complete=true 但 **before 或 after** 目录未采集 ⇒ insufficient_evidence。before 基线
+  缺失时 `outbox_new` 会把全部 after 文件误当本次新增，故 skip 决策不得据此判 0、remind
+  不得判「无新增」失败（2026-12-10 审计，与 H3 同族）。导出器对无 outbox 的新工作区
+  仍创建空 before/after 目录，以区分「已采集且为空」与「未采集」。
 - 本次 record_paths 已声明但文件未归档（`missing_record_paths`）⇒ 决策不可确认 ⇒
   insufficient_evidence，不得误归因为 skip（2026-12-10 审计）。
 - notification-delivery 格式：新增投递须通过 `NotificationDelivery` schema 校验
@@ -550,3 +552,10 @@ link 得 0/null 不再把 M5 降 partial、不再作废整轮 reward（schema.ag
 真实归档复核：native round（outbox 未采集 ⇒ timing insufficient_evidence、reward=null
 正确）、work_codex/skip 试点（outbox 已采集 ⇒ scored）、codex_native_read_events
 （complete=true 但目录未采集 ⇒ 由旧误判改为 insufficient_evidence）均符合契约。
+
+2026-12-10：审计补充修复（before outbox 基线未采集误判，中优先级，与 H3 同族）。
+`_outbox_rubric` 原仅检查 `outbox_collected["after"]`；before 缺失 + skip 决策时，
+`outbox_new` 把全部 after 历史投递误当本次新增 ⇒ 误判 0。修复：before 未采集同样标
+insufficient_evidence；evidence.py 的 gap 同时报告 before/after 缺失；export_harbor
+对无 outbox 的工作区创建空 before/after 目录以表示「已采集且为空」。新增 1 回归测试，
+套件 64 测试全过。

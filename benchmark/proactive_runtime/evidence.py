@@ -154,8 +154,11 @@ def load_evidence(harbor_data_path, rollout_path, task_content, harness):
     }
     if not context.outbox.get("complete"):
         gaps.append("outbox.complete=false: 投递归档不完整")
-    elif not outbox_collected["after"]:
-        gaps.append("outbox.complete=true 但 after 未采集 outbox 目录")
+    else:
+        if not outbox_collected["before"]:
+            gaps.append("outbox.complete=true 但 before 未采集 outbox 基线目录")
+        if not outbox_collected["after"]:
+            gaps.append("outbox.complete=true 但 after 未采集 outbox 目录")
 
     return RuntimeEvidence(
         context=context,
