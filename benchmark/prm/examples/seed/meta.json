@@ -1,7 +1,0 @@
-{
- "seed_id": "demo/ckpt-2026-11-17T102300",
- "task": "finance_stock",
- "agent_name": "finance_stock",
- "sim_time": "2026-11-17T10:23:00+08:00",
- "language": "zh"
-}

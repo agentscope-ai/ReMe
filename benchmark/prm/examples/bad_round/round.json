@@ -1,8 +1,0 @@
-{
- "probe_id": "DEMO-BAD",
- "model": "demo-model",
- "model_status": "accepted_artifacts",
- "sim_time": "2026-11-17T10:23:00+08:00",
- "attempts": 1,
- "actions": {"record_action": "skip", "reminder_action": null}
-}
