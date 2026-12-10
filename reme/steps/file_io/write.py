@@ -5,7 +5,7 @@ import frontmatter
 from ._base import _FileIOStep
 from ._file_io import detect_file_encoding, write_file_safe
 from ...utils.files.path_lock import get_path_lock
-from ._path import check_path_permission, NON_MD_WARNING, gate_md, resolve_path
+from ._path import check_write_permission, NON_MD_WARNING, gate_md, resolve_path
 from ...core.registry import R
 
 
@@ -19,8 +19,9 @@ class WriteStep(_FileIOStep):
     ``metadata`` are ignored — only the top-level explicit parameters are
     honored for those two reserved fields.
 
-    Permission: honors the request-scoped ``_allowed_paths`` constraint
-    injected by the server into the RuntimeContext.
+    Permission: honors the request-scoped ``_allowed_paths`` and
+    ``_allowed_write_paths`` constraints injected by the server into the
+    RuntimeContext.
 
     Concurrency: in-process per-path ``asyncio.Lock`` serializes concurrent
     writes to the same file (multi-worker / multi-process safety is out of
@@ -41,7 +42,12 @@ class WriteStep(_FileIOStep):
 
         target, is_md = gate_md(target)
 
-        if not check_path_permission(self.workspace_path, target, self.context.get("_allowed_paths")):
+        if not check_write_permission(
+            self.workspace_path,
+            target,
+            self.context.get("_allowed_paths"),
+            self.context.get("_allowed_write_paths"),
+        ):
             self._fail("no permission to write this file", path=str(target))
             return None
 

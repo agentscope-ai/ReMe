@@ -6,12 +6,15 @@ import os
 from pathlib import Path
 
 from ...base_step import BaseStep
+from ...file_io import narrow_allowed_paths
 from .._evolve import agent_reply_result_text
 from ....core.registry import R
 from ....enumeration import DreamBucketEnum
 from ....schema import IntegrateOutcome
 from .utils import llm_available, pack_paths, parse_structured_reply, state_from_context, store_state, workspace_dir
 
+# Keep read-only vs mutating tools explicit: every mutating tool listed here must honor
+# ``_allowed_write_paths`` injected by ``DreamIntegrateStep._build_injected_job_kwargs``.
 _TOOLS = ("node_search", "read", "frontmatter_read", "write", "edit", "frontmatter_update")
 
 
@@ -201,6 +204,7 @@ class DreamIntegrateStep(BaseStep):
         # cannot be misclassified as a pre-existing cross-bucket UPDATE on attempt two.
         unit_before = _snapshot_digest(workspace, digest_dir)
         before = unit_before
+        injected_job_kwargs = self._build_injected_job_kwargs(workspace, digest_dir)
         for attempt in range(2):
             try:
                 result = await self.agent_wrapper.reply(
@@ -218,8 +222,10 @@ class DreamIntegrateStep(BaseStep):
                         workspace_dir=str(workspace),
                         digest_dir=digest_dir,
                         bucket=bucket,
+                        supported_buckets=self._format_supported_buckets(digest_dir),
                     ),
                     job_tools=list(_TOOLS),
+                    injected_job_kwargs=injected_job_kwargs,
                 )
                 raw_result = agent_reply_result_text(result)
             except Exception as e:  # noqa: BLE001
@@ -313,6 +319,38 @@ class DreamIntegrateStep(BaseStep):
                 f"action={outcome.action} target_path={outcome.target_path}",
             )
             return
+
+    @staticmethod
+    def _supported_bucket_paths(digest_dir: str) -> list[str]:
+        """Derive writable digest bucket paths dynamically from ``DreamBucketEnum``.
+
+        Maintenance note: this guardrail tracks native folders defined in
+        ``DreamBucketEnum``. When native digest folders change, update
+        ``DreamBucketEnum`` (and ``integrate.yaml`` prompts) so the write
+        guardrail, ``_valid_target``, and prompt rules stay in sync.
+        """
+        base_dir = Path(str(digest_dir or "").replace("\\", "/")).as_posix().strip("/")
+        if base_dir == ".":
+            base_dir = ""
+        return [f"{base_dir}/{bucket.value}" if base_dir else bucket.value for bucket in DreamBucketEnum]
+
+    def _format_supported_buckets(self, digest_dir: str) -> str:
+        """Render the supported bucket paths for ``integrate.yaml`` prompts."""
+        sep = "、" if self.language == "zh" else ", "
+        return sep.join(f"`{path}/`" for path in self._supported_bucket_paths(digest_dir))
+
+    def _build_injected_job_kwargs(self, workspace: Path, digest_dir: str) -> dict[str, object]:
+        """Scope write tools to supported digest buckets while preserving configured wrapper constraints."""
+        wrapper_kwargs = getattr(self.agent_wrapper, "kwargs", None)
+        base_injected = wrapper_kwargs.get("injected_job_kwargs") if isinstance(wrapper_kwargs, dict) else None
+        merged = dict(base_injected) if isinstance(base_injected, dict) else {}
+        bucket_paths = self._supported_bucket_paths(digest_dir)
+        merged["_allowed_write_paths"] = narrow_allowed_paths(
+            workspace,
+            merged.get("_allowed_write_paths"),
+            bucket_paths,
+        )
+        return merged
 
     def _finish(self, state, success: bool, answer: str):
         assert self.context is not None
