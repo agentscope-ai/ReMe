@@ -338,6 +338,65 @@ def test_cron_uses_configured_timezone(monkeypatch):
     assert seen["timezone"] == "America/New_York"
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("with_queued_job", [False, True])
+async def test_threaded_job_timeout_joins_worker_before_closing_dependency(tmp_path, monkeypatch, with_queued_job):
+    """Timing out a threaded job must cancel its coroutine and join its cleanup."""
+    started = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    observations = []
+
+    class Resource(BaseComponent):
+        component_type = ComponentEnum.FILE_CHUNKER
+
+        async def _close(self):
+            observations.append("resource closed")
+
+    job_config = {"backend": "background", "supervisor": False, "use_thread_pool": True, "close_timeout": 0.05}
+    jobs = {"worker": job_config}
+    if with_queued_job:
+        jobs["queued"] = job_config.copy()
+    with R.preserve(allow_mutation=True):
+        R.register(Resource, "test_threaded_resource")
+        app = Application(
+            workspace_dir=str(tmp_path),
+            enable_logo=False,
+            log_to_console=False,
+            log_to_file=False,
+            thread_pool_max_workers=1,
+            service={"backend": "cli"},
+            components={"file_chunker": {"default": {"backend": "test_threaded_resource"}}},
+            jobs=jobs,
+        )
+    resource = app.context.components["file_chunker"]["default"]
+
+    async def worker(_context):
+        loop.call_soon_threadsafe(started.set)
+        try:
+            async with asyncio.timeout(1):
+                await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            observations.append("worker cancelled")
+            raise
+        finally:
+            await asyncio.sleep(0)
+            observations.append(("worker cleaned up", resource.is_started))
+
+    async def queued(_context):
+        observations.append("queued job ran")
+
+    monkeypatch.setattr(app.context.jobs["worker"], "_build_steps", lambda: [worker])
+    if with_queued_job:
+        monkeypatch.setattr(app.context.jobs["queued"], "_build_steps", lambda: [queued])
+    await app.start()
+    try:
+        await asyncio.wait_for(started.wait(), timeout=5)
+        await asyncio.wait_for(app.close(), timeout=5)
+        assert observations == ["worker cancelled", ("worker cleaned up", True), "resource closed"]
+    finally:
+        await app.close()
+
+
 def test_application_starts_jobs_base_stream_background_cron():
     async def run():
         order = []
