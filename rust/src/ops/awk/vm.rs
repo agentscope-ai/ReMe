@@ -519,7 +519,7 @@ impl Machine {
             let lease = context.memory.reserve(size)?;
             // AWK coerces numeric printf arguments and uses the format once;
             // shell printf instead repeats it until all arguments are consumed.
-            let parts = format::compile(&format, &context.limits)?;
+            let parts = format::compile(&format, &context.limits, format::FormatSyntax::Decoded)?;
             let mut arguments = Vec::new();
             for part in &parts {
                 if let format::RemeFormatPart::Conversion { kind, .. } = part {
@@ -544,7 +544,7 @@ impl Machine {
                 }
             }
             self.pending = Some(Pending::Format(
-                format::Format::once(format.into_owned(), arguments, context)?,
+                format::Format::once(parts, arguments)?,
                 lease,
             ));
         } else {

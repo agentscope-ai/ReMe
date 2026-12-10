@@ -70,7 +70,6 @@ pub(crate) struct Batch {
     events: Py<PyTuple>,
     status: Option<i32>,
     busy: bool,
-    done: bool,
     stop_scope: Option<&'static str>,
 }
 impl Batch {
@@ -136,7 +135,6 @@ impl Batch {
             events: PyTuple::new(py, events)?.unbind(),
             status: batch.status,
             busy: batch.busy,
-            done: batch.done,
             stop_scope: batch.stop_scope.map(|scope| match scope {
                 RemeStopScope::Input => "input",
                 RemeStopScope::Operation => "operation",
@@ -168,7 +166,7 @@ impl Batch {
     }
     #[getter]
     fn done(&self) -> bool {
-        self.done
+        self.stop_scope.is_some()
     }
     #[getter]
     fn stop_scope(&self) -> Option<&'static str> {
@@ -182,7 +180,7 @@ impl Batch {
             self.events.bind(py).len(),
             self.status,
             self.busy,
-            self.done
+            self.done()
         )
     }
 }

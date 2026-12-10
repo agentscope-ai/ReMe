@@ -83,17 +83,27 @@ impl Fields {
         if index == 0 {
             return Err(RemeError::state("use set_record for $0"));
         }
-        self.resize(index, context)?;
+        if index > self.values.len() {
+            self.resize(index, context)?;
+        }
         self.values[index - 1] = value;
         self.rebuild(separator, context)
     }
     pub fn resize(&mut self, count: usize, context: &OperationContext) -> RemeResult<()> {
+        let bytes = |capacity: usize| {
+            capacity
+                .checked_mul(32)
+                .ok_or_else(|| RemeError::limit("awk fields"))
+        };
+        // Truncation retains Vec capacity. Charge that buffer once, including
+        // subsequent regrowth, instead of accumulating every historical resize.
+        self.lease
+            .resize(bytes(self.values.capacity().max(count))?)?;
+        self.values
+            .try_reserve_exact(count.saturating_sub(self.values.len()))
+            .map_err(|_| RemeError::limit("awk fields"))?;
+        self.lease.resize(bytes(self.values.capacity())?)?;
         if count > self.values.len() {
-            self.lease.grow(
-                (count - self.values.len())
-                    .checked_mul(32)
-                    .ok_or_else(|| RemeError::limit("awk fields"))?,
-            )?;
             let zero = Scalar::text("", true, context)?;
             self.values.resize(count, zero);
         } else {

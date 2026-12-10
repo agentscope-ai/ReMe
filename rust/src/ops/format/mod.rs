@@ -6,7 +6,7 @@ use crate::{
     api::{config::*, *},
     runtime::operation::{OperationContext, Operator},
 };
-pub(crate) use parser::{RemeFormatPart, compile};
+pub(crate) use parser::{FormatSyntax, RemeFormatPart, compile};
 pub(crate) use render::render_conversion;
 use serde_json::Value;
 
@@ -35,7 +35,17 @@ impl Format {
         arguments: Vec<Value>,
         context: &OperationContext,
     ) -> RemeResult<Self> {
-        let parts = compile(&format, &context.limits)?;
+        let parts = compile(&format, &context.limits, FormatSyntax::Shell)?;
+        Self::from_parts(parts, arguments, true)
+    }
+    pub fn once(parts: Vec<RemeFormatPart>, arguments: Vec<Value>) -> RemeResult<Self> {
+        Self::from_parts(parts, arguments, false)
+    }
+    fn from_parts(
+        parts: Vec<RemeFormatPart>,
+        arguments: Vec<Value>,
+        repeat: bool,
+    ) -> RemeResult<Self> {
         if arguments
             .iter()
             .any(|value| !matches!(value, Value::Null | Value::String(_) | Value::Number(_)))
@@ -55,17 +65,8 @@ impl Format {
             argument: 0,
             done: false,
             conversions,
-            repeat: true,
+            repeat,
         })
-    }
-    pub fn once(
-        format: String,
-        arguments: Vec<Value>,
-        context: &OperationContext,
-    ) -> RemeResult<Self> {
-        let mut operation = Self::new(format, arguments, context)?;
-        operation.repeat = false;
-        Ok(operation)
     }
     pub fn step(&mut self, context: &mut OperationContext) -> RemeResult<()> {
         if self.done {

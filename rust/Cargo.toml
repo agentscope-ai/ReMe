@@ -1,6 +1,6 @@
 [package]
 name = "reme-engine"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.88"
 license = "Apache-2.0"
@@ -15,6 +15,7 @@ include = [
     "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "pyproject.toml",
     "README.md", "README_ZH.md", "LICENSE", "THIRD_PARTY_NOTICES", "reme_engine.pyi",
     "src/**/*.rs", "tests/**/*.rs", "python_tests/*.py", "python_tests/pytest.ini",
+    "examples/*.rs", "benchmarks/*.py",
 ]
 
 [lib]

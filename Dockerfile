@@ -1,5 +1,7 @@
 # syntax=docker/dockerfile:1
 
+FROM rust:1.88.0-slim-bookworm AS rust-toolchain
+
 FROM node:22-bookworm-slim AS studio-builder
 WORKDIR /build
 COPY reme/_version.py reme/_version.py
@@ -10,11 +12,15 @@ RUN REME_STUDIO_REVISION="${REME_STUDIO_REVISION}" npm run build:static --prefix
     && test -f reme_studio/web/dist-static/index.html
 
 FROM python:3.11-slim-bookworm AS python-builder
+COPY --from=rust-toolchain /usr/local/cargo /usr/local/cargo
+COPY --from=rust-toolchain /usr/local/rustup /usr/local/rustup
+ENV CARGO_HOME=/usr/local/cargo RUSTUP_HOME=/usr/local/rustup PATH="/usr/local/cargo/bin:${PATH}"
 RUN apt-get update \
     && apt-get install -y --no-install-recommends build-essential \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /build
-COPY pyproject.toml README.md LICENSE ./
+COPY pyproject.toml setup.py MANIFEST.in README.md LICENSE ./
+COPY rust/ rust/
 COPY reme/ reme/
 COPY reme_studio/web/python/ reme_studio/web/python/
 COPY --from=studio-builder /build/reme_studio/web/dist-static/ reme_studio/web/dist-static/
@@ -23,7 +29,7 @@ RUN python scripts/package_studio.py && python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:${PATH}"
 RUN --mount=type=cache,target=/root/.cache/pip \
     python -m pip install --upgrade pip \
-    && python -m pip install ./reme_studio/web/python ".[core,image-heif]" \
+    && python -m pip install ./rust ./reme_studio/web/python ".[core,image-heif]" \
     && python -m pip check
 # Check installed resources away from the checkout, so source files cannot mask
 # incomplete wheels or a Studio package fetched accidentally from PyPI.

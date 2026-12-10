@@ -342,3 +342,70 @@ fn awk_printf_coerces_numeric_values_and_does_not_repeat() {
         "2|3.1|001"
     );
 }
+
+#[test]
+fn jq_empty_object_fields_release_temporary_collectors() {
+    for program in ["{a:empty,b:.}", "{a:.,b:empty,c:.}"] {
+        let result = run_with(
+            "jq",
+            json!({"program":program}),
+            "null\n".repeat(1000).as_bytes(),
+            65536,
+            RemeOperationLimits {
+                max_state_bytes: Some(262144),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(result.output.is_empty());
+    }
+    let input = format!("[{}null]", "null,".repeat(1000));
+    let result = run_with(
+        "jq",
+        json!({"program":"[.[] | {a:empty,b:.}]","compact":true}),
+        input.as_bytes(),
+        65536,
+        RemeOperationLimits {
+            max_state_bytes: Some(524288),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(result.output, b"[]\n");
+}
+
+#[test]
+fn awk_reuses_the_field_buffer_budget() {
+    assert_eq!(
+        text(
+            "awk",
+            json!({"program":"{$1=\"next\"; print NF, $0}"}),
+            "a b c\n",
+            1
+        ),
+        "3 next b c\n"
+    );
+    let result = run_with(
+        "awk",
+        json!({"program":"BEGIN {for(i=0;i<5000;i++) {NF=2; NF=0}; print \"ok\"}"}),
+        b"",
+        1,
+        RemeOperationLimits {
+            max_state_bytes: Some(262144),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(result.output, b"ok\n");
+}
+
+#[test]
+fn awk_printf_preserves_decoded_backslashes() {
+    for (program, expected) in [
+        (r#"BEGIN {printf "\\n"}"#, r"\n"),
+        (r#"BEGIN {printf "C:\\temp\\file"}"#, r"C:\temp\file"),
+        (r#"BEGIN {printf "a\\\\b:%d", 7}"#, r"a\\b:7"),
+    ] {
+        assert_eq!(text("awk", json!({"program":program}), "", 1), expected);
+    }
+}

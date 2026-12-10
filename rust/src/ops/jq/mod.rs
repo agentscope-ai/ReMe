@@ -209,13 +209,11 @@ impl Operator for Jq {
         self.machine.busy()
     }
     fn drain(&mut self, context: &mut OperationContext) -> RemeResult<()> {
-        for _ in 0..context.engine_limits.work_per_step {
-            if !self.machine.busy() {
-                break;
-            }
-            if let Some(value) = self.machine.step(context)? {
+        while context.work_left > 0 && self.machine.busy() && !context.output.at_capacity() {
+            let value = self.machine.step(context)?;
+            context.spend_work(1);
+            if let Some(value) = value {
                 self.render(value, context)?;
-                break;
             }
         }
         Ok(())

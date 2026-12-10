@@ -57,6 +57,12 @@ impl MemoryAccount {
         }
         Ok(())
     }
+    fn release(&self, bytes: usize) {
+        self.local.fetch_sub(bytes, Ordering::AcqRel);
+        self.engine
+            .allocated_bytes
+            .fetch_sub(bytes, Ordering::AcqRel);
+    }
 }
 pub(crate) struct MemoryLease {
     account: MemoryAccount,
@@ -68,18 +74,21 @@ impl MemoryLease {
             .bytes
             .checked_add(bytes)
             .ok_or_else(|| RemeError::limit("allocation"))?;
-        self.account.charge(bytes)?;
-        self.bytes = next;
+        self.resize(next)
+    }
+    pub fn resize(&mut self, bytes: usize) -> RemeResult<()> {
+        if bytes > self.bytes {
+            self.account.charge(bytes - self.bytes)?;
+        } else {
+            self.account.release(self.bytes - bytes);
+        }
+        self.bytes = bytes;
         Ok(())
     }
 }
 impl Drop for MemoryLease {
     fn drop(&mut self) {
-        self.account.local.fetch_sub(self.bytes, Ordering::AcqRel);
-        self.account
-            .engine
-            .allocated_bytes
-            .fetch_sub(self.bytes, Ordering::AcqRel);
+        self.account.release(self.bytes);
     }
 }
 pub(crate) struct ActiveStream(pub Arc<EngineState>);

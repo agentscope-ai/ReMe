@@ -4,6 +4,33 @@ use reme_engine::*;
 use serde_json::json;
 use std::sync::{Arc, Barrier};
 
+#[test]
+fn structured_events_preserve_long_records_and_small_batch_targets() {
+    for length in [12000, 262143] {
+        let input = format!("{}\n", "x".repeat(length));
+        let result = run("search", json!({"pattern":"x"}), input.as_bytes(), 65536).unwrap();
+        assert!(matches!(&result.events[0], RemeEvent::Match { text, .. } if text.len() == length));
+        assert_eq!(result.events.len(), 2);
+    }
+    let engine = RemeEngine::new(RemeEngineLimits {
+        output_chunk_bytes: 1,
+        ..Default::default()
+    })
+    .unwrap();
+    let mut stream = open(&engine, "wc");
+    stream.feed(b"a\n").unwrap();
+    let batch = stream.finish().unwrap();
+    assert_eq!(
+        batch.events,
+        vec![RemeEvent::Counts {
+            lines: 1,
+            words: 1,
+            bytes: 2
+        }]
+    );
+    assert_eq!(batch.status, Some(0));
+}
+
 fn open(engine: &RemeEngine, operation: &str) -> RemeStream {
     engine
         .open(
@@ -344,9 +371,130 @@ fn small_tail_does_not_retain_a_large_input_chunk() {
     let input = vec![b'x'; 20000];
     assert_eq!(stream.feed(&input).unwrap().consumed, input.len());
     let batch = stream.finish().unwrap();
-    assert!(batch.busy);
-    assert_eq!(stream.drain().unwrap().output, b"xxx");
+    assert_eq!(batch.output, b"xxx");
+    assert_eq!(batch.status, Some(0));
     stream.close();
+    assert_eq!(engine.allocated_bytes(), 0);
+}
+
+#[test]
+fn programs_batch_records_without_losing_output_or_stop_boundaries() {
+    fn collect_output(stream: &mut RemeStream, mut batch: RemeBatch, output: &mut Vec<u8>) {
+        loop {
+            output.extend_from_slice(&batch.output);
+            if !batch.busy {
+                break;
+            }
+            batch = stream.drain().unwrap();
+        }
+    }
+    let engine = RemeEngine::new(Default::default()).unwrap();
+    for (operation, configuration, record, expected) in [
+        ("awk", json!({"program":"{print $2}"}), "a b\n", "b\n"),
+        ("sed", json!({"scripts":["s/a/b/g"]}), "a\n", "b\n"),
+        (
+            "jq",
+            json!({"program":"., . + 1","compact":true}),
+            "1\n",
+            "1\n2\n",
+        ),
+    ] {
+        let mut stream = engine
+            .open(
+                RemeOperation::parse(operation).unwrap(),
+                configuration,
+                Default::default(),
+            )
+            .unwrap();
+        let input = record.repeat(100);
+        let mut result = Vec::new();
+        let initial = stream.drain().unwrap();
+        collect_output(&mut stream, initial, &mut result);
+        let batch = stream.feed(input.as_bytes()).unwrap();
+        assert!(batch.consumed > record.len(), "{operation}");
+        let mut offset = batch.consumed;
+        collect_output(&mut stream, batch, &mut result);
+        while offset < input.len() {
+            let batch = stream.feed(&input.as_bytes()[offset..]).unwrap();
+            offset += batch.consumed;
+            collect_output(&mut stream, batch, &mut result);
+        }
+        let batch = stream.finish().unwrap();
+        collect_output(&mut stream, batch, &mut result);
+        assert_eq!(result, expected.repeat(100).as_bytes());
+        stream.close();
+    }
+    for (operation, configuration) in [
+        ("sed", json!({"scripts":["q"]})),
+        ("awk", json!({"program":"{print; exit}"})),
+    ] {
+        let mut stream = engine
+            .open(
+                RemeOperation::parse(operation).unwrap(),
+                configuration,
+                Default::default(),
+            )
+            .unwrap();
+        let initial = stream.drain().unwrap();
+        collect_output(&mut stream, initial, &mut Vec::new());
+        let batch = stream.feed(b"first\nunread\n").unwrap();
+        assert_eq!(batch.consumed, 6);
+        assert_eq!(batch.output, b"first\n");
+        assert_eq!(batch.stop_scope, Some(RemeStopScope::Operation));
+        stream.close();
+    }
+    assert_eq!(engine.allocated_bytes(), 0);
+}
+
+#[test]
+fn nested_sort_resumes_with_a_single_work_unit() {
+    let engine = RemeEngine::new(RemeEngineLimits {
+        work_per_step: 1,
+        output_chunk_bytes: 1,
+        ..Default::default()
+    })
+    .unwrap();
+    for (operation, configuration, input, expected) in [
+        (
+            "jq",
+            json!({"program":"sort","compact":true}),
+            "[3,1,2]\n",
+            "[1,2,3]\n",
+        ),
+        ("sort", empty(), "3\n1\n2\n", "1\n2\n3\n"),
+    ] {
+        let mut stream = engine
+            .open(
+                RemeOperation::parse(operation).unwrap(),
+                configuration,
+                Default::default(),
+            )
+            .unwrap();
+        let mut output = Vec::new();
+        let mut offset = 0;
+        let mut finishing = false;
+        let mut batch = stream.drain().unwrap();
+        for _ in 0..1000 {
+            assert!(batch.output.len() <= 1);
+            output.extend_from_slice(&batch.output);
+            if batch.busy {
+                batch = stream.drain().unwrap();
+            } else if finishing {
+                assert_eq!(batch.status, Some(0));
+                break;
+            } else if offset < input.len() {
+                batch = stream.feed(&input.as_bytes()[offset..]).unwrap();
+                assert!(batch.consumed <= 1);
+                offset += batch.consumed;
+            } else {
+                finishing = true;
+                batch = stream.finish().unwrap();
+            }
+        }
+        assert_eq!(batch.status, Some(0));
+        assert_eq!(output, expected.as_bytes());
+        stream.close();
+    }
     assert_eq!(engine.allocated_bytes(), 0);
 }
 #[test]

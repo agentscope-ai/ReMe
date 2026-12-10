@@ -128,7 +128,7 @@ impl RecordProcessor for Sort {
         if !plan.done() {
             let configuration = &self.configuration;
             let records = &self.records;
-            plan.advance(context.engine_limits.work_per_step, |a, b| {
+            let cost = plan.advance(context.work_left, |a, b| {
                 let (left, right) = (&records[a].bytes, &records[b].bytes);
                 let mut order = keys_compare(configuration, left, right);
                 if order == Ordering::Equal && !configuration.unique {
@@ -139,9 +139,11 @@ impl RecordProcessor for Sort {
                 }
                 (order, left.len().saturating_add(right.len()))
             });
+            context.spend_work(cost);
             return Ok(());
         }
         if let Some(&index) = plan.order.get(self.position) {
+            context.spend_work(self.records[index].bytes.len());
             self.position += 1;
             if !self.configuration.unique
                 || self.previous.is_none_or(|previous| {

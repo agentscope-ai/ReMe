@@ -40,7 +40,8 @@ impl Merge {
         &mut self,
         mut work: usize,
         mut compare: impl FnMut(usize, usize) -> (Ordering, usize),
-    ) {
+    ) -> usize {
+        let initial = work;
         while !self.done && work > 0 {
             if self.out == self.end {
                 self.start = self.end;
@@ -75,6 +76,7 @@ impl Merge {
             self.out += 1;
             work = work.saturating_sub(1);
         }
+        initial - work
     }
     pub fn done(&self) -> bool {
         self.done

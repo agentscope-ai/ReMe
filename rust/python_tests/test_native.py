@@ -111,6 +111,7 @@ def test_structured_file_events_and_labels_are_data():
     [
         ("sed", {"scripts": ["s/ReMe/native/g"]}, b"ReMe ReMe\n", b"native native\n"),
         ("awk", {"program": '{sum += $2} END {printf "%04d\\n", sum}'}, b"a 2\nb 3", b"0005\n"),
+        ("awk", {"program": r'BEGIN {printf "C:\\temp\\file:%d", 7}'}, b"", b"C:\\temp\\file:7"),
         (
             "jq",
             {"program": "[.[] | select(.ok) | .name]", "compact": True},
@@ -131,27 +132,45 @@ def test_programs_and_generators(operation, configuration, input_bytes, expected
         assert compute(reme_engine, operation, configuration, input_bytes, chunk=1)[0] == expected
 
 
-def test_multi_input_demand_and_strict_protocol():
+@pytest.mark.parametrize(
+    "operation,configuration,sources,expected,status",
+    [
+        ("paste", {"input_count": 2}, [b"a\nb\n", b"1\n"], b"a\t1\nb\t\n", 0),
+        (
+            "diff",
+            {},
+            [b"a\rb\r", b"a\rc\r"],
+            b"--- left\n+++ right\n@@ -1 +1 @@\n-a\rb\r\n\\ No newline at end of file\n"
+            b"+a\rc\r\n\\ No newline at end of file\n",
+            1,
+        ),
+    ],
+)
+def test_multi_input_demand_and_strict_protocol(operation, configuration, sources, expected, status):
     with reme_native.RemeEngine(engine_limits={"output_chunk_bytes": 2}) as reme_engine:
-        with reme_engine.open("paste", {"input_count": 2}) as reme_stream:
-            reme_sources = [b"a\nb\n", b"1\n"]
+        with reme_engine.open(operation, configuration) as reme_stream:
             reme_offsets = [0, 0]
             reme_output = bytearray()
+
+            def collect(batch):
+                while True:
+                    reme_output.extend(batch.output)
+                    assert batch.done == (batch.stop_scope is not None)
+                    if not batch.busy:
+                        return batch
+                    batch = reme_stream.drain()
+
             while (reme_index := reme_stream.wants()) is not None:
-                reme_source = reme_sources[reme_index]
+                reme_source = sources[reme_index]
                 reme_offset = reme_offsets[reme_index]
                 if reme_offset < len(reme_source):
                     reme_batch = reme_stream.feed_input(reme_index, reme_source[reme_offset:])
                     reme_offsets[reme_index] += reme_batch.consumed
                 else:
                     reme_batch = reme_stream.end_input(reme_index)
-                while True:
-                    reme_output.extend(reme_batch.output)
-                    if not reme_batch.busy:
-                        break
-                    reme_batch = reme_stream.drain()
-            assert reme_stream.finish().status == 0
-            assert reme_output == b"a\t1\nb\t\n"
+                collect(reme_batch)
+            assert collect(reme_stream.finish()).status == status
+            assert reme_output == expected
         assert reme_engine.allocated_bytes == 0
 
 
@@ -164,6 +183,7 @@ def test_multi_input_demand_and_strict_protocol():
         ("awk", {"program": 'BEGIN {system("bad")}'}, {}, "INVALID_CONFIG"),
         ("jq", {"program": "$ENV"}, {}, "INVALID_CONFIG"),
         ("sed", {"scripts": ["w bad"]}, {}, "INVALID_CONFIG"),
+        ("sed", {"extended": True}, {}, "INVALID_CONFIG"),
         ("head", {}, {"max_output_bytes": True}, "INVALID_CONFIG"),
         ("head", {}, {"max_vm_stack": 9999}, "INVALID_CONFIG"),
         ("format", {"format": "%999999d"}, {}, "LIMIT_EXCEEDED"),
@@ -261,4 +281,27 @@ def test_intermediate_json_values_have_size_and_depth_limits():
             with pytest.raises(reme_native.RemeEngineError) as reme_error:
                 compute(reme_engine, "jq", {"program": reme_program}, b"1", operation_limits=reme_limits)
             assert reme_error.value.code == "LIMIT_EXCEEDED"
+        assert reme_engine.allocated_bytes == 0
+
+
+@pytest.mark.parametrize("length", [12000, 262143])
+def test_search_returns_complete_long_line_events(length):
+    with reme_native.RemeEngine() as reme_engine:
+        output, events, status = compute(reme_engine, "search", {"pattern": "x"}, b"x" * length + b"\n", 65536)
+        assert output == b"" and status == 0
+        assert events[0].text == "x" * length
+        assert events[1].selected_lines == 1
+        assert reme_engine.allocated_bytes == 0
+
+
+@pytest.mark.parametrize(
+    "operation,program,source,expected",
+    [
+        ("jq", "{a:empty,b:.}", b"null\n" * 1000, b""),
+        ("awk", 'BEGIN {for(i=0;i<5000;i++) {NF=2; NF=0}; print "ok"}', b"", b"ok\n"),
+    ],
+)
+def test_temporary_stream_state_stays_bounded(operation, program, source, expected):
+    with reme_native.RemeEngine(engine_limits={"max_state_bytes": 262144}) as reme_engine:
+        assert compute(reme_engine, operation, {"program": program}, source)[0] == expected
         assert reme_engine.allocated_bytes == 0

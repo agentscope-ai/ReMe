@@ -138,7 +138,11 @@ impl Operator for Diff {
             .map_err(|_| RemeError::config("diff input must be UTF-8"))?;
         let right = std::str::from_utf8(&self.inputs[1].bytes)
             .map_err(|_| RemeError::config("diff input must be UTF-8"))?;
-        let diff = TextDiff::from_lines(left, right);
+        // Diffing and rendering must use the same LF boundaries. from_lines also
+        // splits bare CR, which would produce indexes absent from our line table.
+        let left_lines: Vec<_> = self.lines[0].iter().map(|&(a, b)| &left[a..b]).collect();
+        let right_lines: Vec<_> = self.lines[1].iter().map(|&(a, b)| &right[a..b]).collect();
+        let diff = TextDiff::from_slices(&left_lines, &right_lines);
         self.schedule.push_back(Piece::Text(
             format!(
                 "--- {}\n+++ {}\n",

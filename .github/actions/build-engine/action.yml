@@ -1,0 +1,21 @@
+name: Build the local ReMe engine
+description: Make the current engine wheel available to this job's pip installs
+runs:
+  using: composite
+  steps:
+    - uses: dtolnay/rust-toolchain@1.88.0
+    - name: Build a wheel from the checked-out source
+      shell: python
+      run: |
+        import os
+        from pathlib import Path
+        import subprocess
+        import sys
+
+        wheels = Path(os.environ["RUNNER_TEMP"]) / "reme-engine-wheels"
+        subprocess.check_call([
+            sys.executable, "-m", "pip", "wheel", "--no-deps", "./rust",
+            "--wheel-dir", str(wheels),
+        ])
+        with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as environment:
+            environment.write(f"PIP_FIND_LINKS={wheels.as_uri()}\n")

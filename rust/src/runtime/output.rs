@@ -42,15 +42,14 @@ impl Output {
         Ok(())
     }
     pub fn event(&mut self, event: RemeEvent) -> RemeResult<()> {
-        let size = event
-            .byte_size()
-            .checked_mul(6)
-            .ok_or_else(|| RemeError::limit("event"))?;
-        if size > self.batch_bytes {
-            return Err(RemeError::limit("single event"));
-        }
+        let size = event.byte_size();
         self.bill(size)?;
-        let lease = self.memory.reserve(size)?;
+        // Queue storage and spare deque capacity belong to state accounting,
+        // separately from the event payload charged to output and batch targets.
+        let state_bytes = size
+            .checked_add(2 * std::mem::size_of::<(RemeEvent, MemoryLease)>())
+            .ok_or_else(|| RemeError::limit("event state"))?;
+        let lease = self.memory.reserve(state_bytes)?;
         self.queued += size;
         self.events.push_back((event, lease));
         Ok(())
@@ -77,18 +76,21 @@ impl Output {
         let mut remaining = self.batch_bytes - output.len();
         let mut events = Vec::new();
         while let Some((event, _)) = self.events.front() {
-            let size = event.byte_size() * 6;
-            if size > remaining {
+            let size = event.byte_size();
+            // Events are indivisible native results, not serialized JSON bytes.
+            // An event larger than the target gets its own batch; record,
+            // operation-output and memory limits still apply.
+            if size > remaining && (!output.is_empty() || !events.is_empty()) {
                 break;
             }
-            remaining -= size;
+            remaining = remaining.saturating_sub(size);
             if let Some((event, _lease)) = self.events.pop_front() {
                 events.push(event);
             }
         }
         self.queued = self
             .queued
-            .saturating_sub(output.len() + events.iter().map(|e| e.byte_size() * 6).sum::<usize>());
+            .saturating_sub(output.len() + events.iter().map(RemeEvent::byte_size).sum::<usize>());
         (output, events)
     }
 }

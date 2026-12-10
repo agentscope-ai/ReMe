@@ -7,8 +7,12 @@ pub(crate) struct OperationContext {
     pub limits: RemeOperationLimits,
     pub engine_limits: RemeEngineLimits,
     pub stop_scope: Option<RemeStopScope>,
+    pub work_left: usize,
 }
 impl OperationContext {
+    pub fn spend_work(&mut self, cost: usize) {
+        self.work_left = self.work_left.saturating_sub(cost.max(1));
+    }
     pub fn stop(&mut self, scope: RemeStopScope) {
         self.stop_scope = Some(scope)
     }

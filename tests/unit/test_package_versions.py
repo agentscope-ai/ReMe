@@ -3,6 +3,8 @@
 import importlib.util
 import json
 import re
+import runpy
+import sys
 from pathlib import Path
 import tomllib
 from types import ModuleType
@@ -24,6 +26,21 @@ def _load_script(name: str) -> ModuleType:
 
 bump_version = _load_script("bump_version")
 package_studio = _load_script("package_studio")
+
+
+def test_engine_dependency_reads_the_cargo_version(monkeypatch, tmp_path: Path) -> None:
+    """Changing Cargo alone changes the engine pin in Python build metadata."""
+    (tmp_path / "setup.py").write_bytes((REPOSITORY / "setup.py").read_bytes())
+    (tmp_path / "pyproject.toml").write_text('[tool.reme]\ndependencies = ["example>=1"]\n', encoding="utf-8")
+    (tmp_path / "rust").mkdir()
+    package_metadata = {}
+    setuptools = ModuleType("setuptools")
+    setuptools.setup = package_metadata.update
+    monkeypatch.setitem(sys.modules, "setuptools", setuptools)
+    for version in ("1.2.3", "1.2.4"):
+        (tmp_path / "rust/Cargo.toml").write_text(f'[package]\nversion = "{version}"\n', encoding="utf-8")
+        runpy.run_path(str(tmp_path / "setup.py"))
+        assert package_metadata["install_requires"] == [f"reme-engine=={version}", "example>=1"]
 
 
 def test_studio_packages_match_reme_release() -> None:

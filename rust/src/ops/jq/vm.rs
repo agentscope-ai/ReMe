@@ -350,7 +350,7 @@ impl Machine {
         }
         Ok(None)
     }
-    pub fn step(&mut self, context: &OperationContext) -> RemeResult<Option<Val>> {
+    pub fn step(&mut self, context: &mut OperationContext) -> RemeResult<Option<Val>> {
         self.steps = self
             .steps
             .checked_add(1)
@@ -585,10 +585,12 @@ impl Machine {
                 let mut fields = Vec::new();
                 for (key, id) in targets {
                     let values = self.collected(id)?;
-                    if values.is_empty() {
-                        return Ok(None);
-                    }
                     fields.push((key, values))
+                }
+                // Collect every field before an empty Cartesian product returns,
+                // releasing all collectors belonging to this object expression.
+                if fields.iter().any(|(_, values)| values.is_empty()) {
+                    return Ok(None);
                 }
                 let indexes = vec![0; fields.len()];
                 self.push(Task::ObjectProduct(fields, indexes, sink), context)?;
@@ -731,7 +733,7 @@ impl Machine {
                 }
                 let keys = &state.keys;
                 let plan = state.plan.as_mut().expect("jq merge");
-                plan.advance(context.engine_limits.work_per_step, |a, b| {
+                let cost = plan.advance(context.work_left, |a, b| {
                     (
                         compare_keys(&keys[a], &keys[b]),
                         keys[a]
@@ -742,6 +744,7 @@ impl Machine {
                             .max(1),
                     )
                 });
+                context.spend_work(cost);
                 if !plan.done() {
                     self.push(Task::Sort(state), context)?
                 } else {

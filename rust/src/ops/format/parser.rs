@@ -1,4 +1,8 @@
 use crate::api::*;
+pub(crate) enum FormatSyntax {
+    Shell,
+    Decoded,
+}
 #[derive(Clone)]
 pub(crate) enum RemeFormatPart {
     Literal(Vec<u8>),
@@ -14,6 +18,7 @@ pub(crate) enum RemeFormatPart {
 pub(crate) fn compile(
     format: &str,
     limits: &RemeOperationLimits,
+    syntax: FormatSyntax,
 ) -> RemeResult<Vec<RemeFormatPart>> {
     if format.len() > limits.max_program_bytes {
         return Err(RemeError::limit("format program"));
@@ -25,7 +30,7 @@ pub(crate) fn compile(
     while i < input.len() {
         let byte = input[i];
         i += 1;
-        if byte == b'\\' {
+        if byte == b'\\' && matches!(syntax, FormatSyntax::Shell) {
             let b = *input
                 .get(i)
                 .ok_or_else(|| RemeError::config("incomplete printf escape"))?;

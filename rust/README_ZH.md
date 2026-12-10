@@ -18,10 +18,10 @@ Python 负责源文档、授权、存储、变更顺序和工作线程调度。R
 支持标准 CPython 3.11+。安装匹配平台的预编译 wheel 时，不需要 Rust：
 
 ```bash
-python -m pip install reme-engine==0.1.0
+python -m pip install reme-engine
 ```
 
-ReMe 通过依赖自动安装这个独立包。引擎版本以 `rust/Cargo.toml` 为准，ReMe 应用单独管理版本。
+ReMe 通过依赖自动安装这个独立包。引擎版本只在 `rust/Cargo.toml` 维护：Maturin 读取它生成 Python 包版本，ReMe 构建时读取它生成依赖版本。`Cargo.lock` 由 Cargo 自动生成。ReMe 应用单独管理版本。
 
 从源码构建需要 Rust 1.88 和本机链接工具。在仓库根目录执行：
 
@@ -138,7 +138,7 @@ with RemeEngine() as engine:
 | `format`、`sequence` | 格式串与参数；任意精度整数起点、步长、终点和分隔符。 |
 | `sed`、`jq`、`awk` | 下文说明的受限内嵌语言。 |
 
-每个 `RemeBatch` 包含 `consumed`、`output`、`events`、`status`、`busy`、`done`、`stop_scope`。每次最多供给 64 KiB，按实际 `consumed` 推进；`busy=True` 时先继续 `drain`，再供给输入。事件与字节输出分开处理。最终状态只在 `finish` 且排空剩余工作后出现；search 无匹配、diff 有差异时返回状态 1。
+每个 `RemeBatch` 包含 `consumed`、`output`、`events`、`status`、`busy`、`done`、`stop_scope`。每次最多供给 64 KiB，按实际 `consumed` 推进；`busy=True` 时先继续 `drain`，再供给输入。事件与字节输出分开处理。字节输出遵守 `output_chunk_bytes`；不可拆分的事件超过这个目标时，单独占用一个批次。事件按原生内容与结构开销计费，不乘 JSON 转义膨胀系数，仍受状态和输出总量限制；搜索行继续受 `max_record_bytes` 限制。最终状态只在 `finish` 且排空剩余工作后出现；search 无匹配、diff 有差异时返回状态 1。
 
 | 输入形式 | 驱动顺序 |
 | --- | --- |
@@ -155,7 +155,7 @@ with RemeEngine() as engine:
 - `jq`：JSON 访问、迭代、管道、构造、算术、条件、变量和固定内置函数；不支持导入、环境访问和输入回调。
 - `awk`：BEGIN/END、模式与动作、字段、变量/数组、控制流、next/exit、print/printf、固定内置函数；不支持外部进程、文件 I/O 和用户自定义函数。
 
-正则采用 Rust regex 语义，不支持环视和模式反向引用，替换支持捕获引用。这些是内存计算操作，不是 shell，也不提供完整的系统 sed/jq/awk 兼容。
+正则采用 Rust regex 语义，不支持环视和模式反向引用，替换支持捕获引用。这些是内存计算操作，不是 shell，也不提供完整的系统 sed/jq/awk 兼容。此前未生效的 `sed.extended` 参数现在会被拒绝，调用时应省略，所有模式统一使用 Rust regex 语法。AWK 字符串只在语言解析时转义一次；独立的 `format` 操作还会处理 shell 风格的反斜杠转义。diff 统一按 LF 分行，单独的 CR 作为内容保留。
 
 ## 限制和并发
 
@@ -181,6 +181,8 @@ with RemeEngine() as engine:
 
 资源限制和协作分步不是硬超时或 RSS 限制，部分库调用无法在中途打断，协程取消也不会终止已经运行的原生线程。异常使用 `RemeEngineError.code/message/details`；结果只读，句柄关闭后仍然有效。
 
+每次流调用中，输入与待执行的 VM、排序工作共享一份工作额度。Rust 内部会连续处理多条记录，直到额度耗尽或达到输出批次目标，减少往返 Python 的次数，并保留部分消费、背压和停止边界。一个批次不一定对应一条记录。
+
 ## 开发和发布
 
 在仓库根目录运行，工具链由 `rust/rust-toolchain.toml` 固定：
@@ -199,6 +201,15 @@ python -I -m pytest -c rust/python_tests/pytest.ini rust/python_tests -q
 ```
 
 构建先生成 sdist，再从 sdist 构建 wheel。Rust 测试覆盖操作行为、流生命周期、预算、独立 BM25 公式对照、分词、更新原子性和缓存校验；Python 测试调用实际安装的扩展，检查包信息、类型文件和线程调用。pre-commit 和 CI 都检查 rustfmt 与 Clippy；自动格式化使用 `cargo +1.88.0 fmt --manifest-path rust/Cargo.toml --all`。
+
+需要复现性能测试时，先安装 release wheel，并确保 `awk`、`sed`、`jq`、`sort`、`grep`、`wc`、`cut`、`uniq` 位于 `PATH`：
+
+```bash
+python rust/benchmarks/run.py --output-dir /tmp/reme-engine-bench --repetitions 7 --chunks 512,4096,65536
+cargo +1.88.0 run --release --locked --manifest-path rust/Cargo.toml --example benchmark -- /tmp/reme-engine-bench/cases.json 7 65536
+```
+
+Python 脚本生成固定输入和命令行参考结果，校验输出及退出状态，记录耗时中位数、哈希、输入输出大小和 API 调用次数。Rust 示例使用同一份参考结果，排除 Python 调用开销。读取文件在计时之外；Python 计时包括打开流和收集结果，命令行计时包括启动进程和管道。仅将 VM 总步数上限提高到一亿，其他限制保持默认。结果取决于本机工具；macOS/BSD 数据不能代表 GNU/Linux 性能。生成的数据和结果应放在仓库外；省略 `--output-dir` 时使用临时目录。`--prepare` 只生成输入和参考结果。
 
 `ci-rust.yml` 验证原生包。`_build-engine.yml` 为独立的 `release-engine.yml` 构建 crate、sdist 和各平台 wheel。`engine-v<VERSION>` 标签对应 Cargo 版本；手动运行可以选择发布目标，也可以只构建。发布需要仓库配置 crates.io token 和 PyPI trusted publisher。
 

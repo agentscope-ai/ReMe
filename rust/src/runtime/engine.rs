@@ -53,6 +53,7 @@ impl RemeEngine {
             limits: operation_limits,
             engine_limits: self.limits.clone(),
             stop_scope: None,
+            work_left: 0,
         };
         let configuration_bytes =
             configuration_size(&configuration, 0, context.limits.max_value_depth)?;
@@ -62,8 +63,7 @@ impl RemeEngine {
                 .ok_or_else(|| RemeError::limit("configuration"))?,
         )?;
         let config = RemeOperationConfig::parse(operation, configuration)?;
-        let stream =
-            super::RemeStream::new(operation, config, context, active, configuration_memory)?;
+        let stream = super::RemeStream::new(config, context, active, configuration_memory)?;
         self.state.check()?;
         Ok(stream)
     }

@@ -4,6 +4,23 @@ use reme_engine::*;
 use serde_json::json;
 
 #[test]
+fn diff_uses_lf_records_even_when_content_contains_carriage_returns() {
+    for chunk in [1, 4, 65536] {
+        let result = multi("diff", empty(), &[b"a\rb\r", b"a\rc\r"], chunk).unwrap();
+        assert_eq!(result.status, 1);
+        assert_eq!(
+            result.output,
+            b"--- left\n+++ right\n@@ -1 +1 @@\n-a\rb\r\n\\ No newline at end of file\n+a\rc\r\n\\ No newline at end of file\n"
+        );
+        let result = multi("diff", empty(), &[b"a\r\nb\r\n", b"a\r\nc\r\n"], chunk).unwrap();
+        assert_eq!(
+            result.output,
+            b"--- left\n+++ right\n@@ -1,2 +1,2 @@\n a\r\n-b\r\n+c\r\n"
+        );
+    }
+}
+
+#[test]
 fn counts_do_not_depend_on_chunks_or_trailing_lf() {
     for chunk in [1, 2, 7, 65536] {
         let result = run("wc", empty(), b"hello\r\nworld \t\x0b\x0c\xff", chunk).unwrap();

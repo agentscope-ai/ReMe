@@ -61,9 +61,9 @@ impl RecordProcessor for Awk {
         self.machine.busy()
     }
     fn drain(&mut self, context: &mut OperationContext) -> RemeResult<()> {
-        let mut remaining = context.engine_limits.work_per_step;
-        while remaining > 0 && self.machine.busy() && !context.output.pending() {
-            remaining = remaining.saturating_sub(self.machine.step(context)?.max(1));
+        while context.work_left > 0 && self.machine.busy() && !context.output.at_capacity() {
+            let cost = self.machine.step(context)?;
+            context.spend_work(cost);
         }
         Ok(())
     }

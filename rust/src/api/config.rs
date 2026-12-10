@@ -3,94 +3,35 @@ use super::{RemeError, RemeErrorCode, RemeResult};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RemeOperation {
-    Search,
-    LineSelect,
-    Head,
-    Tail,
-    Wc,
-    Cut,
-    Uniq,
-    Sort,
-    Diff,
-    Digest,
-    Tr,
-    Nl,
-    Paste,
-    Comm,
-    Base64,
-    Hex,
-    Format,
-    Sequence,
-    Sed,
-    Jq,
-    Awk,
-}
-impl RemeOperation {
-    pub const ALL: [Self; 21] = [
-        Self::Search,
-        Self::LineSelect,
-        Self::Head,
-        Self::Tail,
-        Self::Wc,
-        Self::Cut,
-        Self::Uniq,
-        Self::Sort,
-        Self::Diff,
-        Self::Digest,
-        Self::Tr,
-        Self::Nl,
-        Self::Paste,
-        Self::Comm,
-        Self::Base64,
-        Self::Hex,
-        Self::Format,
-        Self::Sequence,
-        Self::Sed,
-        Self::Jq,
-        Self::Awk,
-    ];
-
-    pub fn parse(operation: &str) -> RemeResult<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|item| item.name() == operation)
-            .ok_or_else(|| {
-                RemeError::new(
-                    RemeErrorCode::UnsupportedKind,
-                    format!("unsupported ReMe operation: {operation}"),
-                )
-            })
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Search => "search",
-            Self::LineSelect => "line_select",
-            Self::Head => "head",
-            Self::Tail => "tail",
-            Self::Wc => "wc",
-            Self::Cut => "cut",
-            Self::Uniq => "uniq",
-            Self::Sort => "sort",
-            Self::Diff => "diff",
-            Self::Digest => "digest",
-            Self::Tr => "tr",
-            Self::Nl => "nl",
-            Self::Paste => "paste",
-            Self::Comm => "comm",
-            Self::Base64 => "base64",
-            Self::Hex => "hex",
-            Self::Format => "format",
-            Self::Sequence => "sequence",
-            Self::Sed => "sed",
-            Self::Jq => "jq",
-            Self::Awk => "awk",
+// One operation list supplies public names, typed configuration and dispatch.
+macro_rules! operations {
+    ($define:ident) => {
+        $define! {
+            Search(RemeSearchConfig) = "search" => search::create,
+            LineSelect(RemeLineSelectConfig) = "line_select" => lines::range,
+            Head(RemeSelectConfig) = "head" => |c, context| lines::select(c, false, context),
+            Tail(RemeSelectConfig) = "tail" => |c, context| lines::select(c, true, context),
+            Wc(RemeEmptyConfig) = "wc" => |_, _| Ok(Box::new(filters::Wc::default()) as Box<dyn Operator>),
+            Cut(RemeCutConfig) = "cut" => filters::cut,
+            Uniq(RemeUniqConfig) = "uniq" => filters::uniq,
+            Sort(RemeSortConfig) = "sort" => sort::create,
+            Diff(RemeDiffConfig) = "diff" => diff::create,
+            Digest(RemeDigestConfig) = "digest" => |c, _| Ok(digest::create(c)),
+            Tr(RemeTrConfig) = "tr" => filters::tr,
+            Nl(RemeNlConfig) = "nl" => filters::nl,
+            Paste(RemePasteConfig) = "paste" => merge::paste,
+            Comm(RemeCommConfig) = "comm" => merge::comm,
+            Base64(RemeBase64Config) = "base64" => codec::base64,
+            Hex(RemeHexConfig) = "hex" => codec::hex,
+            Format(RemeFormatConfig) = "format" => format::create,
+            Sequence(RemeSequenceConfig) = "sequence" => sequence::create,
+            Sed(RemeSedConfig) = "sed" => sed::create,
+            Jq(RemeJqConfig) = "jq" => jq::create,
+            Awk(RemeAwkConfig) = "awk" => awk::create,
         }
-    }
+    };
 }
+pub(crate) use operations;
 #[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
 pub struct RemeBytes(pub Vec<u8>);
 impl<'de> Deserialize<'de> for RemeBytes {
@@ -224,7 +165,7 @@ configuration!(RemeSequenceConfig {
     end: RemeInteger = RemeInteger::Number(1),
     separator: String = "\n".into()
 });
-configuration!(RemeSedConfig { scripts:Vec<String>=vec![],quiet:bool=false,extended:bool=false });
+configuration!(RemeSedConfig { scripts:Vec<String>=vec![],quiet:bool=false });
 configuration!(RemeJqConfig {
     program:String=".".into(),raw_output:bool=false,compact:bool=false,null_input:bool=false,
     exit_status:bool=false,variables:std::collections::BTreeMap<String,Value>=Default::default()
@@ -233,57 +174,41 @@ configuration!(RemeAwkConfig {
     program:String=String::new(),field_separator:Option<String>=None,
     assignments:std::collections::BTreeMap<String,String>=Default::default()
 });
-#[derive(Debug, Clone)]
-pub enum RemeOperationConfig {
-    Search(RemeSearchConfig),
-    LineSelect(RemeLineSelectConfig),
-    Head(RemeSelectConfig),
-    Tail(RemeSelectConfig),
-    Wc(RemeEmptyConfig),
-    Cut(RemeCutConfig),
-    Uniq(RemeUniqConfig),
-    Sort(RemeSortConfig),
-    Diff(RemeDiffConfig),
-    Digest(RemeDigestConfig),
-    Tr(RemeTrConfig),
-    Nl(RemeNlConfig),
-    Paste(RemePasteConfig),
-    Comm(RemeCommConfig),
-    Base64(RemeBase64Config),
-    Hex(RemeHexConfig),
-    Format(RemeFormatConfig),
-    Sequence(RemeSequenceConfig),
-    Sed(RemeSedConfig),
-    Jq(RemeJqConfig),
-    Awk(RemeAwkConfig),
-}
-impl RemeOperationConfig {
-    pub fn parse(operation: RemeOperation, configuration: Value) -> RemeResult<Self> {
-        fn read<T: serde::de::DeserializeOwned>(v: Value) -> RemeResult<T> {
-            serde_json::from_value(v).map_err(|e| RemeError::config(e.to_string()))
+macro_rules! define_operations {
+    ($($variant:ident($config:ty) = $name:literal => $factory:expr),+ $(,)?) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+        pub enum RemeOperation {
+            $(#[serde(rename = $name)] $variant),+
         }
-        Ok(match operation {
-            RemeOperation::Search => Self::Search(read(configuration)?),
-            RemeOperation::LineSelect => Self::LineSelect(read(configuration)?),
-            RemeOperation::Head => Self::Head(read(configuration)?),
-            RemeOperation::Tail => Self::Tail(read(configuration)?),
-            RemeOperation::Wc => Self::Wc(read(configuration)?),
-            RemeOperation::Cut => Self::Cut(read(configuration)?),
-            RemeOperation::Uniq => Self::Uniq(read(configuration)?),
-            RemeOperation::Sort => Self::Sort(read(configuration)?),
-            RemeOperation::Diff => Self::Diff(read(configuration)?),
-            RemeOperation::Digest => Self::Digest(read(configuration)?),
-            RemeOperation::Tr => Self::Tr(read(configuration)?),
-            RemeOperation::Nl => Self::Nl(read(configuration)?),
-            RemeOperation::Paste => Self::Paste(read(configuration)?),
-            RemeOperation::Comm => Self::Comm(read(configuration)?),
-            RemeOperation::Base64 => Self::Base64(read(configuration)?),
-            RemeOperation::Hex => Self::Hex(read(configuration)?),
-            RemeOperation::Format => Self::Format(read(configuration)?),
-            RemeOperation::Sequence => Self::Sequence(read(configuration)?),
-            RemeOperation::Sed => Self::Sed(read(configuration)?),
-            RemeOperation::Jq => Self::Jq(read(configuration)?),
-            RemeOperation::Awk => Self::Awk(read(configuration)?),
-        })
-    }
+        impl RemeOperation {
+            pub const ALL: [Self; [$(stringify!($variant)),+].len()] = [$(Self::$variant),+];
+
+            pub fn parse(operation: &str) -> RemeResult<Self> {
+                match operation {
+                    $($name => Ok(Self::$variant)),+,
+                    _ => Err(RemeError::new(
+                        RemeErrorCode::UnsupportedKind,
+                        format!("unsupported ReMe operation: {operation}"),
+                    )),
+                }
+            }
+            pub fn name(self) -> &'static str {
+                match self { $(Self::$variant => $name),+ }
+            }
+        }
+        #[derive(Debug, Clone)]
+        pub enum RemeOperationConfig { $($variant($config)),+ }
+        impl RemeOperationConfig {
+            pub fn parse(operation: RemeOperation, configuration: Value) -> RemeResult<Self> {
+                match operation {
+                    $(RemeOperation::$variant => serde_json::from_value(configuration)
+                        .map(Self::$variant).map_err(|e| RemeError::config(e.to_string()))),+
+                }
+            }
+            pub fn operation(&self) -> RemeOperation {
+                match self { $(Self::$variant(_) => RemeOperation::$variant),+ }
+            }
+        }
+    };
 }
+operations!(define_operations);
