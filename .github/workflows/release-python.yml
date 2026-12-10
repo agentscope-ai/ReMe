@@ -36,7 +36,9 @@ concurrency:
 jobs:
   prepare:
     name: Verify release tag and version
-    if: github.event_name == 'release' || inputs.publish_pypi || inputs.publish_npm || inputs.publish_desktop || inputs.publish_docker
+    if: >-
+      !startsWith(github.ref_name, 'engine-v') &&
+      (github.event_name == 'release' || inputs.publish_pypi || inputs.publish_npm || inputs.publish_desktop || inputs.publish_docker)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:

@@ -21,6 +21,7 @@ classifiers = [
 ]
 
 dependencies = [
+    "reme-engine==0.1.0",
     "aiofiles>=24.1.0",
     "croniter>=7.0.0",
     "python-multipart>=0.0.20",

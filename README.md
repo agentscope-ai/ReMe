@@ -118,6 +118,8 @@ Install from pip:
 pip install "reme-ai[core]"
 ```
 
+The native engine is installed automatically as the separate `reme-engine` dependency. Engine development instructions are in [rust/README.md](rust/README.md).
+
 Install from source:
 
 ```bash

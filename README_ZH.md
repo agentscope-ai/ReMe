@@ -106,6 +106,8 @@ ReMe 要求 Python 3.11+。
 pip install "reme-ai[core]"
 ```
 
+原生引擎作为独立的 `reme-engine` 依赖自动安装。从源码构建引擎需要 Rust，见 [rust/README_ZH.md](rust/README_ZH.md)。
+
 从源码安装：
 
 ```bash

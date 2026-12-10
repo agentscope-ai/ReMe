@@ -64,8 +64,13 @@ jobs:
           "${RUNNER_TEMP}/reme-package-smoke/bin/python" -m pip check
           cd "${RUNNER_TEMP}"
           "${RUNNER_TEMP}/reme-package-smoke/bin/python" -I - <<'PY'
+          from importlib import metadata
           from importlib.resources import files
+          import reme_engine
           import yaml
+
+          assert "search" in reme_engine.engine_info().supported_operations
+          assert metadata.packages_distributions()["reme_engine"] == ["reme-engine"]
 
           assert files("reme.components.tokenizer").joinpath("stopwords").read_text(encoding="utf-8").strip()
           root = files("reme.components.proactive.runtime")

@@ -1,211 +1,215 @@
-# ReMe Rust 计算与全文索引
+# ReMe Engine
 
-一个 crate `reme-engine`，独立发布到 crates.io 和 PyPI，由 `reme-ai` 自动安装，Python 导入名 `reme_engine`。提供 21 个内存计算操作和独立的全文索引 `RemeIndex`。Python 负责授权、文件读取与发布、索引加载与保存、超时、任务调度和 shell 语法。
+[English](README.md) | [简体中文](README_ZH.md)
 
-这部分已有实现。应用侧 FileSystem 组件、命令适配器和异步驱动仍按根目录 [主方案](../reme_shell.md) 单独接入；安装扩展不会自动注册 `reme_shell` Job。`awk/jq/sed` 实现文档约定的受限子集。
+ReMe's in-memory engine for BM25 full-text search and streaming file operations. One Rust crate, `reme-engine`, also provides the Python package `reme-engine` with the import name `reme_engine`.
 
-## 安装与验证
+The engine has two independent objects:
 
-支持标准 CPython 3.11+。普通用户只执行 `pip install reme-ai`，pip 会自动安装根目录 pyproject.toml 固定依赖的 `reme-engine==0.1.0`。ReMe 与引擎各自维护版本；只修改 Python 时，复用已发布的引擎 wheel，无须编译 Rust。
+| Object | Responsibility |
+| --- | --- |
+| `RemeIndex` | Native tokenization, document-level inverted index, BM25 ranking, and index bytes import/export. |
+| `RemeEngine` | Shared limits and lifecycle for `RemeStream`, which incrementally runs 21 file operations. |
 
-仅开发引擎或从引擎源码构建时，需要 Rust 1.88+ 和系统链接工具：
+Python owns source documents, authorization, storage, write ordering, and worker scheduling. Rust operates on supplied text or bytes; it does not open files, launch subprocesses, invoke storage callbacks, or create a background service. Indexes are derived data that can be rebuilt from source documents. The existing Python retrieval workflows have not yet switched to this API.
+
+## Installation
+
+Standard CPython 3.11+ is supported. Matching prebuilt wheels require no Rust toolchain:
 
 ```bash
-# 修改引擎后，先安装本地扩展，再安装 ReMe
-python -m pip install -e ./rust
-python -m pip install -e ".[dev]"
-
-cargo test --locked --manifest-path rust/Cargo.toml
-cargo fmt --manifest-path rust/Cargo.toml --check
-cargo clippy --locked --manifest-path rust/Cargo.toml --all-targets --features python -- -D warnings
-
-# 独立引擎：先构建 sdist，再从它构建 wheel
-python -m pip install build pytest
-python -m build rust --outdir dist/engine
-python -m pip install --force-reinstall dist/engine/reme_engine-*.whl
-python -I -m pytest -c rust/python_tests/pytest.ini rust/python_tests -q
-
-# ReMe 主包保持纯 Python
-python -m build --outdir dist/reme
+python -m pip install reme-engine==0.1.0
 ```
 
-`rust/pyproject.toml` 使用 maturin；版本通过 `dynamic = ["version"]` 读取 Cargo.toml，PyPI 与 crates.io 使用同一引擎版本。`rust/reme_engine.pyi` 由 maturin 放入 wheel 的 `reme_engine/__init__.pyi`，并生成 `py.typed` 和导入入口；无需手写第二层 Python 包。
+ReMe installs this separate package as a dependency. Its version comes from `rust/Cargo.toml`; the ReMe application has its own version.
 
-发布目标为 Linux glibc x86_64/aarch64、macOS x86_64/arm64、Windows x86_64，共五个 cp311-abi3 wheel。每个平台的同一个 wheel 在 CPython 3.11 和 3.14 上测试；Linux 使用 manylinux2014，macOS 最低版本为 11.0。PyPy、自由线程 Python 和 musl 暂不提供 wheel。无匹配 wheel 时，从引擎 sdist 安装需要 Rust 工具链。
-
-## 独立发布
-
-`.github/workflows/release-engine.yml` 默认同时发布两个仓库：
-
-| 触发方式 | 结果 |
-| --- | --- |
-| 推送 `engine-v0.1.0` 标签 | 校验标签与 Cargo 版本一致，构建测试后同时发布 crates.io、PyPI |
-| 手动运行，两个选项保持勾选 | 从所选提交读取 Cargo 版本，同时发布两个仓库 |
-| 只勾选 `publish_crates_io` | 只构建、发布 Rust crate，跳过 Python wheel |
-| 只勾选 `publish_pypi` | 只发布 Python wheel 和 sdist |
-| 两个都取消 | 只构建测试，不发布 |
-
-`_build-engine.yml` 是 CI 和发版共用的构建入口；`ci-rust.yml` 仅在引擎源码或相关工作流变化时触发。所有构建检查完成后才允许发布。两个仓库的发布不能组成事务；若部分成功，手动运行同一提交并只选失败的目标。已发布的版本不能覆盖，代码变化必须升版。
-
-首次配置：
-
-1. GitHub 的 `crates-io` environment 添加 `CRATES_IO_TOKEN` secret，使用有发布权限的 crates.io API token。
-2. PyPI 为 `reme-engine` 配置 Trusted Publisher：本仓库、`release-engine.yml`、`pypi` environment；新项目可先配置 pending publisher。
-3. **先发布引擎到 PyPI，再发布依赖它的 ReMe。** 引擎升版时更新 Cargo.toml/Cargo.lock；ReMe 要采用该版本时，再更新根目录 pyproject.toml 的精确依赖。ReMe 发版不要求引擎跟着升版。
+To build from this repository, install Rust 1.88 with a native linker, then run from the repository root:
 
 ```bash
-# 默认发布两个仓库
-gh workflow run release-engine.yml --ref main
-
-# 只发 PyPI；也可将 --ref 指向引擎标签或目标分支
-gh workflow run release-engine.yml --ref main -f publish_crates_io=false -f publish_pypi=true
-
-# 仅构建测试
-gh workflow run release-engine.yml --ref main -f publish_crates_io=false -f publish_pypi=false
+python -m pip install ./rust
 ```
 
-ReMe 的普通发布、Auto Fin、Daily Paper、Docker、Desktop 与托管部署直接安装已发布的引擎 wheel。它们不再增加 Rust 工具链或平台 wheel 筛选器。`release-python.yml` 跳过 `engine-v*` 的 GitHub Release，防止误当成 ReMe 主包发版。
+`rust/pyproject.toml` uses Maturin to build the same crate with its optional `python` feature. `abi3-py311` enables one stable-ABI wheel per platform for standard CPython 3.11 and newer. The wheel configuration targets Linux glibc x86_64/aarch64, macOS x86_64/arm64, and Windows x86_64. PyPy, free-threaded Python, and musl wheels are not configured.
 
-构建配置参考 [maturin 元数据](https://www.maturin.rs/metadata) 和 [配置说明](https://www.maturin.rs/config.html)；crate 发布参考 [Cargo 发布文档](https://doc.rust-lang.org/cargo/reference/publishing.html)。
-
-## 模块
-
-所有文件为本次新增。`mod.rs` 是目录入口，不是独立 crate。
-
-| 路径 | 职责 |
-| --- | --- |
-| Cargo.toml / Cargo.lock | 单 crate 构建与依赖锁 |
-| pyproject.toml | 独立 PyPI 包、maturin、五平台稳定 ABI wheel 构建与测试 |
-| reme_engine.pyi | Python 类型声明，由 maturin 生成包入口和 py.typed |
-| ../pyproject.toml | 纯 Python 主包；固定依赖已发布的 reme-engine |
-| ../.github/workflows/_build-engine.yml | CI/发版共用 Rust 检查、crate、sdist 与五平台 wheel 构建 |
-| ../.github/workflows/ci-rust.yml / release-engine.yml | 按路径触发 CI；独立且可选择发布仓库的发版入口 |
-| src/lib.rs | Rust 公共入口；可选 Python 绑定 |
-| src/api/config.rs | 21 种操作的强类型配置与固定枚举 |
-| src/api/limits.rs | 引擎共享限制和单次操作限制 |
-| src/api/batch.rs | 批次、搜索/计数事件、停止范围 |
-| src/api/error.rs / info.rs | 错误、协议版本与能力握手 |
-| src/bindings/mod.rs | 注册 reme_engine 扩展 |
-| src/bindings/engine.rs / stream.rs | Python RemeEngine/RemeStream；释放 GIL、拒绝同句柄并发 |
-| src/bindings/convert.rs | 有界、严格的普通 Python 数据转换 |
-| src/bindings/models.rs / error.rs | 只读 RemeBatch、事件、信息；带 code/message/details 的异常 |
-| src/fulltext/ | 内置分词、文档倒排索引、BM25、内存字节编解码；不接触存储 |
-| src/bindings/fulltext.rs | Python RemeIndex、RemeIndexHit、RemeIndexStats；释放 GIL、拒绝同句柄并发 |
-| src/runtime/engine.rs / stream.rs | 共享预算与活跃流、供数和收尾状态机 |
-| src/runtime/operation.rs | 内部 Operator 契约与上下文 |
-| src/runtime/budget.rs / output.rs | 原子计费与 RAII 租约；有界输出队列 |
-| src/runtime/records.rs / inputs.rs | 跨块 LF 记录；多路输入请求与 EOF |
-| src/ops/mod.rs / syntax.rs / records.rs | 固定工厂、jq/awk 词元辅助、行处理驱动 |
-| src/ops/search/ | matcher.rs 编译；mod.rs 匹配、上下文、文件统计 |
-| src/ops/lines/ | 行范围、head/tail、字节尾部缓存 |
-| src/ops/filters/ | wc/cut/uniq/tr/nl 各一个子模块 |
-| src/ops/sort/ | key.rs 字段键、number.rs 精确十进制比较、merge.rs 分步归并、mod.rs 记录与输出 |
-| src/ops/diff/ / digest/ | 受限 unified diff；增量 MD5、SHA-256 |
-| src/ops/merge/ / codec/ | paste.rs/comm.rs 多路算法；base64.rs/hex.rs 编解码 |
-| src/ops/format/ / sequence/ | parser.rs 格式检查、render.rs 转换、mod.rs 生成；任意精度整数序列 |
-| src/ops/sed/ | parser.rs 地址与脚本；mod.rs 分步替换和执行 |
-| src/ops/jq/ | parser.rs 语法、builtins.rs 纯 JSON 函数、value.rs 值计费、vm.rs 延续执行、mod.rs JSON 输入流 |
-| src/ops/awk/ | parser.rs 语法、compile.rs 字节码、value.rs 标量、fields.rs 字段、vm.rs 执行、mod.rs 文件驱动 |
-| tests/ / python_tests/ | 原生行为/资源测试；安装后真实扩展测试 |
-
-Mirage 用于理解流协议、命令行为与模块分工，没有复制其源文件。逐项参考路径见 [Rust 方案](../reme_shell_rust.md#mirage-reuse)。
-
-全文索引的模块、接口、BM25 语义、资源限制和 Python 存储边界见 [全文索引说明](../reme_rust_refactor.md)。当前新增原生接口，旧 Python 检索流程尚未切换。
+## Full-text search
 
 ```python
 from reme_engine import RemeIndex
 
 with RemeIndex(tokenizer="jieba", encoding="utf-8") as index:
-    index.upsert("notes/a.md", "南京市长江大桥\nRust BM25")
-    hit = index.search("Rust")[0]
+    index.upsert("notes/a.md", "南京市长江大桥\nRust BM25 search")
+    index.upsert("notes/b.md", b"Python storage\nRust indexing")
+    hit = index.search("BM25", limit=5)[0]
     assert (hit.document, hit.lines) == ("notes/a.md", (2,))
-    data = index.export_bytes()  # 内存 bytes；由 Python 决定是否写入存储
+    data = index.export_bytes()
 
 with RemeIndex(tokenizer="jieba", encoding="utf-8") as restored:
-    restored.import_bytes(data)  # Python 已经提供数据，Rust 不读取文件
-    assert restored.stats().documents == 1
+    restored.import_bytes(data)
+    assert restored.stats().documents == 2
+    assert restored.delete("notes/b.md")
 ```
 
-## Python 调用
+| Method | Behavior |
+| --- | --- |
+| `upsert(document, content)` | Add or replace an entire document. Accepts `bytes` or `str`; no effective tokens removes the previous record. Validation failures preserve the old record. |
+| `delete(document) -> bool` | Remove a document and its postings; return `False` if absent. |
+| `search(query, limit=5, *, allowed_documents=None)` | Return a tuple of read-only hits: `document`, `score`, `lines`, `lines_truncated`. |
+| `export_bytes() -> bytes` | Encode the in-memory index, including analysis settings. |
+| `import_bytes(data)` | Validate and replace the index atomically; settings must match the receiving instance. |
+| `stats()` | Read-only `documents`, `terms`, `tokens`, and accounted `allocated_bytes`. |
+| `close()` / context manager | Release the instance; repeated close is safe. Existing results remain usable. |
+
+`document` is an opaque caller-owned key, usually a workspace-relative logical path: 1–4096 UTF-8 bytes, without NUL. Rust assigns numeric document IDs internally. It stores shared terms, term frequencies, unique line numbers, and document lengths, without retaining source text or requiring Python to maintain a numeric ID map.
+
+### Tokenization and scoring
+
+Constructor options are keyword-only and fixed for the instance:
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `tokenizer` | `"regex"` | Unicode lexical scanning; `"jieba"` uses `jieba-rs` with HMM for Han runs. |
+| `encoding` | `"utf-8"` | Strict decoding of `bytes`, using labels supported by `encoding_rs`. Already-decoded `str` bypasses this setting. |
+| `lowercase` | `True` | Apply Unicode lowercase normalization to documents, queries, and stopwords. |
+| `split_identifiers` | `True` | Index complete identifiers and camelCase, snake_case, and dotted subwords. |
+| `stopwords` | `None` | Optional list or tuple; at most 32768 entries, 4096 UTF-8 bytes each, 1 MiB combined, before and after normalization. |
+| `k1`, `b` | `1.2`, `0.75` | BM25 frequency saturation and length normalization; finite `k1 > 0`, `0 <= b <= 1`. |
+| `index_limits` | `None` | Strict dictionary of limits listed below. |
+
+`BaseFileSystem` remains searchable as a whole and by `base`, `file`, or `system`. `C++`, `C#`, and `R` are retained. The regex tokenizer emits individual Han characters; Jieba emits words. Repeated unchanged terms can borrow the input during analysis instead of allocating a new string for each occurrence.
+
+A complete document is the BM25 scoring unit. Its length and term frequency count all emitted effective tokens, including identifier subwords. Three occurrences on one line count as frequency 3 and one line number. Query terms are deduplicated. IDF is `ln(1 + (N - df + 0.5) / (df + 0.5))`.
+
+Queries retrieve documents matching any term. Scores accumulate only through matching postings; a bounded heap selects Top K. Ties sort by document key. Hits contain the sorted union of matching line numbers, counted from 1 using LF boundaries. This is neither phrase matching nor a guarantee that all query terms appear on the same line. Python reads source text to build snippets.
+
+`allowed_documents=None` searches the whole index; an empty sequence searches none. Python can filter by paths, tags, or links before ranking. Filter keys are bounded by `max_documents` and, in total bytes, `max_index_bytes`. Filters retain whole-corpus IDF and average length; Python still enforces access permissions. There is no chunking, embedding, vector search, RRF, file watcher, or public document version parameter.
+
+### Storage belongs to Python
+
+Rust only converts memory data. A Python-owned store can persist and reload the returned bytes directly:
 
 ```python
-import reme_engine as reme_native
-
-reme_info = reme_native.engine_info()
-assert reme_info.protocol_version == 1
-assert "digest" in reme_info.supported_operations
-
-with reme_native.RemeEngine(engine_limits={"max_streams": 16}) as reme_engine:
-    with reme_engine.open(
-        operation="digest",
-        configuration={"algorithm": "md5"},
-        operation_limits={"max_output_bytes": 1024},
-    ) as reme_stream:
-        reme_output = bytearray()
-
-        def collect(reme_batch):
-            reme_output.extend(reme_batch.output)
-            while reme_batch.busy:
-                reme_batch = reme_stream.drain()
-                reme_output.extend(reme_batch.output)
-            return reme_batch
-
-        collect(reme_stream.drain())
-        reme_input = b"abc"
-        reme_offset = 0
-        while reme_offset < len(reme_input):
-            reme_batch = reme_stream.feed(reme_input[reme_offset:])
-            reme_offset += reme_batch.consumed
-            reme_batch = collect(reme_batch)
-            if reme_batch.done:
-                break
-        reme_result = collect(reme_stream.finish())
-        assert reme_result.status == 0
-        assert reme_output.decode() == "900150983cd24fb0d6963f7d28e17f72"
+# These read/write methods belong to the caller's storage implementation.
+storage.write("fulltext.index", index.export_bytes())
+index.import_bytes(storage.read("fulltext.index"))
 ```
 
-`RemeBatch` 字段：`consumed/output/events/status/busy/done/stop_scope`。`status` 只在正常收尾且无剩余工作时出现。`busy=True` 必须继续 `drain()`；`done=True` 看 `stop_scope` 决定停当前文件（`input`）或整个操作（`operation`），仍要排空和收尾。输入块最多 65536 字节，按实际 `consumed` 推进，不能默认整块用完。
+No Python `json.dumps()`, dictionary conversion, physical path, file handle, or storage callback is needed. The binary cache includes an internal format marker and checksum; export order is independent of transient document IDs. A missing, incompatible, or corrupt cache can be rebuilt from source documents by Python. Python also coordinates source writes, index updates, tags, and Markdown links.
 
-| 场景 | 驱动 |
+## Streaming file operations
+
+```python
+from reme_engine import RemeEngine
+
+with RemeEngine() as engine:
+    with engine.open("digest", {"algorithm": "md5"}) as stream:
+        output = bytearray()
+
+        def collect(batch):
+            while True:
+                output.extend(batch.output)
+                if not batch.busy:
+                    return batch
+                batch = stream.drain()
+
+        batch = collect(stream.drain())
+        source = b"abc"
+        offset = 0
+        while offset < len(source) and not batch.done:
+            batch = stream.feed(source[offset:offset + 65536])
+            offset += batch.consumed
+            batch = collect(batch)
+        batch = collect(stream.finish())
+        assert batch.status == 0
+        assert output == b"900150983cd24fb0d6963f7d28e17f72"
+```
+
+`engine.open(operation, configuration=None, operation_limits=None)` creates a stream. `engine.validate(...)` checks configuration and compiles embedded programs without running them. Dictionaries reject unknown keys; schemas and defaults are in [config.rs](src/api/config.rs) and [limits.rs](src/api/limits.rs).
+
+| Operations | Main configuration |
 | --- | --- |
-| 单输入 | 初始 drain → feed/drain → finish/drain |
-| search/sed/awk/jq 文件 | 先 drain 初始工作，再 begin_file(logical_path) → 初始 drain → feed/drain → end_file/drain；最后 finish/drain |
-| diff/comm/paste | wants() 取得输入号 → feed_input/end_input；每步排空；wants=None 后 finish |
-| format/sequence/jq -n | 不供数，drain 至 busy=False → finish/drain |
+| `search` | `pattern`, `fixed`, `ignore_case`, context, inversion, count/quiet/file selection and `max_count`; emits match/context/file events. |
+| `line_select`, `head`, `tail` | Inclusive line ranges; line/byte counts; positive `tail` line offset through `from_start`. |
+| `wc`, `cut`, `uniq`, `tr`, `nl` | LF/ASCII-word/byte counts, field ranges, adjacent grouping, byte translation, and line numbering. |
+| `sort` | Numeric/reverse/unique options and field keys; exact decimal-prefix comparison. |
+| `diff` | Two labels and context; bounded UTF-8 unified diff. |
+| `digest` | `algorithm="md5"` or `"sha256"`. |
+| `paste`, `comm` | Multiple inputs, delimiters, serial mode, or suppressed columns. `comm` requires sorted inputs. |
+| `base64`, `hex` | Encode/decode, wrapping, grouping, length and offset. |
+| `format`, `sequence` | Format/arguments; arbitrary-precision integer start/step/end and separator. |
+| `sed`, `jq`, `awk` | Bounded embedded language subsets described below. |
 
-`logical_path` 仅是标签。单句柄并发调用立即报 `INVALID_STATE`，不同句柄可并行。释放 GIL 不会让同步调用变成 asyncio；应用需有界 worker。`validate()` 只编译，不执行 awk BEGIN 或生成器。使用 `RemeEngineError.code/message/details`；无搜索匹配或 diff 不同返回状态 1。取消不执行 awk END，始终在 finally 或上下文管理器中关闭句柄。
+Every `RemeBatch` has `consumed`, `output`, `events`, `status`, `busy`, `done`, and `stop_scope`. Supply at most 64 KiB, advance by actual `consumed`, and drain while `busy=True` before sending more input. Inspect events separately from byte output. A final status is available only after `finish` and all remaining work; search with no matches and differing diff inputs return status 1.
 
-## 配置
-
-严格字典，未知键拒绝；省略使用默认值。完整字段/默认值在 [config.rs](src/api/config.rs) 和 [limits.rs](src/api/limits.rs)。字节字段接受 Python bytes、UTF-8 字符串或字节整数列表。
-
-| operation | 配置重点 |
+| Input form | Driving order |
 | --- | --- |
-| search | pattern/fixed/ignore_case、context_before/after、invert/count_only/quiet/max_count/files_with_matches；输出事件 |
-| line_select | start/end，从 1 开始，包含两端 |
-| head/tail | count、unit=lines/bytes；tail from_start 支持正数行号 |
-| wc | 无配置；LF 行数、ASCII 空白分词、字节数事件 |
-| cut | ranges=[[start,end或None],...]、单字节 delimiter、suppress_undelimited |
-| uniq | count/only_duplicates/only_unique |
-| sort | numeric/reverse/unique、delimiter、keys；精确十进制前缀比较 |
-| diff | labels=[left,right]、context；UTF-8 unified diff |
-| digest | algorithm=md5/sha256；小写 hex，不附加换行或文件名 |
-| tr | set1/set2/delete/squeeze/complement，字节范围与 ASCII 类 |
-| nl | number_mode=all/nonempty、start/increment/width/separator |
-| paste/comm | input_count/delimiters/serial；suppress_columns=[1,2,3] 的子集 |
-| base64/hex | decode/wrap_columns；plain/reverse/columns/group/skip/length |
-| format | format/arguments，%s/%d/%i/%f/%%，受限宽度、精度与转义 |
-| sequence | start/step/end，整数或整数字符串；separator |
-| sed | scripts/quiet/extended；数字/范围/正则地址，p/d/q、s///g、& 和捕获引用 |
-| jq | program/raw_output/compact/null_input/exit_status/variables；纯 JSON 访问、迭代、构造、条件、算术与固定函数 |
-| awk | program/field_separator/assignments；BEGIN/END、模式/动作、字段/变量/数组、条件/循环、next/exit、print/printf、固定函数 |
+| Single input | Initial `drain` → `feed/drain` → `finish/drain`. |
+| Logical files for search/sed/awk/jq | Initial `drain`; per file: `begin_file(label)` → `drain` → `feed/drain` → `end_file/drain`; finally `finish/drain`. Labels grant no filesystem access. |
+| Diff/paste/comm | Initial `drain`; use `wants()` to choose `feed_input/end_input`, drain after every step, then `finish/drain`. |
+| Format/sequence/jq null input | Drain generated work, then `finish/drain`; supply no bytes. |
 
-没有文件加载、环境读取、系统命令或扩展模块入口。`for/xargs/test/tee/ls/find/write/edit` 等留在 Python 层，不是 Rust operation。Rust regex 不支持回溯引用和环视；sed 替换字符串支持捕获引用。
+`done=True` identifies a stop request: `stop_scope="input"` stops the current file, and `"operation"` stops the operation. Still drain and close logical boundaries before finishing. `cancel()` releases native state and its stream slot, reports `CANCELLED` on further work, and skips awk `END`; close is idempotent.
 
-## 资源与执行边界
+Embedded languages are deliberately limited:
 
-默认 16 流、每流状态 16 MiB、共享 64 MiB、输入/输出块 64 KiB、每步工作额度 20000。操作 `max_state_bytes` 只能收窄引擎限制。默认输出 8 MiB、记录 256 KiB、sort 4 MiB/50000 行、diff 两输入合计 2 MiB/20000 行、程序 32 KiB、VM 100 万步。事件也计入输出。`max_vm_stack <= 512`、`max_value_depth <= 128`，限制值均为正数。
+- `sed`: numeric/regex addresses and ranges, `p/d/q`, substitutions, captures and global replacement.
+- `jq`: JSON access, iteration, pipes, construction, arithmetic, conditionals, variables and fixed builtins; no imports, environment access or input callbacks.
+- `awk`: BEGIN/END, patterns/actions, fields, variables/arrays, control flow, next/exit, print/printf and fixed builtins; no external processes, file I/O or user functions.
 
-共享状态由原子计费和 RAII 释放，不以全局计算锁串行所有流。`allocated_bytes` 是引擎计费状态，不是进程 RSS；交给 Python 的输出由宿主管理。
+Regex matching uses Rust regex semantics, without lookaround or pattern backreferences. Replacement captures are supported. These are in-memory operations, not a shell or complete replacements for system sed/jq/awk.
 
-协作分步不是硬实时超时。单次正则匹配、JSON 值解析/编码、受限 diff 和部分值构造仍是有界但不可中断的库调用；取消在当前调用返回后串行执行。硬杀和 RSS 限制需要另行设计进程隔离。
+## Limits and concurrency
+
+Index defaults:
+
+| Limit | Default |
+| --- | --- |
+| `max_documents` | 1,000,000 searchable documents |
+| `max_document_bytes` | 8 MiB, checked on input bytes and decoded UTF-8 text |
+| `max_tokens_per_document` | 1,000,000 effective occurrences |
+| `max_token_bytes` | 4096 bytes |
+| `max_index_bytes` | 256 MiB of conservatively accounted state |
+| `max_query_bytes` | 64 KiB |
+| `max_results` | 1000 |
+| `max_lines_per_hit` | 1000; retain earliest lines and mark truncation |
+| `max_snapshot_bytes` | 256 MiB |
+
+Index replacements account for the old and prepared document simultaneously; import accounts for both old and incoming index state. A near-full index may reject replacement even if the final state would fit. Empty updates can always remove old records. Input text, the process-shared Jieba dictionary, query scratch space, and Python results are outside `allocated_bytes`; it is not process RSS.
+
+File computation defaults are 16 streams, 16 MiB per stream, 64 MiB shared state, 64 KiB input/output batches, and 20000 work units per step. Operation defaults include 8 MiB total output, 256 KiB records, 4 MiB/50000 records for sort, 2 MiB/20000 lines for diff, 32 KiB programs, and one million VM steps. [limits.rs](src/api/limits.rs) defines the complete contract. Resident indexes have a separate budget.
+
+Native work releases the GIL. Calls on the same mutable index or stream handle are serialized by the caller; an overlapping call immediately raises `INVALID_STATE`. Different handles may run on different worker threads. Synchronous calls still wait for results: asyncio applications should use caller-managed bounded workers and coordinate per-handle ordering. This module creates no thread pool; Rust and Python share process CPU resources. A single operation is not automatically parallelized across cores.
+
+Limits and cooperative steps are not hard deadlines or RSS enforcement. Some library calls cannot be interrupted mid-call. Coroutine cancellation does not terminate a running native thread. Errors use `RemeEngineError.code/message/details`; results are read-only and remain valid after their handle closes.
+
+## Development and release
+
+Run from the repository root, with the toolchain pinned by `rust/rust-toolchain.toml`:
+
+```bash
+rustup component add --toolchain 1.88.0 rustfmt clippy
+cargo +1.88.0 fmt --manifest-path rust/Cargo.toml --all -- --check
+cargo +1.88.0 clippy --locked --manifest-path rust/Cargo.toml --all-targets --features python -- -D warnings
+cargo +1.88.0 test --locked --manifest-path rust/Cargo.toml
+pre-commit run --all-files
+
+python -m pip install build pytest
+python -m build rust --outdir rust/dist
+python -m pip install --force-reinstall rust/dist/reme_engine-*.whl
+python -I -m pytest -c rust/python_tests/pytest.ini rust/python_tests -q
+```
+
+The build first creates an sdist, then builds the wheel from that sdist. Rust tests cover operation behavior, stream lifecycle, budgets, independent BM25 scoring, tokenization, transactional updates, and cache validation. Python tests exercise the installed extension, package metadata/types, and threaded use. Pre-commit and CI check rustfmt and Clippy; run `cargo +1.88.0 fmt --manifest-path rust/Cargo.toml --all` to apply formatting.
+
+`ci-rust.yml` validates the native package. `_build-engine.yml` builds the crate, sdist and platform wheels for the independent `release-engine.yml` workflow. `engine-v<VERSION>` tags select the Cargo version; manual runs can select registry publication or build-only validation. Publishing requires the repository's crates.io token and PyPI trusted publisher setup.
+
+| Path | Responsibility |
+| --- | --- |
+| `src/api/` | Public typed configurations, limits, batches, errors, and capability information. |
+| `src/runtime/` | Stream lifecycle, shared budgets, input records, and output backpressure. |
+| `src/ops/` | Fixed operation implementations; internal parsers/VMs for embedded languages. |
+| `src/fulltext/` | Tokenization, document/posting state, BM25 and in-memory cache codec. |
+| `src/bindings/` | Python conversion, shared handle locking, GIL boundaries and read-only results. |
+| `tests/`, `python_tests/` | Rust tests and installed Python extension tests. |
+| `reme_engine.pyi` | Python public type declarations, included by Maturin. |
+
+Direct dependencies serve these capabilities: `regex`, `memchr`, and `jieba-rs` for matching/tokenization; `encoding_rs` for decoding; `serde`/`serde_json` for typed configuration and JSON operations; `base64`, `md-5`, and `sha2` for codecs/digests/cache integrity; `num-bigint`/`num-traits` for exact integer sequences; `similar` for diff; optional `pyo3` for Python bindings. Cargo owns `Cargo.lock`; builds use `--locked` and Rust 1.88-compatible versions. [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) includes dependency license notices. Mirage informed architecture and test scenarios; its source files were not copied.

@@ -3,9 +3,19 @@ name: CI / Rust engine
 on:
   push:
     branches: [main]
-    paths: ["rust/**", ".github/workflows/ci-rust.yml", ".github/workflows/_build-engine.yml", ".github/workflows/release-engine.yml"]
+    paths:
+      - 'rust/**'
+      - '.pre-commit-config.yaml'
+      - '.github/workflows/ci-rust.yml'
+      - '.github/workflows/_build-engine.yml'
+      - '.github/workflows/release-engine.yml'
   pull_request:
-    paths: ["rust/**", ".github/workflows/ci-rust.yml", ".github/workflows/_build-engine.yml", ".github/workflows/release-engine.yml"]
+    paths:
+      - 'rust/**'
+      - '.pre-commit-config.yaml'
+      - '.github/workflows/ci-rust.yml'
+      - '.github/workflows/_build-engine.yml'
+      - '.github/workflows/release-engine.yml'
   workflow_dispatch:
 
 permissions:
@@ -16,5 +26,5 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  engine:
+  build:
     uses: ./.github/workflows/_build-engine.yml

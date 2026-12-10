@@ -34,7 +34,7 @@ jobs:
       - name: Validate native code and crate package
         working-directory: rust
         run: |
-          cargo fmt --check
+          cargo fmt --all -- --check
           cargo clippy --locked --all-targets --features python -- -D warnings
           cargo test --locked
           cargo package --locked

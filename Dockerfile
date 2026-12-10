@@ -28,7 +28,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 # Check installed resources away from the checkout, so source files cannot mask
 # incomplete wheels or a Studio package fetched accidentally from PyPI.
 WORKDIR /tmp
-RUN python -I -c "import reme; from reme_studio import static_dir; from reme.config import resolve_app_config; assert (static_dir() / 'index.html').is_file(); assert resolve_app_config(log_config=False)['service']['backend'] == 'http'"
+RUN python -I -c "import reme, reme_engine; from reme_studio import static_dir; from reme.config import resolve_app_config; assert 'search' in reme_engine.engine_info().supported_operations; assert (static_dir() / 'index.html').is_file(); assert resolve_app_config(log_config=False)['service']['backend'] == 'http'"
 
 FROM python:3.11-slim-bookworm AS runtime
 RUN apt-get update \
