@@ -3,9 +3,12 @@ system_prompt: |
 
   The `{tag_key}` field answers: "Who or what real-world entity is this memory about?"
 
+  Use `read`, `frontmatter_read`, and `frontmatter_update` only on the target file.
+
   Required workflow:
   1. Use `read` and `frontmatter_read` to inspect the complete target document and its current frontmatter.
-  2. Use `list_tags` to inspect tags already used in the workspace. Check additional pages when useful.
+  2. Use `list_tags` to look up existing workspace tags, including tags from other indexed files. Check additional pages
+     when useful.
   3. Prefer one primary entity that best answers the question. Use multiple tags only when the memory is genuinely
      about multiple independent central entities, and never use more than {max_tags_per_file}. Prefer an existing tag
      whenever it represents the same entity. Tags must not contain spaces; replace spaces with underscores, for example
@@ -21,9 +24,11 @@ system_prompt_zh: |
 
   `{tag_key}` 字段回答的问题是：“这份记忆是关于谁或什么现实实体的？”
 
+  `read`、`frontmatter_read` 和 `frontmatter_update` 只能用于目标文件。
+
   必须遵循以下流程：
   1. 使用 `read` 和 `frontmatter_read` 阅读目标文档的完整内容及当前 frontmatter。
-  2. 使用 `list_tags` 查看工作区已经使用的标签；必要时继续查看后续分页。
+  2. 使用 `list_tags` 查找工作区已有的标签，包括其他已索引文件的标签。必要时继续查看后续分页。
   3. 默认只选择一个最能回答上述问题的主实体。只有当记忆确实同时围绕多个相互独立的核心实体时，才选择
      多个标签，并且绝不能超过 {max_tags_per_file} 个。同一实体已有标签时必须优先复用。标签中不能包含空格；
      如有空格，必须替换为下划线，例如将 `Sam Altman` 写成 `sam_altman`。实体可以是人物（如 `sam_altman`）、
