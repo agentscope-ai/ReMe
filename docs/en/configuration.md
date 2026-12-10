@@ -162,6 +162,7 @@ components:
 ```
 
 Built-in registrations include `openai`, `anthropic`, `dashscope`, `deepseek`, `gemini`, `moonshot`, `ollama`, and `xai`. Their detailed model fields follow the corresponding AgentScope wrappers.
+For Gemini chat or embeddings, install `agentscope[model-gemini]==2.0.13`; this extra requires `google-genai>=3.3.0`.
 
 File operations, BM25 search, wikilink traversal, and `proactive_read` do not require an LLM. Evolution workflows such
 as `auto_memory`, `auto_resource`, `auto_dream`, and proactive refresh do.
@@ -184,7 +185,7 @@ Page bodies and snippets are not guaranteed. See `reme/config/default.yaml` for 
 ## Decision Model Configuration
 
 `as_decision_model` is a provider-independent interface for probabilistic decisions. The current `agentscope` adapter
-calls the TypeSafe API through AgentScope `2.0.11`. It evaluates named binary, choice, or score questions against shared text or a JSON object.
+calls the TypeSafe API through AgentScope `2.0.13`. It evaluates named binary, choice, or score questions against shared text or a JSON object.
 
 Install the optional dependencies:
 

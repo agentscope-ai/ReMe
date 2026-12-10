@@ -48,10 +48,10 @@ dependencies = [
 
 [project.optional-dependencies]
 as = [
-    "agentscope[model-ollama]==2.0.11",
+    "agentscope[model-ollama]==2.0.13",
 ]
 decision = [
-    "agentscope[classifier-jev]==2.0.11",
+    "agentscope[classifier-jev]==2.0.13",
 ]
 web = [
     "reme_studio==0.4.3",
