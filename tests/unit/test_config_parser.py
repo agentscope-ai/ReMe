@@ -1,5 +1,6 @@
 """Tests for configuration parsing helpers."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,64 @@ from reme.config.config_parser import (
 def test_load_builtin_config_by_filename_with_suffix():
     """Built-in config names may include the YAML suffix."""
     assert _load_config("default.yaml") == _load_config("default")
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig"])
+def test_json_config_accepts_optional_utf8_signature(tmp_path, encoding):
+    """Configuration loading preserves values and source bytes with or without a BOM."""
+    path = tmp_path / "app.json"
+    expected = {"service": {"backend": "cli"}, "metadata": {"label": "记忆\ufeff保留"}}
+    path.write_text(json.dumps(expected, ensure_ascii=False), encoding=encoding)
+    original = path.read_bytes()
+    modified = path.stat().st_mtime_ns
+
+    assert resolve_app_config(config=str(path), log_config=False) == expected
+    assert path.read_bytes() == original
+    assert path.stat().st_mtime_ns == modified
+
+
+def test_inherited_json_config_accepts_utf8_signature(tmp_path):
+    """A JSON parent with a BOM participates in the usual inheritance and CLI overrides."""
+    parent = tmp_path / "parent.json"
+    parent.write_text('{"service": {"backend": "http", "port": 2333}}', encoding="utf-8-sig")
+    child = tmp_path / "child.yaml"
+    child.write_text("extends: parent.json\nservice:\n  port: 8181\n", encoding="utf-8")
+
+    assert resolve_app_config(config=str(child), log_config=False, service={"port": 9000}) == {
+        "service": {"backend": "http", "port": 9000},
+    }
+
+
+def test_json_config_preserves_explicit_encoding(tmp_path):
+    """The JSON reader still honors a caller-selected non-UTF-8 encoding."""
+    path = tmp_path / "app.json"
+    path.write_text('{"app_name": "caf\u00e9"}', encoding="latin-1")
+
+    assert _load_config(str(path), encoding="latin-1") == {"app_name": "caf\u00e9"}
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "UTF8", "utf_8", "utf-8-sig"])
+@pytest.mark.parametrize("signature_count", [0, 1, 2])
+def test_json_config_consumes_at_most_one_signature(tmp_path, encoding, signature_count):
+    """UTF-8 codecs and aliases consume one optional signature, never two."""
+    path = tmp_path / "app.json"
+    path.write_bytes(b"\xef\xbb\xbf" * signature_count + b'{"service": {}}')
+
+    if signature_count == 2:
+        with pytest.raises(json.JSONDecodeError):
+            _load_config(str(path), encoding=encoding)
+    else:
+        assert _load_config(str(path), encoding=encoding) == {"service": {}}
+
+
+@pytest.mark.parametrize("text", ['\ufeff{"service":', '\ufeff\ufeff{"service": {}}'])
+def test_json_config_signature_does_not_hide_invalid_json(tmp_path, text):
+    """Ignoring one signature must not repair malformed JSON or multiple signatures."""
+    path = tmp_path / "app.json"
+    path.write_text(text, encoding="utf-8")
+
+    with pytest.raises(json.JSONDecodeError):
+        resolve_app_config(config=str(path), log_config=False)
 
 
 @pytest.mark.parametrize("provider_count", [1, 2])

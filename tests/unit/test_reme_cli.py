@@ -1,6 +1,7 @@
 """Tests for the ReMe CLI entry helpers."""
 
 import asyncio
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -11,7 +12,7 @@ import yaml
 
 from reme.components.service import cli_service
 from reme.components.service.cli_service import CliService
-from reme import reme as reme_module
+from reme import __version__, reme as reme_module
 from reme.components.base import ComponentMixin
 from reme.core.registry import create_application_registry
 from reme.enumeration import ComponentEnum
@@ -97,6 +98,32 @@ import reme
     )
 
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig"])
+def test_cli_starts_from_json_config_with_optional_utf8_signature(tmp_path, encoding):
+    """A BOM does not prevent a credential-free one-shot CLI job from starting."""
+    config = {
+        "workspace_dir": str(tmp_path / "workspace"),
+        "service": {"backend": "cli", "job": "version"},
+        "jobs": {"version": {"backend": "base", "steps": [{"backend": "version_step"}]}},
+    }
+    path = tmp_path / "app.json"
+    path.write_text(json.dumps(config), encoding=encoding)
+    original = path.read_bytes()
+
+    result = subprocess.run(
+        [sys.executable, "-c", "from reme.reme import main; main()", "start", f"config={path}"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip().endswith(__version__)
+    assert path.read_bytes() == original
 
 
 def test_main_loads_env_before_calling_server(monkeypatch):
