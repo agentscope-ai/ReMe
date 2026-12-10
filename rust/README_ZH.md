@@ -11,7 +11,21 @@ ReMe 的内存计算引擎，提供 BM25 全文检索和流式文件计算。一
 | `RemeIndex` | 原生分词、文档倒排索引、BM25 排序、索引内存字节的导入与导出。 |
 | `RemeEngine` | 管理文件计算的共享预算和生命周期，通过 `RemeStream` 增量执行 21 种操作。 |
 
-Python 负责源文档、授权、存储、变更顺序和工作线程调度。Rust 只处理传入的文本或字节，不打开文件、不启动子进程、不调用存储回调，也不启动后台服务。源文档是真实来源，索引可以重建。现有 Python 检索流程尚未切换到这组接口。
+索引和流式计算处理调用方提供的文本或字节。下面两个工具直接访问调用方指定的工作区。
+
+## 工作区工具
+
+```python
+from reme_engine import apply_patch, view_image
+
+apply_patch(workspace, "*** Begin Patch\n*** Add File: notes/a.md\n+你好\n*** End Patch")
+preview = view_image(workspace, "screenshots/desktop.png", detail="high")
+# preview.image_url 可直接作为图片输入。width 和 height 是返回图片的尺寸。
+```
+
+`apply_patch` 支持新增、修改、移动和删除 UTF-8 文件。移动通过修改块中的 `*** Move to:` 指定。修改支持多个按顺序匹配的 `@@` 块和 `*** End of File`。补丁和单个文本文件上限均为 8 MiB。各项修改依次执行，失败时报告出错路径和已完成的修改。更新保留文件权限和未修改行的换行符，成功后每项返回一行 A/M/D 摘要。
+
+`view_image` 读取 PNG、JPEG、GIF 和 WebP，按图片方向生成第一帧预览。输入上限为 32 MiB、3200 万像素。`high` 最长边为 2048 像素，最多容纳 2500 个 32 像素见方的小块。`original` 的对应上限为 6000 像素和 10000 块。PNG、JPEG 和 WebP 经过解码校验，尺寸合适且无须旋转时直接返回原图字节。缩放保留原格式，GIF 取第一帧输出 PNG。两个工具的文件路径都相对于传入的工作区。
 
 ## 安装
 
@@ -23,7 +37,7 @@ python -m pip install reme-engine
 
 ReMe 通过依赖自动安装这个独立包。引擎版本只在 `rust/Cargo.toml` 维护：Maturin 读取它生成 Python 包版本，ReMe 构建时读取它生成依赖版本。`Cargo.lock` 由 Cargo 自动生成。ReMe 应用单独管理版本。
 
-从源码构建需要 Rust 1.88 和本机链接工具。在仓库根目录执行：
+从源码构建需要 Rust 1.100.1 和本机链接工具。在仓库根目录执行：
 
 ```bash
 python -m pip install ./rust
@@ -188,10 +202,10 @@ with RemeEngine() as engine:
 在仓库根目录运行，工具链由 `rust/rust-toolchain.toml` 固定：
 
 ```bash
-rustup component add --toolchain 1.88.0 rustfmt clippy
-cargo +1.88.0 fmt --manifest-path rust/Cargo.toml --all -- --check
-cargo +1.88.0 clippy --locked --manifest-path rust/Cargo.toml --all-targets --features python -- -D warnings
-cargo +1.88.0 test --locked --manifest-path rust/Cargo.toml
+rustup component add --toolchain 1.100.1 rustfmt clippy
+cargo +1.100.1 fmt --manifest-path rust/Cargo.toml --all -- --check
+cargo +1.100.1 clippy --locked --manifest-path rust/Cargo.toml --all-targets --features python -- -D warnings
+cargo +1.100.1 test --locked --manifest-path rust/Cargo.toml
 pre-commit run --all-files
 
 python -m pip install build pytest
@@ -200,13 +214,13 @@ python -m pip install --force-reinstall rust/dist/reme_engine-*.whl
 python -I -m pytest -c rust/python_tests/pytest.ini rust/python_tests -q
 ```
 
-构建先生成 sdist，再从 sdist 构建 wheel。Rust 测试覆盖操作行为、流生命周期、预算、独立 BM25 公式对照、分词、更新原子性和缓存校验；Python 测试调用实际安装的扩展，检查包信息、类型文件和线程调用。pre-commit 和 CI 都检查 rustfmt 与 Clippy；自动格式化使用 `cargo +1.88.0 fmt --manifest-path rust/Cargo.toml --all`。
+构建先生成 sdist，再从 sdist 构建 wheel。Rust 测试覆盖操作行为、流生命周期、预算、独立 BM25 公式对照、分词、更新原子性和缓存校验；Python 测试调用实际安装的扩展，检查包信息、类型文件和线程调用。pre-commit 和 CI 都检查 rustfmt 与 Clippy；自动格式化使用 `cargo +1.100.1 fmt --manifest-path rust/Cargo.toml --all`。
 
 需要复现性能测试时，先安装 release wheel，并确保 `awk`、`sed`、`jq`、`sort`、`grep`、`wc`、`cut`、`uniq` 位于 `PATH`：
 
 ```bash
 python rust/benchmarks/run.py --output-dir /tmp/reme-engine-bench --repetitions 7 --chunks 512,4096,65536
-cargo +1.88.0 run --release --locked --manifest-path rust/Cargo.toml --example benchmark -- /tmp/reme-engine-bench/cases.json 7 65536
+cargo +1.100.1 run --release --locked --manifest-path rust/Cargo.toml --example benchmark -- /tmp/reme-engine-bench/cases.json 7 65536
 ```
 
 Python 脚本生成固定输入和命令行参考结果，校验输出及退出状态，记录耗时中位数、哈希、输入输出大小和 API 调用次数。Rust 示例使用同一份参考结果，排除 Python 调用开销。读取文件在计时之外；Python 计时包括打开流和收集结果，命令行计时包括启动进程和管道。仅将 VM 总步数上限提高到一亿，其他限制保持默认。结果取决于本机工具；macOS/BSD 数据不能代表 GNU/Linux 性能。生成的数据和结果应放在仓库外；省略 `--output-dir` 时使用临时目录。`--prepare` 只生成输入和参考结果。
@@ -223,4 +237,4 @@ Python 脚本生成固定输入和命令行参考结果，校验输出及退出�
 | `tests/`、`python_tests/` | Rust 测试与安装后的 Python 扩展测试。 |
 | `reme_engine.pyi` | 由 Maturin 打包的 Python 公共类型声明。 |
 
-直接依赖各自服务于具体能力：`regex`、`memchr`、`jieba-rs` 用于匹配与分词；`encoding_rs` 用于解码；`serde` / `serde_json` 用于配置和 JSON 计算；`base64`、`md-5`、`sha2` 用于编解码、摘要和缓存完整性；`num-bigint` / `num-traits` 用于精确整数序列；`similar` 用于 diff；可选 `pyo3` 提供 Python 绑定。`Cargo.lock` 由 Cargo 维护，构建使用 `--locked` 和兼容 Rust 1.88 的版本。[THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) 保留依赖许可。Mirage 用于理解架构与测试场景，没有复制其源文件。
+直接依赖各自服务于具体能力：`regex`、`memchr`、`jieba-rs` 用于匹配与分词；`encoding_rs` 用于解码；`serde` / `serde_json` 用于配置和 JSON 计算；`base64`、`md-5`、`sha2` 用于编解码、摘要和缓存完整性；`num-bigint` / `num-traits` 用于精确整数序列；`similar` 用于 diff；可选 `pyo3` 提供 Python 绑定。`Cargo.lock` 由 Cargo 维护，构建使用 `--locked` 和兼容 Rust 1.100.1 的版本。[THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) 保留依赖许可。

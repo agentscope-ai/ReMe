@@ -3,7 +3,7 @@ description: Make the current engine wheel available to this job's pip installs
 runs:
   using: composite
   steps:
-    - uses: dtolnay/rust-toolchain@1.88.0
+    - uses: dtolnay/rust-toolchain@1.100.1
     - name: Build a wheel from the checked-out source
       shell: python
       run: |

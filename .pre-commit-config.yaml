@@ -28,13 +28,13 @@ repos:
     hooks:
       - id: rustfmt
         name: Rust formatting
-        entry: cargo +1.88.0 fmt --manifest-path rust/Cargo.toml --all -- --check
+        entry: cargo +1.100.1 fmt --manifest-path rust/Cargo.toml --all -- --check
         language: system
         files: ^rust/.*\.rs$|^rust/(Cargo\.toml|rust-toolchain\.toml)$
         pass_filenames: false
       - id: clippy
         name: Rust lint
-        entry: cargo +1.88.0 clippy --locked --manifest-path rust/Cargo.toml --all-targets --features python -- -D warnings
+        entry: cargo +1.100.1 clippy --locked --manifest-path rust/Cargo.toml --all-targets --features python -- -D warnings
         language: system
         files: ^rust/.*\.rs$|^rust/(Cargo\.(toml|lock)|rust-toolchain\.toml)$
         pass_filenames: false

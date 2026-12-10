@@ -6,6 +6,7 @@ mod fulltext;
 mod handle;
 mod models;
 mod stream;
+mod tools;
 use pyo3::prelude::*;
 
 #[pyfunction]
@@ -17,6 +18,9 @@ fn engine_info() -> models::EngineInfo {
 fn reme_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("__version__", env!("CARGO_PKG_VERSION"))?;
     module.add_function(wrap_pyfunction!(engine_info, module)?)?;
+    module.add_function(wrap_pyfunction!(tools::apply_patch, module)?)?;
+    module.add_function(wrap_pyfunction!(tools::view_image, module)?)?;
+    module.add_class::<tools::ImagePreview>()?;
     module.add_class::<engine::Engine>()?;
     module.add_class::<fulltext::Index>()?;
     module.add_class::<fulltext::IndexHit>()?;

@@ -1,10 +1,24 @@
 from __future__ import annotations
 
+from os import PathLike
 from types import TracebackType
 from typing import Any, Literal, TypeAlias
 
 RemeConfiguration: TypeAlias = dict[str, Any]
 RemeStopScope: TypeAlias = Literal["input", "operation"]
+
+class ImagePreview:
+    @property
+    def image_url(self) -> str: ...
+    @property
+    def width(self) -> int: ...
+    @property
+    def height(self) -> int: ...
+
+def apply_patch(workspace: str | PathLike[str], patch: str) -> str: ...
+def view_image(
+    workspace: str | PathLike[str], path: str | PathLike[str], *, detail: Literal["high", "original"] = "high"
+) -> ImagePreview: ...
 
 class RemeEngineError(Exception):
     code: str

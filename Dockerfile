@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM rust:1.88.0-slim-bookworm AS rust-toolchain
+FROM rust:1.100.1-slim-bookworm AS rust-toolchain
 
 FROM node:22-bookworm-slim AS studio-builder
 WORKDIR /build

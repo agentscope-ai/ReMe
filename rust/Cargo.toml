@@ -2,7 +2,7 @@
 name = "reme-engine"
 version = "0.1.1"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.100.1"
 license = "Apache-2.0"
 description = "ReMe's in-memory engine for BM25 full-text search and streaming file operations"
 readme = "README.md"
@@ -28,7 +28,9 @@ python = ["dep:pyo3"]
 
 [dependencies]
 base64 = "0.22"
+cap-tempfile = "4"
 encoding_rs = "0.8"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 jieba-rs = "0.12"
 md-5 = "0.10"
 memchr = "2"
@@ -36,6 +38,7 @@ num-bigint = "0.4"
 num-traits = "0.2"
 pyo3 = { version = "0.27", optional = true, features = ["abi3-py311"] }
 regex = "1"
+same-file = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"

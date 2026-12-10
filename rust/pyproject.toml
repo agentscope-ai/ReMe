@@ -57,9 +57,9 @@ manylinux-x86_64-image = "manylinux2014"
 manylinux-aarch64-image = "manylinux2014"
 before-all = [
     "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o /tmp/reme-rustup-init.sh",
-    "sh /tmp/reme-rustup-init.sh -y --profile minimal --default-toolchain 1.88.0 --no-modify-path",
+    "sh /tmp/reme-rustup-init.sh -y --profile minimal --default-toolchain 1.100.1 --no-modify-path",
 ]
-environment = { PATH = "$HOME/.cargo/bin:$PATH", RUSTUP_TOOLCHAIN = "1.88.0" }
+environment = { PATH = "$HOME/.cargo/bin:$PATH", RUSTUP_TOOLCHAIN = "1.100.1" }
 
 [tool.cibuildwheel.macos]
 environment = { MACOSX_DEPLOYMENT_TARGET = "11.0" }

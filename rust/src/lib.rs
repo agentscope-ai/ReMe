@@ -1,10 +1,11 @@
-//! ReMe's in-memory computation engine. Storage and workflow ownership stay with the caller.
+//! ReMe's computation engine and workspace file tools.
 pub mod api;
 #[cfg(feature = "python")]
 mod bindings;
 pub mod fulltext;
 pub mod ops;
 pub mod runtime;
+pub mod tools;
 
 pub use api::*;
 pub use fulltext::{

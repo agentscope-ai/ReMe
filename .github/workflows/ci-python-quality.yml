@@ -52,7 +52,7 @@ jobs:
           python-version: '3.11'
           cache: pip
 
-      - uses: dtolnay/rust-toolchain@1.88.0
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: rustfmt, clippy
 
