@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import FastAPI
+from starlette.requests import ClientDisconnect
 
 from reme.components.service.http_service import HttpService
 from reme.schema import Request, StreamChunk
@@ -112,3 +113,67 @@ async def test_asgi_disconnect_cancels_and_joins_the_silent_job(stream_response)
     response = await stream_response(run)
     await asyncio.wait_for(response({"type": "http", "asgi": {"spec_version": "2.3"}}, receive, send), 1)
     assert closed.is_set()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failed_send", [1, 2])
+async def test_asgi_send_failure_finishes_stream_cleanup(stream_response, failed_send):
+    """An ASGI send failure closes a body suspended at either heartbeat."""
+    started, closed = asyncio.Event(), asyncio.Event()
+    body_sends = 0
+
+    async def run(**_kwargs):
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            closed.set()
+
+    async def receive():
+        pytest.fail("ASGI 2.4 uses the transport error to signal disconnect")
+
+    async def send(message):
+        nonlocal body_sends
+        if message["type"] == "http.response.body":
+            body_sends += 1
+            if body_sends == failed_send:
+                await started.wait()
+                raise OSError("test transport closed")
+
+    response = await stream_response(run)
+    try:
+        with pytest.raises(ClientDisconnect):
+            await asyncio.wait_for(response({"type": "http", "asgi": {"spec_version": "2.4"}}, receive, send), 1)
+        assert closed.is_set()
+    finally:
+        await response.body_iterator.aclose()
+
+
+@pytest.mark.asyncio
+async def test_asgi_disconnect_during_send_closes_stream_body(stream_response):
+    """An ASGI disconnect while a heartbeat is being sent still joins the job."""
+    started, sending, closed = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def run(**_kwargs):
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            closed.set()
+
+    async def receive():
+        await sending.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        if message["type"] == "http.response.body":
+            await started.wait()
+            sending.set()
+            await asyncio.Event().wait()
+
+    response = await stream_response(run)
+    try:
+        await asyncio.wait_for(response({"type": "http", "asgi": {"spec_version": "2.3"}}, receive, send), 1)
+        assert closed.is_set()
+    finally:
+        await response.body_iterator.aclose()
