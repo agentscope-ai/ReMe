@@ -54,9 +54,15 @@ impl RemeOperation {
     ];
 
     pub fn parse(operation: &str) -> RemeResult<Self> {
-        Self::ALL.into_iter().find(|item| item.name() == operation).ok_or_else(|| {
-            RemeError::new(RemeErrorCode::UnsupportedKind, format!("unsupported ReMe operation: {operation}"))
-        })
+        Self::ALL
+            .into_iter()
+            .find(|item| item.name() == operation)
+            .ok_or_else(|| {
+                RemeError::new(
+                    RemeErrorCode::UnsupportedKind,
+                    format!("unsupported ReMe operation: {operation}"),
+                )
+            })
     }
 
     pub fn name(self) -> &'static str {

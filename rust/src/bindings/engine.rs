@@ -1,4 +1,4 @@
-use super::{convert, error::exception, stream::Stream, handle::Handle};
+use super::{convert, error::exception, handle::Handle, stream::Stream};
 use crate::{RemeEngine, api::*};
 use pyo3::{prelude::*, types::PyDict};
 #[pyclass(name = "RemeEngine", module = "reme_engine", frozen)]

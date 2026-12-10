@@ -66,7 +66,9 @@ impl RemeIndex {
             let mut bytes = 0usize;
             for key in keys {
                 Self::validate_key(key)?;
-                bytes = bytes.checked_add(key.len()).filter(|n| *n <= self.limits.max_index_bytes)
+                bytes = bytes
+                    .checked_add(key.len())
+                    .filter(|n| *n <= self.limits.max_index_bytes)
                     .ok_or_else(|| RemeError::limit("allowed document bytes"))?;
             }
         }

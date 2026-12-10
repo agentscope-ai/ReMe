@@ -32,7 +32,8 @@ impl Stream {
         self.step(py, |stream| stream.finish())
     }
     fn begin_file(&self, py: Python<'_>, logical_path: &str) -> PyResult<()> {
-        self.inner.with(py, |stream| stream.begin_file(logical_path))
+        self.inner
+            .with(py, |stream| stream.begin_file(logical_path))
     }
     fn end_file(&self, py: Python<'_>) -> PyResult<Batch> {
         self.step(py, |stream| stream.end_file())

@@ -64,7 +64,8 @@ impl Index {
             self.inner.with(py, |index| index.upsert(document, bytes))
         } else if let Ok(text) = content.cast::<PyString>() {
             let text = text.to_str()?;
-            self.inner.with(py, |index| index.upsert_text(document, text))
+            self.inner
+                .with(py, |index| index.upsert_text(document, text))
         } else {
             Err(exception(
                 py,
@@ -93,7 +94,9 @@ impl Index {
         } else {
             None
         };
-        let hits = self.inner.with(py, |index| index.search(query, limit, allowed.as_deref()))?;
+        let hits = self
+            .inner
+            .with(py, |index| index.search(query, limit, allowed.as_deref()))?;
         let results = hits
             .into_iter()
             .map(|hit| {

@@ -59,9 +59,17 @@ impl PreparedDocument {
             .ok_or_else(|| RemeError::limit("index and update state"))?;
         if let Some(posting) = self.terms.get_mut(word.as_ref()) {
             posting.tf += 1;
-            if posting.lines.last() != Some(&line) { posting.lines.push(line); }
+            if posting.lines.last() != Some(&line) {
+                posting.lines.push(line);
+            }
         } else {
-            self.terms.insert(word.into_owned(), Posting { tf: 1, lines: vec![line] });
+            self.terms.insert(
+                word.into_owned(),
+                Posting {
+                    tf: 1,
+                    lines: vec![line],
+                },
+            );
         }
         self.length += 1;
         Ok(())
@@ -194,9 +202,15 @@ impl RemeIndex {
             bytes: prepared.bytes,
         };
         for (word, posting) in prepared.terms {
-            let word = self.terms.get_key_value(word.as_str())
-                .map(|(word, _)| word.clone()).unwrap_or_else(|| Arc::from(word));
-            self.terms.entry(word.clone()).or_default().insert(id, posting);
+            let word = self
+                .terms
+                .get_key_value(word.as_str())
+                .map(|(word, _)| word.clone())
+                .unwrap_or_else(|| Arc::from(word));
+            self.terms
+                .entry(word.clone())
+                .or_default()
+                .insert(id, posting);
             document.terms.push(word);
         }
         self.next_document = self.next_document.max(id);

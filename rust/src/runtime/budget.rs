@@ -64,7 +64,10 @@ pub(crate) struct MemoryLease {
 }
 impl MemoryLease {
     pub fn grow(&mut self, bytes: usize) -> RemeResult<()> {
-        let next = self.bytes.checked_add(bytes).ok_or_else(|| RemeError::limit("allocation"))?;
+        let next = self
+            .bytes
+            .checked_add(bytes)
+            .ok_or_else(|| RemeError::limit("allocation"))?;
         self.account.charge(bytes)?;
         self.bytes = next;
         Ok(())

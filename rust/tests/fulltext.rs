@@ -38,8 +38,18 @@ fn replacements_deletions_and_empty_documents_leave_no_stale_postings() {
 
 #[test]
 fn empty_updates_can_remove_documents_even_when_the_index_is_full() {
-    let mut index = RemeIndex::new(RemeIndexConfig { stopwords: vec!["the".into()], ..Default::default() },
-        RemeIndexLimits { max_index_bytes: 523, max_documents: 1, ..Default::default() }).unwrap();
+    let mut index = RemeIndex::new(
+        RemeIndexConfig {
+            stopwords: vec!["the".into()],
+            ..Default::default()
+        },
+        RemeIndexLimits {
+            max_index_bytes: 523,
+            max_documents: 1,
+            ..Default::default()
+        },
+    )
+    .unwrap();
     index.upsert_text("a", "apple").unwrap();
     assert_eq!(index.stats().unwrap().allocated_bytes, 523);
     index.upsert_text("missing", "").unwrap();
@@ -51,8 +61,12 @@ fn empty_updates_can_remove_documents_even_when_the_index_is_full() {
 #[test]
 fn unicode_case_and_identifier_parts_share_one_analysis_policy() {
     let mut index = index();
-    index.upsert_text("a", "ǅelta İFile XMLParser get__user.name 你好").unwrap();
-    for word in ["ǆelta", "i\u{307}", "file", "xml", "parser", "user", "name", "你好"] {
+    index
+        .upsert_text("a", "ǅelta İFile XMLParser get__user.name 你好")
+        .unwrap();
+    for word in [
+        "ǆelta", "i\u{307}", "file", "xml", "parser", "user", "name", "你好",
+    ] {
         assert_eq!(index.search(word, 1, None).unwrap().len(), 1, "{word}");
     }
 }

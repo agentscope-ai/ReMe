@@ -110,7 +110,11 @@ fn cancel_drop_and_engine_close_have_explicit_lifetimes() {
 
 #[test]
 fn cancellation_returns_the_stream_slot_before_the_handle_is_closed() {
-    let engine = RemeEngine::new(RemeEngineLimits { max_streams: 1, ..Default::default() }).unwrap();
+    let engine = RemeEngine::new(RemeEngineLimits {
+        max_streams: 1,
+        ..Default::default()
+    })
+    .unwrap();
     let mut cancelled = open(&engine, "sort");
     cancelled.cancel();
     let next = open(&engine, "wc");

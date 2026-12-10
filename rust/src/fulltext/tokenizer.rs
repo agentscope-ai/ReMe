@@ -86,7 +86,11 @@ impl Tokenizer {
         self.emit_normalized(normalized, line, limits, emit)
     }
     fn normalize<'a>(&self, word: &'a str) -> Cow<'a, str> {
-        if self.lowercase && word.chars().any(|ch| !ch.to_lowercase().eq(std::iter::once(ch))) {
+        if self.lowercase
+            && word
+                .chars()
+                .any(|ch| !ch.to_lowercase().eq(std::iter::once(ch)))
+        {
             Cow::Owned(word.to_lowercase())
         } else {
             Cow::Borrowed(word)
@@ -117,15 +121,26 @@ fn identifier_parts(word: &str) -> impl Iterator<Item = &str> {
     std::iter::from_fn(move || {
         while let Some((offset, ch)) = characters.next() {
             let separator = matches!(ch, '_' | '.');
-            let boundary = ch.is_uppercase() && previous.is_some_and(|prev| {
-                prev.is_lowercase() || prev.is_numeric()
-                    || (prev.is_uppercase() && characters.peek().is_some_and(|(_, next)| next.is_lowercase()))
-            });
+            let boundary = ch.is_uppercase()
+                && previous.is_some_and(|prev| {
+                    prev.is_lowercase()
+                        || prev.is_numeric()
+                        || (prev.is_uppercase()
+                            && characters
+                                .peek()
+                                .is_some_and(|(_, next)| next.is_lowercase()))
+                });
             previous = Some(ch);
             if separator || boundary {
                 let part = &word[start..offset];
-                start = if separator { offset + ch.len_utf8() } else { offset };
-                if !part.is_empty() { return Some(part); }
+                start = if separator {
+                    offset + ch.len_utf8()
+                } else {
+                    offset
+                };
+                if !part.is_empty() {
+                    return Some(part);
+                }
             }
         }
         let tail = &word[start..];

@@ -10,7 +10,10 @@ pub fn engine_info() -> RemeEngineInfo {
     RemeEngineInfo {
         protocol_version: 1,
         package_version: env!("CARGO_PKG_VERSION"),
-        supported_operations: super::RemeOperation::ALL.into_iter().map(super::RemeOperation::name).collect(),
+        supported_operations: super::RemeOperation::ALL
+            .into_iter()
+            .map(super::RemeOperation::name)
+            .collect(),
         supported_features: vec!["file_computation", "full_text_index"],
     }
 }
