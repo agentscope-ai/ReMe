@@ -542,6 +542,27 @@ async def test_tokenizer_fingerprint_ignores_stopwords_absolute_path():
 
 
 @pytest.mark.asyncio
+async def test_dump_reopens_index_with_long_component_name():
+    """A valid checkpoint name near the filesystem limit can be atomically written."""
+    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
+        name = "project-" + "x" * 192
+        index = BM25Index(name=name)
+        await index.start()
+        checkpoint = index.index_file
+        checkpoint.touch()  # Verify that the filesystem accepts the destination itself.
+        checkpoint.unlink()
+        await index.add_docs({"doc": "persistent needle"})
+        await index.close()
+
+        reopened = BM25Index(name=name)
+        await reopened.start()
+        assert reopened.index_file == checkpoint
+        assert list(await reopened.retrieve("needle")) == ["doc"]
+        await reopened.close()
+        assert list(checkpoint.parent.iterdir()) == [checkpoint]
+
+
+@pytest.mark.asyncio
 async def test_dump_failure_is_not_silent():
     """A failed write must be observable by callers."""
     from unittest.mock import patch

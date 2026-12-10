@@ -442,12 +442,13 @@ class BM25Index(BaseKeywordIndex):
                 raise
 
     def _dump_sync(self, snapshot: dict) -> None:
-        self.index_file.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.index_file.with_name(f".{self.index_file.name}.{uuid4().hex}.tmp")
+        target = self.index_file
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_name(f".bm25-{uuid4().hex}.tmp")
         try:
             with open(tmp, "wb") as file:
                 pickle.dump(snapshot, file)
-            tmp.replace(self.index_file)
+            tmp.replace(target)
         finally:
             tmp.unlink(missing_ok=True)
 
