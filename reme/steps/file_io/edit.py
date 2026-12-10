@@ -2,6 +2,7 @@
 
 import re
 
+import frontmatter
 import yaml
 
 from ._base import _FileIOStep
@@ -10,7 +11,30 @@ from ...utils.files.path_lock import get_path_lock
 from ._path import check_path_permission, NON_MD_WARNING, gate_md, resolve_path
 from ...core.registry import R
 from ...constants import MAX_FILE_READ_BYTES
-from ...utils.documents.markdown_parser import split_frontmatter
+
+
+def _split_header(text: str):
+    """Find the header frontmatter.loads() would parse, keeping its exact text.
+
+    Returns (handler, metadata_text, rest), where rest is the text after the
+    closing boundary and metadata_text is what handler.load() takes, or None
+    when the parser sees no front matter. Using the library's own handlers keeps
+    the same boundaries as frontmatter_read: three-or-more-dash YAML, JSON and,
+    when installed, TOML.
+    """
+    stripped = text.strip()
+    handler = frontmatter.detect_format(stripped, frontmatter.handlers)
+    if handler is None:
+        return None
+    try:
+        metadata_text, _ = handler.split(stripped)
+    except ValueError:  # no closing boundary
+        return None
+    # split() cut at the first two boundary matches; the second one ends the header.
+    boundaries = handler.FM_BOUNDARY.finditer(stripped)
+    next(boundaries)
+    end = len(text) - len(text.lstrip()) + next(boundaries).end()
+    return handler, metadata_text, text[end:]
 
 
 def _replace_normalized_newlines(body: str, old: str, new: str) -> tuple[str, int]:
@@ -55,7 +79,7 @@ def _replace_normalized_newlines(body: str, old: str, new: str) -> tuple[str, in
 class EditStep(_FileIOStep):
     """Replace every occurrence of ``old`` with ``new`` inside the file body.
 
-    The YAML front matter block (if any) is validated, then written back
+    The front matter block (if any) is validated, then written back
     unchanged; matches that fall inside front matter are ignored, so a typo
     in `old` cannot corrupt structured metadata.
 
@@ -110,18 +134,18 @@ class EditStep(_FileIOStep):
             # Markdown: parse frontmatter and operate on body only. Non-markdown:
             # there's no frontmatter convention, so operate on the full text.
             if is_md:
-                header, body = split_frontmatter(raw_text)
-                if header is not None:
+                body = raw_text
+                found = _split_header(raw_text)
+                if found is not None:
+                    handler, metadata_text, rest = found
                     try:
-                        metadata = yaml.safe_load(header)
-                    except yaml.YAMLError as exc:
+                        metadata = handler.load(metadata_text)
+                    except (yaml.YAMLError, ValueError) as exc:
                         self._fail(f"failed to parse frontmatter in {target}: {exc}", path=str(target))
                         return None
+                    # Two horizontal rules around plain text are not metadata: edit them as body.
                     if metadata is None or isinstance(metadata, dict):
-                        body = body.lstrip("\r\n")
-                    else:
-                        # Two horizontal rules around plain text, not metadata: edit it as body.
-                        body = raw_text.removeprefix("\ufeff")
+                        body = rest.lstrip("\r\n")
                 # The body is an untouched suffix of raw_text. Everything before it (header
                 # and the blank lines after it) is written back as is; re-dumping it would
                 # sort keys, drop comments and rewrite scalars (12:30 -> 750).

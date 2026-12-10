@@ -1043,6 +1043,48 @@ async def test_edit_match_only_in_frontmatter_fails():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "source",
+    ["----\nname: TODO\n----\nbody\n", '{\n"name": "TODO"\n}\nbody\n'],
+    ids=["four-dash-yaml", "json"],
+)
+async def test_edit_match_only_in_other_frontmatter_fails(source):
+    """Headers frontmatter.loads() accepts beyond three-dash YAML stay protected and byte-identical."""
+
+    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
+        target = Path(tmp) / "Meta.md"
+        target.write_bytes(source.encode("utf-8"))
+        store = await _make_store()
+        resp = await _edit(store, path="Meta.md", old="TODO", new="done")
+        assert resp.success is False
+        assert "not found" in str(resp.answer).lower()
+        assert target.read_bytes() == source.encode("utf-8")
+        await store.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "source,expected",
+    [
+        ("----\nname: a # owner\n----\n\nbody TODO\n", "----\nname: a # owner\n----\n\nbody done\n"),
+        ('{\n"name": "a",  "n": 1.10\n}\nbody TODO\n', '{\n"name": "a",  "n": 1.10\n}\nbody done\n'),
+    ],
+    ids=["four-dash-yaml", "json"],
+)
+async def test_edit_keeps_other_frontmatter_as_written(source, expected):
+    """A body edit under a four-dash YAML or JSON header writes that header back unchanged."""
+
+    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
+        target = Path(tmp) / "Meta.md"
+        target.write_bytes(source.encode("utf-8"))
+        store = await _make_store()
+        resp = await _edit(store, path="Meta.md", old="TODO", new="done")
+        assert resp.success is True, resp.answer
+        assert target.read_bytes() == expected.encode("utf-8")
+        await store.close()
+
+
+@pytest.mark.asyncio
 async def test_edit_keeps_frontmatter_as_written():
     """A body edit leaves the front matter exactly as written: order, comments, quoting and scalar text."""
 
@@ -1084,7 +1126,7 @@ async def test_edit_keeps_frontmatter_as_written():
     ids=["bom-crlf", "empty-header", "horizontal-rules", "empty-body"],
 )
 async def test_edit_frontmatter_edge_cases(source, old, new, expected):
-    """Header detection follows split_frontmatter; only a YAML mapping (or nothing) is treated as front matter."""
+    """Header detection follows frontmatter.loads(); only a mapping (or nothing) is treated as front matter."""
 
     with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
         target = Path(tmp) / "Edge.md"
