@@ -233,11 +233,25 @@ class DreamExtractStep(BaseStep):
         offending input is isolated. A single file that still fails is recorded
         in ``failed_paths`` and the remaining batches keep going.
         """
+        if len(state.units) >= max_units:
+            self.logger.info(f"[{self.name}] skip batch budget exhausted files={len(batch)}")
+            return
         try:
+            read_errors: dict[str, str] = {}
+            material = pack_paths(workspace, batch, read_errors=read_errors)
+            if read_errors:
+                state.failed_paths.extend(read_errors)
+                for path, detail in read_errors.items():
+                    error = f"dream extract could not read {path}: {detail}"
+                    state.errors.append(error)
+                    self.logger.error(f"[{self.name}] {error}")
+                batch = [path for path in batch if path not in read_errors]
+                if not batch:
+                    return
             await self._extract_once(
                 state,
                 batch,
-                workspace=workspace,
+                material=material,
                 day=day,
                 dates=dates,
                 hint=hint,
@@ -279,7 +293,7 @@ class DreamExtractStep(BaseStep):
         state: DreamState,
         batch: list[str],
         *,
-        workspace: Path,
+        material: str,
         day: str,
         dates: list[str],
         hint: str,
@@ -292,11 +306,6 @@ class DreamExtractStep(BaseStep):
         allowance: ``clean_output`` is the only place that subtracts the units
         already accepted, so the budget cannot be charged twice.
         """
-        if len(state.units) >= max_units:
-            self.logger.info(
-                f"[{self.name}] skip batch budget exhausted files={len(batch)}",
-            )
-            return
         user_message = self.prompt_format(
             "extract_user_message",
             date=day,
@@ -304,7 +313,7 @@ class DreamExtractStep(BaseStep):
             hint=hint or "(none)",
             max_units=max_units,
             changed_paths_json=json.dumps(batch, ensure_ascii=False, indent=2),
-            material_blob=pack_paths(workspace, batch),
+            material_blob=material,
         )
         allowed = set(batch)
         result = await self.agent_wrapper.reply(

@@ -1283,6 +1283,48 @@ async def _finish_dream(response, catalog):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("has_readable_source", [True, False])
+async def test_dream_retries_a_source_after_a_temporary_read_failure(tmp_path, monkeypatch, has_readable_source):
+    """A valid model receipt can acknowledge readable input while leaving failed reads for retry."""
+    healthy = "daily/2026-05-28/good.md"
+    unreadable = "daily/2026-05-28/retry.md"
+    text = "The missing material"
+    if has_readable_source:
+        _touch(tmp_path / healthy, "Available material")
+    failed_path = _touch(tmp_path / unreadable, text)
+    original_read = Path.read_text
+
+    def read(path, *args, **kwargs):
+        if path == failed_path:
+            raise OSError("Transient read error")
+        return original_read(path, *args, **kwargs)
+
+    agent = _SequenceAgent({"result": '{"units": []}'}, {"result": '{"units": []}'})
+    catalog = _Catalog()
+    with monkeypatch.context() as scoped:
+        scoped.setattr(Path, "read_text", read)
+        response = await _run_dream_extract(tmp_path, agent, catalog=catalog, scan_days=1)
+        first = await _finish_dream(response, catalog)
+
+    assert response.success is False
+    assert first["checkpoint_paths"] == ([healthy] if has_readable_source else [])
+    assert first["deferred_paths"] == [unreadable]
+    assert first["failed_paths"] == [unreadable]
+    assert agent.calls == int(has_readable_source)
+    if has_readable_source:
+        assert healthy in agent.requests[0][0]
+        assert unreadable not in agent.requests[0][0]
+
+    restored = _Catalog(catalog.upserts)
+    response = await _run_dream_extract(tmp_path, agent, catalog=restored, scan_days=1)
+    second = await _finish_dream(response, restored)
+    assert response.success is True
+    assert second["changed_paths"] == [unreadable]
+    assert second["checkpoint_paths"] == [unreadable]
+    assert text in agent.requests[-1][0]
+
+
+@pytest.mark.asyncio
 async def test_extract_keeps_a_bisected_half_inside_the_same_budget(tmp_path):
     """Bisection must not hand out an extra allowance on top of the global cap.
 

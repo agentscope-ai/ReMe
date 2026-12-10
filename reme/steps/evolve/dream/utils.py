@@ -83,6 +83,7 @@ def pack_paths(
     *,
     limit_per_file: int = 60000,
     max_total_chars: int | None = None,
+    read_errors: dict[str, str] | None = None,
 ) -> str:
     """Pack paths into a single string.
 
@@ -91,27 +92,33 @@ def pack_paths(
     With ``max_total_chars`` set, blocks are packed in the given order until
     the accumulated size would exceed the budget; the first file is always
     kept and a trailer records how many files were omitted.
+
+    When read_errors is provided, omit unreadable files and record their
+    diagnostics there. Other callers include a placeholder for each failed read.
     """
     blocks: list[str] = []
     total = 0
     for index, rel in enumerate(paths):
         target = workspace / rel
-        if not target.is_file():
-            block = f"### {rel}\n(file not found)\n"
-        else:
+        raw = None
+        error = "file not found"
+        if target.is_file():
             try:
                 raw = target.read_text(encoding="utf-8")
             except Exception as e:  # noqa: BLE001
-                block = f"### {rel}\n(error reading: {type(e).__name__}: {e})\n"
-            else:
-                # Daily notes carry YAML front matter (``name``/``description``/``tags``).
-                # Packing it verbatim makes the extraction model mimic that shape and emit
-                # units without ``bucket``/``summary``, which then fail DreamUnit validation
-                # (issue #730). Only the body is relevant material.
-                text = strip_frontmatter(raw)[1]
-                suffix = "\n\n[truncated]\n" if len(text) > limit_per_file else ""
-                block = f"### {rel}\n{text[:limit_per_file]}{suffix}\n"
-        if max_total_chars is not None and index > 0 and total + len(block) > max_total_chars:
+                error = f"error reading: {type(e).__name__}: {e}"
+        if raw is None:
+            if read_errors is not None:
+                read_errors[rel] = error
+                continue
+            block = f"### {rel}\n({error})\n"
+        else:
+            # Only the Markdown body is evidence. Front matter can confuse the model's
+            # output schema when it contains keys like description or tags (issue #730).
+            text = strip_frontmatter(raw)[1]
+            suffix = "\n\n[truncated]\n" if len(text) > limit_per_file else ""
+            block = f"### {rel}\n{text[:limit_per_file]}{suffix}\n"
+        if max_total_chars is not None and blocks and total + len(block) > max_total_chars:
             omitted = len(paths) - index
             blocks.append(f"(omitted {omitted} file(s) to stay within the {max_total_chars}-char total budget)")
             break
