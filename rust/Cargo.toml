@@ -1,0 +1,45 @@
+[package]
+name = "reme-engine"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "Apache-2.0"
+description = "ReMe's in-memory engine for BM25 full-text search and streaming file operations"
+readme = "README.md"
+homepage = "https://reme.agentscope.io"
+documentation = "https://github.com/agentscope-ai/ReMe/tree/main/rust"
+keywords = ["bm25", "search", "tokenizer", "python", "streaming"]
+categories = ["text-processing"]
+repository = "https://github.com/agentscope-ai/ReMe"
+include = [
+    "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "pyproject.toml",
+    "README.md", "README_ZH.md", "LICENSE", "THIRD_PARTY_NOTICES", "reme_engine.pyi",
+    "src/**/*.rs", "tests/**/*.rs", "python_tests/*.py", "python_tests/pytest.ini",
+]
+
+[lib]
+name = "reme_engine"
+crate-type = ["rlib", "cdylib"]
+
+[features]
+default = []
+python = ["dep:pyo3"]
+
+[dependencies]
+base64 = "0.22"
+encoding_rs = "0.8"
+jieba-rs = "0.12"
+md-5 = "0.10"
+memchr = "2"
+num-bigint = "0.4"
+num-traits = "0.2"
+pyo3 = { version = "0.27", optional = true, features = ["abi3-py311"] }
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+similar = "2"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
