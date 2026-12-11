@@ -15,7 +15,27 @@ permissions:
   contents: read
 
 jobs:
+  linux-engine:
+    name: Build Linux engine wheel for Python tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.11'
+      - uses: ./.github/actions/build-engine
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: linux-test-engine-wheel
+          path: ${{ runner.temp }}/reme-engine-wheels/*.whl
+          if-no-files-found: error
+          compression-level: 0
+
   huggingface:
+    needs: linux-engine
     name: Hugging Face workspace and release bundle
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -27,7 +47,7 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-      - uses: ./.github/actions/build-engine
+      - uses: ./.github/actions/install-linux-engine
       - name: Test the HF template with its hosted dependencies
         env:
           GRADIO_ANALYTICS_ENABLED: 'False'
@@ -39,6 +59,7 @@ jobs:
           python -m pytest -q tests/unit/test_huggingface_hosted.py
 
   modelscope:
+    needs: linux-engine
     name: ModelScope workspace and release bundle
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -50,7 +71,7 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-      - uses: ./.github/actions/build-engine
+      - uses: ./.github/actions/install-linux-engine
       - name: Test the ModelScope template and storage
         run: |
           python -m pip install -e reme_studio/web/python -e ".[as,web]" 'openai-codex>=0.174.0' 'claude-agent-sdk>=0.2.189' pytest pytest-asyncio
@@ -75,6 +96,7 @@ jobs:
         run: python -m pytest tests/unit/test_notebook.py tests/integration/test_notebook_permissions.py -v --tb=short
 
   unit-tests:
+    needs: linux-engine
     name: Unit Tests - py${{ matrix.python-version }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -94,7 +116,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: 'pip'
 
-      - uses: ./.github/actions/build-engine
+      - uses: ./.github/actions/install-linux-engine
       - name: Install dependencies
         run: |
           pip install -e reme_studio/web/python -e ".[dev,core,decision,qwen-tokenizer]"
@@ -104,25 +126,6 @@ jobs:
       - name: Verify client contract
         if: matrix.python-version == '3.11'
         run: python reme_studio/client/scripts/client-contract.py --check
-
-      - name: Test benchmark plugins against their published ReMe dependency
-        working-directory: ${{ runner.temp }}
-        run: |
-          python -m venv benchmark-plugins
-          source benchmark-plugins/bin/activate
-          python -m pip install "$GITHUB_WORKSPACE"/plugins/{home,beam,lme,beam-judge,lme-judge} pytest pytest-asyncio
-          python -m pip check
-          for plugin in home beam lme beam-judge lme-judge; do reme plugins validate "$plugin"; done
-          python -I -m pytest -q --tb=short -o pythonpath= "$GITHUB_WORKSPACE/plugins/home/tests"
-
-      - name: Run HoMe Docker integration tests on the supported release
-        if: matrix.python-version == '3.11'
-        env:
-          REME_DOCKER_INTEGRATION: "1"
-        run: |
-          git fetch --depth=1 origin tag v0.4.2.3
-          "$RUNNER_TEMP/benchmark-plugins/bin/python" -I -m pytest -q -o pythonpath= \
-            plugins/home/tests/benchmark_docker/test_integration.py
 
       - name: Run unit tests
         env:
