@@ -5,7 +5,6 @@ import os
 from pathlib import Path
 from secrets import token_hex
 from stat import S_IMODE
-from typing import Iterable
 
 import aiofiles
 import aiofiles.os
@@ -42,23 +41,28 @@ _STANDARD_TEXT_EXTS = {
 _NON_STANDARD_EXTS = {".csv", ".bat", ".cmd", ".reg"}
 
 
-def _try_decode(data: bytes, encodings: Iterable[str]) -> tuple[str, str] | None:
-    """Return ``(text, encoding)`` for the first encoding that decodes ``data`` cleanly."""
-    for enc in encodings:
-        try:
-            return data.decode(enc), enc
-        except (UnicodeDecodeError, LookupError):
-            continue
-    return None
-
-
-def _decode_known_file(data: bytes, file_extension: str, *, errors: str = "replace") -> tuple[str, str]:
+def _decode_known_file(
+    data: bytes,
+    file_extension: str,
+    *,
+    errors: str = "replace",
+    lookahead: bytes = b"",
+) -> tuple[str, str]:
     """Decode file bytes using the extension as a hint. Returns ``(text, encoding)``."""
+
+    def decode(encoding: str, policy: str = "strict") -> str:
+        if not lookahead:
+            return data.decode(encoding, errors=policy)
+        decoder = codecs.getincrementaldecoder(encoding)(errors=policy)
+        # Check every byte already sampled. An incomplete character at the end
+        # of a full probe may continue outside the sample.
+        return decoder.decode(data + lookahead, final=len(lookahead) < 3)
+
     if data.startswith(b"\xef\xbb\xbf"):
-        return data.decode("utf-8-sig"), "utf-8-sig"
+        return decode("utf-8-sig"), "utf-8-sig"
     if data.startswith((b"\xff\xfe", b"\xfe\xff")):
         try:
-            return data.decode("utf-16"), "utf-16"
+            return decode("utf-16"), "utf-16"
         except UnicodeDecodeError:
             pass
 
@@ -66,17 +70,18 @@ def _decode_known_file(data: bytes, file_extension: str, *, errors: str = "repla
 
     if ext in _STANDARD_TEXT_EXTS:
         try:
-            return data.decode("utf-8-sig"), "utf-8"
+            return decode("utf-8-sig"), "utf-8"
         except UnicodeDecodeError:
             pass
 
     if ext in _NON_STANDARD_EXTS:
-        result = _try_decode(data, ("utf-8-sig", "gbk"))
-        if result is not None:
-            text, enc = result
-            return text, "utf-8" if enc == "utf-8-sig" else enc
+        for encoding in ("utf-8", "gbk"):
+            try:
+                return decode(encoding), encoding
+            except UnicodeDecodeError:
+                continue
 
-    return data.decode("utf-8", errors=errors), "utf-8"
+    return decode("utf-8", errors), "utf-8"
 
 
 # ---------------------------------------------------------------------------
@@ -136,9 +141,10 @@ async def detect_file_encoding(file_path, sniff_bytes: int = 8192) -> str:
     try:
         async with aiofiles.open(str(file_path), "rb") as f:
             data = await f.read(sniff_bytes)
+            lookahead = await f.read(3) if len(data) == sniff_bytes else b""
     except Exception:
         return "utf-8"
-    _, enc = _decode_known_file(data, Path(file_path).suffix)
+    _, enc = _decode_known_file(data, Path(file_path).suffix, lookahead=lookahead)
     return enc
 
 
