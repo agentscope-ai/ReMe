@@ -223,7 +223,6 @@ function benchmarksSidebar(language: "zh" | "en"): DefaultTheme.SidebarItem[] {
       { text: "MemLens-256K", link: `/${language}/benchmarks/memlens` },
       { text: "MobileMem", link: `/${language}/benchmarks/mobilemem` },
       { text: "BEAM", link: `/${language}/benchmarks/beam` },
-      { text: "π-Bench", link: `/${language}/benchmarks/pibench` },
       { text: "Tool Memory / ExpG", link: `/${language}/benchmarks/toolmemory` },
     ],
   }];
