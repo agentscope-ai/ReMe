@@ -31,14 +31,52 @@ def test_pairing_and_success_states(tmp_path):
     records = [
         record("session_meta", {"id": "sess-1"}),
         record("event_msg", {"type": "task_started"}),
-        record("response_item", {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "SYS"}]}),
-        record("response_item", {"type": "function_call", "name": "Read", "arguments": json.dumps({"file_path": "/ws/resource/a.json"}), "call_id": "c1"}),
-        record("response_item", {"type": "function_call_output", "call_id": "c1", "output": json.dumps({"output": "data", "metadata": {"state": "success"}})}),
-        record("response_item", {"type": "function_call", "name": "Bash", "arguments": json.dumps({"command": "cat /ws/resource/b.json"}), "call_id": "c2"}),
-        record("response_item", {"type": "function_call_output", "call_id": "c2", "output": json.dumps({"output": "x", "metadata": {"exit_code": 1}})}),
-        record("response_item", {"type": "function_call", "name": "Bash", "arguments": json.dumps({"command": "ls"}), "call_id": "c3"}),
+        record(
+            "response_item", {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "SYS"}]}
+        ),
+        record(
+            "response_item",
+            {
+                "type": "function_call",
+                "name": "Read",
+                "arguments": json.dumps({"file_path": "/ws/resource/a.json"}),
+                "call_id": "c1",
+            },
+        ),
+        record(
+            "response_item",
+            {
+                "type": "function_call_output",
+                "call_id": "c1",
+                "output": json.dumps({"output": "data", "metadata": {"state": "success"}}),
+            },
+        ),
+        record(
+            "response_item",
+            {
+                "type": "function_call",
+                "name": "Bash",
+                "arguments": json.dumps({"command": "cat /ws/resource/b.json"}),
+                "call_id": "c2",
+            },
+        ),
+        record(
+            "response_item",
+            {
+                "type": "function_call_output",
+                "call_id": "c2",
+                "output": json.dumps({"output": "x", "metadata": {"exit_code": 1}}),
+            },
+        ),
+        record(
+            "response_item",
+            {"type": "function_call", "name": "Bash", "arguments": json.dumps({"command": "ls"}), "call_id": "c3"},
+        ),
         record("response_item", {"type": "function_call_output", "call_id": "c3", "output": "plain text only"}),
-        record("response_item", {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "done"}]}),
+        record(
+            "response_item",
+            {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "done"}]},
+        ),
         record("event_msg", {"type": "task_complete"}),
     ]
     path = write_rollout(tmp_path, records)
@@ -56,10 +94,40 @@ def test_pairing_and_success_states(tmp_path):
 def test_shell_search_and_non_json_arguments(tmp_path):
     records = [
         record("session_meta", {"id": "s"}),
-        record("response_item", {"type": "function_call", "name": "Bash", "arguments": json.dumps({"command": "rg 09988 daily/ && cat daily/x.md"}), "call_id": "c1"}),
-        record("response_item", {"type": "function_call_output", "call_id": "c1", "output": json.dumps({"output": "hit", "metadata": {"state": "success"}})}),
-        record("response_item", {"type": "custom_tool_call", "name": "apply_patch", "input": "*** Begin Patch\n*** End Patch", "call_id": "c2"}),
-        record("response_item", {"type": "custom_tool_call_output", "call_id": "c2", "output": json.dumps({"output": "ok", "metadata": {"state": "success"}})}),
+        record(
+            "response_item",
+            {
+                "type": "function_call",
+                "name": "Bash",
+                "arguments": json.dumps({"command": "rg 09988 daily/ && cat daily/x.md"}),
+                "call_id": "c1",
+            },
+        ),
+        record(
+            "response_item",
+            {
+                "type": "function_call_output",
+                "call_id": "c1",
+                "output": json.dumps({"output": "hit", "metadata": {"state": "success"}}),
+            },
+        ),
+        record(
+            "response_item",
+            {
+                "type": "custom_tool_call",
+                "name": "apply_patch",
+                "input": "*** Begin Patch\n*** End Patch",
+                "call_id": "c2",
+            },
+        ),
+        record(
+            "response_item",
+            {
+                "type": "custom_tool_call_output",
+                "call_id": "c2",
+                "output": json.dumps({"output": "ok", "metadata": {"state": "success"}}),
+            },
+        ),
     ]
     path = write_rollout(tmp_path, records)
     _, tools, _, _ = parse_codex(path)
@@ -72,7 +140,9 @@ def test_shell_search_and_non_json_arguments(tmp_path):
 
 def test_turn_range_and_errors(tmp_path):
     records = [record("session_meta", {"id": "s"})] + [
-        record("response_item", {"type": "message", "role": "user", "content": [{"type": "input_text", "text": f"m{i}"}]})
+        record(
+            "response_item", {"type": "message", "role": "user", "content": [{"type": "input_text", "text": f"m{i}"}]}
+        )
         for i in range(4)
     ]
     path = write_rollout(tmp_path, records)
@@ -99,14 +169,74 @@ def test_argv_array_commands(tmp_path):
     patch = "*** Begin Patch\n*** Add File: daily/2026-12-10/rec.md\n+content\n*** End Patch"
     records = [
         record("session_meta", {"id": "s"}),
-        record("response_item", {"type": "function_call", "name": "shell", "arguments": json.dumps({"command": ["cat", "resource/event/quotes.jsonl"]}), "call_id": "c1"}),
-        record("response_item", {"type": "function_call_output", "call_id": "c1", "output": json.dumps({"output": "data", "metadata": {"exit_code": 0}})}),
-        record("response_item", {"type": "function_call", "name": "shell", "arguments": json.dumps({"command": ["cat", ">", "daily/2026-12-10/rec.md", heredoc]}), "call_id": "c2"}),
-        record("response_item", {"type": "function_call_output", "call_id": "c2", "output": json.dumps({"output": "", "metadata": {"exit_code": 0}})}),
-        record("response_item", {"type": "function_call", "name": "shell", "arguments": json.dumps({"command": ["apply_patch", patch]}), "call_id": "c3"}),
-        record("response_item", {"type": "function_call_output", "call_id": "c3", "output": json.dumps({"output": "Done!", "metadata": {"exit_code": 0}})}),
-        record("response_item", {"type": "function_call", "name": "shell", "arguments": json.dumps({"command": ["bash", "-lc", "rg 09988 daily/ && cat daily/old.md"]}), "call_id": "c4"}),
-        record("response_item", {"type": "function_call_output", "call_id": "c4", "output": json.dumps({"output": "hit", "metadata": {"exit_code": 0}})}),
+        record(
+            "response_item",
+            {
+                "type": "function_call",
+                "name": "shell",
+                "arguments": json.dumps({"command": ["cat", "resource/event/quotes.jsonl"]}),
+                "call_id": "c1",
+            },
+        ),
+        record(
+            "response_item",
+            {
+                "type": "function_call_output",
+                "call_id": "c1",
+                "output": json.dumps({"output": "data", "metadata": {"exit_code": 0}}),
+            },
+        ),
+        record(
+            "response_item",
+            {
+                "type": "function_call",
+                "name": "shell",
+                "arguments": json.dumps({"command": ["cat", ">", "daily/2026-12-10/rec.md", heredoc]}),
+                "call_id": "c2",
+            },
+        ),
+        record(
+            "response_item",
+            {
+                "type": "function_call_output",
+                "call_id": "c2",
+                "output": json.dumps({"output": "", "metadata": {"exit_code": 0}}),
+            },
+        ),
+        record(
+            "response_item",
+            {
+                "type": "function_call",
+                "name": "shell",
+                "arguments": json.dumps({"command": ["apply_patch", patch]}),
+                "call_id": "c3",
+            },
+        ),
+        record(
+            "response_item",
+            {
+                "type": "function_call_output",
+                "call_id": "c3",
+                "output": json.dumps({"output": "Done!", "metadata": {"exit_code": 0}}),
+            },
+        ),
+        record(
+            "response_item",
+            {
+                "type": "function_call",
+                "name": "shell",
+                "arguments": json.dumps({"command": ["bash", "-lc", "rg 09988 daily/ && cat daily/old.md"]}),
+                "call_id": "c4",
+            },
+        ),
+        record(
+            "response_item",
+            {
+                "type": "function_call_output",
+                "call_id": "c4",
+                "output": json.dumps({"output": "hit", "metadata": {"exit_code": 0}}),
+            },
+        ),
     ]
     path = write_rollout(tmp_path, records)
     _, tools, _, _ = parse_codex(path)
@@ -127,7 +257,10 @@ def test_command_normalization_helpers():
     assert reads == []
     assert shell_write_targets(["cat", ">", "out.md", "<<'EOF'\nbody"]) == ["out.md"]
     assert shell_write_targets("cat a.md > out.md") == ["out.md"]
-    assert classify("shell", {"command": ["apply_patch", "*** Begin Patch"]}, ["apply_patch", "*** Begin Patch"]) == "write"
+    assert (
+        classify("shell", {"command": ["apply_patch", "*** Begin Patch"]}, ["apply_patch", "*** Begin Patch"])
+        == "write"
+    )
     assert patch_paths("*** Begin Patch\n*** Update File: a.md\n*** Move to: b.md\n*** End Patch") == ["a.md", "b.md"]
     assert patch_paths("not a patch") == []
 
@@ -141,11 +274,27 @@ def test_turn_attribution_per_call(tmp_path):
     records = [
         record("session_meta", {"id": "s"}),
         record("event_msg", {"type": "task_started"}),
-        record("response_item", {"type": "function_call", "name": "shell", "arguments": json.dumps({"command": "cat a.txt"}), "call_id": "c1"}),
+        record(
+            "response_item",
+            {
+                "type": "function_call",
+                "name": "shell",
+                "arguments": json.dumps({"command": "cat a.txt"}),
+                "call_id": "c1",
+            },
+        ),
         record("response_item", {"type": "function_call_output", "call_id": "c1", "output": "ok"}),
         record("event_msg", {"type": "task_complete"}),
         record("event_msg", {"type": "task_started"}),
-        record("response_item", {"type": "function_call", "name": "shell", "arguments": json.dumps({"command": "cat b.txt"}), "call_id": "c2"}),
+        record(
+            "response_item",
+            {
+                "type": "function_call",
+                "name": "shell",
+                "arguments": json.dumps({"command": "cat b.txt"}),
+                "call_id": "c2",
+            },
+        ),
         record("response_item", {"type": "function_call_output", "call_id": "c2", "output": "ok"}),
         record("event_msg", {"type": "task_complete"}),
     ]
@@ -160,10 +309,26 @@ def test_turn_context_markers_and_explicit_id(tmp_path):
     records = [
         record("session_meta", {"id": "s"}),
         record("turn_context", {"cwd": "/ws"}),
-        record("response_item", {"type": "function_call", "name": "shell", "arguments": json.dumps({"command": "cat a.txt"}), "call_id": "c1"}),
+        record(
+            "response_item",
+            {
+                "type": "function_call",
+                "name": "shell",
+                "arguments": json.dumps({"command": "cat a.txt"}),
+                "call_id": "c1",
+            },
+        ),
         record("response_item", {"type": "function_call_output", "call_id": "c1", "output": "ok"}),
         record("turn_context", {"cwd": "/ws", "turn_id": "t2"}),
-        record("response_item", {"type": "function_call", "name": "shell", "arguments": json.dumps({"command": "cat b.txt"}), "call_id": "c2"}),
+        record(
+            "response_item",
+            {
+                "type": "function_call",
+                "name": "shell",
+                "arguments": json.dumps({"command": "cat b.txt"}),
+                "call_id": "c2",
+            },
+        ),
         record("response_item", {"type": "function_call_output", "call_id": "c2", "output": "ok"}),
     ]
     path = write_rollout(tmp_path, records)
@@ -206,9 +371,22 @@ def test_compaction_marker_and_agent(tmp_path):
     records = [
         record("session_meta", {"id": "s"}),
         record("compacted", {"message": "summary of earlier turns"}),
-        {"timestamp": "x", "type": "response_item", "agent": "sub", "payload": {"type": "function_call", "name": "shell", "arguments": json.dumps({"command": "cat a.txt"}), "call_id": "c1"}},
+        {
+            "timestamp": "x",
+            "type": "response_item",
+            "agent": "sub",
+            "payload": {
+                "type": "function_call",
+                "name": "shell",
+                "arguments": json.dumps({"command": "cat a.txt"}),
+                "call_id": "c1",
+            },
+        },
         record("response_item", {"type": "function_call_output", "call_id": "c1", "output": "ok"}),
-        record("response_item", {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "done"}]}),
+        record(
+            "response_item",
+            {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "done"}]},
+        ),
     ]
     path = write_rollout(tmp_path, records)
     messages, tools, final_text, _ = parse_codex(path)

@@ -5,7 +5,6 @@ material after identity is confirmed becomes an evidence gap (PLAN §2).
 """
 
 import hashlib
-import json
 import re
 from datetime import datetime
 from pathlib import Path
@@ -35,7 +34,7 @@ def split_record(text):
         frontmatter = yaml.safe_load(match.group(1)) or {}
     except yaml.YAMLError:
         frontmatter = {}
-    return (frontmatter if isinstance(frontmatter, dict) else {}), text[match.end():].lstrip("\r\n")
+    return (frontmatter if isinstance(frontmatter, dict) else {}), text[match.end() :].lstrip("\r\n")
 
 
 def record_timestamp(relpath, tzinfo=None):
@@ -105,7 +104,9 @@ def load_evidence(harbor_data_path, rollout_path, task_content, harness):
     daily = before_root / "daily"
     if daily.is_dir():
         for path in sorted(daily.rglob("*.md")):
-            before_records.append(_record(path.relative_to(before_root).as_posix(), path.read_text(encoding="utf-8"), tzinfo))
+            before_records.append(
+                _record(path.relative_to(before_root).as_posix(), path.read_text(encoding="utf-8"), tzinfo)
+            )
     if not context.history.get("complete"):
         gaps.append("history.complete=false: 轮前历史范围不完整")
 
@@ -120,7 +121,11 @@ def load_evidence(harbor_data_path, rollout_path, task_content, harness):
             gaps.append(f"record missing in after: {relpath}")
 
     reminders = [
-        RecentReminder(evidence_ref=f"before:{record.relpath}#L1", sent_at=record.timestamp.isoformat() if record.timestamp else None, digest=record.reminder_message)
+        RecentReminder(
+            evidence_ref=f"before:{record.relpath}#L1",
+            sent_at=record.timestamp.isoformat() if record.timestamp else None,
+            digest=record.reminder_message,
+        )
         for record in before_records
         if record.reminder_message
     ]

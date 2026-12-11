@@ -40,10 +40,29 @@ _VALUE_FLAGS = {
     "less": {"p"},
 }
 _LONG_VALUE_FLAGS = {
-    "lines", "bytes", "glob", "iglob", "type", "type-add", "type-not",
-    "max-count", "max-depth", "regexp", "file", "replace", "threads",
-    "include", "exclude", "exclude-dir", "include-dir", "after-context",
-    "before-context", "context", "language", "line-range", "highlight-line",
+    "lines",
+    "bytes",
+    "glob",
+    "iglob",
+    "type",
+    "type-add",
+    "type-not",
+    "max-count",
+    "max-depth",
+    "regexp",
+    "file",
+    "replace",
+    "threads",
+    "include",
+    "exclude",
+    "exclude-dir",
+    "include-dir",
+    "after-context",
+    "before-context",
+    "context",
+    "language",
+    "line-range",
+    "highlight-line",
 }
 _OFFSET_TOOLS = {"head", "tail", "more", "less"}
 _ENV_ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
@@ -99,7 +118,7 @@ def _command_operands(tool, tokens):
             flags = token[1:]
             for position, flag in enumerate(flags):
                 if flag in short_value:
-                    attached = flags[position + 1:]
+                    attached = flags[position + 1 :]
                     if attached:
                         values.setdefault(flag, attached)
                     elif index + 1 < len(tokens):
@@ -149,7 +168,9 @@ def shell_reads_and_searches(command):
         operands, values = _command_operands(tool, tokens[index + 1 : end])
         operands = [operand for operand in operands if operand != "-"]
         if tool == "cd":
-            cwd = posixpath.normpath(posixpath.join(cwd, operands[0])) if cwd is not None and len(operands) == 1 else None
+            cwd = (
+                posixpath.normpath(posixpath.join(cwd, operands[0])) if cwd is not None and len(operands) == 1 else None
+            )
         elif tool in _SHELL_SEARCH:
             if "e" in values:
                 queries.append(values["e"])
@@ -194,7 +215,12 @@ def patch_paths(text):
 
 def classify(name, arguments, command):
     normalized = normalize_name(name)
-    for names, kind in ((_WEB_NAMES, "web"), (_SEARCH_NAMES, "local_search"), (_READ_NAMES, "read"), (_WRITE_NAMES, "write")):
+    for names, kind in (
+        (_WEB_NAMES, "web"),
+        (_SEARCH_NAMES, "local_search"),
+        (_READ_NAMES, "read"),
+        (_WRITE_NAMES, "write"),
+    ):
         if normalized in names:
             return kind
     tokens = _shell_tokens(command)
@@ -372,7 +398,9 @@ def parse_codex(rollout_path, turn_range=None, workspace_root=None):
             text = payload.get("message") or "\n".join(
                 block.get("text", "") for block in payload.get("summary") or [] if isinstance(block, dict)
             )
-            messages.append(MessageEvidence(role="system", text=text, line=number, kind="compaction", turn_id=turn_of.get(number)))
+            messages.append(
+                MessageEvidence(role="system", text=text, line=number, kind="compaction", turn_id=turn_of.get(number))
+            )
             continue
         if kind != "response_item":
             continue
@@ -383,10 +411,14 @@ def parse_codex(rollout_path, turn_range=None, workspace_root=None):
                 for block in payload.get("content") or []
                 if isinstance(block, dict) and block.get("type") in {"input_text", "output_text", "text"}
             )
-            messages.append(MessageEvidence(role=payload.get("role", ""), text=text, line=number, turn_id=turn_of.get(number)))
+            messages.append(
+                MessageEvidence(role=payload.get("role", ""), text=text, line=number, turn_id=turn_of.get(number))
+            )
         elif item == "reasoning":
             text = "\n".join(block.get("text", "") for block in payload.get("summary") or [] if isinstance(block, dict))
-            messages.append(MessageEvidence(role="assistant", text=text, line=number, kind="reasoning", turn_id=turn_of.get(number)))
+            messages.append(
+                MessageEvidence(role="assistant", text=text, line=number, kind="reasoning", turn_id=turn_of.get(number))
+            )
         elif item in {"function_call", "custom_tool_call"}:
             calls[payload.get("call_id") or f"line:{number}"] = (payload, number, turn_of.get(number), agent)
         elif item in {"function_call_output", "custom_tool_call_output"}:

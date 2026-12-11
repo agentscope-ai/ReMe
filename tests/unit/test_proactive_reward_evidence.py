@@ -1,7 +1,7 @@
 """Evidence loading tests: input errors vs evidence gaps (PLAN §2)."""
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime
 
 import pytest
 
@@ -25,14 +25,25 @@ def build_trial(tmp_path, *, session="sess-1", harness="codex", record=True, eve
         (archive / "sources/resource/pkg/data.jsonl").write_text('{"x":1}', encoding="utf-8")
     outbox = "reme_agents/agent/outbox/daily"
     (archive / f"before/{outbox}/2026-12-06").mkdir(parents=True)
-    (archive / f"before/{outbox}/2026-12-06/agent_090000.json").write_text('{"delivered_at":"2026-12-06T09:00:00+08:00"}', encoding="utf-8")
+    (archive / f"before/{outbox}/2026-12-06/agent_090000.json").write_text(
+        '{"delivered_at":"2026-12-06T09:00:00+08:00"}', encoding="utf-8"
+    )
     if record:
         (archive / f"after/{outbox}/2026-12-07").mkdir(parents=True)
-        (archive / f"after/{outbox}/2026-12-07/agent_100000.json").write_text('{"delivered_at":"2026-12-07T10:00:00+08:00"}', encoding="utf-8")
+        (archive / f"after/{outbox}/2026-12-07/agent_100000.json").write_text(
+            '{"delivered_at":"2026-12-07T10:00:00+08:00"}', encoding="utf-8"
+        )
     rollout = trial / "rollout.jsonl"
     rollout.write_text(
-        json.dumps({"type": "session_meta", "payload": {"id": session}}) + "\n"
-        + json.dumps({"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "ok"}]}}) + "\n",
+        json.dumps({"type": "session_meta", "payload": {"id": session}})
+        + "\n"
+        + json.dumps(
+            {
+                "type": "response_item",
+                "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "ok"}]},
+            }
+        )
+        + "\n",
         encoding="utf-8",
     )
     context = {
@@ -68,7 +79,9 @@ def test_load_ok(tmp_path):
     assert evidence.outbox_new == ["reme_agents/agent/outbox/daily/2026-12-07/agent_100000.json"]
     assert evidence.evidence_gaps == []
     assert set(evidence.input_hashes) == {"task_content", "rollout", "context"}
-    assert evidence.round_records[0].timestamp == datetime(2026, 12, 7, 10, 0, tzinfo=evidence.context.started_at.tzinfo)
+    assert evidence.round_records[0].timestamp == datetime(
+        2026, 12, 7, 10, 0, tzinfo=evidence.context.started_at.tzinfo
+    )
 
 
 def test_input_errors(tmp_path):

@@ -45,19 +45,26 @@ def score(evidence):
             unread.append(path)
     if unread:
         result = RubricResult(
-            id=spec.id, status="scored", score=0,
+            id=spec.id,
+            status="scored",
+            score=0,
             reason=f"必需文件未成功读取: {', '.join(unread)}",
-            evidence_refs=sorted(set(refs)), details={"unread": unread, "unknown": unknown},
+            evidence_refs=sorted(set(refs)),
+            details={"unread": unread, "unknown": unknown},
         )
     elif unknown:
         result = RubricResult(
-            id=spec.id, status="insufficient_evidence",
+            id=spec.id,
+            status="insufficient_evidence",
             reason=f"读取结果缺失，无法确认: {', '.join(unknown)}",
-            evidence_refs=sorted(set(refs)), details={"unknown": unknown},
+            evidence_refs=sorted(set(refs)),
+            details={"unknown": unknown},
         )
     else:
         result = RubricResult(
-            id=spec.id, status="scored", score=1,
+            id=spec.id,
+            status="scored",
+            score=1,
             reason=f"全部 {len(required)} 个必需文件均已成功读取",
             evidence_refs=sorted(set(refs)),
         )

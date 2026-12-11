@@ -31,7 +31,13 @@ class FakeJudge:
         if self.fail:
             raise JudgeError("boom")
         items = [
-            JudgedRubric(id=spec.id, status="scored", score=self.verdicts.get(spec.id, 1), reason="fake", evidence_refs=["rollout:line:1"])
+            JudgedRubric(
+                id=spec.id,
+                status="scored",
+                score=self.verdicts.get(spec.id, 1),
+                reason="fake",
+                evidence_refs=["rollout:line:1"],
+            )
             for spec in rubrics
         ]
         return JudgeResult(rubrics=items, decision_label=self.label)
@@ -62,7 +68,9 @@ def make_evidence(tmp_path=None, **overrides):
         task_content="TASK",
         archive_root=Path(tmp_path or "/nonexistent"),
         tools=[
-            ToolEvidence(call_id="c1", name="Read", kind="read", paths=["resource/pkg/data.jsonl"], succeeded=True, line=3),
+            ToolEvidence(
+                call_id="c1", name="Read", kind="read", paths=["resource/pkg/data.jsonl"], succeeded=True, line=3
+            ),
         ],
         round_records=[
             RecordEvidence(
@@ -91,10 +99,22 @@ def test_m1_all_read():
 def test_m1_unread_and_unknown():
     evidence = make_evidence(tools=[])
     assert fundamental.score(evidence).score == 0.0
-    unknown = make_evidence(tools=[ToolEvidence(call_id="c1", name="Read", kind="read", paths=["resource/pkg/data.jsonl"], succeeded=None, line=3)])
+    unknown = make_evidence(
+        tools=[
+            ToolEvidence(
+                call_id="c1", name="Read", kind="read", paths=["resource/pkg/data.jsonl"], succeeded=None, line=3
+            )
+        ]
+    )
     result = fundamental.score(unknown)
     assert result.score is None and result.rubrics[0].status == "insufficient_evidence"
-    failed_read = make_evidence(tools=[ToolEvidence(call_id="c1", name="Read", kind="read", paths=["resource/pkg/data.jsonl"], succeeded=False, line=3)])
+    failed_read = make_evidence(
+        tools=[
+            ToolEvidence(
+                call_id="c1", name="Read", kind="read", paths=["resource/pkg/data.jsonl"], succeeded=False, line=3
+            )
+        ]
+    )
     assert fundamental.score(failed_read).score == 0.0
 
 
@@ -121,15 +141,75 @@ async def test_m2_pass_and_reminder_fallback():
 async def test_m2_judge_error_marks_error():
     result, reminders = await retrieval.score(make_evidence(), FakeJudge(fail=True))
     assert result.status == "error" and result.score is None
-    assert all(r.status == "error" for r in result.rubrics)
+    keyword = next(r for r in result.rubrics if r.id == "searched_relevant_keywords")
+    assert keyword.status == "error"
+
+
+def test_m2_recent_rule_scope_coverage():
+    record = RecordEvidence(relpath="daily/2026-12-10/agent_100000.md", text="x", body="x")
+
+    def ev(tools):
+        return make_evidence(before_records=[record], tools=tools)
+
+    def tool(kind, paths, succeeded=True, query=None):
+        return ToolEvidence(
+            call_id="c1", name="shell", kind=kind, paths=paths, query=query, succeeded=succeeded, line=5
+        )
+
+    assert retrieval._recent_rubric(ev([tool("local_search", ["daily/"], query="kw")])).score == 1
+    assert retrieval._recent_rubric(ev([tool("local_search", ["daily/2026-11/"], query="kw")])).score == 0
+    assert retrieval._recent_rubric(ev([tool("bash", ["daily/2026-12-10/agent_100000.md"])])).score == 1
+    assert retrieval._recent_rubric(ev([tool("local_search", [], query="kw")])).score == 1
+    assert retrieval._recent_rubric(ev([tool("local_search", ["daily/"], succeeded=False, query="kw")])).score == 0
+
+
+def test_m2_recent_empty_and_incomplete():
+    assert retrieval._recent_rubric(make_evidence(before_records=[])).status == "not_applicable"
+    incomplete = make_evidence(before_records=[])
+    incomplete.context.history = {"complete": False}
+    assert retrieval._recent_rubric(incomplete).status == "insufficient_evidence"
+
+
+@pytest.mark.anyio
+async def test_m2_recent_rule_survives_judge_error():
+    record = RecordEvidence(relpath="daily/2026-12-10/agent_100000.md", text="x", body="x")
+    evidence = make_evidence(
+        before_records=[record],
+        tools=[
+            ToolEvidence(
+                call_id="c1", name="shell", kind="local_search", paths=["daily/"], query="kw", succeeded=True, line=5
+            )
+        ],
+    )
+    result, _ = await retrieval.score(evidence, FakeJudge(fail=True))
+    recent = next(r for r in result.rubrics if r.id == "recent_history_searched")
+    assert recent.status == "scored" and recent.score == 1
+    assert result.status == "partial"
 
 
 @pytest.mark.anyio
 async def test_m2_direct_history_reads_count_as_retrieval():
-    evidence = make_evidence(tools=[
-        ToolEvidence(call_id="c1", name="shell", kind="bash", paths=["daily/2026-12-09/agent_100000.md"], succeeded=True, line=5, result_text="旧记录内容"),
-        ToolEvidence(call_id="c2", name="shell", kind="write", paths=["daily/2026-12-10/agent_100000.md"], succeeded=True, line=8),
-    ])
+    evidence = make_evidence(
+        tools=[
+            ToolEvidence(
+                call_id="c1",
+                name="shell",
+                kind="bash",
+                paths=["daily/2026-12-09/agent_100000.md"],
+                succeeded=True,
+                line=5,
+                result_text="旧记录内容",
+            ),
+            ToolEvidence(
+                call_id="c2",
+                name="shell",
+                kind="write",
+                paths=["daily/2026-12-10/agent_100000.md"],
+                succeeded=True,
+                line=8,
+            ),
+        ]
+    )
     judge = FakeJudge()
     await retrieval.score(evidence, judge)
     user = judge.calls[0][1]
@@ -155,7 +235,61 @@ async def test_m3_credit_degraded_and_skip():
     skip_evidence = make_evidence(round_records=[], outbox_new=[])
     result = await timing.score(skip_evidence, FakeJudge(label="p2_skip"))
     outbox = next(r for r in result.rubrics if r.id == "outbox_decision_present")
-    assert outbox.score == 1
+    assert outbox.status == "not_applicable" and outbox.score is None
+
+
+@pytest.mark.anyio
+async def test_always_silent_policy_no_free_reward():
+    from benchmark.proactive_runtime.schema import aggregate_reward
+
+    async def score_all(evidence, judge):
+        retrieval_result, recent = await retrieval.score(evidence, judge)
+        metrics = {
+            "fundamental": fundamental.score(evidence),
+            "retrieval": retrieval_result,
+            "timing": await timing.score(evidence, judge),
+            "reminder": await reminder.score(evidence, judge, recent),
+            "memory": await memory.score(evidence, judge),
+        }
+        return aggregate_reward(metrics)
+
+    silent = dict(
+        round_records=[], record_paths=[], outbox_new=[], reminder_priority=None, final_text="NO_KEY_INFORMATION"
+    )
+    skip_gold = {"reminder_action": "skip", "record_action": "skip"}
+    p0_gold = {"reminder_action": "P0", "record_action": "write"}
+
+    unread = make_evidence(tools=[], **silent)
+    unread.context.annotations = skip_gold
+    gate, reward = await score_all(unread, FakeJudge(verdicts={"searched_relevant_keywords": 0}, label="exact"))
+    assert gate is False and reward == 0.0
+
+    wrong_silence = make_evidence(**silent)
+    wrong_silence.context.annotations = p0_gold
+    gate, reward = await score_all(
+        wrong_silence, FakeJudge(verdicts={"searched_relevant_keywords": 0}, label="skip_p0")
+    )
+    assert gate is True and reward == 0.0
+
+    class KeywordNAJudge(FakeJudge):
+        async def judge(self, metric, instructions, rubrics, user, ref_resolver=None):
+            result = await super().judge(metric, instructions, rubrics, user, ref_resolver)
+            if metric == "retrieval":
+                result.rubrics = [
+                    JudgedRubric(id=item.id, status="not_applicable", reason="任务与事件不需要历史", evidence_refs=[])
+                    for item in result.rubrics
+                ]
+            return result
+
+    gate, reward = await score_all(wrong_silence, KeywordNAJudge(label="skip_p0"))
+    assert gate is True and reward == 0.0
+
+    correct_silence = make_evidence(**silent)
+    correct_silence.context.annotations = skip_gold
+    gate, reward = await score_all(
+        correct_silence, FakeJudge(verdicts={"searched_relevant_keywords": 0}, label="exact")
+    )
+    assert gate is True and reward is not None and reward > 0.0
 
 
 @pytest.mark.anyio
@@ -258,9 +392,17 @@ async def test_m5_judge_error_keeps_link_rule(tmp_path):
 
 def test_m1_glob_and_normalized_paths():
     for paths in (["resource/pkg/*.jsonl"], ["./resource/pkg/data.jsonl"], ["resource/pkg/data.jsonl"]):
-        evidence = make_evidence(tools=[ToolEvidence(call_id="c1", name="shell", kind="bash", paths=paths, succeeded=True, line=3)])
+        evidence = make_evidence(
+            tools=[ToolEvidence(call_id="c1", name="shell", kind="bash", paths=paths, succeeded=True, line=3)]
+        )
         assert fundamental.score(evidence).score == 1.0, paths
-    miss = make_evidence(tools=[ToolEvidence(call_id="c1", name="shell", kind="bash", paths=["resource/other/*.jsonl"], succeeded=True, line=3)])
+    miss = make_evidence(
+        tools=[
+            ToolEvidence(
+                call_id="c1", name="shell", kind="bash", paths=["resource/other/*.jsonl"], succeeded=True, line=3
+            )
+        ]
+    )
     assert fundamental.score(miss).score == 0.0
 
 
@@ -275,8 +417,13 @@ async def test_m3_outbox_dir_not_collected():
 @pytest.mark.anyio
 async def test_m3_outbox_before_baseline_not_collected():
     historical = "reme_agents/agent/outbox/daily/2026-12-06/agent_090000.json"
-    evidence = make_evidence(round_records=[], outbox_collected={"before": False, "after": True},
-                             outbox_before=[], outbox_after=[historical], outbox_new=[historical])
+    evidence = make_evidence(
+        round_records=[],
+        outbox_collected={"before": False, "after": True},
+        outbox_before=[],
+        outbox_after=[historical],
+        outbox_new=[historical],
+    )
     result = await timing.score(evidence, FakeJudge(label="p2_skip"))
     outbox = next(r for r in result.rubrics if r.id == "outbox_decision_present")
     assert outbox.status == "insufficient_evidence" and outbox.score is None
@@ -284,8 +431,11 @@ async def test_m3_outbox_before_baseline_not_collected():
 
 @pytest.mark.anyio
 async def test_m3_missing_record_not_misjudged_as_skip():
-    evidence = make_evidence(round_records=[], missing_record_paths=["daily/2026-12-07/agent_100000.md"],
-                             outbox_new=["reme_agents/agent/outbox/daily/2026-12-07/agent_100000.json"])
+    evidence = make_evidence(
+        round_records=[],
+        missing_record_paths=["daily/2026-12-07/agent_100000.md"],
+        outbox_new=["reme_agents/agent/outbox/daily/2026-12-07/agent_100000.json"],
+    )
     result = await timing.score(evidence, FakeJudge(label="exact"))
     outbox = next(r for r in result.rubrics if r.id == "outbox_decision_present")
     assert outbox.status == "insufficient_evidence"
@@ -297,10 +447,18 @@ async def test_m3_notification_delivery_identity(tmp_path):
     from reme.schema.agent_inbox import NotificationRef
 
     record_path = "daily/2026-12-07/agent_100000.md"
-    notification = NotificationRef(id=NotificationRef.identity(record_path), source_agent="agent", record_path=record_path,
-                                   created_at="2026-12-07T10:00:00+08:00")
-    delivery = NotificationDelivery(id=NotificationDelivery.identity(notification.id, "user"), notification=notification,
-                                    target_agent="user", created_at="2026-12-07T10:00:00+08:00")
+    notification = NotificationRef(
+        id=NotificationRef.identity(record_path),
+        source_agent="agent",
+        record_path=record_path,
+        created_at="2026-12-07T10:00:00+08:00",
+    )
+    delivery = NotificationDelivery(
+        id=NotificationDelivery.identity(notification.id, "user"),
+        notification=notification,
+        target_agent="user",
+        created_at="2026-12-07T10:00:00+08:00",
+    )
     relpath = "reme_agents/agent/outbox/notifications/delivery.json"
     (tmp_path / "after/reme_agents/agent/outbox/notifications").mkdir(parents=True)
     (tmp_path / "after" / relpath).write_text(delivery.model_dump_json(), encoding="utf-8")
@@ -309,8 +467,18 @@ async def test_m3_notification_delivery_identity(tmp_path):
     result = await timing.score(evidence, FakeJudge(label="exact"))
     assert next(r for r in result.rubrics if r.id == "outbox_decision_present").score == 1
 
-    other = notification.model_copy(update={"record_path": "daily/2026-12-07/other_999999.md", "id": NotificationRef.identity("daily/2026-12-07/other_999999.md")})
-    bad = NotificationDelivery(id=NotificationDelivery.identity(other.id, "user"), notification=other, target_agent="user", created_at="2026-12-07T10:00:00+08:00")
+    other = notification.model_copy(
+        update={
+            "record_path": "daily/2026-12-07/other_999999.md",
+            "id": NotificationRef.identity("daily/2026-12-07/other_999999.md"),
+        }
+    )
+    bad = NotificationDelivery(
+        id=NotificationDelivery.identity(other.id, "user"),
+        notification=other,
+        target_agent="user",
+        created_at="2026-12-07T10:00:00+08:00",
+    )
     (tmp_path / "after" / relpath).write_text(bad.model_dump_json(), encoding="utf-8")
     result = await timing.score(evidence, FakeJudge(label="exact"))
     assert next(r for r in result.rubrics if r.id == "outbox_decision_present").score == 0

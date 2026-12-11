@@ -112,7 +112,10 @@ def export(args):
                 "source": "codex_dialogue",
                 "created_at": stamp.isoformat(),
                 "modified_at": stamp.isoformat(),
-                "description": "New Codex user inputs and final answers, grouped by project and turn. Read dialogue.jsonl for original message times and text; unfinished turns are not completed work.",
+                "description": (
+                    "New Codex user inputs and final answers, grouped by project and turn. "
+                    "Read dialogue.jsonl for original message times and text; unfinished turns are not completed work."
+                ),
                 "files": [{"path": "dialogue.jsonl"}],
             },
             ensure_ascii=False,
@@ -122,7 +125,10 @@ def export(args):
         encoding="utf-8",
     )
 
-    sources = {f"{pkg_rel}/dialogue.jsonl": f"sources/{pkg_rel}/dialogue.jsonl", f"{pkg_rel}/metadata.json": f"sources/{pkg_rel}/metadata.json"}
+    sources = {
+        f"{pkg_rel}/dialogue.jsonl": f"sources/{pkg_rel}/dialogue.jsonl",
+        f"{pkg_rel}/metadata.json": f"sources/{pkg_rel}/metadata.json",
+    }
     if args.events_read:
         event_paths = []
         for relpath in args.events_read:
@@ -155,13 +161,20 @@ def export(args):
         "skill_paths": [],
         "sources": sources,
         "history": {"scope": "daily/", "complete": True, "excluded": [], "failed": []},
-        "outbox": {"scope": "reme_agents/codex_native_smoke/outbox/", "format": "notification-delivery", "complete": True},
+        "outbox": {
+            "scope": "reme_agents/codex_native_smoke/outbox/",
+            "format": "notification-delivery",
+            "complete": True,
+        },
         "outcome": {"status": "completed", "evidence_ref": f"rollout:line:{args.end}"},
         "annotations": None,
         "provenance": {
             "source": str(args.rollout),
             "rollout_conversion": None,
-            "notes": "real native codex rollout; repurposed coding turn for pipeline validation, not a real proactive round; no daily records written; event sources archived post-hoc",
+            "notes": (
+                "real native codex rollout; repurposed coding turn for pipeline validation, "
+                "not a real proactive round; no daily records written; event sources archived post-hoc"
+            ),
         },
     }
     (archive / "context.json").write_text(json.dumps(context, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -181,7 +194,11 @@ def export(args):
         + "\n",
         encoding="utf-8",
     )
-    print(json.dumps({"trial": str(trial), "dialogue_messages": len(dialogue), "event_paths": event_paths}, ensure_ascii=False))
+    print(
+        json.dumps(
+            {"trial": str(trial), "dialogue_messages": len(dialogue), "event_paths": event_paths}, ensure_ascii=False
+        )
+    )
     return trial
 
 

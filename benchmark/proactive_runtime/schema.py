@@ -328,9 +328,7 @@ def aggregate_reward(metrics, weights=None):
     if gate_passed is None:
         return gate_passed, None
     dimensions = {
-        name: metric
-        for name, metric in metrics.items()
-        if name != "fundamental" and metric.status != "not_applicable"
+        name: metric for name, metric in metrics.items() if name != "fundamental" and metric.status != "not_applicable"
     }
     if not dimensions:
         return gate_passed, None

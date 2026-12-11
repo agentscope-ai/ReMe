@@ -61,14 +61,27 @@ def project_rollout(session_path, session_id, sim_time, workspace_root):
             continue
         content = row.get("content")
         if row.get("role") == "user":
-            emit("response_item", {"type": "message", "role": "user", "content": [{"type": "input_text", "text": block_text(content)}]})
+            emit(
+                "response_item",
+                {"type": "message", "role": "user", "content": [{"type": "input_text", "text": block_text(content)}]},
+            )
             continue
         for block in content if isinstance(content, list) else []:
             kind = block.get("type")
             if kind == "hint":
-                emit("response_item", {"type": "message", "role": "user", "content": [{"type": "input_text", "text": block.get("hint", "")}]})
+                emit(
+                    "response_item",
+                    {
+                        "type": "message",
+                        "role": "user",
+                        "content": [{"type": "input_text", "text": block.get("hint", "")}],
+                    },
+                )
             elif kind == "thinking":
-                emit("response_item", {"type": "reasoning", "summary": [{"type": "summary_text", "text": block.get("thinking", "")}]})
+                emit(
+                    "response_item",
+                    {"type": "reasoning", "summary": [{"type": "summary_text", "text": block.get("thinking", "")}]},
+                )
             elif kind == "tool_call":
                 arguments = block.get("input")
                 emit(
@@ -76,15 +89,31 @@ def project_rollout(session_path, session_id, sim_time, workspace_root):
                     {
                         "type": "function_call",
                         "name": block.get("name"),
-                        "arguments": arguments if isinstance(arguments, str) else json.dumps(arguments, ensure_ascii=False),
+                        "arguments": (
+                            arguments if isinstance(arguments, str) else json.dumps(arguments, ensure_ascii=False)
+                        ),
                         "call_id": block.get("id"),
                     },
                 )
             elif kind == "tool_result":
                 output = {"output": block_text(block.get("output")), "metadata": {"state": block.get("state")}}
-                emit("response_item", {"type": "function_call_output", "call_id": block.get("id"), "output": json.dumps(output, ensure_ascii=False)})
+                emit(
+                    "response_item",
+                    {
+                        "type": "function_call_output",
+                        "call_id": block.get("id"),
+                        "output": json.dumps(output, ensure_ascii=False),
+                    },
+                )
             elif kind == "text":
-                emit("response_item", {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": block.get("text", "")}]})
+                emit(
+                    "response_item",
+                    {
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [{"type": "output_text", "text": block.get("text", "")}],
+                    },
+                )
     emit("event_msg", {"type": "task_complete"})
     return records
 
@@ -162,7 +191,9 @@ def export_seed(seed, out_root):
     records = project_rollout(session_path, session_id, sim_time, workspace_root)
     rollout_path = trial / "rollout" / f"rollout-{session_id}.jsonl"
     rollout_path.parent.mkdir(parents=True, exist_ok=True)
-    rollout_path.write_text("".join(json.dumps(record, ensure_ascii=False) + "\n" for record in records), encoding="utf-8")
+    rollout_path.write_text(
+        "".join(json.dumps(record, ensure_ascii=False) + "\n" for record in records), encoding="utf-8"
+    )
 
     task_src = workspace / f"reme_agents/{agent}/TASK.md"
     if task_src.is_file():
@@ -171,7 +202,9 @@ def export_seed(seed, out_root):
     gold_fields = gold.get("gold", gold)
     started = datetime.fromisoformat(sim_time)
     ended = started + timedelta(seconds=float(round_info.get("elapsed_seconds") or 0))
-    status = "completed" if round_info.get("model_status") in {"validated", "accepted_artifacts", "completed"} else "failed"
+    status = (
+        "completed" if round_info.get("model_status") in {"validated", "accepted_artifacts", "completed"} else "failed"
+    )
     context = {
         "schema_version": "proactive-runtime-context-v1",
         "runtime_name": agent,

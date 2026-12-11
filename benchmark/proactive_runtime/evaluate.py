@@ -14,7 +14,7 @@ from pathlib import Path
 from .evidence import load_evidence
 from .judge import JudgeClient
 from .metrics import fundamental, memory, reminder, retrieval, timing
-from .schema import DIMENSION_WEIGHTS, METRIC_NAMES, RuntimeReward, aggregate_reward
+from .schema import DIMENSION_WEIGHTS, RuntimeReward, aggregate_reward
 
 RUBRIC_VERSION = "proactive-runtime-rubrics-v1"
 
@@ -67,9 +67,15 @@ async def _run(trials, out):
     results = []
     for trial in trials:
         rollout, task_content = _trial_inputs(trial)
-        result = await evaluate(harbor_data_path=trial, rollout_path=rollout, task_content=task_content, harness="codex")
+        result = await evaluate(
+            harbor_data_path=trial, rollout_path=rollout, task_content=task_content, harness="codex"
+        )
         results.append(result.model_dump(mode="json"))
-        print(json.dumps({"trial": str(trial), "gate_passed": result.gate_passed, "reward": result.reward}, ensure_ascii=False))
+        print(
+            json.dumps(
+                {"trial": str(trial), "gate_passed": result.gate_passed, "reward": result.reward}, ensure_ascii=False
+            )
+        )
     if out:
         Path(out).write_text(json.dumps(results, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return results

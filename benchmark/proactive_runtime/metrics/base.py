@@ -26,7 +26,9 @@ def from_judged(judged, specs):
 
 def uniform_rubrics(specs, status, reason, details=None):
     return [
-        RubricResult(id=spec.id, status=status, score=None, weight=spec.weight, reason=reason, details=dict(details or {}))
+        RubricResult(
+            id=spec.id, status=status, score=None, weight=spec.weight, reason=reason, details=dict(details or {})
+        )
         for spec in specs
     ]
 

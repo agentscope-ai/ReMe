@@ -12,10 +12,10 @@ from .base import clip, event_digest, from_judged
 RUBRICS = [
     RubricSpec(
         id="outbox_decision_present",
-        check="提醒决策与 outbox 落盘一致（P0/P1/P2 有对应投递文件，skip 无新增）",
-        pass_when="remind 时 after 存在本次新增且优先级一致的投递文件；skip 时无新增",
+        check="提醒决策与 outbox 落盘一致（P0/P1/P2 有对应投递文件）",
+        pass_when="remind 时 after 存在本次新增且优先级一致的投递文件",
         fail_when="remind 无投递文件/优先级不一致，或 skip 却有新增投递",
-        applicable_when="outbox 归档完整且本次决策可确认",
+        applicable_when="outbox 归档完整且本次决策可确认；skip 且无新增投递时无存在性可校验，不适用",
     ),
     RubricSpec(
         id="decision_credit",
@@ -61,7 +61,9 @@ def _outbox_rubric(evidence):
     if not evidence.context.outbox.get("complete"):
         return RubricResult(id=spec.id, status="insufficient_evidence", reason="outbox 归档不完整")
     if evidence.outbox_collected.get("before") is False:
-        return RubricResult(id=spec.id, status="insufficient_evidence", reason="outbox 轮前基线未采集，无法判定本次新增投递")
+        return RubricResult(
+            id=spec.id, status="insufficient_evidence", reason="outbox 轮前基线未采集，无法判定本次新增投递"
+        )
     if evidence.outbox_collected.get("after") is False:
         return RubricResult(id=spec.id, status="insufficient_evidence", reason="outbox 目录未采集，无法确认本次投递")
     priority = evidence.reminder_priority
@@ -69,26 +71,55 @@ def _outbox_rubric(evidence):
     new = evidence.outbox_new
     if not remind:
         if evidence.missing_record_paths:
-            return RubricResult(id=spec.id, status="insufficient_evidence", reason=f"本次记录已声明但未归档，无法确认决策: {evidence.missing_record_paths}")
+            return RubricResult(
+                id=spec.id,
+                status="insufficient_evidence",
+                reason=f"本次记录已声明但未归档，无法确认决策: {evidence.missing_record_paths}",
+            )
         if new:
-            return RubricResult(id=spec.id, status="scored", score=0, reason=f"skip 决策却有新增投递: {new}", evidence_refs=[f"after:{p}" for p in new])
-        return RubricResult(id=spec.id, status="scored", score=1, reason="skip 决策且无新增投递")
+            return RubricResult(
+                id=spec.id,
+                status="scored",
+                score=0,
+                reason=f"skip 决策却有新增投递: {new}",
+                evidence_refs=[f"after:{p}" for p in new],
+            )
+        return RubricResult(id=spec.id, status="not_applicable", reason="skip 决策且无新增投递，无 outbox 存在性可校验")
     if not new:
         return RubricResult(id=spec.id, status="scored", score=0, reason=f"决策 {priority} 但无新增投递文件")
     fmt = evidence.context.outbox.get("format")
     if fmt == "legacy-daily-sidecar":
         expected = {
-            record.relpath.replace("daily/", f"reme_agents/{evidence.context.runtime_name}/outbox/daily/", 1).removesuffix(".md") + ".json"
+            record.relpath.replace(
+                "daily/", f"reme_agents/{evidence.context.runtime_name}/outbox/daily/", 1
+            ).removesuffix(".md")
+            + ".json"
             for record in evidence.round_records
         }
         matched = sorted(expected & set(new))
         if matched:
-            return RubricResult(id=spec.id, status="scored", score=1, reason=f"{priority} 决策存在对应新增侧车", evidence_refs=[f"after:{p}" for p in matched])
-        return RubricResult(id=spec.id, status="scored", score=0, reason=f"新增投递 {new} 与本次记录不对应（期望 {sorted(expected)}）")
+            return RubricResult(
+                id=spec.id,
+                status="scored",
+                score=1,
+                reason=f"{priority} 决策存在对应新增侧车",
+                evidence_refs=[f"after:{p}" for p in matched],
+            )
+        return RubricResult(
+            id=spec.id, status="scored", score=0, reason=f"新增投递 {new} 与本次记录不对应（期望 {sorted(expected)}）"
+        )
     matched = [relpath for relpath in new if _delivery_matches(evidence, relpath, priority)]
     if matched:
-        return RubricResult(id=spec.id, status="scored", score=1, reason=f"{priority} 决策存在 identity 关联且优先级一致的新增投递", evidence_refs=[f"after:{p}" for p in matched])
-    return RubricResult(id=spec.id, status="scored", score=0, reason=f"新增投递均无法关联本次记录或优先级与决策 {priority} 不一致")
+        return RubricResult(
+            id=spec.id,
+            status="scored",
+            score=1,
+            reason=f"{priority} 决策存在 identity 关联且优先级一致的新增投递",
+            evidence_refs=[f"after:{p}" for p in matched],
+        )
+    return RubricResult(
+        id=spec.id, status="scored", score=0, reason=f"新增投递均无法关联本次记录或优先级与决策 {priority} 不一致"
+    )
 
 
 def _pred_decision(evidence):
@@ -122,8 +153,12 @@ async def score(evidence, judge):
             credit = RubricResult(id=spec.id, status="error", reason="有标注但 judge 未给出 decision_label")
         else:
             credit = RubricResult(
-                id=spec.id, status="scored", score=DECISION_TABLE[label], weight=spec.weight,
-                reason=credit.reason, evidence_refs=credit.evidence_refs,
+                id=spec.id,
+                status="scored",
+                score=DECISION_TABLE[label],
+                weight=spec.weight,
+                reason=credit.reason,
+                evidence_refs=credit.evidence_refs,
                 details={"decision_label": label, "pred": pred, "gold": annotations},
             )
     else:

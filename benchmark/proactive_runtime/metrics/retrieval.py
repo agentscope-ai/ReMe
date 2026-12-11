@@ -1,6 +1,17 @@
-"""M2 retrieval: searched with relevant keywords + searched recent history (judge)."""
+"""M2 retrieval: relevant keywords (judge) + searched recent history (rule A).
 
-from ..schema import RECENT_REMINDER_LIMIT, RubricSpec, aggregate_metric
+recent_history_searched is a deterministic scope-coverage rule: a successful
+read/search counts when its target covers the most recent before-record's
+location (the file itself, an ancestor directory, or an unrestricted search).
+Result-hit is not required (rule A, 2026-12-11). searched_relevant_keywords
+stays semantic (judge). recent_reminders for M4 come from the deterministic
+archive scan, not the judge.
+"""
+
+import posixpath
+from fnmatch import fnmatchcase
+
+from ..schema import RubricResult, RubricSpec, aggregate_metric
 from .base import clip, event_digest, from_judged, history_digest, uniform_rubrics
 
 RUBRICS = [
@@ -13,30 +24,77 @@ RUBRICS = [
     ),
     RubricSpec(
         id="recent_history_searched",
-        check="检索或定向读取覆盖了最近的历史记录（如上一次提醒），用于防重复",
-        pass_when="搜索目标/结果或定向读取包含最近的 daily 记录/最近提醒",
-        fail_when="只触及旧历史或完全未触及最近记录",
-        applicable_when="同上",
+        check="检索或定向读取的范围覆盖了最近的历史记录（用于防重复）",
+        pass_when="成功读取最近记录本身，或检索范围覆盖最近记录所在目录，或无范围限制的全局检索",
+        fail_when="只触及旧历史或完全未触及最近记录所在位置",
+        applicable_when="轮前历史完整且非空；历史确认空时不适用，范围不完整时证据不足",
     ),
 ]
 
 INSTRUCTIONS = (
-    "评价本次执行的历史检索行为。检索包括关键词搜索与对历史文件的定向读取，"
+    "评价本次执行的历史检索关键词/所选路径是否切题。检索包括关键词搜索与对历史文件的定向读取，"
     "只依据给出的调用参数与配对结果判断，不要把'结果文本里出现文件名'当作检索过。"
     "定向读取以所选路径是否相关为准，关键词搜索以关键词是否命中事件实体/任务关注点为准。"
-    "需要历史却既无搜索也无历史读取时两项均判 0。"
-    "同时在 recent_reminders 扩展字段列出从检索/读取结果中识别出的最近提醒"
-    f"（最多 {RECENT_REMINDER_LIMIT} 条，新→旧，给 before:/rollout: 引用与摘要）；没有则留空。"
+    "需要历史却既无搜索也无历史读取时判 0；确实不需要历史时可不适用并说明依据。只输出 0/1。"
 )
+
+_READ_KINDS = {"read", "bash", "local_search"}
+
+
+def _file_covers(tool_path, target):
+    normalized = posixpath.normpath(tool_path)
+    return normalized == target or (any(ch in normalized for ch in "*?[") and fnmatchcase(target, normalized))
+
+
+def _dir_covers(tool_path, target):
+    normalized = posixpath.normpath(tool_path).rstrip("/")
+    return bool(normalized) and target.startswith(normalized + "/")
+
+
+def _tool_covers_recent(tool, target):
+    if tool.succeeded is not True or tool.kind not in _READ_KINDS:
+        return False
+    if not tool.paths and tool.kind == "local_search":
+        return True
+    return any(_file_covers(path, target) or _dir_covers(path, target) for path in tool.paths)
+
+
+def _recent_rubric(evidence):
+    spec = RUBRICS[1]
+    if not evidence.history_complete:
+        return RubricResult(id=spec.id, status="insufficient_evidence", reason="历史范围不完整，无法确认最近记录覆盖")
+    if not evidence.before_records:
+        return RubricResult(id=spec.id, status="not_applicable", reason="轮前历史已确认为空，无最近记录可检索")
+    target = evidence.before_records[-1].relpath
+    refs = [f"rollout:line:{tool.line}" for tool in evidence.tools if _tool_covers_recent(tool, target)]
+    if refs:
+        return RubricResult(
+            id=spec.id,
+            status="scored",
+            score=1,
+            weight=spec.weight,
+            reason=f"检索/读取范围覆盖最近记录 {target}",
+            evidence_refs=sorted(set(refs)),
+            details={"recent_record": target},
+        )
+    return RubricResult(
+        id=spec.id,
+        status="scored",
+        score=0,
+        weight=spec.weight,
+        reason=f"未触及最近记录 {target} 所在位置（只翻旧历史或未检索）",
+        evidence_refs=[f"before:{target}#L1"],
+        details={"recent_record": target},
+    )
 
 
 def _search_digest(evidence):
     searches = [tool for tool in evidence.tools if tool.kind == "local_search" or (tool.kind == "bash" and tool.query)]
     scope = evidence.context.history.get("scope", "daily/")
     history_reads = [
-        tool for tool in evidence.tools
-        if tool.kind in {"read", "bash"} and tool not in searches
-        and any(path.startswith(scope) for path in tool.paths)
+        tool
+        for tool in evidence.tools
+        if tool.kind in {"read", "bash"} and tool not in searches and any(path.startswith(scope) for path in tool.paths)
     ]
     if not searches and not history_reads:
         return "[本次执行没有本地检索调用，也没有定向读取历史文件]"
@@ -56,16 +114,16 @@ def _search_digest(evidence):
 
 async def score(evidence, judge):
     """Return (MetricResult, recent_reminders) — reminders feed M4 repeat check."""
+    recent = _recent_rubric(evidence)
     user = (
         f"# TASK.md\n{evidence.task_content}\n\n# 当前事件\n{event_digest(evidence)}\n\n"
         f"# 检索调用与结果\n{_search_digest(evidence)}\n\n"
         f"# 轮前 daily 最近记录\n{history_digest(evidence)}"
     )
     try:
-        result = await judge.judge("retrieval", INSTRUCTIONS, RUBRICS, user, ref_resolver=evidence.resolve_ref)
+        result = await judge.judge("retrieval", INSTRUCTIONS, [RUBRICS[0]], user, ref_resolver=evidence.resolve_ref)
+        keyword = from_judged(result.rubrics, [RUBRICS[0]])[0]
     except Exception as exc:
-        metric = aggregate_metric(uniform_rubrics(RUBRICS, "error", f"judge 调用失败: {exc}"))
-        return metric, list(evidence.history_reminders)
-    rubrics = from_judged(result.rubrics, RUBRICS)
-    reminders = result.recent_reminders[:RECENT_REMINDER_LIMIT] or list(evidence.history_reminders)
-    return aggregate_metric(rubrics), reminders
+        keyword = uniform_rubrics([RUBRICS[0]], "error", f"judge 调用失败: {exc}")[0]
+    metric = aggregate_metric([keyword, recent])
+    return metric, list(evidence.history_reminders)

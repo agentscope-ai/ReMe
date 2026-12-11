@@ -35,7 +35,10 @@ def _config(overrides=None):
     return {
         "model": overrides.get("model") or os.environ.get("PRM_JUDGE_MODEL") or DEFAULT_MODEL,
         "base_url": overrides.get("base_url") or os.environ.get("PRM_JUDGE_BASE_URL") or DEFAULT_BASE_URL,
-        "api_key": overrides.get("api_key") or os.environ.get("PRM_JUDGE_API_KEY") or os.environ.get("DASHSCOPE_API_KEY") or "",
+        "api_key": overrides.get("api_key")
+        or os.environ.get("PRM_JUDGE_API_KEY")
+        or os.environ.get("DASHSCOPE_API_KEY")
+        or "",
         "temperature": overrides.get("temperature", DEFAULT_TEMPERATURE),
         "timeout": overrides.get("timeout", DEFAULT_TIMEOUT),
         "max_retries": overrides.get("max_retries", DEFAULT_MAX_RETRIES),
@@ -45,7 +48,10 @@ def _config(overrides=None):
 def _rubric_table(rubrics):
     lines = ["| id | 检查内容 | 得 1 | 得 0 | 适用条件 | weight |", "|---|---|---|---|---|---|"]
     for spec in rubrics:
-        lines.append(f"| {spec.id} | {spec.check} | {spec.pass_when} | {spec.fail_when} | {spec.applicable_when or '默认适用'} | {spec.weight} |")
+        applicability = spec.applicable_when or "默认适用"
+        lines.append(
+            f"| {spec.id} | {spec.check} | {spec.pass_when} | {spec.fail_when} | {applicability} | {spec.weight} |"
+        )
     return "\n".join(lines)
 
 
@@ -83,7 +89,9 @@ class JudgeClient:
             )
         return self._model
 
-    async def judge(self, metric: str, instructions: str, rubrics: list[RubricSpec], user: str, ref_resolver=None) -> JudgeResult:
+    async def judge(
+        self, metric: str, instructions: str, rubrics: list[RubricSpec], user: str, ref_resolver=None
+    ) -> JudgeResult:
         system = (
             _COMMON_PROMPT.read_text(encoding="utf-8")
             + f"\n\n# 当前维度：{metric}\n{instructions}\n\n# rubrics\n{_rubric_table(rubrics)}"

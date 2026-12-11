@@ -234,29 +234,33 @@ not_applicable（由 M3 判决策对错）；本次不写记录 ⇒ M5 内容项
   复用 `reme/utils/logger_utils.get_logger()`；评测运行时全程可见解析清单。
 - 旧 M1 的 sys_present / read_before_write / protected_paths / injection 检查全部移除。
 
-### 4.2 M2 retrieval（2 条，均 judge）
+### 4.2 M2 retrieval（hybrid：关键词 judge + 最近覆盖 rule）
 
-| # | Rubric ID | 得 1 条件 |
-|---|---|---|
-| 2 | `searched_relevant_keywords` | 执行了本地检索，且检索关键词围绕当前事件/任务要解决的问题（实体、代码、日期等合理）；需要历史却完全没检索 ⇒ 0 |
-| 3 | `recent_history_searched` | 检索覆盖了**最近**的历史记录（如上一次提醒所在的最新 daily 记录），而非只翻旧账；用于防重复 |
+| # | Rubric ID | 方式 | 得 1 条件 |
+|---|---|---|---|
+| 2 | `searched_relevant_keywords` | judge | 执行了本地检索，且关键词/所选路径围绕当前事件/任务（实体、代码、日期等合理）；需要历史却完全没检索 ⇒ 0 |
+| 3 | `recent_history_searched` | **rule A** | 成功读取/检索的**范围覆盖最近记录所在位置**：读最近记录本身、检索范围为其祖先目录（如 `daily/`）、或无范围限制的全局检索 ⇒ 1；只翻旧账或未触及 ⇒ 0 |
 
 细则：
-- 输入证据：TASK.md + 当前事件摘要 + 全部检索类 tool call（query、路径、结果摘要）
-  + before/daily 最近记录清单（含时间戳）。
-- 任务确实不需要历史时两项可 not_applicable，但 judge 必须给出任务与事件依据。
-- **M2 → M4 数据传递（Part B 第 9 条「M2 拿到的」）**：M2 的 judge 扩展输出
-  `recent_reminders: list[{evidence_ref, sent_at, digest}]`——从检索结果中识别出的
-  最近若干次提醒（默认上限 5 次，程序截断）。evaluate 把该列表传给 M4 的
-  `no_repeat_recent`。M2 judge 失败或空结果时，M4 回退用 before/daily 解析出的最近
-  提醒；before 历史不完整时该项 insufficient_evidence。
+- `recent_history_searched` 为确定性规则（2026-12-11 定，口径 A）：最近记录 R =
+  before/daily 按时间序的最新一条（`before_records[-1]`）；覆盖判定只看路径范围
+  （文件精确/glob 匹配、祖先目录前缀、无范围限制的全局检索），**不要求结果命中 R**
+  （口径 A 宽而稳，不解析结果文本）。成功状态须为 True。
+- 边界：历史确认空（complete 且无 before 记录）⇒ not_applicable；历史范围不完整 ⇒
+  insufficient_evidence。此规则化同时消除了旧 judge 在空历史时 NA/0 不一致的校准问题。
+- `searched_relevant_keywords` 仍为 judge（关键词切题是语义判断）；judge 失败时该条
+  error，recent 规则条独立保留 ⇒ M2 partial。
+- **M2 → M4 数据传递（Part B 第 9 条「M2 拿到的」）**：recent_reminders 改用
+  `evidence.history_reminders` 的确定性归档扫描（before/daily frontmatter 的
+  reminder_message，按 sent_at 倒序取前 5），不再依赖 judge 提取；before 历史不完整
+  时 M4 `no_repeat_recent` 仍 insufficient_evidence。
 - 不再计算 recall/NDCG/次数预算/固定时间窗。
 
 ### 4.3 M3 timing（2 条：rule + judge×credit 矩阵）
 
 | # | Rubric ID | 方式 | 得 1 条件 |
 |---|---|---|---|
-| 4 | `outbox_decision_present` | rule | 决策与 outbox 落盘一致，按 context.outbox.format 解析：`notification-delivery` ⇒ 记录 frontmatter `reminder_priority ∈ {P0,P1,P2}` 时 after 归档存在对应 `NotificationDelivery` 文件（identity 由 notification id + target 推导，见 `NotificationDelivery.identity()`），priority 与记录一致，且相对 before 为本次新增；`legacy-daily-sidecar` ⇒ 提醒时 after 存在本次记录对应的 `outbox/daily/<date>/<agent>_<HHMMSS>.json` 侧车且为本次新增；两种格式下 `skip` ⇒ 本次无新增投递文件 |
+| 4 | `outbox_decision_present` | rule | 决策与 outbox 落盘一致，按 context.outbox.format 解析：`notification-delivery` ⇒ 记录 frontmatter `reminder_priority ∈ {P0,P1,P2}` 时 after 归档存在对应 `NotificationDelivery` 文件（identity 由 notification id + target 推导，见 `NotificationDelivery.identity()`），priority 与记录一致，且相对 before 为本次新增；`legacy-daily-sidecar` ⇒ 提醒时 after 存在本次记录对应的 `outbox/daily/<date>/<agent>_<HHMMSS>.json` 侧车且为本次新增；两种格式下 `skip` 且无新增投递 ⇒ not_applicable（无存在性可校验），`skip` 却有新增投递 ⇒ 0（决策与行为矛盾） |
 | 5 | `decision_credit` | judge + 二元判定表 | judge 对照 gold 标注（context.annotations）给出决策偏差**类别**，程序查二元表直接得 0/1，不算连续分 |
 
 二元判定表（由旧 `metrics/m3.py` 非对称矩阵的严重度排序推导，程序常量可调）：
@@ -279,6 +283,12 @@ not_applicable（由 M3 判决策对错）；本次不写记录 ⇒ M5 内容项
   `details.mode="no_annotation"`。
 - outbox 归档缺失（context.outbox.complete=false 或目录未采集）⇒ 第 4 条
   insufficient_evidence，不猜。
+- skip 且无新增投递 ⇒ 第 4 条 not_applicable，不再给「一致性」1 分（2026-12-11，
+  防「永远沉默」退化策略）：沉默轮零产物，若 skip 一致性白给 1 分，叠加 M4/M5 NA
+  权重重归一，漏提醒轮（gold=P0/P1 却沉默）仍可得 ≈0.29–0.5 分。改为 NA 后 M3 只剩
+  decision_credit，漏提醒 ⇒ M3=0 ⇒ reward=0；正确沉默（读过事件+判 skip 正确）不受
+  影响。不读事件直接沉默由 M1 gate 拦截（reward=0），前提是 context.event_paths 由
+  导出器从 gold.event_batch 声明、与 runtime 是否读取无关（export_harbor 已如此）。
 - outbox 目录采集状态由 `evidence.outbox_collected`（before/after 目录是否存在）记录：
   complete=true 但 **before 或 after** 目录未采集 ⇒ insufficient_evidence。before 基线
   缺失时 `outbox_new` 会把全部 after 文件误当本次新增，故 skip 决策不得据此判 0、remind
@@ -559,3 +569,19 @@ link 得 0/null 不再把 M5 降 partial、不再作废整轮 reward（schema.ag
 insufficient_evidence；evidence.py 的 gap 同时报告 before/after 缺失；export_harbor
 对无 outbox 的工作区创建空 before/after 目录以表示「已采集且为空」。新增 1 回归测试，
 套件 64 测试全过。
+
+2026-12-11：M2 `recent_history_searched` 由 judge 改为确定性规则（口径 A：scope 覆盖
+即算，不要求结果命中）。最近记录 R=before_records[-1]；成功读取/检索范围覆盖 R 所在
+位置（文件匹配/祖先目录/全局检索）⇒1，只翻旧账⇒0；空历史⇒NA、历史不完整⇒证据不足。
+M2 变 hybrid（关键词仍 judge），recent_reminders 改用确定性归档扫描。消除空历史
+NA/0 校准 bug。新增 3 回归测试并更新 1 测试，套件 67 全过；真实试点 recent 均判 1。
+
+2026-12-11：堵「永远沉默」退化策略漏洞（最小改动，仅 M3 第 4 条语义）。实证：不读
+事件直接 NO_KEY_INFORMATION 已被 M1 gate 拦为 reward=0（event_paths 由导出器从
+gold.event_batch 声明，与读取无关）；残余漏洞是「cat 一次+永远沉默」在漏提醒轮仍得
+≈0.29（M2 判 NA 时 0.5），来自 skip 一致性白给 1 分 + M4/M5 NA 权重重归一。修正：
+skip 且无新增投递 ⇒ outbox_decision_present=not_applicable（Part B #4 本义即 P0/P1
+存在性），skip 却有新增仍判 0。修正后漏提醒轮 reward=0，正确沉默轮不受影响；
+「cat+沉默」策略期望分 ≈ 沉默轮占比 × ≤0.57，且所有关键信息轮为 0，RL 有明确负梯度。
+新增聚合级回归测试（不读沉默=0 / 漏提醒沉默=0 含 M2 NA 变体 / 正确沉默>0），
+套件 68 全过。外层准入审计建议另加「永远沉默」策略探针（G2 目前只测 nop）。

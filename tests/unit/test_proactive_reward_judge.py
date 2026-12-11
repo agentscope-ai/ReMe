@@ -13,7 +13,15 @@ SPEC = RubricSpec(id="r1", check="检查", pass_when="满足", fail_when="不满
 
 def payload(score=1, rid="r1", refs=None):
     return {
-        "rubrics": [{"id": rid, "status": "scored", "score": score, "reason": "理由", "evidence_refs": refs or ["rollout:line:1"]}],
+        "rubrics": [
+            {
+                "id": rid,
+                "status": "scored",
+                "score": score,
+                "reason": "理由",
+                "evidence_refs": refs or ["rollout:line:1"],
+            }
+        ],
         "recent_reminders": [],
         "decision_label": None,
     }

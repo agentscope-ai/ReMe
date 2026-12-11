@@ -91,10 +91,16 @@ def test_link_bonus():
     assert unknown.score == pytest.approx(0.5)
     assert unknown.status == "scored"
     assert unknown.coverage == 1.0
-    capped = aggregate_metric([rubric("compact", 1), rubric("facts_supported", 1), rubric("valid_links", 1)], bonus_id="valid_links")
+    capped = aggregate_metric(
+        [rubric("compact", 1), rubric("facts_supported", 1), rubric("valid_links", 1)], bonus_id="valid_links"
+    )
     assert capped.score == 1.0
     only_link = aggregate_metric(
-        [rubric("compact", status="not_applicable"), rubric("facts_supported", status="not_applicable"), rubric("valid_links", 1)],
+        [
+            rubric("compact", status="not_applicable"),
+            rubric("facts_supported", status="not_applicable"),
+            rubric("valid_links", 1),
+        ],
         bonus_id="valid_links",
     )
     assert only_link.score is None and only_link.status == "not_applicable"
@@ -103,7 +109,13 @@ def test_link_bonus():
 def test_decision_table_is_binary_and_complete():
     assert set(DECISION_TABLE.values()) == {0, 1}
     assert DECISION_TABLE["exact"] == DECISION_TABLE["p0_p1"] == DECISION_TABLE["p2_skip"] == 1
-    assert DECISION_TABLE["p1_p2"] == DECISION_TABLE["cross_two"] == DECISION_TABLE["skip_p1"] == DECISION_TABLE["skip_p0"] == 0
+    assert (
+        DECISION_TABLE["p1_p2"]
+        == DECISION_TABLE["cross_two"]
+        == DECISION_TABLE["skip_p1"]
+        == DECISION_TABLE["skip_p0"]
+        == 0
+    )
 
 
 def metrics_map(m2=1.0, m3=1.0, m4=1.0, m5=1.0, gate=1.0, statuses=None):
@@ -154,10 +166,15 @@ def test_resolve_ref_locatability(tmp_path):
     (tmp_path / "sources/resource").mkdir(parents=True)
     (tmp_path / "sources/resource/data.jsonl").write_text("{}\n", encoding="utf-8")
     context = Context(
-        runtime_name="agent", run_id="agent/run1", harness="codex", session_id="s",
+        runtime_name="agent",
+        run_id="agent/run1",
+        harness="codex",
+        session_id="s",
         turn_range={"start": "line:1", "end": "line:5"},
-        started_at=datetime(2026, 12, 7, tzinfo=timezone.utc), ended_at=datetime(2026, 12, 7, tzinfo=timezone.utc),
-        workspace_root="/ws", sources={"resource/data.jsonl": "sources/resource/data.jsonl"},
+        started_at=datetime(2026, 12, 7, tzinfo=timezone.utc),
+        ended_at=datetime(2026, 12, 7, tzinfo=timezone.utc),
+        workspace_root="/ws",
+        sources={"resource/data.jsonl": "sources/resource/data.jsonl"},
     )
     evidence = RuntimeEvidence(context=context, task_content="T", archive_root=tmp_path, rollout_lines=5)
     assert evidence.resolve_ref("rollout:line:5")

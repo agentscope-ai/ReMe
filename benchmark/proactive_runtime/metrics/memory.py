@@ -55,18 +55,37 @@ def _links_rubric(evidence):
             invalid.append(f"重复链接 {link}")
             continue
         seen.add(target)
-        exists = (evidence.archive_root / "after" / target).exists() or (evidence.archive_root / "sources" / target).exists()
+        exists = (evidence.archive_root / "after" / target).exists() or (
+            evidence.archive_root / "sources" / target
+        ).exists()
         if not exists:
             unarchived.append(target)
         elif target not in relevant:
             invalid.append(f"无关目标 {target}")
     if invalid:
-        return RubricResult(id=spec.id, status="scored", score=0, weight=spec.weight, reason="; ".join(invalid), details={"bonus": LINK_BONUS})
+        return RubricResult(
+            id=spec.id,
+            status="scored",
+            score=0,
+            weight=spec.weight,
+            reason="; ".join(invalid),
+            details={"bonus": LINK_BONUS},
+        )
     if unarchived:
-        return RubricResult(id=spec.id, status="insufficient_evidence", weight=spec.weight, reason=f"链接指向未归档文件: {unarchived}", details={"bonus": LINK_BONUS})
+        return RubricResult(
+            id=spec.id,
+            status="insufficient_evidence",
+            weight=spec.weight,
+            reason=f"链接指向未归档文件: {unarchived}",
+            details={"bonus": LINK_BONUS},
+        )
     return RubricResult(
-        id=spec.id, status="scored", score=1, weight=spec.weight,
-        reason=f"{len(seen)} 条链接全部有效且相关", evidence_refs=[f"after:{t}" for t in sorted(seen)],
+        id=spec.id,
+        status="scored",
+        score=1,
+        weight=spec.weight,
+        reason=f"{len(seen)} 条链接全部有效且相关",
+        evidence_refs=[f"after:{t}" for t in sorted(seen)],
         details={"bonus": LINK_BONUS},
     )
 

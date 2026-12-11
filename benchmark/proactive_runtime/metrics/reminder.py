@@ -43,7 +43,9 @@ INSTRUCTIONS = (
 
 def _reminders_digest(evidence, recent_reminders):
     if recent_reminders:
-        return "\n".join(f"[{r.evidence_ref}] ({r.sent_at or '时间未知'}) {clip(r.digest, 400)}" for r in recent_reminders)
+        return "\n".join(
+            f"[{r.evidence_ref}] ({r.sent_at or '时间未知'}) {clip(r.digest, 400)}" for r in recent_reminders
+        )
     if evidence.history_complete and not evidence.before_records:
         return "[轮前历史已确认为空]"
     if not evidence.history_complete:
