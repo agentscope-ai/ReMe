@@ -235,10 +235,10 @@ def test_edit_normalized_needle_preserves_frontmatter(tmp_path):
         editor = edit_module.EditStep(app_context=app_context)
         await editor(path=path.name, old="first\nsecond", new="done")
         assert editor.context.response.success is True
-        assert path.read_bytes() == b"---\ndescription: second\nname: first\n---\n\ndone\rsuffix\n"
+        assert path.read_bytes() == b"---\nname: first\ndescription: second\n---\ndone\rsuffix\n"
 
         before = path.read_bytes()
-        await editor(path=path.name, old="description: second\nname: first", new="wrong")
+        await editor(path=path.name, old="name: first\ndescription: second", new="wrong")
         assert editor.context.response.success is False
         assert path.read_bytes() == before
 
