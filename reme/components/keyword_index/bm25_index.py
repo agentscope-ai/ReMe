@@ -470,7 +470,9 @@ class BM25Index(BaseKeywordIndex):
             if self.is_started or not self._has_file_store_checkpoint():
                 raise
             self._snapshot_read_failed = True
-            self.logger.warning(f"Could not read {self.index_file}; the file store can rebuild the keyword index: {exc}")
+            self.logger.warning(
+                f"Could not read {self.index_file}; the file store can rebuild the keyword index: {exc}"
+            )
         except Exception as e:
             self.logger.exception(f"Failed to load index: {e}")
             self.index_file.unlink(missing_ok=True)
