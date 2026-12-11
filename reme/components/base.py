@@ -2,10 +2,12 @@
 
 import asyncio
 from abc import ABC
+from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, TypeVar, cast
 
 from ..enumeration import ComponentEnum, ComponentType, component_type_name
+from ..utils.async_utils import finish_cleanup
 from ..utils.logger_utils import get_logger
 
 if TYPE_CHECKING:
@@ -236,7 +238,9 @@ class BaseComponent(ComponentMixin, ABC):
                 await self._start()
                 self._is_started = True
             except BaseException:
-                await self._rollback_start(start_hook_entered, started_owned)
+                # Finish rollback under the lifecycle lock and re-raise the startup exception.
+                with suppress(asyncio.CancelledError):
+                    await finish_cleanup(self._rollback_start(start_hook_entered, started_owned))
                 raise
 
     async def _rollback_start(
