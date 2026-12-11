@@ -4,7 +4,6 @@ from contextlib import aclosing
 
 from ..files import ScopedFileOps
 from ..text import utf8
-from .native import native_plan
 
 
 async def source(path, call, stdin, *, text=False):
@@ -30,8 +29,7 @@ async def named(paths, call, stdin):
         yield path, source(path, call, stdin, text=True)
 
 
-async def execute(command, call, stdin, emit):
-    plan = native_plan(command)
+async def execute(command, call, stdin, emit, plan):
     engine, name = call.fs.engine, command.name
     paths = plan.paths or ("-",)
     if name in ("wc", "md5sum", "sha256sum"):
@@ -95,10 +93,8 @@ async def cat(command, call, stdin, emit):
     return 0
 
 
-async def search(command, call, stdin, emit):
-    from ..search import search_plan
-
-    config, paths = search_plan(command)
+async def search(command, call, stdin, emit, plan):
+    config, paths = plan.configuration, plan.paths
     paths = paths or ((".",) if command.name == "rg" else ("-",))
     opts, operation = command.options, call.fs.search
     if "files" in opts:

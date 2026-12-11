@@ -13,7 +13,10 @@ class CommandRegistry:
             raise ValueError("commands must contain registered command names")
         self.commands = MappingProxyType({name: SPECS[name] for name in allowed})
 
-    def parse(self, name, argv, scope):
+    def require(self, name, scope):
         if name not in self.commands or scope.commands is not None and name not in scope.commands:
             raise FileSystemError("permission_denied", f"command is not allowed: {name}")
+
+    def parse(self, name, argv, scope):
+        self.require(name, scope)
         return parse_command(name, argv)

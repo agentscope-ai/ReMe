@@ -5,6 +5,6 @@ from ...schema.shell import EditRequest
 from ._base import FileSystemStep
 
 
-@R.register("file_system_edit_step")
+@R.register("fs_edit_step")
 class EditStep(FileSystemStep):
     operation, request_model = "edit", EditRequest

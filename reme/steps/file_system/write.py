@@ -5,6 +5,6 @@ from ...schema.shell import WriteRequest
 from ._base import FileSystemStep
 
 
-@R.register("file_system_write_step")
+@R.register("fs_write_step")
 class WriteStep(FileSystemStep):
     operation, request_model = "write", WriteRequest
