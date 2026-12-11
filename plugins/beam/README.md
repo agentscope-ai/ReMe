@@ -7,12 +7,12 @@ The trusted judge Step, prompts and `answer_judge` Job live in `plugins/beam-jud
 shared evaluation Jobs and components. Dataset handling, the runner and results
 remain in [`benchmark/beam`](../../benchmark/beam/README.md).
 
-From the repository root, install ReMe and this plugin in editable mode before running the benchmark:
+From the repository root, install the plugins in a dedicated environment. They use the published ReMe 0.4.2.3 runtime.
 
 ```bash
-python -m pip install -e ".[as]"
-reme plugins install ./plugins/beam --editable
-reme plugins install ./plugins/beam-judge --editable
+python -m venv ~/.venvs/reme-benchmarks
+source ~/.venvs/reme-benchmarks/bin/activate
+python -m pip install -e ./plugins/beam -e ./plugins/beam-judge
 reme plugins validate beam
 reme plugins validate beam-judge
 python benchmark/beam/run.py

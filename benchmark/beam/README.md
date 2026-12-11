@@ -37,12 +37,12 @@ binary verdicts, and per-type averages.
 
 #### Installation and environment
 
-Install ReMe and the BEAM plugin in editable mode from the repository root:
+From the repository root, install the plugins in a dedicated environment. They use the published ReMe 0.4.2.3 runtime.
 
 ```bash
-python -m pip install -e ".[as]"
-reme plugins install ./plugins/beam --editable
-reme plugins install ./plugins/beam-judge --editable
+python -m venv ~/.venvs/reme-benchmarks
+source ~/.venvs/reme-benchmarks/bin/activate
+python -m pip install -e ./plugins/beam -e ./plugins/beam-judge
 reme plugins validate beam
 ```
 

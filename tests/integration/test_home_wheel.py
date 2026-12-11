@@ -10,15 +10,15 @@ import pytest
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="Real sandbox smoke test requires macOS")
-def test_home_wheel_with_minimum_core(tmp_path):
-    """Built home and minimum-core wheels enforce policy outside the source tree."""
+def test_home_wheel_with_released_core(tmp_path):
+    """Built home and released core wheels enforce policy outside the source tree."""
     directory = os.environ.get("REME_TEST_WHEEL_DIR")
     if not directory:
         pytest.skip("Set REME_TEST_WHEEL_DIR to a directory containing built core and home wheels")
     wheels = Path(directory).resolve()
-    core = list(wheels.glob("reme_ai-0.4.2.2-*.whl"))
+    core = list(wheels.glob("reme_ai-[0-9]*.whl"))
     home = list(wheels.glob("reme_home-*.whl"))
-    assert len(core) == len(home) == 1, "Provide exactly one minimum-core wheel and one home wheel"
+    assert len(core) == len(home) == 1, "Provide exactly one released core wheel and one home wheel"
     environment = tmp_path / "venv"
     # Reuse third-party test dependencies, but install both packages into a fresh
     # venv. No network or dependency upgrades are needed for this artifact test.
@@ -54,17 +54,15 @@ from pathlib import Path
 from packaging.requirements import Requirement
 import reme
 import reme_home
-from reme.core.context import ApplicationContext
+from reme.components.application_context import ApplicationContext
 from reme_home.auto_bash import AutoBashStep
 
-assert version('reme-ai') == '0.4.2.2'
 for module in (reme, reme_home):
     assert Path(module.__file__).is_relative_to(sys.prefix), module.__file__
 dist = distribution('reme-home')
 requirement = next(Requirement(item) for item in dist.requires if Requirement(item).name == 'reme-ai')
 assert requirement.extras == {'as'}
-assert '0.4.2.1' not in requirement.specifier
-assert '0.4.2.2' in requirement.specifier
+assert version('reme-ai') in requirement.specifier
 next(point for point in dist.entry_points if point.group == 'reme.plugins' and point.name == 'home').load()
 
 async def main():

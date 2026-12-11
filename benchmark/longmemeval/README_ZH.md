@@ -30,12 +30,12 @@ LME 插件加载内嵌 ground truth 的数据集，为每个条目创建独立�
 
 #### 安装与环境配置
 
-在仓库根目录以 editable 模式安装 ReMe 和 LongMemEval 插件：
+在仓库根目录创建独立环境并安装插件。评测使用已发布的 ReMe 0.4.2.3。
 
 ```bash
-python -m pip install -e ".[as]"
-reme plugins install ./plugins/lme --editable
-reme plugins install ./plugins/lme-judge --editable
+python -m venv ~/.venvs/reme-benchmarks
+source ~/.venvs/reme-benchmarks/bin/activate
+python -m pip install -e ./plugins/lme -e ./plugins/lme-judge
 reme plugins validate lme
 ```
 

@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Mapping
 import math
 
-from reme.components.base import BaseComponent
+from reme import BaseComponent
 
 from ..preparation.data.models import utc_now
 from ..preparation.spec import SpecModel

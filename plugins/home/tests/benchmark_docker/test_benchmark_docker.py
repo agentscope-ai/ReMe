@@ -497,7 +497,7 @@ async def test_worker_keeps_startup_error_or_cancellation_when_close_fails(tmp_p
 def test_worker_response_preserves_failed_job_when_close_fails(tmp_path, monkeypatch, mode, job_fails):
     import reme
     from types import SimpleNamespace
-    from reme.core.context import ApplicationContext
+    from reme.components.application_context import ApplicationContext
 
     class FakeApplication:
         def __init__(self, **_kwargs):

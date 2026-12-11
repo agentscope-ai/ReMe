@@ -16,15 +16,13 @@ evaluation is archived.
 
 ## 1. Install and configure
 
-HoMe requires ReMe 0.4.3 or newer. Install or upgrade both packages together
-from the same checkout. Older HoMe installations import the Docker runner
-from ReMe and need to be reinstalled when upgrading to this layout.
-
-Run these commands from the repository root in the Python environment where
-you run ReMe.
+HoMe runs on `reme-ai[as]==0.4.2.3` with AgentScope 2.0.11. From the
+repository root, create a dedicated Python environment for the host and its judge:
 
 ```bash
-python -m pip install -e . ./plugins/home
+python -m venv ~/.venvs/reme-home
+source ~/.venvs/reme-home/bin/activate
+python -m pip install ./plugins/home
 reme plugins install plugins/beam-judge
 ```
 
@@ -148,7 +146,8 @@ python benchmark/beam/run_home.py
 ```
 
 This reads the benchmark's `config_home.yaml` to prepare the workspace, dataset,
-and candidate code. `runtime.source_ref: HEAD` uses the committed source. Use
+and candidate code. The examples start from `v0.4.2.3`. Set `runtime.source_ref`
+to another compatible Git revision to evaluate changes from that revision. Use
 `--config` to load another runner YAML and `--workspace-dir` to choose a new
 workspace. Paths in the runner YAML are relative to the repository root.
 Prepare once per workspace.

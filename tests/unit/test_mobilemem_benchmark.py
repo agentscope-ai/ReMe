@@ -26,6 +26,8 @@ from reme.steps.file_io.read_image import ReadImageStep
 
 from benchmark.mobilemem import run as mobilemem
 
+pytestmark = pytest.mark.external_plugin
+
 
 @pytest.fixture(name="mobile_scene")
 def fixture_mobile_scene(tmp_path):

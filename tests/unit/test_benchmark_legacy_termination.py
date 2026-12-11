@@ -21,6 +21,8 @@ from reme.config import resolve_app_config
 from reme.plugin import resolve_plugin_runtime
 from reme.steps.evolve._evolve import agent_reply_result_text
 
+pytestmark = pytest.mark.external_plugin
+
 
 @pytest.fixture(params=["memlens", "mobilemem"])
 def benchmark(request, monkeypatch):

@@ -118,7 +118,7 @@ jobs:
           build-args: REME_STUDIO_REVISION=${{ inputs.source_ref || github.sha }}
           labels: ${{ steps.metadata.outputs.labels }}
           cache-from: type=gha,scope=reme-${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=reme-${{ matrix.arch }}
+          cache-to: type=gha,mode=${{ github.event_name == 'pull_request' && 'min' || 'max' }},scope=reme-${{ matrix.arch }}
 
       - name: Test installed image and persistent workspace
         run: python scripts/test_docker_image.py --image reme:smoke

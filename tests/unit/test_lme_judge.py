@@ -9,6 +9,8 @@ import pytest
 
 from reme.core.context import RuntimeContext
 
+pytestmark = pytest.mark.external_plugin
+
 
 @pytest.fixture(name="judge")
 def fixture_judge(monkeypatch):

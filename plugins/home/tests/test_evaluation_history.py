@@ -680,7 +680,7 @@ from test_evaluation import FakeFactory
 import reme.plugin
 entries = {name: EntryPoint(name=name, value=value, group="reme.plugins") for name, value in
            [("home", "reme_home"), ("beam-judge", "judge_beam")]}
-reme.plugin.manager.find_entry_points = lambda group, name: [entries[name]]
+reme.plugin.find_entry_points = lambda group, name: [entries[name]]
 component.DockerReMeSandboxFactory = FakeFactory
 async def run():
     app = Application(**json.loads(sys.argv[2]))

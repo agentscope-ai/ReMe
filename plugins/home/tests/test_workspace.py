@@ -8,7 +8,7 @@ import pytest
 from reme_home.workspace import DIRECTORIES, HomeWorkspace, _initialization_lock
 
 from reme import Application
-from reme.core.context import ApplicationContext
+from reme.components.application_context import ApplicationContext
 
 
 def component(root, **config):
@@ -23,7 +23,7 @@ async def test_application_start_initializes_enabled_home(tmp_path, monkeypatch)
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "beam-judge/src"))
     judge = EntryPoint(name="beam-judge", value="judge_beam", group="reme.plugins")
     monkeypatch.setattr(
-        "reme.plugin.manager.find_entry_points",
+        "reme.plugin.find_entry_points",
         lambda group, name: [entry if name == "home" else judge],
     )
     monkeypatch.setenv("LLM_API_KEY", "test")

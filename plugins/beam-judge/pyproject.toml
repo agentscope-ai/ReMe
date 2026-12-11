@@ -5,7 +5,7 @@ description = "Trusted BEAM judge plugin for ReMe."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11"
-dependencies = ["reme-ai[as]>=0.4.1.11", "json-repair", "numpy>=2.2.6"]
+dependencies = ["reme-ai[as]==0.4.2.3", "json-repair", "numpy>=2.2.6"]
 
 [project.entry-points."reme.plugins"]
 beam-judge = "judge_beam"

@@ -64,8 +64,13 @@ jobs:
           "${RUNNER_TEMP}/reme-package-smoke/bin/python" -m pip check
           cd "${RUNNER_TEMP}"
           "${RUNNER_TEMP}/reme-package-smoke/bin/python" -I - <<'PY'
+          from importlib import metadata
           from importlib.resources import files
+          import reme_engine
           import yaml
+
+          assert "search" in reme_engine.engine_info().supported_operations
+          assert metadata.packages_distributions()["reme_engine"] == ["reme-engine"]
 
           assert files("reme.components.tokenizer").joinpath("stopwords").read_text(encoding="utf-8").strip()
           root = files("reme.components.proactive.runtime")
@@ -85,87 +90,6 @@ jobs:
               for name in names:
                   assert yaml.safe_load(files(package).joinpath(name + ".yaml").read_text(encoding="utf-8"))
           PY
-
-      - name: Build and verify Home plugin distribution
-        run: |
-          python -m build --outdir dist/home plugins/home
-          python -m twine check dist/home/*
-          REME_WHEEL="$(pwd)/$(ls dist/reme/reme_ai-[0-9]*.whl)"
-          HOME_WHEEL="$(pwd)/$(ls dist/home/reme_home-[0-9]*.whl)"
-          HOME_TESTS="$(pwd)/plugins/home/tests"
-          SMOKE_ENV="${RUNNER_TEMP}/reme-home-package-smoke"
-          python -m venv "${SMOKE_ENV}"
-          "${SMOKE_ENV}/bin/python" -m pip install "${REME_WHEEL}" "${HOME_WHEEL}" pytest pytest-asyncio
-          "${SMOKE_ENV}/bin/python" -m pip check
-          cd "${RUNNER_TEMP}"
-          "${SMOKE_ENV}/bin/python" -I - <<'PY'
-          from pathlib import Path
-          import sys
-          import reme
-          import reme_home
-          from reme.enumeration import ComponentEnum
-          from reme.plugin import resolve_plugin_runtime
-          from reme_home import AutoBashStep
-          from reme_home.evaluation.docker import direct_docker_workspace, worker
-
-          for module in (reme, reme_home, direct_docker_workspace, worker):
-              assert Path(module.__file__).is_relative_to(sys.prefix), module.__file__
-          docker_dir = Path(direct_docker_workspace.__file__).parent
-          for name in ("Dockerfile.base", "Dockerfile.candidate", "Dockerfile.candidate.dockerignore", "README.md"):
-              assert (docker_dir / name).is_file(), name
-          runtime = resolve_plugin_runtime({"plugins": ["home"]})
-          assert runtime.registry.get(ComponentEnum.STEP, "auto_bash_step") is AutoBashStep
-          assert runtime.config["jobs"]["auto_bash"]["steps"] == [{"backend": "auto_bash_step"}]
-          PY
-          "${SMOKE_ENV}/bin/python" -I -m pytest -q -o pythonpath= \
-            "${HOME_TESTS}/test_evaluation.py::test_all_cases_and_artifacts_via_real_job"
-
-      - name: Build and verify benchmark plugin distributions
-        run: |
-          REPOSITORY="$(pwd)"
-          REME_WHEEL="${REPOSITORY}/$(ls dist/reme/reme_ai-[0-9]*.whl)"
-          for BENCHMARK in memlens mobilemem; do
-            python -m build --outdir "dist/${BENCHMARK}" "plugins/${BENCHMARK}"
-            python -m twine check "dist/${BENCHMARK}/"*
-            PLUGIN_WHEEL="${REPOSITORY}/$(ls dist/${BENCHMARK}/reme_${BENCHMARK}-[0-9]*.whl)"
-            PLUGIN_ENV="${RUNNER_TEMP}/reme-${BENCHMARK}-package-smoke"
-            python -m venv "${PLUGIN_ENV}"
-            "${PLUGIN_ENV}/bin/python" -m pip install "${REME_WHEEL}[as]" "${PLUGIN_WHEEL}"
-            "${PLUGIN_ENV}/bin/python" -m pip check
-            (
-              cd "${RUNNER_TEMP}"
-              "${PLUGIN_ENV}/bin/python" -I - "${BENCHMARK}" <<'PY'
-          from importlib import import_module, metadata
-          from pathlib import Path
-          import sys
-          import reme
-          from reme.components.agent_wrapper import AsAgentWrapper
-          from reme.config.config_parser import _load_config
-          from reme.enumeration import ComponentEnum
-          from reme.plugin import resolve_plugin_runtime
-
-          name = sys.argv[1]
-          plugin = import_module(f"reme_{name}")
-          wrapper = import_module(f"reme_{name}.benchmark_agent").BenchmarkAsAgentWrapper
-          for module in (reme, plugin, sys.modules[wrapper.__module__]):
-              assert Path(module.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()), module.__file__
-          entries = tuple(metadata.entry_points(group="reme.plugins", name=name))
-          assert len(entries) == 1 and entries[0].load() is plugin
-          presets = tuple(metadata.entry_points(group="reme.configs", name=f"{name}-benchmark"))
-          assert len(presets) == 1 and presets[0].load() == plugin.BENCHMARK_CONFIG
-          assert plugin.BENCHMARK_CONFIG.is_file()
-          assert Path(plugin.__file__).with_name("plugin.yaml").is_file()
-          runtime = resolve_plugin_runtime(_load_config(f"{name}-benchmark"))
-          backend = f"{name}_benchmark_agent"
-          assert issubclass(wrapper, AsAgentWrapper)
-          assert callable(AsAgentWrapper._finish_reply)
-          assert runtime.registry.get(ComponentEnum.AGENT_WRAPPER, backend) is wrapper
-          for variant in ("default", "bench"):
-              assert runtime.config["components"]["agent_wrapper"][variant]["backend"] == backend
-          print(f"{name}: installed wheel entry points and backends verified")
-          PY
-            )
-          done
 
       - name: Set up Node for Studio
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce

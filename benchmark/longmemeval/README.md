@@ -37,12 +37,12 @@ packaged preset leaves it disabled.
 
 #### Installation and environment
 
-Install ReMe and the LongMemEval plugin in editable mode from the repository root:
+From the repository root, install the plugins in a dedicated environment. They use the published ReMe 0.4.2.3 runtime.
 
 ```bash
-python -m pip install -e ".[as]"
-reme plugins install ./plugins/lme --editable
-reme plugins install ./plugins/lme-judge --editable
+python -m venv ~/.venvs/reme-benchmarks
+source ~/.venvs/reme-benchmarks/bin/activate
+python -m pip install -e ./plugins/lme -e ./plugins/lme-judge
 reme plugins validate lme
 ```
 

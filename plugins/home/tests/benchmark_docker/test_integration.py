@@ -9,9 +9,9 @@ removed after the test; workspace files stay under pytest's temporary root.
 from __future__ import annotations
 
 import asyncio
+from importlib.metadata import version
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import tarfile
 import uuid
@@ -28,6 +28,8 @@ from reme_home.evaluation.docker import (
     SourceCandidate,
     SourceSnapshot,
 )
+
+from reme_home.preparation.code import export_git_tree, git_tree, runtime_roots
 
 ROOT = Path(__file__).resolve().parents[4]
 SMOKE_CONFIG = """\
@@ -69,16 +71,13 @@ def _base_image():
         _docker("image", "rm", tag)
 
 
-def _candidate_source(tmp_path: Path) -> Path:
+def _candidate_source(tmp_path: Path, *, plugins: tuple[str, ...] = ()) -> Path:
+    """Exercise source installation with the revision supported by the benchmark image."""
     source = tmp_path / "candidate"
     source.mkdir()
-    shutil.copytree(
-        ROOT / "reme",
-        source / "reme",
-        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"),
-    )
-    shutil.copy2(ROOT / "pyproject.toml", source / "pyproject.toml")
-    shutil.copy2(ROOT / "README.md", source / "README.md")
+    tag = f"v{version('reme-ai')}"
+    entries = git_tree(ROOT, tag, runtime_roots(list(plugins)))
+    export_git_tree(ROOT, entries, lambda path: source / path)
     (source / "smoke.yaml").write_text(SMOKE_CONFIG, encoding="utf-8")
     return source
 
@@ -179,12 +178,7 @@ async def test_real_docker_source_pool_workspace_reuse(base_image, tmp_path):
 @pytest.mark.asyncio
 async def test_real_docker_source_plugin_install(base_image, tmp_path):
     """Upload and install a plugin project in the candidate environment."""
-    source = _candidate_source(tmp_path)
-    shutil.copytree(
-        ROOT / "plugins" / "lme",
-        source / "plugins" / "lme",
-        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"),
-    )
+    source = _candidate_source(tmp_path, plugins=("lme",))
     factory = DockerReMeSandboxFactory(
         SourceCandidate(
             SourceSnapshot.from_directory(source),
@@ -234,7 +228,7 @@ async def test_real_docker_preserves_caught_job_errors(base_image, tmp_path):
     source = _candidate_source(tmp_path)
     (source / "reme/steps/smoke_failure.py").write_text(
         "from reme.steps.base_step import BaseStep\n"
-        "from reme.core.registry import R\n"
+        "from reme.components import R\n"
         '@R.register("smoke_failure_step")\n'
         "class SmokeFailureStep(BaseStep):\n"
         "    async def execute(self):\n"

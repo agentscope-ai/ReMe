@@ -11,6 +11,8 @@ from benchmark.mobilemem import run
 from benchmark.mobilemem._audit import ImageInputError, error_record, mean_tokens, response_record
 from reme.schema import Response
 
+pytestmark = pytest.mark.external_plugin
+
 
 def read(path):
     return json.loads(path.read_text(encoding="utf-8"))

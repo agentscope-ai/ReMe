@@ -6,7 +6,7 @@ import shutil
 import traceback
 from contextlib import nullcontext
 
-from reme.components.base import BaseComponent
+from reme import BaseComponent
 from reme.utils.async_utils import complete_in_thread as blocking
 from reme.utils.async_utils import finish_cleanup
 

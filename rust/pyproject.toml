@@ -1,0 +1,65 @@
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "reme-engine"
+dynamic = ["version"]
+description = "ReMe's in-memory engine for BM25 full-text search and streaming file operations"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Rust",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Topic :: Text Processing :: Indexing",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=9.2"]
+
+[project.urls]
+Homepage = "https://reme.agentscope.io"
+Documentation = "https://github.com/agentscope-ai/ReMe/tree/main/rust"
+Issues = "https://github.com/agentscope-ai/ReMe/issues"
+Repository = "https://github.com/agentscope-ai/ReMe"
+
+[tool.maturin]
+manifest-path = "Cargo.toml"
+module-name = "reme_engine"
+features = ["python", "pyo3/extension-module"]
+locked = true
+strip = true
+
+[tool.cibuildwheel]
+# One stable-ABI wheel per platform supports standard CPython 3.11+.
+build = [
+    "cp311-manylinux_x86_64",
+    "cp311-manylinux_aarch64",
+    "cp311-macosx_x86_64",
+    "cp311-macosx_arm64",
+    "cp311-win_amd64",
+]
+test-requires = ["pytest>=9.2"]
+test-command = "python -I -m pytest -c {project}/python_tests/pytest.ini {project}/python_tests -q"
+
+[tool.cibuildwheel.linux]
+manylinux-x86_64-image = "manylinux2014"
+manylinux-aarch64-image = "manylinux2014"
+before-all = [
+    "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o /tmp/reme-rustup-init.sh",
+    "sh /tmp/reme-rustup-init.sh -y --profile minimal --default-toolchain 1.100.1 --no-modify-path",
+]
+environment = { PATH = "$HOME/.cargo/bin:$PATH", RUSTUP_TOOLCHAIN = "1.100.1" }
+
+[tool.cibuildwheel.macos]
+environment = { MACOSX_DEPLOYMENT_TARGET = "11.0" }

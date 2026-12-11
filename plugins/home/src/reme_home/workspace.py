@@ -14,7 +14,7 @@ from uuid import UUID, uuid4
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict
 
-from reme.components.base import BaseComponent
+from reme import BaseComponent
 
 DIRECTORIES = (
     "code/repo",

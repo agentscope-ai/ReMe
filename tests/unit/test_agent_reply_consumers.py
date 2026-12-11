@@ -15,6 +15,8 @@ from reme.enumeration import ChunkEnum
 from reme.schema import StreamChunk
 from reme.steps.index._dedup import _ToolContextDedupMixin
 
+pytestmark = pytest.mark.external_plugin
+
 
 class _Agent(BaseAgentWrapper):
     """Emit a text delta followed by its authoritative final snapshot."""

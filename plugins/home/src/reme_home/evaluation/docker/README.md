@@ -8,10 +8,11 @@ Rebuild the base image when upgrading from an older AgentScope image;
 existing images must also use 2.0.11 to pass candidate validation. New runs use
 the `reme-benchmark-base:agentscope-2.0.11` tag by default, including Home evaluations.
 
-From the repository root, install ReMe and HoMe together and build the base image.
+In the dedicated HoMe environment, install the plugin from the repository root
+and build the base image. It uses the published ReMe 0.4.2.3 core dependencies.
 
 ```bash
-python -m pip install -e . ./plugins/home
+python -m pip install ./plugins/home
 docker build -f plugins/home/src/reme_home/evaluation/docker/Dockerfile.base \
   -t reme-benchmark-base:agentscope-2.0.11 .
 ```
@@ -33,7 +34,7 @@ from reme_home.evaluation.docker import (
 
 
 async def main():
-    snapshot = SourceSnapshot.from_directory(".")
+    snapshot = SourceSnapshot.from_directory("/path/to/compatible/reme-candidate")
     factory = DockerReMeSandboxFactory(
         SourceCandidate(snapshot, install_projects=(".", "plugins/lme")),
         config="benchmark.yaml",
@@ -150,7 +151,8 @@ container smoke tests build the base image and temporary candidate images when
 explicitly enabled:
 
 ```bash
-REME_DOCKER_INTEGRATION=1 pytest plugins/home/tests/benchmark_docker/test_integration.py -v
+git fetch origin tag v0.4.2.3
+REME_DOCKER_INTEGRATION=1 python -I -m pytest plugins/home/tests/benchmark_docker/test_integration.py -v
 ```
 
 The host must have AgentScope 2.0.11 and a working Docker daemon. To use an

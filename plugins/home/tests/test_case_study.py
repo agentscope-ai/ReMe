@@ -283,7 +283,8 @@ async def test_os_sandbox_read_scope_and_no_writes(tmp_path, monkeypatch):
     tool = case_study.python_tool(backend, str(case))
     result = await tool._func(code="import os; print(os.environ.get('HOME_CASE_STUDY_PRIVATE_TOKEN', 'absent'))")
     assert result["returncode"] == 0 and result["stdout"].strip() == "absent"
-    result = await tool._func(code="import time; print('partial output', flush=True); time.sleep(20)", timeout=0.5)
+    # Allow the sandboxed interpreter to start on a loaded runner before testing partial output on timeout.
+    result = await tool._func(code="import time; print('partial output', flush=True); time.sleep(20)", timeout=3)
     assert result["timed_out"] and result["stdout"].strip() == "partial output"
     result = await tool._func(code=f"from pathlib import Path; print(Path({str(code / 'source.py')!r}).read_text())")
     assert result["returncode"] == 0 and "visible code" in result["stdout"]

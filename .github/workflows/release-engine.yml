@@ -1,0 +1,99 @@
+name: Release / ReMe engine
+run-name: Publish reme-engine / ${{ github.ref_name }}
+
+# Tags publish to both registries. Manual runs can select either registry,
+# or neither for a build-only check. Engine versions are independent from ReMe.
+on:
+  push:
+    tags: ['engine-v*']
+  workflow_dispatch:
+    inputs:
+      publish_crates_io:
+        description: Publish reme-engine to crates.io
+        type: boolean
+        default: true
+      publish_pypi:
+        description: Publish reme-engine wheels and sdist to PyPI
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-reme-engine
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.version.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.11'
+      - name: Validate engine version
+        id: version
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import tomllib
+
+          version = tomllib.loads(Path('rust/Cargo.toml').read_text())['package']['version']
+          if os.environ['GITHUB_REF_TYPE'] == 'tag':
+              assert os.environ['GITHUB_REF_NAME'] == f'engine-v{version}', 'Tag must match Cargo.toml'
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write(f'sha={os.environ["GITHUB_SHA"]}\n')
+          PY
+
+  build:
+    needs: prepare
+    uses: ./.github/workflows/_build-engine.yml
+    with:
+      source_ref: ${{ needs.prepare.outputs.sha }}
+      build_python: ${{ github.event_name == 'push' || inputs.publish_pypi || !inputs.publish_crates_io }}
+
+  publish-crate:
+    if: github.event_name == 'push' || inputs.publish_crates_io
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: crates-io
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - name: Publish crate
+        working-directory: rust
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_IO_TOKEN }}
+        run: cargo publish --locked
+
+  publish-pypi:
+    if: github.event_name == 'push' || inputs.publish_pypi
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: engine-python-*
+          merge-multiple: true
+          path: dist/engine
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
+        with:
+          packages-dir: dist/engine
+          skip-existing: true

@@ -12,6 +12,8 @@ import yaml
 from reme.core.context import RuntimeContext
 from reme.plugin.manifest import parse_plugin_manifest
 
+pytestmark = pytest.mark.external_plugin
+
 
 @pytest.fixture(name="judge")
 def fixture_judge(monkeypatch):

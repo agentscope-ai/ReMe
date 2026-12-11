@@ -13,6 +13,8 @@ from benchmark.memlens import run as runner
 from benchmark.memlens.artifacts import error_details, judge_settings, model_settings, response_record, safe_value
 from reme.schema import Response
 
+pytestmark = pytest.mark.external_plugin
+
 
 @pytest.fixture(autouse=True)
 def memlens_judge_path(monkeypatch):

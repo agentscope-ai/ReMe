@@ -164,6 +164,7 @@ components:
 ```
 
 可注册的内置 backend 包括 `openai`、`anthropic`、`dashscope`、`deepseek`、`gemini`、`moonshot`、`ollama` 和 `xai`。实际字段由对应 AgentScope model wrapper 决定。
+使用 Gemini 对话或向量模型时，额外安装 `agentscope[model-gemini]==2.0.13`，其中要求 `google-genai>=3.3.0`。
 
 基础文件操作、BM25 检索、wikilink 遍历和 `proactive_read` 不需要 LLM。`auto_memory`、`auto_resource`、
 `auto_dream` 和 proactive refresh 等演化流程需要可用 LLM。
@@ -185,7 +186,7 @@ reme start config=default
 
 ## 决策模型配置
 
-`as_decision_model` 是不依赖供应商的概率决策模型接口；当前的 `agentscope` 适配器通过 AgentScope `2.0.11` 调用 TypeSafe API。
+`as_decision_model` 是不依赖供应商的概率决策模型接口；当前的 `agentscope` 适配器通过 AgentScope `2.0.13` 调用 TypeSafe API。
 它接受共享的文本或 JSON object 与命名问题，返回二分类概率、选项分类或评分结果。
 
 安装可选依赖：

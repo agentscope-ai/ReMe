@@ -6,7 +6,7 @@ benchmark:
   # For an explicit full selection, remove case_ids and set all_cases: true.
 runtime:
   source_repo: /projects/ReMe
-  source_ref: HEAD  # Resolved once to a full commit SHA; uncommitted edits are excluded.
+  source_ref: v0.4.2.3  # Starting revision for candidate edits.
   config: benchmark.yaml
   plugins: [beam]
 candidate:

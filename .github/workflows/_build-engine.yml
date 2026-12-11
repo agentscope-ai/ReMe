@@ -1,0 +1,109 @@
+name: _Build ReMe engine
+
+on:
+  workflow_call:
+    inputs:
+      source_ref:
+        description: Commit to build
+        type: string
+        default: ''
+      build_python:
+        description: Build and test Python distributions
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    name: Check Rust and build source packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.source_ref }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.11'
+      - uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          components: rustfmt, clippy
+      - name: Validate native code and crate package
+        working-directory: rust
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets --features python -- -D warnings
+          cargo test --locked
+          cargo package --locked
+      - name: Build Python source distribution
+        if: inputs.build_python
+        run: |
+          python -m pip install build twine
+          python -m build rust --sdist --outdir dist/engine
+          python -m twine check dist/engine/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: engine-crate
+          path: rust/target/package/*.crate
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: inputs.build_python
+        with:
+          name: engine-python-sdist
+          path: dist/engine/*.tar.gz
+          if-no-files-found: error
+
+  wheels:
+    name: Engine wheel / ${{ matrix.platform }}
+    if: inputs.build_python
+    needs: source
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, platform: manylinux-x86_64, arch: x86_64}
+          - {os: ubuntu-24.04-arm, platform: manylinux-aarch64, arch: aarch64}
+          - {os: macos-15-intel, platform: macos-x86_64, arch: x86_64}
+          - {os: macos-latest, platform: macos-arm64, arch: arm64}
+          - {os: windows-latest, platform: windows-x86_64, arch: AMD64}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.source_ref }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.11'
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - name: Install wheel tooling
+        run: python -m pip install 'cibuildwheel>=3.1,<4' twine
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: engine-python-sdist
+          path: engine-source
+      - name: Build and test engine wheel
+        shell: bash
+        env:
+          CIBW_ARCHS: ${{ matrix.arch }}
+        run: python -m cibuildwheel engine-source/*.tar.gz --output-dir wheelhouse
+      - name: Validate distribution metadata
+        shell: bash
+        run: python -m twine check wheelhouse/*.whl
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.14'
+      - name: Test the same stable-ABI wheel on Python 3.14
+        shell: bash
+        run: |
+          python -m pip install pytest wheelhouse/*.whl
+          python -I -m pytest -c rust/python_tests/pytest.ini rust/python_tests -q
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: engine-python-${{ matrix.platform }}
+          path: wheelhouse/*.whl
+          if-no-files-found: error

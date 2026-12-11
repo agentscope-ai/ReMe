@@ -118,7 +118,9 @@ Install from pip:
 pip install "reme-ai[core]"
 ```
 
-Install from source:
+ReMe installs its pinned `reme-engine` release from PyPI. See the [engine guide](rust/README.md) for engine development.
+
+To install ReMe from source, run these commands.
 
 ```bash
 git clone https://github.com/agentscope-ai/ReMe.git

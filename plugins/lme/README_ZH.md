@@ -7,12 +7,12 @@
 ReMe 内置的 `benchmark.yaml` 负责公共评测 Job 和 Component；数据集处理、runner 和结果仍留在
 [`benchmark/longmemeval`](../../benchmark/longmemeval/README_ZH.md)。
 
-在仓库根目录以 editable 模式安装 ReMe 和本插件，再运行评测：
+在仓库根目录创建独立环境并安装插件。评测使用已发布的 ReMe 0.4.2.3。
 
 ```bash
-python -m pip install -e ".[as]"
-reme plugins install ./plugins/lme --editable
-reme plugins install ./plugins/lme-judge --editable
+python -m venv ~/.venvs/reme-benchmarks
+source ~/.venvs/reme-benchmarks/bin/activate
+python -m pip install -e ./plugins/lme -e ./plugins/lme-judge
 reme plugins validate lme
 reme plugins validate lme-judge
 python benchmark/longmemeval/run.py

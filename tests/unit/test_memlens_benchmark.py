@@ -26,6 +26,8 @@ from reme.steps.file_io.read_image import ReadImageStep
 
 from benchmark.memlens import run as memlens
 
+pytestmark = pytest.mark.external_plugin
+
 
 @pytest.fixture(autouse=True)
 def memlens_judge_path(monkeypatch):

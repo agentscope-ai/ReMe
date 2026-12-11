@@ -10,10 +10,9 @@ from uuid import uuid4
 
 import yaml
 
-from reme.components.base import BaseComponent
+from reme import BaseComponent
 from reme.steps.base_step import BaseStep, Ref
 from reme.utils.async_utils import finish_cleanup
-from reme.utils.files.file_sync import sync_directory
 
 from .code import prepare_code
 from .evaluation_source import EvaluationSource
@@ -28,6 +27,7 @@ from .transaction import (
     publish,
     recover_preparation,
     rollback,
+    sync_directory,
     write_json,
 )
 from ..workspace import EVALUATION_ARTIFACT_GUIDE, HomeWorkspace, _initialization_lock, _validate_directory

@@ -37,6 +37,7 @@ dependencies = [
     "pydantic>=2.14.1",
     "python-frontmatter>=1.3.0",
     "pyyaml>=6.0.3",
+    "reme-engine==0.1.0",
     "rich>=15.0.0",
     "tzdata>=2025.2",
     "tzlocal>=5.4.5",
@@ -47,10 +48,10 @@ dependencies = [
 
 [project.optional-dependencies]
 as = [
-    "agentscope[model-ollama]==2.0.11",
+    "agentscope[model-ollama]==2.0.13",
 ]
 decision = [
-    "agentscope[classifier-jev]==2.0.11",
+    "agentscope[classifier-jev]==2.0.13",
 ]
 web = [
     "reme_studio==0.4.3",
@@ -128,5 +129,6 @@ build-backend = "setuptools.build_meta"
 asyncio_default_fixture_loop_scope = "function"
 pythonpath = ["."]
 testpaths = ["tests/unit"]
+markers = ["external_plugin: exercises a standalone Python plugin or its benchmark runner"]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]

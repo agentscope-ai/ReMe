@@ -136,6 +136,7 @@ def test_studio_package_preparation_copies_license(monkeypatch, tmp_path: Path) 
     assert (studio_dir / "LICENSE").read_text(encoding="utf-8") == "test license\n"
 
 
+@pytest.mark.external_plugin
 def test_auto_fin_license_matches_repository() -> None:
     """Keep the independently distributed Auto Fin license complete and current."""
     assert (REPOSITORY / "plugins" / "auto-fin" / "LICENSE").read_text(encoding="utf-8") == (
@@ -143,6 +144,7 @@ def test_auto_fin_license_matches_repository() -> None:
     ).read_text(encoding="utf-8")
 
 
+@pytest.mark.external_plugin
 def test_daily_paper_license_matches_repository() -> None:
     """Keep the independently distributed Daily Paper license complete and current."""
     assert (REPOSITORY / "plugins" / "daily_paper" / "LICENSE").read_text(encoding="utf-8") == (
@@ -150,6 +152,7 @@ def test_daily_paper_license_matches_repository() -> None:
     ).read_text(encoding="utf-8")
 
 
+@pytest.mark.external_plugin
 def test_dingtalk_license_matches_repository() -> None:
     """Keep the independently distributed DingTalk license complete and current."""
     plugin_dir = REPOSITORY / "plugins" / "dingtalk"

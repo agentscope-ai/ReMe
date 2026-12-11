@@ -42,3 +42,5 @@ tests
 reme_studio/desktop/assets
 reme_studio/desktop/out
 reme_studio/desktop/dist.noindex
+
+rust/

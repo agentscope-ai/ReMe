@@ -3,32 +3,25 @@
 import argparse
 import asyncio
 import json
-import sys
 from pathlib import Path
 
 from pydantic import Field, model_validator
 import yaml
 
-# Support direct execution from any working directory as well as module imports.
+from reme_home.code.repository import resolve_revision, validate_repository
+from reme_home.evaluation.artifacts import contained, read_json
+from reme_home.evaluation.component import blocking
+from reme_home.evaluation.inputs import EvaluationSpec, load_inputs
+from reme_home.judge import JUDGE_PLUGINS
+from reme_home.preparation.code import tree_fingerprint
+from reme_home.preparation.data.models import fingerprint
+from reme_home.preparation.evaluation_source import EvaluationSource
+from reme_home.preparation.spec import BenchmarkSpec, DebugSpec, SpecModel
+
+from reme import Application
+from reme.utils.env_utils import load_env
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
-
-# pylint: disable=wrong-import-position
-from reme_home.code.repository import resolve_revision, validate_repository  # noqa: E402
-from reme_home.evaluation.artifacts import contained, read_json  # noqa: E402
-from reme_home.evaluation.component import blocking  # noqa: E402
-from reme_home.evaluation.inputs import EvaluationSpec, load_inputs  # noqa: E402
-from reme_home.judge import JUDGE_PLUGINS  # noqa: E402
-from reme_home.preparation.code import tree_fingerprint  # noqa: E402
-from reme_home.preparation.data.models import fingerprint  # noqa: E402
-from reme_home.preparation.evaluation_source import EvaluationSource  # noqa: E402
-from reme_home.preparation.spec import BenchmarkSpec, DebugSpec, SpecModel  # noqa: E402
-
-from reme import Application  # noqa: E402
-from reme.utils.env_utils import load_env  # noqa: E402
-
-# pylint: enable=wrong-import-position
 
 DEFAULT_CONFIG = Path(__file__).with_name("config_home_eval.yaml")
 

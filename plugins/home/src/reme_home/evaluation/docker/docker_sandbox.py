@@ -457,7 +457,7 @@ class DockerReMeSandbox:
         )
         await self._exec_checked(
             "create_candidate_venv",
-            ["python3", "-m", "venv", "--system-site-packages", CANDIDATE_VENV],
+            ["python3", "-m", "venv", "--system-site-packages", "--without-pip", CANDIDATE_VENV],
         )
         self.python = f"{CANDIDATE_VENV}/bin/python"
         for index, project in enumerate(self.candidate.install_projects):

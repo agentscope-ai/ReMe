@@ -22,7 +22,7 @@ preparation:
     all_cases: true
   runtime:
     source_repo: .
-    source_ref: HEAD  # Committed source only; resolved and saved as a full SHA.
+    source_ref: v0.4.2.3  # Starting revision for candidate edits.
     config: benchmark.yaml
     plugins: [beam]
   debug:
