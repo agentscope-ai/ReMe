@@ -10,6 +10,7 @@ single-char ASCII words dropped).
 
 from contextlib import chdir as temp_chdir
 import asyncio
+import errno
 import os
 import tempfile
 import threading
@@ -435,6 +436,89 @@ async def test_runtime_parameter_update_survives_restart():
         reopened = await create_bm25()
         assert (reopened.k1, reopened.b) == (2.0, 0.4)
         await reopened.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [OSError(errno.EIO, "read failed"), FileNotFoundError("read interrupted")])
+async def test_start_retries_bm25_read_error_without_removing_checkpoint(tmp_path, monkeypatch, error):
+    """An error reading an open snapshot must preserve it for the next start."""
+    with temp_chdir(tmp_path):
+        async with BM25Index() as seed:
+            await seed.add_docs({"doc": "persistent keyword"})
+            path = seed.index_file
+        saved = path.read_bytes()
+        reopened = BM25Index()
+
+        def fail_after_read(handle):
+            assert handle.read(1)
+            raise error
+
+        with monkeypatch.context() as fault:
+            fault.setattr("reme.components.keyword_index.bm25_index.pickle.load", fail_after_read)
+            with pytest.raises(OSError) as raised:
+                await reopened.start()
+        assert raised.value is error
+        assert not reopened.is_started and path.read_bytes() == saved
+        async with reopened:
+            assert list(await reopened.retrieve("keyword")) == ["doc"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("transient", [False, True])
+async def test_app_recovers_from_unreadable_bm25_snapshot(tmp_path, monkeypatch, transient):
+    from reme import Application
+    from reme.enumeration import ComponentEnum
+    from reme.schema import FileChunk, FileNode
+
+    config = dict(
+        workspace_dir=str(tmp_path),
+        enable_logo=False,
+        service={"backend": "http"},
+        components={
+            "tokenizer": {"default": {"backend": "regex"}},
+            "keyword_index": {"default": {"backend": "bm25"}},
+            "file_graph": {"default": {"backend": "local"}},
+            "file_store": {"default": {"backend": "local", "embedding_store": ""}},
+        },
+    )
+    seed = Application(**config)
+    await seed.start()
+    path = "source.md"
+    try:
+        store = seed.context.components[ComponentEnum.FILE_STORE]["default"]
+        index = seed.context.components[ComponentEnum.KEYWORD_INDEX]["default"]
+        snapshot_path = index.index_file
+        await store.upsert(
+            [(FileNode(path=path, st_mtime=1), [FileChunk(id="source", path=path, text="searchable keyword")])],
+        )
+    finally:
+        await seed.close()
+
+    app = Application(**config)
+    index = app.context.components[ComponentEnum.KEYWORD_INDEX]["default"]
+    store = app.context.components[ComponentEnum.FILE_STORE]["default"]
+    original_load = index._load_sync
+    saved = snapshot_path.read_bytes()
+    reads = 0
+
+    def fail_read():
+        nonlocal reads
+        reads += 1
+        if transient and reads == 2:
+            return original_load()
+        raise PermissionError("snapshot unreadable")
+
+    with monkeypatch.context() as fault:
+        fault.setattr(index, "_load_sync", fail_read)
+        await app.start()
+    try:
+        assert reads == 2
+        assert [chunk.id for chunk in await store.keyword_search("keyword", 5, {})] == ["source"]
+        assert original_load() is not None
+        if transient:
+            assert index.index_file.read_bytes() == saved
+    finally:
+        await app.close()
 
 
 @pytest.mark.asyncio
