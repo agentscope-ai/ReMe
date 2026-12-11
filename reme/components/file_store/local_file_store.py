@@ -133,6 +133,7 @@ class LocalFileStore(BaseFileStore):
         self._keyword_pending_paths: set[str] = set()
         self._tag_index_rebuild_required = False
         self._tag_indexed_file_count = 0
+        self._checkpoint_pending = False
         self._closing = False
 
     @property
@@ -878,13 +879,21 @@ class LocalFileStore(BaseFileStore):
         )
 
     @BaseFileStore.serialized
+    async def retry_pending_checkpoint(self) -> None:
+        """Complete an interrupted checkpoint even without further source changes."""
+        if self._checkpoint_pending:
+            await self.dump()
+
+    @BaseFileStore.serialized
     async def dump(self) -> None:
         """Persist a complete store/index/graph consistency checkpoint."""
         assert self.file_graph is not None
+        self._checkpoint_pending = True
         await self._dump_owned_state()
         if self.keyword_index:
             await self.keyword_index.dump()
         await self.file_graph.dump()
+        self._checkpoint_pending = False
 
     # -- maintenance -----------------------------------------------------------
 

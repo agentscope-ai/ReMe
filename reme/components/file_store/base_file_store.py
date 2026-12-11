@@ -44,6 +44,9 @@ class BaseFileStore(BaseComponent):
         """Vector dimensions used for memory estimates; zero when unavailable."""
         return 0
 
+    async def retry_pending_checkpoint(self) -> None:
+        """Retry persistence when no new source changes were found, if needed."""
+
     @asynccontextmanager
     async def _maintenance_guard(self):
         """Serialize maintenance and mutations, allowing nested backend overrides."""
