@@ -94,9 +94,9 @@ async def test_local_pipeline_timeout_and_cancellation(tmp_path, monkeypatch, ba
     step = AutoBashStep(app_context=ApplicationContext(workspace_dir=str(tmp_path)))
     processes = []
     descendants = []
-    original_start = asyncio.create_subprocess_exec
+    original_start = LocalProcessBackend._start_process  # pylint: disable=protected-access
     original_stop = LocalProcessBackend._stop_process  # pylint: disable=protected-access
-    started = asyncio.Event()
+    pipeline_ready = asyncio.Event()
 
     def group_children(pid):
         children = []
@@ -111,27 +111,24 @@ async def test_local_pipeline_timeout_and_cancellation(tmp_path, monkeypatch, ba
     async def start(*args, **kwargs):
         process = await original_start(*args, **kwargs)
         processes.append(process)
-        started.set()
+        # Start the cleanup deadline only after the shell has created both pipe processes.
+        while len(group_children(process.pid)) < 2:
+            await asyncio.sleep(0.01)
+        pipeline_ready.set()
         return process
 
     async def stop(self, process, communication):
         descendants.extend(group_children(process.pid))
         await original_stop(self, process, communication)
 
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", start)
+    monkeypatch.setattr(LocalProcessBackend, "_start_process", start)
     monkeypatch.setattr(LocalProcessBackend, "_stop_process", stop)
     command = "tail -f note.txt | cat" + (" &" if background else "")
     assert AutoBash._is_read_only(command)  # pylint: disable=protected-access
     task = asyncio.create_task(step(command=command, timeout=60000 if cancel else 100))
     try:
-        await asyncio.wait_for(started.wait(), timeout=2)
+        await asyncio.wait_for(pipeline_ready.wait(), timeout=10)
         if cancel:
-            # Wait until pipeline children exist before cancelling the invocation.
-            async def pipeline_started():
-                while len(group_children(processes[0].pid)) < 2:
-                    await asyncio.sleep(0.01)
-
-            await asyncio.wait_for(pipeline_started(), timeout=2)
             task.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await asyncio.wait_for(task, timeout=0.8)

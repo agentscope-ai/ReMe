@@ -115,14 +115,14 @@ jobs:
           for plugin in home beam lme beam-judge lme-judge; do reme plugins validate "$plugin"; done
           python -I -m pytest -q --tb=short -o pythonpath= "$GITHUB_WORKSPACE/plugins/home/tests"
 
-      - name: Smoke test HoMe workspace reuse and archive export in Docker
+      - name: Run HoMe Docker integration tests on the supported release
         if: matrix.python-version == '3.11'
         env:
           REME_DOCKER_INTEGRATION: "1"
         run: |
           git fetch --depth=1 origin tag v0.4.2.3
           "$RUNNER_TEMP/benchmark-plugins/bin/python" -I -m pytest -q -o pythonpath= \
-            plugins/home/tests/benchmark_docker/test_integration.py::test_real_docker_source_pool_workspace_reuse
+            plugins/home/tests/benchmark_docker/test_integration.py
 
       - name: Run unit tests
         env:
