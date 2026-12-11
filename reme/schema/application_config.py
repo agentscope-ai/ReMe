@@ -1,8 +1,8 @@
 """Application configuration models."""
 
 import os
-from pathlib import Path
-from pathlib import PurePosixPath, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -29,6 +29,7 @@ class JobConfig(ComponentConfig):
     """Config for a job — an ordered sequence of step components. Keyed by name in ApplicationConfig.jobs."""
 
     description: str = Field(default="", description="Human-readable description")
+    result_kind: Literal["auto", "image"] = Field(default="auto", description="Tool result representation")
     parameters: dict = Field(default_factory=dict, description="Job-level parameters")
     steps: list[ComponentConfig] = Field(default_factory=list, description="Ordered step configs")
     init_steps: list[ComponentConfig] = Field(

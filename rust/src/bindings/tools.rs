@@ -17,11 +17,10 @@ pub(super) struct ImagePreview {
 }
 
 #[pyfunction]
-#[pyo3(signature = (workspace, path, *, detail = "high"))]
-pub(super) fn view_image(
+#[pyo3(signature = (data, *, detail = "high"))]
+pub(super) fn view_image_bytes(
     py: Python<'_>,
-    workspace: PathBuf,
-    path: PathBuf,
+    data: &[u8],
     detail: &str,
 ) -> PyResult<ImagePreview> {
     let detail = match detail {
@@ -29,7 +28,7 @@ pub(super) fn view_image(
         "original" => ImageDetail::Original,
         _ => return Err(PyValueError::new_err("detail must be 'high' or 'original'")),
     };
-    let preview = py.detach(|| tools::view_image(&workspace, &path, detail))?;
+    let preview = py.detach(|| tools::view_image_bytes(data, detail))?;
     Ok(ImagePreview {
         image_url: preview.image_url,
         width: preview.width,

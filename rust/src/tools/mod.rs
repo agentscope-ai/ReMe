@@ -1,4 +1,4 @@
-//! Native tools operating relative to an explicitly supplied workspace.
+//! Workspace patches and in-memory image previews.
 mod image;
 mod patch;
 
@@ -7,7 +7,7 @@ use std::path::{Component, Path};
 
 use cap_tempfile::cap_std::{ambient_authority, fs::Dir};
 
-pub use image::{ImageDetail, ImagePreview, view_image};
+pub use image::{ImageDetail, ImagePreview, view_image_bytes};
 pub use patch::apply_patch;
 
 fn invalid(message: impl Into<String>) -> io::Error {

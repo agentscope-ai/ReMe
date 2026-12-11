@@ -15,7 +15,6 @@ from typing import Any, TYPE_CHECKING
 
 from .base_codex_app_server import BaseCodexAppServer
 from ...core.registry import R
-from ...constants import normalize_connect_host
 from ...utils.async_utils import finish_cleanup
 from ...schema import SessionMessage, SessionSnapshot, SessionStatus, TokenUsage
 
@@ -82,7 +81,6 @@ class SdkCodexAppServer(BaseCodexAppServer):
         self._idle = asyncio.Event()
         self._idle.set()
         self._failed = False
-        self._http_url: str | None = None
 
     def rebuild_history_on_start(self, threads):
         """Rebuild derived indexes for restored local history before exposing sessions."""
@@ -363,8 +361,7 @@ class SdkCodexAppServer(BaseCodexAppServer):
                 if self._active > 1:
                     raise RuntimeError("Codex disconnected; wait for its active requests to finish before reconnecting")
                 await self._close_client()
-                self._threads.clear()
-                self.jobs_mcp.scopes.clear()
+                self._clear_threads()
                 self._failed = False
             if self._codex is None:
                 codex = AsyncCodex(self._client_config())
@@ -414,31 +411,12 @@ class SdkCodexAppServer(BaseCodexAppServer):
                 self._notifications = None
 
     async def _mcp_url(self) -> str:
-        from ..service.http_service import HttpService
+        return await self.jobs_mcp.url(self.app_context.service if self.app_context else None)
 
-        service = self.app_context.service if self.app_context else None
-        if (
-            isinstance(service, HttpService)
-            and service.service is not None
-            and any(getattr(route, "endpoint", None) is self.jobs_mcp for route in service.service.routes)
-        ):
-            if self._http_url is None:
-                host = normalize_connect_host(service.host)
-                # Background jobs can run before uvicorn finishes binding the main listener.
-                async with asyncio.timeout(30):
-                    while True:
-                        try:
-                            _, writer = await asyncio.open_connection(host, service.port)
-                        except OSError:
-                            await asyncio.sleep(0.01)
-                        else:
-                            writer.close()
-                            await writer.wait_closed()
-                            break
-                authority = f"[{host}]" if ":" in host else host
-                self._http_url = f"http://{authority}:{service.port}{self.jobs_mcp.path}"
-            return self._http_url
-        return await self.jobs_mcp.listen()
+    def _clear_threads(self) -> None:
+        for state in self._threads.values():
+            self.jobs_mcp.scopes.pop(state.token, None)
+        self._threads.clear()
 
     @staticmethod
     async def _loaded_threads(codex):
@@ -818,6 +796,6 @@ class SdkCodexAppServer(BaseCodexAppServer):
         finally:
             self._codex = None
             self._failed = False
-            self._http_url = None
-            self._threads.clear()
-            await self.jobs_mcp.close()
+            self._clear_threads()
+            if self.app_context is None:
+                await self.jobs_mcp.close()

@@ -441,6 +441,7 @@ class CcAgentWrapper(BaseAgentWrapper):
         injected_job_kwargs: dict[str, Any] | None = None,
     ):
         from claude_agent_sdk import SdkMcpTool
+        from ...service.mcp_tools import image_content
 
         injected = cls._resolve_injected_job_kwargs(
             {"tool_context_id": tool_context_id, "injected_job_kwargs": injected_job_kwargs},
@@ -448,10 +449,11 @@ class CcAgentWrapper(BaseAgentWrapper):
 
         async def run_job(args):
             response = await job(**cls._merge_injected_job_kwargs(dict(args), injected))
-            return {
-                "content": [{"type": "text", "text": str(response.answer)}],
-                "is_error": not response.success,
-            }
+            if response.success and getattr(job, "result_kind", "auto") == "image":
+                block = image_content(response.answer).model_dump(by_alias=True, exclude_none=True)
+            else:
+                block = {"type": "text", "text": str(response.answer)}
+            return {"content": [block], "is_error": not response.success}
 
         return SdkMcpTool(
             name=job.name,

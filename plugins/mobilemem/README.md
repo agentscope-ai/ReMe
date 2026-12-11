@@ -12,6 +12,8 @@ Install this plugin from the repository:
 pip install -e plugins/mobilemem
 ```
 
+Requires ReMe 0.4.3 or later to combine the benchmark's custom tools with scoped MCP job tools.
+
 Enable the `mobilemem` ReMe plugin for the MobileMem-Omni benchmark. Its Steps use native ReMe Auto Memory,
 source-line citations, BM25 retrieval, workspace containment, and an AgentScope bridge for the native image
 reader. The plugin installs independently of MemLens. Evaluation uses the separate

@@ -1,5 +1,5 @@
+use std::borrow::Cow;
 use std::io::{self, Cursor};
-use std::path::Path;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use image::{
@@ -10,7 +10,7 @@ use image::{
     metadata::Orientation,
 };
 
-use super::{invalid, read_file, relative, workspace};
+use super::invalid;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub enum ImageDetail {
@@ -47,14 +47,14 @@ pub struct ImagePreview {
     pub height: u32,
 }
 
-/// Decode the first frame, apply its orientation, and return a bounded model-ready preview.
-pub fn view_image(root: &Path, path: &Path, detail: ImageDetail) -> io::Result<ImagePreview> {
-    let data = read_file(&workspace(root)?, relative(path)?, 32 * 1024 * 1024)?;
-    prepare(data, detail)
-}
+const MAX_INPUT_BYTES: usize = 32 * 1024 * 1024;
 
-fn prepare(data: Vec<u8>, detail: ImageDetail) -> io::Result<ImagePreview> {
-    let mut reader = ImageReader::new(Cursor::new(&data)).with_guessed_format()?;
+/// Prepare image bytes already read by a scoped storage backend.
+pub fn view_image_bytes(data: &[u8], detail: ImageDetail) -> io::Result<ImagePreview> {
+    if data.len() > MAX_INPUT_BYTES {
+        return Err(invalid("image exceeds the 32 MiB input limit"));
+    }
+    let mut reader = ImageReader::new(Cursor::new(data)).with_guessed_format()?;
     let source_format = reader
         .format()
         .ok_or_else(|| invalid("unrecognized image format"))?;
@@ -63,7 +63,7 @@ fn prepare(data: Vec<u8>, detail: ImageDetail) -> io::Result<ImagePreview> {
     let ((mut pixels, orientation), pass_through) = match source_format {
         ImageFormat::Png => {
             let decoder =
-                PngDecoder::with_limits(Cursor::new(&data), limits).map_err(image_error)?;
+                PngDecoder::with_limits(Cursor::new(data), limits).map_err(image_error)?;
             if decoder.is_apng().map_err(image_error)? {
                 let pixels = decode_pixels(decoder, |decoder| {
                     let frame = decoder
@@ -79,7 +79,7 @@ fn prepare(data: Vec<u8>, detail: ImageDetail) -> io::Result<ImagePreview> {
             }
         }
         ImageFormat::WebP => {
-            let mut decoder = WebPDecoder::new(Cursor::new(&data)).map_err(image_error)?;
+            let mut decoder = WebPDecoder::new(Cursor::new(data)).map_err(image_error)?;
             decoder.set_limits(limits).map_err(image_error)?;
             let still = !decoder.has_animation();
             (decode_pixels(decoder, DynamicImage::from_decoder)?, still)
@@ -104,11 +104,11 @@ fn prepare(data: Vec<u8>, detail: ImageDetail) -> io::Result<ImagePreview> {
         other => other,
     };
     let bytes = if pass_through && orientation == Orientation::NoTransforms && !resize {
-        data
+        Cow::Borrowed(data)
     } else {
         let mut buffer = Cursor::new(Vec::new());
         pixels.write_to(&mut buffer, format).map_err(image_error)?;
-        buffer.into_inner()
+        Cow::Owned(buffer.into_inner())
     };
     let image_url = format!(
         "data:{};base64,{}",
@@ -163,7 +163,8 @@ mod tests {
             "DwAAAC8BAAAABxDR//4HIqL/AQA=",
         );
         for (input, format) in [(apng, ImageFormat::Png), (webp, ImageFormat::WebP)] {
-            let preview = prepare(STANDARD.decode(input).unwrap(), ImageDetail::High).unwrap();
+            let preview =
+                view_image_bytes(&STANDARD.decode(input).unwrap(), ImageDetail::High).unwrap();
             let (_, encoded) = preview.image_url.split_once(',').unwrap();
             let output = STANDARD.decode(encoded).unwrap();
             assert_eq!(image::guess_format(&output).unwrap(), format);
@@ -193,7 +194,7 @@ mod tests {
                 .write_to(&mut source, format)
                 .unwrap();
             let bytes = source.into_inner();
-            let preview = prepare(bytes.clone(), ImageDetail::High).unwrap();
+            let preview = view_image_bytes(&bytes, ImageDetail::High).unwrap();
             let (_, data) = preview.image_url.split_once(',').unwrap();
             let output = STANDARD.decode(data).unwrap();
             assert_eq!(

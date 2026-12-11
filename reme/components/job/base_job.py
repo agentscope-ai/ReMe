@@ -65,6 +65,7 @@ class BaseJob(BaseComponent):
         self,
         description: str = "",
         parameters: dict | None = None,
+        result_kind: str = "auto",
         steps: list[ComponentConfig | dict] | None = None,
         enable_serve: bool = True,
         enabled: bool = True,
@@ -76,6 +77,7 @@ class BaseJob(BaseComponent):
             raise ValueError("init_steps is only supported by cron jobs")
         super().__init__(**kwargs)
         self.description = description
+        self.result_kind = result_kind
         self.parameters = parameters or {}
         self.step_configs = steps or []
         self.enabled = enabled

@@ -429,57 +429,6 @@ class ReMeBridge:
             ),
         )
 
-    def _build_agent_toolkit(self, mcp_client, job_tool_names: List[str]):
-        """Build the agent toolkit so AppWorld MCP tools are really registered.
-
-        agent_wrapper.reply() accepts a prebuilt ``toolkit`` kwarg but does
-        not wire a bare ``mcps`` kwarg into the agent, so the toolkit is
-        assembled here: ReMe job tools (search / auto_memory / daily_write)
-        plus the AppWorld MCP client. Returns None when the wrapper lacks
-        the required hooks; the caller then falls back to plain kwargs.
-        """
-        try:
-            from agentscope.tool import Toolkit
-        except ImportError as exc:
-            logger.warning("Cannot import agentscope Toolkit: %s", exc)
-            return None
-
-        make_tool = getattr(type(self.agent_wrapper), "_make_tool", None)
-        if make_tool is None:
-            logger.warning(
-                "agent_wrapper %s cannot wrap jobs as tools; falling back to kwargs (MCP tools may be unavailable)",
-                type(self.agent_wrapper).__name__,
-            )
-            return None
-
-        tools = []
-        for name in job_tool_names:
-            job = self.app.context.jobs.get(name) if self.app is not None else None
-            if job is None:
-                continue
-            try:
-                tools.append(make_tool(job, None, None))
-            except Exception as exc:
-                logger.warning("Failed to wrap job '%s' as agent tool: %s", name, exc)
-
-        # AgentScope builtin file tools (bash/read/write/edit/glob/grep).
-        # A prebuilt toolkit bypasses _build_agent's builtin-tools branch,
-        # and since ReMe commit e05b201d builtins are opt-in, they must be
-        # added here explicitly — the agent needs them to read task asset
-        # files (e.g. instrument_booking_brief.md) from its workspace.
-        builtin = getattr(self.agent_wrapper, "_builtin_tools", None)
-        if builtin is not None:
-            try:
-                tools.extend(builtin("all", sequential_tool_calls=True))
-            except Exception as exc:
-                logger.warning("Failed to add builtin tools: %s", exc)
-
-        try:
-            return Toolkit(tools=tools, mcps=[mcp_client])
-        except Exception as exc:
-            logger.warning("Failed to build agent toolkit: %s", exc)
-            return None
-
     # ─── Memory Operations ──────────────────────────────────────────
 
     async def _wait_for_pending_memory_saves(self):
@@ -766,20 +715,15 @@ class ReMeBridge:
                     f"[Current user message]\n{content}"
                 )
 
-            # Call ReMe agent with MCP tools and memory tools
+            from agentscope.tool import Toolkit
+
             reply_kwargs = {
                 "system_prompt": system_prompt,
                 "permission_mode": "bypass",
+                "toolkit": Toolkit(mcps=[mcp_client]),
+                "builtin_tools": "all",
+                "job_tools": job_tools,
             }
-            toolkit = self._build_agent_toolkit(mcp_client, job_tools)
-            if toolkit is not None:
-                # Prebuilt toolkit: registers AppWorld MCP tools AND job tools.
-                reply_kwargs["toolkit"] = toolkit
-            else:
-                # Fallback path (kept for wrappers without toolkit support).
-                reply_kwargs["mcps"] = [mcp_client]
-                if job_tools:
-                    reply_kwargs["job_tools"] = job_tools
 
             # Resume existing session for multi-turn continuity within same task
             if self.agent_session_id:

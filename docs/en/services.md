@@ -364,6 +364,23 @@ service:
   tool_error_on_failure: true
 ```
 
+### Workspace images
+
+The `reme_view_image` job accepts a workspace-relative `path` and optional `detail` (`high` or `original`). HTTP returns the preview as `answer.image_url`, `width` and `height`. MCP returns one image content block. File access uses the FileSystem job's read paths and the caller's scoped grants.
+
+The image job requires `reme-engine 0.1.1`. Until that release is published, install the engine from this checkout with `python -m pip install ./rust` before installing ReMe.
+
+Start the example with `reme start config=reme_shell`. Connect a client to `http://127.0.0.1:2333/mcp` and call `reme_view_image` with `{"path":"resource/screenshot.png"}`. When service authentication is configured, send the instance token in the `X-ReMe-API-Token` header. Python clients can use `await client.call_tool_result("reme_view_image", arguments)` for ordered MCP blocks and the error flag.
+
+For the local example, register the endpoint with the client you use.
+
+```bash
+codex mcp add reme --url http://127.0.0.1:2333/mcp
+claude mcp add --transport http reme http://127.0.0.1:2333/mcp
+```
+
+For embedded agents, add `reme_view_image` to the agent's `job_tools`. AgentScope discovers these tools through MCP under names such as `mcp__reme_jobs__reme_view_image`. Use the qualified name in AgentScope permission rules. Claude Code uses its SDK MCP server and Codex uses the session-scoped MCP endpoint.
+
 ## ReMe Studio
 
 Install `reme-ai[core]` and run `reme start config=proactive` to serve Studio:

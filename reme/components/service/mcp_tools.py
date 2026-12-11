@@ -5,6 +5,18 @@ from typing import Any
 from ..job import BaseJob, StreamJob
 
 
+def image_content(answer):
+    """Convert a model-ready preview to a single MCP image block."""
+    from mcp.types import ImageContent
+    from ...schema.shell import ViewImageResult
+
+    preview = ViewImageResult.model_validate(answer)
+    header, separator, data = preview.image_url.partition(",")
+    if not separator or not data or not header.startswith("data:image/") or not header.endswith(";base64"):
+        raise ValueError("expected a base64 image data URL")
+    return ImageContent(mime_type=header.removeprefix("data:").removesuffix(";base64"), data=data)
+
+
 def add_mcp_job(
     server: Any,
     job: BaseJob,
@@ -23,7 +35,7 @@ def add_mcp_job(
 def make_mcp_job_tool(job: BaseJob, *, injected_job_kwargs: dict[str, Any], tool_error_on_failure: bool) -> Any:
     """Build a tool bound to an existing job and server-owned arguments."""
     from fastmcp.exceptions import ToolError
-    from fastmcp.tools import FunctionTool
+    from fastmcp.tools import FunctionTool, ToolResult
 
     if isinstance(job, StreamJob):
         return None
@@ -37,8 +49,11 @@ def make_mcp_job_tool(job: BaseJob, *, injected_job_kwargs: dict[str, Any], tool
             )
         kwargs.update(injected_job_kwargs)
         response = await job(**kwargs)
-        if tool_error_on_failure and not response.success:
+        image_result = getattr(job, "result_kind", "auto") == "image"
+        if (tool_error_on_failure or image_result) and not response.success:
             raise ToolError(str(response.answer))
+        if image_result:
+            return ToolResult(content=[image_content(response.answer)])
         return response.answer
 
     parameters = dict(job.parameters or {})

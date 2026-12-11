@@ -26,7 +26,7 @@ class BaseCodexAppServer(BaseComponent):
     def __init__(self, codex_home: str | Path | None = None, **kwargs):
         super().__init__(**kwargs)
         self._codex_home = codex_home
-        self.jobs_mcp = ScopedMCP()
+        self.jobs_mcp = self.app_context.jobs_mcp if self.app_context is not None else ScopedMCP()
 
     @property
     def session_path(self) -> Path:

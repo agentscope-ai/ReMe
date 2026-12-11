@@ -10,6 +10,8 @@ Install with `pip install -e plugins/memlens` and load the `memlens-benchmark` c
 with the `memlens` plugin. The executable ReMe Image evaluation lives
 in [`benchmark/memlens`](../../benchmark/memlens).
 
+Requires ReMe 0.4.3 or later to combine the benchmark's custom tools with scoped MCP job tools.
+
 `auto_memory` extends native Auto Memory with a MemLens-specific system prompt.
 It retains native source-session persistence and interleaved image inputs; `include_images`
 selects whether the memory model sees historical images. No question or reference answer

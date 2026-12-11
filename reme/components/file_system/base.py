@@ -18,6 +18,7 @@ from ...schema.shell import (
     ShellResult,
     ShellSyntax,
     WriteRequest,
+    ViewImageRequest,
 )
 from ...utils.async_utils import finish_cleanup
 from ._core.context import CallScope, ExecutionContext
@@ -85,6 +86,9 @@ class BaseFileSystem(BaseComponent):
             await asyncio.gather(*(call.task for call in calls), return_exceptions=True)
         await self.engine.close()
         await self._close_backend()
+
+    async def view_image(self, request: ViewImageRequest, *, scope: CallScope):
+        return await self._run_call("view_image", ViewImageRequest.model_validate(request), scope)
 
     async def read(self, request: ReadRequest, *, scope: CallScope):
         return await self._run_call("read", ReadRequest.model_validate(request), scope)

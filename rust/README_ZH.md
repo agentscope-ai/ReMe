@@ -11,21 +11,24 @@ ReMe 的内存计算引擎，提供 BM25 全文检索和流式文件计算。一
 | `RemeIndex` | 原生分词、文档倒排索引、BM25 排序、索引内存字节的导入与导出。 |
 | `RemeEngine` | 管理文件计算的共享预算和生命周期，通过 `RemeStream` 增量执行 21 种操作。 |
 
-索引和流式计算处理调用方提供的文本或字节。下面两个工具直接访问调用方指定的工作区。
+索引、流式计算和图片预览处理调用方提供的文本或字节。`apply_patch` 直接访问调用方指定的工作区。
 
-## 工作区工具
+## 工作区补丁与图片预览
 
 ```python
-from reme_engine import apply_patch, view_image
+from reme_engine import apply_patch, view_image_bytes
 
 apply_patch(workspace, "*** Begin Patch\n*** Add File: notes/a.md\n+你好\n*** End Patch")
-preview = view_image(workspace, "screenshots/desktop.png", detail="high")
+# image_bytes 由调用方通过已获授权的存储读取提供。
+preview = view_image_bytes(image_bytes, detail="high")
 # preview.image_url 可直接作为图片输入。width 和 height 是返回图片的尺寸。
 ```
 
-`apply_patch` 支持新增、修改、移动和删除 UTF-8 文件。移动通过修改块中的 `*** Move to:` 指定。修改支持多个按顺序匹配的 `@@` 块和 `*** End of File`。补丁和单个文本文件上限均为 8 MiB。各项修改依次执行，失败时报告出错路径和已完成的修改。更新保留文件权限和未修改行的换行符，成功后每项返回一行 A/M/D 摘要。
+`apply_patch` 支持新增、修改、移动和删除 UTF-8 文件，路径均相对于传入的工作区。移动通过修改块中的 `*** Move to:` 指定。修改支持多个按顺序匹配的 `@@` 块和 `*** End of File`。补丁和单个文本文件上限均为 8 MiB。各项修改依次执行，失败时报告出错路径和已完成的修改。更新保留文件权限和未修改行的换行符，成功后每项返回一行 A/M/D 摘要。
 
-`view_image` 读取 PNG、JPEG、GIF 和 WebP，按图片方向生成第一帧预览。输入上限为 32 MiB、3200 万像素。`high` 最长边为 2048 像素，最多容纳 2500 个 32 像素见方的小块。`original` 的对应上限为 6000 像素和 10000 块。静态 PNG、JPEG 和 WebP 经过解码校验，尺寸合适且无须旋转时直接返回原图字节。缩放保留原格式，GIF 取第一帧输出 PNG。两个工具的文件路径都相对于传入的工作区。
+[`view_image_bytes(data, detail="high")`](src/tools/image.rs) 接收 PNG、JPEG、GIF 和 WebP 字节，按图片方向生成第一帧预览。输入上限为 32 MiB、3200 万像素。`high` 最长边为 2048 像素，最多容纳 2500 个 32 像素见方的小块。`original` 的对应上限为 6000 像素和 10000 块。静态 PNG、JPEG 和 WebP 经过解码校验，尺寸合适且无须旋转时直接返回原图字节。缩放保留原格式，GIF 取第一帧输出 PNG。文件访问和授权由调用方负责；ReMe 通过带权限限制的 FileSystem 后端读取图片。
+
+已移除按路径读取的 `view_image(workspace, path, ...)` API。调用方应通过自己的存储后端读取已获授权的图片字节，再传给 `view_image_bytes(data, ...)`。
 
 ## 安装
 

@@ -12,6 +12,7 @@ import pytest
 
 from reme.components.agent_wrapper import AsAgentWrapper, BaseAgentWrapper, CcAgentWrapper
 from reme.components.file_store import LocalFileStore
+from reme.core.context import ApplicationContext
 from reme.schema import Response
 from reme.steps.evolve.auto_memory import AutoMemoryStep
 
@@ -94,37 +95,29 @@ def test_search_injection_exposes_only_query():
 
 
 @pytest.mark.asyncio
-async def test_as_tool_injects_kwargs_and_rejects_conflicts():
+@pytest.mark.parametrize("injected", [{}, {"_allowed_paths": ["daily/a.md"], "date": "2025-06-01"}])
+async def test_as_mcp_tools_enforce_server_owned_arguments(tmp_path, injected):
+    context = ApplicationContext(workspace_dir=str(tmp_path))
     job = _Job()
-    tool = AsAgentWrapper._make_tool(job, "ctx-1", {"_allowed_paths": ["daily/a.md"], "date": "2025-06-01"})
-
-    assert "date" not in tool.input_schema["properties"]
-    assert tool.input_schema["required"] == ["path", "content"]
-
-    await tool.call(path="daily/a.md", content="hi")
-    assert job.calls == [
-        {
-            "path": "daily/a.md",
-            "content": "hi",
-            "_allowed_paths": ["daily/a.md"],
-            "date": "2025-06-01",
-            "tool_context_id": "ctx-1",
-        },
-    ]
-
-    with pytest.raises(ValueError, match="cannot be provided by the model"):
-        await tool.call(path="daily/a.md", content="hi", _allowed_paths=["everything"])
-    assert len(job.calls) == 1
-
-
-@pytest.mark.asyncio
-async def test_as_tool_without_injection_keeps_original_schema():
-    job = _Job()
-    tool = AsAgentWrapper._make_tool(job)
-    assert tool.input_schema["required"] == ["path", "content", "date"]
-
-    await tool.call(path="a.md", content="x", date="2025-06-01")
-    assert job.calls == [{"path": "a.md", "content": "x", "date": "2025-06-01"}]
+    context.jobs[job.name] = job
+    wrapper = AsAgentWrapper(as_llm="", app_context=context)
+    kwargs = {"job_tools": [job.name], "tool_context_id": "ctx-1", "injected_job_kwargs": injected}
+    try:
+        async with wrapper._job_mcp(kwargs) as client:
+            (tool,) = await client.list_tools()
+            args = {"path": "daily/a.md", "content": "hi"}
+            if "date" not in injected:
+                args["date"] = "2025-06-01"
+            assert set(tool.input_schema["required"]) == args.keys()
+            result = await tool(**args)
+            assert result.content[0].text == "done"
+            assert job.calls == [{**args, **injected, "tool_context_id": "ctx-1"}]
+            failed = await tool(**args, tool_context_id="another-session")
+            assert failed.state.value == "error"
+            assert len(job.calls) == 1
+        assert not context.jobs_mcp.scopes
+    finally:
+        await context.jobs_mcp.close()
 
 
 # -- Claude Code wrapper ----------------------------------------------------------
