@@ -17,6 +17,7 @@ from . import file_catalog
 from . import file_graph
 from . import file_chunker
 from . import file_store
+from . import file_system
 from . import job
 from . import keyword_index
 from . import location
@@ -55,6 +56,7 @@ __all__ = [
     "file_graph",
     "file_chunker",
     "file_store",
+    "file_system",
     "job",
     "keyword_index",
     "location",

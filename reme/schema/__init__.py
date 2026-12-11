@@ -1,6 +1,9 @@
 """Schema"""
 
 from .application_config import ApplicationConfig, ComponentConfig, JobConfig
+from .file_system import FileInfo, FileSystemCapabilities, FileSystemError, MutationReceipt, WriteCondition
+from .shell import ReadRequest, WriteRequest, EditRequest, ShellRequest, ReadResult, MutationResult, ShellResult
+from .python_execution import PythonRequest, PythonResult
 from .agent_reply import AgentReply, collect_reply, replay_reply
 from .agent_session import SessionMessage, SessionSnapshot, SessionStatus
 from .agent_skill import SkillSpec
@@ -82,6 +85,20 @@ from .todo import Todo, TodoProgress
 from .traverse_graph import TraverseGraph, TraverseGraphEdge, TraverseGraphNode
 
 __all__ = [
+    "FileInfo",
+    "FileSystemCapabilities",
+    "FileSystemError",
+    "MutationReceipt",
+    "WriteCondition",
+    "ReadRequest",
+    "WriteRequest",
+    "EditRequest",
+    "ShellRequest",
+    "ReadResult",
+    "MutationResult",
+    "ShellResult",
+    "PythonRequest",
+    "PythonResult",
     "ConnectorView",
     "ConnectorOutputView",
     "ConnectorSource",

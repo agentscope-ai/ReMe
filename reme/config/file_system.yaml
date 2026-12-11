@@ -1,0 +1,193 @@
+# Shared FileSystem capability; agent tool bindings remain explicit.
+components:
+  file_system:
+    default:
+      backend: local
+      python:
+        enabled: false
+jobs:
+  fs_read:
+    backend: base
+    enabled: true
+    enable_serve: true
+    description: Read workspace files through the scoped FileSystem.
+    parameters:
+      additionalProperties: false
+      properties:
+        path:
+          minLength: 1
+          type: string
+        start_line:
+          default: 1
+          exclusiveMinimum: 0
+          type: integer
+        end_line:
+          anyOf:
+          - exclusiveMinimum: 0
+            type: integer
+          - type: 'null'
+          default: null
+      required:
+      - path
+      type: object
+    steps:
+    - backend: file_system_read_step
+      file_system: default
+      read_paths:
+      - daily
+      - digest
+      - resource
+      - project
+      write_paths: []
+  fs_write:
+    backend: base
+    enabled: true
+    enable_serve: true
+    description: Write workspace files through the scoped FileSystem.
+    parameters:
+      additionalProperties: false
+      properties:
+        path:
+          minLength: 1
+          type: string
+        content:
+          type: string
+        mode:
+          default: create
+          enum:
+          - create
+          - replace
+          - append
+          type: string
+        expected_version:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+      required:
+      - path
+      - content
+      type: object
+    steps:
+    - backend: file_system_write_step
+      file_system: default
+      read_paths:
+      - daily
+      - digest
+      - resource
+      - project
+      write_paths:
+      - daily
+      - digest
+      - project
+  fs_edit:
+    backend: base
+    enabled: true
+    enable_serve: true
+    description: Edit workspace files through the scoped FileSystem.
+    parameters:
+      additionalProperties: false
+      properties:
+        path:
+          minLength: 1
+          type: string
+        old:
+          minLength: 1
+          type: string
+        new:
+          type: string
+        replace_all:
+          default: false
+          type: boolean
+        count:
+          anyOf:
+          - exclusiveMinimum: 0
+            type: integer
+          - type: 'null'
+          default: null
+        expected_version:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+      required:
+      - path
+      - old
+      - new
+      type: object
+    steps:
+    - backend: file_system_edit_step
+      file_system: default
+      read_paths:
+      - daily
+      - digest
+      - resource
+      - project
+      write_paths:
+      - daily
+      - digest
+      - project
+  reme_shell:
+    backend: base
+    enabled: true
+    enable_serve: true
+    description: Run registered file, text, and time commands without external programs.
+    parameters:
+      additionalProperties: false
+      properties:
+        cmd:
+          minLength: 1
+          type: string
+        execution_timeout:
+          anyOf:
+          - exclusiveMinimum: 0
+            type: number
+          - type: 'null'
+          default: null
+      required:
+      - cmd
+      type: object
+    steps:
+    - backend: reme_shell_step
+      file_system: default
+      read_paths:
+      - daily
+      - digest
+      - resource
+      - project
+      write_paths:
+      - daily
+      - digest
+      - project
+  reme_python:
+    backend: base
+    enabled: false
+    enable_serve: true
+    description: Python workspace files through the scoped FileSystem.
+    parameters:
+      additionalProperties: false
+      properties:
+        code:
+          minLength: 1
+          type: string
+        execution_timeout:
+          anyOf:
+          - exclusiveMinimum: 0
+            type: number
+          - type: 'null'
+          default: null
+      required:
+      - code
+      type: object
+    steps:
+    - backend: file_system_python_step
+      file_system: default
+      read_paths:
+      - daily
+      - digest
+      - resource
+      - project
+      write_paths:
+      - daily
+      - digest
+      - project

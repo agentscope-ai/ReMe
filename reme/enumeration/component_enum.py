@@ -24,6 +24,8 @@ class ComponentEnum(str, Enum):
 
     FILE_STORE = "file_store"
 
+    FILE_SYSTEM = "file_system"
+
     FILE_GRAPH = "file_graph"
 
     FILE_CATALOG = "file_catalog"
