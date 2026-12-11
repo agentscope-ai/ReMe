@@ -516,6 +516,129 @@ async def test_day_index_read_failure_preserves_derived_bytes(raw_index, tmp_pat
 
 
 @pytest.mark.asyncio
+async def test_day_index_preserves_prose_with_inline_auto_marker(tmp_path):
+    """Mentioning the auto marker in prose must not erase the rest of the preface."""
+    index = tmp_path / "daily" / "2026-05-18.md"
+    index.parent.mkdir(parents=True)
+    index.write_text(
+        "The comment `<!-- notes:auto -->` starts the generated section.\n\n"
+        "Keep this heading and the paragraph below it.\n\n"
+        "<!-- notes:auto -->\nStale note\n<!-- /notes:auto -->\n\n"
+        "Keep the footer.\n",
+        encoding="utf-8",
+    )
+
+    result = await daily_reindex_step.refresh_day_index(SimpleNamespace(workspace_path=tmp_path), "2026-05-18", "daily")
+
+    assert result["changed"] is True
+    assert frontmatter.loads(index.read_text(encoding="utf-8")).content == (
+        "The comment `<!-- notes:auto -->` starts the generated section.\n\n"
+        "Keep this heading and the paragraph below it.\n\n"
+        "<!-- notes:auto -->\n(none)\n<!-- /notes:auto -->\n\n"
+        "Keep the footer."
+    )
+
+
+@pytest.mark.asyncio
+async def test_day_index_inline_close_marker_in_note_description_is_idempotent(tmp_path):
+    """Genuine note metadata can mention the closing marker without growing the index."""
+    note = tmp_path / "daily" / "2026-05-18" / "alpha.md"
+    note.parent.mkdir(parents=True)
+    note.write_text("---\ndescription: 'Text about <!-- /notes:auto --> and its use'\n---\nNote\n", encoding="utf-8")
+    store = SimpleNamespace(workspace_path=tmp_path)
+    index = tmp_path / "daily" / "2026-05-18.md"
+    assert (await daily_reindex_step.refresh_day_index(store, "2026-05-18", "daily"))["created"] is True
+    before = index.read_bytes()
+
+    assert (await daily_reindex_step.refresh_day_index(store, "2026-05-18", "daily"))["changed"] is False
+    assert index.read_bytes() == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "markers",
+    [
+        "<!-- notes:auto -->\n",  # missing close
+        "<!-- /notes:auto -->\n<!-- notes:auto -->\n",  # reversed
+        "<!-- notes:auto -->\n<!-- notes:auto -->\n<!-- /notes:auto -->\n",  # ambiguous
+        "<!-- notes:auto -->\n<!-- /notes:auto -->\n<!-- /notes:auto -->\n",
+    ],
+)
+async def test_day_index_ambiguous_auto_markers_preserve_index(tmp_path, markers):
+    """Do not guess which text to replace if the generated delimiters are ambiguous."""
+    index = tmp_path / "daily" / "2026-05-18.md"
+    index.parent.mkdir(parents=True)
+    index.write_text(f"User preface\n\n{markers}\nUser footer\n", encoding="utf-8")
+    before = index.read_bytes()
+
+    result = await daily_reindex_step.refresh_day_index(SimpleNamespace(workspace_path=tmp_path), "2026-05-18", "daily")
+
+    assert not result["changed"]
+    assert "notes block markers" in result["error"]
+    assert index.read_bytes() == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("opener", "misleading_closer", "closer"),
+    [
+        ("```markdown", "```still-in-code", "```"),
+        ("~~~markdown", "```", "~~~~"),
+        ("  ````markdown", "```", "  `````"),
+    ],
+)
+@pytest.mark.parametrize("sample_has_end_marker", [False, True])
+@pytest.mark.parametrize("has_real_section", [False, True])
+async def test_day_index_ignores_markers_inside_fences(
+    tmp_path,
+    opener,
+    misleading_closer,
+    closer,
+    sample_has_end_marker,
+    has_real_section,
+):
+    index = tmp_path / "daily" / "2026-05-18.md"
+    index.parent.mkdir(parents=True)
+    sample = f"{opener}\n{misleading_closer}\n<!-- notes:auto -->\nKeep this code example."
+    if sample_has_end_marker:
+        sample += "\n<!-- /notes:auto -->"
+    preface = f"Intro.\n\n{sample}\n{closer}\n\nKeep this handwritten paragraph."
+    footer = "Keep the footer."
+    stale = "<!-- notes:auto -->\nStale index\n<!-- /notes:auto -->"
+    generated = "<!-- notes:auto -->\n(none)\n<!-- /notes:auto -->"
+    if has_real_section:
+        body = f"{preface}\n\n{stale}\n\n{footer}"
+        expected = f"{preface}\n\n{generated}\n\n{footer}"
+    else:
+        body = f"{preface}\n\n{footer}"
+        expected = f"{body}\n\n{generated}"
+    index.write_text(body + "\n", encoding="utf-8")
+    store = SimpleNamespace(workspace_path=tmp_path)
+
+    first = await daily_reindex_step.refresh_day_index(store, "2026-05-18", "daily")
+    assert first["changed"] is True
+    assert frontmatter.loads(index.read_text(encoding="utf-8")).content == expected
+    after = index.read_bytes()
+    second = await daily_reindex_step.refresh_day_index(store, "2026-05-18", "daily")
+    assert second["changed"] is False
+    assert index.read_bytes() == after
+
+
+@pytest.mark.asyncio
+async def test_day_index_does_not_append_inside_an_unclosed_code_fence(tmp_path):
+    index = tmp_path / "daily" / "2026-05-18.md"
+    index.parent.mkdir(parents=True)
+    before = b"Handwritten intro.\n\n~~~markdown\n<!-- notes:auto -->\nKeep this example.\n<!-- /notes:auto -->\n"
+    index.write_bytes(before)
+
+    result = await daily_reindex_step.refresh_day_index(SimpleNamespace(workspace_path=tmp_path), "2026-05-18", "daily")
+
+    assert result["changed"] is False
+    assert "unclosed Markdown code fence" in result["error"]
+    assert index.read_bytes() == before
+
+
+@pytest.mark.asyncio
 async def test_day_index_rebuild_recovers_and_is_byte_idempotent(tmp_path):
     """Replacing a damaged index permits recovery, and a stable rebuild is byte-idempotent."""
     index = tmp_path / "daily" / "2026-05-18.md"
