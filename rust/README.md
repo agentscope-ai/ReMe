@@ -25,7 +25,7 @@ preview = view_image(workspace, "screenshots/desktop.png", detail="high")
 
 `apply_patch` accepts UTF-8 add, update, move (within an update), and delete instructions. Updates support ordered context hunks (`@@`) and `*** End of File`. Both the patch and each text file are limited to 8 MiB. Changes run in order. A failure reports the affected path and previously completed changes. Existing file permissions and unchanged line endings are preserved. The function returns one A/M/D summary line per edit.
 
-`view_image` accepts PNG, JPEG, GIF and WebP and prepares the first frame with its display orientation. Input is limited to 32 MiB and 32 million pixels. The preview fits both a longest-edge limit and a budget of 32-pixel-square tiles (high: 2048 pixels / 2500 tiles, original: 6000 / 10000). Validated PNG, JPEG and WebP bytes pass through when no rotation or resizing is needed. Resizing preserves the format. GIF previews use the first frame as a PNG. Both tools take workspace-relative file paths.
+`view_image` accepts PNG, JPEG, GIF and WebP and prepares the first frame with its display orientation. Input is limited to 32 MiB and 32 million pixels. The preview fits both a longest-edge limit and a budget of 32-pixel-square tiles (high: 2048 pixels / 2500 tiles, original: 6000 / 10000). Validated still PNG, JPEG and WebP bytes pass through when no rotation or resizing is needed. Resizing preserves the format. GIF previews use the first frame as a PNG. Both tools take workspace-relative file paths.
 
 ## Installation
 
