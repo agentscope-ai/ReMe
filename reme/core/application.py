@@ -359,13 +359,17 @@ class Application(BaseComponent):
                 self._started_components = replacement_started_components
 
             if was_started:
-                try:
-                    # The old generation is no longer in the application's shutdown order.
-                    await finish_cleanup(old_component.close())
-                except Exception as exc:  # The committed replacement remains authoritative.
-                    self.logger.exception(
-                        f"Failed to close replaced component {component_type}:{name}: {exc}",
-                    )
+
+                async def close_replaced_component() -> None:
+                    try:
+                        await old_component.close()
+                    except Exception as exc:  # The committed replacement remains authoritative.
+                        self.logger.exception(
+                            f"Failed to close replaced component {component_type}:{name}: {exc}",
+                        )
+
+                # The old generation is no longer in the application's shutdown order.
+                await finish_cleanup(close_replaced_component())
             return replacement
 
     # ----- Job execution -------------------------------------------------

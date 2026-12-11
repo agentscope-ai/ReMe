@@ -259,9 +259,10 @@ def test_replace_component_rebinds_dependents_and_reuses_runtime_model(tmp_path)
     asyncio.run(exercise_api())
 
 
+@pytest.mark.parametrize("close_fails", [False, True])
 @pytest.mark.asyncio
-async def test_cancelled_hot_replacement_finishes_closing_old_component(tmp_path, monkeypatch):
-    """After the reference swap, cancelling the caller still closes the old generation."""
+async def test_cancelled_hot_replacement_finishes_closing_old_component(tmp_path, monkeypatch, close_fails):
+    """Cancellation waits for old-generation cleanup and preserves failure diagnostics."""
     app = Application(**_qwenpaw_style_config(str(tmp_path)))
     old = await app.update_component("as_llm", "default", model=object())
     verified_model = object()
@@ -275,6 +276,8 @@ async def test_cancelled_hot_replacement_finishes_closing_old_component(tmp_path
         async def close_old():
             entered_close.set()
             await release_close.wait()
+            if close_fails:
+                raise OSError("provider close failed")
             resource.close()
             await original_close()
 
@@ -300,9 +303,17 @@ async def test_cancelled_hot_replacement_finishes_closing_old_component(tmp_path
                 assert old.is_started and not resource.closed
 
             release_close.set()
-            with pytest.raises(asyncio.CancelledError, match="cancel replacement 0"):
-                await asyncio.wait_for(task, timeout=5)
-            assert resource.closed and not old.is_started
+            with patch.object(type(app.logger), "exception") as log_failure:
+                with pytest.raises(asyncio.CancelledError, match="cancel replacement 0"):
+                    await asyncio.wait_for(task, timeout=5)
+            if close_fails:
+                log_failure.assert_called_once_with(
+                    "Failed to close replaced component as_llm:default: provider close failed",
+                )
+                assert not resource.closed
+            else:
+                log_failure.assert_not_called()
+                assert resource.closed and not old.is_started
             assert app.context.components[ComponentEnum.AS_LLM]["default"] is replacement
         finally:
             release_close.set()
