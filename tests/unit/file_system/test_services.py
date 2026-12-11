@@ -11,7 +11,7 @@ from reme.config import resolve_app_config
 from reme.components.file_system import CallScope
 from reme.core.context import RuntimeContext
 from reme.schema.shell import ReadRequest
-from reme.steps.shell import ReadStep
+from reme.steps.file_system import ReadStep
 
 
 @pytest.mark.asyncio
@@ -26,7 +26,7 @@ async def test_jobs_http_and_mcp_share_the_same_operations(tmp_path, monkeypatch
         )
     )
     async with app:
-        created = await app.context.jobs["fs_write"](path="digest/a.md", content="hello\n")
+        created = await app.context.jobs["reme_write"](path="digest/a.md", content="hello\n")
         assert created.success, created
         version = created.answer["version"]
         service = app.context.service
@@ -36,8 +36,12 @@ async def test_jobs_http_and_mcp_share_the_same_operations(tmp_path, monkeypatch
             transport=httpx.ASGITransport(app=service.service), base_url="http://127.0.0.1"
         ) as client:
             response = await client.post(
-                "/fs_edit", json=dict(path="digest/a.md", old="hello", new="world", expected_version=version)
+                "/reme_edit", json=dict(path="digest/a.md", old="hello", new="world", expected_version=version)
             )
+            assert response.status_code == 200 and response.json()["success"]
+            response = await client.post("/reme_read", json={"path": "digest/a.md"})
+            assert response.status_code == 200 and response.json()["answer"]["content"] == "world\n"
+            response = await client.post("/reme_write", json={"path": "digest/http.md", "content": "from HTTP"})
             assert response.status_code == 200 and response.json()["success"]
             response = await client.post("/reme_shell", json={"cmd": "cat digest/a.md"})
             assert response.json()["answer"] == "world\n"
@@ -49,12 +53,18 @@ async def test_jobs_http_and_mcp_share_the_same_operations(tmp_path, monkeypatch
             else:
                 assert not response.json()["success"]
                 assert response.json()["metadata"]["reme_python"]["error"]["code"] == "unsupported_platform"
-            response = await client.post("/fs_read", json={"path": "digest/a.md", "file_system": "other"})
+            response = await client.post("/reme_read", json={"path": "digest/a.md", "file_system": "other"})
             assert response.status_code == 200 and not response.json()["success"]
         async with Client(service.mcp_server) as client:
             names = {tool.name for tool in await client.list_tools()}
-            assert {"fs_read", "fs_write", "fs_edit", "reme_shell", "reme_python"} <= names
-            result = await client.call_tool("fs_read", {"path": "digest/a.md"})
+            assert names == {"reme_read", "reme_edit", "reme_write", "reme_shell", "reme_python"}
+            result = await client.call_tool("reme_write", {"path": "digest/mcp.md", "content": "hello"})
+            assert not result.is_error
+            result = await client.call_tool("reme_edit", {"path": "digest/mcp.md", "old": "hello", "new": "world"})
+            assert not result.is_error
+            result = await client.call_tool("reme_read", {"path": "digest/mcp.md"})
+            assert not result.is_error and "world" in str(result.content)
+            result = await client.call_tool("reme_read", {"path": "digest/a.md"})
             assert not result.is_error
             assert "world" in str(result.content)
             result = await client.call_tool("reme_shell", {"cmd": "cat digest/a.md"})
@@ -87,7 +97,7 @@ async def test_one_shot_cli_uses_the_normal_lifecycle(tmp_path):
         "reme.reme",
         "start",
         "config=reme_shell",
-        "job=fs_write",
+        "job=reme_write",
         f"workspace_dir={tmp_path}",
         "path=digest/cli.md",
         "content=hello",

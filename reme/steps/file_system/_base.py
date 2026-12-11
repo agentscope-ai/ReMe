@@ -1,4 +1,4 @@
-"""Thin, fixed-operation Step adapter shared by the five FileSystem entries."""
+"""Shared request validation and response handling for the five FileSystem Steps."""
 
 from ..base_step import BaseStep, Ref
 from ...components.file_system import BaseFileSystem, CallScope

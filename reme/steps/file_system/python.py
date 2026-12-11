@@ -2,9 +2,9 @@
 
 from ...core.registry import R
 from ...schema.python_execution import PythonRequest
-from ..shell._base import FileSystemStep
+from ._base import FileSystemStep
 
 
-@R.register("file_system_python_step")
+@R.register("fs_python_step")
 class PythonStep(FileSystemStep):
     operation, request_model = "python", PythonRequest

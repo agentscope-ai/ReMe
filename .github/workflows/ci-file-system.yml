@@ -5,8 +5,8 @@ on:
     branches: [main]
     paths:
       - 'reme/components/file_system/**'
-      - 'reme/steps/shell/**'
-      - 'reme/steps/python/**'
+      - 'reme/steps/file_system/**'
+      - 'reme/steps/__init__.py'
       - 'reme/schema/**'
       - 'reme/config/**'
       - 'tests/unit/file_system/**'
@@ -15,8 +15,8 @@ on:
   pull_request:
     paths:
       - 'reme/components/file_system/**'
-      - 'reme/steps/shell/**'
-      - 'reme/steps/python/**'
+      - 'reme/steps/file_system/**'
+      - 'reme/steps/__init__.py'
       - 'reme/schema/**'
       - 'reme/config/**'
       - 'tests/unit/file_system/**'
