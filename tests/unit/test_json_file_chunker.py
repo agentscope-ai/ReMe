@@ -266,6 +266,15 @@ class TestLineRanges:
 
 
 class TestEdgeCases:
+    def test_utf8_sig_keeps_raw_text_fallback_for_two_boms(self, tmp_path):
+        text = '\ufeff{"key": "value"}\n'
+        path = tmp_path / "records.json"
+        path.write_text(text, encoding="utf-8-sig")
+
+        _, chunks = _run(JsonFileChunker(encoding="utf-8-sig").chunk(path))
+
+        assert [chunk.text for chunk in chunks] == [text]
+
     def test_malformed_fallback(self, make_json):
         path = make_json(raw='{"bad": json}')
         _, chunks = _run(JsonFileChunker().chunk(path))
