@@ -69,12 +69,12 @@ The task can specify its own delivery conditions and priority. The agent checks 
 ### Commit and delivery
 
 Without `proactive-record`, a daily record is unnecessary. Tasks using `memory-dream` validate the bound category with
-the shared `check_markdown()` before committing, and can call `submit_summary` when a reminder is warranted. Other
-record-free tasks commit after successful execution.
+the shared `check_markdown()` before committing. When a reminder is warranted, the private `submit_summary` tool
+stores its text directly in the task outbox and defaults to P2. Other record-free tasks commit after successful execution.
 
-The skill checks and corrects its output within the same execution. ReMe validates the saved file before committing
-the run. A model error, timeout, cancellation or validation failure removes this round's draft if it has not been
-changed externally, while preserving the inputs for a later task retry.
+With `proactive-record`, the skill checks and corrects its output within the same execution. ReMe validates the saved
+file before committing the run. A model error, timeout, cancellation or validation failure removes this round's draft
+if it has not been changed externally, while preserving the inputs for a later task retry.
 
 ReMe holds the file lock while checking the record, acknowledging its inputs, and registering any reminder in the
 task outbox. If acknowledgement fails before the receipt is durable, the same draft cleanup applies and the inputs
@@ -84,9 +84,11 @@ After an abrupt process exit, inputs without a durable receipt remain pending; c
 their receipts and outbox state without repeating model execution. An abrupt exit cannot run draft cleanup, so
 an uncommitted draft may remain in the daily directory. A record file alone does not prove commitment or delivery.
 
-The workspace-relative record path is the reminder ID. The task outbox stores delivery facts. Remy persists notification references and processing receipts; its Chat outbox links native messages. Reminder text comes from the original daily record.
-Remy selects reminders by priority and delivery time within the configured limits and notification window. A Chat decision
-rechecks the current reminder under the file write lock so an edit can invalidate a stale decision.
+Record-based reminders use the workspace-relative record path as their ID and read the text from that daily record.
+Inline summaries use a notification ID and carry their own text. The task outbox stores delivery facts, Remy's inbox
+stores notification references and processing receipts, and the Chat outbox links native messages.
+Remy selects reminders by priority and delivery time within the configured limits and notification window. For a
+record-based reminder, a Chat decision checks the record again under the file write lock so edits can invalidate a stale decision.
 
 Earlier native sessions remain available as history. Questions wait for the selected run to commit, then continue its native session as read-only turns. Successive questions share its history. Each new automatic run starts a fresh session. The built-in Codex configuration sets `project_doc_max_bytes=0` and leaves native skill discovery to Codex. Global instructions under `CODEX_HOME` load independently.
 
@@ -96,9 +98,9 @@ Remy brings background tasks and reminders into the main Chat conversation. Chan
 
 Each Agent has one stable `agent_name`. The trigger type of a background task is fixed at creation. `Remy` is reserved for the main Chat Agent. Creation writes `task_description` verbatim when `TASK.md` is absent. Get `task_path` from `manage_proactive_runtime action=status` and use the workspace file tools to edit `TASK.md`. Use `manage_proactive_runtime action=update` to change execution settings.
 
-Committed reminders reach the Chat Inbox. Priority, Chat idle time, and the task's notification window determine when reminders become eligible for processing. A temporary read-only fork receives the selected inbox entries in its prompt. It uses the current conversation to decide which entries warrant reading the source record, and leaves links inside the record unopened. It skips known, duplicate, handled or outdated information without assigning a new priority or adding action requirements. Explicit requests for reminders at a specified time or condition still apply. A silent Chat decision acknowledges the selected references in Remy's durable Inbox; it does not rewrite the source record.
+Committed reminders reach the Chat Inbox. Priority, Chat idle time, and the task's notification window determine when reminders become eligible for processing. A temporary read-only fork receives the selected inbox entries in its prompt. It uses the current conversation to decide whether to read the source record when one exists, and leaves links inside the record unopened. It skips known, duplicate, handled or outdated information without assigning a new priority or adding action requirements. Explicit requests for reminders at a specified time or condition still apply. A silent Chat decision acknowledges the selected references in Remy's durable Inbox; it does not rewrite the source record.
 
-User feedback can update the relevant task description or configuration for later runs. The daily record provides reminder content; the receiving Inbox owns processing state.
+User feedback can update the relevant task description or configuration for later runs. The receiving Inbox owns processing state.
 
 A task's **Chat** page in Studio opens its latest committed run. Follow-up questions stay with the displayed run.
 When another run completes, select **View latest task run** to switch. The page waits for a first successful run when none is available.
@@ -128,7 +130,9 @@ Each task owns a directory under `reme_agent_dir`. Deleting a task stops its exe
 
 Remy's inbox durably retains references and processing receipts, and applies count and byte limits to each active batch. A missing or invalid source record remains pending and reports an error without blocking other reminders. Task input inboxes use durable claim, acknowledgement and retry.
 
-`list_agent_inbox` returns input events for background tasks and reminder records for Remy. Remy's reminder records have the same fields as `list_task_reminders`, including the source path as `id` and the current `state`. Remy's inbox also reports `processing` for reminders in an active batch.
+`list_agent_inbox` returns input events for background tasks and reminder entries for Remy. Remy's entries have the same
+fields as `list_task_reminders`, including `id` and `state`. To look up either kind of reminder, pass the returned `id`
+unchanged as `message_id` to `read_agent_reminder`. Remy's inbox also reports `processing` for reminders in an active batch.
 
 ## Studio protocol
 
