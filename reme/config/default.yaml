@@ -1,3 +1,5 @@
+extends: file_system
+
 service:
   backend: http
   mcp_enabled: true

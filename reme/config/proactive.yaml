@@ -2,7 +2,7 @@
 # Start with LLM_API_KEY, LLM_BASE_URL and optionally REME_MODEL_NAME.
 # reme start config=proactive
 # Studio jobs and their runtime dependencies. Examples live in demo.yaml.
-extends: collector
+extends: [collector, file_system]
 language: zh
 
 service:

@@ -1,0 +1,17 @@
+# Start: reme start config=reme_shell
+extends: file_system
+workspace_dir: .reme-shell-demo
+service:
+  backend: http
+  host: 127.0.0.1
+  port: 2333
+  mcp_enabled: true
+  mcp_path: /mcp
+components:
+  file_system:
+    default:
+      python:
+        enabled: true
+jobs:
+  reme_python:
+    enabled: true
