@@ -1,8 +1,9 @@
 """Startup logo metadata tests."""
 
-from io import StringIO
+from io import BytesIO, StringIO, TextIOWrapper
 from types import SimpleNamespace
 
+import pytest
 from rich.console import Console
 
 from reme.core import application as application_module
@@ -32,6 +33,29 @@ def test_logo_uses_runtime_http_address(monkeypatch) -> None:
     assert "http://127.0.0.1:8123" in output
     assert "http://127.0.0.1:8123/mcp" in output
     assert "http://0.0.0.0:8123" not in output
+
+
+@pytest.mark.parametrize(
+    ("encoding", "errors"),
+    [("ascii", "strict"), ("gbk", "strict"), ("cp1252", "backslashreplace")],
+)
+def test_logo_can_print_to_a_legacy_text_stream(monkeypatch, encoding, errors) -> None:
+    """A redirected startup banner retains service details on legacy code pages."""
+    config = ApplicationConfig(service=ComponentConfig(backend="http"))
+    runtime_service = SimpleNamespace(host="0.0.0.0", port=8123)
+    with TextIOWrapper(BytesIO(), encoding=encoding, errors=errors) as output:
+        console = Console(file=output, force_terminal=False, width=120)
+        monkeypatch.setattr(logo_utils, "Console", lambda: console)
+
+        logo_utils.print_logo(config, runtime_service)
+
+        output.flush()
+        text = output.buffer.getvalue().decode(encoding)
+    assert text.count("Backend:") == 1
+    if errors == "backslashreplace":
+        assert r"\U0001f4e6" in text
+    assert "http://127.0.0.1:8123" in text
+    assert "http://127.0.0.1:8123/mcp" in text
 
 
 def test_logo_fallback_matches_service_defaults(monkeypatch) -> None:

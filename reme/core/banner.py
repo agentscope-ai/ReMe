@@ -1,6 +1,7 @@
 """Startup banner with ASCII logo and service metadata."""
 
 import colorsys
+from codecs import lookup
 import importlib.metadata
 import random
 from typing import TYPE_CHECKING
@@ -119,4 +120,20 @@ def print_logo(app_config: "ApplicationConfig", runtime_service: "BaseService | 
         expand=False,
     )
 
-    Console().print(Group("\n", panel, "\n"))
+    console = Console()
+    banner = Group("\n", panel, "\n")
+    encoding = lookup(console.encoding).name
+    if encoding == "utf-8":
+        console.print(banner)
+        return
+
+    # Redirected streams may use code pages that cannot encode the decoration.
+    # Capture first so an unsupported character cannot leave a partial banner.
+    with console.capture() as rendered:
+        console.print(banner)
+    text = rendered.get()
+    try:
+        console.file.write(text)
+    except UnicodeEncodeError:
+        console.file.write(text.encode(encoding, errors="replace").decode(encoding))
+    console.file.flush()
