@@ -1,5 +1,6 @@
 """Tiny JSONL-over-zstd helpers."""
 
+from contextlib import suppress
 import io
 import os
 from collections.abc import Iterable, Iterator
@@ -36,6 +37,8 @@ def write_jsonl_zst(path: str | Path, lines: Iterable[str], encoding: str = "utf
                 text.flush()
                 text.detach()
         os.replace(tmp, path)
-    finally:
-        tmp.unlink(missing_ok=True)
+    except BaseException:
+        with suppress(OSError):
+            tmp.unlink(missing_ok=True)
+        raise
     return path
