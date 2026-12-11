@@ -13,6 +13,7 @@ import pytest
 
 from reme.config import resolve_app_config
 from reme.components.job import CronJob
+from reme.constants import DEFAULT_MAX_FILE_BYTES
 from reme.schema import ResourceMetadata
 from reme.steps.proactive.connector.harness import ClaudeCodeDialogueInitStep, ClaudeCodeTraceStep
 from reme.steps.proactive.connector.harness._claude_code_index import ClaudeCodeDialogueIndex
@@ -93,6 +94,29 @@ def test_baseline_turn_recovery_reads_history_linearly(tmp_path, source):
         meta = index(tmp_path, home)._meta(reader, offset)
     assert meta["turn_id"] == "active-0"
     assert total <= 2 * offset
+
+
+def test_baseline_recovers_existing_turns_from_large_historical_records(tmp_path, source):
+    home, path = source
+    append(path, record(text="Active question", identifier="active"))
+    prefix, suffix = b'{"type":"progress","text":"', b'"}'
+    with path.open("ab") as handle:
+        handle.write(prefix + b"x" * (DEFAULT_MAX_FILE_BYTES - len(prefix) - len(suffix)) + suffix + b"\n")
+    second_session = "f8042187-572d-4ae6-87c6-26a3c0f99ce8"
+    second = home / "projects/second" / f"{second_session}.jsonl"
+    append(second, record(text="Other question", identifier="other", sessionId=second_session))
+
+    current = index(tmp_path, home)
+    current.load(NOW)
+    append(path, record("assistant", "First answer", "first-answer", stop="end_turn"))
+    append(second, record("assistant", "Second answer", "second-answer", stop="end_turn", sessionId=second_session))
+
+    result = scan(current)
+    assert not result["errors"]
+    assert {row["content"]: row["turn_id"] for row in result["messages"]} == {
+        "First answer": "active-0",
+        "Second answer": "other-0",
+    }
 
 
 def test_groups_api_blocks_and_keeps_real_user_turn(tmp_path, source):

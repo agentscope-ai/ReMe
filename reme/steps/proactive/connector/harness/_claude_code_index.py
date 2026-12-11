@@ -65,7 +65,6 @@ class ClaudeCodeDialogueIndex(BaseDialogueIndex):
         """Read complete records backwards from a newline boundary, one block at a time."""
         end = offset - 1  # Exclude the final newline from the last record.
         fragments = []
-        length = 0
         while end > 0:
             self.check_stopped()
             start = max(0, end - 65536)
@@ -77,10 +76,6 @@ class ClaudeCodeDialogueIndex(BaseDialogueIndex):
                 if index:
                     yield b"".join(reversed(fragments))
                     fragments.clear()
-                    length = 0
-                length += len(fragment)
-                if length >= DEFAULT_MAX_FILE_BYTES:
-                    raise ValueError("Claude Code record exceeds the record limit")
                 fragments.append(fragment)
             end = start
         if offset:
