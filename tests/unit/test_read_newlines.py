@@ -9,6 +9,7 @@ from reme.core.context import ApplicationContext
 from reme.components.file_chunker import DefaultFileChunker
 from reme.steps.file_io import edit as edit_module
 from reme.steps.file_io import read as read_module
+from reme.steps.file_io.load import LoadStep
 from reme.steps.file_io.save import SaveStep
 
 
@@ -35,6 +36,26 @@ async def test_save_preserves_encoding_when_sample_ends_inside_character(tmp_pat
 
     assert response.success, response.answer
     assert path.read_bytes() == "已保存".encode(encoding)
+
+
+@pytest.mark.asyncio
+async def test_unedited_gbk_csv_round_trips_with_ambiguous_lookahead(tmp_path):
+    filename = "note.csv"
+    path = tmp_path / filename
+    original = ("a" * 8190 + "閫啊,tail\n").encode("gbk")
+    path.write_bytes(original)
+    app_context = ApplicationContext(workspace_dir=str(tmp_path))
+
+    loaded = await LoadStep(app_context=app_context)(path=filename)
+    assert loaded.success, loaded.answer
+    saved = await SaveStep(app_context=app_context)(
+        path=filename,
+        content=loaded.answer,
+        expected_mtime=loaded.metadata["mtime"],
+    )
+
+    assert saved.success, saved.answer
+    assert path.read_bytes() == original
 
 
 @pytest.mark.parametrize("newline,suffix", [("\n", ".md"), ("\r\n", ".txt")])

@@ -54,13 +54,9 @@ def _decode_known_file(
         if not lookahead:
             return data.decode(encoding, errors=policy)
         decoder = codecs.getincrementaldecoder(encoding)(errors=policy)
-        text = decoder.decode(data)
-        # Validate only the remainder of a character started inside the sample.
-        for byte in lookahead:
-            if not decoder.getstate()[0]:
-                break
-            text += decoder.decode(bytes([byte]))
-        return text + decoder.decode(b"", final=True)
+        # Check every byte already sampled. An incomplete character at the end
+        # of a full probe may continue outside the sample.
+        return decoder.decode(data + lookahead, final=len(lookahead) < 3)
 
     if data.startswith(b"\xef\xbb\xbf"):
         return decode("utf-8-sig"), "utf-8-sig"
