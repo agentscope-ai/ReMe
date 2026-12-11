@@ -84,7 +84,7 @@ assert.equal((await readFile(path.join(outputDir, "CNAME"), "utf8")).trim(), "re
 const homepage = await readFile(path.join(outputDir, "index.html"), "utf8");
 assert.ok(homepage.includes('href="/en/"'), "root language switch must link to /en/");
 assert.ok(!homepage.includes('href="/en/ex"'), "root language switch must not produce /en/ex");
-assert.ok(homepage.includes('"en-quick_start":"/en/quick_start"'), "legacy redirects must be embedded");
+assert.match(homepage, /"en-quick_start":(?:"|`)\/en\/quick_start(?:"|`)/, "legacy redirects must be embedded");
 
 const sitemap = await readFile(path.join(outputDir, "sitemap.xml"), "utf8");
 assert.ok(sitemap.includes("<lastmod>"), "sitemap must include canonical-source update times");
@@ -98,10 +98,10 @@ assert.match(ChineseConfiguration, /在 GitHub 查看源文件/);
 
 const ChineseBlog = await readFile(path.join(outputDir, "zh/blog_20260920.html"), "utf8");
 assert.match(ChineseBlog, /<h1[^>]*>给记忆加上“标签”/);
-assert.match(ChineseBlog, />记忆标签<\/p>/, "the Chinese sidebar must use the localized article name");
+assert.match(ChineseBlog, />(?:<bdi[^>]*>)?记忆标签(?:<\/bdi>)?<\/p>/, "the Chinese sidebar must use the localized article name");
 assert.match(
   ChineseBlog,
-  /<a class="VPLink link link" href="\/zh\/reme-blog"[^>]*>.*?<h2 class="text"[^>]*>ReMe 博客<\/h2>/,
+  /<a class="VPLink link link" href="\/zh\/reme-blog"[^>]*>.*?<h2 class="text"[^>]*>(?:<bdi[^>]*>)?ReMe 博客(?:<\/bdi>)?<\/h2>/,
   "the blog sidebar heading must link to the blog landing page",
 );
 
