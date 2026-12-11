@@ -131,5 +131,9 @@ def print_logo(app_config: "ApplicationConfig", runtime_service: "BaseService | 
     # Capture first so an unsupported character cannot leave a partial banner.
     with console.capture() as rendered:
         console.print(banner)
-    console.file.write(rendered.get().encode(encoding, errors="replace").decode(encoding))
+    text = rendered.get()
+    try:
+        console.file.write(text)
+    except UnicodeEncodeError:
+        console.file.write(text.encode(encoding, errors="replace").decode(encoding))
     console.file.flush()

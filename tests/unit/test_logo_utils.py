@@ -35,12 +35,15 @@ def test_logo_uses_runtime_http_address(monkeypatch) -> None:
     assert "http://0.0.0.0:8123" not in output
 
 
-@pytest.mark.parametrize("encoding", ["ascii", "gbk"])
-def test_logo_can_print_to_a_strict_legacy_text_stream(monkeypatch, encoding) -> None:
+@pytest.mark.parametrize(
+    ("encoding", "errors"),
+    [("ascii", "strict"), ("gbk", "strict"), ("cp1252", "backslashreplace")],
+)
+def test_logo_can_print_to_a_legacy_text_stream(monkeypatch, encoding, errors) -> None:
     """A redirected startup banner retains service details on legacy code pages."""
     config = ApplicationConfig(service=ComponentConfig(backend="http"))
     runtime_service = SimpleNamespace(host="0.0.0.0", port=8123)
-    with TextIOWrapper(BytesIO(), encoding=encoding, errors="strict") as output:
+    with TextIOWrapper(BytesIO(), encoding=encoding, errors=errors) as output:
         console = Console(file=output, force_terminal=False, width=120)
         monkeypatch.setattr(logo_utils, "Console", lambda: console)
 
@@ -49,6 +52,8 @@ def test_logo_can_print_to_a_strict_legacy_text_stream(monkeypatch, encoding) ->
         output.flush()
         text = output.buffer.getvalue().decode(encoding)
     assert text.count("Backend:") == 1
+    if errors == "backslashreplace":
+        assert r"\U0001f4e6" in text
     assert "http://127.0.0.1:8123" in text
     assert "http://127.0.0.1:8123/mcp" in text
 
