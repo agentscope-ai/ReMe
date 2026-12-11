@@ -54,5 +54,4 @@ meta-reme
 output
 reme_studio
 
-# Native build output is never part of the Docker context.
-rust/target
+rust/

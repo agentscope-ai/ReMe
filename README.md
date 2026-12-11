@@ -118,14 +118,14 @@ Install from pip:
 pip install "reme-ai[core]"
 ```
 
-The native engine is installed automatically as the separate `reme-engine` dependency. Engine development instructions are in [rust/README.md](rust/README.md).
+ReMe installs its pinned `reme-engine` release from PyPI. See the [engine guide](rust/README.md) for engine development.
 
-Install from source with Rust 1.100.1 and a native linker to build the matching engine:
+To install ReMe from source, run these commands.
 
 ```bash
 git clone https://github.com/agentscope-ai/ReMe.git
 cd ReMe
-pip install ./rust -e reme_studio/web/python -e ".[core]"
+pip install -e reme_studio/web/python -e ".[core]"
 cd reme_studio
 npm ci
 npm run build:static

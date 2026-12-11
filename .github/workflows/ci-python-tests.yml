@@ -3,8 +3,10 @@ name: CI / Python tests
 on:
   push:
     branches: [main]
+    paths-ignore: ['rust/**']
   pull_request:
     branches: [main]
+    paths-ignore: ['rust/**']
   workflow_dispatch:
 
 concurrency:
@@ -15,27 +17,7 @@ permissions:
   contents: read
 
 jobs:
-  linux-engine:
-    name: Build Linux engine wheel for Python tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
-        with:
-          python-version: '3.11'
-      - uses: ./.github/actions/build-engine
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: linux-test-engine-wheel
-          path: ${{ runner.temp }}/reme-engine-wheels/*.whl
-          if-no-files-found: error
-          compression-level: 0
-
   huggingface:
-    needs: linux-engine
     name: Hugging Face workspace and release bundle
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -47,7 +29,6 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-      - uses: ./.github/actions/install-linux-engine
       - name: Test the HF template with its hosted dependencies
         env:
           GRADIO_ANALYTICS_ENABLED: 'False'
@@ -59,7 +40,6 @@ jobs:
           python -m pytest -q tests/unit/test_huggingface_hosted.py
 
   modelscope:
-    needs: linux-engine
     name: ModelScope workspace and release bundle
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -71,7 +51,6 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-      - uses: ./.github/actions/install-linux-engine
       - name: Test the ModelScope template and storage
         run: |
           python -m pip install -e reme_studio/web/python -e ".[as,web]" 'openai-codex>=0.174.0' 'claude-agent-sdk>=0.2.189' pytest pytest-asyncio
@@ -89,14 +68,12 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-      - uses: ./.github/actions/build-engine
       - name: Install dependencies
         run: python -m pip install -e ".[dev,as]"
       - name: Run Notebook filesystem and native ACL tests
         run: python -m pytest tests/unit/test_notebook.py tests/integration/test_notebook_permissions.py -v --tb=short
 
   unit-tests:
-    needs: linux-engine
     name: Unit Tests - py${{ matrix.python-version }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -116,7 +93,6 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: 'pip'
 
-      - uses: ./.github/actions/install-linux-engine
       - name: Install dependencies
         run: |
           pip install -e reme_studio/web/python -e ".[dev,core,decision,qwen-tokenizer]"

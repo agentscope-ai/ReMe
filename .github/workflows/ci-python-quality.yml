@@ -52,10 +52,6 @@ jobs:
           python-version: '3.11'
           cache: pip
 
-      - uses: dtolnay/rust-toolchain@1.100.1
-        with:
-          components: rustfmt, clippy
-
       - name: Install check runner
         run: python -m pip install "pre-commit>=4.7.0"
 

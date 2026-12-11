@@ -3,8 +3,10 @@ name: CI / Windows
 on:
   push:
     branches: [main]
+    paths-ignore: ['rust/**']
   pull_request:
     branches: [main]
+    paths-ignore: ['rust/**']
   workflow_dispatch:
 
 concurrency:
@@ -35,7 +37,6 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: 'pip'
 
-      - uses: ./.github/actions/build-engine
       - name: Install package
         run: |
           python -m pip install --upgrade pip setuptools wheel

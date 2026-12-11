@@ -106,14 +106,14 @@ ReMe 要求 Python 3.11+。
 pip install "reme-ai[core]"
 ```
 
-原生引擎作为独立的 `reme-engine` 依赖自动安装。从源码构建引擎需要 Rust，见 [rust/README_ZH.md](rust/README_ZH.md)。
+ReMe 从 PyPI 安装指定版本的 `reme-engine`。开发引擎请参阅[引擎指南](rust/README_ZH.md)。
 
-从源码安装时，使用 Rust 1.100.1 和本机链接器构建与当前代码匹配的引擎。
+从源码安装 ReMe 时，运行以下命令。
 
 ```bash
 git clone https://github.com/agentscope-ai/ReMe.git
 cd ReMe
-pip install ./rust -e reme_studio/web/python -e ".[core]"
+pip install -e reme_studio/web/python -e ".[core]"
 cd reme_studio
 npm ci
 npm run build:static

@@ -35,7 +35,7 @@ preview = view_image(workspace, "screenshots/desktop.png", detail="high")
 python -m pip install reme-engine
 ```
 
-ReMe 通过依赖自动安装这个独立包。引擎版本只在 `rust/Cargo.toml` 维护：Maturin 读取它生成 Python 包版本，ReMe 构建时读取它生成依赖版本。`Cargo.lock` 由 Cargo 自动生成。ReMe 应用单独管理版本。
+Maturin 从 `rust/Cargo.toml` 读取引擎版本。引擎发布到 PyPI 后，ReMe 需要使用新版时，再更新根目录 `pyproject.toml` 的 `reme-engine` 依赖。工作区工具需要引擎 0.1.1 或更高版本。
 
 从源码构建需要 Rust 1.100.1 和本机链接工具。在仓库根目录执行：
 
@@ -216,7 +216,7 @@ python -m pip install --force-reinstall rust/dist/reme_engine-*.whl
 python -I -m pytest -c rust/python_tests/pytest.ini rust/python_tests -q
 ```
 
-构建先生成 sdist，再从 sdist 构建 wheel。Rust 测试覆盖操作行为、流生命周期、预算、独立 BM25 公式对照、分词、更新原子性和缓存校验；Python 测试调用实际安装的扩展，检查包信息、类型文件和线程调用。pre-commit 和 CI 都检查 rustfmt 与 Clippy；自动格式化使用 `cargo +1.100.1 fmt --manifest-path rust/Cargo.toml --all`。
+构建先生成 sdist，再从 sdist 构建 wheel。Rust 测试覆盖操作行为、流生命周期、预算、独立 BM25 公式对照、分词、更新原子性和缓存校验。Python 测试调用实际安装的扩展，检查包信息、类型文件和线程调用。引擎 CI 检查 rustfmt 和 Clippy。运行 `cargo +1.100.1 fmt --manifest-path rust/Cargo.toml --all` 可以自动格式化代码。
 
 基准覆盖全部 21 个操作。先安装 release wheel 和 [run.py](benchmarks/run.py) 中使用的命令行工具。macOS 优先使用系统自带的程序，包括 `openssl`、`seq`、`jq` 和 `xxd`。
 
@@ -239,4 +239,4 @@ Python 脚本生成固定输入和命令行参考结果，校验输出及退出�
 | `tests/`、`python_tests/` | Rust 测试与安装后的 Python 扩展测试。 |
 | `reme_engine.pyi` | 由 Maturin 打包的 Python 公共类型声明。 |
 
-直接依赖各自服务于具体能力：`regex`、`memchr`、`jieba-rs` 用于匹配与分词；`encoding_rs` 用于解码；`serde` / `serde_json` 用于配置和 JSON 计算；`base64`、`md-5`、`sha2` 用于编解码、摘要和缓存完整性；`num-bigint` / `num-traits` 用于精确整数序列；`similar` 用于 diff；可选 `pyo3` 提供 Python 绑定。`Cargo.lock` 由 Cargo 维护，构建使用 `--locked` 和兼容 Rust 1.100.1 的版本。[THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) 保留依赖许可。
+引擎在 [Cargo.toml](Cargo.toml) 中声明依赖，构建时使用 Rust 1.100.1 和 [Cargo.lock](Cargo.lock) 锁定的版本。依赖许可证见 [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES)。

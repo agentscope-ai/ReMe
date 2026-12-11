@@ -5,14 +5,12 @@ on:
     branches: [main]
     paths:
       - 'rust/**'
-      - '.pre-commit-config.yaml'
       - '.github/workflows/ci-rust.yml'
       - '.github/workflows/_build-engine.yml'
       - '.github/workflows/release-engine.yml'
   pull_request:
     paths:
       - 'rust/**'
-      - '.pre-commit-config.yaml'
       - '.github/workflows/ci-rust.yml'
       - '.github/workflows/_build-engine.yml'
       - '.github/workflows/release-engine.yml'
