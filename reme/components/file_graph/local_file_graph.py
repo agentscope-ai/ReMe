@@ -50,6 +50,7 @@ class LocalFileGraph(BaseFileGraph):
             self.logger.info(f"Saved {len(self._nodes)} nodes to {self._graph_file}")
         except Exception as e:
             self.logger.exception(f"Failed to write {self._graph_file}: {e}")
+            raise
 
     # -- Internals ---------------------------------------------------------
 
