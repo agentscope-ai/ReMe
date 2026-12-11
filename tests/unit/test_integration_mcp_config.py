@@ -11,8 +11,6 @@ from unittest.mock import patch
 
 import pytest
 
-pytestmark = pytest.mark.external_plugin
-
 SCRIPT = Path(__file__).resolve().parents[2] / "integrations/configure_mcp.py"
 
 

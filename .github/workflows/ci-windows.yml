@@ -3,10 +3,18 @@ name: CI / Windows
 on:
   push:
     branches: [main]
-    paths-ignore: ['rust/**', 'plugins/**', 'integrations/**']
+    paths-ignore: &ignored_paths
+      - 'rust/**'
+      - 'plugins/**'
+      - 'benchmark/beam/**'
+      - 'benchmark/longmemeval/**'
+      - 'benchmark/memlens/**'
+      - 'benchmark/mobilemem/**'
+      - 'integrations/dsh/**'
+      - 'integrations/openclaw/**'
   pull_request:
     branches: [main]
-    paths-ignore: ['rust/**', 'plugins/**', 'integrations/**']
+    paths-ignore: *ignored_paths
   workflow_dispatch:
 
 concurrency:

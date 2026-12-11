@@ -8,8 +8,6 @@ from pathlib import Path
 
 import pytest
 
-pytestmark = pytest.mark.external_plugin
-
 EXTENSION = Path(__file__).resolve().parents[2] / "integrations/gemini_cli/reme"
 
 

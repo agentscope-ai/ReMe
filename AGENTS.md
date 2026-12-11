@@ -130,8 +130,9 @@ and concise documentation together. Document intentional migrations and link to 
 - For docs or theme changes, run `npm test` and `npm run build` from `github-pages/`.
 - Report what passed and which relevant checks were skipped.
 
-Plain `pytest` discovers `tests/unit`, including standalone plugin cases marked `external_plugin`.
-The Python CI matrix runs the core cases. Run `pytest -m external_plugin` locally for the marked cases.
+Plain `pytest` discovers `tests/unit`, including standalone Python plugin and benchmark cases marked `external_plugin`.
+The Python CI matrix covers core behavior and agent harness integrations, including Hermes, Claude Code and Codex.
+Run `pytest -m external_plugin` locally for the marked cases.
 OpenClaw and DSH run their own CI on changes to their integrations or workflows.
 The hosted Studio job includes its Gradio dependencies. Engine CI tests the crate and its own wheels.
 Docker image smoke tests and isolated wheel installation checks validate packaged artifacts. Keep tests

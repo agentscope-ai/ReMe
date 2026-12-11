@@ -13,8 +13,6 @@ from unittest.mock import Mock
 
 import pytest
 
-pytestmark = pytest.mark.external_plugin
-
 ROOT = Path(__file__).resolve().parents[2]
 PLUGINS = {
     "claude-code": ROOT / "integrations/claude_code/reme",

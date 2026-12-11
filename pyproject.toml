@@ -129,6 +129,6 @@ build-backend = "setuptools.build_meta"
 asyncio_default_fixture_loop_scope = "function"
 pythonpath = ["."]
 testpaths = ["tests/unit"]
-markers = ["external_plugin: exercises a standalone plugin or agent integration"]
+markers = ["external_plugin: exercises a standalone Python plugin or its benchmark runner"]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
