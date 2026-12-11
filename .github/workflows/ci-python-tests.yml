@@ -108,6 +108,14 @@ jobs:
         if: matrix.python-version == '3.11'
         run: python reme_studio/client/scripts/client-contract.py --check
 
+      - name: Enable isolated Python orchestration tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          if sysctl kernel.apparmor_restrict_unprivileged_userns >/dev/null 2>&1; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
       - name: Run unit tests
         env:
           FASTMCP_MCP_CAMELCASE_COMPAT: "false"

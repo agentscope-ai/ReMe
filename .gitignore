@@ -53,6 +53,7 @@ temp*/
 
 # ReMe runtime data
 .reme/
+.reme-shell-demo/
 reme_workspace/
 reme_workspace_auto_fin_real_test*/
 vault/
