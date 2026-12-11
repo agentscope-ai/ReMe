@@ -14,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.routing import BaseRoute, Route
+from starlette.types import Send
 
 from .api_access import ApiAccess
 from .base_service import BaseService
@@ -46,6 +47,15 @@ _WEBSOCKET_DEPRECATION_PATTERNS = (
     r".*WebSocketServerProtocol is deprecated.*",
 )
 _SSE_HEARTBEAT_INTERVAL = 15
+
+
+class _JobStreamingResponse(StreamingResponse):
+    """Own the body while sending chunks to the client."""
+
+    async def stream_response(self, send: Send) -> None:
+        # A failed send leaves the body suspended at a yield.
+        async with aclosing(self.body_iterator):
+            await super().stream_response(send)
 
 
 @R.register("http")
@@ -313,7 +323,7 @@ class HttpService(BaseService):
                             asyncio.gather(*([pending] if pending else []), task, return_exceptions=True),
                         )
 
-            return StreamingResponse(
+            return _JobStreamingResponse(
                 body(),
                 media_type=SSE_MEDIA_TYPE,
                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
