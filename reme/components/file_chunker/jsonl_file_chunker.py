@@ -19,9 +19,9 @@ class JsonlFileChunker(BaseFileChunker):
     ---------
     1. From ``start``, greedily accumulate lines until adding the next line
        would exceed ``max_chars`` or ``max_lines_per_chunk`` → emit that chunk.
-    2. From the *end* of the emitted chunk, walk backwards to find the
-       longest suffix within ``max_overlap_chars`` that still leaves room
-       for the next record under both the size and line limits.
+    2. Carry a trailing suffix within ``max_overlap_chars``, dropping
+       overlap if it covers the whole chunk and trimming it if needed
+       to make room for the next record.
     3. Repeat until the entire file is covered.
 
     The size metric can be switched between **character count** (default)
@@ -97,15 +97,20 @@ class JsonlFileChunker(BaseFileChunker):
             if end >= n:
                 break
 
-            # Reserve space for the first unseen record before carrying over any lines.
-            overlap_budget = min(self.max_overlap_chars, self.max_chars - sizes[end])
-            earliest_start = start + 1
-            if self.max_lines_per_chunk is not None:
-                earliest_start = max(earliest_start, end + 1 - self.max_lines_per_chunk)
+            overlap_size = 0
             next_start = end
-            while next_start > earliest_start and sizes[next_start - 1] <= overlap_budget:
+            while next_start > start and overlap_size + sizes[next_start - 1] <= self.max_overlap_chars:
                 next_start -= 1
-                overlap_budget -= sizes[next_start]
+                overlap_size += sizes[next_start]
+
+            if next_start == start:
+                start = end
+                continue
+
+            # Trim the oldest carried lines until the next new record fits.
+            while next_start < end and overlap_size + sizes[end] > self.max_chars:
+                overlap_size -= sizes[next_start]
+                next_start += 1
             start = next_start
 
         return ranges
