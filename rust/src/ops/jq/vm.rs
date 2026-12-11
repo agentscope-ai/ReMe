@@ -10,7 +10,14 @@ use crate::{
     runtime::{MemoryLease, operation::OperationContext},
 };
 use serde_json::{Map, Value};
-use std::{cmp::Ordering, collections::BTreeMap, sync::Arc};
+use std::{
+    cmp::Ordering,
+    collections::BTreeMap,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering as AtomicOrdering},
+    },
+};
 
 #[derive(Clone)]
 enum Sink {
@@ -24,6 +31,11 @@ enum Sink {
     Has(Val, Arc<Sink>),
     Bool(Arc<Sink>),
     Logic(String, Expr, Val, Arc<Sink>),
+    Fallback(Arc<FallbackState>, Arc<Sink>),
+}
+struct FallbackState {
+    matched: AtomicBool,
+    _lease: MemoryLease,
 }
 struct Collector {
     values: Vec<Val>,
@@ -32,12 +44,14 @@ struct Collector {
 enum Task {
     Eval(Expr, Val, Arc<Sink>),
     Emit(Val, Arc<Sink>),
-    Default(usize, Expr, Val, Arc<Sink>),
+    Default(Arc<FallbackState>, Expr, Val, Arc<Sink>),
     BuildArray(usize, Arc<Sink>),
-    BuildBinary(String, usize, usize, Arc<Sink>),
-    BinaryPairs(String, Vec<Val>, Vec<Val>, usize, usize, Arc<Sink>),
-    BuildObject(Vec<(String, usize)>, Arc<Sink>),
-    ObjectProduct(Vec<(String, Vec<Val>)>, Vec<usize>, Arc<Sink>),
+    AfterBinaryRight(String, usize, Expr, Val, Arc<Sink>),
+    BuildBinary(String, usize, Collector, Arc<Sink>),
+    BinaryPairs(String, Collector, Collector, usize, usize, Arc<Sink>),
+    ObjectFields(Box<ObjectState>),
+    AfterObjectField(Box<ObjectState>, usize),
+    ObjectProduct(Vec<(String, Collector)>, Vec<usize>, Arc<Sink>, MemoryLease),
     Iterate(
         Val,
         usize,
@@ -51,12 +65,19 @@ enum Task {
     AfterSortKey(Box<SortState>, Val, usize),
     Sort(Box<SortState>),
 }
+struct ObjectState {
+    expression: Expr,
+    input: Val,
+    fields: Vec<(String, Collector)>,
+    sink: Arc<Sink>,
+    lease: MemoryLease,
+}
 struct SortState {
     input: Val,
     expression: Option<Expr>,
     position: usize,
     values: Vec<Val>,
-    keys: Vec<Vec<Val>>,
+    keys: Vec<Collector>,
     plan: Option<Merge>,
     name: String,
     sink: Arc<Sink>,
@@ -166,10 +187,9 @@ impl Machine {
         );
         Ok(id)
     }
-    fn collected(&mut self, id: usize) -> RemeResult<Vec<Val>> {
+    fn collected(&mut self, id: usize) -> RemeResult<Collector> {
         self.collectors
             .remove(&id)
-            .map(|c| c.values)
             .ok_or_else(|| RemeError::state("missing jq collector"))
     }
     pub fn start(&mut self, input: Val, context: &OperationContext) -> RemeResult<()> {
@@ -196,6 +216,12 @@ impl Machine {
                     .ok_or_else(|| RemeError::state("missing jq collector"))?;
                 collector.lease.grow(32)?;
                 collector.values.push(val);
+            }
+            Sink::Fallback(state, parent) => {
+                if value::truthy(&val.value) {
+                    state.matched.store(true, AtomicOrdering::Relaxed);
+                    self.push(Task::Emit(val, parent.clone()), context)?;
+                }
             }
             Sink::Pipe(expression, parent) => {
                 self.push(Task::Eval(expression.clone(), val, parent.clone()), context)?
@@ -266,7 +292,8 @@ impl Machine {
                 let yes = match (&original.value, &val.value) {
                     (Value::Object(o), Value::String(k)) => o.contains_key(k),
                     (Value::Array(a), Value::Number(n)) => {
-                        n.as_u64().is_some_and(|n| (n as u128) < a.len() as u128)
+                        let index = value::array_index(n);
+                        index >= 0 && (index as u128) < a.len() as u128
                     }
                     _ => return Err(RemeError::config("invalid jq has argument")),
                 };
@@ -319,9 +346,7 @@ impl Machine {
                         }
                         (Value::Null, _) => Some(&Value::Null),
                         (Value::Array(a), Value::Number(n)) => {
-                            let n = n.as_i64().ok_or_else(|| {
-                                RemeError::config("jq array index must be an integer")
-                            })?;
+                            let n = value::array_index(n);
                             let index = if n < 0 {
                                 (a.len() as i128) + n as i128
                             } else {
@@ -426,26 +451,27 @@ impl Machine {
                     )?;
                 }
                 Expression::Binary(op, left, right) if op == "//" => {
-                    let collector = self.collector(context)?;
+                    let state = Arc::new(FallbackState {
+                        matched: AtomicBool::new(false),
+                        _lease: context.memory.reserve(64)?,
+                    });
                     self.push(
-                        Task::Default(collector, right.clone(), input.clone(), sink),
+                        Task::Default(state.clone(), right.clone(), input.clone(), sink.clone()),
                         context,
                     )?;
                     self.push(
-                        Task::Eval(left.clone(), input, Arc::new(Sink::Collect(collector))),
+                        Task::Eval(left.clone(), input, Arc::new(Sink::Fallback(state, sink))),
                         context,
                     )?;
                 }
                 Expression::Binary(op, left, right) => {
-                    let a = self.collector(context)?;
                     let b = self.collector(context)?;
-                    self.push(Task::BuildBinary(op.clone(), a, b, sink), context)?;
                     self.push(
-                        Task::Eval(right.clone(), input.clone(), Arc::new(Sink::Collect(b))),
+                        Task::AfterBinaryRight(op.clone(), b, left.clone(), input.clone(), sink),
                         context,
                     )?;
                     self.push(
-                        Task::Eval(left.clone(), input, Arc::new(Sink::Collect(a))),
+                        Task::Eval(right.clone(), input, Arc::new(Sink::Collect(b))),
                         context,
                     )?;
                 }
@@ -461,21 +487,27 @@ impl Machine {
                     )?;
                 }
                 Expression::Object(fields) => {
-                    let mut targets = Vec::new();
-                    for (key, _) in fields {
-                        targets.push((key.clone(), self.collector(context)?))
-                    }
-                    self.push(Task::BuildObject(targets.clone(), sink), context)?;
-                    for ((_, e), (_, collector)) in fields.iter().zip(targets).rev() {
-                        self.push(
-                            Task::Eval(
-                                e.clone(),
-                                input.clone(),
-                                Arc::new(Sink::Collect(collector)),
-                            ),
-                            context,
-                        )?;
-                    }
+                    let size = fields
+                        .iter()
+                        .try_fold(std::mem::size_of::<ObjectState>(), |n, (key, _)| {
+                            n.checked_add(
+                                key.len()
+                                    + std::mem::size_of::<(String, Collector)>()
+                                    + std::mem::size_of::<usize>(),
+                            )
+                        })
+                        .ok_or_else(|| RemeError::limit("jq object fields"))?;
+                    let lease = context.memory.reserve(size)?;
+                    self.push(
+                        Task::ObjectFields(Box::new(ObjectState {
+                            expression: expression.clone(),
+                            input,
+                            fields: Vec::with_capacity(fields.len()),
+                            sink,
+                            lease,
+                        })),
+                        context,
+                    )?;
                 }
                 Expression::Call(name, args) => match name.as_str() {
                     "select" => self.push(
@@ -541,39 +573,38 @@ impl Machine {
                     }
                 },
             },
-            Task::Default(id, right, input, sink) => {
-                let values = self.collected(id)?;
-                let values: Vec<_> = values
-                    .into_iter()
-                    .filter(|v| value::truthy(&v.value))
-                    .collect();
-                if values.is_empty() {
+            Task::Default(state, right, input, sink) => {
+                if !state.matched.load(AtomicOrdering::Relaxed) {
                     self.push(Task::Eval(right, input, sink), context)?
-                } else {
-                    for value in values.into_iter().rev() {
-                        self.push(Task::Emit(value, sink.clone()), context)?
-                    }
                 }
             }
             Task::BuildArray(id, sink) => {
                 let values = self.collected(id)?;
-                return self.send(value::array(&values, context)?, sink, context);
+                return self.send(value::array(&values.values, context)?, sink, context);
             }
-            Task::BuildBinary(op, a, b, sink) => {
-                let left = self.collected(a)?;
+            Task::AfterBinaryRight(op, b, left, input, sink) => {
                 let right = self.collected(b)?;
-                if !left.is_empty() && !right.is_empty() {
+                if right.values.is_empty() {
+                    return Ok(None);
+                }
+                let a = self.collector(context)?;
+                self.push(Task::BuildBinary(op, a, right, sink), context)?;
+                self.push(Task::Eval(left, input, Arc::new(Sink::Collect(a))), context)?;
+            }
+            Task::BuildBinary(op, a, right, sink) => {
+                let left = self.collected(a)?;
+                if !left.values.is_empty() {
                     self.push(Task::BinaryPairs(op, left, right, 0, 0, sink), context)?
                 }
             }
             Task::BinaryPairs(op, left, right, i, j, sink) => {
-                let result = builtins::binary(&op, &left[i], &right[j], context)?;
-                let (next_i, next_j) = if j + 1 == right.len() {
-                    (i + 1, 0)
+                let result = builtins::binary(&op, &left.values[i], &right.values[j], context)?;
+                let (next_i, next_j) = if i + 1 == left.values.len() {
+                    (0, j + 1)
                 } else {
-                    (i, j + 1)
+                    (i + 1, j)
                 };
-                if next_i < left.len() {
+                if next_j < right.values.len() {
                     self.push(
                         Task::BinaryPairs(op, left, right, next_i, next_j, sink.clone()),
                         context,
@@ -581,45 +612,67 @@ impl Machine {
                 }
                 return self.send(result, sink, context);
             }
-            Task::BuildObject(targets, sink) => {
-                let mut fields = Vec::new();
-                for (key, id) in targets {
-                    let values = self.collected(id)?;
-                    fields.push((key, values))
+            Task::ObjectFields(state) => {
+                let Expression::Object(fields) = state.expression.as_ref() else {
+                    unreachable!()
+                };
+                if let Some((_, expression)) = fields.get(state.fields.len()) {
+                    let expression = expression.clone();
+                    let input = state.input.clone();
+                    let collector = self.collector(context)?;
+                    self.push(Task::AfterObjectField(state, collector), context)?;
+                    self.push(
+                        Task::Eval(expression, input, Arc::new(Sink::Collect(collector))),
+                        context,
+                    )?;
+                } else {
+                    let indexes = vec![0; state.fields.len()];
+                    self.push(
+                        Task::ObjectProduct(state.fields, indexes, state.sink, state.lease),
+                        context,
+                    )?;
                 }
-                // Collect every field before an empty Cartesian product returns,
-                // releasing all collectors belonging to this object expression.
-                if fields.iter().any(|(_, values)| values.is_empty()) {
+            }
+            Task::AfterObjectField(mut state, id) => {
+                let Expression::Object(fields) = state.expression.as_ref() else {
+                    unreachable!()
+                };
+                let key = fields[state.fields.len()].0.clone();
+                let values = self.collected(id)?;
+                if values.values.is_empty() {
                     return Ok(None);
                 }
-                let indexes = vec![0; fields.len()];
-                self.push(Task::ObjectProduct(fields, indexes, sink), context)?;
+                state.fields.push((key, values));
+                self.push(Task::ObjectFields(state), context)?;
             }
-            Task::ObjectProduct(fields, mut indexes, sink) => {
+            Task::ObjectProduct(fields, mut indexes, sink, lease) => {
                 let size = fields
                     .iter()
                     .enumerate()
                     .try_fold(48usize, |n, (i, (k, v))| {
-                        n.checked_add(96 + k.len() + v[indexes[i]].size)
+                        n.checked_add(96 + k.len() + v.values[indexes[i]].size)
                     })
                     .ok_or_else(|| RemeError::limit("jq object"))?;
                 let _temporary = context.memory.reserve(size)?;
                 let mut result = Map::new();
                 for (i, (key, values)) in fields.iter().enumerate() {
-                    result.insert(key.clone(), values[indexes[i]].value.clone());
+                    result.insert(key.clone(), values.values[indexes[i]].value.clone());
                 }
                 let result = value::owned(Value::Object(result), context)?;
                 let mut more = false;
                 for i in (0..indexes.len()).rev() {
                     indexes[i] += 1;
-                    if indexes[i] < fields[i].1.len() {
+                    if indexes[i] < fields[i].1.values.len() {
                         more = true;
                         break;
                     }
                     indexes[i] = 0;
                 }
                 if more {
-                    self.push(Task::ObjectProduct(fields, indexes, sink.clone()), context)?
+                    self.push(
+                        Task::ObjectProduct(fields, indexes, sink.clone(), lease),
+                        context,
+                    )?
                 }
                 return self.send(result, sink, context);
             }
@@ -708,7 +761,10 @@ impl Machine {
                             context,
                         )?;
                     } else {
-                        state.keys.push(vec![val.clone()]);
+                        state.keys.push(Collector {
+                            values: vec![val.clone()],
+                            lease: context.memory.reserve(32)?,
+                        });
                         state.values.push(val);
                         state.position += 1;
                         self.push(Task::PrepareSort(state), context)?;
@@ -722,14 +778,14 @@ impl Machine {
                 self.push(Task::PrepareSort(state), context)?;
             }
             Task::Sort(mut state) => {
-                fn compare_keys(a: &[Val], b: &[Val]) -> Ordering {
-                    for (a, b) in a.iter().zip(b) {
+                fn compare_keys(a: &Collector, b: &Collector) -> Ordering {
+                    for (a, b) in a.values.iter().zip(&b.values) {
                         let o = builtins::compare(&a.value, &b.value);
                         if o != Ordering::Equal {
                             return o;
                         }
                     }
-                    a.len().cmp(&b.len())
+                    a.values.len().cmp(&b.values.len())
                 }
                 let keys = &state.keys;
                 let plan = state.plan.as_mut().expect("jq merge");
@@ -737,8 +793,9 @@ impl Machine {
                     (
                         compare_keys(&keys[a], &keys[b]),
                         keys[a]
+                            .values
                             .iter()
-                            .chain(&keys[b])
+                            .chain(&keys[b].values)
                             .map(|v| v.size)
                             .sum::<usize>()
                             .max(1),

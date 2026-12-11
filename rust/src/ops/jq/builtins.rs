@@ -115,15 +115,23 @@ pub(crate) fn binary(op: &str, a: &Val, b: &Val, context: &OperationContext) -> 
                 .value
                 .as_f64()
                 .ok_or_else(|| RemeError::config("jq arithmetic needs numbers"))?;
-            if matches!(op, "/" | "%") && b == 0.0 {
-                return Err(RemeError::config("jq division by zero"));
+            if op == "%" {
+                // jq truncates and saturates both operands to signed integers.
+                let (a, b) = (a as i64, b as i64);
+                if b == 0 {
+                    return Err(RemeError::config("jq division by zero"));
+                }
+                Value::from(if b == -1 { 0 } else { a % b })
+            } else {
+                if op == "/" && b == 0.0 {
+                    return Err(RemeError::config("jq division by zero"));
+                }
+                number(match op {
+                    "-" => a - b,
+                    "*" => a * b,
+                    _ => a / b,
+                })?
             }
-            number(match op {
-                "-" => a - b,
-                "*" => a * b,
-                "/" => a / b,
-                _ => a % b,
-            })?
         }
         _ => return Err(RemeError::config("unsupported jq binary operator")),
     };

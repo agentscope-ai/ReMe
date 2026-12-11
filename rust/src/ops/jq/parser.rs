@@ -34,8 +34,8 @@ fn precedence(token: &Token) -> Option<(u8, &str)> {
     };
     Some((
         match name {
-            "," => 1,
-            "|" => 2,
+            "|" => 1,
+            "," => 2,
             "//" => 3,
             "or" => 4,
             "and" => 5,
@@ -48,17 +48,16 @@ fn precedence(token: &Token) -> Option<(u8, &str)> {
     ))
 }
 fn expression(cursor: &mut Cursor, minimum: u8) -> RemeResult<Expr> {
+    expression_context(cursor, minimum, true)
+}
+fn expression_context(cursor: &mut Cursor, minimum: u8, allow_comma: bool) -> RemeResult<Expr> {
     cursor.enter()?;
     let mut left = match cursor.next() {
-        Token::Symbol(s) if s == "." => {
-            let mut value = Arc::new(Expression::Identity);
-            if let Token::Identifier(field) = cursor.peek().clone() {
-                cursor.next();
-                let optional = cursor.eat("?");
-                value = Arc::new(Expression::Access(value, Access::Field(field, optional)))
-            }
-            value
-        }
+        Token::Symbol(s) if s == "." => Arc::new(Expression::Identity),
+        Token::Field(field) => Arc::new(Expression::Access(
+            Arc::new(Expression::Identity),
+            Access::Field(field, cursor.eat("?")),
+        )),
         Token::Symbol(s) if s == "$" => Arc::new(Expression::Variable(cursor.identifier()?)),
         Token::Symbol(s) if s == "(" => {
             let value = expression(cursor, 1)?;
@@ -83,7 +82,9 @@ fn expression(cursor: &mut Cursor, minimum: u8) -> RemeResult<Expr> {
                         _ => return Err(RemeError::config("jq object keys must be literal")),
                     };
                     let value = if cursor.eat(":") {
-                        expression(cursor, 2)?
+                        // A field value permits pipes, but its unparenthesized
+                        // comma belongs to the surrounding object.
+                        expression_context(cursor, 1, false)?
                     } else {
                         Arc::new(Expression::Access(
                             Arc::new(Expression::Identity),
@@ -157,8 +158,8 @@ fn expression(cursor: &mut Cursor, minimum: u8) -> RemeResult<Expr> {
         if chain > cursor.limits.max_vm_stack {
             return Err(RemeError::limit("jq expression depth"));
         }
-        if cursor.eat(".") {
-            let field = cursor.identifier()?;
+        if let Token::Field(field) = cursor.peek().clone() {
+            cursor.next();
             let optional = cursor.eat("?");
             left = Arc::new(Expression::Access(left, Access::Field(field, optional)));
             continue;
@@ -170,9 +171,9 @@ fn expression(cursor: &mut Cursor, minimum: u8) -> RemeResult<Expr> {
                 let negative = cursor.eat("-");
                 let mut access = match cursor.next() {
                     Token::Number(n) => Access::Index(
-                        n.parse::<i64>()
-                            .map_err(|_| RemeError::config("jq indexes must be integers"))?
-                            * if negative { -1 } else { 1 },
+                        (n.parse::<f64>()
+                            .map_err(|_| RemeError::config("invalid jq numeric index"))?
+                            * if negative { -1.0 } else { 1.0 }) as i64,
                         false,
                     ),
                     Token::String(s) if !negative => Access::Field(s, false),
@@ -198,12 +199,12 @@ fn expression(cursor: &mut Cursor, minimum: u8) -> RemeResult<Expr> {
         let Some((power, name)) = precedence(cursor.peek()) else {
             break;
         };
-        if power < minimum {
+        if power < minimum || (name == "," && !allow_comma) {
             break;
         }
         let name = name.to_owned();
         cursor.next();
-        let right = expression(cursor, power + 1)?;
+        let right = expression_context(cursor, power + 1, allow_comma)?;
         left = Arc::new(match name.as_str() {
             "|" => Expression::Pipe(left, right),
             "," => Expression::Comma(left, right),

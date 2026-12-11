@@ -3,6 +3,7 @@ use crate::api::*;
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Token {
     Identifier(String),
+    Field(String),
     Number(String),
     String(String),
     Pattern(String),
@@ -96,7 +97,17 @@ pub(crate) fn lex(
                 return Err(RemeError::limit("numeric literal"));
             }
             Token::Number(source[start..i].into())
-        } else if byte.is_ascii_alphabetic() || byte == b'_' {
+        } else if (byte.is_ascii_alphabetic() || byte == b'_')
+            || (!allow_patterns
+                && byte == b'.'
+                && input
+                    .get(i + 1)
+                    .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_'))
+        {
+            let field = byte == b'.';
+            if field {
+                i += 1;
+            }
             let start = i;
             i += 1;
             while input
@@ -108,7 +119,11 @@ pub(crate) fn lex(
             if i - start > 256 {
                 return Err(RemeError::limit("program identifier"));
             }
-            Token::Identifier(source[start..i].into())
+            if field {
+                Token::Field(source[start..i].into())
+            } else {
+                Token::Identifier(source[start..i].into())
+            }
         } else if byte == b'/' && allow_patterns && operand && input.get(i + 1) != Some(&b'=') {
             i += 1;
             let mut pattern = Vec::new();
@@ -168,7 +183,7 @@ pub(crate) fn lex(
             Token::Identifier(s) => {
                 matches!(s.as_str(), "print" | "printf" | "return" | "in" | "else")
             }
-            Token::Number(_) | Token::String(_) | Token::Pattern(_) => false,
+            Token::Field(_) | Token::Number(_) | Token::String(_) | Token::Pattern(_) => false,
             Token::Symbol(s) => !matches!(s.as_str(), ")" | "]" | "++" | "--"),
             Token::End => true,
         };

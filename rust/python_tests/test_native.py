@@ -4,6 +4,7 @@ import asyncio
 import base64
 import hashlib
 from importlib import metadata, resources
+import json
 import random
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
@@ -349,3 +350,114 @@ def test_temporary_stream_state_stays_bounded(operation, program, source, expect
     with reme_native.RemeEngine(engine_limits={"max_state_bytes": 262144}) as reme_engine:
         assert compute(reme_engine, operation, {"program": program}, source)[0] == expected
         assert reme_engine.allocated_bytes == 0
+
+
+@pytest.mark.parametrize("chunk", [1, 37, 65536])
+@pytest.mark.parametrize(
+    "operation,configuration,source,expected",
+    [
+        ("jq", {"program": ".a, .b | .c", "compact": True}, b'{"a":{"c":1},"b":{"c":2}}', b"1\n2\n"),
+        ("jq", {"program": ".[] | .a, .b", "compact": True}, b'[{"a":1,"b":2}]', b"1\n2\n"),
+        (
+            "jq",
+            {"program": "{a: .a | .c, b: .b | .c}", "compact": True},
+            b'{"a":{"c":1},"b":{"c":2}}',
+            b'{"a":1,"b":2}\n',
+        ),
+        ("awk", {"program": "BEGIN {i=1} {print $i++, i; print $0}"}, b"10 20\n", b"10 1\n11 20\n"),
+        ("awk", {"program": "{print $1--; print $0}"}, b"10 20\n", b"10\n9 20\n"),
+        ("awk", {"program": "{print NF}", "field_separator": ","}, b"\n", b"0\n"),
+        ("awk", {"program": 'BEGIN {print split("",a,",")}'}, b"", b"0\n"),
+        ("awk", {"program": "{print ($1==0), ($3==0)}", "field_separator": ","}, b",1\n", b"0 0\n"),
+        ("awk", {"program": "{print NF, $1}", "field_separator": "a*"}, b"bbb\n", b"1 bbb\n"),
+        ("jq", {"program": "5.9 % 2", "compact": True}, b"null", b"1\n"),
+        ("jq", {"program": "if . then 1,2 else 3,4 end", "compact": True}, b"false", b"3\n4\n"),
+        ("jq", {"program": ".then.else.end", "compact": True}, b'{"then":{"else":{"end":9}}}', b"9\n"),
+        ("jq", {"program": ".[1.5], has(1.0)", "compact": True}, b"[10,20,30]", b"20\ntrue\n"),
+        ("jq", {"program": "{a:empty,b:(1/0)}", "compact": True}, b"null", b""),
+        ("jq", {"program": "((1/0) + empty) // 7", "compact": True}, b"null", b"7\n"),
+        ("jq", {"program": "(1,2) + (10,20)", "compact": True}, b"null", b"11\n12\n21\n22\n"),
+    ],
+)
+def test_language_expression_and_empty_value_regressions(operation, configuration, source, expected, chunk):
+    with reme_native.RemeEngine() as engine:
+        output, _, status = compute(engine, operation, configuration, source, chunk)
+        assert output == expected and status == 0
+        assert engine.allocated_bytes == engine.active_streams == 0
+
+
+def test_jq_fallback_respects_small_work_and_output_budgets():
+    source = json.dumps([None, False, *range(600), False]).encode()
+    limits = {"work_per_step": 7, "output_chunk_bytes": 3}
+    with reme_native.RemeEngine(limits) as engine:
+        output, _, status = compute(
+            engine,
+            "jq",
+            {"program": ".[] // 9999", "compact": True},
+            source,
+            operation_limits={"max_vm_stack": 16},
+        )
+        assert output == b"".join(f"{i}\n".encode() for i in range(600)) and status == 0
+        assert engine.allocated_bytes == 0
+
+
+def test_jq_wide_objects_yield_and_release_state_on_cancel():
+    program = "{" + ",".join(f"k{i}:{i}" for i in range(600)) + "}"
+    limits = {"work_per_step": 7, "output_chunk_bytes": 3}
+    with reme_native.RemeEngine(limits) as engine:
+        output, _, status = compute(
+            engine,
+            "jq",
+            {"program": program, "compact": True},
+            b"null",
+            operation_limits={"max_vm_stack": 16},
+        )
+        assert json.loads(output) == {f"k{i}": i for i in range(600)} and status == 0
+        for expression in [program, ".[] // 0"]:
+            with engine.open("jq", {"program": expression}, {"max_vm_stack": 16}) as stream:
+                source = b"null\n" if expression == program else b"[1,2,3,4,5]"
+                offset = 0
+                batch = stream.drain()
+                while offset < len(source) and not batch.busy:
+                    batch = stream.feed(source[offset:])
+                    offset += batch.consumed
+                assert batch.busy and engine.allocated_bytes > 0
+                stream.cancel()
+                assert engine.allocated_bytes == engine.active_streams == 0
+
+
+def test_jq_retained_sort_keys_obey_state_limits_and_release_on_error():
+    configuration = {
+        "program": "sort_by($keys[] | $v)",
+        "variables": {"keys": [1] * 50, "v": 0},
+        "compact": True,
+    }
+    source = json.dumps(list(range(49, -1, -1))).encode()
+    with reme_native.RemeEngine({"max_state_bytes": 65536}) as engine:
+        with pytest.raises(reme_native.RemeEngineError) as error:
+            compute(engine, "jq", configuration, source, operation_limits={"max_vm_stack": 16})
+        assert error.value.code == "LIMIT_EXCEEDED"
+        assert engine.allocated_bytes == engine.active_streams == 0
+    with reme_native.RemeEngine({"max_state_bytes": 262144}) as engine:
+        output, _, status = compute(engine, "jq", configuration, source, operation_limits={"max_vm_stack": 16})
+        assert json.loads(output) == json.loads(source) and status == 0
+        assert engine.allocated_bytes == 0
+
+
+@pytest.mark.parametrize("value", ["\n", "\t", "\r", "\b", "\f", "\u0001", "北京", "\\"])
+def test_jq_json_value_limit_matches_encoded_control_escapes(value):
+    source = json.dumps(value, ensure_ascii=False).encode()
+    with reme_native.RemeEngine() as engine:
+        output, _, status = compute(
+            engine,
+            "jq",
+            {"program": ".", "compact": True},
+            source,
+            chunk=1,
+            operation_limits={"max_json_value_bytes": len(source)},
+        )
+        assert json.loads(output) == value and status == 0
+        with pytest.raises(reme_native.RemeEngineError) as error:
+            compute(engine, "jq", {"program": "."}, source, operation_limits={"max_json_value_bytes": len(source) - 1})
+        assert error.value.code == "LIMIT_EXCEEDED"
+        assert engine.allocated_bytes == engine.active_streams == 0

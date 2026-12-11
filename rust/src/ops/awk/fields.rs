@@ -18,6 +18,9 @@ pub(crate) fn split(
 ) -> RemeResult<(Vec<Val>, MemoryLease)> {
     let mut values = Vec::new();
     let mut lease = context.memory.reserve(0)?;
+    if text.is_empty() {
+        return Ok((values, lease));
+    }
     let mut add = |text: &str| -> RemeResult<()> {
         lease.grow(32)?;
         values.push(Scalar::text(text, true, context)?);
@@ -38,10 +41,19 @@ pub(crate) fn split(
         }
     } else {
         let matcher = matcher.ok_or_else(|| RemeError::state("missing awk field matcher"))?;
-        for part in matcher.regex().split(text.as_bytes()) {
-            add(std::str::from_utf8(part)
-                .map_err(|_| RemeError::config("awk field boundary must preserve UTF-8"))?)?
+        let mut start = 0;
+        for matched in matcher.regex().find_iter(text.as_bytes()) {
+            if matched.is_empty() {
+                continue;
+            }
+            add(text
+                .get(start..matched.start())
+                .ok_or_else(|| RemeError::config("awk field boundary must preserve UTF-8"))?)?;
+            start = matched.end();
         }
+        add(text
+            .get(start..)
+            .ok_or_else(|| RemeError::config("awk field boundary must preserve UTF-8"))?)?;
     }
     Ok((values, lease))
 }

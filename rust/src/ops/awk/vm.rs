@@ -78,6 +78,7 @@ pub(crate) struct Machine {
     patterns: BTreeMap<String, Arc<Matcher>>,
     fields: Fields,
     empty: Val,
+    uninitialized: Val,
     zero: Val,
     one: Val,
     filename: Val,
@@ -111,6 +112,7 @@ impl Machine {
             patterns: BTreeMap::new(),
             fields: Fields::new(context)?,
             empty: empty.clone(),
+            uninitialized: Scalar::uninitialized(context)?,
             zero,
             one,
             filename: empty,
@@ -255,8 +257,8 @@ impl Machine {
         if let Some(slot) = self.variables.get(name) {
             return Ok(slot.value.clone());
         }
-        self.variable_store(name, self.empty.clone(), context)?;
-        Ok(self.empty.clone())
+        self.variable_store(name, self.uninitialized.clone(), context)?;
+        Ok(self.uninitialized.clone())
     }
     fn variable_store(
         &mut self,
@@ -346,7 +348,7 @@ impl Machine {
             Address::Field(index) => Ok(self.fields.get(*index, &self.empty)),
             Address::Array(name, key) => {
                 let key = key.string();
-                let default = self.empty.clone();
+                let default = self.uninitialized.clone();
                 let array = self.array(name, context)?;
                 if let Some(slot) = array.values.get(key.as_ref()) {
                     Ok(slot.value.clone())

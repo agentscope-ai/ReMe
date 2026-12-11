@@ -78,6 +78,11 @@ pub(crate) fn array(values: &[Val], context: &OperationContext) -> RemeResult<Va
 pub(crate) fn truthy(value: &Value) -> bool {
     !matches!(value, Value::Null | Value::Bool(false))
 }
+pub(crate) fn array_index(number: &serde_json::Number) -> i64 {
+    number
+        .as_i64()
+        .unwrap_or_else(|| number.as_f64().unwrap_or(0.0) as i64)
+}
 
 pub(crate) fn parse(bytes: &[u8], estimated: usize, context: &OperationContext) -> RemeResult<Val> {
     let lease = context.memory.reserve(estimated)?;
@@ -105,7 +110,7 @@ pub(crate) fn encoded_size(value: &Value, pretty: bool, depth: usize) -> RemeRes
         2 + s
             .bytes()
             .map(|b| {
-                if b == b'"' || b == b'\\' {
+                if matches!(b, b'"' | b'\\' | 8 | 9 | 10 | 12 | 13) {
                     2
                 } else if b < 32 {
                     6

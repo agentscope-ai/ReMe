@@ -137,11 +137,11 @@ fn expression_context(cursor: &mut Cursor, minimum: u8, print_argument: bool) ->
         if chain > cursor.limits.max_vm_stack {
             return Err(RemeError::limit("awk expression depth"));
         }
-        if cursor.eat("++") {
+        if minimum <= 10 && cursor.eat("++") {
             left = Expr::Increment(Box::new(left), true, true);
             continue;
         }
-        if cursor.eat("--") {
+        if minimum <= 10 && cursor.eat("--") {
             left = Expr::Increment(Box::new(left), false, true);
             continue;
         }

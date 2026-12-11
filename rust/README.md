@@ -171,6 +171,12 @@ Embedded languages are deliberately limited:
 - `jq`: JSON access, iteration, pipes, construction, arithmetic, conditionals, variables and fixed builtins; no imports, environment access or input callbacks.
 - `awk`: BEGIN/END, patterns/actions, fields, variables/arrays, control flow, next/exit, print/printf and fixed builtins; no external processes, file I/O or user functions.
 
+Within these subsets, jq comma outputs bind before pipes; commas separating object fields remain delimiters. `//` streams truthy results, and wide objects evaluate one field at a time without tying their width to VM stack depth. `%` truncates and saturates operands to signed 64-bit integers and rejects a divisor that becomes zero. AWK empty records have zero fields, and regex separators ignore empty matches. Empty or missing fields are empty strings; uninitialized variables and array entries also compare numerically as zero.
+
+Numeric jq indexes, including `has`, truncate toward zero. JSON object keys are stored and traversed in sorted order. AWK `FS=""` splits Unicode characters. Regex alternatives follow Rust's first-matching-branch rule.
+
+jq arithmetic and comparison operators evaluate the right-hand stream first and combine each result with the left-hand results in order. An empty right-hand stream skips the left-hand expression. Object construction evaluates fields in declaration order and stops when a field produces no results.
+
 Regex matching uses Rust regex semantics, without lookaround or pattern backreferences. Replacement captures are supported. These are in-memory operations, not a shell or complete replacements for system sed/jq/awk. The unused `sed.extended` option is rejected; omit it, as all patterns use Rust regex syntax. AWK strings are decoded once by its parser; the standalone `format` operation also handles shell-style backslash escapes. Diff uses LF boundaries consistently, treating a bare CR as content.
 
 ## Limits and concurrency
