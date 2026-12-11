@@ -37,12 +37,12 @@ binary verdicts, and per-type averages.
 
 #### Installation and environment
 
-Install ReMe and the BEAM plugin in editable mode from the repository root:
+From the repository root, install the plugins in a dedicated environment. They use the published ReMe 0.4.2.3 runtime.
 
 ```bash
-python -m pip install -e ".[as]"
-reme plugins install ./plugins/beam --editable
-reme plugins install ./plugins/beam-judge --editable
+python -m venv ~/.venvs/reme-benchmarks
+source ~/.venvs/reme-benchmarks/bin/activate
+python -m pip install -e ./plugins/beam -e ./plugins/beam-judge
 reme plugins validate beam
 ```
 
@@ -133,7 +133,49 @@ Memory Construction average token consumption (default agent, full build over 35
 |---|---|---|---|
 | default | 31.9M | 1.4M | 33.4M |
 
-## 3. HoMe results
+## 3. Optimize the plugin with HoMe
+
+### 3.1 Overview
+
+HoMe prepares an experiment workspace from the dataset and a Git revision, evaluates the baseline, and
+iteratively improves the BEAM plugin code. The optimizer returns a candidate `commit_sha`, which can then be
+evaluated independently on the configured evaluation set.
+
+### 3.2 How to use
+
+#### Experiment setup
+
+Get the dataset above and follow the [HoMe setup and run
+guide](../../plugins/home/README.md#4-run-a-benchmark-experiment).
+[config_home.yaml](config_home.yaml) defaults to `benchmark/beam/workspaces/home-100K` and all **100K** cases for optimization.
+[config_home_eval.yaml](config_home_eval.yaml) defaults to `benchmark/beam/workspaces/home-test-100K`
+and all **100K** cases, which can overlap with training. Change `variant` or select `case_ids` to evaluate a
+different set.
+
+Prepare the optimization workspace from the repository root:
+
+```bash
+python benchmark/beam/run_home.py
+```
+
+#### Run the experiment
+
+Run local one-shot optimization:
+
+```bash
+python benchmark/beam/run_home.py --optimize
+```
+
+Set `CANDIDATE_SHA` to the optimizer's `commit_sha` or a unique hexadecimal prefix, then run local one-shot evaluation:
+
+```bash
+python benchmark/beam/run_home_eval.py --commit "$CANDIDATE_SHA"
+```
+
+See the [HoMe evaluation guide](../../plugins/home/README.md#evaluate-through-the-service) for service-based
+evaluation.
+
+### 3.3 Results
 
 HoMe is optimized on BEAM-100K and evaluated on BEAM-1M (35 cases, 700 queries).
 Token counts and LLM calls are per-query averages for the answering stage.

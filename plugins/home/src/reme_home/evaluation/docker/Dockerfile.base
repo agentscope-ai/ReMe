@@ -1,0 +1,17 @@
+# See the build command in the accompanying README.
+FROM python:3.11-slim
+
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends build-essential git ripgrep tar \
+    && rm -rf /var/lib/apt/lists/*
+
+# Keep the release's benchmark dependencies and install each candidate from source.
+RUN python -m pip install --no-cache-dir 'reme-ai[core]==0.4.2.3' 'setuptools>=84.2.1' 'wheel>=0.48.0' \
+    && python -m pip uninstall -y reme-ai \
+    && python -c 'import agentscope; assert agentscope.__version__ == "2.0.11"'
+
+WORKDIR /workspace

@@ -58,7 +58,7 @@ The **Proactive Runtime** uses that memory in ongoing tasks. It schedules work f
   and let you know when your attention is needed. We aim to release ReMe5 **by the end of 2026**. Read the preview
   for the design, development plan, and milestones.
 - [2026.11] - **`NEW`** **[HoMe](https://reme.agentscope.io/en/blog_20261124) code released**: the implementation of our
-  [HoMe paper](https://arxiv.org/abs/2611.34624) was released as a plugin in the ReMe v0.4.2 series. It uses evaluation feedback to
+  [HoMe paper](https://arxiv.org/abs/2611.34624) is now available as a ReMe plugin. It uses evaluation feedback to
   diagnose failures and automatically optimize memory systems. On the LongMemEval test set and BEAM 1M, scores improve
   by 2.8pp and 5.4pp, while average query-time tokens drop by 59.2% and 40.7%, respectively.
 - [2026.11] - **`NEW`** We released our paper **[HoMe: Toward Practical Harness Optimization of Memory Systems for AI Assistants](https://arxiv.org/abs/2611.34624)**.

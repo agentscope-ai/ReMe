@@ -32,12 +32,12 @@ BEAM 插件为每个 case 加载 `chat.json`，将每个 batch 转换为一个 R
 
 #### 安装与环境配置
 
-在仓库根目录以 editable 模式安装 ReMe 和 BEAM 插件：
+在仓库根目录创建独立环境并安装插件。评测使用已发布的 ReMe 0.4.2.3。
 
 ```bash
-python -m pip install -e ".[as]"
-reme plugins install ./plugins/beam --editable
-reme plugins install ./plugins/beam-judge --editable
+python -m venv ~/.venvs/reme-benchmarks
+source ~/.venvs/reme-benchmarks/bin/activate
+python -m pip install -e ./plugins/beam -e ./plugins/beam-judge
 reme plugins validate beam
 ```
 
@@ -126,7 +126,44 @@ Memory Construction 平均 token 消耗（default agent，35 cases 全量构建�
 |---|---|---|---|
 | default | 31.9M | 1.4M | 33.4M |
 
-## 3. HoMe 实验结果
+## 3. 使用 HoMe 优化插件
+
+### 3.1 简介
+
+HoMe 从数据集和指定的 Git 版本准备实验工作区，评测基线后迭代优化 BEAM 插件代码，并返回候选版本的 `commit_sha`；随后可用该版本在配置的评测集上进行独立评测。
+
+### 3.2 如何使用
+
+#### 实验准备
+
+按上文获取数据集，并参照 [HoMe 运行指南](../../plugins/home/README.md#4-run-a-benchmark-experiment) 完成安装。
+[config_home.yaml](config_home.yaml) 默认在 `benchmark/beam/workspaces/home-100K` 使用 **100K 全部 case** 进行优化。
+[config_home_eval.yaml](config_home_eval.yaml) 默认使用 `benchmark/beam/workspaces/home-test-100K`，
+评测 **100K 全部 case**，可能与训练数据重叠。可修改 `variant` 或指定 `case_ids` 更换评测数据。
+
+从仓库根目录准备优化工作区：
+
+```bash
+python benchmark/beam/run_home.py
+```
+
+#### 实验运行
+
+运行本地一次性优化：
+
+```bash
+python benchmark/beam/run_home.py --optimize
+```
+
+将 `CANDIDATE_SHA` 设为优化器返回的 `commit_sha` 或其唯一十六进制前缀，再运行本地一次性评测：
+
+```bash
+python benchmark/beam/run_home_eval.py --commit "$CANDIDATE_SHA"
+```
+
+服务方式见 [HoMe 评测指南](../../plugins/home/README.md#evaluate-through-the-service)。
+
+### 3.3 结果
 
 HoMe 在 BEAM-100K 上优化，在 BEAM-1M 上评测（35 个 case，700 道题）。
 Token 用量和 LLM 调用次数均为问答阶段的每题平均值。

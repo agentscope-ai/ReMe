@@ -7,12 +7,12 @@ The trusted judge Step, prompts and `answer_judge` Job live in `plugins/lme-judg
 shared evaluation Jobs and components. Dataset handling, the runner and results remain
 in [`benchmark/longmemeval`](../../benchmark/longmemeval/README.md).
 
-From the repository root, install ReMe and this plugin in editable mode before running the benchmark:
+From the repository root, install the plugins in a dedicated environment. They use the published ReMe 0.4.2.3 runtime.
 
 ```bash
-python -m pip install -e ".[as]"
-reme plugins install ./plugins/lme --editable
-reme plugins install ./plugins/lme-judge --editable
+python -m venv ~/.venvs/reme-benchmarks
+source ~/.venvs/reme-benchmarks/bin/activate
+python -m pip install -e ./plugins/lme -e ./plugins/lme-judge
 reme plugins validate lme
 reme plugins validate lme-judge
 python benchmark/longmemeval/run.py
