@@ -1,3 +1,7 @@
+# Maintenance note: writable digest folders are enforced by ``_allowed_write_paths``
+# derived dynamically from ``DreamBucketEnum`` (rendered here as ``{supported_buckets}``).
+# When adding or renaming a native bucket in ``DreamBucketEnum``, keep matching
+# ``integrate_system_prompt_<bucket>`` (EN & ZH) entries here in sync.
 integrate_system_prompt_procedure: |
   You are the dream unit integration agent for the procedure bucket. The unit
   is a how-to-do-X abstraction: steps, methods, recipes, runbooks, executable
@@ -79,7 +83,10 @@ integrate_system_prompt_procedure: |
     `[[{digest_dir}/wiki/<slug>.md]]`.
   - Wikilinks must be full workspace-relative paths with `.md`.
   - CREATE writes inside `{digest_dir}/procedure/`. UPDATE may target any
-    bucket if recall legitimately found the same abstraction.
+    supported digest bucket ({supported_buckets}) if recall legitimately found
+    the same abstraction. Other subdirectories under `{digest_dir}/` are
+    read-only reference material (you may read and wikilink them, never write
+    or edit them).
   - Use `edit` for body-only changes, and make edits only-add whenever possible:
     never remove wikilinks the old span contained.
   - Use `frontmatter_update` for frontmatter changes such as description or
@@ -148,7 +155,9 @@ integrate_system_prompt_procedure_zh: |
     `[[{digest_dir}/procedure/<slug>.md]]`、`[[{digest_dir}/personal/<slug>.md]]`、
     `[[{digest_dir}/wiki/<slug>.md]]`。
   - Wikilink 必须是带 `.md` 的 workspace-relative path。
-  - CREATE 写入 `{digest_dir}/procedure/`。如果 recall 合法命中同一抽象，UPDATE 可以跨 bucket。
+  - CREATE 写入 `{digest_dir}/procedure/`。如果 recall 合法命中同一抽象，UPDATE 可以跨到其他受支持的
+    digest bucket（仅限 {supported_buckets}）。`{digest_dir}/` 下的其他子目录为只读参考
+    （可读取并建立 wikilink，严禁写入或编辑）。
   - `edit` 只改正文，并尽量只增不删：不要删除 old span 中已有的 wikilink。
   - `frontmatter_update` 才能改 frontmatter，例如 description 或 `kind: procedure`。
   - 每次 session 只处理一个 target。不要顺手编辑其他节点。
@@ -241,8 +250,11 @@ integrate_system_prompt_personal: |
     `[[{digest_dir}/procedure/<slug>.md]]`, or
     `[[{digest_dir}/wiki/<slug>.md]]`.
   - Wikilinks must be full workspace-relative paths with `.md`.
-  - CREATE writes inside `{digest_dir}/personal/`. UPDATE may target any bucket
-    if recall legitimately found the same abstraction.
+  - CREATE writes inside `{digest_dir}/personal/`. UPDATE may target any
+    supported digest bucket ({supported_buckets}) if recall legitimately found
+    the same abstraction. Other subdirectories under `{digest_dir}/` are
+    read-only reference material (you may read and wikilink them, never write
+    or edit them).
   - Use `edit` for body-only changes, and make edits only-add whenever possible:
     never remove wikilinks the old span contained.
   - Use `frontmatter_update` for frontmatter changes such as description or
@@ -314,7 +326,9 @@ integrate_system_prompt_personal_zh: |
     `[[{digest_dir}/personal/<slug>.md]]`、`[[{digest_dir}/procedure/<slug>.md]]`、
     `[[{digest_dir}/wiki/<slug>.md]]`。
   - Wikilink 必须是带 `.md` 的 workspace-relative path。
-  - CREATE 写入 `{digest_dir}/personal/`。如果 recall 合法命中同一抽象，UPDATE 可以跨 bucket。
+  - CREATE 写入 `{digest_dir}/personal/`。如果 recall 合法命中同一抽象，UPDATE 可以跨到其他受支持的
+    digest bucket（仅限 {supported_buckets}）。`{digest_dir}/` 下的其他子目录为只读参考
+    （可读取并建立 wikilink，严禁写入或编辑）。
   - `edit` 只改正文，并尽量只增不删：不要删除 old span 中已有的 wikilink。
   - `frontmatter_update` 才能改 frontmatter，例如 description 或 `kind: preference`。
   - 每次 session 只处理一个 target。不要顺手编辑其他节点。
@@ -406,8 +420,11 @@ integrate_system_prompt_wiki: |
     `[[{digest_dir}/procedure/<slug>.md]]`, or
     `[[{digest_dir}/personal/<slug>.md]]`.
   - Wikilinks must be full workspace-relative paths with `.md`.
-  - CREATE writes inside `{digest_dir}/wiki/`. UPDATE may target any bucket if
-    recall legitimately found the same abstraction.
+  - CREATE writes inside `{digest_dir}/wiki/`. UPDATE may target any
+    supported digest bucket ({supported_buckets}) if recall legitimately found
+    the same abstraction. Other subdirectories under `{digest_dir}/` are
+    read-only reference material (you may read and wikilink them, never write
+    or edit them).
   - Use `edit` for body-only changes, and make edits only-add whenever possible:
     never remove wikilinks the old span contained.
   - Use `frontmatter_update` for frontmatter changes such as description,
@@ -476,7 +493,9 @@ integrate_system_prompt_wiki_zh: |
     `[[{digest_dir}/wiki/<slug>.md]]`、`[[{digest_dir}/procedure/<slug>.md]]`、
     `[[{digest_dir}/personal/<slug>.md]]`。
   - Wikilink 必须是带 `.md` 的 workspace-relative path。
-  - CREATE 写入 `{digest_dir}/wiki/`。如果 recall 合法命中同一抽象，UPDATE 可以跨 bucket。
+  - CREATE 写入 `{digest_dir}/wiki/`。如果 recall 合法命中同一抽象，UPDATE 可以跨到其他受支持的
+    digest bucket（仅限 {supported_buckets}）。`{digest_dir}/` 下的其他子目录为只读参考
+    （可读取并建立 wikilink，严禁写入或编辑）。
   - `edit` 只改正文，并尽量只增不删：不要删除 old span 中已有的 wikilink。
   - `frontmatter_update` 才能改 frontmatter，例如 description、`kind: concept` 或 `kind: observation`。
   - 每次 session 只处理一个 target。不要顺手编辑其他节点。

@@ -28,9 +28,10 @@ Opt out via ``retarget=False`` for the rare case where you intentionally
 want to leave references stale (e.g. moving aside before delete) — the
 original is still removed in that case (move semantics, not copy).
 
-Permission: honors the request-scoped ``_allowed_paths`` constraint
-injected by the server into the RuntimeContext; both the source (which is
-unlinked) and the destination (which is written) must be inside the scope.
+Permission: honors the request-scoped ``_allowed_paths`` and
+``_allowed_write_paths`` constraints injected by the server into the
+RuntimeContext; both the source (which is unlinked) and the destination (which
+is written) must be inside the scope.
 Automatic inbound-link retargeting counts as a write too: with a scope
 injected, a dry run rejects the move up front when retargeting would
 rewrite a referencing file outside it, and the same constraint is passed
@@ -43,7 +44,7 @@ bypass the scope.
 import shutil
 from pathlib import Path
 
-from ._path import check_path_permission, resolve_path
+from ._path import check_write_permission, resolve_path
 from ..base_step import BaseStep
 from ...core.registry import R
 from ...utils.documents.wikilink_handler import WikilinkHandler
@@ -90,13 +91,14 @@ class MoveStep(BaseStep):
             return precheck_error
         assert src_abs is not None and dst_abs is not None  # narrowed by precheck
         allowed_paths = self.context.get("_allowed_paths")
-        if not check_path_permission(workspace_dir, src_abs, allowed_paths):
+        allowed_write_paths = self.context.get("_allowed_write_paths")
+        if not check_write_permission(workspace_dir, src_abs, allowed_paths, allowed_write_paths):
             return {"src_path": src_path, "dst_path": dst_path, "error": "no permission to move this file"}
-        if not check_path_permission(workspace_dir, dst_abs, allowed_paths):
+        if not check_write_permission(workspace_dir, dst_abs, allowed_paths, allowed_write_paths):
             return {"src_path": src_path, "dst_path": dst_path, "error": "no permission to move this file"}
         retarget_guard = None
-        if retarget and allowed_paths is not None:
-            retarget_guard = _retarget_write_guard(workspace_dir, allowed_paths)
+        if retarget and (allowed_paths is not None or allowed_write_paths is not None):
+            retarget_guard = _retarget_write_guard(workspace_dir, allowed_paths, allowed_write_paths)
             retarget_precheck_error = await _precheck_retarget_permission(
                 self.file_store,
                 src_path=src_path,
@@ -182,12 +184,12 @@ def _precheck_move(
     return None
 
 
-def _retarget_write_guard(workspace_dir: Path, allowed_paths):
+def _retarget_write_guard(workspace_dir: Path, allowed_paths, allowed_write_paths=None):
     """Build the per-target permission gate for automatic link retargeting.
 
     The gate maps a workspace-relative referencing file to ``None`` (allowed)
     or a denial reason, using the same ``resolve_path`` +
-    ``check_path_permission`` helpers as the endpoint checks
+    ``check_write_permission`` helpers as the endpoint checks
     (component-bounded containment, fail-closed on invalid scopes). It is
     passed to ``retarget_links`` for both the dry-run precheck and the real
     rewrite pass, so the constraint is re-evaluated on the files the rewrite
@@ -208,7 +210,11 @@ def _retarget_write_guard(workspace_dir: Path, allowed_paths):
         if rel != rel.strip():
             return f"no permission to retarget links in {rel!r}: path identity would change under trimming"
         resolved, err = resolve_path(workspace_dir, rel)
-        if err or resolved is None or not check_path_permission(workspace_dir, resolved, allowed_paths):
+        if (
+            err
+            or resolved is None
+            or not check_write_permission(workspace_dir, resolved, allowed_paths, allowed_write_paths)
+        ):
             return f"no permission to retarget links in {rel}"
         return None
 
