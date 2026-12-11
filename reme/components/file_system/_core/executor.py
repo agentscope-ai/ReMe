@@ -4,7 +4,7 @@ import asyncio
 
 from ....schema.file_system import FileSystemError
 from .commands import compute, files as file_commands, utilities
-from .commands.native import native_plan
+from .commands.native import NativePlan, native_plan
 from .context import logical_path
 from .engine import close_source
 from .files import ScopedFileOps
@@ -36,23 +36,29 @@ class Executor:
     async def _validate_argv(self, argv, call, *, depth=0):
         if depth > call.limits.max_loop_depth:
             raise syntax("command nesting exceeds max_loop_depth")
-        command = self.registry.parse(argv[0], argv[1:], call.scope)
-        file_commands.validate(command)
-        utilities.validate(command)
-        plan = native_plan(command)
+        key = tuple(argv)
+        if key in call.command_plans:
+            self.registry.require(argv[0], call.scope)
+            command, plan = call.command_plans[key]
+        else:
+            command = self.registry.parse(argv[0], argv[1:], call.scope)
+            file_commands.validate(command)
+            utilities.validate(command)
+            plan = native_plan(command)
+            if command.name in ("rg", "grep"):
+                configuration, paths = search_plan(command)
+                plan = NativePlan("search", configuration, tuple(paths))
         if plan is not None:
-            for key in ("program", "scripts", "format"):
-                if DYNAMIC in str(plan.configuration.get(key, "")):
+            for field in ("program", "scripts", "format"):
+                if DYNAMIC in str(plan.configuration.get(field, "")):
                     raise syntax("programs and format strings must be static")
             await self.fs.engine.validate(plan.kind, plan.configuration, call)
-        elif command.name in ("rg", "grep"):
-            configuration, _ = search_plan(command)
-            await self.fs.engine.validate("search", configuration, call)
         elif command.name == "xargs":
             target = command.operands or ("echo",)
             if DYNAMIC in target[0]:
                 raise syntax("xargs target must be static")
             await self.validate_argv([*target, "__reme_item__"], call, depth=depth + 1)
+        call.command_plans[key] = command, plan
         return command, plan
 
     async def preflight(self, program, call, variables=None, depth=0):
@@ -156,9 +162,9 @@ class Executor:
         if command.name == "cat":
             return await compute.cat(command, call, stdin, emit)
         if command.name in ("rg", "grep"):
-            return await compute.search(command, call, stdin, emit)
+            return await compute.search(command, call, stdin, emit, plan)
         if plan is not None:
-            return await compute.execute(command, call, stdin, emit)
+            return await compute.execute(command, call, stdin, emit, plan)
         return await utilities.execute(command, call, stdin, emit)
 
     async def pipeline(self, node: Pipeline, call, emit):

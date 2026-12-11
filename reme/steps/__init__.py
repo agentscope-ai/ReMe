@@ -1,6 +1,6 @@
 """steps"""
 
-from . import common, compaction, evolve, file_io, index, location, proactive, transfer, shell, python
+from . import common, compaction, evolve, file_io, file_system, index, location, proactive, transfer
 from .base_step import BaseStep
 
 __all__ = [
@@ -9,8 +9,7 @@ __all__ = [
     "compaction",
     "evolve",
     "file_io",
-    "shell",
-    "python",
+    "file_system",
     "index",
     "location",
     "proactive",

@@ -6,7 +6,7 @@ components:
       python:
         enabled: false
 jobs:
-  fs_read:
+  reme_read:
     backend: base
     enabled: true
     enable_serve: true
@@ -31,7 +31,7 @@ jobs:
       - path
       type: object
     steps:
-    - backend: file_system_read_step
+    - backend: fs_read_step
       file_system: default
       read_paths:
       - daily
@@ -39,7 +39,7 @@ jobs:
       - resource
       - project
       write_paths: []
-  fs_write:
+  reme_write:
     backend: base
     enabled: true
     enable_serve: true
@@ -69,7 +69,7 @@ jobs:
       - content
       type: object
     steps:
-    - backend: file_system_write_step
+    - backend: fs_write_step
       file_system: default
       read_paths:
       - daily
@@ -80,7 +80,7 @@ jobs:
       - daily
       - digest
       - project
-  fs_edit:
+  reme_edit:
     backend: base
     enabled: true
     enable_serve: true
@@ -116,7 +116,7 @@ jobs:
       - new
       type: object
     steps:
-    - backend: file_system_edit_step
+    - backend: fs_edit_step
       file_system: default
       read_paths:
       - daily
@@ -148,7 +148,7 @@ jobs:
       - cmd
       type: object
     steps:
-    - backend: reme_shell_step
+    - backend: fs_shell_step
       file_system: default
       read_paths:
       - daily
@@ -180,7 +180,7 @@ jobs:
       - code
       type: object
     steps:
-    - backend: file_system_python_step
+    - backend: fs_python_step
       file_system: default
       read_paths:
       - daily

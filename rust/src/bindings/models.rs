@@ -16,10 +16,6 @@ impl From<RemeEngineInfo> for EngineInfo {
 #[pymethods]
 impl EngineInfo {
     #[getter]
-    fn protocol_version(&self) -> u32 {
-        self.inner.protocol_version
-    }
-    #[getter]
     fn package_version(&self) -> &str {
         self.inner.package_version
     }
@@ -33,8 +29,7 @@ impl EngineInfo {
     }
     fn __repr__(&self) -> String {
         format!(
-            "RemeEngineInfo(protocol_version={}, package_version='{}', operations={})",
-            self.inner.protocol_version,
+            "RemeEngineInfo(package_version='{}', operations={})",
             self.inner.package_version,
             self.inner.supported_operations.len()
         )

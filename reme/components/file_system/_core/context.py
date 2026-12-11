@@ -94,6 +94,8 @@ class ExecutionContext:
         self.stages = []
         self.variables = {}
         self.cursors = {}
+        self.command_plans = {}
+        self.native_validations = {}
         self.stdout = self.stderr = None
         self.task = asyncio.current_task()
 

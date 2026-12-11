@@ -2,6 +2,7 @@
 
 import asyncio
 import importlib
+import json
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import aclosing
 
@@ -79,9 +80,14 @@ class EngineRun:
         engine, call = self.engine, self.call
         limits = {name: getattr(call.limits, name) for name in OPERATION_LIMITS}
         limits["max_output_bytes"] = call.limits.max_pipe_bytes
-        self.stream = await engine.step(engine.native.open, self.kind, self.config, limits)
-        engine.streams.add(self.stream)
+
+        async def open_stream():
+            self.stream = await engine.step(engine.native.open, self.kind, self.config, limits)
+            engine.streams.add(self.stream)
+
+        opening = asyncio.create_task(open_stream())
         try:
+            await asyncio.shield(opening)
             async for batch in self._batches(await self._step("drain")):
                 yield batch
             stop = batch.stop_scope == "operation"
@@ -113,15 +119,23 @@ class EngineRun:
             if self.status is None:
                 raise FileSystemError("engine_protocol", "native engine omitted its final status")
         finally:
-            await finish_cleanup(self._close())
+
+            async def cleanup():
+                try:
+                    await opening
+                finally:
+                    await self._close()
+
+            await finish_cleanup(cleanup())
 
     async def _close(self):
         sources = [source for source in (self.source, self.files, *(self.sources or [])) if source is not None]
         failures = await asyncio.gather(*(close_source(source) for source in sources), return_exceptions=True)
-        try:
-            await self.engine.step(self.stream.close)
-        finally:
-            self.engine.streams.discard(self.stream)
+        if self.stream is not None:
+            try:
+                await self.engine.step(self.stream.close)
+            finally:
+                self.engine.streams.discard(self.stream)
         for failure in failures:
             if isinstance(failure, BaseException):
                 raise failure
@@ -171,13 +185,8 @@ class RustEngine:
         except ImportError as exc:
             raise FileSystemError("engine_dependency", "install the matching reme-engine package") from exc
         info = module.engine_info()
-        # Application metadata pins the package version; check the native contract here.
-        if (
-            info.protocol_version != 1
-            or not OPERATIONS <= set(info.supported_operations)
-            or "file_computation" not in info.supported_features
-        ):
-            raise FileSystemError("engine_dependency", "incompatible reme-engine protocol or operations")
+        if not OPERATIONS <= set(info.supported_operations) or "file_computation" not in info.supported_features:
+            raise FileSystemError("engine_dependency", "reme-engine lacks required file-computation capabilities")
         self.pool = ThreadPoolExecutor(max_workers=self.config.max_workers, thread_name_prefix="reme-file-engine")
         self.native = await self.step(module.RemeEngine, self.config.native_limits())
 
@@ -197,7 +206,10 @@ class RustEngine:
     async def validate(self, kind, config, call):
         call.check()
         limits = {name: getattr(call.limits, name) for name in OPERATION_LIMITS}
-        await self.step(self.native.validate, kind, config, limits)
+        key = json.dumps([kind, config, limits], sort_keys=True, separators=(",", ":"), allow_nan=False)
+        if key not in call.native_validations:
+            call.native_validations[key] = asyncio.create_task(self.step(self.native.validate, kind, config, limits))
+        await call.native_validations[key]
 
     def run(self, kind, config, call, **inputs) -> EngineRun:
         return EngineRun(self, kind, config, call, **inputs)
