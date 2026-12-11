@@ -374,7 +374,7 @@ ReMe 通过 Agent 多轮搜索与读取的方式，评测多会话和超长上�
 
 ### 主动记忆
 
-在仓库的 [π-Bench 评测](https://reme.agentscope.io/zh/benchmarks/pibench)中，ReMe Agent 在 5 种用户角色上的平均 **PROC 得分为 0.580**
+在 π-Bench 评测中，ReMe Agent 在 5 种用户角色上的平均 **PROC 得分为 0.580**
 ，比相同测试模型配置的 NanoBot 高 2.4%。PROC 用于评估隐藏意图完成、针对性澄清、跨会话偏好和规范复用、跨任务依赖推断以及欠规格请求推进等主动性能力。
 
 ## 🧩 扩展与插件

@@ -395,8 +395,8 @@ benchmark.
 
 ### Proactive Memory
 
-ReMe also achieved a **0.580 PROC score across five user personas** in the repository's
-[π-Bench evaluation](https://reme.agentscope.io/en/benchmarks/pibench), 2.4% above NanoBot under the same test-model configuration. PROC
+ReMe also achieved a **0.580 PROC score across five user personas** in π-Bench evaluation,
+2.4% above NanoBot under the same test-model configuration. PROC
 measures proactive handling of hidden intent, clarification, cross-session preferences and conventions, task
 dependencies, and underspecified requests.
 

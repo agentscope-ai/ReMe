@@ -43,8 +43,6 @@ const externalDocuments = [
   ["en/benchmarks/memlens.md", "benchmark/memlens/docs/en/evaluation.md"],
   ["zh/benchmarks/mobilemem.md", "benchmark/mobilemem/docs/zh/evaluation.md"],
   ["en/benchmarks/mobilemem.md", "benchmark/mobilemem/docs/en/evaluation.md"],
-  ["zh/benchmarks/pibench.md", "benchmark/pibench/README_ZH.md"],
-  ["en/benchmarks/pibench.md", "benchmark/pibench/README.md"],
   ["zh/benchmarks/toolmemory.md", "benchmark/toolmemory/README_ZH.md"],
   ["en/benchmarks/toolmemory.md", "benchmark/toolmemory/README.md"],
 ];
