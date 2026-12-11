@@ -146,12 +146,12 @@ Both packages share the same `YYYY-MM-DD/HHMMSS_<suffix>` batch path.
 | Step | Output | Default upload and recipients |
 | --- | --- | --- |
 | `codex_trace_step` | `codex_trace/<batch>/dialogue.jsonl` and embedded images. Tool rows use the roles `tool_call` and `tool_result` and retain the call ID, available tool name, arguments, result and reported status. | Explicit `remote_client: null` and `runtime_names: []` keep the archive local. |
-| `harness_dialogue_step` | Reads that JSONL and writes `codex_dialogue/<batch>/dialogue.md` with the referenced dialogue images. It groups by directory, session, turn and message. Tool-only batches produce no Markdown. | Inherits the Job's `remote_client` and defaults to `[auto_memory, notebook_follow_up, auto_dream_personal, auto_dream_wiki]`. |
+| `harness_dialogue_step` | Reads that JSONL and writes `codex_dialogue/<batch>/dialogue-<cwd-hash>.md` with the referenced dialogue images. Each original cwd has its own Markdown slice and Event, with its own images and completed turns. Tool-only batches produce no Markdown. | Inherits the Job's `remote_client` and defaults to `[auto_memory, auto_notebook, auto_dream_personal, auto_dream_wiki, auto_project]`. |
 
 Each JSONL row includes the stable `harness` ID (`codex` or `claude_code`), timezone-aware message timestamp,
 working directory (`cwd`), session, thread and available turn ID. The Markdown frontmatter and each new event also carry
 the Harness ID. In each `metadata.json`, the primary payload entry (`files[0]`) declares `harness`,
-`working_directories`, `first_event_at` and `last_event_at` for the records it contains. The manifest's `created_at`
+`first_event_at` and `last_event_at`, with `working_directories` on traces and one `working_directory` on each dialogue slice for the records it contains. The manifest's `created_at`
 is the collection time. Working directories are the original session paths, including after a remote upload.
 
 Configure the HTTP client and recipients independently on each Step. Set the trace Step's `remote_client` to a configured
@@ -175,14 +175,12 @@ remote path mapping; an oversized event remains pending instead of being recorde
 `codex_dialogue/progress.jsonl` retains cursor and deduplication state. `pending.json` tracks unfinished publication
 and delivery using stable package paths and recipients. Once the JSONL is published locally, both packages can be
 delivered even if one destination fails. The next run retries the unfinished delivery before advancing the cursor.
-Existing combined packages remain readable. An unfinished
-pre-upgrade batch completes its original delivery before new batches use the split layout.
 
 ## Scheduled Claude Code Dialogue Collection
 
 `claude_code_dialogue_cron` reads `${CLAUDE_CONFIG_DIR:-~/.claude}/projects/*/*.jsonl` every five minutes.
 `claude_code_trace_step` writes `claude_code_trace/<batch>/dialogue.jsonl`. The shared `harness_dialogue_step`
-writes `claude_code_dialogue/<batch>/dialogue.md`. Upload, routing, attachments and recovery follow the Codex rules.
+writes `claude_code_dialogue/<batch>/dialogue-<cwd-hash>.md`. Upload, routing, attachments and recovery follow the Codex rules.
 Claude Code's `tool_use` and `tool_result` blocks enter the trace. A user UUID identifies its turn and an explicit
 `end_turn` marks a final answer. Unfinished text blocks survive scans. Synthetic input, thinking, compact summaries,
 team and subagent records are excluded.

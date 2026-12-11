@@ -34,6 +34,22 @@ class RuntimeSkills:
         self._stack = ExitStack()
         self.active_references = None
 
+    def _memory_context(self, template):
+        target = getattr(self.runtime, "memory_target", None)
+        if target is None:
+            return {"memory_subject": template.get_prompt("memory_subject")}
+        config = self.runtime.app_context.app_config if self.runtime.app_context else ApplicationConfig()
+        directory = self.files.path(target.directory(config))
+        search_directory = directory if target.scope == "project" else self.files.path(config.digest_dir)
+        return {
+            "memory_subject": template.prompt_format(
+                f"memory_subject_{target.scope}",
+                project_name=target.project_name or "",
+            ),
+            "memory_directory": self.runtime.to_workspace_relative(directory),
+            "memory_search_directory": self.runtime.to_workspace_relative(search_directory),
+        }
+
     def references(self, *, extra_skills=()):
         """Describe the current binding without creating files."""
         if self.active_references is not None:
@@ -42,7 +58,12 @@ class RuntimeSkills:
         for name in dict.fromkeys((*self.runtime.binding.skills, *extra_skills)):
             if name in _TEMPLATES:
                 path = self.files.checked(self.directory / ".generated" / name / "SKILL.md")
-                description = _template(name, self.runtime.prompt.language).get_prompt("description")
+                template = _template(name, self.runtime.prompt.language)
+                description = (
+                    template.prompt_format("description", **self._memory_context(template))
+                    if name == "memory-dream"
+                    else template.get_prompt("description")
+                )
             else:
                 path = self.files.checked(self.directory / name / "SKILL.md")
                 manifest = frontmatter.loads(self.files.read(path))
@@ -98,24 +119,30 @@ class RuntimeSkills:
                     prepared.append(spec)
                     continue
                 template = _template(spec.name, self.runtime.prompt.language)
+                description = spec.description
                 if spec.name in {"proactive-record", "memory-dream"}:
                     config = self.runtime.app_context.app_config if self.runtime.app_context else ApplicationConfig()
                     resource_dir = config.resource_dir or ApplicationConfig().resource_dir
                     values = {
                         **record_context,
+                        "workspace_dir": self.files.workspace.as_posix(),
                         "resource_dir": self.runtime.to_workspace_relative(self.files.path(resource_dir)),
+                        "max_local_search_calls": self.runtime.initial_config.max_local_search_calls,
                     }
                     if spec.name == "proactive-record":
                         if not record_context:
                             raise ValueError("proactive-record requires a background run with a record path")
-                        values.update(
-                            recent_history_hours=self.runtime.initial_config.recent_history_hours,
-                            max_local_search_calls=self.runtime.initial_config.max_local_search_calls,
-                        )
+                        values["recent_history_hours"] = self.runtime.initial_config.recent_history_hours
+                    else:
+                        memory_context = self._memory_context(template)
+                        if "memory_directory" not in memory_context:
+                            raise ValueError("memory-dream requires a bound memory target")
+                        values.update(memory_context)
+                        description = template.prompt_format("description", **values)
                     body = template.prompt_format("content", **values)
                 else:
                     body = template.get_prompt("content")
-                text = frontmatter.dumps(frontmatter.Post(body, name=spec.name, description=spec.description)) + "\n"
+                text = frontmatter.dumps(frontmatter.Post(body, name=spec.name, description=description)) + "\n"
                 path = self.files.path(spec.path)
                 marker = path.with_name(".reme-generated")
                 for suffix in count(2):
@@ -129,7 +156,11 @@ class RuntimeSkills:
                 self.files.write(path, text, create_only=True)
                 if self.files.read(path) != text:
                     raise FileExistsError(f"ReMe skill file was replaced: {path}")
-                prepared.append(spec.model_copy(update={"path": path.relative_to(self.files.workspace).as_posix()}))
+                prepared.append(
+                    spec.model_copy(
+                        update={"description": description, "path": path.relative_to(self.files.workspace).as_posix()},
+                    ),
+                )
             self._stack = stack.pop_all()
             self.active_references = prepared
 

@@ -1,9 +1,11 @@
 import { useRef } from "react";
+import { MapPin } from "lucide-react";
 import { translator } from "../../../client/src/i18n.ts";
 import type { LocationMode } from "../../../client/src/location.ts";
 import NumberField from "../number-field.tsx";
 import { Switch } from "../ui.tsx";
 import type { PreferenceControls } from "./fields.tsx";
+import SettingsCard from "./card.tsx";
 import "./location.css";
 
 export default function LocationPreferences({
@@ -15,7 +17,13 @@ export default function LocationPreferences({
   const location = state.location;
   const t = translator(state.settings.language);
   if (!location)
-    return <p className="settings-note">{t("locationUnsupported")}</p>;
+    return (
+      <SettingsCard
+        icon={MapPin}
+        title={t("locationReporting")}
+        description={t("locationUnsupported")}
+      />
+    );
   const { scope, mode, intervalMinutes, status, lastSent, queued, discarded } =
     location;
   const enabled = mode !== "off";
@@ -30,14 +38,14 @@ export default function LocationPreferences({
     status !== "idle" || queued > 0 || discarded > 0 || lastSent;
 
   return (
-    <div className="setting-group location-settings">
-      <div className="setting-row">
-        <div>
-          <h3>{t("locationReporting")}</h3>
-          <p>
-            {t(mode === "query" ? "locationQuery" : "locationSettingsHint")}
-          </p>
-        </div>
+    <SettingsCard
+      icon={MapPin}
+      title={t("locationReporting")}
+      description={t(
+        mode === "query" ? "locationQuery" : "locationSettingsHint",
+      )}
+      className="location-settings"
+      action={
         <Switch
           aria-label={t("locationReporting")}
           checked={enabled}
@@ -56,7 +64,8 @@ export default function LocationPreferences({
             void apply(checked ? "interval" : "off", minutes);
           }}
         />
-      </div>
+      }
+    >
       {mode === "interval" && (
         <label className="setting-row">
           <strong>{t("locationSamplingInterval")}</strong>
@@ -125,6 +134,6 @@ export default function LocationPreferences({
           )}
         </div>
       )}
-    </div>
+    </SettingsCard>
   );
 }

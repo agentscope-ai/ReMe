@@ -1,6 +1,15 @@
 import { useMobileBack, useEditorBack } from "./mobile/back-layers.tsx";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import {
+  BrainCircuit,
+  ChevronDown,
+  ChevronRight,
+  Cpu,
+  FolderOpen,
+  Globe2,
+  Plug,
+  RotateCw,
+} from "lucide-react";
 import {
   agentPreset,
   agentPresets,
@@ -24,6 +33,7 @@ import { useDesktopEditor } from "./desktop-navigation.tsx";
 import ContextMenu from "./context-menu.tsx";
 import { useHost } from "./host.ts";
 import TextField from "./backend-field.tsx";
+import SettingsCard from "./settings/card.tsx";
 import SpeechServiceSettings from "./speech/service-settings.tsx";
 import "./backend-settings.css";
 
@@ -59,6 +69,7 @@ export default function BackendSettingsPanel({
   const { request, endpoint, setLaunch: publishLaunch } = useBackendRequest();
   const [launch, setLaunch] = useState(setupLaunch);
   const setup = launch?.answer.cli_args.config === "setup";
+  const modelSettings = !setup && section === "model";
   const desktopSetup = Boolean(
     setup && setupLaunch && launch?.metadata.desktop_owned,
   );
@@ -243,29 +254,39 @@ export default function BackendSettingsPanel({
   const reset = (label: string, clear: () => void) => (
     <button
       type="button"
-      className="subtle"
+      className="subtle backend-field-reset"
       aria-label={label + " · " + t("backendDefault")}
       onClick={clear}
     >
       {t("backendDefault")}
     </button>
   );
+  const fieldLabels = {
+    LLM_BASE_URL: t("backendModelUrl"),
+    REME_MODEL_NAME: t("backendModelName"),
+    LLM_API_KEY: t("backendModelKey"),
+    REME_MODEL_EFFORT: t("backendModelEffort"),
+    DASHSCOPE_API_KEY: t("backendDashscopeKey"),
+  };
+  const fieldLabel = (name: string) =>
+    fieldLabels[name as keyof typeof fieldLabels] ?? name;
   const resetEnv = (name: string) =>
     (draft.env[name] !== undefined || secretEdits[name] !== undefined) &&
-    reset(name, () => {
+    reset(fieldLabel(name), () => {
       editSecret(name, "");
       change(withEnvValue(draft, name));
     });
-  const envInput = (name: string, label = name) => {
+  const envInput = (name: string, label = fieldLabel(name)) => {
     const field = envFields[name];
     if (!field) return null;
     const override = draft.env[name];
     const secret = field.type === "secret";
+    const configured = override !== undefined || field.default_set;
     const value = secret
       ? (secretEdits[name] ?? "")
       : String(override ?? field.default_value ?? "");
     return (
-      <div key={name}>
+      <div key={name} className="backend-env-field" data-field={name}>
         <TextField
           label={label}
           required={
@@ -273,9 +294,14 @@ export default function BackendSettingsPanel({
           }
           type={secret ? "password" : field.type === "url" ? "url" : "text"}
           value={value}
+          showOptional={!modelSettings}
+          actions={modelSettings ? resetEnv(name) : undefined}
+          placeholder={
+            modelSettings && !secret ? t("backendDefault") : undefined
+          }
           configured={
             secret
-              ? override !== undefined || field.default_set
+              ? configured
               : desktopSetup &&
                 override === undefined &&
                 field.default_set &&
@@ -285,11 +311,13 @@ export default function BackendSettingsPanel({
           hint={
             desktopSetup
               ? undefined
-              : override !== undefined || secretEdits[name] !== undefined
-                ? t("backendOverride")
-                : field.source === "override"
-                  ? undefined
-                  : (field.source ?? undefined)
+              : secret
+                ? secretEdits[name]
+                  ? t("backendModelKeyReplacement")
+                  : configured
+                    ? t("savedSecretHint")
+                    : t("backendModelKeyHint")
+                : undefined
           }
           onChange={(value) =>
             secret
@@ -297,7 +325,7 @@ export default function BackendSettingsPanel({
               : change(withEnvValue(draft, name, value || undefined))
           }
         />
-        {!desktopSetup && resetEnv(name)}
+        {!desktopSetup && !modelSettings && resetEnv(name)}
       </div>
     );
   };
@@ -322,7 +350,7 @@ export default function BackendSettingsPanel({
   };
   const harnessField = (
     <div className="backend-field">
-      <span id={harnessLabel}>{t("backendHarness")}</span>
+      {!modelSettings && <span id={harnessLabel}>{t("backendHarness")}</span>}
       <button
         className="backend-select"
         type="button"
@@ -373,7 +401,17 @@ export default function BackendSettingsPanel({
         label={t("backendWorkspace")}
         language={language}
         required={desktopSetup}
+        showOptional={setup}
         value={workspaceValue}
+        actions={
+          !setup &&
+          !(desktop && launch.metadata.desktop_owned) &&
+          effective("workspace_dir") !== undefined
+            ? reset(t("backendWorkspace"), () =>
+                change(withCliValue(draft, "workspace_dir")),
+              )
+            : undefined
+        }
         placeholder={
           desktopSetup
             ? undefined
@@ -413,6 +451,7 @@ export default function BackendSettingsPanel({
           </button>
         </div>
       ) : (
+        setup &&
         effective("workspace_dir") !== undefined &&
         reset(t("backendWorkspace"), () =>
           change(withCliValue(draft, "workspace_dir")),
@@ -420,6 +459,31 @@ export default function BackendSettingsPanel({
       )}
     </div>
   );
+  const regionFields = (["timezone", "language"] as const).map((path, i) => {
+    const label = t((["backendTimezone", "backendLanguage"] as const)[i]);
+    const clear = () => change(withCliValue(draft, path));
+    const resetField =
+      cliValue(draft, path) !== undefined && reset(label, clear);
+    return (
+      <div key={path} className="backend-env-field">
+        <TextField
+          label={label}
+          language={language}
+          showOptional={setup}
+          value={String(effective(path) ?? "")}
+          actions={!setup ? resetField : undefined}
+          placeholder={String(
+            (path === "timezone" ? clientInfo?.timezone : undefined) ??
+              t("backendInherited"),
+          )}
+          onChange={(value) =>
+            change(withCliValue(draft, path, value || undefined))
+          }
+        />
+        {setup && resetField}
+      </div>
+    );
+  });
   const desktopFields = desktopSetup && (
     <div className="backend-local-fields">
       <section>
@@ -429,20 +493,7 @@ export default function BackendSettingsPanel({
       </section>
       <section>
         <h2>{t("backendModelGroup")}</h2>
-        {desktopSetupModelFields.map((name, i) =>
-          envInput(
-            name,
-            t(
-              (
-                [
-                  "backendModelUrl",
-                  "backendModelName",
-                  "backendModelKey",
-                ] as const
-              )[i],
-            ),
-          ),
-        )}
+        {desktopSetupModelFields.map((name) => envInput(name))}
       </section>
     </div>
   );
@@ -451,77 +502,108 @@ export default function BackendSettingsPanel({
       className="backend-settings"
       data-local-setup={desktopSetup || undefined}
     >
-      {section === "speech" && speechPreferences?.(busy)}
       <form
         onSubmit={(event) => {
           event.preventDefault();
           void submit();
         }}
       >
-        <fieldset disabled={busy} className="backend-section">
+        <fieldset
+          disabled={busy}
+          className={`backend-section${!setup ? " backend-editor" : ""}`}
+        >
           {desktopFields}
-          {!desktopSetup && (setup || section === "model") && harnessField}
-          {!desktopSetup && (setup || section === "workspace") && (
+          {modelSettings && (
             <>
-              {workspaceField}
-              {(["timezone", "language"] as const).map((path, i) => (
-                <div key={path}>
-                  <TextField
-                    label={t(
-                      (["backendTimezone", "backendLanguage"] as const)[i],
-                    )}
-                    language={language}
-                    value={String(effective(path) ?? "")}
-                    placeholder={String(
-                      (path === "timezone"
-                        ? clientInfo?.timezone
-                        : undefined) ?? t("backendInherited"),
-                    )}
-                    onChange={(v) =>
-                      change(withCliValue(draft, path, v || undefined))
-                    }
-                  />
-                  {cliValue(draft, path) !== undefined &&
-                    reset(path, () => change(withCliValue(draft, path)))}
+              <SettingsCard
+                icon={Cpu}
+                title={t("backendHarness")}
+                description={t("backendHarnessHint")}
+                headingId={harnessLabel}
+                className="settings-inline-card backend-inline-card"
+              >
+                {harnessField}
+              </SettingsCard>
+              <SettingsCard
+                icon={Plug}
+                title={t("backendModelService")}
+                description={t("backendModelServiceHint")}
+              >
+                <div className="settings-card-fields backend-model-fields">
+                  {desktopSetupModelFields.map((name) => envInput(name))}
                 </div>
-              ))}
+              </SettingsCard>
+              {envFields.REME_MODEL_EFFORT && (
+                <SettingsCard
+                  icon={BrainCircuit}
+                  title={t("backendModelReasoning")}
+                  description={t("backendModelReasoningHint")}
+                  className="settings-inline-card backend-inline-card"
+                >
+                  {envInput("REME_MODEL_EFFORT")}
+                </SettingsCard>
+              )}
             </>
           )}
+          {!desktopSetup && setup && harnessField}
           {!desktopSetup &&
-            (setup || section === "model") &&
-            Object.keys(envFields)
-              .filter((name) => name !== "DASHSCOPE_API_KEY" || setup)
-              .map((name) => envInput(name))}
+            (setup || section === "workspace") &&
+            (setup ? (
+              <>
+                {workspaceField}
+                {regionFields}
+              </>
+            ) : (
+              <>
+                <SettingsCard
+                  icon={FolderOpen}
+                  title={t("backendWorkspaceGroup")}
+                  description={t("backendWorkspaceHint")}
+                >
+                  <div className="settings-card-fields">{workspaceField}</div>
+                </SettingsCard>
+                <SettingsCard
+                  icon={Globe2}
+                  title={t("backendRegionGroup")}
+                  description={t("backendRegionHint")}
+                >
+                  <div className="settings-card-fields" data-columns="2">
+                    {regionFields}
+                  </div>
+                </SettingsCard>
+              </>
+            ))}
+          {!desktopSetup &&
+            setup &&
+            Object.keys(envFields).map((name) => envInput(name))}
           {!setup && section === "speech" && (
-            <>
-              <SpeechServiceSettings
-                language={language}
-                config={speech}
-                draft={speech}
-                apiKey={secretEdits.DASHSCOPE_API_KEY ?? ""}
-                onKeyChange={(value) => editSecret("DASHSCOPE_API_KEY", value)}
-                onChange={(field, v) =>
-                  change(
-                    paths[field].reduce(
-                      (result, path) =>
-                        withCliValue(result, path, v === "" ? undefined : v),
+            <SpeechServiceSettings
+              language={language}
+              config={speech}
+              draft={speech}
+              apiKey={secretEdits.DASHSCOPE_API_KEY ?? ""}
+              apiKeyAction={resetEnv("DASHSCOPE_API_KEY")}
+              onKeyChange={(value) => editSecret("DASHSCOPE_API_KEY", value)}
+              onChange={(field, v) =>
+                change(
+                  paths[field].reduce(
+                    (result, path) =>
+                      withCliValue(result, path, v === "" ? undefined : v),
+                    draft,
+                  ),
+                )
+              }
+              onReset={() =>
+                change(
+                  Object.values(paths)
+                    .flat()
+                    .reduce(
+                      (result, path) => withCliValue(result, path),
                       draft,
                     ),
-                  )
-                }
-                onReset={() =>
-                  change(
-                    Object.values(paths)
-                      .flat()
-                      .reduce(
-                        (result, path) => withCliValue(result, path),
-                        draft,
-                      ),
-                  )
-                }
-              />
-              {resetEnv("DASHSCOPE_API_KEY")}
-            </>
+                )
+              }
+            />
           )}
           {!desktopSetup &&
             (setup ||
@@ -565,31 +647,35 @@ export default function BackendSettingsPanel({
               {errorText(error, language)}
             </p>
           )}
-          {busy && <p role="status">{t("backendRestarting")}</p>}
-          {!desktopSetup && (
-            <p className="settings-note">
-              {t(
-                launch.metadata.desktop_owned
-                  ? "backendDesktopStorageHint"
-                  : "backendStorageHint",
-              )}
-            </p>
-          )}
-          <footer>
+          {busy && setup && <p role="status">{t("backendRestarting")}</p>}
+          <footer className={!setup ? "backend-editor-footer" : undefined}>
+            {!setup && (
+              <p className="settings-note">
+                {t(
+                  launch.metadata.desktop_owned
+                    ? "backendDesktopStorageHint"
+                    : "backendSessionStorageHint",
+                )}
+              </p>
+            )}
             <button type="submit" className="primary">
+              {!setup && <RotateCw size={15} aria-hidden />}
               {t(
-                desktopSetup
-                  ? "backendStartLocal"
-                  : setup
-                    ? "backendFinishSetup"
-                    : dirty
-                      ? "backendApply"
-                      : "backendRestart",
+                busy && !setup
+                  ? "backendRestarting"
+                  : desktopSetup
+                    ? "backendStartLocal"
+                    : setup
+                      ? "backendFinishSetup"
+                      : dirty
+                        ? "backendApply"
+                        : "backendRestart",
               )}
             </button>
           </footer>
         </fieldset>
       </form>
+      {!setup && section === "speech" && speechPreferences?.(busy)}
     </div>
   );
 }

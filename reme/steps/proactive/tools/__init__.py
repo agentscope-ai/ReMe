@@ -4,7 +4,8 @@ from .manage_proactive_runtime import ManageProactiveRuntimeStep
 from .manage_connector import ManageConnectorStep
 from .submit_chat_reply import SubmitChatReplyStep
 from .manage_notebook import ManageNotebookStep
-from .list_digest_memory import ListDigestMemoryStep
+from .list_memory import ListMemoryStep
+from .manage_projects import ManageProjectsStep
 from .submit_summary import SubmitSummaryStep
 from .control_proactive_runtime import ControlProactiveRuntimeStep
 from .check_markdown import CheckMarkdownStep
@@ -14,7 +15,8 @@ __all__ = [
     "ManageConnectorStep",
     "SubmitChatReplyStep",
     "ManageNotebookStep",
-    "ListDigestMemoryStep",
+    "ListMemoryStep",
+    "ManageProjectsStep",
     "SubmitSummaryStep",
     "ControlProactiveRuntimeStep",
     "CheckMarkdownStep",

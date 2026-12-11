@@ -66,6 +66,7 @@ async def test_fork_requires_explicit_decision_and_keeps_formal_chat_binding(
             "manage_proactive_runtime",
             "manage_connector",
             "manage_notebook",
+            "manage_projects",
             "location_list",
         ]
         assert len(wrapper.messages[captured["resume"]]) == (1 if action == "send" else 0)

@@ -567,9 +567,6 @@
   font-family: ui-monospace, monospace;
   font-size: var(--text-caption);
 }
-.appearance-group {
-  padding: 21px;
-}
 .theme-options {
   display: flex;
   gap: 18px;

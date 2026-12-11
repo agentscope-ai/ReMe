@@ -196,17 +196,21 @@ class SearchStep(_ToolContextMixin, BaseStep):
 
     def _apply_runtime_scope(self, search_filter):
         """Restrict a task's search before ranking, independently of the public workspace API."""
-        scope = self.context.get("_search_scope")
-        if scope is None:
+        value = self.context.get("_memory_target")
+        if value is None:
             return None
         from ...utils.files.workspace_files import WorkspaceFiles
+        from ...schema.auto_project import MemoryTarget
 
-        if scope not in {"digest", "personal", "procedure", "wiki"}:
-            raise ValueError("Invalid injected memory search scope")
+        target = MemoryTarget.model_validate(value)
         files = WorkspaceFiles(self.workspace_path)
-        root = files.path(self.config_value("digest_dir"))
-        if scope != "digest":
-            root = files.checked(root / scope)
+        root = files.path(
+            (
+                target.directory(self.app_context.app_config)
+                if target.scope == "project"
+                else self.config_value("digest_dir")
+            ),
+        )
         for key in ("path_prefix", "path_prefixes", "prefix", "prefixes"):
             search_filter.pop(key, None)
         search_filter["path_prefix"] = root.relative_to(files.workspace).as_posix().rstrip("/") + "/"

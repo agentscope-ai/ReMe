@@ -49,8 +49,11 @@ export type AgentView = {
   min_trigger_interval_seconds: number;
   event_trigger: EventTrigger | null;
   notify_windows: Array<NotificationWindow>;
+  projects: Record<string, Array<string>>;
   agent_name: string;
   agent_type: "chat" | "event" | "time" | "interval";
+  memory_scope: "personal" | "procedure" | "wiki" | "project" | null;
+  project_name: string | null;
   status: "active" | "idle" | "not_loaded" | "error";
   session_id: string | null;
   run_id: string | null;
@@ -194,8 +197,11 @@ export type OverviewAgent = {
   min_trigger_interval_seconds: number;
   event_trigger: EventTrigger | null;
   notify_windows: Array<NotificationWindow>;
+  projects: Record<string, Array<string>>;
   agent_name: string;
   agent_type: "chat" | "event" | "time" | "interval";
+  memory_scope: "personal" | "procedure" | "wiki" | "project" | null;
+  project_name: string | null;
   status: "active" | "idle" | "not_loaded" | "error";
   session_id: string | null;
   run_id: string | null;
@@ -292,6 +298,7 @@ export type OverviewReminder = {
 
 export type OverviewRun = {
   run_id: string;
+  project_name: string | null;
   event_ids: Array<string>;
   source_refs: Array<SourceRef>;
   phase: string;
@@ -355,6 +362,7 @@ export type ProactiveRuntimeSettings = {
   min_trigger_interval_seconds: number;
   event_trigger: EventTrigger | null;
   notify_windows: Array<NotificationWindow>;
+  projects: Record<string, Array<string>>;
 };
 
 export type SSEConnectorBinding = {

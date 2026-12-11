@@ -18,8 +18,11 @@ export const contract = {
         "end": "23:00"
       }
     ],
+    "projects": {},
     "agent_name": "Remy",
     "agent_type": "chat",
+    "memory_scope": null,
+    "project_name": null,
     "status": "idle",
     "session_id": "session",
     "run_id": null,

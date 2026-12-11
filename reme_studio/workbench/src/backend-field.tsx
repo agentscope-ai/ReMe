@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { translator, type Language } from "../../client/src/i18n.ts";
 import SecretInput from "./secret-input.tsx";
 
@@ -12,6 +12,8 @@ export default function TextField({
   configured = false,
   placeholder,
   language,
+  showOptional = true,
+  actions,
 }: {
   label: string;
   value: string | null;
@@ -22,6 +24,8 @@ export default function TextField({
   configured?: boolean;
   placeholder?: string;
   language: Language;
+  showOptional?: boolean;
+  actions?: ReactNode;
 }) {
   const t = translator(language);
   const id = useId();
@@ -30,15 +34,21 @@ export default function TextField({
     value: value ?? "",
     required: required && !configured,
     placeholder,
+    "aria-describedby": hint ? `${id}-hint` : undefined,
   };
   return (
     <div className="backend-field">
-      <label htmlFor={id}>
-        {label}
-        <span className="backend-field-rule" aria-hidden>
-          {t(required ? "backendRequired" : "backendOptional")}
-        </span>
-      </label>
+      <div className="backend-field-heading">
+        <label htmlFor={id}>
+          {label}
+          {(required || showOptional) && (
+            <span className="backend-field-rule" aria-hidden>
+              {t(required ? "backendRequired" : "backendOptional")}
+            </span>
+          )}
+        </label>
+        {actions}
+      </div>
       {type === "password" ? (
         <SecretInput
           {...input}
@@ -50,10 +60,17 @@ export default function TextField({
         <input
           {...input}
           type={type}
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           onChange={(event) => onChange(event.target.value)}
         />
       )}
-      {hint && <span className="settings-note">{hint}</span>}
+      {hint && (
+        <span id={`${id}-hint`} className="settings-note">
+          {hint}
+        </span>
+      )}
     </div>
   );
 }

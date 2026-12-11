@@ -1,5 +1,12 @@
 import { useState, type ReactNode } from "react";
-import { ArrowUpRight, Download, Globe } from "lucide-react";
+import {
+  ArrowUpRight,
+  Bell,
+  Download,
+  Globe,
+  Languages,
+  RotateCcw,
+} from "lucide-react";
 import type {
   StudioAction,
   StudioState,
@@ -15,6 +22,7 @@ import VoiceSettings from "../speech/settings.tsx";
 import BackendSettingsPanel from "../backend-settings.tsx";
 import { backendSections, type SettingsSection } from "./model.ts";
 import { githubUrl } from "../links.ts";
+import SettingsCard from "./card.tsx";
 
 export type PreferenceControls = {
   state: StudioState;
@@ -79,15 +87,23 @@ export default function SettingsFields({
           ? state.connectionError
           : "";
   return (
-    <>
-      {" "}
+    <div className="settings-content" data-settings-section={selected}>
       {issue && (
         <div className="action-error" role="alert">
           {issue}
         </div>
       )}
       {selected === "advancedSettings" && (
-        <DeviceSettingsReset state={state} desktop={desktop} />
+        <SettingsCard
+          icon={RotateCcw}
+          title={t("resetDeviceSettings")}
+          description={t(
+            desktop ? "resetDesktopSettingsHint" : "resetDeviceSettingsHint",
+          )}
+          className="settings-reset-card"
+        >
+          <DeviceSettingsReset state={state} desktop={desktop} />
+        </SettingsCard>
       )}
       {backendSection && (
         <BackendSettingsPanel
@@ -105,37 +121,34 @@ export default function SettingsFields({
       {selected === "locationSettings" && <LocationPreferences {...controls} />}
       {selected === "appearance" && (
         <>
-          <div className="setting-group">
-            <div className="setting-row">
-              <div>
-                <h3>{t("interfaceLanguage")}</h3>
-                <p>
-                  {t("chinese")} / {t("english")}
-                </p>
-              </div>
-              <SelectField
-                label={t("interfaceLanguage")}
-                value={state.settings.language}
-                disabled={saving}
-                options={[
-                  { value: "zh", label: t("chinese") },
-                  { value: "en", label: t("english") },
-                ]}
-                onChange={(language) =>
-                  void run({
-                    type: "settings.update",
-                    language,
-                  })
-                }
-              />
-            </div>
-          </div>
+          <SettingsCard
+            icon={Languages}
+            title={t("interfaceLanguage")}
+            description={`${t("chinese")} / ${t("english")}`}
+            className="settings-inline-card"
+          >
+            <SelectField
+              label={t("interfaceLanguage")}
+              value={state.settings.language}
+              disabled={saving}
+              options={[
+                { value: "zh", label: t("chinese") },
+                { value: "en", label: t("english") },
+              ]}
+              onChange={(language) =>
+                void run({
+                  type: "settings.update",
+                  language,
+                })
+              }
+            />
+          </SettingsCard>
           {appearance(controls)}
         </>
       )}
       {selected === "desktopCompanion" && companion?.(controls)}
       {selected === "notificationSettings" && (
-        <div className="setting-group">
+        <SettingsCard icon={Bell} title={t("notificationDelivery")}>
           <div className="setting-row">
             <div>
               <h3>{t("notifications")}</h3>
@@ -205,7 +218,7 @@ export default function SettingsFields({
               }
             />
           </div>
-        </div>
+        </SettingsCard>
       )}
       {selected === "about" && (
         <div className="about-content">
@@ -261,6 +274,6 @@ export default function SettingsFields({
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }

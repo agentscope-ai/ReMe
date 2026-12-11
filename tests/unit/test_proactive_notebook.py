@@ -14,7 +14,7 @@ from .test_proactive_agent import prepare_round, REMIND, SKIP
 async def test_notebook_reads_full_history_updates_progress_and_hands_off_decisions(tmp_path, monkeypatch, notify):
     async with running_system(
         tmp_path,
-        runtimes=[runtime_config("notebook_follow_up", "notes")],
+        runtimes=[runtime_config("auto_notebook", "notes")],
     ) as (
         manager,
         context,
@@ -108,7 +108,7 @@ async def test_restore_preserves_notebook_bindings_and_task_document(tmp_path):
     async with running_system(
         tmp_path,
         runtimes=[
-            {**runtime_config("notebook_follow_up", "notes"), "task_description": "Keep"},
+            {**runtime_config("auto_notebook", "notes"), "task_description": "Keep"},
         ],
     ) as (manager, _, _):
         await manager.delete("notes")

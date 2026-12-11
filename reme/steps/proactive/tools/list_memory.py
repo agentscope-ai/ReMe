@@ -1,4 +1,4 @@
-"""Read one Runtime's complete digest directory directly from source files."""
+"""Read one bound memory directory directly from source files."""
 
 import asyncio
 import json
@@ -7,20 +7,20 @@ import yaml
 
 from ..base import BaseAgentStep
 from ....core.registry import R
-from ....enumeration import DreamBucketEnum
+from ....schema.auto_project import MemoryTarget
 from ....utils.files.workspace_files import WorkspaceFiles
 from ....utils.documents.markdown_validation import topic_metadata
 
 
-@R.register("list_digest_memory_step")
-class ListDigestMemoryStep(BaseAgentStep):
+@R.register("list_memory_step")
+class ListMemoryStep(BaseAgentStep):
     """The server injects the bucket; the model supplies no filesystem path."""
 
     def read_items(self):
         """Read every entry from the configured bucket, with per-file diagnostics."""
-        bucket = DreamBucketEnum(self.context.get("_digest_bucket"))
+        target = MemoryTarget.model_validate(self.context.get("_memory_target"))
         files = WorkspaceFiles(self.workspace_path)
-        root = files.path(f"{self.config_value('digest_dir')}/{bucket.value}")
+        root = files.path(target.directory(self.app_context.app_config))
         self.require_paths(root)
         items = []
         for path in sorted(root.rglob("*.md")):
@@ -28,7 +28,11 @@ class ListDigestMemoryStep(BaseAgentStep):
                 continue
             item = {"path": path.relative_to(files.workspace).as_posix(), "name": "", "description": ""}
             try:
-                metadata, _ = topic_metadata(files.read(path), path)
+                text = files.read(path)
+                if target.scope == "project" and path == root / "PROJECT.md":
+                    items.append({**item, "name": "PROJECT", "description": "", "plain_markdown": True})
+                    continue
+                metadata, _ = topic_metadata(text, path)
                 for key in ("name", "description"):
                     value = metadata.get(key, "")
                     if not isinstance(value, str):
@@ -41,7 +45,7 @@ class ListDigestMemoryStep(BaseAgentStep):
 
     async def execute(self):
         if self.parameters():
-            raise ValueError("list_digest_memory takes no model-supplied arguments")
+            raise ValueError("list_memory takes no model-supplied arguments")
         result = await asyncio.to_thread(self.read_items)
         self.context.response.answer = json.dumps(result, ensure_ascii=False)
         return self.context.response

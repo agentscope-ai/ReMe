@@ -21,7 +21,7 @@ from reme.steps.file_io.cleanup_resource import CleanupResourceStep
 from reme.steps.proactive.connector import BaseConnectorStep
 from . import test_claude_code_dialogue as claude
 from . import test_codex_dialogue as codex
-from .proactive_helpers import running_system
+from .proactive_helpers import running_system, runtime_config
 
 
 @pytest.mark.asyncio
@@ -178,16 +178,18 @@ def test_preset_harness_routes_and_receivers(preset):
         assert dialogue["backend"] == "harness_dialogue_step" and dialogue["source"] == f"{provider}_dialogue"
         assert "remote_client" not in dialogue and dialogue["runtime_names"] == [
             "auto_memory",
-            "notebook_follow_up",
+            "auto_notebook",
             "auto_dream_personal",
             "auto_dream_wiki",
+            "auto_project",
         ]
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("source", ["codex", "claude_code"])
 @pytest.mark.parametrize("lost", ["/files", "/manage_connector"])
-async def test_remote_dialogue_retries_lost_event_response(tmp_path, monkeypatch, source, lost):
+@pytest.mark.parametrize("project_matches", [True, False])
+async def test_remote_dialogue_retries_lost_event_response(tmp_path, monkeypatch, source, lost, project_matches):
     """Both native cron jobs retain the same resource and Event until the remote inbox acknowledges them."""
     home = tmp_path / "home"
     if source == "codex":
@@ -203,10 +205,12 @@ async def test_remote_dialogue_retries_lost_event_response(tmp_path, monkeypatch
     config["jobs"][job].update(enabled=True, remote_client="cloud")
     config["components"] = {"client": {"cloud": {"backend": "http", "base_url": "https://receiver.invalid"}}}
     local = Application(**config, workspace_dir=str(tmp_path / "sender"))
+    project = runtime_config("auto_project", "auto_project")
+    project["projects"] = {"reme": ["/projects/ReMe2" if project_matches else "/projects/Other"]}
     runtimes = [
-        {"agent_name": name, "agent_type": "event", "task_description": name}
-        for name in ["auto_memory", "notebook_follow_up"]
-    ]
+        {"agent_name": name, "agent_type": "event", "task_description": "Memory"}
+        for name in ("auto_memory", "auto_notebook")
+    ] + [project]
     async with running_system(tmp_path / "receiver", runtimes=runtimes) as (manager, context, _):
         context.app_config.resource_dir = "imports/dialogue"
         remote = service(context, jobs=["manage_connector", "get_client_info"])
@@ -241,15 +245,21 @@ async def test_remote_dialogue_retries_lost_event_response(tmp_path, monkeypatch
             assert (await cron._execute_steps()).answer["dialogue_messages"] == 0
         assert requests == ["/get_client_info", "/files", lost, "/manage_connector"]
         root = tmp_path / "receiver"
-        for name in ("auto_memory", "notebook_follow_up"):
+        for name in ("auto_memory", "auto_project"):
+            if name == "auto_project" and not project_matches:
+                assert not await manager.runtimes[name].inbox.pending_ids()
+                continue
             (event,) = (await manager.runtimes[name].inbox.claim())["items"]
+            assert event["metadata"]["working_directory"] == "/projects/ReMe2"
             metadata, dialogue = event["paths"]
             assert metadata.startswith(f"imports/dialogue/{source}_dialogue/")
-            assert (root / dialogue).name == "dialogue.md"
+            assert (root / dialogue).name.startswith("dialogue-") and (root / dialogue).suffix == ".md"
             assert "new dialogue" in (root / dialogue).read_text()
             assert not (root / metadata).with_name("dialogue.jsonl").exists()
             assert not list(root.rglob(f"{source}_trace"))
         assert len(list(root.glob("imports/dialogue/*/*/*/metadata.json"))) == 1
+        upload = next(root.glob("imports/dialogue/*/*/*/.upload.json"))
+        assert manager.files.read_json(upload, {})["pending"] == {}
 
 
 @pytest.mark.asyncio
@@ -543,7 +553,7 @@ async def test_trace_and_dialogue_have_independent_remote_packages(tmp_path, mon
             b"user-image",
             b"tool-image",
         }
-        (md,) = (tmp_path / "dialogue/resource" / dialogue_name).glob("*/*/dialogue.md")
+        (md,) = (tmp_path / "dialogue/resource" / dialogue_name).glob("*/*/dialogue-*.md")
         assert {p.read_bytes() for p in md.parent.glob("*.png")} == {b"user-image"}
         assert (
             "Check this" in md.read_text() and "tool-only" not in md.read_text() and "test_tool" not in md.read_text()
@@ -554,7 +564,9 @@ async def test_trace_and_dialogue_have_independent_remote_packages(tmp_path, mon
         for payload in [md, *trace_files]:
             manifest = ResourceMetadata.model_validate_json(payload.with_name("metadata.json").read_text())
             entry = manifest.files[0].model_dump()
-            assert entry["harness"] == provider and entry["working_directories"] == ["/projects/ReMe2"]
+            assert entry["harness"] == provider and (
+                entry.get("working_directories") or [entry["working_directory"]]
+            ) == ["/projects/ReMe2"]
             assert (
                 datetime.fromisoformat(entry["first_event_at"]) == datetime.fromisoformat(entry["last_event_at"]) == now
             )
