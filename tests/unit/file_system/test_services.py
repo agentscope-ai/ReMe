@@ -57,7 +57,7 @@ async def test_jobs_http_and_mcp_share_the_same_operations(tmp_path, monkeypatch
             assert response.status_code == 200 and not response.json()["success"]
         async with Client(service.mcp_server) as client:
             names = {tool.name for tool in await client.list_tools()}
-            assert names == {"reme_read", "reme_edit", "reme_write", "reme_shell", "reme_python"}
+            assert names == {"reme_read", "reme_edit", "reme_write", "reme_view_image", "reme_shell", "reme_python"}
             result = await client.call_tool("reme_write", {"path": "digest/mcp.md", "content": "hello"})
             assert not result.is_error
             result = await client.call_tool("reme_edit", {"path": "digest/mcp.md", "old": "hello", "new": "world"})

@@ -92,10 +92,6 @@ class HttpService(BaseService):
         from fastmcp.utilities.lifespan import combine_lifespans
 
         lifespan = self._lifespan(app, self.host, self.port)
-        servers = self.app_context.components.get("codex_app_server", {}) if self.app_context else {}
-        # TLS listeners may use certificates that cannot be verified through a loopback address.
-        if self.kwargs.get("ssl_certfile") or self.kwargs.get("ssl_keyfile"):
-            servers = {}
         if self.mcp_enabled:
             from fastmcp import FastMCP
 
@@ -124,8 +120,8 @@ class HttpService(BaseService):
         )
         if self.accept_resource_uploads:
             register_resource_upload(self.service, Path(app.config.workspace_dir), app.config.resource_dir)
-        for server in servers.values():
-            gateway = server.jobs_mcp
+        if self.app_context is not None and not (self.kwargs.get("ssl_certfile") or self.kwargs.get("ssl_keyfile")):
+            gateway = self.app_context.jobs_mcp
             self.service.router.lifespan_context = combine_lifespans(
                 gateway.app.lifespan,
                 self.service.router.lifespan_context,

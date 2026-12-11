@@ -13,6 +13,17 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
+class ViewImageRequest(StrictModel):
+    path: str = Field(min_length=1)
+    detail: Literal["high", "original"] = "high"
+
+
+class ViewImageResult(StrictModel):
+    image_url: str
+    width: PositiveInt
+    height: PositiveInt
+
+
 class ReadRequest(StrictModel):
     path: str = Field(min_length=1)
     start_line: PositiveInt = 1

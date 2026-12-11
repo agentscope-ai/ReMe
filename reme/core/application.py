@@ -226,9 +226,16 @@ class Application(BaseComponent):
                     )
                     if first_error is None:
                         first_error = exc
-            if self.context.thread_pool is not None:
-                await asyncio.to_thread(self.context.thread_pool.shutdown, wait=True)
-                self.context.thread_pool = None
+            try:
+                await self.context.jobs_mcp.close()
+            except (Exception, asyncio.CancelledError) as exc:
+                self.logger.exception("Failed to close application job MCP")
+                if first_error is None:
+                    first_error = exc
+            finally:
+                if self.context.thread_pool is not None:
+                    await asyncio.to_thread(self.context.thread_pool.shutdown, wait=True)
+                    self.context.thread_pool = None
             if first_error is not None:
                 raise first_error
 

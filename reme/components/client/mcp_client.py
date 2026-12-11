@@ -9,7 +9,7 @@ from ...utils.env_utils import api_token_headers
 from ...core.registry import R
 
 if TYPE_CHECKING:
-    from fastmcp.client.client import CallToolResult
+    from mcp.types import CallToolResult
 
 _VALID_TRANSPORTS = {"sse", "stdio", "streamable-http"}
 
@@ -98,13 +98,21 @@ class MCPClient(BaseClient):
             self.client = Client(self._build_transport(), timeout=self.timeout)
             await self.client.__aenter__()
 
-    # pylint: disable=invalid-overridden-method
-    async def _execute(self, action: str, payload: dict) -> AsyncGenerator[str, None]:
+    async def call_tool_result(self, action: str, arguments: dict) -> "CallToolResult":
+        """Return the MCP SDK result with ordered content blocks and its error flag."""
         if self.client is None:
             raise RuntimeError("Client not initialized. Call _start() first.")
+        return await self.client.call_tool_mcp(action, arguments)
 
-        result: "CallToolResult" = await self.client.call_tool(action, payload)
-        yield self._extract_text(result)
+    # pylint: disable=invalid-overridden-method
+    async def _execute(self, action: str, payload: dict) -> AsyncGenerator[str, None]:
+        result = await self.call_tool_result(action, payload)
+        text = self._extract_text(result)
+        if result.is_error:
+            from fastmcp.exceptions import ToolError
+
+            raise ToolError(text)
+        yield text
 
     async def list_actions(self) -> list[dict]:
         """Return MCP tool descriptors using the SDK's snake_case field names."""
@@ -121,8 +129,13 @@ class MCPClient(BaseClient):
 
     @staticmethod
     def _extract_text(result: "CallToolResult") -> str:
-        """Join text blocks in order and ignore non-text content when text is available."""
-        texts = [block.text for block in result.content if isinstance(getattr(block, "text", None), str)]
-        if texts:
-            return "\n".join(texts)
-        return str(result.content)
+        """Render MCP results for text-only callers without printing binary data."""
+        parts = []
+        for block in result.content:
+            if block.type == "text":
+                parts.append(block.text)
+            elif block.type in ("image", "audio"):
+                parts.append(f"[{block.type}: {block.mime_type}]")
+            else:
+                parts.append(f"[{block.type}]")
+        return "\n".join(parts)

@@ -28,6 +28,9 @@ class ApplicationContext:
     """
 
     def __init__(self, *, registry: ComponentRegistry | None = None, **kwargs):
+        from ..components.service.scoped_mcp import ScopedMCP
+
+        self.jobs_mcp = ScopedMCP()
         # Parse raw kwargs into a typed, validated config object.
         self.app_config: ApplicationConfig = ApplicationConfig(**kwargs)
         self.registry = registry or create_application_registry()

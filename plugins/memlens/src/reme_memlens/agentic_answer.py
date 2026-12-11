@@ -92,11 +92,6 @@ class MemLensAgenticAnswerStep(BaseStep):
             "search_filter": {"paths": paths},
             "vector_weight": 0.0,
         }
-        # Standard ReMe job tools keep their normal file handling and lifecycle.
-        tools.extend(
-            wrapper._make_tool(job, tool_context_id, injected)  # pylint: disable=protected-access
-            for job in wrapper._resolve_job_tools(["search", "read"])  # pylint: disable=protected-access
-        )
         blocks = [TextBlock(text=query)]
         blocks.extend(DataBlock.model_validate(block) for block in self.context.get("query_images", []))
         if any(not block.source.media_type.startswith("image/") for block in blocks[1:]):
@@ -115,7 +110,9 @@ class MemLensAgenticAnswerStep(BaseStep):
                 UserMsg(name="user", content=blocks),
                 system_prompt=prompt,
                 toolkit=Toolkit(tools=tools),
-                job_tools=[],
+                job_tools=["search", "read"],
+                tool_context_id=tool_context_id,
+                injected_job_kwargs=injected,
                 builtin_tools=[],
                 session_id=str(uuid4()),
                 resume="",

@@ -11,21 +11,24 @@ The engine has two independent objects:
 | `RemeIndex` | Native tokenization, document-level inverted index, BM25 ranking, and index bytes import/export. |
 | `RemeEngine` | Shared limits and lifecycle for `RemeStream`, which incrementally runs 21 file operations. |
 
-The index and stream APIs operate on supplied text or bytes. The two workspace tools below access files under a directory selected by the caller.
+The index, stream and image APIs operate on supplied text or bytes. `apply_patch` accesses files under a directory selected by the caller.
 
-## Workspace tools
+## Workspace patches and image previews
 
 ```python
-from reme_engine import apply_patch, view_image
+from reme_engine import apply_patch, view_image_bytes
 
 apply_patch(workspace, "*** Begin Patch\n*** Add File: notes/a.md\n+Hello\n*** End Patch")
-preview = view_image(workspace, "screenshots/desktop.png", detail="high")
+# image_bytes comes from the caller's authorized storage read.
+preview = view_image_bytes(image_bytes, detail="high")
 # preview.image_url is a data URL. width and height describe the returned image.
 ```
 
-`apply_patch` accepts UTF-8 add, update, move (within an update), and delete instructions. Updates support ordered context hunks (`@@`) and `*** End of File`. Both the patch and each text file are limited to 8 MiB. Changes run in order. A failure reports the affected path and previously completed changes. Existing file permissions and unchanged line endings are preserved. The function returns one A/M/D summary line per edit.
+`apply_patch` accepts UTF-8 add, update, move (within an update), and delete instructions with workspace-relative paths. Updates support ordered context hunks (`@@`) and `*** End of File`. Both the patch and each text file are limited to 8 MiB. Changes run in order. A failure reports the affected path and previously completed changes. Existing file permissions and unchanged line endings are preserved. The function returns one A/M/D summary line per edit.
 
-`view_image` accepts PNG, JPEG, GIF and WebP and prepares the first frame with its display orientation. Input is limited to 32 MiB and 32 million pixels. The preview fits both a longest-edge limit and a budget of 32-pixel-square tiles (high: 2048 pixels / 2500 tiles, original: 6000 / 10000). Validated still PNG, JPEG and WebP bytes pass through when no rotation or resizing is needed. Resizing preserves the format. GIF previews use the first frame as a PNG. Both tools take workspace-relative file paths.
+[`view_image_bytes(data, detail="high")`](src/tools/image.rs) accepts PNG, JPEG, GIF and WebP bytes and prepares the first frame with its display orientation. Input is limited to 32 MiB and 32 million pixels. The preview fits both a longest-edge limit and a budget of 32-pixel-square tiles (high: 2048 pixels / 2500 tiles, original: 6000 / 10000). Validated still PNG, JPEG and WebP bytes pass through when no rotation or resizing is needed. Resizing preserves the format. GIF previews use the first frame as a PNG. The caller owns file access and authorization; ReMe reads images through its scoped FileSystem backend.
+
+The path-based `view_image(workspace, path, ...)` API has been removed. Read authorized image bytes through the caller's storage backend and pass them to `view_image_bytes(data, ...)`.
 
 ## Installation
 

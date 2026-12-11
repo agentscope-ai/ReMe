@@ -72,8 +72,8 @@ async def test_agentscope_exposes_reme_file_through_role_and_uses_native_toolkit
     manifest.write_text("Private body")
     monkeypatch.setattr(wrapper, "_create_agent", SimpleNamespace)
 
-    def toolkit(*, tools):
-        return Toolkit(tools=tools)
+    def toolkit(*, tools, mcps):
+        return Toolkit(tools=tools, mcps=mcps)
 
     monkeypatch.setattr(agentscope_wrapper, "Toolkit", toolkit)
     options = wrapper._merged_kwargs({"skills": [SKILL], "system_prompt": "Role"})

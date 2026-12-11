@@ -232,10 +232,10 @@ async def test_answer_has_fresh_state_bm25_scope_and_no_gold(candidate, sources)
         response = await step(query="Official question", include_source_sessions=sources)
         options = wrapper.reply.call_args.kwargs
         assert wrapper.reply.call_args.args[0].get_text_content() == "Official question"
-        assert options["resume"] == "" and options["builtin_tools"] == [] and options["job_tools"] == []
+        assert options["resume"] == "" and options["builtin_tools"] == [] and options["job_tools"] == ["search", "read"]
         assert options["react_config"] == {"max_iters": 30}
         sessions.append(options["session_id"])
-        await (await options["toolkit"].get_tool("search")).call(query="evidence")
+        await job(query="evidence", tool_context_id=options["tool_context_id"], **options["injected_job_kwargs"])
         assert calls[-1]["vector_weight"] == 0.0
         assert ("session/dialog/one.jsonl" in calls[-1]["search_filter"]["paths"]) is sources
         assert "mem_session/private.md" not in calls[-1]["_allowed_paths"]

@@ -1,11 +1,11 @@
-"""Exercise the two workspace tools through their installed native bindings."""
+"""Exercise workspace patches and image previews through installed native bindings."""
 
 import base64
 import struct
 import zlib
 
 import pytest
-from reme_engine import apply_patch, view_image
+from reme_engine import apply_patch, view_image_bytes
 
 
 def patch(*lines):
@@ -98,21 +98,17 @@ def test_patch_failure_reports_what_committed(tmp_path):
     assert (tmp_path / "saved").read_bytes() == b"good\n"
 
 
-def test_tools_stay_in_workspace(tmp_path):
+def test_patch_stays_in_workspace(tmp_path):
     root = tmp_path / "workspace"
     root.mkdir()
     outside = tmp_path / "outside"
     outside.write_bytes(png(1, 1))
-    with pytest.raises(OSError):
-        view_image(root, "../outside")
     with pytest.raises(OSError):
         apply_patch(root, patch("*** Add File: ../outside", "+changed"))
     try:
         (root / "link").symlink_to(tmp_path, target_is_directory=True)
     except OSError:
         pytest.skip("symlinks unavailable")
-    with pytest.raises(OSError):
-        view_image(root, "link/outside")
     with pytest.raises(OSError):
         apply_patch(root, patch("*** Add File: link/outside", "+changed"))
     assert outside.read_bytes() == png(1, 1)
@@ -122,23 +118,18 @@ def test_tools_stay_in_workspace(tmp_path):
     "size,detail,expected",
     [((3, 2), "high", (3, 2)), ((2048, 2048), "high", (1600, 1600)), ((6401, 100), "original", (6000, 94))],
 )
-def test_preview_output_is_decodable_and_obeys_budgets(tmp_path, size, detail, expected):
-    path = tmp_path / "picture.bin"
+def test_preview_output_is_decodable_and_obeys_budgets(size, detail, expected):
     source = png(*size)
-    path.write_bytes(source)
-    preview = view_image(tmp_path, path.name, detail=detail)
+    preview = view_image_bytes(source, detail=detail)
     prefix, encoded = preview.image_url.split(",", 1)
     data = base64.b64decode(encoded, validate=True)
     assert prefix == "data:image/png;base64"
     assert (preview.width, preview.height) == expected == struct.unpack(">II", data[16:24])
     assert (data == source) == (size == expected)
-    assert path.read_bytes() == source
 
 
-def test_invalid_image_and_detail(tmp_path):
-    path = tmp_path / "fake.png"
-    path.write_bytes(b"not an image")
+def test_invalid_image_and_detail():
     with pytest.raises(OSError):
-        view_image(tmp_path, path.name)
+        view_image_bytes(b"not an image")
     with pytest.raises(ValueError, match="detail"):
-        view_image(tmp_path, path.name, detail="tiny")
+        view_image_bytes(png(1, 1), detail="tiny")
