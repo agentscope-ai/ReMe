@@ -1,11 +1,12 @@
 """Shared typed read/write/edit operations; no shell parsing or transport code."""
 
 import asyncio
+from functools import partial
 from weakref import WeakValueDictionary
 from contextlib import aclosing
 
 from ....schema.file_system import FileSystemError, WriteCondition
-from ....schema.shell import MutationResult, ReadResult
+from ....schema.shell import MutationResult, ReadResult, ViewImageResult
 from .files import ScopedFileOps
 from .text import snapshot, utf8
 
@@ -30,6 +31,17 @@ class Operations:
                 data = await files.collect(path) + data
                 condition = WriteCondition("version", previous.version)
             return await files.write_bytes(path, data, condition=condition)
+
+    async def view_image(self, request, call):
+        from reme_engine import view_image_bytes
+
+        data = await ScopedFileOps(call).collect(request.path)
+        try:
+            preview = await self.fs.engine.step(partial(view_image_bytes, detail=request.detail), data)
+        except OSError as exc:
+            raise FileSystemError("invalid_image", str(exc)) from exc
+        call.check()
+        return ViewImageResult(image_url=preview.image_url, width=preview.width, height=preview.height)
 
     async def read(self, request, call):
         files = ScopedFileOps(call)

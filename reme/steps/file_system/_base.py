@@ -1,4 +1,4 @@
-"""Shared request validation and response handling for the five FileSystem Steps."""
+"""Shared request validation and response handling for FileSystem Steps."""
 
 from ..base_step import BaseStep, Ref
 from ...components.file_system import BaseFileSystem, CallScope
@@ -46,5 +46,5 @@ class FileSystemStep(BaseStep):
             response.metadata["reme_" + self.operation] = data
         else:
             response.answer = data
-            response.metadata["file_system"] = data
+            response.metadata["file_system"] = {k: v for k, v in data.items() if k != "image_url"}
         return response

@@ -98,11 +98,13 @@ class ExecutionContext:
         self.native_validations = {}
         self.stdout = self.stderr = None
         self.task = asyncio.current_task()
+        # A previous TaskGroup in the caller may have handled a cancellation already.
+        self.initial_cancellations = self.task.cancelling()
 
     def check(self):
         if (
             self.stopped
-            or self.task.cancelling()
+            or self.task.cancelling() > self.initial_cancellations
             or self.scope.stop_event is not None
             and self.scope.stop_event.is_set()
         ):

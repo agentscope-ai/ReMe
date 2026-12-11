@@ -373,7 +373,7 @@ def test_application_respects_job_enabled_switch(cls, enabled):
         app = object.__new__(Application)
         app._started_components = []
         app.logger = MagicMock()
-        app.context = SimpleNamespace(thread_pool=None)
+        app.context = ApplicationContext()
         app._component_mutation_lock = asyncio.Lock()
         context = SimpleNamespace(registry=ComponentRegistry(), metadata={})
         options = {"cron": "0 23 * * *"} if cls is CronJob else {}
@@ -464,6 +464,40 @@ def test_application_start_failure_propagates_and_closes_started_components(tmp_
         assert not app._started_components
 
     asyncio.run(run())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("component_fails", [False, True])
+async def test_application_gateway_close_preserves_first_error_and_closes_pool(tmp_path, monkeypatch, component_fails):
+    app = Application(
+        workspace_dir=str(tmp_path),
+        enable_logo=False,
+        log_to_console=False,
+        log_to_file=False,
+        thread_pool_max_workers=1,
+        service={"backend": "cli"},
+    )
+    await app.start()
+    pool = app.context.thread_pool
+    if component_fails:
+        app._started_components.append(
+            SimpleNamespace(
+                component_type=ComponentEnum.FILE_CHUNKER,
+                name="broken",
+                close=AsyncMock(side_effect=ValueError("component close failed")),
+            )
+        )
+    monkeypatch.setattr(app.context.jobs_mcp, "close", AsyncMock(side_effect=RuntimeError("gateway close failed")))
+
+    error = ValueError if component_fails else RuntimeError
+    message = "component close failed" if component_fails else "gateway close failed"
+    with pytest.raises(error, match=message):
+        await app.close()
+
+    assert not app._started_components
+    assert app.context.thread_pool is None
+    with pytest.raises(RuntimeError, match="cannot schedule new futures after shutdown"):
+        pool.submit(lambda: None)
 
 
 @pytest.mark.parametrize("cancel_count", [1, 2])

@@ -9,7 +9,7 @@ import time
 from collections.abc import AsyncGenerator
 from contextlib import aclosing, asynccontextmanager, suppress
 from pathlib import Path
-from typing import Any, Literal, TYPE_CHECKING
+from typing import Any, Literal
 from uuid import uuid4
 
 from agentscope.agent import Agent, ContextConfig, ReActConfig
@@ -37,20 +37,19 @@ from agentscope.event import (
     ToolResultStartEvent,
     ToolResultTextDeltaEvent,
 )
-from agentscope.message import Msg, TextBlock, ToolResultState, UserMsg
+from agentscope.message import Msg, UserMsg
+from agentscope.mcp import HttpMCPConfig, MCPClient
 from agentscope.permission import PermissionBehavior, PermissionContext, PermissionDecision, PermissionMode
 from agentscope.state import AgentState
 from agentscope.tool import (
     Bash,
     Edit,
     ExecResult,
-    FunctionTool,
     Glob,
     Grep,
     LocalBackend,
     Read,
     ToolBase,
-    ToolChunk,
     Toolkit,
     Write,
 )
@@ -65,9 +64,6 @@ from ...as_llm.hosted_search import SearchModelMixin
 from ..base_agent_wrapper import BaseAgentWrapper
 from .session_store import AsSessionStore, record_chunk, record_end, record_inputs
 from .state_io import AsStateHandler
-
-if TYPE_CHECKING:
-    from ...job.base_job import BaseJob
 
 
 class WorkspaceBackend(LocalBackend):
@@ -171,26 +167,20 @@ class AsAgentWrapper(BaseAgentWrapper):
         self._session_cleanup_done = False
         self._session_store: AsSessionStore | None = None
 
-    @classmethod
-    def _make_tool(
-        cls,
-        job: "BaseJob",
-        tool_context_id: str | None = None,
-        injected_job_kwargs: dict[str, Any] | None = None,
-    ) -> FunctionTool:
-        injected = cls._resolve_injected_job_kwargs(
-            {"tool_context_id": tool_context_id, "injected_job_kwargs": injected_job_kwargs},
-        )
-
-        async def run_job(**kwargs) -> ToolChunk:
-            response = await job(**cls._merge_injected_job_kwargs(kwargs, injected))
-            state = ToolResultState.SUCCESS if response.success else ToolResultState.ERROR
-            return ToolChunk(content=[TextBlock(text=str(response.answer))], state=state)
-
-        tool = FunctionTool(func=run_job, name=job.name, description=job.description, is_concurrency_safe=False)
-        if parameters := cls._strip_injected_parameters(job.parameters, injected):
-            tool.input_schema = parameters
-        return tool
+    @asynccontextmanager
+    async def _job_mcp(self, options):
+        jobs = self._resolve_job_tools(options.get("job_tools") or [])
+        if not jobs:
+            yield None
+            return
+        injected = self._resolve_injected_job_kwargs(options)
+        async with self.app_context.jobs_mcp.binding(jobs, injected, self.app_context.service) as (url, headers):
+            yield MCPClient(
+                name="reme_jobs",
+                is_stateful=False,
+                mcp_config=HttpMCPConfig(url=url, headers=headers),
+                enable_tools=[job.name for job in jobs],
+            )
 
     def _builtin_tools(
         self,
@@ -281,7 +271,9 @@ class AsAgentWrapper(BaseAgentWrapper):
         del options
         return Agent(**kwargs)
 
-    async def _build_agent(self, inputs: Any, *, state: AgentState | None = None, **kwargs) -> tuple[Agent, Any]:
+    async def _build_agent(
+        self, inputs: Any, *, state: AgentState | None = None, job_mcp: MCPClient | None = None, **kwargs
+    ) -> tuple[Agent, Any]:
         """Build an Agent instance from kwargs. Returns (agent, processed_inputs)."""
         sandbox = kwargs.get("sandbox")
         if sandbox not in (None, "full-access", "read-only"):
@@ -300,21 +292,28 @@ class AsAgentWrapper(BaseAgentWrapper):
             model = model.for_turn(hosted_tools, kwargs.get("effort"))
         elif hosted_tools:
             raise ValueError("Hosted web_search requires an openai_response or anthropic model.")
-        job_tools: list[str] = kwargs.get("job_tools", [])
-        resolved_jobs = self._resolve_job_tools(job_tools)
-        tool_context_id = kwargs.get("tool_context_id")
         sequential_tool_calls = bool(kwargs.get("sequential_tool_calls", True))
         builtin_tools = kwargs.get("builtin_tools", [])
-        tools: list[ToolBase] = []
         native_tools = self._builtin_tools(builtin_tools, sequential_tool_calls=sequential_tool_calls)
         read_only = sandbox == "read-only"
         if read_only:
             # AgentScope has no Codex-style command sandbox; omit write/exec
             # builtins and retain only the explicitly bound framework tools.
             native_tools = [tool for tool in native_tools if isinstance(tool, (Read, Glob, Grep))]
-        tools.extend(native_tools)
-        tools.extend(self._make_tool(job, tool_context_id, kwargs.get("injected_job_kwargs")) for job in resolved_jobs)
-        toolkit = (None if read_only else kwargs.get("toolkit")) or Toolkit(tools=tools)
+        job_clients = [job_mcp] if job_mcp is not None else []
+        toolkit = None if read_only else kwargs.get("toolkit")
+        if toolkit is None:
+            toolkit = Toolkit(tools=native_tools, mcps=job_clients)
+        elif job_mcp is not None or native_tools:
+            basic, *groups = toolkit.tool_groups
+            toolkit = Toolkit(
+                tools=[*basic.tools, *native_tools],
+                mcps=[*basic.mcps, *job_clients],
+                skills_or_loaders=basic.skills_or_loaders,
+                tool_groups=groups,
+                meta_tool_response_template=toolkit.meta_tool_response_template,
+                skill_instruction_template=toolkit.skill_instruction_template,
+            )
 
         if state is None:
             options = self._sessions.options(kwargs)
@@ -580,12 +579,15 @@ class AsAgentWrapper(BaseAgentWrapper):
     async def _reply_stream(self, inputs: Any, **kwargs) -> AsyncGenerator[StreamChunk, None]:
         """Execute once, streaming native events followed by the complete outcome."""
         kwargs = self._sessions.options(self._merged_kwargs(kwargs))
-        async with self._sessions.open(
-            kwargs,
-            PermissionMode(kwargs.get("permission_mode", "bypass")),
-            active=True,
-        ) as session:
-            agent, inputs = await self._build_agent(inputs, state=session.state, **kwargs)
+        async with (
+            self._sessions.open(
+                kwargs,
+                PermissionMode(kwargs.get("permission_mode", "bypass")),
+                active=True,
+            ) as session,
+            self._job_mcp(kwargs) as job_mcp,
+        ):
+            agent, inputs = await self._build_agent(inputs, state=session.state, job_mcp=job_mcp, **kwargs)
             search_events = agent.model.search_events if kwargs.get("tools") else None
             last_msg, terminal = None, None
             turn_id = None

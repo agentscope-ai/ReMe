@@ -2,7 +2,17 @@
 
 from .application_config import ApplicationConfig, ComponentConfig, JobConfig
 from .file_system import FileInfo, FileSystemCapabilities, FileSystemError, MutationReceipt, WriteCondition
-from .shell import ReadRequest, WriteRequest, EditRequest, ShellRequest, ReadResult, MutationResult, ShellResult
+from .shell import (
+    ViewImageRequest,
+    ViewImageResult,
+    ReadRequest,
+    WriteRequest,
+    EditRequest,
+    ShellRequest,
+    ReadResult,
+    MutationResult,
+    ShellResult,
+)
 from .python_execution import PythonRequest, PythonResult
 from .agent_reply import AgentReply, collect_reply, replay_reply
 from .agent_session import SessionMessage, SessionSnapshot, SessionStatus
@@ -90,6 +100,8 @@ __all__ = [
     "FileSystemError",
     "MutationReceipt",
     "WriteCondition",
+    "ViewImageRequest",
+    "ViewImageResult",
     "ReadRequest",
     "WriteRequest",
     "EditRequest",

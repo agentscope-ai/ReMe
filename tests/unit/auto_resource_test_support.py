@@ -90,11 +90,8 @@ class FakeImageAgentWrapper(AsAgentWrapper):
         content = (
             self.note_body if self.note_body is not None else f"![[{source.group()}]]\n\n## Caption\n\n{caption}\n"
         )
-        tool = self._make_tool(
-            self.app_context.jobs["write"],
-            injected_job_kwargs=kwargs["injected_job_kwargs"],
-        )
-        response = await tool.call(
+        response = await self.app_context.jobs["write"](
+            **kwargs["injected_job_kwargs"],
             path=target[0],
             name=fields.get("name") or Path(target[0]).stem,
             description=fields.get("description") or str(caption)[:120],

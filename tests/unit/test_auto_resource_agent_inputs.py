@@ -118,12 +118,13 @@ async def test_native_image_input_preserves_context_formatter_and_scoped_tools(a
 
     outside = env.workspace / "unrelated.md"
     outside.write_text("preserve", encoding="utf-8")
-    tool = native._make_tool(
-        env.app_context.jobs["write"],
-        injected_job_kwargs=options["injected_job_kwargs"],
-    )
-    result = await tool.call(path="unrelated.md", content="must not overwrite")
-    assert "error" in str(result.state).lower()
+    try:
+        async with native._job_mcp(merged_options) as client:
+            (tool,) = await client.list_tools()
+            result = await tool(path="unrelated.md", content="must not overwrite")
+            assert "error" in str(result.state).lower()
+    finally:
+        await native.app_context.jobs_mcp.close()
     assert outside.read_text(encoding="utf-8") == "preserve"
 
 
@@ -294,11 +295,8 @@ async def test_written_resource_is_finalized_after_reply_failure(suffix, existin
     written = asyncio.Event()
 
     async def write_then_fail(_inputs, **kwargs):
-        tool = wrapper._make_tool(
-            env.app_context.jobs["write"],
-            injected_job_kwargs=kwargs.get("injected_job_kwargs"),
-        )
-        await tool.call(
+        await env.app_context.jobs["write"](
+            **kwargs.get("injected_job_kwargs", {}),
             path=target,
             name="new-caption",
             description="New description",

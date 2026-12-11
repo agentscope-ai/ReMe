@@ -1306,22 +1306,20 @@ async def test_mounted_tools_wait_for_the_main_listener_before_returning_a_url(t
 
 
 @pytest.mark.asyncio
-async def test_replaced_runtime_uses_loopback_when_its_gateway_is_not_mounted(tmp_path, monkeypatch):
+async def test_replaced_runtime_reuses_mounted_application_gateway(tmp_path, monkeypatch):
     app = Application(
         workspace_dir=str(tmp_path),
-        enable_logo=False,
-        log_to_console=False,
-        log_to_file=False,
         service={"backend": "http", "web_enabled": False},
         components={"codex_app_server": {"default": {"backend": "sdk"}}},
     )
-    app.context.service.build_service(app)
+    service = app.context.service
+    service.build_service(app)
+    writer = SimpleNamespace(close=lambda: None, wait_closed=AsyncMock())
+    monkeypatch.setattr(asyncio, "open_connection", AsyncMock(return_value=(None, writer)))
     replacement = SdkCodexAppServer(app_context=app.context)
-    app.context.service.service.mount("/assets", app=ScopedMCP())
-    listen = AsyncMock(return_value="http://127.0.0.1:1234/local")
-    monkeypatch.setattr(replacement.jobs_mcp, "listen", listen)
-    assert await replacement._mcp_url() == "http://127.0.0.1:1234/local"
-    listen.assert_awaited_once()
+    assert replacement.jobs_mcp is app.context.jobs_mcp
+    assert (await replacement._mcp_url()).endswith(app.context.jobs_mcp.path)
+    assert replacement.jobs_mcp._server is None
 
 
 @pytest.mark.asyncio

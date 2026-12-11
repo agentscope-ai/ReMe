@@ -39,6 +39,29 @@ jobs:
       - resource
       - project
       write_paths: []
+  reme_view_image:
+    backend: base
+    enabled: true
+    enable_serve: true
+    result_kind: image
+    description: View an image from the workspace.
+    parameters:
+      type: object
+      additionalProperties: false
+      required: [path]
+      properties:
+        path:
+          type: string
+          minLength: 1
+        detail:
+          type: string
+          enum: [high, original]
+          default: high
+    steps:
+    - backend: fs_view_image_step
+      file_system: default
+      read_paths: [daily, digest, resource, project]
+      write_paths: []
   reme_write:
     backend: base
     enabled: true

@@ -332,6 +332,23 @@ service:
   tool_error_on_failure: true
 ```
 
+### 查看工作区图片
+
+`reme_view_image` 接受工作区相对路径 `path` 和可选清晰度 `detail`（`high` 或 `original`）。HTTP 返回预览的 `answer.image_url`、`width` 和 `height`。MCP 返回一个图片内容块。文件读取遵守 FileSystem 配置的读目录和本次调用授权的路径范围。
+
+图片工具需要 `reme-engine 0.1.1`。该版本发布前，请先在当前代码目录运行 `python -m pip install ./rust`，再安装 ReMe。
+
+运行 `reme start config=reme_shell`，客户端连接 `http://127.0.0.1:2333/mcp`，用 `{"path":"resource/screenshot.png"}` 调用 `reme_view_image`。服务启用认证时，通过 `X-ReMe-API-Token` 请求头传入实例 token。Python 客户端可用 `await client.call_tool_result("reme_view_image", arguments)` 获取有序的 MCP 内容块与错误标志。
+
+使用本地示例时，按所用客户端选择一条命令注册服务。
+
+```bash
+codex mcp add reme --url http://127.0.0.1:2333/mcp
+claude mcp add --transport http reme http://127.0.0.1:2333/mcp
+```
+
+在内嵌 Agent 的 `job_tools` 中添加 `reme_view_image` 即可授权。AgentScope 通过 MCP 发现这些工具，权限规则使用 `mcp__reme_jobs__reme_view_image` 这样的完整名称。Claude Code 使用 SDK 内嵌 MCP 服务，Codex 使用会话授权的 MCP 地址。
+
 ## ReMe Studio
 
 安装 `reme-ai[core]` 后，运行 `reme start config=proactive` 启用 ReMe Studio：
