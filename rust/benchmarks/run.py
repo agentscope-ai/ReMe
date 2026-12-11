@@ -1,6 +1,7 @@
-"""Measure release-wheel APIs and local CLI tools on identical in-memory inputs."""
+"""Compare the release wheel and local CLI tools on the same workloads."""
 
 import argparse
+import base64
 import gc
 import hashlib
 import json
@@ -31,6 +32,9 @@ def prepare(root):
     numbers = b"".join(f"{i * 137 % 10000}\n".encode() for i in range(records))
     repeated = b"".join(f"item{i // 10:05d}\n".encode() for i in range(records))
     data = {
+        "left": b"".join(f"row{i:04d}\n".encode() for i in range(2000)),
+        "right": b"".join(f"row{i:04d}\n".encode() for i in range(2000) if i != 999),
+        "base64": base64.encodebytes(text),
         "text": text,
         "csv": csv,
         "json": ndjson,
@@ -43,18 +47,41 @@ def prepare(root):
     cases = []
 
     def add(name, operation, config, dataset, command, canonical="bytes"):
-        command[0] = shutil.which(command[0]) or command[0]
+        paths = [str(root / f"{name}.data") for name in ((dataset,) if isinstance(dataset, str) else dataset)]
+        # On macOS compare the shipped commands even when Homebrew shadows them.
+        search_path = os.defpath if sys.platform == "darwin" else None
+        command[0] = shutil.which(command[0], path=search_path) or command[0]
+        if len(paths) > 1:
+            command.extend(paths)
         cases.append(
             {
                 "name": name,
                 "operation": operation,
                 "configuration": config,
-                "input": str(root / f"{dataset}.data"),
+                "inputs": paths,
                 "command": command,
                 "canonical": canonical,
             }
         )
 
+    add("line_select", "line_select", {"start": 1000, "end": 1500}, "text", ["sed", "-n", "1000,1500p;1500q"])
+    add("head", "head", {"count": 100}, "text", ["head", "-n", "100"])
+    add("tail", "tail", {"count": 100}, "text", ["tail", "-n", "100"])
+    add("tr", "tr", {"set1": "a-z", "set2": "A-Z"}, "text", ["tr", "a-z", "A-Z"])
+    add("nl", "nl", {}, "text", ["nl"])
+    add("digest", "digest", {"algorithm": "sha256"}, "text", ["openssl", "dgst", "-sha256", "-r"], "digest")
+    add("base64_decode", "base64", {"decode": True}, "base64", ["base64", "-d"])
+    add("hex", "hex", {"plain": True}, "text", ["xxd", "-p", "-c", "16"])
+    add(
+        "format",
+        "format",
+        {"format": "%04d %s\n", "arguments": [7, "items"]},
+        (),
+        ["printf", "%04d %s\n", "7", "items"],
+    )
+    add("sequence", "sequence", {"end": 5000}, (), ["seq", "1", "5000"])
+    for op, cmd in [("diff", ["diff", "-u", "-L", "left", "-L", "right"]), ("paste", ["paste"]), ("comm", ["comm"])]:
+        add(op, op, {}, ("left", "right"), cmd)
     add("wc", "wc", {}, "text", ["wc"], "counts")
     add("cut", "cut", {"delimiter": ",", "ranges": [[2, 2]]}, "csv", ["cut", "-d,", "-f2"])
     add("sort_numeric", "sort", {"numeric": True}, "numbers", ["sort", "-n"])
@@ -88,7 +115,7 @@ def prepare(root):
         ("tiny_sed", "sed", {"scripts": ["s/payload/value/g"]}, ["sed", "s/payload/value/g"]),
     ]:
         add(name, operation, config, "tiny", command)
-    (root / "cases.json").write_text(json.dumps(cases, indent=2))
+    assert {case["operation"] for case in cases} == set(reme_engine.engine_info().supported_operations)
     return cases
 
 
@@ -99,7 +126,7 @@ def native(engine, case, data, chunk):
     started = time.perf_counter_ns()
     with engine.open(case["operation"], case["configuration"], {"max_vm_steps": 100000000}) as stream:
         batch = stream.drain()
-        offset = 0
+        offsets = [0] * len(data)
         finishing = False
         while True:
             output.extend(batch.output)
@@ -110,17 +137,27 @@ def native(engine, case, data, chunk):
             elif finishing:
                 status = batch.status
                 break
-            elif offset < len(data) and not batch.done:
+            elif len(data) > 1 and (i := stream.wants()) is not None:
+                calls += 2  # wants and feed_inputs/end_input
+                if offsets[i] == len(data[i]):
+                    batch = stream.end_input(i)
+                else:
+                    windows = tuple(source[pos : pos + chunk] for source, pos in zip(data, offsets))
+                    consumed, batch = stream.feed_inputs(windows)
+                    if batch.consumed == 0:
+                        raise RuntimeError(f"{case['name']}: input {i} stalled")
+                    offsets = [pos + n for pos, n in zip(offsets, consumed)]
+            elif len(data) == 1 and offsets[0] < len(data[0]) and not batch.done:
+                offset = offsets[0]
                 calls += 1
-                batch = stream.feed(data[offset : offset + chunk])
+                batch = stream.feed(data[0][offset : offset + chunk])
                 if batch.consumed == 0 and not batch.busy and not batch.done:
                     raise RuntimeError(f"{case['name']}: stream made no progress")
-                offset += batch.consumed
+                offsets[0] += batch.consumed
             else:
-                calls += 1
+                calls += 1 + (len(data) > 1)
                 finishing = True
                 batch = stream.finish()
-    elapsed = time.perf_counter_ns() - started
     if case["canonical"] == "counts":
         event = events[-1]
         output = f"{event.lines} {event.words} {event.bytes}\n".encode()
@@ -131,25 +168,30 @@ def native(engine, case, data, chunk):
             event.text.encode() + b"\n" for event in events if isinstance(event, reme_engine.RemeMatchEvent)
         )
     assert engine.allocated_bytes == engine.active_streams == 0
-    return bytes(output), status, calls, elapsed
+    output = bytes(output)
+    return output, status, calls, time.perf_counter_ns() - started
 
 
 def system(case, data):
     started = time.perf_counter_ns()
     result = subprocess.run(
         case["command"],
-        input=data,
+        input=data[0] if len(data) == 1 else b"",
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         env={**os.environ, "LC_ALL": "C"},
         timeout=30,
     )
-    elapsed = time.perf_counter_ns() - started
-    assert result.returncode in (0, 1), (case["name"], result.stderr)
+    # The two diff fixtures differ. All other commands, including grep, should succeed.
+    expected_status = 1 if case["operation"] == "diff" else 0
+    if result.returncode != expected_status:
+        raise RuntimeError(f"{case['name']}: exit {result.returncode}, expected {expected_status}: {result.stderr!r}")
     output = result.stdout
     if case["canonical"] == "counts":
         output = (" ".join(output.decode().split()) + "\n").encode()
-    return output, result.returncode, elapsed
+    elif case["canonical"] == "digest":
+        output = output.split()[0]
+    return output, result.returncode, time.perf_counter_ns() - started
 
 
 def main():
@@ -172,7 +214,7 @@ def main():
     if not cases:
         parser.error("--filter selected no cases")
     for case in cases:
-        expected, code, _ = system(case, Path(case["input"]).read_bytes())
+        expected, code, _ = system(case, [Path(path).read_bytes() for path in case["inputs"]])
         reference = root.resolve() / f"{case['name']}.expected"
         reference.write_bytes(expected)
         case.update(expected=str(reference), status=code)
@@ -183,8 +225,9 @@ def main():
     gc.disable()
     with reme_engine.RemeEngine() as engine:
         for case in cases:
-            data = Path(case["input"]).read_bytes()
-            expected, code, _ = system(case, data)
+            data = [Path(path).read_bytes() for path in case["inputs"]]
+            expected = Path(case["expected"]).read_bytes()
+            code = case["status"]
             for chunk in chunks:
                 first, status, _, _ = native(engine, case, data, chunk)
                 assert first == expected and status == code, case["name"]
@@ -198,7 +241,7 @@ def main():
                     assert output == cli_output and status == cli_status
                 row = {
                     "name": case["name"],
-                    "input_bytes": len(data),
+                    "input_bytes": sum(map(len, data)),
                     "output_bytes": len(expected),
                     "native_ms": statistics.median(native_times) / 1e6,
                     "cli_ms": statistics.median(cli_times) / 1e6,
@@ -217,7 +260,7 @@ def main():
         "engine": reme_engine.__version__,
         "commands": {case["name"]: case["command"] for case in cases},
         "notes": (
-            "Memory inputs; release wheel; CLI includes startup and pipes; "
+            "Native inputs are preloaded; CLI includes startup, pipes and multi-input file reads; "
             "parser VM budget raised to 100M; default other limits."
         ),
         "rows": rows,

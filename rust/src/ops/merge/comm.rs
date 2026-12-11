@@ -32,6 +32,9 @@ pub(crate) fn create(
     }))
 }
 impl Operator for Comm {
+    fn input_count(&self) -> usize {
+        self.inputs.streams.len()
+    }
     fn wants(&self) -> Option<usize> {
         self.inputs.wants()
     }
@@ -49,11 +52,11 @@ impl Operator for Comm {
         }
         self.inputs.feed(index, bytes, true, context)
     }
-    fn end_input(&mut self, index: usize, context: &mut OperationContext) -> RemeResult<()> {
+    fn end_input(&mut self, index: usize, _: &mut OperationContext) -> RemeResult<()> {
         if self.wants() != Some(index) {
             return Err(RemeError::state("end the ReMe input requested by wants"));
         }
-        self.inputs.end(index, true, context)
+        self.inputs.end(index, true)
     }
     fn drain(&mut self, context: &mut OperationContext) -> RemeResult<()> {
         let left = self.inputs.streams[0].ready.as_ref();

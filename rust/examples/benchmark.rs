@@ -4,7 +4,11 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{env, fs, time::Instant};
 
-fn run(case: &Value, input: &[u8], chunk: usize) -> (Vec<u8>, Vec<RemeEvent>, usize, i32, u64) {
+fn run(
+    case: &Value,
+    inputs: &[Vec<u8>],
+    chunk: usize,
+) -> (Vec<u8>, Vec<RemeEvent>, usize, i32, u64) {
     let engine = RemeEngine::new(RemeEngineLimits::default()).unwrap();
     let started = Instant::now();
     let mut stream = engine
@@ -21,7 +25,7 @@ fn run(case: &Value, input: &[u8], chunk: usize) -> (Vec<u8>, Vec<RemeEvent>, us
     let mut events = Vec::new();
     let mut calls = 1;
     let mut batch = stream.drain().unwrap();
-    let mut offset = 0;
+    let mut offsets = vec![0; inputs.len()];
     let mut finishing = false;
     let status;
     loop {
@@ -33,14 +37,35 @@ fn run(case: &Value, input: &[u8], chunk: usize) -> (Vec<u8>, Vec<RemeEvent>, us
         } else if finishing {
             status = batch.status.unwrap();
             break;
-        } else if offset < input.len() && !batch.done {
+        } else if inputs.len() > 1
+            && let Some(i) = stream.wants().unwrap()
+        {
+            calls += 2;
+            let offset = offsets[i];
+            if offset == inputs[i].len() {
+                batch = stream.end_input(i).unwrap();
+            } else {
+                let windows: Vec<_> = inputs
+                    .iter()
+                    .zip(&offsets)
+                    .map(|(bytes, &pos)| &bytes[pos..(pos + chunk).min(bytes.len())])
+                    .collect();
+                let (consumed, next) = stream.feed_inputs(&windows).unwrap();
+                assert!(next.consumed > 0);
+                batch = next;
+                for (pos, n) in offsets.iter_mut().zip(consumed) {
+                    *pos += n;
+                }
+            }
+        } else if inputs.len() == 1 && offsets[0] < inputs[0].len() && !batch.done {
             calls += 1;
-            batch = stream
-                .feed(&input[offset..(offset + chunk).min(input.len())])
-                .unwrap();
-            offset += batch.consumed;
+            let offset = offsets[0];
+            let end = (offset + chunk).min(inputs[0].len());
+            batch = stream.feed(&inputs[0][offset..end]).unwrap();
+            assert!(batch.consumed > 0 || batch.busy || batch.done);
+            offsets[0] += batch.consumed;
         } else {
-            calls += 1;
+            calls += 1 + usize::from(inputs.len() > 1);
             finishing = true;
             batch = stream.finish().unwrap();
         }
@@ -97,17 +122,22 @@ fn main() {
     assert!(repetitions > 0 && chunk > 0 && chunk <= 65536);
     let mut rows = Vec::new();
     for case in manifest.as_array().unwrap() {
-        let input = fs::read(case["input"].as_str().unwrap()).unwrap();
+        let inputs: Vec<_> = case["inputs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| fs::read(p.as_str().unwrap()).unwrap())
+            .collect();
         let expected = fs::read(case["expected"].as_str().unwrap()).unwrap();
         let expected_status = case["status"].as_i64().unwrap() as i32;
-        let _ = run(case, &input, chunk);
+        let _ = run(case, &inputs, chunk);
         let mut times = Vec::new();
         let mut calls = 0;
         let mut digest = String::new();
         let mut status = 0;
         let mut length = 0;
         for _ in 0..repetitions {
-            let (bytes, events, count, code, ns) = run(case, &input, chunk);
+            let (bytes, events, count, code, ns) = run(case, &inputs, chunk);
             let output = canonical(case, bytes, events);
             assert_eq!(output, expected, "{}", case["name"]);
             assert_eq!(code, expected_status, "{}", case["name"]);
@@ -118,7 +148,7 @@ fn main() {
             times.push(ns);
         }
         times.sort_unstable();
-        let row = json!({"name":case["name"], "input_bytes":input.len(), "output_bytes":length,
+        let row = json!({"name":case["name"], "input_bytes":inputs.iter().map(Vec::len).sum::<usize>(), "output_bytes":length,
             "median_ms":times[times.len()/2] as f64/1e6, "times_ns":times, "calls":calls,
             "sha256":digest, "status":status, "chunk":chunk});
         rows.push(row);

@@ -161,6 +161,8 @@ with RemeEngine() as engine:
 | diff/paste/comm | 初始 `drain`，用 `wants()` 决定 `feed_input/end_input` 的输入号，每步排空，最后 `finish/drain`。 |
 | format/sequence/jq null input | 排空生成工作，再 `finish/drain`，不供给字节。 |
 
+对于 `paste`、`comm` 和 `diff`，如果手上已有多个输入缓冲区，可以调用 `consumed, batch = stream.feed_inputs(chunks)`。传入元组，每个输入对应一段 `bytes`，每段最多 `input_chunk_bytes` 字节。Rust 按 `wants()` 的顺序取数据；调用方按 `consumed` 中各自的字节数推进输入，并在 `batch.busy` 时继续 drain。遇到所需输入的空缓冲区会暂停取数。该输入确实结束时，等 `wants()` 请求它再调用 `end_input(i)`。调用返回时即释放对传入缓冲区的借用。
+
 `done=True` 表示停止请求：`stop_scope="input"` 停当前文件，`"operation"` 停整个操作。仍需排空并关闭逻辑文件边界，再收尾。`cancel()` 释放原生状态和计算流名额，后续工作报 `CANCELLED`，不执行 awk `END`；关闭操作可以重复调用。
 
 内嵌语言只实现固定子集：
@@ -216,14 +218,14 @@ python -I -m pytest -c rust/python_tests/pytest.ini rust/python_tests -q
 
 构建先生成 sdist，再从 sdist 构建 wheel。Rust 测试覆盖操作行为、流生命周期、预算、独立 BM25 公式对照、分词、更新原子性和缓存校验；Python 测试调用实际安装的扩展，检查包信息、类型文件和线程调用。pre-commit 和 CI 都检查 rustfmt 与 Clippy；自动格式化使用 `cargo +1.100.1 fmt --manifest-path rust/Cargo.toml --all`。
 
-需要复现性能测试时，先安装 release wheel，并确保 `awk`、`sed`、`jq`、`sort`、`grep`、`wc`、`cut`、`uniq` 位于 `PATH`：
+基准覆盖全部 21 个操作。先安装 release wheel 和 [run.py](benchmarks/run.py) 中使用的命令行工具。macOS 优先使用系统自带的程序，包括 `openssl`、`seq`、`jq` 和 `xxd`。
 
 ```bash
 python rust/benchmarks/run.py --output-dir /tmp/reme-engine-bench --repetitions 7 --chunks 512,4096,65536
 cargo +1.100.1 run --release --locked --manifest-path rust/Cargo.toml --example benchmark -- /tmp/reme-engine-bench/cases.json 7 65536
 ```
 
-Python 脚本生成固定输入和命令行参考结果，校验输出及退出状态，记录耗时中位数、哈希、输入输出大小和 API 调用次数。Rust 示例使用同一份参考结果，排除 Python 调用开销。读取文件在计时之外；Python 计时包括打开流和收集结果，命令行计时包括启动进程和管道。仅将 VM 总步数上限提高到一亿，其他限制保持默认。结果取决于本机工具；macOS/BSD 数据不能代表 GNU/Linux 性能。生成的数据和结果应放在仓库外；省略 `--output-dir` 时使用临时目录。`--prepare` 只生成输入和参考结果。
+Python 脚本生成固定输入和命令行参考结果，校验输出及退出状态，记录耗时中位数、哈希、输入输出大小和 API 调用次数。Rust 示例使用同一份参考结果，排除 Python 调用开销。原生引擎在计时前读取输入。Python 计时包括打开流、收集事件和生成可比较的输出。命令行计时包括进程启动和管道传输。`diff`、`paste` 和 `comm` 的命令行程序会在计时内读取两份准备好的文件。`format` 和 `sequence` 均从参数读取输入。仅将 VM 总步数上限提高到一亿，其他限制保持默认。结果取决于本机工具；macOS/BSD 数据不能代表 GNU/Linux 性能。生成的数据和结果应放在仓库外；省略 `--output-dir` 时使用临时目录。`--prepare` 只生成输入和参考结果。
 
 `ci-rust.yml` 验证原生包。`_build-engine.yml` 为独立的 `release-engine.yml` 构建 crate、sdist 和各平台 wheel。`engine-v<VERSION>` 标签对应 Cargo 版本；手动运行可以选择发布目标，也可以只构建。发布需要仓库配置 crates.io token 和 PyPI trusted publisher。
 

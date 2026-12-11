@@ -45,7 +45,7 @@ impl<P: RecordProcessor> RecordStream<P> {
     {
         Ok(Box::new(Self {
             processor,
-            records: Records::new(&context.memory, context.limits.max_record_bytes)?,
+            records: Records::new(context.limits.max_record_bytes),
             ending_file: false,
             finishing: false,
             finish_called: false,
@@ -53,7 +53,7 @@ impl<P: RecordProcessor> RecordStream<P> {
     }
     fn eof(&mut self, context: &mut OperationContext) -> RemeResult<()> {
         if context.stop_scope.is_none()
-            && let Some(record) = self.records.eof(&context.memory)?
+            && let Some(record) = self.records.eof()
         {
             self.processor.record(record, context)?
         }

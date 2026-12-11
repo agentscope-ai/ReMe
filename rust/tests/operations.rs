@@ -6,6 +6,7 @@ use serde_json::json;
 #[test]
 fn diff_uses_lf_records_even_when_content_contains_carriage_returns() {
     for chunk in [1, 4, 65536] {
+        assert!(multi("diff", empty(), &[b"\xff", b"\xff"], chunk).is_err());
         let result = multi("diff", empty(), &[b"a\rb\r", b"a\rc\r"], chunk).unwrap();
         assert_eq!(result.status, 1);
         assert_eq!(
@@ -169,6 +170,10 @@ fn digest_vectors() {
 #[test]
 fn source_generators_and_encoders() {
     assert_eq!(
+        text("hex", json!({"columns":128,"group":1}), "a", 1),
+        format!("00000000: {:<383}  a\n", "61")
+    );
+    assert_eq!(
         text(
             "sequence",
             json!({"start":3,"step":-1,"end":1,"separator":","}),
@@ -194,6 +199,14 @@ fn source_generators_and_encoders() {
         assert_eq!(
             text("base64", json!({"decode":true}), "aGVs\nbG8=", chunk),
             "hello"
+        );
+        assert_eq!(
+            text("base64", json!({"wrap_columns":3}), "hello", chunk),
+            "aGV\nsbG\n8=\n"
+        );
+        assert_eq!(
+            text("hex", json!({"columns":4,"group":2}), "abcdef", chunk),
+            "00000000: 6162 6364  abcd\n00000004: 6566       ef\n"
         );
         assert_eq!(text("hex", json!({"plain":true}), "abc", chunk), "616263\n");
         assert_eq!(

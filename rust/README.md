@@ -161,6 +161,8 @@ Every `RemeBatch` has `consumed`, `output`, `events`, `status`, `busy`, `done`, 
 | Diff/paste/comm | Initial `drain`; use `wants()` to choose `feed_input/end_input`, drain after every step, then `finish/drain`. |
 | Format/sequence/jq null input | Drain generated work, then `finish/drain`; supply no bytes. |
 
+For `paste`, `comm`, and `diff`, use `stream.feed_inputs(chunks)` when several source buffers are already available. Pass a tuple with one `bytes` object per source, each within `input_chunk_bytes`. Rust follows `wants()` internally and returns `consumed, batch`. Advance each source by its own count in `consumed`, and drain while `batch.busy`. An empty buffer pauses consumption when that source is needed. Use `end_input(i)` for EOF when `wants()` requests it. The call borrows the buffers until it returns.
+
 `done=True` identifies a stop request: `stop_scope="input"` stops the current file, and `"operation"` stops the operation. Still drain and close logical boundaries before finishing. `cancel()` releases native state and its stream slot, reports `CANCELLED` on further work, and skips awk `END`; close is idempotent.
 
 Embedded languages are deliberately limited:
@@ -216,14 +218,14 @@ python -I -m pytest -c rust/python_tests/pytest.ini rust/python_tests -q
 
 The build first creates an sdist, then builds the wheel from that sdist. Rust tests cover operation behavior, stream lifecycle, budgets, independent BM25 scoring, tokenization, transactional updates, and cache validation. Python tests exercise the installed extension, package metadata/types, and threaded use. Pre-commit and CI check rustfmt and Clippy; run `cargo +1.100.1 fmt --manifest-path rust/Cargo.toml --all` to apply formatting.
 
-For repeatable performance measurements, install a release wheel and ensure `awk`, `sed`, `jq`, `sort`, `grep`, `wc`, `cut`, and `uniq` are on `PATH`:
+The benchmark compares all 21 operations with local commands. Install a release wheel and the command-line tools listed in [run.py](benchmarks/run.py). On macOS the runner prefers the system binaries, including `openssl`, `seq`, `jq` and `xxd`.
 
 ```bash
 python rust/benchmarks/run.py --output-dir /tmp/reme-engine-bench --repetitions 7 --chunks 512,4096,65536
 cargo +1.100.1 run --release --locked --manifest-path rust/Cargo.toml --example benchmark -- /tmp/reme-engine-bench/cases.json 7 65536
 ```
 
-The Python runner creates deterministic inputs and CLI references, verifies output/status, and records medians, hashes, input/output sizes, and API-call counts. The Rust example checks the same references without Python. Files are read before timing; Python timing includes opening the stream and collecting results, while CLI timing includes process startup and pipes. Only the VM step limit is raised to 100 million. Results depend on the host's tools: macOS/BSD measurements do not establish GNU/Linux performance. Generated inputs and results belong outside the repository; without `--output-dir`, the runner creates a temporary directory. Use `--prepare` to generate references without timing.
+The Python runner creates deterministic inputs and CLI references, verifies output/status, and records medians, hashes, input/output sizes, and API-call counts. The Rust example checks the same references without Python. Native runs load inputs before timing. Python timings include opening the stream, collecting events and rendering comparable output. CLI timings include process startup and pipes. For `diff`, `paste` and `comm`, the CLI reads two prepared files during timing. For `format` and `sequence`, both sides take their input from arguments. Only the VM step limit is raised to 100 million. Results depend on the host's tools: macOS/BSD measurements do not establish GNU/Linux performance. Generated inputs and results belong outside the repository; without `--output-dir`, the runner creates a temporary directory. Use `--prepare` to generate references without timing.
 
 `ci-rust.yml` validates the native package. `_build-engine.yml` builds the crate, sdist and platform wheels for the independent `release-engine.yml` workflow. `engine-v<VERSION>` tags select the Cargo version; manual runs can select registry publication or build-only validation. Publishing requires the repository's crates.io token and PyPI trusted publisher setup.
 

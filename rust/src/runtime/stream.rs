@@ -240,6 +240,44 @@ impl RemeStream {
             live.operator.wants()
         })
     }
+    pub(crate) fn check_input_count(&self, count: usize) -> RemeResult<()> {
+        let expected = self.live()?.operator.input_count();
+        if expected == 0 || count != expected {
+            return Err(RemeError::state(
+                "supply one chunk per configured multi-input source",
+            ));
+        }
+        Ok(())
+    }
+    /// Borrow simultaneous source windows. Empty slices pause a source; only end_input marks EOF.
+    /// Returns a byte count per source and one output batch. No unconsumed suffix is retained.
+    pub fn feed_inputs(&mut self, chunks: &[&[u8]]) -> RemeResult<(Vec<usize>, RemeBatch)> {
+        self.check_input_count(chunks.len())?;
+        let live = self.live()?;
+        for chunk in chunks {
+            live.input_length(chunk)?;
+        }
+        let mut offsets = vec![0; chunks.len()];
+        let batch = self.run(|operator, context| {
+            while context.work_left > 0 && !context.output.at_capacity() {
+                let Some(i) = operator.wants() else { break };
+                let remaining = &chunks[i][offsets[i]..];
+                if remaining.is_empty() {
+                    break;
+                }
+                let offer = remaining.len().min(context.work_left);
+                let n = operator.feed_input(i, &remaining[..offer], context)?;
+                offsets[i] += n;
+                context.spend_work(n);
+                drain_pending(operator, context)?;
+                if n == 0 {
+                    break;
+                }
+            }
+            Ok(offsets.iter().sum())
+        })?;
+        Ok((offsets, batch))
+    }
     pub fn feed_input(&mut self, input_index: usize, input_bytes: &[u8]) -> RemeResult<RemeBatch> {
         let n = self.live()?.input_length(input_bytes)?;
         self.run(|operator, context| operator.feed_input(input_index, &input_bytes[..n], context))

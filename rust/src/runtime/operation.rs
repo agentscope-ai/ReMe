@@ -48,6 +48,9 @@ pub(crate) trait Operator: Send {
             "this ReMe operation has no logical-file boundary",
         ))
     }
+    fn input_count(&self) -> usize {
+        0
+    }
     fn wants(&self) -> Option<usize> {
         None
     }

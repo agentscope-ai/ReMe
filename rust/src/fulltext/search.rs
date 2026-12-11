@@ -105,15 +105,19 @@ impl RemeIndex {
             }
         }
         // Rank only documents reached through postings; never allocate a whole-corpus score array.
-        let mut top = BinaryHeap::with_capacity(limit + 1);
+        let mut top = BinaryHeap::with_capacity(limit.min(scores.len()));
         for (id, score) in scores {
-            top.push(Reverse(Ranked {
+            let candidate = Reverse(Ranked {
                 id,
                 key: &self.documents[&id].key,
                 score,
-            }));
-            if top.len() > limit {
-                top.pop();
+            });
+            if top.len() < limit {
+                top.push(candidate);
+            } else if let Some(mut worst) = top.peek_mut()
+                && candidate < *worst
+            {
+                *worst = candidate;
             }
         }
         let mut ranked: Vec<_> = top.into_iter().map(|Reverse(hit)| hit).collect();
@@ -128,8 +132,11 @@ impl RemeIndex {
                         for &line in &posting.lines {
                             lines.insert(line);
                             if lines.len() > self.limits.max_lines_per_hit {
-                                lines.pop_last();
                                 truncated = true;
+                                if lines.pop_last() == Some(line) {
+                                    // Later lines in this posting cannot enter the earliest K.
+                                    break;
+                                }
                             }
                         }
                     }

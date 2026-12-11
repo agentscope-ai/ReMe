@@ -177,3 +177,78 @@ def test_index_work_can_run_in_an_asyncio_worker():
         assert ticks > 1
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("b", [0.0, 0.75, 0.09274584338014791, 1.0])
+def test_scores_after_updates_filtering_and_snapshot_restore(b):
+    """Score the source texts directly so the oracle is independent of native postings."""
+    from math import log1p
+
+    corpus = {
+        "short": "cache",
+        "frequent": "cache cache cache\npage",
+        "long": "cache page page page page page page page",
+        "rare": "evict\npage\ncache",
+        "tie-b": "evict page",
+        "tie-a": "evict page",
+    }
+    options = {"b": b, "index_limits": {"max_lines_per_hit": 2}}
+
+    def check(index):
+        lengths = {key: len(text.split()) for key, text in corpus.items()}
+        mean = sum(lengths.values()) / len(lengths)
+        for query, allowed, limit in [
+            ("CACHE cache", None, 3),
+            ("cache evict page", None, 10),
+            ("evict", ["tie-b", "tie-a", "missing"], 1),
+            ("page", ["rare", "frequent"], 3),
+            ("missing", None, 1),
+        ]:
+            terms = set(query.lower().split())
+            scores = {}
+            for key, text in corpus.items():
+                if allowed is not None and key not in allowed:
+                    continue
+                score = 0
+                for term in terms:
+                    df = sum(term in doc.split() for doc in corpus.values())
+                    tf = text.split().count(term)
+                    idf = log1p((len(corpus) - df + 0.5) / (df + 0.5))
+                    score += idf * tf * 2.2 / (tf + 1.2 * (1 - b + b * lengths[key] / mean))
+                if score:
+                    scores[key] = score
+            keys = sorted(scores, key=lambda key: (-scores[key], key))[:limit]
+            hits = index.search(query, limit, allowed_documents=allowed)
+            assert [hit.document for hit in hits] == keys
+            for hit in hits:
+                assert hit.score == pytest.approx(scores[hit.document], rel=1e-12)
+                lines = [
+                    number
+                    for number, line in enumerate(corpus[hit.document].splitlines(), 1)
+                    if terms.intersection(line.split())
+                ]
+                assert hit.lines == tuple(lines[:2])
+                assert hit.lines_truncated == (len(lines) > 2)
+
+    with RemeIndex(**options) as index, RemeIndex(**options) as restored:
+        for key, text in corpus.items():
+            index.upsert(key, text)
+        check(index)
+        corpus["rare"] = "page\ncache\nevict\npage"
+        index.upsert("rare", corpus["rare"])
+        del corpus["long"]
+        index.delete("long")
+        check(index)
+        restored.import_bytes(index.export_bytes())
+        check(restored)
+
+
+@pytest.mark.parametrize("tokenizer", ["jieba", "regex"])
+def test_mixed_language_hits_exclude_unrelated_notes(tokenizer):
+    with RemeIndex(tokenizer=tokenizer, stopwords=["the"]) as index:
+        index.upsert("bridge", "南京市长江大桥\nHTTPServer")
+        index.upsert("code", "HTTPServer\nthe")
+        index.upsert("food", "宫保鸡丁")
+        assert [hit.document for hit in index.search("长江大桥")] == ["bridge"]
+        assert {hit.document: hit.lines for hit in index.search("server")} == {"code": (1,), "bridge": (2,)}
+        assert index.search("the") == ()

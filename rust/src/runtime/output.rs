@@ -37,6 +37,11 @@ impl Output {
         }
         self.bill(bytes.len())?;
         self.queued += bytes.len();
+        if let Some((tail, 0)) = self.chunks.back_mut()
+            && bytes.len() <= self.batch_bytes.saturating_sub(tail.bytes.len())
+        {
+            return tail.append(bytes);
+        }
         self.chunks
             .push_back((OwnedBytes::copy(bytes, &self.memory)?, 0));
         Ok(())
@@ -61,7 +66,12 @@ impl Output {
         !self.chunks.is_empty() || !self.events.is_empty()
     }
     pub fn take(&mut self) -> (Vec<u8>, Vec<RemeEvent>) {
-        let mut output = Vec::new();
+        let mut output = match self.chunks.front() {
+            Some((first, 0)) if first.bytes.len() <= self.batch_bytes => {
+                self.chunks.pop_front().expect("front chunk").0.bytes
+            }
+            _ => Vec::new(),
+        };
         while output.len() < self.batch_bytes {
             let Some((chunk, offset)) = self.chunks.front_mut() else {
                 break;

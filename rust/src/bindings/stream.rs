@@ -1,6 +1,9 @@
 use super::{handle::Handle, models::Batch};
 use crate::{RemeStream, api::*};
-use pyo3::{prelude::*, types::PyBytes};
+use pyo3::{
+    prelude::*,
+    types::{PyBytes, PyTuple},
+};
 
 #[pyclass(name = "RemeStream", module = "reme_engine", frozen)]
 pub(crate) struct Stream {
@@ -40,6 +43,21 @@ impl Stream {
     }
     fn wants(&self, py: Python<'_>) -> PyResult<Option<usize>> {
         self.inner.with(py, |stream| stream.wants())
+    }
+    fn feed_inputs(
+        &self,
+        py: Python<'_>,
+        chunks: &Bound<'_, PyTuple>,
+    ) -> PyResult<(Vec<usize>, Batch)> {
+        let count = chunks.len();
+        self.inner
+            .with(py, |stream| stream.check_input_count(count))?;
+        let mut slices = Vec::with_capacity(count);
+        for i in 0..count {
+            slices.push(chunks.get_borrowed_item(i)?.extract::<&[u8]>()?);
+        }
+        let (consumed, batch) = self.inner.with(py, |stream| stream.feed_inputs(&slices))?;
+        Ok((consumed, Batch::from_native(py, batch)?))
     }
     fn feed_input(
         &self,

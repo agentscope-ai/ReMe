@@ -44,6 +44,9 @@ impl MemoryAccount {
         })
     }
     fn charge(&self, bytes: usize) -> RemeResult<()> {
+        if bytes == 0 {
+            return Ok(());
+        }
         if !bounded_add(&self.local, bytes, self.limit) {
             return Err(RemeError::limit("stream state"));
         }
@@ -58,6 +61,9 @@ impl MemoryAccount {
         Ok(())
     }
     fn release(&self, bytes: usize) {
+        if bytes == 0 {
+            return;
+        }
         self.local.fetch_sub(bytes, Ordering::AcqRel);
         self.engine
             .allocated_bytes
@@ -113,10 +119,24 @@ impl OwnedBytes {
         Self::copy(&[], memory)
     }
     pub fn append(&mut self, bytes: &[u8]) -> RemeResult<()> {
-        self.lease.grow(bytes.len())?;
-        self.bytes
-            .try_reserve(bytes.len())
-            .map_err(|_| RemeError::limit("allocation"))?;
+        let needed = self
+            .bytes
+            .len()
+            .checked_add(bytes.len())
+            .ok_or_else(|| RemeError::limit("allocation"))?;
+        let capacity = self.bytes.capacity();
+        if needed > capacity {
+            // Charge spare capacity once. Near the limit grow only as far as required.
+            let mut target = needed.max(capacity.saturating_mul(2));
+            if self.lease.grow(target - capacity).is_err() {
+                target = needed;
+                self.lease.grow(target - capacity)?;
+            }
+            self.bytes
+                .try_reserve_exact(target - self.bytes.len())
+                .map_err(|_| RemeError::limit("allocation"))?;
+            self.lease.grow(self.bytes.capacity() - target)?;
+        }
         self.bytes.extend_from_slice(bytes);
         Ok(())
     }

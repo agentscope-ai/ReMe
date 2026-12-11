@@ -8,7 +8,6 @@ struct Base64 {
     held: Vec<u8>,
     column: usize,
     padded: bool,
-    wrote: bool,
 }
 pub(crate) fn create(
     configuration: RemeBase64Config,
@@ -22,20 +21,22 @@ pub(crate) fn create(
         held: Vec::with_capacity(4),
         column: 0,
         padded: false,
-        wrote: false,
     }))
 }
 impl Base64 {
     fn encoded(&mut self, bytes: &[u8], context: &mut OperationContext) -> RemeResult<()> {
-        let mut output = Vec::with_capacity(
-            bytes.len() + bytes.len() / self.configuration.wrap_columns.max(1) + 1,
-        );
-        for &byte in bytes {
-            output.push(byte);
-            self.column += 1;
-            self.wrote = true;
-            if self.configuration.wrap_columns > 0 && self.column == self.configuration.wrap_columns
-            {
+        let width = self.configuration.wrap_columns;
+        if width == 0 {
+            return context.emit(bytes);
+        }
+        let mut output = Vec::with_capacity(bytes.len() + bytes.len() / width + 1);
+        let mut remaining = bytes;
+        while !remaining.is_empty() {
+            let n = remaining.len().min(width - self.column);
+            output.extend_from_slice(&remaining[..n]);
+            remaining = &remaining[n..];
+            self.column += n;
+            if self.column == width {
                 output.push(b'\n');
                 self.column = 0;
             }
@@ -46,25 +47,24 @@ impl Base64 {
 impl Operator for Base64 {
     fn feed(&mut self, input: &[u8], context: &mut OperationContext) -> RemeResult<usize> {
         if self.configuration.decode {
-            let mut output = Vec::with_capacity(input.len());
-            for &byte in input {
-                if byte.is_ascii_whitespace() {
-                    continue;
-                }
-                if self.padded {
+            let mut clean = Vec::with_capacity(self.held.len() + input.len());
+            clean.append(&mut self.held);
+            clean.extend(input.iter().copied().filter(|b| !b.is_ascii_whitespace()));
+            let aligned = clean.len() / 4 * 4;
+            if self.padded && !clean.is_empty() {
+                return Err(RemeError::config("base64 data follows padding"));
+            }
+            if aligned > 0 {
+                let decoded = STANDARD
+                    .decode(&clean[..aligned])
+                    .map_err(|_| RemeError::config("invalid base64 input"))?;
+                self.padded = clean[aligned - 1] == b'=';
+                if self.padded && aligned < clean.len() {
                     return Err(RemeError::config("base64 data follows padding"));
                 }
-                self.held.push(byte);
-                if self.held.len() == 4 {
-                    let decoded = STANDARD
-                        .decode(&self.held)
-                        .map_err(|_| RemeError::config("invalid base64 input"))?;
-                    self.padded = self.held.contains(&b'=');
-                    self.held.clear();
-                    output.extend_from_slice(&decoded);
-                }
+                context.emit(&decoded)?;
             }
-            context.emit(&output)?;
+            self.held.extend_from_slice(&clean[aligned..]);
         } else {
             let mut offset = 0;
             if !self.held.is_empty() {
@@ -98,7 +98,7 @@ impl Operator for Base64 {
                 self.held.clear();
                 self.encoded(encoded.as_bytes(), context)?
             }
-            if self.configuration.wrap_columns > 0 && self.wrote && self.column > 0 {
+            if self.column > 0 {
                 context.emit(b"\n")?
             }
         }

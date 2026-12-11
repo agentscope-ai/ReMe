@@ -22,15 +22,13 @@ impl Inputs {
                 .ok_or_else(|| RemeError::limit("inputs"))?,
         )?;
         let streams = (0..count)
-            .map(|_| {
-                Ok(Input {
-                    records: Records::new(&context.memory, context.limits.max_record_bytes)?,
-                    ready: None,
-                    previous: None,
-                    ended: false,
-                })
+            .map(|_| Input {
+                records: Records::new(context.limits.max_record_bytes),
+                ready: None,
+                previous: None,
+                ended: false,
             })
-            .collect::<RemeResult<_>>()?;
+            .collect();
         Ok(Self {
             streams,
             _lease: lease,
@@ -56,12 +54,7 @@ impl Inputs {
         }
         Ok(n)
     }
-    pub fn end(
-        &mut self,
-        index: usize,
-        ordered: bool,
-        context: &OperationContext,
-    ) -> RemeResult<()> {
+    pub fn end(&mut self, index: usize, ordered: bool) -> RemeResult<()> {
         let input = self
             .streams
             .get_mut(index)
@@ -69,7 +62,7 @@ impl Inputs {
         if input.ended || input.ready.is_some() {
             return Err(RemeError::state("input ended or has an unconsumed record"));
         }
-        if let Some(record) = input.records.eof(&context.memory)? {
+        if let Some(record) = input.records.eof() {
             Self::store(input, record, ordered)?
         }
         input.ended = true;

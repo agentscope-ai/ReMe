@@ -69,6 +69,9 @@ impl Paste {
     }
 }
 impl Operator for Paste {
+    fn input_count(&self) -> usize {
+        self.inputs.streams.len()
+    }
     fn wants(&self) -> Option<usize> {
         if self.configuration.serial {
             (self.current < self.inputs.streams.len()).then_some(self.current)
@@ -97,11 +100,11 @@ impl Operator for Paste {
         }
         self.inputs.feed(index, bytes, false, context)
     }
-    fn end_input(&mut self, index: usize, context: &mut OperationContext) -> RemeResult<()> {
+    fn end_input(&mut self, index: usize, _: &mut OperationContext) -> RemeResult<()> {
         if self.wants() != Some(index) {
             return Err(RemeError::state("end the ReMe input requested by wants"));
         }
-        self.inputs.end(index, false, context)
+        self.inputs.end(index, false)
     }
     fn drain(&mut self, context: &mut OperationContext) -> RemeResult<()> {
         self.flush(context)

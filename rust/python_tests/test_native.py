@@ -175,6 +175,50 @@ def test_multi_input_demand_and_strict_protocol(operation, configuration, source
 
 
 @pytest.mark.parametrize(
+    "operation,config,sources,expected",
+    [
+        ("paste", {"input_count": 3}, [b"a\nb\nc", b"1\n2", b""], b"a\t1\t\nb\t2\t\nc\t\t\n"),
+        ("paste", {"serial": True}, [b"a\nb", b""], b"a\tb\n\n"),
+        ("comm", {}, [b"a\nb\nd", b"b\nc\nd\n"], b"a\n\t\tb\n\tc\n\t\td\n"),
+    ],
+)
+def test_batched_inputs_preserve_offsets_backpressure_and_eof(operation, config, sources, expected):
+    limits = {"work_per_step": 3, "output_chunk_bytes": 2, "input_chunk_bytes": 4}
+    with reme_native.RemeEngine(limits) as engine, engine.open(operation, config) as stream:
+        offsets = [0] * len(sources)
+        output = bytearray()
+        while (i := stream.wants()) is not None:
+            if offsets[i] == len(sources[i]):
+                batch = stream.end_input(i)
+            else:
+                windows = tuple(data[pos : pos + 4] for data, pos in zip(sources, offsets))
+                consumed, batch = stream.feed_inputs(windows)
+                assert 0 < sum(consumed) == batch.consumed <= 3
+                assert all(n <= len(buf) for n, buf in zip(consumed, windows, strict=True))
+                offsets = [pos + n for pos, n in zip(offsets, consumed, strict=True)]
+            output.extend(batch.output)
+            while batch.busy:
+                assert stream.wants() is None
+                batch = stream.drain()
+                output.extend(batch.output)
+        assert stream.finish().status == 0
+        assert offsets == list(map(len, sources))
+        assert output == expected
+
+
+def test_batch_validates_all_windows_before_consuming_and_empty_is_not_eof():
+    with reme_native.RemeEngine({"input_chunk_bytes": 16}) as engine, engine.open("paste") as stream:
+        for chunks in [(b"x",), (b"x", b"y" * 17)]:
+            with pytest.raises(reme_native.RemeEngineError):
+                stream.feed_inputs(chunks)
+            assert stream.wants() == 0
+        consumed, batch = stream.feed_inputs((b"", b"unused"))
+        assert consumed == [0, 0] and not batch.busy and stream.wants() == 0
+        consumed, batch = stream.feed_inputs((b"a\nb\n", b"c\nd\n"))
+        assert consumed == [4, 4] and batch.output == b"a\tc\nb\td\n"
+
+
+@pytest.mark.parametrize(
     "operation,configuration,limits,code",
     [
         ("unknown", {}, {}, "UNSUPPORTED_KIND"),

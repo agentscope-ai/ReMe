@@ -53,34 +53,47 @@ impl Hex {
         if self.row.bytes.is_empty() {
             return Ok(());
         }
-        if self.configuration.plain {
-            let encoded: String = self.row.bytes.iter().map(|b| format!("{b:02x}")).collect();
-            context.emit(encoded.as_bytes())?;
-            context.emit(b"\n")?;
+        const DIGITS: &[u8; 16] = b"0123456789abcdef";
+        let plain = self.configuration.plain;
+        let mut output = if plain {
+            Vec::with_capacity(self.row.bytes.len() * 2 + 1)
         } else {
-            let mut hex = String::new();
-            for (i, byte) in self.row.bytes.iter().enumerate() {
-                if i > 0 && i % self.configuration.group == 0 {
-                    hex.push(' ')
-                }
-                hex.push_str(&format!("{byte:02x}"));
+            format!("{:08x}: ", self.offset).into_bytes()
+        };
+        let prefix = output.len();
+        for (i, &byte) in self.row.bytes.iter().enumerate() {
+            if !plain && i > 0 && i % self.configuration.group == 0 {
+                output.push(b' ');
             }
-            let width = self.configuration.columns * 2
-                + (self.configuration.columns - 1) / self.configuration.group;
-            let ascii: String = self
-                .row
-                .bytes
-                .iter()
-                .map(|b| {
-                    if b.is_ascii_graphic() || *b == b' ' {
-                        *b as char
-                    } else {
-                        '.'
-                    }
-                })
-                .collect();
-            context.emit(format!("{:08x}: {hex:<width$}  {ascii}\n", self.offset).as_bytes())?;
+            output.extend_from_slice(&[DIGITS[(byte >> 4) as usize], DIGITS[(byte & 15) as usize]]);
         }
+        if !plain {
+            let columns = self.configuration.columns;
+            let width = columns
+                .checked_mul(2)
+                .and_then(|n| n.checked_add((columns - 1) / self.configuration.group))
+                .and_then(|n| n.checked_add(prefix + 2))
+                .filter(|n| *n <= context.limits.max_output_bytes)
+                .ok_or_else(|| RemeError::limit("hex row width"))?;
+            context.emit(&output)?;
+            let mut padding = width - output.len();
+            const SPACES: [u8; 256] = [b' '; 256];
+            while padding > 0 {
+                let n = padding.min(SPACES.len());
+                context.emit(&SPACES[..n])?;
+                padding -= n;
+            }
+            output.clear();
+            output.extend(self.row.bytes.iter().map(|&b| {
+                if b.is_ascii_graphic() || b == b' ' {
+                    b
+                } else {
+                    b'.'
+                }
+            }));
+        }
+        output.push(b'\n');
+        context.emit(&output)?;
         self.offset += self.row.bytes.len() as u64;
         self.row = OwnedBytes::empty(&context.memory)?;
         Ok(())

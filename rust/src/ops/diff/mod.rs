@@ -66,6 +66,9 @@ fn range(start: usize, length: usize) -> String {
     }
 }
 impl Operator for Diff {
+    fn input_count(&self) -> usize {
+        self.inputs.len()
+    }
     fn wants(&self) -> Option<usize> {
         self.ended.iter().position(|ended| !*ended)
     }
@@ -103,11 +106,6 @@ impl Operator for Diff {
         if !self.ended.iter().all(|e| *e) {
             return Err(RemeError::state("end both diff inputs before finish"));
         }
-        if self.inputs[0].bytes == self.inputs[1].bytes {
-            return Ok(());
-        }
-        self.status = 1;
-        let total = self.inputs[0].bytes.len() + self.inputs[1].bytes.len();
         let final_lines = self.line_count
             + self
                 .inputs
@@ -117,6 +115,15 @@ impl Operator for Diff {
         if final_lines > context.limits.max_diff_lines {
             return Err(RemeError::limit("diff lines"));
         }
+        let left = std::str::from_utf8(&self.inputs[0].bytes)
+            .map_err(|_| RemeError::config("diff input must be UTF-8"))?;
+        let right = std::str::from_utf8(&self.inputs[1].bytes)
+            .map_err(|_| RemeError::config("diff input must be UTF-8"))?;
+        if left == right {
+            return Ok(());
+        }
+        self.status = 1;
+        let total = left.len() + right.len();
         let workspace = total
             .checked_mul(4)
             .and_then(|v| v.checked_add(final_lines.saturating_mul(192)))
@@ -134,10 +141,6 @@ impl Operator for Diff {
                 self.lines[side].push((start, self.inputs[side].bytes.len()))
             }
         }
-        let left = std::str::from_utf8(&self.inputs[0].bytes)
-            .map_err(|_| RemeError::config("diff input must be UTF-8"))?;
-        let right = std::str::from_utf8(&self.inputs[1].bytes)
-            .map_err(|_| RemeError::config("diff input must be UTF-8"))?;
         // Diffing and rendering must use the same LF boundaries. from_lines also
         // splits bare CR, which would produce indexes absent from our line table.
         let left_lines: Vec<_> = self.lines[0].iter().map(|&(a, b)| &left[a..b]).collect();
@@ -164,50 +167,21 @@ impl Operator for Diff {
                 .into_bytes(),
             ));
             for op in group {
-                match op.tag() {
-                    DiffTag::Equal => {
-                        for index in op.old_range() {
-                            self.schedule.push_back(Piece::Line {
-                                side: 0,
-                                index,
-                                prefix: b' ',
-                            })
-                        }
-                    }
-                    DiffTag::Delete => {
-                        for index in op.old_range() {
-                            self.schedule.push_back(Piece::Line {
-                                side: 0,
-                                index,
-                                prefix: b'-',
-                            })
-                        }
-                    }
-                    DiffTag::Insert => {
-                        for index in op.new_range() {
-                            self.schedule.push_back(Piece::Line {
-                                side: 1,
-                                index,
-                                prefix: b'+',
-                            })
-                        }
-                    }
-                    DiffTag::Replace => {
-                        for index in op.old_range() {
-                            self.schedule.push_back(Piece::Line {
-                                side: 0,
-                                index,
-                                prefix: b'-',
-                            })
-                        }
-                        for index in op.new_range() {
-                            self.schedule.push_back(Piece::Line {
-                                side: 1,
-                                index,
-                                prefix: b'+',
-                            })
-                        }
-                    }
+                // Insertions have an empty old range, deletions an empty new range.
+                let equal = op.tag() == DiffTag::Equal;
+                self.schedule
+                    .extend(op.old_range().map(|index| Piece::Line {
+                        side: 0,
+                        index,
+                        prefix: if equal { b' ' } else { b'-' },
+                    }));
+                if !equal {
+                    self.schedule
+                        .extend(op.new_range().map(|index| Piece::Line {
+                            side: 1,
+                            index,
+                            prefix: b'+',
+                        }));
                 }
             }
         }
