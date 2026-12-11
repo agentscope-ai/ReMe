@@ -464,6 +464,64 @@ async def test_start_retries_bm25_read_error_without_removing_checkpoint(tmp_pat
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("transient", [False, True])
+async def test_app_recovers_from_unreadable_bm25_snapshot(tmp_path, monkeypatch, transient):
+    from reme import Application
+    from reme.enumeration import ComponentEnum
+    from reme.schema import FileChunk, FileNode
+
+    config = dict(
+        workspace_dir=str(tmp_path),
+        enable_logo=False,
+        service={"backend": "http"},
+        components={
+            "tokenizer": {"default": {"backend": "regex"}},
+            "keyword_index": {"default": {"backend": "bm25"}},
+            "file_graph": {"default": {"backend": "local"}},
+            "file_store": {"default": {"backend": "local", "embedding_store": ""}},
+        },
+    )
+    seed = Application(**config)
+    await seed.start()
+    path = "source.md"
+    try:
+        store = seed.context.components[ComponentEnum.FILE_STORE]["default"]
+        index = seed.context.components[ComponentEnum.KEYWORD_INDEX]["default"]
+        snapshot_path = index.index_file
+        await store.upsert(
+            [(FileNode(path=path, st_mtime=1), [FileChunk(id="source", path=path, text="searchable keyword")])],
+        )
+    finally:
+        await seed.close()
+
+    app = Application(**config)
+    index = app.context.components[ComponentEnum.KEYWORD_INDEX]["default"]
+    store = app.context.components[ComponentEnum.FILE_STORE]["default"]
+    original_load = index._load_sync
+    saved = snapshot_path.read_bytes()
+    reads = 0
+
+    def fail_read():
+        nonlocal reads
+        reads += 1
+        if transient and reads == 2:
+            return original_load()
+        raise PermissionError("snapshot unreadable")
+
+    with monkeypatch.context() as fault:
+        fault.setattr(index, "_load_sync", fail_read)
+        await app.start()
+    try:
+        assert reads == 2
+        assert [chunk.id for chunk in await store.keyword_search("keyword", 5, {})] == ["source"]
+        assert original_load() is not None
+        if transient:
+            assert index.index_file.read_bytes() == saved
+    finally:
+        await app.close()
+
+
+@pytest.mark.asyncio
 async def test_load_corrupt_file_resets_index():
     """A corrupt pickle on disk is reported, deleted, and the index is cleared."""
     with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
