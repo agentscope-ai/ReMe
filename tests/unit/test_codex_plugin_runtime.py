@@ -11,6 +11,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+pytestmark = pytest.mark.external_plugin
+
 PLUGIN = Path(__file__).resolve().parents[2] / "integrations/codex/plugins/reme"
 
 

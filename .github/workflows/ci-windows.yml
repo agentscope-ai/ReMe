@@ -3,10 +3,10 @@ name: CI / Windows
 on:
   push:
     branches: [main]
-    paths-ignore: ['rust/**']
+    paths-ignore: ['rust/**', 'plugins/**', 'integrations/**']
   pull_request:
     branches: [main]
-    paths-ignore: ['rust/**']
+    paths-ignore: ['rust/**', 'plugins/**', 'integrations/**']
   workflow_dispatch:
 
 concurrency:

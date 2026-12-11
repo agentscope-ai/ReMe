@@ -114,6 +114,7 @@ def fixture_candidate(tmp_path, monkeypatch):
     return memory, answer, app, wrapper, store, tmp_path
 
 
+@pytest.mark.external_plugin
 def test_candidate_registration_is_application_local(candidate):
     memory, answer, *_ = candidate
     plugin = _load_plugin("memlens", EntryPoint(name="memlens", value="reme_memlens", group="reme.plugins"))
@@ -123,6 +124,7 @@ def test_candidate_registration_is_application_local(candidate):
     assert registry.get("step", "memlens_agentic_answer_step") is answer.MemLensAgenticAnswerStep
 
 
+@pytest.mark.external_plugin
 @pytest.mark.asyncio
 @pytest.mark.parametrize("sources", [True, False])
 async def test_memory_saves_originals_and_native_image_links(candidate, sources):
@@ -163,6 +165,7 @@ async def test_memory_saves_originals_and_native_image_links(candidate, sources)
     assert late.model_dump() == before
 
 
+@pytest.mark.external_plugin
 @pytest.mark.asyncio
 async def test_read_image_returns_real_formatter_image_and_rejects_escape(candidate):
     _, answer, app, wrapper, store, workspace = candidate
@@ -197,6 +200,7 @@ async def test_read_image_returns_real_formatter_image_and_rejects_escape(candid
     app.jobs["read_image"].assert_awaited_once()
 
 
+@pytest.mark.external_plugin
 @pytest.mark.asyncio
 @pytest.mark.parametrize("sources", [True, False])
 async def test_answer_has_fresh_state_bm25_scope_and_no_gold(candidate, sources):
@@ -242,6 +246,7 @@ async def test_answer_has_fresh_state_bm25_scope_and_no_gold(candidate, sources)
     assert len(set(sessions)) == len(set(contexts)) == 2
 
 
+@pytest.mark.external_plugin
 @pytest.mark.asyncio
 async def test_image_only_pipeline_preserves_sessions_and_official_query(candidate, monkeypatch):
     import reme
@@ -333,6 +338,7 @@ async def test_observation_preserves_completed_reply_and_rejects_incomplete():
             await wrapper.reply("Original input")
 
 
+@pytest.mark.external_plugin
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status", ["completed", "failed", "interrupted", "waiting"])
 async def test_answer_preserves_native_usage_and_rejects_incomplete_outcomes(candidate, monkeypatch, status):

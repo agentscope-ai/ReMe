@@ -15,6 +15,8 @@ from fastmcp import Client, FastMCP
 from fastmcp.exceptions import ToolError
 from mcp.shared.exceptions import MCPError
 
+pytestmark = pytest.mark.external_plugin
+
 PLUGIN = Path(__file__).resolve().parents[2] / "integrations/codex/plugins/reme"
 
 

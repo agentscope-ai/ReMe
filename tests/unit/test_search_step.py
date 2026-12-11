@@ -40,7 +40,10 @@ def _load_search_v2_step(plugin: str) -> type:
 SearchV2Step = _load_search_v2_step("beam")
 LmeSearchV2Step = _load_search_v2_step("lme")
 
-_HYBRID_SEARCH_STEPS = [pytest.param(SearchStep, id="core"), pytest.param(SearchV2Step, id="beam")]
+_HYBRID_SEARCH_STEPS = [
+    pytest.param(SearchStep, id="core"),
+    pytest.param(SearchV2Step, id="beam", marks=pytest.mark.external_plugin),
+]
 
 
 class FakeSearchStore(BaseFileStore):
@@ -382,6 +385,7 @@ async def test_search_tool_context_seen_chunks_expire_after_ttl(step_cls):
     assert second.metadata["dedup"]["ttl_seconds"] == 3600.0
 
 
+@pytest.mark.external_plugin
 @pytest.mark.asyncio
 async def test_search_v2_step_tool_context_dedup_uses_subset_matching():
     """A chunk is skipped only when its line range is a subset of a seen entry.
@@ -457,6 +461,7 @@ async def test_search_v2_step_tool_context_dedup_uses_subset_matching():
     assert second.metadata["dedup"]["skipped_seen"] == 1
 
 
+@pytest.mark.external_plugin
 @pytest.mark.asyncio
 async def test_search_v2_step_tool_context_dedup_merges_adjacent_seen_intervals():
     """Multiple seen entries that jointly cover a new chunk cause it to be skipped.
@@ -665,7 +670,7 @@ def test_search_step_and_range_dedup_states_coexist_in_both_call_orders():
 @pytest.mark.parametrize(
     "step_cls,source",
     [
-        pytest.param(SearchV2Step, "keyword", id="beam"),
+        pytest.param(SearchV2Step, "keyword", id="beam", marks=pytest.mark.external_plugin),
         pytest.param(VectorSearchStep, "vector", id="vector"),
         pytest.param(Bm25SearchStep, "keyword", id="bm25"),
     ],
@@ -696,8 +701,8 @@ _QUERY_STEP_CLASSES = [
     pytest.param(VectorSearchStep, id="vector_search"),
     pytest.param(Bm25SearchStep, id="bm25_search"),
     pytest.param(NodeSearchStep, id="node_search"),
-    pytest.param(SearchV2Step, id="beam_search_v2"),
-    pytest.param(LmeSearchV2Step, id="lme_search_v2"),
+    pytest.param(SearchV2Step, id="beam_search_v2", marks=pytest.mark.external_plugin),
+    pytest.param(LmeSearchV2Step, id="lme_search_v2", marks=pytest.mark.external_plugin),
 ]
 
 
@@ -801,6 +806,7 @@ async def test_search_step_combines_tags_with_existing_chunk_filters():
     assert all(call[3]["paths"] == [] for call in store.calls)
 
 
+@pytest.mark.external_plugin
 @pytest.mark.asyncio
 async def test_search_v2_step_compresses_session_bodies_when_injected_flag_set():
     """With ``_search._compress.session`` truthy, session bodies are replaced by the
@@ -835,6 +841,7 @@ async def test_search_v2_step_compresses_session_bodies_when_injected_flag_set()
     ]
 
 
+@pytest.mark.external_plugin
 @pytest.mark.asyncio
 async def test_search_v2_step_query_independent_compression_passes_no_queries():
     """With ``_search.type`` = ``query-independent`` the compressor receives no queries;
@@ -876,6 +883,7 @@ async def test_search_v2_step_query_independent_compression_passes_no_queries():
     ]
 
 
+@pytest.mark.external_plugin
 @pytest.mark.asyncio
 async def test_search_v2_step_keeps_original_body_when_compressed_is_longer():
     """A compressed body longer than the original is rejected in favor of the original."""
@@ -896,6 +904,7 @@ async def test_search_v2_step_keeps_original_body_when_compressed_is_longer():
     assert "much longer" not in resp.answer
 
 
+@pytest.mark.external_plugin
 @pytest.mark.asyncio
 async def test_search_v2_step_compression_strips_input_and_adds_marker():
     """The compressor receives the stripped rendered body; adopted output is
@@ -926,6 +935,7 @@ async def test_search_v2_step_compression_strips_input_and_adds_marker():
     assert "compressed session chunk:\nfirst compact\nsecond compact" in resp.answer
 
 
+@pytest.mark.external_plugin
 @pytest.mark.asyncio
 async def test_search_v2_step_compression_input_is_line_aligned_with_session_jsonl():
     """Serialized Msg jsonl lines render one message per line (newlines flattened),
@@ -961,6 +971,7 @@ async def test_search_v2_step_compression_input_is_line_aligned_with_session_jso
     assert "compressed session chunk:\n[user @ t] u\n[assistant @ t] a" in resp.answer
 
 
+@pytest.mark.external_plugin
 @pytest.mark.asyncio
 async def test_search_v2_step_adopts_shorter_output_regardless_of_line_count():
     """A shorter compressor output is adopted even when its line count differs."""
@@ -988,6 +999,7 @@ async def test_search_v2_step_adopts_shorter_output_regardless_of_line_count():
     assert "first message line" not in resp.answer
 
 
+@pytest.mark.external_plugin
 @pytest.mark.asyncio
 async def test_search_v2_step_skips_compression_without_injected_flag():
     """Without the injected ``_search`` payload the compressor job is never invoked."""
@@ -1007,6 +1019,7 @@ async def test_search_v2_step_skips_compression_without_injected_flag():
     assert "dialog text" in resp.answer
 
 
+@pytest.mark.external_plugin
 @pytest.mark.asyncio
 async def test_search_v2_step_keeps_original_body_when_compression_fails():
     """A failed compressor response (success=False) never replaces the body."""
@@ -1027,6 +1040,7 @@ async def test_search_v2_step_keeps_original_body_when_compression_fails():
     assert "boom" not in resp.answer
 
 
+@pytest.mark.external_plugin
 @pytest.mark.asyncio
 async def test_search_v2_step_keeps_original_body_when_compression_raises():
     """A compressor job that raises (e.g. temporary LLM outage) keeps the original

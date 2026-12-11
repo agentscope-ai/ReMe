@@ -376,6 +376,7 @@ async def test_run_summary_keeps_usage_and_independent_completion(scene_run, mon
         assert status["error"]["message"] == "Close failed"
 
 
+@pytest.mark.external_plugin
 @pytest.mark.asyncio
 async def test_judge_snapshot_uses_validated_plugin_and_environment_config(tmp_path, monkeypatch):
     from importlib.metadata import EntryPoint

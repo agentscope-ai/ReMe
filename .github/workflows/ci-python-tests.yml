@@ -3,10 +3,10 @@ name: CI / Python tests
 on:
   push:
     branches: [main]
-    paths-ignore: ['rust/**']
+    paths-ignore: ['rust/**', 'plugins/**', 'integrations/**']
   pull_request:
     branches: [main]
-    paths-ignore: ['rust/**']
+    paths-ignore: ['rust/**', 'plugins/**', 'integrations/**']
   workflow_dispatch:
 
 concurrency:
@@ -94,10 +94,7 @@ jobs:
           cache: 'pip'
 
       - name: Install dependencies
-        run: |
-          pip install -e reme_studio/web/python -e ".[dev,core,decision,qwen-tokenizer]"
-          pip install --no-deps -e plugins/auto-fin
-          pip install -e plugins/daily_paper
+        run: pip install -e reme_studio/web/python -e ".[dev,core,decision,qwen-tokenizer]"
 
       - name: Verify client contract
         if: matrix.python-version == '3.11'
@@ -108,5 +105,4 @@ jobs:
           FASTMCP_MCP_CAMELCASE_COMPAT: "false"
         run: |
           python -c "import tokenizers; print('tokenizers', tokenizers.__version__)"
-          # Plugin-installation tests execute and remove copies outside the checkout.
-          pytest tests/unit plugins/auto-fin plugins/daily_paper -q --tb=short
+          pytest tests/unit -m "not external_plugin" -q --tb=short

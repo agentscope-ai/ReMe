@@ -220,6 +220,7 @@ def test_plugin_manager_loads_package_manifest(monkeypatch, tmp_path):
     assert manager.merge_config({})["jobs"]["example"]["backend"] == "base"
 
 
+@pytest.mark.external_plugin
 @pytest.mark.parametrize(
     ("candidate", "judge", "candidate_package", "judge_package", "judge_backend"),
     [

@@ -181,6 +181,7 @@ def test_uninstall_resolves_plugin_to_distribution(monkeypatch, tmp_path, capsys
     assert "Remove 'auto-fin'" in capsys.readouterr().out
 
 
+@pytest.mark.external_plugin
 def test_validate_local_auto_fin_project():
     repository = Path(__file__).resolve().parents[2]
 
