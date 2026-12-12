@@ -143,8 +143,8 @@ async def test_native_framework_restrictions_are_translated_without_expanding_ac
 
 @pytest.mark.asyncio
 async def test_uri_globs_and_text_arguments_keep_separate_meanings(filesystem, scope, tmp_path):
-    (tmp_path / "digest/a b.md").write_text("TODO one\n")
-    (tmp_path / "digest/c.md").write_text("TODO two\n")
+    (tmp_path / "digest/a b.md").write_text("TODO one\n", newline="\n")
+    (tmp_path / "digest/c.md").write_text("TODO two\n", newline="\n")
     (tmp_path / "digest/a.dot.txt").write_text("encoded dot")
     for cmd, expected in (
         ("cat remefs://digest/*.md", "TODO one\nTODO two\n"),

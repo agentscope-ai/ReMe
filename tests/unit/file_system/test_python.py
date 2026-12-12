@@ -36,7 +36,7 @@ async def test_large_utf8_write_through_wasm_bridge(filesystem, scope):
         PythonRequest(code="reme.write('remefs://digest/large.md', '中' * 80000); print('ok')"), scope=scope
     )
     assert result.exit_code == 0, result
-    assert (filesystem.workspace_path / "digest/large.md").read_text() == "中" * 80000
+    assert (filesystem.workspace_path / "digest/large.md").read_text(encoding="utf-8") == "中" * 80000
 
 
 @pytest.mark.parametrize("entry", ["python", "shell"])

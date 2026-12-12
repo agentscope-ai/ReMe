@@ -48,6 +48,8 @@ async def test_backends_share_read_edit_append_and_conflict_contract(backend_fs)
     created = await fs.write(WriteRequest(path=path, content="old\r\n"), scope=scope)
     doc = await fs.read(ReadRequest(path=path), scope=scope)
     assert doc.content == "old\r\n" and doc.version == created.version
+    listed = [entry async for entry in fs.storage.iterdir(BackendPath(("digest",)))]
+    assert [entry.version for entry in listed] == [doc.version]
     edited = await fs.edit(EditRequest(path=path, old="old", new="new", expected_version=doc.version), scope=scope)
     assert edited.atomic and edited.version != doc.version
     with pytest.raises(FileSystemError) as error:

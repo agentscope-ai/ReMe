@@ -14,7 +14,7 @@ async def test_filtered_log_loop_streams_into_tail(tmp_path, run):
     for index, content in enumerate(("POST /restart_service\nfirst", "GET /", "POST /restart_service\nlast")):
         folder = tmp_path / f"project/pytest-{index}/run"
         folder.mkdir(parents=True)
-        (folder / "service.log").write_text(content + "\n")
+        (folder / "service.log").write_text(content + "\n", newline="\n")
     cmd = (
         f"for p in {ROOT}/pytest-*/run/service.log; do\n"
         '  if rg -q "POST /restart_service" "$p"; then\n'
@@ -32,7 +32,7 @@ async def test_substitution_selects_latest_directory_and_preserves_literal_data(
     for index in (1, 2):
         folder = tmp_path / f"project/pytest-{index}/run"
         folder.mkdir(parents=True)
-        (folder / "service.log").write_text(f"{index}\n")
+        (folder / "service.log").write_text(f"{index}\n", newline="\n")
         os.utime(folder, (1000 * index, 1000 * index))
     cmd = f'd=$(ls -td {ROOT}/pytest-[0-9]*/run | head -1); tail -16 "$d/service.log"'
     assert (await run(cmd)).stdout == "2\n"
@@ -80,7 +80,7 @@ async def test_quoted_document_is_literal_and_next_command_runs(tmp_path, run, d
 async def test_document_expansion_empty_stdin_and_write_limit(tmp_path, filesystem, run):
     cmd = "v=abc; cat <<END | tail -2\n'$v'\n$(echo ok) \\$HOME\nEND"
     assert (await run(cmd)).stdout == "'abc'\nok $HOME\n"
-    (tmp_path / "project/existing").write_text("match\n")
+    (tmp_path / "project/existing").write_text("match\n", newline="\n")
     empty = await run("rg match <<'END'\nEND\n", status=1)
     assert empty.stdout == empty.stderr == ""
     filesystem.limits.max_redirect_bytes = 3
@@ -213,7 +213,7 @@ async def test_missing_file_allows_explicit_recovery_but_keeps_diagnostics(run):
 
 @pytest.mark.parametrize("redirect", ["", "2>/dev/null"])
 async def test_read_pipeline_keeps_last_status_and_upstream_diagnostics(tmp_path, run, redirect):
-    (tmp_path / "project/input").write_text("line\n")
+    (tmp_path / "project/input").write_text("line\n", newline="\n")
     result = await run(f"cat {ROOT}/input {ROOT}/missing {redirect} | wc -l && echo done")
     assert result.stdout == "1\ndone\n"
     assert bool(result.stderr) == (not redirect)
@@ -223,8 +223,8 @@ async def test_read_pipeline_keeps_last_status_and_upstream_diagnostics(tmp_path
 
 @pytest.mark.parametrize("redirect", ["", "2>/dev/null"])
 async def test_lookup_failure_does_not_publish_partial_input(tmp_path, run, redirect):
-    (tmp_path / "project/input").write_text("partial\n")
-    (tmp_path / "project/output").write_text("original\n")
+    (tmp_path / "project/input").write_text("partial\n", newline="\n")
+    (tmp_path / "project/output").write_text("original\n", newline="\n")
     cmd = f"cat {ROOT}/input {ROOT}/missing {redirect} | tee {ROOT}/output | cat >{ROOT}/copy || echo failed"
     result = await run(cmd)
     assert result.stdout == "failed\n" and not result.changed_paths
