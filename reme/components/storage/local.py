@@ -95,7 +95,6 @@ class LocalStorage(BaseStorage):
         self._locks = WeakValueDictionary()
         self._os = os
         if os.name == "nt":
-
             self._os = WindowsIO()
         if self._private(()):
             raise FileSystemError("permission_denied", "reserved workspace path")
@@ -201,10 +200,14 @@ class LocalStorage(BaseStorage):
             return (entry for entry in entries if not self._private(path.parts + (entry.name,)))
 
         def page(entries):
-            return [
-                self._info(path.child(e.name), e.stat(follow_symlinks=False), listing=True)
-                for e in itertools.islice(entries, 128)
-            ]
+            batch = []
+            for entry in itertools.islice(entries, 128):
+                info = entry.stat(follow_symlinks=False)
+                if os.name == "nt" and not info.st_file_attributes & 0x400:
+                    # Windows directory entries omit the device and file ID used in versions.
+                    info = self._os.stat(entry.path, follow_symlinks=False)
+                batch.append(self._info(path.child(entry.name), info, listing=True))
+            return batch
 
         try:
             entries = await self._io(open_directory)
@@ -255,13 +258,17 @@ class LocalStorage(BaseStorage):
                     temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | self._os.O_NOFOLLOW, 0o600, dir_fd=parent
                 )
                 try:
-                    self._condition(path, condition)
-                    if isinstance(data, bytes):
-                        await self._io(self._write_all, descriptor, data)
-                    else:
-                        async for chunk in data:
-                            await self._io(self._write_all, descriptor, chunk)
-                    await self._io(os.fsync, descriptor)
+                    try:
+                        self._condition(path, condition)
+                        if isinstance(data, bytes):
+                            await self._io(self._write_all, descriptor, data)
+                        else:
+                            async for chunk in data:
+                                await self._io(self._write_all, descriptor, chunk)
+                        await self._io(os.fsync, descriptor)
+                    finally:
+                        # Windows finalizes the last-write timestamp when the writer closes.
+                        self._os.close(descriptor)
 
                     def publish():
                         self._condition(path, condition)
@@ -274,7 +281,6 @@ class LocalStorage(BaseStorage):
 
                     return await self._io(publish)
                 finally:
-                    self._os.close(descriptor)
                     try:
                         self._os.unlink(temporary, dir_fd=parent)
                     except FileNotFoundError:
@@ -472,21 +478,24 @@ class WindowsIO:
             self.kernel.CloseHandle(handle)
 
     def open(self, path, flags, mode=0o600, *, dir_fd=None):
-        import msvcrt
-
         path = self._path(path, dir_fd)
         if flags & self.O_DIRECTORY:
             return Directory(path, self._handle(path, directory=True))
         write = bool(flags & (os.O_WRONLY | os.O_RDWR))
         access = 0x40000000 if write else 0x80000000
         create = 1 if flags & os.O_EXCL else 2 if flags & os.O_TRUNC else 4 if flags & os.O_CREAT else 3
-        handle = self._handle(path, access=access, create=create, share_delete=write)
+        # Readers pin the file contents, not its name. A replacement is detected at EOF.
+        handle = self._handle(path, access=access, create=create, share_delete=True)
+        return self._descriptor(handle, os.O_WRONLY if write else os.O_RDONLY)
+
+    def _descriptor(self, handle, flags):
+        import msvcrt
+
         try:
-            descriptor = msvcrt.open_osfhandle(handle, (os.O_WRONLY if write else os.O_RDONLY) | os.O_BINARY)
+            return msvcrt.open_osfhandle(handle, flags | os.O_BINARY)
         except BaseException:
             self.kernel.CloseHandle(handle)
             raise
-        return descriptor
 
     def close(self, descriptor):
         if isinstance(descriptor, Directory):
@@ -496,8 +505,11 @@ class WindowsIO:
 
     def stat(self, name, *, dir_fd=None, follow_symlinks=False):
         path = self._path(name, dir_fd)
-        with self._checked(path, directory=True) as handle:
-            result = os.stat(path, follow_symlinks=False)
+        handle = self._handle(path, directory=True)
+        descriptor = self._descriptor(handle, os.O_RDONLY)
+        try:
+            # Use the same file identity and timestamp source as read_bytes on all Python versions.
+            result = os.fstat(descriptor)
 
             class StandardInfo(ctypes.Structure):
                 _fields_ = [
@@ -521,6 +533,8 @@ class WindowsIO:
                     return getattr(result, key)
 
             return Stat()
+        finally:
+            os.close(descriptor)
 
     def listdir(self, descriptor):
         return os.listdir(descriptor.path)

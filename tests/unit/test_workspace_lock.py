@@ -51,7 +51,7 @@ asyncio.run(hold())
         sys.executable, "-c", code, str(tmp_path), stdout=asyncio.subprocess.PIPE
     )
     try:
-        assert await asyncio.wait_for(proc.stdout.readline(), 60) == b"locked\n"
+        assert (await asyncio.wait_for(proc.stdout.readline(), 60)).rstrip(b"\r\n") == b"locked"
         with pytest.raises(RuntimeError, match="already in use"):
             await application(tmp_path).start()
     finally:

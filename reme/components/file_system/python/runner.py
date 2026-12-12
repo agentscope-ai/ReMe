@@ -161,6 +161,9 @@ class PythonRunner:
                 "LOCALAPPDATA",
                 "SYSTEMROOT",
                 "WINDIR",
+                # Wasmtime selects its Windows DLL via platform.machine() on Python 3.11.
+                "PROCESSOR_ARCHITECTURE",
+                "PROCESSOR_ARCHITEW6432",
                 "PATH",
                 "TMPDIR",
                 "TEMP",
