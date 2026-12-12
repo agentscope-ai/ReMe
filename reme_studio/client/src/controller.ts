@@ -1,3 +1,4 @@
+import { randomUUID } from "./uuid.ts";
 import { errorText, languages, translate, UiError } from "./i18n.ts";
 import type { Credentials } from "./settings-profile.ts";
 import { LocationReporter, type LocationSource } from "./location.ts";
@@ -2189,7 +2190,7 @@ export class ClientController {
     const lifecycle = this.lifecycle.signal;
     this.speech.cancel();
     const pending: PendingTurn = {
-      id: globalThis.crypto.randomUUID(),
+      id: randomUUID(),
       query: query.trim(),
       createdAt: new Date().toISOString(),
       sessionId: child.model.sessionId,
@@ -2297,7 +2298,7 @@ export class ClientController {
     if (!explain) this.location?.query();
     this.speech.cancel();
     const pending: PendingTurn = {
-      id: globalThis.crypto.randomUUID(),
+      id: randomUUID(),
       query,
       createdAt: new Date().toISOString(),
       sessionId: this.model.sessionId,
