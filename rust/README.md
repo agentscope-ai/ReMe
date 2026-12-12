@@ -38,7 +38,7 @@ Standard CPython 3.11+ is supported. Matching prebuilt wheels require no Rust to
 python -m pip install reme-engine
 ```
 
-Maturin reads the engine version from `rust/Cargo.toml`. After publishing an engine release to PyPI, update the `reme-engine` dependency in the root `pyproject.toml` when ReMe is ready to use it. The workspace tools require engine 0.1.1 or later.
+Maturin reads the engine version from `rust/Cargo.toml`. After publishing an engine release to PyPI, update the `reme-engine` dependency in the root `pyproject.toml` when ReMe is ready to use it.
 
 To build from this repository, install Rust 1.100.1 with a native linker, then run from the repository root:
 

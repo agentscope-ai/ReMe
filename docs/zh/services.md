@@ -336,6 +336,8 @@ service:
 
 五个文件工具是 `reme_read`、`reme_write`、`reme_edit`、`reme_apply_patch` 和 `reme_view_image`。`reme_shell` 运行受限命令，`reme_python` 在 WASI 沙箱内通过 `reme` 组合文件操作和普通命令。直接脚本与 Shell 中的 `python -c` 均无法访问宿主磁盘或网络。Step 选择 FileSystem，FileSystem 绑定一个 Storage。根为 `remefs://`。同一个 `remefs://daily/a.md` 在 Local 对应工作区下的文件，在 SQLite 对应数据库内的文件节点。文件结果和 `changed_paths` 都返回逻辑 URI。
 
+如需使用当前仓库的引擎源码，在仓库根目录运行 `python -m pip install ./rust`。
+
 `reme_shell` 每次调用独立。用 `rg --help` 查询支持的选项。目录搜索默认覆盖可见文本文件，`reme.grep()` 使用相同规则。只搜 Markdown 时传 `-g '*.md'` 或 `glob="*.md"`。例如，`rg --files remefs://project/{src,tests} | rg 'base.py' | head -5` 从两个目录列出的文件名中筛选前五条匹配。第二个 `rg` 只读管道输入。
 
 用 `d=$(ls -td remefs://project/tmp/pytest-* | head -1); tail -16 "$d/service.log"` 读取最近修改的目录里的日志。变量只在本次调用内有效。`$(...)` 只运行获准的命令，去掉输出末尾的换行，结果作为一个值使用。可以用 `if …; then …; else …; fi` 筛选，再把 `for …; do …; done` 的输出接到管道。
@@ -347,8 +349,6 @@ service:
 ### 查看工作区图片
 
 `reme_view_image` 的 `path` 接受 `remefs://...` 文件 URI 和可选清晰度 `detail`（`high` 或 `original`）。HTTP 返回预览的 `answer.image_url`、`width` 和 `height`。MCP 返回一个图片内容块。文件读取遵守 FileSystem 配置的读目录和本次调用授权的路径范围。
-
-图片工具需要 `reme-engine 0.1.3`。该版本发布前，请先在当前代码目录运行 `python -m pip install ./rust`，再安装 ReMe。
 
 运行 `reme start config=file_system`，客户端连接 `http://127.0.0.1:2333/mcp`，用 `{"path":"remefs://resource/screenshot.png"}` 调用 `reme_view_image`。服务启用认证时，通过 `X-ReMe-API-Token` 请求头传入实例 token。Python 客户端可用 `await client.call_tool_result("reme_view_image", arguments)` 获取有序的 MCP 内容块与错误标志。
 
