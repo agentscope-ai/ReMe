@@ -93,6 +93,19 @@ def test_wikilinks_do_not_change_plain_text_boundaries(tmp_path, suffix):
     assert node.front_matter == FileFrontMatter()
 
 
+@pytest.mark.parametrize("overlap", [100, 150])
+def test_utf8_survives_nonprogressing_overlap(overlap):
+    """A hard cut must not drop a character when the overlap covers the chunk."""
+    text = "a" * 99 + "汉" + "b" * 95 + "🌍\nend"
+    chunker = DefaultFileChunker(chunk_byte_size=100, overlap_byte_size=overlap)
+
+    chunks = chunker.chunk_content(text, "note.txt", parse_links=False)
+
+    assert "".join(chunk.text for chunk in chunks) == text
+    assert all(0 < len(chunk.text.encode("utf-8")) <= 100 for chunk in chunks)
+    assert [(chunk.start_line, chunk.end_line) for chunk in chunks] == [(1, 1), (1, 1), (1, 2)]
+
+
 def test_invalid_encoding_policy_is_validated():
     """Reject misspelled policies instead of silently changing decoding behavior."""
     try:
