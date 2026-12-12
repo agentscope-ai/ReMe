@@ -368,6 +368,8 @@ service:
 
 The five file tools are `reme_read`, `reme_write`, `reme_edit`, `reme_apply_patch`, and `reme_view_image`. Use `reme_shell` for restricted commands. Scripts in `reme_python` can combine file operations and registered commands through the injected `reme` object. Both this entry point and shell `python -c` run in WASI without host filesystem or network access. Each Step selects a FileSystem bound to one Storage. The root is `remefs://`. Local maps `remefs://daily/a.md` to a workspace file. SQLite maps the same URI to a database entry. Results and `changed_paths` use logical URIs.
 
+To build and install the engine from this checkout, run `python -m pip install ./rust` at the repository root.
+
 Each `reme_shell` call is independent. Use `rg --help` for supported options. Directory searches and `reme.grep()` cover visible text files by default. Use `-g '*.md'` or `glob="*.md"` to limit a search to Markdown. For example, `rg --files remefs://project/{src,tests} | rg 'base.py' | head -5` filters file names from two directories. The second `rg` reads only the piped names.
 
 Use `d=$(ls -td remefs://project/tmp/pytest-* | head -1); tail -16 "$d/service.log"` to read the log in the most recently modified directory. Variables last for one call. `$(...)` runs only permitted commands and uses the output as a single value after removing trailing newlines. Use `if …; then …; else …; fi` to filter inside a loop and pipe the output of `for …; do …; done` to another command.
@@ -379,8 +381,6 @@ For example, run `reme start config=file_system` in one terminal, then `reme rem
 ### Workspace images
 
 The `reme_view_image` job accepts a `remefs://...` file URI in `path` and optional `detail` (`high` or `original`). HTTP returns the preview as `answer.image_url`, `width` and `height`. MCP returns one image content block. File access uses the FileSystem job's read paths and the caller's scoped grants.
-
-The image job requires `reme-engine 0.1.3`. Until that release is published, install the engine from this checkout with `python -m pip install ./rust` before installing ReMe.
 
 Start the example with `reme start config=file_system`. Connect a client to `http://127.0.0.1:2333/mcp` and call `reme_view_image` with `{"path":"remefs://resource/screenshot.png"}`. When service authentication is configured, send the instance token in the `X-ReMe-API-Token` header. Python clients can use `await client.call_tool_result("reme_view_image", arguments)` for ordered MCP blocks and the error flag.
 
