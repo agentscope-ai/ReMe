@@ -37,8 +37,8 @@ async def test_preflight_rejects_bad_later_commands_before_any_mutation(filesyst
 
 @pytest.mark.asyncio
 async def test_loops_quotes_globs_and_control_have_invocation_local_state(filesystem, scope):
-    (filesystem.workspace_path / "digest/a b.md").write_text("first\n")
-    (filesystem.workspace_path / "digest/c.md").write_text("second\n")
+    (filesystem.workspace_path / "digest/a b.md").write_text("first\n", newline="\n")
+    (filesystem.workspace_path / "digest/c.md").write_text("second\n", newline="\n")
     result = await filesystem.shell(
         ShellRequest(cmd='for p in remefs://digest/*.md; do cat -- "$p"; break; done'), scope=scope
     )

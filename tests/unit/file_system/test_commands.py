@@ -49,8 +49,8 @@ from reme.schema.shell import ShellRequest
     ],
 )
 async def test_command_contracts_run_the_real_native_engine(filesystem, scope, cmd, expected, status):
-    (filesystem.workspace_path / "digest/a.md").write_text("a 2\nb 1\na 2\n")
-    (filesystem.workspace_path / "digest/sorted.txt").write_text("a\nb\n")
+    (filesystem.workspace_path / "digest/a.md").write_text("a 2\nb 1\na 2\n", newline="\n")
+    (filesystem.workspace_path / "digest/sorted.txt").write_text("a\nb\n", newline="\n")
     result = await filesystem.shell(ShellRequest(cmd=cmd), scope=scope)
     assert result.exit_code == status, result
     assert result.stdout == expected
@@ -91,7 +91,7 @@ async def test_mutations_and_recursive_transfers_record_completed_paths(filesyst
 async def test_checksums_use_original_bytes_and_diff_retains_status(filesystem, scope):
     raw = b"\xef\xbb\xbfhello\r\n"
     (filesystem.workspace_path / "digest/a").write_bytes(raw)
-    (filesystem.workspace_path / "digest/b").write_text("different\n")
+    (filesystem.workspace_path / "digest/b").write_text("different\n", newline="\n")
     for name, algorithm in (("md5sum", "md5"), ("sha256sum", "sha256")):
         result = await filesystem.shell(ShellRequest(cmd=f"{name} remefs://digest/a"), scope=scope)
         assert result.stdout == hashlib.new(algorithm, raw).hexdigest() + "  remefs://digest/a\n"

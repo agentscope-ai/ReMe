@@ -15,7 +15,7 @@ ROOT = "remefs://project"
 async def test_directory_search_filters_and_binary_detection(tmp_path, run):
     project = tmp_path / "project"
     for name in ["a.py", "test_keep.py", "test_drop.py", "README", "a.md", "b.yaml", ".config"]:
-        (project / name).write_text("TODO\n")
+        (project / name).write_text("TODO\n", newline="\n")
     (project / "binary").write_bytes(b"TODO\x00\xff")
     (project / "utf16").write_bytes(codecs.BOM_UTF16_LE + "TODO".encode("utf-16-le"))
     assert len((await run(f"rg --files {ROOT}")).stdout.splitlines()) == 8
@@ -35,8 +35,8 @@ async def test_directory_search_filters_and_binary_detection(tmp_path, run):
 
 
 async def test_piped_search_uses_input_even_when_empty_and_never_poisons_shared_plans(tmp_path, run):
-    (tmp_path / "project/a.md").write_text("TODO repo\n")
-    (tmp_path / "project/b.txt").write_text("TODO file\n")
+    (tmp_path / "project/a.md").write_text("TODO repo\n", newline="\n")
+    (tmp_path / "project/b.txt").write_text("TODO file\n", newline="\n")
     result = await run("echo 'TODO pipe' | rg TODO; rg TODO | sort")
     assert result.stdout.splitlines() == ["TODO pipe", f"{ROOT}/a.md:TODO repo", f"{ROOT}/b.txt:TODO file"]
     assert (await run(f"rg TODO < {ROOT}/b.txt")).stdout == "TODO file\n"
@@ -49,7 +49,7 @@ async def test_early_pipeline_exit_closes_directory_and_file_iterators(tmp_path,
     for i in range(8):
         directory = tmp_path / f"project/lib/{i}"
         directory.mkdir(parents=True)
-        (directory / "base.py").write_text("class Job\n" * 500)
+        (directory / "base.py").write_text("class Job\n" * 500, newline="\n")
     errors = []
     loop = asyncio.get_running_loop()
     previous = loop.get_exception_handler()
@@ -70,7 +70,7 @@ async def test_braces_only_expand_at_unquoted_path_positions(tmp_path, run):
     for name in ("service", "job/base", "job/stream", "{service,job}"):
         folder = tmp_path / "project" / name
         folder.mkdir(parents=True)
-        (folder / "a.py").write_text("aaa\n")
+        (folder / "a.py").write_text("aaa\n", newline="\n")
     result = await run(f"rg --files {ROOT}/{{service,job/{{base,stream}}}} | sort | xargs wc -l")
     assert result.stdout.splitlines()[-1] == "3 total"
     assert (await run(f"cat '{ROOT}/{{service,job}}/a.py'")).stdout == "aaa\n"
@@ -112,7 +112,7 @@ async def test_latest_directory_to_xargs_and_line_preservation(tmp_path, run):
     for stamp, name in enumerate(("older", "newer"), 1):
         folder = tmp_path / "project" / name
         folder.mkdir()
-        (folder / "service.log").write_text("first\n" + name + "\n")
+        (folder / "service.log").write_text("first\n" + name + "\n", newline="\n")
         os.utime(folder, (stamp, stamp))
     (tmp_path / "project/not_a_directory").touch()
     assert (await run(f"ls -td {ROOT}/*/ | head -1 | xargs -I{{}} tail -1 {{}}/service.log")).stdout == "newer\n"
@@ -162,7 +162,7 @@ async def test_help_is_scoped_and_does_not_treat_literal_patterns_as_options(run
 
 
 async def test_quiet_search_stops_before_opening_next_input(tmp_path, run):
-    (tmp_path / "project/first.txt").write_text("match\n")
+    (tmp_path / "project/first.txt").write_text("match\n", newline="\n")
     result = await run(f"rg -q match {ROOT}/first.txt {ROOT}/missing.txt")
     assert not result.stdout and not result.stderr
 
@@ -196,8 +196,8 @@ async def test_metadata_and_trailing_slash_globs(tmp_path, run):
 
 
 async def test_count_output_distinguishes_rg_and_grep(tmp_path, run):
-    (tmp_path / "project/a.py").write_text("one\none\n")
-    (tmp_path / "project/b.py").write_text("two\n")
+    (tmp_path / "project/a.py").write_text("one\none\n", newline="\n")
+    (tmp_path / "project/b.py").write_text("two\n", newline="\n")
     assert (await run(f"rg -c one {ROOT}")).stdout == f"{ROOT}/a.py:2\n"
     assert (await run(f"rg --count none {ROOT}/b.py", status=1)).stdout == ""
     assert (await run(f"rg -c --include-zero none {ROOT}/b.py", status=1)).stdout == "0\n"
@@ -206,7 +206,7 @@ async def test_count_output_distinguishes_rg_and_grep(tmp_path, run):
 
 @pytest.mark.parametrize("command", ["rg", "grep"])
 async def test_search_context_only_separates_disjoint_groups(tmp_path, run, command):
-    (tmp_path / "project/events").write_text("before\nhit\nhit\nafter\nskip\nsecond\nhit\nend\n")
+    (tmp_path / "project/events").write_text("before\nhit\nhit\nafter\nskip\nsecond\nhit\nend\n", newline="\n")
     result = await run(f"{command} -n -C1 hit {ROOT}/events")
     assert result.stdout == "1-before\n2:hit\n3:hit\n4-after\n--\n6-second\n7:hit\n8-end\n"
     assert (await run(f"{command} -n hit {ROOT}/events")).stdout == "2:hit\n3:hit\n7:hit\n"
@@ -217,7 +217,7 @@ async def test_globs_match_components_and_keep_hidden_directories_scoped(tmp_pat
     for name in ("a.py", ".env.py", "nested/b.py", ".cache/c.py"):
         file = folder / name
         file.parent.mkdir(exist_ok=True, parents=True)
-        file.write_text("hit\n")
+        file.write_text("hit\n", newline="\n")
     cmd = f"rg --files {ROOT}/src"
     assert (await run(f"{cmd} -g '**/src/*.py' | sort")).stdout.splitlines() == [
         f"{ROOT}/src/.env.py",
