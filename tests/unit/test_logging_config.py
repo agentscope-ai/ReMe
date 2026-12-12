@@ -11,6 +11,7 @@ from unittest.mock import Mock
 import pytest
 
 from reme import Application
+from reme.components.client.http import HttpClient
 from reme.config import resolve_app_config
 from reme.utils import logging as logger_utils
 
@@ -176,6 +177,14 @@ def test_resolve_app_config_does_not_create_file_logger(monkeypatch):
     resolve_app_config(config="default")
 
     assert calls[0]["log_to_file"] is False
+
+
+def test_standalone_client_does_not_create_file_logger(monkeypatch):
+    """CLI discovery can construct a client before loading any application configuration."""
+    logger = Mock(return_value=DummyLogger())
+    monkeypatch.setattr("reme.core.component.get_logger", logger)
+    HttpClient()
+    logger.assert_called_once_with(log_to_file=False)
 
 
 def test_application_reinitializes_logger_from_final_config(monkeypatch, tmp_path):
