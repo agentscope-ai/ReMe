@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from codecs import lookup
 from io import StringIO
 from pathlib import Path
 from typing import Any
@@ -122,8 +123,11 @@ class JsonFileChunker(BaseFileChunker):
         if not raw_text.strip():
             return FileNode(path=rel_path, st_mtime=stat.st_mtime), []
 
+        json_text = raw_text
+        if raw_text.startswith("\ufeff") and self.encoding and lookup(self.encoding).name == "utf-8":
+            json_text = raw_text[1:]
         try:
-            data = json.loads(raw_text)
+            data = json.loads(json_text)
         except json.JSONDecodeError:
             # Malformed JSON: fall back to line-based text chunking.
             total_lines = raw_text.count("\n") + 1
@@ -160,8 +164,8 @@ class JsonFileChunker(BaseFileChunker):
                 )
 
         # Build a structure-aware tree whose node line ranges align with
-        # *raw_text*.  Leaves are atomic fragments below ``min_element_size``.
-        root, _, _ = self._build_tree(raw_text, 0, 1, data)
+        # the decoded JSON. Leaves are atomic fragments below ``min_element_size``.
+        root, _, _ = self._build_tree(json_text, 0, 1, data)
 
         # Convert the tree into self-contained JSON chunks.
         chunk_pieces = self._node_to_chunks(root)
