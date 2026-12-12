@@ -32,7 +32,9 @@ class ComponentMixin:
         self.app_context: "ApplicationContext | None" = app_context
         self.kwargs: dict = dict(kwargs)
 
-        logger = get_logger()
+        # Standalone clients must not create logs in the caller's working directory.
+        # Application installs the configured sinks before constructing its components.
+        logger = get_logger(log_to_file=False)
         self.logger = logger.bind(component=self.name) if hasattr(logger, "bind") else logger
 
     @property
