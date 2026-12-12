@@ -19,7 +19,7 @@ class WorkspaceFiles:
 
     def path(self, relative: str | Path) -> Path:
         """Resolve only workspace-relative paths without following symlinks."""
-        raw = str(relative)
+        raw = relative.as_posix() if isinstance(relative, Path) else relative
         value = Path(raw)
         if not raw or raw.startswith("~") or "\\" in raw or PureWindowsPath(raw).anchor or value.is_absolute():
             raise ValueError("agent runtime paths must be workspace-relative")

@@ -1,11 +1,20 @@
 """Create-only workspace writes on filesystems without hard links."""
 
 import errno
+from pathlib import Path
 
 import pytest
 
 from reme.utils import workspace_files
 from reme.utils.workspace_files import WorkspaceFiles
+
+
+def test_native_relative_path_and_untrusted_strings(tmp_path):
+    files = WorkspaceFiles(tmp_path)
+    assert files.path(Path("cc") / "session.json") == files.path("cc/session.json")
+    for unsafe in (r"cc\session.json", "C:/outside.json", Path("..") / "outside.json", tmp_path / "absolute.json"):
+        with pytest.raises(ValueError):
+            files.path(unsafe)
 
 
 def unsupported_link(*_args):
