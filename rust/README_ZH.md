@@ -38,7 +38,7 @@ preview = view_image_bytes(image_bytes, detail="high")
 python -m pip install reme-engine
 ```
 
-Maturin 从 `rust/Cargo.toml` 读取引擎版本。引擎发布到 PyPI 后，ReMe 需要使用新版时，再更新根目录 `pyproject.toml` 的 `reme-engine` 依赖。工作区工具需要引擎 0.1.1 或更高版本。
+Maturin 从 `rust/Cargo.toml` 读取引擎版本。引擎发布到 PyPI 后，ReMe 需要使用新版时，再更新根目录 `pyproject.toml` 的 `reme-engine` 依赖。
 
 从源码构建需要 Rust 1.100.1 和本机链接工具。在仓库根目录执行：
 
