@@ -7,6 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from reme.components.client.http import HttpClient
 from reme.config import parse_kwargs, resolve_app_config
 from reme.schema import ApplicationConfig
 from scripts import reme_container, test_docker_image
@@ -18,6 +19,17 @@ def test_offline_smoke_uses_the_default_jobs_without_model_loops():
     jobs = {key: job for key, job in config["jobs"].items() if job.get("enabled", True)}
     assert {"health_check", "version", "service_info", "search", "reme_read", "reme_write"} <= jobs.keys()
     assert all(job["backend"] not in {"background", "cron"} for job in jobs.values())
+
+
+def test_smoke_checks_the_rendered_health_response(monkeypatch):
+    """The HTTP client prints the answer and a separate success indicator."""
+    payload = {"success": True, "answer": "healthy", "metadata": {"health": {"healthy": True}}}
+    monkeypatch.setattr(test_docker_image, "request", Mock(return_value=(payload, {})))
+    display = HttpClient()._format_for_display(json.dumps(payload))
+    docker = Mock(side_effect=["", display, "HOST=127.0.0.1 PORT=2432 PID=42"])
+    monkeypatch.setattr(test_docker_image, "docker", docker)
+    test_docker_image.wait_ready("container", "http://localhost", 2432, "secret")
+    assert docker.call_count == 3
 
 
 def test_smoke_reads_the_managed_launch_through_service_info(monkeypatch):

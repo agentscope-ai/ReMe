@@ -189,6 +189,7 @@ async def test_find_reme_uses_ipv6_for_wildcard_listener_probe(monkeypatch):
             return None
 
     socket_families = []
+    closed = False
 
     class FakeSocket:
         """Socket probe that records the selected address family."""
@@ -200,7 +201,8 @@ async def test_find_reme_uses_ipv6_for_wildcard_listener_probe(monkeypatch):
             return self
 
         def __exit__(self, *_args):
-            return None
+            nonlocal closed
+            closed = True
 
         def setsockopt(self, *_args):
             return None
@@ -208,10 +210,14 @@ async def test_find_reme_uses_ipv6_for_wildcard_listener_probe(monkeypatch):
         def bind(self, address):
             assert address == ("::", 8123)
 
+        def listen(self, *_args):
+            pytest.fail("A port probe must never listen")
+
     monkeypatch.setattr("reme.components.client.http.HttpClient", FailedProbeClient)
     monkeypatch.setattr(su.socket, "socket", FakeSocket)
 
     assert await su.find_reme("::", 8123) == "free"
+    assert closed
     assert probed_hosts == ["::1"]
     assert socket_families == [socket.AF_INET6]
 
