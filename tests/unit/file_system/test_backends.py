@@ -82,10 +82,12 @@ async def test_backend_chunk_reads_detect_concurrent_replacement(backend_fs):
     fs, scope, path = backend_fs, grants(), ROOT + "digest/large.bin"
     await fs.write(WriteRequest(path=path, content="a" * 180000), scope=scope)
     backend = fs.storage
-    stream = backend.read_bytes(BackendPath(("digest", "large.bin")))
-    assert len(await anext(stream)) == 65536
-    await fs.write(WriteRequest(path=path, content="replacement", mode="replace"), scope=scope)
+    name = BackendPath(("digest", "large.bin"))
+    stream = backend.read_bytes(name)
     try:
+        assert len(await anext(stream)) == 65536
+        await fs.write(WriteRequest(path=path, content="replacement", mode="replace"), scope=scope)
+        assert b"".join([chunk async for chunk in backend.read_bytes(name)]) == b"replacement"
         with pytest.raises(FileSystemError) as error:
             async for _ in stream:
                 pass
