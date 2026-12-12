@@ -158,6 +158,22 @@ def check_mcp(base_url: str, token: str) -> None:
     assert {"version", "search", "health_check", "reme_read", "reme_write"} <= names
 
 
+def wait_for_persisted_note(api_request) -> None:
+    """The service can accept reads before its keyword index finishes rebuilding."""
+    deadline = time.monotonic() + 30
+    while True:
+        result, _ = api_request("/search", {"query": "quokka"})
+        metadata = result["metadata"]
+        if result["success"]:
+            if any(hit["path"] == "remefs://daily/smoke.md" for hit in metadata["results"]):
+                return
+        elif metadata.get("error", {}).get("code") != "index_rebuilding":
+            raise AssertionError(f"Search failed: {result}")
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"Persisted memory was not indexed: {result}")
+        time.sleep(1)
+
+
 def run_smoke(image: str) -> None:
     """Verify packaged assets, file safety, indexing, restart recovery, and signals."""
     docker("run", "--rm", image, "python", "-c", "import os, reme_engine; assert os.getuid() != 0")
@@ -200,15 +216,7 @@ def run_smoke(image: str) -> None:
             check_api_access(base_url, token)
             result, _ = api_request("/reme_read", {"path": "remefs://daily/smoke.md"})
             assert result["success"] and result["answer"]["content"] == note
-            deadline = time.monotonic() + 30
-            while True:
-                result, _ = api_request("/search", {"query": "quokka"})
-                assert result["success"], result
-                if "smoke.md" in json.dumps(result):
-                    break
-                if time.monotonic() >= deadline:
-                    raise AssertionError(f"Persisted memory was not indexed: {result}")
-                time.sleep(1)
+            wait_for_persisted_note(api_request)
             stop_container(container)
             base_url = start_container(image, container, data, token, web=True)
             launch = check_api_access(base_url, token)
