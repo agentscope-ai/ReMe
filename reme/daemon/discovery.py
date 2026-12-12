@@ -39,6 +39,8 @@ async def find_reme(host: str, port: int) -> str:
             return "reme"
     except Exception:
         pass
+    # Probe the configured address, including conflicts on non-loopback interfaces.
+    # This socket never listens or accepts connections and closes before startup.
     family = socket.AF_INET6 if ":" in host else socket.AF_INET
     with socket.socket(family, socket.SOCK_STREAM) as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)

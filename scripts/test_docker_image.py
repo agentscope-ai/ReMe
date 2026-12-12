@@ -45,7 +45,8 @@ def wait_ready(container: str, base_url: str, port: int, token: str) -> None:
             payload, _ = request(base_url, "/health_check", {}, headers={"X-ReMe-API-Token": token})
             if payload["success"] and payload["metadata"]["health"]["healthy"]:
                 docker("exec", container, "python", "/usr/local/lib/reme_container.py", "--healthcheck")
-                assert docker("exec", container, "reme", "health_check") == "healthy"
+                health = docker("exec", container, "reme", "health_check")
+                assert health.splitlines() == ["healthy", "✅"], health
                 assert f"PORT={port} " in docker("exec", container, "reme", "find_reme")
                 return
         except (OSError, ValueError, KeyError, TypeError):
