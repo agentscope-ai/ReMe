@@ -41,7 +41,7 @@ def test_init_logs_sdk_version(monkeypatch):
     """An SDK-backed wrapper logs its installed distribution version."""
     logger = MagicMock()
     logger.bind.return_value = logger
-    monkeypatch.setattr(base_component, "get_logger", lambda: logger)
+    monkeypatch.setattr(base_component, "get_logger", MagicMock(return_value=logger))
     monkeypatch.setattr(base_agent_wrapper.metadata, "version", lambda package: "1.2.3")
 
     _VersionedAgentWrapper(name="versioned")
@@ -53,7 +53,7 @@ def test_init_logs_unknown_when_sdk_distribution_metadata_is_missing(monkeypatch
     """Missing distribution metadata does not prevent wrapper initialization."""
     logger = MagicMock()
     logger.bind.return_value = logger
-    monkeypatch.setattr(base_component, "get_logger", lambda: logger)
+    monkeypatch.setattr(base_component, "get_logger", MagicMock(return_value=logger))
 
     def missing_version(package):
         raise base_agent_wrapper.metadata.PackageNotFoundError(package)
