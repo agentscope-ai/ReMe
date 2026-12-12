@@ -424,6 +424,11 @@ class Directory:
 
 
 class WindowsIO:
+    FILE_RENAME_INFO_EX = 22
+    FILE_RENAME_REPLACE_IF_EXISTS = 0x01
+    FILE_RENAME_POSIX_SEMANTICS = 0x02
+    DELETE = 0x10000
+    FILE_READ_ATTRIBUTES = 0x80
     O_DIRECTORY, O_NOFOLLOW, O_NONBLOCK = 1 << 28, 1 << 29, 1 << 30
 
     def __init__(self):
@@ -440,6 +445,12 @@ class WindowsIO:
         self.kernel.CreateFileW.restype = wintypes.HANDLE
         self.kernel.CloseHandle.argtypes = [wintypes.HANDLE]
         self.kernel.GetFileInformationByHandleEx.argtypes = [
+            wintypes.HANDLE,
+            ctypes.c_int,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+        ]
+        self.kernel.SetFileInformationByHandle.argtypes = [
             wintypes.HANDLE,
             ctypes.c_int,
             ctypes.c_void_p,
@@ -555,7 +566,35 @@ class WindowsIO:
         os.link(self._path(source, src_dir_fd), self._path(target, dst_dir_fd))
 
     def replace(self, source, target, *, src_dir_fd, dst_dir_fd):
-        os.replace(self._path(source, src_dir_fd), self._path(target, dst_dir_fd))
+        src = self._path(source, src_dir_fd)
+        dst = self._path(target, dst_dir_fd)
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError as exc:
+            if exc.winerror not in (5, 32):
+                raise
+
+        # MoveFileEx can reject a destination with an open reader even with FILE_SHARE_DELETE.
+        # POSIX rename keeps that reader on the old file and publishes the new name atomically.
+        dst = os.path.abspath(dst)
+        size = len(dst.encode("utf-16-le"))
+
+        class RenameInfo(ctypes.Structure):
+            _fields_ = [
+                ("flags", wintypes.DWORD),
+                ("root", wintypes.HANDLE),
+                ("length", wintypes.DWORD),
+                ("name", wintypes.WCHAR * (size // 2 + 1)),
+            ]
+
+        flags = self.FILE_RENAME_REPLACE_IF_EXISTS | self.FILE_RENAME_POSIX_SEMANTICS
+        info = RenameInfo(flags, None, size, dst)
+        with self._checked(src, access=self.DELETE | self.FILE_READ_ATTRIBUTES) as handle:
+            if not self.kernel.SetFileInformationByHandle(
+                handle, self.FILE_RENAME_INFO_EX, ctypes.byref(info), ctypes.sizeof(info)
+            ):
+                raise ctypes.WinError(ctypes.get_last_error())
 
     def rename(self, source, target, *, src_dir_fd, dst_dir_fd):
         os.rename(self._path(source, src_dir_fd), self._path(target, dst_dir_fd))
