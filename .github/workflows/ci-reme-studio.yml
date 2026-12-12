@@ -8,7 +8,7 @@ on:
       - ".github/workflows/ci-reme-studio.yml"
       - ".github/workflows/release-python.yml"
       - "scripts/package_studio.py"
-      - "tests/unit/test_package_versions.py"
+      - "tests/external/test_package_versions.py"
       - "pyproject.toml"
       - "LICENSE"
   pull_request:
@@ -18,7 +18,7 @@ on:
       - ".github/workflows/ci-reme-studio.yml"
       - ".github/workflows/release-python.yml"
       - "scripts/package_studio.py"
-      - "tests/unit/test_package_versions.py"
+      - "tests/external/test_package_versions.py"
       - "pyproject.toml"
       - "LICENSE"
 

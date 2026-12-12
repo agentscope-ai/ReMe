@@ -1,16 +1,20 @@
 """Location history through the workspace journal and standard Jobs."""
 
-from datetime import UTC, datetime, timedelta
 import json
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+import pytest
 from fastmcp import Client
 from httpx import ASGITransport, AsyncClient
-import pytest
 
 from reme.components.location import LocalLocationHistory
-from reme.components.location.base import InvalidLocationSnapshot, LocationConflict
-from reme.config.config_parser import resolve_app_config
+from reme.components.location.base import (
+    InvalidLocationSnapshot,
+    LocationAccessDenied,
+    LocationConflict,
+)
+from reme.config import resolve_app_config
 from reme.core.application import Application
 from reme.core.context import ApplicationContext
 from reme.schema.location import LocationInput, LocationQuery
@@ -35,7 +39,11 @@ async def test_location_rotation_retry_and_rebuild(tmp_path, monkeypatch):
     """Rotate, deduplicate, and rebuild the history from its segments."""
     monkeypatch.setattr("reme.components.location.local.LOCATION_SEGMENT_SIZE", 2)
     context = ApplicationContext(workspace_dir=tmp_path)
-    history = LocalLocationHistory(app_context=context)
+    from tests.unit.file_system_support import open_filesystem
+
+    owner = open_filesystem(app_context=context)
+    fs = await owner.__aenter__()
+    history = LocalLocationHistory(app_context=context, file_system=fs)
     await history.start()
     try:
         first, second, third = _fix(1), _fix(3), _fix(2)
@@ -46,7 +54,12 @@ async def test_location_rotation_retry_and_rebuild(tmp_path, monkeypatch):
             file.write(b'{"interrupted":')
         await history.start()
         receipt = await history.append(third)
-        assert (receipt["path"], receipt["line"], receipt["seq"]) == ("location/000002.jsonl", 1, 3)
+        assert (receipt["path"], receipt["line"], receipt["seq"]) == ("remefs://location/000002.jsonl", 1, 3)
+        for denied in ([], ["daily"]):
+            with pytest.raises(LocationAccessDenied):
+                await history.append(third, allowed_paths=denied)
+            with pytest.raises(LocationAccessDenied):
+                await history.list(LocationQuery(), allowed_paths=denied)
         assert receipt == await history.append(third)
         with pytest.raises(LocationConflict):
             await history.append(third.model_copy(update={"latitude": 4}))
@@ -64,6 +77,11 @@ async def test_location_rotation_retry_and_rebuild(tmp_path, monkeypatch):
         file.write(b'{"interrupted":')
     await history.start()
     try:
+        for denied in ([], ["daily"]):
+            with pytest.raises(LocationAccessDenied):
+                await history.append(third, allowed_paths=denied)
+            with pytest.raises(LocationAccessDenied):
+                await history.list(LocationQuery(), allowed_paths=denied)
         assert receipt == await history.append(third)
         with pytest.raises(InvalidLocationSnapshot):
             await history.list(LocationQuery(snapshot=page["snapshot"]))
@@ -71,21 +89,7 @@ async def test_location_rotation_retry_and_rebuild(tmp_path, monkeypatch):
     finally:
         await history.close()
 
-
-@pytest.mark.asyncio
-async def test_location_uses_one_workspace_writer(tmp_path):
-    """Only one component may own the writer lock for a workspace."""
-    context = ApplicationContext(workspace_dir=tmp_path)
-    primary = LocalLocationHistory(app_context=context)
-    secondary = LocalLocationHistory(app_context=context)
-    await primary.start()
-    await secondary.start()
-    try:
-        assert not secondary.available
-        assert primary.available
-    finally:
-        await secondary.close()
-        await primary.close()
+    await owner.__aexit__(None, None, None)
 
 
 @pytest.mark.asyncio
@@ -93,8 +97,13 @@ async def test_location_unavailable_when_path_is_occupied(tmp_path):
     """An existing workspace file at the journal path leaves the optional component unavailable."""
     location = tmp_path / "location"
     location.write_text("user file", encoding="utf-8")
-    history = LocalLocationHistory(app_context=ApplicationContext(workspace_dir=tmp_path))
-    async with history:
+    from tests.unit.file_system_support import open_filesystem
+
+    context = ApplicationContext(workspace_dir=tmp_path)
+    async with (
+        open_filesystem(app_context=context) as fs,
+        LocalLocationHistory(app_context=context, file_system=fs) as history,
+    ):
         assert not history.available
         assert location.read_text(encoding="utf-8") == "user file"
 
@@ -140,7 +149,7 @@ def location_boundary_file(request, tmp_path):
 async def test_location_jobs_share_http_and_mcp_history(tmp_path, boundary_file):
     """Open both Jobs through the standard service and share one durable record."""
     config = resolve_app_config(
-        config="proactive",
+        config="default",
         _environment={"REME_LOCATION_BOUNDARIES": boundary_file},
         log_config=False,
     )
@@ -149,8 +158,8 @@ async def test_location_jobs_share_http_and_mcp_history(tmp_path, boundary_file)
         enable_logo=False,
         log_to_file=False,
         service={"backend": "http", "web_enabled": False},
-        components={"location": config["components"]["location"]},
-        jobs={name: config["jobs"][name] for name in ("get_client_info", "location_append", "location_list")},
+        components={kind: config["components"][kind] for kind in ("storage", "file_system", "location")},
+        jobs={name: config["jobs"][name] for name in ("service_info", "location_append", "location_list")},
     )
     service = app.context.service
     service.build_service(app, api_token="test-token")
@@ -160,20 +169,22 @@ async def test_location_jobs_share_http_and_mcp_history(tmp_path, boundary_file)
     async with app, AsyncClient(transport=ASGITransport(app=service.service), base_url="http://localhost") as http:
         assert (await http.post("/location_append", json=record)).status_code == 401
         assert (await http.post("/mcp", json={})).status_code == 401
-        info = (await http.post("/get_client_info", json={}, headers=token)).json()["answer"]
+        info = (await http.post("/service_info", json={"fields": ["location"]}, headers=token)).json()["answer"]
         assert info["location"] == {"version": 1}
         invalid = (await http.post("/location_append", json={**record, "longitude": 200}, headers=token)).json()
-        assert not invalid["success"] and invalid["metadata"]["code"] == "location_invalid"
-        wrong_workspace = (
-            await http.post("/location_append", json={**record, "expected_workspace": "old-workspace"}, headers=token)
-        ).json()
-        assert not wrong_workspace["success"] and wrong_workspace["metadata"]["code"] == "workspace_changed"
+        assert not invalid["success"] and "longitude" in invalid["answer"]
+        from reme.constants import REME_WORKSPACE_HEADER
+
+        wrong_workspace = await http.post(
+            "/location_append", json=record, headers={**token, REME_WORKSPACE_HEADER: "old"}
+        )
+        assert wrong_workspace.status_code == 409
         assert not (tmp_path / "location/000001.jsonl").exists()
 
         async with Client(service.mcp_server) as mcp:
             assert {tool.name for tool in await mcp.list_tools()} >= {"location_append", "location_list"}
             receipt = (await mcp.call_tool("location_append", record)).structured_content
-            assert receipt["path"] == "location/000001.jsonl"
+            assert receipt["path"] == "remefs://location/000001.jsonl"
             assert (await http.post("/location_append", json=record, headers=token)).json()["answer"] == receipt
             conflict = (await http.post("/location_append", json={**record, "longitude": 21}, headers=token)).json()
             assert not conflict["success"] and conflict["metadata"]["code"] == "location_conflict"
@@ -188,3 +199,29 @@ async def test_location_jobs_share_http_and_mcp_history(tmp_path, boundary_file)
                 if boundary_file == "valid.geojson"
                 else None
             )
+
+
+@pytest.mark.asyncio
+async def test_location_steps_only_require_public_history_operations():
+    from reme.components.location import BaseLocationHistory
+    from reme.steps.location.append import LocationAppendStep
+    from reme.steps.location.list import LocationListStep
+
+    class MemoryHistory(BaseLocationHistory):
+        @property
+        def available(self):
+            return True
+
+        async def append(self, fix, *, allowed_paths=None):
+            return {"id": str(fix.id), "paths": allowed_paths}
+
+        async def list(self, query, *, allowed_paths=None):
+            return {"paths": allowed_paths}
+
+    history = MemoryHistory()
+    fix = _fix()
+    allowed = ["location"]
+    receipt = await LocationAppendStep(history=history)(**fix.model_dump(), _allowed_paths=allowed)
+    assert receipt.answer == {"id": str(fix.id), "paths": allowed}
+    page = await LocationListStep(history=history)(_allowed_paths=allowed)
+    assert page.answer == {"paths": allowed}

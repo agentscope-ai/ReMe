@@ -921,6 +921,18 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.knowledge-search-hit pre {
+  margin: 0.25rem var(--sidebar-row-inset) 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  font-size: 0.85em;
+}
+.knowledge-search-hit pre small {
+  user-select: none;
+  opacity: 0.65;
+  margin-inline-end: 0.5em;
+}
 .file-tree-row > svg {
   flex-shrink: 0;
   color: var(--muted);

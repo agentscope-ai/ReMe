@@ -3,25 +3,25 @@
 import asyncio
 import json
 import os
-import socket
 import sys
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 
-import psutil
-from yaml import YAMLError
-
-from .core.application import Application
-from .constants import REME_API_CHALLENGE, REME_API_TOKEN, REME_DEFAULT_HOST, REME_DEFAULT_PORT, normalize_connect_host
-from .components.service.cli_service import (
+from .config import load_env, parse_action, parse_kwargs, resolve_app_config
+from .config.start import (
+    SERVICE_CONFIG_SECTIONS,
     prepare_start_config,
     prepare_start_connection,
-    SERVICE_CONFIG_SECTIONS,
-    should_precheck_start,
 )
-from .config import parse_action, parse_kwargs, resolve_app_config
+from .constants import (
+    REME_API_TOKEN,
+    REME_DEFAULT_HOST,
+    REME_DEFAULT_PORT,
+    normalize_connect_host,
+)
+from .core.application import Application
+from .daemon.discovery import find_reme, locate_reme, running_app_config
 from .enumeration import ComponentEnum
 from .plugin import resolve_plugin_runtime
-from .utils.env_utils import load_env
 
 _CLIENT_KWARGS = {"host", "port", "timeout", "transport", "command", "args", "show_metadata"}
 
@@ -31,167 +31,6 @@ def _parse_cli_invocation(argv: Sequence[str]) -> tuple[str, tuple[str, ...]]:
     if not argv:
         raise ValueError("No arguments provided")
     return parse_action(argv[0]), tuple(argv[1:])
-
-
-async def find_reme(host: str, port: int) -> str:
-    """Identify a ReMe listener without sending the instance token to an unknown port."""
-    from httpx import HTTPStatusError
-
-    from .components.client.http_client import HttpClient
-
-    try:
-        async with HttpClient(
-            host=normalize_connect_host(host),
-            port=port,
-            timeout=2.0,
-            send_api_token=False,
-        ) as client:
-            async for chunk in client.stream_chunks("health_check"):
-                health = json.loads(chunk.chunk)["metadata"]["health"]
-                if isinstance(health.get("healthy"), bool):
-                    return "reme"
-    except HTTPStatusError as error:
-        if error.response.status_code == 401 and error.response.headers.get("www-authenticate") == REME_API_CHALLENGE:
-            return "reme"
-    except Exception:
-        pass
-    family = socket.AF_INET6 if ":" in host else socket.AF_INET
-    with socket.socket(family, socket.SOCK_STREAM) as s:
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        try:
-            s.bind((host, port))
-            return "free"
-        except OSError:
-            return "occupied"
-
-
-def _pid_on_port(port: int) -> int | None:
-    """PID listening on TCP ``port``, or None. Cross-platform via psutil.
-
-    Iterates per-process rather than calling the system-wide
-    ``psutil.net_connections()`` — the latter needs root on macOS, while
-    per-process connection enumeration works without elevation for
-    processes the current user owns (which reme's own server always is).
-    """
-    for proc in psutil.process_iter(["pid"]):
-        try:
-            for conn in proc.net_connections(kind="tcp"):
-                if conn.status == psutil.CONN_LISTEN and conn.laddr and conn.laddr.port == port:
-                    return proc.info["pid"]
-        except (psutil.Error, RuntimeError):
-            # macOS can fail to enumerate descriptors while a process is closing them.
-            continue
-    return None
-
-
-def _start_arguments(cmdline: list[str]) -> list[str] | None:
-    """Identify a ReMe CLI process, excluding supervisors containing child argv."""
-    if not cmdline:
-        return None
-
-    def command_name(value: str) -> str:
-        return value.replace("\\", "/").rsplit("/", 1)[-1].lower()
-
-    executable = command_name(cmdline[0])
-    if executable in {"reme", "reme.exe"}:
-        action_index = 1
-    elif executable.startswith(("python", "pypy")):
-        action_index = next(
-            (
-                index
-                for index in range(2, len(cmdline))
-                if command_name(cmdline[index - 1]) in {"reme", "reme.exe", "reme.py", "reme.reme"}
-            ),
-            len(cmdline),
-        )
-        if "-c" in cmdline[:action_index]:
-            return None
-    else:
-        return None
-    if action_index >= len(cmdline) or cmdline[action_index] not in {"start", "-start", "--start"}:
-        return None
-    return [argument for argument in cmdline[action_index + 1 :] if "=" in argument]
-
-
-def running_http_workers():
-    """Read each worker's listener and enabled plugin names from its public arguments."""
-    for proc in psutil.process_iter(["pid", "ppid", "cmdline"]):
-        try:
-            cmd = proc.info["cmdline"] or []
-            if len(cmd) >= 5 and cmd[1:3] == ["-m", "reme.daemon.worker"]:
-                yield proc.info["pid"], proc.info["ppid"], cmd[3], int(cmd[4]), cmd[5:]
-        except (psutil.NoSuchProcess, psutil.AccessDenied, ValueError):
-            continue
-
-
-def _iter_running_configs(*, allow_partial: bool = False) -> Iterator[tuple[int, dict]]:
-    """Replay running ReMe configurations and allow startup overrides for port probes."""
-    parents = set()
-    for pid, parent, host, port, plugins in running_http_workers():
-        parents.add(parent)
-        yield pid, {"service": {"backend": "http", "host": host, "port": port}, "plugins": plugins}
-    for proc in psutil.process_iter(["pid", "cmdline"]):
-        try:
-            info = proc.info
-            if info["pid"] in parents:
-                continue
-            cmdline = info["cmdline"] or []
-        except (psutil.NoSuchProcess, psutil.AccessDenied):
-            continue
-        arguments = _start_arguments(cmdline)
-        if arguments is None:
-            continue
-        try:
-            overrides = parse_kwargs(*arguments)
-        except ValueError:
-            continue
-        if "job" in overrides:
-            continue
-        try:
-            config = resolve_app_config(
-                log_config=False,
-                _get_config_dir=proc.cwd,
-                _sections=SERVICE_CONFIG_SECTIONS,
-                **overrides,
-            )
-        except psutil.NoSuchProcess:
-            continue
-        except (OSError, ValueError, psutil.AccessDenied, YAMLError):
-            # An incomplete replay can supply a probe address without selecting a job client.
-            if not allow_partial:
-                continue
-            service = overrides.get("service")
-            if not isinstance(service, dict) or not service:
-                continue
-            config = overrides
-        if should_precheck_start(config):
-            yield info["pid"], config
-
-
-def _scan_reme_procs() -> Iterator[tuple[int, str, int]]:
-    """Yield running ReMe PIDs and their configured HTTP probe addresses."""
-    for pid, config in _iter_running_configs(allow_partial=True):
-        service = config.get("service")
-        service = service if isinstance(service, dict) else {}
-        host = service.get("host") or REME_DEFAULT_HOST
-        port_value = str(service.get("port", REME_DEFAULT_PORT))
-        port = int(port_value) if port_value.isdigit() else REME_DEFAULT_PORT
-        yield pid, host, port
-
-
-def running_app_config() -> dict | None:
-    """Return a running ReMe's connection settings and enabled plugins."""
-    return next((config for _, config in _iter_running_configs()), None)
-
-
-async def locate_reme() -> tuple[str, int, int | None] | None:
-    """Find a running reme: try default port, then scanned processes."""
-    if await find_reme(REME_DEFAULT_HOST, REME_DEFAULT_PORT) == "reme":
-        return REME_DEFAULT_HOST, REME_DEFAULT_PORT, _pid_on_port(REME_DEFAULT_PORT)
-    for pid, host, port in _scan_reme_procs():
-        if await find_reme(host, port) == "reme":
-            return normalize_connect_host(host), port, pid
-    return None
 
 
 async def call_server(job_name: str, /, **kwargs):
@@ -234,6 +73,18 @@ async def call_server(job_name: str, /, **kwargs):
     if client_cls is None:
         raise ValueError(f"Unknown client backend: {backend!r}")
     async with client_cls(**client_kwargs) as client:
+        if job_name in {"upload", "download"}:
+            from .components.client.http import HttpClient
+            from .components.client.transfer import TransferError, transfer
+
+            if not isinstance(client, HttpClient):
+                raise ValueError("File transfers require an HTTP connection")
+            try:
+                result = await transfer(job_name, client=client.client, **kwargs)
+            except TransferError as exc:
+                raise SystemExit(str(exc)) from None
+            print(json.dumps(result, ensure_ascii=False))
+            return
         async for chunk in client.call_job(job_name, kwargs):
             print(chunk, end="", flush=True)
         print()
@@ -288,7 +139,9 @@ def _start_application(arguments: dict, environment: dict, inherited: dict[str, 
     if service.get("backend") != "cli" and not precheck_start(service):
         return
     if service.get("backend") == "http":
-        from .daemon.supervisor import run_supervised  # pylint: disable=import-outside-toplevel
+        from .daemon.supervisor import (
+            run_supervised,  # pylint: disable=import-outside-toplevel
+        )
 
         run_supervised(arguments, connection, inherited, environment, exit_on_stdin_eof=exit_on_stdin_eof)
         return

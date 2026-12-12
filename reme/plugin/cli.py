@@ -4,17 +4,22 @@ from __future__ import annotations
 
 import argparse
 import json
-from dataclasses import dataclass
-from importlib import metadata
-from pathlib import Path
 import subprocess
 import sys
 import tomllib
+from dataclasses import dataclass
+from importlib import metadata
+from pathlib import Path
 from typing import Sequence
 
-from .manager import PluginManager, _plugin_from_manifest, configured_plugin_names
-from .manifest import PLUGIN_MANIFEST, PluginManifest, load_package_manifest, parse_plugin_manifest
 from ..core.entry_point import PLUGIN_ENTRY_POINT_GROUP
+from .manager import PluginManager, _plugin_from_manifest, configured_plugin_names
+from .manifest import (
+    PLUGIN_MANIFEST,
+    PluginManifest,
+    load_package_manifest,
+    parse_plugin_manifest,
+)
 
 
 @dataclass(frozen=True)
@@ -74,7 +79,7 @@ def _print_table(headers: Sequence[str], rows: Sequence[Sequence[str]]) -> None:
 def _enabled_plugins(config: str | None) -> set[str] | None:
     if config is None:
         return None
-    from ..config.config_parser import resolve_app_config
+    from ..config import resolve_app_config
 
     return set(configured_plugin_names(resolve_app_config(config=config, log_config=False)))
 
@@ -216,7 +221,7 @@ def _uninstall_plugin(args: argparse.Namespace) -> int:
 
 def _validate_plugins(manager: PluginManager) -> None:
     """Validate imports, registry ownership, and merged application schema."""
-    from ..config.config_parser import resolve_app_config
+    from ..config import resolve_app_config
     from ..schema.application_config import ApplicationConfig
 
     runtime = manager.build_runtime(resolve_app_config(log_config=False))

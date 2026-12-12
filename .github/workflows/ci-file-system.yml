@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
     paths:
+      - 'reme/components/storage/**'
+      - 'reme/components/index/**'
       - 'reme/components/file_system/**'
       - 'reme/steps/file_system/**'
       - 'reme/steps/__init__.py'
@@ -11,11 +13,15 @@ on:
       - 'reme/config/**'
       - 'tests/unit/file_system/**'
       - 'tests/unit/test_view_image.py'
+      - 'tests/unit/file_system_support.py'
+      - 'tests/unit/test_workspace_lock.py'
       - 'rust/**'
       - 'pyproject.toml'
       - '.github/workflows/ci-file-system.yml'
   pull_request:
     paths:
+      - 'reme/components/storage/**'
+      - 'reme/components/index/**'
       - 'reme/components/file_system/**'
       - 'reme/steps/file_system/**'
       - 'reme/steps/__init__.py'
@@ -23,6 +29,8 @@ on:
       - 'reme/config/**'
       - 'tests/unit/file_system/**'
       - 'tests/unit/test_view_image.py'
+      - 'tests/unit/file_system_support.py'
+      - 'tests/unit/test_workspace_lock.py'
       - 'rust/**'
       - 'pyproject.toml'
       - '.github/workflows/ci-file-system.yml'
@@ -48,14 +56,6 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           cache: pip
-      - name: Install Linux process isolation
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y bubblewrap
-          if sysctl kernel.apparmor_restrict_unprivileged_userns >/dev/null 2>&1; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
       - uses: dtolnay/rust-toolchain@1.100.1
       - name: Install the engine from the checked-out source
         run: python -m pip install ./rust
@@ -63,7 +63,7 @@ jobs:
         run: |
           python -m pip install build
           python -m build --wheel --outdir dist/file-system
-          python -c "import glob, subprocess, sys; wheel = glob.glob('dist/file-system/*.whl')[0]; subprocess.check_call([sys.executable, '-m', 'pip', 'install', wheel + '[dev,proactive]'])"
+          python -c "import glob, subprocess, sys; wheel = glob.glob('dist/file-system/*.whl')[0]; subprocess.check_call([sys.executable, '-m', 'pip', 'install', wheel + '[dev,core]'])"
       - name: Copy artifact tests outside the checkout
         env:
           TEST_DIRECTORY: ${{ runner.temp }}/file-system-tests
@@ -74,9 +74,13 @@ jobs:
           import shutil
 
           root = Path(os.environ["TEST_DIRECTORY"])
-          shutil.copytree("tests/unit/file_system", root, dirs_exist_ok=True)
-          shutil.copy2("tests/unit/test_view_image.py", root / "test_view_image.py")
-          (root / "pytest.ini").write_text("[pytest]\nasyncio_default_fixture_loop_scope = function\n")
+          unit = root / "tests" / "unit"
+          shutil.copytree("tests/unit/file_system", unit / "file_system", dirs_exist_ok=True)
+          for name in ("file_system_support.py", "test_view_image.py", "test_workspace_lock.py"):
+              shutil.copy2(Path("tests/unit") / name, unit / name)
+          for package in (root / "tests", unit):
+              (package / "__init__.py").touch()
+          (root / "pytest.ini").write_text("[pytest]\npythonpath = .\nasyncio_default_fixture_loop_scope = function\n")
       - name: Test real engine, file primitives, orchestration, and transports
         working-directory: ${{ runner.temp }}/file-system-tests
         run: python -I -m pytest -c pytest.ini . -q --tb=short

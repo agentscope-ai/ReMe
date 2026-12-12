@@ -2,11 +2,15 @@
 
 from abc import abstractmethod
 
-from ..base import BaseComponent
+from ...core.component import BaseComponent
 from ...enumeration import ComponentEnum
 from ...schema.location import LocationInput, LocationQuery
 
 LOCATION_DIR = "location"
+
+
+class LocationAccessDenied(PermissionError):
+    """The request cannot access this location history."""
 
 
 class LocationConflict(ValueError):
@@ -28,9 +32,9 @@ class BaseLocationHistory(BaseComponent):
         """Whether the history can be used."""
 
     @abstractmethod
-    async def append(self, fix: LocationInput) -> dict:
+    async def append(self, fix: LocationInput, *, allowed_paths=None) -> dict:
         """Persist one fix and return its receipt, including on an identical retry."""
 
     @abstractmethod
-    async def list(self, query: LocationQuery) -> dict:
+    async def list(self, query: LocationQuery, *, allowed_paths=None) -> dict:
         """Return a page of observations and its snapshot."""

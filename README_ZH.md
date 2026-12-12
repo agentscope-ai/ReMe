@@ -38,7 +38,7 @@
   都可以使用熟悉的工具查看、编辑、移动、同步和备份；索引及生成的元数据均可重建。
 - **自进化知识库**：ReMe 将对话和资料逐步加工为 daily note 与长期知识，在保留来源的同时，持续提炼事实、偏好、
   流程经验及其关系。
-- **精准召回所需上下文。** ReMe 结合 BM25、可选 embedding 和 wikilink 展开，召回带行号的相关片段及其关系，无需把整个知识库塞入
+- **精准召回所需上下文。** ReMe 使用 BM25 召回匹配行及其上下文，可沿 wikilink 查询文件关系，无需把整个知识库塞入
   Agent 上下文。
 - **一个 workspace，可供不同 Agent 共同使用。** 个人助理、coding agent 和其他 Agent runtime 可以通过原生集成、SKILL.md、CLI、
   HTTP、MCP 或 Python API 共享同一个本地记忆空间。
@@ -323,7 +323,7 @@ ReMe 遵循 capture → index → consolidate → recall 的循环。workspace �
 | ------------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | [`auto_memory`](https://reme.agentscope.io/zh/auto_memory)     | Agent hook 或 `reme auto_memory`          | 提炼有长期价值的对话事实，同时保留过滤后的对话来源记录。                                     | `session/dialog/*.jsonl`、`daily/<date>/<generated-name>.md` |
 | [`auto_resource`](https://reme.agentscope.io/zh/auto_resource) | 资源监听或 `reme auto_resource`           | 将 `resource/` 下的文件转为带来源链接、按内容命名的 daily 卡片。                             | `daily/<date>/<resource-card>.md`                            |
-| [`auto_index`](https://reme.agentscope.io/zh/memory_search)    | 后台监听或 `reme reindex`                 | watcher 摄取 `daily/` 和 `digest/` 中的 Markdown；`reindex` 只基于已摄取的 chunks 重建 BM25 和 Embedding。 | 可检索的 chunks、BM25、wikilink 图谱和可选向量               |
+| [`auto_index`](https://reme.agentscope.io/zh/memory_search)    | 后台监听或 `reme reindex`                 | 索引任务跟踪 `daily/` 和 `digest/` 中的 Markdown，`reme reindex scope=bm25` 从原文重建。 | BM25 文件位置索引和 wikilink 图谱               |
 | [`auto_dream`](https://reme.agentscope.io/zh/auto_dream)       | `dream_cron` 或 `reme auto_dream`         | 默认从最近两天内变化的文件中最多提取 5 个可复用 unit，再创建、印证、补充或修正 digest 节点。 | `digest/**`                                                  |
 | [`proactive_read`](https://reme.agentscope.io/zh/proactive)    | Agent 决定主动行动前调用 `reme proactive_read` | 读取独立 proactive refresh 流程生成的 topics；是否以及如何提醒用户由宿主 Agent 决定。       | 来自 `daily/<date>/interests.yaml` 的结构化 topics           |
 
@@ -346,7 +346,7 @@ ReMe 遵循 capture → index → consolidate → recall 的循环。workspace �
   </tr>
 </table>
 
-搜索返回带行号范围的相关 chunks 和数量受限的 wikilink 邻居；可选向量结果通过 RRF 与 BM25 融合。
+搜索按文件返回结果，附带去重合并的原文片段和命中行号。
 
 > [!IMPORTANT]
 >
@@ -405,7 +405,7 @@ ReMe 通过 Agent 多轮搜索与读取的方式，评测多会话和超长上�
 | [Auto Memory](https://reme.agentscope.io/zh/auto_memory)                                    | 保留过滤后的对话来源记录，并提炼可复用的 daily 记忆卡片。              |
 | [Auto Resource](https://reme.agentscope.io/zh/auto_resource)                                | 导入支持的文本与图像资料，转换为可追溯来源的 daily 卡片。              |
 | [Auto Dream](https://reme.agentscope.io/zh/auto_dream) 与 [Auto Link](https://reme.agentscope.io/zh/auto_link) | 将 daily 记忆整理为持续演化的 digest 节点和可读 wikilink 关系。        |
-| [记忆检索](https://reme.agentscope.io/zh/memory_search)                                     | 使用 BM25、可选向量、RRF 融合、行号范围召回和渐进式链接扩展。          |
+| [记忆检索](https://reme.agentscope.io/zh/memory_search)                                     | 按文件和词的位置排名，返回合并后的原文片段。          |
 | [Proactive 主题读取](https://reme.agentscope.io/zh/proactive)                               | 安全读取兴趣主题，并将其接入宿主 Agent 的决策流程。                    |
 | [主动智能运行时](https://reme.agentscope.io/zh/proactive_runtime)                          | 了解如何利用长期记忆持续跟进任务，并通过 Remy 查看进展与提醒。 |
 | [应用场景](https://reme.agentscope.io/zh/reme_scene)                                        | 查看金融研究、研发记忆和个人知识库的完整使用示例。                     |
@@ -423,11 +423,11 @@ ReMe 通过 Agent 多轮搜索与读取的方式，评测多会话和超长上�
 | 命令                                      | 作用                                                          |
 | ----------------------------------------- | ------------------------------------------------------------- |
 | `reme status`                             | 查看有状态数据组件的内存估算及进程 RSS。                      |
-| [`reme search`](https://reme.agentscope.io/zh/memory_search) | 默认使用 BM25 和 wikilink 检索，启用后增加向量检索。          |
+| [`reme search`](https://reme.agentscope.io/zh/memory_search) | 搜索来源文件并返回命中片段。          |
 | `reme read` / `reme write` / `reme edit`  | 检查和维护 Markdown 记忆文件。                                |
 | `reme traverse` / `reme graph_snapshot`   | 浏览 wikilink 邻域或按类别组织的 digest 图。                  |
 | `reme chat`                               | 与可感知 workspace 的只读 Agent 进行流式对话；需要 LLM 凭证。 |
-| `reme reindex`                            | 基于已摄取的 chunks 重建 BM25 和 Embedding 索引。             |
+| `reme reindex`                            | 从来源重建 BM25，或刷新选定的派生索引。             |
 
 ## 🤝 社区与贡献
 

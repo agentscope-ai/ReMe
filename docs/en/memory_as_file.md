@@ -254,8 +254,7 @@ FileLink
 Older documents containing wrappers such as `related:: [[path]]`,
 `- related:: [[path]]`, or `[related:: [[path]]]` remain readable. ReMe ignores the surrounding text and indexes the
 inner `[[path]]` as an ordinary link. Graph changes are applied when source files pass through the normal ingestion
-path. `reme reindex` only rebuilds BM25 and embedding indexes from existing chunks; it does not reparse files or rebuild
-the derived graph.
+path. `reme reindex scope=bm25` reads the original Markdown files and rebuilds their searchable lines.
 
 ### Sources and Relationships
 
@@ -335,7 +334,7 @@ and automatic maintainability.
 Memory chunking divides a file into retrievable fragments. ReMe does not split Markdown at fixed lengths by default; it
 tries to preserve semantic structure.
 
-This section explains how files become retrieval chunks. For index updates, BM25, vector recall, and link expansion, see
+This section explains how files become retrieval chunks. For file-backed BM25 and source line retrieval, see
 [Memory Search](./memory_search.md).
 
 Traditional RAG often uses fixed-window splitting:

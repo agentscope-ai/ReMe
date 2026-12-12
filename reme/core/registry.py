@@ -5,8 +5,8 @@ from contextlib import contextmanager
 from threading import RLock
 from typing import Callable, TypeVar, cast
 
-from ..components.base import ComponentMixin
 from ..enumeration import ComponentEnum, ComponentType, component_type_name
+from .component import ComponentMixin
 
 T = TypeVar("T", bound=ComponentMixin)
 
@@ -156,3 +156,19 @@ R = ComponentRegistry()
 def create_application_registry() -> ComponentRegistry:
     """Return a mutable registry initialized from the frozen built-in template."""
     return R.copy()
+
+
+def resolve_step(raw, context):
+    """Normalize one Step specification and resolve it in its owning registry."""
+    from ..schema import ComponentConfig
+
+    if isinstance(raw, str):
+        raw = {"backend": raw}
+    config = raw if isinstance(raw, ComponentConfig) else ComponentConfig.model_validate(raw)
+    if not config.backend:
+        raise ValueError("Step is missing the required 'backend' field")
+    registry = context.registry if context is not None else R
+    cls = registry.get(ComponentEnum.STEP, config.backend)
+    if cls is None:
+        raise ValueError(f"Unregistered backend '{config.backend}' of type '{ComponentEnum.STEP}'")
+    return cls, {**config.model_dump(), "app_context": context}

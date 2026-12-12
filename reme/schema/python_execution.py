@@ -2,7 +2,28 @@
 
 from pydantic import Field, field_validator
 
-from .shell import PositiveInt, ShellResult, StrictModel, Timeout
+from .shell import (
+    EditRequest,
+    PatchRequest,
+    PositiveInt,
+    ReadRequest,
+    ShellResult,
+    StrictModel,
+    Timeout,
+    ViewImageRequest,
+    WriteRequest,
+)
+
+FILE_TOOL_REQUESTS = {
+    "read": ReadRequest,
+    "write": WriteRequest,
+    "edit": EditRequest,
+    "apply_patch": PatchRequest,
+    "view_image": ViewImageRequest,
+}
+
+
+FILE_METHODS = {*FILE_TOOL_REQUESTS, "ls", "stat", "find", "command", "read_bytes", "write_bytes", "grep"}
 
 
 class PythonRequest(StrictModel):
@@ -18,33 +39,18 @@ class PythonRequest(StrictModel):
 
 
 class PythonResult(ShellResult):
-    pass
+    """Shell-compatible result of a Python subprocess."""
 
 
 class PythonConfig(StrictModel):
-    enabled: bool = False
-    executable: str | None = None
+    max_memory_bytes: PositiveInt = 256 * 1024 * 1024
     max_code_bytes: PositiveInt = 65536
-    exposed_ops: list[str] = Field(
-        default_factory=lambda: [
-            "read",
-            "write",
-            "edit",
-            "stat",
-            "ls",
-            "find",
-            "rg",
-            "mkdir",
-            "cp",
-            "mv",
-            "rm",
-            "tree",
-            "head",
-            "tail",
-            "diff",
-        ]
-    )
+    exposed_ops: list[str] = Field(default_factory=lambda: sorted(FILE_METHODS))
     max_rpc_calls: PositiveInt = 1000
-    max_rpc_in_flight: PositiveInt = 1
-    max_rpc_control_bytes: PositiveInt = 65536
-    max_rpc_chunk_bytes: PositiveInt = 262144
+
+    @field_validator("exposed_ops")
+    @classmethod
+    def known_operations(cls, values):
+        if unknown := set(values).difference(FILE_METHODS):
+            raise ValueError(f"unknown python.exposed_ops: {sorted(unknown)}")
+        return values

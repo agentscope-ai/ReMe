@@ -332,13 +332,19 @@ service:
   tool_error_on_failure: true
 ```
 
+### 虚拟文件路径
+
+五个文件工具是 `reme_read`、`reme_write`、`reme_edit`、`reme_apply_patch` 和 `reme_view_image`。`reme_shell` 运行受限命令，`reme_python` 在 WASI 沙箱内通过 `reme` 组合文件操作和普通命令。直接脚本与 Shell 中的 `python -c` 均无法访问宿主磁盘或网络。Step 选择 FileSystem，FileSystem 绑定一个 Storage。根为 `remefs://`。同一个 `remefs://daily/a.md` 在 Local 对应工作区下的文件，在 SQLite 对应数据库内的文件节点。文件结果和 `changed_paths` 都返回逻辑 URI。
+
+例如，在一个终端启动 `reme start config=file_system`，另一个终端执行 `reme reme_read path=remefs://digest/a.md`。shell 中使用 `cat remefs://digest/a.md`，Python 编排中使用 `reme.read("remefs://digest/a.md")`；Python 原生文件接口不会自动识别这些地址。
+
 ### 查看工作区图片
 
-`reme_view_image` 接受工作区相对路径 `path` 和可选清晰度 `detail`（`high` 或 `original`）。HTTP 返回预览的 `answer.image_url`、`width` 和 `height`。MCP 返回一个图片内容块。文件读取遵守 FileSystem 配置的读目录和本次调用授权的路径范围。
+`reme_view_image` 的 `path` 接受 `remefs://...` 文件 URI 和可选清晰度 `detail`（`high` 或 `original`）。HTTP 返回预览的 `answer.image_url`、`width` 和 `height`。MCP 返回一个图片内容块。文件读取遵守 FileSystem 配置的读目录和本次调用授权的路径范围。
 
-图片工具需要 `reme-engine 0.1.1`。该版本发布前，请先在当前代码目录运行 `python -m pip install ./rust`，再安装 ReMe。
+图片工具需要 `reme-engine 0.1.3`。该版本发布前，请先在当前代码目录运行 `python -m pip install ./rust`，再安装 ReMe。
 
-运行 `reme start config=reme_shell`，客户端连接 `http://127.0.0.1:2333/mcp`，用 `{"path":"resource/screenshot.png"}` 调用 `reme_view_image`。服务启用认证时，通过 `X-ReMe-API-Token` 请求头传入实例 token。Python 客户端可用 `await client.call_tool_result("reme_view_image", arguments)` 获取有序的 MCP 内容块与错误标志。
+运行 `reme start config=file_system`，客户端连接 `http://127.0.0.1:2333/mcp`，用 `{"path":"remefs://resource/screenshot.png"}` 调用 `reme_view_image`。服务启用认证时，通过 `X-ReMe-API-Token` 请求头传入实例 token。Python 客户端可用 `await client.call_tool_result("reme_view_image", arguments)` 获取有序的 MCP 内容块与错误标志。
 
 使用本地示例时，按所用客户端选择一条命令注册服务。
 
@@ -347,7 +353,15 @@ codex mcp add reme --url http://127.0.0.1:2333/mcp
 claude mcp add --transport http reme http://127.0.0.1:2333/mcp
 ```
 
-在内嵌 Agent 的 `job_tools` 中添加 `reme_view_image` 即可授权。AgentScope 通过 MCP 发现这些工具，权限规则使用 `mcp__reme_jobs__reme_view_image` 这样的完整名称。Claude Code 使用 SDK 内嵌 MCP 服务，Codex 使用会话授权的 MCP 地址。
+AgentScope、Claude Code 和 Codex 共用 ReMe 系统指令与包内 ReMe 技能。`language: zh` 选择中文版，其余语言默认使用英文版。可用 `skills` 添加工作区内的其他技能。
+
+wrapper 默认使用 `job_tools: all`，建会话时选出当前已启用、可见且能作为 JSON 工具调用的 Job。传名称列表可缩小范围，`[]` 表示不授权任何 Job。上传和下载使用客户端文件传输命令。续聊和分叉沿用原会话的工具权限。
+
+三个后端共用布尔参数 `native_tools`。普通 wrapper 默认关闭，只提供已授权的 ReMe 工具。新建 `chat` 会话时默认开启，额外提供后端原生工具。后端已有的工具名单和沙箱限制仍然生效。用 ReMe 工具操作 `remefs://` 文件，用原生工具处理本机路径。
+
+在 `components.agent_wrapper.default` 设置 `native_tools: true` 可修改普通会话的默认值。也可以在 `chat_step` 设置 `native_tools: false`，或在 Python 新建会话时传 `await wrapper.create_session(native_tools=False)`。续聊和分叉沿用创建时的设置。需要切换时，请新建会话。
+
+Codex 使用会话级配置关闭原生工具。ReMe 在 Codex 私有目录中生成一份模型目录副本，保留原模型的上下文长度和推理设置。同一个 app-server 可同时处理两种会话。
 
 ## ReMe Studio
 

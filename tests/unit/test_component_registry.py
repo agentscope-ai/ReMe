@@ -4,13 +4,13 @@
 
 import pytest
 
-from reme.components.base import BaseComponent
+from reme.core.component import BaseComponent
 from reme.core.registry import ComponentRegistry, R, create_application_registry
 from reme.enumeration import ComponentEnum
 
 
 class _DummyComponent(BaseComponent):
-    component_type = ComponentEnum.FILE_CHUNKER
+    component_type = ComponentEnum.STORAGE
 
 
 class _AnotherComponent(BaseComponent):
@@ -31,13 +31,13 @@ class _BaseComponentType(BaseComponent):
 def test_register_direct_with_explicit_name():
     reg = ComponentRegistry()
     reg.register(_DummyComponent, "my_parser")
-    assert reg.get(ComponentEnum.FILE_CHUNKER, "my_parser") is _DummyComponent
+    assert reg.get(ComponentEnum.STORAGE, "my_parser") is _DummyComponent
 
 
 def test_register_direct_defaults_to_class_name():
     reg = ComponentRegistry()
     reg.register(_DummyComponent)
-    assert reg.get(ComponentEnum.FILE_CHUNKER, "_DummyComponent") is _DummyComponent
+    assert reg.get(ComponentEnum.STORAGE, "_DummyComponent") is _DummyComponent
 
 
 def test_register_decorator():
@@ -45,9 +45,9 @@ def test_register_decorator():
 
     @reg.register("alias")
     class MyParser(BaseComponent):
-        component_type = ComponentEnum.FILE_CHUNKER
+        component_type = ComponentEnum.STORAGE
 
-    assert reg.get(ComponentEnum.FILE_CHUNKER, "alias") is MyParser
+    assert reg.get(ComponentEnum.STORAGE, "alias") is MyParser
 
 
 def test_register_rejects_missing_component_type():
@@ -105,7 +105,7 @@ def test_get_all_returns_copy():
     reg.register(_DummyComponent, "a")
     reg.register(_AnotherComponent, "b")
 
-    parsers = reg.get_all(ComponentEnum.FILE_CHUNKER)
+    parsers = reg.get_all(ComponentEnum.STORAGE)
     assert parsers == {"a": _DummyComponent}
 
     indexes = reg.get_all(ComponentEnum.KEYWORD_INDEX)
@@ -113,7 +113,7 @@ def test_get_all_returns_copy():
 
     # Mutating the copy doesn't affect the registry.
     parsers["hacked"] = _DummyComponent
-    assert "hacked" not in reg.get_all(ComponentEnum.FILE_CHUNKER)
+    assert "hacked" not in reg.get_all(ComponentEnum.STORAGE)
 
 
 def test_get_all_unknown_type_returns_empty():
@@ -126,7 +126,7 @@ def test_get_all_unknown_type_returns_empty():
 
 def test_get_nonexistent_returns_none():
     reg = ComponentRegistry()
-    assert reg.get(ComponentEnum.FILE_CHUNKER, "nope") is None
+    assert reg.get(ComponentEnum.STORAGE, "nope") is None
 
 
 # -- unregister ---------------------------------------------------------------
@@ -135,13 +135,13 @@ def test_get_nonexistent_returns_none():
 def test_unregister_existing():
     reg = ComponentRegistry()
     reg.register(_DummyComponent, "x")
-    assert reg.unregister(ComponentEnum.FILE_CHUNKER, "x") is True
-    assert reg.get(ComponentEnum.FILE_CHUNKER, "x") is None
+    assert reg.unregister(ComponentEnum.STORAGE, "x") is True
+    assert reg.get(ComponentEnum.STORAGE, "x") is None
 
 
 def test_unregister_missing_returns_false():
     reg = ComponentRegistry()
-    assert reg.unregister(ComponentEnum.FILE_CHUNKER, "nope") is False
+    assert reg.unregister(ComponentEnum.STORAGE, "nope") is False
 
 
 # -- clear --------------------------------------------------------------------
@@ -152,7 +152,7 @@ def test_clear():
     reg.register(_DummyComponent, "a")
     reg.register(_AnotherComponent, "b")
     reg.clear()
-    assert not reg.get_all(ComponentEnum.FILE_CHUNKER)
+    assert not reg.get_all(ComponentEnum.STORAGE)
     assert not reg.get_all(ComponentEnum.KEYWORD_INDEX)
 
 
@@ -167,5 +167,5 @@ def test_application_registry_copy_remains_mutable():
 
     assert reg.frozen is False
     reg.register(_DummyComponent, "runtime-component")
-    assert reg.get(ComponentEnum.FILE_CHUNKER, "runtime-component") is _DummyComponent
-    assert R.get(ComponentEnum.FILE_CHUNKER, "runtime-component") is None
+    assert reg.get(ComponentEnum.STORAGE, "runtime-component") is _DummyComponent
+    assert R.get(ComponentEnum.STORAGE, "runtime-component") is None

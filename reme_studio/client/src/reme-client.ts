@@ -155,8 +155,13 @@ export class ReMeClient {
       }
     } else payload = await response.json();
     if (payload?.success !== true) {
-      const code = payload?.metadata?.code;
-      if (job === "save_file" && code === "file_conflict")
+      const fileError = payload?.metadata?.file_system as
+        { error?: { code?: string } } | undefined;
+      const code = payload?.metadata?.code ?? fileError?.error?.code;
+      if (
+        (job === "save_file" || job === "reme_write") &&
+        code === "file_conflict"
+      )
         throw new UiError("documentConflict");
       if (typeof code === "string" && typeof payload?.answer === "string")
         throw new JobError(payload.answer, code);

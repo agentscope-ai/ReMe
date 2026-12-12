@@ -1,6 +1,10 @@
 use super::{RemeIndexConfig, RemeIndexLimits, tokenizer::Tokenizer};
 use crate::api::{RemeError, RemeResult};
 use encoding_rs::Encoding;
+use sha2::{Digest, Sha256};
+use std::collections::HashSet;
+
+pub(super) const MAX_KEY_BYTES: usize = 4128;
 use std::{
     borrow::Cow,
     collections::{BTreeMap, HashMap},
@@ -86,7 +90,9 @@ pub struct RemeIndexStats {
 
 /// No filesystem access or Python callbacks. Document keys are opaque caller-owned identifiers.
 pub struct RemeIndex {
-    pub(super) config: RemeIndexConfig,
+    pub(super) config: Arc<RemeIndexConfig>,
+    pub(super) fingerprint: [u8; 32],
+    owner: Arc<()>,
     pub(super) limits: RemeIndexLimits,
     pub(super) tokenizer: Arc<Tokenizer>,
     pub(super) keys: HashMap<Arc<str>, DocId>,
@@ -102,15 +108,27 @@ impl RemeIndex {
         limits.validate()?;
         let config = configuration.normalized()?;
         let tokenizer = Tokenizer::new(&config)?;
-        Ok(Self::empty(config, limits, tokenizer))
+        let fingerprint = Sha256::digest(
+            serde_json::to_vec(&config).map_err(|_| RemeError::state("index configuration"))?,
+        )
+        .into();
+        Ok(Self::empty(
+            Arc::new(config),
+            fingerprint,
+            limits,
+            tokenizer,
+        ))
     }
     pub(super) fn empty(
-        config: RemeIndexConfig,
+        config: Arc<RemeIndexConfig>,
+        fingerprint: [u8; 32],
         limits: RemeIndexLimits,
         tokenizer: Arc<Tokenizer>,
     ) -> Self {
         Self {
             config,
+            fingerprint,
+            owner: Arc::new(()),
             limits,
             tokenizer,
             keys: HashMap::new(),
@@ -122,6 +140,16 @@ impl RemeIndex {
             closed: false,
         }
     }
+    pub fn empty_like(&self) -> RemeResult<Self> {
+        self.check()?;
+        Ok(Self::empty(
+            self.config.clone(),
+            self.fingerprint,
+            self.limits.clone(),
+            self.tokenizer.clone(),
+        ))
+    }
+
     pub(super) fn check(&self) -> RemeResult<()> {
         if self.closed {
             Err(RemeError::state("ReMe index is closed"))
@@ -130,9 +158,9 @@ impl RemeIndex {
         }
     }
     pub(super) fn validate_key(key: &str) -> RemeResult<()> {
-        if key.is_empty() || key.len() > 4096 || key.contains('\0') {
+        if key.is_empty() || key.len() > MAX_KEY_BYTES || key.contains('\0') {
             return Err(RemeError::config(
-                "document key must contain 1..4096 UTF-8 bytes and no NUL",
+                "document key must contain 1..4128 UTF-8 bytes and no NUL",
             ));
         }
         Ok(())
@@ -220,6 +248,100 @@ impl RemeIndex {
         self.documents.insert(id, document);
         Ok(())
     }
+    /// Prepare only the affected documents. All limits are checked against the final global corpus.
+    pub fn prepare_update(
+        &self,
+        removed: Vec<String>,
+        snapshots: &[&[u8]],
+    ) -> RemeResult<IndexUpdate> {
+        self.check()?;
+        let mut remove: HashSet<String> = removed.into_iter().collect();
+        let mut documents = BTreeMap::new();
+        let mut bytes = 0usize;
+        for snapshot in snapshots {
+            let mut part = Self::empty(
+                self.config.clone(),
+                self.fingerprint,
+                self.limits.clone(),
+                self.tokenizer.clone(),
+            );
+            part.import_bytes(snapshot)?;
+            for (id, doc) in part.documents {
+                let mut terms = BTreeMap::new();
+                for word in doc.terms {
+                    let posting = part
+                        .terms
+                        .get_mut(&word)
+                        .expect("live term")
+                        .remove(&id)
+                        .expect("live posting");
+                    terms.insert(word.to_string(), posting);
+                }
+                remove.insert(doc.key.to_string());
+                bytes = bytes
+                    .checked_add(doc.bytes)
+                    .filter(|n| *n <= self.limits.max_index_bytes)
+                    .ok_or_else(|| RemeError::limit("batch bytes"))?;
+                if documents
+                    .insert(
+                        doc.key.to_string(),
+                        PreparedDocument {
+                            length: doc.length,
+                            terms,
+                            bytes: doc.bytes,
+                        },
+                    )
+                    .is_some()
+                {
+                    return Err(RemeError::config("duplicate batch document"));
+                }
+            }
+        }
+        let update = IndexUpdate {
+            owner: self.owner.clone(),
+            remove,
+            documents,
+            bytes,
+        };
+        self.validate_update(&update)?;
+        Ok(update)
+    }
+
+    fn validate_update(&self, update: &IndexUpdate) -> RemeResult<()> {
+        self.check()?;
+        if !Arc::ptr_eq(&self.owner, &update.owner) {
+            return Err(RemeError::state("update belongs to another index"));
+        }
+        let mut count = self.documents.len();
+        let mut bytes = self.allocated_bytes;
+        for key in &update.remove {
+            if let Some(id) = self.keys.get(key.as_str()) {
+                count -= 1;
+                bytes -= self.documents[id].bytes;
+            }
+        }
+        if update.documents.len() > self.limits.max_documents - count
+            || update.bytes > self.limits.max_index_bytes - bytes
+            || self
+                .next_document
+                .checked_add(update.documents.len() as u64)
+                .is_none()
+        {
+            return Err(RemeError::limit("index update exceeds corpus limits"));
+        }
+        Ok(())
+    }
+
+    pub fn apply_update(&mut self, update: IndexUpdate) -> RemeResult<()> {
+        self.validate_update(&update)?;
+        for key in update.remove {
+            self.remove(&key);
+        }
+        for (key, doc) in update.documents {
+            self.commit(&key, doc)?;
+        }
+        Ok(())
+    }
     fn remove(&mut self, key: &str) -> bool {
         let Some(id) = self.keys.remove(key) else {
             return false;
@@ -240,6 +362,23 @@ impl RemeIndex {
         self.check()?;
         Self::validate_key(document)?;
         Ok(self.remove(document))
+    }
+    pub fn contains_document(&self, key: &str) -> RemeResult<bool> {
+        self.check()?;
+        Ok(self.keys.contains_key(key))
+    }
+    pub fn document_ids(&self) -> RemeResult<Vec<String>> {
+        self.check()?;
+        Ok(self.keys.keys().map(|key| key.to_string()).collect())
+    }
+    pub fn is_indexable(&self, text: &str) -> RemeResult<bool> {
+        self.check()?;
+        let mut found = false;
+        self.tokenizer.scan(text, &self.limits, |_, _| {
+            found = true;
+            Ok(())
+        })?;
+        Ok(found)
     }
     pub fn stats(&self) -> RemeResult<RemeIndexStats> {
         self.check()?;
@@ -264,4 +403,17 @@ impl RemeIndex {
         self.allocated_bytes = 0;
         self.closed = true;
     }
+}
+
+impl IndexUpdate {
+    pub fn document_ids(&self) -> Vec<String> {
+        self.documents.keys().cloned().collect()
+    }
+}
+
+pub struct IndexUpdate {
+    owner: Arc<()>,
+    remove: HashSet<String>,
+    documents: BTreeMap<String, PreparedDocument>,
+    bytes: usize,
 }

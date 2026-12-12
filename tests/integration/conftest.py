@@ -39,7 +39,6 @@ def fixture_local_responses(tool_calls):
                 name, arguments = tool_calls[index]
                 item = {
                     "type": "function_call",
-                    "namespace": "mcp__reme_jobs",
                     "name": name,
                     "call_id": f"call-{index}",
                     "arguments": json.dumps(arguments),

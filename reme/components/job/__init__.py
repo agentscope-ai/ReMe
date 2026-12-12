@@ -1,13 +1,15 @@
 """Job components for executing workflows."""
 
-from .background_job import BackgroundJob
-from .base_job import BaseJob
-from .cron_job import CronJob
-from .stream_job import StreamJob
+from .background import BackgroundJob
+from .base import BaseJob
+from .cron import CronJob
+from .sequential import SequentialJob
+from .stream import StreamJob
 
 __all__ = [
     "BackgroundJob",
     "BaseJob",
     "CronJob",
+    "SequentialJob",
     "StreamJob",
 ]

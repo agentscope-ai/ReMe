@@ -104,26 +104,22 @@ reme start workspace_dir=/tmp/reme-demo service.port=8181
 ## 写入、索引、检索
 
 ```bash
-reme write \
-  path=digest/wiki/quick-start-demo \
-  name="Quick Start Demo" \
-  description="快速开始示例记忆" \
-  content="# Quick Start Demo
+reme reme_shell cmd="mkdir -p remefs://digest/wiki"
+reme reme_write path=remefs://digest/wiki/quick-start-demo.md content="---
+name: 快速开始示例
+---
+# 快速开始示例
 
-默认实时 watcher 会索引 daily 和 digest 目录中的 Markdown。
+默认监听器会索引 daily 和 digest 中的 Markdown。
 
-相关链接：[[digest/wiki/search-demo.md]]"
+相关链接 [[digest/wiki/search-demo.md]]"
 ```
 
-`path` 是 workspace 内路径；没有后缀时会自动补 `.md`；Markdown 文件会写入 `name` 和 `description` front matter。
-
-后台 watcher 会自动摄取 workspace 文件。也可以基于它已经摄取的 chunks，手动重建派生的 BM25 和 Embedding 索引：
+后台索引任务会更新改动过的 Markdown 文件。也可以从原文重建 BM25 文件索引。
 
 ```bash
-reme reindex
+reme reindex scope=bm25
 ```
-
-该命令不会扫描 workspace 文件、重新分块或重建 wikilink 图谱。
 
 搜索：
 
@@ -134,47 +130,44 @@ reme search query="快速开始 示例 记忆" limit=5
 读取：
 
 ```bash
-reme read path=digest/wiki/quick-start-demo start_line=1 end_line=20
+reme reme_read path=remefs://digest/wiki/quick-start-demo.md start_line=1 end_line=20
 ```
 
-默认配置下，检索主要是 BM25 + wikilink 图谱扩展；向量检索能力在代码中支持，但默认未启用 embedding store。完整检索流程见
-[Memory Search](./memory_search.md)。
+每个命中都包含来源 URI、原文行号和上下文。详见[记忆检索](./memory_search.md)。
 
 ---
 
 ## 文件与 Daily Note
 
 ```bash
-reme stat path=digest/wiki/quick-start-demo
-reme edit path=digest/wiki/quick-start-demo old="会索引" new="会持续索引"
-reme frontmatter_read path=digest/wiki/quick-start-demo
-reme frontmatter_update path=digest/wiki/quick-start-demo metadata='{"tags":["demo"]}'
+reme reme_shell cmd="stat remefs://digest/wiki/quick-start-demo.md"
+reme reme_edit path=remefs://digest/wiki/quick-start-demo.md old="会索引" new="会持续索引"
+reme reme_shell cmd="find remefs://digest -type f -name '*.md'"
 ```
 
-文件列表 Job 可以直接通过 CLI 调用：
+也可以通过 HTTP 列出这些文件。
 
 ```bash
-reme list path=digest recursive=true limit=50
-```
-
-等价的 HTTP 调用是：
-
-```bash
-curl -s http://127.0.0.1:2333/list \
+curl -s http://127.0.0.1:2333/reme_shell \
   -H 'Content-Type: application/json' \
-  -d '{"path":"digest","recursive":true,"limit":50}'
+  -d '{"cmd":"find remefs://digest -type f -name \"*.md\""}'
 ```
 
 Daily note：
 
 ```bash
-reme write path=daily/2026-06-20/demo-session.md name=demo-session description="Demo session" content="记录内容"
+reme reme_shell cmd="mkdir -p remefs://daily/2026-06-20"
+reme reme_write path=remefs://daily/2026-06-20/demo-session.md content="---
+name: demo-session
+description: Demo session
+---
+记录内容"
 reme daily_list date=2026-06-20
 reme daily_list start_date=2026-06-01 end_date=2026-06-20 page=1 page_size=20
 reme daily_reindex date=2026-06-20
 ```
 
-`write` 可直接创建 daily note；需要刷新当天索引时运行 `daily_reindex`。
+使用默认 Local 存储时，`daily_list` 从工作区读取这些笔记，`daily_reindex` 可以刷新当天的目录。
 
 `daily_list` 只读。未传新参数时，仍列出 `date`（默认今天）的全部笔记，返回 `{date, count, notes}`。
 日期范围必须同时提供起止日期，包含两端，且不能与非空的 `date` 混用；按日期降序、同日路径升序排列。

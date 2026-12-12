@@ -27,8 +27,8 @@ flowchart LR
     App --> Jobs["Jobs<br/>base / stream / background / cron"]
     Jobs --> Steps["Steps<br/>reme/steps/**"]
     Steps --> Ctx["RuntimeContext<br/>data + Response + stream queue"]
-    Steps --> Components["Components<br/>store / graph / index / llm / agent / catalog"]
-    Components --> Workspace["Workspace<br/>daily / digest / resource / metadata"]
+    Steps --> Components["Components<br/>file_system / index / search / agent"]
+    Components --> Workspace["Workspace<br/>daily / digest / resource"]
 ```
 
 核心分层：
@@ -40,68 +40,32 @@ flowchart LR
 | Application | `reme/core/application.py`      | 读取配置后的对象装配、依赖拓扑启动、关闭、Job 调用                        |
 | Job         | `reme/components/job/`     | 编排一组 Step；决定同步、流式、后台、定时运行方式                         |
 | Step        | `reme/steps/`              | 业务原子操作，例如读写文件、检索、索引、自进化                            |
-| Component   | `reme/components/`         | 可复用基础设施，例如 file_store、file_graph、keyword_index、agent_wrapper |
-| Schema      | `reme/schema/`             | `Request`、`Response`、`FileChunk`、`FileNode`、配置模型等数据结构        |
+| Component   | `reme/components/`         | 可复用基础设施，例如 file_system、file_graph、keyword_index、agent_wrapper |
+| Schema      | `reme/schema/`             | `Request`、`Response`、`RemePath`、`FileNode`、配置模型等数据结构        |
 | Config      | `reme/config/`             | 默认 YAML 配置和命令行覆盖解析                                            |
 
 ## 2. 目录结构
 
 ```text
 reme/
-  reme.py                    # CLI 入口
-  core/
-    application.py           # Application 装配与生命周期
-    context.py               # 应用状态和单次 Job 执行上下文
-    registry.py              # backend 注册表及 Application 局部副本
-  plugin/                    # 已安装插件契约与 entry-point loader
-  config/
-    default.yaml             # 默认 service / jobs / components
-    cookbook.yaml            # Auto Fin + Daily Paper + 钉钉组合配置
-    config_parser.py         # config=、dot notation、env 占位符解析
-  components/
-    base.py                  # ComponentMixin / BaseComponent / bind 依赖声明
-    job/                     # BaseJob / StreamJob / BackgroundJob / CronJob
-    service/                 # HTTP / MCP 服务
-    client/                  # HTTP / MCP 客户端
-    file_store/              # 文件索引协调层
-    file_graph/              # wikilink 图谱
-    keyword_index/           # BM25 等关键词索引
-    file_chunker/            # Markdown / JSON / JSONL / 通用文本分块
-    file_catalog/            # 变更 checkpoint
-    as_llm/, as_embedding/   # 模型封装
-    as_decision_model/       # 可选的决策模型适配器
-    agent_wrapper/           # AgentScope / Claude Code / Codex wrapper
-    codex_app_server/        # BaseCodexAppServer / SDK 后端 / 共享会话生命周期
-    proactive/              # Inbox、Outbox、Runtime 与 Manager 组件
+  __init__.py
+  _version.py
+  constants.py
+  reme.py
+  components/   agent, client, file_system, index, job, location, search, service, speech, storage
+  config/       arguments.py, environment.py, loader.py, start.py, default.yaml, file_system.yaml, overlays/
+  core/         application.py, component.py, context.py, dependencies.py, job_scope.py, registry.py
+  daemon/
+  enumeration/
+  plugin/
+  schema/
   steps/
-    base_step.py             # BaseStep、Ref、dispatch_steps
-    common/                  # version、help、health_check、status、chat
-    file_io/                 # read/write/edit/delete/move/frontmatter/daily
-    index/                   # watch/init/update/search/traverse
-    evolve/                  # auto_memory、auto_resource、auto_dream、proactive
-    transfer/                # upload/download
-plugins/
-  dingtalk/                  # 独立发布的钉钉集成插件
-  auto-fin/                  # 独立发布的示例插件
-  daily_paper/               # 独立发布的论文研究插件
-integrations/
-  claude_code/               # Claude Code 适配器及 marketplace
-  hermes_agent/              # Hermes Agent memory provider 适配器
+  utils/
 ```
 
-默认 workspace 目录由 `ApplicationConfig` 定义：
+`reme.py` 处理命令，`config/` 解析参数、环境变量和配置。默认配置继承 `file_system.yaml`。服务按配置开放 Job，Job 编排 Step，Step 调用组件。进程发现和受管重启归 `daemon/`。
 
-```text
-<workspace_dir>/
-  metadata/     # file_store、file_graph、keyword_index、file_catalog 等持久状态
-  session/      # 记忆工作流使用的对话来源记录
-  mem_session/  # Agent wrapper 生成的 session 和配置
-  resource/          # 外部资源
-  daily/             # 浅加工记忆
-  digest/            # 长期 digest 记忆
-```
-
-`Application.__init__()` 会先确保这些目录存在，然后初始化 service、components、jobs。
+应用启动时锁定工作区。默认 FileSystem 通过所选存储准备工作区目录。索引从源文件重建。
 
 ## 3. 启动与调用链
 
@@ -167,29 +131,18 @@ flowchart LR
     G --> H["Application 启动 jobs"]
 ```
 
-HTTP service 行为：
+服务按 Job 的输入和输出选择传输方式。
 
-| Job 类型                               | HTTP 暴露方式                                |
-|----------------------------------------|----------------------------------------------|
-| 非 `StreamJob` 且 `enable_serve: true` | `POST /<job.name>`，返回 `Response` JSON     |
-| `StreamJob`                            | `POST /<job.name>`，返回 `text/event-stream` |
-| `enable_serve: false`                  | 不注册 endpoint                              |
+| Job 类型 | HTTP | MCP |
+| --- | --- | --- |
+| 普通 JSON 请求 | `POST /<job.name>` 返回 `Response` | 注册为工具 |
+| 流式请求 | 用 SSE 发送片段和结束标记 | 跳过 |
+| `reme_upload` 和 `reme_download` | 专用路由传输字节，仍调用对应 Job | 跳过 |
+| 后台、定时、禁用或私有 Job | 不发布为通用接口 | 跳过 |
 
-HTTP service 在注册 Job endpoint 后可以挂载 ReMe Studio。`proactive` 预设通过 `service.web_enabled=true` 启用；构建产物按
-`service.web_static_dir`、`REME_WEB_STATIC_DIR`、由 `web` 或 `core` extra 安装的可选 `reme_studio` 包，以及源码树
-`reme_studio/web/dist-static` 等候选位置解析。找不到 `index.html` 时只跳过前端，Job API 仍然可用。Studio 的 `GET` fallback 不会覆盖
-已有的 `POST /<job.name>`。
+配置 `service.web_enabled=true` 可以挂载 Studio。可用 `service.web_static_dir` 或 `REME_WEB_STATIC_DIR` 指定资源目录，也可以通过 `web` 安装 Studio。缺失静态资源时 Job API 仍可用。
 
-MCP service 行为：
-
-| Job 类型                               | MCP 暴露方式                              |
-|----------------------------------------|-------------------------------------------|
-| 非 `StreamJob` 且 `enable_serve: true` | 注册为 MCP tool                           |
-| `StreamJob`                            | 当前跳过，不注册                          |
-| `BackgroundJob`                        | 构造时强制 `enable_serve=False`，不会暴露 |
-
-MCP 服务可通过 `injected_job_kwargs` 注入由服务端管理的参数，调用方不能覆盖这些参数。设置
-`tool_error_on_failure: true` 后，不成功的 ReMe `Response` 会作为 MCP tool error 返回。
+MCP 可以用 `injected_job_kwargs` 注入调用方不能覆盖的参数。设置 `tool_error_on_failure: true` 后，失败的 `Response` 会作为工具错误返回。
 
 ## 4. Registry 与依赖注入
 
@@ -219,7 +172,7 @@ class VersionStep(BaseStep):
 | Step      | `BaseStep.component_type = ComponentEnum.STEP`            |
 | Job       | `BaseJob.component_type = ComponentEnum.JOB`              |
 | Service   | `BaseService.component_type = ComponentEnum.SERVICE`      |
-| FileStore | `BaseFileStore.component_type = ComponentEnum.FILE_STORE` |
+| FileSystem | `BaseFileSystem.component_type = ComponentEnum.FILE_SYSTEM` |
 
 所以同名 backend 在不同 component type 下可以共存。例如 `http` 同时可以是 service backend 和 client backend。
 
@@ -237,27 +190,7 @@ entry-point 名称就是插件标识；使用
 `(component_type, backend)` 时会在装配阶段失败，
 不会互相覆盖。
 
-配置的 `extends` 可以继承内置配置、已安装的命名配置或文件配置。独立打包示例见[钉钉](../../plugins/dingtalk/README_ZH.md)、
-[Auto Fin](../../plugins/auto-fin/README_ZH.md) 与
-[每日论文](../../plugins/daily_paper/README_ZH.md) 插件。
-
-插件包的本地管理与单个应用是否启用插件相互独立：
-
-```bash
-reme plugins list
-reme plugins install plugins/dingtalk
-reme plugins install plugins/auto-fin
-reme plugins install plugins/daily_paper
-reme plugins show daily-paper
-reme plugins validate daily-paper
-reme plugins uninstall daily-paper
-
-reme start config=cookbook
-```
-
-这些管理命令使用当前 Python 解释器对应的 pip，不通过 HTTP 或 MCP service 执行。
-内置 `cookbook` 配置负责组合三个插件：为两条报告 pipeline 增加钉钉发送，并以 background Job 启动钉钉 Agent bridge。
-单独启用 Auto Fin 或 Daily Paper 时，它们仍与钉钉完全独立。
+配置的 `extends` 可以继承内置配置、已安装的命名配置或文件配置。用 `reme plugins list` 查看本机插件，用 `reme plugins validate <name>` 检查插件能否加载。历史评测插件应在它们声明的 ReMe 版本中安装和验证。
 
 ### 4.3 Component.bind
 
@@ -284,36 +217,11 @@ flowchart LR
 | 依赖缺失且 `optional=False` | 启动时报错                                    |
 | standalone 模式             | 可用 `default_factory` 创建自有组件           |
 
-### 4.4 Step.Ref
+### 4.4 Ref
 
-Step 不参与组件拓扑启动，它每次 Job 调用时临时创建。Step 访问组件主要靠 `BaseStep.Ref`：
+用到组件的 Step 自己声明 `Ref`，从 `reme.core.dependencies` 导入。每次调用先查 Step 参数，再查本次上下文。如果没有直接传入实例，就用配置的名称从应用取组件，缺省名称是 `default`。缓存只在本次调用中有效。
 
-```python
-file_store: BaseFileStore = Ref(BaseFileStore, ComponentEnum.FILE_STORE)
-agent_wrapper: BaseAgentWrapper = Ref(BaseAgentWrapper, ComponentEnum.AGENT_WRAPPER, optional=True)
-```
-
-解析优先级：
-
-```mermaid
-flowchart LR
-    A["访问 self.file_store"] --> B{"kwargs 里有同名对象?"}
-    B -->|是| C["使用 kwargs 对象"]
-    B -->|否| D{"context.data 里有同名对象?"}
-    D -->|是| E["使用 context 对象"]
-    D -->|否| F["读取 kwargs['file_store'] 名称，默认 default"]
-    F --> G["app_context.components[FILE_STORE][name]"]
-```
-
-因此在 step 配置里可以写：
-
-```yaml
-steps:
-  - backend: update_catalog_step
-    file_catalog: resource
-```
-
-这里 `file_catalog: resource` 表示解析名为 `resource` 的 `file_catalog` 组件。
+例如，`WebSearchStep` 声明 `search = Ref(BaseSearch, ComponentEnum.SEARCH)`。在 Step 配置里写 `search: default` 就会选中 `components.search.default`。
 
 ## 5. Application 生命周期
 
@@ -322,8 +230,7 @@ steps:
 ```mermaid
 flowchart LR
     A["Application(**kwargs)"] --> B["ApplicationContext(**kwargs)<br/>解析 ApplicationConfig"]
-    B --> C["_setup_workspace_directories()"]
-    C --> D["_init_service()"]
+    B --> D["_init_service()"]
     D --> E["_init_components()"]
     E --> F["_init_jobs()"]
     F --> G["run_app()"]
@@ -336,7 +243,7 @@ flowchart LR
 flowchart LR
     A["创建 thread_pool，可选"] --> B["components 拓扑排序"]
     B --> C["启动 components"]
-    C --> D["启动 BaseJob"]
+    C --> D["启动 SequentialJob"]
     D --> E["启动 StreamJob"]
     E --> F["启动 BackgroundJob"]
     F --> G["启动 CronJob"]
@@ -348,13 +255,13 @@ flowchart LR
 
 Job 是外部可调用能力或后台任务的编排单元。配置位置是 `reme/config/default.yaml` 的 `jobs:`。
 
-### 6.1 BaseJob
+### 6.1 SequentialJob
 
-`BaseJob` 是最常见的请求型 Job：
+`BaseJob` 是抽象基类，负责解析 Step 和跟踪执行。配置里的 `backend: base` 对应顺序执行的 `SequentialJob`。
 
 ```mermaid
 flowchart LR
-    Caller["Caller"] --> Job["BaseJob<br/>job(**kwargs)"]
+    Caller["Caller"] --> Job["SequentialJob<br/>job(**kwargs)"]
     Job --> Ctx["RuntimeContext<br/>merged_kwargs"]
     Ctx --> S1["Step 1<br/>await step(context)"]
     S1 --> D1["读写 context.data / response"]
@@ -375,7 +282,7 @@ flowchart LR
 
 ### 6.2 StreamJob
 
-`StreamJob` 继承 `BaseJob`，但返回流式 chunk：
+应用、一次性 CLI 和 HTTP 共用 `StreamJob.stream()`。它按 `stream_queue_size` 创建队列，在消费者提前退出时取消并等待生产任务。HTTP 负责 SSE 和心跳。
 
 | 行为      | 说明                                                      |
 |-----------|-----------------------------------------------------------|
@@ -410,13 +317,11 @@ flowchart LR
 
 ```yaml
 jobs:
-  nightly_dream:
+  nightly_version:
     backend: cron
     cron: "0 3 * * *"
     steps:
-      - backend: dream_extract_step
-      - backend: dream_integrate_step
-      - backend: dream_finish_step
+      - backend: version_step
 ```
 
 使用 `croniter` 按 `app_config.timezone` 计算下一次触发时间。可选的
@@ -425,20 +330,11 @@ jobs:
 
 ### 6.5 默认 Job 类型分布
 
-```mermaid
-flowchart LR
-    Jobs["default.yaml jobs"] --> BG["background<br/>index_update_loop<br/>resource_watch_loop<br/>digest_watch_loop"]
-    Jobs --> Cron["cron<br/>dream_cron<br/>proactive_refresh_cron<br/>optimize_index_cron"]
-    Jobs --> Stream["stream<br/>chat"]
-    Jobs --> Base["base<br/>version / help / health_check / status / app_config<br/>search / node_search / traverse / graph_snapshot / reindex<br/>read / load / read_image / write / save / edit / delete / move / list / stat / frontmatter_*<br/>daily_list / daily_reindex / daily_write<br/>auto_memory / auto_memory_cc / auto_resource / auto_dream / proactive_refresh / proactive_read"]
-```
+默认配置使用 `base` 和 `stream`。例如 `version` 和 `search` 返回一个响应，`chat` 返回流。后台和定时 Job 只在应用内部运行。
 
 ## 7. Step 模型
 
-Step 是具体业务动作。所有 Step 都继承 `BaseStep` 并实现 `execute()`。
-
-`shell_step` 复用本地进程执行器：stdout、stderr 各有 1 MiB 上限，超时、取消和执行结束时都会清理子进程。
-`shell_timeout` 必须是有限的正数，单位为秒。
+Step 继承 `BaseStep` 并实现 `execute()`。例如 `fs_shell_step` 和 `fs_python_step` 校验输入、收紧本次文件访问范围，再通过 FileSystem 执行命令或脚本。
 
 ```mermaid
 flowchart LR
@@ -492,57 +388,21 @@ steps:
 
 ### 7.3 dispatch_steps
 
-部分 Step 会产生批量事件，然后把事件分发给其他 Step。`BaseStep.dispatch_steps()` 会按配置解析并执行子 Step。
-
-默认配置中的例子：
-
-```yaml
-index_update_loop:
-  backend: background
-  watch_dirs: [ daily_dir, digest_dir ]
-  watch_suffixes: [ md ]
-  steps:
-    - backend: init_changes_step
-      monitor_type: file_store
-      monitor_name: default
-      dispatch_steps: [ update_index_step ]
-    - backend: watch_changes_step
-      dispatch_steps: [ update_index_step ]
-```
-
-流程图：
-
-```mermaid
-flowchart LR
-    Init["init_changes_step"] --> Batch["changes batch"]
-    Watch["watch_changes_step"] --> Batch
-    Batch --> Dispatch["dispatch_steps(...)"]
-    Dispatch --> Update["update_index_step"]
-    Update --> Store["file_store"]
-```
+在 Step 的 `execute()` 中，`await self.dispatch_steps(["version_step"])` 按注册名创建子 Step。也可以传带 `backend` 的配置字典。子 Step 共用本次调用的上下文和响应。
 
 ## 8. 默认配置里的组件
 
-`reme/config/default.yaml` 当前默认组件：
+以下是合并 `file_system.yaml` 和 `default.yaml` 后的组件。
 
-| ComponentEnum     | 名称                            | backend                     | 说明                                                       |
-|-------------------|---------------------------------|-----------------------------|------------------------------------------------------------|
-| `service`         | 单例                            | `http`                      | 默认 HTTP 服务                                             |
-| `tokenizer`       | `default`                       | `regex`                     | BM25 分词器                                                |
-| `as_embedding`    | `default`                       | 默认未配置；示例为 `openai` | 取消配置注释后提供 embedding 模型封装                      |
-| `embedding_store` | `default`                       | 默认未配置；示例为 `local`  | 取消配置注释后依赖 `as_embedding: default`                 |
-| `as_llm`          | `default`                       | `${LLM_BACKEND:-openai}`    | LLM 模型封装                                               |
-| `as_decision_model`   | `default`                       | 默认未配置；示例为 `agentscope` | 可选概率决策；通过继承 default 的 decision_demo 配置演示   |
-| `agent_wrapper`   | `default`                       | `agentscope`                | AgentScope wrapper                                         |
-| `agent_wrapper`   | `claude_code`                   | `claude_code`               | Claude Code wrapper                                        |
-| `codex_app_server` | `default/oauth`                | `sdk`                       | 分别使用 API key 与 OAuth 的共享 Codex 进程                |
-| `agent_wrapper`   | `codex/codex_oauth`             | `codex`                     | 引用具名 Codex app-server 的 agent 配置                    |
-| `file_graph`      | `default`                       | `local`                     | wikilink 图谱                                              |
-| `file_catalog`    | `default/resource/digest/dream` | `local`                     | 文件变更 checkpoint                                        |
-| `file_chunker`    | `markdown`                      | `markdown`                  | Markdown AST 分块                                          |
-| `file_chunker`    | `json/jsonl/default`            | `json/jsonl/default`        | JSON、JSONL 与通用文本分块；默认通用分块支持 `txt`、`log`  |
-| `keyword_index`   | `default`                       | `bm25`                      | BM25 关键词索引                                            |
-| `file_store`      | `default`                       | `local`                     | 组合 file_graph、keyword_index；默认 `embedding_store: ""` |
+| 组件 | 实例 | Backend |
+| --- | --- | --- |
+| `storage` | `local` | `local` |
+| `file_system` | `default` | `base` |
+| `keyword_index` | `default` | `bm25` |
+| `tag_index`, `file_graph`, `location` | `default` | `local` |
+| `as_llm` | `default` | `${LLM_BACKEND:-openai}` |
+| `agent_wrapper` | `default` | `agentscope` |
+| `search`, `asr`, `tts` | `default` | `dashscope` |
 
 三个 agent 后端统一通过 `reply_stream()` 执行，`reply()` 收集同一条流，返回
 [`AgentReply`](../../reme/schema/agent_reply.py) 字典：`session_id`、最终文本 `result`、`structured_output`、
@@ -640,7 +500,7 @@ API key 模式默认使用 `qwen3.8-max` 处理主对话、代码审查、子任
 `codex_app_server.default.config_overrides` 和 `model_catalog` 中；ReMe 将原生 Codex 模型目录写为共享组件私有目录内的
 可重建元数据。`auto_review_model_override` 单独选择审批模型，仅修改主模型不会改变审批模型。原生会话压缩沿用
 thread 的模型。OAuth 使用账号支持的模型，通过独立的 `CODEX_OAUTH_MODEL_NAME` 覆盖。
-使用 `LLM_API_KEY`、`LLM_BASE_URL` 的完整 API key 配置见 [demo 配置](../../reme/config/demo.yaml)。
+默认模型使用的环境变量见 [default.yaml](../../reme/config/default.yaml)。
 
 在 `components.codex_app_server.<名称>`（`backend: sdk`）中配置 `auth_mode`、`api_key`、`base_url`、`codex_home`、
 `codex_bin`、`config_overrides` 和 `experimental_api`。默认 Codex 目录为 `{workspace_dir}/.codex`。
@@ -649,9 +509,6 @@ Job 工具通过受限 MCP 入口调用当前 Application 中的 Job，明文 HT
 监听器，TLS、CLI 和嵌入式模式使用随组件关闭的本地监听器。工具白名单及隐藏参数绑定到已加载的 thread；thread 卸载后可在
 恢复时重新绑定。内部 job 仅对显式选择的工具开放，不改变其公共服务可见性。关闭 wrapper 不关闭共享进程，由 Application
 统一关闭。连接断开时当前请求报错且不重放工具，后续请求可以重连并恢复会话。
-
-注意：`search` step 的配置含 `vector_weight`，但默认 `file_store.default.embedding_store` 为空，因此实际是否有向量检索取决于运行配置是否启用
-embedding store。
 
 ## 9. 新增 Step
 
@@ -691,35 +548,27 @@ from . import uppercase
 
 ### 9.3 访问组件
 
-如果 Step 需要访问已有组件，优先使用 `BaseStep` 已提供的 Ref：
+可以参考 [WebSearchStep](../../reme/steps/search/web_search.py)。下面的示例只返回搜索正文。
 
 ```python
-class MySearchStep(BaseStep):
+from ...components.search import BaseSearch
+from ...core.dependencies import Ref
+from ...core.registry import R
+from ...enumeration import ComponentEnum
+from ..base_step import BaseStep
+
+
+@R.register("search_text_step")
+class SearchTextStep(BaseStep):
+    search = Ref(BaseSearch, ComponentEnum.SEARCH)
+
     async def execute(self):
-        assert self.context is not None
-        results = await self.file_store.keyword_search(
-            self.context.get("query", ""),
-            limit=5,
-        )
-        ...
+        result = await self.search.search(self.context["query"])
+        self.context.response.answer = result.content
+        return self.context.response
 ```
 
-可直接用的常见属性：
-
-| 属性                 | 默认解析的组件                 |
-|----------------------|--------------------------------|
-| `self.as_llm`        | `as_llm: default` 的 `.model`  |
-| `self.agent_wrapper` | `agent_wrapper: default`，可选 |
-| `self.file_catalog`  | `file_catalog: default`，可选  |
-| `self.file_store`    | `file_store: default`          |
-
-如果希望 Job 配置指定非 default 组件：
-
-```yaml
-steps:
-  - backend: my_step
-    file_catalog: dream
-```
+Job 的参数校验与 Step 都可以通过 `self.context.arguments` 取得业务参数。工具注入的 `tool_context_id` 和以下划线开头的内部字段仍保留在 `self.context.data`。
 
 ### 9.4 Step 设计建议
 
@@ -796,7 +645,7 @@ flowchart LR
     CLI["CLI<br/>reme uppercase text=hello"] --> HTTP["HTTP Client"]
     HTTP --> Req["POST /uppercase"]
     Req --> S["HttpService"]
-    S --> J["uppercase BaseJob<br/>job(text='hello')"]
+    S --> J["uppercase SequentialJob<br/>job(text='hello')"]
     J --> Step["uppercase_step<br/>await step(context)"]
     Step --> Resp["context.response.answer = HELLO"]
     Resp --> JSON["Response JSON"]
@@ -875,21 +724,16 @@ class UppercaseStreamStep(BaseStep):
 
 ### 10.4 新增后台 Job
 
+假设已经注册了一个监听事件并响应停止信号的 `my_watch_step`。
+
 配置使用 `backend: background`：
 
 ```yaml
 jobs:
   my_watch_loop:
     backend: background
-    watch_dirs: [ daily_dir ]
-    watch_suffixes: [ md ]
     steps:
-      - backend: init_changes_step
-        monitor_type: file_store
-        monitor_name: default
-        dispatch_steps: [ update_index_step ]
-      - backend: watch_changes_step
-        dispatch_steps: [ update_index_step ]
+      - backend: my_watch_step
 ```
 
 后台 Job 的特点：
@@ -907,15 +751,11 @@ jobs:
 
 ```yaml
 jobs:
-  daily_auto_dream:
+  daily_version:
     backend: cron
     cron: "30 3 * * *"
     steps:
-      - backend: dream_extract_step
-        file_catalog: dream
-      - backend: dream_integrate_step
-      - backend: dream_finish_step
-        file_catalog: dream
+      - backend: version_step
 ```
 
 `cron` 表达式无效时会在启动时报错。
@@ -936,12 +776,12 @@ jobs:
 新增 Job backend 的最小形态：
 
 ```python
-from .base_job import BaseJob
+from .sequential import SequentialJob
 from ...core.registry import R
 
 
 @R.register("my_job_backend")
-class MyJob(BaseJob):
+class MyJob(SequentialJob):
     async def __call__(self, **kwargs):
         # 自定义调度逻辑
         return await super().__call__(**kwargs)

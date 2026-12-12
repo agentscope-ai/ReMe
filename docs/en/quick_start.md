@@ -107,29 +107,22 @@ reme start workspace_dir=/tmp/reme-demo service.port=8181
 ## Write, Index, and Search
 
 ```bash
-reme write \
-  path=digest/wiki/quick-start-demo \
-  name="Quick Start Demo" \
-  description="Example memory for the quick start" \
-  content="# Quick Start Demo
+reme reme_shell cmd="mkdir -p remefs://digest/wiki"
+reme reme_write path=remefs://digest/wiki/quick-start-demo.md content="---
+name: Quick Start Demo
+---
+# Quick Start Demo
 
-The default live watcher indexes Markdown under the daily and digest directories.
+The watcher indexes Markdown under daily and digest.
 
-Related link: [[digest/wiki/search-demo.md]]"
+Related [[digest/wiki/search-demo.md]]"
 ```
 
-`path` is relative to the workspace. A missing suffix is automatically completed with `.md`. For Markdown files, `name`
-and
-`description` are written to frontmatter.
-
-The background watcher ingests workspace files automatically. You can manually rebuild the derived BM25 and embedding
-indexes from the chunks it has already ingested:
+The background indexer refreshes changed Markdown sources. Rebuild the BM25 file index from the sources with
 
 ```bash
-reme reindex
+reme reindex scope=bm25
 ```
-
-This command does not scan workspace files, rechunk content, or rebuild the wikilink graph.
 
 Search:
 
@@ -140,48 +133,44 @@ reme search query="quick start example memory" limit=5
 Read:
 
 ```bash
-reme read path=digest/wiki/quick-start-demo start_line=1 end_line=20
+reme reme_read path=remefs://digest/wiki/quick-start-demo.md start_line=1 end_line=20
 ```
 
-With the default configuration, retrieval is primarily BM25 plus wikilink graph expansion. Vector retrieval is supported
-by the code, but the embedding store is disabled by default. For the full retrieval flow, see
-[Memory Search](./memory_search.md).
+Each match includes its source URI, original line number and nearby text. See [Memory Search](./memory_search.md).
 
 ---
 
 ## Files and Daily Notes
 
 ```bash
-reme stat path=digest/wiki/quick-start-demo
-reme edit path=digest/wiki/quick-start-demo old="indexes" new="continuously indexes"
-reme frontmatter_read path=digest/wiki/quick-start-demo
-reme frontmatter_update path=digest/wiki/quick-start-demo metadata='{"tags":["demo"]}'
+reme reme_shell cmd="stat remefs://digest/wiki/quick-start-demo.md"
+reme reme_edit path=remefs://digest/wiki/quick-start-demo.md old="indexes" new="continuously indexes"
+reme reme_shell cmd="find remefs://digest -type f -name '*.md'"
 ```
 
-The file-listing Job can be called directly from the CLI:
+List the same files over HTTP.
 
 ```bash
-reme list path=digest recursive=true limit=50
-```
-
-The equivalent HTTP call is:
-
-```bash
-curl -s http://127.0.0.1:2333/list \
+curl -s http://127.0.0.1:2333/reme_shell \
   -H 'Content-Type: application/json' \
-  -d '{"path":"digest","recursive":true,"limit":50}'
+  -d '{"cmd":"find remefs://digest -type f -name \"*.md\""}'
 ```
 
 Daily notes:
 
 ```bash
-reme write path=daily/2026-06-20/demo-session.md name=demo-session description="Demo session" content="Recorded content"
+reme reme_shell cmd="mkdir -p remefs://daily/2026-06-20"
+reme reme_write path=remefs://daily/2026-06-20/demo-session.md content="---
+name: demo-session
+description: Demo session
+---
+Recorded content"
 reme daily_list date=2026-06-20
 reme daily_list start_date=2026-06-01 end_date=2026-06-20 page=1 page_size=20
 reme daily_reindex date=2026-06-20
 ```
 
-`write` can create a daily note directly. Run `daily_reindex` when the day's index needs to be refreshed.
+With the default Local storage, `daily_list` reads these notes from the workspace. Run `daily_reindex` to refresh the daily catalog.
 
 `daily_list` is read-only. Without new parameters, it still lists all notes for `date` (default: today) and returns
 `{date, count, notes}`. Both range dates are required, inclusive, and cannot be combined with a non-empty `date`.

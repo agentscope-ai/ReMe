@@ -7,13 +7,13 @@ pub(super) enum Edit<'a> {
     Delete,
     Update {
         destination: Option<&'a Path>,
-        hunks: Vec<Hunk<'a>>,
+        hunks: Vec<Hunk>,
     },
 }
 
-pub(super) struct Hunk<'a> {
-    pub anchor: Option<&'a str>,
-    pub lines: Vec<(char, &'a str)>,
+pub struct Hunk {
+    pub anchor: Option<String>,
+    pub lines: Vec<(char, String)>,
     pub end: bool,
 }
 
@@ -85,7 +85,7 @@ pub(super) fn parse(patch: &str) -> io::Result<Vec<(&Path, Edit<'_>)>> {
     Ok(edits)
 }
 
-fn hunks<'a>(mut content: &[&'a str]) -> io::Result<Vec<Hunk<'a>>> {
+fn hunks(mut content: &[&str]) -> io::Result<Vec<Hunk>> {
     let mut result = Vec::new();
     while let Some((&first, rest)) = content.split_first() {
         let anchor = if first.trim_end() == "@@" {
@@ -93,7 +93,7 @@ fn hunks<'a>(mut content: &[&'a str]) -> io::Result<Vec<Hunk<'a>>> {
             None
         } else if let Some(anchor) = first.strip_prefix("@@ ") {
             content = rest;
-            Some(anchor)
+            Some(anchor.to_owned())
         } else if result.is_empty() {
             None
         } else {
@@ -111,7 +111,7 @@ fn hunks<'a>(mut content: &[&'a str]) -> io::Result<Vec<Hunk<'a>>> {
                 break;
             }
             if line.is_empty() {
-                lines.push((' ', ""));
+                lines.push((' ', String::new()));
             } else {
                 let (kind, text) = line
                     .split_at_checked(1)
@@ -119,7 +119,7 @@ fn hunks<'a>(mut content: &[&'a str]) -> io::Result<Vec<Hunk<'a>>> {
                 if !matches!(kind, "+" | "-" | " ") {
                     return Err(invalid(format!("unexpected hunk line: {line}")));
                 }
-                lines.push((kind.as_bytes()[0] as char, text));
+                lines.push((kind.as_bytes()[0] as char, text.to_owned()));
             }
         }
         if lines.is_empty() {
