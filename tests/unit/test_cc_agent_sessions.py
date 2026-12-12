@@ -193,12 +193,15 @@ async def test_continue_without_history_starts_a_new_session(wrapper, monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_fork_cannot_acquire_the_same_session_twice_with_different_uuid_case(wrapper):
+@pytest.mark.parametrize("uppercase", ["resume", "session_id"])
+async def test_fork_cannot_acquire_the_same_session_twice_with_different_uuid_case(wrapper, uppercase):
     """UUID casing cannot bypass the fork collision check and deadlock the shared lease."""
     session_id = await wrapper.create_session()
     with pytest.raises(ValueError, match="different session_id"):
         async with asyncio.timeout(0.2):
-            await wrapper.reply("same session", resume=session_id.upper(), session_id=session_id, fork_session=True)
+            ids = {"resume": session_id, "session_id": session_id}
+            ids[uppercase] = session_id.upper()
+            await wrapper.reply("same session", **ids, fork_session=True)
     assert (await wrapper.get_session_status(session_id)).status == "idle"
 
 

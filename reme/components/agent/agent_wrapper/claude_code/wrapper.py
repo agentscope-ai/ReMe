@@ -850,6 +850,11 @@ class CcAgentWrapper(BaseAgentWrapper):
                     self._sessions.location(options), options.session_store
                 )
             kwargs = {**kwargs, "resume": source, "continue_conversation": False}
+        # Binding lookup and fork checks must use the same UUID spelling as the session store.
+        kwargs = kwargs.copy()
+        for key in ("resume", "session_id"):
+            if value := kwargs.get(key, self.kwargs.get(key)):
+                kwargs[key] = self._sessions.validate_id(value)
         return await super()._session_options(kwargs)
 
     async def _reply_stream(self, inputs: Any, **kwargs) -> AsyncGenerator[StreamChunk, None]:
