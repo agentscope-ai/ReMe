@@ -25,7 +25,7 @@ When editing text you have read, pass the `version` from `reme_read` as `expecte
 
 ## Use the Linux-style shell
 
-Use `rg` or `grep -r` to search visible text files recursively. `reme.grep()` also searches all text formats by default. For Markdown only, pass `-g '*.md'` or `glob="*.md"`. The last matching glob wins. Use `rg --hidden` to include hidden files.
+Use `rg` or `grep -r` to search visible text files recursively. `reme.grep()` also searches all text formats by default. For Markdown only, pass `-g '*.md'` or `glob="*.md"`. The last matching glob wins. A positive `-g` pattern can match hidden files. Use `--hidden` to enter hidden directories. `rg -c` omits zero counts unless you add `--include-zero`.
 
 `rg --files remefs://project/{src,tests} | rg 'base.py' | head -5` lists both directories and filters the file names for the first five matches. With no explicit path, piped `rg` reads upstream even when the pipe is empty. Use `rg --help` to check supported options.
 

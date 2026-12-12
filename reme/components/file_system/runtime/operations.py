@@ -247,7 +247,9 @@ class SearchOperation:
                 continue
             if not recursive:
                 raise FileSystemError("invalid_arguments", f"directory requires recursive search: {path}")
-            async with aclosing(files.walk(path, hidden=hidden)) as entries:
+            # A positive file glob may select a dotfile without entering hidden directories.
+            walk = files.walk(path, hidden=hidden, hidden_files=rules.has_includes)
+            async with aclosing(walk) as entries:
                 async for entry in entries:
                     if entry.kind == "file" and entry.path not in seen and rules.matches(entry.path):
                         seen.add(entry.path)

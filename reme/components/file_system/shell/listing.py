@@ -47,9 +47,10 @@ async def list_entries(command, call, stdin, emit, plan):
     entries.sort(key=lambda item: item.path)
     if "t" in opts:
         entries.sort(key=lambda item: item.mtime.timestamp() if item.mtime else float("-inf"), reverse=True)
+    mark_dirs = "p" in opts or ("d" not in opts and "1" not in opts)
     for entry in entries:
         name = str(entry.path) if "d" in opts else entry.path.name
-        if entry.kind == "directory" and ("p" in opts or "d" not in opts) and not name.endswith("/"):
+        if entry.kind == "directory" and mark_dirs and not name.endswith("/"):
             name += "/"
         await emit((" ".join([*_columns(entry, opts), name]) + "\n").encode())
     return 0
@@ -125,7 +126,7 @@ async def find(command, call, stdin, emit, plan):
     now = time.time()
     separator = b"\0" if "print0" in opts else b"\n"
     for root in command.operands or (call.fs.default_root,):
-        async with aclosing(files.walk(root, maxdepth=opts.get("maxdepth"))) as entries:
+        async with aclosing(files.walk(root, hidden=True, maxdepth=opts.get("maxdepth"))) as entries:
             async for info in entries:
                 if any(
                     all(_matches(info, k, v, now) != negate for k, v, negate in group) for group in opts["predicates"]
