@@ -162,9 +162,9 @@ SPECS = MappingProxyType(
         "rg": _search(
             flags="niFlvcq0",
             values="eCgAmB",
-            long_flags=("files", "hidden", "no-heading", "files-with-matches"),
+            long_flags=("files", "hidden", "no-heading", "files-with-matches", "count", "include-zero"),
             long_values=("glob",),
-            aliases=(("glob", "g"), ("files-with-matches", "l")),
+            aliases=(("glob", "g"), ("files-with-matches", "l"), ("count", "c")),
             repeated=("e", "g"),
         ),
         "grep": _search(flags="niFlrvcqE", values="eCAmB", repeated=("e",)),

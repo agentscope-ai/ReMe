@@ -193,3 +193,51 @@ async def test_metadata_and_trailing_slash_globs(tmp_path, run):
         expected = (os.stat(tmp_path / "project/one/logs/result.txt").st_blocks + 1) // 2
         result = await run(f"ls -ls {ROOT}/one/logs")
         assert result.stdout.split()[0] == str(expected)
+
+
+async def test_count_output_distinguishes_rg_and_grep(tmp_path, run):
+    (tmp_path / "project/a.py").write_text("one\none\n")
+    (tmp_path / "project/b.py").write_text("two\n")
+    assert (await run(f"rg -c one {ROOT}")).stdout == f"{ROOT}/a.py:2\n"
+    assert (await run(f"rg --count none {ROOT}/b.py", status=1)).stdout == ""
+    assert (await run(f"rg -c --include-zero none {ROOT}/b.py", status=1)).stdout == "0\n"
+    assert (await run(f"grep -c none {ROOT}/b.py", status=1)).stdout == "0\n"
+
+
+@pytest.mark.parametrize("command", ["rg", "grep"])
+async def test_search_context_only_separates_disjoint_groups(tmp_path, run, command):
+    (tmp_path / "project/events").write_text("before\nhit\nhit\nafter\nskip\nsecond\nhit\nend\n")
+    result = await run(f"{command} -n -C1 hit {ROOT}/events")
+    assert result.stdout == "1-before\n2:hit\n3:hit\n4-after\n--\n6-second\n7:hit\n8-end\n"
+    assert (await run(f"{command} -n hit {ROOT}/events")).stdout == "2:hit\n3:hit\n7:hit\n"
+
+
+async def test_globs_match_components_and_keep_hidden_directories_scoped(tmp_path, run):
+    folder = tmp_path / "project/src"
+    for name in ("a.py", ".env.py", "nested/b.py", ".cache/c.py"):
+        file = folder / name
+        file.parent.mkdir(exist_ok=True, parents=True)
+        file.write_text("hit\n")
+    cmd = f"rg --files {ROOT}/src"
+    assert (await run(f"{cmd} -g '**/src/*.py' | sort")).stdout.splitlines() == [
+        f"{ROOT}/src/.env.py",
+        f"{ROOT}/src/a.py",
+    ]
+    recursive = (await run(f"{cmd} -g '**/src/**/*.py' | sort")).stdout.splitlines()
+    assert recursive == [f"{ROOT}/src/.env.py", f"{ROOT}/src/a.py", f"{ROOT}/src/nested/b.py"]
+    assert (await run(f"{cmd} --hidden -g '*.py' | wc -l")).stdout == "4\n"
+    assert (await run(f"{cmd} -g '!*.md' | wc -l")).stdout == "2\n"
+    assert (await run(f"find {ROOT}/src -name '*.py' | wc -l")).stdout == "4\n"
+    assert (await run(f"ls -1 {ROOT}/src")).stdout == "a.py\nnested\n"
+    assert (await run(f"ls -1p {ROOT}/src")).stdout == "a.py\nnested/\n"
+    allowed = CallScope(read_paths=[f"{ROOT}/src/a.py"])
+    assert (await run(f"find {ROOT}/src -type f", allowed=allowed)).stdout == f"{ROOT}/src/a.py\n"
+    assert (await run(f"{cmd} -g '*.py'", allowed=allowed)).stdout == f"{ROOT}/src/a.py\n"
+
+
+async def test_named_search_reports_path_and_keeps_limit_fatal(tmp_path, run, filesystem):
+    (tmp_path / "project/big.svg").write_text("a" * 1000)
+    filesystem.limits.max_record_bytes = 64
+    result = await run(f"rg missing {ROOT} 2>/dev/null || echo recovered", status=2)
+    assert result.error["code"] == "limit_exceeded" and result.error["details"]["path"] == f"{ROOT}/big.svg"
+    assert f"{ROOT}/big.svg" in result.stderr and not result.stdout

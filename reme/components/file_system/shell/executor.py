@@ -37,6 +37,10 @@ class Stage:
     discard_stderr: bool = False
 
 
+def _lookup_failure(exc):
+    return isinstance(exc, FileSystemError) and exc.code in {"not_found", "not_directory", "is_directory"}
+
+
 class LoopControl(Exception):
     def __init__(self, kind):
         self.kind = kind
@@ -151,13 +155,18 @@ class Executor:
             call.stdout = output
             call.stderr = OutputCollector(call.limits.max_output_bytes)
         status = await self.program(program, call, output.write, {})
+        stdout = output.text()
+        remaining = call.limits.max_output_bytes - len(stdout.encode())
+        stderr = call.stderr.text().encode() if call.stderr is not None else b""
         return ShellResult(
             exit_code=status.code,
             error=status.error,
             images=call.images,
-            stdout=output.text(),
-            stderr=call.stderr.text() if call.stderr else "",
-            truncated=output.truncated,
+            stdout=stdout,
+            stderr=stderr[:remaining].decode(errors="ignore"),
+            truncated=output.truncated
+            or len(stderr) > remaining
+            or (call.stderr is not None and call.stderr.truncated),
             changed_paths=list(call.changed_paths),
             stages=call.stages[first_stage:],
             duration_ms=(time.monotonic() - started) * 1000,
@@ -272,8 +281,10 @@ class Executor:
                 kind = "control"
             stages.append({"command": name, "op_kind": kind, "exit_code": None, "early_closed": False})
         call.stages.extend(stages)
+        # Read-only pipelines use the last command's status. Writers require complete input.
+        read_only = commands[-1].target is None and all(stage["op_kind"] == "read" for stage in stages)
         staged = bytearray()
-        error = None
+        workers = []
 
         async def redirect_output(data):
             if len(staged) + len(data) > call.limits.max_redirect_bytes:
@@ -281,7 +292,6 @@ class Executor:
             staged.extend(data)
 
         async def execute(index):
-            nonlocal error
             stage = commands[index]
             source = stage.source
             if index:
@@ -302,47 +312,46 @@ class Executor:
                 else:
                     statuses[index] = await self.block(stage.command, call, writer, variables.copy())
                 stages[index]["exit_code"] = statuses[index].code
-            except EarlyClose as exc:
+            except EarlyClose:
                 stages[index].update(exit_code=0, early_closed=True)
                 if index == len(pipes):
                     # A downstream reader closed the enclosing compound pipeline.
-                    error = exc
                     raise
             except Exception as exc:
                 stages[index]["exit_code"] = 2
-                if (
-                    stage.discard_stderr
-                    and isinstance(exc, FileSystemError)
-                    and exc.code in ("not_found", "not_directory")
-                ):
-                    statuses[index] = Status(2, exc.as_dict())
-                    stages[index]["error"] = statuses[index].error
-                else:
-                    error = exc
+                if not _lookup_failure(exc):
                     raise
+                statuses[index] = Status(2, exc.as_dict())
+                stages[index]["error"] = statuses[index].error
+                await call.write_stderr((exc.message + "\n").encode())
             finally:
+                # Stop siblings before closing a failed input. A writer such as tee
+                # must not see a normal EOF and publish incomplete data.
+                if not read_only and statuses[index].error:
+                    for worker in workers:
+                        if worker is not asyncio.current_task():
+                            worker.cancel()
                 if stages[index]["exit_code"] is None:
                     stages[index]["exit_code"] = 130
                 await close_source(stdin)
-                if index < len(pipes):
-                    await pipes[index].finish()
+            # On cancellation or a fatal error, TaskGroup stops the readers instead.
+            if index < len(pipes):
+                await pipes[index].finish()
 
         try:
             async with asyncio.TaskGroup() as tasks:
                 for index in range(len(commands)):
-                    tasks.create_task(execute(index))
-        except ExceptionGroup:
-            if error is not None:
-                raise error
-            raise
+                    workers.append(tasks.create_task(execute(index)))
+        except ExceptionGroup as group:
+            raise group.exceptions[0] from group
         finally:
             for pipe in pipes:
                 await pipe.aclose()
-        if commands[-1].target is not None:
-            # A suppressed diagnostic must not let && report a skipped write as successful.
+        if not read_only:
             for status in statuses:
                 if status.error:
                     return status
+        if commands[-1].target is not None:
             operator, target = commands[-1].target
             if operator == ">>":
                 await self.fs.operations.append_bytes(target, bytes(staged), call)

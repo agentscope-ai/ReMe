@@ -116,10 +116,17 @@ class EngineRun:
         self.source, self.files, self.sources = source, files, sources
         self.status = None
         self.stream = None
+        self.input_path = None
 
     async def _step(self, method, *args):
         self.call.check()
-        return await self.engine.step(getattr(self.stream, method), *args)
+        try:
+            return await self.engine.step(getattr(self.stream, method), *args)
+        except FileSystemError as exc:
+            if exc.code != "limit_exceeded" or self.input_path is None:
+                raise
+            details = {**exc.details, "path": self.input_path}
+            raise FileSystemError(exc.code, f"{self.input_path}: {exc.message}", **details) from exc
 
     async def _batches(self, batch):
         while True:
@@ -176,6 +183,7 @@ class EngineRun:
                     yield batch
             elif self.files is not None and not stop:
                 async for label, source in self.files:
+                    self.input_path = label if label != "-" else None
                     await self._step("begin_file", label)
                     async for batch in self._batches(await self._step("drain")):
                         yield batch
@@ -189,6 +197,7 @@ class EngineRun:
                         await close_source(source)
                     async for batch in self._batches(await self._step("end_file")):
                         yield batch
+                    self.input_path = None
                     if stop or batch.stop_scope == "operation":
                         break
             elif self.source is not None and not stop:

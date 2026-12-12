@@ -197,3 +197,37 @@ async def test_unauthorized_static_prefix_blocks_nested_side_effects(tmp_path, r
     result = await run(cmd, status=2)
     assert result.error["code"] == "permission_denied"
     assert not result.changed_paths and not (tmp_path / "project/marker").exists()
+
+
+async def test_missing_file_allows_explicit_recovery_but_keeps_diagnostics(run):
+    cmd = f"cat {ROOT}/missing"
+    for program in (cmd + " || echo next", cmd + "; echo next", f"if {cmd}; then echo wrong; else echo next; fi"):
+        result = await run(program)
+        assert result.stdout == "next\n" and "missing" in result.stderr
+        assert result.error is None and result.stages[0]["error"]["code"] == "not_found"
+    failure = await run(cmd + " && echo wrong", status=2)
+    assert failure.error["code"] == "not_found" and not failure.stdout
+    denied = await run("cat remefs://private/file || echo wrong", status=2)
+    assert denied.error["code"] == "permission_denied" and not denied.stdout
+
+
+@pytest.mark.parametrize("redirect", ["", "2>/dev/null"])
+async def test_read_pipeline_keeps_last_status_and_upstream_diagnostics(tmp_path, run, redirect):
+    (tmp_path / "project/input").write_text("line\n")
+    result = await run(f"cat {ROOT}/input {ROOT}/missing {redirect} | wc -l && echo done")
+    assert result.stdout == "1\ndone\n"
+    assert bool(result.stderr) == (not redirect)
+    assert result.stages[0]["error"]["code"] == "not_found"
+    assert [stage["exit_code"] for stage in result.stages] == [2, 0, 0]
+
+
+@pytest.mark.parametrize("redirect", ["", "2>/dev/null"])
+async def test_lookup_failure_does_not_publish_partial_input(tmp_path, run, redirect):
+    (tmp_path / "project/input").write_text("partial\n")
+    (tmp_path / "project/output").write_text("original\n")
+    cmd = f"cat {ROOT}/input {ROOT}/missing {redirect} | tee {ROOT}/output | cat >{ROOT}/copy || echo failed"
+    result = await run(cmd)
+    assert result.stdout == "failed\n" and not result.changed_paths
+    assert bool(result.stderr) == (not redirect)
+    assert (tmp_path / "project/output").read_text() == "original\n"
+    assert not (tmp_path / "project/copy").exists()
