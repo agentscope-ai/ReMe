@@ -81,6 +81,11 @@ application_defaults:
           max_segment_words: 10000
 
   components:
+    # This evaluation ranks its supplied document IDs alongside vector results.
+    keyword_index:
+      evaluation_documents: {backend: bm25, source_dirs: []}
+    file_store:
+      default: {keyword_index: evaluation_documents}
     as_llm:
       default:
         max_retries: 5

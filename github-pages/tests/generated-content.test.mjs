@@ -188,6 +188,8 @@ test("generates the callable Job reference from default.yaml", async () => {
   for (const language of ["zh", "en"]) {
     const reference = await readFile(path.join(generatedDir, language, "reference", "jobs.md"), "utf8");
     for (const job of callableJobs) assert.ok(reference.includes(`### ${"`"}${job}${"`"}`), job);
+    assert.ok(reference.includes("### `reme_shell`"), "inherits the FileSystem jobs");
+    assert.ok(reference.includes("execution_timeout"), "keeps execution and client timeouts distinct");
   }
 });
 

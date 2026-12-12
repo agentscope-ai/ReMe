@@ -329,7 +329,27 @@ for (const language of ["zh", "en"]) {
   );
 }
 
-const defaultConfig = parseYaml(await readFile(path.join(repoDir, "reme/config/default.yaml"), "utf8"));
+function mergeConfig(base, update) {
+  const result = { ...base };
+  for (const [key, value] of Object.entries(update)) {
+    const nested = value && typeof value === "object" && !Array.isArray(value);
+    result[key] = nested ? mergeConfig(result[key] || {}, value) : value;
+  }
+  return result;
+}
+
+async function loadConfig(filename, ancestors = []) {
+  if (ancestors.includes(filename)) throw new Error(`Config inheritance cycle: ${filename}`);
+  const { extends: parents = [], ...config } = parseYaml(await readFile(filename, "utf8"));
+  let merged = {};
+  for (const parent of typeof parents === "string" ? [parents] : parents) {
+    const source = path.resolve(path.dirname(filename), path.extname(parent) ? parent : `${parent}.yaml`);
+    merged = mergeConfig(merged, await loadConfig(source, [...ancestors, filename]));
+  }
+  return mergeConfig(merged, config);
+}
+
+const defaultConfig = await loadConfig(path.join(repoDir, "reme/config/default.yaml"));
 for (const language of ["zh", "en"]) {
   const destination = path.join(outputDir, language, "reference", "jobs.md");
   await mkdir(path.dirname(destination), { recursive: true });

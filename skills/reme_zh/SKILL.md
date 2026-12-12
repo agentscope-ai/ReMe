@@ -1,0 +1,1 @@
+../../reme/components/agent/skills/reme_zh/SKILL.md

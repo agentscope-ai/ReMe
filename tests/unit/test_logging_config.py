@@ -1,18 +1,18 @@
 """Tests for logging configuration handoff during app startup."""
 
 import concurrent.futures
-from datetime import datetime
 import io
 import logging
 import threading
 import time
+from datetime import datetime
 from unittest.mock import Mock
 
 import pytest
 
 from reme import Application
-from reme.config.config_parser import resolve_app_config
-from reme.utils import logger_utils
+from reme.config import resolve_app_config
+from reme.utils import logging as logger_utils
 
 
 class DummyLogger:
@@ -171,9 +171,9 @@ def test_resolve_app_config_does_not_create_file_logger(monkeypatch):
         calls.append(kwargs)
         return DummyLogger()
 
-    monkeypatch.setattr("reme.utils.logger_utils.get_logger", fake_get_logger)
+    monkeypatch.setattr("reme.utils.logging.get_logger", fake_get_logger)
 
-    resolve_app_config(config="demo")
+    resolve_app_config(config="default")
 
     assert calls[0]["log_to_file"] is False
 
@@ -187,7 +187,7 @@ def test_application_reinitializes_logger_from_final_config(monkeypatch, tmp_pat
         return DummyLogger()
 
     monkeypatch.setattr("reme.core.application.get_logger", fake_get_logger)
-    monkeypatch.setattr("reme.components.base.get_logger", lambda **_kwargs: DummyLogger())
+    monkeypatch.setattr("reme.core.component.get_logger", lambda **_kwargs: DummyLogger())
     monkeypatch.setattr(Application, "_init_service", lambda self: setattr(self.context, "service", None))
     monkeypatch.setattr(Application, "_init_components", lambda self: None)
     monkeypatch.setattr(Application, "_init_jobs", lambda self: None)

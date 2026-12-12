@@ -9,9 +9,9 @@ from uuid import uuid4
 
 import pytest
 
-from reme.components.agent_wrapper import CcAgentWrapper
+from reme.components.agent.agent_wrapper import CcAgentWrapper
+from reme.config import parse_env_file
 from reme.core.context import ApplicationContext
-from reme.utils.env_utils import parse_env_file
 
 pytestmark = pytest.mark.skipif(
     os.getenv("REME_CC_INTEGRATION") != "1",

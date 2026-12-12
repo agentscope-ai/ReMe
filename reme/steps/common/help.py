@@ -1,7 +1,8 @@
 """Return a one-line summary of every registered job for LLM consumption."""
 
-from ..base_step import BaseStep
+from ...core.job_scope import visible_jobs
 from ...core.registry import R
+from ..base_step import BaseStep
 
 
 def _format_params(parameters: dict) -> str:
@@ -30,9 +31,8 @@ class HelpStep(BaseStep):
 
         lines = []
         if self.app_context is not None:
-            for name, job in self.app_context.jobs.items():
-                if name == "help" or not getattr(job, "enabled", True) or not getattr(job, "enable_serve", True):
-                    continue
+            for name in sorted(visible_jobs(self.app_context)):
+                job = self.app_context.jobs[name]
                 lines.append(f"🛠️ `{name}` — {job.description} 📥 {_format_params(job.parameters)}")
 
         self.logger.info(f"[{self.name}] returning {len(lines)} jobs")

@@ -9,15 +9,19 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from reme.components.job import SequentialJob, StreamJob
 from reme.components.service import web_static
-from reme.components.service.http_service import HttpService
-from reme.components.job import BaseJob, StreamJob
-from reme.components.service.web_static import REME_WEB_STATIC_DIR, resolve_web_static_dir
+from reme.components.service.http import HttpService
+from reme.components.service.web_static import (
+    REME_WEB_STATIC_DIR,
+    resolve_web_static_dir,
+)
 
 
 class _FakeApplication:
     def __init__(self) -> None:
-        self.config = SimpleNamespace(app_name="ReMe test")
+        self.config = SimpleNamespace(app_name="ReMe test", workspace_dir="/test")
+        self.context = SimpleNamespace(metadata={}, components={}, service=None, jobs={})
         self.started = False
         self.closed = False
 
@@ -125,7 +129,7 @@ def test_http_service_exposes_non_stream_jobs_as_mcp_tools() -> None:
     async def run() -> None:
         service = HttpService(web_enabled=False)
         service.build_service(_FakeApplication())  # type: ignore[arg-type]
-        job = BaseJob(name="search", description="Search memories")
+        job = SequentialJob(name="search", description="Search memories")
 
         assert service.add_job(job) is True
         assert service.mcp_server is not None
@@ -243,7 +247,7 @@ def test_http_service_rejects_invalid_or_conflicting_mcp_paths() -> None:
     service = HttpService(web_enabled=False)
     service.build_service(_FakeApplication())  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="conflicts with the MCP endpoint"):
-        service.add_job(BaseJob(name="mcp"))
+        service.add_job(SequentialJob(name="mcp"))
 
 
 def test_http_service_fails_startup_preflight_for_mcp_job_conflict() -> None:
@@ -251,7 +255,7 @@ def test_http_service_fails_startup_preflight_for_mcp_job_conflict() -> None:
     service = HttpService(web_enabled=False)
     service.build_service(_FakeApplication())  # type: ignore[arg-type]
     app = SimpleNamespace(
-        context=SimpleNamespace(jobs={"mcp": BaseJob(name="mcp")}),
+        context=SimpleNamespace(jobs={"mcp": SequentialJob(name="mcp")}),
     )
 
     with pytest.raises(ValueError, match="conflicts with the MCP endpoint"):
@@ -262,7 +266,7 @@ def test_http_service_ignores_disabled_mcp_job_conflict() -> None:
     """A disabled job does not reserve a service route."""
     service = HttpService(web_enabled=False)
     service.build_service(_FakeApplication())  # type: ignore[arg-type]
-    app = SimpleNamespace(context=SimpleNamespace(jobs={"mcp": BaseJob(name="mcp", enabled=False)}))
+    app = SimpleNamespace(context=SimpleNamespace(jobs={"mcp": SequentialJob(name="mcp", enabled=False)}))
 
     service.add_jobs(app)
 
@@ -328,31 +332,31 @@ def test_static_dir_uses_repository_build_from_another_directory(monkeypatch, tm
 def test_proxy_origin_accepts_only_the_configured_studio(monkeypatch):
     """Only the configured public browser origin and the Android host can unlock the backend."""
     monkeypatch.setenv("REME_API_TOKEN", "test")
-    service = HttpService(host="0.0.0.0", public_origins=["https://owner-reme.ms.show"], mcp_enabled=False)
+    service = HttpService(host="0.0.0.0", public_origins=["https://studio.example.org"], mcp_enabled=False)
     service.build_service(_FakeApplication())
     with TestClient(service.service, base_url="http://internal-proxy:7860") as client:
         for origin, expected in [
-            ("https://owner-reme.ms.show", 200),
+            ("https://studio.example.org", 200),
             ("https://appassets.androidplatform.net", 200),
-            ("https://other.ms.show", 403),
+            ("https://other.example.org", 403),
         ]:
             assert (
                 client.get("/openapi.json", headers={"origin": origin, "X-ReMe-API-Token": "test"}).status_code
                 == expected
             )
-        assert client.get("/openapi.json", headers={"origin": "https://owner-reme.ms.show"}).status_code == 401
+        assert client.get("/openapi.json", headers={"origin": "https://studio.example.org"}).status_code == 401
 
 
-def test_tokenless_cloud_hosts_are_explicit(monkeypatch):
-    """Both cloud gateways work without trusting arbitrary Host names."""
+def test_tokenless_access_requires_an_explicit_host(monkeypatch):
+    """Only hosts listed in public_origins are accepted without a token."""
     monkeypatch.delenv("REME_API_TOKEN", raising=False)
-    origins = ["https://owner-reme.ms.show", "https://studio-owner-reme.api-inference.modelscope.net"]
+    origins = ["https://studio.example.org", "https://api.example.org"]
     service = HttpService(host="0.0.0.0", public_origins=origins, mcp_enabled=False)
     service.build_service(_FakeApplication())
     with TestClient(service.service) as client:
         for origin in origins:
             assert client.get("/openapi.json", headers={"host": origin.removeprefix("https://")}).status_code == 200
-        assert client.get("/openapi.json", headers={"host": "other.ms.show"}).status_code == 403
+        assert client.get("/openapi.json", headers={"host": "other.example.org"}).status_code == 403
 
 
 @pytest.mark.parametrize("origin", ["http://example.org", "https://example.org/path", "https://user@example.org"])

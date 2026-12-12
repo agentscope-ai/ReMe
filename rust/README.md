@@ -11,21 +11,24 @@ The engine has two independent objects:
 | `RemeIndex` | Native tokenization, document-level inverted index, BM25 ranking, and index bytes import/export. |
 | `RemeEngine` | Shared limits and lifecycle for `RemeStream`, which incrementally runs 21 file operations. |
 
-The index and stream APIs operate on supplied text or bytes. The two workspace tools below access files under a directory selected by the caller.
+The index, stream and image APIs operate on supplied text or bytes. `apply_patch` accesses files under a directory selected by the caller.
 
-## Workspace tools
+## Workspace patches and image previews
 
 ```python
-from reme_engine import apply_patch, view_image
+from reme_engine import apply_patch, view_image_bytes
 
 apply_patch(workspace, "*** Begin Patch\n*** Add File: notes/a.md\n+Hello\n*** End Patch")
-preview = view_image(workspace, "screenshots/desktop.png", detail="high")
+# image_bytes comes from the caller's authorized storage read.
+preview = view_image_bytes(image_bytes, detail="high")
 # preview.image_url is a data URL. width and height describe the returned image.
 ```
 
-`apply_patch` accepts UTF-8 add, update, move (within an update), and delete instructions. Updates support ordered context hunks (`@@`) and `*** End of File`. Both the patch and each text file are limited to 8 MiB. Changes run in order. A failure reports the affected path and previously completed changes. Existing file permissions and unchanged line endings are preserved. The function returns one A/M/D summary line per edit.
+`apply_patch` accepts UTF-8 add, update, move (within an update), and delete instructions with workspace-relative paths. Updates support ordered context hunks (`@@`) and `*** End of File`. Both the patch and each text file are limited to 8 MiB. Changes run in order. A failure reports the affected path and previously completed changes. Existing file permissions and unchanged line endings are preserved. The function returns one A/M/D summary line per edit.
 
-`view_image` accepts PNG, JPEG, GIF and WebP and prepares the first frame with its display orientation. Input is limited to 32 MiB and 32 million pixels. The preview fits both a longest-edge limit and a budget of 32-pixel-square tiles (high: 2048 pixels / 2500 tiles, original: 6000 / 10000). Validated still PNG, JPEG and WebP bytes pass through when no rotation or resizing is needed. Resizing preserves the format. GIF previews use the first frame as a PNG. Both tools take workspace-relative file paths.
+[`view_image_bytes(data, detail="high")`](src/tools/image.rs) accepts PNG, JPEG, GIF and WebP bytes and prepares the first frame with its display orientation. Input is limited to 32 MiB and 32 million pixels. The preview fits both a longest-edge limit and a budget of 32-pixel-square tiles (high: 2048 pixels / 2500 tiles, original: 6000 / 10000). Validated still PNG, JPEG and WebP bytes pass through when no rotation or resizing is needed. Resizing preserves the format. GIF previews use the first frame as a PNG. The caller owns file access and authorization; ReMe reads images through its scoped FileSystem backend.
+
+The path-based `view_image(workspace, path, ...)` API has been removed. Read authorized image bytes through the caller's storage backend and pass them to `view_image_bytes(data, ...)`.
 
 ## Installation
 
@@ -67,13 +70,17 @@ with RemeIndex(tokenizer="jieba", encoding="utf-8") as restored:
 | --- | --- |
 | `upsert(document, content)` | Add or replace an entire document. Accepts `bytes` or `str`; no effective tokens removes the previous record. Validation failures preserve the old record. |
 | `delete(document) -> bool` | Remove a document and its postings; return `False` if absent. |
-| `search(query, limit=5, *, allowed_documents=None)` | Return a tuple of read-only hits: `document`, `score`, `lines`, `lines_truncated`. |
+| `search(query, limit=5, *, allowed_documents=None)` | Return a tuple of read-only hits: `document`, `score`, `coverage`, `lines`, `lines_truncated`. |
 | `export_bytes() -> bytes` | Encode the in-memory index, including analysis settings. |
 | `import_bytes(data)` | Validate and replace the index atomically; settings must match the receiving instance. |
+| `empty_like()` | Create a private staging index sharing its tokenizer and configuration. |
+| `export_documents(keys)` | Encode selected postings with a configuration fingerprint. |
+| `prepare_update(removed, snapshots)`, `apply_update(update)` | Validate a bounded batch against the global corpus, then install it on the originating index. |
+| `search(query, limit, allowed_documents=[uri], window_lines=8, min_score=0)` | Filter eligible files and BM25 scores. Rank multi-term queries by local distinct-term IDF coverage, file BM25 and key. Return lines in evidence order, favoring representatives of distinct terms from the strongest window, then earlier lines. |
 | `stats()` | Read-only `documents`, `terms`, `tokens`, and accounted `allocated_bytes`. |
 | `close()` / context manager | Release the instance; repeated close is safe. Existing results remain usable. |
 
-`document` is an opaque caller-owned key, usually a workspace-relative logical path: 1–4096 UTF-8 bytes, without NUL. Rust assigns numeric document IDs internally. It stores shared terms, term frequencies, unique line numbers, and document lengths, without retaining source text or requiring Python to maintain a numeric ID map.
+`document` is an opaque caller-owned key, usually a workspace-relative logical path: 1–4128 UTF-8 bytes, without NUL. Rust assigns numeric document IDs internally. It stores shared terms, term frequencies, unique line numbers, and document lengths, without retaining source text or requiring Python to maintain a numeric ID map.
 
 ### Tokenization and scoring
 
@@ -93,7 +100,7 @@ Constructor options are keyword-only and fixed for the instance:
 
 A complete document is the BM25 scoring unit. Its length and term frequency count all emitted effective tokens, including identifier subwords. Three occurrences on one line count as frequency 3 and one line number. Query terms are deduplicated. IDF is `ln(1 + (N - df + 0.5) / (df + 0.5))`.
 
-Queries retrieve documents matching any term. Scores accumulate only through matching postings; a bounded heap selects Top K. Ties sort by document key. Hits contain the sorted union of matching line numbers, counted from 1 using LF boundaries. This is neither phrase matching nor a guarantee that all query terms appear on the same line. Python reads source text to build snippets.
+Queries retrieve documents matching any term. Scores accumulate only through matching postings; a bounded heap selects Top K. Ties sort by document key. With the default BM25 ordering, hits contain the sorted union of matching line numbers, counted from 1 using LF boundaries. This is neither phrase matching nor a guarantee that all query terms appear on the same line. Python reads source text to build snippets.
 
 `allowed_documents=None` searches the whole index; an empty sequence searches none. Python can filter by paths, tags, or links before ranking. Filter keys are bounded by `max_documents` and, in total bytes, `max_index_bytes`. Filters retain whole-corpus IDF and average length; Python still enforces access permissions. There is no chunking, embedding, vector search, RRF, file watcher, or public document version parameter.
 
@@ -192,7 +199,7 @@ Index defaults:
 | `max_index_bytes` | 256 MiB of conservatively accounted state |
 | `max_query_bytes` | 64 KiB |
 | `max_results` | 1000 |
-| `max_lines_per_hit` | 1000; retain earliest lines and mark truncation |
+| `max_lines_per_hit` | 1000; BM25 keeps earliest matches, positional ranking prioritizes evidence from the best window and preserves distinct terms when space permits |
 | `max_snapshot_bytes` | 256 MiB |
 
 Index replacements account for the old and prepared document simultaneously; import accounts for both old and incoming index state. A near-full index may reject replacement even if the final state would fit. Empty updates can always remove old records. Input text, the process-shared Jieba dictionary, query scratch space, and Python results are outside `allocated_bytes`; it is not process RSS.

@@ -541,7 +541,6 @@ fn malformed_programs_and_data_return_errors_without_panics() {
 fn advertised_operations_are_all_constructible_and_preflight_only() {
     let engine = RemeEngine::new(Default::default()).unwrap();
     let info = engine_info();
-    assert_eq!(info.protocol_version, 1);
     for name in info.supported_operations {
         let operation = RemeOperation::parse(name).unwrap();
         assert_eq!(operation.name(), name);

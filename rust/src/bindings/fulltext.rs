@@ -58,6 +58,14 @@ impl Index {
             max_filter_bytes,
         })
     }
+    fn empty_like(&self, py: Python<'_>) -> PyResult<Self> {
+        let index = self.inner.with(py, |index| index.empty_like())?;
+        Ok(Self {
+            inner: Handle::new(index, "index"),
+            max_documents: self.max_documents,
+            max_filter_bytes: self.max_filter_bytes,
+        })
+    }
     fn upsert(&self, py: Python<'_>, document: &str, content: &Bound<'_, PyAny>) -> PyResult<()> {
         if let Ok(bytes) = content.cast::<PyBytes>() {
             let bytes = bytes.as_bytes();
@@ -76,27 +84,24 @@ impl Index {
     fn delete(&self, py: Python<'_>, document: &str) -> PyResult<bool> {
         self.inner.with(py, |index| index.delete(document))
     }
-    #[pyo3(signature=(query, limit=5, *, allowed_documents=None))]
+    #[pyo3(signature=(query, limit=5, *, allowed_documents=None, window_lines=None, min_score=0.0))]
     fn search(
         &self,
         py: Python<'_>,
         query: &str,
         limit: usize,
         allowed_documents: Option<&Bound<'_, PyAny>>,
+        window_lines: Option<u32>,
+        min_score: f64,
     ) -> PyResult<Py<PyTuple>> {
-        let allowed = if allowed_documents.is_some() {
-            Some(convert::strings(
-                py,
-                allowed_documents,
-                self.max_documents,
-                self.max_filter_bytes,
-            )?)
-        } else {
-            None
-        };
-        let hits = self
-            .inner
-            .with(py, |index| index.search(query, limit, allowed.as_deref()))?;
+        let allowed = allowed_documents
+            .map(|value| {
+                convert::strings(py, Some(value), self.max_documents, self.max_filter_bytes)
+            })
+            .transpose()?;
+        let hits = self.inner.with(py, |index| {
+            index.search_ranked(query, limit, allowed.as_deref(), window_lines, min_score)
+        })?;
         let results = hits
             .into_iter()
             .map(|hit| {
@@ -106,6 +111,7 @@ impl Index {
                     IndexHit {
                         document: hit.document,
                         score: hit.score,
+                        coverage: hit.coverage,
                         lines,
                         lines_truncated: hit.lines_truncated,
                     },
@@ -118,9 +124,52 @@ impl Index {
         let bytes = self.inner.with(py, |index| index.export_bytes())?;
         Ok(PyBytes::new(py, &bytes).unbind())
     }
+    fn export_documents(&self, py: Python<'_>, keys: &Bound<'_, PyAny>) -> PyResult<Py<PyBytes>> {
+        let keys = convert::strings(py, Some(keys), self.max_documents, self.max_filter_bytes)?;
+        let bytes = self.inner.with(py, |index| index.export_documents(&keys))?;
+        Ok(PyBytes::new(py, &bytes).unbind())
+    }
+
+    fn prepare_update(
+        &self,
+        py: Python<'_>,
+        removed: &Bound<'_, PyAny>,
+        snapshots: Vec<Bound<'_, PyBytes>>,
+    ) -> PyResult<Update> {
+        let removed =
+            convert::strings(py, Some(removed), self.max_documents, self.max_filter_bytes)?;
+        let parts: Vec<_> = snapshots.iter().map(|part| part.as_bytes()).collect();
+        let prepared = self
+            .inner
+            .with(py, |index| index.prepare_update(removed, &parts))?;
+        Ok(Update {
+            batch: std::sync::Mutex::new(Some(prepared)),
+        })
+    }
+
+    fn apply_update(&self, py: Python<'_>, update: &Update) -> PyResult<()> {
+        self.inner.with(py, |index| {
+            let batch = update
+                .batch
+                .lock()
+                .map_err(|_| RemeError::state("update lock poisoned"))?
+                .take()
+                .ok_or_else(|| RemeError::state("update already applied"))?;
+            index.apply_update(batch)
+        })
+    }
     fn import_bytes(&self, py: Python<'_>, data: &Bound<'_, PyBytes>) -> PyResult<()> {
         let data = data.as_bytes();
         self.inner.with(py, |index| index.import_bytes(data))
+    }
+    fn __contains__(&self, py: Python<'_>, key: &str) -> PyResult<bool> {
+        self.inner.with(py, |index| index.contains_document(key))
+    }
+    fn document_ids(&self, py: Python<'_>) -> PyResult<Vec<String>> {
+        self.inner.with(py, |index| index.document_ids())
+    }
+    fn is_indexable(&self, py: Python<'_>, text: &str) -> PyResult<bool> {
+        self.inner.with(py, |index| index.is_indexable(text))
     }
     fn stats(&self, py: Python<'_>) -> PyResult<IndexStats> {
         Ok(self.inner.with(py, |index| index.stats())?.into())
@@ -147,6 +196,7 @@ impl Index {
 pub(crate) struct IndexHit {
     document: String,
     score: f64,
+    coverage: f64,
     lines: Py<PyTuple>,
     lines_truncated: bool,
 }
@@ -166,5 +216,24 @@ impl From<RemeIndexStats> for IndexStats {
             tokens: stats.tokens,
             allocated_bytes: stats.allocated_bytes,
         }
+    }
+}
+
+#[pyclass(name = "RemeIndexUpdate", module = "reme_engine", frozen)]
+pub(crate) struct Update {
+    batch: std::sync::Mutex<Option<crate::fulltext::IndexUpdate>>,
+}
+
+#[pymethods]
+impl Update {
+    fn document_ids(&self, py: Python<'_>) -> PyResult<Vec<String>> {
+        let batch = self
+            .batch
+            .lock()
+            .map_err(|_| exception(py, RemeError::state("update lock poisoned")))?;
+        batch
+            .as_ref()
+            .map(|batch| batch.document_ids())
+            .ok_or_else(|| exception(py, RemeError::state("update already applied")))
     }
 }

@@ -63,7 +63,7 @@ async def wrapper(tmp_path):
             "capability_probe_job": {
                 "backend": "base",
                 "description": "Return the supplied text prefixed with JOB_OK:.",
-                "enable_serve": False,
+                "enable_serve": True,
                 "parameters": {
                     "type": "object",
                     "properties": {"text": {"type": "string"}},
@@ -98,7 +98,7 @@ async def test_live_codex_add_skill_reads_instructions(wrapper, tmp_path):
             },
         ],
     )
-    result = await wrapper.reply("Use the ReMe capability_probe skill and return its token.")
+    result = await wrapper.reply("Use the ReMe capability_probe skill and return its token.", native_tools=True)
     assert result["result"].strip() == marker
     assert not (tmp_path / ".agents/skills/capability_probe").exists()
 

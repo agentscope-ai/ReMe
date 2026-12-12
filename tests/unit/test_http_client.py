@@ -7,7 +7,7 @@ import json
 import httpx
 import pytest
 
-from reme.components.client.http_client import HttpClient
+from reme.components.client.http import HttpClient
 from reme.constants import REME_DEFAULT_HOST, REME_DEFAULT_PORT
 from reme.enumeration import ChunkEnum
 

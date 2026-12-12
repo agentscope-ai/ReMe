@@ -329,6 +329,20 @@ export interface JobResponse<T = unknown> {
   metadata: Record<string, unknown>;
 }
 
+export interface FileSearchHit {
+  path: string;
+  version: string;
+  score: number;
+  coverage: number;
+  truncated: boolean;
+  passages: {
+    start_line: number;
+    end_line: number;
+    matched_lines: number[];
+    content: string;
+  }[];
+}
+
 export type WorkspaceRequest =
   | import("./connectors.ts").ConnectorRequest
   | import("./backend.ts").BackendRequest
@@ -352,6 +366,7 @@ export type WorkspaceRequest =
   | { type: "list"; path: string; includeHidden?: boolean }
   | { type: "load"; path: string }
   | { type: "save"; path: string; content: string; expectedMtime: string }
+  | { type: "save"; path: string; content: string; expectedVersion: string }
   | { type: "image"; path: string }
   | { type: "tags"; page: number }
   | { type: "tagFiles"; tags: string[]; path: string; page: number }

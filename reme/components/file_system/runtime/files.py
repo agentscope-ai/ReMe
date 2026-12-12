@@ -1,0 +1,260 @@
+"""Authorized file view over one component and its protected storage primitives."""
+
+from contextlib import asynccontextmanager
+from dataclasses import fields
+
+from ....schema.storage import MUTATION_KINDS
+from ....schema.file_path import BackendPath, RemePath
+from ....schema.file_system import FileInfo, FileSystemError, MutationReceipt, WriteCondition
+
+
+class ScopedFileOps:
+    def __init__(self, call):
+        self.call, self.fs, self.scope = call, call.fs, call.scope
+
+    @asynccontextmanager
+    async def _stream(self, stream):
+        close = getattr(stream, "aclose", None)
+        if close:
+            self.call.streams.add(stream)
+        try:
+            yield stream
+        finally:
+            if close:
+                self.call.streams.discard(stream)
+                await close()
+
+    def resolve(self, raw, *, write=False, navigation=False):
+        self.call.check()
+        path = self.scope.require(raw, write=write, navigation=navigation)
+        if write and self.fs.read_only:
+            raise FileSystemError("permission_denied", f"filesystem is read-only: {path}")
+        return path, BackendPath(path.parts)
+
+    def capabilities(self, path):
+        self.resolve(path, navigation=True)
+        return self.fs.storage.capabilities
+
+    def _bind(self, relative):
+        if not isinstance(relative, BackendPath):
+            raise FileSystemError("storage_protocol", "storage returned an invalid path")
+        return RemePath(relative.parts)
+
+    def _error(self, exc, path):
+        details = dict(exc.details)
+        if "changed_paths" in details:
+            details["changed_paths"] = [self._bind(item) for item in details["changed_paths"]]
+        message = {"file_conflict": "file version changed", "already_exists": "file already exists"}.get(
+            exc.code, exc.code.replace("_", " ")
+        )
+        return FileSystemError(exc.code, f"{message}: {path}", **details)
+
+    def _info(self, info):
+        data = {field.name: getattr(info, field.name) for field in fields(info) if field.name != "path"}
+        path = self._bind(info.path)
+        if not self.scope.allows(path):
+            data.update(size=None, mtime=None, version=None, atime=None, allocated_bytes=None, file_id=None)
+        return FileInfo(path=path, **data)
+
+    async def stat(self, raw, *, navigation=False):
+        path, relative = self.resolve(raw, navigation=navigation)
+        try:
+            info = await self.fs.storage.stat(relative)
+        except FileSystemError as exc:
+            raise self._error(exc, path) from None
+        if info.path != relative:
+            raise FileSystemError("storage_protocol", "stat returned a different path")
+        return self._info(info)
+
+    async def exists(self, path, *, navigation=False):
+        try:
+            return await self.stat(path, navigation=navigation)
+        except FileSystemError as exc:
+            if exc.code != "not_found":
+                raise
+            return None
+
+    async def iterdir(self, raw, *, hidden=True, maintenance=False):
+        path, relative = self.resolve(raw, navigation=True)
+        try:
+            async with self._stream(self.fs.storage.iterdir(relative)) as entries:
+                async for info in entries:
+                    if maintenance:
+                        self.call.check()
+                    else:
+                        self.call.consume("max_entries")
+                    child = self._bind(info.path)
+                    if child.parent != path or child == path:
+                        raise FileSystemError("storage_protocol", "directory returned a non-child path")
+                    if not hidden and child.name.startswith("."):
+                        continue
+                    if not self.scope.allows(child, navigation=True):
+                        continue
+                    if info.kind not in ("file", "directory"):
+                        raise FileSystemError("invalid_path", f"symlinks and special files are not allowed: {child}")
+                    yield self._info(info)
+        except FileSystemError as exc:
+            raise self._error(exc, path) from None
+
+    async def walk(self, path=None, *, hidden=False, maxdepth=None, depth=0):
+        path = self.fs.default_root if path is None else path
+        info = await self.stat(path, navigation=True)
+        async for item in self._walk(info, hidden, maxdepth, depth):
+            yield item
+
+    def check_depth(self, depth):
+        if depth > self.call.limits.max_depth:
+            raise FileSystemError("limit_exceeded", "max_depth exceeded")
+
+    async def _walk(self, info, hidden, maxdepth, depth):
+        self.check_depth(depth)
+        if self.scope.allows(info.path):
+            yield info
+        if info.kind == "directory" and (maxdepth is None or depth < maxdepth):
+            async for child in self.iterdir(info.path, hidden=hidden):
+                async for entry in self._walk(child, hidden, maxdepth, depth + 1):
+                    yield entry
+
+    async def read_bytes(self, raw):
+        path, relative = self.resolve(raw)
+        self.call.consume("max_visited_files")
+        size = 0
+        try:
+            async with self._stream(self.fs.storage.read_bytes(relative)) as source:
+                async for chunk in source:
+                    self.call.check()
+                    size += len(chunk)
+                    if size > self.call.limits.max_file_bytes:
+                        raise FileSystemError("limit_exceeded", "max_file_bytes exceeded")
+                    self.call.consume("max_total_read_bytes", len(chunk))
+                    yield chunk
+        except FileSystemError as exc:
+            raise self._error(exc, path) from None
+
+    async def collect(self, path):
+        data = bytearray()
+        async for chunk in self.read_bytes(path):
+            data.extend(chunk)
+        return bytes(data)
+
+    async def read_blob(self, raw, *, if_changed_since=None):
+        from ....schema.file_system import FileBlob
+
+        before = await self.stat(raw)
+        if if_changed_since is not None and before.version == if_changed_since:
+            return None
+        data = await self.collect(raw)
+        if (await self.stat(raw)).version != before.version:
+            raise FileSystemError("file_conflict", f"file changed while reading: {raw}")
+        return FileBlob(data, before.version, before.mtime)
+
+    async def mutate(self, path, method, *args, subtree=False, **kwargs):
+        return await self.call.mutate(
+            self._mutation(path, method, *args, **kwargs), MUTATION_KINDS[method], subtree=subtree
+        )
+
+    async def _mutation(self, raw, method, *args, **kwargs):
+        path, relative = self.resolve(raw, write=True)
+        caps = self.fs.storage.capabilities
+        if method not in caps.supported:
+            raise FileSystemError("unsupported_operation", f"storage does not support {method}")
+        version = kwargs.get("expected_version")
+        condition = kwargs.get("condition")
+        if condition is not None and condition.kind == "missing" and not self.fs.storage.capabilities.exclusive_create:
+            raise FileSystemError("unsupported_operation", f"exclusive create is unavailable: {path}")
+        if version is not None or condition is not None and condition.kind == "version":
+            strength = {"unlink": caps.unlink_version_check, "set_times": caps.time_version_check}.get(
+                method, caps.version_check
+            )
+            if strength == "none":
+                raise FileSystemError("unsupported_operation", f"version checks are unavailable: {path}")
+        try:
+            receipt = await getattr(self.fs.storage, method)(relative, *args, **kwargs)
+        except FileSystemError as exc:
+            raise self._error(exc, path) from None
+        return MutationReceipt(
+            tuple(self._bind(item) for item in receipt.changed_paths), receipt.version, receipt.atomic
+        )
+
+    async def write_bytes(self, raw, source, *, condition=WriteCondition()):
+        path = self.resolve(raw, write=True)[0]
+        if isinstance(source, bytes):
+            self.call.consume("max_total_write_bytes", len(source))
+            if len(source) > self.call.limits.max_file_bytes:
+                raise FileSystemError("limit_exceeded", "max_file_bytes exceeded")
+        else:
+            source = self._bounded_write(source)
+        return await self.mutate(path, "write_bytes", source, condition=condition)
+
+    async def _bounded_write(self, source):
+        size = 0
+        async with self._stream(source):
+            async for chunk in source:
+                size += len(chunk)
+                if size > self.call.limits.max_file_bytes:
+                    raise FileSystemError("limit_exceeded", "max_file_bytes exceeded")
+                self.call.consume("max_total_write_bytes", len(chunk))
+                yield chunk
+
+    async def mkdir(self, raw, *, parents=False):
+        path = self.resolve(raw, write=True)[0]
+        self.protect_root(path)
+        targets = [RemePath(path.parts[:i]) for i in range(1, len(path.parts) + 1)] if parents else [path]
+        changed = []
+        for target in targets:
+            if parents:
+                try:
+                    info = await self.stat(target, navigation=True)
+                except FileSystemError as exc:
+                    if exc.code != "not_found":
+                        raise
+                else:
+                    if info.kind != "directory":
+                        raise FileSystemError("not_directory", f"not a directory: {target}")
+                    continue
+            try:
+                receipt = await self.mutate(target, "mkdir")
+            except FileSystemError as exc:
+                if not parents or exc.code != "already_exists" or (await self.stat(target)).kind != "directory":
+                    raise
+            else:
+                changed.extend(receipt.changed_paths)
+        return MutationReceipt(tuple(changed), atomic=len(changed) == 1)
+
+    async def unlink(self, raw, *, version=None):
+        path = self.resolve(raw, write=True)[0]
+        self.protect_root(path)
+        return await self.mutate(path, "unlink", expected_version=version)
+
+    async def rmdir(self, raw):
+        path = self.resolve(raw, write=True)[0]
+        self.protect_root(path)
+        return await self.mutate(path, "rmdir")
+
+    @staticmethod
+    def protect_root(path):
+        if path.is_root:
+            raise FileSystemError("permission_denied", "cannot mutate a file-system root")
+
+    async def rename(self, raw_source, raw_target, *, overwrite=False):
+        source, _ = self.resolve(raw_source, write=True)
+        target, target_relative = self.resolve(raw_target, write=True)
+        if not self.fs.storage.capabilities.atomic_rename:
+            raise FileSystemError("unsupported_operation", "backend cannot rename atomically")
+        self.protect_root(source)
+        self.protect_root(target)
+        if target.is_within(source):
+            raise FileSystemError("invalid_path", "invalid move target")
+        directory = False
+        async for info in self.walk(source, hidden=True):
+            if info.kind == "directory" and info.path == source:
+                directory = True
+                for root in (source, target):
+                    if not any(grant.recursive and grant.covers(root) for grant in self.scope.write_paths):
+                        raise FileSystemError("permission_denied", f"directory move requires subtree access: {root}")
+            self.scope.require(info.path, write=True)
+            self.scope.require(target.join(info.path.relative_to(source)), write=True)
+        return await self.mutate(source, "rename", target_relative, overwrite=overwrite, subtree=directory)
+
+    async def set_times(self, raw, **kwargs):
+        return await self.mutate(raw, "set_times", **kwargs)

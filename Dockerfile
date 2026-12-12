@@ -9,11 +9,23 @@ ARG REME_STUDIO_REVISION
 RUN REME_STUDIO_REVISION="${REME_STUDIO_REVISION}" npm run build:static --prefix reme_studio \
     && test -f reme_studio/web/dist-static/index.html
 
+# Build the engine from the same revision as the Python API, including before a release.
+FROM rust:1-slim-bookworm AS engine-builder
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends build-essential python3-venv \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /build/rust
+COPY rust/ ./
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    python3 -m venv /opt/build \
+    && /opt/build/bin/python -m pip wheel --no-deps . -w /wheels
+
 FROM python:3.11-slim-bookworm AS python-builder
 RUN apt-get update \
     && apt-get install -y --no-install-recommends build-essential \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /build
+COPY --from=engine-builder /wheels/ /wheels/
 COPY pyproject.toml README.md LICENSE ./
 COPY reme/ reme/
 COPY reme_studio/web/python/ reme_studio/web/python/
@@ -23,7 +35,7 @@ RUN python scripts/package_studio.py && python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:${PATH}"
 RUN --mount=type=cache,target=/root/.cache/pip \
     python -m pip install --upgrade pip \
-    && python -m pip install ./reme_studio/web/python ".[core,image-heif]" \
+    && python -m pip install /wheels/reme_engine-*.whl ./reme_studio/web/python ".[core,image-heif]" \
     && python -m pip check
 # Check installed resources away from the checkout, so source files cannot mask
 # incomplete wheels or a Studio package fetched accidentally from PyPI.

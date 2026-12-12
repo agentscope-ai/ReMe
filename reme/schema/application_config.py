@@ -2,17 +2,17 @@
 
 import os
 from pathlib import Path
-from pathlib import PurePosixPath, PureWindowsPath
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..enumeration import component_type_name
-from .event import Event
+from .file_path import workspace_relative
 
 
 def _default_timezone() -> str:
     """Use the system's IANA timezone when it can be resolved."""
-    from ..utils.timezone_utils import default_timezone_name
+    from ..utils.timezone import default_timezone_name
 
     return default_timezone_name()
 
@@ -29,6 +29,7 @@ class JobConfig(ComponentConfig):
     """Config for a job — an ordered sequence of step components. Keyed by name in ApplicationConfig.jobs."""
 
     description: str = Field(default="", description="Human-readable description")
+    result_kind: Literal["auto", "image"] = Field(default="auto", description="Tool result representation")
     parameters: dict = Field(default_factory=dict, description="Job-level parameters")
     steps: list[ComponentConfig] = Field(default_factory=list, description="Ordered step configs")
     init_steps: list[ComponentConfig] = Field(
@@ -56,12 +57,10 @@ class ApplicationConfig(BaseModel):
         description="Workspace root directory for runtime files",
         validate_default=True,
     )
-    metadata_dir: str = Field(default="metadata", description="Subdirectory for ReMe persistent state")
-    session_dir: str = Field(default="session", description="Subdirectory for persisted agent sessions")
-    # dialog_dir was removed; standard transcripts are always derived as ``{session_dir}/dialog``.
-    mem_session_dir: str = Field(default="mem_session", description="Subdirectory for persisted agent sessions")
     resource_dir: str = Field(default="resource", description="Subdirectory for external assets")
-    reme_agent_dir: str = Field(default="reme_agents", description="Subdirectory for application-owned agents")
+    agent_dir: str = "reme_agents"
+    storage_dir: str = "storage"
+    index_dir: str = "indexes"
     daily_dir: str = Field(default="daily", description="Subdirectory for daily memory")
     digest_dir: str = Field(default="digest", description="Subdirectory for digest memory")
     project_dir: str = Field(default="project", description="Workspace-relative root for project Todo and Idea files")
@@ -88,24 +87,14 @@ class ApplicationConfig(BaseModel):
     @property
     def workspace_directories(self) -> tuple[Path, ...]:
         """Directories materialized when this application starts."""
-        root = Path(self.workspace_dir)
-        subdirs = (
-            self.metadata_dir,
-            self.session_dir,
-            self.mem_session_dir,
-            self.resource_dir,
-            self.daily_dir,
-            self.digest_dir,
-            self.project_dir,
-        )
-        return (root, *(root / name for name in subdirs if name))
+        return (Path(self.workspace_dir),)
 
     @field_validator("timezone")
     @classmethod
     def validate_local_timezone(cls, value: str | None) -> str | None:
         """Validate an explicit process timezone before local-time jobs start."""
         if value is None and "TZ" in os.environ:
-            from ..utils.timezone_utils import system_timezone
+            from ..utils.timezone import system_timezone
 
             system_timezone()
         return value
@@ -126,17 +115,10 @@ class ApplicationConfig(BaseModel):
         """Expand home-relative paths once so every component sees the same absolute workspace."""
         return str(Path(value).expanduser().resolve(strict=False))
 
-    @field_validator("session_dir")
-    @classmethod
-    def validate_session_dir(cls, value: str) -> str:
-        """Keep standard session storage inside the configured workspace."""
-        path = value.strip()
-        if PurePosixPath(path.replace("\\", "/")).is_absolute() or PureWindowsPath(path).anchor:
-            raise ValueError("session_dir must be a workspace-relative path")
-        return value
-
-    @field_validator("reme_agent_dir", "project_dir")
+    @field_validator("agent_dir", "daily_dir", "digest_dir", "resource_dir", "project_dir", "storage_dir", "index_dir")
     @classmethod
     def validate_workspace_subdirectory(cls, value: str) -> str:
         """Require a normalized workspace-relative subdirectory."""
-        return Event.validate_paths([value])[0]
+        if value == ".":
+            raise ValueError("a workspace subdirectory must be below the workspace root")
+        return workspace_relative(value)

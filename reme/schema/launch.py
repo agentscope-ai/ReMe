@@ -1,30 +1,28 @@
 """Explicit launch inputs for managed HTTP processes."""
 
-from typing import Literal
-from urllib.parse import urlsplit
+from typing import Any, Literal
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator
-
-from ..utils.redaction import is_secret_field, redact_url
 
 LAUNCH_ENV_FIELDS = {
     "LLM_API_KEY": "secret",
     "DASHSCOPE_API_KEY": "secret",
     "LLM_BASE_URL": "url",
-    "REME_MODEL_NAME": "text",
+    "LLM_MODEL_NAME": "text",
     "REME_MODEL_EFFORT": "text",
 }
 
 
-def _validate_cli_values(value):
+def validate_public_values(value):
     if isinstance(value, dict):
         for key, item in value.items():
             if item and (LAUNCH_ENV_FIELDS.get(key) == "secret" or is_secret_field(key, item)):
                 raise ValueError("Supply credentials through environment variables or the config file")
-            _validate_cli_values(item)
+            validate_public_values(item)
     elif isinstance(value, list):
         for item in value:
-            _validate_cli_values(item)
+            validate_public_values(item)
     elif isinstance(value, str) and redact_url(value) != value:
         raise ValueError("Supply credential-bearing URLs through the config file")
 
@@ -75,7 +73,7 @@ class LaunchArgs(BaseModel):
             raise ValueError("Use an HTTP service config and the dedicated env field")
         if "config" in arguments and not isinstance(arguments["config"], str):
             raise ValueError("config must select a preset or file")
-        _validate_cli_values(arguments)
+        validate_public_values(arguments)
         return arguments
 
     def resolve_env(self, current: dict[str, str]) -> dict[str, str]:
@@ -95,3 +93,57 @@ class LaunchArgs(BaseModel):
                 raise ValueError(f"{name} must be a public URL without credentials, query or fragment")
             result[name] = value
         return result
+
+
+_SECRET_KEYS = {
+    "api_key",
+    "app_secret",
+    "authorization",
+    "cookie",
+    "password",
+    "private_key",
+    "proxy_authorization",
+    "secret",
+    "set_cookie",
+    "token",
+}
+_SECRET_SUFFIXES = ("_access_key", "_api_key", "_password", "_private_key", "_secret", "_token")
+
+
+def is_secret_field(key: str, value: Any) -> bool:
+    """Recognize credential fields including conventional environment and header names."""
+    name = key.lower().replace("-", "_")
+    return (
+        name in _SECRET_KEYS
+        or name.endswith(_SECRET_SUFFIXES)
+        or (name == "credential" and not isinstance(value, (dict, list)))
+    )
+
+
+def redact_url(value: str) -> str:
+    """Redact credentials embedded in an HTTP-style URL."""
+    if "://" not in value:
+        return value
+    try:
+        parsed = urlsplit(value)
+        if not parsed.scheme or not parsed.netloc:
+            return value
+
+        netloc = parsed.netloc
+        if parsed.username is not None:
+            host = parsed.hostname or ""
+            if ":" in host:
+                host = f"[{host}]"
+            if parsed.port is not None:
+                host = f"{host}:{parsed.port}"
+            userinfo = f"{parsed.username}:***" if parsed.password is not None else "***"
+            netloc = f"{userinfo}@{host}"
+
+        pairs = parse_qsl(parsed.query, keep_blank_values=True)
+        sensitive_query = any(is_secret_field(key, item) for key, item in pairs)
+        if netloc == parsed.netloc and not sensitive_query:
+            return value
+        query = urlencode([(key, "***" if is_secret_field(key, item) else item) for key, item in pairs])
+        return urlunsplit((parsed.scheme, netloc, parsed.path, query, parsed.fragment))
+    except ValueError:
+        return "***"

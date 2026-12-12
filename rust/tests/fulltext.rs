@@ -381,3 +381,68 @@ fn configuration_and_closed_state_fail_explicitly() {
     assert!(index.stats().is_err());
     assert!(index.export_bytes().is_err());
 }
+
+#[test]
+fn prepared_line_updates_preserve_global_ranking_and_leave_failed_batches_invisible() {
+    let mut corpus = index();
+    corpus.upsert_text("existing", "bird blue sky").unwrap();
+    corpus.upsert_text("retired", "green").unwrap();
+    let mut part = corpus.empty_like().unwrap();
+    let uri = "remefs://daily/a.md";
+    part.upsert_text(uri, "blue bird\n\nblue\n").unwrap();
+    let page = part.export_bytes().unwrap();
+    assert!(corpus.prepare_update(vec![], &[&page, &page]).is_err());
+    assert!(corpus.contains_document("retired").unwrap());
+    let update = corpus
+        .prepare_update(vec!["retired".into()], &[&page])
+        .unwrap();
+    assert_eq!(corpus.stats().unwrap().documents, 2);
+    corpus.apply_update(update).unwrap();
+    let mut rebuilt = index();
+    rebuilt.upsert_text("existing", "bird blue sky").unwrap();
+    rebuilt.upsert_text(uri, "blue bird\n\nblue\n").unwrap();
+    assert_eq!(
+        corpus.search("blue bird", 3, None).unwrap(),
+        rebuilt.search("blue bird", 3, None).unwrap()
+    );
+    let keys = vec![uri.to_owned()];
+    assert_eq!(corpus.export_documents(&keys).unwrap(), page);
+}
+
+#[test]
+fn nearby_distinct_terms_rank_before_top_k_and_evidence_survives_the_line_cap() {
+    let mut idx = RemeIndex::new(
+        Default::default(),
+        RemeIndexLimits {
+            max_lines_per_hit: 2,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let mut distant = vec!["check"; 80];
+    distant[0] = "sqlite";
+    distant[1] = "sqlite";
+    distant[39] = "sqlite";
+    distant[47] = "rollback";
+    idx.upsert_text("far", &distant.join("\n")).unwrap();
+    distant.swap(46, 47);
+    idx.upsert_text("near", &distant.join("\n")).unwrap();
+    idx.upsert_text("short", "sqlite").unwrap();
+    let hits = idx
+        .search_ranked("sqlite rollback", 1, None, Some(8), 0.0)
+        .unwrap();
+    assert_eq!(hits[0].document, "near");
+    let mut lines = hits[0].lines.clone();
+    lines.sort_unstable();
+    assert_eq!(lines, [40, 47]);
+    assert!(hits[0].lines_truncated);
+    let allowed = vec!["far".into()];
+    let far = idx
+        .search_ranked("sqlite rollback", 1, Some(&allowed), Some(8), 0.0)
+        .unwrap();
+    assert!(far[0].coverage < hits[0].coverage);
+    assert_eq!(
+        idx.search_ranked("sqlite", 1, None, Some(8), 0.0).unwrap()[0].coverage,
+        0.0
+    );
+}

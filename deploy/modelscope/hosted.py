@@ -294,9 +294,9 @@ def mount_private(service, target, *, on_ready=None):
 
 def private_server(inputs, baseline, restart, *, target):
     """Use the same supervised HTTP worker and restart protocol as local Studio."""
-    from reme.components.service.launch_management import LaunchManagement
+    from reme.daemon.launch_management import LaunchManagement
     from reme.config import deep_merge_config
-    from reme.config.config_parser import _read_config_file
+    from reme.config.loader import _read_config_file
     from reme.daemon.worker import managed_server
     from reme.schema.application_config import ApplicationConfig
 

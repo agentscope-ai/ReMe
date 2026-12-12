@@ -12,8 +12,13 @@ import {
   ArrowLeft,
   ArrowRight,
 } from "lucide-react";
-import type { StudioState, TagFiles } from "../../../client/src/protocol.ts";
+import type {
+  FileSearchHit,
+  StudioState,
+  TagFiles,
+} from "../../../client/src/protocol.ts";
 import { errorText, translator, UiError } from "../../../client/src/i18n.ts";
+import { resolveWorkspaceLink } from "../../../client/src/links.ts";
 import { useHost } from "../host.ts";
 import { useWorkspace } from "../resources.ts";
 import { buildTree, type FileTree } from "./model.ts";
@@ -121,6 +126,55 @@ function TreeNode({
   );
 }
 
+export function SearchFileResult({
+  hit,
+  name,
+  selected,
+  onOpen,
+  partialLabel,
+}: {
+  hit: FileSearchHit;
+  name: string;
+  selected: boolean;
+  onOpen: () => void;
+  partialLabel: string;
+}) {
+  return (
+    <div className="knowledge-search-hit">
+      <button
+        type="button"
+        className={`file-tree-row ${selected ? "selected" : ""}`}
+        title={hit.path}
+        onClick={onOpen}
+      >
+        <FileText size={15} />
+        <span>{name}</span>
+      </button>
+      {hit.passages.map((passage) => {
+        const matched = new Set(passage.matched_lines);
+        return (
+          <pre key={passage.start_line}>
+            {passage.content
+              .replace(/\n$/, "")
+              .split("\n")
+              .map((text, i) => {
+                const line = passage.start_line + i;
+                return (
+                  <span key={line}>
+                    <small>{line}</small>
+                    {matched.has(line) ? <mark>{text}</mark> : text}
+                    {"\n"}
+                  </span>
+                );
+              })}
+          </pre>
+        );
+      })}
+      {hit.truncated && <small>{partialLabel}</small>}
+    </div>
+  );
+}
+
 export default function KnowledgeWorkspace({
   state,
   render,
@@ -145,6 +199,7 @@ export default function KnowledgeWorkspace({
     "workspace",
   );
   const [paths, setPaths] = useState<string[]>([]);
+  const [searchHits, setSearchHits] = useState<FileSearchHit[]>([]);
   const [limited, setLimited] = useState(false);
   const [selected, setSelected] = useNavigationState(
     "knowledge",
@@ -155,6 +210,8 @@ export default function KnowledgeWorkspace({
     content: string;
     image?: string;
     mtime?: string;
+    version?: string;
+    truncated?: boolean;
   }>();
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useNavigationState("knowledge", "query", "");
@@ -222,18 +279,35 @@ export default function KnowledgeWorkspace({
       ? "list_tag_files"
       : "list_workspace";
   const available = Boolean(config?.jobs.includes(listJob));
+  const displayPath = (path: string) =>
+    path.startsWith("remefs://")
+      ? decodeURIComponent(path.slice("remefs://".length))
+      : path;
+  const pathKeys = useMemo(
+    () => new Map(paths.map((path) => [displayPath(path), path])),
+    [paths],
+  );
+  const displayPaths = useMemo(() => [...pathKeys.keys()], [pathKeys]);
+  const selectedPath = displayPath(selected);
+  const fileSystemSource = selected.startsWith("remefs://");
   const isImage = /\.(png|jpe?g|webp|gif|bmp)$/i.test(selected);
-  const fileJob = isImage ? "read_image" : "load_file";
+  const fileJob = fileSystemSource
+    ? isImage
+      ? "reme_view_image"
+      : "reme_read"
+    : isImage
+      ? "read_image"
+      : "load_file";
   const canRead = Boolean(config?.jobs.includes(fileJob));
   const error =
     config && showFiles && !available
       ? new UiError("missingJob", { job: listJob })
       : requestError;
   const daily = source === "daily";
-  const showTimeline = daily || (browsingTags && showFiles);
+  const showTimeline = !query && (daily || (browsingTags && showFiles));
   const timelineItems = useMemo(() => {
     if (!showTimeline) return [];
-    const items = paths.map((path) => {
+    const items = displayPaths.map((path) => {
       const relative =
         root && path.startsWith(root + "/")
           ? path.slice(root.length + 1)
@@ -255,7 +329,7 @@ export default function KnowledgeWorkspace({
     });
     if (daily) items.sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
     return items;
-  }, [showTimeline, paths, root, daily]);
+  }, [showTimeline, displayPaths, root, daily]);
   const dailyPages = Math.max(
     1,
     Math.ceil(timelineItems.length / DAILY_PAGE_SIZE),
@@ -317,6 +391,7 @@ export default function KnowledgeWorkspace({
     setError(null);
     const load = async () => {
       let next: string[];
+      let hits: FileSearchHit[] = [];
       let filter: { applied?: boolean; tags?: string[] } | undefined;
       if (query) {
         const result = await request<string>({
@@ -326,9 +401,8 @@ export default function KnowledgeWorkspace({
           path: root,
         });
         filter = result.metadata.tag_filter as typeof filter;
-        const results = result.metadata.results as
-          { path: string }[] | undefined;
-        next = [...new Set((results ?? []).map((item) => item.path))];
+        hits = (result.metadata.results as FileSearchHit[] | undefined) ?? [];
+        next = hits.map((hit) => hit.path);
         if (live) {
           setLimited(false);
           setPages(1);
@@ -368,6 +442,7 @@ export default function KnowledgeWorkspace({
         )
           setSelectedTags(filter.tags);
         setPaths(next);
+        setSearchHits(hits);
       }
     };
     void load()
@@ -449,6 +524,11 @@ export default function KnowledgeWorkspace({
           loadedPath.current = selected;
           setDocument({
             content: image ? "" : result.answer,
+            version:
+              typeof result.metadata.version === "string"
+                ? result.metadata.version
+                : undefined,
+            truncated: result.metadata.truncated === true,
             image: image
               ? `data:${result.metadata.mime};base64,${result.answer}`
               : undefined,
@@ -481,15 +561,16 @@ export default function KnowledgeWorkspace({
     fileJob,
     isImage,
   ]);
-  const mtime = document?.mtime;
+  const revision = document?.version ?? document?.mtime;
   const canEdit = Boolean(
-    mtime &&
-    config?.jobs.includes("save_file") &&
+    revision &&
+    !document?.truncated &&
+    config?.jobs.includes(fileSystemSource ? "reme_write" : "save_file") &&
     /\.(mdx?|txt|csv|jsonl?|ya?ml)$/i.test(selected),
   );
   const tree = useMemo(
-    () => buildTree(paths, root, includeHidden),
-    [paths, root, includeHidden],
+    () => buildTree(displayPaths, root, includeHidden),
+    [displayPaths, root, includeHidden],
   );
   const showSource = (next: KnowledgeSource) => {
     if (stack || next === "daily" || source === "daily" || next === "tags")
@@ -527,12 +608,24 @@ export default function KnowledgeWorkspace({
       );
     });
   };
-  const openLink = (url: string) =>
-    void action({ type: "link.open", url, sourcePath: selected }).catch(
+  const openLink = (url: string) => {
+    if (fileSystemSource && !/^https?:\/\//i.test(url)) {
+      const path = resolveWorkspaceLink(url, selectedPath);
+      if (path)
+        leaveDocument(() =>
+          setSelected(
+            "remefs://" + path.split("/").map(encodeURIComponent).join("/"),
+          ),
+        );
+      return;
+    }
+    void action({ type: "link.open", url, sourcePath: selectedPath }).catch(
       setFileError,
     );
+  };
   const selectDocument = (path: string) => {
-    if (path !== selected) leaveDocument(() => setSelected(path));
+    const key = pathKeys.get(path) ?? path;
+    if (key !== selected) leaveDocument(() => setSelected(key));
   };
   const preview = selected && (
     <div className="document-pane">
@@ -557,11 +650,11 @@ export default function KnowledgeWorkspace({
               src={document.image}
               alt={selected}
             />
-          ) : editorOpen && mtime ? (
+          ) : editorOpen && revision ? (
             <DocumentEditor
-              path={selected}
+              path={selectedPath}
               content={document.content}
-              mtime={mtime}
+              mtime={document.mtime}
               language={state.settings.language}
               page="knowledge"
               active={active}
@@ -571,10 +664,16 @@ export default function KnowledgeWorkspace({
                   type: "save",
                   path: selected,
                   content,
-                  expectedMtime: mtime,
+                  ...(fileSystemSource
+                    ? { expectedVersion: revision }
+                    : { expectedMtime: revision }),
                 });
                 setDocument({
                   content,
+                  version:
+                    typeof metadata.version === "string"
+                      ? metadata.version
+                      : undefined,
                   mtime:
                     typeof metadata.mtime === "string"
                       ? metadata.mtime
@@ -591,7 +690,7 @@ export default function KnowledgeWorkspace({
           ) : (
             <DocumentPreview
               key={selected}
-              path={selected}
+              path={selectedPath}
               content={document.content}
               mtime={document.mtime}
               tagKey={config?.tag_key ?? "memory_tags"}
@@ -738,11 +837,13 @@ export default function KnowledgeWorkspace({
             </button>
           </div>
         )}
-        {!error && !loading && tree.length === 0 && (
-          <p className="navigator-empty">
-            {t(activeTags?.length || query ? "noMatches" : "noFiles")}
-          </p>
-        )}
+        {!error &&
+          !loading &&
+          (query ? searchHits.length : tree.length) === 0 && (
+            <p className="navigator-empty">
+              {t(activeTags?.length || query ? "noMatches" : "noFiles")}
+            </p>
+          )}
         {loading && (
           <div className="tree-skeleton">
             <i />
@@ -750,14 +851,32 @@ export default function KnowledgeWorkspace({
             <i />
           </div>
         )}
-        <Tree
-          nodes={tree}
-          selected={selected}
-          onOpen={(path) => {
-            selectDocument(path);
-            onNavigate?.();
-          }}
-        />
+        {query ? (
+          !loading &&
+          !error &&
+          searchHits.map((hit) => (
+            <SearchFileResult
+              key={hit.path}
+              hit={hit}
+              name={displayPath(hit.path)}
+              selected={selected === hit.path}
+              partialLabel={t("partialSearchEvidence")}
+              onOpen={() => {
+                selectDocument(hit.path);
+                onNavigate?.();
+              }}
+            />
+          ))
+        ) : (
+          <Tree
+            nodes={tree}
+            selected={selectedPath}
+            onOpen={(path) => {
+              selectDocument(path);
+              onNavigate?.();
+            }}
+          />
+        )}
         {limited && <p className="navigator-note">{t("limitedFiles")}</p>}
         {pages > 1 && (
           <div className="pagination">
@@ -824,7 +943,7 @@ export default function KnowledgeWorkspace({
                       activeTags,
                     ])}
                     language={state.settings.language}
-                    selected={selected}
+                    selected={selectedPath}
                     disabled={editorOpen}
                     holdNew={daily && timelinePage === 1}
                     undatedTogether={!daily}

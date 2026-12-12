@@ -1,0 +1,177 @@
+workspace_dir: .reme
+service:
+  backend: http
+  host: 127.0.0.1
+  port: 2333
+storage_dir: storage
+index_dir: indexes
+components:
+  storage:
+    local:
+      backend: local
+      path: .
+  file_system:
+    default:
+      backend: base
+      storage: local
+      read_only: false
+jobs:
+  reme_read:
+    backend: "base"
+    description: "从 1 起始的原文行号读取文件，首尾行均包含在内。"
+    enabled: true
+    enable_serve: true
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        path: {"pattern": "^remefs://", "minLength": 1, "type": "string"}
+        start_line: {"default": 1, "exclusiveMinimum": 0, "type": "integer"}
+        end_line: {"anyOf": [{"exclusiveMinimum": 0, "type": "integer"}, {"type": "null"}], "default": null}
+      required: ["path"]
+    steps:
+      - backend: fs_read_step
+        file_system: "default"
+        read_paths: ["remefs://daily", "remefs://digest", "remefs://resource", "remefs://project"]
+        write_paths: []
+  reme_view_image:
+    backend: "base"
+    description: "读取可见图片，返回 image_url、width、height。MCP 可用图片内容块"
+    enabled: true
+    enable_serve: true
+    result_kind: "image"
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        path: {"pattern": "^remefs://", "type": "string", "minLength": 1}
+        detail: {"type": "string", "enum": ["high", "original"], "default": "high"}
+      required: ["path"]
+    steps:
+      - backend: fs_view_image_step
+        file_system: "default"
+        read_paths: ["remefs://daily", "remefs://digest", "remefs://resource", "remefs://project"]
+        write_paths: []
+  reme_write:
+    backend: "base"
+    description: "文本创建、替换或追加"
+    enabled: true
+    enable_serve: true
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        path: {"pattern": "^remefs://", "minLength": 1, "type": "string"}
+        content: {"type": "string"}
+        mode: {"default": "create", "enum": ["create", "replace", "append"], "type": "string"}
+        expected_version: {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null}
+      required: ["path", "content"]
+    steps:
+      - backend: fs_write_step
+        file_system: "default"
+        read_paths: ["remefs://daily", "remefs://digest", "remefs://resource", "remefs://project"]
+        write_paths: ["remefs://daily", "remefs://digest", "remefs://project"]
+  reme_edit:
+    backend: "base"
+    description: "按条件替换文本"
+    enabled: true
+    enable_serve: true
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        path: {"pattern": "^remefs://", "minLength": 1, "type": "string"}
+        old: {"minLength": 1, "type": "string"}
+        new: {"type": "string"}
+        replace_all: {"default": false, "type": "boolean"}
+        count: {"anyOf": [{"exclusiveMinimum": 0, "type": "integer"}, {"type": "null"}], "default": null}
+        expected_version: {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null}
+      required: ["path", "old", "new"]
+    steps:
+      - backend: fs_edit_step
+        file_system: "default"
+        read_paths: ["remefs://daily", "remefs://digest", "remefs://resource", "remefs://project"]
+        write_paths: ["remefs://daily", "remefs://digest", "remefs://project"]
+  reme_apply_patch:
+    backend: "base"
+    description: "应用统一 ReMe 补丁，返回已变更路径及提交保证"
+    enabled: true
+    enable_serve: true
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        patch: {"type": "string", "minLength": 1}
+      required: ["patch"]
+    steps:
+      - backend: fs_apply_patch_step
+        file_system: "default"
+        read_paths: ["remefs://daily", "remefs://digest", "remefs://resource", "remefs://project"]
+        write_paths: ["remefs://daily", "remefs://digest", "remefs://project"]
+  reme_shell:
+    backend: "base"
+    description: "执行虚拟工作区的注册命令，支持管道、重定向和 python -c。"
+    enabled: true
+    enable_serve: true
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        cmd: {"minLength": 1, "type": "string"}
+        execution_timeout: {"anyOf": [{"exclusiveMinimum": 0, "type": "number"}, {"type": "null"}], "default": null}
+      required: ["cmd"]
+    steps:
+      - backend: fs_shell_step
+        file_system: "default"
+        read_paths: ["remefs://daily", "remefs://digest", "remefs://resource", "remefs://project"]
+        write_paths: ["remefs://daily", "remefs://digest", "remefs://project"]
+  reme_python:
+    backend: "base"
+    description: "在无宿主文件和网络权限的 WASM 沙箱中运行 Python。脚本中已提供 reme 对象，可直接调用 reme.ls(path=...)、reme.read(path=...)、reme.write(path=..., content=...) 等具名方法。"
+    enabled: true
+    enable_serve: true
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        code: {"minLength": 1, "type": "string"}
+        execution_timeout: {"anyOf": [{"exclusiveMinimum": 0, "type": "number"}, {"type": "null"}], "default": null}
+      required: ["code"]
+    steps:
+      - backend: fs_python_step
+        file_system: "default"
+        read_paths: ["remefs://daily", "remefs://digest", "remefs://resource", "remefs://project"]
+        write_paths: ["remefs://daily", "remefs://digest", "remefs://project"]
+  reme_upload:
+    backend: "base"
+    description: "本机或客户端读文件或目录，服务写目标 URI"
+    enabled: true
+    enable_serve: true
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        remefs_path: {"type": "string", "pattern": "^remefs://"}
+        overwrite: {"type": "boolean", "default": false}
+      required: ["remefs_path"]
+    steps:
+      - backend: fs_upload_step
+        file_system: "default"
+        read_paths: []
+        write_paths: ["remefs://daily", "remefs://digest", "remefs://resource", "remefs://project"]
+  reme_download:
+    backend: "base"
+    description: "服务读取授权子树，由客户端发布到本机"
+    enabled: true
+    enable_serve: true
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        remefs_path: {"type": "string", "pattern": "^remefs://"}
+      required: ["remefs_path"]
+    steps:
+      - backend: fs_download_step
+        file_system: "default"
+        read_paths: ["remefs://daily", "remefs://digest", "remefs://resource", "remefs://project"]
+        write_paths: []

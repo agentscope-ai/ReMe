@@ -9,8 +9,8 @@ import time
 from contextlib import asynccontextmanager
 
 from reme.constants import REME_DEFAULT_HOST, REME_DEFAULT_PORT
-from reme.reme import find_reme
-from reme.utils.logger_utils import get_logger
+from reme.daemon.discovery import find_reme
+from reme.utils.logging import get_logger
 
 
 def _pick_free_port(host: str = REME_DEFAULT_HOST) -> int:
@@ -105,7 +105,7 @@ async def call_action(
     **kwargs,
 ) -> dict | str:
     """POST to /{action}; return parsed JSON (dict) for JSON endpoints, raw text for SSE."""
-    from reme.components.client.http_client import HttpClient
+    from reme.components.client.http import HttpClient
 
     pieces: dict[str, str] = {}
     result = None

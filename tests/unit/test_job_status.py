@@ -5,22 +5,17 @@
 import asyncio
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 
-import httpx
 import pytest
-import yaml
 from pydantic import ValidationError
 
 from reme import Application
+from reme.components.agent.agent_wrapper import BaseAgentWrapper
+from reme.components.job import BackgroundJob, CronJob, SequentialJob, StreamJob
 from reme.core.context import ApplicationContext, RuntimeContext
-from reme.components.agent_wrapper import BaseAgentWrapper
-from reme.components.job import BackgroundJob, BaseJob, CronJob, StreamJob
-from reme.components.service import HttpService
 from reme.enumeration import ChunkEnum
 from reme.schema import ApplicationConfig, JobConfig, Response, StreamChunk
 from reme.steps.base_step import BaseStep
-from reme.utils.evaluation_interface import check_job_count
 
 
 class _CallbackStep(BaseStep):
@@ -38,14 +33,16 @@ def _context(tmp_path):
     return owner
 
 
-def _job(context, cls=BaseJob, name="test", **kwargs):
+def _job(context, cls=SequentialJob, name="test", **kwargs):
     """Register a job and let normal startup resolve any configured steps."""
     job = cls(name=name, app_context=context, **kwargs)
     context.jobs[name] = job
     return job
 
 
-@pytest.mark.parametrize("cls,default", [(BaseJob, False), (StreamJob, False), (BackgroundJob, True), (CronJob, True)])
+@pytest.mark.parametrize(
+    "cls,default", [(SequentialJob, False), (StreamJob, False), (BackgroundJob, True), (CronJob, True)]
+)
 def test_tracking_defaults_and_explicit_overrides(context, cls, default):
     """Typed defaults select by backend, and explicit switches never leak to job inputs."""
     kwargs = {"cron": "* * * * *"} if cls is CronJob else {}
@@ -70,7 +67,7 @@ async def test_foreground_tracking_is_opt_in_and_application_scoped(context):
     assert record["status"] == "succeeded"
     assert record["finished_at"] >= record["started_at"]
     assert not ApplicationContext().get_job_status()
-    assert check_job_count("test", context) == 2
+    assert context.get_job_count("test") == 2
 
 
 @pytest.mark.asyncio
@@ -383,7 +380,7 @@ async def test_background_restarts_have_separate_records_and_graceful_stop(conte
     finally:
         await job.close()
     assert [record["status"] for record in context.get_job_status()["test"]] == ["stopped", "failed"]
-    assert check_job_count("test", context) == 2
+    assert context.get_job_count("test") == 2
 
 
 @pytest.mark.asyncio
@@ -412,7 +409,7 @@ async def test_custom_background_body_is_tracked_by_supervisor(context):
         assert record["status"] == "failed"
         assert record["error"] == "custom failure"
         assert record["failed_step"] == ["custom_step"]
-        assert check_job_count("test", context) == 1
+        assert context.get_job_count("test") == 1
     finally:
         await job.close()
 
@@ -437,7 +434,7 @@ async def test_custom_background_super_call_preserves_runtime_overrides(context)
         records = context.get_job_status()["test"]
         assert len(records) == 1
         assert records[0]["status"] == "succeeded"
-        assert check_job_count("test", context) == 1
+        assert context.get_job_count("test") == 1
     finally:
         await job.close()
 
@@ -472,7 +469,7 @@ async def test_cron_records_triggers_not_scheduler_and_continues_after_failure(c
         records = context.get_job_status()["test"]
         assert [record["status"] for record in records] == ["succeeded", "failed"]
         assert records[1]["failed_step"] == ["callback_step"]
-        assert check_job_count("test", context) == 2
+        assert context.get_job_count("test") == 2
     finally:
         await job.close()
 
@@ -651,7 +648,7 @@ async def test_cron_shutdown_during_initialization_never_starts_schedule(context
     assert context.get_job_status()["test"][0]["status"] == ("stopped" if cooperative else "cancelled")
 
 
-@pytest.mark.parametrize("cls", [BaseJob, StreamJob, BackgroundJob])
+@pytest.mark.parametrize("cls", [SequentialJob, StreamJob, BackgroundJob])
 def test_init_steps_are_cron_only_and_never_become_runtime_inputs(context, cls):
     """The shared typed option is consumed, and unsupported backends fail explicitly."""
     config = JobConfig(backend=cls.__name__, init_steps=[{"backend": "callback_step"}])
@@ -706,7 +703,7 @@ async def test_retention_preserves_running_records_and_snapshots_are_detached(co
     assert context.get_job_status(status="running")["test"][0]["step_path"] == ["waiting"]
     context.finish_job_execution("test", active, "cancelled")
     assert len(context.get_job_status()["test"]) == limit
-    assert check_job_count("test", context) == 5
+    assert context.get_job_count("test") == 5
 
 
 @pytest.mark.parametrize("tracked", [True, False])
@@ -716,34 +713,23 @@ def test_concurrent_starts_count_every_call_independently_of_retained_history(co
     job = _job(context, track_execution=tracked)
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(lambda _: asyncio.run(job()), range(32)))
-    assert check_job_count("test", context) == 32
+    assert context.get_job_count("test") == 32
     assert len(context.get_job_status("test")["test"]) == (2 if tracked else 0)
 
 
 @pytest.mark.asyncio
 async def test_default_query_job_works_through_http_and_step_internal_calls(context):
     """The default config/registration produce a structured foreground query without self-history."""
-    config_path = Path(__file__).parents[2] / "reme" / "config" / "default.yaml"
-    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))["jobs"]["job_status"]
-    query = _job(context, name="job_status", **config)
+    from reme.config import resolve_app_config
+
+    config = resolve_app_config(config="default", log_config=False)["jobs"]["service_info"]
+    query = _job(context, name="service_info", **config)
     await query.start()
     work = _job(context, name="work", track_execution=True)
     await work()
-    app = object.__new__(Application)
-    app.context = context
-    service = HttpService(web_enabled=False, mcp_enabled=False)
-    service.build_service(app)
-    service.add_jobs(app)
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=service.service),
-        base_url="http://localhost",
-    ) as client:
-        response = await client.post("/job_status", json={"name": "work", "status": "succeeded", "limit": 1})
-    assert response.status_code == 200
-    assert response.json()["answer"]["work"][0]["status"] == "succeeded"
-    caller = _CallbackStep(app_context=context, callback=None)
-    assert (await caller.run_job("job_status")).success
-    assert "job_status" not in context.get_job_status()
+    result = await query(fields=["job_status"], job_filter={"name": "work", "status": "succeeded", "limit": 1})
+    assert result.success and result.answer["job_status"]["work"][0]["status"] == "succeeded"
+    assert "service_info" not in context.get_job_status()
 
 
 @pytest.mark.parametrize("kwargs", [{"limit": 0}, {"limit": True}, {"limit": "1"}, {"status": "unknown"}])

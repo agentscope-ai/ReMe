@@ -46,8 +46,6 @@ application_defaults:
         required: [query]
       steps:
         - backend: search_step
-          vector_weight: 0.0
-          expand_links: false
     agentic_answer:
       backend: base
       description: "Answer a MobileMem question through a fresh evidence retrieval Agent."

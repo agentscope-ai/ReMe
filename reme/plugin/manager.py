@@ -14,12 +14,19 @@ from typing import Any
 
 from pydantic import StrictStr, TypeAdapter, ValidationError
 
-from .manifest import PluginManifest, load_package_manifest
-from ..components.base import ComponentMixin
+from ..config import (
+    UndefinedEnvironmentVariableError,
+    deep_merge_config,
+    expand_env_vars,
+)
+from ..core.component import ComponentMixin
+from ..core.entry_point import (
+    PLUGIN_ENTRY_POINT_GROUP,
+    find_entry_points,
+    unique_entry_point,
+)
 from ..core.registry import ComponentRegistry, R, create_application_registry
-from ..config import deep_merge_config, expand_env_vars
-from ..config.config_parser import UndefinedEnvironmentVariableError
-from ..core.entry_point import PLUGIN_ENTRY_POINT_GROUP, find_entry_points, unique_entry_point
+from .manifest import PluginManifest, load_package_manifest
 
 _PLUGIN_NAMES = TypeAdapter(list[StrictStr])
 

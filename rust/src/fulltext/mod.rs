@@ -6,5 +6,5 @@ mod snapshot;
 mod tokenizer;
 
 pub use config::{RemeIndexConfig, RemeIndexLimits, RemeTokenizer};
-pub use index::{RemeIndex, RemeIndexStats};
+pub use index::{IndexUpdate, RemeIndex, RemeIndexStats};
 pub use search::RemeIndexHit;

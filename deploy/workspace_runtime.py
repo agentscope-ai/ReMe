@@ -41,7 +41,7 @@ def configure_recovery(app, workspace):
     """Schedule only local Codex index reconstruction, when cold restore produced a plan."""
     if not recovery_plan(workspace).is_file():
         return None
-    from reme.components.codex_app_server import SdkCodexAppServer
+    from reme.components.agent.codex_app_server import SdkCodexAppServer
 
     servers = app.context.components.get("codex_app_server", {})
     server = servers.get(_codex_server(app.config) or "default")

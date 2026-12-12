@@ -5,10 +5,10 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-from mcp.types import CallToolResult, ImageContent, TextContent, Tool, ToolAnnotations
 import pytest
+from mcp.types import CallToolResult, ImageContent, TextContent, Tool, ToolAnnotations
 
-from reme.components.client.mcp_client import MCPClient
+from reme.components.client.mcp import MCPClient
 from reme.constants import REME_DEFAULT_HOST, REME_DEFAULT_PORT
 
 
@@ -94,20 +94,20 @@ async def test_mcp_execute_preserves_all_text_content_blocks():
             TextContent(text="Second result"),
         ],
     )
-    mcp = SimpleNamespace(call_tool=AsyncMock(return_value=result))
+    mcp = SimpleNamespace(call_tool_mcp=AsyncMock(return_value=result))
     client = MCPClient()
     client.client = mcp
 
     chunks = [chunk async for chunk in client._execute("search", {"query": "topic"})]
 
-    assert chunks == ["First result\nSecond result"]
-    mcp.call_tool.assert_awaited_once_with("search", {"query": "topic"})
+    assert chunks == ["First result\n[image: image/png]\nSecond result"]
+    mcp.call_tool_mcp.assert_awaited_once_with("search", {"query": "topic"})
 
 
-def test_mcp_extract_text_falls_back_when_response_has_no_text_blocks():
-    """Non-text-only responses retain the existing fallback representation."""
+def test_mcp_extract_text_renders_image_without_its_bytes():
+    """Summarize an image for a text-only CLI."""
     content = CallToolResult(
         content=[ImageContent(data="aW1hZ2U=", mime_type="image/png")],
     )
 
-    assert MCPClient._extract_text(content) == str(content.content)
+    assert MCPClient._extract_text(content) == "[image: image/png]"

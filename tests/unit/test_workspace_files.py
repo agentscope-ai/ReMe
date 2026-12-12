@@ -4,8 +4,8 @@ import errno
 
 import pytest
 
-from reme.utils.files import workspace_files
-from reme.utils.files.workspace_files import WorkspaceFiles
+from reme.utils import workspace_files
+from reme.utils.workspace_files import WorkspaceFiles
 
 
 def unsupported_link(*_args):

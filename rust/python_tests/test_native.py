@@ -48,13 +48,12 @@ def compute(reme_engine, operation, configuration, input_bytes=b"", chunk=37, op
 
 def test_handshake_semantic_names_and_read_only_results():
     reme_info = reme_native.engine_info()
-    assert reme_info.protocol_version == 1
     assert reme_info.package_version == reme_native.__version__
     assert isinstance(reme_info.supported_operations, tuple)
     assert len(set(reme_info.supported_operations)) == 21
     assert reme_info.supported_features == ("file_computation", "full_text_index")
     with pytest.raises(AttributeError):
-        reme_info.protocol_version = 2
+        reme_info.package_version = "changed"
     with reme_native.RemeEngine() as reme_engine:
         with reme_engine.open(operation="wc", configuration={}) as reme_stream:
             assert reme_stream.operation == "wc"

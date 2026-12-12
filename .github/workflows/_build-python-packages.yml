@@ -54,13 +54,23 @@ jobs:
           python -m build --outdir dist/reme
           python -m twine check dist/reme/*
 
+      - uses: dtolnay/rust-toolchain@1.100.1
+        if: ${{ !inputs.upload_artifacts }}
+      - name: Build the checkout's engine for branch validation
+        if: ${{ !inputs.upload_artifacts }}
+        run: python -m pip wheel --no-deps ./rust -w "${RUNNER_TEMP}/engine"
+
       - name: Verify distributions and isolated installation
         run: |
           REME_WHEEL="$(pwd)/$(ls dist/reme/reme_ai-[0-9]*.whl)"
           python -m zipfile -l "${REME_WHEEL}" | (! grep 'reme/web/')
           python -m zipfile -l "${REME_WHEEL}" | (! grep 'reme_studio/')
           python -m venv "${RUNNER_TEMP}/reme-package-smoke"
-          "${RUNNER_TEMP}/reme-package-smoke/bin/python" -m pip install "${REME_WHEEL}[as]"
+          # Release artifacts must also install with publicly available dependencies.
+          if [[ "${{ inputs.upload_artifacts }}" != "true" ]]; then
+            "${RUNNER_TEMP}/reme-package-smoke/bin/python" -m pip install "${RUNNER_TEMP}"/engine/reme_engine-*.whl
+          fi
+          "${RUNNER_TEMP}/reme-package-smoke/bin/python" -m pip install "${REME_WHEEL}"
           "${RUNNER_TEMP}/reme-package-smoke/bin/python" -m pip check
           cd "${RUNNER_TEMP}"
           "${RUNNER_TEMP}/reme-package-smoke/bin/python" -I - <<'PY'
@@ -72,23 +82,15 @@ jobs:
           assert "search" in reme_engine.engine_info().supported_operations
           assert metadata.packages_distributions()["reme_engine"] == ["reme-engine"]
 
-          assert files("reme.components.tokenizer").joinpath("stopwords").read_text(encoding="utf-8").strip()
-          root = files("reme.components.proactive.runtime")
-          for name in ("manage_proactive_runtime", "manage_connector", "manage_notebook", "proactive_record"):
-              skill = yaml.safe_load(root.joinpath("skills", name + ".yaml").read_text(encoding="utf-8"))
-              assert skill["name"] == name.replace("_", "-")
-              assert skill["description"] and skill["content"] and skill["content_zh"]
-          for package, names in (
-              ("reme.components.agent_wrapper", ("base_agent_wrapper",)),
-              ("reme.components.agent_wrapper.agentscope", ("wrapper",)),
-              ("reme.components.agent_wrapper.codex", ("wrapper",)),
-              ("reme.components.proactive.runtime", ("chat", "proactive")),
-              ("reme.steps.proactive", ("agent",)),
-              ("reme.steps.proactive.chat", ("notifications",)),
-              ("reme.steps.proactive.connector.harness", ("base", "codex_dialogue", "claude_code_dialogue")),
-          ):
-              for name in names:
-                  assert yaml.safe_load(files(package).joinpath(name + ".yaml").read_text(encoding="utf-8"))
+          assert files("reme.components.index.keyword").joinpath("stopwords.txt").read_text(encoding="utf-8").strip()
+          for name in ("reme", "reme_zh"):
+              assert files("reme.components.agent.skills").joinpath(name, "SKILL.md").read_text(encoding="utf-8").strip()
+          config = files("reme.config")
+          for path in ("default.yaml", "file_system.yaml", "overlays/managed.yaml"):
+              assert yaml.safe_load(config.joinpath(path).read_text(encoding="utf-8"))["jobs"]
+          wrapper = files("reme.components.agent.agent_wrapper")
+          prompts = yaml.safe_load(wrapper.joinpath("base.yaml").read_text(encoding="utf-8"))
+          assert prompts["base_instructions"] and prompts["base_instructions_zh"]
           PY
 
       - name: Set up Node for Studio

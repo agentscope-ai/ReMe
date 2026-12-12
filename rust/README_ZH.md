@@ -11,21 +11,24 @@ ReMe 的内存计算引擎，提供 BM25 全文检索和流式文件计算。一
 | `RemeIndex` | 原生分词、文档倒排索引、BM25 排序、索引内存字节的导入与导出。 |
 | `RemeEngine` | 管理文件计算的共享预算和生命周期，通过 `RemeStream` 增量执行 21 种操作。 |
 
-索引和流式计算处理调用方提供的文本或字节。下面两个工具直接访问调用方指定的工作区。
+索引、流式计算和图片预览处理调用方提供的文本或字节。`apply_patch` 直接访问调用方指定的工作区。
 
-## 工作区工具
+## 工作区补丁与图片预览
 
 ```python
-from reme_engine import apply_patch, view_image
+from reme_engine import apply_patch, view_image_bytes
 
 apply_patch(workspace, "*** Begin Patch\n*** Add File: notes/a.md\n+你好\n*** End Patch")
-preview = view_image(workspace, "screenshots/desktop.png", detail="high")
+# image_bytes 由调用方通过已获授权的存储读取提供。
+preview = view_image_bytes(image_bytes, detail="high")
 # preview.image_url 可直接作为图片输入。width 和 height 是返回图片的尺寸。
 ```
 
-`apply_patch` 支持新增、修改、移动和删除 UTF-8 文件。移动通过修改块中的 `*** Move to:` 指定。修改支持多个按顺序匹配的 `@@` 块和 `*** End of File`。补丁和单个文本文件上限均为 8 MiB。各项修改依次执行，失败时报告出错路径和已完成的修改。更新保留文件权限和未修改行的换行符，成功后每项返回一行 A/M/D 摘要。
+`apply_patch` 支持新增、修改、移动和删除 UTF-8 文件，路径均相对于传入的工作区。移动通过修改块中的 `*** Move to:` 指定。修改支持多个按顺序匹配的 `@@` 块和 `*** End of File`。补丁和单个文本文件上限均为 8 MiB。各项修改依次执行，失败时报告出错路径和已完成的修改。更新保留文件权限和未修改行的换行符，成功后每项返回一行 A/M/D 摘要。
 
-`view_image` 读取 PNG、JPEG、GIF 和 WebP，按图片方向生成第一帧预览。输入上限为 32 MiB、3200 万像素。`high` 最长边为 2048 像素，最多容纳 2500 个 32 像素见方的小块。`original` 的对应上限为 6000 像素和 10000 块。静态 PNG、JPEG 和 WebP 经过解码校验，尺寸合适且无须旋转时直接返回原图字节。缩放保留原格式，GIF 取第一帧输出 PNG。两个工具的文件路径都相对于传入的工作区。
+[`view_image_bytes(data, detail="high")`](src/tools/image.rs) 接收 PNG、JPEG、GIF 和 WebP 字节，按图片方向生成第一帧预览。输入上限为 32 MiB、3200 万像素。`high` 最长边为 2048 像素，最多容纳 2500 个 32 像素见方的小块。`original` 的对应上限为 6000 像素和 10000 块。静态 PNG、JPEG 和 WebP 经过解码校验，尺寸合适且无须旋转时直接返回原图字节。缩放保留原格式，GIF 取第一帧输出 PNG。文件访问和授权由调用方负责；ReMe 通过带权限限制的 FileSystem 后端读取图片。
+
+已移除按路径读取的 `view_image(workspace, path, ...)` API。调用方应通过自己的存储后端读取已获授权的图片字节，再传给 `view_image_bytes(data, ...)`。
 
 ## 安装
 
@@ -67,13 +70,17 @@ with RemeIndex(tokenizer="jieba", encoding="utf-8") as restored:
 | --- | --- |
 | `upsert(document, content)` | 新增或整篇替换文档，接受 `bytes` / `str`。没有有效词时移除旧记录；校验失败保留旧记录。 |
 | `delete(document) -> bool` | 删除文档及其倒排记录，不存在返回 `False`。 |
-| `search(query, limit=5, *, allowed_documents=None)` | 返回只读结果元组，包含 `document`、`score`、`lines`、`lines_truncated`。 |
+| `search(query, limit=5, *, allowed_documents=None)` | 返回只读结果元组，包含 `document`、`score`、`coverage`、`lines`、`lines_truncated`。 |
 | `export_bytes() -> bytes` | 将内存索引及其分析配置编码为字节。 |
 | `import_bytes(data)` | 校验后整体替换内存索引，导入实例的配置必须一致；失败保留旧索引。 |
+| `empty_like()` | 创建共享配置和分词器的暂存索引。 |
+| `export_documents(keys)` | 导出选定文件的倒排记录和配置指纹。 |
+| `prepare_update(removed, snapshots)`、`apply_update(update)` | 先按全库容量校验本批增删，再一次性提交到准备这批更新的索引。 |
+| `search(query, limit, allowed_documents=[uri], window_lines=8, min_score=0)` | 先过滤文件和整篇 BM25 分数。多词查询按局部不同词的 IDF 总和、文件 BM25、文档键依次排序。命中行按局部证据强度排列，同强度优先保留最强窗口中不同词的代表行，最后按行号排序。 |
 | `stats()` | 只读的文档数、不同词数、有效词次总数和计费状态字节数。 |
 | `close()` / 上下文管理器 | 释放实例，重复关闭安全；已经返回的结果仍然可用。 |
 
-`document` 是调用者提供的不透明标识，通常使用 workspace 相对逻辑路径，长度为 1–4096 个 UTF-8 字节，不包含 NUL。Rust 内部自动分配数字文档 ID，保存共享词文本、词频、去重行号及文档长度；不保留源文本，也不要求 Python 维护数字 ID 映射。
+`document` 是调用者提供的不透明标识，通常使用 workspace 相对逻辑路径，长度为 1–4128 个 UTF-8 字节，不包含 NUL。Rust 内部自动分配数字文档 ID，保存共享词文本、词频、去重行号及文档长度；不保留源文本，也不要求 Python 维护数字 ID 映射。
 
 ### 分词和评分
 
@@ -93,7 +100,7 @@ with RemeIndex(tokenizer="jieba", encoding="utf-8") as restored:
 
 完整文档是一个 BM25 评分单位。文档长度和词频按最终有效词计算，包含标识符子词；同一词在一行出现三次，词频是 3，行号只记一次。查询词会去重。IDF 使用 `ln(1 + (N - df + 0.5) / (df + 0.5))`。
 
-多词查询按任一词命中召回，只遍历匹配词的倒排记录累计分数，用有界堆取 Top K；同分按文档标识排序。结果行号是所有命中词所在行的有序并集，从 1 开始，按 LF 换行计数。它不是短语匹配，也不保证所有查询词在同一行。Python 根据行号读取原文，生成上下文片段。
+多词查询按任一词命中召回，只遍历匹配词的倒排记录累计分数，用有界堆取 Top K；同分按文档标识排序。默认 BM25 排序返回去重后按原文位置排列的行号；设置 `window_lines` 时优先返回局部证据强的行号，从 1 开始，按 LF 换行计数。它不是短语匹配，也不保证所有查询词在同一行。Python 根据行号读取原文，生成上下文片段。
 
 `allowed_documents=None` 搜索全库，空序列不搜索任何文档。Python 可以先按路径、tags 或链接筛选，再交给 Rust 排名；筛选标识的数量受 `max_documents` 限制，字节总量受 `max_index_bytes` 限制；过滤不改变全库 IDF 和平均文档长度，访问授权仍由 Python 负责。这里没有 chunking、embedding、向量检索、RRF、文件监控或对外的文档版本参数。
 
@@ -192,7 +199,7 @@ jq 算术和比较运算先计算右侧，再按右侧结果的顺序分别组�
 | `max_index_bytes` | 256 MiB 保守计费状态 |
 | `max_query_bytes` | 64 KiB |
 | `max_results` | 1000 |
-| `max_lines_per_hit` | 1000，保留最早行号并标记截断 |
+| `max_lines_per_hit` | 1000，纯 BM25 取最早行号，位置排名优先保留最强窗口内各查询词的证据，省略行时标记截断 |
 | `max_snapshot_bytes` | 256 MiB |
 
 替换文档时同时计费旧记录与新准备数据；导入时同时计费旧索引与待导入状态。因此接近上限时，即使最终数据能装下，也可能拒绝替换。空内容更新仍可删除旧记录。输入文本、进程内共享的 Jieba 词典、查询临时空间和 Python 结果不属于 `allocated_bytes`；它不是进程 RSS。

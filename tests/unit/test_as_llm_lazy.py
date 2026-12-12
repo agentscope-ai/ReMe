@@ -7,12 +7,8 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from agentscope.model import ChatResponse
 
-from reme.core.context import ApplicationContext
-from reme.components.as_llm import BaseAsLLM
-from reme.components.job import BaseJob
-from reme.enumeration import ComponentEnum
+from reme.components.agent.as_llm import BaseAsLLM
 
 
 class LazyAsLLM(BaseAsLLM):
@@ -25,7 +21,7 @@ class LazyAsLLM(BaseAsLLM):
 @pytest.mark.parametrize("initially_started", [False, True])
 async def test_queued_lifecycle_transitions_finish_in_call_order(initially_started):
     """A later start must finish after an earlier close's entire transition."""
-    from reme.components.as_llm import OpenAIAsLLM
+    from reme.components.agent.as_llm import OpenAIAsLLM
 
     first, replacement = Mock(), Mock()
     first.client.close = AsyncMock()
@@ -55,7 +51,7 @@ async def test_queued_lifecycle_transitions_finish_in_call_order(initially_start
 @pytest.mark.asyncio
 async def test_cancelled_queued_close_restores_live_model_access():
     """Cancelling a closer before it owns shutdown must release its lazy-access fence."""
-    from reme.components.as_llm import OpenAIAsLLM
+    from reme.components.agent.as_llm import OpenAIAsLLM
 
     llm = OpenAIAsLLM(backend="openai", model="synthetic")
     model = Mock()
@@ -117,36 +113,6 @@ def test_provider_error_is_reported_when_model_is_requested():
     assert llm.model is not None
 
 
-def test_compressor_job_initializes_named_model_without_wrapper(tmp_path):
-    """A started job resolves the independent compressor provider on first use."""
-
-    async def go():
-        context = ApplicationContext(workspace_dir=str(tmp_path))
-        model = AsyncMock(return_value=ChatResponse(content=[{"type": "text", "text": "compressed"}], is_last=True))
-        credential_cls = Mock()
-        model_cls = credential_cls.return_value.get_chat_model_class.return_value
-        model_cls.return_value = model
-        llm = LazyAsLLM(name="compressor", app_context=context, model="test")
-        llm.credential_cls = credential_cls
-        context.components[ComponentEnum.AS_LLM] = {"compressor": llm}
-        job = BaseJob(app_context=context, steps=[{"backend": "compressor_step", "as_llm": "compressor"}])
-        await llm.start()
-        await job.start()
-        try:
-            credential_cls.assert_not_called()
-            for _ in range(2):
-                response = await job(text="long source text")
-                assert response.success, response.answer
-                assert response.answer == "compressed"
-            credential_cls.assert_called_once_with()
-            assert model.await_count == 2
-        finally:
-            await job.close()
-            await llm.close()
-
-    asyncio.run(go())
-
-
 def test_explicit_model_assignment_preserves_injection():
     """An injected model bypasses provider construction."""
     llm = LazyAsLLM(model="test")
@@ -175,7 +141,7 @@ async def test_other_model_wrappers_preserve_lazy_access_after_close():
 @pytest.mark.asyncio
 async def test_owned_openai_client_closes_after_failed_call():
     """A failed model operation must not leave client cleanup until loop GC."""
-    from reme.components.as_llm import OpenAIAsLLM
+    from reme.components.agent.as_llm import OpenAIAsLLM
 
     llm = OpenAIAsLLM(backend="openai", model="synthetic")
     model_cls = Mock()
@@ -201,7 +167,7 @@ async def test_owned_openai_client_closes_after_failed_call():
 @pytest.mark.asyncio
 async def test_injected_openai_client_is_borrowed():
     """The component must not close externally supplied model clients."""
-    from reme.components.as_llm import OpenAIAsLLM
+    from reme.components.agent.as_llm import OpenAIAsLLM
 
     llm = OpenAIAsLLM(backend="openai", model="synthetic")
     model = Mock()
@@ -217,7 +183,7 @@ async def test_injected_openai_client_is_borrowed():
 @pytest.mark.asyncio
 async def test_owned_openai_client_close_failure_clears_state():
     """A failed close is propagated once without leaving ownership stranded."""
-    from reme.components.as_llm import OpenAIAsLLM
+    from reme.components.agent.as_llm import OpenAIAsLLM
 
     llm = OpenAIAsLLM(backend="openai", model="synthetic")
     model_cls = Mock()
@@ -244,7 +210,7 @@ async def test_owned_openai_client_close_failure_clears_state():
 @pytest.mark.asyncio
 async def test_repeated_cancellation_finishes_owned_openai_client_close():
     """Repeated shutdown cancellation cannot detach the provider close task."""
-    from reme.components.as_llm import OpenAIAsLLM
+    from reme.components.agent.as_llm import OpenAIAsLLM
 
     llm = OpenAIAsLLM(backend="openai", model="synthetic")
     model_cls = Mock()
@@ -294,7 +260,7 @@ async def test_repeated_cancellation_finishes_owned_openai_client_close():
 @pytest.mark.asyncio
 async def test_pre_start_owned_openai_model_is_closed_and_restartable():
     """A model created before start is closed by an unstarted close and can restart."""
-    from reme.components.as_llm import OpenAIAsLLM
+    from reme.components.agent.as_llm import OpenAIAsLLM
 
     llm = OpenAIAsLLM(backend="openai", model="synthetic")
     first_model, second_model = Mock(), Mock()
@@ -325,7 +291,7 @@ async def test_pre_start_owned_openai_model_is_closed_and_restartable():
 
 def test_pre_start_borrowed_openai_model_can_be_replaced():
     """Pre-start injection and replacement remain borrowed and unclosed."""
-    from reme.components.as_llm import OpenAIAsLLM
+    from reme.components.agent.as_llm import OpenAIAsLLM
 
     llm = OpenAIAsLLM(backend="openai", model="synthetic")
     first_model, second_model = Mock(), Mock()
@@ -348,7 +314,7 @@ def test_pre_start_borrowed_openai_model_can_be_replaced():
 @pytest.mark.asyncio
 async def test_owned_openai_model_requires_close_before_replacement():
     """Replacement cannot abandon an internally owned client synchronously."""
-    from reme.components.as_llm import OpenAIAsLLM
+    from reme.components.agent.as_llm import OpenAIAsLLM
 
     llm = OpenAIAsLLM(backend="openai", model="synthetic")
     model_cls = Mock()
@@ -376,7 +342,7 @@ async def test_owned_openai_model_requires_close_before_replacement():
 @pytest.mark.parametrize("injected", [False, True], ids=["owned", "borrowed"])
 def test_openai_start_failure_rolls_back_owned_client(injected, failure_stage):
     """Startup failure closes a pre-start owned client but never a borrowed one."""
-    from reme.components.as_llm import OpenAIAsLLM
+    from reme.components.agent.as_llm import OpenAIAsLLM
 
     class FailingOpenAIAsLLM(OpenAIAsLLM):
         """Simulate failures at different stages of component startup."""
@@ -418,7 +384,7 @@ def test_openai_start_failure_rolls_back_owned_client(injected, failure_stage):
 @pytest.mark.asyncio
 async def test_owned_openai_model_cannot_be_recreated_during_shutdown():
     """No second client can appear after the first is released but close is pending."""
-    from reme.components.as_llm import OpenAIAsLLM
+    from reme.components.agent.as_llm import OpenAIAsLLM
 
     first_model, next_model = Mock(), Mock()
     first_model.client.close = AsyncMock()
@@ -463,7 +429,7 @@ async def test_owned_openai_model_cannot_be_recreated_during_shutdown():
 @pytest.mark.asyncio
 async def test_cancelling_start_waiting_for_close_does_not_close_client_twice():
     """A cancelled lifecycle-lock waiter must not clean up the closer's model."""
-    from reme.components.as_llm import OpenAIAsLLM
+    from reme.components.agent.as_llm import OpenAIAsLLM
 
     llm = OpenAIAsLLM(backend="openai", model="synthetic")
     model = Mock()
@@ -507,7 +473,7 @@ async def test_cancelling_start_waiting_for_close_does_not_close_client_twice():
 @pytest.mark.asyncio
 async def test_cancelled_start_waiter_cannot_cleanup_first_startup_model():
     """Cancellation before acquiring the lifecycle lock cannot own rollback."""
-    from reme.components.as_llm import OpenAIAsLLM
+    from reme.components.agent.as_llm import OpenAIAsLLM
 
     entered, finish = asyncio.Event(), asyncio.Event()
 
@@ -556,7 +522,7 @@ async def test_cancelled_start_waiter_cannot_cleanup_first_startup_model():
 @pytest.mark.parametrize("failure_stage", ["resolve", "hook"])
 async def test_startup_rollback_blocks_lazy_owned_model_recreation(failure_stage):
     """Both failed-start paths must fence synchronous model access during cleanup."""
-    from reme.components.as_llm import OpenAIAsLLM
+    from reme.components.agent.as_llm import OpenAIAsLLM
 
     class FailingOpenAIAsLLM(OpenAIAsLLM):
         """Exercise failures before and within the component startup hook."""

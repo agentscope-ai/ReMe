@@ -1,0 +1,6 @@
+jobs:
+  restart_service:
+    backend: base
+    enable_serve: false
+    steps:
+      - backend: restart_service_step

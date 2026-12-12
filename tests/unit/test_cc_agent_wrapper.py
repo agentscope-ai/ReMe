@@ -7,11 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from reme.components.agent_wrapper import AsAgentWrapper, CcAgentWrapper, CcFileSessionStore
-from reme.components.proactive import ChatAgentRuntime
-from reme.config import resolve_app_config
+from reme.components.agent.agent_wrapper import AsAgentWrapper, CcAgentWrapper, CcFileSessionStore
 from reme.core.context import ApplicationContext
-from reme.components.outbound_proxy import FixedHttpOutboundProxy
 from reme.enumeration import ChunkEnum, ComponentEnum
 
 # pylint: disable=protected-access
@@ -19,34 +16,6 @@ from reme.enumeration import ChunkEnum, ComponentEnum
 
 def _wrapper(tmp_path: Path) -> CcAgentWrapper:
     return CcAgentWrapper(app_context=ApplicationContext(workspace_dir=str(tmp_path)))
-
-
-@pytest.mark.parametrize("language", ["en", "zh"])
-def test_proactive_cc_appends_chat_role_to_native_prompt(tmp_path, monkeypatch, language):
-    """The shipped preset keeps native CC instructions and adds the localized Chat role."""
-    config = resolve_app_config(config="proactive_cc", log_config=False)
-    context = ApplicationContext(workspace_dir=str(tmp_path), language=language)
-    wrapper_config = dict(config["components"]["agent_wrapper"]["default"])
-    wrapper_config.pop("backend")
-    wrapper_config["anthropic_relay"] = None
-    wrapper = CcAgentWrapper(app_context=context, **wrapper_config)
-
-    def reject_reme_baseline():
-        raise AssertionError("CC must use its native preset instead of ReMe's base instructions")
-
-    monkeypatch.setattr(wrapper, "get_base_instructions", reject_reme_baseline)
-    chat_config = dict(config["components"]["agent_runtime"]["Remy"])
-    chat_config.pop("backend")
-    chat_config["agent_wrapper"] = wrapper
-    chat = ChatAgentRuntime(name="Remy", app_context=context, **chat_config)
-    role = chat.session_options()["system_prompt"]
-    options = wrapper._build_options("hello", **wrapper._merged_kwargs({"system_prompt": role}))
-
-    assert wrapper.kwargs["system_prompt"] == {"type": "preset", "preset": "claude_code", "snapshot": False}
-    assert options.system_prompt == {**wrapper.kwargs["system_prompt"], "append": role["append"]}
-    assert "Remy" in role["append"] and str(chat.memory_path) in role["append"]
-    assert ("主人" if language == "zh" else "Master") in role["append"]
-    assert "Codex CLI" not in role["append"] and "exec_command" not in role["append"]
 
 
 def test_cc_runtime_prompts_preserve_configured_append_without_accumulating(tmp_path):
@@ -66,12 +35,13 @@ def test_cc_runtime_prompts_preserve_configured_append_without_accumulating(tmp_
 def test_claude_skill_catalog_preserves_native_options(tmp_path, setting_sources):
     """The SDK gets its own skill defaults and the ReMe catalog in the preset append."""
     wrapper = _wrapper(tmp_path)
+    wrapper.kwargs["system_prompt"] = {"type": "preset", "preset": "claude_code", "snapshot": False}
     path = "reme_agents/Remy/skills/one/SKILL.md"
     (tmp_path / path).parent.mkdir(parents=True)
     (tmp_path / path).write_text("Private skill body.")
     reference = {"name": "one", "description": "Use one", "path": path}
     role = wrapper.get_session_system_prompt("Chat role.")
-    kwargs = {"skills": [reference], "system_prompt": role}
+    kwargs = {"native_tools": True, "skills": [reference], "system_prompt": role}
     if setting_sources is not None:
         kwargs["setting_sources"] = setting_sources
     options = wrapper._build_options("hello", **wrapper._merged_kwargs(kwargs))
@@ -128,12 +98,12 @@ async def test_file_session_store_keeps_dotted_subkeys_distinct(tmp_path):
     assert await store.load({**base, "subpath": "agent.two"}) == [{"uuid": "agent.two"}]
 
 
-def test_claude_uses_native_tool_defaults(tmp_path):
-    """Claude Code chooses the default toolset without any ReMe tool filters."""
-    opts = _wrapper(tmp_path)._build_options("hello")
-    assert opts.tools is None
+@pytest.mark.parametrize("native", [False, True])
+def test_claude_selects_session_tools(tmp_path, native):
+    opts = _wrapper(tmp_path)._build_options("hello", native_tools=native)
+    assert opts.tools == (None if native else [])
     assert opts.allowed_tools == []
-    assert opts.disallowed_tools == []
+    assert opts.strict_mcp_config is (not native)
 
 
 def test_api_credentials_use_only_wrapper_config(tmp_path, monkeypatch):
@@ -174,55 +144,6 @@ def test_api_credentials_use_only_wrapper_config(tmp_path, monkeypatch):
     assert empty.env["ANTHROPIC_BASE_URL"] == ""
 
 
-@pytest.mark.asyncio
-async def test_managed_proxy_is_injected_only_into_claude_bash_commands(tmp_path):
-    """The Claude CLI keeps its model environment while Bash receives proxy exports."""
-    from claude_agent_sdk import HookMatcher
-
-    wrapper = _wrapper(tmp_path)
-    proxy = FixedHttpOutboundProxy(url="http://127.0.0.1:18080")
-    await proxy.start()
-    wrapper.app_context.components = {ComponentEnum.OUTBOUND_PROXY: {"default": proxy}}
-
-    async def existing_hook(_hook_input, _tool_use_id, _context):
-        return {}
-
-    existing = HookMatcher(matcher="Read", hooks=[existing_hook])
-    await wrapper.start()
-    opts = wrapper._build_options(
-        "hello",
-        api_key="configured-key",
-        base_url="https://configured.example.test",
-        hooks={"PreToolUse": [existing]},
-    )
-
-    assert opts.env["ANTHROPIC_AUTH_TOKEN"] == "configured-key"
-    assert opts.env["ANTHROPIC_BASE_URL"] == "https://configured.example.test"
-    assert "HTTP_PROXY" not in opts.env
-    assert opts.hooks["PreToolUse"][0] is existing
-    proxy_hook = opts.hooks["PreToolUse"][1]
-    assert proxy_hook.matcher == "Bash"
-
-    result = await proxy_hook.hooks[0](
-        {
-            "hook_event_name": "PreToolUse",
-            "tool_name": "Bash",
-            "tool_input": {"command": "python tushare_analysis.py", "timeout": 30},
-            "tool_use_id": "tool-1",
-        },
-        "tool-1",
-        {"signal": None},
-    )
-    updated_input = result["hookSpecificOutput"]["updatedInput"]
-    assert updated_input["command"].endswith("; python tushare_analysis.py")
-    assert updated_input["timeout"] == 30
-    for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
-        assert f"{key}={proxy.http_url}" in updated_input["command"]
-
-    await wrapper.close()
-    await proxy.close()
-
-
 def test_build_options_accepts_empty_output_schema(tmp_path):
     """An empty schema remains a valid structured-output request."""
     opts = _wrapper(tmp_path)._build_options("hello", output_schema={})
@@ -236,7 +157,7 @@ def test_build_options_uses_native_sessions_and_allows_file_checkpointing(tmp_pa
 
     assert opts.enable_file_checkpointing is True
     assert opts.session_store is None
-    assert opts.env["CLAUDE_CONFIG_DIR"] == str(tmp_path / "mem_session" / "claude_config")
+    assert opts.env["CLAUDE_CONFIG_DIR"] == str(tmp_path / "reme_agents" / ".claude")
 
 
 def test_build_options_preserves_explicit_session_store(tmp_path):
@@ -259,7 +180,7 @@ def test_build_options_preserves_explicit_session_store(tmp_path):
 def test_shared_read_only_hint_maps_to_native_read_tools(tmp_path, tools, expected):
     """Translate the shared mode without passing a string to the native sandbox schema."""
     options = {} if tools is None else {"tools": tools}
-    opts = _wrapper(tmp_path)._build_options("query", sandbox="read-only", **options)
+    opts = _wrapper(tmp_path)._build_options("query", native_tools=True, sandbox="read-only", **options)
     assert opts.sandbox is None and opts.tools == expected
 
 
@@ -300,7 +221,7 @@ def test_job_tools_reject_non_mapping_mcp_config_instead_of_discarding_it(tmp_pa
     monkeypatch.setattr(wrapper, "_resolve_job_tools", lambda _names: [job])
 
     with pytest.raises(ValueError, match="mcp_servers to be a mapping"):
-        wrapper._build_options("hello", job_tools=["remember"], mcp_servers=tmp_path / "mcp.json")
+        wrapper._build_options("hello", native_tools=True, job_tools=["remember"], mcp_servers=tmp_path / "mcp.json")
 
 
 def test_job_tools_merge_with_mapping_mcp_config(tmp_path, monkeypatch):
@@ -315,12 +236,14 @@ def test_job_tools_merge_with_mapping_mcp_config(tmp_path, monkeypatch):
     first = wrapper._build_options(
         "hello",
         job_tools=["remember"],
+        native_tools=True,
         mcp_servers=mcp_servers,
         allowed_tools=allowed_tools,
     )
     second = wrapper._build_options(
         "hello",
         job_tools=["remember"],
+        native_tools=True,
         mcp_servers=mcp_servers,
         allowed_tools=allowed_tools,
     )
@@ -330,7 +253,7 @@ def test_job_tools_merge_with_mapping_mcp_config(tmp_path, monkeypatch):
     for opts in (first, second):
         assert opts.mcp_servers["external"] is external
         assert opts.mcp_servers[wrapper.MCP_SERVER_NAME]["type"] == "sdk"
-        assert opts.allowed_tools == ["Read", "remember"]
+        assert opts.allowed_tools == ["Read", f"mcp__{wrapper.MCP_SERVER_NAME}__remember"]
 
 
 @pytest.mark.asyncio

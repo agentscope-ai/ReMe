@@ -252,3 +252,65 @@ def test_mixed_language_hits_exclude_unrelated_notes(tokenizer):
         assert [hit.document for hit in index.search("长江大桥")] == ["bridge"]
         assert {hit.document: hit.lines for hit in index.search("server")} == {"code": (1,), "bridge": (2,)}
         assert index.search("the") == ()
+
+
+def test_positional_ranking_and_evidence_match_exhaustive_windows():
+    import math
+    import random
+
+    randomizer = random.Random(29)
+    terms = ("sqlite", "rollback", "cache")
+    files = {
+        f"doc-{n}": [[word for word in terms if randomizer.random() < 0.18] + ["body"] for _ in range(30)]
+        for n in range(15)
+    }
+    weight = {
+        term: math.floor(math.log1p((len(files) + 0.5 - df) / (df + 0.5)) * 1_000_000_000 + 0.5)
+        for term in terms
+        if (df := sum(any(term in line for line in text) for text in files.values()))
+    }
+    with RemeIndex(index_limits={"max_lines_per_hit": 3}) as index:
+        for name, lines in files.items():
+            index.upsert(name, "\n".join(" ".join(line) for line in lines))
+        query = "sqlite rollback cache"
+        scores = {hit.document: hit.score for hit in index.search(query, 15)}
+        allowed = list(files)[::2]
+        threshold = sorted(scores.values())[4]
+        for width in (1, 4, 8, 80):
+            expected = {}
+            evidence_by_line = {}
+            for name in allowed:
+                if scores[name] < threshold:
+                    continue
+                lines = files[name]
+                evidence = {}
+                for start in range(len(lines)):
+                    window = lines[start : start + width]
+                    coverage = sum(value for word, value in weight.items() if any(word in line for line in window))
+                    for number, line in enumerate(window, start + 1):
+                        if any(word in line for word in terms):
+                            evidence[number] = max(evidence.get(number, 0), coverage)
+                evidence_by_line[name] = evidence
+                expected[name] = max(evidence.values()), sorted(evidence, key=lambda n: (-evidence[n], n))
+            hits = index.search(query, 4, window_lines=width, min_score=threshold, allowed_documents=allowed)
+            assert [h.document for h in hits] == sorted(
+                expected, key=lambda name: (-expected[name][0], -scores[name], name)
+            )[:4]
+            for hit in hits:
+                best, lines = expected[hit.document]
+                assert hit.coverage == best / 1_000_000_000
+                assert len(hit.lines) == min(3, len(lines))
+                # Ties reserve one occurrence per distinct term in the strongest window.
+                assert {n for n in hit.lines} <= set(lines)
+                assert [evidence_by_line[hit.document][n] for n in hit.lines] == [
+                    evidence_by_line[hit.document][n] for n in lines[:3]
+                ]
+                assert hit.lines_truncated == (len(lines) > 3)
+
+
+def test_capped_evidence_shows_both_terms_among_repetitions():
+    with RemeIndex(index_limits={"max_lines_per_hit": 2}) as index:
+        index.upsert("note", "sqlite\n" * 7 + "rollback")
+        (hit,) = index.search("sqlite rollback", window_lines=8)
+        assert hit.lines_truncated
+        assert set(hit.lines) == {7, 8}
