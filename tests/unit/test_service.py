@@ -8,7 +8,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from reme.components.job import BaseJob, StreamJob
+from reme.components.job import SequentialJob, StreamJob
 from reme.components.service import HttpService, MCPService
 from reme.constants import REME_SERVICE_INFO
 from reme.schema import Response
@@ -30,8 +30,8 @@ def _dummy_app():
         return None
 
     return SimpleNamespace(
-        config=SimpleNamespace(app_name="test"),
-        context=SimpleNamespace(metadata={}),
+        config=SimpleNamespace(app_name="test", workspace_dir="/test"),
+        context=SimpleNamespace(metadata={}, components={}),
         start=start,
         close=close,
     )
@@ -39,7 +39,7 @@ def _dummy_app():
 
 def _app_with_jobs(**jobs):
     """Minimal object needed by BaseService.add_jobs."""
-    return SimpleNamespace(context=SimpleNamespace(jobs=jobs))
+    return SimpleNamespace(context=SimpleNamespace(jobs=jobs, service=None))
 
 
 @pytest.mark.parametrize("options", [{"enable_serve": False}, {"enabled": False}])
@@ -47,8 +47,8 @@ def test_service_registers_all_enabled_jobs_by_default(options):
     """Omitting service.jobs preserves registration of every service-enabled job."""
     service = MCPService()
     service.add_job = Mock(return_value=True)
-    enabled = BaseJob(name="enabled")
-    disabled = BaseJob(name="disabled", **options)
+    enabled = SequentialJob(name="enabled")
+    disabled = SequentialJob(name="disabled", **options)
 
     service.add_jobs(_app_with_jobs(enabled=enabled, disabled=disabled))
 
@@ -59,9 +59,9 @@ def test_service_jobs_restricts_registration_to_configured_names():
     """service.jobs acts as a whitelist without overriding enable_serve."""
     service = MCPService(jobs=["selected"])
     service.add_job = Mock(return_value=True)
-    selected = BaseJob(name="selected")
-    unselected = BaseJob(name="unselected")
-    disabled = BaseJob(name="disabled", enable_serve=False)
+    selected = SequentialJob(name="selected")
+    unselected = SequentialJob(name="unselected")
+    disabled = SequentialJob(name="disabled", enable_serve=False)
 
     service.add_jobs(
         _app_with_jobs(selected=selected, unselected=unselected, disabled=disabled),
@@ -75,7 +75,7 @@ def test_empty_service_jobs_disables_job_registration():
     service = MCPService(jobs=[])
     service.add_job = Mock(return_value=True)
 
-    service.add_jobs(_app_with_jobs(enabled=BaseJob(name="enabled")))
+    service.add_jobs(_app_with_jobs(enabled=SequentialJob(name="enabled")))
 
     service.add_job.assert_not_called()
 
@@ -89,7 +89,7 @@ def test_explicit_service_jobs_reject_missing_disabled_and_unsupported_jobs(opti
 
     disabled_service = MCPService(jobs=["disabled"])
     with pytest.raises(ValueError, match="disabled"):
-        disabled_service.add_jobs(_app_with_jobs(disabled=BaseJob(name="disabled", **options)))
+        disabled_service.add_jobs(_app_with_jobs(disabled=SequentialJob(name="disabled", **options)))
 
     stream_service = MCPService(jobs=["stream"])
     stream_service.add_job = Mock(return_value=False)
@@ -108,10 +108,10 @@ async def test_mcp_services_list_and_call_jobs_without_explicit_object_schema(se
     service = service_class()
     service.build_service(_dummy_app())
 
-    job = BaseJob(name="optional_params", parameters=parameters)
+    job = SequentialJob(name="optional_params", parameters=parameters)
     original_parameters = dict(job.parameters)
     assert service.add_job(job) is True
-    assert service.add_job(BaseJob(name="typed_params", parameters={"type": "object"})) is True
+    assert service.add_job(SequentialJob(name="typed_params", parameters={"type": "object"})) is True
 
     server = service.service if isinstance(service, MCPService) else service.mcp_server
     async with Client(server, mode=mode) as client:
@@ -123,30 +123,6 @@ async def test_mcp_services_list_and_call_jobs_without_explicit_object_schema(se
         assert not (await client.call_tool("typed_params", {})).is_error
 
     assert job.parameters == original_parameters
-
-
-@pytest.mark.asyncio
-async def test_create_chat_session_advertises_conditional_rotation():
-    """MCP clients can describe both unconditional and guarded session rotation."""
-    from fastmcp import Client
-    from jsonschema import Draft202012Validator
-    from reme.config import resolve_app_config
-
-    name = "create_chat_session"
-    jobs = resolve_app_config(config="proactive", log_config=False)["jobs"]
-    service = MCPService()
-    service.build_service(_dummy_app())
-    service.add_job(BaseJob(name=name, **jobs[name]))
-    async with Client(service.service) as client:
-        (tool,) = await client.list_tools()
-    schema = Draft202012Validator(tool.input_schema)
-    assert schema.is_valid({})
-    assert schema.is_valid({"expected_session_id": None})
-    assert schema.is_valid({"expected_session_id": "session_1-A"})
-    assert schema.is_valid({"expected_session_id": "x" * 128})
-    for invalid in ("", "bad/id", "x" * 129, 42):
-        assert not schema.is_valid({"expected_session_id": invalid})
-    assert not schema.is_valid({"session_id": "other"})
 
 
 def test_mcp_service_reports_stream_job_skipped():

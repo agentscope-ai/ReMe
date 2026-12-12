@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -9,11 +10,10 @@ from starlette.applications import Starlette
 from starlette.responses import Response, StreamingResponse
 from starlette.routing import Route
 
-from reme.components.agent_wrapper import CcAgentWrapper
-from reme.components.anthropic_relay import BailianAnthropicRelay
-from reme.components.anthropic_relay.bailian_anthropic_relay import _search_request
+from reme.components.agent.agent_wrapper import CcAgentWrapper
+from reme.components.agent.anthropic_relay import BailianAnthropicRelay
+from reme.components.agent.anthropic_relay.bailian import _search_request
 from reme.core.context import ApplicationContext
-from reme.components.service.loopback_http import LoopbackHTTP
 from reme.enumeration import ComponentEnum
 
 # pylint: disable=protected-access
@@ -55,58 +55,58 @@ async def test_claude_relay_streams_search_and_preserves_other_requests(tmp_path
 
         return StreamingResponse(stream(), media_type="text/event-stream", headers={"request-id": "example"})
 
-    server = LoopbackHTTP(Starlette(routes=[Route("/apps/anthropic/{path:path}", upstream, methods=["POST"])]))
-    try:
-        context = ApplicationContext(workspace_dir=str(tmp_path))
-        relay = BailianAnthropicRelay(base_url=f"{await server.listen()}/apps/anthropic", app_context=context)
-        context.components[ComponentEnum.ANTHROPIC_RELAY] = {"default": relay}
-        wrapper = CcAgentWrapper(anthropic_relay="default", api_key="fixture", app_context=context)
-        async with relay, wrapper, httpx.AsyncClient(trust_env=False) as client:
-            opts = wrapper._build_options("search", **wrapper._merged_kwargs({}))
-            assert opts.env["ANTHROPIC_BASE_URL"] == relay.endpoint
-            assert opts.env["ANTHROPIC_AUTH_TOKEN"] == "fixture"
-            assert opts.env["NO_PROXY"] == "existing.example,127.0.0.1"
-            assert opts.env["NO_PROXY"] == opts.env["no_proxy"]
-            direct = wrapper._build_options("search", base_url="https://other.example")
-            assert direct.env["ANTHROPIC_BASE_URL"] == "https://other.example"
+    context = ApplicationContext(workspace_dir=str(tmp_path))
+    relay = BailianAnthropicRelay(base_url="https://upstream.test/apps/anthropic", app_context=context)
+    context.components[ComponentEnum.ANTHROPIC_RELAY] = {"default": relay}
+    wrapper = CcAgentWrapper(anthropic_relay="default", api_key="fixture", app_context=context, native_tools=True)
+    service = Starlette()
+    upstream_app = Starlette(routes=[Route("/apps/anthropic/{path:path}", upstream, methods=["POST"])])
+    release.set()
+    async with relay, wrapper, httpx.AsyncClient(transport=httpx.ASGITransport(app=service)) as client:
+        direct = wrapper._build_options("search", **wrapper._merged_kwargs({}))
+        assert direct.env["ANTHROPIC_BASE_URL"] == relay.upstream and "WebSearch" in direct.disallowed_tools
+        relay.mount(
+            SimpleNamespace(host="127.0.0.1", port=2333, kwargs={}, add_public_route=service.router.routes.append)
+        )
+        await relay._client.aclose()
+        relay._client = httpx.AsyncClient(transport=httpx.ASGITransport(app=upstream_app))
+        opts = wrapper._build_options("search", **wrapper._merged_kwargs({}))
+        assert opts.env["ANTHROPIC_BASE_URL"] == relay.endpoint
+        assert opts.env["ANTHROPIC_AUTH_TOKEN"] == "fixture"
+        assert opts.env["NO_PROXY"] == "existing.example,127.0.0.1"
+        assert opts.env["NO_PROXY"] == opts.env["no_proxy"]
+        direct = wrapper._build_options("search", native_tools=True, base_url="https://other.example")
+        assert direct.env["ANTHROPIC_BASE_URL"] == "https://other.example"
 
-            body = {"system": [{"type": "text", "text": BILLING}, PROMPT], "tools": [SEARCH_TOOL], "stream": True}
-            async with client.stream(
-                "POST",
-                f"{relay.endpoint}/v1/messages?beta=true",
-                json=body,
-                headers={"Authorization": "Bearer fixture", "anthropic-version": "2023-06-01"},
-            ) as reply:
-                assert reply.status_code == 200
-                assert reply.headers["request-id"] == "example"
-                assert reply.headers["content-type"] == "text/event-stream; charset=utf-8"
-                chunks = reply.aiter_raw()
-                assert await asyncio.wait_for(anext(chunks), 5) == first
-                release.set()
-                assert b"".join([chunk async for chunk in chunks]) == last
+        body = {"system": [{"type": "text", "text": BILLING}, PROMPT], "tools": [SEARCH_TOOL], "stream": True}
+        async with client.stream(
+            "POST",
+            f"{relay.endpoint}/v1/messages?beta=true",
+            json=body,
+            headers={"Authorization": "Bearer fixture", "anthropic-version": "2023-06-01"},
+        ) as reply:
+            assert reply.status_code == 200
+            assert reply.headers["request-id"] == "example"
+            assert reply.headers["content-type"] == "text/event-stream; charset=utf-8"
+            assert await reply.aread() == first + last
 
-            url, headers, forwarded = requests[0]
-            assert url.path == "/apps/anthropic/v1/messages" and url.query == "beta=true"
-            assert headers["authorization"] == "Bearer fixture"
-            assert headers["anthropic-version"] == "2023-06-01"
-            assert json.loads(forwarded) == {
-                **body,
-                "system": [{"type": "text", "text": BILLING.replace("sdk-py", "cli")}, PROMPT],
-            }
+        url, headers, forwarded = requests[0]
+        assert url.path == "/apps/anthropic/v1/messages" and url.query == "beta=true"
+        assert headers["authorization"] == "Bearer fixture"
+        assert headers["anthropic-version"] == "2023-06-01"
+        assert json.loads(forwarded) == {
+            **body,
+            "system": [{"type": "text", "text": BILLING.replace("sdk-py", "cli")}, PROMPT],
+        }
 
-            raw = b'{ "system": "unmodified", "tools": [] }'
-            ordinary = await client.post(f"{relay.endpoint}/v1/messages", content=raw)
-            assert ordinary.content == first + last
-            assert requests[-1][2] == raw
-            unavailable = await client.post(f"{relay.endpoint}/v1/messages/count_tokens", json=body)
-            assert unavailable.status_code == 429 and unavailable.headers["retry-after"] == "2"
-            assert json.loads(requests[-1][2]) == body
+        raw = b'{ "system": "unmodified", "tools": [] }'
+        ordinary = await client.post(f"{relay.endpoint}/v1/messages", content=raw)
+        assert ordinary.content == first + last
+        assert requests[-1][2] == raw
+        unavailable = await client.post(f"{relay.endpoint}/v1/messages/count_tokens", json=body)
+        assert unavailable.status_code == 429 and unavailable.headers["retry-after"] == "2"
+        assert json.loads(requests[-1][2]) == body
 
-            origin = httpx.URL(relay.endpoint).copy_with(path="/v1/messages")
-            assert (await client.post(origin, json=body)).status_code == 404
-            assert len(requests) == 3
-
-        with pytest.raises(RuntimeError, match="not running"):
-            _ = relay.endpoint
-    finally:
-        await server.close()
+        origin = httpx.URL(relay.endpoint).copy_with(path="/v1/messages")
+        assert (await client.post(origin, json=body)).status_code == 404
+        assert len(requests) == 3

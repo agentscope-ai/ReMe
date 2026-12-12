@@ -10,13 +10,13 @@ description: ReMe 安装、服务、模型、检索、文件和插件问题的�
 不需要。`write`、`read`、`list`、`stat`、BM25 搜索、wikilink 遍历和 `proactive_read` 可以在没有模型凭据时
 运行。`auto_memory`、`auto_resource`、`auto_dream` 和 proactive refresh 需要 LLM。
 
-## 为什么配置了 Embedding Key 仍然只有 BM25？
+## 关键词搜索需要 Embedding Key 吗？
 
-Embedding 默认未启用。除了凭据，还必须配置 `as_embedding`、`embedding_store`，并让 `file_store.default.embedding_store` 指向该组件。参见[基础配置](./configuration.md#embedding-配置)。
+`search` 用 Rust 为 Markdown 文件评分并找出命中位置，无需模型密钥。Embedding Key 用于调用向量存储的流程。详见[记忆检索](./memory_search.md)。
 
 ## 为什么 `reme reindex` 没有发现新文件？
 
-`reindex` 只从当前 `file_chunks` 重建 BM25 或 embedding 索引，不扫描 workspace。检查 `index_update_loop` watcher、文件目录、后缀和 `health_check`。
+运行 `reme reindex scope=bm25` 会在绑定的 FileSystem 上扫描来源目录。检查新文件的扩展名是否为 `.md`、是否在配置的 `source_dirs` 范围内，以及正文是否包含可检索的文字。
 
 ## 怎样使用另一个 workspace？
 

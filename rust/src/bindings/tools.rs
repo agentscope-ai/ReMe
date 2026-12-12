@@ -35,3 +35,34 @@ pub(super) fn view_image_bytes(
         height: preview.height,
     })
 }
+
+#[pyclass(frozen, module = "reme_engine")]
+pub(super) struct PatchEdit(tools::FileEdit);
+
+#[pymethods]
+impl PatchEdit {
+    #[getter]
+    fn path(&self) -> &str {
+        &self.0.path
+    }
+    #[getter]
+    fn destination(&self) -> Option<&str> {
+        self.0.destination.as_deref()
+    }
+    #[getter]
+    fn kind(&self) -> &str {
+        self.0.kind
+    }
+    fn render(&self, py: Python<'_>, original: String) -> PyResult<String> {
+        Ok(py.detach(|| self.0.render(&original))?)
+    }
+}
+
+#[pyfunction]
+pub(super) fn parse_patch(py: Python<'_>, patch: String) -> PyResult<Vec<PatchEdit>> {
+    Ok(py
+        .detach(|| tools::parse_patch(&patch))?
+        .into_iter()
+        .map(PatchEdit)
+        .collect())
+}

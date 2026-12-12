@@ -2,8 +2,8 @@
 
 import pytest
 
-from reme.components.client.http_client import HttpClient
-from reme.components.client.mcp_client import MCPClient
+from reme.components.client.http import HttpClient
+from reme.components.client.mcp import MCPClient
 from reme.constants import REME_DEFAULT_HOST, REME_DEFAULT_PORT, REME_SERVICE_INFO
 
 

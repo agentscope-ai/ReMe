@@ -7,10 +7,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from reme.plugin import cli as plugin_cli_module
 from reme import reme as reme_module
 from reme.core.registry import R
 from reme.enumeration import ComponentEnum
+from reme.plugin import cli as plugin_cli_module
 
 
 class _FakeDistribution:
@@ -113,7 +113,7 @@ def test_show_plugin_preserves_registry_when_editable_fallback_imports_package(m
     package.mkdir()
     (package / "__init__.py").write_text("from .backend import FallbackStep\n", encoding="utf-8")
     (package / "backend.py").write_text(
-        "from reme.components.base import ComponentMixin\n"
+        "from reme.core.component import ComponentMixin\n"
         "from reme.core.registry import R\n"
         "from reme.enumeration import ComponentEnum\n"
         "@R.register('fallback_import_side_effect')\n"
@@ -181,15 +181,6 @@ def test_uninstall_resolves_plugin_to_distribution(monkeypatch, tmp_path, capsys
     assert "Remove 'auto-fin'" in capsys.readouterr().out
 
 
-@pytest.mark.external_plugin
-def test_validate_local_auto_fin_project():
-    repository = Path(__file__).resolve().parents[2]
-
-    names = plugin_cli_module._validate_local(repository / "plugins" / "auto-fin")
-
-    assert names == ["auto-fin"]
-
-
 @pytest.mark.parametrize(
     "build_system",
     [
@@ -213,7 +204,7 @@ def test_validate_local_supports_backend_independent_src_layout(tmp_path, build_
     )
     (package / "__init__.py").write_text("", encoding="utf-8")
     (package / "backend.py").write_text(
-        "from reme.components.base import ComponentMixin\n"
+        "from reme.core.component import ComponentMixin\n"
         "from reme.enumeration import ComponentEnum\n"
         "class ExampleStep(ComponentMixin):\n"
         "    component_type = ComponentEnum.STEP\n",
@@ -242,7 +233,7 @@ def test_validate_local_supports_setuptools_find_source_root(tmp_path):
     )
     (package / "__init__.py").write_text("", encoding="utf-8")
     (package / "backend.py").write_text(
-        "from reme.components.base import ComponentMixin\n"
+        "from reme.core.component import ComponentMixin\n"
         "from reme.enumeration import ComponentEnum\n"
         "class ExampleStep(ComponentMixin):\n"
         "    component_type = ComponentEnum.STEP\n",
@@ -271,7 +262,7 @@ def test_validate_local_preserves_registry_during_backend_imports(tmp_path):
     )
     (package / "__init__.py").write_text("", encoding="utf-8")
     (package / "backend.py").write_text(
-        "from reme.components.base import ComponentMixin\n"
+        "from reme.core.component import ComponentMixin\n"
         "from reme.core.registry import R\n"
         "from reme.enumeration import ComponentEnum\n"
         "@R.register('local_import_side_effect')\n"

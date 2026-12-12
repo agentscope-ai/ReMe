@@ -7,7 +7,7 @@ import pytest
 from agentscope.message import AssistantMsg, TextBlock, ToolCallBlock, UserMsg
 from agentscope.state import AgentState
 
-from reme.components.agent_wrapper.agentscope.state_io import AsSessionData, AsStateHandler
+from reme.components.agent.agent_wrapper.agentscope.state_io import AsSessionData, AsStateHandler
 from reme.schema import SessionMessage
 
 
@@ -49,6 +49,7 @@ async def test_state_load_accepts_lf_and_crlf_records(tmp_path: Path, newline: s
 async def test_state_load_rejects_empty_file(tmp_path: Path):
     """A truncated snapshot must not silently become an empty conversation."""
     handler = AsStateHandler.for_session(tmp_path, "empty-session")
+    handler.path.parent.mkdir(parents=True)
     handler.path.write_text("", encoding="utf-8")
 
     with pytest.raises(ValueError):
@@ -173,8 +174,9 @@ async def test_history_symlinks_cannot_redirect_session_writes(tmp_path):
     directory.mkdir()
     outside = tmp_path / "outside"
     outside.mkdir()
-    (directory / "history").symlink_to(outside, target_is_directory=True)
     handler = AsStateHandler.for_session(directory, "safe")
+    handler.path.parent.mkdir()
+    (handler.path.parent / "history.jsonl").symlink_to(outside / "injected")
     with pytest.raises(ValueError, match="history path"):
         await handler.dump_session(AsSessionData(AgentState(session_id="safe")))
     assert not list(outside.iterdir()) and not handler.path.exists()

@@ -9,20 +9,27 @@ from contextlib import asynccontextmanager
 
 import uvicorn
 
-from ..components.service.launch_management import LaunchManagement
+from ..components.service.launch_routes import register_launch_routes
 from ..core.application import Application
+from .launch_management import LaunchManagement
 
 
 def managed_server(manager, token, restart, *, mount=None, configure_app=None, **server_options):
     """Assemble Studio, jobs and launch management before installing the web fallback."""
-    app = Application(**manager.config)
+    app = Application(**manager.application_config())
     if configure_app is not None:
         configure_app(app)
     app.context.metadata["launch.run_id"] = manager.run_id
+
+    def describe():
+        result = manager.describe()
+        return {**result.answer, **result.metadata}
+
+    app.context.metadata["launch.describe"] = describe
     service = app.context.service
     service.build_service(app, api_token=token)
     service.add_jobs(app)
-    manager.register(service, restart)
+    register_launch_routes(service, manager, restart)
     if mount:
         mount(service)
     service.finalize_service(app)

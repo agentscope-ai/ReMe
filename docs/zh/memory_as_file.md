@@ -234,8 +234,7 @@ FileLink
 
 旧文档中的 `related:: [[path]]`、`- related:: [[path]]` 或
 `[related:: [[path]]]` 仍然可以读取。ReMe 会忽略外围文本，把内部 `[[path]]`
-作为普通链接建立索引。源文件通过正常摄取路径时会应用图谱变更。`reme reindex` 只基于现有 chunks 重建 BM25 和 Embedding
-索引，不会重新解析文件或重建派生图谱。
+作为普通链接建立索引。源文件通过正常摄取路径时会应用图谱变更。`reme reindex scope=bm25` 会读取 Markdown 原文并重建可检索的行。
 
 ### 来源和关系
 
@@ -310,7 +309,7 @@ TASK.md 和记忆链接不需要写死本机绝对路径。
 
 Memory chunking 是把一个文件拆成可检索片段的过程。ReMe 不是直接按固定长度切 Markdown，而是尽量保持语义结构。
 
-本节说明文件如何被切成检索 chunk；索引更新、BM25、向量召回和链接展开流程见 [Memory Search](./memory_search.md)。
+本节说明文件如何被切成检索 chunk；文件位置索引与 BM25 检索见 [Memory Search](./memory_search.md)。
 
 传统 RAG 常见做法是固定窗口切分：
 

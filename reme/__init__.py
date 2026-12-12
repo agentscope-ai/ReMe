@@ -5,6 +5,7 @@ from . import config
 from . import constants
 from . import enumeration
 from . import schema
+from . import components
 from . import steps
 from . import utils
 from .core.application import Application
@@ -25,6 +26,7 @@ __all__ = [
     "constants",
     "enumeration",
     "schema",
+    "components",
     "steps",
     "utils",
 ]

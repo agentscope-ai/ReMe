@@ -5,7 +5,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator
 
-from .event import Event
+from .file_path import workspace_relative
 
 SkillName = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[a-z0-9][a-z0-9_-]*$")]
 
@@ -23,7 +23,7 @@ class SkillSpec(BaseModel):
     @classmethod
     def validate_path(cls, value: str) -> str:
         """Require a portable relative path to the skill's Markdown entry point."""
-        Event.validate_paths([value])
+        workspace_relative(value)
         if PurePosixPath(value).name != "SKILL.md" or any(ord(char) < 32 for char in value):
             raise ValueError("skill path must be a workspace-relative path to SKILL.md")
         return value

@@ -7,14 +7,20 @@ from datetime import datetime, timezone
 from threading import Lock
 from typing import TYPE_CHECKING, Any, get_args
 
-from .registry import ComponentRegistry, create_application_registry
 from ..enumeration import ChunkEnum
-from ..schema import ApplicationConfig, JobExecution, JobExecutionStatus, Response, StreamChunk
+from ..schema import (
+    ApplicationConfig,
+    JobExecution,
+    JobExecutionStatus,
+    Response,
+    StreamChunk,
+)
+from .registry import ComponentRegistry, create_application_registry
 
 if TYPE_CHECKING:
-    from ..components.base import BaseComponent
     from ..components.job import BaseJob
     from ..components.service import BaseService
+    from .component import BaseComponent
 
 
 _current_job_execution: ContextVar[JobExecution | None] = ContextVar("reme_job_execution", default=None)
@@ -28,9 +34,6 @@ class ApplicationContext:
     """
 
     def __init__(self, *, registry: ComponentRegistry | None = None, **kwargs):
-        from ..components.service.scoped_mcp import ScopedMCP
-
-        self.jobs_mcp = ScopedMCP()
         # Parse raw kwargs into a typed, validated config object.
         self.app_config: ApplicationConfig = ApplicationConfig(**kwargs)
         self.registry = registry or create_application_registry()
@@ -170,9 +173,15 @@ class RuntimeContext:
         self.job_execution: JobExecution | None = _current_job_execution.get()
         self.step_error: Exception | None = None
         # Providers can emit terminal errors without raising or changing the Response.
+        self.stream_started = False
         self.stream_error: str | None = None
 
     # ----- Data dict access ----------------------------------------------
+
+    @property
+    def arguments(self) -> dict:
+        """Request fields only. Keep trusted execution metadata in data."""
+        return {k: v for k, v in self.data.items() if not k.startswith("_") and k != "tool_context_id"}
 
     def get(self, key: str, default=None):
         """Get a value from the data dict with an optional default."""
@@ -220,6 +229,7 @@ class RuntimeContext:
                 chunk.metadata.get("error") or chunk.metadata.get("finished_reason") or "Agent reply failed",
             )
         await self.stream_queue.put(chunk)
+        self.stream_started = True
 
     async def add_stream_string(self, chunk: str, chunk_type: ChunkEnum) -> "RuntimeContext":
         """Emit a text chunk to the stream queue."""

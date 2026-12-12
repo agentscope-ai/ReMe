@@ -1,33 +1,37 @@
 """Workspace-aware streaming chat step for the ReMe web interface."""
 
-from ..base_step import BaseStep
+from ...components.agent.agent_wrapper import BaseAgentWrapper
+from ...core.dependencies import Ref
 from ...core.registry import R
+from ...enumeration import ComponentEnum
 from ...schema import collect_reply
+from ..base_step import BaseStep
 
 
 @R.register("chat_step")
 class ChatStep(BaseStep):
-    """Stream a workspace conversation with read-only-by-default tools and an empty prompt unless configured."""
+    """Stream a workspace conversation with the backend-configured prompt and tool set."""
 
-    READ_ONLY_TOOLS = ["search", "list", "read", "read_image", "frontmatter_read", "stat", "traverse"]
+    agent_wrapper = Ref(BaseAgentWrapper, ComponentEnum.AGENT_WRAPPER, optional=True)
 
     async def execute(self):
-        assert self.context is not None
-        query = str(self.context.get("query") or "").strip()
-        if not query:
-            self.context.response.success = False
-            self.context.response.answer = "Skipped: empty query"
-            return self.context.response
-        if self.agent_wrapper is None:
-            raise RuntimeError("chat_step requires an agent_wrapper")
-
-        wrapper_kwargs = {
-            "system_prompt": str(self.context.get("system_prompt") or ""),
-            "job_tools": self.kwargs.get("job_tools", self.READ_ONLY_TOOLS),
-            "builtin_tools": [],
-        }
-        if session_id := self.context.get("session_id"):
-            wrapper_kwargs["resume"] = str(session_id)
+        if unknown := self.context.arguments.keys() - {"query", "session_id"}:
+            raise ValueError(f"Unexpected chat parameters: {sorted(unknown)}")
+        query = self.context.get("query")
+        if not isinstance(query, str) or not query.strip():
+            raise ValueError("query must be a nonempty string")
+        wrapper_kwargs = {}
+        if "system_prompt" in self.kwargs:
+            wrapper_kwargs["system_prompt"] = self.kwargs["system_prompt"]
+        if "session_id" in self.context:
+            session_id = self.context["session_id"]
+            if not isinstance(session_id, str) or not session_id.strip():
+                raise ValueError("session_id must be a nonempty string")
+            wrapper_kwargs["resume"] = session_id
+        else:
+            wrapper_kwargs["native_tools"] = self.kwargs.get("native_tools", True)
+            if "job_tools" in self.kwargs:
+                wrapper_kwargs["job_tools"] = self.kwargs["job_tools"]
 
         result = await collect_reply(
             self.agent_wrapper.reply_stream(query, **wrapper_kwargs),

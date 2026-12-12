@@ -1,5 +1,4 @@
-import asyncio
-import shutil
+import subprocess
 import sys
 
 import httpx
@@ -7,26 +6,30 @@ import pytest
 from fastmcp import Client
 
 from reme import Application
-from reme.config import resolve_app_config
 from reme.components.file_system import CallScope
+from reme.config import resolve_app_config
 from reme.core.context import RuntimeContext
-from reme.schema.shell import ReadRequest
+from reme.schema.shell import ReadRequest, ShellRequest
 from reme.steps.file_system import ReadStep
 
 
 @pytest.mark.asyncio
-async def test_jobs_http_and_mcp_share_the_same_operations(tmp_path, monkeypatch):
-    isolated_python = sys.platform in ("darwin", "linux") and shutil.which(
-        "sandbox-exec" if sys.platform == "darwin" else "bwrap"
-    )
+@pytest.mark.parametrize("backend", ["local", "sqlite"])
+async def test_jobs_http_and_mcp_share_the_same_operations(tmp_path, monkeypatch, backend):
     monkeypatch.setenv("REME_SERVICE_INFO", "")
-    app = Application(
-        **resolve_app_config(
-            config="reme_shell", workspace_dir=str(tmp_path), enable_logo=False, log_to_file=False, log_config=False
-        )
+    config = resolve_app_config(
+        config="file_system", workspace_dir=str(tmp_path), enable_logo=False, log_to_file=False, log_config=False
     )
+    if backend == "sqlite":
+        config["components"]["storage"]["sqlite_default"] = {"backend": "sqlite"}
+        config["components"]["file_system"]["default"]["storage"] = "sqlite_default"
+    app = Application(**config)
     async with app:
-        created = await app.context.jobs["reme_write"](path="digest/a.md", content="hello\n")
+        fs = app.context.components["file_system"]["default"]
+        scope = CallScope(read_paths=["remefs://"], write_paths=["remefs://"])
+        result = await fs.shell(ShellRequest(cmd="mkdir -p remefs://digest"), scope=scope)
+        assert result.exit_code == 0
+        created = await app.context.jobs["reme_write"](path="remefs://digest/a.md", content="hello\n")
         assert created.success, created
         version = created.answer["version"]
         service = app.context.service
@@ -36,76 +39,206 @@ async def test_jobs_http_and_mcp_share_the_same_operations(tmp_path, monkeypatch
             transport=httpx.ASGITransport(app=service.service), base_url="http://127.0.0.1"
         ) as client:
             response = await client.post(
-                "/reme_edit", json=dict(path="digest/a.md", old="hello", new="world", expected_version=version)
+                "/reme_edit",
+                json=dict(path="remefs://digest/a.md", old="hello", new="world", expected_version=version),
             )
             assert response.status_code == 200 and response.json()["success"]
-            response = await client.post("/reme_read", json={"path": "digest/a.md"})
+            response = await client.post("/reme_read", json={"path": "remefs://digest/a.md"})
             assert response.status_code == 200 and response.json()["answer"]["content"] == "world\n"
-            response = await client.post("/reme_write", json={"path": "digest/http.md", "content": "from HTTP"})
+            response = await client.post(
+                "/reme_write", json={"path": "remefs://digest/http.md", "content": "from HTTP"}
+            )
             assert response.status_code == 200 and response.json()["success"]
-            response = await client.post("/reme_shell", json={"cmd": "cat digest/a.md"})
+            response = await client.post("/reme_shell", json={"cmd": "cat remefs://digest/a.md"})
             assert response.json()["answer"] == "world\n"
             response = await client.post(
-                "/reme_python", json={"code": "print(reme.read('digest/a.md').content, end='')", "execution_timeout": 5}
+                "/reme_python",
+                json={
+                    "code": "print(reme.read('remefs://digest/a.md').content, end='')",
+                    "execution_timeout": 5,
+                },
             )
-            if isolated_python:
-                assert response.json()["success"] and response.json()["answer"] == "world\n"
-            else:
-                assert not response.json()["success"]
-                assert response.json()["metadata"]["reme_python"]["error"]["code"] == "unsupported_platform"
-            response = await client.post("/reme_read", json={"path": "digest/a.md", "file_system": "other"})
+            assert response.json()["success"] and response.json()["answer"] == "world\n"
+            response = await client.post("/reme_read", json={"path": "remefs://digest/a.md", "file_system": "other"})
             assert response.status_code == 200 and not response.json()["success"]
         async with Client(service.mcp_server) as client:
             names = {tool.name for tool in await client.list_tools()}
-            assert names == {"reme_read", "reme_edit", "reme_write", "reme_view_image", "reme_shell", "reme_python"}
-            result = await client.call_tool("reme_write", {"path": "digest/mcp.md", "content": "hello"})
+            assert names == {
+                "reme_read",
+                "reme_edit",
+                "reme_apply_patch",
+                "reme_write",
+                "reme_view_image",
+                "reme_shell",
+                "reme_python",
+            }
+            result = await client.call_tool("reme_write", {"path": "remefs://digest/mcp.md", "content": "hello"})
             assert not result.is_error
-            result = await client.call_tool("reme_edit", {"path": "digest/mcp.md", "old": "hello", "new": "world"})
+            result = await client.call_tool(
+                "reme_edit", {"path": "remefs://digest/mcp.md", "old": "hello", "new": "world"}
+            )
             assert not result.is_error
-            result = await client.call_tool("reme_read", {"path": "digest/mcp.md"})
+            result = await client.call_tool("reme_read", {"path": "remefs://digest/mcp.md"})
             assert not result.is_error and "world" in str(result.content)
-            result = await client.call_tool("reme_read", {"path": "digest/a.md"})
+            result = await client.call_tool("reme_read", {"path": "remefs://digest/a.md"})
             assert not result.is_error
             assert "world" in str(result.content)
-            result = await client.call_tool("reme_shell", {"cmd": "cat digest/a.md"})
+            result = await client.call_tool("reme_shell", {"cmd": "cat remefs://digest/a.md"})
             assert not result.is_error and result.content[0].text == "world\n"
-            if isolated_python:
-                result = await client.call_tool("reme_python", {"code": "print(1+1)", "execution_timeout": 5})
-                assert not result.is_error and result.content[0].text == "2\n"
+            result = await client.call_tool("reme_python", {"code": "print(1+1)", "execution_timeout": 5})
+            assert not result.is_error and result.content[0].text == "2\n"
+            from base64 import b64decode
+            from io import BytesIO
+
+            from PIL import Image
+
+            from reme.schema.file_path import BackendPath
+            from reme.schema.storage import WriteCondition
+
+            image = BytesIO()
+            Image.new("RGB", (3, 2), "green").save(image, format="PNG")
+            await fs.storage.write_bytes(
+                BackendPath(("digest", "test.png")), image.getvalue(), condition=WriteCondition("missing")
+            )
+            script = (
+                "reme.apply_patch('*** Begin Patch\\n*** Add File: digest/py.md\\n+hello\\n*** End Patch'); "
+                "print(reme.read('remefs://digest/py.md').content.strip()); "
+                "reme.view_image('remefs://digest/test.png'); print(hasattr(reme, 'python'))"
+            )
+            result = await client.call_tool("reme_python", {"code": script, "execution_timeout": 5})
+            assert not result.is_error and result.content[0].text == "hello\nFalse\n"
+            assert b64decode(result.content[1].data).startswith(b"\x89PNG")
         fs = app.context.components["file_system"]["default"]
-        doc = await fs.read(ReadRequest(path="digest/a.md"), scope=CallScope.from_config(read_paths=["digest"]))
+        doc = await fs.read(
+            ReadRequest(path="remefs://digest/a.md"),
+            scope=CallScope.from_config(read_paths=["remefs://digest"]),
+        )
         assert doc.content == "world\n"
 
 
 @pytest.mark.asyncio
 async def test_composed_step_validates_only_its_explicit_request(filesystem, scope):
     (filesystem.workspace_path / "digest/a.md").write_text("hello")
-    step = ReadStep(file_system=filesystem, request_key="file_request", read_paths=["digest"])
-    context = RuntimeContext(intermediate="keep", file_request={"path": "digest/a.md"})
+    step = ReadStep(file_system=filesystem, request_key="file_request", read_paths=["remefs://digest"])
+    context = RuntimeContext(intermediate="keep", file_request={"path": "remefs://digest/a.md"})
     result = await step(context)
     assert result.success and result.answer["content"] == "hello"
     assert context.data["intermediate"] == "keep"
     with pytest.raises(ValueError):
-        await step(RuntimeContext(file_request={"path": "digest/a.md", "root": "/"}))
+        await step(RuntimeContext(file_request={"path": "remefs://digest/a.md", "root": "/"}))
+
+
+def test_one_shot_cli_uses_the_normal_lifecycle(tmp_path):
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "reme.reme",
+            "start",
+            "config=file_system",
+            "job=reme_write",
+            f"workspace_dir={tmp_path}",
+            "path=remefs://digest/cli.md",
+            "content=hello",
+            "enable_logo=false",
+            "log_to_file=false",
+        ],
+        check=True,
+        timeout=180,
+    )
+    assert (tmp_path / "digest/cli.md").read_text() == "hello"
 
 
 @pytest.mark.asyncio
-async def test_one_shot_cli_uses_the_normal_lifecycle(tmp_path):
-    process = await asyncio.create_subprocess_exec(
-        sys.executable,
-        "-m",
-        "reme.reme",
-        "start",
-        "config=reme_shell",
-        "job=reme_write",
-        f"workspace_dir={tmp_path}",
-        "path=digest/cli.md",
-        "content=hello",
-        "enable_logo=false",
-        "log_to_file=false",
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
+async def test_jobs_select_local_and_sqlite_components_by_name(tmp_path):
+    app = Application(
+        workspace_dir=str(tmp_path),
+        service={"backend": "http"},
+        enable_logo=False,
+        log_to_file=False,
+        log_config=False,
+        components={
+            "storage": {"local": {"backend": "local"}, "archive": {"backend": "sqlite"}},
+            "file_system": {
+                "default": {"backend": "base", "storage": "local"},
+                "archive": {"backend": "base", "storage": "archive"},
+            },
+        },
+        jobs={
+            name: {
+                "backend": "base",
+                "steps": [
+                    {
+                        "backend": "fs_write_step",
+                        "file_system": component,
+                        "read_paths": ["remefs://"],
+                        "write_paths": ["remefs://"],
+                    }
+                ],
+            }
+            for name, component in (
+                ("write_local", "default"),
+                ("write_archive", "archive"),
+            )
+        },
     )
-    stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=20)
-    assert process.returncode == 0, (stdout, stderr)
-    assert (tmp_path / "digest/cli.md").read_text() == "hello"
+    async with app:
+        for job, content in (("write_local", "workspace"), ("write_archive", "archive")):
+            result = await app.context.jobs[job](path="remefs://a.md", content=content)
+            assert result.success, result
+            assert result.answer["changed_paths"] == ["remefs://a.md"]
+        archive = app.context.components["file_system"]["archive"]
+        scope = CallScope(read_paths=["remefs://"])
+        assert (await archive.read(ReadRequest(path="remefs://a.md"), scope=scope)).content == "archive"
+        assert (tmp_path / "a.md").read_text() == "workspace"
+
+
+@pytest.mark.asyncio
+async def test_shell_respects_python_job_and_caller_grants(tmp_path):
+    from reme.core.job_scope import tool_scope
+
+    cfg = resolve_app_config(config="file_system", workspace_dir=str(tmp_path), enable_logo=False, log_to_file=False)
+    cfg["service"]["jobs"] = ["reme_shell"]
+    options = cfg["jobs"]["reme_python"]["steps"][0]
+    options.update(read_paths=["remefs://daily"], write_paths=[], commands=["ls"], ops=["ls"])
+    async with Application(**cfg) as app:
+        (tmp_path / "daily").mkdir(exist_ok=True)
+        (tmp_path / "project").mkdir(exist_ok=True)
+        cmd = """python -c 'print([e.path for e in reme.ls()])'"""
+        # The trusted, in-process caller has both Jobs. Only the common roots reach the child.
+        result = await app.run_job("reme_shell", cmd=cmd)
+        assert result.success and "daily" in result.answer and "project" not in result.answer
+        assert "project" in (await app.run_job("reme_shell", cmd="ls remefs://")).answer
+
+        service = app.context.service
+        service.build_service(app, api_token="")
+        service.add_jobs(app)
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=service.service), base_url="http://127.0.0.1"
+        ) as client:
+            reply = (await client.post("/reme_shell", json={"cmd": "python -c 'pass'"})).json()
+            assert not reply["success"] and reply["metadata"]["reme_shell"]["error"]["code"] == "permission_denied"
+        async with Client(service.mcp_server) as client:
+            result = await client.call_tool("reme_shell", {"cmd": "python -c 'pass'"})
+            assert result.content[0].text == reply["answer"]
+
+        token = tool_scope.set(frozenset({"reme_shell"}))
+        try:
+            assert not (await app.run_job("reme_shell", cmd="python -c 'pass'")).success
+        finally:
+            tool_scope.reset(token)
+        app.context.jobs["reme_python"].enabled = False
+        assert not (await app.run_job("reme_shell", cmd="python -c 'pass'")).success
+        assert (await app.run_job("reme_shell", cmd="ls remefs://")).success
+
+
+def test_network_listener_requires_token_for_an_enabled_python_job_under_any_name(tmp_path):
+    from reme.components.service.api_access import validate_python_listener
+
+    config = resolve_app_config(config="file_system", workspace_dir=str(tmp_path))
+    config["jobs"]["script"] = config["jobs"].pop("reme_python")
+    app = Application(**config)
+    with pytest.raises(ValueError, match="REME_API_TOKEN"):
+        validate_python_listener(app, "0.0.0.0", "")
+    app.context.jobs["script"].enabled = False
+    validate_python_listener(app, "0.0.0.0", "")

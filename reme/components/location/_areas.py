@@ -1,9 +1,6 @@
 """Optional offline administrative-area lookup."""
 
 from math import cos, radians
-from pathlib import Path
-
-from ...utils.files.workspace_files import WorkspaceFiles
 
 _LEVELS = ("country", "region", "city", "district")
 
@@ -11,12 +8,11 @@ _LEVELS = ("country", "region", "city", "district")
 class LocationAreas:
     """Index boundary features with explicit administrative names and levels."""
 
-    def __init__(self, files: WorkspaceFiles, path: Path):
+    def __init__(self, document):
         from shapely import STRtree
         from shapely.errors import ShapelyError
         from shapely.geometry import shape
 
-        document = files.read_json(path, None)
         if not isinstance(document, dict) or document.get("type") != "FeatureCollection":
             raise ValueError("Location boundaries must be a GeoJSON FeatureCollection")
         self._version = document.get("dataset_version")

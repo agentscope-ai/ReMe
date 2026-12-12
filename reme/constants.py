@@ -34,41 +34,12 @@ def normalize_connect_host(host: str) -> str:
     return host
 
 
-# Fixed workspace and agent identifiers shared by their readers and writers.
-SESSION_DIALOG_SUBDIR = "dialog"
-CHAT_AGENT_NAME = "Remy"
+# These Jobs exchange binary streams and need a dedicated transport.
+FILE_TRANSFER_JOBS = frozenset({"reme_upload", "reme_download"})
+
+# Shared by the native Agent session adapters.
 PROACTIVE_MESSAGE_ID_PREFIX = "reme-proactive-"
-
-WINDOWS_RESERVED_DEVICE_NAMES = frozenset(
-    {
-        "CON",
-        "PRN",
-        "AUX",
-        "NUL",
-        "CONIN$",
-        "CONOUT$",
-        *(f"COM{i}" for i in range(1, 10)),
-        *(f"LPT{i}" for i in range(1, 10)),
-        *(f"COM{i}" for i in "¹²³"),
-        *(f"LPT{i}" for i in "¹²³"),
-    },
-)
-
-# CRUD steps: file IO limits and truncation marker (shared across CRUD steps).
-DEFAULT_MAX_BYTES = 50 * 1024
-MAX_FILE_READ_BYTES = 200 * 1024 * 1024
-TRUNCATION_NOTICE_MARKER = "<<TRUNCATION_NOTICE>>"
-
-# read_image step: oversized images above this threshold return path & metadata
-# only (no base64) to keep LLM context budgets safe.
-DEFAULT_MAX_IMAGE_BYTES = 5 * 1024 * 1024
-
-# Background content-processing jobs skip files above this size. File watchers
-# and catalogs still track them so deletes and later size reductions are seen.
 DEFAULT_MAX_FILE_BYTES = 20 * 1024 * 1024
-
-# Durable Inbox items include their file references and trigger metadata.
-DEFAULT_INBOX_ITEM_BYTES = 32 * 1024
 
 # Memory-tag generation and indexing defaults.
 DEFAULT_MEMORY_TAG_KEY = "memory_tags"

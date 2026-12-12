@@ -1,0 +1,220 @@
+"""Explicit command specifications, argument validation, and authorization."""
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from types import MappingProxyType
+from typing import Literal
+
+from ....schema.file_system import FileSystemError
+from . import commands, compute
+from .parser import argument_error
+
+
+@dataclass(frozen=True)
+class Spec:
+    op_kind: str
+    prepare: Callable = commands.validate
+    execute: Callable = commands.execute
+    paths: Literal["none", "all", "first", "test"] = "none"
+    flags: str = ""
+    values: str = ""
+    long_flags: tuple[str, ...] = ()
+    long_values: tuple[str, ...] = ()
+    repeated: tuple[str, ...] = ()
+    minimum: int = 0
+    maximum: int | None = None
+    numeric_operands: bool = False
+    stop_at_operand: bool = False
+
+    def parse(self, name, argv, positions=None):
+        options, operands, index, positional = {}, [], 0, False
+        positions = list(range(1, len(argv) + 1)) if positions is None else positions
+        operand_positions = []
+
+        def option(key, value=True):
+            if key in self.repeated:
+                options.setdefault(key, []).append(value)
+            else:
+                options[key] = value
+
+        while index < len(argv):
+            word = argv[index]
+            index += 1
+            if not positional and word == "--":
+                positional = True
+            elif not positional and word.startswith("--"):
+                key, separator, value = word[2:].partition("=")
+                if key in self.long_values:
+                    if not separator:
+                        if index == len(argv):
+                            raise argument_error(f"--{key} needs a value")
+                        value, index = argv[index], index + 1
+                    option(key, value)
+                elif key in self.long_flags and not separator:
+                    option(key)
+                else:
+                    raise argument_error(f"unsupported option for {name}: --{key}")
+            elif (
+                not positional
+                and word.startswith("-")
+                and word != "-"
+                and not (self.numeric_operands and word[1:].isdigit())
+            ):
+                offset = 1
+                while offset < len(word):
+                    key = word[offset]
+                    offset += 1
+                    if key in self.flags:
+                        option(key)
+                    elif key in self.values:
+                        value = word[offset:]
+                        if not value:
+                            if index == len(argv):
+                                raise argument_error(f"-{key} needs a value")
+                            value, index = argv[index], index + 1
+                        option(key, value)
+                        break
+                    else:
+                        raise argument_error(f"unsupported option for {name}: -{key}")
+            else:
+                operands.append(word)
+                operand_positions.append(positions[index - 1])
+                if self.stop_at_operand:
+                    positional = True
+        if len(operands) < self.minimum or self.maximum is not None and len(operands) > self.maximum:
+            raise argument_error(f"wrong number of operands for {name}")
+        return ParsedCommand(name, tuple(operands), options, tuple(operand_positions))
+
+
+@dataclass(frozen=True)
+class ParsedCommand:
+    name: str
+    operands: tuple[str, ...]
+    options: dict = field(default_factory=dict)
+    operand_positions: tuple[int, ...] = ()
+
+    @property
+    def spec(self):
+        return SPECS[self.name]
+
+    def path_positions(self, plan):
+        """Preflight, glob expansion and execution consume exactly the same roles."""
+        if plan is not None:
+            count = len(plan.paths)
+            return self.operand_positions[-count:] if count else ()
+        if self.spec.paths == "all":
+            return self.operand_positions
+        if self.spec.paths == "first":
+            return self.operand_positions[:1]
+        if self.spec.paths == "test" and len(self.operands) >= 2 and self.operands[0] in {"-e", "-f", "-d", "-s"}:
+            return self.operand_positions[1:2]
+        return ()
+
+
+def _native(**options):
+    return Spec("read", prepare=compute.native_plan, execute=compute.execute, **options)
+
+
+def _search(**options):
+    return Spec("read", prepare=compute.search_plan, execute=compute.search, **options)
+
+
+SPECS = MappingProxyType(
+    {
+        "ls": Spec("read", paths="all", flags="al"),
+        "find": Spec("read", paths="all", long_flags=("print0",), long_values=("type", "name", "maxdepth")),
+        "stat": Spec("read", paths="all", minimum=1),
+        "tree": Spec("read", paths="all", flags="a", values="L"),
+        "mkdir": Spec("directory", paths="all", flags="p", minimum=1),
+        "rmdir": Spec("directory", paths="all", minimum=1),
+        "touch": Spec("composite", paths="all", flags="amc", minimum=1),
+        "cp": Spec("composite", paths="all", flags="r", long_flags=("overwrite",), minimum=2),
+        "mv": Spec("move", paths="all", long_flags=("overwrite",), minimum=2),
+        "rm": Spec("composite", paths="all", flags="rf", minimum=1),
+        "du": Spec("read", paths="all", flags="shalb", values="d", long_flags=("apparent-size",)),
+        "cat": Spec("read", execute=compute.cat, paths="all", flags="n"),
+        "head": _native(values="nc"),
+        "tail": _native(values="nc"),
+        "nl": _native(values="bviws"),
+        "diff": _native(flags="u", minimum=2, maximum=2),
+        "rg": _search(flags="niFlvcq0", values="eCgAmB", long_flags=("files",), repeated=("e", "g")),
+        "grep": _search(flags="niFlrvcq", values="eCAmB", repeated=("e",)),
+        "sed": _native(flags="nE", values="e", repeated=("e",)),
+        "wc": _native(flags="lwc"),
+        "sort": _native(flags="nru", values="kt", repeated=("k",)),
+        "python": Spec("composite", execute=commands.run_python, values="c", maximum=0),
+        "uniq": _native(flags="cdu"),
+        "cut": _native(flags="s", values="fd"),
+        "tr": _native(flags="dsc", minimum=1, maximum=2),
+        "paste": _native(flags="s", values="d"),
+        "comm": _native(flags="123", minimum=2, maximum=2),
+        "echo": Spec("read", flags="n"),
+        "date": Spec("read", flags="u", long_flags=("utc", "universal"), maximum=1),
+        "sleep": Spec("read", minimum=1),
+        "printf": _native(minimum=1, stop_at_operand=True),
+        "tee": Spec("content", paths="all", flags="a", minimum=1),
+        "seq": _native(values="s", minimum=1, maximum=3, numeric_operands=True),
+        "basename": Spec("read", paths="first", minimum=1, maximum=2),
+        "dirname": Spec("read", paths="all", minimum=1, maximum=1),
+        "jq": _native(flags="rcne", long_values=("arg", "argjson"), repeated=("arg", "argjson")),
+        "awk": _native(values="Fv", repeated=("v",), minimum=1),
+        "base64": _native(flags="d", values="w"),
+        "xxd": _native(flags="pr", values="cgls"),
+        "md5sum": _native(),
+        "sha256sum": _native(),
+        "xargs": Spec("composite", flags="0r", values="n", stop_at_operand=True),
+        "test": Spec("read", paths="test"),
+        "[": Spec("read", paths="test"),
+    }
+)
+
+
+def parse_command(name, argv):
+    positions = list(range(1, len(argv) + 1))
+    if name not in SPECS:
+        raise argument_error(f"unknown command: {name}")
+    # find uses familiar single-dash long predicates, but accepts no arbitrary predicates.
+    if name == "find":
+        converted, ended = [], False
+        for arg in argv:
+            converted.append("--" + arg[1:] if not ended and arg in ("-type", "-name", "-maxdepth", "-print0") else arg)
+            ended |= arg == "--"
+        argv = converted
+    # test's unary and numeric operators are operands, not command options.
+    if name in ("test", "["):
+        trimmed = bool(argv and argv[0] == "--")
+        argv = ["--", *(argv[1:] if trimmed else argv)]
+        positions = [-1, *(positions[1:] if trimmed else positions)]
+    # --arg/--argjson take a variable name and a value.
+    if name == "jq":
+        converted, converted_positions, index, ended = [], [], 0, False
+        while index < len(argv):
+            if not ended and argv[index] in ("--arg", "--argjson"):
+                if index + 2 >= len(argv):
+                    raise argument_error("jq variable requires a name and value")
+                converted.extend((argv[index], argv[index + 1] + "=" + argv[index + 2]))
+                converted_positions.extend((positions[index], positions[index + 2]))
+                index += 3
+            else:
+                converted.append(argv[index])
+                converted_positions.append(positions[index])
+                ended |= argv[index] == "--"
+                index += 1
+        argv, positions = converted, converted_positions
+    return SPECS[name].parse(name, argv, positions)
+
+
+class CommandRegistry:
+    def __init__(self, commands=None):
+        allowed = tuple(SPECS) if commands is None else commands
+        if not isinstance(allowed, (tuple, list)) or any(name not in SPECS for name in allowed):
+            raise ValueError("commands must contain registered command names")
+        self.commands = MappingProxyType({name: SPECS[name] for name in allowed})
+
+    def require(self, name, scope):
+        if name not in self.commands or scope.commands is not None and name not in scope.commands:
+            raise FileSystemError("permission_denied", f"command is not allowed: {name}")
+
+    def parse(self, name, argv, scope):
+        self.require(name, scope)
+        return parse_command(name, argv)

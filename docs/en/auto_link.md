@@ -130,12 +130,12 @@ Regardless of bucket, preserve source edges and weave recalled related digest no
 
 | Capability    | Purpose                                                                                                   |
 |---------------|-----------------------------------------------------------------------------------------------------------|
-| `search`      | External question answering; returns chunks and can expand upstream/downstream link context.              |
+| `search`      | External question answering with ranked source files and merged passages.              |
 | `node_search` | Dream integration; recalls only digest node-level summaries for deduplication and related-link decisions. |
 
 This boundary matters. The Integrate stage needs to decide whether the same abstraction already exists and which nodes
 should be linked; it should not load large numbers of body chunks into context. [Memory Search](./memory_search.md)
-handles question-oriented chunk retrieval, RRF fusion, and link expansion.
+returns ranked files and their matching passages.
 
 ## Failure and Retry
 

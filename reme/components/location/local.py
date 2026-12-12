@@ -1,22 +1,31 @@
 """Append-only workspace location history."""
 
 import asyncio
+import hmac
+import json
+import re
+import secrets
 from base64 import urlsafe_b64decode, urlsafe_b64encode
 from bisect import insort
 from dataclasses import dataclass
 from datetime import UTC, datetime
-import hmac
 from itertools import islice
-import os
-import re
-import secrets
 
-from ._areas import LocationAreas
-from .base import LOCATION_DIR, BaseLocationHistory, InvalidLocationSnapshot, LocationConflict
 from ...core.registry import R
+from ...schema.file_path import RemePath
+from ...schema.file_system_error import FileSystemError
 from ...schema.location import LocationInput, LocationQuery, LocationRecord
-from ...utils.async_utils import complete_in_thread
-from ...utils.files.workspace_files import WorkspaceFiles
+from ...schema.storage import WriteCondition
+from ...utils.concurrency import complete_in_thread
+from ..file_system import BaseFileSystem, CallScope
+from ._areas import LocationAreas
+from .base import (
+    LOCATION_DIR,
+    BaseLocationHistory,
+    InvalidLocationSnapshot,
+    LocationAccessDenied,
+    LocationConflict,
+)
 
 LOCATION_SEGMENT_SIZE = 1000
 _SEGMENT = re.compile(r"([0-9]{6,})\.jsonl")
@@ -42,139 +51,137 @@ class _Entry:
 class LocalLocationHistory(BaseLocationHistory):
     """Own one workspace journal and its rebuildable in-memory view."""
 
-    def __init__(self, *, boundary_file: str = "", **kwargs):
-        super().__init__(**kwargs)
-        self._boundary_file = boundary_file
-        self._files = WorkspaceFiles(self.workspace_path)
-        self._directory = self.workspace_path / LOCATION_DIR
-        self._operation = asyncio.Lock()
-        self._writer: int | None = None
-        self._seq = 0
-        self._segment = 1
-        self._lines = 0
-        self._entries = {}
-        self._by_time: list[_Entry] = []
-        self._snapshot_key = b""
-        self._areas: LocationAreas | None = None
-        self._error: str | None = None
+    rebuild_on_dependency_change = True
 
-    async def _start(self) -> None:
-        try:
-            await complete_in_thread(self._open)
-        except (OSError, ValueError) as error:
-            self._error = str(error)
-            await self._close()
-            self.logger.warning(f"Location history unavailable: {error}")
+    def __init__(self, *, file_system="default", boundary_file="", **kwargs):
+        super().__init__(**kwargs)
+        self.file_system = self.bind(file_system, BaseFileSystem, optional=False)
+        self._directory = RemePath.from_relative(LOCATION_DIR)
+        self._boundary = (
+            (
+                RemePath.parse(boundary_file)
+                if boundary_file.startswith("remefs://")
+                else RemePath.from_relative(boundary_file)
+            )
+            if boundary_file
+            else None
+        )
+        self._scope = CallScope(
+            read_paths=[self._directory, *([self._boundary] if self._boundary else [])], write_paths=[self._directory]
+        )
+        self._operation = asyncio.Lock()
+        self._entries = {}
+        self._by_time = []
+        self._areas = None
+        self._ready = False
+
+    async def _start(self):
+        self._seq, self._segment, self._lines = 0, 1, 0
+        self._version = None
+        self._snapshot_key = secrets.token_bytes(32)
+        async with self.file_system.files(scope=self._scope) as files:
+            if occupied := await files.exists(self._directory):
+                if occupied.kind != "directory":
+                    self.logger.warning(f"Location history unavailable: {self._directory} is occupied")
+                    return
+            await files.mkdir(self._directory, parents=True)
+            segments = sorted(
+                (
+                    info.path
+                    for info in [i async for i in files.iterdir(self._directory)]
+                    if _SEGMENT.fullmatch(info.path.name)
+                ),
+                key=lambda p: int(p.name[:-6]),
+            )
+        for path in segments:
+            async with self.file_system.files(scope=self._scope) as files:
+                blob = await files.read_blob(path)
+            number = int(path.name[:-6])
+            if number < 1 or path.name != f"{number:06d}.jsonl":
+                raise ValueError("Invalid location segment name")
+            self._segment, self._lines, self._version = number, 0, blob.version
+            data = blob.data
+            if data and not data.endswith(b"\n"):
+                if path != segments[-1]:
+                    raise ValueError(f"Incomplete location record in sealed segment {path}")
+                data = data[: data.rfind(b"\n") + 1]
+            for line in data.splitlines():
+                record = LocationRecord.model_validate_json(line)
+                if record.seq <= self._seq or record.id in self._entries or self._lines >= LOCATION_SEGMENT_SIZE:
+                    raise ValueError(f"Invalid location history: {path}")
+                self._lines += 1
+                self._seq = record.seq
+                entry = _Entry(record, str(path), self._lines)
+                self._entries[record.id] = entry
+                self._by_time.append(entry)
+            if len(data) != len(blob.data):
+                async with self.file_system.files(scope=self._scope) as files:
+                    receipt = await files.write_bytes(path, data, condition=WriteCondition("version", blob.version))
+                self._version = receipt.version
+        self._by_time.sort(key=lambda entry: entry.order)
+        if self._boundary:
+            try:
+                async with self.file_system.files(scope=self._scope) as files:
+                    boundary = await files.read_blob(self._boundary)
+                self._areas = await asyncio.to_thread(LocationAreas, json.loads(boundary.data))
+            except (FileSystemError, ImportError, ValueError, KeyError, TypeError) as error:
+                self.logger.warning(f"Offline location boundaries unavailable: {error}")
+        self._ready = True
 
     @property
-    def available(self) -> bool:
-        """Whether this instance holds a usable history."""
-        return self._writer is not None and self._error is None
+    def available(self):
+        return self._ready
 
-    async def _close(self) -> None:
+    async def _close(self):
         async with self._operation:
-            if self._writer is not None:
-                os.close(self._writer)
-                self._writer = None
+            self._ready = False
+            self._entries.clear()
+            self._by_time.clear()
+            self._areas = None
 
-    def _open(self) -> None:
-        self._directory = self._files.checked(self._directory)
-        if self.app_context is not None:
-            config = self.app_context.app_config
-            for directory in (config.resource_dir, config.daily_dir, config.digest_dir):
-                target = (self.workspace_path / directory).resolve() if directory else None
-                if target and (self._directory.is_relative_to(target) or target.is_relative_to(self._directory)):
-                    self._error = "Location history overlaps a monitored workspace directory"
-                    self.logger.warning(self._error)
-                    return
-        self._directory.mkdir(mode=0o700, exist_ok=True)
-        lock = self._files.checked(self._directory / ".lock")
-        fd = os.open(lock, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
-        try:
-            if os.name == "nt":
-                import msvcrt
+    async def _require_access(self, allowed_paths, *, write=False):
+        allowed = await self.file_system.map_workspace_paths(allowed_paths)
+        if not self._scope.restrict(allowed).allows(self._directory, write=write):
+            raise LocationAccessDenied("Location history is outside the allowed workspace paths.")
+        if not self.available:
+            raise RuntimeError("Location history is unavailable")
 
-                if not os.fstat(fd).st_size:
-                    os.write(fd, b"\0")
-                os.lseek(fd, 0, os.SEEK_SET)
-                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
+    async def append(self, fix, *, allowed_paths=None):
+        from ...utils.concurrency import finish_cleanup
 
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            os.close(fd)
-            self._error = "Location history is already open for writing"
-            self.logger.warning(self._error)
-            return
-
-        self._writer = fd
-        self._snapshot_key = secrets.token_bytes(32)
-        self._seq = 0
-        self._segment = 1
-        self._lines = 0
-        self._entries.clear()
-        self._by_time.clear()
-        self._error = None
-        self._areas = None
-        self._load()
-        if self._boundary_file:
-            try:
-                self._areas = LocationAreas(self._files, self._files.path(self._boundary_file))
-            except (ImportError, OSError, ValueError, KeyError, TypeError) as error:
-                self.logger.warning(f"Offline location boundaries unavailable: {error}")
-
-    def _load(self) -> None:
-        segments = sorted(
-            ((int(match[1]), path) for path in self._directory.iterdir() if (match := _SEGMENT.fullmatch(path.name))),
-        )
-        for number, path in segments:
-            line = 0
-            try:
-                if not number or path.name != f"{number:06d}.jsonl":
-                    raise ValueError("invalid segment number")
-                records = self._files.iter_jsonl(path, incomplete_ok=(number, path) == segments[-1])
-                for row in records:
-                    line += 1
-                    record = LocationRecord.model_validate(row)
-                    if line > LOCATION_SEGMENT_SIZE or record.seq <= self._seq or record.id in self._entries:
-                        raise ValueError("invalid segment sequence")
-                    entry = _Entry(record, self.to_workspace_relative(path), line)
-                    self._entries[record.id] = entry
-                    self._by_time.append(entry)
-                    self._seq = record.seq
-            except (OSError, ValueError) as error:
-                raise ValueError(f"Invalid location history in {path.name} near line {max(line, 1)}") from error
-            self._segment, self._lines = number, line
-        self._by_time.sort(key=lambda entry: entry.order)
-
-    def _require_open(self) -> None:
-        if self._error or self._writer is None:
-            raise RuntimeError(self._error or "Location history is unavailable")
-
-    async def append(self, fix: LocationInput) -> dict:
-        """Acknowledge the same durable line when a client retries."""
         async with self._operation:
-            self._require_open()
-            return await complete_in_thread(self._append, fix)
+            await self._require_access(allowed_paths, write=True)
+            if entry := self._entries.get(fix.id):
+                if entry.record.model_dump(include=set(LocationInput.model_fields)) != fix.model_dump():
+                    raise LocationConflict("The location ID already exists with different data")
+                return entry.receipt()
+            return await finish_cleanup(self._append(fix))
 
-    def _append(self, fix: LocationInput) -> dict:
-        if (entry := self._entries.get(fix.id)) is not None:
-            if entry.record.model_dump(include=set(LocationInput.model_fields)) != fix.model_dump():
-                raise LocationConflict("The location ID already exists with different data")
-            return entry.receipt()
-        segment = self._segment
-        if self._lines == LOCATION_SEGMENT_SIZE:
-            self._files.recover_jsonl_tail(self._directory / f"{segment:06d}.jsonl")
-            segment += 1
-        line = self._lines + 1 if segment == self._segment else 1
-        path = self._directory / f"{segment:06d}.jsonl"
+    async def _append(self, fix):
+        new = self._lines >= LOCATION_SEGMENT_SIZE
+        segment = self._segment + int(new)
+        line = 1 if new else self._lines + 1
+        path = self._directory.child(f"{segment:06d}.jsonl")
         record = LocationRecord(**fix.model_dump(), seq=self._seq + 1, received_at=datetime.now(UTC))
-        self._files.append_jsonl(path, record.model_dump(mode="json"))
-        entry = _Entry(record, self.to_workspace_relative(path), line)
+        data = (record.model_dump_json() + "\n").encode()
+        async with self.file_system.files(scope=self._scope) as files:
+            condition = WriteCondition("missing")
+            if not new and self._version is not None:
+                condition = WriteCondition("version", self._version)
+            if line > 1 and files.capabilities(path).native_append:
+                info = await files.stat(path)
+                if info.size is None or info.size + len(data) > files.call.limits.max_file_bytes:
+                    raise FileSystemError("limit_exceeded", "Location segment exceeds the file size limit")
+                files.call.consume("max_total_write_bytes", len(data))
+                receipt = await files.mutate(path, "append_bytes", data, condition=condition)
+            else:
+                if line > 1:
+                    data = (await files.read_blob(path)).data + data
+                receipt = await files.write_bytes(path, data, condition=condition)
+        entry = _Entry(record, str(path), line)
         self._entries[record.id] = entry
         insort(self._by_time, entry, key=lambda row: row.order)
-        self._seq, self._segment, self._lines = record.seq, segment, line
+        self._seq, self._segment, self._lines, self._version = record.seq, segment, line, receipt.version
         return entry.receipt()
 
     def _encode(self, seq: int, device: str) -> str:
@@ -195,10 +202,10 @@ class LocalLocationHistory(BaseLocationHistory):
         except ValueError as error:
             raise InvalidLocationSnapshot("Location snapshot expired or changed. Start from the first page.") from error
 
-    async def list(self, query: LocationQuery) -> dict:
+    async def list(self, query: LocationQuery, *, allowed_paths=None) -> dict:
         """Read a stable page, including late-arriving fixes only on a fresh snapshot."""
         async with self._operation:
-            self._require_open()
+            await self._require_access(allowed_paths)
             return await complete_in_thread(self._list, query)
 
     def _list(self, query: LocationQuery) -> dict:

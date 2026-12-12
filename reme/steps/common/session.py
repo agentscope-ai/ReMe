@@ -1,7 +1,10 @@
 """Backend-neutral session jobs; unsupported wrappers fail explicitly."""
 
-from ..base_step import BaseStep
+from ...components.agent.agent_wrapper import BaseAgentWrapper
+from ...core.dependencies import Ref
 from ...core.registry import R
+from ...enumeration import ComponentEnum
+from ..base_step import BaseStep
 
 
 class _SessionStep(BaseStep):
@@ -9,12 +12,14 @@ class _SessionStep(BaseStep):
 
     operation = ""
 
+    agent_wrapper = Ref(BaseAgentWrapper, ComponentEnum.AGENT_WRAPPER, optional=True)
+
     async def execute(self):
         assert self.context is not None
         if self.agent_wrapper is None:
             raise RuntimeError("Session jobs require an agent_wrapper")
         session_id = self.context.get("session_id")
-        if not isinstance(session_id, str) or not session_id:
+        if not isinstance(session_id, str) or not session_id.strip():
             raise ValueError("session_id is required")
         try:
             result = await getattr(self.agent_wrapper, self.operation)(session_id)

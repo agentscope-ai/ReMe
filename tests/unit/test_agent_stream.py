@@ -6,7 +6,12 @@ import asyncio
 from types import SimpleNamespace
 
 import pytest
-from agentscope.event import DataBlockDeltaEvent, ReplyEndEvent, TextBlockEndEvent, TextBlockStartEvent
+from agentscope.event import (
+    DataBlockDeltaEvent,
+    ReplyEndEvent,
+    TextBlockEndEvent,
+    TextBlockStartEvent,
+)
 from claude_agent_sdk import AssistantMessage, ResultMessage, StreamEvent, TextBlock
 from openai_codex.generated.v2_all import (
     AgentMessageThreadItem,
@@ -16,10 +21,14 @@ from openai_codex.generated.v2_all import (
     WebSearchThreadItem,
 )
 
-from reme.components.agent_wrapper import AsAgentWrapper, CcAgentWrapper, CodexAgentWrapper
-from reme.components.codex_app_server._session_history import item_chunks
+from reme.components.agent.agent_wrapper import (
+    AsAgentWrapper,
+    CcAgentWrapper,
+    CodexAgentWrapper,
+)
+from reme.components.agent.codex_app_server._session_history import item_chunks
+from reme.components.client.http import HttpClient
 from reme.core.context import ApplicationContext, RuntimeContext
-from reme.components.client.http_client import HttpClient
 from reme.enumeration import ChunkEnum
 from reme.schema import StreamChunk
 from reme.steps.common.chat import ChatStep
@@ -245,9 +254,9 @@ async def test_http_text_consumers_reconcile_snapshots_and_skip_null_or_diagnost
 
 @pytest.mark.asyncio
 async def test_agentscope_closing_stream_records_reported_usage_and_closes_sdk(tmp_path, monkeypatch):
-    from agentscope.event import ModelCallEndEvent
     from unittest.mock import AsyncMock
-    from reme.utils.counter import global_counter_get_all
+
+    from agentscope.event import ModelCallEndEvent
 
     closed = []
 
@@ -266,5 +275,5 @@ async def test_agentscope_closing_stream_records_reported_usage_and_closes_sdk(t
     await anext(stream)
     await stream.aclose()
     assert closed == [True]
-    counters = global_counter_get_all(wrapper.app_context.metadata, ["__token_counter", wrapper.name])
-    assert counters["children"]["total_tokens"]["value"] == 5
+    counters = wrapper.app_context.metadata["agent.usage"][wrapper.name]
+    assert counters["total_tokens"] == 5

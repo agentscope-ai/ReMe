@@ -66,7 +66,7 @@ cancelled calls. Its count is independent of execution tracking, query filters, 
 |---|---|
 | CLI cannot find ReMe | `reme find_reme`, process state, startup directory, and port |
 | Automatic memory fails | LLM backend, model, API key, and base URL |
-| Search is BM25-only | Whether an embedding store is connected to `file_store` |
+| Missing keyword matches | Source directories, file permissions and the BM25 update Job |
 | New files are absent | Directory, extension, watcher, and `health_check` |
 | Studio fails but API works | Installed web extra, static path, and browser console |
 | Installed plugin is unavailable | Python interpreter, `plugins` configuration, and service restart |
@@ -79,7 +79,7 @@ reme reindex scope=bm25
 reme reindex scope=embedding
 ```
 
-`reindex` rebuilds BM25 and/or embedding indexes from the current `file_chunks`. It does not scan the workspace, rechunk files, or rebuild the wikilink graph. Diagnose the watcher first when ingestion is the problem.
+`reme reindex scope=bm25` scans configured source files. Embedding rebuilds use their stored chunks. Diagnose the watcher first when ingestion is the problem.
 
 When a ReMe upgrade or chunker configuration change alters chunking behavior, existing chunks do not refresh automatically. To apply the new behavior, follow [Recover derived state](#recover-derived-state).
 

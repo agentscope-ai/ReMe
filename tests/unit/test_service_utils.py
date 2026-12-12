@@ -12,8 +12,8 @@ shell-outs:
 
 # pylint: disable=protected-access,missing-function-docstring,unused-argument
 
-import os
 import json
+import os
 import socket
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,7 +23,7 @@ import psutil
 import pytest
 
 from reme.constants import normalize_connect_host
-from reme import reme as su
+from reme.daemon import discovery as su
 
 # ----------------------------------------------------------------------
 # Fakes for mocking psutil.process_iter
@@ -208,7 +208,7 @@ async def test_find_reme_uses_ipv6_for_wildcard_listener_probe(monkeypatch):
         def bind(self, address):
             assert address == ("::", 8123)
 
-    monkeypatch.setattr("reme.components.client.http_client.HttpClient", FailedProbeClient)
+    monkeypatch.setattr("reme.components.client.http.HttpClient", FailedProbeClient)
     monkeypatch.setattr(su.socket, "socket", FakeSocket)
 
     assert await su.find_reme("::", 8123) == "free"
@@ -252,7 +252,7 @@ async def test_find_reme_detects_wildcard_conflict_on_another_local_address(monk
             assert address == ("0.0.0.0", 8123)
             raise OSError("address already in use by a listener on another local address")
 
-    monkeypatch.setattr("reme.components.client.http_client.HttpClient", FailedProbeClient)
+    monkeypatch.setattr("reme.components.client.http.HttpClient", FailedProbeClient)
     monkeypatch.setattr(su.socket, "socket", ConflictingWildcardSocket)
 
     assert await su.find_reme("0.0.0.0", 8123) == "occupied"
@@ -328,7 +328,7 @@ def test_discovery_resolves_named_configs_without_process_cwd(name, tmp_path, mo
         path.write_text("service: {backend: http}\n")
         entry = SimpleNamespace(name=name, group="reme.configs", load=lambda: path)
         monkeypatch.setattr(
-            "reme.config.config_parser.find_entry_points",
+            "reme.config.loader.find_entry_points",
             lambda group, requested: [entry] if group == entry.group and requested == name else [],
         )
 

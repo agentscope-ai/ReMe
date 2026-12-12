@@ -3,24 +3,27 @@
 # pylint: disable=missing-function-docstring,protected-access,redefined-outer-name
 
 import asyncio
-from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import FastAPI
 
-from reme.components.service.http_service import HttpService
+from reme.components.job import StreamJob
+from reme.components.service.http import HttpService
 from reme.schema import Request, StreamChunk
 
 
 @pytest.fixture
 def stream_response(monkeypatch):
-    monkeypatch.setattr("reme.components.service.http_service._SSE_HEARTBEAT_INTERVAL", 0.01)
+    monkeypatch.setattr("reme.components.service.http._SSE_HEARTBEAT_INTERVAL", 0.01)
     service = HttpService(mcp_enabled=False)
     service.service = FastAPI()
 
     async def response(run):
-        job = AsyncMock(side_effect=run, name="fixture_stream")
-        job.name, job.stream_queue_size = "fixture_stream", 1
+        class FixtureStream(StreamJob):
+            async def __call__(self, **kwargs):
+                await run(**kwargs)
+
+        job = FixtureStream(name="fixture_stream", stream_queue_size=1)
         service._add_stream_job(job)
         return await service.service.routes[-1].endpoint(Request())
 

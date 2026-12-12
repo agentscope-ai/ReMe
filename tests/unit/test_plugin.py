@@ -7,14 +7,13 @@ from pathlib import Path
 import pytest
 
 from reme import Application
-from reme.components.base import BaseComponent, ComponentMixin
+from reme.config.loader import _load_config
+from reme.core.component import BaseComponent, ComponentMixin
 from reme.core.registry import ComponentRegistry, R
-from reme.config.config_parser import _load_config
 from reme.enumeration import ComponentEnum
 from reme.plugin import Backend, Plugin, PluginManager, resolve_plugin_runtime
 from reme.plugin.manager import _load_backend
 from reme.plugin.manifest import parse_plugin_manifest
-from reme.schema import ApplicationConfig
 
 
 class _PluginStep(ComponentMixin):
@@ -22,6 +21,7 @@ class _PluginStep(ComponentMixin):
 
 
 class _PluginComponent(BaseComponent):
+    runtime_fields = frozenset({"backend"})
     component_type = "example.reranker"
 
 
@@ -46,12 +46,9 @@ def _set_entry_points(monkeypatch, *entries):
 
 
 @pytest.mark.parametrize("name", ["lme", "beam"])
-def test_shared_benchmark_preset_is_builtin_but_plugin_aliases_and_backends_are_not(monkeypatch, name):
+def test_external_presets_and_backends_require_plugins(monkeypatch, name):
     _set_entry_points(monkeypatch)
-    benchmark = _load_config("benchmark")
-    assert {"index_update", "digest_update", "read", "write"} <= benchmark["jobs"].keys()
-    assert {"search", "auto_memory", "agentic_answer", "answer_judge"}.isdisjoint(benchmark["jobs"])
-    for alias in (name, f"{name}.yaml"):
+    for alias in ("benchmark", name, f"{name}.yaml"):
         with pytest.raises(FileNotFoundError, match="Config file not found"):
             _load_config(alias)
     assert R.get(ComponentEnum.STEP, f"{name}_auto_memory_step") is None
@@ -189,7 +186,7 @@ def test_plugin_manager_loads_package_manifest(monkeypatch, tmp_path):
     package.mkdir()
     (package / "__init__.py").write_text("", encoding="utf-8")
     (package / "backend.py").write_text(
-        "from reme.components.base import ComponentMixin\n"
+        "from reme.core.component import ComponentMixin\n"
         "from reme.enumeration import ComponentEnum\n"
         "class ExampleStep(ComponentMixin):\n"
         "    component_type = ComponentEnum.STEP\n",
@@ -220,41 +217,17 @@ def test_plugin_manager_loads_package_manifest(monkeypatch, tmp_path):
     assert manager.merge_config({})["jobs"]["example"]["backend"] == "base"
 
 
-@pytest.mark.external_plugin
-@pytest.mark.parametrize(
-    ("candidate", "judge", "candidate_package", "judge_package", "judge_backend"),
-    [
-        ("lme", "lme-judge", "reme_lme", "judge_lme", "lme_answer_judge_step"),
-        ("beam", "beam-judge", "reme_beam", "judge_beam", "beam_rubric_judge_step"),
-    ],
-)
-def test_benchmark_candidate_and_judge_plugins_compose(
-    monkeypatch,
-    candidate,
-    judge,
-    candidate_package,
-    judge_package,
-    judge_backend,
-):
-    root = Path(__file__).resolve().parents[2]
-    monkeypatch.syspath_prepend(str(root / "plugins" / candidate / "src"))
-    monkeypatch.syspath_prepend(str(root / "plugins" / judge / "src"))
-    _set_entry_points(
-        monkeypatch,
-        _FakeEntryPoint(candidate, candidate_package, lambda: None, "reme.plugins"),
-        _FakeEntryPoint(judge, judge_package, lambda: None, "reme.plugins"),
-    )
+def test_missing_plugin_dependency_is_not_reported_as_a_missing_manifest(monkeypatch, tmp_path):
+    from reme.plugin.manifest import load_package_manifest
 
-    manager = PluginManager.discover([candidate, judge])
-    registry = ComponentRegistry()
-    manager.register(registry)
-    merged = manager.merge_config(_load_config("benchmark"))
-
-    assert {"auto_memory", "search", "agentic_answer", "answer_judge"} <= merged["jobs"].keys()
-    assert registry.get(ComponentEnum.STEP, judge_backend) is not None
-    assert "judge" in merged["components"]["as_llm"]
-    assert "judge" in merged["components"]["agent_wrapper"]
-    ApplicationConfig.model_validate(merged)
+    package = tmp_path / "incomplete_plugin"
+    package.mkdir()
+    (package / "__init__.py").write_text("import missing_plugin_dependency\n", encoding="utf-8")
+    (package / "plugin.yaml").write_text("backends: {}\n", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    with pytest.raises(ValueError, match="incomplete.*missing_plugin_dependency") as exc:
+        load_package_manifest("incomplete_plugin", plugin_name="incomplete")
+    assert isinstance(exc.value.__cause__, ModuleNotFoundError)
 
 
 def test_plugin_manifest_rejects_legacy_defaults_field():
@@ -291,7 +264,7 @@ def test_plugin_entry_point_import_side_effect_does_not_leak(monkeypatch, tmp_pa
     package = tmp_path / "side_effect_plugin"
     package.mkdir()
     (package / "__init__.py").write_text(
-        "from reme.components.base import ComponentMixin\n"
+        "from reme.core.component import ComponentMixin\n"
         "from reme.core.registry import R\n"
         "@R.register('undeclared-client')\n"
         "class UndeclaredClient(ComponentMixin):\n"

@@ -5,10 +5,10 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-from mcp.types import CallToolResult, ImageContent, TextContent, Tool, ToolAnnotations
 import pytest
+from mcp.types import CallToolResult, ImageContent, TextContent, Tool, ToolAnnotations
 
-from reme.components.client.mcp_client import MCPClient
+from reme.components.client.mcp import MCPClient
 from reme.constants import REME_DEFAULT_HOST, REME_DEFAULT_PORT
 
 

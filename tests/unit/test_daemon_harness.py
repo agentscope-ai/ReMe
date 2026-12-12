@@ -2,22 +2,25 @@
 
 import pytest
 
-from reme.components.service.launch_management import LaunchManagement
-from reme.config.config_parser import resolve_app_config
+from reme.config import resolve_app_config
+from reme.daemon.launch_management import LaunchManagement
 from reme.plugin.manager import Plugin, PluginManager
 from reme.schema.launch import LAUNCH_ENV_FIELDS, LaunchArgs
 
 
-@pytest.mark.parametrize("preset", ["proactive", "proactive_cc"])
+@pytest.mark.parametrize("preset", ["codex", "claude_code"])
 def test_launch_preserves_native_configuration(preset, tmp_path):
     """A managed HTTP launch must not derive model or speech settings from the presence of credentials."""
     args = {
-        "config": preset,
+        "config": "default",
         "workspace_dir": str(tmp_path),
-        "components": {"codex_app_server": {"default": {"config_overrides": ["custom=true"]}}},
+        "components": {
+            "agent_wrapper": {"default": {"backend": preset, "model": "shared-model"}},
+            "codex_app_server": {"default": {"backend": "sdk", "config_overrides": ["custom=true"]}},
+        },
         "jobs": {"asr": {"enabled": False}},
     }
-    environment = {"LLM_BASE_URL": "https://example.test/v1", "REME_MODEL_NAME": "shared-model"}
+    environment = {"LLM_BASE_URL": "https://example.test/v1", "LLM_MODEL_NAME": "shared-model"}
     manager = LaunchManagement({"cli_args": args, "env": {}}, environment, {}, [])
     native = resolve_app_config(log_config=False, _environment=environment, **args)
     assert manager.config == {**native, "environment": environment}
@@ -44,24 +47,30 @@ def test_secret_references_and_input_validation():
 
 def test_plugin_defaults_expand_against_candidate_environment(tmp_path, monkeypatch):
     """Enabling a plugin and supplying its required variable belong to one restart."""
-    monkeypatch.delenv("REME_MODEL_NAME", raising=False)
-    plugin = Plugin("example", config={"app_name": "${REME_MODEL_NAME}"})
+    monkeypatch.delenv("LLM_MODEL_NAME", raising=False)
+    plugin = Plugin("example", config={"app_name": "${LLM_MODEL_NAME}"})
     monkeypatch.setattr(PluginManager, "discover", lambda names: PluginManager([plugin] if names else []))
-    args = {"config": "setup", "workspace_dir": str(tmp_path)}
+    args = {"config": "default", "workspace_dir": str(tmp_path)}
     manager = LaunchManagement({"cli_args": args, "env": {}}, {}, {}, [])
-    candidate = LaunchArgs(cli_args={**args, "plugins": ["example"]}, env={"REME_MODEL_NAME": "candidate"})
-    manager._prepare(candidate, manager.run_id)  # pylint: disable=protected-access
-    _, connection, _ = manager.pending
+    candidate = LaunchArgs(cli_args={**args, "plugins": ["example"]}, env={"LLM_MODEL_NAME": "candidate"})
+    _, connection, _ = manager.prepare(candidate)
     assert connection["plugins"] == ["example"]
 
 
 @pytest.mark.parametrize(
     "preset,effort,accepted",
-    [("proactive", "ultra", True), ("proactive", "none", True), ("proactive_cc", "none", False)],
+    [("codex", "ultra", True), ("codex", "none", True), ("claude_code", "none", False)],
 )
 def test_launch_validates_effective_sdk_effort(tmp_path, preset, effort, accepted):
     """Studio and direct launch inputs use the configured wrapper's SDK vocabulary."""
-    launch = {"cli_args": {"config": preset, "workspace_dir": str(tmp_path)}, "env": {"REME_MODEL_EFFORT": effort}}
+    launch = {
+        "cli_args": {
+            "config": "default",
+            "workspace_dir": str(tmp_path),
+            "components": {"agent_wrapper": {"default": {"backend": preset, "effort": effort}}},
+        },
+        "env": {},
+    }
     if accepted:
         assert LaunchManagement(launch, {}, {}, []).config["components"]["agent_wrapper"]["default"]["effort"] == effort
     else:
@@ -79,9 +88,9 @@ def test_custom_launch_keeps_local_model_endpoint_and_declared_jobs(tmp_path):
     assert manager.describe().metadata["env_fields"]["LLM_BASE_URL"]["value"] is None
     assert password not in manager.describe().model_dump_json()
     assert manager.config["jobs"] == {}
-    config.write_text("service: {backend: http}\nenvironment: {REME_MODEL_NAME: yaml-default}\n")
-    changed, _ = manager.resolve({**args, "env": {"REME_MODEL_NAME": "explicit"}})
-    assert changed["environment"]["REME_MODEL_NAME"] == "explicit"
+    config.write_text("service: {backend: http}\nenvironment: {LLM_MODEL_NAME: yaml-default}\n")
+    changed, _ = manager.resolve({**args, "env": {"LLM_MODEL_NAME": "explicit"}})
+    assert changed["environment"]["LLM_MODEL_NAME"] == "explicit"
     override = {"LLM_BASE_URL": "http://inference.lan:8000/v1"}
     assert LaunchArgs(cli_args={}, env=override).resolve_env({}) == override
 
@@ -99,3 +108,57 @@ def test_cli_arguments_use_the_same_credential_rules_as_config_inspection(monkey
     ):
         with pytest.raises(ValueError, match="credentials|credential-bearing"):
             LaunchArgs(cli_args=args, env={})
+
+
+@pytest.mark.asyncio
+async def test_only_one_restart_can_be_reserved_until_receipt_is_cancelled(tmp_path):
+    import asyncio
+
+    from reme import Application
+    from reme.schema.launch import LaunchArgs
+
+    args = LaunchArgs(cli_args={"config": "file_system", "workspace_dir": str(tmp_path)}, env={})
+    launch = LaunchManagement(args.model_dump(), {}, {}, [])
+    async with Application(**launch.application_config()) as app:
+        assert "restart" not in app.context.components
+        restart = app.context.jobs["restart_service"]
+        assert not restart.enable_serve
+        results = await asyncio.gather(
+            *(restart(args=args, if_match=launch.run_id, _reserve=launch.reserve) for _ in range(2))
+        )
+        assert sum(response.success for response in results) == 1
+        failure = next(response for response in results if not response.success)
+        assert failure.metadata["status_code"] == 409
+        launch.cancel("stale-reservation")
+        assert launch.pending is not None
+        launch.cancel(next(response.answer["run_id"] for response in results if response.success))
+        assert (await restart(args=args, if_match=launch.run_id, _reserve=launch.reserve)).success
+
+
+@pytest.mark.asyncio
+async def test_failed_restart_receipt_releases_only_its_reservation(tmp_path):
+    from unittest.mock import AsyncMock
+
+    from reme import Application
+    from reme.components.service.launch_routes import register_launch_routes
+    from reme.schema.launch import LaunchArgs
+
+    args = LaunchArgs(cli_args={"config": "file_system", "workspace_dir": str(tmp_path)}, env={})
+    manager = LaunchManagement(args.model_dump(), {}, {}, [])
+    handoff = AsyncMock()
+    async with Application(**manager.application_config()) as app:
+        service = app.context.service
+        service.build_service(app)
+        register_launch_routes(service, manager, handoff)
+        endpoint = next(route.endpoint for route in service.service.routes if route.path == "/restart_service")
+        receipt = await endpoint(args, manager.run_id)
+        assert receipt.status_code == 202
+        handoff.assert_not_awaited()
+        with pytest.raises(OSError, match="closed"):
+            await receipt({"type": "http"}, AsyncMock(), AsyncMock(side_effect=OSError("closed")))
+        handoff.assert_not_awaited()
+        retry = await endpoint(args, manager.run_id)
+        send = AsyncMock()
+        await retry({"type": "http"}, AsyncMock(), send)
+        assert send.await_args.args[0]["type"] == "http.response.body"
+        handoff.assert_awaited_once()

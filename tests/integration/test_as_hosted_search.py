@@ -10,8 +10,7 @@ import pytest
 from PIL import Image, ImageDraw
 
 from reme import Application
-from reme.config import resolve_app_config
-from reme.utils.env_utils import parse_env_file
+from reme.config import parse_env_file, resolve_app_config
 
 pytestmark = pytest.mark.skipif(os.getenv("REME_AS_INTEGRATION") != "1", reason="requires Bailian credentials")
 
@@ -24,17 +23,25 @@ async def test_bailian_search_resume_and_workspace_image(protocol, tmp_path, mon
     env = {**(parse_env_file(env_path) if env_path.is_file() else {}), **os.environ}
     api_key = env.get("DASHSCOPE_API_KEY")
     assert api_key, "DASHSCOPE_API_KEY is required"
-    cfg = resolve_app_config(config="demo", workspace_dir=str(tmp_path), log_config=False)
+    cfg = resolve_app_config(config="default", workspace_dir=str(tmp_path), log_config=False)
     provider = cfg["components"]["as_llm"]["default"]
     endpoint = "compatible-mode/v1" if protocol == "openai_response" else "apps/anthropic"
     provider.update(
         backend=protocol,
         credential={"api_key": api_key, "base_url": f"https://dashscope.aliyuncs.com/{endpoint}"},
     )
-    cfg["jobs"] = {"add": cfg["jobs"]["add"]}
+    cfg["jobs"] = {"version": cfg["jobs"]["version"]}
     cfg["components"] = {
         "as_llm": {"default": provider},
-        "agent_wrapper": {"as": cfg["components"]["agent_wrapper"]["as"]},
+        "agent_wrapper": {
+            "as": {
+                "backend": "agentscope",
+                "as_llm": "default",
+                "job_tools": ["version"],
+                "tools": ["web_search"],
+                "builtin_tools": ["read"],
+            }
+        },
     }
     cfg.update(service={"backend": "cli"}, enable_logo=False, log_to_console=False, log_to_file=False)
     async with Application(**cfg) as app:
@@ -54,14 +61,16 @@ async def test_bailian_search_resume_and_workspace_image(protocol, tmp_path, mon
         assert any(event["tool_call_name"] == "web_search" for event in first["events"])
         requests.clear()
         second = await wrapper.reply(
-            "Using the preceding search result, repeat the URL. Also call add for 21 + 21 and include the result.",
+            "Using the preceding search result, repeat the URL. Also call version and include the ReMe version.",
             resume=first["session_id"],
         )
         assert second["status"] == "completed", second["error"]
-        assert "42" in second["result"]
+        from reme._version import __version__
+
+        assert __version__ in second["result"]
         urls = re.findall(r"https?://[^\s<>()\[\]]+", second["result"])
         assert any(urlsplit(url.rstrip(".,")).hostname in {"python.org", "www.python.org"} for url in urls)
-        assert any(event["tool_call_name"] == "add" for event in second["events"])
+        assert any(event["tool_call_name"] == "version" for event in second["events"])
         if protocol == "openai_response":
             assert any(item.get("type") == "web_search_call" for item in requests[0]["input"])
         else:

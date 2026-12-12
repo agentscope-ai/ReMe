@@ -22,7 +22,7 @@ export default function DocumentEditor({
 }: {
   path: string;
   content: string;
-  mtime: string;
+  mtime?: string;
   language: Language;
   page: StudioPage;
   active: boolean;

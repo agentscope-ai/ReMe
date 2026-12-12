@@ -32,8 +32,8 @@ flowchart LR
     App --> Jobs["Jobs<br/>base / stream / background / cron"]
     Jobs --> Steps["Steps<br/>reme/steps/**"]
     Steps --> Ctx["RuntimeContext<br/>data + Response + stream queue"]
-    Steps --> Components["Components<br/>store / graph / index / llm / agent / catalog"]
-    Components --> Workspace["Workspace<br/>daily / digest / resource / metadata"]
+    Steps --> Components["Components<br/>file_system / index / search / agent"]
+    Components --> Workspace["Workspace<br/>daily / digest / resource"]
 ```
 
 Core layers:
@@ -45,68 +45,32 @@ Core layers:
 | Application | `reme/core/application.py`      | Assemble configured objects, start them in dependency order, close them, and invoke Jobs.         |
 | Job         | `reme/components/job/`     | Orchestrate Steps and select normal, streaming, background, or scheduled execution.               |
 | Step        | `reme/steps/`              | Atomic business operations such as file I/O, retrieval, indexing, and self-evolution.             |
-| Component   | `reme/components/`         | Reusable infrastructure such as file_store, file_graph, keyword_index, and agent_wrapper.         |
-| Schema      | `reme/schema/`             | Data structures such as `Request`, `Response`, `FileChunk`, `FileNode`, and configuration models. |
+| Component   | `reme/components/`         | Reusable infrastructure such as file_system, file_graph, keyword_index, and agent_wrapper.         |
+| Schema      | `reme/schema/`             | Data structures such as `Request`, `Response`, `RemePath`, `FileNode`, and configuration models. |
 | Config      | `reme/config/`             | Default YAML configuration and command-line override parsing.                                     |
 
 ## 2. Directory Structure
 
 ```text
 reme/
-  reme.py                    # CLI entry point
-  core/
-    application.py           # Application assembly and lifecycle
-    context.py               # application state and per-Job execution context
-    registry.py              # backend registry and application-local copies
-  plugin/                    # installed plugin contract and entry-point loader
-  config/
-    default.yaml             # default service / jobs / components
-    cookbook.yaml            # Auto Fin + Daily Paper + DingTalk composition
-    config_parser.py         # config=, dot notation, and env placeholder parsing
-  components/
-    base.py                  # ComponentMixin / BaseComponent / bind dependency declarations
-    job/                     # BaseJob / StreamJob / BackgroundJob / CronJob
-    service/                 # HTTP / MCP services
-    client/                  # HTTP / MCP clients
-    file_store/              # file-index coordination layer
-    file_graph/              # wikilink graph
-    keyword_index/           # BM25 and other keyword indexes
-    file_chunker/            # Markdown / JSON / JSONL / generic text chunking
-    file_catalog/            # change checkpoints
-    as_llm/, as_embedding/   # model wrappers
-    as_decision_model/       # optional decision model adapters
-    agent_wrapper/           # AgentScope / Claude Code / Codex wrappers
-    codex_app_server/        # BaseCodexAppServer / SDK backend / shared session ownership
-    proactive/              # Inbox, Outbox, Runtime and Manager components
+  __init__.py
+  _version.py
+  constants.py
+  reme.py
+  components/   agent, client, file_system, index, job, location, search, service, speech, storage
+  config/       arguments.py, environment.py, loader.py, start.py, default.yaml, file_system.yaml, overlays/
+  core/         application.py, component.py, context.py, dependencies.py, job_scope.py, registry.py
+  daemon/
+  enumeration/
+  plugin/
+  schema/
   steps/
-    base_step.py             # BaseStep, Ref, dispatch_steps
-    common/                  # version, help, health_check, status, chat
-    file_io/                 # read/write/edit/delete/move/frontmatter/daily
-    index/                   # watch/init/update/search/traverse
-    evolve/                  # auto_memory, auto_resource, auto_dream, proactive
-    transfer/                # upload/download
-plugins/
-  dingtalk/                  # independent DingTalk integration plugin distribution
-  auto-fin/                  # independent example plugin distribution
-  daily_paper/               # independent paper-research plugin distribution
-integrations/
-  claude_code/               # Claude Code adapter and marketplace
-  hermes_agent/              # Hermes Agent memory-provider adapter
+  utils/
 ```
 
-The default workspace directories are defined by `ApplicationConfig`:
+`reme.py` dispatches commands. `config/` handles arguments, environment variables and configuration. The default configuration extends `file_system.yaml`. Services expose Jobs, Jobs compose Steps, and Steps use components. Process discovery and managed restarts live in `daemon/`.
 
-```text
-<workspace_dir>/
-  metadata/     # persistent file_store, file_graph, keyword_index, file_catalog, and related state
-  session/      # source conversations used by memory workflows
-  mem_session/  # generated Agent wrapper sessions and configuration
-  resource/     # external resources
-  daily/        # lightly processed memory
-  digest/       # long-term digest memory
-```
-
-`Application.__init__()` first ensures that these directories exist, then initializes the service, components, and Jobs.
+The application locks the workspace on startup. The default FileSystem prepares workspace directories through its selected storage backend. Indexes can be rebuilt from source files.
 
 ## 3. Startup and Call Chain
 
@@ -172,30 +136,18 @@ flowchart LR
     G --> H["Application starts jobs"]
 ```
 
-HTTP service behavior:
+The service chooses a transport based on the Job’s input and output.
 
-| Job type                                  | HTTP exposure                                     |
-|-------------------------------------------|---------------------------------------------------|
-| Non-`StreamJob` with `enable_serve: true` | `POST /<job.name>` returning `Response` JSON.     |
-| `StreamJob`                               | `POST /<job.name>` returning `text/event-stream`. |
-| `enable_serve: false`                     | No endpoint is registered.                        |
+| Job type | HTTP | MCP |
+| --- | --- | --- |
+| JSON request | `POST /<job.name>` returns a `Response` | Register as a tool |
+| Stream | SSE chunks and a termination marker | Skip |
+| `reme_upload` and `reme_download` | Dedicated byte transfers call the corresponding Jobs | Skip |
+| Background, cron, disabled or private | No generic endpoint | Skip |
 
-After registering Job endpoints, the HTTP service can mount ReMe Studio. The `proactive` preset enables it with
-`service.web_enabled=true`. Builds are resolved from `service.web_static_dir`, `REME_WEB_STATIC_DIR`, the optional
-`reme_studio` package installed by the `web` and `core` extras, and source-tree locations such as
-`reme_studio/web/dist-static`. If no `index.html` is found, only the frontend is skipped and the Job API remains available. The
-Studio `GET` fallback does not replace existing `POST /<job.name>` routes.
+Set `service.web_enabled=true` to mount Studio. Select a directory through `service.web_static_dir` or `REME_WEB_STATIC_DIR`, or use the `web` extra to install Studio. Job APIs remain available if the static assets are missing.
 
-MCP service behavior:
-
-| Job type                                  | MCP exposure                                                      |
-|-------------------------------------------|-------------------------------------------------------------------|
-| Non-`StreamJob` with `enable_serve: true` | Registered as an MCP tool.                                        |
-| `StreamJob`                               | Currently skipped and not registered.                             |
-| `BackgroundJob`                           | Forces `enable_serve=False` at construction and is never exposed. |
-
-MCP services can inject server-owned arguments with `injected_job_kwargs`; callers cannot override those arguments. Set
-`tool_error_on_failure: true` to expose an unsuccessful ReMe `Response` as an MCP tool error.
+MCP can inject server-owned arguments through `injected_job_kwargs`. Callers cannot override these arguments. Set `tool_error_on_failure: true` to expose an unsuccessful `Response` as a tool error.
 
 ## 4. Registry and Dependency Injection
 
@@ -226,7 +178,7 @@ The registry key is:
 | Step      | `BaseStep.component_type = ComponentEnum.STEP`            |
 | Job       | `BaseJob.component_type = ComponentEnum.JOB`              |
 | Service   | `BaseService.component_type = ComponentEnum.SERVICE`      |
-| FileStore | `BaseFileStore.component_type = ComponentEnum.FILE_STORE` |
+| FileSystem | `BaseFileSystem.component_type = ComponentEnum.FILE_SYSTEM` |
 
 The same backend name can therefore exist under different component types. For example, `http` can be both a service
 backend and a client backend.
@@ -248,28 +200,7 @@ Plugins are enabled explicitly through the application config's `plugins` list o
 Plugin registration therefore stays local to one application;
 duplicate `(component_type, backend)` providers fail during assembly instead of overwriting each other.
 
-Configuration files can use `extends` to inherit a built-in, installed named, or file-based configuration. See the independently
-packaged [DingTalk](../../plugins/dingtalk/README.md), [Auto Fin](../../plugins/auto-fin/README.md), and
-[Daily Paper](../../plugins/daily_paper/README.md) plugins.
-
-Plugin packages are managed locally and remain separate from per-application activation:
-
-```bash
-reme plugins list
-reme plugins install plugins/dingtalk
-reme plugins install plugins/auto-fin
-reme plugins install plugins/daily_paper
-reme plugins show daily-paper
-reme plugins validate daily-paper
-reme plugins uninstall daily-paper
-
-reme start config=cookbook
-```
-
-These management commands use the current Python interpreter's pip and never run through an HTTP or MCP service.
-The built-in `cookbook` configuration composes the three plugins, adds DingTalk delivery to the two report pipelines,
-and starts the DingTalk Agent bridge as a background Job. Enabling Auto Fin or Daily Paper alone keeps it independent
-from DingTalk.
+Use `extends` to inherit a built-in, installed named, or file-based configuration. Run `reme plugins list` to inspect installed plugins and `reme plugins validate <name>` to check whether a plugin loads. Install and validate historical benchmark plugins in an environment with their declared ReMe version.
 
 ### 4.3 Component.bind
 
@@ -296,37 +227,11 @@ Rules for `BaseComponent.bind(name, BaseClass, optional=True)`:
 | Dependency missing and `optional=False` | Fail at startup.                                           |
 | Standalone mode                         | A private component can be created with `default_factory`. |
 
-### 4.4 Step.Ref
+### 4.4 Ref
 
-Steps do not participate in component topological startup. They are created temporarily for each Job invocation. Steps
-access components primarily through `BaseStep.Ref`:
+A Step declares each dependency with `Ref` from `reme.core.dependencies`. Resolution looks for an instance in Step arguments and then the runtime context. Otherwise it selects a named application component, using `default` when no name is specified. The cache lasts for one invocation.
 
-```python
-file_store: BaseFileStore = Ref(BaseFileStore, ComponentEnum.FILE_STORE)
-agent_wrapper: BaseAgentWrapper = Ref(BaseAgentWrapper, ComponentEnum.AGENT_WRAPPER, optional=True)
-```
-
-Resolution priority:
-
-```mermaid
-flowchart LR
-    A["access self.file_store"] --> B{"same-named object in kwargs?"}
-    B -->|yes| C["use kwargs object"]
-    B -->|no| D{"same-named object in context.data?"}
-    D -->|yes| E["use context object"]
-    D -->|no| F["read name from kwargs['file_store']; default is default"]
-    F --> G["app_context.components[FILE_STORE][name]"]
-```
-
-A Step configuration can therefore specify:
-
-```yaml
-steps:
-  - backend: update_catalog_step
-    file_catalog: resource
-```
-
-Here, `file_catalog: resource` means to resolve the `file_catalog` component named `resource`.
+For example, `WebSearchStep` declares `search = Ref(BaseSearch, ComponentEnum.SEARCH)`. Setting `search: default` on the Step selects `components.search.default`.
 
 ## 5. Application Lifecycle
 
@@ -335,8 +240,7 @@ The Application converts configuration into runtime objects and starts and close
 ```mermaid
 flowchart LR
     A["Application(**kwargs)"] --> B["ApplicationContext(**kwargs)<br/>parse ApplicationConfig"]
-    B --> C["_setup_workspace_directories()"]
-    C --> D["_init_service()"]
+    B --> D["_init_service()"]
     D --> E["_init_components()"]
     E --> F["_init_jobs()"]
     F --> G["run_app()"]
@@ -349,7 +253,7 @@ Startup order in `Application._start()`:
 flowchart LR
     A["create optional thread_pool"] --> B["topologically sort components"]
     B --> C["start components"]
-    C --> D["start BaseJob"]
+    C --> D["start SequentialJob"]
     D --> E["start StreamJob"]
     E --> F["start BackgroundJob"]
     F --> G["start CronJob"]
@@ -364,13 +268,13 @@ A Job is the orchestration unit for an externally callable capability or backgro
 `jobs:`
 in `reme/config/default.yaml`.
 
-### 6.1 BaseJob
+### 6.1 SequentialJob
 
-`BaseJob` is the most common request-oriented Job:
+`BaseJob` is the abstract class for Step resolution and execution tracking. The `base` backend selects `SequentialJob`, which runs Steps in order.
 
 ```mermaid
 flowchart LR
-    Caller["Caller"] --> Job["BaseJob<br/>job(**kwargs)"]
+    Caller["Caller"] --> Job["SequentialJob<br/>job(**kwargs)"]
     Job --> Ctx["RuntimeContext<br/>merged_kwargs"]
     Ctx --> S1["Step 1<br/>await step(context)"]
     S1 --> D1["read/write context.data / response"]
@@ -391,7 +295,7 @@ Important source behavior:
 
 ### 6.2 StreamJob
 
-`StreamJob` extends `BaseJob` but returns streaming chunks:
+The application, one-shot CLI and HTTP share `StreamJob.stream()`. It creates the queue using `stream_queue_size` and cancels and joins the producer on early exit. HTTP handles SSE and heartbeats.
 
 | Behavior    | Description                                                |
 |-------------|------------------------------------------------------------|
@@ -427,13 +331,11 @@ which allows the supervisor to restart the task.
 
 ```yaml
 jobs:
-  nightly_dream:
+  nightly_version:
     backend: cron
     cron: "0 3 * * *"
     steps:
-      - backend: dream_extract_step
-      - backend: dream_integrate_step
-      - backend: dream_finish_step
+      - backend: version_step
 ```
 
 The implementation uses `croniter` to calculate the next trigger time in `app_config.timezone`. Optional
@@ -442,20 +344,11 @@ trigger. Initialization failures reach the background supervisor, and initializa
 
 ### 6.5 Default Job Types
 
-```mermaid
-flowchart LR
-    Jobs["default.yaml jobs"] --> BG["background<br/>index_update_loop<br/>resource_watch_loop<br/>digest_watch_loop"]
-    Jobs --> Cron["cron<br/>dream_cron<br/>proactive_refresh_cron<br/>optimize_index_cron"]
-    Jobs --> Stream["stream<br/>chat"]
-    Jobs --> Base["base<br/>version / help / health_check / status / app_config<br/>search / node_search / traverse / graph_snapshot / reindex<br/>read / load / read_image / write / save / edit / delete / move / list / stat / frontmatter_*<br/>daily_list / daily_reindex / daily_write<br/>auto_memory / auto_memory_cc / auto_resource / auto_dream / proactive_refresh / proactive_read"]
-```
+The default configuration uses `base` and `stream`. For example, `version` and `search` return one response each, while `chat` streams events. Background and cron Jobs stay internal.
 
 ## 7. Step Model
 
-A Step is a concrete business action. Every Step extends `BaseStep` and implements `execute()`.
-
-`shell_step` uses the shared local process runner: stdout and stderr each have a 1 MiB limit. Timeout, cancellation
-and completion clean up child processes. `shell_timeout` must be a finite positive number of seconds.
+A Step extends `BaseStep` and implements `execute()`. For example, `fs_shell_step` and `fs_python_step` validate input and narrow the request’s file access before asking FileSystem to execute the command or script.
 
 ```mermaid
 flowchart LR
@@ -509,58 +402,21 @@ The semantics are to copy `context.data[source]` to `context.data[target]`.
 
 ### 7.3 dispatch_steps
 
-Some Steps produce batches of events and dispatch them to other Steps. `BaseStep.dispatch_steps()` resolves and executes
-child Steps according to configuration.
-
-Example from the default configuration:
-
-```yaml
-index_update_loop:
-  backend: background
-  watch_dirs: [ daily_dir, digest_dir ]
-  watch_suffixes: [ md ]
-  steps:
-    - backend: init_changes_step
-      monitor_type: file_store
-      monitor_name: default
-      dispatch_steps: [ update_index_step ]
-    - backend: watch_changes_step
-      dispatch_steps: [ update_index_step ]
-```
-
-Flow:
-
-```mermaid
-flowchart LR
-    Init["init_changes_step"] --> Batch["changes batch"]
-    Watch["watch_changes_step"] --> Batch
-    Batch --> Dispatch["dispatch_steps(...)"]
-    Dispatch --> Update["update_index_step"]
-    Update --> Store["file_store"]
-```
+Within a Step’s `execute()`, `await self.dispatch_steps(["version_step"])` creates a child Step by registered name. A configuration dictionary with a `backend` key also works. Child Steps share the current context and response.
 
 ## 8. Components in the Default Configuration
 
-Current default components in `reme/config/default.yaml`:
+These components come from merging `file_system.yaml` and `default.yaml`.
 
-| ComponentEnum     | Name                            | Backend                                          | Description                                                                    |
-|-------------------|---------------------------------|--------------------------------------------------|--------------------------------------------------------------------------------|
-| `service`         | singleton                       | `http`                                           | Default HTTP service.                                                          |
-| `tokenizer`       | `default`                       | `regex`                                          | BM25 tokenizer.                                                                |
-| `as_embedding`    | `default`                       | Not configured by default; example uses `openai` | Provides the embedding model wrapper after uncommenting the example config.    |
-| `as_decision_model`   | `default`                       | Not configured by default; example uses `agentscope` | Optional probabilistic decision model; demonstrated by the decision_demo config extending default. |
-| `embedding_store` | `default`                       | Not configured by default; example uses `local`  | Depends on `as_embedding: default` after uncommenting the example config.      |
-| `as_llm`          | `default`                       | `${LLM_BACKEND:-openai}`                         | LLM model wrapper.                                                             |
-| `agent_wrapper`   | `default`                       | `agentscope`                                     | AgentScope wrapper.                                                            |
-| `agent_wrapper`   | `claude_code`                   | `claude_code`                                    | Claude Code wrapper.                                                           |
-| `codex_app_server` | `default/oauth`                | `sdk`                                            | Shared Codex processes for API-key and OAuth authentication.                   |
-| `agent_wrapper`   | `codex/codex_oauth`             | `codex`                                          | Agent configuration referencing a named Codex app-server.                     |
-| `file_graph`      | `default`                       | `local`                                          | Wikilink graph.                                                                |
-| `file_catalog`    | `default/resource/digest/dream` | `local`                                          | File-change checkpoints.                                                       |
-| `file_chunker`    | `markdown`                      | `markdown`                                       | Markdown AST chunking.                                                         |
-| `file_chunker`    | `json/jsonl/default`            | `json/jsonl/default`                             | JSON, JSONL, and generic text chunkers; generic text supports `txt` and `log`. |
-| `keyword_index`   | `default`                       | `bm25`                                           | BM25 keyword index.                                                            |
-| `file_store`      | `default`                       | `local`                                          | Combines file_graph and keyword_index; defaults to `embedding_store: ""`.      |
+| Component | Instance | Backend |
+| --- | --- | --- |
+| `storage` | `local` | `local` |
+| `file_system` | `default` | `base` |
+| `keyword_index` | `default` | `bm25` |
+| `tag_index`, `file_graph`, `location` | `default` | `local` |
+| `as_llm` | `default` | `${LLM_BACKEND:-openai}` |
+| `agent_wrapper` | `default` | `agentscope` |
+| `search`, `asr`, `tts` | `default` | `dashscope` |
 
 All three agent backends execute through `reply_stream()`. `reply()` collects that same stream into an
 [`AgentReply`](../../reme/schema/agent_reply.py) dictionary: `session_id`, final text in `result`,
@@ -672,7 +528,7 @@ on the wrapper; the remaining native settings are explicit in `codex_app_server.
 `model_catalog`. ReMe writes this native Codex catalog as rebuildable metadata in the server's private home.
 `auto_review_model_override` selects the approval model separately from the main model; changing only `model` does
 not change that reviewer. Native conversation compaction uses the thread's model. OAuth uses account-supported
-models and the separate `CODEX_OAUTH_MODEL_NAME` override. See [demo configuration](../../reme/config/demo.yaml) for
+See [default.yaml](../../reme/config/default.yaml) for the default model environment variables.
 the complete API-key setup using `LLM_API_KEY` and `LLM_BASE_URL`.
 
 Configure `auth_mode`, `api_key`, `base_url`, `codex_home`, `codex_bin`, `config_overrides` and `experimental_api`
@@ -684,9 +540,6 @@ a lifecycle-managed loopback listener. Tool selection and injected arguments rem
 thread can be resumed with a new binding. Internal jobs are available only through the explicitly selected tools,
 without changing their public service exposure. Closing a wrapper leaves the shared server running; application
 shutdown closes it. A disconnected request fails without replaying tools; later requests can reconnect and resume.
-
-Note that the `search` Step configuration contains `vector_weight`, but `file_store.default.embedding_store` is empty by
-default. Vector retrieval is available only when the runtime configuration enables an embedding store.
 
 ## 9. Adding a Step
 
@@ -726,35 +579,27 @@ The reason is that `@R.register("uppercase_step")` only executes after the modul
 
 ### 9.3 Accessing Components
 
-If a Step needs an existing component, prefer the Refs provided by `BaseStep`:
+See [WebSearchStep](../../reme/steps/search/web_search.py). This example returns only the result text.
 
 ```python
-class MySearchStep(BaseStep):
+from ...components.search import BaseSearch
+from ...core.dependencies import Ref
+from ...core.registry import R
+from ...enumeration import ComponentEnum
+from ..base_step import BaseStep
+
+
+@R.register("search_text_step")
+class SearchTextStep(BaseStep):
+    search = Ref(BaseSearch, ComponentEnum.SEARCH)
+
     async def execute(self):
-        assert self.context is not None
-        results = await self.file_store.keyword_search(
-            self.context.get("query", ""),
-            limit=5,
-        )
-        ...
+        result = await self.search.search(self.context["query"])
+        self.context.response.answer = result.content
+        return self.context.response
 ```
 
-Common attributes available directly:
-
-| Attribute            | Component resolved by default       |
-|----------------------|-------------------------------------|
-| `self.as_llm`        | `.model` from `as_llm: default`.    |
-| `self.agent_wrapper` | `agent_wrapper: default`; optional. |
-| `self.file_catalog`  | `file_catalog: default`; optional.  |
-| `self.file_store`    | `file_store: default`.              |
-
-To select a non-default component from Job configuration:
-
-```yaml
-steps:
-  - backend: my_step
-    file_catalog: dream
-```
+Job validation and Steps use `RuntimeContext.arguments` for request fields. The injected `tool_context_id` and internal fields prefixed with an underscore remain in `self.context.data`.
 
 ### 9.4 Step Design Guidance
 
@@ -832,7 +677,7 @@ flowchart LR
     CLI["CLI<br/>reme uppercase text=hello"] --> HTTP["HTTP Client"]
     HTTP --> Req["POST /uppercase"]
     Req --> S["HttpService"]
-    S --> J["uppercase BaseJob<br/>job(text='hello')"]
+    S --> J["uppercase SequentialJob<br/>job(text='hello')"]
     J --> Step["uppercase_step<br/>await step(context)"]
     Step --> Resp["context.response.answer = HELLO"]
     Resp --> JSON["Response JSON"]
@@ -911,21 +756,16 @@ class UppercaseStreamStep(BaseStep):
 
 ### 10.4 Adding a Background Job
 
+This example assumes a registered `my_watch_step` that consumes events and handles the stop signal.
+
 Use `backend: background` in configuration:
 
 ```yaml
 jobs:
   my_watch_loop:
     backend: background
-    watch_dirs: [ daily_dir ]
-    watch_suffixes: [ md ]
     steps:
-      - backend: init_changes_step
-        monitor_type: file_store
-        monitor_name: default
-        dispatch_steps: [ update_index_step ]
-      - backend: watch_changes_step
-        dispatch_steps: [ update_index_step ]
+      - backend: my_watch_step
 ```
 
 Characteristics of a background Job:
@@ -943,15 +783,11 @@ Use `backend: cron` in configuration:
 
 ```yaml
 jobs:
-  daily_auto_dream:
+  daily_version:
     backend: cron
     cron: "30 3 * * *"
     steps:
-      - backend: dream_extract_step
-        file_catalog: dream
-      - backend: dream_integrate_step
-      - backend: dream_finish_step
-        file_catalog: dream
+      - backend: version_step
 ```
 
 An invalid `cron` expression fails at startup.
@@ -972,12 +808,12 @@ Most use cases require only a new Step plus a YAML Job. Consider adding `reme/co
 Minimal shape of a new Job backend:
 
 ```python
-from .base_job import BaseJob
+from .sequential import SequentialJob
 from ...core.registry import R
 
 
 @R.register("my_job_backend")
-class MyJob(BaseJob):
+class MyJob(SequentialJob):
     async def __call__(self, **kwargs):
         # custom scheduling logic
         return await super().__call__(**kwargs)

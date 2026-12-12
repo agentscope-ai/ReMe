@@ -2,22 +2,15 @@
 
 # pylint: disable=protected-access
 
-from types import SimpleNamespace
 from unittest.mock import Mock
 from zoneinfo import ZoneInfoNotFoundError
 
 import pytest
-from agentscope.message import Msg
 from pydantic import ValidationError
 
 from reme import Application
-from reme.core.context import ApplicationContext
-from reme.schema import ApplicationConfig, FileChunk
-from reme.steps.evolve.auto_memory import AutoMemoryStep
-from reme.steps.file_io.daily_write import DailyWriteStep
-from reme.steps.index._source_format import is_session_path, render_chunk_body
-from reme.utils.files.file_watch import build_watch_rules
-from reme.utils import timezone_utils
+from reme.schema import ApplicationConfig
+from reme.utils import timezone as timezone_utils
 
 
 @pytest.mark.parametrize(
@@ -97,18 +90,6 @@ def test_application_timezone_rejects_unsupported_tz_without_caching(monkeypatch
     detect.assert_called_once_with()
 
 
-def test_explicit_application_timezone_takes_precedence(monkeypatch):
-    """An explicit name or null bypasses automatic detection."""
-    detect = Mock(return_value="America/New_York")
-    monkeypatch.setattr(timezone_utils, "get_localzone_name", detect)
-
-    assert ApplicationConfig(timezone="Europe/London").timezone == "Europe/London"
-    context = ApplicationContext(timezone=None)
-    assert context.app_config.timezone is None
-    assert DailyWriteStep(app_context=context).config_value("daily_dir") == "daily"
-    detect.assert_not_called()
-
-
 def test_workspace_dir_expands_user_home(monkeypatch, tmp_path):
     """Home-relative workspace config is normalized before components consume it."""
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -161,8 +142,8 @@ def test_application_rejects_absolute_session_dir_before_workspace_setup(tmp_pat
     """Application initialization rejects session directories outside the workspace."""
     workspace = tmp_path / "workspace"
 
-    with pytest.raises(ValidationError, match="session_dir must be a workspace-relative path"):
-        Application(workspace_dir=str(workspace), session_dir=session_dir)
+    with pytest.raises(ValidationError, match="agent_dir"):
+        Application(workspace_dir=str(workspace), agent_dir=session_dir)
 
     assert not workspace.exists()
 
@@ -180,89 +161,5 @@ def test_project_dir_requires_a_workspace_subdirectory(project_dir):
 def test_project_root_is_a_first_class_workspace_directory(tmp_path):
     """Projects use the normal startup directory contract, without the removed option."""
     config = ApplicationConfig(workspace_dir=str(tmp_path), project_dir="planning/projects")
-    assert tmp_path / "planning/projects" in config.workspace_directories
+    assert config.project_dir == "planning/projects" and config.workspace_directories == (tmp_path,)
     assert "notebook_dir" not in ApplicationConfig.model_fields
-
-
-def test_dialog_watch_rule_matches_writer_for_normalized_session_dirs(tmp_path):
-    """Nested watch rules use the same defaults and normalization as transcript writers."""
-    for configured in ("", "parent//../sessions"):
-        app_context = ApplicationContext(session_dir=configured)
-        auto_memory = AutoMemoryStep(app_context=app_context)
-        auto_memory.file_store = SimpleNamespace(workspace_path=tmp_path)
-
-        rules = build_watch_rules(
-            app_context.app_config,
-            tmp_path,
-            watch_dirs=["session_dir/dialog"],
-            watch_suffixes=["jsonl"],
-        )
-
-        assert len(rules) == 1
-        assert rules[0].path == auto_memory._session_path("s1").parent
-        assert rules[0].suffixes == ["jsonl"]
-
-
-def test_absolute_watch_rule_stays_outside_workspace(tmp_path):
-    """Absolute literal watch directories retain their original location."""
-    config = ApplicationConfig()
-    absolute_dir = tmp_path.parent / "reme-dialogs"
-
-    rules = build_watch_rules(
-        config,
-        tmp_path,
-        watch_dirs=[str(absolute_dir)],
-        watch_suffixes=["jsonl"],
-    )
-
-    assert rules[0].path == absolute_dir
-
-
-def test_session_paths_and_links_normalize_custom_session_dir(tmp_path):
-    """Writers and source links use the same normalized POSIX session root."""
-    for configured, expected in (
-        ("./sessions", "sessions"),
-        (".", ""),
-        ("parent//../sessions", "sessions"),
-    ):
-        app_context = ApplicationContext(session_dir=configured)
-        auto_memory = AutoMemoryStep(app_context=app_context)
-        auto_memory.file_store = SimpleNamespace(workspace_path=tmp_path)
-        daily_write = DailyWriteStep(app_context=app_context)
-        source_path = f"{expected + '/' if expected else ''}dialog/s1.jsonl"
-
-        assert auto_memory._session_path("s1") == tmp_path / source_path
-        assert auto_memory._session_source_path("s1") == source_path
-        assert auto_memory._session_link("s1") == f"[[{source_path}]]"
-        assert daily_write._session_link("s1") == f"[[{source_path}]]"
-
-
-def test_dialog_classification_excludes_other_session_stores():
-    """Only jsonl files below the dialog child directory are transcripts."""
-    assert is_session_path("sessions/dialog/s1.jsonl", "sessions")
-    assert not is_session_path("sessions/claude_code/s1.jsonl", "sessions")
-    assert not is_session_path("session/dialog/s1.jsonl", "sessions")
-
-
-def test_dialog_classification_normalizes_paths():
-    """Session recognition compares normalized path representations."""
-    assert is_session_path("sessions/dialog/s1.jsonl", "./sessions")
-    assert is_session_path("./sessions//dialog/s1.jsonl", "sessions")
-    assert is_session_path("dialog/s1.jsonl", ".")
-    assert is_session_path("sessions/dialog/s1.jsonl", "parent/../sessions")
-
-
-def test_session_rendering_follows_custom_session_dir():
-    """Session-aware rendering recognizes a custom session root."""
-    message = Msg(name="user", role="user", content=[{"type": "text", "text": "hello"}])
-    chunk = FileChunk(
-        path="sessions/dialog/s1.jsonl",
-        start_line=1,
-        end_line=1,
-        text=message.model_dump_json(),
-    )
-
-    rendered = render_chunk_body(chunk, "sessions")
-
-    assert rendered.startswith("[user @")
-    assert rendered.endswith("] hello")

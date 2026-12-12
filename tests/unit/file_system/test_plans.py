@@ -7,8 +7,8 @@ from unittest.mock import Mock
 import pytest
 
 from reme.components.file_system import CallScope
-from reme.components.file_system._core import engine as engine_module
-from reme.components.file_system._core.context import ExecutionContext
+from reme.components.file_system.runtime import engine as engine_module
+from reme.components.file_system.runtime.context import ExecutionContext
 from reme.schema.file_system import FileSystemError
 from reme.schema.shell import EngineConfig, ShellRequest
 
@@ -44,7 +44,9 @@ async def test_preflight_and_pipeline_reuse_validation(filesystem, scope, native
 async def test_loop_plans_share_validation_and_keep_fresh_stream_state(filesystem, scope, native_calls):
     for name in ("a", "b"):
         (filesystem.workspace_path / f"digest/{name}.md").write_text("record\n")
-    request = ShellRequest(cmd="for p in digest/a.md digest/b.md; do awk '{s+=1} END {print s}' $p; done")
+    request = ShellRequest(
+        cmd="for p in remefs://digest/a.md remefs://digest/b.md; " "do awk '{s+=1} END {print s}' $p; done"
+    )
     result = await filesystem.shell(request, scope=scope)
     assert result.exit_code == 0 and result.stdout == "1\n1\n"
     assert len(native_calls["validate"]) == 1
@@ -55,8 +57,8 @@ async def test_loop_plans_share_validation_and_keep_fresh_stream_state(filesyste
 async def test_reused_validation_still_checks_each_path(filesystem, native_calls):
     (filesystem.workspace_path / "digest/a.md").write_text("allowed\n")
     (filesystem.workspace_path / "daily/private.md").write_text("secret\n")
-    request = ShellRequest(cmd="for p in digest/a.md daily/private.md; do sed -n '1p' $p; done")
-    result = await filesystem.shell(request, scope=CallScope.from_config(read_paths=["digest"]))
+    request = ShellRequest(cmd="for p in remefs://digest/a.md remefs://daily/private.md; do sed -n '1p' $p; done")
+    result = await filesystem.shell(request, scope=CallScope.from_config(read_paths=["remefs://digest"]))
     assert result.exit_code == 2 and result.error["code"] == "permission_denied"
     assert result.stdout == "allowed\n"
     assert len(native_calls["validate"]) == 1

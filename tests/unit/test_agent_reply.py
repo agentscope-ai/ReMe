@@ -17,9 +17,8 @@ from claude_agent_sdk import DeferredToolUse, ResultMessage
 import pytest
 from openai_codex.generated.v2_all import AgentMessageThreadItem, ItemCompletedNotification
 
-from reme.components.agent_wrapper import AsAgentWrapper, CcAgentWrapper
+from reme.components.agent.agent_wrapper import AsAgentWrapper, CcAgentWrapper
 from reme.core.context import ApplicationContext
-from reme.utils.counter import global_counter_get_all
 
 from .test_codex_agent_wrapper import _Turn, _usage_event, system as _codex_system
 
@@ -143,8 +142,8 @@ async def test_agentscope_propagates_cancellation_even_if_sdk_returns_a_message(
     with pytest.raises(asyncio.CancelledError):
         await task
     wrapper._sessions.save.assert_awaited_once()  # pylint: disable=protected-access
-    counters = global_counter_get_all(wrapper.app_context.metadata, ["__token_counter", wrapper.name])
-    assert counters["children"]["total_tokens"]["value"] == 12
+    counters = wrapper.app_context.metadata.get("agent.usage", {}).get(wrapper.name)
+    assert counters["total_tokens"] == 12
 
 
 @pytest.mark.asyncio

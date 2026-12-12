@@ -8,13 +8,13 @@ from aiohttp.test_utils import RawTestServer
 from agentscope.message import AssistantMsg, UserMsg
 
 from reme import Application
-from reme.components.as_llm import AnthropicAsLLM
+from reme.components.agent.as_llm import AnthropicAsLLM
 from reme.config import resolve_app_config
 
 
 def _demo_app(protocol, endpoint, workspace):
     """Run the search wrapper and its local add job against the test provider."""
-    cfg = resolve_app_config(config="demo", workspace_dir=str(workspace), log_config=False)
+    cfg = resolve_app_config(config="default", workspace_dir=str(workspace), log_config=False)
     provider = cfg["components"]["as_llm"]["default"]
     provider.update(
         backend=protocol,
@@ -22,10 +22,18 @@ def _demo_app(protocol, endpoint, workspace):
         credential={"api_key": "fixture", "base_url": endpoint},
     )
     provider["parameters"]["max_tokens"] = 1024
-    cfg["jobs"] = {"add": cfg["jobs"]["add"]}
+    cfg["jobs"] = {"version": cfg["jobs"]["version"]}
     cfg["components"] = {
         "as_llm": {"default": provider},
-        "agent_wrapper": {"as": cfg["components"]["agent_wrapper"]["as"]},
+        "agent_wrapper": {
+            "as": {
+                "backend": "agentscope",
+                "job_tools": ["version"],
+                "native_tools": True,
+                "builtin_tools": [],
+                "tools": ["web_search"],
+            }
+        },
     }
     cfg.update(service={"backend": "cli"}, enable_logo=False, log_to_console=False, log_to_file=False)
     return Application(**cfg)
@@ -56,8 +64,8 @@ async def test_search_and_local_tool_in_same_inference_survive_session_reload(pr
                 "type": "function_call",
                 "id": "fc_1",
                 "call_id": "local_1",
-                "name": "add",
-                "arguments": '{"a":21,"b":21}',
+                "name": "version",
+                "arguments": "{}",
             },
         ]
     else:
@@ -83,7 +91,7 @@ async def test_search_and_local_tool_in_same_inference_survive_session_reload(pr
                     },
                 ],
             },
-            {"type": "tool_use", "id": "local_1", "name": "add", "input": {"a": 21, "b": 21}},
+            {"type": "tool_use", "id": "local_1", "name": "version", "input": {}},
         ]
     requests = []
 
@@ -198,17 +206,3 @@ async def test_anthropic_pause_turn_replays_text_before_search_results(stream):
         assert [block.type for block in result.content] == ["thinking"]
         assistant = AssistantMsg(name="assistant", content=result.content)
         assert (await model.formatter.format([query, assistant]))[-1] == {"role": "assistant", "content": content}
-
-
-def test_proactive_as_scopes_workspace_tools_and_reasoning():
-    """Enable the proactive tools only on the opted-in wrapper and pin role defaults."""
-    cfg = resolve_app_config(config="proactive_as", log_config=False)["components"]
-    wrapper = cfg["agent_wrapper"]["default"]
-    assert wrapper["sandbox"] == "full-access" and wrapper["builtin_tools"] == "all"
-    assert wrapper["context_config"] == {"trigger_ratio": 0.6, "reserve_ratio": 0.1}
-    assert cfg["agent_runtime"]["Remy"]["effort"] == "xhigh"
-    assert all(runtime["effort"] == "low" for name, runtime in cfg["agent_runtime"].items() if name != "Remy")
-    assert cfg["agent_manager"]["default"]["runtime_defaults"]["effort"] == "low"
-    default = resolve_app_config(config="default", log_config=False)["components"]
-    assert not default["agent_wrapper"]["default"].get("builtin_tools")
-    assert not default["agent_wrapper"]["default"].get("tools")
