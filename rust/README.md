@@ -150,8 +150,8 @@ with RemeEngine() as engine:
 | --- | --- |
 | `search` | `pattern`, `fixed`, `ignore_case`, context, inversion, count/quiet/file selection and `max_count`; emits match/context/file events. |
 | `line_select`, `head`, `tail` | Inclusive line ranges; line/byte counts; positive `tail` line offset through `from_start`. |
-| `wc`, `cut`, `uniq`, `tr`, `nl` | LF/ASCII-word/byte counts, field ranges, adjacent grouping, byte translation, and line numbering. |
-| `sort` | Numeric/reverse/unique options and field keys; exact decimal-prefix comparison. |
+| `wc`, `cut`, `uniq`, `tr`, `nl` | LF/ASCII-word/byte counts, field ranges or Unicode code points (`characters=true`), adjacent grouping, byte translation, and line numbering. |
+| `sort` | Numeric, reverse, unique and field keys. With `human_numeric=true`, compare sign, size unit and exact decimal prefix in order. |
 | `diff` | Two labels and context; bounded UTF-8 unified diff. |
 | `digest` | `algorithm="md5"` or `"sha256"`. |
 | `paste`, `comm` | Multiple inputs, delimiters, serial mode, or suppressed columns. `comm` requires sorted inputs. |
@@ -174,7 +174,7 @@ For `paste`, `comm`, and `diff`, use `stream.feed_inputs(chunks)` when several s
 
 Embedded languages are deliberately limited:
 
-- `sed`: numeric/regex addresses and ranges, `p/d/q`, substitutions, captures and global replacement.
+- `sed` supports numeric, regex and last-line (`$`) addresses, ranges, groups, `=`, `p/d/q`, substitutions, captures and global replacement. Line numbers span files.
 - `jq`: JSON access, iteration, pipes, construction, arithmetic, conditionals, variables and fixed builtins; no imports, environment access or input callbacks.
 - `awk`: BEGIN/END, patterns/actions, fields, variables/arrays, control flow, next/exit, print/printf and fixed builtins; no external processes, file I/O or user functions.
 

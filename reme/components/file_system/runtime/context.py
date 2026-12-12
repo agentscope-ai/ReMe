@@ -154,16 +154,24 @@ class ExecutionContext:
         self._scope_and_changes = ContextVar("reme_file_invocation", default=(scope, {}))
         self.images = []
         self.stages = []
-        self.variables = {}
         self.streams = set()
         self.closed = False
         self.command_plans = {}
         self.native_validations = {}
         self.stdout = self.stderr = None
+        self._muted = ContextVar("reme_stderr_muted", default=False)
         self.task = asyncio.current_task()
         # A previous TaskGroup in the caller may have handled a cancellation already.
         self.initial_cancellations = self.task.cancelling()
         self._watcher = asyncio.create_task(self._watch_stop()) if scope.stop_event is not None else None
+
+    def silence_stderr(self):
+        """Mute only this pipeline task and its children, never the caller's collector."""
+        self._muted.set(True)
+
+    async def write_stderr(self, data):
+        if self.stderr is not None and not self._muted.get():
+            await self.stderr.write(data)
 
     async def _watch_stop(self):
         await self.scope.stop_event.wait()

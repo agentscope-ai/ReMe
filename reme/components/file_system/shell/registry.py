@@ -1,12 +1,13 @@
 """Explicit command specifications, argument validation, and authorization."""
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Literal
 
 from ....schema.file_system import FileSystemError
-from . import commands, compute
+from . import commands, compare, compute, listing, xargs
 from .parser import argument_error
 
 
@@ -21,6 +22,7 @@ class Spec:
     long_flags: tuple[str, ...] = ()
     long_values: tuple[str, ...] = ()
     repeated: tuple[str, ...] = ()
+    aliases: tuple[tuple[str, str], ...] = ()
     minimum: int = 0
     maximum: int | None = None
     numeric_operands: bool = False
@@ -30,8 +32,10 @@ class Spec:
         options, operands, index, positional = {}, [], 0, False
         positions = list(range(1, len(argv) + 1)) if positions is None else positions
         operand_positions = []
+        aliases = dict(self.aliases)
 
         def option(key, value=True):
+            key = aliases.get(key, key)
             if key in self.repeated:
                 options.setdefault(key, []).append(value)
             else:
@@ -92,6 +96,7 @@ class ParsedCommand:
     operands: tuple[str, ...]
     options: dict = field(default_factory=dict)
     operand_positions: tuple[int, ...] = ()
+    help_requested: bool = False
 
     @property
     def spec(self):
@@ -99,6 +104,8 @@ class ParsedCommand:
 
     def path_positions(self, plan):
         """Preflight, glob expansion and execution consume exactly the same roles."""
+        if self.help_requested:
+            return ()
         if plan is not None:
             count = len(plan.paths)
             return self.operand_positions[-count:] if count else ()
@@ -121,8 +128,14 @@ def _search(**options):
 
 SPECS = MappingProxyType(
     {
-        "ls": Spec("read", paths="all", flags="al"),
-        "find": Spec("read", paths="all", long_flags=("print0",), long_values=("type", "name", "maxdepth")),
+        "ls": Spec("read", paths="all", flags="aldth1psiT", execute=listing.list_entries),
+        "find": Spec(
+            "read",
+            paths="all",
+            long_flags=("print0",),
+            long_values=("type", "name", "iname", "maxdepth", "mmin"),
+            execute=listing.find,
+        ),
         "stat": Spec("read", paths="all", minimum=1),
         "tree": Spec("read", paths="all", flags="a", values="L"),
         "mkdir": Spec("directory", paths="all", flags="p", minimum=1),
@@ -136,15 +149,31 @@ SPECS = MappingProxyType(
         "head": _native(values="nc"),
         "tail": _native(values="nc"),
         "nl": _native(values="bviws"),
-        "diff": _native(flags="u", minimum=2, maximum=2),
-        "rg": _search(flags="niFlvcq0", values="eCgAmB", long_flags=("files",), repeated=("e", "g")),
-        "grep": _search(flags="niFlrvcq", values="eCAmB", repeated=("e",)),
+        "diff": Spec(
+            "read",
+            prepare=compute.native_plan,
+            execute=compare.diff,
+            flags="uqr",
+            values="x",
+            repeated=("x",),
+            minimum=2,
+            maximum=2,
+        ),
+        "rg": _search(
+            flags="niFlvcq0",
+            values="eCgAmB",
+            long_flags=("files", "hidden", "no-heading", "files-with-matches"),
+            long_values=("glob",),
+            aliases=(("glob", "g"), ("files-with-matches", "l")),
+            repeated=("e", "g"),
+        ),
+        "grep": _search(flags="niFlrvcqE", values="eCAmB", repeated=("e",)),
         "sed": _native(flags="nE", values="e", repeated=("e",)),
         "wc": _native(flags="lwc"),
-        "sort": _native(flags="nru", values="kt", repeated=("k",)),
+        "sort": _native(flags="nruh", values="kt", repeated=("k",)),
         "python": Spec("composite", execute=commands.run_python, values="c", maximum=0),
         "uniq": _native(flags="cdu"),
-        "cut": _native(flags="s", values="fd"),
+        "cut": _native(flags="s", values="fdc"),
         "tr": _native(flags="dsc", minimum=1, maximum=2),
         "paste": _native(flags="s", values="d"),
         "comm": _native(flags="123", minimum=2, maximum=2),
@@ -162,7 +191,9 @@ SPECS = MappingProxyType(
         "xxd": _native(flags="pr", values="cgls"),
         "md5sum": _native(),
         "sha256sum": _native(),
-        "xargs": Spec("composite", flags="0r", values="n", stop_at_operand=True),
+        "xargs": Spec(
+            "composite", prepare=xargs.validate, execute=xargs.execute, flags="0r", values="nI", stop_at_operand=True
+        ),
         "test": Spec("read", paths="test"),
         "[": Spec("read", paths="test"),
     }
@@ -173,13 +204,15 @@ def parse_command(name, argv):
     positions = list(range(1, len(argv) + 1))
     if name not in SPECS:
         raise argument_error(f"unknown command: {name}")
-    # find uses familiar single-dash long predicates, but accepts no arbitrary predicates.
+    if len(argv) == 1 and argv[0] == "--help":
+        return ParsedCommand(name, (), help_requested=True)
+    if name in ("head", "tail") and argv and re.fullmatch(r"-[0-9]+", argv[0]):
+        argv = ["-n" + argv[0][1:], *argv[1:]]
     if name == "find":
-        converted, ended = [], False
-        for arg in argv:
-            converted.append("--" + arg[1:] if not ended and arg in ("-type", "-name", "-maxdepth", "-print0") else arg)
-            ended |= arg == "--"
-        argv = converted
+        if argv and argv[0] == "--":
+            argv, positions = argv[1:], positions[1:]
+        roots, options = listing.parse_find(argv, SPECS[name])
+        return ParsedCommand(name, tuple(roots), options, tuple(positions[: len(roots)]))
     # test's unary and numeric operators are operands, not command options.
     if name in ("test", "["):
         trimmed = bool(argv and argv[0] == "--")
@@ -202,6 +235,33 @@ def parse_command(name, argv):
                 index += 1
         argv, positions = converted, converted_positions
     return SPECS[name].parse(name, argv, positions)
+
+
+def help_text(name):
+    spec = SPECS[name]
+    prefix = "-" if name == "find" else "--"
+    options = [*(f"-{k}" for k in spec.flags), *(f"-{k} VALUE" for k in spec.values)]
+    options.extend(prefix + k for k in spec.long_flags)
+    options.extend(prefix + k + " VALUE" for k in spec.long_values)
+    if name == "find":
+        options.extend(["!", "-o"])
+    if name in ("head", "tail"):
+        options.append("-N")
+    example = {
+        "rg": "rg -n TODO remefs://project",
+        "grep": "grep -r TODO remefs://project",
+        "head": "head -20 remefs://project/file",
+        "tail": "tail -20 remefs://project/file",
+        "find": "find remefs://project -name '*.py'",
+    }.get(name)
+    lines = [f"Usage: {name} [OPTIONS] [ARGUMENTS]", "Options: " + " ".join([*options, "--help"])]
+    if spec.paths != "none" or spec.prepare in (compute.native_plan, compute.search_plan):
+        lines.append("File paths use remefs:// URIs.")
+    if name in ("head", "tail", "rg", "grep", "cut", "sed", "sort", "cat"):
+        lines.append("Reads stdin from a pipe or < when no file is given.")
+    if example:
+        lines.append(f"Example: {example}")
+    return "\n".join(lines) + "\n"
 
 
 class CommandRegistry:

@@ -1,8 +1,6 @@
 """File and utility commands using the current authorized file view."""
 
 import asyncio
-import codecs
-import fnmatch
 import json
 import math
 import re
@@ -13,16 +11,12 @@ from ....schema.file_path import RemePath
 from ....schema.file_system import FileSystemError, WriteCondition
 from ..runtime.files import ScopedFileOps
 from ..runtime.operations import copy, remove
+from .listing import human_size
 from .parser import argument_error, integer
 
 
 def validate(command):
     name, opts = command.name, command.options
-    if name == "find":
-        if opts.get("type", "f") not in ("f", "d"):
-            raise argument_error("find -type supports f or d")
-        if "maxdepth" in opts:
-            integer(opts["maxdepth"])
     if name in ("tree", "du"):
         for option in ("L", "d"):
             if option in opts:
@@ -33,8 +27,6 @@ def validate(command):
         sleep_seconds(command)
     if command.name in ("test", "["):
         test_arguments(command)
-    if command.name == "xargs" and "n" in command.options:
-        integer(command.options["n"], minimum=1)
 
 
 async def run_python(command, call, stdin, emit, plan):
@@ -45,8 +37,8 @@ async def run_python(command, call, stdin, emit, plan):
         raise FileSystemError("permission_denied", "Python is unavailable in this scope")
     result = await call.fs._python_runner.run(PythonRequest(code=command.options.get("c")), call, stdin=stdin)
     await emit(result.stdout.encode())
-    if result.stderr and call.stderr is not None:
-        await call.stderr.write(result.stderr.encode())
+    if result.stderr:
+        await call.write_stderr(result.stderr.encode())
     return result.exit_code
 
 
@@ -106,35 +98,13 @@ async def execute(command, call, stdin, emit, plan):
             info = await files.stat(path)
             await emit((json.dumps(info.as_dict(), default=str, ensure_ascii=False) + "\n").encode())
         return 0
-    if name == "ls":
-        for path in args or (call.fs.default_root,):
-            info = await files.stat(path, navigation=True)
-            entries = (
-                [child async for child in files.iterdir(path, hidden="a" in opts)]
-                if info.kind == "directory"
-                else [info]
-            )
-            for child in sorted(entries, key=lambda item: item.path):
-                basename = child.path.name
-                prefix = f"{'d' if child.kind == 'directory' else '-'} {child.size or 0:>8} " if "l" in opts else ""
-                await emit((prefix + basename + ("/" if child.kind == "directory" else "") + "\n").encode())
-        return 0
-    if name in ("find", "tree"):
-        depth = integer(opts["L"]) if "L" in opts else integer(opts["maxdepth"]) if "maxdepth" in opts else None
-        roots = args or (call.fs.default_root,)
-        for root in roots:
+    if name == "tree":
+        depth = integer(opts["L"]) if "L" in opts else None
+        for root in args or (call.fs.default_root,):
             root = RemePath.parse(root)
-            async for info in files.walk(root, hidden=name == "tree" and "a" in opts, maxdepth=depth):
-                if name == "find":
-                    if "type" in opts and (info.kind == "file") != (opts["type"] == "f"):
-                        continue
-                    if not fnmatch.fnmatchcase(info.path.name, opts.get("name", "*")):
-                        continue
-                    text = str(info.path) + ("\0" if "print0" in opts else "\n")
-                else:
-                    relative = info.path.relative_to(RemePath.parse(root))
-                    level = len(relative)
-                    text = "  " * level + (str(root) if not relative else info.path.name) + "\n"
+            async for info in files.walk(root, hidden="a" in opts, maxdepth=depth):
+                relative = info.path.relative_to(root)
+                text = "  " * len(relative) + (str(root) if not relative else info.path.name) + "\n"
                 await emit(text.encode())
         return 0
     if name == "du":
@@ -144,7 +114,7 @@ async def execute(command, call, stdin, emit, plan):
             root = RemePath.parse(root)
             if not apparent and not files.capabilities(root).allocated_size:
                 raise FileSystemError("unsupported_operation", "backend does not provide physical allocation sizes")
-            entries = [entry async for entry in files.walk(root)]
+            entries = [entry async for entry in files.walk(root, hidden=True)]
             totals = {}
             for info in reversed(entries):
                 if not apparent and (info.allocated_bytes is None or info.file_id is None):
@@ -174,12 +144,7 @@ async def execute(command, call, stdin, emit, plan):
                 value = totals[info.path]
                 display = str(value if apparent else (value + 1023) // 1024)
                 if "h" in opts:
-                    size, unit = float(value), "B"
-                    for unit in ("B", "K", "M", "G", "T"):
-                        if size < 1024:
-                            break
-                        size /= 1024
-                    display = f"{size:.1f}{unit}"
+                    display = human_size(value)
                 await emit(f"{display}\t{info.path}\n".encode())
         return 0
 
@@ -261,43 +226,6 @@ async def execute(command, call, stdin, emit, plan):
             else:
                 await files.write_bytes(path, bytes(data))
         return 0
-    if name == "xargs":
-        target = args[0] if args else "echo"
-        prefix = list(args[1:])
-        capacity = min(
-            integer(opts.get("n", call.limits.max_xargs_batch_args), minimum=1),
-            call.limits.max_xargs_batch_args - len(prefix) - 1,
-        )
-        if capacity < 1:
-            raise argument_error("xargs static argv exceeds the argument limit")
-        batch, ran, status = [], False, 0
-        base_bytes = sum(len(value.encode()) + 1 for value in [target, *prefix])
-        batch_bytes = base_bytes
-
-        async def dispatch(values):
-            count = sum(len(value.encode()) + 1 for value in [target, *prefix, *values])
-            if count > call.limits.max_xargs_arg_bytes:
-                raise FileSystemError("limit_exceeded", "max_xargs_arg_bytes exceeded")
-            return await call.fs.executor.run_argv([target, *prefix, *values], call, _empty(), emit)
-
-        async for item in _items(stdin, nul="0" in opts, limit=call.limits.max_xargs_arg_bytes):
-            call.consume("max_xargs_items")
-            item_bytes = len(item.encode()) + 1
-            if base_bytes + item_bytes > call.limits.max_xargs_arg_bytes:
-                raise FileSystemError("limit_exceeded", "xargs item exceeds max_xargs_arg_bytes")
-            if batch and (len(batch) == capacity or batch_bytes + item_bytes > call.limits.max_xargs_arg_bytes):
-                code = await dispatch(batch)
-                if code == 255:
-                    return 124
-                status = 123 if code else status
-                ran, batch = True, []
-                batch_bytes = base_bytes
-            batch.append(item)
-            batch_bytes += item_bytes
-        if batch or not ran and "r" not in opts:
-            code = await dispatch(batch)
-            status = 124 if code == 255 else 123 if code else status
-        return status
     raise argument_error(f"no command handler for {name}")
 
 
@@ -346,44 +274,3 @@ def test_arguments(command):
     if len(args) <= 1:
         return args
     raise argument_error("unsupported test expression")
-
-
-async def _empty():
-    if False:
-        yield b""
-
-
-async def _items(source, *, nul, limit):
-    decoder, word, quote, escaped, active = (codecs.getincrementaldecoder("utf-8")(), [], None, False, False)
-    async for chunk in source:
-        try:
-            text = decoder.decode(chunk)
-        except UnicodeError as exc:
-            raise argument_error("xargs input must be UTF-8") from exc
-        for char in text:
-            separator = char == "\0" if nul else char.isspace() and quote is None and not escaped
-            if separator:
-                if active:
-                    yield "".join(word)
-                word, active = [], False
-            elif not nul and escaped:
-                word.append(char)
-                escaped, active = False, True
-            elif not nul and char == "\\" and quote != "'":
-                escaped, active = True, True
-            elif not nul and char in "'\"" and (quote is None or quote == char):
-                quote = char if quote is None else None
-                active = True
-            else:
-                word.append(char)
-                active = True
-            if len(word) > limit:
-                raise FileSystemError("limit_exceeded", "xargs item is too large")
-    try:
-        decoder.decode(b"", final=True)
-    except UnicodeError as exc:
-        raise argument_error("xargs input must be UTF-8") from exc
-    if quote is not None or escaped:
-        raise argument_error("unterminated xargs quote or escape")
-    if active:
-        yield "".join(word)

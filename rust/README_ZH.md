@@ -150,8 +150,8 @@ with RemeEngine() as engine:
 | --- | --- |
 | `search` | `pattern`、`fixed`、`ignore_case`、前后文、反选、计数/静默/文件选择、`max_count`；输出匹配、上下文和文件事件。 |
 | `line_select`、`head`、`tail` | 包含端点的行范围、行数或字节数、`from_start` 正数行偏移。 |
-| `wc`、`cut`、`uniq`、`tr`、`nl` | LF / ASCII 单词 / 字节计数、字段范围、相邻分组、字节转换、行号。 |
-| `sort` | numeric / reverse / unique、字段键，精确十进制前缀比较。 |
+| `wc`、`cut`、`uniq`、`tr`、`nl` | LF / ASCII 单词 / 字节计数、字段或 Unicode 码点范围（`characters=true`）、相邻分组、字节转换、行号。 |
+| `sort` | 支持数值排序、按单位排序（`human_numeric=true`）、倒序、去重和字段键。按单位排序时依次比较符号、单位和精确十进制数。 |
 | `diff` | 两个标签和上下文，受限 UTF-8 unified diff。 |
 | `digest` | `algorithm="md5"` 或 `"sha256"`。 |
 | `paste`、`comm` | 多输入、分隔符、串行模式或隐藏列；`comm` 要求输入有序。 |
@@ -174,7 +174,7 @@ with RemeEngine() as engine:
 
 内嵌语言只实现固定子集：
 
-- `sed`：数字/正则地址与范围，`p/d/q`，替换、捕获引用和全局替换。
+- `sed` 支持数字、正则和末行（`$`）地址、范围、分组、`=`、`p/d/q`、替换、捕获引用和全局替换。行号跨文件连续计算。
 - `jq`：JSON 访问、迭代、管道、构造、算术、条件、变量和固定内置函数；不支持导入、环境访问和输入回调。
 - `awk`：BEGIN/END、模式与动作、字段、变量/数组、控制流、next/exit、print/printf、固定内置函数；不支持外部进程、文件 I/O 和用户自定义函数。
 

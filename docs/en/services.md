@@ -368,6 +368,12 @@ service:
 
 The five file tools are `reme_read`, `reme_write`, `reme_edit`, `reme_apply_patch`, and `reme_view_image`. Use `reme_shell` for restricted commands. Scripts in `reme_python` can combine file operations and registered commands through the injected `reme` object. Both this entry point and shell `python -c` run in WASI without host filesystem or network access. Each Step selects a FileSystem bound to one Storage. The root is `remefs://`. Local maps `remefs://daily/a.md` to a workspace file. SQLite maps the same URI to a database entry. Results and `changed_paths` use logical URIs.
 
+Each `reme_shell` call is independent. Use `rg --help` for supported options. Directory searches and `reme.grep()` cover visible text files by default. Use `-g '*.md'` or `glob="*.md"` to limit a search to Markdown. For example, `rg --files remefs://project/{src,tests} | rg 'base.py' | head -5` filters file names from two directories. The second `rg` reads only the piped names.
+
+Use `d=$(ls -td remefs://project/tmp/pytest-* | head -1); tail -16 "$d/service.log"` to read the log in the most recently modified directory. Variables last for one call. `$(...)` runs only permitted commands and uses the output as a single value after removing trailing newlines. Use `if …; then …; else …; fi` to filter inside a loop and pipe the output of `for …; do …; done` to another command.
+
+To write literal text, start with `cat >remefs://project/check.py <<'PY'` and finish with `PY` on a line by itself. Use authorized `remefs://` URIs for files. Keep `2>/dev/null` as written. It discards the current command's diagnostics without opening a host device. Permission and resource errors still surface.
+
 For example, run `reme start config=file_system` in one terminal, then `reme reme_read path=remefs://digest/a.md` in another. In shell commands use `cat remefs://digest/a.md`. Python orchestration uses `reme.read("remefs://digest/a.md")`; native Python file APIs do not interpret these addresses.
 
 ### Workspace images

@@ -88,7 +88,7 @@ async def append_text(files, path, content, previous, condition):
         return await files.write_bytes(path, doc.encode(doc.text + content), condition=condition)
 
 
-async def utf8(source, *, metadata=None):
+async def utf8(source, *, metadata=None, skip_binary=False):
     """Probe a bounded prefix, then preserve decoder state across byte chunks."""
     try:
         prefix = bytearray()
@@ -105,6 +105,10 @@ async def utf8(source, *, metadata=None):
                 encoding, bom = name, marker
                 break
         else:
+            if skip_binary and 0 in prefix[:4096]:
+                if metadata is not None:
+                    metadata["binary"] = True
+                return
             try:
                 codecs.getincrementaldecoder("utf-8")().decode(prefix, final=False)
             except UnicodeDecodeError:
