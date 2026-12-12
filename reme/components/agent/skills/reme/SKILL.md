@@ -25,7 +25,9 @@ When editing text you have read, pass the `version` from `reme_read` as `expecte
 
 ## Use the Linux-style shell
 
-Use `rg` to search a directory. Use `grep` for a file or piped input, and `grep -r` to search recursively. Append `| head -n 5` to preview five lines or `| wc -l` to count them.
+Use `rg` or `grep -r` to search visible text files recursively. `reme.grep()` also searches all text formats by default. For Markdown only, pass `-g '*.md'` or `glob="*.md"`. The last matching glob wins. Use `rg --hidden` to include hidden files.
+
+`rg --files remefs://project/{src,tests} | rg 'base.py' | head -5` lists both directories and filters the file names for the first five matches. With no explicit path, piped `rg` reads upstream even when the pipe is empty. Use `rg --help` to check supported options.
 
 `reme_shell` has 44 built-in command names. Search and sort run in ReMe's native Rust engine. Only a subset of Linux flags is supported, and grants can restrict available commands. Each call starts fresh. Use full `remefs://` paths. The shell cannot run `cd`, `pwd`, or arbitrary host programs.
 
@@ -45,6 +47,10 @@ Use `rg` to search a directory. Use `grep` for a file or piped input, and `grep 
 | Run sandboxed Python | `python -c` |
 
 Use `|` to pipe output, `<` to read a file, `>` to overwrite, and `>>` to append. Chain commands conditionally with `&&` or `||`. Loops support `for … in …; do …; done`, `break`, and `continue`.
+
+Use `if …; then …; else …; fi` inside loops and pipe the output after `done`. Store a value for this call with `d=$(ls -td remefs://project/tmp/*/ | head -1)` and refer to it as `"$d/service.log"`. Use `<<'EOF'` for literal input ending with `EOF` on its own line. Keep `2>/dev/null` as written to discard diagnostics for one command.
+
+If a variable or an input to `xargs` can start with `-`, use `--` before that argument, as in `echo -- "$value"` or `xargs -I{} echo -- {}`.
 
 **Which daily notes mention open tasks?** Suppose `remefs://daily/meeting.md` has these three lines and `remefs://daily/sync.md` repeats the first one.
 
