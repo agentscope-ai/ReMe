@@ -32,6 +32,23 @@ def test_smoke_checks_the_rendered_health_response(monkeypatch):
     assert docker.call_count == 3
 
 
+def test_smoke_waits_for_the_persisted_note_during_index_rebuild(monkeypatch):
+    delay = Mock()
+    monkeypatch.setattr(test_docker_image.time, "sleep", delay)
+    rebuilding = {"success": False, "metadata": {"error": {"code": "index_rebuilding"}}}
+    other = {"success": True, "metadata": {"results": [{"path": "remefs://digest/smoke.md"}]}}
+    ready = {"success": True, "metadata": {"results": [{"path": "remefs://daily/smoke.md"}]}}
+    request = Mock(side_effect=[(rebuilding, {}), (other, {}), (ready, {})])
+    test_docker_image.wait_for_persisted_note(request)
+    assert delay.call_count == 2
+
+
+def test_smoke_rejects_non_transient_search_errors():
+    result = {"success": False, "metadata": {"error": {"code": "permission_denied"}}}
+    with pytest.raises(AssertionError, match="permission_denied"):
+        test_docker_image.wait_for_persisted_note(Mock(return_value=(result, {})))
+
+
 def test_smoke_reads_the_managed_launch_through_service_info(monkeypatch):
     """Probe authentication and then read only the launch fields required by the smoke."""
     launch = {"run_id": "worker-1"}
