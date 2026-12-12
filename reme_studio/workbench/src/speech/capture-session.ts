@@ -1,3 +1,4 @@
+import { randomUUID } from "../../../client/src/uuid.ts";
 import { deserializeError, UiError } from "../../../client/src/i18n.ts";
 import { MAX_RECORD_MS, MIN_RECORD_MS } from "../../../client/src/speech.ts";
 import type { WorkbenchHost } from "../host.ts";
@@ -139,7 +140,7 @@ export class CaptureSession {
     if (this.active) return;
     this.callbacks.fail(null);
     const capture: Capture = {
-      id: crypto.randomUUID(),
+      id: randomUUID(),
       controller: new AbortController(),
       phase: "starting",
       bound: false,

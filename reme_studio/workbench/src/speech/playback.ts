@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { encodeWave } from "../../../client/src/speech.ts";
+import { randomUUID } from "../../../client/src/uuid.ts";
 import type { StudioState } from "../../../client/src/protocol.ts";
 import { useHost } from "../host.ts";
 
@@ -17,7 +18,7 @@ export function useSpeechPlayback(state: StudioState): void {
     if (current.current) current.current.audio.volume = volume.current;
   }, [state.settings.voiceVolume]);
   useEffect(() => {
-    const token = crypto.randomUUID();
+    const token = randomUUID();
     const dispose = () => {
       const active = current.current;
       current.current = null;
