@@ -8,10 +8,9 @@ from unittest.mock import Mock, patch
 import pytest
 
 from reme import Application
-from reme.components.agent_wrapper import AsAgentWrapper
-from reme.components.as_llm import BaseAsLLM, DashScopeAsLLM
+from reme.components.agent.agent_wrapper import AsAgentWrapper
+from reme.components.agent.as_llm import BaseAsLLM, DashScopeAsLLM
 from reme.enumeration import ComponentEnum
-from reme.schema import FileNode
 
 
 def _qwenpaw_style_config(workspace_dir: str) -> dict:
@@ -56,7 +55,11 @@ def _file_graph_config(workspace_dir: str) -> dict:
         "log_to_console": False,
         "log_to_file": False,
         "service": {"backend": "http"},
-        "components": {"file_graph": {"default": {"backend": "local"}}},
+        "components": {
+            "storage": {"default": {"backend": "local"}},
+            "file_system": {"default": {"backend": "base", "storage": "default"}},
+            "file_graph": {"default": {"backend": "local", "source_dirs": ["remefs://daily"]}},
+        },
     }
 
 
@@ -110,10 +113,10 @@ def test_cancelled_embedded_close_waits_for_worker_before_store(tmp_path, monkey
         "thread_pool_max_workers": 1,
         "service": {"backend": "cli"},
         "components": {
-            "file_store": {"default": {"backend": "local", "embedding_store": ""}},
-            "file_graph": {"default": {"backend": "local"}},
+            "file_graph": {"default": {"backend": "local", "source_dirs": ["remefs://daily"]}},
+            "storage": {"local": {"backend": "local"}},
+            "file_system": {"default": {"backend": "base", "storage": "local"}},
             "keyword_index": {"default": {"backend": "bm25"}},
-            "tokenizer": {"default": {"backend": "regex"}},
         },
         "jobs": {"index": {"backend": "background", "supervisor": False, "close_timeout": 5}},
     }
@@ -121,7 +124,7 @@ def test_cancelled_embedded_close_waits_for_worker_before_store(tmp_path, monkey
     async def exercise_api():
         app = Application(**config)
         job = app.context.jobs["index"]
-        store = app.context.components[ComponentEnum.FILE_STORE]["default"]
+        store = app.context.components[ComponentEnum.STORAGE]["local"]
         running = asyncio.Event()
         stopping = asyncio.Event()
         release = asyncio.Event()
@@ -134,7 +137,9 @@ def test_cancelled_embedded_close_waits_for_worker_before_store(tmp_path, monkey
                 await context.stop_event.wait()
                 stopping.set()
                 await release.wait()
-                await store.upsert([(FileNode(path="memory.md", st_mtime=1.0), [])])
+                from reme.schema.file_path import BackendPath
+
+                await store.mkdir(BackendPath(("finished",)))
             finally:
                 worker_stopped.set()
 
@@ -180,8 +185,10 @@ def test_cancelled_embedded_close_waits_for_worker_before_store(tmp_path, monkey
             if not finish_by_timeout:
                 config["jobs"] = {}
                 async with Application(**config) as restored:
-                    restored_store = restored.context.components[ComponentEnum.FILE_STORE]["default"]
-                    assert [node.path for node in await restored_store.get_nodes()] == ["memory.md"]
+                    restored_store = restored.context.components[ComponentEnum.STORAGE]["local"]
+                    from reme.schema.file_path import BackendPath
+
+                    assert (await restored_store.stat(BackendPath(("finished",)))).kind == "directory"
         finally:
             release.set()
             worker.cancel()
@@ -206,7 +213,7 @@ def test_update_component_validates_all_fields_before_mutation(tmp_path, injecte
     credential_cls = Mock(side_effect=AssertionError("provider must not be constructed"))
 
     async def exercise_api() -> None:
-        with patch("reme.components.as_llm.OpenAIAsLLM.credential_cls", credential_cls):
+        with patch("reme.components.agent.as_llm.OpenAIAsLLM.credential_cls", credential_cls):
             with pytest.raises(AttributeError, match="does_not_exist"):
                 await app.update_component(
                     "as_llm",
@@ -294,21 +301,26 @@ def test_replace_component_flushes_persistent_state_before_start(tmp_path):
     async def exercise_api() -> None:
         await app.start()
         old_graph = app.context.components[ComponentEnum.FILE_GRAPH]["default"]
-        await old_graph.upsert_nodes([FileNode(path="memory.md", st_mtime=1.0)])
+        (tmp_path / "daily").mkdir(exist_ok=True)
+        (tmp_path / "daily" / "memory.md").write_text("source")
+        await old_graph.reconcile()
+        await old_graph.flush_pending()
 
         replacement = await app.replace_component(
             "file_graph",
             "default",
-            config={"backend": "local"},
+            config=config["components"]["file_graph"]["default"],
         )
 
-        assert [node.path for node in await replacement.get_nodes()] == ["memory.md"]
+        assert [node.path for node in await replacement.get_nodes()] == ["daily/memory.md"]
         await app.close()
 
         restored_app = Application(**config)
         await restored_app.start()
         restored_graph = restored_app.context.components[ComponentEnum.FILE_GRAPH]["default"]
-        assert [node.path for node in await restored_graph.get_nodes()] == ["memory.md"]
+        assert [node.path for node in await restored_graph.get_nodes()] == ["daily/memory.md"]
+        empty_graph = await restored_app.replace_component("file_graph", "default", config={"backend": "local"})
+        assert not await empty_graph.get_nodes()
         await restored_app.close()
 
     asyncio.run(exercise_api())
@@ -477,7 +489,7 @@ def test_model_injection_does_not_initialize_provider(tmp_path, operation):
     credential_cls = Mock(side_effect=AssertionError("provider must not be constructed"))
 
     async def run():
-        with patch("reme.components.as_llm.OpenAIAsLLM.credential_cls", credential_cls):
+        with patch("reme.components.agent.as_llm.OpenAIAsLLM.credential_cls", credential_cls):
             if operation == "update":
                 component = await app.update_component("as_llm", "default", model=model)
             else:

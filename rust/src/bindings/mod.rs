@@ -21,8 +21,11 @@ fn reme_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(tools::apply_patch, module)?)?;
     module.add_function(wrap_pyfunction!(tools::view_image_bytes, module)?)?;
     module.add_class::<tools::ImagePreview>()?;
+    module.add_class::<tools::PatchEdit>()?;
+    module.add_function(wrap_pyfunction!(tools::parse_patch, module)?)?;
     module.add_class::<engine::Engine>()?;
     module.add_class::<fulltext::Index>()?;
+    module.add_class::<fulltext::Update>()?;
     module.add_class::<fulltext::IndexHit>()?;
     module.add_class::<fulltext::IndexStats>()?;
     module.add_class::<stream::Stream>()?;

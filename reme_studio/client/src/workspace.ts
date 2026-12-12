@@ -20,6 +20,17 @@ function relativePath(value: unknown): string {
   return value;
 }
 
+function fileUri(path: string): string {
+  if (!path.startsWith("remefs://") || path.length > 4096)
+    throw new UiError("invalidWorkspaceRequest");
+  try {
+    relativePath(decodeURIComponent(path.slice("remefs://".length)));
+  } catch {
+    throw new UiError("invalidWorkspaceRequest");
+  }
+  return path;
+}
+
 /** Route Studio workspace operations to their ReMe jobs. */
 export async function requestWorkspace(
   client: ReMeClient,
@@ -150,10 +161,48 @@ export async function requestWorkspace(
       };
       break;
     case "image":
+      if (
+        typeof request.path === "string" &&
+        request.path.startsWith("remefs://")
+      ) {
+        const result = await client.request<{ image_url: string }>(
+          "reme_view_image",
+          { path: fileUri(request.path) },
+          signal,
+          { maxBytes: 12 * 1024 * 1024 },
+        );
+        const match = /^data:(image\/(?:png|jpeg|webp|gif|bmp));base64,/.exec(
+          result.answer.image_url,
+        );
+        if (!match) throw new UiError("invalidWorkspaceRequest");
+        return {
+          ...result,
+          answer: result.answer.image_url.slice(match[0].length),
+          metadata: { mime: match[1] },
+        };
+      }
       job = "read_image";
       body = { path: relativePath(request.path) };
       break;
     case "load":
+      if (
+        typeof request.path === "string" &&
+        request.path.startsWith("remefs://")
+      ) {
+        const result = await client.request<{
+          content: string;
+          version: string;
+          truncated: boolean;
+        }>("reme_read", { path: fileUri(request.path) }, signal);
+        return {
+          ...result,
+          answer: result.answer.content,
+          metadata: {
+            version: result.answer.version,
+            truncated: result.answer.truncated,
+          },
+        };
+      }
       job = "load_file";
       body = { path: relativePath(request.path) };
       break;
@@ -161,7 +210,28 @@ export async function requestWorkspace(
       if (
         !request.path ||
         typeof request.content !== "string" ||
-        request.content.length > 5 * 1024 * 1024 ||
+        request.content.length > 5 * 1024 * 1024
+      )
+        throw new UiError("invalidWorkspaceRequest");
+      if ("expectedVersion" in request) {
+        if (
+          typeof request.expectedVersion !== "string" ||
+          !request.expectedVersion
+        )
+          throw new UiError("invalidWorkspaceRequest");
+        const result = await client.request<{ version: string }>(
+          "reme_write",
+          {
+            path: fileUri(request.path),
+            content: request.content,
+            mode: "replace",
+            expected_version: request.expectedVersion,
+          },
+          signal,
+        );
+        return { ...result, metadata: { version: result.answer.version } };
+      }
+      if (
         typeof request.expectedMtime !== "string" ||
         !request.expectedMtime ||
         request.expectedMtime.length > 80
@@ -202,7 +272,6 @@ export async function requestWorkspace(
         search_filter: request.path
           ? { path_prefix: relativePath(request.path) + "/" }
           : {},
-        expand_links: false,
       };
       break;
     default:

@@ -12,9 +12,9 @@ from agentscope.permission import PermissionBehavior, PermissionDecision
 from agentscope.state import AgentState
 from agentscope.tool import FunctionTool, ToolChunk, Toolkit
 
-from reme.components.agent_wrapper import AsAgentWrapper
+from reme.components.agent.agent_wrapper import AsAgentWrapper
 from reme.core.context import ApplicationContext
-from reme.components.agent_wrapper.agentscope.state_io import AsStateHandler
+from reme.components.agent.agent_wrapper.agentscope.state_io import AsStateHandler
 from .test_as_agent_sessions import OfflineModel
 
 
@@ -43,6 +43,7 @@ async def test_shared_read_only_hint_excludes_write_and_exec_even_with_a_custom_
     agent, _ = await source._build_agent(
         None,
         state=AgentState(),
+        native_tools=True,
         toolkit=custom,
         builtin_tools="all",
         sandbox="read-only",
@@ -326,13 +327,13 @@ async def test_fork_neither_cancels_nor_repeats_a_tool_actually_running_in_sourc
         paused_tool,
         permission=PermissionDecision(behavior=PermissionBehavior.ALLOW, message="Allow the isolated test tool"),
     )
-    source = make_wrapper(tmp_path, ToolModel(), toolkit=Toolkit(tools=[tool]))
+    source = make_wrapper(tmp_path, ToolModel(), native_tools=True, builtin_tools=[], toolkit=Toolkit(tools=[tool]))
     session_id = await source.create_session()
     running = asyncio.create_task(source.reply("Use the tool", resume=session_id))
     try:
         await asyncio.wait_for(entered.wait(), 2)
         child_id = await asyncio.wait_for(source.create_session(resume=session_id, fork_session=True), 1)
-        child = make_wrapper(tmp_path, context=source.app_context)
+        child = make_wrapper(tmp_path, context=source.app_context, toolkit=source.kwargs["toolkit"])
         assert (await child.reply("Continue independently", resume=child_id))["result"] == "final answer"
         assert calls == ["started"] and not running.done()
         release.set()

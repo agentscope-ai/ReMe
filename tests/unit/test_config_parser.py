@@ -4,15 +4,14 @@ from pathlib import Path
 
 import pytest
 
-from reme.config.config_parser import (
+from reme.config import (
     expand_env_vars,
-    _load_config,
-    _read_config_file,
     parse_args,
     parse_dot_notation,
     parse_kwargs,
     resolve_app_config,
 )
+from reme.config.loader import _load_config, _read_config_file
 
 
 def test_load_builtin_config_by_filename_with_suffix():
@@ -63,7 +62,7 @@ def test_resolve_app_config_can_suppress_config_log(monkeypatch):
             """Record one INFO message."""
             messages.append(message)
 
-    monkeypatch.setattr("reme.utils.logger_utils.get_logger", lambda **_kwargs: FakeLogger())
+    monkeypatch.setattr("reme.utils.logging.get_logger", lambda **_kwargs: FakeLogger())
 
     resolve_app_config(log_config=False)
 

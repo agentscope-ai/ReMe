@@ -70,13 +70,17 @@ with RemeIndex(tokenizer="jieba", encoding="utf-8") as restored:
 | --- | --- |
 | `upsert(document, content)` | 新增或整篇替换文档，接受 `bytes` / `str`。没有有效词时移除旧记录；校验失败保留旧记录。 |
 | `delete(document) -> bool` | 删除文档及其倒排记录，不存在返回 `False`。 |
-| `search(query, limit=5, *, allowed_documents=None)` | 返回只读结果元组，包含 `document`、`score`、`lines`、`lines_truncated`。 |
+| `search(query, limit=5, *, allowed_documents=None)` | 返回只读结果元组，包含 `document`、`score`、`coverage`、`lines`、`lines_truncated`。 |
 | `export_bytes() -> bytes` | 将内存索引及其分析配置编码为字节。 |
 | `import_bytes(data)` | 校验后整体替换内存索引，导入实例的配置必须一致；失败保留旧索引。 |
+| `empty_like()` | 创建共享配置和分词器的暂存索引。 |
+| `export_documents(keys)` | 导出选定文件的倒排记录和配置指纹。 |
+| `prepare_update(removed, snapshots)`、`apply_update(update)` | 先按全库容量校验本批增删，再一次性提交到准备这批更新的索引。 |
+| `search(query, limit, allowed_documents=[uri], window_lines=8, min_score=0)` | 先过滤文件和整篇 BM25 分数。多词查询按局部不同词的 IDF 总和、文件 BM25、文档键依次排序。命中行按局部证据强度排列，同强度优先保留最强窗口中不同词的代表行，最后按行号排序。 |
 | `stats()` | 只读的文档数、不同词数、有效词次总数和计费状态字节数。 |
 | `close()` / 上下文管理器 | 释放实例，重复关闭安全；已经返回的结果仍然可用。 |
 
-`document` 是调用者提供的不透明标识，通常使用 workspace 相对逻辑路径，长度为 1–4096 个 UTF-8 字节，不包含 NUL。Rust 内部自动分配数字文档 ID，保存共享词文本、词频、去重行号及文档长度；不保留源文本，也不要求 Python 维护数字 ID 映射。
+`document` 是调用者提供的不透明标识，通常使用 workspace 相对逻辑路径，长度为 1–4128 个 UTF-8 字节，不包含 NUL。Rust 内部自动分配数字文档 ID，保存共享词文本、词频、去重行号及文档长度；不保留源文本，也不要求 Python 维护数字 ID 映射。
 
 ### 分词和评分
 
@@ -96,7 +100,7 @@ with RemeIndex(tokenizer="jieba", encoding="utf-8") as restored:
 
 完整文档是一个 BM25 评分单位。文档长度和词频按最终有效词计算，包含标识符子词；同一词在一行出现三次，词频是 3，行号只记一次。查询词会去重。IDF 使用 `ln(1 + (N - df + 0.5) / (df + 0.5))`。
 
-多词查询按任一词命中召回，只遍历匹配词的倒排记录累计分数，用有界堆取 Top K；同分按文档标识排序。结果行号是所有命中词所在行的有序并集，从 1 开始，按 LF 换行计数。它不是短语匹配，也不保证所有查询词在同一行。Python 根据行号读取原文，生成上下文片段。
+多词查询按任一词命中召回，只遍历匹配词的倒排记录累计分数，用有界堆取 Top K；同分按文档标识排序。默认 BM25 排序返回去重后按原文位置排列的行号；设置 `window_lines` 时优先返回局部证据强的行号，从 1 开始，按 LF 换行计数。它不是短语匹配，也不保证所有查询词在同一行。Python 根据行号读取原文，生成上下文片段。
 
 `allowed_documents=None` 搜索全库，空序列不搜索任何文档。Python 可以先按路径、tags 或链接筛选，再交给 Rust 排名；筛选标识的数量受 `max_documents` 限制，字节总量受 `max_index_bytes` 限制；过滤不改变全库 IDF 和平均文档长度，访问授权仍由 Python 负责。这里没有 chunking、embedding、向量检索、RRF、文件监控或对外的文档版本参数。
 
@@ -195,7 +199,7 @@ jq 算术和比较运算先计算右侧，再按右侧结果的顺序分别组�
 | `max_index_bytes` | 256 MiB 保守计费状态 |
 | `max_query_bytes` | 64 KiB |
 | `max_results` | 1000 |
-| `max_lines_per_hit` | 1000，保留最早行号并标记截断 |
+| `max_lines_per_hit` | 1000，纯 BM25 取最早行号，位置排名优先保留最强窗口内各查询词的证据，省略行时标记截断 |
 | `max_snapshot_bytes` | 256 MiB |
 
 替换文档时同时计费旧记录与新准备数据；导入时同时计费旧索引与待导入状态。因此接近上限时，即使最终数据能装下，也可能拒绝替换。空内容更新仍可删除旧记录。输入文本、进程内共享的 Jieba 词典、查询临时空间和 Python 结果不属于 `allocated_bytes`；它不是进程 RSS。

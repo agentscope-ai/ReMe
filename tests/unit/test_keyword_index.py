@@ -1,294 +1,106 @@
-"""Tests for BaseKeywordIndex implementations (currently: BM25Index).
-
-Covers full lifecycle, CRUD, retrieval, persistence, optimize and — as the focus
-of this file — Chinese / English / mixed-language behaviour driven by the
-default RegexTokenizer (Chinese split per char, English words lowercased,
-single-char ASCII words dropped).
-"""
-
-# pylint: disable=protected-access
-
-from contextlib import chdir as temp_chdir
-import asyncio
-import os
-import tempfile
-import threading
-import warnings
+"""Public ranking, lifecycle and durability contracts of the Rust BM25 adapter."""
 
 import pytest
+import pytest_asyncio
 
-from reme.components.keyword_index import BM25Index
-from reme.components.tokenizer import RegexTokenizer
-
-warnings.filterwarnings("ignore", category=DeprecationWarning, module="jieba")
-warnings.filterwarnings("ignore", category=DeprecationWarning, module="pkg_resources")
+from reme.components.index.keyword import BM25Index
 
 
-# --------------------------------------------------------------------------- #
-# Helpers                                                                     #
-# --------------------------------------------------------------------------- #
-
-
-async def create_bm25(
-    k1: float = 1.5,
-    b: float = 0.75,
-    filter_stopwords: bool = False,
-) -> BM25Index:
-    """Create and start a BM25Index in cwd with a non-filtering RegexTokenizer.
-
-    Stopword filtering is off so short test words ("hello", "我", "的") survive.
-    """
-    bm25 = BM25Index(k1=k1, b=b)
-    tokenizer = RegexTokenizer(filter_stopwords=filter_stopwords)
-    bm25.tokenizer = tokenizer
-    bm25._owned.append(tokenizer)
-    await bm25.start()
-    return bm25
-
-
-# --------------------------------------------------------------------------- #
-# Initialisation & lifecycle                                                  #
-# --------------------------------------------------------------------------- #
+@pytest_asyncio.fixture
+async def index(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    index = BM25Index()
+    async with index:
+        yield index
 
 
 @pytest.mark.asyncio
-async def test_index_file_raises_when_tokenizer_is_none():
-    """index_file must raise when tokenizer is explicitly None."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        bm25 = BM25Index()
-        bm25.tokenizer = None
-        try:
-            _ = bm25.index_file
-        except RuntimeError:
-            return
-        raise AssertionError("expected RuntimeError when tokenizer is None")
-
-
-# --------------------------------------------------------------------------- #
-# add_docs / delete_docs / update                                             #
-# --------------------------------------------------------------------------- #
-
-
-@pytest.mark.asyncio
-async def test_empty_index_and_documents_are_noops():
-    """Missing snapshots, empty additions and tokenless documents leave an empty index."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        bm25 = await create_bm25()
-        assert not bm25.index_file.exists()
-        await bm25.add_docs({})
-        await bm25.add_docs({"d1": "", "d2": "   ", "d3": "\n\t"})
-        assert bm25.n_docs == 0
-        assert bm25.vocab == {}
-        assert await bm25.retrieve("python", limit=3) == {}
-        await bm25.close()
-
-
-@pytest.mark.asyncio
-async def test_add_docs_tracks_metadata_and_postings():
-    """Adding documents updates live metadata and postings for shared terms."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        bm25 = await create_bm25()
-        await bm25.add_docs({"d1": "hello world"})
-        assert bm25.n_docs == 1
-        assert bm25.total_len == 2
-        assert bm25.avg_len == 2.0
-        assert set(bm25.vocab) == {"hello", "world"}
-        assert bm25.document_ids == {"d1"}
-        assert bm25.doc_meta["d1"]["len"] == 2
-
-        await bm25.add_docs({"d2": "hello python", "d3": "world python"})
-        assert bm25.n_docs == 3
-        inv = bm25.inverted_index
-        assert set(inv[bm25.vocab["hello"]]) == {"d1", "d2"}
-        assert set(inv[bm25.vocab["world"]]) == {"d1", "d3"}
-        assert set(inv[bm25.vocab["python"]]) == {"d2", "d3"}
-        await bm25.close()
-
-
-@pytest.mark.asyncio
-async def test_update_existing_doc_swaps_content():
-    """Re-adding same doc_id replaces tokens; old terms no longer match it."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        bm25 = await create_bm25()
-        await bm25.add_docs({"d1": "hello world python"})
-        old_len = bm25.total_len
-        await bm25.add_docs({"d1": "java"})
-        assert bm25.n_docs == 1
-        assert bm25.total_len != old_len
-        assert bm25.doc_meta["d1"]["len"] == 1
-
-        # Old term must no longer return d1.
-        assert "d1" not in await bm25.retrieve("hello", limit=5)
-        # New term does.
-        assert "d1" in await bm25.retrieve("java", limit=5)
-        await bm25.close()
-
-
-@pytest.mark.asyncio
-async def test_delete_single_doc():
-    """Deletion removes a document from live metadata, postings and retrieval."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        bm25 = await create_bm25()
-        await bm25.add_docs({"d1": "hello world", "d2": "hello python"})
-        assert bm25.n_docs == 2
-
-        await bm25.delete_docs(["d1"])
-        assert bm25.n_docs == 1
-        assert "d1" not in bm25.doc_meta
-        assert "d2" in bm25.doc_meta
-        assert set(bm25.inverted_index[bm25.vocab["hello"]]) == {"d2"}
-        results = await bm25.retrieve("hello", limit=2)
-        assert set(results) == {"d2"}
-        await bm25.close()
-
-
-@pytest.mark.asyncio
-async def test_delete_multiple_docs_and_ignore_unknown_ids():
-    """Batch deletion excludes retired postings and leaves unknown IDs harmless."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        bm25 = await create_bm25()
-        await bm25.add_docs({f"d{i}": "hello world" for i in range(5)})
-        assert bm25.n_docs == 5
-
-        await bm25.delete_docs(["d0", "d2", "d4"])
-        assert bm25.n_docs == 2
-        assert set(bm25.doc_meta) == {"d1", "d3"}
-        results = await bm25.retrieve("hello", limit=10)
-        assert set(results) == {"d1", "d3"}
-        assert all(score > 0 for score in results.values())
-        await bm25.delete_docs(["nope", "still_nope"])
-        assert bm25.n_docs == 2
-        assert set(bm25.doc_meta) == {"d1", "d3"}
-        await bm25.close()
-
-
-@pytest.mark.asyncio
-async def test_re_add_after_delete():
-    """Adding a doc_id back after deletion yields a fresh idx and is retrievable."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        bm25 = await create_bm25()
-        await bm25.add_docs({"d1": "hello"})
-        await bm25.delete_docs(["d1"])
-        assert bm25.n_docs == 0
-        await bm25.add_docs({"d1": "world"})
-        assert bm25.n_docs == 1
-        assert "d1" in await bm25.retrieve("world", limit=1)
-        await bm25.close()
-
-
-# --------------------------------------------------------------------------- #
-# Retrieval                                                                   #
-# --------------------------------------------------------------------------- #
-
-
-@pytest.mark.asyncio
-async def test_retrieve_empty_or_unknown_query():
+async def test_retrieve_empty_or_unknown_query(index):
     """Empty queries and out-of-vocab queries both return {}."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        bm25 = await create_bm25()
-        await bm25.add_docs({"d1": "hello world"})
-        assert await bm25.retrieve("", limit=3) == {}
-        assert await bm25.retrieve("zzzunknownxyz", limit=3) == {}
-        await bm25.close()
+    await index.add_docs({"d1": "hello world"})
+    assert await index.retrieve("", limit=3) == {}
+    assert await index.retrieve("zzzunknownxyz", limit=3) == {}
 
 
 @pytest.mark.asyncio
-async def test_retrieve_limit_caps_results():
+async def test_retrieve_limit_caps_results(index):
     """retrieve honours `limit`."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        bm25 = await create_bm25()
-        await bm25.add_docs({f"d{i}": f"python lang {i}" for i in range(10)})
-        assert len(await bm25.retrieve("python", limit=3)) == 3
-        assert len(await bm25.retrieve("python", limit=5)) == 5
-        # limit greater than matches: bounded by positive matches.
-        assert len(await bm25.retrieve("python", limit=99)) == 10
-        await bm25.close()
+    await index.add_docs({f"d{i}": f"python lang {i}" for i in range(10)})
+    assert len(await index.retrieve("python", limit=3)) == 3
+    assert len(await index.retrieve("python", limit=5)) == 5
+    # limit greater than matches: bounded by positive matches.
+    assert len(await index.retrieve("python", limit=99)) == 10
 
 
 @pytest.mark.asyncio
-async def test_retrieve_score_ordering_by_tf():
+async def test_retrieve_score_ordering_by_tf(index):
     """A doc with higher term frequency for the query token outranks others."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        bm25 = await create_bm25()
-        await bm25.add_docs(
-            {
-                "high": "python python python",
-                "mid": "python python other",
-                "low": "python alpha beta",
-            },
-        )
-        results = await bm25.retrieve("python", limit=3)
-        assert list(results.keys()) == ["high", "mid", "low"]
-        scores = list(results.values())
-        assert scores[0] >= scores[1] >= scores[2]
-        await bm25.close()
+    await index.add_docs(
+        {
+            "high": "python python python",
+            "mid": "python python other",
+            "low": "python alpha beta",
+        },
+    )
+    results = await index.retrieve("python", limit=3)
+    assert list(results.keys()) == ["high", "mid", "low"]
+    scores = list(results.values())
+    assert scores[0] >= scores[1] >= scores[2]
 
 
 @pytest.mark.asyncio
-async def test_filtered_scoring_preserves_global_bm25_scores():
+async def test_filtered_scoring_preserves_global_bm25_scores(index):
     """Selected-document scoring filters results without redefining the corpus."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        bm25 = await create_bm25()
-        await bm25.add_docs(
-            {
-                "high": "python python python",
-                "mid": "python python other",
-                "low": "python alpha beta",
-                "unrelated": "java only",
-            },
-        )
+    await index.add_docs(
+        {
+            "high": "python python python",
+            "mid": "python python other",
+            "low": "python alpha beta",
+            "unrelated": "java only",
+        },
+    )
 
-        global_scores = await bm25.retrieve("python", limit=4)
-        selected = await bm25.score_documents("python", {"mid", "low", "unrelated", "missing"})
-        filtered = await bm25.retrieve_filtered("python", 1, {"mid", "low", "unrelated"})
+    global_scores = await index.retrieve("python", limit=4)
+    selected = await index.score_documents("python", {"mid", "low", "unrelated", "missing"})
+    filtered = await index.retrieve_filtered("python", 1, {"mid", "low", "unrelated"})
 
-        assert selected == {"mid": global_scores["mid"], "low": global_scores["low"]}
-        assert filtered == {"mid": global_scores["mid"]}
-        await bm25.close()
+    assert selected == {"mid": global_scores["mid"], "low": global_scores["low"]}
+    assert filtered == {"mid": global_scores["mid"]}
 
 
 @pytest.mark.asyncio
-async def test_retrieve_idf_favours_rare_terms():
+async def test_retrieve_idf_favours_rare_terms(index):
     """In a query of {common, rare}, the doc containing the rare term wins."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        bm25 = await create_bm25()
-        # 'common' appears everywhere → low IDF.
-        # 'rare' appears in only one doc → high IDF.
-        docs = {f"d{i}": "common filler text" for i in range(10)}
-        docs["target"] = "common rare term"
-        await bm25.add_docs(docs)
+    # 'common' appears everywhere → low IDF.
+    # 'rare' appears in only one doc → high IDF.
+    docs = {f"d{i}": "common filler text" for i in range(10)}
+    docs["target"] = "common rare term"
+    await index.add_docs(docs)
 
-        results = await bm25.retrieve("common rare", limit=3)
-        assert next(iter(results)) == "target"
-        await bm25.close()
+    results = await index.retrieve("common rare", limit=3)
+    assert next(iter(results)) == "target"
 
 
 @pytest.mark.asyncio
-async def test_retrieve_length_normalization():
+async def test_retrieve_length_normalization(index):
     """With b=0.75 (default), a much longer doc with same tf scores lower."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        bm25 = await create_bm25()
-        await bm25.add_docs(
-            {
-                "short": "python",
-                "long": "python " + " ".join(f"w{i}" for i in range(50)),
-            },
-        )
-        results = await bm25.retrieve("python", limit=2)
-        assert results["short"] > results["long"]
-        await bm25.close()
+    await index.add_docs(
+        {
+            "short": "python",
+            "long": "python " + " ".join(f"w{i}" for i in range(50)),
+        },
+    )
+    results = await index.retrieve("python", limit=2)
+    assert results["short"] > results["long"]
 
 
 @pytest.mark.asyncio
-async def test_retrieve_duplicate_query_tokens_dont_double_count():
+async def test_retrieve_duplicate_query_tokens_dont_double_count(index):
     """Repeating the same query token should not boost its contribution."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        bm25 = await create_bm25()
-        await bm25.add_docs({"d1": "python rocks"})
-        once = await bm25.retrieve("python", limit=1)
-        many = await bm25.retrieve("python python python", limit=1)
-        assert once["d1"] == many["d1"]
-        await bm25.close()
+    await index.add_docs({"d1": "python rocks"})
+    once = await index.retrieve("python", limit=1)
+    many = await index.retrieve("python python python", limit=1)
+    assert once["d1"] == many["d1"]
 
 
 # --------------------------------------------------------------------------- #
@@ -297,463 +109,137 @@ async def test_retrieve_duplicate_query_tokens_dont_double_count():
 
 
 @pytest.mark.asyncio
-async def test_chinese_only_corpus():
-    """Pure Chinese corpus indexes per-character and retrieves correctly."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        bm25 = await create_bm25()
-        await bm25.add_docs(
-            {
-                "d1": "我爱北京天安门",
-                "d2": "北京是中国的首都",
-                "d3": "上海的天气很好",
-            },
-        )
-        # Regex tokenizer splits Chinese per character.
-        assert "北" in bm25.vocab
-        assert "京" in bm25.vocab
+async def test_chinese_only_corpus(index):
+    """The default regex tokenizer indexes Chinese characters and mixed words."""
+    await index.add_docs(
+        {
+            "d1": "我爱北京天安门",
+            "d2": "北京是中国的首都",
+            "d3": "上海的天气很好",
+        },
+    )
+    assert set(await index.retrieve("北")) == {"d1", "d2"}
 
-        # Query "北京" → two tokens, both d1 and d2 match; d3 does not.
-        results = await bm25.retrieve("北京", limit=3)
-        assert set(results) == {"d1", "d2"}
-        await bm25.close()
+    # Query "北京" → two tokens, both d1 and d2 match; d3 does not.
+    results = await index.retrieve("北京", limit=3)
+    assert set(results) == {"d1", "d2"}
 
 
 @pytest.mark.asyncio
-async def test_english_queries_are_case_insensitive_and_ignore_single_letters():
-    """English words are lowercased while single-letter tokens are dropped."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        bm25 = await create_bm25()
-        await bm25.add_docs(
-            {"d1": "I love Beijing Python Programming Language", "d2": "Java Programming Language"},
-        )
-        assert {"python", "love", "beijing"} <= bm25.vocab.keys()
-        assert "Python" not in bm25.vocab
-        assert "i" not in bm25.vocab
-        assert await bm25.retrieve("I", limit=1) == {}
-        r_upper = await bm25.retrieve("PYTHON", limit=2)
-        r_lower = await bm25.retrieve("python", limit=2)
-        assert r_upper == r_lower
-        assert "d1" in r_upper
-        await bm25.close()
+async def test_english_queries_are_case_insensitive_and_index_single_letters(index):
+    """English words are lowercased including single letters."""
+    await index.add_docs(
+        {"d1": "I love Beijing Python Programming Language", "d2": "Java Programming Language"},
+    )
+    assert set(await index.retrieve("I", limit=1)) == {"d1"}
+    r_upper = await index.retrieve("PYTHON", limit=2)
+    r_lower = await index.retrieve("python", limit=2)
+    assert r_upper == r_lower
+    assert "d1" in r_upper
 
 
 @pytest.mark.asyncio
-async def test_mixed_documents_support_chinese_and_english_queries():
+async def test_mixed_documents_support_chinese_and_english_queries(index):
     """The same mixed-language corpus supports either query language."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        bm25 = await create_bm25()
-        await bm25.add_docs(
-            {"d1": "Python 是一种编程语言", "d2": "Java 编程语言", "d3": "Python 数据分析"},
-        )
-        assert set(await bm25.retrieve("编程", limit=3)) == {"d1", "d2"}
-        assert set(await bm25.retrieve("python", limit=3)) == {"d1", "d3"}
-        await bm25.close()
+    await index.add_docs(
+        {"d1": "Python 是一种编程语言", "d2": "Java 编程语言", "d3": "Python 数据分析"},
+    )
+    assert set(await index.retrieve("编程语言", limit=3)) == {"d1", "d2"}
+    assert set(await index.retrieve("python", limit=3)) == {"d1", "d3"}
 
 
 @pytest.mark.asyncio
-async def test_mixed_query_combines_chinese_and_english_signal():
+async def test_mixed_query_combines_chinese_and_english_signal(index):
     """A query mixing English and Chinese aggregates IDF×tf contributions."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        bm25 = await create_bm25()
-        await bm25.add_docs(
-            {
-                "py_cn": "Python 编程",  # matches both 'python' and '编','程'
-                "py_only": "Python tutorial",  # matches only 'python'
-                "cn_only": "编程入门",  # matches only '编','程'
-                # Avoid Chinese chars that the query splits into ('编','程') — '教程' would
-                # leak '程' into 'other' and pollute IDF, so use unrelated chars only.
-                "other": "Java 教学",
-            },
-        )
-        results = await bm25.retrieve("Python 编程", limit=4)
-        # py_cn should rank highest because it matches both branches.
-        assert next(iter(results)) == "py_cn"
-        # 'other' should not appear.
-        assert "other" not in results
-        # Both unimodal matches should still appear.
-        assert "py_only" in results and "cn_only" in results
-        await bm25.close()
+    await index.add_docs(
+        {
+            "py_cn": "Python 编程",  # matches both 'python' and '编','程'
+            "py_only": "Python tutorial",  # matches only 'python'
+            "cn_only": "编程入门",  # matches only '编','程'
+            # Avoid Chinese chars that the query splits into ('编','程') — '教程' would
+            # leak '程' into 'other' and pollute IDF, so use unrelated chars only.
+            "other": "Java 教学",
+        },
+    )
+    results = await index.retrieve("Python 编程", limit=4)
+    # py_cn should rank highest because it matches both branches.
+    assert next(iter(results)) == "py_cn"
+    # 'other' should not appear.
+    assert "other" not in results
+    # Both unimodal matches should still appear.
+    assert "py_only" in results and "cn_only" in results
 
 
 @pytest.mark.asyncio
-async def test_mixed_tokens_preserve_digits_and_ignore_punctuation():
+async def test_mixed_tokens_preserve_digits_and_ignore_punctuation(index):
     """Alphanumeric words remain whole, Chinese characters split and punctuation is ignored."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        bm25 = await create_bm25()
-        await bm25.add_docs(
-            {"d1": "iPhone15 Pro，售价 9999 元！", "d2": "Android 旗舰 999 元。"},
-        )
-        assert {"iphone15", "9999", "元"} <= bm25.vocab.keys()
-        assert not {"，", "！", "。"} & bm25.vocab.keys()
-        assert list(await bm25.retrieve("iphone15", limit=2)) == ["d1"]
-        assert set(await bm25.retrieve("元", limit=2)) == {"d1", "d2"}
-        await bm25.close()
-
-
-# --------------------------------------------------------------------------- #
-# Persistence                                                                 #
-# --------------------------------------------------------------------------- #
+    await index.add_docs(
+        {"d1": "iPhone15 Pro，售价 9999 元！", "d2": "Android 旗舰 999 元。"},
+    )
+    assert list(await index.retrieve("iphone15", limit=2)) == ["d1"]
+    assert set(await index.retrieve("元", limit=2)) == {"d1", "d2"}
 
 
 @pytest.mark.asyncio
-async def test_dump_load_preserves_state_parameters_and_mixed_language_retrieval():
-    """A fresh instance restores metadata, scoring parameters and mixed-language results."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        bm25 = await create_bm25(k1=2.0, b=0.4)
-        await bm25.add_docs(
-            {"d1": "Python 编程语言", "d2": "Java 编程", "d3": "数据分析 with Python"},
-        )
-        old_vocab = dict(bm25.vocab)
-        old_meta = {key: dict(value) for key, value in bm25.doc_meta.items()}
-        before = await bm25.retrieve("Python 编程", limit=3)
-        await bm25.dump()
-        await bm25.close()
-
-        reopened = await create_bm25()
-        assert reopened.vocab == old_vocab
-        assert reopened.n_docs == 3
-        assert reopened.doc_meta == old_meta
-        assert (reopened.k1, reopened.b) == (2.0, 0.4)
-        assert await reopened.retrieve("Python 编程", limit=3) == before
-        await reopened.close()
+async def test_mutations_snapshot_roundtrip_and_clear(index):
+    await index.add_docs({"old": "red dog", "keep": "green cat", "empty": "!!"})
+    assert index.document_ids == {"old", "keep"}
+    await index.add_docs({"old": "blue bird"})
+    assert await index.retrieve("red") == {}
+    await index.delete_docs(["missing", "old"])
+    await index.dump()
+    await index.close()
+    await index.start()
+    assert index.document_ids == {"keep"}
+    assert set(await index.retrieve("green")) == {"keep"}
+    await index.reset_index({"new": "yellow fish"})
+    assert index.document_ids == {"new"}
+    await index.clear()
+    assert index.document_ids == set()
+    async with index.file_system.files(scope=index.snapshot.scope) as files:
+        assert await files.exists(index.snapshot.head) is None
 
 
 @pytest.mark.asyncio
-async def test_runtime_parameter_update_survives_restart():
-    """Persist k1/b updates made after loading an existing index."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        seed = await create_bm25()
-        await seed.add_docs({"d1": "hello world"})
-        await seed.close()
-
-        changed = await create_bm25()
-        assert (changed.k1, changed.b) == (1.5, 0.75)
-        changed.k1 = 2.0
-        changed.b = 0.4
-        await changed.close()
-
-        reopened = await create_bm25()
-        assert (reopened.k1, reopened.b) == (2.0, 0.4)
-        await reopened.close()
+async def test_candidate_scoring_can_exceed_one_thousand_live_documents(index):
+    docs = {f"doc-{i}": "shared keyword" for i in range(1100)}
+    await index.add_docs(docs)
+    scores = await index.score_documents("keyword", docs.keys())
+    assert scores.keys() == docs.keys()
+    assert await index.retrieve("keyword", 100_000) == scores
 
 
 @pytest.mark.asyncio
-async def test_load_corrupt_file_resets_index():
-    """A corrupt pickle on disk is reported, deleted, and the index is cleared."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        bm25 = await create_bm25()
-        await bm25.add_docs({"d1": "hello"})
-        await bm25.dump()
+async def test_reload_keeps_in_flight_query_on_its_snapshot(index, monkeypatch):
+    import asyncio
 
-        # Corrupt the file.
-        bm25.index_file.write_bytes(b"not a pickle")
-        await bm25.load()
-        assert bm25.n_docs == 0
-        assert bm25.vocab == {}
-        assert not bm25.index_file.exists()
-        await bm25.close()
+    await index.add_docs({"bird": "kingfisher"})
+    await index.dump()
+    started, resume = asyncio.Event(), asyncio.Event()
+    to_thread = asyncio.to_thread
 
+    async def pause_search(fn, *args, **kwargs):
+        if getattr(fn, "__name__", None) == "search":
+            started.set()
+            await resume.wait()
+        return await to_thread(fn, *args, **kwargs)
 
-@pytest.mark.asyncio
-async def test_index_file_isolated_by_component_name():
-    """Different BM25Index names must not share one persisted pickle."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        alpha = BM25Index(name="alpha")
-        alpha_tokenizer = RegexTokenizer(filter_stopwords=False)
-        alpha.tokenizer = alpha_tokenizer
-        alpha._owned.append(alpha_tokenizer)
-        await alpha.start()
-
-        beta = BM25Index(name="beta")
-        beta_tokenizer = RegexTokenizer(filter_stopwords=False)
-        beta.tokenizer = beta_tokenizer
-        beta._owned.append(beta_tokenizer)
-        await beta.start()
-
-        assert alpha.index_file != beta.index_file
-
-        await alpha.add_docs({"d1": "alpha only"})
-        await alpha.dump()
-        await alpha.close()
-
-        assert beta.n_docs == 0
-        assert await beta.retrieve("alpha", limit=1) == {}
-        await beta.close()
+    monkeypatch.setattr(asyncio, "to_thread", pause_search)
+    query = asyncio.create_task(index.retrieve("kingfisher"))
+    try:
+        async with asyncio.timeout(5):
+            await started.wait()
+            await index.load()
+    finally:
+        resume.set()
+    assert list(await query) == ["bird"]
 
 
 @pytest.mark.asyncio
-async def test_index_file_isolated_by_tokenizer_config():
-    """Tokenizer settings that affect tokens must map to different index files."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        unfiltered = BM25Index()
-        unfiltered_tokenizer = RegexTokenizer(filter_stopwords=False)
-        unfiltered.tokenizer = unfiltered_tokenizer
-        unfiltered._owned.append(unfiltered_tokenizer)
-        await unfiltered.start()
-
-        filtered = BM25Index()
-        filtered_tokenizer = RegexTokenizer(filter_stopwords=True)
-        filtered.tokenizer = filtered_tokenizer
-        filtered._owned.append(filtered_tokenizer)
-        await filtered.start()
-
-        assert unfiltered.index_file != filtered.index_file
-
-        await unfiltered.close()
-        await filtered.close()
-
-
-@pytest.mark.asyncio
-async def test_tokenizer_fingerprint_ignores_stopwords_absolute_path():
-    """Same stopwords content should not fork indexes by install path."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        stopwords_a = os.path.join(tmp, "a", "stopwords")
-        stopwords_b = os.path.join(tmp, "b", "stopwords")
-        os.makedirs(os.path.dirname(stopwords_a))
-        os.makedirs(os.path.dirname(stopwords_b))
-        with open(stopwords_a, "w", encoding="utf-8") as f:
-            f.write("alpha\nbeta\n")
-        with open(stopwords_b, "w", encoding="utf-8") as f:
-            f.write("alpha\nbeta\n")
-
-        first = BM25Index()
-        first_tokenizer = RegexTokenizer(filter_stopwords=True, stopwords_path=stopwords_a)
-        first.tokenizer = first_tokenizer
-        first._owned.append(first_tokenizer)
-        await first.start()
-
-        second = BM25Index()
-        second_tokenizer = RegexTokenizer(filter_stopwords=True, stopwords_path=stopwords_b)
-        second.tokenizer = second_tokenizer
-        second._owned.append(second_tokenizer)
-        await second.start()
-
-        assert first._tokenizer_config()["stopwords_sha256"] == second._tokenizer_config()["stopwords_sha256"]
-        assert "stopwords_path" not in first._tokenizer_config()
-        assert first._tokenizer_fingerprint() == second._tokenizer_fingerprint()
-        assert first.index_file == second.index_file
-
-        with open(stopwords_b, "w", encoding="utf-8") as f:
-            f.write("alpha\ngamma\n")
-        assert first._tokenizer_fingerprint() != second._tokenizer_fingerprint()
-
-        await first.close()
-        await second.close()
-
-
-@pytest.mark.asyncio
-async def test_dump_reopens_index_with_long_component_name():
-    """A valid checkpoint name near the filesystem limit can be atomically written."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        name = "project-" + "x" * 192
-        index = BM25Index(name=name)
-        await index.start()
-        checkpoint = index.index_file
-        checkpoint.touch()  # Verify that the filesystem accepts the destination itself.
-        checkpoint.unlink()
-        await index.add_docs({"doc": "persistent needle"})
-        await index.close()
-
-        reopened = BM25Index(name=name)
-        await reopened.start()
-        assert reopened.index_file == checkpoint
-        assert list(await reopened.retrieve("needle")) == ["doc"]
-        await reopened.close()
-        assert list(checkpoint.parent.iterdir()) == [checkpoint]
-
-
-@pytest.mark.asyncio
-async def test_dump_failure_is_not_silent():
-    """A failed write must be observable by callers."""
-    from unittest.mock import patch
-
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        bm25 = await create_bm25()
-        await bm25.add_docs({"d1": "hello"})
-        with patch("builtins.open", side_effect=OSError("disk full")):
-            try:
-                await bm25.dump()
-            except OSError:
-                pass
-            else:
-                raise AssertionError("expected dump() to raise OSError")
-        await bm25.close()
-
-
-@pytest.mark.asyncio
-async def test_concurrent_dumps_publish_in_invocation_order():
-    """A newer dump must wait for and then supersede an older snapshot."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        bm25 = await create_bm25()
-        await bm25.add_docs({"d1": "alpha"})
-
-        first_started = threading.Event()
-        release_first = threading.Event()
-        dump_calls = 0
-        original_dump_sync = bm25._dump_sync
-
-        def blocking_dump_sync(snapshot):
-            nonlocal dump_calls
-            dump_calls += 1
-            if dump_calls == 1:
-                first_started.set()
-                release_first.wait()
-            original_dump_sync(snapshot)
-
-        bm25._dump_sync = blocking_dump_sync
-        first = asyncio.create_task(bm25.dump())
-        assert await asyncio.to_thread(first_started.wait, 1)
-
-        await bm25.add_docs({"d2": "beta"})
-        second = asyncio.create_task(bm25.dump())
-        await asyncio.sleep(0.02)
-        assert dump_calls == 1
-
-        release_first.set()
-        await asyncio.gather(first, second)
-        assert dump_calls == 2
-        assert set(bm25._load_sync()["doc_id_to_idx"]) == {"d1", "d2"}
-
-        bm25._dump_sync = original_dump_sync
-        await bm25.close()
-
-
-# --------------------------------------------------------------------------- #
-# clear / optimize / reset_index                                              #
-# --------------------------------------------------------------------------- #
-
-
-@pytest.mark.asyncio
-async def test_clear_wipes_everything():
-    """clear() empties state and removes the index file."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        bm25 = await create_bm25()
-        await bm25.add_docs({"d1": "hello", "d2": "world"})
-        await bm25.dump()
-        assert bm25.index_file.exists()
-
-        await bm25.clear()
-        assert bm25.n_docs == 0
-        assert bm25.vocab == {}
-        assert bm25.inverted_index == {}
-        assert bm25.doc_meta == {}
-        assert bm25.total_len == 0
-        assert bm25._idf_cache == {}
-        assert not bm25.index_file.exists()
-        await bm25.close()
-        assert not bm25.index_file.exists()
-
-
-@pytest.mark.asyncio
-async def test_optimize_drops_deleted_only_terms():
-    """After deleting, optimize_index drops vocab entries that no live doc uses."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        bm25 = await create_bm25()
-        await bm25.add_docs(
-            {
-                "d1": "alpha unique_to_d1",
-                "d2": "alpha beta",
-            },
-        )
-        assert "unique_to_d1" in bm25.vocab
-
-        await bm25.delete_docs(["d1"])
-        await bm25.optimize_index()
-
-        assert bm25.n_docs == 1
-        assert "d2" in bm25.doc_meta
-        # Term that only existed in d1 is gone.
-        assert "unique_to_d1" not in bm25.vocab
-        # Shared/own terms of d2 survive.
-        assert "alpha" in bm25.vocab and "beta" in bm25.vocab
-        # Retrieval still works correctly.
-        assert "d2" in await bm25.retrieve("alpha", limit=1)
-        await bm25.close()
-
-
-@pytest.mark.asyncio
-async def test_optimize_when_all_deleted_clears_index():
-    """optimize_index on a fully-deleted state collapses to empty index."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        bm25 = await create_bm25()
-        await bm25.add_docs({"d1": "hello world"})
-        await bm25.delete_docs(["d1"])
-        await bm25.optimize_index()
-        assert bm25.n_docs == 0
-        assert bm25.vocab == {}
-        assert bm25.inverted_index == {}
-        await bm25.close()
-
-
-@pytest.mark.asyncio
-async def test_optimize_noop_when_no_deletions():
-    """With nothing deleted, optimize_index leaves state intact."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        bm25 = await create_bm25()
-        await bm25.add_docs({"d1": "hello world"})
-        vocab_before = dict(bm25.vocab)
-        await bm25.optimize_index()
-        assert bm25.vocab == vocab_before
-        assert bm25.n_docs == 1
-        await bm25.close()
-
-
-@pytest.mark.asyncio
-async def test_reset_index_replaces_all_docs():
-    """reset_index (inherited from base) wipes and re-adds in one call."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        bm25 = await create_bm25()
-        await bm25.add_docs({"d1": "old content"})
-        await bm25.reset_index({"d2": "new content"})
-        assert bm25.n_docs == 1
-        assert "d2" in bm25.doc_meta
-        assert "d1" not in bm25.doc_meta
-        await bm25.close()
-
-
-# --------------------------------------------------------------------------- #
-# Internal invariants                                                         #
-# --------------------------------------------------------------------------- #
-
-
-@pytest.mark.asyncio
-async def test_idf_cache_populates_and_invalidates():
-    """_get_idf caches results; add/delete clear the cache."""
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        bm25 = await create_bm25()
-        await bm25.add_docs({"d1": "hello world", "d2": "hello python"})
-        tid_hello = bm25.vocab["hello"]
-        idf1 = bm25._get_idf(tid_hello)
-        assert tid_hello in bm25._idf_cache
-        assert bm25._get_idf(tid_hello) == idf1
-
-        # Mutating the index must invalidate the cache.
-        await bm25.add_docs({"d3": "hello there"})
-        assert bm25._idf_cache == {}
-
-        await bm25.delete_docs(["d1"])
-        # delete_docs also clears cache; populate again then trigger via add.
-        _ = bm25._get_idf(bm25.vocab["hello"])
-        assert bm25._idf_cache  # non-empty now
-        await bm25.add_docs({"d4": "x y z"})
-        assert bm25._idf_cache == {}
-        await bm25.close()
-
-
-@pytest.mark.asyncio
-async def test_avg_len_tracks_live_docs_only():
-    """avg_len excludes deleted docs.
-
-    Note: RegexTokenizer's `\\w\\w+` pattern drops 1-letter words, so we
-    use multi-letter tokens to keep length math predictable.
-    """
-    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
-        bm25 = await create_bm25()
-        assert bm25.avg_len == 0.0
-        await bm25.add_docs({"d1": "alpha beta gamma delta"})  # 4 tokens
-        await bm25.add_docs({"d2": "alpha beta"})  # 2 tokens
-        assert bm25.avg_len == 3.0
-
-        await bm25.delete_docs(["d1"])
-        assert bm25.avg_len == 2.0
-        await bm25.close()
+@pytest.mark.parametrize("tokenizer", ["regex", "jieba"])
+async def test_native_tokenization_and_stopword_policy(tmp_path, monkeypatch, tokenizer):
+    monkeypatch.chdir(tmp_path)
+    async with BM25Index(tokenizer=tokenizer, stopwords=["skipword"]) as index:
+        await index.add_docs({"doc": "skipword amberbird 中文检索"})
+        assert await index.retrieve("skipword", 1) == {}
+        assert list(await index.retrieve("amberbird", 1)) == ["doc"]

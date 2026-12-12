@@ -66,7 +66,7 @@ Python 评测接口 `check_job_count(name, app.context)` 返回累计启动次�
 |---|---|
 | CLI 找不到服务 | `reme find_reme`、启动目录、端口和进程状态 |
 | 自动记忆失败 | LLM backend、model、API key、base URL |
-| 只有 BM25 结果 | embedding 组件是否真正接入 `file_store` |
+| 关键词搜索缺少结果 | 来源目录、文件权限和 BM25 更新 Job |
 | 新文件没有进入搜索 | 文件所在目录、后缀、watcher 和 `health_check` |
 | Studio 空白但 API 正常 | web extra、静态构建路径和浏览器控制台 |
 | 插件安装后不可用 | 当前 Python 解释器、`plugins` 配置、服务重启 |
@@ -79,7 +79,7 @@ reme reindex scope=bm25
 reme reindex scope=embedding
 ```
 
-`reindex` 从当前 `file_chunks` 重建 BM25 和/或 embedding 派生索引。它不会扫描 workspace、重新分块或重建 wikilink 图谱。
+`reme reindex scope=bm25` 从配置的目录扫描原文。Embedding 重建使用已摄取的 chunks。
 
 如果问题发生在文件摄取阶段，应先确认后台 watcher 正常运行；不能把 `reindex` 当成通用“重新扫描”命令。
 

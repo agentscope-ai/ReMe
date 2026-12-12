@@ -7,7 +7,7 @@ import time
 import anyio
 import pytest
 
-from reme.utils.async_utils import complete_in_thread
+from reme.utils.concurrency import complete_in_thread
 
 
 @pytest.mark.asyncio

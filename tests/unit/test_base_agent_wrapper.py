@@ -9,20 +9,18 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from reme.components.agent_wrapper import (
+from reme.components.agent.agent_wrapper import (
     AsAgentWrapper,
     BaseAgentWrapper,
     CcAgentWrapper,
     CodexAgentWrapper,
     handle_session_command,
 )
-from reme.components.agent_wrapper.agentscope.wrapper import WorkspaceBackend
-from reme.components.agent_wrapper.agentscope import wrapper as agentscope_wrapper
-from reme.components.agent_wrapper import base_agent_wrapper
+from reme.components.agent.agent_wrapper import base as base_agent_wrapper
+from reme.components.agent.agent_wrapper.agentscope import wrapper as agentscope_wrapper
+from reme.components.agent.agent_wrapper.agentscope.wrapper import WorkspaceBackend
+from reme.core import component as base_component
 from reme.core.context import ApplicationContext
-from reme.components.outbound_proxy import FixedHttpOutboundProxy
-from reme.components import base as base_component
-from reme.enumeration import ComponentEnum
 
 
 class _VersionedAgentWrapper(BaseAgentWrapper):
@@ -107,6 +105,21 @@ def test_agent_wrappers_declare_sdk_package(wrapper_class, sdk_package):
     assert wrapper_class.SDK_PACKAGE == sdk_package
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("wrapper_class", [AsAgentWrapper, CcAgentWrapper, CodexAgentWrapper])
+async def test_native_tools_are_one_boolean_setting_for_all_backends(wrapper_class, tmp_path):
+    """New sessions take call overrides before component defaults and require a real boolean."""
+    context = ApplicationContext(workspace_dir=str(tmp_path))
+    default = wrapper_class(app_context=context)
+    enabled = wrapper_class(app_context=context, native_tools=True)
+    assert (await default._session_options({}))[0]["native_tools"] is False
+    assert (await default._session_options({"native_tools": True}))[0]["native_tools"] is True
+    assert (await enabled._session_options({}))[0]["native_tools"] is True
+    assert (await enabled._session_options({"native_tools": False}))[0]["native_tools"] is False
+    with pytest.raises(ValueError, match="native_tools"):
+        await default._session_options({"native_tools": "false"})
+
+
 def test_project_path_is_independent_from_runtime_workspace(tmp_path):
     """Project assets can live outside the runtime workspace."""
     workspace = tmp_path / "project" / ".reme"
@@ -179,38 +192,12 @@ async def test_agentscope_backend_cancel_kills_and_reaps_before_returning(tmp_pa
 
 
 @pytest.mark.asyncio
-async def test_agentscope_bash_uses_managed_proxy_without_changing_subprocess_environment(tmp_path):
-    """AgentScope applies the managed proxy only to its command backend."""
-    context = ApplicationContext(
-        workspace_dir=str(tmp_path),
-        environment={"TOOL_ENV": "preserved"},
-    )
-    proxy = FixedHttpOutboundProxy(url="http://127.0.0.1:18080")
-    await proxy.start()
-    context.components = {ComponentEnum.OUTBOUND_PROXY: {"default": proxy}}
-    wrapper = AsAgentWrapper(app_context=context, as_llm="")
-
-    await wrapper.start()
-    bash = wrapper._builtin_tools(["bash"])[0]  # pylint: disable=protected-access
-    backend = bash._backend  # pylint: disable=protected-access
-
-    assert wrapper.subprocess_environment == {"TOOL_ENV": "preserved"}
-    assert "HTTP_PROXY" not in wrapper.subprocess_environment
-    assert backend._environment["TOOL_ENV"] == "preserved"  # pylint: disable=protected-access
-    for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
-        assert backend._environment[key] == proxy.http_url  # pylint: disable=protected-access
-
-    await wrapper.close()
-    await proxy.close()
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("reply_kwargs", "expected"),
     [
         ({}, []),
-        ({"builtin_tools": "all"}, "all"),
-        ({"builtin_tools": ["read"]}, ["read"]),
+        ({"native_tools": True}, "all"),
+        ({"native_tools": True, "builtin_tools": ["read"]}, ["read"]),
     ],
 )
 async def test_agentscope_builtin_tools_are_opt_in(tmp_path, monkeypatch, reply_kwargs, expected):
@@ -288,3 +275,32 @@ async def test_agentscope_structured_output_uses_model_tool_choice_policy(tmp_pa
         "structured_model": {"type": "object"},
     }
     assert result["structured_output"] == {"ok": True}
+
+
+@pytest.mark.asyncio
+async def test_default_job_scope_is_shared_with_mcp_and_pinned_on_resume(tmp_path):
+    from reme.components.job import SequentialJob, StreamJob
+    from reme.core.job_scope import service_tool_scope
+
+    ctx = ApplicationContext(workspace_dir=str(tmp_path))
+    wrapper = AsAgentWrapper(as_llm="", app_context=ctx)
+    for name in ["read_notes", "unused", "private_job", "disabled", "reme_upload", "reme_download", "chat"]:
+        cls = StreamJob if name == "chat" else SequentialJob
+        ctx.jobs[name] = cls(name=name, app_context=ctx, enable_serve=name != "private_job", enabled=name != "disabled")
+    ctx.service = SimpleNamespace(jobs=set(ctx.jobs) - {"unused"}, backend="http")
+    options, binding = await wrapper._session_options({})
+    assert options["job_tools"] == ["read_notes"] and options["native_tools"] is False
+    await wrapper._save_binding("initial", binding)
+    ctx.jobs["new_job"] = SequentialJob(name="new_job", app_context=ctx)
+    ctx.service.jobs.add("new_job")
+    assert (await wrapper._session_options({}))[0]["job_tools"] == ["new_job", "read_notes"]
+    for extra in ({}, {"job_tools": "all"}, {"fork_session": True}):
+        resumed, _ = await wrapper._session_options({"resume": "initial", **extra})
+        assert resumed["job_tools"] == ["read_notes"] and resumed["native_tools"] is False
+    assert (await wrapper._session_options({"job_tools": []}))[0]["job_tools"] == []
+    with pytest.raises(ValueError, match="native_tools"):
+        await wrapper._session_options({"resume": "initial", "native_tools": True})
+    with service_tool_scope({"new_job"}):
+        assert (await wrapper._session_options({}))[0]["job_tools"] == ["new_job"]
+        with pytest.raises(ValueError, match="unavailable"):
+            await wrapper._session_options({"resume": "initial"})

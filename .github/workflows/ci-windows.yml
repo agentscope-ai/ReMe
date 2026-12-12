@@ -45,26 +45,16 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: 'pip'
 
+      - uses: dtolnay/rust-toolchain@1.100.1
       - name: Install package
         run: |
           python -m pip install --upgrade pip setuptools wheel
-          pip install -e ".[dev,as]"
+          pip install ./rust
+          pip install -e ".[dev,core]"
 
       - name: Run version job
         run: reme start config=tests/fixtures/config/version-smoke.yaml job=version
 
-      - name: Run Windows path tests
+      - name: Run native workspace, transfer and process tests
         run: |
-          python -m pytest `
-            tests/unit/test_auto_dream.py::test_scan_day_files_includes_only_markdown_day_files `
-            tests/unit/test_auto_dream.py::test_dream_extract_matches_posix_catalog_paths `
-            tests/unit/test_read_with_neighbors.py::test_read_with_neighbors_uses_posix_nested_path `
-            -v
-
-      - name: Run Notebook filesystem tests
-        run: |
-          python -m pytest `
-            tests/unit/test_notebook.py::test_existing_project_supports_repeated_writes `
-            tests/unit/test_notebook.py::test_project_files_archive_move_and_restore `
-            tests/unit/test_notebook.py::test_aliased_file_targets_are_rejected_before_staging `
-            -v
+          python -m pytest tests/unit/test_workspace_lock.py tests/unit/file_system/test_paths.py tests/unit/file_system/test_python.py tests/unit/file_system/test_transfer.py -q --tb=short

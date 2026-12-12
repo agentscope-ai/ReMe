@@ -3,8 +3,8 @@
 # pylint: disable=protected-access,redefined-outer-name,missing-function-docstring,too-many-locals
 
 import asyncio
-from datetime import datetime
 import json
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -13,15 +13,18 @@ import pytest
 import pytest_asyncio
 from openai_codex.generated.v2_all import ThreadItem
 
-from reme.components.agent_wrapper import AsAgentWrapper, BaseAgentWrapper, CodexAgentWrapper
-from reme.components.agent_wrapper.codex import session_history
-from reme.components.codex_app_server import rollout_records
-from reme.components.codex_app_server import _session_history as history
+from reme.components.agent.agent_wrapper import (
+    AsAgentWrapper,
+    BaseAgentWrapper,
+    CodexAgentWrapper,
+)
+from reme.components.agent.agent_wrapper.agentscope.state_io import AsStateHandler
+from reme.components.agent.agent_wrapper.codex import session_history
+from reme.components.agent.codex_app_server import SdkCodexAppServer, rollout_records
+from reme.components.agent.codex_app_server import _session_history as history
 from reme.core.context import ApplicationContext
-from reme.components.codex_app_server import SdkCodexAppServer
 from reme.enumeration import ComponentEnum
 from reme.schema import SessionMessage, SessionSnapshot, SessionStatus
-from reme.components.agent_wrapper.agentscope.state_io import AsStateHandler
 
 
 @pytest.mark.asyncio
@@ -281,7 +284,8 @@ async def test_session_path_lookup_propagates_native_lookup_errors(runtime):
 @pytest.mark.parametrize("active", [False, True])
 async def test_new_thread_observation_waits_for_native_metadata_without_losing_the_subscription(runtime, active):
     from openai_codex import InternalRpcError
-    from reme.components.codex_app_server.sdk_codex_app_server import _ThreadState
+
+    from reme.components.agent.codex_app_server.sdk import _ThreadState
 
     server, native = runtime
     state = _ThreadState()
@@ -306,7 +310,8 @@ async def test_new_thread_observation_waits_for_native_metadata_without_losing_t
 )
 async def test_other_native_metadata_errors_remain_visible(runtime, initializing, message):
     from openai_codex import InternalRpcError
-    from reme.components.codex_app_server.sdk_codex_app_server import _ThreadState
+
+    from reme.components.agent.codex_app_server.sdk import _ThreadState
 
     server, native = runtime
     server._threads["session-1"] = _ThreadState(
@@ -693,9 +698,10 @@ async def test_optional_base_capabilities_fail_explicitly():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("missing_metadata", [False, True])
 async def test_missing_source_rollout_only_tolerated_before_first_history(runtime, missing_metadata):
-    from openai_codex import InvalidRequestError, InternalRpcError
+    from openai_codex import InternalRpcError, InvalidRequestError
+
+    from reme.components.agent.codex_app_server.sdk import _ThreadState
     from reme.schema.agent_session import SessionHistoryUnavailable
-    from reme.components.codex_app_server.sdk_codex_app_server import _ThreadState
 
     server, native = runtime
     server._threads["session-1"] = _ThreadState(initializing=True)
@@ -720,3 +726,97 @@ async def test_missing_source_rollout_only_tolerated_before_first_history(runtim
     )
     with pytest.raises(InvalidRequestError):
         await server.read_session("session-1")
+
+
+@pytest.mark.asyncio
+async def test_cold_session_pins_the_job_schema_and_file_grant(tmp_path, monkeypatch):
+    from reme import Application
+    from reme.config import resolve_app_config
+
+    def application():
+        cfg = resolve_app_config(config="default", log_config=False, workspace_dir=str(tmp_path))
+        return Application(**cfg)
+
+    async with application() as app:
+        wrapper = app.context.components["agent_wrapper"]["default"]
+        session_id = await wrapper.create_session(job_tools=["reme_read"])
+    async with application() as app:
+        wrapper = app.context.components["agent_wrapper"]["default"]
+        options, original = await wrapper._session_options({"resume": session_id})
+        assert options["job_tools"] == ["reme_read"]
+
+        async def offline_reply(query, **kwargs):
+            from reme.enumeration import ChunkEnum
+            from reme.schema import StreamChunk
+
+            assert kwargs["job_tools"] == ["reme_read"]
+            outcome = wrapper._reply_result(session_id=session_id, result=query, raw={})
+            yield StreamChunk(chunk_type=ChunkEnum.REPLY_END, session_id=session_id, chunk=outcome)
+
+        monkeypatch.setattr(wrapper, "_reply_stream", offline_reply)
+        events = [c async for c in app.run_stream_job("chat", session_id=session_id, query="continue")]
+        assert events[-1].done and events[-2].chunk["result"] == "continue"
+        with pytest.raises(ValueError, match="Cannot change job_tools"):
+            await wrapper._session_options({"resume": session_id, "job_tools": ["reme_read", "search"]})
+        (grant,) = original["jobs"]["reme_read"]["scopes"][0].values()
+        assert grant["read_paths"]
+        app.context.jobs["reme_read"].step_specs[0][1]["read_paths"] = ["remefs://"]
+        resumed, restored = await wrapper._session_options({"resume": session_id})
+        assert restored == original
+        (tmp_path / "outside.txt").write_text("outside first grant", encoding="utf-8")
+        (reader,) = wrapper._job_tools(resumed)
+        with pytest.raises(ValueError, match="not authorized"):
+            await reader(path="remefs://outside.txt")
+        app.context.jobs["reme_read"].step_specs[0][1]["read_paths"] = ["remefs://daily"]
+        with pytest.raises(ValueError, match="lost read_paths"):
+            await wrapper._session_options({"resume": session_id})
+        path = wrapper._binding_path(session_id)
+        path.write_text(json.dumps({"options": original["options"]}), encoding="utf-8")
+        with pytest.raises(ValueError, match="no effective tool binding"):
+            await wrapper._session_options({"resume": session_id})
+        assert (await wrapper.read_session(session_id)).session_id == session_id
+
+
+@pytest.mark.asyncio
+async def test_cold_resume_and_fork_enforce_original_python_and_shell_grants(tmp_path):
+    from reme import Application
+    from reme.config import resolve_app_config
+
+    def app(ops, commands):
+        config = resolve_app_config(config="default", workspace_dir=str(tmp_path), log_to_file=False, log_config=False)
+        config["components"]["file_system"]["default"]["python"] = {"exposed_ops": ops}
+        config["components"]["file_system"]["default"]["commands"] = commands
+        return Application(**config)
+
+    jobs = ["reme_shell", "reme_python"]
+    async with app(["ls"], ["ls", "python"]) as original:
+        wrapper = original.context.components["agent_wrapper"]["default"]
+        parent = await wrapper.create_session(job_tools=jobs)
+
+    async with app(["ls", "stat"], ["ls", "stat", "python"]) as expanded:
+        wrapper = expanded.context.components["agent_wrapper"]["default"]
+        child = await wrapper.create_session(resume=parent, fork_session=True)
+        fresh = await wrapper.create_session(job_tools=jobs)
+        assert len({child, fresh, parent}) == 3
+        for session in (parent, child, fresh):
+            options, _ = await wrapper._session_options({"resume": session})
+            shell, python = wrapper._job_tools(options)
+            assert (await python(code="print(len(reme.ls()))")).content
+            stat = "print(reme.stat('remefs://daily'))"
+            for tool, args in (
+                (python, {"code": stat}),
+                (shell, {"cmd": f'python -c "{stat}"'}),
+                (shell, {"cmd": "stat remefs://daily"}),
+            ):
+                if session == fresh:
+                    assert (await tool(**args)).content
+                else:
+                    with pytest.raises(ValueError):
+                        await tool(**args)
+
+    async with app(["stat"], ["stat", "python"]) as reduced:
+        wrapper = reduced.context.components["agent_wrapper"]["default"]
+        for fork in (False, True):
+            with pytest.raises(ValueError, match="lost (commands|ops).*ls"):
+                await wrapper.create_session(resume=parent, fork_session=fork)
+        assert (await wrapper.read_session(parent)).session_id == parent

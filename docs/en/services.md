@@ -364,13 +364,19 @@ service:
   tool_error_on_failure: true
 ```
 
+### Virtual file paths
+
+The five file tools are `reme_read`, `reme_write`, `reme_edit`, `reme_apply_patch`, and `reme_view_image`. Use `reme_shell` for restricted commands. Scripts in `reme_python` can combine file operations and registered commands through the injected `reme` object. Both this entry point and shell `python -c` run in WASI without host filesystem or network access. Each Step selects a FileSystem bound to one Storage. The root is `remefs://`. Local maps `remefs://daily/a.md` to a workspace file. SQLite maps the same URI to a database entry. Results and `changed_paths` use logical URIs.
+
+For example, run `reme start config=file_system` in one terminal, then `reme reme_read path=remefs://digest/a.md` in another. In shell commands use `cat remefs://digest/a.md`. Python orchestration uses `reme.read("remefs://digest/a.md")`; native Python file APIs do not interpret these addresses.
+
 ### Workspace images
 
-The `reme_view_image` job accepts a workspace-relative `path` and optional `detail` (`high` or `original`). HTTP returns the preview as `answer.image_url`, `width` and `height`. MCP returns one image content block. File access uses the FileSystem job's read paths and the caller's scoped grants.
+The `reme_view_image` job accepts a `remefs://...` file URI in `path` and optional `detail` (`high` or `original`). HTTP returns the preview as `answer.image_url`, `width` and `height`. MCP returns one image content block. File access uses the FileSystem job's read paths and the caller's scoped grants.
 
-The image job requires `reme-engine 0.1.1`. Until that release is published, install the engine from this checkout with `python -m pip install ./rust` before installing ReMe.
+The image job requires `reme-engine 0.1.3`. Until that release is published, install the engine from this checkout with `python -m pip install ./rust` before installing ReMe.
 
-Start the example with `reme start config=reme_shell`. Connect a client to `http://127.0.0.1:2333/mcp` and call `reme_view_image` with `{"path":"resource/screenshot.png"}`. When service authentication is configured, send the instance token in the `X-ReMe-API-Token` header. Python clients can use `await client.call_tool_result("reme_view_image", arguments)` for ordered MCP blocks and the error flag.
+Start the example with `reme start config=file_system`. Connect a client to `http://127.0.0.1:2333/mcp` and call `reme_view_image` with `{"path":"remefs://resource/screenshot.png"}`. When service authentication is configured, send the instance token in the `X-ReMe-API-Token` header. Python clients can use `await client.call_tool_result("reme_view_image", arguments)` for ordered MCP blocks and the error flag.
 
 For the local example, register the endpoint with the client you use.
 
@@ -379,7 +385,15 @@ codex mcp add reme --url http://127.0.0.1:2333/mcp
 claude mcp add --transport http reme http://127.0.0.1:2333/mcp
 ```
 
-For embedded agents, add `reme_view_image` to the agent's `job_tools`. AgentScope discovers these tools through MCP under names such as `mcp__reme_jobs__reme_view_image`. Use the qualified name in AgentScope permission rules. Claude Code uses its SDK MCP server and Codex uses the session-scoped MCP endpoint.
+Embedded AgentScope, Claude Code and Codex agents share ReMe's system instructions and the packaged ReMe skill. Set `language: zh` for Chinese; other languages use the English skill. Extra workspace skills can be supplied via `skills`.
+
+The wrapper default `job_tools: all` selects the enabled, visible jobs callable as JSON tools when creating the session. A list narrows the grant; `[]` grants no jobs. Upload and download use the client's file-transfer commands. Resumes and forks retain the original tool grant.
+
+All three backends share the boolean `native_tools` option. Ordinary wrappers default to `false` and expose only authorized ReMe tools. New `chat` sessions default to `true` and also expose the backend's native tools, subject to its tool list and sandbox. Use ReMe tools for `remefs://` files and native tools for host paths.
+
+Set `native_tools: true` under `components.agent_wrapper.default` to change the wrapper default. Set `native_tools: false` on `chat_step` to change the chat default, or pass `await wrapper.create_session(native_tools=False)` in Python. Resumes and forks inherit the original setting. Start a new session to change it.
+
+For Codex, ReMe disables native tools per thread and creates a copy of the model catalog in the private Codex directory, preserving the models' context limits and reasoning settings. Both modes can share one app-server.
 
 ## ReMe Studio
 

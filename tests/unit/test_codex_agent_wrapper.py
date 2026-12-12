@@ -4,50 +4,41 @@
 # pylint: disable=too-many-lines
 
 import asyncio
-from datetime import datetime
 import json
 from pathlib import Path
-import socket
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
-from zoneinfo import ZoneInfo
 
-import httpx
 import pytest
 import pytest_asyncio
-from fastmcp import Client
-from fastmcp.client import StreamableHttpTransport
-from fastmcp.exceptions import ToolError
 from openai_codex.generated.v2_all import (
-    AgentMessageThreadItem,
     AgentMessageDeltaNotification,
-    TurnStartedNotification,
+    AgentMessageThreadItem,
     ItemCompletedNotification,
     ThreadTokenUsage,
     ThreadTokenUsageUpdatedNotification,
     TokenUsageBreakdown,
     Turn,
     TurnCompletedNotification,
+    TurnStartedNotification,
 )
 from pydantic import BaseModel
 
-from reme import Application
-from reme.core.context import ApplicationContext
-from reme.components.agent_wrapper import CodexAgentWrapper
-from reme.components.codex_app_server import SdkCodexAppServer
+from reme.components.agent.agent_wrapper import CodexAgentWrapper
+from reme.components.agent.codex_app_server import SdkCodexAppServer
 from reme.components.job import BackgroundJob, StreamJob
-from reme.components.proactive import ChatAgentRuntime
-from reme.components.service.scoped_mcp import ScopedMCP
+from reme.core.context import ApplicationContext
 from reme.enumeration import ChunkEnum, ComponentEnum
 from reme.schema import Response, TokenUsage
-from reme.utils.counter import global_counter_get_all
 
 
 class _Job:
     name = "search"
     description = "Search memory"
     enabled = True
-    enable_serve = False
+    enable_serve = True
+    step_specs = []
+    result_kind = "auto"
     parameters = {
         "type": "object",
         "properties": {"query": {"type": "string"}, "_allowed_paths": {"type": "array"}},
@@ -180,6 +171,7 @@ class _Codex:
         self.compact_hook = None
         self.notifications = asyncio.Queue()
         self._client = SimpleNamespace(
+            _sync=SimpleNamespace(_approval_handler=lambda method, params: {}),
             request=self.request,
             next_notification=self.next_notification,
             thread_read=self.thread_read,
@@ -234,6 +226,12 @@ class _Codex:
         return forked
 
     async def request(self, method, params, **_kwargs):
+        if method == "config/read":
+            from openai_codex.generated.v2_all import Config
+
+            return SimpleNamespace(config=Config(model_catalog_json=self.catalog_path))
+        if method == "thread/start":
+            return SimpleNamespace(thread=await self.thread_start(**params))
         if method == "thread/loaded/list":
             return SimpleNamespace(data=list(self.loaded), next_cursor=None)
         assert method == "thread/unsubscribe"
@@ -258,12 +256,16 @@ def _wrapper(tmp_path, **kwargs):
 @pytest_asyncio.fixture
 async def system(tmp_path, monkeypatch):
     _Codex.instances = []
+    catalog = tmp_path / "configured-models.json"
+    model = {"slug": "test-model", "apply_patch_tool_type": "freeform", "context_window": 12345}
+    catalog.write_text(json.dumps({"models": [model]}), encoding="utf-8")
+    monkeypatch.setattr(_Codex, "catalog_path", str(catalog), raising=False)
     monkeypatch.setattr("openai_codex.AsyncCodex", _Codex)
+    monkeypatch.setattr("openai_codex.api.AsyncThread", lambda native, thread_id: native.threads[thread_id])
     first, job = _wrapper(tmp_path, name="first")
     context = first.app_context
     second = CodexAgentWrapper(name="second", app_context=context)
     server = context.components[ComponentEnum.CODEX_APP_SERVER]["default"]
-    monkeypatch.setattr(server, "_mcp_url", AsyncMock(return_value="http://127.0.0.1/mcp"))
     try:
         yield first, second, server, job
     finally:
@@ -358,6 +360,7 @@ async def test_restore_archives_without_first_unsubscribing(system, monkeypatch)
 @pytest.mark.parametrize("outcome", ["ready", "expired", "unrelated"])
 async def test_read_after_first_turn_retries_only_unmaterialized_history(system, monkeypatch, outcome):
     from openai_codex import InvalidRequestError
+
     from reme.schema.agent_session import SessionHistoryUnavailable
 
     wrapper, _, server, _ = system
@@ -369,7 +372,7 @@ async def test_read_after_first_turn_retries_only_unmaterialized_history(system,
     read = AsyncMock(side_effect=[error, SimpleNamespace(thread=history)])
     monkeypatch.setattr(native._client, "thread_read", read)
     clock = iter([0, 4 if outcome == "expired" else 0])
-    monkeypatch.setattr("reme.components.codex_app_server.sdk_codex_app_server.monotonic", lambda: next(clock))
+    monkeypatch.setattr("reme.components.agent.codex_app_server.sdk.monotonic", lambda: next(clock))
     if outcome == "ready":
         assert await server._read_thread(native, session_id, include_turns=True) is history
         assert read.await_count == 2
@@ -419,42 +422,12 @@ async def test_releasing_a_superseded_empty_session_keeps_other_threads(system):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("language", ["en", "zh"])
-async def test_wrapper_defaults_and_chat_role_reach_separate_native_channels(system, monkeypatch, language):
-    first, _, _, _ = system
-    context = first.app_context
-    context.app_config.language = language
-    context.app_config.timezone = "Asia/Shanghai"
-    now = datetime(2026, 11, 27, 12, tzinfo=ZoneInfo("Asia/Shanghai"))
-    monkeypatch.setattr(
-        "reme.components.agent_wrapper.base_agent_wrapper.datetime",
-        SimpleNamespace(now=now.astimezone),
-    )
-    async with CodexAgentWrapper(app_context=context) as wrapper:
-        chat = ChatAgentRuntime(name="Remy", app_context=context, agent_wrapper=wrapper)
-        role = chat.session_options()["system_prompt"]
-        await wrapper.create_session(system_prompt=role)
-        options = _Codex.instances[0].opened[0][2]
-        baseline = options["base_instructions"]
-        assert options["developer_instructions"] == role
-        assert "Remy" in role and str(chat.memory_path) in role
-        assert "Remy" not in baseline
-        assert baseline.count("Codex CLI") == 1
-        assert str(context.app_config.workspace_dir) in baseline
-        assert context.app_config.timezone in baseline and now.isoformat() in baseline
-        assert ("指令生成时间" if language == "zh" else "Instructions rendered at") in baseline
-        assert "{workspace_dir}" not in baseline and "{memory_path}" not in role
-        assert "exec_command" in baseline and "*** Update File:" in baseline
-        assert "exec_command" not in role
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("instructions", ["Custom baseline.", "", None])
 async def test_explicit_base_instructions_override_wrapper_defaults(system, instructions):
     first, _, _, _ = system
     first.kwargs["base_instructions"] = "Component baseline."
-    await first.create_session(system_prompt="Role instructions.")
-    await first.create_session(base_instructions=instructions, system_prompt="Role instructions.")
+    await first.create_session(job_tools=[], system_prompt="Role instructions.")
+    await first.create_session(job_tools=[], base_instructions=instructions, system_prompt="Role instructions.")
     opened = _Codex.instances[0].opened
     assert opened[0][2]["base_instructions"] == "Component baseline."
     assert opened[1][2]["base_instructions"] == instructions
@@ -522,14 +495,14 @@ async def test_turn_usage_counts_all_calls_without_recounting_restored_or_duplic
         assert response["result"] == "multi-call"
         assert response["usage"] == expected
 
-    counter = global_counter_get_all(first.app_context.metadata, ["__token_counter", first.name])["children"]
-    assert {name: data["value"] for name, data in counter.items()} == expected
+    counter = first.app_context.metadata.get("agent.usage", {}).get(first.name)
+    assert counter == expected
 
     client.usage_events = [_usage_event((2, 1), total(39, 7), turn_id="turn-3")]
     response = await first.reply("next turn", session_id=session_id)
     assert response["usage"] == {"input_tokens": 2, "output_tokens": 1, "total_tokens": 3}
-    counter = global_counter_get_all(first.app_context.metadata, ["__token_counter", first.name])["children"]
-    assert counter["total_tokens"]["value"] == 46
+    counter = first.app_context.metadata.get("agent.usage", {}).get(first.name)
+    assert counter["total_tokens"] == 46
 
 
 @pytest.mark.asyncio
@@ -546,7 +519,7 @@ async def test_turn_usage_without_provider_reports_remains_unavailable(system, s
         assert not any(chunk.chunk_type == ChunkEnum.USAGE for chunk in chunks)
     else:
         assert (await first.reply("no usage", session_id=session_id))["usage"] is None
-    assert global_counter_get_all(first.app_context.metadata, ["__token_counter", first.name]) is None
+    assert first.app_context.metadata.get("agent.usage", {}).get(first.name) is None
 
 
 @pytest.mark.asyncio
@@ -568,10 +541,10 @@ async def test_failed_turn_records_reported_spending_once(system, stream):
             _ = [chunk async for chunk in first.reply_stream("fails", session_id=session_id)]
         else:
             await first.reply("fails", session_id=session_id)
-    counter = global_counter_get_all(first.app_context.metadata, ["__token_counter", first.name])["children"]
-    assert counter["input_tokens"]["value"] == 10
-    assert counter["output_tokens"]["value"] == 2
-    assert counter["total_tokens"]["value"] == 12
+    counter = first.app_context.metadata.get("agent.usage", {}).get(first.name)
+    assert counter["input_tokens"] == 10
+    assert counter["output_tokens"] == 2
+    assert counter["total_tokens"] == 12
 
 
 @pytest.mark.asyncio
@@ -586,8 +559,8 @@ async def test_closing_stream_keeps_reported_usage_and_interrupts_the_turn(syste
     assert (await anext(stream)).chunk_type == ChunkEnum.USAGE
     await stream.aclose()
     assert client.threads[session_id].interrupts == 1
-    counter = global_counter_get_all(first.app_context.metadata, ["__token_counter", first.name])["children"]
-    assert counter["total_tokens"]["value"] == 12
+    counter = first.app_context.metadata.get("agent.usage", {}).get(first.name)
+    assert counter["total_tokens"] == 12
 
 
 @pytest.mark.asyncio
@@ -609,8 +582,8 @@ async def test_cancelling_reply_keeps_already_reported_usage(system):
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    counter = global_counter_get_all(first.app_context.metadata, ["__token_counter", first.name])["children"]
-    assert counter["total_tokens"]["value"] == 12
+    counter = first.app_context.metadata.get("agent.usage", {}).get(first.name)
+    assert counter["total_tokens"] == 12
 
 
 @pytest.mark.asyncio
@@ -633,8 +606,8 @@ async def test_compaction_replaying_previous_usage_under_current_turn_does_not_r
         assert usages[-1] == expected
     else:
         assert (await first.reply("compaction", session_id=session_id))["usage"] == expected
-    counter = global_counter_get_all(first.app_context.metadata, ["__token_counter", first.name])["children"]
-    assert {key: value["value"] for key, value in counter.items()} == expected
+    counter = first.app_context.metadata.get("agent.usage", {}).get(first.name)
+    assert counter == expected
 
 
 @pytest.mark.asyncio
@@ -742,6 +715,7 @@ async def test_resume_fork_and_sdk_options_remain_explicit(system, approval_mode
     first, _, _, _ = system
     original = await first.reply(
         "one",
+        job_tools=[],
         model="custom",
         personality="friendly",
         approval_mode=approval_mode,
@@ -768,7 +742,7 @@ async def test_live_resume_keeps_workspace_network_without_a_turn_override(syste
     await first.reply("two", resume=thread_id)
     client = _Codex.instances[0]
     assert client.opened[0][2]["config"]["sandbox_workspace_write.network_access"] is True
-    assert client.opened[-1][2]["sandbox"] is None
+    assert client.opened[-1][2]["sandbox"].value == "workspace-write"
     assert all("sandbox" not in turn for turn in client.threads[thread_id].options)
 
 
@@ -793,23 +767,11 @@ async def test_loaded_thread_constraints_cannot_be_changed_by_another_wrapper(sy
     }
     original = await first.reply("one", **binding)
     thread_id = original["session_id"]
-    token = server._threads[thread_id].token
-    with pytest.raises(ValueError, match="cannot change"):
+    tools = dict(server._threads[thread_id].jobs)
+    with pytest.raises(ValueError, match="(?i)cannot change"):
         await second.reply("two", session_id=thread_id, **{**binding, **changes})
-    assert token in server.jobs_mcp.scopes
+    assert server._threads[thread_id].jobs == tools
     await second.reply("three", session_id=thread_id, **binding)
-
-
-@pytest.mark.asyncio
-async def test_unloaded_thread_rebinds_tools_and_revokes_old_token(system):
-    first, _, server, _ = system
-    original = await first.reply("one", job_tools=["search"], tool_context_id="one")
-    thread_id = original["session_id"]
-    token = server._threads[thread_id].token
-    _Codex.instances[0].loaded.clear()
-    await first.reply("two", session_id=thread_id, job_tools=["search"], tool_context_id="two")
-    assert token not in server.jobs_mcp.scopes
-    assert server._threads[thread_id].token != token
 
 
 @pytest.mark.asyncio
@@ -1037,7 +999,7 @@ async def test_invalid_session_selection_fails_without_starting_client(system, k
 async def test_unsupported_job_types_are_rejected(system, job_class):
     first, _, _, _ = system
     first.app_context.jobs["unsupported"] = job_class(name="unsupported")
-    with pytest.raises(TypeError, match="non-stream"):
+    with pytest.raises(ValueError, match="unavailable"):
         await first.reply("invalid", job_tools=["unsupported"])
     assert not _Codex.instances
 
@@ -1059,7 +1021,7 @@ def test_server_config_authentication_environment_and_home(tmp_path):
     config = server._client_config()
     assert 'cli_auth_credentials_store="ephemeral"' in config.config_overrides
     assert config.env["CUSTOM"] == "preserved"
-    assert config.env["CODEX_HOME"] == str(tmp_path / ".codex")
+    assert config.env["CODEX_HOME"] == str(tmp_path / "reme_agents" / ".codex")
     assert 'forced_login_method="api"' in config.config_overrides
     assert 'model_provider="reme"' in config.config_overrides
     assert 'model_providers.reme.base_url="https://proxy.test/v1"' in config.config_overrides
@@ -1117,143 +1079,6 @@ async def test_client_initialization_failure_is_closed_and_retryable(system, mon
 
 
 @pytest.mark.asyncio
-async def test_scoped_mcp_calls_original_jobs_and_isolates_catalog_arguments_and_failures():
-    gateway = ScopedMCP()
-    job = _Job()
-    first = gateway.register([job], {"tool_context_id": "one", "_allowed_paths": ["one.md"]})
-    second = gateway.register([job], {"tool_context_id": "two", "_allowed_paths": ["two.md"]})
-    empty = gateway.register([], {})
-    try:
-        url = await gateway.listen()
-        async with Client(StreamableHttpTransport(url, headers={"Authorization": f"Bearer {first}"})) as one:
-            async with Client(StreamableHttpTransport(url, headers={"Authorization": f"Bearer {second}"})) as two:
-                tools = await one.list_tools()
-                assert [tool.name for tool in tools] == ["search"]
-                assert "_allowed_paths" not in tools[0].input_schema["properties"]
-                await one.call_tool("search", {"query": "a"})
-                await two.call_tool("search", {"query": "b"})
-                await one.call_tool("search", {"query": "c"})
-                with pytest.raises(ToolError, match="injected"):
-                    await one.call_tool("search", {"query": "bad", "_allowed_paths": ["escape"]})
-        assert [call["tool_context_id"] for call in job.calls] == ["one", "two", "one"]
-        assert job.calls[1]["_allowed_paths"] == ["two.md"]
-        async with Client(StreamableHttpTransport(url, headers={"Authorization": f"Bearer {empty}"})) as client:
-            assert not await client.list_tools()
-            with pytest.raises(ToolError):
-                await client.call_tool("search", {"query": "not allowed"})
-        async with httpx.AsyncClient() as client:
-            assert (await client.post(url, json={})).status_code == 403
-            assert (await client.post(url, headers={"Authorization": "Bearer unknown"}, json={})).status_code == 403
-    finally:
-        await gateway.close()
-    assert gateway._task is None
-    assert not gateway.scopes
-
-
-@pytest.mark.asyncio
-async def test_mounted_mcp_transport_lifespan_can_restart():
-    gateway = ScopedMCP()
-    app = gateway.app
-    for _ in range(2):
-        async with app.lifespan(app):
-            assert gateway.app is app
-
-
-@pytest.mark.asyncio
-async def test_scoped_mcp_can_restart_its_loopback_listener():
-    gateway = ScopedMCP()
-    job = _Job()
-    try:
-        for _ in range(2):
-            token = gateway.register([job], {})
-            url = await gateway.listen()
-            async with Client(StreamableHttpTransport(url, headers={"Authorization": f"Bearer {token}"})) as client:
-                await client.call_tool("search", {"query": "same application"})
-            await gateway.close()
-        assert len(job.calls) == 2
-    finally:
-        await gateway.close()
-
-
-@pytest.mark.asyncio
-async def test_http_service_mounts_scoped_tools_without_another_listener(tmp_path, monkeypatch):
-    app = Application(
-        workspace_dir=str(tmp_path),
-        enable_logo=False,
-        log_to_console=False,
-        log_to_file=False,
-        service={"backend": "http", "web_enabled": False},
-        components={
-            "codex_app_server": {"default": {"backend": "sdk", "auth_mode": "oauth"}},
-            "agent_wrapper": {"one": {"backend": "codex"}, "two": {"backend": "codex"}},
-        },
-    )
-    service = app.context.service
-    service.build_service(app, api_token="owner-token")
-    server = app.context.components["codex_app_server"]["default"]
-    writer = SimpleNamespace(close=lambda: None, wait_closed=AsyncMock())
-    monkeypatch.setattr(asyncio, "open_connection", AsyncMock(return_value=(None, writer)))
-    job = _Job()
-    token = server.jobs_mcp.register([job], {"tool_context_id": "parent"})
-
-    def factory(**kwargs):
-        return httpx.AsyncClient(transport=httpx.ASGITransport(app=service.service), **kwargs)
-
-    async with service.service.router.lifespan_context(service.service):
-        url = await server._mcp_url()
-        async with factory(base_url="http://127.0.0.1") as http:
-            assert (await http.post("/mcp", headers={"Authorization": f"Bearer {token}"})).status_code == 401
-            assert (await http.post(url, headers={"X-ReMe-API-Token": "owner-token"})).status_code == 403
-        async with Client(
-            StreamableHttpTransport(
-                url,
-                headers={"Authorization": f"Bearer {token}"},
-                httpx_client_factory=factory,
-            ),
-        ) as client:
-            await client.call_tool("search", {"query": "same application"})
-        assert job.calls == [{"query": "same application", "tool_context_id": "parent"}]
-        assert server.jobs_mcp._server is None
-        assert app.context.components["agent_wrapper"]["one"].app_server is server
-        assert app.context.components["agent_wrapper"]["two"].app_server is server
-    assert not server.is_started
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("tls_options", [{"ssl_certfile": "server.pem"}, {"ssl_keyfile": "server.key"}])
-async def test_tls_http_service_uses_managed_loopback_for_scoped_tools(tmp_path, monkeypatch, tls_options):
-    app = Application(
-        workspace_dir=str(tmp_path),
-        enable_logo=False,
-        log_to_console=False,
-        log_to_file=False,
-        service={"backend": "http", "web_enabled": False, **tls_options},
-        components={"codex_app_server": {"default": {"backend": "sdk"}}},
-    )
-    service = app.context.service
-    service.build_service(app)
-    server = app.context.components["codex_app_server"]["default"]
-    probe = AsyncMock(side_effect=AssertionError("must not probe the TLS listener"))
-    monkeypatch.setattr(asyncio, "open_connection", probe)
-    job = _Job()
-    token = server.jobs_mcp.register([job], {"tool_context_id": "parent"})
-    listener_task = None
-    async with service.service.router.lifespan_context(service.service):
-        url = await server._mcp_url()
-        assert url.startswith("http://127.0.0.1:")
-        assert await server._mcp_url() == url
-        listener_task = server.jobs_mcp._task
-        assert listener_task is not None
-        async with Client(StreamableHttpTransport(url, headers={"Authorization": f"Bearer {token}"})) as client:
-            await client.call_tool("search", {"query": "TLS host"})
-        assert job.calls == [{"query": "TLS host", "tool_context_id": "parent"}]
-        probe.assert_not_awaited()
-    assert listener_task.done()
-    assert server.jobs_mcp._task is None
-    assert not server.jobs_mcp.scopes
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("option", ["cwd", "app_server"])
 @pytest.mark.parametrize("stream", [False, True])
 async def test_call_time_wrapper_options_are_rejected_instead_of_silently_ignored(system, option, stream):
@@ -1264,62 +1089,6 @@ async def test_call_time_wrapper_options_are_rejected_instead_of_silently_ignore
         else:
             await first.reply("invalid", **{option: "ignored"})
     assert not _Codex.instances
-
-
-@pytest.mark.asyncio
-async def test_mounted_tools_wait_for_the_main_listener_before_returning_a_url(tmp_path):
-    sock = socket.socket()
-    sock.bind(("127.0.0.1", 0))
-    sock.setblocking(False)
-    port = sock.getsockname()[1]
-    app = Application(
-        workspace_dir=str(tmp_path),
-        enable_logo=False,
-        log_to_console=False,
-        log_to_file=False,
-        service={"backend": "http", "port": port, "web_enabled": False},
-        components={"codex_app_server": {"default": {"backend": "sdk"}}},
-    )
-    app.context.service.build_service(app)
-    server = app.context.components["codex_app_server"]["default"]
-    lookup = asyncio.create_task(server._mcp_url())
-    listener = None
-
-    async def accept(_reader, writer):
-        writer.close()
-        await writer.wait_closed()
-
-    try:
-        await asyncio.sleep(0.02)
-        assert not lookup.done()
-        listener = await asyncio.start_server(accept, sock=sock)
-        url = await asyncio.wait_for(lookup, 2)
-        assert url == f"http://127.0.0.1:{port}{server.jobs_mcp.path}"
-        assert server.jobs_mcp._task is None
-    finally:
-        lookup.cancel()
-        await asyncio.gather(lookup, return_exceptions=True)
-        if listener is not None:
-            listener.close()
-            await listener.wait_closed()
-        sock.close()
-
-
-@pytest.mark.asyncio
-async def test_replaced_runtime_reuses_mounted_application_gateway(tmp_path, monkeypatch):
-    app = Application(
-        workspace_dir=str(tmp_path),
-        service={"backend": "http", "web_enabled": False},
-        components={"codex_app_server": {"default": {"backend": "sdk"}}},
-    )
-    service = app.context.service
-    service.build_service(app)
-    writer = SimpleNamespace(close=lambda: None, wait_closed=AsyncMock())
-    monkeypatch.setattr(asyncio, "open_connection", AsyncMock(return_value=(None, writer)))
-    replacement = SdkCodexAppServer(app_context=app.context)
-    assert replacement.jobs_mcp is app.context.jobs_mcp
-    assert (await replacement._mcp_url()).endswith(app.context.jobs_mcp.path)
-    assert replacement.jobs_mcp._server is None
 
 
 @pytest.mark.asyncio
@@ -1419,7 +1188,7 @@ async def test_cancelled_waiter_keeps_the_running_threads_tool_binding(system):
     first, second, server, _ = system
     binding = {"job_tools": ["search"], "tool_context_id": "one"}
     thread_id = (await first.reply("initial", **binding))["session_id"]
-    token = server._threads[thread_id].token
+    tools = dict(server._threads[thread_id].jobs)
     entered, release = asyncio.Event(), asyncio.Event()
 
     async def hold(_thread, _inputs):
@@ -1437,7 +1206,7 @@ async def test_cancelled_waiter_keeps_the_running_threads_tool_binding(system):
             waiting.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await waiting
-            assert token in server.jobs_mcp.scopes
+            assert server._threads[thread_id].jobs == tools
         finally:
             release.set()
     client.run_hook = None
@@ -1494,13 +1263,13 @@ async def test_thread_pruning_waits_for_complete_pagination_and_preserves_tokens
     first, _, server, _ = system
     one = (await first.reply("one", job_tools=["search"]))["session_id"]
     two = (await first.reply("two", job_tools=["search"]))["session_id"]
-    token = server._threads[two].token
+    tools = dict(server._threads[two].jobs)
     client = _Codex.instances[0]
     pages = [SimpleNamespace(data=[one], next_cursor="next"), RuntimeError("incomplete listing")]
     request = AsyncMock(side_effect=pages)
     monkeypatch.setattr(client._client, "request", request)
     await server._prune_threads(client)
-    assert token in server.jobs_mcp.scopes
+    assert server._threads[two].jobs == tools
     request.side_effect = [
         SimpleNamespace(data=[one], next_cursor="next"),
         SimpleNamespace(data=[], next_cursor=None),
@@ -1508,7 +1277,6 @@ async def test_thread_pruning_waits_for_complete_pagination_and_preserves_tokens
     await server._prune_threads(client)
     assert one in server._threads
     assert two not in server._threads
-    assert token not in server.jobs_mcp.scopes
 
 
 @pytest.mark.asyncio
@@ -1517,7 +1285,7 @@ async def test_stale_unload_snapshot_does_not_revoke_a_resumed_threads_tools(sys
     binding = {"job_tools": ["search"], "tool_context_id": "one"}
     thread_id = (await first.reply("initial", **binding))["session_id"]
     state = server._threads[thread_id]
-    token = state.token
+    tools = dict(state.jobs)
     client = _Codex.instances[0]
     original_request = client.request
     resume_snapshot, stale_snapshot = asyncio.Event(), asyncio.Event()
@@ -1553,7 +1321,7 @@ async def test_stale_unload_snapshot_does_not_revoke_a_resumed_threads_tools(sys
             stale_query.set()
         await pruning
     assert server._threads.get(thread_id) is state
-    assert token in server.jobs_mcp.scopes
+    assert server._threads[thread_id].jobs == tools
 
 
 @pytest.mark.asyncio
@@ -1562,8 +1330,10 @@ async def test_tool_arguments_are_snapshotted_before_the_caller_mutates_them(sys
     allowed = ["one.md"]
     result = await first.reply("one", job_tools=["search"], injected_job_kwargs={"_allowed_paths": allowed})
     allowed[:] = ["other.md"]
-    token = server._threads[result["session_id"]].token
-    await server.jobs_mcp.scopes[token][0].fn(query="read")
+    response = await server._tool_call(
+        {"threadId": result["session_id"], "tool": "search", "arguments": {"query": "read"}}
+    )
+    assert response["success"]
     assert job.calls[0]["_allowed_paths"] == ["one.md"]
 
 
@@ -1608,8 +1378,8 @@ def test_event_to_chunks_maps_content_usage_and_completion():
 
 
 def test_event_to_chunks_preserves_new_turn_scoped_notifications():
-    from openai_codex.types import Notification
     from openai_codex.generated.v2_all import TurnDiffUpdatedNotification
+    from openai_codex.types import Notification
 
     event = Notification(
         method="turn/diff/updated",
@@ -1640,7 +1410,7 @@ async def test_codex_keeps_reme_catalog_in_replaceable_base_instructions(system)
     manifest.write_text("Private body.")
     native = first.cwd / ".agents/skills/run-task/SKILL.md"
     skill = {"name": "run-task", "description": "Run the task", "path": path}
-    options = {"skills": [skill], "system_prompt": "Background role."}
+    options = {"job_tools": [], "skills": [skill], "system_prompt": "Background role."}
     session = await first.create_session(**options)
     assert (await first.reply("execute", resume=session, **options))["status"] == "completed"
     sdk = _Codex.instances[0]
@@ -1750,7 +1520,7 @@ async def test_rejected_resume_preserves_settings_for_retry_and_fork(system, mon
     original_settings = dict(server._threads[source_id].turn_options)
     changes = {"model": "rejected-model", "system_prompt": "Rejected instructions.", "effort": "low"}
     if failure == "binding":
-        changes["job_tools"] = ["search"]
+        changes["job_tools"] = []
         expected = ValueError
     else:
         expected = asyncio.CancelledError if failure == "cancelled" else ValueError
@@ -1801,7 +1571,7 @@ async def test_live_thread_settings_are_detached_from_mutable_call_options(syste
 async def test_fork_captures_active_source_without_waiting_or_changing_its_tools(system):
     first, second, server, _ = system
     source_id = (await first.reply("initial", job_tools=["search"]))["session_id"]
-    token = server._threads[source_id].token
+    tools = dict(server._threads[source_id].jobs)
     entered, release = asyncio.Event(), asyncio.Event()
     native = _Codex.instances[0]
 
@@ -1818,8 +1588,8 @@ async def test_fork_captures_active_source_without_waiting_or_changing_its_tools
         assert result["status"] == "completed" and result["session_id"] != source_id
         assert not running.done() and native.threads[source_id].busy
         assert native.threads[source_id].interrupts == 0
-        assert token in server.jobs_mcp.scopes
-        assert server._threads[source_id].token == token
+        assert server._threads[source_id].jobs == tools
+        assert server._threads[source_id].jobs == tools
         assert any(operation == "fork" for operation, _, _ in native.opened)
     finally:
         release.set()
@@ -1830,7 +1600,7 @@ async def test_fork_captures_active_source_without_waiting_or_changing_its_tools
 async def test_cancelled_active_source_fork_keeps_original_turn_and_tools(system, monkeypatch):
     first, second, server, _ = system
     source_id = (await first.reply("initial", job_tools=["search"]))["session_id"]
-    token = server._threads[source_id].token
+    tools = dict(server._threads[source_id].jobs)
     native = _Codex.instances[0]
     running_entered, fork_entered, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
 
@@ -1852,7 +1622,7 @@ async def test_cancelled_active_source_fork_keeps_original_turn_and_tools(system
         forked.cancel()
         with pytest.raises(asyncio.CancelledError):
             await forked
-        assert token in server.jobs_mcp.scopes and len(server.jobs_mcp.scopes) == 1
+        assert server._threads[source_id].jobs == tools
         assert server._threads[source_id].users == 1
         assert not running.done() and native.threads[source_id].interrupts == 0
     finally:
@@ -1866,11 +1636,11 @@ async def test_cancelled_active_source_fork_keeps_original_turn_and_tools(system
 async def test_failed_fork_revokes_only_its_new_tool_scope(system, monkeypatch, error):
     first, _, server, _ = system
     source_id = (await first.reply("source", job_tools=["search"]))["session_id"]
-    token = server._threads[source_id].token
+    tools = dict(server._threads[source_id].jobs)
     monkeypatch.setattr(_Codex.instances[0], "thread_fork", AsyncMock(side_effect=RuntimeError(error)))
     with pytest.raises(RuntimeError, match=error):
         await first.reply("handoff", resume=source_id, fork_session=True)
-    assert set(server.jobs_mcp.scopes) == {token}
+    assert server._threads[source_id].jobs == tools
 
 
 @pytest.mark.asyncio
@@ -1883,13 +1653,14 @@ async def test_application_bound_tool_approval_preserves_native_read_only_and_ex
         "one",
         job_tools=["search"],
         sandbox="read-only",
+        native_tools=True,
         config={"mcp_servers": {"external": external}},
     )
     options = _Codex.instances[0].opened[0][2]
     assert options["sandbox"] == Sandbox.read_only
     servers = options["config"]["mcp_servers"]
-    assert servers["reme_jobs"]["enabled_tools"] == ["search"]
-    assert servers["reme_jobs"]["tools"] == {"search": {"approval_mode": "approve"}}
+    assert [tool["name"] for tool in options["dynamicTools"]] == ["search"]
+    assert "reme_jobs" not in servers
     assert servers["external"] == external
 
 
@@ -1989,7 +1760,6 @@ async def test_output_schema_applies_only_to_its_invocation(system, continuation
     native = _Codex.instances[0]
     if continuation == "restart":
         server._threads.clear()
-        server.jobs_mcp.scopes.clear()
         native.loaded.clear()
     options = {"session_id": source_id, "fork_session": continuation == "fork", "effort": "high"}
     if streaming:
@@ -2037,81 +1807,26 @@ async def test_empty_session_retains_turn_settings_before_its_first_reply(system
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("restart", [False, True])
-@pytest.mark.parametrize("fork", [False, True])
-async def test_sessions_use_current_configuration_without_sidecar_files(system, restart, fork):
-    first, second, server, job = system
-    source_id = (
-        await first.reply(
-            "source",
-            model="old-model",
-            effort="low",
-            job_tools=[job.name],
-            injected_job_kwargs={"_agent_name": "Remy"},
-        )
-    )["session_id"]
-    sidecars = server.workspace_path / "session" / "proactive"
-    assert not sidecars.exists()
-    native = _Codex.instances[0]
-    if restart:
-        server._threads.clear()
-        server.jobs_mcp.scopes.clear()
-        native.loaded.clear()
-    second.kwargs.update(
-        model="current-model",
-        system_prompt="Current instructions.",
-        effort="high",
-        job_tools=[job.name],
-        injected_job_kwargs={"_agent_name": "Remy"},
-    )
-    result = await second.reply("continue", resume=source_id, fork_session=fork)
-    assert result["status"] == "completed"
-    assert native.opened[-1][2]["model"] == "current-model"
-    assert native.threads[result["session_id"]].options[-1]["effort"].value == "high"
-    token = server._threads[result["session_id"]].token
-    await server.jobs_mcp.scopes[token][0].fn(query="memory")
-    assert job.calls[-1]["_agent_name"] == "Remy"
-    assert not sidecars.exists()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("restore", ["live", "persisted", "restart"])
-@pytest.mark.parametrize("ephemeral", [False, True])
-async def test_empty_source_fork_uses_current_configuration(system, restore, ephemeral):
-    first, second, server, job = system
-    source_id = await first.create_session(
-        model="old-model",
-        effort="low",
-        sandbox="workspace-write",
-        sandbox_network_access=True,
-    )
-    native = _Codex.instances[0]
-    source = native.threads[source_id]
-    source.path = str(server.session_path / "sessions" / "source.jsonl")
-    if restore != "live":
-        Path(source.path).parent.mkdir(parents=True, exist_ok=True)
-        Path(source.path).write_text("", encoding="utf-8")
-    if restore == "restart":
-        server._threads.clear()
-        server.jobs_mcp.scopes.clear()
-        native.loaded.clear()
-    second.kwargs.update(model="current-model", effort="high", job_tools=[job.name])
-    result = await second.reply("fork", resume=source_id, fork_session=True, ephemeral=ephemeral)
-    assert result["status"] == "completed" and result["session_id"] != source_id
-    assert source.inputs == []
-    operation, _, options = native.opened[-1]
-    assert operation == ("start" if restore == "live" else "fork")
-    assert options["model"] == "current-model"
-    if operation == "start":
-        assert options["sandbox"].value == "workspace-write"
-        assert options["config"]["sandbox_workspace_write.network_access"] is True
-    assert options["ephemeral"] is ephemeral
-    if ephemeral and operation == "fork":
-        assert options["include_turns"] is False
-    else:
-        assert "include_turns" not in options
-    assert native.threads[result["session_id"]].options[-1]["effort"].value == "high"
-    token = server._threads[result["session_id"]].token
-    await server.jobs_mcp.scopes[token][0].fn(query="memory")
-    assert job.calls[-1]["query"] == "memory"
-    assert not (server.workspace_path / "session" / "proactive").exists()
+async def test_codex_default_grants_only_reme_jobs_and_preserves_the_choice(system):
+    wrapper, _, _, job = system
+    session_id = await wrapper.create_session()
+    assert [tool["name"] for tool in _Codex.instances[0].opened[0][2]["dynamicTools"]] == [job.name]
+    options, _ = await wrapper._session_options({"resume": session_id})
+    assert options["native_tools"] is False
+    config = _Codex.instances[0].opened[0][2]["config"]
+    model = json.loads(Path(config["model_catalog_json"]).read_text())["models"][0]
+    source = json.loads(Path(_Codex.instances[0].catalog_path).read_text())["models"][0]
+    assert source["apply_patch_tool_type"] == "freeform"
+    assert model["context_window"] == source["context_window"] == 12345
+    assert model["shell_type"] == "disabled" and model["apply_patch_tool_type"] is None
+    assert config["features"]["view_image"] is False and config["features"]["goals"] is False
+    with pytest.raises(ValueError, match="Cannot change native_tools"):
+        await wrapper.reply("hello", resume=session_id, native_tools=True)
+    await wrapper.reply("first", resume=session_id)
+    await wrapper.compact_session(session_id)
+    assert _Codex.instances[0].opened[-1][2]["config"] == config
+    await wrapper.reply("second", resume=session_id, fork_session=True)
+    assert _Codex.instances[0].opened[-1][2]["config"] == config
+    chat = await wrapper.create_session(native_tools=True)
+    assert _Codex.instances[0].opened[-1][2]["config"] == {}
+    assert (await wrapper._session_options({"resume": chat}))[0]["native_tools"] is True

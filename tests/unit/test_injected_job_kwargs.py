@@ -6,18 +6,18 @@ the injected keys from the tool schema exposed to the model.
 """
 
 # pylint: disable=protected-access,missing-function-docstring
-
-
 import pytest
 
-from reme.components.agent_wrapper import AsAgentWrapper, BaseAgentWrapper, CcAgentWrapper
-from reme.components.file_store import LocalFileStore
+from reme.components.agent.agent_wrapper import AsAgentWrapper, CcAgentWrapper
 from reme.core.context import ApplicationContext
+from reme.core.job_scope import tool_arguments, tool_parameters
 from reme.schema import Response
-from reme.steps.evolve.auto_memory import AutoMemoryStep
 
 
 class _Job:
+    result_kind = "auto"
+    enabled = enable_serve = True
+    step_specs = []
     """Minimal job double recording every call."""
 
     def __init__(self, name="write"):
@@ -44,11 +44,11 @@ class _Job:
 
 def test_merge_rejects_model_supplied_conflicts():
     injected = {"_allowed_paths": ["daily/a.md"], "date": "2025-06-01"}
-    merged = BaseAgentWrapper._merge_injected_job_kwargs({"path": "daily/a.md"}, injected)
+    merged = tool_arguments({"path": "daily/a.md"}, injected)
     assert merged == {"path": "daily/a.md", "_allowed_paths": ["daily/a.md"], "date": "2025-06-01"}
 
-    with pytest.raises(ValueError, match="cannot be provided by the model: _allowed_paths, date"):
-        BaseAgentWrapper._merge_injected_job_kwargs(
+    with pytest.raises(ValueError, match="Private tool arguments"):
+        tool_arguments(
             {"_allowed_paths": ["anywhere"], "date": "1999-01-01"},
             injected,
         )
@@ -56,11 +56,11 @@ def test_merge_rejects_model_supplied_conflicts():
 
 def test_strip_injected_parameters_hides_keys_from_schema():
     job = _Job()
-    stripped = BaseAgentWrapper._strip_injected_parameters(job.parameters, {"date": "2025-06-01"})
+    stripped = tool_parameters(job.parameters, {"date": "2025-06-01"})
     assert "date" not in stripped["properties"]
     assert stripped["required"] == ["path", "content"]
     # Underscore keys never appear in schemas; stripping is a no-op then.
-    untouched = BaseAgentWrapper._strip_injected_parameters(job.parameters, {"_allowed_paths": ["x"]})
+    untouched = tool_parameters(job.parameters, {"_allowed_paths": ["x"]})
     assert untouched["properties"].keys() == job.parameters["properties"].keys()
     # The original job schema is never mutated.
     assert "date" in job.parameters["properties"]
@@ -85,7 +85,7 @@ def test_search_injection_exposes_only_query():
         "end_date": "2026-07-20",
     }
 
-    stripped = BaseAgentWrapper._strip_injected_parameters(parameters, injected)
+    stripped = tool_parameters(parameters, injected)
 
     assert stripped["properties"] == {"query": {"type": "string"}}
     assert stripped["required"] == ["query"]
@@ -102,22 +102,16 @@ async def test_as_mcp_tools_enforce_server_owned_arguments(tmp_path, injected):
     context.jobs[job.name] = job
     wrapper = AsAgentWrapper(as_llm="", app_context=context)
     kwargs = {"job_tools": [job.name], "tool_context_id": "ctx-1", "injected_job_kwargs": injected}
-    try:
-        async with wrapper._job_mcp(kwargs) as client:
-            (tool,) = await client.list_tools()
-            args = {"path": "daily/a.md", "content": "hi"}
-            if "date" not in injected:
-                args["date"] = "2025-06-01"
-            assert set(tool.input_schema["required"]) == args.keys()
-            result = await tool(**args)
-            assert result.content[0].text == "done"
-            assert job.calls == [{**args, **injected, "tool_context_id": "ctx-1"}]
-            failed = await tool(**args, tool_context_id="another-session")
-            assert failed.state.value == "error"
-            assert len(job.calls) == 1
-        assert not context.jobs_mcp.scopes
-    finally:
-        await context.jobs_mcp.close()
+    (tool,) = wrapper._job_tools(kwargs)
+    args = {"path": "daily/a.md", "content": "hi"}
+    if "date" not in injected:
+        args["date"] = "2025-06-01"
+    assert set(tool.input_schema["required"]) == args.keys()
+    assert (await tool(**args)).content[0].text == "done"
+    assert job.calls == [{**args, **injected, "tool_context_id": "ctx-1"}]
+    with pytest.raises(ValueError):
+        await tool(**args, tool_context_id="another-session")
+    assert len(job.calls) == 1
 
 
 # -- Claude Code wrapper ----------------------------------------------------------
@@ -142,81 +136,9 @@ async def test_cc_tool_injects_kwargs_and_rejects_conflicts():
         },
     ]
 
-    with pytest.raises(ValueError, match="cannot be provided by the model"):
+    with pytest.raises(ValueError, match="Private tool arguments"):
         await tool.handler({"path": "daily/a.md", "content": "hi", "_allowed_paths": ["everything"]})
     assert len(job.calls) == 1
 
 
 # -- AutoMemoryStep ---------------------------------------------------------------
-
-
-class _RecordingWrapper(BaseAgentWrapper):
-    """Agent wrapper double capturing reply() kwargs."""
-
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        self.calls: list[dict] = []
-
-    async def reply(self, _inputs, **kwargs) -> dict:
-        self.calls.append(kwargs)
-        return {"session_id": "s-1", "status": "completed", "result": "ok"}
-
-
-async def _auto_memory_step(wrapper) -> AutoMemoryStep:
-    store = LocalFileStore(name="t_inject", embedding_store="")  # workspace rooted at cwd
-    await store.start()
-    return AutoMemoryStep(name="auto_memory", agent_wrapper=wrapper, file_store=store)
-
-
-@pytest.mark.asyncio
-async def test_auto_memory_create_uses_model_supplied_date_and_daily_write(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    wrapper = _RecordingWrapper(name="fake")
-    step = await _auto_memory_step(wrapper)
-
-    async def no_note(_day, _session_id):
-        return None
-
-    monkeypatch.setattr(step, "_list_session_note", no_note)
-
-    await step(
-        session_id="sess-1",
-        messages=[{"name": "user", "role": "user", "content": "hi", "created_at": "2025-06-01T10:00:00"}],
-    )
-
-    assert step.context.response.success is True
-    assert wrapper.calls[0]["job_tools"] == ["daily_write"]
-    assert "injected_job_kwargs" not in wrapper.calls[0]
-
-
-@pytest.mark.asyncio
-async def test_auto_memory_update_scopes_tools_to_exact_note_path(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    wrapper = _RecordingWrapper(name="fake")
-    step = await _auto_memory_step(wrapper)
-    session_id = "sess-1"
-    note_path = "daily/2025-06-01/existing-note.md"
-    note_file = tmp_path / note_path
-    note_file.parent.mkdir(parents=True)
-    note_file.write_text(
-        f"---\nsession_id: {session_id}\nsource_conversation: '{step._session_link(session_id)}'\n---\nbody\n",
-        encoding="utf-8",
-    )
-
-    async def existing_note(_day, _session_id):
-        return {"path": note_path, "session_id": session_id}
-
-    async def no_index(_store, _day, _daily_dir):
-        return {}
-
-    monkeypatch.setattr(step, "_list_session_note", existing_note)
-    monkeypatch.setattr("reme.steps.evolve.auto_memory.refresh_day_index", no_index)
-
-    await step(
-        session_id=session_id,
-        messages=[{"name": "user", "role": "user", "content": "hi again", "created_at": "2025-06-01T11:00:00"}],
-    )
-
-    assert step.context.response.success is True
-    assert wrapper.calls[0]["job_tools"] == ["read", "edit", "frontmatter_update", "write"]
-    assert wrapper.calls[0]["injected_job_kwargs"] == {"_allowed_paths": [note_path]}

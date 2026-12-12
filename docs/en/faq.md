@@ -10,13 +10,13 @@ description: Quick answers for ReMe installation, services, models, retrieval, f
 No. `write`, `read`, `list`, `stat`, BM25 search, wikilink traversal, and `proactive_read` work without model
 credentials. `auto_memory`, `auto_resource`, `auto_dream`, and proactive refresh require an LLM.
 
-## Why is search still BM25-only after setting an embedding key?
+## Does keyword search require an embedding key?
 
-Embeddings are disabled by default. Configure `as_embedding` and `embedding_store`, then connect `file_store.default.embedding_store` to that component. See [Configuration](./configuration.md#embeddings).
+The `search` Job ranks Markdown files using BM25 and matching term positions. Embedding credentials apply to operations that use an embedding store. See [Memory Search](./memory_search.md).
 
 ## Why did `reme reindex` not discover a new file?
 
-`reindex` rebuilds indexes from current `file_chunks`; it does not scan the workspace. Check `index_update_loop`, the watched directory and extension, and `health_check`.
+Run `reme reindex scope=bm25` to scan the configured source directories on the bound FileSystem. Check that the file has a `.md` extension, is under a configured `source_dirs` entry and contains searchable body text.
 
 ## How do I use another workspace?
 

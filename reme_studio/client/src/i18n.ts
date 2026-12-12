@@ -974,6 +974,10 @@ export const messages = {
     "This file was updated elsewhere. Copy any changes you want to keep, then exit editing to load the latest version.",
   ],
   retry: ["重试", "Try again"],
+  partialSearchEvidence: [
+    "已显示部分命中内容。",
+    "Showing partial matching evidence.",
+  ],
   limitedFiles: [
     "已展示最近 5000 个文件，可切换目录缩小范围。",
     "Showing the latest 5,000 files. Choose a directory to narrow the view.",

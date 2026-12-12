@@ -1,0 +1,560 @@
+"""Local filesystem with pinned directories and platform-specific no-follow I/O."""
+
+import asyncio
+import ctypes
+import errno
+import itertools
+import os
+import re
+import stat
+import sys
+import uuid
+from contextlib import ExitStack, AsyncExitStack, asynccontextmanager, contextmanager
+from ctypes import wintypes
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from weakref import WeakValueDictionary
+
+from ...core.registry import R
+from ...schema.file_path import BackendPath, RemePath
+from ...schema.storage import BackendFileInfo, BackendMutationReceipt, StorageOperations
+from ...schema.file_system_error import FileSystemError
+from ...schema.storage_config import LocalStorageConfig
+from .base import BaseStorage
+from ...schema.file_path import PathGrant
+
+
+def _version(info):
+    return f"{info.st_dev:x}:{info.st_ino:x}:{info.st_size:x}:{info.st_mtime_ns:x}:{info.st_ctime_ns:x}"
+
+
+def _error(exc, path):
+    code = {
+        errno.ENOENT: "not_found",
+        errno.EEXIST: "already_exists",
+        errno.ENOTDIR: "not_directory",
+        errno.EISDIR: "is_directory",
+        errno.ENOTEMPTY: "not_empty",
+        errno.ELOOP: "invalid_path",
+        errno.EACCES: "permission_denied",
+        errno.EPERM: "permission_denied",
+        errno.EXDEV: "unsupported_operation",
+    }.get(exc.errno, "io_error")
+    return FileSystemError(code, f"{code}: {path}")
+
+
+@R.register("local")
+class LocalStorage(BaseStorage):
+    config_model = LocalStorageConfig
+
+    def __init__(self, *, backend="local", _client_disk=False, **kwargs):
+        super().__init__(backend=backend, **kwargs)
+        self.root = BackendPath(() if self.config.path == "." else tuple(self.config.path.split("/")))
+        self._root_fd = None
+        self._locks = WeakValueDictionary()
+        self._watch_task = None
+        config = self.app_context.app_config if self.app_context else None
+        private = (".reme.lock", getattr(config, "agent_dir", "reme_agents"), getattr(config, "storage_dir", "storage"))
+        self._reserved = () if _client_disk else tuple(tuple(name.casefold().split("/")) for name in private)
+
+    def _private(self, parts, *, ancestors=False):
+        path = tuple(name.casefold() for name in self.root.parts + parts)
+        return any(path[: len(root)] == root or (ancestors and root[: len(path)] == path) for root in self._reserved)
+
+    def _check_name(self, parent, name):
+        if os.name == "nt" and (
+            any(char in '<>:"|?*' for char in name)
+            or name.endswith((".", " "))
+            or re.fullmatch(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?", name, re.IGNORECASE)
+        ):
+            raise FileSystemError("unsupported_filename", "filename is unsupported on Windows")
+        if os.name != "nt" and sys.platform != "darwin":
+            return
+        try:
+            self._os.stat(name, dir_fd=parent, follow_symlinks=False)
+        except FileNotFoundError:
+            return
+        with self._os.scandir(parent) as entries:
+            if any(entry.name == name for entry in entries):
+                return
+        raise FileSystemError("path_alias_not_allowed", "use the stored spelling of the filename")
+
+    guarantees = StorageOperations(
+        exclusive_create=True,
+        atomic_replace=True,
+        atomic_rename=True,
+        version_check="optimistic",
+        unlink_version_check="optimistic",
+        time_version_check="optimistic",
+        allocated_size=os.name == "nt" or hasattr(os.stat_result, "st_blocks"),
+    )
+
+    async def _start(self):
+        self._root_fd = None
+        self._locks = WeakValueDictionary()
+        self._os = os
+        if os.name == "nt":
+
+            self._os = WindowsIO()
+        if self._private(()):
+            raise FileSystemError("permission_denied", "reserved workspace path")
+        await self._io(lambda: self.workspace_path.mkdir(parents=True, exist_ok=True))
+        descriptor = self._os.open(self.workspace_path, os.O_RDONLY | self._os.O_DIRECTORY | self._os.O_NOFOLLOW)
+        try:
+            for part in self.root.parts:
+                self._check_name(descriptor, part)
+                try:
+                    self._os.mkdir(part, dir_fd=descriptor)
+                except FileExistsError:
+                    pass
+                child = self._os.open(part, os.O_RDONLY | self._os.O_DIRECTORY | self._os.O_NOFOLLOW, dir_fd=descriptor)
+                self._os.close(descriptor)
+                descriptor = child
+            self._root_fd = descriptor
+        except BaseException:
+            self._os.close(descriptor)
+            raise
+
+    def watch_external(self):
+        from .local_watch import watch_workspace
+
+        if self._watch_task is None:
+            self._watch_task = asyncio.create_task(watch_workspace(self), name="workspace-watcher")
+
+    def notify_external(self, change):
+        for notify in tuple(self.subscriptions):
+            notify(change)
+
+    async def _close(self):
+        if self._watch_task:
+            self._watch_task.cancel()
+            await asyncio.gather(self._watch_task, return_exceptions=True)
+            self._watch_task = None
+        if self._root_fd is not None:
+            self._os.close(self._root_fd)
+            self._root_fd = None
+
+    @asynccontextmanager
+    async def _locked(self, *paths):
+        async with AsyncExitStack() as stack:
+            for path in sorted(set(paths)):
+                await stack.enter_async_context(self._locks.setdefault(path, asyncio.Lock()))
+            yield
+
+    @contextmanager
+    def _parent(self, raw):
+        if not isinstance(raw, BackendPath):
+            raise TypeError("backend operations require BackendPath")
+        path = raw
+        if self._private(path.parts):
+            raise FileSystemError("permission_denied", "reserved workspace path")
+        # Each concurrent spelling check needs its own directory cursor.
+        descriptor = self._os.open(".", os.O_RDONLY | self._os.O_DIRECTORY, dir_fd=self._root_fd)
+        parts = path.parts or (".",)
+        try:
+            for part in parts[:-1]:
+                self._check_name(descriptor, part)
+                child = self._os.open(part, os.O_RDONLY | self._os.O_DIRECTORY | self._os.O_NOFOLLOW, dir_fd=descriptor)
+                self._os.close(descriptor)
+                descriptor = child
+            if not path.is_root:
+                self._check_name(descriptor, parts[-1])
+            yield descriptor, parts[-1]
+        except OSError as exc:
+            raise _error(exc, path) from exc
+        finally:
+            self._os.close(descriptor)
+
+    def _info(self, path, info, *, listing=False):
+        kind = "directory" if stat.S_ISDIR(info.st_mode) else "file" if stat.S_ISREG(info.st_mode) else "special"
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
+            kind = "symlink"
+        if kind not in ("file", "directory") and not listing:
+            raise FileSystemError("invalid_path", f"symlinks and special files are not allowed: {path}")
+        return BackendFileInfo(
+            path,
+            kind,
+            info.st_size,
+            datetime.fromtimestamp(info.st_mtime, timezone.utc),
+            _version(info),
+            datetime.fromtimestamp(info.st_atime, timezone.utc),
+            (info.st_blocks * 512 if hasattr(info, "st_blocks") else getattr(info, "allocated_bytes", None)),
+            f"{info.st_dev:x}:{info.st_ino:x}",
+        )
+
+    def _stat_sync(self, path):
+        with self._parent(path) as (parent, name):
+            return self._info(path, self._os.stat(name, dir_fd=parent, follow_symlinks=False))
+
+    async def stat(self, path):
+        return await self._io(self._stat_sync, path)
+
+    async def iterdir(self, path):
+        stack = ExitStack()
+
+        def open_directory():
+            parent, name = stack.enter_context(self._parent(path))
+            descriptor = self._os.open(name, os.O_RDONLY | self._os.O_DIRECTORY | self._os.O_NOFOLLOW, dir_fd=parent)
+            stack.callback(self._os.close, descriptor)
+            entries = stack.enter_context(self._os.scandir(descriptor))
+            return (entry for entry in entries if not self._private(path.parts + (entry.name,)))
+
+        def page(entries):
+            return [
+                self._info(path.child(e.name), e.stat(follow_symlinks=False), listing=True)
+                for e in itertools.islice(entries, 128)
+            ]
+
+        try:
+            entries = await self._io(open_directory)
+            while batch := await self._io(page, entries):
+                for info in batch:
+                    yield info
+        except OSError as exc:
+            raise _error(exc, path) from exc
+        finally:
+            await self._io(stack.close)
+
+    async def read_bytes(self, path):
+        with self._parent(path) as (parent, name):
+            descriptor = self._os.open(name, os.O_RDONLY | self._os.O_NOFOLLOW | self._os.O_NONBLOCK, dir_fd=parent)
+            try:
+                before = self._info(path, self._os.fstat(descriptor))
+                if before.kind != "file":
+                    raise FileSystemError("is_directory", f"not a regular file: {path}")
+                while chunk := await self._io(os.read, descriptor, 65536):
+                    yield chunk
+                if (
+                    _version(self._os.fstat(descriptor)) != before.version
+                    or (await self.stat(path)).version != before.version
+                ):
+                    raise FileSystemError("file_conflict", f"file changed while reading: {path}")
+            finally:
+                self._os.close(descriptor)
+
+    def _condition(self, path, condition):
+        try:
+            info = self._stat_sync(path)
+        except FileSystemError as exc:
+            if exc.code != "not_found":
+                raise
+            info = None
+        if info is not None and info.kind != "file":
+            raise FileSystemError("is_directory", f"not a regular file: {path}")
+        if condition.kind == "missing" and info is not None:
+            raise FileSystemError("already_exists", f"file already exists: {path}")
+        if condition.kind == "version" and (info is None or info.version != condition.version):
+            raise FileSystemError("file_conflict", f"file version changed: {path}")
+
+    async def write_bytes(self, path, data, *, condition):
+        async with self._locked(path):
+            with self._parent(path) as (parent, name):
+                temporary = ".reme-" + uuid.uuid4().hex
+                descriptor = self._os.open(
+                    temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | self._os.O_NOFOLLOW, 0o600, dir_fd=parent
+                )
+                try:
+                    self._condition(path, condition)
+                    if isinstance(data, bytes):
+                        await self._io(self._write_all, descriptor, data)
+                    else:
+                        async for chunk in data:
+                            await self._io(self._write_all, descriptor, chunk)
+                    await self._io(os.fsync, descriptor)
+
+                    def publish():
+                        self._condition(path, condition)
+                        if condition.kind == "missing":
+                            self._os.link(temporary, name, src_dir_fd=parent, dst_dir_fd=parent, follow_symlinks=False)
+                            self._os.unlink(temporary, dir_fd=parent)
+                        else:
+                            self._os.replace(temporary, name, src_dir_fd=parent, dst_dir_fd=parent)
+                        return BackendMutationReceipt((path,), self._stat_sync(path).version, True)
+
+                    return await self._io(publish)
+                finally:
+                    self._os.close(descriptor)
+                    try:
+                        self._os.unlink(temporary, dir_fd=parent)
+                    except FileNotFoundError:
+                        pass
+
+    @staticmethod
+    def _write_all(descriptor, data):
+        view = memoryview(data)
+        while view:
+            count = os.write(descriptor, view)
+            if count == 0:
+                raise OSError("write made no progress")
+            view = view[count:]
+
+    async def mkdir(self, path):
+        def create():
+            with self._parent(path) as (parent, name):
+                self._os.mkdir(name, dir_fd=parent)
+            return BackendMutationReceipt((path,), atomic=True)
+
+        async with self._locked(path):
+            return await self._io(create)
+
+    async def rename(self, src, dst, *, overwrite=False):
+        if any(self._private(path.parts, ancestors=True) for path in (src, dst)):
+            raise FileSystemError("permission_denied", "reserved workspace path")
+
+        def rename():
+            self._stat_sync(src)
+            try:
+                target = self._stat_sync(dst)
+            except FileSystemError as exc:
+                if exc.code != "not_found":
+                    raise
+                target = None
+            if target is not None and (not overwrite or target.kind == "directory"):
+                raise FileSystemError("already_exists", f"target already exists: {dst}")
+            with self._parent(src) as (left, name), self._parent(dst) as (right, target_name):
+                if overwrite:
+                    self._os.replace(name, target_name, src_dir_fd=left, dst_dir_fd=right)
+                elif os.name == "nt":
+                    self._os.rename(name, target_name, src_dir_fd=left, dst_dir_fd=right)
+                else:
+                    libc = ctypes.CDLL(None, use_errno=True)
+                    if sys.platform == "darwin":
+                        function, flags = libc.renameatx_np, 4
+                    elif sys.platform.startswith("linux") and hasattr(libc, "renameat2"):
+                        function, flags = libc.renameat2, 1
+                    else:
+                        raise FileSystemError("unsupported_operation", "atomic no-replace rename is unavailable")
+                    if function(left, os.fsencode(name), right, os.fsencode(target_name), flags) != 0:
+                        raise _error(OSError(ctypes.get_errno(), "rename failed"), src)
+                return BackendMutationReceipt((src, dst), self._stat_sync(dst).version, True)
+
+        async with self._locked(src, dst):
+            return await self._io(rename)
+
+    async def unlink(self, path, *, expected_version=None):
+        def unlink():
+            info = self._stat_sync(path)
+            if expected_version is not None and expected_version != info.version:
+                raise FileSystemError("file_conflict", f"file version changed: {path}")
+            with self._parent(path) as (parent, name):
+                self._os.unlink(name, dir_fd=parent)
+            return BackendMutationReceipt((path,), atomic=True)
+
+        async with self._locked(path):
+            return await self._io(unlink)
+
+    async def rmdir(self, path):
+        if self._private(path.parts, ancestors=True):
+            raise FileSystemError("permission_denied", "reserved workspace path")
+
+        def remove():
+            with self._parent(path) as (parent, name):
+                self._os.rmdir(name, dir_fd=parent)
+            return BackendMutationReceipt((path,), atomic=True)
+
+        async with self._locked(path):
+            return await self._io(remove)
+
+    async def set_times(self, path, *, atime_ns=None, mtime_ns=None, expected_version=None):
+        def update():
+            with self._parent(path) as (parent, name):
+                before = self._os.stat(name, dir_fd=parent, follow_symlinks=False)
+                self._info(path, before)
+                if expected_version is not None and expected_version != _version(before):
+                    raise FileSystemError("file_conflict", f"file version changed: {path}")
+                self._os.utime(
+                    name,
+                    ns=(
+                        before.st_atime_ns if atime_ns is None else atime_ns,
+                        before.st_mtime_ns if mtime_ns is None else mtime_ns,
+                    ),
+                    dir_fd=parent,
+                    follow_symlinks=False,
+                )
+                return BackendMutationReceipt((path,), self._stat_sync(path).version, True)
+
+        async with self._locked(path):
+            return await self._io(update)
+
+    async def map_workspace_paths(self, allowed):
+        if allowed is None:
+            return None
+        if not isinstance(allowed, (list, tuple)):
+            return ()
+        root = self.workspace_path.joinpath(*self.root.parts)
+        result = []
+        for value in allowed:
+            if not isinstance(value, (str, Path)):
+                return ()
+            raw = str(value)
+            if not raw or raw.startswith("~") or "://" in raw:
+                return ()
+            native = Path(raw)
+            native = native if native.is_absolute() else self.workspace_path / native
+            try:
+                BackendPath(native.relative_to(self.workspace_path).parts)
+                if root.is_relative_to(native):
+                    result.append(PathGrant(RemePath()))
+                    continue
+                relative = BackendPath(native.relative_to(root).parts)
+                info = await self.stat(relative)
+            except FileSystemError as exc:
+                if exc.code != "not_found":
+                    return ()
+                recursive = True
+            except (ValueError, OSError):
+                return ()
+            else:
+                recursive = info.kind == "directory"
+            result.append(PathGrant(RemePath(relative.parts), recursive))
+        return tuple(result)
+
+
+@dataclass
+class Directory:
+    path: str
+    handle: int
+
+
+class WindowsIO:
+    O_DIRECTORY, O_NOFOLLOW, O_NONBLOCK = 1 << 28, 1 << 29, 1 << 30
+
+    def __init__(self):
+        self.kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        self.kernel.CreateFileW.argtypes = [
+            wintypes.LPCWSTR,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.HANDLE,
+        ]
+        self.kernel.CreateFileW.restype = wintypes.HANDLE
+        self.kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        self.kernel.GetFileInformationByHandleEx.argtypes = [
+            wintypes.HANDLE,
+            ctypes.c_int,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+        ]
+        self.kernel.SetFileTime.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+
+    def __getattr__(self, name):
+        return getattr(os, name)
+
+    def _path(self, path, parent):
+        return os.path.join(parent.path, path) if parent is not None else os.fspath(path)
+
+    def _handle(self, path, *, access=0x80, create=3, directory=False, share_delete=False):
+        flags = 0x00200000 | (0x02000000 if directory else 0)  # OPEN_REPARSE_POINT | BACKUP_SEMANTICS
+        handle = self.kernel.CreateFileW(path, access, 3 | (4 if share_delete else 0), None, create, flags, None)
+        if handle == ctypes.c_void_p(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        tag = (wintypes.DWORD * 2)()
+        try:
+            if not self.kernel.GetFileInformationByHandleEx(handle, 9, ctypes.byref(tag), ctypes.sizeof(tag)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            if tag[0] & 0x400:
+                raise FileSystemError("invalid_path", "reparse points are not allowed")
+            return handle
+        except BaseException:
+            self.kernel.CloseHandle(handle)
+            raise
+
+    @contextmanager
+    def _checked(self, path, *, access=0x80, directory=False):
+        handle = self._handle(path, access=access, directory=directory)
+        try:
+            yield handle
+        finally:
+            self.kernel.CloseHandle(handle)
+
+    def open(self, path, flags, mode=0o600, *, dir_fd=None):
+        import msvcrt
+
+        path = self._path(path, dir_fd)
+        if flags & self.O_DIRECTORY:
+            return Directory(path, self._handle(path, directory=True))
+        write = bool(flags & (os.O_WRONLY | os.O_RDWR))
+        access = 0x40000000 if write else 0x80000000
+        create = 1 if flags & os.O_EXCL else 2 if flags & os.O_TRUNC else 4 if flags & os.O_CREAT else 3
+        handle = self._handle(path, access=access, create=create, share_delete=write)
+        try:
+            descriptor = msvcrt.open_osfhandle(handle, (os.O_WRONLY if write else os.O_RDONLY) | os.O_BINARY)
+        except BaseException:
+            self.kernel.CloseHandle(handle)
+            raise
+        return descriptor
+
+    def close(self, descriptor):
+        if isinstance(descriptor, Directory):
+            self.kernel.CloseHandle(descriptor.handle)
+        else:
+            os.close(descriptor)
+
+    def stat(self, name, *, dir_fd=None, follow_symlinks=False):
+        path = self._path(name, dir_fd)
+        with self._checked(path, directory=True) as handle:
+            result = os.stat(path, follow_symlinks=False)
+
+            class StandardInfo(ctypes.Structure):
+                _fields_ = [
+                    ("allocation", ctypes.c_longlong),
+                    ("size", ctypes.c_longlong),
+                    ("links", wintypes.DWORD),
+                    ("deleting", ctypes.c_ubyte),
+                    ("directory", ctypes.c_ubyte),
+                ]
+
+            allocation = StandardInfo()
+            if not self.kernel.GetFileInformationByHandleEx(
+                handle, 1, ctypes.byref(allocation), ctypes.sizeof(allocation)
+            ):
+                raise ctypes.WinError(ctypes.get_last_error())
+
+            class Stat:
+                allocated_bytes = allocation.allocation
+
+                def __getattr__(self, key):
+                    return getattr(result, key)
+
+            return Stat()
+
+    def listdir(self, descriptor):
+        return os.listdir(descriptor.path)
+
+    def scandir(self, descriptor):
+        return os.scandir(descriptor.path)
+
+    def mkdir(self, name, *, dir_fd):
+        os.mkdir(self._path(name, dir_fd))
+
+    def unlink(self, name, *, dir_fd):
+        os.unlink(self._path(name, dir_fd))
+
+    def rmdir(self, name, *, dir_fd):
+        os.rmdir(self._path(name, dir_fd))
+
+    def link(self, source, target, *, src_dir_fd, dst_dir_fd, follow_symlinks=False):
+        os.link(self._path(source, src_dir_fd), self._path(target, dst_dir_fd))
+
+    def replace(self, source, target, *, src_dir_fd, dst_dir_fd):
+        os.replace(self._path(source, src_dir_fd), self._path(target, dst_dir_fd))
+
+    def rename(self, source, target, *, src_dir_fd, dst_dir_fd):
+        os.rename(self._path(source, src_dir_fd), self._path(target, dst_dir_fd))
+
+    def utime(self, name, *, ns, dir_fd, follow_symlinks=False):
+        class FileTime(ctypes.Structure):
+            _fields_ = [("low", wintypes.DWORD), ("high", wintypes.DWORD)]
+
+        def timestamp(value):
+            ticks = value // 100 + 116444736000000000
+            return FileTime(ticks & 0xFFFFFFFF, ticks >> 32)
+
+        atime, mtime = map(timestamp, ns)
+        with self._checked(self._path(name, dir_fd), access=0x180, directory=True) as handle:
+            if not self.kernel.SetFileTime(handle, None, ctypes.byref(atime), ctypes.byref(mtime)):
+                raise ctypes.WinError(ctypes.get_last_error())

@@ -5,12 +5,16 @@ from unittest.mock import AsyncMock
 
 import pytest
 from dashscope import AioMultiModalConversation
-from dashscope.api_entities.dashscope_response import DashScopeAPIResponse, MultiModalConversationResponse
+from dashscope.api_entities.dashscope_response import (
+    DashScopeAPIResponse,
+    MultiModalConversationResponse,
+)
 
 from reme import Application
-from reme.components.job import BaseJob
-from reme.config.config_parser import _load_config
-from reme.steps.common.dashscope_search import DashScopeSearchStep
+from reme.components.job import SequentialJob
+from reme.components.search import DashScopeSearch
+from reme.config.loader import _load_config
+from reme.steps.search import WebSearchStep
 
 
 @pytest.fixture(name="provider")
@@ -49,11 +53,13 @@ async def test_default_job_starts_without_key_and_rejects_call(monkeypatch, tmp_
     monkeypatch.delenv("DASHSCOPE_API_KEY", raising=False)
     call = AsyncMock(side_effect=AssertionError("must not contact provider"))
     monkeypatch.setattr(AioMultiModalConversation, "call", call)
-    config = _load_config("default.yaml")["jobs"]["dashscope_search"]
+    defaults = _load_config("default.yaml")
+    config = defaults["jobs"]["dashscope_search"]
     app = Application(
         workspace_dir=str(tmp_path),
         service={"backend": "cli"},
         jobs={"dashscope_search": config},
+        components={"search": defaults["components"]["search"]},
         enable_logo=False,
         log_to_file=False,
     )
@@ -72,7 +78,7 @@ async def test_default_job_starts_without_key_and_rejects_call(monkeypatch, tmp_
 @pytest.mark.parametrize("query", [None, "", "  "])
 async def test_empty_query_does_not_call_provider(provider, query):
     """Reject missing or blank queries before contacting DashScope."""
-    response = await DashScopeSearchStep()(query=query)
+    response = await WebSearchStep()(query=query)
     assert not response.success
     assert response.answer == "query is required"
     provider[2].assert_not_awaited()
@@ -103,7 +109,9 @@ async def test_stream_preserves_sources_and_separates_generated_content(provider
             chunk(),
         ],
     )
-    response = await DashScopeSearchStep(api_key="configured-key")(query=0)
+    async with DashScopeSearch(api_key="configured-key") as search:
+        response = await WebSearchStep(search=search)(query=0)
+        assert not call.await_args.kwargs["session"].closed
 
     assert response.success
     assert response.answer == {
@@ -135,7 +143,8 @@ async def test_stream_preserves_sources_and_separates_generated_content(provider
 async def test_empty_results_remain_empty(provider):
     """An ordinary response with no search hits does not invent sources."""
     provider[0].append(chunk({"search_info": {"search_results": []}}))
-    response = await DashScopeSearchStep()(query="no hits")
+    async with DashScopeSearch(api_key="test-key") as search:
+        response = await WebSearchStep(search=search)(query="no hits")
     assert response.success
     assert response.answer == {"search_info": {"search_results": []}, "content": ""}
 
@@ -155,9 +164,10 @@ async def test_provider_error_after_sources_fails_job_and_closes_stream(provider
             ),
         ],
     )
-    job = BaseJob()
-    job.step_specs = [(DashScopeSearchStep, {})]
-    response = await job(query="query")
+    job = SequentialJob()
+    async with DashScopeSearch(api_key="test-key") as search:
+        job.step_specs = [(WebSearchStep, {"search": search})]
+        response = await job(query="query")
     assert not response.success
     assert "Throttling: Try later" in response.answer
     assert "failed-request" in response.answer
@@ -178,5 +188,19 @@ async def test_timeout_closes_stream(monkeypatch):
 
     monkeypatch.setattr(AioMultiModalConversation, "call", AsyncMock(return_value=stream()))
     with pytest.raises(TimeoutError):
-        await DashScopeSearchStep(api_key="test-key", timeout=0.01)(query="query")
+        async with DashScopeSearch(api_key="test-key", timeout=0.01) as search:
+            await WebSearchStep(search=search)(query="query")
     assert closed == [True]
+
+
+@pytest.mark.asyncio
+async def test_web_search_works_with_an_independent_backend():
+    from reme.components.search import BaseSearch, SearchResult
+
+    class FakeSearch(BaseSearch):
+        async def search(self, query):
+            return SearchResult({"search_results": []}, query, "offline", "request", {"count": 1})
+
+    result = await WebSearchStep(search=FakeSearch())(query="  example  ")
+    assert result.answer == {"search_info": {"search_results": []}, "content": "example"}
+    assert result.metadata == {"model": "offline", "request_id": "request", "usage": {"count": 1}}

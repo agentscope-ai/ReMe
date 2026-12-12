@@ -6,19 +6,17 @@ import os
 from pathlib import Path
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
 from claude_agent_sdk import AssistantMessage, ResultMessage, StreamEvent, TextBlock
 from claude_agent_sdk import project_key_for_directory
 
-from reme.components.agent_wrapper import CcAgentWrapper, CcFileSessionStore
-from reme.components.agent_wrapper.claude_code.sessions import native_id
-from reme.components.agent_wrapper.session_append import SessionAppendRejected
-from reme.components.proactive import ChatAgentRuntime
+from reme.components.agent.agent_wrapper import CcAgentWrapper, CcFileSessionStore
+from reme.components.agent.agent_wrapper.claude_code.sessions import native_id
+from reme.components.agent.agent_wrapper.session_append import SessionAppendRejected
 from reme.core.context import ApplicationContext
-from .proactive_helpers import emit_notification, restore_session_reference, running_system
 
 # pylint: disable=protected-access,redefined-outer-name
 
@@ -80,62 +78,12 @@ async def test_create_empty_native_session_is_hidden_resumable_and_idle(wrapper,
     assert snapshot.messages == [] and snapshot.last_turn_id is None
     assert snapshot.state.status == "idle"
     options, frames = wrapper._inject.call_args.args
-    assert options.system_prompt == {"type": "preset", "preset": "claude_code", "snapshot": False}
+    assert "# Using ReMe" in options.system_prompt["prompt"]
     assert options.resume is None and options.session_id == session_id
     assert frames[0]["uuid"] == native_id(session_id, "seed")
     assert frames[0]["shouldQuery"] is False
     await wrapper.release_session(session_id)
     assert await wrapper.session_exists(session_id)
-
-
-@pytest.mark.parametrize("language", ["en", "zh"])
-@pytest.mark.asyncio
-async def test_chat_role_reaches_creation_resume_and_read_only_fork(wrapper, monkeypatch, language):
-    """Native sessions receive the same preset and the current appended role on every path."""
-    wrapper.app_context.app_config.language = language
-    chat = ChatAgentRuntime(name="Remy", app_context=wrapper.app_context, agent_wrapper=wrapper)
-    observed = []
-
-    async def query(prompt, options):
-        observed.append(options)
-        write_entries(wrapper, options, [frame async for frame in prompt])
-        yield ResultMessage(
-            subtype="success",
-            duration_ms=1,
-            duration_api_ms=1,
-            is_error=False,
-            num_turns=1,
-            session_id=options.session_id or options.resume,
-            result="Done",
-        )
-
-    monkeypatch.setattr(CcAgentWrapper, "_stream_messages", staticmethod(query))
-    async with chat:
-        binding = chat.session_options()
-        session_id = await chat.ensure_session(binding)
-        assert wrapper._inject.call_args.args[0].system_prompt == binding["system_prompt"]
-        await wrapper.reply("Continue", resume=session_id, **binding)
-        await wrapper.reply(
-            "Assess notifications",
-            resume=session_id,
-            fork_session=True,
-            sandbox="read-only",
-            system_prompt=chat.session_options()["system_prompt"],
-        )
-        assert len(observed) == 2
-        assert all(options.system_prompt == binding["system_prompt"] for options in observed)
-        assert observed[0].resume == observed[1].resume == session_id
-        assert not observed[0].fork_session and observed[1].fork_session
-
-        chat.prompt.load_prompt_dict({"system_prompt": "Updated role.", "system_prompt_zh": "更新后的角色。"})
-        updated = chat.session_options()
-        assert await chat.ensure_session(updated) == session_id
-        await wrapper.reply("Use the updated role", resume=session_id, **updated)
-        options = observed[-1]
-        assert options.resume == session_id and not options.fork_session
-        assert options.system_prompt == updated["system_prompt"]
-        assert options.system_prompt["append"] != binding["system_prompt"]["append"]
-        assert options.system_prompt["snapshot"] is False
 
 
 @pytest.mark.asyncio
@@ -159,7 +107,7 @@ async def test_revision_guard_and_turn_anchor_remain_distinct_after_user_injecti
 async def test_continue_resolves_latest_main_session_and_holds_its_lease(wrapper, monkeypatch, external, fork):
     """Resolve continuation before execution, including native forks and external stores."""
     data = wrapper._session_defaults()
-    root = wrapper.workspace_path / "external" if external else wrapper.session_path / "claude_config" / "projects"
+    root = wrapper.workspace_path / "external" if external else wrapper.session_path / "projects"
     store = CcFileSessionStore(root)
     if external:
         wrapper.kwargs["session_store"] = store
@@ -200,6 +148,7 @@ async def test_continue_resolves_latest_main_session_and_holds_its_lease(wrapper
         )
 
     monkeypatch.setattr(CcAgentWrapper, "_stream_messages", staticmethod(query))
+    await wrapper._save_binding(source_id, (await wrapper._session_options({}))[1])
     pending = asyncio.create_task(wrapper.reply("continue", continue_conversation=True, fork_session=fork))
     try:
         await asyncio.wait_for(started.wait(), 2)
@@ -371,7 +320,7 @@ async def test_explicit_external_session_directory_remains_supported(tmp_path, m
     instance = CcAgentWrapper(
         app_context=ApplicationContext(
             workspace_dir=str(tmp_path / "workspace"),
-            mem_session_dir=str(tmp_path / "sessions"),
+            agent_dir="sessions",
         ),
     )
 
@@ -382,7 +331,7 @@ async def test_explicit_external_session_directory_remains_supported(tmp_path, m
     session_id = await instance.create_session()
     message = await instance.append_session(session_id, "external storage", message_id="external", role="user")
     assert await instance.session_exists(session_id)
-    assert (await instance.get_session_path(session_id)).is_relative_to(tmp_path / "sessions")
+    assert (await instance.get_session_path(session_id)).is_relative_to(tmp_path / "workspace" / "sessions")
     assert (await instance.read_session(session_id)).messages == [message]
 
 
@@ -504,32 +453,6 @@ async def test_reads_are_nonblocking_and_append_waits_for_the_generation_lease(w
     assert snapshot.state.status == "idle"
     with pytest.raises(RuntimeError, match="changed"):
         await wrapper.append_session(session_id, "stale", message_id="guard", expected_turn_id="old")
-
-
-@pytest.mark.asyncio
-async def test_approval_wait_is_persisted_and_not_appendable(wrapper):
-    """Parked native work remains active between wrapper invocations."""
-    session_id = await wrapper.create_session()
-    data = await wrapper._sessions.load(session_id, wrapper._session_defaults())
-    data.waiting = True
-    await wrapper._sessions.save(session_id, data)
-    assert (await wrapper.get_session_status(session_id)).active_flags == ["waitingOnApprovalOrInput"]
-    async with running_system(wrapper.workspace_path) as (manager, context, _):
-        reference = await emit_notification(manager, context, priority="P0")
-        chat = context.components["agent_runtime"]["Remy"]
-        chat.agent_wrapper = chat.outbox.wrapper = wrapper
-        restore_session_reference(chat, session_id)
-        async with chat.notification_turn(
-            session_id,
-            "P0",
-            [reference.id],
-            format_item=lambda item: item["message"],
-        ) as turn:
-            with pytest.raises(SessionAppendRejected, match="idle"):
-                await chat.submit_reply(turn.id, "send", "blocked")
-        assert (await chat.outbox.entries())[0].status == "aborted"
-        assert not await chat.recover_deliveries()
-        assert await chat.inbox.pending_ids() == {reference.id}
 
 
 @pytest.mark.asyncio
@@ -807,3 +730,28 @@ async def test_claude_history_waits_for_partial_unicode_and_reports_complete_dam
     with pytest.raises(SessionHistoryUnavailable) as failed:
         await wrapper.read_session(session_id)
     assert failed.value.session_id == session_id
+
+
+@pytest.mark.asyncio
+async def test_fork_inherits_web_search_mode_and_revocation_preserves_history(wrapper, monkeypatch):
+    relay = SimpleNamespace(endpoint=None, upstream="https://upstream.example")
+    wrapper.anthropic_relay = relay
+    wrapper.kwargs["native_tools"] = True
+    logger = Mock()
+    monkeypatch.setattr(wrapper, "logger", logger)
+    parent = await wrapper.create_session()
+    relay.endpoint = "http://127.0.0.1:2333/relay"
+    child = await wrapper.create_session(resume=parent, fork_session=True)
+    for identifier in (parent, child):
+        options, binding = await wrapper._session_options({"resume": identifier})
+        assert binding["web_search"] == "disabled" and "2333" not in json.dumps(binding)
+        assert "WebSearch" in wrapper._build_options("", **options).disallowed_tools
+    fresh = await wrapper.create_session()
+    blocked = await wrapper.create_session(tools=["Read"])
+    relay.endpoint = None
+    for fork in (False, True):
+        with pytest.raises(ValueError, match="original relay route"):
+            await wrapper.create_session(resume=fresh, fork_session=fork)
+    assert (await wrapper.read_session(fresh)).session_id == fresh
+    assert (await wrapper._session_options({"resume": blocked}))[1]["web_search"] == "disabled"
+    logger.warning.assert_called_once()

@@ -1,6 +1,6 @@
 httpx>=0.28.1
 uvicorn>=0.34.0
-openai-codex>=0.174.0
-claude-agent-sdk>=0.2.189
+openai-codex==0.177.3
+claude-agent-sdk==0.2.193
 dashscope>=1.26.0
 zstandard>=0.25.0

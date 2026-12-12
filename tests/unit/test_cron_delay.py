@@ -3,16 +3,16 @@
 # pylint: disable=protected-access,missing-function-docstring,missing-class-docstring
 
 import datetime
-from importlib.resources import files
 import sys
+from importlib.resources import files
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
 
-from reme.components.job import cron_job as cron_job_module
-from reme.components.job.cron_job import CronJob
-from reme.utils import timezone_utils
+from reme.components.job import cron as cron_job_module
+from reme.components.job.cron import CronJob
+from reme.utils import timezone as timezone_utils
 
 
 @pytest.mark.parametrize(

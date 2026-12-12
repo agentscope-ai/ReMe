@@ -4,8 +4,8 @@ from datetime import datetime, timezone
 
 import pytest
 
-from reme.components.file_system._core.commands import utilities
-from reme.components.file_system._core.spec import parse_command
+from reme.components.file_system.shell import commands
+from reme.components.file_system.shell.registry import parse_command
 from reme.schema.shell import ShellRequest
 
 
@@ -19,7 +19,7 @@ async def test_date_utc_formats_are_portable(filesystem, scope, monkeypatch, opt
         def now(cls, tz=None):
             return instant.astimezone(tz)
 
-    monkeypatch.setattr(utilities, "datetime", FixedDatetime)
+    monkeypatch.setattr(commands, "datetime", FixedDatetime)
     result = await filesystem.shell(
         ShellRequest(cmd=f"date {option} '+%Y-%m-%d %H:%M:%S UTC|%F|%T|%R|%z|%Z|%s|%e|%%|%n%t'"), scope=scope
     )
@@ -27,7 +27,7 @@ async def test_date_utc_formats_are_portable(filesystem, scope, monkeypatch, opt
     assert result.stdout == (
         f"2026-12-05 03:04:05 UTC|2026-12-05|03:04:05|03:04|+0000|UTC|{int(instant.timestamp())}| 5|%|\n\t\n"
     )
-    assert result.changed_paths == []
+    assert result.model_dump(mode="json")["changed_paths"] == []
 
 
 @pytest.mark.asyncio
@@ -53,7 +53,7 @@ async def test_date_reads_the_clock_and_pipes_through_registered_commands(filesy
     ],
 )
 def test_sleep_duration_units_and_sums(values, seconds):
-    assert utilities.sleep_seconds(parse_command("sleep", values)) == seconds
+    assert commands.sleep_seconds(parse_command("sleep", values)) == seconds
 
 
 @pytest.mark.asyncio
@@ -77,10 +77,10 @@ def test_sleep_duration_units_and_sums(values, seconds):
     ],
 )
 async def test_bad_time_commands_fail_preflight_before_mutation(filesystem, scope, cmd):
-    result = await filesystem.shell(ShellRequest(cmd=f"write digest/bad --content changed; {cmd}"), scope=scope)
+    result = await filesystem.shell(ShellRequest(cmd=f"printf changed > remefs://digest/bad; {cmd}"), scope=scope)
     assert result.exit_code == 2 and result.error["code"] == "invalid_arguments"
     assert not (filesystem.workspace_path / "digest/bad").exists()
-    assert result.changed_paths == []
+    assert result.model_dump(mode="json")["changed_paths"] == []
 
 
 @pytest.mark.asyncio
@@ -98,7 +98,8 @@ async def test_sleep_is_async_and_interruptible(filesystem, scope, signal):
     task = asyncio.create_task(
         filesystem.shell(
             ShellRequest(
-                cmd="sleep 30; write digest/late --content bad", execution_timeout=0.1 if signal == "timeout" else 35
+                cmd="sleep 30; printf bad > remefs://digest/late",
+                execution_timeout=0.1 if signal == "timeout" else 35,
             ),
             scope=scope.with_stop_event(stop),
         )

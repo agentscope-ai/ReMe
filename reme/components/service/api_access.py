@@ -32,6 +32,23 @@ def _allows_tokenless_host(bind_host: str, hostname: str | None) -> bool:
         return False
 
 
+def validate_python_listener(app, host, token):
+    if token.strip() or host.rstrip(".").lower() == "localhost":
+        return
+    try:
+        if ipaddress.ip_address(host).is_loopback:
+            return
+    except ValueError:
+        pass
+    for job in app.context.jobs.values():
+        if not job.enabled:
+            continue
+        for step in job.step_configs:
+            backend = step.get("backend") if isinstance(step, dict) else step.backend
+            if backend == "fs_python_step":
+                raise ValueError("Set REME_API_TOKEN before enabling a Python Job on a network listener")
+
+
 class ApiAccess:
     """Guard the API, leaving Studio assets and scoped agent transports to their own handlers."""
 

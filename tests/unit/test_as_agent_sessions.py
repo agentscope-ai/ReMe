@@ -13,12 +13,10 @@ from agentscope.formatter import OpenAIChatFormatter
 from agentscope.message import AssistantMsg, Base64Source, DataBlock, HintBlock, TextBlock, ToolCallBlock, UserMsg
 from agentscope.model import ChatResponse, ChatUsage
 
-from reme.components.agent_wrapper import AsAgentWrapper
-from reme.components.agent_wrapper.session_append import SessionAppendRejected
+from reme.components.agent.agent_wrapper import AsAgentWrapper
 from reme.core.context import ApplicationContext
 from reme.enumeration import ChunkEnum
-from reme.components.agent_wrapper.agentscope.state_io import AsStateHandler
-from .proactive_helpers import emit_notification, restore_session_reference, running_system
+from reme.components.agent.agent_wrapper.agentscope.state_io import AsStateHandler
 
 
 class OfflineModel:
@@ -77,7 +75,7 @@ async def test_empty_session_and_proactive_append_survive_restart_without_a_mode
     """Creation and retry-safe observations work without a bound provider."""
     session_id = await wrapper.create_session()
     assert await wrapper.session_exists(session_id.upper())
-    assert await wrapper.get_session_path(session_id) == wrapper.session_path / f"{session_id}.jsonl"
+    assert await wrapper.get_session_path(session_id) == wrapper.session_path / session_id / "state.json"
     message = await wrapper.append_session(
         session_id,
         "before the first turn",
@@ -281,40 +279,6 @@ async def test_explicit_session_id_keeps_fresh_execution_semantics(wrapper):
 
 
 @pytest.mark.asyncio
-async def test_parked_tool_calls_are_not_idle_after_restart(wrapper):
-    """Persistent approval waits prevent unrelated observations from hiding pending tools."""
-    session_id = await wrapper.create_session()
-    handler = AsStateHandler(await wrapper.get_session_path(session_id))
-    state = await handler.load()
-    state.context.append(
-        AssistantMsg(
-            name="agent",
-            id=state.reply_id,
-            content=[ToolCallBlock(id="tool", name="example", input="{}", state="asking")],
-        ),
-    )
-    await handler.dump(state)
-    status = await wrapper.get_session_status(session_id)
-    assert status.status == "active" and status.active_flags
-    async with running_system(wrapper.workspace_path) as (manager, context, _):
-        reference = await emit_notification(manager, context, priority="P0")
-        chat = context.components["agent_runtime"]["Remy"]
-        chat.agent_wrapper = chat.outbox.wrapper = wrapper
-        restore_session_reference(chat, session_id)
-        async with chat.notification_turn(
-            session_id,
-            "P0",
-            [reference.id],
-            format_item=lambda item: item["message"],
-        ) as turn:
-            with pytest.raises(SessionAppendRejected, match="idle"):
-                await chat.submit_reply(turn.id, "send", "not yet")
-        assert (await chat.outbox.entries())[0].status == "aborted"
-        assert not await chat.recover_deliveries()
-        assert await chat.inbox.pending_ids() == {reference.id}
-
-
-@pytest.mark.asyncio
 async def test_cancelled_reply_saves_partial_history_and_releases_the_session(wrapper):
     """SDK cancellation fallbacks preserve caller cancellation and settled display history."""
     session_id = await wrapper.create_session()
@@ -386,22 +350,23 @@ async def test_session_paths_reject_traversal_and_symlink_escapes(wrapper, tmp_p
             await wrapper.session_exists(value)
     session_id = str(uuid4())
     outside = tmp_path.parent / f"{session_id}.jsonl"
-    wrapper.session_path.mkdir(parents=True)
-    (wrapper.session_path / f"{session_id}.jsonl").symlink_to(outside)
-    with pytest.raises(ValueError, match="escapes"):
+    (wrapper.session_path / session_id).mkdir(parents=True)
+    (wrapper.session_path / session_id / "state.json").symlink_to(outside)
+    with pytest.raises(ValueError, match="symlink|escapes"):
         await wrapper.read_session(session_id)
 
 
 @pytest.mark.asyncio
 async def test_explicit_external_session_directory_remains_supported(tmp_path):
-    """Keep the existing mem_session_dir configuration independent of workspace_dir."""
-    root = tmp_path / "sessions"
+    """Keep native session files inside the selected workspace-relative Agent directory."""
     agent = AsAgentWrapper(
         as_llm="",
-        app_context=ApplicationContext(workspace_dir=str(tmp_path / "workspace"), mem_session_dir=str(root)),
+        app_context=ApplicationContext(workspace_dir=str(tmp_path / "workspace"), agent_dir="selected_agents"),
     )
     session_id = await agent.create_session()
-    assert (await agent.get_session_path(session_id)).parent == root / "agentscope"
+    assert (
+        await agent.get_session_path(session_id)
+    ).parent.parent == tmp_path / "workspace/selected_agents/.agentscope"
     await agent.append_session(session_id, "external storage", message_id="external", role="user")
     assert (await agent.read_session(session_id)).messages[0].content == "external storage"
 

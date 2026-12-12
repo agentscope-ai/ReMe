@@ -2,13 +2,13 @@
 
 from pydantic import ValidationError
 
-from ..base_step import BaseStep, Ref
-from ..file_io._path import check_path_permission
 from ...components.location import BaseLocationHistory
-from ...components.location.base import LOCATION_DIR, LocationConflict
+from ...components.location.base import LocationAccessDenied, LocationConflict
+from ...core.dependencies import Ref
 from ...core.registry import R
 from ...enumeration import ComponentEnum
 from ...schema.location import LocationInput
+from ..base_step import BaseStep
 
 
 @R.register("location_append_step")
@@ -24,14 +24,6 @@ class LocationAppendStep(BaseStep):
             response.success = False
             response.answer = "Location history is unavailable."
             return response
-        if not check_path_permission(
-            self.workspace_path,
-            self.workspace_path / LOCATION_DIR,
-            self.context.get("_allowed_paths"),
-        ):
-            response.success = False
-            response.answer = "Location history is outside the allowed workspace paths."
-            return response
         expected = self.context.get("expected_workspace")
         if expected is not None and expected != str(self.workspace_path):
             response.success = False
@@ -42,11 +34,13 @@ class LocationAppendStep(BaseStep):
         try:
             fields = {
                 key: value
-                for key, value in self.context.data.items()
-                if key not in {"metadata", "_allowed_paths", "expected_workspace"}
+                for key, value in self.context.arguments.items()
+                if key not in {"metadata", "expected_workspace"}
             }
             fix = LocationInput.model_validate(fields)
-            response.answer = await history.append(fix)
+            response.answer = await history.append(fix, allowed_paths=self.context.get("_allowed_paths"))
+        except LocationAccessDenied as error:
+            response.answer = str(error)
         except ValidationError:
             response.answer = "Invalid location record."
             response.metadata["code"] = "location_invalid"

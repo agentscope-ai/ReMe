@@ -1,7 +1,5 @@
-"""File-native operations and restricted command execution."""
-
-from ._core.context import CallScope
 from .base import BaseFileSystem
-from .local import LocalFileSystem
+from .default import FileSystem
+from .runtime.context import CallScope
 
-__all__ = ["BaseFileSystem", "LocalFileSystem", "CallScope"]
+__all__ = ["BaseFileSystem", "FileSystem", "CallScope"]

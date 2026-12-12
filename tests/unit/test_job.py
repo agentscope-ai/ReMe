@@ -1,4 +1,4 @@
-"""Tests for BaseJob and BackgroundJob."""
+"""Tests for SequentialJob and BackgroundJob."""
 
 # pylint: disable=protected-access,missing-function-docstring,missing-class-docstring,no-self-argument,unused-argument
 
@@ -8,42 +8,42 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from reme.enumeration import ChunkEnum, ComponentEnum
 from reme import Application
+from reme.components.job import SequentialJob
+from reme.components.job.background import BackgroundJob
+from reme.components.job.cron import CronJob
+from reme.components.job.stream import StreamJob
+from reme.core.component import BaseComponent
 from reme.core.context import ApplicationContext
-from reme.components.base import BaseComponent
 from reme.core.registry import ComponentRegistry, R
-from reme.components.job.background_job import BackgroundJob
-from reme.components.job.base_job import BaseJob
-from reme.components.job.cron_job import CronJob
-from reme.components.job.stream_job import StreamJob
+from reme.enumeration import ChunkEnum, ComponentEnum
 from reme.schema import ComponentConfig, StreamChunk
 
-# -- BaseJob._resolve_step ---------------------------------------------------
+# -- SequentialJob._resolve_step ---------------------------------------------------
 
 
 def test_resolve_step_missing_backend():
-    job = BaseJob(name="j")
+    job = SequentialJob(name="j")
     job.app_context = MagicMock()
     with pytest.raises(ValueError, match="missing the required 'backend'"):
         job._resolve_step(ComponentConfig(backend=""))
 
 
 def test_resolve_step_unregistered_backend():
-    job = BaseJob(name="j")
+    job = SequentialJob(name="j")
     job.app_context = SimpleNamespace(registry=ComponentRegistry())
     with pytest.raises(ValueError, match="Unregistered backend"):
         job._resolve_step(ComponentConfig(backend="nonexistent_step"))
 
 
-# -- BaseJob.__call__ error capture ------------------------------------------
+# -- SequentialJob.__call__ error capture ------------------------------------------
 
 
 def test_call_captures_exception():
     async def run():
         failing_step = AsyncMock(side_effect=RuntimeError("boom"))
 
-        job = BaseJob(name="j")
+        job = SequentialJob(name="j")
         job.app_context = MagicMock()
         job.step_specs = []
         job._build_steps = lambda: [failing_step]
@@ -63,7 +63,7 @@ def test_call_preserves_cause_when_outer_exception_message_is_empty():
             except RuntimeError as exc:
                 raise ConnectionError() from exc
 
-        job = BaseJob(name="j")
+        job = SequentialJob(name="j")
         job.app_context = MagicMock()
         job.step_specs = []
         job._build_steps = lambda: [failing_step]
@@ -87,7 +87,7 @@ def test_base_job_runs_steps_in_order_with_call_overrides():
         async def second(_ctx):
             call_order.append("second")
 
-        job = BaseJob(name="j", default_value="from-config")
+        job = SequentialJob(name="j", default_value="from-config")
         job.app_context = MagicMock()
         job.step_specs = []
         job._build_steps = lambda: [first, second]
@@ -157,7 +157,7 @@ async def test_stream_job_logs_terminal_failures(failure):
 def test_base_job_records_calls_by_name(tmp_path):
     async def run():
         app_context = ApplicationContext(workspace_dir=str(tmp_path))
-        job = BaseJob(name="search", app_context=app_context)
+        job = SequentialJob(name="search", app_context=app_context)
         app_context.jobs[job.name] = job
 
         await job()
@@ -222,12 +222,12 @@ def test_cron_job_records_each_triggered_execution(tmp_path):
     asyncio.run(run())
 
 
-# -- BaseJob._start requires app_context ------------------------------------
+# -- SequentialJob._start requires app_context ------------------------------------
 
 
 def test_start_without_app_context_raises():
     async def run():
-        job = BaseJob(name="j")
+        job = SequentialJob(name="j")
         with pytest.raises(RuntimeError, match="app_context must be provided"):
             await job._start()
 
@@ -239,14 +239,14 @@ def test_start_without_app_context_raises():
 
 def test_backoff_applies_exponential_growth_jitter_and_cap(monkeypatch):
     job = BackgroundJob(name="bg", backoff_base=2.0, backoff_cap=10.0)
-    monkeypatch.setattr("reme.components.job.background_job.random.random", lambda: 0.5)
+    monkeypatch.setattr("reme.components.job.background.random.random", lambda: 0.5)
     assert [job._backoff_delay(attempt) for attempt in (0, 1, 2, 20)] == [2.0, 4.0, 8.0, 10.0]
 
-    monkeypatch.setattr("reme.components.job.background_job.random.random", lambda: 0.0)
+    monkeypatch.setattr("reme.components.job.background.random.random", lambda: 0.0)
     assert job._backoff_delay(0) == 1.0
     assert job._backoff_delay(20) == 5.0
 
-    monkeypatch.setattr("reme.components.job.background_job.random.random", lambda: 0.99)
+    monkeypatch.setattr("reme.components.job.background.random.random", lambda: 0.99)
     assert job._backoff_delay(0) == pytest.approx(2.98)
     assert job._backoff_delay(20) == 10.0
 
@@ -320,7 +320,8 @@ def test_shutdown_task_cancels_on_timeout():
 
 def test_cron_uses_configured_timezone(monkeypatch):
     from zoneinfo import ZoneInfo
-    from reme.utils import timezone_utils
+
+    from reme.utils import timezone as timezone_utils
 
     seen = {}
 
@@ -338,17 +339,17 @@ def test_cron_uses_configured_timezone(monkeypatch):
     assert seen["timezone"] == "America/New_York"
 
 
-def test_application_starts_jobs_base_stream_background_cron():
+def test_application_starts_jobs_base_stream_background_cron(tmp_path):
     async def run():
         order = []
         app = object.__new__(Application)
         app.context = SimpleNamespace(
-            app_config=SimpleNamespace(thread_pool_max_workers=0),
+            app_config=ApplicationContext(workspace_dir=str(tmp_path)).app_config,
             jobs={
                 "cron": CronJob(cron="* * * * *", name="cron"),
                 "background": BackgroundJob(name="background"),
                 "stream": StreamJob(name="stream"),
-                "base": BaseJob(name="base"),
+                "base": SequentialJob(name="base"),
             },
             thread_pool=None,
         )
@@ -360,13 +361,17 @@ def test_application_starts_jobs_base_stream_background_cron():
 
         app._start_one = start_one
 
+        app._workspace_lock = None
         await Application._start(app)
+        import os
+
+        os.close(app._workspace_lock)
         assert order == ["base", "stream", "background", "cron"]
 
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("cls", [BaseJob, StreamJob, BackgroundJob, CronJob])
+@pytest.mark.parametrize("cls", [SequentialJob, StreamJob, BackgroundJob, CronJob])
 @pytest.mark.parametrize("enabled", [True, False])
 def test_application_respects_job_enabled_switch(cls, enabled):
     async def run():
@@ -404,7 +409,7 @@ def test_application_respects_job_enabled_switch(cls, enabled):
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("cls", [BaseJob, StreamJob, BackgroundJob, CronJob])
+@pytest.mark.parametrize("cls", [SequentialJob, StreamJob, BackgroundJob, CronJob])
 def test_application_rejects_disabled_job_calls(cls):
     async def run():
         app = object.__new__(Application)
@@ -426,7 +431,7 @@ def test_application_rejects_disabled_job_calls(cls):
 def test_application_can_call_non_servable_job():
     async def run():
         app = object.__new__(Application)
-        job = BaseJob(name="manual", enable_serve=False)
+        job = SequentialJob(name="manual", enable_serve=False)
         app.context = SimpleNamespace(jobs={"manual": job})
         response = await app.run_job("manual")
         assert response.success is True
@@ -437,7 +442,7 @@ def test_application_can_call_non_servable_job():
 def test_application_start_failure_propagates_and_closes_started_components(tmp_path):
     async def run():
         class GoodComponent(BaseComponent):
-            component_type = ComponentEnum.TOKENIZER
+            component_type = ComponentEnum.STORAGE
 
             def __init__(self, **kwargs):
                 super().__init__(**kwargs)
@@ -447,7 +452,7 @@ def test_application_start_failure_propagates_and_closes_started_components(tmp_
                 self.closed = True
 
         class BrokenComponent(BaseComponent):
-            component_type = ComponentEnum.FILE_STORE
+            component_type = ComponentEnum.FILE_SYSTEM
 
             async def _start(self):
                 raise RuntimeError("boom")
@@ -468,7 +473,9 @@ def test_application_start_failure_propagates_and_closes_started_components(tmp_
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("component_fails", [False, True])
-async def test_application_gateway_close_preserves_first_error_and_closes_pool(tmp_path, monkeypatch, component_fails):
+async def test_application_component_close_preserves_first_error_and_closes_pool(
+    tmp_path, monkeypatch, component_fails
+):
     app = Application(
         workspace_dir=str(tmp_path),
         enable_logo=False,
@@ -482,15 +489,22 @@ async def test_application_gateway_close_preserves_first_error_and_closes_pool(t
     if component_fails:
         app._started_components.append(
             SimpleNamespace(
-                component_type=ComponentEnum.FILE_CHUNKER,
+                component_type=ComponentEnum.STORAGE,
                 name="broken",
                 close=AsyncMock(side_effect=ValueError("component close failed")),
             )
         )
-    monkeypatch.setattr(app.context.jobs_mcp, "close", AsyncMock(side_effect=RuntimeError("gateway close failed")))
+    app._started_components.insert(
+        0,
+        SimpleNamespace(
+            component_type=ComponentEnum.STORAGE,
+            name="second",
+            close=AsyncMock(side_effect=RuntimeError("final close failed")),
+        ),
+    )
 
     error = ValueError if component_fails else RuntimeError
-    message = "component close failed" if component_fails else "gateway close failed"
+    message = "component close failed" if component_fails else "final close failed"
     with pytest.raises(error, match=message):
         await app.close()
 
@@ -511,7 +525,7 @@ def test_cancelled_application_close_finishes_remaining_cleanup(tmp_path, cancel
         closed = []
 
         class ShutdownComponent(BaseComponent):
-            component_type = ComponentEnum.FILE_CHUNKER
+            component_type = ComponentEnum.STORAGE
 
             async def _close(self):
                 if self.name == "b":
@@ -530,7 +544,7 @@ def test_cancelled_application_close_finishes_remaining_cleanup(tmp_path, cancel
                 log_to_file=False,
                 thread_pool_max_workers=1,
                 service={"backend": "cli"},
-                components={"file_chunker": {name: {"backend": "test_shutdown"} for name in ("a", "b")}},
+                components={"storage": {name: {"backend": "test_shutdown"} for name in ("a", "b")}},
             )
 
         await app.start()
@@ -550,7 +564,7 @@ def test_cancelled_application_close_finishes_remaining_cleanup(tmp_path, cancel
                 await close_task
 
             assert closed == ["b", "a"]
-            assert all(not component.is_started for component in app.context.components["file_chunker"].values())
+            assert all(not component.is_started for component in app.context.components["storage"].values())
             assert not app.is_started
             assert app.context.thread_pool is None
             with pytest.raises(RuntimeError, match="cannot schedule new futures after shutdown"):
@@ -559,7 +573,7 @@ def test_cancelled_application_close_finishes_remaining_cleanup(tmp_path, cancel
             release.set()
             close_task.cancel()
             await asyncio.gather(close_task, return_exceptions=True)
-            for component in app.context.components["file_chunker"].values():
+            for component in app.context.components["storage"].values():
                 await component.close()
             pool.shutdown(wait=True)
 
@@ -581,7 +595,7 @@ async def test_job_error_metadata_preserves_status_and_causes_without_request_da
             raise RuntimeError("wrapped") from error
 
     app_context = ApplicationContext(workspace_dir=str(tmp_path))
-    job = BaseJob(name="structured-error", app_context=app_context, track_execution=True)
+    job = SequentialJob(name="structured-error", app_context=app_context, track_execution=True)
     app_context.jobs[job.name] = job
     job._build_steps = lambda: [failing_step]
     result = await job()
@@ -606,7 +620,7 @@ async def test_job_error_metadata_preserves_status_and_causes_without_request_da
 
 
 def test_job_error_metadata_handles_cyclic_and_suppressed_causes():
-    from reme.components.job.base_job import _exception_details
+    from reme.components.job.base import _exception_details
 
     error = RuntimeError("outer")
     cause = TimeoutError("inner")

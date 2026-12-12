@@ -5,10 +5,9 @@ from types import SimpleNamespace
 from agentscope.model._model_usage import ChatUsage
 import pytest
 
-from reme.components.agent_wrapper import AsAgentWrapper, BaseAgentWrapper
+from reme.components.agent.agent_wrapper import AsAgentWrapper, BaseAgentWrapper
 from reme.core.context import ApplicationContext
 from reme.schema import TokenUsage
-from reme.utils.counter import global_counter_get_all
 
 
 class _UsageWrapper(BaseAgentWrapper):
@@ -112,13 +111,10 @@ def test_token_counter_is_a_per_agent_metric_tree(tmp_path):
     )
     wrapper._record_token_usage(TokenUsage(input_tokens=3, output_tokens=2))  # pylint: disable=protected-access
 
-    assert global_counter_get_all(context.metadata, ["__token_counter", "research"]) == {
-        "value": 0,
-        "children": {
-            "input_tokens": {"value": 13, "children": {}},
-            "output_tokens": {"value": 6, "children": {}},
-            "total_tokens": {"value": 19, "children": {}},
-        },
+    assert context.metadata.get("agent.usage", {}).get("research") == {
+        "input_tokens": 13,
+        "output_tokens": 6,
+        "total_tokens": 19,
     }
 
 
@@ -162,8 +158,8 @@ async def test_agentscope_records_usage_in_both_return_modes(tmp_path, monkeypat
     else:
         result = await wrapper.reply("hello")
     assert result["usage"] == ({"input_tokens": 15, "output_tokens": 28, "total_tokens": 43} if reported else None)
-    counters = global_counter_get_all(context.metadata, ["__token_counter", "research"])
+    counters = context.metadata.get("agent.usage", {}).get("research")
     if reported:
-        assert counters["children"]["total_tokens"]["value"] == 43
+        assert counters["total_tokens"] == 43
     else:
         assert counters is None

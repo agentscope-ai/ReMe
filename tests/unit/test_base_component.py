@@ -9,14 +9,15 @@ import tempfile
 
 import pytest
 
-from reme.components.base import BaseComponent, ComponentMixin, Dependency
+from reme.core.component import BaseComponent, ComponentMixin
+from reme.core.dependencies import Dependency
 from reme.enumeration import ComponentEnum
 
 # -- Test subclasses ----------------------------------------------------------
 
 
 class StubComponent(BaseComponent):
-    component_type = ComponentEnum.FILE_CHUNKER
+    component_type = ComponentEnum.STORAGE
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -48,7 +49,7 @@ class FailCloseComponent(StubComponent):
 
 
 def test_dependency_getattr_raises():
-    dep = Dependency(ComponentEnum.FILE_CHUNKER, "my_parser")
+    dep = Dependency(ComponentEnum.STORAGE, "my_parser")
     with pytest.raises(RuntimeError, match="accessed before start"):
         _ = dep.some_method
 
@@ -196,7 +197,7 @@ def test_close_closes_owned_when_parent_close_fails():
 
 def test_start_failure_rolls_back_partial_resources():
     class PartialStartComponent(BaseComponent):
-        component_type = ComponentEnum.FILE_CHUNKER
+        component_type = ComponentEnum.STORAGE
 
         def __init__(self):
             super().__init__()
@@ -350,16 +351,3 @@ def test_to_workspace_relative_outside_workspace():
     mixin = ComponentMixin()
     result = mixin.to_workspace_relative("/some/other/path")
     assert result == "/some/other/path"
-
-
-# -- workspace metadata paths -----------------------------------------------------
-
-
-def test_workspace_metadata_path_no_context():
-    comp = StubComponent()
-    assert comp.workspace_metadata_path.name == "metadata"
-
-
-def test_component_metadata_path():
-    comp = StubComponent()
-    assert comp.component_metadata_path.name == ComponentEnum.FILE_CHUNKER.value

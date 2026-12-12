@@ -4,6 +4,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .file_path import RemeUri
+
 PositiveInt = Annotated[int, Field(strict=True, gt=0)]
 NonnegativeInt = Annotated[int, Field(strict=True, ge=0)]
 Timeout = Annotated[float, Field(strict=True, gt=0, allow_inf_nan=False)]
@@ -14,7 +16,7 @@ class StrictModel(BaseModel):
 
 
 class ViewImageRequest(StrictModel):
-    path: str = Field(min_length=1)
+    path: RemeUri
     detail: Literal["high", "original"] = "high"
 
 
@@ -25,7 +27,7 @@ class ViewImageResult(StrictModel):
 
 
 class ReadRequest(StrictModel):
-    path: str = Field(min_length=1)
+    path: RemeUri
     start_line: PositiveInt = 1
     end_line: PositiveInt | None = None
 
@@ -37,14 +39,18 @@ class ReadRequest(StrictModel):
 
 
 class WriteRequest(StrictModel):
-    path: str = Field(min_length=1)
+    path: RemeUri
     content: str
     mode: Literal["create", "replace", "append"] = "create"
     expected_version: str | None = None
 
 
+class PatchRequest(StrictModel):
+    patch: str = Field(min_length=1)
+
+
 class EditRequest(StrictModel):
-    path: str = Field(min_length=1)
+    path: RemeUri
     old: str = Field(min_length=1)
     new: str
     replace_all: bool = False
@@ -71,27 +77,28 @@ class ShellRequest(StrictModel):
 
 
 class ReadResult(StrictModel):
-    path: str
+    path: RemeUri
     content: str
     encoding: str
-    version: str
+    version: str | None
     truncated: bool = False
 
 
 class MutationResult(StrictModel):
-    changed_paths: list[str]
+    changed_paths: list[RemeUri]
     version: str | None = None
     atomic: bool = False
 
 
 class ShellResult(StrictModel):
+    images: list[ViewImageResult] = Field(default_factory=list)
     exit_code: int = 0
     stdout: str = ""
     stderr: str = ""
     truncated: bool = False
     timed_out: bool = False
     duration_ms: float = 0
-    changed_paths: list[str] = Field(default_factory=list)
+    changed_paths: list[RemeUri] = Field(default_factory=list)
     stages: list[dict] = Field(default_factory=list)
     error: dict | None = None
 
