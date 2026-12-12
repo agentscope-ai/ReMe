@@ -299,6 +299,8 @@ async def search(command, call, stdin, emit, plan):
         [(await ScopedFileOps(call).stat(path, navigation=True)).kind == "directory" for path in paths if path != "-"]
     )
     run = operation.run(config, paths, call, stdin, recursive=recursive, **selection)
+    show_context = config["context_before"] or config["context_after"]
+    previous = None
     async with aclosing(operation.events(run)) as events:
         async for event in events:
             if "q" in opts:
@@ -306,10 +308,16 @@ async def search(command, call, stdin, emit, plan):
             if hasattr(event, "selected_lines"):
                 if "l" in opts and event.selected_lines:
                     await emit(event.path.encode() + (b"\0" if "0" in opts else b"\n"))
-                elif "c" in opts and "q" not in opts:
+                elif "c" in opts:
+                    if command.name == "rg" and not event.selected_lines and "include-zero" not in opts:
+                        continue
                     label = event.path + ("\0" if "0" in opts else ":") if prefix else ""
                     await emit((label + str(event.selected_lines) + "\n").encode())
             else:
+                if show_context:
+                    if previous is not None and previous != (event.path, event.line_number - 1):
+                        await emit(b"--\n")
+                    previous = event.path, event.line_number
                 separator = "-" if event.__class__.__name__ == "RemeContextEvent" else ":"
                 label = event.path + ("\0" if "0" in opts else separator) if prefix and event.path != "-" else ""
                 if "n" in opts:

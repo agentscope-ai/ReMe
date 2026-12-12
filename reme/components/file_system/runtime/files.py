@@ -74,7 +74,7 @@ class ScopedFileOps:
                 raise
             return None
 
-    async def iterdir(self, raw, *, hidden=True, maintenance=False):
+    async def iterdir(self, raw, *, hidden=True, hidden_files=False, maintenance=False):
         path, relative = self.resolve(raw, navigation=True)
         try:
             async with self._stream(self.fs.storage.iterdir(relative)) as entries:
@@ -86,7 +86,7 @@ class ScopedFileOps:
                     child = self._bind(info.path)
                     if child.parent != path or child == path:
                         raise FileSystemError("storage_protocol", "directory returned a non-child path")
-                    if not hidden and child.name.startswith("."):
+                    if not hidden and child.name.startswith(".") and not (hidden_files and info.kind == "file"):
                         continue
                     if not self.scope.allows(child, navigation=True):
                         continue
@@ -96,10 +96,10 @@ class ScopedFileOps:
         except FileSystemError as exc:
             raise self._error(exc, path) from None
 
-    async def walk(self, path=None, *, hidden=False, maxdepth=None, depth=0):
+    async def walk(self, path=None, *, hidden=False, hidden_files=False, maxdepth=None, depth=0):
         path = self.fs.default_root if path is None else path
         info = await self.stat(path, navigation=True)
-        async with aclosing(self._walk(info, hidden, maxdepth, depth)) as entries:
+        async with aclosing(self._walk(info, hidden, hidden_files, maxdepth, depth)) as entries:
             async for item in entries:
                 yield item
 
@@ -107,14 +107,14 @@ class ScopedFileOps:
         if depth > self.call.limits.max_depth:
             raise FileSystemError("limit_exceeded", "max_depth exceeded")
 
-    async def _walk(self, info, hidden, maxdepth, depth):
+    async def _walk(self, info, hidden, hidden_files, maxdepth, depth):
         self.check_depth(depth)
         if self.scope.allows(info.path):
             yield info
         if info.kind == "directory" and (maxdepth is None or depth < maxdepth):
-            async with aclosing(self.iterdir(info.path, hidden=hidden)) as children:
+            async with aclosing(self.iterdir(info.path, hidden=hidden, hidden_files=hidden_files)) as children:
                 async for child in children:
-                    async with aclosing(self._walk(child, hidden, maxdepth, depth + 1)) as entries:
+                    async with aclosing(self._walk(child, hidden, hidden_files, maxdepth, depth + 1)) as entries:
                         async for entry in entries:
                             yield entry
 
