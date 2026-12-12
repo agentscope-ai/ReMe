@@ -166,3 +166,14 @@ async def test_pipeline_enforces_process_slots_and_releases_them(filesystem, sco
     assert result.error and result.error["code"] == "busy"
     single = await filesystem.shell(ShellRequest(cmd="python -c 'print(7)'"), scope=scope)
     assert single.exit_code == 0 and single.stdout == "7\n"
+
+
+async def test_grep_searches_text_by_default_and_preserves_explicit_globs(filesystem, scope):
+    code = """
+reme.write("remefs://digest/a.py", "TODO")
+reme.write("remefs://digest/b.md", "TODO")
+print(len(reme.grep("TODO", "remefs://digest").matches))
+print(len(reme.grep("TODO", "remefs://digest", glob="*.md").matches))
+"""
+    result = await filesystem.python(PythonRequest(code=code), scope=scope)
+    assert result.exit_code == 0 and result.stdout.splitlines() == ["2", "1"], result

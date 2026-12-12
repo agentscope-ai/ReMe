@@ -336,6 +336,12 @@ service:
 
 五个文件工具是 `reme_read`、`reme_write`、`reme_edit`、`reme_apply_patch` 和 `reme_view_image`。`reme_shell` 运行受限命令，`reme_python` 在 WASI 沙箱内通过 `reme` 组合文件操作和普通命令。直接脚本与 Shell 中的 `python -c` 均无法访问宿主磁盘或网络。Step 选择 FileSystem，FileSystem 绑定一个 Storage。根为 `remefs://`。同一个 `remefs://daily/a.md` 在 Local 对应工作区下的文件，在 SQLite 对应数据库内的文件节点。文件结果和 `changed_paths` 都返回逻辑 URI。
 
+`reme_shell` 每次调用独立。用 `rg --help` 查询支持的选项。目录搜索默认覆盖可见文本文件，`reme.grep()` 使用相同规则。只搜 Markdown 时传 `-g '*.md'` 或 `glob="*.md"`。例如，`rg --files remefs://project/{src,tests} | rg 'base.py' | head -5` 从两个目录列出的文件名中筛选前五条匹配。第二个 `rg` 只读管道输入。
+
+用 `d=$(ls -td remefs://project/tmp/pytest-* | head -1); tail -16 "$d/service.log"` 读取最近修改的目录里的日志。变量只在本次调用内有效。`$(...)` 只运行获准的命令，去掉输出末尾的换行，结果作为一个值使用。可以用 `if …; then …; else …; fi` 筛选，再把 `for …; do …; done` 的输出接到管道。
+
+用 `cat >remefs://project/check.py <<'PY'` 写入多行原文，最后单独写一行 `PY`。文件路径用授权的 `remefs://` URI。`2>/dev/null` 保持原样，只丢弃当前命令的错误输出，不访问宿主设备。权限和资源限制仍会报错。
+
 例如，在一个终端启动 `reme start config=file_system`，另一个终端执行 `reme reme_read path=remefs://digest/a.md`。shell 中使用 `cat remefs://digest/a.md`，Python 编排中使用 `reme.read("remefs://digest/a.md")`；Python 原生文件接口不会自动识别这些地址。
 
 ### 查看工作区图片

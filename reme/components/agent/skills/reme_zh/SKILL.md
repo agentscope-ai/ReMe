@@ -25,7 +25,9 @@ description: 查找、阅读或修改 ReMe 工作区里的笔记、图片和项�
 
 ## 用 Shell 像在 Linux 里一样查文件
 
-想知道“哪些文件里出现过这个词”，用 `rg` 搜目录。`grep` 可查单个文件或管道输入，递归搜目录要加 `-r`。用 `| head -n 5` 预览前 5 行，用 `| wc -l` 统计行数。
+用 `rg` 或 `grep -r` 递归搜索可见文本，`reme.grep()` 也默认搜索各种文本文件。只查笔记时传 `-g '*.md'` 或 `glob="*.md"`。多个 `-g` 按顺序生效，最后一条匹配规则优先。需要隐藏文件时用 `rg --hidden`。
+
+`rg --files remefs://project/{src,tests} | rg 'base.py' | head -5` 列出两个目录里的文件，再从文件名中筛选前五个匹配项。管道中的 `rg` 没有显式路径时读取上游，空输入不会触发目录搜索。用 `rg --help` 查看可用参数。
 
 `reme_shell` 内置以下 44 个命令入口，搜索、排序等由 Rust 原生引擎执行。只支持部分 Linux 参数，实际可用命令受当前授权限制。每次调用独立，直接写 `remefs://` 路径，不支持 `cd`、`pwd` 或任意本机程序。
 
@@ -45,6 +47,10 @@ description: 查找、阅读或修改 ReMe 工作区里的笔记、图片和项�
 | 在沙箱里执行 Python | `python -c` |
 
 用 `|` 串联命令，`<` 读入文件，`>` 覆盖写入，`>>` 追加。用 `&&`、`||` 按执行结果决定下一步。循环支持 `for … in …; do …; done`、`break` 和 `continue`。
+
+在循环里用 `if …; then …; else …; fi` 筛选，可把 `done` 后的输出接入管道。`d=$(ls -td remefs://project/tmp/*/ | head -1)` 将结果存为本次调用的一个值，用 `"$d/service.log"` 引用。用 `<<'EOF'` 输入多行原文，以单独一行 `EOF` 结束。`2>/dev/null` 只丢弃本条命令的错误输出，保留原写法。
+
+变量或 `xargs` 的输入可能以 `-` 开头时，在目标命令的参数前加 `--`，例如 `echo -- "$value"` 或 `xargs -I{} echo -- {}`。
 
 **哪些日报里写了待办？** 假设 `remefs://daily/meeting.md` 里有三行，另一份 `remefs://daily/sync.md` 也记了第一行。
 

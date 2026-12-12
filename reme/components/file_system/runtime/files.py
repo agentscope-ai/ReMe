@@ -1,6 +1,6 @@
 """Authorized file view over one component and its protected storage primitives."""
 
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from dataclasses import fields
 
 from ....schema.storage import MUTATION_KINDS
@@ -99,8 +99,9 @@ class ScopedFileOps:
     async def walk(self, path=None, *, hidden=False, maxdepth=None, depth=0):
         path = self.fs.default_root if path is None else path
         info = await self.stat(path, navigation=True)
-        async for item in self._walk(info, hidden, maxdepth, depth):
-            yield item
+        async with aclosing(self._walk(info, hidden, maxdepth, depth)) as entries:
+            async for item in entries:
+                yield item
 
     def check_depth(self, depth):
         if depth > self.call.limits.max_depth:
@@ -111,9 +112,11 @@ class ScopedFileOps:
         if self.scope.allows(info.path):
             yield info
         if info.kind == "directory" and (maxdepth is None or depth < maxdepth):
-            async for child in self.iterdir(info.path, hidden=hidden):
-                async for entry in self._walk(child, hidden, maxdepth, depth + 1):
-                    yield entry
+            async with aclosing(self.iterdir(info.path, hidden=hidden)) as children:
+                async for child in children:
+                    async with aclosing(self._walk(child, hidden, maxdepth, depth + 1)) as entries:
+                        async for entry in entries:
+                            yield entry
 
     async def read_bytes(self, raw):
         path, relative = self.resolve(raw)

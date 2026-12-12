@@ -174,26 +174,27 @@ class EngineRun:
             if self.sources is not None:
                 async for batch in self._multi():
                     yield batch
-            elif self.files is not None:
+            elif self.files is not None and not stop:
                 async for label, source in self.files:
-                    if stop:
-                        await close_source(source)
-                        break
                     await self._step("begin_file", label)
                     async for batch in self._batches(await self._step("drain")):
                         yield batch
                     stop = batch.stop_scope == "operation"
                     if not batch.done:
-                        async for batch in self._feed(source):
-                            yield batch
+                        async with aclosing(self._feed(source)) as batches:
+                            async for batch in batches:
+                                yield batch
                         stop = batch.stop_scope == "operation"
                     else:
                         await close_source(source)
                     async for batch in self._batches(await self._step("end_file")):
                         yield batch
+                    if stop or batch.stop_scope == "operation":
+                        break
             elif self.source is not None and not stop:
-                async for batch in self._feed(self.source):
-                    yield batch
+                async with aclosing(self._feed(self.source)) as batches:
+                    async for batch in batches:
+                        yield batch
             async for batch in self._batches(await self._step("finish")):
                 yield batch
             if self.status is None:

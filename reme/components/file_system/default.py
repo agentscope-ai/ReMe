@@ -122,7 +122,10 @@ class FileSystem(BaseFileSystem):
                 program = await self.executor.prepare(request, call) if kind == "shell" else None
                 if kind == "python":
                     self._python_runner.check_request(request, call)
-                if kind == "python" or (program and any(argv[0] == "python" for argv in call.command_plans)):
+                if kind == "python" or any(
+                    command.name == "python" and not command.help_requested
+                    for command, _ in call.command_plans.values()
+                ):
                     await self._python_runner.prepare(call, budget)
                 if kind == "shell":
                     result = await self.executor.run(program, call)

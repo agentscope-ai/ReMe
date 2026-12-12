@@ -1,7 +1,6 @@
 """Shared text, mutation, and search operations for all tool entry points."""
 
 import asyncio
-import fnmatch
 from contextlib import aclosing
 from functools import partial
 
@@ -9,6 +8,7 @@ from ....schema.file_path import RemePath
 from ....schema.file_system import FileSystemError, WriteCondition
 from ....schema.shell import MutationResult, ReadResult, ViewImageResult
 from .files import ScopedFileOps
+from .patterns import FileGlobs
 from .text import append_text, snapshot, utf8
 
 
@@ -220,45 +220,58 @@ async def remove(files, info, recursive, *, depth=0):
         await files.unlink(path, version=info.version)
 
 
-def selected(path, globs):
-    positives = [glob for glob in globs if not glob.startswith("!")] or ["*.md"]
-    negatives = [glob[1:] for glob in globs if glob.startswith("!")]
-    basename = path.name
-
-    def matches(glob):
-        return fnmatch.fnmatchcase(path.relative if "/" in glob else basename, glob)
-
-    return any(matches(glob) for glob in positives) and not any(matches(glob) for glob in negatives)
+async def _prefixed(first, stream):
+    if first is not None:
+        yield first
+    async for chunk in stream:
+        yield chunk
 
 
 class SearchOperation:
     def __init__(self, fs):
         self.fs = fs
 
-    async def paths(self, paths, call, *, recursive=True, globs=()):
+    async def candidates(self, paths, call, *, recursive=True, globs=(), hidden=False):
         files = ScopedFileOps(call)
+        rules = globs if isinstance(globs, FileGlobs) else FileGlobs(globs)
         seen = set()
         for path in paths:
-            info = await files.stat(path, navigation=True)
-            if info.kind == "directory":
-                if not recursive:
-                    raise FileSystemError("invalid_arguments", f"directory requires recursive search: {path}")
-                async for entry in files.walk(path):
-                    if entry.kind == "file" and selected(entry.path, globs) and entry.path not in seen:
-                        seen.add(entry.path)
-                        yield entry.path
-            elif info.path not in seen:
-                seen.add(info.path)
-                yield info.path
-
-    async def files(self, paths, call, stdin=None, *, recursive=True, globs=()):
-        view = ScopedFileOps(call)
-        for path in paths:
             if path == "-":
-                yield "-", stdin
-            else:
-                async for candidate in self.paths([path], call, recursive=recursive, globs=globs):
-                    yield str(candidate), utf8(view.read_bytes(candidate))
+                yield "-", False
+                continue
+            info = await files.stat(path, navigation=True)
+            if info.kind != "directory":
+                if info.path not in seen:
+                    seen.add(info.path)
+                    yield info.path, False
+                continue
+            if not recursive:
+                raise FileSystemError("invalid_arguments", f"directory requires recursive search: {path}")
+            async with aclosing(files.walk(path, hidden=hidden)) as entries:
+                async for entry in entries:
+                    if entry.kind == "file" and entry.path not in seen and rules.matches(entry.path):
+                        seen.add(entry.path)
+                        yield entry.path, True
+
+    async def files(self, paths, call, stdin=None, **selection):
+        view = ScopedFileOps(call)
+        checked = False
+        async with aclosing(self.candidates(paths, call, **selection)) as candidates:
+            async for path, discovered in candidates:
+                if path == "-":
+                    checked = True
+                    yield "-", stdin
+                    continue
+                # Probe before begin_file so skipped binaries do not produce count or context events.
+                metadata = {}
+                async with aclosing(utf8(view.read_bytes(path), metadata=metadata, skip_binary=discovered)) as stream:
+                    first = await anext(stream, None)
+                    if metadata.get("binary"):
+                        continue
+                    checked = True
+                    yield str(path), _prefixed(first, stream)
+        if not checked:
+            await call.write_stderr(b"No searchable text files. Check the directory and glob filters.\n")
 
     def run(self, configuration, paths, call, stdin=None, **selection):
         return self.fs.engine.run("search", configuration, call, files=self.files(paths, call, stdin, **selection))

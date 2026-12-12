@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from ....schema.file_path import RemePath
 from ..runtime.files import ScopedFileOps
+from ..runtime.patterns import FileGlobs
 from ..runtime.text import joined, named, source
 from .parser import argument_error, integer
 
@@ -17,6 +18,7 @@ class NativePlan:
     configuration: dict
     paths: tuple[str, ...]
     mode: str = "bytes"
+    globs: FileGlobs | None = None
 
 
 def _sort_key(value):
@@ -61,10 +63,14 @@ def native_plan(command):
     elif name in ("md5sum", "sha256sum"):
         kind, config = "digest", {"algorithm": "md5" if name == "md5sum" else "sha256"}
     elif name == "cut":
-        if "f" not in opts:
-            raise argument_error("cut requires -f LIST")
+        if ("f" in opts) == ("c" in opts):
+            raise argument_error("cut requires either -f LIST or -c LIST")
+        if "c" in opts and ("d" in opts or "s" in opts):
+            raise argument_error("-d and -s require field mode")
         ranges = []
-        for part in opts["f"].split(","):
+        for part in (opts["c"] if "c" in opts else opts["f"]).split(","):
+            if not re.fullmatch(r"[0-9]+(?:-[0-9]*)?|-[0-9]+", part):
+                raise argument_error("invalid cut range")
             if "-" in part:
                 first, last = part.split("-", 1)
                 ranges.append([integer(first or 1, minimum=1), integer(last, minimum=1) if last else None])
@@ -72,6 +78,9 @@ def native_plan(command):
                 value = integer(part, minimum=1)
                 ranges.append([value, value])
         kind, config = "cut", dict(ranges=ranges, delimiter=opts.get("d", "\t"), suppress_undelimited="s" in opts)
+        if "c" in opts:
+            mode = "text"
+            config["characters"] = True
     elif name == "uniq":
         kind, config = "uniq", dict(count="c" in opts, only_duplicates="d" in opts, only_unique="u" in opts)
     elif name == "sort":
@@ -82,6 +91,8 @@ def native_plan(command):
             keys=[_sort_key(key) for key in opts.get("k", [])],
             delimiter=opts.get("t"),
         )
+        if "h" in opts:
+            config["human_numeric"] = True
     elif name == "tr":
         kind, paths = "tr", ()
         config = dict(
@@ -156,6 +167,8 @@ def native_plan(command):
             "files",
         )
     elif name == "diff":
+        if "r" in opts and "-" in paths:
+            raise argument_error("recursive diff requires two paths")
         kind, config, mode = "diff", dict(labels=list(args)), "multi-text"
     elif name == "paste":
         kind, config, mode = (
@@ -181,6 +194,8 @@ def search_plan(command):
         if not args:
             raise argument_error("search requires a pattern")
         patterns, args = [args[0]], args[1:]
+    if "F" in opts and "E" in opts:
+        raise argument_error("conflicting matchers specified")
     fixed = "F" in opts
     if len(patterns) > 1:
         pattern = "|".join("(?:" + (re.escape(p) if fixed else p) + ")" for p in patterns)
@@ -200,7 +215,7 @@ def search_plan(command):
         files_with_matches="l" in opts,
         max_count=integer(opts["m"]) if "m" in opts else None,
     )
-    return NativePlan("search", config, tuple(args))
+    return NativePlan("search", config, tuple(args), globs=FileGlobs(opts.get("g", ())))
 
 
 async def execute(command, call, stdin, emit, plan):
@@ -239,8 +254,6 @@ async def execute(command, call, stdin, emit, plan):
                     await emit(chunk)
             status = run.status
         return status
-    if name == "diff":
-        plan.configuration["labels"] = list(paths)
     if plan.mode == "generate":
         run = engine.run(plan.kind, plan.configuration, call)
     elif plan.mode == "files":
@@ -271,17 +284,21 @@ async def cat(command, call, stdin, emit, plan):
 
 async def search(command, call, stdin, emit, plan):
     config, paths = plan.configuration, plan.paths
-    paths = paths or ((call.fs.default_root,) if command.name == "rg" else ("-",))
     opts, operation = command.options, call.fs.search
+    selection = dict(globs=plan.globs, hidden="hidden" in opts)
     if "files" in opts:
-        async for path in operation.paths(paths, call, globs=opts.get("g", ())):
-            await emit(str(path).encode() + (b"\0" if "0" in opts else b"\n"))
-        return 0
+        found = False
+        async with aclosing(operation.candidates(paths or (call.fs.default_root,), call, **selection)) as entries:
+            async for path, _ in entries:
+                found = True
+                await emit(str(path).encode() + (b"\0" if "0" in opts else b"\n"))
+        return 0 if found else 1
+    paths = paths or ((call.fs.default_root,) if command.name == "rg" else ("-",))
     recursive = command.name == "rg" or "r" in opts
     prefix = len(paths) > 1 or any(
         [(await ScopedFileOps(call).stat(path, navigation=True)).kind == "directory" for path in paths if path != "-"]
     )
-    run = operation.run(config, paths, call, stdin, recursive=recursive, globs=opts.get("g", ()))
+    run = operation.run(config, paths, call, stdin, recursive=recursive, **selection)
     async with aclosing(operation.events(run)) as events:
         async for event in events:
             if "q" in opts:

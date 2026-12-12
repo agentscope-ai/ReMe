@@ -456,3 +456,15 @@ async def test_local_storage_keeps_private_workspace_state_outside_remefs(tmp_pa
                 await storage.stat(BackendPath(parts))
         with pytest.raises(FileSystemError, match="reserved workspace path"):
             await storage.rename(BackendPath(("private",)), BackendPath(("public",)))
+
+
+@pytest.mark.asyncio
+async def test_shell_search_shares_globs_and_path_restrictions_across_storage(backend_fs):
+    fs = backend_fs
+    for name in ["a.py", "b.yml", "private.py", ".hidden"]:
+        await fs.write(WriteRequest(path=f"{ROOT}digest/{name}", content="TODO\n"), scope=grants())
+    scope = CallScope(read_paths=[f"{ROOT}digest/{name}" for name in ("a.py", "b.yml")])
+    result = await fs.shell(ShellRequest(cmd="rg --files --hidden remefs://digest | sort"), scope=scope)
+    assert result.stdout.splitlines() == ["remefs://digest/a.py", "remefs://digest/b.yml"]
+    result = await fs.shell(ShellRequest(cmd="rg --glob '*.{py,yml}' TODO remefs://digest | wc -l"), scope=scope)
+    assert result.exit_code == 0 and result.stdout == "2\n"
