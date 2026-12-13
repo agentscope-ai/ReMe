@@ -3,9 +3,6 @@ enable_logo: false
 log_to_console: false
 log_to_file: false
 
-service:
-  backend: cli
-
 jobs:
   version:
     backend: base
