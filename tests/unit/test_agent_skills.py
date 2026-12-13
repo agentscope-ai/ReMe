@@ -113,3 +113,46 @@ async def test_backends_receive_the_same_packaged_instructions(tmp_path, monkeyp
     assert agent.system_prompt == thread["base_instructions"]
     assert agent.system_prompt.count(heading) == 1 and "remefs://digest" in agent.system_prompt
     assert not list(tmp_path.rglob("SKILL.md"))
+
+
+@pytest.mark.parametrize("chinese", [True, False])
+def test_workspace_skill_covers_default_jobs_and_validates_examples(chinese):
+    """Keep each published operation callable from the documented tool and CLI examples."""
+    import json
+    import re
+    import shlex
+
+    from jsonschema import Draft202012Validator
+
+    from reme.components.agent.agent_wrapper.skills import reme_skill
+    from reme.config import parse_args, resolve_app_config
+    from reme.constants import FILE_TRANSFER_JOBS
+    from reme.core.job_scope import tool_name
+    from reme.schema.file_transfer import TransferRequest
+
+    skill = reme_skill(chinese)
+    jobs = resolve_app_config(config="default", log_config=False)["jobs"]
+    public = {
+        name
+        for name, job in jobs.items()
+        if job.get("enabled", True) and job.get("enable_serve", True) and job["backend"] == "base"
+    }
+    rows = re.findall(r"^\| `(\w+)` \| `([^|`]+)` \| `reme (\w+)` \| .*? \| `(.+)` \|$", skill, re.MULTILINE)
+    assert sorted(name for name, *_ in rows) == sorted(public)
+    examples = []
+    for name, tool, command, example in rows:
+        assert tool == tool_name(name)
+        assert command == name
+        examples.append((name, json.loads(example)))
+    for command in re.findall(r"^reme (.+)$", skill, re.MULTILINE):
+        examples.append(parse_args(*shlex.split(command)))
+    for name, args in examples:
+        assert name in public
+        if name in FILE_TRANSFER_JOBS:
+            TransferRequest.model_validate(args)
+        else:
+            Draft202012Validator(jobs[name]["parameters"]).validate(args)
+    for name in jobs.keys() - public:
+        assert f"`{name}`" in skill
+        assert tool_name(name) not in skill and f"reme {name}" not in skill
+    assert "data_base64" not in skill and "mcp__" not in skill

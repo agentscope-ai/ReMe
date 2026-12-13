@@ -24,9 +24,9 @@ from reme_auto_fin.digest import AutoFinDigestStep
 from reme_auto_fin.research import AutoFinResearchStep
 from reme_auto_fin.schema import AutoFinNote, AutoFinReportOutput
 from reme_auto_fin.topic import AutoFinTopicStep
-from reme.core.context import ApplicationContext, RuntimeContext
+from reme.components import ApplicationContext, RuntimeContext
 from reme.components.agent_wrapper.base_agent_wrapper import BaseAgentWrapper
-from reme.utils.documents.wikilink_handler import WikilinkHandler
+from reme.utils.wikilink_handler import WikilinkHandler
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 PLUGIN_MANIFEST = yaml.safe_load(

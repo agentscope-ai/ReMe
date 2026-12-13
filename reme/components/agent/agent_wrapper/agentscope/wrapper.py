@@ -59,7 +59,7 @@ from agentscope.tool import (
     Write,
 )
 
-from .....core.job_scope import service_tool_scope, tool_arguments, tool_parameters
+from .....core.job_scope import service_tool_scope, tool_arguments, tool_name, tool_parameters
 from .....core.registry import R
 from .....enumeration import ChunkEnum
 from .....schema import (
@@ -72,7 +72,7 @@ from .....schema import (
 )
 from .....schema.stream_chunk import stream_status
 from .....utils.concurrency import finish_cleanup
-from ....service.mcp_tools import image_content
+from .....utils.mcp import image_content
 from ...as_llm import BaseAsLLM
 from ...as_llm.hosted_search import SearchModelMixin
 from ..base import BaseAgentWrapper
@@ -183,7 +183,7 @@ class AsAgentWrapper(BaseAgentWrapper):
         self._session_store: AsSessionStore | None = None
 
     def _job_tools(self, options):
-        jobs = self._resolve_job_tools(options.get("job_tools") or [])
+        jobs = self._bound_tools(options)
         injected = self._resolve_injected_job_kwargs(options)
         names = frozenset(job.name for job in jobs)
 
@@ -202,9 +202,9 @@ class AsAgentWrapper(BaseAgentWrapper):
 
             return FunctionTool(
                 invoke,
-                name=job.name,
+                name=tool_name(job.name),
                 description=job.description,
-                input_schema=tool_parameters(job.parameters, injected),
+                input_schema=tool_parameters(job, injected),
                 is_concurrency_safe=False,
             )
 
@@ -310,7 +310,9 @@ class AsAgentWrapper(BaseAgentWrapper):
 
         self._cleanup_expired_sessions()
 
-        system_prompt = self._append_system_prompt(self.get_base_instructions(), kwargs.get("system_prompt"))
+        job_tools = self._job_tools(kwargs)
+        base = self.get_base_instructions([tool.name for tool in job_tools])
+        system_prompt = self._append_system_prompt(base, kwargs.get("system_prompt"))
         native_tools_enabled = kwargs.get("native_tools", self.native_tools)
         hosted_tools = (kwargs.get("tools") or []) if native_tools_enabled else []
         if isinstance(model, SearchModelMixin):
@@ -325,7 +327,7 @@ class AsAgentWrapper(BaseAgentWrapper):
             # AgentScope has no Codex-style command sandbox; omit write/exec
             # builtins and retain only the explicitly bound framework tools.
             native_tools = [tool for tool in native_tools if isinstance(tool, (Read, Glob, Grep))]
-        native_tools.extend(self._job_tools(kwargs))
+        native_tools.extend(job_tools)
         toolkit = kwargs.get("toolkit") if native_tools_enabled and not read_only else None
         if toolkit is None:
             toolkit = Toolkit(tools=native_tools)

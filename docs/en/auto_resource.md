@@ -264,9 +264,7 @@ downsampling, followed by a final thumbnail pass when needed. The VLM request MI
 image changes, its card is updated in place; when the image is deleted, the card is removed with it, provided image
 processing is enabled.
 
-Image preprocessing uses Pillow from the `core` extra. HEIC resources additionally require the optional
-`image-heif` extra: `pip install "reme-ai[image-heif]"`. Other supported image formats do not load or require the HEIF
-plugin.
+Image preprocessing requires Pillow. Install `pillow-heif` for HEIC resources.
 
 ## Resource Cards
 

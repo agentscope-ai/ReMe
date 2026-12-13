@@ -1,0 +1,139 @@
+"""SFTP-only storage. Never request a remote shell or exec channel."""
+
+import stat
+import uuid
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+
+from ...core.registry import R
+from ...schema.file_system_error import FileSystemError
+from ...schema.storage import BackendFileInfo
+from ._remote import RemoteStorage, chunks
+
+
+@R.register("sftp")
+class SFTPStorage(RemoteStorage):
+    def __init__(self, *, backend="sftp", **kwargs):
+        super().__init__(backend=backend, **kwargs)
+        self._revisions = {}
+
+    async def _prepare(self):
+        self._client = await self._connection.start_sftp_client()
+
+    def _error_code(self, exc):
+        ssh = self._ssh
+        for error, code in (
+            (ssh.SFTPNoSuchFile, "not_found"),
+            (ssh.SFTPNoSuchPath, "not_found"),
+            (ssh.SFTPFileAlreadyExists, "already_exists"),
+            (ssh.SFTPNotADirectory, "not_directory"),
+            (ssh.SFTPFileIsADirectory, "is_directory"),
+            (ssh.SFTPDirNotEmpty, "not_empty"),
+            (ssh.SFTPPermissionDenied, "permission_denied"),
+            (ssh.SFTPOpUnsupported, "unsupported_operation"),
+        ):
+            if isinstance(exc, error):
+                return code
+        return super()._error_code(exc)
+
+    async def _checked(self, path, *, directory=False):
+        name = self._path(path)
+        parts = name.split("/")[1:]
+        for i in range(1, len(parts) + int(directory)):
+            attrs = await self._client.lstat("/" + "/".join(parts[:i]))
+            if stat.S_ISLNK(attrs.permissions or 0):
+                raise FileSystemError("invalid_path", "SFTP path contains a symlink")
+            if not stat.S_ISDIR(attrs.permissions or 0):
+                raise FileSystemError("not_directory", "expected an SFTP directory")
+        return name
+
+    def _info(self, path, attrs):
+        mode = attrs.permissions or 0
+        kind = "directory" if stat.S_ISDIR(mode) else "file" if stat.S_ISREG(mode) else "special"
+        if stat.S_ISLNK(mode):
+            kind = "symlink"
+        # SFTP v3 has only second-resolution mtimes. Distinguish same-size writes by this instance.
+        version = f"{attrs.size}:{attrs.mtime}:{attrs.mtime_ns}:{self._revisions.get(path, '')}"
+        return BackendFileInfo(
+            path,
+            kind,
+            attrs.size,
+            datetime.fromtimestamp(attrs.mtime, timezone.utc) if attrs.mtime is not None else None,
+            version,
+            datetime.fromtimestamp(attrs.atime, timezone.utc) if attrs.atime is not None else None,
+        )
+
+    async def _stat(self, path):
+        return self._info(path, await self._client.lstat(await self._checked(path)))
+
+    async def iterdir(self, path):
+        async with self._request():
+            name = await self._checked(path, directory=True)
+            entries = self._client.scandir(name)
+        try:
+            while True:
+                async with self._request():
+                    entry = await anext(entries, None)
+                if entry is None:
+                    return
+                if entry.filename in (".", ".."):
+                    continue
+                child = path.child(entry.filename)
+                if not self._private(child):
+                    yield self._info(child, entry.attrs)
+        finally:
+            async with self._request():
+                await entries.aclose()
+
+    @asynccontextmanager
+    async def _reader(self, path):
+        async with self._request():
+            handle = await self._client.open(await self._checked(path), "rb")
+        try:
+            yield handle.read
+        finally:
+            async with self._request():
+                await handle.close()
+
+    @asynccontextmanager
+    async def _upload(self, path, data):
+        async with self._request():
+            name = await self._checked(path)
+            handle = await self._client.open(name, "xb", self._ssh.SFTPAttrs(permissions=0o600))
+        async with self._temporary(path):
+            try:
+                async for chunk in chunks(data):
+                    async with self._request():
+                        await handle.write(chunk)
+            finally:
+                async with self._request():
+                    await handle.close()
+            yield
+
+    async def _change(self, method, path, target=None, *, overwrite=False, times=None):
+        name = await self._checked(path)
+        client = self._client
+        if method == "rename":
+            dst = await self._checked(target)
+            rename = client.posix_rename if overwrite else client.rename
+            await rename(name, dst)
+            self._revisions[target] = uuid.uuid4().hex
+        elif method == "set_times":
+            attrs = await client.lstat(name)
+            atime, mtime = times
+            await client.utime(
+                name,
+                ns=(
+                    atime if atime is not None else attrs.atime * 10**9,
+                    mtime if mtime is not None else attrs.mtime * 10**9,
+                ),
+            )
+            self._revisions[path] = uuid.uuid4().hex
+            return
+        elif method == "unlink":
+            await client.remove(name)
+        elif method == "rmdir":
+            await client.rmdir(name)
+        else:
+            await client.mkdir(name)
+        self._revisions.pop(path, None)

@@ -402,7 +402,7 @@ def test_diagnostics_rotate_and_detect_interrupted_dream(plugin, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_reme_job_failures_reach_plugin_when_service_error_flag_is_enabled(plugin, monkeypatch):
-    from reme.components.service.mcp_tools import add_mcp_job
+    from reme.services.mcp.tools import add_mcp_job
     from reme.schema import Response
 
     class FailingJob:
@@ -420,4 +420,4 @@ async def test_reme_job_failures_reach_plugin_when_service_error_flag_is_enabled
     add_mcp_job(upstream, FailingJob(), injected_job_kwargs={}, tool_error_on_failure=True)
     monkeypatch.setattr("fastmcp.Client", lambda *args, **kwargs: Client(upstream, **kwargs))
     with pytest.raises(ToolError, match="memory extraction failed"):
-        await transport.call_async(config.load_config(), "auto_memory", {}, 2)
+        await transport.call_async(config.load_config(), "reme_auto_memory", {}, 2)

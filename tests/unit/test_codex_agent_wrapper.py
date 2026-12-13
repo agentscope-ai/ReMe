@@ -26,7 +26,7 @@ from pydantic import BaseModel
 
 from reme.components.agent.agent_wrapper import CodexAgentWrapper
 from reme.components.agent.codex_app_server import SdkCodexAppServer
-from reme.components.job import BackgroundJob, StreamJob
+from reme.jobs import BackgroundJob, StreamJob
 from reme.core.context import ApplicationContext
 from reme.enumeration import ChunkEnum, ComponentEnum
 from reme.schema import Response, TokenUsage
@@ -1331,7 +1331,7 @@ async def test_tool_arguments_are_snapshotted_before_the_caller_mutates_them(sys
     result = await first.reply("one", job_tools=["search"], injected_job_kwargs={"_allowed_paths": allowed})
     allowed[:] = ["other.md"]
     response = await server._tool_call(
-        {"threadId": result["session_id"], "tool": "search", "arguments": {"query": "read"}}
+        {"threadId": result["session_id"], "tool": "reme_search", "arguments": {"query": "read"}}
     )
     assert response["success"]
     assert job.calls[0]["_allowed_paths"] == ["one.md"]
@@ -1659,7 +1659,7 @@ async def test_application_bound_tool_approval_preserves_native_read_only_and_ex
     options = _Codex.instances[0].opened[0][2]
     assert options["sandbox"] == Sandbox.read_only
     servers = options["config"]["mcp_servers"]
-    assert [tool["name"] for tool in options["dynamicTools"]] == ["search"]
+    assert [tool["name"] for tool in options["dynamicTools"]] == ["reme_search"]
     assert "reme_jobs" not in servers
     assert servers["external"] == external
 
@@ -1810,7 +1810,7 @@ async def test_empty_session_retains_turn_settings_before_its_first_reply(system
 async def test_codex_default_grants_only_reme_jobs_and_preserves_the_choice(system):
     wrapper, _, _, job = system
     session_id = await wrapper.create_session()
-    assert [tool["name"] for tool in _Codex.instances[0].opened[0][2]["dynamicTools"]] == [job.name]
+    assert [tool["name"] for tool in _Codex.instances[0].opened[0][2]["dynamicTools"]] == [f"reme_{job.name}"]
     options, _ = await wrapper._session_options({"resume": session_id})
     assert options["native_tools"] is False
     config = _Codex.instances[0].opened[0][2]["config"]

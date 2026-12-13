@@ -36,7 +36,7 @@ def test_mcp_client_brackets_ipv6_service_addresses(transport, expected_path):
     """Both network MCP transports construct valid URLs for IPv6 literals."""
     client = MCPClient(transport=transport, host="::1", port=8123)
 
-    assert client._build_transport().url == f"http://[::1]:8123{expected_path}"
+    assert client.build_transport().url == f"http://[::1]:8123{expected_path}"
 
 
 @pytest.mark.asyncio
@@ -101,7 +101,7 @@ async def test_mcp_execute_preserves_all_text_content_blocks():
     chunks = [chunk async for chunk in client._execute("search", {"query": "topic"})]
 
     assert chunks == ["First result\n[image: image/png]\nSecond result"]
-    mcp.call_tool_mcp.assert_awaited_once_with("search", {"query": "topic"})
+    mcp.call_tool_mcp.assert_awaited_once_with("reme_search", {"query": "topic"})
 
 
 def test_mcp_extract_text_renders_image_without_its_bytes():

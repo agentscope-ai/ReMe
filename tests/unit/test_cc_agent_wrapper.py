@@ -218,7 +218,7 @@ def test_job_tools_reject_non_mapping_mcp_config_instead_of_discarding_it(tmp_pa
     """Adding ReMe tools never silently replaces an SDK MCP config path."""
     wrapper = _wrapper(tmp_path)
     job = SimpleNamespace(name="remember", description="Remember", parameters={})
-    monkeypatch.setattr(wrapper, "_resolve_job_tools", lambda _names: [job])
+    monkeypatch.setattr(wrapper, "_bound_tools", lambda _options: [job])
 
     with pytest.raises(ValueError, match="mcp_servers to be a mapping"):
         wrapper._build_options("hello", native_tools=True, job_tools=["remember"], mcp_servers=tmp_path / "mcp.json")
@@ -228,7 +228,7 @@ def test_job_tools_merge_with_mapping_mcp_config(tmp_path, monkeypatch):
     """Existing MCP configuration remains reusable beside ReMe tools."""
     wrapper = _wrapper(tmp_path)
     job = SimpleNamespace(name="remember", description="Remember", parameters={})
-    monkeypatch.setattr(wrapper, "_resolve_job_tools", lambda _names: [job])
+    monkeypatch.setattr(wrapper, "_bound_tools", lambda _options: [job])
     external = {"type": "http", "url": "https://mcp.example.test"}
     mcp_servers = {"external": external}
     allowed_tools = ["Read"]
@@ -253,7 +253,7 @@ def test_job_tools_merge_with_mapping_mcp_config(tmp_path, monkeypatch):
     for opts in (first, second):
         assert opts.mcp_servers["external"] is external
         assert opts.mcp_servers[wrapper.MCP_SERVER_NAME]["type"] == "sdk"
-        assert opts.allowed_tools == ["Read", f"mcp__{wrapper.MCP_SERVER_NAME}__remember"]
+        assert opts.allowed_tools == ["Read", "mcp__reme__remember"]
 
 
 @pytest.mark.asyncio

@@ -36,6 +36,10 @@ class _ParallelMCPClient(MCPClient):
         )
         super().__init__(transport=transport, timeout=REQUEST_TIMEOUT_SECONDS)
 
+    async def _execute(self, action: str, payload: dict):
+        """Parallel publishes raw tool names without the ReMe Job prefix."""
+        yield await self.call_tool_text(action, payload)
+
 
 def create_client(httpx_transport: httpx2.AsyncBaseTransport | None = None) -> _ParallelMCPClient:
     """Create a ReMe client for Parallel's anonymous streamable-HTTP endpoint."""

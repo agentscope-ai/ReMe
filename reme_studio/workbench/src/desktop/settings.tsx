@@ -246,7 +246,7 @@ function SettingsOverview({
               .map((source) => (source === "codex" ? "Codex" : "Claude Code"))
               .join(" · ") || t("collectionDisabled");
   const model =
-    connected && launch && launch.answer.cli_args.config !== "setup"
+    connected && launch && !launch.metadata.desktop_setup
       ? (agentPreset(launch.answer)?.label ?? t("backendCustomHarness"))
       : t("modelSettingsHint");
   const status = (enabled: boolean) =>

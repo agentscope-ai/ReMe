@@ -36,7 +36,7 @@ import { loadAssets } from "./assets.ts";
 import { Storage } from "./storage.ts";
 import { desktopLocation } from "./location.ts";
 import { DesktopCollector } from "./collector.ts";
-import { DesktopBackend } from "./backend.ts";
+import { DesktopBackend, setupWorkspace } from "./backend.ts";
 import { DesktopWindows } from "./windows.ts";
 import { desktopMenu, macSettingsMenu } from "./menu.ts";
 import { SystemNotifications } from "./system-notifications.ts";
@@ -861,7 +861,9 @@ else {
             const launch =
               result.answer as import("../../../client/src/backend.ts").LaunchConfig;
             launch.metadata.desktop_owned = true;
-            if (launch.answer.cli_args.config === "setup")
+            launch.metadata.desktop_setup =
+              launch.answer.cli_args.workspace_dir === setupWorkspace;
+            if (launch.metadata.desktop_setup)
               launch.answer.cli_args.workspace_dir = backend!.workspace;
           }
           return result;

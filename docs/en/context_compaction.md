@@ -32,7 +32,7 @@ not substitutes for host protection rules. The threshold is a conservative start
 ## Configure and call
 
 ```bash
-pip install "reme-ai[core,decision]"
+# Requires a historical release with the decision extra
 export DECISION_MODEL_API_KEY=your-typesafe-api-key
 export DECISION_MODEL_BACKEND=agentscope
 # Optional: DECISION_MODEL_NAME and DECISION_MODEL_BASE_URL

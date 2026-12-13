@@ -46,7 +46,7 @@ test("explicit chat reading persists locally while historical presentation leave
   const calls: string[] = [];
   t.mock.method(ReMeClient.prototype, "call", async (job: string) => {
     calls.push(job);
-    assert.equal(job, "get_client_info");
+    assert.equal(job, "service_info");
     return clientInfo;
   });
   t.mock.method(
@@ -86,7 +86,7 @@ test("explicit chat reading persists locally while historical presentation leave
   controller.markAllRead();
   assert.equal(controller.state.unread, 0);
   assert.deepEqual(controller.state.readMessageIds, [reminder.id]);
-  assert.deepEqual(calls, ["get_client_info"]);
+  assert.deepEqual(calls, ["service_info"]);
   await storage.flush();
   const presentations = JSON.parse(
     await readFile(path.join(directory, "presentation.json"), "utf8"),

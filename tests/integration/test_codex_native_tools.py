@@ -26,7 +26,6 @@ async def test_native_tools_are_isolated_across_codex_threads(tmp_path, local_re
     async with Application(
         workspace_dir=str(tmp_path),
         log_to_file=False,
-        service={"backend": "cli"},
         components={
             "codex_app_server": {
                 "default": {

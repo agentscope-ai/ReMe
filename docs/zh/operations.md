@@ -42,11 +42,9 @@ reme job_status status=running
 终止执行的 ERROR chunk 也会标记为失败；`will_retry=true` 的通知仍允许恢复。
 执行结束后清空当前 Step 路径，失败时保留最内层失败路径。
 
-后台 Job 每次运行及监护重启各记一条；Cron 的非空 `init_steps` 初始化和每次定时触发分别记录，等待调度不算执行。
-开启记录但尚未执行的 Job 返回空列表。Watcher 等待事件时仍为 `running`；处理变更时可显示
-`["watch_changes_step", "update_index_step"]`，处理完成后恢复为 `["watch_changes_step"]`。
-Step 路径表示执行边界，不代表 Step 内部的处理进度。线程池 Job 的记录以执行体真正退出为准，
-外层 Future 被取消时，工作线程可能仍在运行。
+后台 Job 每次运行及监护重启各记一条；Cron 的启动执行和每次定时触发分别记录，等待调度不算执行。
+开启记录但尚未执行的 Job 返回空列表。两个索引任务都会继续处理其余索引，并在本轮结束时汇总失败。
+Step 路径表示执行边界，不代表 Step 内部的处理进度。
 
 Background/cron 默认开启记录，base/stream 通过 `jobs.<name>.track_execution` 按需开启。
 `job_status` 查询自身默认不记录。记录不保存请求参数或完整响应，仅保存在应用内存中，
@@ -67,29 +65,13 @@ Python 评测接口 `check_job_count(name, app.context)` 返回累计启动次�
 | CLI 找不到服务 | `reme find_reme`、启动目录、端口和进程状态 |
 | 自动记忆失败 | LLM backend、model、API key、base URL |
 | 关键词搜索缺少结果 | 来源目录、文件权限和 BM25 更新 Job |
-| 新文件没有进入搜索 | 文件所在目录、后缀、watcher 和 `health_check` |
+| 新文件没有进入搜索 | 文件所在目录、后缀、后台刷新时间和 `health_check` |
 | Studio 空白但 API 正常 | web extra、静态构建路径和浏览器控制台 |
 | 插件安装后不可用 | 当前 Python 解释器、`plugins` 配置、服务重启 |
 
 ## 索引维护
 
-```bash
-reme reindex scope=all
-reme reindex scope=bm25
-reme reindex scope=embedding
-```
-
-`reme reindex scope=bm25` 从配置的目录扫描原文。Embedding 重建使用已摄取的 chunks。
-
-如果问题发生在文件摄取阶段，应先确认后台 watcher 正常运行；不能把 `reindex` 当成通用“重新扫描”命令。
-
-升级 ReMe 或修改 chunker 配置导致分块规则变化后，已有分块不会自动刷新。如需应用新规则，请按[从派生状态故障恢复](#从派生状态故障恢复)流程重建。
-
-Daily 索引页可单独重建：
-
-```bash
-reme daily_reindex date=2026-09-04
-```
+用 `reme health_check show_metadata=true` 查看索引状态。通过 ReMe 写入后，先等一轮后台刷新。直接修改磁盘文件后，可等待每日核对，或在方便时重启服务以提前触发核对。详见[更新与重建](./memory_search.md#更新与重建)。
 
 ## 备份
 
@@ -128,7 +110,7 @@ reme start workspace_dir=/new/location/reme-memory
 3. 确认故障只发生在 `metadata/`；
 4. 先停止服务，避免关闭时的持久化把旧的内存状态写回、覆盖刚做的清理；
 5. 只把受影响存储的派生状态移到隔离备份位置，保留无关 catalog 状态；
-6. 用同一配置启动 ReMe，让 watcher 重建其配置覆盖的文件；
+6. 用同一配置启动 ReMe，等待索引在后台核对配置范围内的文件；
 7. 验证搜索、图谱和 Daily 索引。
 
 具体 metadata 文件属于实现细节，不应在自动化脚本里依赖其内部格式。

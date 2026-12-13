@@ -81,7 +81,7 @@ test("overview subscriptions follow page, backend and controller lifecycles with
       const signal = init!.signal!;
       const body = JSON.parse(init!.body as string);
       requests.push({ url, body, signal });
-      if (url.endsWith("/get_client_info"))
+      if (url.endsWith("/service_info"))
         return Response.json({
           success: true,
           answer: {

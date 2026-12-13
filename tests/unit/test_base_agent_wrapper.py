@@ -279,24 +279,24 @@ async def test_agentscope_structured_output_uses_model_tool_choice_policy(tmp_pa
 
 @pytest.mark.asyncio
 async def test_default_job_scope_is_shared_with_mcp_and_pinned_on_resume(tmp_path):
-    from reme.components.job import SequentialJob, StreamJob
+    from reme.jobs import SequentialJob, StreamJob
     from reme.core.job_scope import service_tool_scope
 
     ctx = ApplicationContext(workspace_dir=str(tmp_path))
-    wrapper = AsAgentWrapper(as_llm="", app_context=ctx)
-    for name in ["read_notes", "unused", "private_job", "disabled", "reme_upload", "reme_download", "chat"]:
+    wrapper = AsAgentWrapper(as_llm="", app_context=ctx, transfer_dir=tmp_path.resolve())
+    for name in ["read_notes", "unused", "private_job", "disabled", "upload", "download", "chat"]:
         cls = StreamJob if name == "chat" else SequentialJob
         ctx.jobs[name] = cls(name=name, app_context=ctx, enable_serve=name != "private_job", enabled=name != "disabled")
-    ctx.service = SimpleNamespace(jobs=set(ctx.jobs) - {"unused"}, backend="http")
+    ctx.app_config.service.jobs = sorted(set(ctx.jobs) - {"unused"})
     options, binding = await wrapper._session_options({})
-    assert options["job_tools"] == ["read_notes"] and options["native_tools"] is False
+    assert options["job_tools"] == ["download", "read_notes", "upload"] and options["native_tools"] is False
     await wrapper._save_binding("initial", binding)
     ctx.jobs["new_job"] = SequentialJob(name="new_job", app_context=ctx)
-    ctx.service.jobs.add("new_job")
-    assert (await wrapper._session_options({}))[0]["job_tools"] == ["new_job", "read_notes"]
+    ctx.app_config.service.jobs.append("new_job")
+    assert (await wrapper._session_options({}))[0]["job_tools"] == ["download", "new_job", "read_notes", "upload"]
     for extra in ({}, {"job_tools": "all"}, {"fork_session": True}):
         resumed, _ = await wrapper._session_options({"resume": "initial", **extra})
-        assert resumed["job_tools"] == ["read_notes"] and resumed["native_tools"] is False
+        assert resumed["job_tools"] == ["download", "read_notes", "upload"] and resumed["native_tools"] is False
     assert (await wrapper._session_options({"job_tools": []}))[0]["job_tools"] == []
     with pytest.raises(ValueError, match="native_tools"):
         await wrapper._session_options({"resume": "initial", "native_tools": True})

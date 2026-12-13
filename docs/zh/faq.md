@@ -62,7 +62,7 @@ reme start plugins='["auto-fin"]'
 
 ## Studio 找不到怎么办？
 
-基础 `reme-ai` 包不包含前端资源。安装 `reme-ai[web]` 或 `reme-ai[core]`，或通过 `service.web_static_dir` 指向构建产物。Studio 缺失不会影响 Job API。
+基础 `reme-ai` 包不包含前端资源。安装 `reme-ai[core,studio]`，或通过 `service.web_static_dir` 指向构建产物。Studio 缺失不会影响 Job API。
 
 ## 当前服务到底开放了哪些能力？
 

@@ -132,12 +132,7 @@ test("a locked instance resumes JSON and SSE calls only after a valid token", as
     calls.push(path);
     if (new Headers(init?.headers).get("X-ReMe-API-Token") !== "valid")
       return new Response(null, { status: 401 });
-    if (path === "/get_launch_config")
-      return Response.json({
-        success: true,
-        answer: { cli_args: {}, env: {} },
-      });
-    if (path === "/get_client_info")
+    if (path === "/service_info")
       return Response.json({ success: true, answer: clientInfo });
     if (path === "/watch_agent_session")
       return new Response(
@@ -172,7 +167,7 @@ test("a locked instance resumes JSON and SSE calls only after a valid token", as
     await assert.rejects(
       controller.workspace({ type: "load", path: "note.md" }),
     );
-    assert.deepEqual(calls, ["/get_client_info"]);
+    assert.deepEqual(calls, ["/service_info"]);
     await assert.rejects(
       controller.updateConnection({
         type: "connection.add",
@@ -187,10 +182,7 @@ test("a locked instance resumes JSON and SSE calls only after a valid token", as
       token: "valid",
     });
     await until(() => controller.state.connection === "connected");
-    assert.deepEqual(calls.slice(1, 3), [
-      "/get_client_info",
-      "/get_client_info",
-    ]);
+    assert.deepEqual(calls.slice(1, 3), ["/service_info", "/service_info"]);
     assert.equal(
       (await controller.workspace({ type: "load", path: "note.md" })).answer,
       "note",
@@ -218,7 +210,7 @@ test("a rejected candidate leaves the current workspace, stream and credentials 
       headers.get("X-ReMe-API-Token") !== "instance"
     )
       return new Response(null, { status: 404 });
-    if (String(url).endsWith("/get_client_info"))
+    if (String(url).endsWith("/service_info"))
       return Response.json({ success: true, answer: clientInfo });
     if (String(url).endsWith("/watch_agent_session")) {
       currentStream = init!.signal!;
@@ -640,7 +632,7 @@ test("a stop acknowledged on the reply stream preserves the session and interrup
     ReMeClient.prototype,
     "call",
     async (job: string, body: object) => {
-      if (job === "get_client_info")
+      if (job === "service_info")
         return {
           ...clientInfo,
           jobs: [...clientInfo.jobs, "cancel_agent_turn"],
@@ -709,7 +701,7 @@ test("manual reconnect wakes the subscription without replacing the conversation
   let subscriptions = 0;
   let disconnect = () => {};
   const fetchRequest: typeof fetch = async (url, init) => {
-    if (new URL(String(url)).pathname === "/get_client_info")
+    if (new URL(String(url)).pathname === "/service_info")
       return Response.json({ success: true, answer: clientInfo });
     subscriptions++;
     return new Response(

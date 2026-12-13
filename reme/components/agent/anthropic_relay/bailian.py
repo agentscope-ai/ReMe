@@ -7,7 +7,6 @@ import secrets
 import httpx
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
-from starlette.routing import Route
 from starlette.types import Receive, Scope, Send
 
 from ....constants import normalize_connect_host
@@ -109,13 +108,13 @@ class BailianAnthropicRelay(BaseAnthropicRelay):
     def upstream(self):
         return str(self._upstream)
 
-    def mount(self, service):
-        host = normalize_connect_host(service.host)
+    def bind_endpoint(self, host: str, port: int, *, tls: bool) -> str:
+        host = normalize_connect_host(host)
         if ":" in host:
             host = f"[{host}]"
-        scheme = "https" if service.kwargs.get("ssl_certfile") else "http"
-        self._endpoint = f"{scheme}://{host}:{service.port}{self._path}"
-        service.add_public_route(Route(self._path + "/{rest:path}", endpoint=self, methods=["POST"]))
+        scheme = "https" if tls else "http"
+        self._endpoint = f"{scheme}://{host}:{port}{self._path}"
+        return self._path
 
     async def _start(self):
         self._client = httpx.AsyncClient(timeout=httpx.Timeout(30, read=300))

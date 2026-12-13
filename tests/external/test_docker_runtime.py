@@ -17,8 +17,10 @@ def test_offline_smoke_uses_the_default_jobs_without_model_loops():
     """The offline smoke starts the actual shipped configuration without fake Job overrides."""
     config = resolve_app_config(config="default", log_config=False)
     jobs = {key: job for key, job in config["jobs"].items() if job.get("enabled", True)}
-    assert {"health_check", "version", "service_info", "search", "reme_read", "reme_write"} <= jobs.keys()
-    assert all(job["backend"] not in {"background", "cron"} for job in jobs.values())
+    assert "service_info" not in config["jobs"]
+    assert {"health_check", "version", "search", "read", "write"} <= jobs.keys()
+    scheduled = {name for name, job in jobs.items() if job["backend"] in {"background", "cron"}}
+    assert scheduled == {"refresh_indexes", "reconcile_indexes"}
 
 
 def test_smoke_checks_the_rendered_health_response(monkeypatch):
@@ -49,6 +51,19 @@ def test_smoke_rejects_non_transient_search_errors():
         test_docker_image.wait_for_persisted_note(Mock(return_value=(result, {})))
 
 
+def test_default_smoke_checks_managed_health_without_studio(monkeypatch):
+    health = {"healthy": True, "run_id": "worker-1"}
+    request = Mock(
+        side_effect=[
+            test_docker_image.HTTPError("http://localhost", 401, "Unauthorized", {}, None),
+            ({"success": True, "metadata": {"health": health}}, {}),
+        ]
+    )
+    monkeypatch.setattr(test_docker_image, "request", request)
+    assert test_docker_image.check_api_access("http://localhost", "secret") == health
+    assert request.call_args.args[1:] == ("/health_check", {})
+
+
 def test_smoke_reads_the_managed_launch_through_service_info(monkeypatch):
     """Probe authentication and then read only the launch fields required by the smoke."""
     launch = {"run_id": "worker-1"}
@@ -59,7 +74,7 @@ def test_smoke_reads_the_managed_launch_through_service_info(monkeypatch):
         ]
     )
     monkeypatch.setattr(test_docker_image, "request", request)
-    assert test_docker_image.check_api_access("http://localhost", "secret") == launch
+    assert test_docker_image.check_api_access("http://localhost", "secret", studio=True) == launch
     assert request.call_args.args[1:] == ("/service_info", {"fields": ["launch_config"]})
     assert request.call_args.kwargs["headers"] == {"X-ReMe-API-Token": "secret"}
 
@@ -184,3 +199,28 @@ def test_entrypoint_passes_other_commands_without_shell_interpolation(tmp_path, 
         reme_container.main()
 
     exec_command.assert_called_once_with("python", command)
+
+
+@pytest.mark.parametrize("platform,timezone", [("huggingface", "America/New_York"), ("modelscope", "Asia/Shanghai")])
+def test_private_studio_assembles_without_an_instance_token(tmp_path, monkeypatch, platform, timezone):
+    """Exercise the hosted template and worker wiring without contacting a provider."""
+    from importlib import import_module
+
+    hosted = import_module(f"deploy.{platform}.hosted")
+    workspace = tmp_path.resolve()
+    if platform == "modelscope":
+        monkeypatch.setattr(hosted, "WORKSPACE", workspace)
+    inputs = {
+        "launch": {"cli_args": {"config": "studio", "workspace_dir": str(workspace)}, "env": {}},
+        "token": "",
+        "sources": {},
+        "dotenv": {},
+        "run_id": "test-worker",
+    }
+    target = ("example/space", "https://example.ms.show", str(workspace))
+    server = hosted.private_server(inputs, {}, None, target=target)
+    routes = {route.path for route in server.config.app.routes}
+    assert {"/service_info", "/list_workspace", "/reme-release", "/restart_service"} <= routes
+    assert "/python" not in routes
+    config = resolve_app_config(config=str(hosted.HERE / "reme.yaml"), log_config=False)
+    assert config["timezone"] == timezone

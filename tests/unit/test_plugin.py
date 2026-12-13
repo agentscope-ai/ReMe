@@ -14,6 +14,7 @@ from reme.enumeration import ComponentEnum
 from reme.plugin import Backend, Plugin, PluginManager, resolve_plugin_runtime
 from reme.plugin.manager import _load_backend
 from reme.plugin.manifest import parse_plugin_manifest
+from reme.services import MCPService, create_service
 
 
 class _PluginStep(ComponentMixin):
@@ -143,7 +144,6 @@ async def test_plugin_registers_and_runs_custom_component_type(monkeypatch, tmp_
         enable_logo=False,
         log_to_console=False,
         log_to_file=False,
-        service={"backend": "cli"},
     )
 
     component = app.context.components["example.reranker"]["default"]
@@ -284,7 +284,6 @@ def test_plugin_entry_point_import_side_effect_does_not_leak(monkeypatch, tmp_pa
         enable_logo=False,
         log_to_console=False,
         log_to_file=False,
-        service={"backend": "cli"},
     )
 
     assert R.get(ComponentEnum.CLIENT, "undeclared-client") is None
@@ -318,7 +317,7 @@ def test_config_can_come_from_installed_entry_point(tmp_path: Path, monkeypatch)
 
 def test_config_entry_point_import_side_effect_does_not_leak(tmp_path: Path, monkeypatch):
     config = tmp_path / "side-effect.yaml"
-    config.write_text("service:\n  backend: cli\n", encoding="utf-8")
+    config.write_text("service:\n  backend: http\n", encoding="utf-8")
 
     class UndeclaredClient(ComponentMixin):
         component_type = ComponentEnum.CLIENT
@@ -341,6 +340,25 @@ def test_config_entry_point_import_side_effect_does_not_leak(tmp_path: Path, mon
         log_to_file=False,
     )
 
-    assert loaded == {"service": {"backend": "cli"}}
+    assert loaded == {"service": {"backend": "http"}}
     assert R.get(ComponentEnum.CLIENT, "config-side-effect-client") is None
     assert app.context.registry.get(ComponentEnum.CLIENT, "config-side-effect-client") is None
+
+
+def test_service_backend_is_selected_from_the_application_registry(monkeypatch, tmp_path):
+    class CustomService(MCPService):
+        pass
+
+    plugin = Plugin(
+        name="example",
+        backends=(Backend("custom", CustomService),),
+        config={"service": {"backend": "custom", "transport": "stdio", "jobs": []}},
+    )
+    manager = PluginManager([plugin])
+    monkeypatch.setattr(PluginManager, "discover", classmethod(lambda cls, specs: manager))
+    app = Application(plugins=["example"], workspace_dir=str(tmp_path), enable_logo=False, log_to_file=False)
+    service = create_service(app)
+    assert isinstance(service, CustomService)
+    assert service.transport == "stdio"
+    assert service.app_context is app.context
+    assert R.get(ComponentEnum.SERVICE, "custom") is None

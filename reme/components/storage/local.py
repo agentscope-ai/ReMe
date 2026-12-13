@@ -53,7 +53,6 @@ class LocalStorage(BaseStorage):
         self.root = BackendPath(() if self.config.path == "." else tuple(self.config.path.split("/")))
         self._root_fd = None
         self._locks = WeakValueDictionary()
-        self._watch_task = None
         config = self.app_context.app_config if self.app_context else None
         private = (".reme.lock", getattr(config, "agent_dir", "reme_agents"), getattr(config, "storage_dir", "storage"))
         self._reserved = () if _client_disk else tuple(tuple(name.casefold().split("/")) for name in private)
@@ -115,21 +114,7 @@ class LocalStorage(BaseStorage):
             self._os.close(descriptor)
             raise
 
-    def watch_external(self):
-        from .local_watch import watch_workspace
-
-        if self._watch_task is None:
-            self._watch_task = asyncio.create_task(watch_workspace(self), name="workspace-watcher")
-
-    def notify_external(self, change):
-        for notify in tuple(self.subscriptions):
-            notify(change)
-
     async def _close(self):
-        if self._watch_task:
-            self._watch_task.cancel()
-            await asyncio.gather(self._watch_task, return_exceptions=True)
-            self._watch_task = None
         if self._root_fd is not None:
             self._os.close(self._root_fd)
             self._root_fd = None

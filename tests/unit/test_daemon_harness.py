@@ -2,6 +2,7 @@
 
 import pytest
 
+from reme.services import create_service
 from reme.config import resolve_app_config
 from reme.daemon.launch_management import LaunchManagement
 from reme.plugin.manager import Plugin, PluginManager
@@ -12,7 +13,7 @@ from reme.schema.launch import LAUNCH_ENV_FIELDS, LaunchArgs
 def test_launch_preserves_native_configuration(preset, tmp_path):
     """A managed HTTP launch must not derive model or speech settings from the presence of credentials."""
     args = {
-        "config": "default",
+        "config": "studio",
         "workspace_dir": str(tmp_path),
         "components": {
             "agent_wrapper": {"default": {"backend": preset, "model": "shared-model"}},
@@ -117,7 +118,7 @@ async def test_only_one_restart_can_be_reserved_until_receipt_is_cancelled(tmp_p
     from reme import Application
     from reme.schema.launch import LaunchArgs
 
-    args = LaunchArgs(cli_args={"config": "file_system", "workspace_dir": str(tmp_path)}, env={})
+    args = LaunchArgs(cli_args={"config": "default", "workspace_dir": str(tmp_path)}, env={})
     launch = LaunchManagement(args.model_dump(), {}, {}, [])
     async with Application(**launch.application_config()) as app:
         assert "restart" not in app.context.components
@@ -140,17 +141,17 @@ async def test_failed_restart_receipt_releases_only_its_reservation(tmp_path):
     from unittest.mock import AsyncMock
 
     from reme import Application
-    from reme.components.service.launch_routes import register_launch_routes
+    from reme.services.http.launch import register_launch_routes
     from reme.schema.launch import LaunchArgs
 
-    args = LaunchArgs(cli_args={"config": "file_system", "workspace_dir": str(tmp_path)}, env={})
+    args = LaunchArgs(cli_args={"config": "default", "workspace_dir": str(tmp_path)}, env={})
     manager = LaunchManagement(args.model_dump(), {}, {}, [])
     handoff = AsyncMock()
     async with Application(**manager.application_config()) as app:
-        service = app.context.service
+        service = create_service(app)
         service.build_service(app)
         register_launch_routes(service, manager, handoff)
-        endpoint = next(route.endpoint for route in service.service.routes if route.path == "/restart_service")
+        endpoint = next(route.endpoint for route in service.api.routes if route.path == "/restart_service")
         receipt = await endpoint(args, manager.run_id)
         assert receipt.status_code == 202
         handoff.assert_not_awaited()

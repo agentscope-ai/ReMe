@@ -5,7 +5,9 @@ description: ReMe 配置文件、环境变量、命令行覆盖和核心组件�
 
 # 基础配置
 
-ReMe 使用 YAML 或 JSON 描述 Service、Job 和 Component。默认配置位于 `reme/config/default.yaml`；启动时可以选择其他配置，再用命令行覆盖其中的字段。
+ReMe 使用 YAML 或 JSON 描述 Service、Job 和 Component。默认配置位于 `reme/builtin/config/default.yaml`；启动时可以选择其他配置，再用命令行覆盖其中的字段。
+
+内置配置目录中，以 `_` 开头的文件不会注册为可选配置。只有托管的 HTTP 服务会自动合并 `_managed.yaml`，启用重启功能。
 
 ## 配置优先级
 
@@ -19,18 +21,21 @@ ReMe 使用 YAML 或 JSON 描述 Service、Job 和 Component。默认配置位�
 
 ```bash
 reme start
-reme start config=demo
+reme start config=studio
 reme start config=cookbook
 reme start config=/absolute/path/to/app.yaml
 reme start service.port=8181 workspace_dir=/data/reme
 ```
+
+内置 `default` 提供文件操作、记忆检索、健康检查、帮助和版本查询。原来使用 `config=file_system` 的命令请改用 `config=default`。
+`studio` 继承 `default`，增加 `service_info`、内置 Agent、会话、联网搜索、定位和语音。受管进程单独注入 `_managed.yaml` 中的重启 Job。
 
 `config` 支持内置配置名以及 `.yaml`、`.yml`、`.json` 文件。覆盖采用深度合并，不会因为修改 `service.port` 而丢失 `service` 下的其他字段。
 可选的 `cookbook` 变体继承 `default`，并组合独立安装的 Auto Fin、Daily Paper 与钉钉插件；配置加载前必须提供三个
 钉钉应用凭据环境变量。该配置还会启用 `text-embedding-v4` 向量检索，默认通过 AgentScope 使用
 `${LLM_MODEL_NAME:-qwen3.8-max}`，并让钉钉桥接通过 Claude Code 复用 `LLM_MODEL_NAME` 与 `LLM_API_KEY`。
 
-在另一个终端调用 `reme <job-name>`，例如 `reme help`；CLI 会发现正在运行的服务配置。
+在另一个终端运行 `reme help` 查看默认服务的 Job 和 CLI 别名。CLI 会自动发现正在运行的服务配置。
 
 ## 值的解析
 
@@ -89,6 +94,29 @@ base_url: ${LLM_BASE_URL:-https://example.com/v1}
 设置 `timezone: Asia/Shanghai` 可在不同机器上沿用原来的默认时区。显式设置 `timezone: null` 时，从 `TZ` 或主机原生时区配置解析本地规则。Cron、采集器、每日记忆和过期清理日期共用这些规则。
 `TZ` 使用 `America/New_York` 等 IANA 名称，也可不设置该变量。ReMe 解析进程时区时，遇到空值、无效名称、POSIX 规则字符串或文件路径会报错。
 
+## 文件存储
+
+`components.file_system.default.storage` 选择 `components.storage` 中的组件名。默认启用 `local`。
+切换时，在 `default.yaml` 的副本中取消目标组件的注释，修改 `storage`，并注释掉不用的组件。切换不会搬迁已有文件。
+
+| 组件名 | `remefs://daily/a.md` 的位置 |
+| --- | --- |
+| `local` | 本机工作区下的 `daily/a.md` |
+| `sqlite_default` | 本机工作区下的 `storage/sqlite/sqlite_default.db` 中的文件 |
+| `ssh_default` | 通过 SSH 执行系统命令，访问远端 `path` 下的 `daily/a.md` |
+| `sftp_default` | 通过 SFTP 子系统访问远端 `path` 下的 `daily/a.md` |
+
+两种远程存储都只需要在本机安装 `reme-ai[core]`。远端无需 Python 或 ReMe。
+SSH 需要 POSIX Shell 和 GNU 或 BSD 文件工具。SFTP 不执行 Shell 命令，覆盖已有文件需要服务器支持 POSIX rename。
+先创建独立的远端绝对目录，路径中不能有符号链接。请使用只允许访问该目录的账号，避免其他进程同时修改目录。
+SFTP v3 时间戳精度为秒，外部程序在同一秒内等长改写文件可能无法检测。
+
+`host` 可填 `user@hostname` 或 SSH 配置别名。可以指定 `port`、`identity_file` 和 `known_hosts`，请提前核验主机密钥。
+每次请求默认超时 `timeout_seconds: 30`。断线后先核对远端文件，再重启服务。索引和工作区锁留在本机。
+
+如果远端已经运行 ReMe，可直接调用远端服务，例如 `reme read --host=server --port=2333 path=remefs://daily/a.md`。
+这里的端口是 ReMe 服务端口。只指定 `--port` 时，主机沿用客户端配置。
+
 ## Job 启停
 
 `jobs.<name>.enabled` 默认为 `true`，适用于所有 Job 类型。禁用的 Job 保留配置，但不启动、不暴露接口，
@@ -103,49 +131,36 @@ reme start jobs.dream_cron.enabled=false
 Background 和 cron Job 始终不暴露服务接口。
 
 `jobs.<name>.track_execution` 对 background/cron Job 默认开启，对 base/stream Job 默认关闭。
-可以显式覆盖，例如 `reme start jobs.chat.track_execution=true` 为前台聊天开启记录。
+可以显式覆盖，例如 `reme start config=studio jobs.chat.track_execution=true` 为前台聊天开启记录。
 执行记录仅保存在内存中，重新创建 Application 后清空。`job_history_limit=0` 仅保留运行中的记录。
 查询方式与 Step 路径见 [Job 执行状态](./operations.md#job-执行状态)。
 
 ## Cron 初始化
 
-Cron Job 支持可选的 `init_steps`，默认为 `[]`。进入首次定时等待前，先按顺序执行初始化。
-例如，proactive 预置配置把 Codex 对话的初始化和采集合并在同一个 Job 中：
+Cron Job 默认等到首次定时触发。设置 `run_on_start: true` 后，后台任务启动时立即执行一次相同的 `steps`。下面的例子会在启动时和每天凌晨 3 点执行。
 
 ```yaml
 jobs:
-  codex_dialogue_cron:
+  nightly_version:
     backend: cron
-    cron: "*/5 * * * *"
-    init_steps:
-      - backend: codex_dialogue_init_step
-        connector_job: codex_dialogue_cron
-        codex_home: &codex_home ${CODEX_HOME:-~/.codex}
+    cron: "0 3 * * *"
+    run_on_start: true
     steps:
-      - backend: codex_trace_step
-        connector_job: codex_dialogue_cron
-        codex_home: *codex_home
-        remote_client: null
-        runtime_names: []  # [auto_dream_procedural]
-      - backend: harness_dialogue_step
-        source: codex_dialogue
-        connector_job: codex_dialogue_cron
-        runtime_names: [auto_memory, notebook_follow_up]
+      - backend: version_step
 ```
 
-分别在两个 Step 上配置 `remote_client` 和 `runtime_names`。上例中的 Markdown Step 会继承 Job 配置的 HTTP 客户端。接收方为空也可以上传。若要把执行记录交给流程记忆，在第一步设置 `runtime_names: [auto_dream_procedural]`，并指定目标实例的 HTTP 客户端。本机 Runtime 可以使用 `remote_client: null`。待投递包恢复时沿用已保存的目的地和接收方。
+启动执行失败时，默认由 supervisor 退避重试，成功后进入定时调度。`supervisor: false` 会让任务在启动失败后退出。定时执行失败会记录错误并等待下次触发。每轮使用新的 Step 和上下文，等待期间不产生执行记录。步骤应允许重复执行。
+
+Step 返回 `success=False` 时后续步骤仍会执行，最后检查共享响应。抛出异常会中断本轮。内置的 `reconcile_indexes` 据此汇总三个索引的核对结果。`refresh_indexes` 只按计划执行。
+
+### Connector 投递
+
+分别在采集和投递 Step 上配置 `remote_client` 和 `runtime_names`。接收方为空也可以上传。若要把执行记录交给流程记忆，在第一步设置 `runtime_names: [auto_dream_procedural]`，并指定目标实例的 HTTP 客户端。本机 Runtime 可以使用 `remote_client: null`。待投递包恢复时沿用已保存的目的地和接收方。
 
 Connector 的投递字段已由 `task_names` 改为 `runtime_names`，自定义配置和采集脚本需同步更新。
 使用已有工作区时，重启前还需将 Connector 控制文件（`{metadata_dir}/proactive/connectors/*.json`）、
 资源 `.delivery.json` 和 Harness `pending.json` 批次中的同名字段改为新名称，保留目标名单、事件 ID 和投递结果。
 旧字段不作为兼容别名。
-
-每次按应用时区到达定时时间时，只执行 `steps`。初始化和每次定时执行各自创建新的 Step 实例、运行上下文和执行记录；
-跨轮次进度通过工作区文件或 Component 保存，不依赖初始化的输出。等待调度不创建执行记录。
-
-初始化抛出异常或返回 `success=False` 时，停止初始化链，也不进入调度。启用监护时由现有后台 supervisor 退避重试；
-`supervisor=false` 时保留失败，不重试。每次执行体重新启动都会重跑初始化，因此初始化 Steps 必须幂等。
-关闭 Job 沿用后台任务的停止信号和取消清理。其他内置 Job 类型不接受非空的 `init_steps`。
 
 ## LLM 配置
 
@@ -171,34 +186,25 @@ components:
 
 ## 联网搜索
 
-安装 `reme-ai[core]` 后，默认 `dashscope_search` Job 使用 DashScope SDK 调用 `qwen3.8-flash`，独立于上述 LLM 配置。
+安装 `reme-ai[core]` 后，`studio` 的 `dashscope_search` Job 使用 DashScope SDK 调用 `qwen3.8-flash`，独立于上述 LLM 配置。
 在一个终端设置 Key 并启动服务：
 
 ```bash
 export DASHSCOPE_API_KEY=sk-xxx
-reme start config=default
+reme start config=studio
 ```
 
 在另一个终端调用 `reme dashscope_search query="Qwen 最新模型"`。
 未配置 Key 不影响服务启动，但此 Job 调用会返回失败。
 结果的 `search_info.search_results` 保留供应商返回的来源字段，`content` 是单独的模型生成正文；
-网页正文和摘要不保证提供。模型、搜索策略和超时配置见 `reme/config/default.yaml`。
+网页正文和摘要不保证提供。模型、搜索策略和超时配置见 `reme/builtin/config/studio.yaml`。
 
 ## 决策模型配置
 
 `as_decision_model` 是不依赖供应商的概率决策模型接口；当前的 `agentscope` 适配器通过 AgentScope `2.0.13` 调用 TypeSafe API。
 它接受共享的文本或 JSON object 与命名问题，返回二分类概率、选项分类或评分结果。
 
-安装可选依赖：
-
-```bash
-pip install "reme-ai[core,decision]"
-# 从源码安装时：
-pip install -e ".[core,decision]"
-```
-
-`core` 不包含决策模型 SDK，`full` 包含该 extra。只设置环境变量不会自动启用组件；默认配置中的决策模型示例保持注释。
-组件启动不导入可选决策模型模块、不创建客户端，首次决策调用才检查依赖和凭证。客户端由组件复用，关闭时先等待正在执行的请求结束，再释放客户端。
+以下示例仅适用于提供 `decision` 扩展的历史版本。当前发行包不提供此扩展。
 
 | 环境变量 | 默认值 | 作用 |
 |---|---|---|
@@ -271,20 +277,16 @@ schema 定义问题与答案。接口见 `reme/components/as_decision_model/`。
 
 ## 语音识别与合成
 
-`proactive` 默认关闭语音识别和语音合成。需要使用时，在 **设置 → 语音** 中填写 `DASHSCOPE_API_KEY`，
-打开需要的功能并应用设置。通过 CLI 启动时，可以在环境中设置密钥，分别传入 `jobs.asr.enabled=true` 或 `jobs.tts.enabled=true`。
-
-`demo` 预设为 `speech_demo` 示例开启了这两个 Job。设置 `DASHSCOPE_API_KEY` 后启动服务：
+设置 `DASHSCOPE_API_KEY` 后，按需打开语音识别和语音合成。两者默认关闭。
 
 ```bash
-reme start config=demo
+reme start config=studio jobs.asr.enabled=true jobs.tts.enabled=true
 ```
 
 在另一个终端调用：
 
 ```bash
 reme tts text="你好，这是 ReMe 的语音测试。"
-reme speech_demo text="你好，这是 ReMe 的语音测试。"
 ```
 
 `asr` 接收 Base64 `audio`、`audio_format`（`wav`、`mp3`、`pcm` 或 `opus`）与可选的 `sample_rate`，
@@ -331,6 +333,8 @@ components:
 
 ## Service 和 Job
 
+`components` 配置可复用的能力，`jobs` 编排 Step，`service` 选择对外入口。内置服务后端有 `http` 和 `mcp`。插件可以注册其他后端。`service.jobs` 省略时开放可服务的 Job，设为 `[]` 时不发布任何 Job。单次执行使用 `reme start job=version`。
+
 最小 HTTP 配置：
 
 ```yaml
@@ -343,7 +347,11 @@ service:
   mcp_path: /mcp
 ```
 
-Job 由 backend、参数 schema 和顺序执行的 Step 组成：
+用 [CLI 别名](./reference/cli.md#cli-aliases) `recall: search` 让 `reme recall` 调用 `search`。HTTP 路径为 `/search`，MCP 工具名为 `reme_search`，`service.jobs` 填写 `search`。
+
+内置 Agent 要传输本机文件时，将 `components.agent_wrapper.default.transfer_dir` 设为已存在的专用目录绝对路径。使用 Studio 配置时也可设置环境变量 `REME_TRANSFER_DIR`。留空时不注册本机传输工具。外部 Agent 通过[本地 MCP 进程](./services.md#file-transfers)指定自己的目录。
+
+Job 由 backend、参数 schema 和顺序执行的 Step 组成。
 
 ```yaml
 jobs:
@@ -361,14 +369,12 @@ jobs:
 
 设置 `enable_serve: false` 可以保留内部 Job、禁止 Service 暴露。后台和 Cron Job始终不会作为请求端点暴露。
 
-## 查看生效配置
+## 查看服务信息
 
-服务启动后运行：
+用 `reme start config=studio` 启动服务后，在另一个终端查询工作区和可用 Job。
 
 ```bash
-reme app_config
+reme service_info fields='["workspace_dir","jobs"]'
 ```
 
-返回的是已合并、已校验并隐藏密钥后的配置。排查覆盖顺序或插件配置时，应以它为准，而不是只查看某一个 YAML 文件。
-
-完整字段定义以 `reme/schema/application_config.py` 和 `reme/config/default.yaml` 为准。
+完整字段定义见 `reme/schema/application_config.py`。默认配置见 `reme/builtin/config/default.yaml`，扩展配置见 `reme/builtin/config/studio.yaml`。

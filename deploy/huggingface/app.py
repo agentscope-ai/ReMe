@@ -75,7 +75,7 @@ def workspace_python(release, directory):
             "install",
             "--disable-pip-version-check",
             "huggingface_hub>=1.17,<3",
-            str(wheels[0]) + "[core,web]",
+            str(wheels[0]) + "[core,studio]",
             wheels[1],
         ],
         check=True,

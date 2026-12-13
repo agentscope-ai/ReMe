@@ -18,8 +18,8 @@ test("permission focus loss preserves startup, while hiding or interrupting reco
   const controller = new ClientController(storage, () => {});
   t.after(() => controller.close());
   t.mock.method(ReMeClient.prototype, "call", async (job: string) => {
-    assert.equal(job, "get_client_info");
-    return { ...clientInfo, asr: true };
+    assert.equal(job, "service_info");
+    return { ...clientInfo, jobs: [...clientInfo.jobs, "asr"] };
   });
   t.mock.method(
     ReMeClient.prototype,

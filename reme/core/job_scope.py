@@ -3,24 +3,26 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
 
-from ..constants import FILE_TRANSFER_JOBS
-
-# Trusted adapters set the tool names visible in this individual invocation.
+# Trusted adapters set the raw Job names visible in this individual invocation.
 tool_scope = ContextVar("reme_tool_scope", default=None)
+
+
+def tool_name(job_name: str) -> str:
+    """Expose a namespaced tool while keeping the Job name for authorization."""
+    return job_name if job_name.startswith("reme_") else f"reme_{job_name}"
 
 
 def is_tool_job(job):
     """Jobs callable with JSON arguments through both MCP and embedded agents."""
-    from ..components.job import BackgroundJob, StreamJob
+    from ..jobs import BackgroundJob, StreamJob
 
-    return not isinstance(job, (BackgroundJob, StreamJob)) and job.name not in FILE_TRANSFER_JOBS
+    return not isinstance(job, (BackgroundJob, StreamJob))
 
 
-def visible_jobs(context, service=None, *, tools_only=False):
-    from ..components.job import BackgroundJob
+def visible_jobs(context, *, tools_only=False):
+    from ..jobs import BackgroundJob
 
-    service = context.service if service is None else service
-    allowlist = getattr(service, "jobs", None)
+    allowlist = context.app_config.service.jobs
     scope = tool_scope.get()
     for name, job in context.jobs.items():
         if not job.enabled or not job.enable_serve or isinstance(job, BackgroundJob):
@@ -29,7 +31,7 @@ def visible_jobs(context, service=None, *, tools_only=False):
             continue
         if scope is not None and name not in scope:
             continue
-        if (tools_only or getattr(service, "backend", None) == "mcp") and not is_tool_job(job):
+        if tools_only and not is_tool_job(job):
             continue
         yield name
 
@@ -59,9 +61,9 @@ def tool_arguments(arguments: dict, injected: dict, *, owner: str = "the agent")
     return {**arguments, **injected}
 
 
-def tool_parameters(parameters: dict | None, injected: dict) -> dict:
+def tool_parameters(job, injected: dict) -> dict:
     """Return a public input schema without mutating the Job declaration."""
-    schema = dict(parameters or {})
+    schema = dict(job.parameters or {})
     if "properties" in schema:
         schema["properties"] = {k: v for k, v in schema["properties"].items() if k not in injected}
     if "required" in schema:

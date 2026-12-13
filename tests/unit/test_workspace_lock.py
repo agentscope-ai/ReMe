@@ -9,11 +9,11 @@ from reme import Application
 
 
 def application(path):
-    return Application(workspace_dir=str(path), service={"backend": "cli"}, enable_logo=False, log_to_file=False)
+    return Application(workspace_dir=str(path), enable_logo=False, log_to_file=False)
 
 
 @pytest.mark.asyncio
-async def test_independent_workspaces_and_failed_start_release(tmp_path):
+async def test_independent_workspaces_and_failed_start_release(tmp_path, monkeypatch):
     root = tmp_path / "one"
     app, other = application(root), application(tmp_path / "two" / ".." / "one")
     async with app, application(tmp_path / "two"):
@@ -24,12 +24,13 @@ async def test_independent_workspaces_and_failed_start_release(tmp_path):
         assert other.is_started
     bad = application(root)
 
-    def fail():
+    def fail(_components):
         raise ValueError("startup failure")
 
-    bad._topological_order = fail
-    with pytest.raises(ValueError, match="startup failure"):
-        await bad.start()
+    with monkeypatch.context() as patch:
+        patch.setattr("reme.core.application.topological_order", fail)
+        with pytest.raises(ValueError, match="startup failure"):
+            await bad.start()
     async with app:
         assert app.is_started
 
@@ -40,7 +41,7 @@ async def test_writer_death_releases_workspace(tmp_path):
 import asyncio, sys
 from reme import Application
 async def hold():
-    app = Application(workspace_dir=sys.argv[1], service={"backend":"cli"},
+    app = Application(workspace_dir=sys.argv[1],
                       enable_logo=False, log_to_console=False, log_to_file=False)
     async with app:
         print("locked", flush=True)

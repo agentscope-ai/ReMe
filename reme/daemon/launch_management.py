@@ -14,16 +14,10 @@ from ..constants import REME_API_TOKEN, REME_DEFAULT_HOST, REME_DEFAULT_PORT
 from ..enumeration import ComponentEnum
 from ..plugin import resolve_plugin_runtime
 from ..schema import ApplicationConfig, Response
-from ..schema.launch import LAUNCH_ENV_FIELDS, LaunchArgs, is_public_url
+from ..schema.launch import LAUNCH_ENV_FIELDS, LaunchArgs, LaunchRejected, is_public_url
 from ..utils.concurrency import complete_in_thread
 
 _LAUNCH_ENDPOINTS = {"restart_service"}
-
-
-class LaunchRejected(ValueError):
-    def __init__(self, status_code, detail):
-        super().__init__(detail)
-        self.status_code = status_code
 
 
 class _LaunchInputError(ValueError):
@@ -118,7 +112,7 @@ class LaunchManagement:
             config.setdefault("service", {})["port"] = port
         if not isinstance(host, str) or not host.strip() or type(port) is not int or not 1 <= port <= 65535:
             raise ValueError("Invalid HTTP listener")
-        steps = (step for job in typed.jobs.values() if job.enabled for step in (*job.init_steps, *job.steps))
+        steps = (step for job in typed.jobs.values() if job.enabled for step in job.steps)
         groups = [(ComponentEnum.JOB, typed.jobs.values()), (ComponentEnum.STEP, steps)]
         groups.extend((kind, items.values()) for kind, items in typed.components.items())
         for kind, items in groups:
@@ -176,7 +170,9 @@ class LaunchManagement:
             # Config and plugin errors can include values expanded from the cold environment.
             raise LaunchRejected(400, "Invalid launch configuration or listener") from None
         next_run = uuid4().hex
-        return launch, {"service": listener, "plugins": config.get("plugins", [])}, next_run
+        settings = config.get("service", {})
+        service = {**listener, **{key: settings[key] for key in ("cli_aliases", "mcp_path") if key in settings}}
+        return launch, {"service": service, "plugins": config.get("plugins", [])}, next_run
 
     async def reserve(self, args, expected):
         """Validate and reserve a single replacement for this worker."""
@@ -186,7 +182,8 @@ class LaunchManagement:
             candidate = await complete_in_thread(self.prepare, args)
             _, connection, run_id = candidate
             self.pending = candidate
-            return {"accepted": True, "run_id": run_id, **connection["service"]}
+            listener = connection["service"]
+            return {"accepted": True, "run_id": run_id, "host": listener["host"], "port": listener["port"]}
 
     async def acknowledge(self, run_id, handoff):
         if self.pending is None or self.pending[2] != run_id:

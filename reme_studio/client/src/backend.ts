@@ -31,6 +31,7 @@ export type LaunchConfig = {
     listener: { host: string; port: number };
     env_fields: Record<string, EnvField>;
     desktop_owned?: boolean;
+    desktop_setup?: boolean;
   };
 };
 export type BackendRequest = {
@@ -113,9 +114,7 @@ export function replacementEndpoint(
 }
 
 export const agentPresets = [
-  { config: "proactive", backend: "codex", label: "Codex" },
-  { config: "proactive_cc", backend: "claude_code", label: "Claude Code" },
-  { config: "proactive_as", backend: "agentscope", label: "AgentScope" },
+  { config: "studio", backend: "agentscope", label: "AgentScope" },
 ] as const;
 
 const wrapper = "components.agent_wrapper.default";
@@ -144,26 +143,13 @@ export const desktopDefaultWorkspace = "~/.reme/";
 
 export const desktopSetupModelFields = [
   "LLM_BASE_URL",
-  "REME_MODEL_NAME",
+  "LLM_MODEL_NAME",
   "LLM_API_KEY",
 ] as const;
 
 /** Only the built-in API-key presets impose form requirements on first-time setup. */
 export function setupModelFields(input: LaunchInput): string[] {
-  const preset = agentPreset(input);
-  if (!preset) return [];
-  if (preset.backend !== "codex") return ["LLM_API_KEY"];
-  const server =
-    "components.codex_app_server." +
-    (cliValue(input, wrapper + ".app_server") ?? "default");
-  if (
-    cliValue(input, server + ".auth_mode") === "oauth" ||
-    (cliValue(input, server + ".backend") ?? "sdk") !== "sdk"
-  )
-    return [];
-  return cliValue(input, server + ".base_url")
-    ? ["LLM_API_KEY"]
-    : ["LLM_API_KEY", "LLM_BASE_URL"];
+  return agentPreset(input) ? ["LLM_API_KEY"] : [];
 }
 
 /** Studio knows the speech bindings of its bundled presets. A custom binding must be explicit in the CLI. */

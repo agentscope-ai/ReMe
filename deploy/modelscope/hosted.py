@@ -239,7 +239,7 @@ def mount_private(service, target, *, on_ready=None):
     catalog, origin, _ = target
     route, fingerprint = release_route()
     service.add_public_route(route)
-    api = service.service
+    api = service.api
     function = os.getenv("FC_FUNCTION_NAME")
     region = os.getenv("FC_REGION")
     gateway_host = urlsplit(origin).hostname
@@ -295,8 +295,6 @@ def mount_private(service, target, *, on_ready=None):
 def private_server(inputs, baseline, restart, *, target):
     """Use the same supervised HTTP worker and restart protocol as local Studio."""
     from reme.daemon.launch_management import LaunchManagement
-    from reme.config import deep_merge_config
-    from reme.config.loader import _read_config_file
     from reme.daemon.worker import managed_server
     from reme.schema.application_config import ApplicationConfig
 
@@ -321,22 +319,13 @@ def private_server(inputs, baseline, restart, *, target):
         def resolve(self, launch):
             """Apply the Space defaults and validate its fixed HTTP settings."""
             args = {
-                "config": "proactive",
+                "config": "studio",
                 "workspace_dir": str(WORKSPACE),
                 "log_to_file": False,
                 **launch["cli_args"],
             }
-            template = HERE / "reme.yaml"
-            if args["config"] == "proactive":
-                args["config"] = str(template)
-            elif args["config"] in ("proactive_as", "proactive_cc"):
-                hosted = _read_config_file(
-                    template,
-                    sections=frozenset({"jobs", "timezone"}),
-                    environment={**self.baseline, **launch["env"]},
-                )
-                hosted.pop("extends", None)
-                args = deep_merge_config(hosted, args)
+            if args["config"] == "studio":
+                args["config"] = str(HERE / "reme.yaml")
             service = args.get("service", {})
             if not isinstance(service, dict) or any(service.get(k, v) != v for k, v in listener.items()):
                 raise ValueError("The Space manages its HTTP listener and Studio URL")
@@ -390,7 +379,7 @@ def serve(target, *, template):
         restore_workspace(WORKSPACE, snapshot_store(target))
         with supervise_backup(HERE / "app.py"):
             run_supervised(
-                {"config": "proactive", "workspace_dir": str(WORKSPACE)},
+                {"config": "studio", "workspace_dir": str(WORKSPACE)},
                 {"service": {"host": "0.0.0.0", "port": PORT}, "plugins": []},
                 inherited,
                 {},

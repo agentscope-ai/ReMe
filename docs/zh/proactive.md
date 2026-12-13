@@ -16,7 +16,7 @@ daily/<date>/interests.yaml
 
 ## 配置入口
 
-默认配置在 `reme/config/default.yaml`。同一组 refresh steps 有两个入口：用于维护和调试的本地 one-shot job，
+默认配置在 `reme/builtin/config/default.yaml`。同一组 refresh steps 有两个入口：用于维护和调试的本地 one-shot job，
 以及按应用时区每天 18:00 执行的定时任务：
 
 ```yaml

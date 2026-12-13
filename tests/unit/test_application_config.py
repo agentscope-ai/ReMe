@@ -163,3 +163,59 @@ def test_project_root_is_a_first_class_workspace_directory(tmp_path):
     config = ApplicationConfig(workspace_dir=str(tmp_path), project_dir="planning/projects")
     assert config.project_dir == "planning/projects" and config.workspace_directories == (tmp_path,)
     assert "notebook_dir" not in ApplicationConfig.model_fields
+
+
+@pytest.mark.parametrize(
+    "aliases",
+    [
+        {"start": "search"},
+        {"plugins": "search"},
+        {"find_reme": "search"},
+        {"list": "search"},
+        {"upload": "search"},
+        {"download": "search"},
+        {"push": "upload"},
+        {"ls": "list"},
+        {"": "search"},
+        {"bad name": "search"},
+        {"shortcut": "../search"},
+        {"a": "b", "b": "search"},
+        {"a": "b", "b": "a"},
+        {"a": "a"},
+    ],
+)
+def test_invalid_cli_aliases(aliases):
+    """Fail before dispatch for ambiguous names and aliases to non-Job actions."""
+    with pytest.raises(ValidationError, match="cli_aliases"):
+        ApplicationConfig(service={"cli_aliases": aliases})
+
+
+def test_cli_alias_cannot_shadow_configured_job():
+    """An alias cannot silently redirect a Job even when that Job is disabled."""
+    with pytest.raises(ValidationError, match="shadow configured Jobs: read"):
+        ApplicationConfig(
+            service={"cli_aliases": {"read": "reme_read"}},
+            jobs={"read": {"enabled": False}, "reme_read": {}},
+        )
+
+
+def test_tool_names_have_one_namespace_and_cannot_collide():
+    from reme.core.job_scope import tool_name
+
+    assert tool_name("read") == tool_name("reme_read") == "reme_read"
+    for backend in ("cron", "background"):
+        ApplicationConfig(jobs={"read": {}, "reme_read": {"backend": backend}})
+    with pytest.raises(ValidationError, match="Conflicting tool name"):
+        ApplicationConfig(jobs={"read": {}, "reme_read": {}})
+
+
+@pytest.mark.parametrize("service", [{"backend": "cli"}, {"job": "version"}, {"job_args": {}}])
+def test_single_invocation_is_a_cli_action(service):
+    with pytest.raises(ValidationError, match="reme start job="):
+        ApplicationConfig(service=service)
+
+
+@pytest.mark.parametrize("group", ["job", "service", "step"])
+def test_execution_types_cannot_be_managed_as_resources(group):
+    with pytest.raises(ValidationError, match="Invalid types under components"):
+        ApplicationConfig(components={group: {"default": {"backend": "example"}}})

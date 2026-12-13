@@ -12,7 +12,7 @@ from ..schema import ApplicationConfig, Response
 from ..utils.prompt import PromptHandler
 
 if TYPE_CHECKING:
-    from ..components.job import BaseJob
+    from ..jobs import BaseJob
     from ..core.context import ApplicationContext
 
 _DispatchStep = str | dict[str, Any]
@@ -72,7 +72,7 @@ class BaseStep(ComponentMixin, ABC):
         failed = False
         response_failed = None
         if execution is not None and self.app_context is not None:
-            previous = self.app_context.enter_job_step(execution, self.backend or self.name)
+            previous = self.app_context.history.enter_job_step(execution, self.backend or self.name)
             self.context.step_error = None
         try:
             if self.input_mapping:
@@ -93,7 +93,7 @@ class BaseStep(ComponentMixin, ABC):
             raise
         finally:
             if previous is not None:
-                self.app_context.leave_job_step(
+                self.app_context.history.leave_job_step(
                     execution,
                     previous,
                     failed,

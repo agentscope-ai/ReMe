@@ -6,6 +6,9 @@ import hashlib
 import pytest
 
 from reme import Application
+from reme.components.index.base import BaseIndex
+from reme.components.index.keyword.bm25 import BM25Index
+from reme.config import resolve_app_config
 from reme.components.index.snapshot import InvalidSnapshot, bucket_for
 from reme.schema.file_system import FileSystemError
 from reme.schema.shell import WriteRequest
@@ -50,7 +53,6 @@ async def test_public_job_original_lines_incremental_publish_and_restart(tmp_pat
     async with application(tmp_path, backend) as app:
         index = app.context.components["keyword_index"]["default"]
         fs = index.file_system
-        await index.reconcile()
         initial = await app.run_job("search", query="bird")
         assert not initial.success and initial.metadata["error"]["code"] == "index_rebuilding"
         patch = (
@@ -59,7 +61,7 @@ async def test_public_job_original_lines_incremental_publish_and_restart(tmp_pat
         )
         await fs.apply_patch(PatchRequest(patch=patch), scope=SCOPE)
         await write(fs, "remefs://daily/b.md", "other kingfisher")
-        await index.flush_pending()
+        await index.refresh()
         result = await app.run_job("search", query="kingfisher", context_lines=1)
         assert result.success, result
         hit = next(row for row in result.metadata["results"] if row["path"] == URI)
@@ -84,9 +86,9 @@ async def test_public_job_original_lines_incremental_publish_and_restart(tmp_pat
 
             patcher.setattr(index.snapshot, "publish", fail)
             with pytest.raises(OSError, match="interrupted"):
-                await index.flush_pending()
+                await index.refresh()
         assert index.snapshot.version == generation and URI in index.sources
-        await index.flush_pending()
+        await index.refresh()
         assert {b for b in parts if parts[b] != index.snapshot.buckets[b]} == {bucket_for(URI)}
         restricted = await app.run_job(
             "search", query="kingfisher", context_lines=0, _allowed_paths=[str(tmp_path / "daily" / "a.md")], limit=1
@@ -100,14 +102,13 @@ async def test_public_job_original_lines_incremental_publish_and_restart(tmp_pat
             assert hits == []
         generation = index.snapshot.version
         index.enqueue_path(RemePath.parse(URI))
-        await index.flush_pending()
+        await index.refresh()
         assert index.snapshot.version == generation
         shell = await fs.shell(ShellRequest(cmd=f"mv {URI} remefs://daily/moved.md"), scope=SCOPE)
         assert shell.exit_code == 0 and len(index._pending) == 2
     async with application(tmp_path, backend) as app:
         index = app.context.components["keyword_index"]["default"]
         await index.reconcile()
-        await index.flush_pending()
         hits = (await app.run_job("search", query="kingfisher", context_lines=0)).metadata["results"]
         assert {row["path"] for row in hits} == {"remefs://daily/moved.md", "remefs://daily/b.md"}
         assert URI not in index.sources
@@ -144,15 +145,48 @@ async def test_corruption_rebuilds_only_when_sources_exist(tmp_path, target, man
         index = app.context.components["keyword_index"]["default"]
         with pytest.raises(FileSystemError, match="rebuilding"):
             await index.search_files("kingfisher", 1)
-        await index.flush_pending()
+        await index.refresh()
         assert (await index.search_files("kingfisher", 1))[0].passages[0].matched_lines == [1]
         if target == "part":
             assert hashlib.sha256(physical.read_bytes()).hexdigest() == physical.stem
 
 
 @pytest.mark.asyncio
-async def test_configured_cron_populates_sqlite(tmp_path):
-    async with application(tmp_path, "sqlite") as app:
+async def test_cancelled_reconciliation_retries_and_preserves_concurrent_writes(tmp_path, monkeypatch):
+    async with application(tmp_path, "local") as app:
+        index = app.context.components["keyword_index"]["default"]
+        await index.rebuild()
+        (tmp_path / "daily/external.md").write_text("outside ReMe", encoding="utf-8")
+        scanning = asyncio.Event()
+
+        async def slow_scan():
+            scanning.set()
+            await asyncio.Event().wait()
+
+        async with asyncio.timeout(5):
+            with monkeypatch.context() as patcher:
+                patcher.setattr(index, "_queue_differences", slow_scan)
+                task = asyncio.create_task(index.reconcile())
+                try:
+                    await scanning.wait()
+                    await write(index.file_system, URI, "new note")
+                    await index.refresh()
+                    assert URI not in index.sources
+                finally:
+                    task.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await task
+
+            await index.refresh()
+            assert set(index.sources) == {URI, "remefs://daily/external.md"}
+
+
+@pytest.mark.asyncio
+async def test_index_refresh_populates_sqlite(tmp_path):
+    job = resolve_app_config()["jobs"]["refresh_indexes"]
+    job["cron"] = "* * * * * *"
+    job["steps"] = job["steps"][:2]
+    async with application(tmp_path, "sqlite", jobs={"refresh_indexes": job}) as app:
         fs = app.context.components["file_system"]["default"]
         await fs.apply_patch(
             PatchRequest(patch="*** Begin Patch\n*** Add File: daily/cron.md\n+heron\n*** End Patch"), scope=SCOPE
@@ -167,26 +201,113 @@ async def test_configured_cron_populates_sqlite(tmp_path):
         assert not (tmp_path / "daily/cron.md").exists()
 
 
+async def startup_record(app):
+    async with asyncio.timeout(5):
+        while True:
+            records = app.context.history.get_job_status("reconcile_indexes")["reconcile_indexes"]
+            if records and records[-1]["status"] != "running":
+                return records[-1]
+            await asyncio.sleep(0.01)
+
+
+@pytest.mark.asyncio
+async def test_index_jobs_run_serially_and_isolate_failures(tmp_path, monkeypatch):
+    config = resolve_app_config(workspace_dir=str(tmp_path), log_config=False, log_to_file=False)
+    calls = []
+    active = False
+
+    async def record(index, **kwargs):
+        nonlocal active
+        assert not active
+        active = True
+        calls.append(index.component_type)
+        await asyncio.sleep(0)
+        active = False
+        if isinstance(index, BM25Index):
+            raise OSError("offline")
+
+    monkeypatch.setattr(BaseIndex, "reconcile", record)
+    config["jobs"]["reconcile_indexes"]["supervisor"] = False
+    expected = ["keyword_index", "tag_index", "file_graph"]
+    async with Application(**config) as app:
+        initial = await startup_record(app)
+        assert initial["status"] == "failed" and "keyword_index: offline" in initial["error"]
+        assert calls == expected
+        for name in ("reconcile_indexes", "refresh_indexes"):
+            if name == "refresh_indexes":
+                monkeypatch.setattr(BaseIndex, "refresh", record)
+            calls.clear()
+            result = await app.context.jobs[name]._execute_steps()
+            assert not result.success and "keyword_index: offline" in result.answer
+            assert calls == expected
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("backend", ["local", "sqlite"])
-async def test_native_watcher_uses_the_bound_storage_root(tmp_path, backend, monkeypatch):
-    import asyncio
-
-    async with application(tmp_path, backend) as app:
-        index = app.context.components["keyword_index"]["default"]
-        root = tmp_path / "daily"
-        root.mkdir(exist_ok=True)
-        await index.rebuild()
-        (root / "external.md").write_text("external heron")
+async def test_daily_check_recovers_unreported_changes(tmp_path, backend):
+    config = resolve_app_config(workspace_dir=str(tmp_path), log_config=False, log_to_file=False)
+    config["components"]["storage"] = {"local": {"backend": backend}}
+    async with Application(**config) as app:
+        job = app.context.jobs["reconcile_indexes"]
+        refresh = app.context.jobs["refresh_indexes"]
+        assert refresh.cron_expr == "* * * * * */30" and not refresh.enable_serve
+        assert (await startup_record(app))["status"] == "succeeded"
+        assert job.cron_expr == "0 3 * * *" and not job.enable_serve
+        indexes = [app.context.components[k]["default"] for k in ("keyword_index", "tag_index", "file_graph")]
+        for index in indexes:
+            # Drive refreshes explicitly and simulate a missed notification on either backend.
+            assert index.source_snapshot_valid
+            index._unsubscribe()
+        fs = indexes[0].file_system
         if backend == "local":
-            async with asyncio.timeout(15):
-                while not await index.search_files("heron", 1):
-                    await asyncio.sleep(0.1)
-                    await index.flush_pending()
+            (tmp_path / "daily/a.md").write_text("heron", encoding="utf-8")
         else:
-            await index.reconcile()
-            await index.flush_pending()
-            assert not await index.search_files("heron", 1)
+            await write(fs, URI, "heron")
+        for index in indexes:
+            await index.refresh()
+            assert URI not in index.sources
+
+        async def check():
+            assert (await job._execute_steps()).success
+
+        await check()
+        versions = [index.sources[URI].version for index in indexes]
+        await write(fs, URI, "updated heron")
+        await check()
+        assert all(index.sources[URI].version != version for index, version in zip(indexes, versions))
+        assert (await fs.shell(ShellRequest(cmd=f"rm {URI}"), scope=SCOPE)).exit_code == 0
+        await check()
+        assert all(URI not in index.sources for index in indexes)
+
+
+@pytest.mark.asyncio
+async def test_slow_source_scan_does_not_hold_startup_requests_or_shutdown(tmp_path, monkeypatch):
+    scanning = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    async def slow_sources(self):
+        scanning.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.set()
+        yield
+
+    config = resolve_app_config(workspace_dir=str(tmp_path), log_config=False, log_to_file=False)
+    monkeypatch.setattr(BM25Index, "_sources", slow_sources)
+    async with asyncio.timeout(5):
+        async with Application(**config) as app:
+            await scanning.wait()
+            result = await app.run_job("reconcile_indexes")
+            assert not result.success and "runs automatically" in result.answer
+            assert (await app.run_job("write", path=URI, content="still responsive")).success
+            assert (await app.context.jobs["refresh_indexes"]._execute_steps()).success
+            keyword = app.context.components["keyword_index"]["default"]
+            assert RemePath.parse(URI) in keyword._pending
+            for kind in ("tag_index", "file_graph"):
+                assert URI in app.context.components[kind]["default"].sources
+            assert (await app.run_job("read", path=URI)).answer["content"] == "still responsive"
+        assert cancelled.is_set()
 
 
 @pytest.mark.asyncio
@@ -222,12 +343,12 @@ async def test_bucket_spans_pages_and_rebuild_collects_orphans(tmp_path, backend
             publish = AsyncMock(wraps=index.snapshot.publish)
             patcher.setattr(index.snapshot, "publish", publish)
             index.enqueue_path(RemePath.parse(URI))
-            await index.flush_pending()
-            await index.flush_pending()
+            await index.refresh()
+            await index.refresh()
             assert reads == []
             publish.assert_not_awaited()
         await write(fs, URI, "kingfisher")
-        await index.flush_pending()
+        await index.refresh()
         async with fs.files(scope=index.snapshot.scope) as files:
             for page in old_pages - set(index.snapshot.buckets[bucket]):
                 assert await files.exists(index.snapshot.parts.child(page + ".bin")) is None
@@ -253,7 +374,7 @@ async def test_rank_within_scoped_sources_and_tags_before_top_k(tmp_path):
         tags = app.context.components["tag_index"]["default"]
         await write(fs, "remefs://digest/wiki/guide.md", "---\nmemory_tags: [research]\n---\nbluebird")
         await tags.rebuild()
-        await index.flush_pending()
+        await index.refresh()
         response = await app.run_job("search", query="bluebird", tags=["research"], limit=1)
         assert response.metadata["results"][0]["path"] == "remefs://digest/wiki/guide.md"
 
@@ -277,7 +398,7 @@ async def test_reader_retries_if_writer_retires_a_page_while_restoring(tmp_path,
             async def race(pages):
                 if reader.snapshot.version == old_version:
                     await write(fs, URI, "seagull")
-                    await writer.flush_pending()
+                    await writer.refresh()
                 return await read_bucket(pages)
 
             monkeypatch.setattr(reader.snapshot, "read_bucket", race)
@@ -364,5 +485,5 @@ async def test_ranking_window_reuses_snapshot_and_obsolete_source_format_recover
         index = app.context.components["keyword_index"]["default"]
         with pytest.raises(FileSystemError, match="rebuilding"):
             await index.search_files("sqlite", 1)
-        await index.flush_pending()
+        await index.refresh()
         assert (await index.search_files("sqlite rollback", 1))[0] == wide

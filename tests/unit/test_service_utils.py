@@ -265,17 +265,10 @@ async def test_find_reme_detects_wildcard_conflict_on_another_local_address(monk
     assert probed_hosts == ["127.0.0.1"]
 
 
-def test_running_app_config_preserves_plugins(monkeypatch):
+def test_running_app_config_preserves_plugins(monkeypatch, tmp_path):
     """Process replay keeps the enabled plugins with the service settings."""
-    _patch_iter(monkeypatch, [_FakeProc(1, cmdline=["reme", "start", "config=example"])])
-    monkeypatch.setattr(
-        su,
-        "resolve_app_config",
-        lambda **_kwargs: {
-            "plugins": ["example"],
-            "service": {"backend": "plugin-client", "port": 9911},
-        },
-    )
+    (tmp_path / "example.yaml").write_text("plugins: [example]\nservice: {backend: plugin-client, port: 9911}\n")
+    _patch_iter(monkeypatch, [_FakeProc(1, cmdline=["reme", "start", "config=example.yaml"], cwd=tmp_path)])
 
     assert su.running_app_config() == {
         "plugins": ["example"],
@@ -283,13 +276,38 @@ def test_running_app_config_preserves_plugins(monkeypatch):
     }
 
 
-def test_running_app_config_uses_current_worker_plugins(monkeypatch):
+def test_running_app_config_uses_current_worker_plugins_and_cli_aliases(monkeypatch):
     parent = _FakeProc(10, cmdline=["reme", "start", 'plugins=["initial"]'])
-    worker = _FakeProc(11, cmdline=["python", "-m", "reme.daemon.worker", "127.0.0.1", "8127", "current", "extra"])
+    worker = _FakeProc(
+        11,
+        cmdline=[
+            "python",
+            "-m",
+            "reme.daemon.worker",
+            "127.0.0.1",
+            "8127",
+            "current",
+            "extra",
+            "recall=search",
+            "--mcp-path=/tools",
+        ],
+    )
     worker.info["ppid"] = 10
     _patch_iter(monkeypatch, [parent, worker])
     assert list(su._iter_running_configs()) == [
-        (11, {"service": {"backend": "http", "host": "127.0.0.1", "port": 8127}, "plugins": ["current", "extra"]}),
+        (
+            11,
+            {
+                "service": {
+                    "backend": "http",
+                    "host": "127.0.0.1",
+                    "port": 8127,
+                    "cli_aliases": {"recall": "search"},
+                    "mcp_path": "/tools",
+                },
+                "plugins": ["current", "extra"],
+            },
+        ),
     ]
 
 
@@ -368,7 +386,7 @@ def test_discovery_skips_local_jobs_and_unreadable_configs_without_service_setti
     procs = [
         _FakeProc(1, cmdline=["reme", "start", "job=auto_dream", "service.port=8181"]),
         _FakeProc(2, cmdline=["reme", "start", "config=missing.yaml"], cwd=tmp_path),
-        _FakeProc(3, cmdline=["reme", "start", "service.backend=cli", "service.job=auto_dream"]),
+        _FakeProc(3, cmdline=["reme", "start", "service.backend=mcp", "service.transport=stdio"]),
         _FakeProc(4, cmdline=["reme", "start", "service.backend=http", "service.port=8184"]),
     ]
     _patch_iter(monkeypatch, procs)

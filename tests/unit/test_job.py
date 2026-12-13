@@ -9,31 +9,33 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from reme import Application
-from reme.components.job import SequentialJob
-from reme.components.job.background import BackgroundJob
-from reme.components.job.cron import CronJob
-from reme.components.job.stream import StreamJob
+from reme.jobs import SequentialJob
+from reme.jobs.background import BackgroundJob
+from reme.jobs.cron import CronJob
+from reme.jobs.stream import StreamJob
 from reme.core.component import BaseComponent
 from reme.core.context import ApplicationContext
 from reme.core.registry import ComponentRegistry, R
 from reme.enumeration import ChunkEnum, ComponentEnum
 from reme.schema import ComponentConfig, StreamChunk
 
-# -- SequentialJob._resolve_step ---------------------------------------------------
+# -- SequentialJob startup
 
 
 def test_resolve_step_missing_backend():
-    job = SequentialJob(name="j")
-    job.app_context = MagicMock()
+    job = SequentialJob(name="j", steps=[ComponentConfig(backend="")], app_context=MagicMock())
     with pytest.raises(ValueError, match="missing the required 'backend'"):
-        job._resolve_step(ComponentConfig(backend=""))
+        asyncio.run(job.start())
 
 
 def test_resolve_step_unregistered_backend():
-    job = SequentialJob(name="j")
-    job.app_context = SimpleNamespace(registry=ComponentRegistry())
+    job = SequentialJob(
+        name="j",
+        steps=[ComponentConfig(backend="nonexistent_step")],
+        app_context=SimpleNamespace(registry=ComponentRegistry()),
+    )
     with pytest.raises(ValueError, match="Unregistered backend"):
-        job._resolve_step(ComponentConfig(backend="nonexistent_step"))
+        asyncio.run(job.start())
 
 
 # -- SequentialJob.__call__ error capture ------------------------------------------
@@ -163,7 +165,7 @@ def test_base_job_records_calls_by_name(tmp_path):
         await job()
         await job()
 
-        assert app_context.get_job_count("search") == 2
+        assert app_context.history.get_job_count("search") == 2
 
     asyncio.run(run())
 
@@ -179,7 +181,7 @@ def test_stream_job_subclass_records_calls_by_job_name(tmp_path):
 
         await job(stream_queue=asyncio.Queue())
 
-        assert app_context.get_job_count("chat") == 1
+        assert app_context.history.get_job_count("chat") == 1
 
     asyncio.run(run())
 
@@ -192,7 +194,7 @@ def test_background_job_records_calls_by_name(tmp_path):
 
         await job()
 
-        assert app_context.get_job_count("watch") == 1
+        assert app_context.history.get_job_count("watch") == 1
 
     asyncio.run(run())
 
@@ -217,7 +219,7 @@ def test_cron_job_records_each_triggered_execution(tmp_path):
 
         await job()
 
-        assert app_context.get_job_count("nightly") == 1
+        assert app_context.history.get_job_count("nightly") == 1
 
     asyncio.run(run())
 
@@ -234,64 +236,31 @@ def test_start_without_app_context_raises():
     asyncio.run(run())
 
 
-# -- BackgroundJob._backoff_delay --------------------------------------------
+@pytest.mark.asyncio
+@pytest.mark.parametrize("jitter", [0.5, 1.0, 1.5])
+async def test_supervisor_backoff_is_bounded_and_resets_after_stable_run(monkeypatch, jitter):
+    delays = []
+    job = BackgroundJob(name="bg")
+    job._stop_event = asyncio.Event()
+    clock = iter([0.0, 0.0] * 9 + [0.0, 60.0])
+    monkeypatch.setattr("reme.jobs.background.time", SimpleNamespace(monotonic=lambda: next(clock)))
+    monkeypatch.setattr("reme.jobs.background.random.uniform", lambda low, high: jitter)
 
+    async def wait(delay):
+        delays.append(delay)
+        if len(delays) == 10:
+            job._stop_event.set()
 
-def test_backoff_applies_exponential_growth_jitter_and_cap(monkeypatch):
-    job = BackgroundJob(name="bg", backoff_base=2.0, backoff_cap=10.0)
-    monkeypatch.setattr("reme.components.job.background.random.random", lambda: 0.5)
-    assert [job._backoff_delay(attempt) for attempt in (0, 1, 2, 20)] == [2.0, 4.0, 8.0, 10.0]
-
-    monkeypatch.setattr("reme.components.job.background.random.random", lambda: 0.0)
-    assert job._backoff_delay(0) == 1.0
-    assert job._backoff_delay(20) == 5.0
-
-    monkeypatch.setattr("reme.components.job.background.random.random", lambda: 0.99)
-    assert job._backoff_delay(0) == pytest.approx(2.98)
-    assert job._backoff_delay(20) == 10.0
-
-
-@pytest.mark.parametrize("base", [0.0, 1.0, 1e-300])
-def test_backoff_remains_bounded_after_many_failures(base):
-    """A long-running supervisor must not fail while calculating its next retry."""
-    job = BackgroundJob(backoff_base=base, backoff_cap=10.0)
-    delay = job._backoff_delay(10000)
-    assert delay == 0 if base == 0 else 5.0 <= delay <= 10.0
-
-
-# -- BackgroundJob supervisor loop -------------------------------------------
-
-
-def test_supervisor_restarts_on_crash():
-    async def run():
-        call_count = 0
-        stop = asyncio.Event()
-
-        class CrashingJob(BackgroundJob):
-            async def __call__(self_, **kwargs):
-                nonlocal call_count
-                call_count += 1
-                if call_count < 3:
-                    raise RuntimeError("crash")
-                stop.set()
-
-        job = CrashingJob(
-            name="bg",
-            supervisor=True,
-            backoff_base=0.01,
-            backoff_cap=0.05,
-        )
-        job._stop_event = stop  # pylint: disable=attribute-defined-outside-init
-        await job._run_with_supervisor()
-        assert call_count == 3
-
-    asyncio.run(run())
+    job._wait_or_stop = wait
+    job._run = AsyncMock(side_effect=RuntimeError("crash"))
+    await job._run_with_supervisor()
+    assert delays == [min(base * jitter, 60) for base in (1, 2, 4, 8, 16, 32, 60, 60, 60, 1)]
 
 
 def test_supervisor_disabled_propagates_exception():
     async def run():
         class FatalJob(BackgroundJob):
-            async def __call__(self_, **kwargs):
+            async def _run(self_, context):
                 raise RuntimeError("fatal")
 
         job = FatalJob(
@@ -354,7 +323,7 @@ def test_application_starts_jobs_base_stream_background_cron(tmp_path):
             thread_pool=None,
         )
         app._component_mutation_lock = asyncio.Lock()
-        app._topological_order = lambda: []
+        app.context.components = {}
 
         async def start_one(component):
             order.append(component.name)
@@ -459,8 +428,8 @@ def test_application_start_failure_propagates_and_closes_started_components(tmp_
 
         good = GoodComponent(name="good")
         bad = BrokenComponent(name="bad")
-        app = Application(workspace_dir=str(tmp_path), service={"backend": "cli"}, log_to_file=False)
-        app._topological_order = lambda: [good, bad]
+        app = Application(workspace_dir=str(tmp_path), log_to_file=False)
+        app.context.components = {"fixture": {"first": good, "last": bad}}
 
         with pytest.raises(RuntimeError, match="boom"):
             await app.start()
@@ -482,7 +451,6 @@ async def test_application_component_close_preserves_first_error_and_closes_pool
         log_to_console=False,
         log_to_file=False,
         thread_pool_max_workers=1,
-        service={"backend": "cli"},
     )
     await app.start()
     pool = app.context.thread_pool
@@ -543,7 +511,6 @@ def test_cancelled_application_close_finishes_remaining_cleanup(tmp_path, cancel
                 log_to_console=False,
                 log_to_file=False,
                 thread_pool_max_workers=1,
-                service={"backend": "cli"},
                 components={"storage": {name: {"backend": "test_shutdown"} for name in ("a", "b")}},
             )
 
@@ -607,7 +574,7 @@ async def test_job_error_metadata_preserves_status_and_causes_without_request_da
     assert result.metadata["earlier_step"] == "preserved"
     assert "secret" not in str(details) and "private response body" not in str(details)
     result.model_dump_json()
-    record = app_context.get_job_status()[job.name][0]
+    record = app_context.history.get_job_status()[job.name][0]
     assert record["status"] == "failed"
     assert record["error"] == result.answer
 
@@ -615,12 +582,12 @@ async def test_job_error_metadata_preserves_status_and_causes_without_request_da
     following = await job()
     assert following.success
     assert "reme.job_error" not in following.metadata
-    assert app_context.get_job_status()[job.name][0]["status"] == "succeeded"
-    assert app_context.get_job_count(job.name) == 2
+    assert app_context.history.get_job_status()[job.name][0]["status"] == "succeeded"
+    assert app_context.history.get_job_count(job.name) == 2
 
 
 def test_job_error_metadata_handles_cyclic_and_suppressed_causes():
-    from reme.components.job.base import _exception_details
+    from reme.jobs.base import _exception_details
 
     error = RuntimeError("outer")
     cause = TimeoutError("inner")

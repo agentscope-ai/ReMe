@@ -1,24 +1,19 @@
 """Exercise workspace patches and image previews through installed native bindings."""
 
 import base64
-import struct
-import zlib
 
 import pytest
 from reme_engine import apply_patch, view_image_bytes
 
+# This narrow PNG exceeds the high-detail edge limit but fits at original detail.
+PNG_4096X2 = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAEAAAAAACCAIAAABX146FAAAAOUlEQVR4nO3OMQ0AAAgAICMY2eTOCJ56"
+    "sBGAyGoAAAAAAAAAAAAAAOC5OB8AAAAAAAAAAAAAAACrAVViwuD93U5gAAAAAElFTkSuQmCC"
+)
+
 
 def patch(*lines):
     return "\n".join(("*** Begin Patch", *lines, "*** End Patch"))
-
-
-def png(width, height):
-    def chunk(tag, data):
-        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
-
-    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
-    pixels = zlib.compress((b"\0" + b"\x10\x80\xfe" * width) * height)
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", pixels) + chunk(b"IEND", b"")
 
 
 def test_ordered_patch_keeps_context_bytes_and_file_mode(tmp_path):
@@ -102,7 +97,7 @@ def test_patch_stays_in_workspace(tmp_path):
     root = tmp_path / "workspace"
     root.mkdir()
     outside = tmp_path / "outside"
-    outside.write_bytes(png(1, 1))
+    outside.write_bytes(b"unchanged")
     with pytest.raises(OSError):
         apply_patch(root, patch("*** Add File: ../outside", "+changed"))
     try:
@@ -111,25 +106,19 @@ def test_patch_stays_in_workspace(tmp_path):
         pytest.skip("symlinks unavailable")
     with pytest.raises(OSError):
         apply_patch(root, patch("*** Add File: link/outside", "+changed"))
-    assert outside.read_bytes() == png(1, 1)
+    assert outside.read_bytes() == b"unchanged"
 
 
-@pytest.mark.parametrize(
-    "size,detail,expected",
-    [((3, 2), "high", (3, 2)), ((2048, 2048), "high", (1600, 1600)), ((6401, 100), "original", (6000, 94))],
-)
-def test_preview_output_is_decodable_and_obeys_budgets(size, detail, expected):
-    source = png(*size)
-    preview = view_image_bytes(source, detail=detail)
-    prefix, encoded = preview.image_url.split(",", 1)
-    data = base64.b64decode(encoded, validate=True)
-    assert prefix == "data:image/png;base64"
-    assert (preview.width, preview.height) == expected == struct.unpack(">II", data[16:24])
-    assert (data == source) == (size == expected)
+def test_preview_binding_forwards_detail():
+    high = view_image_bytes(PNG_4096X2, detail="high")
+    original = view_image_bytes(PNG_4096X2, detail="original")
+    assert (high.width, high.height) == (2048, 1)
+    assert (original.width, original.height) == (4096, 2)
+    assert original.image_url == "data:image/png;base64," + base64.b64encode(PNG_4096X2).decode()
 
 
 def test_invalid_image_and_detail():
     with pytest.raises(OSError):
         view_image_bytes(b"not an image")
     with pytest.raises(ValueError, match="detail"):
-        view_image_bytes(png(1, 1), detail="tiny")
+        view_image_bytes(PNG_4096X2, detail="tiny")

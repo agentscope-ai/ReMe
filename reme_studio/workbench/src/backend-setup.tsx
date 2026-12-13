@@ -70,7 +70,7 @@ export default function BackendSetup({
           setError(null);
           if (
             app &&
-            next.answer.cli_args.config === "setup" &&
+            next.metadata.desktop_setup &&
             !next.metadata.desktop_owned
           )
             timer = setTimeout(() => void poll(), 2000);
@@ -91,7 +91,7 @@ export default function BackendSetup({
       clearTimeout(timer);
     };
   }, [state.settings.endpoint, canChat, locked, unconfigured, app]);
-  const setup = status?.answer.cli_args.config === "setup";
+  const setup = status?.metadata.desktop_setup;
   const connecting = locked || (!state.clientInfo && !status);
   const localSetup = Boolean(
     desktop && setup && status?.metadata.desktop_owned,
@@ -280,7 +280,7 @@ export default function BackendSetup({
                         <Terminal size={15} aria-hidden />
                         {t("backendStartCommand")}
                       </span>
-                      <code>reme start config=setup</code>
+                      <code>reme start config=studio</code>
                     </div>
                   )}
                 </div>

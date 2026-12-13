@@ -1,9 +1,7 @@
 """An in-memory, bounded subscription for rebuildable file indexes."""
 
 import asyncio
-import time
 from abc import abstractmethod
-from contextlib import suppress
 from types import SimpleNamespace
 
 from ...core.component import BaseComponent
@@ -16,10 +14,10 @@ from .source import SourceReader
 
 
 class BaseIndex(BaseComponent):
-    """Own the change queue, refresh timer and retry state for one derived index."""
+    """Own the change queue and retry state for one derived index."""
 
     rebuild_on_dependency_change = True
-    change_kinds = frozenset({"content", "move", "remove"})
+    change_kinds = frozenset({"content", "move", "remove", "metadata"})
 
     def __init__(
         self,
@@ -27,8 +25,6 @@ class BaseIndex(BaseComponent):
         file_system="default",
         source_dirs=(),
         pending_limit=8192,
-        refresh_interval_seconds=10,
-        refresh_offset_seconds=0,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -50,63 +46,33 @@ class BaseIndex(BaseComponent):
         self._needs_rebuild = False
         self._consumer = asyncio.Lock()
         self._unsubscribe = None
-        if refresh_interval_seconds <= 0 or not 0 <= refresh_offset_seconds < refresh_interval_seconds:
-            raise ValueError("invalid index refresh interval or offset")
-        self.interval = refresh_interval_seconds
-        self.offset = refresh_offset_seconds
-        self._task = None
-        self._needs_reconcile = True
+        self._needs_reconcile = False
 
-    async def _start_refresh(self):
+    async def _start_sources(self):
         if self.source_snapshot_valid or self.snapshot.version is None:
             await self.snapshot.sweep()
         self.source_reader = SourceReader.shared(self.file_system)
-        if self.source_dirs:
-            self._subscribe()
-            self._task = asyncio.create_task(self._refresh_loop(), name=f"index-{self.name}")
-
-    async def _refresh_loop(self):
-        while True:
-            await asyncio.sleep(self.interval - ((time.time() - self.offset) % self.interval))
-            try:
-                await self.flush_pending()
-            except Exception:
-                self.logger.exception(f"Could not refresh {self.component_type}:{self.name}")
-
-    async def _stop_refresh(self):
-        if self._unsubscribe:
-            self._unsubscribe()
-            self._unsubscribe = None
-        if self._task:
-            self._task.cancel()
-            with suppress(asyncio.CancelledError):
-                await self._task
-            self._task = None
-
-    def _subscribe(self):
         if self.source_dirs:
             self._unsubscribe = self.file_system.subscribe(
                 kinds=self.change_kinds, source_dirs=self.source_dirs, enqueue=self.enqueue
             )
 
+    def _stop_sources(self):
+        if self._unsubscribe:
+            self._unsubscribe()
+            self._unsubscribe = None
+        self.source_reader = None
+        self._needs_reconcile = False
+
     def enqueue(self, change):
-        if change.kind == "reconcile":
+        if change.subtree:
             self._needs_reconcile = True
             return
-        if change.subtree:
-            if change.kind != "remove":
-                self._needs_reconcile = True
-            elif any(
-                str(path) not in self.sources
-                and any(key.startswith(str(path).rstrip("/") + "/") for key in self.sources)
-                for path in change.paths
-            ):
-                self._needs_reconcile = True
         try:
             for path in change.paths:
                 self.enqueue_path(path)
         except Exception:
-            self.request_rebuild()
+            self._request_rebuild()
             raise
 
     def enqueue_path(self, path):
@@ -116,7 +82,7 @@ class BaseIndex(BaseComponent):
             return
         self._pending[path] = None
         if len(self._pending) > self.pending_limit:
-            self.request_rebuild()
+            self._request_rebuild()
 
     @property
     def excluded_dirs(self):
@@ -130,12 +96,8 @@ class BaseIndex(BaseComponent):
         )
 
     @abstractmethod
-    async def update_paths(self, paths):
-        """Publish changes for a batch of source paths."""
-
-    @abstractmethod
-    async def rebuild_from_source(self):
-        """Build and publish an index from all source files."""
+    async def _publish_sources(self, paths, *, rebuild: bool):
+        """Publish the supplied paths as a full snapshot or an incremental change."""
 
     async def _sources(self):
         # One session per directory keeps cursors bounded and releases IO resources.
@@ -166,64 +128,81 @@ class BaseIndex(BaseComponent):
                 yield info
             await asyncio.sleep(0)
 
-    async def reconcile(self):
-        async with self._consumer:
-            self._needs_reconcile = False
+    async def _queue_differences(self):
+        """Compare versions without dropping changes received during the scan."""
+        if not self.source_snapshot_valid:
+            self._request_rebuild()
+            return
+        unseen = await asyncio.to_thread(set, self.sources)
+        async for info in self._sources():
+            key = str(info.path)
+            unseen.discard(key)
+            known = self.sources.get(key)
+            if known is None or info.version is None or known.version != info.version:
+                self.enqueue_path(info.path)
+                if self._needs_rebuild:
+                    return
+        for i, key in enumerate(unseen):
+            # Also purge entries removed from the configured source roots.
+            path = RemePath.parse(key)
+            if not self.accepts(path):
+                self._request_rebuild()
+                return
+            self.enqueue_path(path)
             if self._needs_rebuild:
                 return
-            if not self.source_snapshot_valid:
-                self.request_rebuild()
-                return
-            unseen = await asyncio.to_thread(set, self.sources)
-            async for info in self._sources():
-                key = str(info.path)
-                unseen.discard(key)
-                known = self.sources.get(key)
-                if known is None or info.version is None or known.version != info.version:
-                    self.enqueue_path(info.path)
-                    if self._needs_rebuild:
-                        return
-            for i, key in enumerate(unseen):
-                # Also purge entries removed from the configured source roots.
-                path = RemePath.parse(key)
-                if self.accepts(path):
-                    self.enqueue_path(path)
-                else:
-                    self.request_rebuild()
-                    break
-                if i % 128 == 0:
-                    await asyncio.sleep(0)
+            if i % 128 == 0:
+                await asyncio.sleep(0)
 
-    def request_rebuild(self):
+    def _request_rebuild(self):
         self._pending.clear()
         self._needs_rebuild = True
 
-    async def flush_pending(self):
-        if self._needs_reconcile:
+    async def refresh(self):
+        """Publish queued changes. Leave a busy index for the next tick."""
+        if self._consumer.locked():
+            return
+        async with self._consumer:
+            await self._apply_pending()
+
+    async def reconcile(self):
+        """Check sources and publish repairs under the same lock."""
+        if not self.source_dirs:
+            return
+        async with self._consumer:
+            self._needs_reconcile = True
+            await self._apply_pending()
+
+    async def rebuild(self):
+        """Replace the entire snapshot from configured source files."""
+        if not self.source_dirs:
+            raise ValueError("source rebuild requires source_dirs")
+        async with self._consumer:
+            self._request_rebuild()
+            await self._apply_pending()
+
+    async def _apply_pending(self):
+        if self._needs_reconcile and not self._needs_rebuild:
+            self._needs_reconcile = False
             try:
-                await self.reconcile()
+                await self._queue_differences()
             except BaseException:
                 self._needs_reconcile = True
                 raise
-        async with self._consumer:
-            if self._needs_rebuild or self._pending:
-                await self._refresh(rebuild=self._needs_rebuild)
 
-    async def rebuild(self):
-        async with self._consumer:
-            await self._refresh(rebuild=True)
-
-    async def _refresh(self, *, rebuild):
+        if not self._needs_rebuild and not self._pending:
+            return
+        # Detach before any I/O so new notifications belong to the next batch.
         batch, self._pending = self._pending, {}
-        self._needs_rebuild = False
+        rebuild, self._needs_rebuild = self._needs_rebuild, False
         try:
             if rebuild:
-                await self.rebuild_from_source()
-            else:
-                await self.update_paths(batch)
+                self._needs_reconcile = False
+                batch = [info.path async for info in self._sources()]
+            await self._publish_sources(batch, rebuild=rebuild)
         except BaseException:
             if rebuild:
-                self.request_rebuild()
+                self._request_rebuild()
             else:
                 for path in batch:
                     self.enqueue_path(path)
@@ -286,8 +265,9 @@ class RecordIndex(BaseIndex):
             break
         else:
             raise FileSystemError("file_conflict", "snapshot changed repeatedly during restore")
-        self._needs_reconcile = True
-        await self._start_refresh()
+        if self.source_dirs and not self.source_snapshot_valid:
+            self._request_rebuild()
+        await self._start_sources()
 
     def _install(self, groups, changes, *, replace):
         versions = {key: SimpleNamespace(version=row["version"]) for key, row in changes.items() if row is not None}
@@ -305,23 +285,18 @@ class RecordIndex(BaseIndex):
         self.source_snapshot_valid = True
 
     async def _close(self):
-        await self._stop_refresh()
-        self.source_reader = None
+        self._stop_sources()
         self._install({}, {}, replace=True)
         self.source_snapshot_valid = False
         self._pending.clear()
 
-    async def update_paths(self, paths):
+    async def _publish_sources(self, paths, *, rebuild):
         async with self.snapshot.writer:
-            await self._publish(paths, replace=False)
-
-    async def rebuild_from_source(self):
-        async with self.snapshot.writer:
-            await self._publish([info.path async for info in self._sources()], replace=True)
+            await self._publish(paths, replace=rebuild)
 
     async def clear(self):
-        async with self._consumer, self.snapshot.writer:
-            await self._publish((), replace=True)
+        async with self._consumer:
+            await self._publish_sources((), rebuild=True)
 
     async def _publish(self, paths, *, replace):
         groups, changes = {}, {}
@@ -362,7 +337,7 @@ class RecordIndex(BaseIndex):
             except FileSystemError as exc:
                 if exc.code in {"file_conflict", "already_exists", "not_found"}:
                     self.snapshot.version = await self.snapshot.current_version()
-                    self.request_rebuild()
+                    self._request_rebuild()
                 raise
             self._install(groups, changes, replace=replace)
 

@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -65,9 +64,8 @@ async def test_claude_relay_streams_search_and_preserves_other_requests(tmp_path
     async with relay, wrapper, httpx.AsyncClient(transport=httpx.ASGITransport(app=service)) as client:
         direct = wrapper._build_options("search", **wrapper._merged_kwargs({}))
         assert direct.env["ANTHROPIC_BASE_URL"] == relay.upstream and "WebSearch" in direct.disallowed_tools
-        relay.mount(
-            SimpleNamespace(host="127.0.0.1", port=2333, kwargs={}, add_public_route=service.router.routes.append)
-        )
+        prefix = relay.bind_endpoint("127.0.0.1", 2333, tls=False)
+        service.router.routes.append(Route(prefix + "/{rest:path}", endpoint=relay, methods=["POST"]))
         await relay._client.aclose()
         relay._client = httpx.AsyncClient(transport=httpx.ASGITransport(app=upstream_app))
         opts = wrapper._build_options("search", **wrapper._merged_kwargs({}))

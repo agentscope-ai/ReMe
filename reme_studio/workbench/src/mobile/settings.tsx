@@ -95,7 +95,7 @@ export default function MobileSettings({
                         (mode === "local" || mode === "selfHosted") && (
                           <details className="backend-start-command">
                             <summary>{t("backendStartCommand")}</summary>
-                            <code>reme start config=proactive</code>
+                            <code>reme start config=studio</code>
                           </details>
                         )}
                     </>

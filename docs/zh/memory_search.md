@@ -1,38 +1,29 @@
-# 记忆检索
+# 关键词与标签搜索
 
-每份有可检索正文的 Markdown 文件算一篇 BM25 文档。默认搜索绑定 FileSystem 的 `remefs://daily` 和 `remefs://digest`。每份结果包含源 URI、版本以及一个或多个命中片段。原文从第 1 行开始，frontmatter 和空行保留原行号，只有正文参与评分。
+用 `reme search` 搜索已索引的笔记。MCP 工具名为 `reme_search`，HTTP 路径为 `/search`。默认检索范围是 `remefs://daily` 和 `remefs://digest` 中有权读取的文件。
 
-## 搜索
+| 想找什么 | CLI 示例 | 返回内容 |
+| --- | --- | --- |
+| 提到 SQLite 的段落 | `reme search query=SQLite` | 按相关性排列的原文片段 |
+| 标记为 research 的笔记 | `reme search 'tags=["research"]' page=1` | 按路径排序的文件和标签 |
+| 研究笔记中的 SQLite 段落 | `reme search query=SQLite 'tags=["research"]'` | 先按标签筛选，再按关键词排序 |
 
-在一个终端启动服务。
+## 选择参数
 
-```bash
-reme start config=default
-```
+至少给出一个非空关键词或标签。只传标签时只查标签索引。传入关键词时，内置配置通过 `components.keyword_index.default.backend` 选择 BM25。要按精确文本或正则表达式查找未索引的文件，可用 `reme shell cmd="rg -n SQLite remefs://project"`。
 
-在另一个终端查询。
-
-```bash
-reme search query="SQLite" limit=5 context_lines=2
-reme search query="SQLite" context_lines=0
-reme search query="发布" start_date=2026-06-01 end_date=2026-06-30
-reme search query="SQLite" 'tags=["research"]'
-```
-
-| 参数 | 含义 |
+| 参数 | 用法 |
 | --- | --- |
-| `query` | 必填，查询文本 |
-| `limit` | 最多返回的文件数，默认 5 |
-| `context_lines` | 命中上下各取几行，默认 2；填 0 只返回命中行 |
-| `min_score` | 最低 BM25 分数，默认 0 |
-| `start_date`、`end_date` | 带日期来源路径的起止日期，包含两端 |
-| `tags` | 匹配任一指定标签。标签索引不可用时返回错误 |
-
-在授权、日期、标签等过滤生效后，单词查询按全库 BM25 分数排名。多词查询先比较每份文件里最强的连续 8 行：将这段内出现的每个不同查询词的 IDF 相加，相同的词只计一次。覆盖分相同再比较整篇 BM25 分数，最后按 URI 排序。`min_score` 作用于整篇 BM25 分数。`context_lines` 只改变展示范围。排名窗口可以通过 `components.keyword_index.default.window_lines` 调整，改动无需重建快照。
+| `query` | 关键词。默认对 Markdown 正文评分，原文行号包含开头的元数据和空行 |
+| `tags`、`tag_match` | 标签数组，默认 `any` 匹配任一标签，`all` 要求全部匹配 |
+| `path` | 缩小范围，例如 `remefs://daily` |
+| `limit` | 默认返回 5 个文件。只查标签时每页最多 1000 个文件 |
+| `context_lines` | 仅限关键词搜索，默认保留命中行前后各 2 行，设为 0 只返回命中行 |
+| `page` | 仅限标签查询，从 1 开始 |
 
 ## 读懂结果
 
-查询 `SQLite rollback` 命中第 6、7 行时，`context_lines=1` 将两个范围合并成第 5～8 行。示例中的分数和版本令牌用于说明返回格式。
+关键词搜索的 `answer` 包含来源和原文片段，`metadata.results` 保存结构化结果。以下示例中，查询 `SQLite rollback` 命中第 6、7 行。`context_lines=1` 让相邻片段合并成第 5 至 8 行。
 
 ```json
 {
@@ -55,20 +46,17 @@ reme search query="SQLite" 'tags=["research"]'
 }
 ```
 
-每份文件只读一次。相交或相邻的片段合并，间隔较远的命中单独展示。超过命中行数或正文字节预算时优先保留证据最强的位置，并置 `truncated=true`。已变化的文件重新排队。相同 `tool_context_id` 只扣除已展示过的同版本命中行，后续仍可找到同一文件里的新证据。可用 `reme reme_read path=remefs://daily/release.md start_line=5 end_line=8` 读取指定范围。
+可用 `reme read path=remefs://daily/release.md start_line=5 end_line=8` 核对原文。超过展示预算时，`truncated` 为真。只查标签时，`answer.items` 列出当前页的文件和标签，`total_files` 和 `total_pages` 给出总数。
 
 ## 更新与重建
 
-FileSystem 在写入、编辑、移动、删除成功后，将涉及的来源 URI 加入内存队列。默认 CronJob 每 5 秒消费一次。Local 还监听外部编辑。启动核对比较来源版本，找回停机期间的改动。
+默认配置有两个内部 Cron Job。每个 Job 都按 BM25、标签、文件图谱的顺序执行三个 Step。Local 和 SQLite 共用这套调度。
 
-```bash
-reme reindex scope=bm25
-```
+- `refresh_indexes` 每 30 秒处理通过 ReMe 写入的变更。遇到正在核对的索引时，保留队列，下一轮再处理。
+- `reconcile_indexes` 在服务启动后通过 `run_on_start: true` 后台核对来源版本，每天按应用时区在 03:00 通过 `steps` 重复核对。直接修改磁盘文件的变更可能要等到核对时才会被发现。核对会直接发布修复结果。
 
-重建直接通过绑定的 FileSystem 读取来源。Local 和 SQLite 使用相同的逻辑快照路径。默认清单是 `remefs://indexes/bm25/default/v1.bin`，同级 `v1.part/` 存放以内容哈希命名的数据页。一次增量更新只改涉及的桶，再发布一份清单。来源型快照损坏时，查询返回 `index_rebuilding`，直到从原文恢复完成。
+在 `default.yaml` 的 `jobs` 中调整各任务的 `cron`。关闭 `reconcile_indexes` 会同时关闭启动核对和每日核对。用 `reme health_check show_metadata=true` 查看索引状态。
 
-## Traverse 返回格式
+索引根据文件变化异步更新。索引正在重建时，`metadata.error.code` 为 `index_rebuilding`。可稍后重试或先用 Shell 查询原文。
 
-`TraverseStep` 会在 `response.answer` 中返回易读的已到达节点和有向边摘要。节点行会显示可用的 frontmatter 名称和简短描述；未索引路径会标明尚无索引 frontmatter，并说明文件仍可能存在于磁盘。当请求的深度和方向内没有到达的边时，答案会明确说明。
-
-完整结构化 `TraverseGraph` 保存在 `response.metadata.graph`。这会将 `response.answer` 从图字典改为字符串。原先解析旧答案的程序调用方应迁移到 `response.metadata.graph`，读取 seeds、方向、深度、节点和边。
+用 `reme list_tags` 浏览标签，或用 `reme traverse` 查看文件链接。关系摘要在 `answer` 中，节点和边在 `metadata.graph` 中。

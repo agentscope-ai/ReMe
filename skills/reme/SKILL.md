@@ -1,1 +1,1 @@
-../../reme/components/agent/skills/reme/SKILL.md
+../../reme/builtin/skills/reme/SKILL.md

@@ -10,7 +10,6 @@ from ...schema.file_system_error import FileSystemError
 from ...schema.python_execution import PythonResult
 from ...schema.shell import ShellResult
 from ...utils.concurrency import finish_cleanup
-from ..storage import LocalStorage
 from .base import BaseFileSystem
 from .python.runner import PythonRunner
 from .runtime.context import CallScope, ExecutionContext
@@ -72,7 +71,7 @@ class FileSystem(BaseFileSystem):
         roots = tuple(map(RemePath.parse, source_dirs))
 
         def notify(change):
-            if change.kind != "reconcile" and change.kind not in kinds:
+            if change.kind not in kinds:
                 return
             paths = tuple(
                 path
@@ -85,8 +84,6 @@ class FileSystem(BaseFileSystem):
 
         subscriptions = self.storage.subscriptions
         subscriptions.add(notify)
-        if isinstance(self.storage, LocalStorage):
-            self.storage.watch_external()
         return lambda: subscriptions.discard(notify)
 
     def _open_call(self, scope, timeout):

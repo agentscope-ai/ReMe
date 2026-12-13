@@ -15,8 +15,9 @@ import httpx
 import psutil
 import pytest
 
-from reme.components.service.api_access import _allows_tokenless_host
-from reme.components.service.launch_routes import register_launch_routes
+from reme.services import create_service
+from reme.services.access import _allows_tokenless_host
+from reme.services.http.launch import register_launch_routes
 from reme.daemon.discovery import running_http_workers
 from reme.daemon.launch_management import LaunchManagement
 from reme.daemon.supervisor import _wait_for_worker
@@ -138,7 +139,7 @@ def test_cli_http_service_closes_with_its_owner(tmp_path, case):
     }
     args = [
         "start",
-        "config=default",
+        "config=studio",
         f"service.port={port}",
         "exit_on_stdin_eof=true",
     ]
@@ -215,7 +216,7 @@ def test_complete_restart_uses_cold_environment(tmp_path):
     """Exercise replacement, removal and cold reset across real processes."""
     port, changed_port = free_port(), free_port()
     work = tmp_path / "work"
-    args = {"config": "default", "workspace_dir": str(work), "service": {"port": port}, "log_to_file": False}
+    args = {"config": "studio", "workspace_dir": str(work), "service": {"port": port}, "log_to_file": False}
     dotenv = tmp_path / ".env"
     dotenv.write_text("REME_API_TOKEN=test-instance-key\nLLM_BASE_URL=https://a.example\nLLM_API_KEY=cold-key\n")
     env = {**os.environ, "HOME": str(tmp_path), "PYTHONPATH": str(Path(__file__).resolve().parents[2])}
@@ -278,7 +279,7 @@ def test_complete_restart_uses_cold_environment(tmp_path):
                     assert submit(port, current["answer"], "outdated").status_code == 409
                     assert submit(port, {"cli_args": {"config": "missing.yaml"}, "env": {}}, old).status_code == 400
                     changed = {
-                        "cli_args": {**args, "service": {"port": changed_port}},
+                        "cli_args": {**args, "service": {"port": changed_port, "cli_aliases": {"recall": "search"}}},
                         "env": {"LLM_BASE_URL": "https://b.example", "LLM_API_KEY": "new-key"},
                     }
                     accepted = submit(port, changed, old)
@@ -286,7 +287,8 @@ def test_complete_restart_uses_cold_environment(tmp_path):
                     current = wait_launch(process, changed_port, log, old)
                     assert accepted.json()["answer"]["run_id"] == current["metadata"]["run_id"]
                     assert any(
-                        parent == process.pid and p == changed_port for _, parent, _, p, _ in running_http_workers()
+                        parent == process.pid and p == changed_port and "recall=search" in options
+                        for _, parent, _, p, options in running_http_workers()
                     )
                     assert current["answer"]["env"] == {
                         "LLM_BASE_URL": "https://b.example",
@@ -328,9 +330,9 @@ async def test_management_access(host, peer, token, headers, status):
     management = LaunchManagement(
         {
             "cli_args": {
-                "config": "default",
+                "config": "studio",
                 "service": {"host": host},
-                "jobs": {"reme_python": {"enabled": False}},
+                "jobs": {"python": {"enabled": False}},
             },
             "env": {},
         },
@@ -341,11 +343,11 @@ async def test_management_access(host, peer, token, headers, status):
     from reme import Application
 
     app = Application(**management.application_config())
-    service = app.context.service
-    service.build_service(app, api_token=token)
+    service = create_service(app, api_token=token)
+    service.build_service(app)
     service.add_jobs(app)
     register_launch_routes(service, management, AsyncMock())
-    transport = httpx.ASGITransport(app=service.service, client=(peer, 123), root_path="/reme")
+    transport = httpx.ASGITransport(app=service.api, client=(peer, 123), root_path="/reme")
     async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
         assert (
             await client.post("/service_info", json={"fields": ["launch_config"]}, headers=headers)

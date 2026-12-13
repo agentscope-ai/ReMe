@@ -13,7 +13,7 @@ from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, Any
 
-from ....core.job_scope import service_tool_scope, tool_arguments, tool_parameters
+from ....core.job_scope import service_tool_scope, tool_arguments, tool_name, tool_parameters
 from ....core.registry import R
 from ....schema import SessionMessage, SessionSnapshot, SessionStatus, TokenUsage
 from ....utils.concurrency import finish_cleanup
@@ -437,7 +437,7 @@ class SdkCodexAppServer(BaseCodexAppServer):
         try:
             state = self._threads[params["threadId"]]
             job = state.jobs[params["tool"]]
-            with service_tool_scope(frozenset(state.jobs)):
+            with service_tool_scope({item.name for item in state.jobs.values()}):
                 result = await job(**tool_arguments(params["arguments"], state.injected))
             if not result.success:
                 raise ValueError(str(result.answer))
@@ -615,9 +615,9 @@ class SdkCodexAppServer(BaseCodexAppServer):
         params = ThreadStartParams.model_validate(options).model_dump(mode="json", by_alias=True, exclude_none=True)
         params["dynamicTools"] = [
             {
-                "name": job.name,
+                "name": tool_name(job.name),
                 "description": job.description,
-                "inputSchema": tool_parameters(job.parameters, injected),
+                "inputSchema": tool_parameters(job, injected),
             }
             for job in jobs
         ]
@@ -689,7 +689,7 @@ class SdkCodexAppServer(BaseCodexAppServer):
                     acquired = monotonic()
                     self.validate_job_tools(jobs)
                     if jobs is not None:
-                        state.jobs = {job.name: job for job in jobs}
+                        state.jobs = {tool_name(job.name): job for job in jobs}
                         state.injected = deepcopy(injected or {})
                     bound = monotonic()
                     if fork:

@@ -18,7 +18,7 @@ def bundle_for_conda(executable: str, target: Path, wheel: Path):
     wheelhouse = Path.home() / "Downloads" / "ReMe-Studio-wheels"
     links = ["--find-links", str(wheelhouse)] if wheelhouse.is_dir() else []
     subprocess.run(
-        [*pip, *links, "--dry-run", "--report", str(report), f"{wheel}[proactive]"],
+        [*pip, *links, "--dry-run", "--report", str(report), f"{wheel}[core]"],
         cwd=build,
         check=True,
     )
@@ -73,7 +73,7 @@ def main():
                     executable,
                     "--target",
                     str(target / "packages"),
-                    f"{wheel}[proactive]",
+                    f"{wheel}[core]",
                 ],
                 check=True,
             )

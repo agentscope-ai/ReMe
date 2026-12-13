@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from .....constants import PROACTIVE_MESSAGE_ID_PREFIX
+from .....core.job_scope import tool_name
 from .....core.registry import R
 from .....enumeration import ChunkEnum
 from .....schema import (
@@ -109,7 +110,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
             return default
         return value if isinstance(value, enum_cls) else enum_cls(value)
 
-    def _thread_options(self, kwargs: dict[str, Any]) -> dict[str, Any]:
+    def _thread_options(self, kwargs: dict[str, Any], jobs=()) -> dict[str, Any]:
         from openai_codex import ApprovalMode, Sandbox
         from openai_codex.types import Personality, ThreadSource, ThreadStartSource
 
@@ -117,7 +118,9 @@ class CodexAgentWrapper(BaseAgentWrapper):
         if kwargs.get("sandbox") == "workspace-write" and kwargs.get("sandbox_network_access") is not None:
             config["sandbox_workspace_write.network_access"] = kwargs["sandbox_network_access"]
         base_instructions = (
-            kwargs["base_instructions"] if "base_instructions" in kwargs else self.get_base_instructions()
+            kwargs["base_instructions"]
+            if "base_instructions" in kwargs
+            else self.get_base_instructions([tool_name(job.name) for job in jobs])
         )
         if section := kwargs.get(self._SKILL_PROMPT_KEY):
             base_instructions = self._append_system_prompt(base_instructions, section)
@@ -173,7 +176,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
         fork = bool(kwargs.get("fork_session"))
         if fork and not thread_id:
             raise ValueError("fork_session=True requires resume or session_id")
-        jobs = None if compact else self._resolve_job_tools(list(dict.fromkeys(kwargs.get("job_tools") or [])))
+        jobs = None if compact else self._bound_tools(kwargs)
         BaseCodexAppServer.validate_job_tools(jobs)
         if compact:
             # Compaction and append can reopen a cold thread before its next turn.
@@ -189,7 +192,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
             async with self.app_server.thread(
                 thread_id,
                 fork=fork,
-                options={} if compact else self._thread_options(kwargs),
+                options={} if compact else self._thread_options(kwargs, jobs),
                 native_tools=native_tools,
                 turn_options={} if compact else self._turn_options(kwargs),
                 jobs=jobs,

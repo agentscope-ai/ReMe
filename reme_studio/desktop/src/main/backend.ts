@@ -16,7 +16,7 @@ import { ReMeClient } from "../../../client/src/reme-client.ts";
 import type { JobResponse } from "../../../client/src/protocol.ts";
 import type { LocalBackendSettings } from "./local-backend-settings.ts";
 
-const setupWorkspace = ".setup";
+export const setupWorkspace = ".setup";
 
 type RestartRequest = Extract<BackendRequest, { action: "restart_service" }>;
 type RestartReply = {
@@ -68,7 +68,7 @@ export class DesktopBackend {
   }
 
   readonly fetch: typeof fetch = async (input, init) => {
-    if (String(input) !== this.endpoint + "/get_client_info" || this.external)
+    if (String(input) !== this.endpoint + "/service_info" || this.external)
       return fetch(input, init);
     await this.starting;
     await this.configuring;
@@ -141,7 +141,7 @@ export class DesktopBackend {
     const port = Number(endpoint.port || 80);
     const launch: LaunchInput = saved ?? {
       cli_args: {
-        config: "proactive",
+        config: "studio",
         workspace_dir: this.workspace,
         language: this.settings?.language ?? "en",
         service: { backend: "http", host, port },
@@ -158,7 +158,7 @@ export class DesktopBackend {
         "-m",
         "reme.reme",
         "start",
-        "config=setup",
+        "config=studio",
         `service.host=${host}`,
         `service.port=${port}`,
         `workspace_dir=${setupWorkspace}`,
@@ -212,7 +212,7 @@ export class DesktopBackend {
         signal,
       )) as LaunchConfig;
       if (
-        current.answer.cli_args.config !== "setup" ||
+        current.answer.cli_args.config !== "studio" ||
         current.answer.cli_args.workspace_dir !== setupWorkspace
       ) {
         this.external = true;
@@ -256,7 +256,7 @@ export class DesktopBackend {
       const missing = missingModelFields(
         request.settings,
         current,
-        current.answer.cli_args.config === "setup",
+        current.answer.cli_args.workspace_dir === setupWorkspace,
       );
       if (missing.length)
         throw new UiError("backendMissingModelFields", {

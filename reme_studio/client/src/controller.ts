@@ -91,10 +91,37 @@ function checkReply(reply: ReplyProgress) {
     throw new UiError("replyIncomplete");
 }
 
-function validateClientInfo(info: ClientInfo): ClientInfo {
+async function readClientInfo(
+  client: ReMeClient,
+  signal: AbortSignal,
+): Promise<ClientInfo> {
+  const fields = [
+    "workspace_dir",
+    "timezone",
+    "resource_dir",
+    "daily_dir",
+    "digest_dir",
+    "tag_key",
+    "jobs",
+    "location",
+    "speech_revision",
+  ] as const;
+  const info = await client.call<Pick<ClientInfo, (typeof fields)[number]>>(
+    "service_info",
+    { fields },
+    signal,
+  );
+  signal.throwIfAborted();
   if (!Array.isArray(info?.jobs) || typeof info.workspace_dir !== "string")
     throw new UiError("invalidReMeService");
-  return info;
+  return {
+    ...info,
+    asr: info.jobs.includes("asr"),
+    tts: info.jobs.includes("tts"),
+    speech_revision: info.speech_revision ?? "",
+    accept_resource_uploads: false,
+    resource_upload_handoffs: false,
+  };
 }
 
 export function initialStudioState(
@@ -470,14 +497,7 @@ export class ClientController {
         const client = this.client();
         if (checkingService) {
           const config =
-            verified ??
-            validateClientInfo(
-              await client.call<ClientInfo>(
-                "get_client_info",
-                {},
-                subscription,
-              ),
-            );
+            verified ?? (await readClientInfo(client, subscription));
           verified = undefined;
           subscription.throwIfAborted();
           checkingService = false;
@@ -1474,13 +1494,7 @@ export class ClientController {
       undefined,
       platformToken,
     );
-    const info = await candidate.call<ClientInfo>(
-      "get_client_info",
-      {},
-      signal,
-    );
-    signal.throwIfAborted();
-    return validateClientInfo(info);
+    return readClientInfo(candidate, signal);
   }
 
   private requireIdleConnection() {

@@ -2,8 +2,7 @@
 
 ## 1. Overview
 
-The ReMe runtime can be understood as follows: **a configuration-driven Application assembles components and Jobs; the
-Service exposes service-enabled Jobs to the CLI, HTTP, or MCP; and each Job executes its Steps in sequence**.
+**Application assembles components and Jobs. Each Job runs its configured Steps, which use components.** HTTP and MCP publish Jobs to clients. The CLI can also run the same Jobs locally.
 
 <p align="center">
   <img src="../figure/framework-structure.svg" alt="ReMe framework structure: CLI, Service, Application, Job, Step, and Component" width="92%">
@@ -29,6 +28,7 @@ flowchart LR
     CLI["reme CLI<br/>reme/reme.py"] --> Client["Client<br/>http / mcp"]
     Client --> Service["Service<br/>HTTP / MCP"]
     Service --> App["Application<br/>reme/core/application.py"]
+    CLI -->|"start job=..."| App
     App --> Jobs["Jobs<br/>base / stream / background / cron"]
     Jobs --> Steps["Steps<br/>reme/steps/**"]
     Steps --> Ctx["RuntimeContext<br/>data + Response + stream queue"]
@@ -40,14 +40,15 @@ Core layers:
 
 | Layer       | Main location              | Responsibility                                                                                    |
 |-------------|----------------------------|---------------------------------------------------------------------------------------------------|
-| CLI         | `reme/reme.py`             | Parse commands; `start` launches the service; other actions call the service through a client.    |
-| Service     | `reme/components/service/` | Register Jobs as HTTP endpoints or MCP tools.                                                     |
+| CLI | `reme/reme.py`, `reme/services/cli/` | Dispatch startup, one-shot execution, remote calls and local plugin management. |
+| Service     | `reme/services/` | Register Jobs as HTTP endpoints or MCP tools.                                                     |
 | Application | `reme/core/application.py`      | Assemble configured objects, start them in dependency order, close them, and invoke Jobs.         |
-| Job         | `reme/components/job/`     | Orchestrate Steps and select normal, streaming, background, or scheduled execution.               |
+| Job         | `reme/jobs/`     | Orchestrate Steps and select normal, streaming, background, or scheduled execution.               |
 | Step        | `reme/steps/`              | Atomic business operations such as file I/O, retrieval, indexing, and self-evolution.             |
 | Component   | `reme/components/`         | Reusable infrastructure such as file_system, file_graph, keyword_index, and agent_wrapper.         |
 | Schema      | `reme/schema/`             | Data structures such as `Request`, `Response`, `RemePath`, `FileNode`, and configuration models. |
-| Config      | `reme/config/`             | Default YAML configuration and command-line override parsing.                                     |
+| Config      | `reme/config/`             | Configuration loading and CLI overrides. |
+| Built-in resources | `reme/builtin/` | Application configurations and agent skills.                                     |
 
 ## 2. Directory Structure
 
@@ -57,18 +58,23 @@ reme/
   _version.py
   constants.py
   reme.py
-  components/   agent, client, file_system, index, job, location, search, service, speech, storage
-  config/       arguments.py, environment.py, loader.py, start.py, default.yaml, file_system.yaml, overlays/
-  core/         application.py, component.py, context.py, dependencies.py, job_scope.py, registry.py
+  builtin/
+    config/     default.yaml, studio.yaml, _managed.yaml
+    skills/     reme/, reme_zh/
+  components/   agent, client, file_system, index, location, search, speech, storage
+  config/       arguments.py, environment.py, loader.py, start.py
+  core/         application.py, component.py, context.py, dependencies.py, graph.py, history.py, job_scope.py, registry.py
   daemon/
   enumeration/
-  plugin/
+  jobs/         base.py, sequential.py, stream.py, background.py, cron.py
+  plugin/       installed.py, manager.py, manifest.py, validation.py
   schema/
-  steps/
+  services/     base.py, access.py, banner.py, cli/, http/, mcp/
+  steps/        base_step.py, agent/, file_system/, index/, location/, search/, speech.py, system/
   utils/
 ```
 
-`reme.py` dispatches commands. `config/` handles arguments, environment variables and configuration. The default configuration extends `file_system.yaml`. Services expose Jobs, Jobs compose Steps, and Steps use components. Process discovery and managed restarts live in `daemon/`.
+`reme.py` dispatches commands. `config/` handles arguments, environment variables and configuration. `studio.yaml` extends `default.yaml`. Services expose Jobs, Jobs compose Steps, and Steps use components. Process discovery and managed restarts live in `daemon/`.
 
 The application locks the workspace on startup. The default FileSystem prepares workspace directories through its selected storage backend. Indexes can be rebuilt from source files.
 
@@ -80,16 +86,15 @@ The entry point is `reme/reme.py::main()`:
 
 ```mermaid
 flowchart LR
-    A["main()"] --> B["parse_args(*sys.argv[1:])"]
-    B --> C{action}
-    C -->|" start "| D["load_env()"]
-    D --> E["resolve_app_config(**kwargs)"]
-    E --> F["precheck_start(service)"]
-    F --> G["Application(**config).run_app()"]
-    C -->|" find_reme "| H["cli_find_reme()"]
-    C -->|" other actions "| I["call_server(action, **kwargs)"]
-    I --> J["R.get(ComponentEnum.CLIENT, backend)"]
-    J --> K["client(action=action, **kwargs)"]
+    A["main()"] --> B{action}
+    B -->|plugins| C["plugin_cli()"]
+    B -->|start| D["start_application()"]
+    D -->|"job=..."| E["run_local()"]
+    D -->|http| F["run_supervised() → managed_server()"]
+    D -->|"MCP / plugin"| G["create_service(app).serve(app)"]
+    B -->|find_reme| H["cli_find_reme()"]
+    B -->|mcp| I["serve_stdio()"]
+    B -->|remote| J["call_server() → Client"]
 ```
 
 Start a service in one terminal and leave it running; omit `config` to use the default configuration:
@@ -110,7 +115,7 @@ Configuration parsing supports:
 
 | Capability             | Source                  | Description                                                              |
 |------------------------|-------------------------|--------------------------------------------------------------------------|
-| Default configuration  | `resolve_app_config()`  | Load `reme/config/default.yaml` when `config` is not specified.          |
+| Default configuration  | `resolve_app_config()`  | Load `reme/builtin/config/default.yaml` when `config` is not specified.          |
 | Explicit configuration | `config=<name-or-path>` | Accept a built-in configuration name or a YAML/JSON file path.           |
 | Dot notation           | `parse_dot_notation()`  | For example, `service.port=8181`.                                        |
 | Environment variables  | `_expand_env_vars()`    | Support `${VAR}` and `${VAR:-default}`.                                  |
@@ -118,7 +123,7 @@ Configuration parsing supports:
 
 ### 3.2 Service
 
-`BaseService.run_app()` executes in this order:
+`create_service(app)` selects a backend from the application registry. HTTP and MCP register Jobs before listening. The service enters and exits the application context during startup and shutdown.
 
 Set the optional `service.jobs` list to restrict HTTP or MCP exposure to those job names. If omitted, all jobs with
 `enable_serve: true` remain eligible; an empty list exposes none. The whitelist does not override `enable_serve: false`.
@@ -126,14 +131,12 @@ When the list is configured, a missing, disabled, unsupported, or invalid select
 
 ```mermaid
 flowchart LR
-    A["Service.build_service(app)"] --> B["read app.context.jobs"]
-    B --> C{"enabled and selected by service.jobs?"}
-    C -->|yes| D["Service.add_job(job)"]
-    C -->|no| E["skip registration"]
-    D --> F["Service.start_service(app)"]
-    E --> F
-    F --> G["app.start() during lifespan"]
-    G --> H["Application starts jobs"]
+    A["create_service(app)"] --> B["build_service(app)"]
+    B --> C["add_jobs(app)"]
+    C --> D["visible_jobs(app.context)"]
+    D --> E["add_job(job)"]
+    E --> F["HTTP / MCP"]
+    F --> G["lifespan → async with app"]
 ```
 
 The service chooses a transport based on the Job’s input and output.
@@ -142,7 +145,7 @@ The service chooses a transport based on the Job’s input and output.
 | --- | --- | --- |
 | JSON request | `POST /<job.name>` returns a `Response` | Register as a tool |
 | Stream | SSE chunks and a termination marker | Skip |
-| `reme_upload` and `reme_download` | Dedicated byte transfers call the corresponding Jobs | Skip |
+| `upload` and `download` | Dedicated routes stream bytes | [Local stdio tools](./services.md#file-transfers) take a disk path and a ReMe URI |
 | Background, cron, disabled or private | No generic endpoint | Skip |
 
 Set `service.web_enabled=true` to mount Studio. Select a directory through `service.web_static_dir` or `REME_WEB_STATIC_DIR`, or use the `web` extra to install Studio. Job APIs remain available if the static assets are missing.
@@ -189,8 +192,7 @@ They are configured under `components` and participate in the same dependency or
 
 ### 4.2 Built-in and Plugin Registration
 
-Built-in implementations populate the built-in registry through package imports. ReMe freezes that template after
-bootstrap, and each `Application` receives a mutable copy. Runtime code resolves backends through the application's
+`reme/__init__.py` imports `components → jobs → steps → services` in order and calls `R.freeze()`. Each `Application` receives a mutable copy. Runtime code resolves backends through the application's
 registry rather than changing the process-wide template. ReMe then loads only the installed plugins explicitly named by
 `plugins` in the resolved configuration. A plugin exposes its package through the `reme.plugins` Python entry-point
 group. The package's `plugin.yaml` has two optional mappings: `backends` maps registration names to
@@ -240,11 +242,11 @@ The Application converts configuration into runtime objects and starts and close
 ```mermaid
 flowchart LR
     A["Application(**kwargs)"] --> B["ApplicationContext(**kwargs)<br/>parse ApplicationConfig"]
-    B --> D["_init_service()"]
-    D --> E["_init_components()"]
-    E --> F["_init_jobs()"]
-    F --> G["run_app()"]
-    G --> H["service.run_app(app)"]
+    B --> C["_init_components()"]
+    C --> D["_init_jobs()"]
+    D --> E["async with app"]
+    E --> F["app.run_job() / app.run_stream_job()"]
+    F --> G["app.close()"]
 ```
 
 Startup order in `Application._start()`:
@@ -266,7 +268,7 @@ dependencies.
 
 A Job is the orchestration unit for an externally callable capability or background task. Jobs are configured under
 `jobs:`
-in `reme/config/default.yaml`.
+in `reme/builtin/config/default.yaml`.
 
 ### 6.1 SequentialJob
 
@@ -322,8 +324,10 @@ flowchart LR
     J --> K["wait close_timeout; cancel on timeout"]
 ```
 
-The default `BackgroundJob.__call__()` also executes configured Steps in sequence, but it does not swallow exceptions,
-which allows the supervisor to restart the task.
+By default, a background Job runs its configured `steps` in order and exits. For a custom loop, override
+`async def _run(self, context)`, check `context.stop_event.is_set()` regularly, and return `context.response`
+on normal exit. Let exceptions reach the supervisor so it can retry. Each retry receives a fresh context and,
+when tracking is enabled, a separate execution record.
 
 ### 6.4 CronJob
 
@@ -338,13 +342,11 @@ jobs:
       - backend: version_step
 ```
 
-The implementation uses `croniter` to calculate the next trigger time in `app_config.timezone`. Optional
-[`init_steps`](./configuration.md#cron-initialization) run before entering the schedule; only `steps` run at each
-trigger. Initialization failures reach the background supervisor, and initialization must be idempotent for retries.
+The implementation uses `croniter` to calculate the next trigger time in `app_config.timezone`. With [`run_on_start: true`](./configuration.md#cron-initialization), the same `steps` also run at startup. The supervisor retries startup failures. Scheduled failures leave the next trigger in place.
 
 ### 6.5 Default Job Types
 
-The default configuration uses `base` and `stream`. For example, `version` and `search` return one response each, while `chat` streams events. Background and cron Jobs stay internal.
+In `default`, `version` and `search` use `base` to return one response each. In `studio`, `chat` uses `stream` to send events. Background and cron Jobs stay internal.
 
 ## 7. Step Model
 
@@ -404,9 +406,9 @@ The semantics are to copy `context.data[source]` to `context.data[target]`.
 
 Within a Step’s `execute()`, `await self.dispatch_steps(["version_step"])` creates a child Step by registered name. A configuration dictionary with a `backend` key also works. Child Steps share the current context and response.
 
-## 8. Components in the Default Configuration
+## 8. Components in the Built-in Configurations
 
-These components come from merging `file_system.yaml` and `default.yaml`.
+`default` provides storage, the file system and three indexes. `studio` inherits these components and adds location, model, agent, web search and speech components.
 
 | Component | Instance | Backend |
 | --- | --- | --- |
@@ -496,7 +498,7 @@ Resume and fork restore the saved native `cwd`; an explicit conflicting director
 retains the previous turn anchor and approval state until native history confirms input acceptance.
 
 The `session_read` and `session_status` jobs use the wrapper selected by their Step configuration.
-Start the service with `reme start config=default`, then use another terminal:
+Start the service with `reme start config=studio`, then use another terminal:
 
 ```bash
 reme session_read session_id=YOUR_SESSION_ID
@@ -528,18 +530,16 @@ on the wrapper; the remaining native settings are explicit in `codex_app_server.
 `model_catalog`. ReMe writes this native Codex catalog as rebuildable metadata in the server's private home.
 `auto_review_model_override` selects the approval model separately from the main model; changing only `model` does
 not change that reviewer. Native conversation compaction uses the thread's model. OAuth uses account-supported
-See [default.yaml](../../reme/config/default.yaml) for the default model environment variables.
+See [studio.yaml](../../reme/builtin/config/studio.yaml) for the default model environment variables.
 the complete API-key setup using `LLM_API_KEY` and `LLM_BASE_URL`.
 
 Configure `auth_mode`, `api_key`, `base_url`, `codex_home`, `codex_bin`, `config_overrides` and `experimental_api`
 under `components.codex_app_server.<name>` (`backend: sdk`). The default Codex home is `{workspace_dir}/.codex`.
 Configure separate `codex_home` values when servers need independent account or session storage.
-Job tools run against the current Application through a session-scoped MCP endpoint, reusing its plain HTTP
-listener when available. TLS, CLI and embedded applications use
-a lifecycle-managed loopback listener. Tool selection and injected arguments remain bound to each loaded thread; an unloaded
-thread can be resumed with a new binding. Internal jobs are available only through the explicitly selected tools,
-without changing their public service exposure. Closing a wrapper leaves the shared server running; application
-shutdown closes it. A disconnected request fails without replaying tools; later requests can reconnect and resume.
+
+Codex binds Jobs through `dynamicTools`. AgentScope uses function tools, and Claude Code uses an SDK MCP server.
+All three check grants against raw Job names. Resumes and forks keep the original grant. A disconnect does not
+automatically replay a tool. [File transfers](./services.md#file-transfers) open disk paths on the agent machine.
 
 ## 9. Adding a Step
 
@@ -547,7 +547,7 @@ shutdown closes it. A disconnected request fails without replaying tools; later 
 
 Suppose you want to add a Step that converts input text to uppercase.
 
-Create a file such as `reme/steps/common/uppercase.py`:
+Create a file such as `reme/steps/system/uppercase.py`:
 
 ```python
 from ..base_step import BaseStep
@@ -569,7 +569,7 @@ class UppercaseStep(BaseStep):
 
 ### 9.2 Registering the Step
 
-Make sure `reme/steps/common/__init__.py` imports the new module. Add:
+Make sure `reme/steps/system/__init__.py` imports the new module. Add:
 
 ```python
 from . import uppercase
@@ -619,7 +619,7 @@ A Step can be instantiated directly and passed a `RuntimeContext`:
 import pytest
 
 from reme.core.context import RuntimeContext
-from reme.steps.common.uppercase import UppercaseStep
+from reme.steps.system.uppercase import UppercaseStep
 
 
 @pytest.mark.asyncio
@@ -794,7 +794,7 @@ An invalid `cron` expression fails at startup.
 
 ### 10.6 When a New Job Backend Is Needed
 
-Most use cases require only a new Step plus a YAML Job. Consider adding `reme/components/job/*.py` only in these cases:
+Most use cases require only a new Step plus a YAML Job. Consider adding `reme/jobs/*.py` only in these cases:
 
 | Requirement                                                         | New Job class?                 |
 |---------------------------------------------------------------------|--------------------------------|
@@ -809,7 +809,7 @@ Minimal shape of a new Job backend:
 
 ```python
 from .sequential import SequentialJob
-from ...core.registry import R
+from ..core.registry import R
 
 
 @R.register("my_job_backend")
@@ -819,4 +819,4 @@ class MyJob(SequentialJob):
         return await super().__call__(**kwargs)
 ```
 
-Also ensure the module is imported by `reme/components/job/__init__.py`.
+Also ensure the module is imported by `reme/jobs/__init__.py`.
