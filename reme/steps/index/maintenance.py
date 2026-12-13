@@ -31,10 +31,11 @@ class RefreshIndexStep(BaseStep):
             async with guard:
                 # Resolve only after any in-flight replacement has published its new generation.
                 index = getattr(self, kind)
+                batches = self.context.data.setdefault("_index_batches", {})
                 if self.check_sources:
-                    await index.reconcile()
+                    await index.reconcile(batches=batches)
                 else:
-                    await index.refresh()
+                    await index.refresh(batches=batches)
         except Exception as exc:
             # Leave cancellation alone. A failed index must not prevent the next Step from running.
             target = ", ".join(sorted(targets)) or self.backend

@@ -1,8 +1,17 @@
 import { memo, useMemo } from "react";
-import { Streamdown, type Components } from "streamdown";
+import {
+  Streamdown,
+  defaultUrlTransform,
+  type Components,
+  type UrlTransform,
+} from "streamdown";
 import remarkGfm from "remark-gfm";
 import { remarkWikilinks } from "./knowledge/wikilinks.ts";
 
+const workspaceUrl: UrlTransform = (url, key, node) =>
+  key === "href" && url.startsWith("remefs://")
+    ? url
+    : defaultUrlTransform(url, key, node);
 const plugins = [remarkGfm, remarkWikilinks];
 const rehypePlugins: [] = [];
 const linkSafety = { enabled: false };
@@ -76,6 +85,7 @@ export default memo(function MarkdownText({
       className="streaming-markdown"
       components={components}
       remarkPlugins={plugins}
+      urlTransform={workspaceUrl}
       rehypePlugins={rehypePlugins}
       linkSafety={linkSafety}
       remend={remend}

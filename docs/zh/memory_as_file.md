@@ -184,44 +184,26 @@ Frontmatter 适合放稳定、短小、结构化的字段；正文适合放需�
 参考[写作方法](../wiki/写作.md)。
 ```
 
-正常摄取文件时，ReMe 会把指向工作区内 `.md` 文件的这类链接解析为 `FileLink`，统一保存工作区相对路径，
-因此可以展开出链和入链。链接可以带 `#锚点`；外部 URL 和代码示例不建立这类文件关系。
-move 或 retarget 目前只自动改写 `[[...]]`，移动文件后仍需检查普通 Markdown 链接。
+也可以写引用式链接，如 `[写作][id]`，在文中另起一段定义 `[id]: ../wiki/写作.md`。两种格式都支持 `#锚点`、省略 `.md` 和 `remefs://` 路径。代码、注释、转义示例、普通图片、非 Markdown 附件和外部 URL 不会生成文档边。
 
 ### Wikilink
 
-Wikilink 用 `[[...]]` 表达文件之间的关系：
+假设当前文件为 `daily/a.md`。
 
-```text
-[[daily/2026-06-20/session.md]]
-[[notes/example.md#L9]]
-[[notes/example.md#L9-L10]]
-[[notes/example.md#L9-L10,L15-L20]]
-```
+| 写法 | 目标 |
+| --- | --- |
+| `[[digest/wiki/b]]` | 工作区中的 `digest/wiki/b.md` |
+| `[[./b]]` | 同目录的 `daily/b.md` |
+| `[[../digest/b#标题]]` | `digest/b.md`，保留标题锚点 |
+| `[[remefs://digest/b.md]]` | 明确指定 `digest/b.md` |
+| `[[b]]` 或 `[[b.md]]` | 先找同目录，再按可读索引中唯一的同名文件匹配 |
 
-ReMe 的 wikilink 是 **字面路径语义**：
-
-```text
-[[X]]  -> target_path = "X"
-```
-
-它不会自动补 `.md`，不会按文件名搜索，也不会自动解析 folder note。推荐写完整的 workspace 相对路径，并带上扩展名。
+支持 `[[daily/b.md#标题|显示文字]]` 和文档嵌入 `![[daily/b]]`。同目录没有目标且其他目录有多个可见候选时，图谱不会猜测目标。无候选时保留指向同目录的待解析链接。Studio 通过 `resolve_wikilink` 使用相同的短名称匹配规则。文件移动或删除后会更新索引，保留原文。
 
 `#L9`、`#L9-L10` 和 `#L9-L10,L15-L20` 这类锚点会作为普通 `target_anchor` 字符串保存在图谱中。图谱解析器不会校验行号锚点，因此
 `#L0`、`#L10-L9`、`#L9,` 也会被保存。`read` 不会解析追加在 `path` 后的锚点；读取指定范围时需要分别传入从 1 开始、首尾均包含的
 `start_line` 和 `end_line`，例如
-`read(path="digest/wiki/光伏.md", start_line=9, end_line=10)`。
-
-Wikilink 的作用：
-
-```text
-正文链接       -> 建立 FileLink
-move 文件      -> 默认改写入边中的 [[旧路径]]
-delete 文件    -> 返回仍存在的入边，提示清理引用
-search 命中    -> 可展开出入链，帮助理解上下文
-```
-
-解析结果：
+`reme read path=remefs://digest/wiki/光伏.md start_line=9 end_line=10`。
 
 `FileLink` 保存来源、目标和可选锚点。
 
@@ -231,10 +213,6 @@ FileLink
   target_path = notes/example.md
   target_anchor = L9-L10,L15-L20
 ```
-
-旧文档中的 `related:: [[path]]`、`- related:: [[path]]` 或
-`[related:: [[path]]]` 仍然可以读取。ReMe 会忽略外围文本，把内部 `[[path]]`
-作为普通链接建立索引。源文件通过正常摄取路径时会应用图谱变更。`reme reindex scope=bm25` 会读取 Markdown 原文并重建可检索的行。
 
 ### 来源和关系
 
@@ -265,8 +243,8 @@ Sources 章节说明“这条长期记忆从哪里来”。以下示例位于 `d
 |------------|-------------------------------------------------------------------------------------|
 | 新增记忆   | 写入合适目录，Markdown 使用 frontmatter，优先写相对当前文件的标准 Markdown 链接。 |
 | 修改正文   | 保留已有来源和关键链接；如果是修正旧结论，在正文里说明新材料如何改变旧判断。       |
-| 移动文件   | ReMe 的 move 默认改写入边中的 wikilink；普通 Markdown 链接需另行检查。           |
-| 删除文件   | 删除前检查入链；ReMe 的 delete 会返回仍然指向目标的来源文件，方便清理悬空引用。     |
+| 移动文件   | 移动前先检查入链，移动后核对原文中的路径。           |
+| 删除文件   | 删除前用 `reme traverse direction=backward path=...` 查找引用来源。     |
 | 修改元数据 | 用 frontmatter 表达短字段；正文发生实质变化时同步更新 `description`。               |
 
 一个实用规则是：**可以让 Agent 重写表达，但不要让它丢掉证据边**。尤其是 digest 节点中的 Sources 条目和已有
@@ -292,9 +270,6 @@ resource/2026-06-20/report.pdf
 
 后台任务的公共执行提示提供实际工作区路径。Agent 先按工作区定位目标，再换算为文档中的相对链接；
 TASK.md 和记忆链接不需要写死本机绝对路径。
-
-这带来一个明确边界：ReMe 不把 `[[光伏]]` 当作全库标题搜索，也不假设 Obsidian 式的同名解析。`[[digest/wiki/光伏.md]]`
-就是指向这个具体路径。
 
 推荐习惯：
 

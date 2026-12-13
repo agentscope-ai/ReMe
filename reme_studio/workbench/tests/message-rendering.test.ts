@@ -84,7 +84,7 @@ test("both roles render Markdown and each message has an independent Markdown do
       "/workbench/src/message-body.tsx",
     );
     const markdown =
-      "## 标题\n\n**重点**\n\n- 项目\n\n`code`\n\n| A | B |\n| - | - |\n| 1 | 2 |\n\n[来源](daily/result.md)\n\n[[daily/note|记录]]";
+      "## 标题\n\n**重点**\n\n- 项目\n\n`code`\n\n| A | B |\n| - | - |\n| 1 | 2 |\n\n[来源](daily/result.md)\n\n[[daily/note|记录]]\n\n[笔记](remefs://daily/a.md) [引用][id]\n\n[id]: ../digest/c.md\n\n\x60[[daily/skip]]\x60";
     for (const role of ["user", "assistant"] as const) {
       const message: DisplayMessage = {
         id: role,
@@ -108,6 +108,9 @@ test("both roles render Markdown and each message has an independent Markdown do
         assert.match(html, new RegExp(`<${tag}[ >]`));
       assert.match(html, /href="daily\/result.md"/);
       assert.match(html, /#reme-file=daily%2Fnote/);
+      assert.ok(html.includes('href="remefs://daily/a.md"'));
+      assert.ok(html.includes('href="../digest/c.md"'));
+      assert.ok(!html.includes("#reme-file=daily%2Fskip"));
       const separate = render({
         ...message,
         items: [

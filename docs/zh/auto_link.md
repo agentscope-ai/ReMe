@@ -90,7 +90,7 @@ UPDATE 必须尽量只增不删：不要删除已有 wikilink 或来源条目。
 [[resource/2026-06-20/paper.md]]。
 ```
 
-这些边表示 digest 节点的证据来源。纯文本描述不算来源边，因为只有 wikilink 能被 file graph 稳定解析；外层完整句子还必须说明每个来源支持什么，
+这些边表示 digest 节点的证据来源。图谱支持标准 Markdown 链接和 wikilink。外层完整句子还必须说明每个来源支持什么，
 裸 Wikilink 单独成行不是合法的 Integrate 输出。更完整的 wikilink
 解析规则见 [Memory as File](./memory_as_file.md#wikilink)。
 

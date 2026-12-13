@@ -73,7 +73,7 @@ async def test_public_job_original_lines_incremental_publish_and_restart(tmp_pat
             "before\nkingfisher\nafter\n",
         )
         assert not (await app.run_job("search", query="metadataonly")).metadata["results"]
-        assert str(index.snapshot.head) == "remefs://indexes/bm25/default/v1.bin"
+        assert str(index.snapshot.head) == "remefs://indexes/bm25/default/head.bin"
         parts = index.snapshot.buckets.copy()
         await fs.edit(EditRequest(path=URI, old="before\n", new="extra\nbefore\n"), scope=SCOPE)
         stale = await app.run_job("search", query="kingfisher", context_lines=0)
@@ -115,7 +115,7 @@ async def test_public_job_original_lines_incremental_publish_and_restart(tmp_pat
         await index.file_system.shell(ShellRequest(cmd="rm remefs://daily/b.md"), scope=SCOPE)
         await index.rebuild()
         assert list(index.sources) == ["remefs://daily/moved.md"]
-    assert (tmp_path / "indexes/bm25/default/v1.bin").exists() == (backend == "local")
+    assert (tmp_path / "indexes/bm25/default/head.bin").exists() == (backend == "local")
 
 
 @pytest.mark.asyncio
@@ -244,7 +244,7 @@ async def test_index_jobs_run_serially_and_isolate_failures(tmp_path, monkeypatc
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("backend", ["local", "sqlite"])
-async def test_daily_check_recovers_unreported_changes(tmp_path, backend):
+async def test_periodic_check_recovers_unreported_changes(tmp_path, backend):
     config = resolve_app_config(workspace_dir=str(tmp_path), log_config=False, log_to_file=False)
     config["components"]["storage"] = {"local": {"backend": backend}}
     async with Application(**config) as app:
@@ -252,7 +252,7 @@ async def test_daily_check_recovers_unreported_changes(tmp_path, backend):
         refresh = app.context.jobs["refresh_indexes"]
         assert refresh.cron_expr == "* * * * * */30" and not refresh.enable_serve
         assert (await startup_record(app))["status"] == "succeeded"
-        assert job.cron_expr == "0 3 * * *" and not job.enable_serve
+        assert job.cron_expr == "*/5 * * * *" and not job.enable_serve
         indexes = [app.context.components[k]["default"] for k in ("keyword_index", "tag_index", "file_graph")]
         for index in indexes:
             # Drive refreshes explicitly and simulate a missed notification on either backend.
@@ -447,7 +447,9 @@ def test_text_budget_retains_strong_late_evidence_and_valid_utf8():
     from reme.schema.file_system import FileBlob
 
     text = "rare\n" + "prefix" * 100 + "\n关键证据\nend\n"
-    row = RankedFile(URI, 1.2, 2.3, Source("v1", 4, 0, True), (3, 1), False)
+    row = RankedFile(
+        URI, 1.2, 2.3, Source("v1", 4, 0, True, hashlib.sha256(text.encode()).hexdigest(), None), (3, 1), False
+    )
     hit = source_passages(row, FileBlob(text.encode(), "v1", None), 2, 8)
     assert hit.truncated
     (passage,) = hit.passages
@@ -455,7 +457,7 @@ def test_text_budget_retains_strong_late_evidence_and_valid_utf8():
 
 
 @pytest.mark.asyncio
-async def test_ranking_window_reuses_snapshot_and_obsolete_source_format_recovers(tmp_path):
+async def test_ranking_window_reuses_snapshot_and_parser_settings_trigger_rebuild(tmp_path):
     import json
     from reme.components.index.snapshot import digest, encode
 

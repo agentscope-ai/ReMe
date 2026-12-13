@@ -364,6 +364,7 @@ export type WorkspaceRequest =
       limit?: number;
     }
   | { type: "list"; path: string; includeHidden?: boolean }
+  | { type: "resolveWikiLink"; source: string; target: string }
   | { type: "load"; path: string }
   | { type: "save"; path: string; content: string; expectedMtime: string }
   | { type: "save"; path: string; content: string; expectedVersion: string }

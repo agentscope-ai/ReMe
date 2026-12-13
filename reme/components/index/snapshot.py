@@ -32,11 +32,11 @@ def bucket_for(key):
 
 
 class SnapshotStore:
-    def __init__(self, fs, kind, name, version, settings):
+    def __init__(self, fs, kind, name, settings):
         self.fs = fs
         root = fs.index_dir.child(kind).child(name)
-        self.head = root.child(version + ".bin")
-        self.parts = root.child(version + ".part")
+        self.head = root.child("head.bin")
+        self.parts = root.child("parts")
         self.writer = fs.storage.update_locks.setdefault(("snapshot", self.head), asyncio.Lock())
         self.scope = CallScope(read_paths=[fs.index_dir], write_paths=[fs.index_dir])
         self.fingerprint = digest(encode(settings))

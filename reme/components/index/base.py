@@ -9,8 +9,9 @@ from ...schema.file_path import RemePath
 from ...schema.file_system_error import FileSystemError
 from ...utils.concurrency import finish_cleanup
 from ..file_system import BaseFileSystem, CallScope, FileSystem
+from .markdown import FRONTMATTER_PARSER
 from .snapshot import InvalidSnapshot, SnapshotStore, bucket_for, encode
-from .source import SourceReader
+from .source import UNCHANGED, DocumentError, SourceBatch, SourceReader
 
 
 class BaseIndex(BaseComponent):
@@ -65,6 +66,11 @@ class BaseIndex(BaseComponent):
         self._needs_reconcile = False
 
     def enqueue(self, change):
+        self.source_reader.generation += 1
+        if self.app_context is not None:
+            events = self.app_context.metadata.get("cron.wake_events", {})
+            for wake in events.get("index.changes", ()):
+                wake.set()
         if change.subtree:
             self._needs_reconcile = True
             return
@@ -82,7 +88,10 @@ class BaseIndex(BaseComponent):
             return
         self._pending[path] = None
         if len(self._pending) > self.pending_limit:
-            self._request_rebuild()
+            # Bound the notification queue. A version scan can recover the delta
+            # without tokenizing the entire workspace on a burst of writes.
+            self._pending.clear()
+            self._needs_reconcile = True
 
     @property
     def excluded_dirs(self):
@@ -133,45 +142,62 @@ class BaseIndex(BaseComponent):
         if not self.source_snapshot_valid:
             self._request_rebuild()
             return
+        inventory = await self._batch.inventory(self._sources)
         unseen = await asyncio.to_thread(set, self.sources)
-        async for info in self._sources():
-            key = str(info.path)
+        changes = {}
+        for i, (path, version) in enumerate(inventory.items()):
+            key = str(path)
             unseen.discard(key)
             known = self.sources.get(key)
-            if known is None or info.version is None or known.version != info.version:
-                self.enqueue_path(info.path)
-                if self._needs_rebuild:
-                    return
+            if known is None or version is None or known.version != version or known.pending_checksum:
+                changes[path] = None
+            if i % 128 == 0:
+                await asyncio.sleep(0)
         for i, key in enumerate(unseen):
-            # Also purge entries removed from the configured source roots.
+            if i % 128 == 0:
+                await asyncio.sleep(0)
             path = RemePath.parse(key)
             if not self.accepts(path):
                 self._request_rebuild()
                 return
-            self.enqueue_path(path)
-            if self._needs_rebuild:
-                return
-            if i % 128 == 0:
-                await asyncio.sleep(0)
+            changes[path] = None
+        return changes
+
+    async def _read_source(self, path, previous):
+        """Return a document to publish, UNCHANGED to keep the entry, or None to remove it."""
+        async with self.file_system.files(scope=self.source_scope) as files:
+            try:
+                return await self.source_reader.read(files, path, previous, batch=self._batch)
+            except DocumentError as exc:
+                self.logger.warning(f"Cannot parse {path} ({exc}), retrying on reconciliation")
+            except FileSystemError as exc:
+                if exc.code == "file_conflict":
+                    self.enqueue_path(path)
+                    return UNCHANGED
+                if exc.code in {"invalid_encoding", "limit_exceeded"}:
+                    self.logger.warning(f"Cannot index {path} ({exc.code}), retrying on reconciliation")
+                elif exc.code not in {"not_found", "is_directory", "not_directory"}:
+                    raise
+            return None
 
     def _request_rebuild(self):
         self._pending.clear()
         self._needs_rebuild = True
 
-    async def refresh(self):
+    async def refresh(self, *, batches=None):
         """Publish queued changes. Leave a busy index for the next tick."""
         if self._consumer.locked():
             return
         async with self._consumer:
-            await self._apply_pending()
+            await self._apply_pending(batches)
 
-    async def reconcile(self):
+    async def reconcile(self, *, batches=None):
         """Check sources and publish repairs under the same lock."""
         if not self.source_dirs:
             return
         async with self._consumer:
             self._needs_reconcile = True
-            await self._apply_pending()
+            await self._apply_pending(batches)
 
     async def rebuild(self):
         """Replace the entire snapshot from configured source files."""
@@ -181,28 +207,40 @@ class BaseIndex(BaseComponent):
             self._request_rebuild()
             await self._apply_pending()
 
-    async def _apply_pending(self):
-        if self._needs_reconcile and not self._needs_rebuild:
-            self._needs_reconcile = False
-            try:
-                await self._queue_differences()
-            except BaseException:
-                self._needs_reconcile = True
-                raise
-
-        if not self._needs_rebuild and not self._pending:
+    async def _apply_pending(self, batches=None):
+        if not (self._pending or self._needs_reconcile or self._needs_rebuild):
             return
-        # Detach before any I/O so new notifications belong to the next batch.
+        key = (self.source_reader, self.source_reader.generation, self.source_scope, tuple(self.excluded_dirs))
+        self._batch = SourceBatch() if batches is None else batches.setdefault(key, SourceBatch())
+        try:
+            await self._apply_batch()
+        finally:
+            self._batch = None
+
+    async def _apply_batch(self):
+        # Detach before scanning so a concurrent write can never be consumed
+        # against the preceding inventory, even if that inventory is shared.
         batch, self._pending = self._pending, {}
         rebuild, self._needs_rebuild = self._needs_rebuild, False
+        reconcile, self._needs_reconcile = self._needs_reconcile, False
         try:
             if rebuild:
-                self._needs_reconcile = False
-                batch = [info.path async for info in self._sources()]
+                batch = await self._batch.inventory(self._sources)
+            elif reconcile:
+                changes = await self._queue_differences()
+                if self._needs_rebuild:
+                    rebuild, self._needs_rebuild = True, False
+                    batch = await self._batch.inventory(self._sources)
+                else:
+                    batch.update(changes)
+            if not rebuild and not batch:
+                return
             await self._publish_sources(batch, rebuild=rebuild)
         except BaseException:
             if rebuild:
                 self._request_rebuild()
+            elif reconcile:
+                self._needs_reconcile = True
             else:
                 for path in batch:
                     self.enqueue_path(path)
@@ -222,11 +260,14 @@ class RecordIndex(BaseIndex):
 
     @property
     def header(self):
-        return {"format": 1, "source_dirs": list(map(str, self.source_dirs))}
+        return {"frontmatter_parser": FRONTMATTER_PARSER, "source_dirs": list(map(str, self.source_dirs))}
 
     @abstractmethod
     def make_record(self, path, blob):
         """Return one serializable record for this file."""
+
+    def update_record(self, path, blob, previous):
+        return self.make_record(path, blob)
 
     @abstractmethod
     def project(self, changes, *, replace):
@@ -236,7 +277,7 @@ class RecordIndex(BaseIndex):
         return record["path"]
 
     async def _start(self):
-        self.snapshot = SnapshotStore(self.file_system, self.snapshot_kind, self.name, "v1", self.header)
+        self.snapshot = SnapshotStore(self.file_system, self.snapshot_kind, self.name, self.header)
         for _ in range(3):
             groups, rows = {}, {}
             try:
@@ -270,7 +311,11 @@ class RecordIndex(BaseIndex):
         await self._start_sources()
 
     def _install(self, groups, changes, *, replace):
-        versions = {key: SimpleNamespace(version=row["version"]) for key, row in changes.items() if row is not None}
+        versions = {
+            key: SimpleNamespace(version=row["version"], pending_checksum=row["pending_checksum"])
+            for key, row in changes.items()
+            if row is not None
+        }
         self.project({RemePath.parse(key).relative: row for key, row in changes.items()}, replace=replace)
         if replace:
             self.groups, self.sources = {}, {}
@@ -303,20 +348,24 @@ class RecordIndex(BaseIndex):
         for path in paths:
             key = str(path)
             previous = None if replace else self.sources.get(key)
-            async with self.file_system.files(scope=self.source_scope) as files:
-                try:
-                    blob = await self.source_reader.read(files, path, previous and previous.version)
-                except FileSystemError as exc:
-                    if exc.code not in {"not_found", "is_directory", "not_directory"}:
-                        raise
-                    if previous is None:
-                        continue
-                    row = None
-                else:
-                    if blob is None:
-                        continue
-                    row = await asyncio.to_thread(self.make_record, path, blob)
+            blob = await self._read_source(path, previous)
+            if blob is UNCHANGED:
+                continue
             bucket = bucket_for(key)
+            row = None
+            if blob is not None:
+                try:
+                    if previous:
+                        row = await asyncio.to_thread(self.update_record, path, blob, self.groups[bucket][key])
+                    else:
+                        row = await asyncio.to_thread(self.make_record, path, blob)
+                    row["pending_checksum"] = blob.pending_checksum
+                except (ValueError, TypeError, AttributeError, IndexError, RecursionError, OverflowError) as exc:
+                    # Only isolate per-document processing. Storage and commit errors must still propagate.
+                    row = None
+                    self.logger.warning(f"Skipping {path} in {self.snapshot_kind} ({type(exc).__name__})")
+            if row is None and previous is None:
+                continue
             if bucket not in groups:
                 groups[bucket] = {} if replace else self.groups.get(bucket, {}).copy()
             if row is None:

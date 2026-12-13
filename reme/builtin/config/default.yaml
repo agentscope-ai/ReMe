@@ -266,6 +266,8 @@ jobs:
   refresh_indexes:
     backend: cron
     description: "Apply queued file changes to the keyword, tag and graph indexes."
+    wake_on: index.changes
+    coalesce_seconds: 0.25
     cron: "* * * * * */30"
     close_timeout: 0.1
 
@@ -282,7 +284,7 @@ jobs:
   reconcile_indexes:
     backend: cron
     description: "Check source versions and repair missing, changed or deleted entries in workspace indexes."
-    cron: "0 3 * * *"
+    cron: "*/5 * * * *"
     close_timeout: 0.1
     run_on_start: true
 

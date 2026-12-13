@@ -12,6 +12,8 @@ class Source(NamedTuple):
     total: int
     body_offset: int
     indexed: bool
+    body_hash: str
+    pending_checksum: str | None
 
 
 class RankedFile(NamedTuple):
@@ -43,7 +45,7 @@ class FileHit:
 
 def index_source(native, uri, blob):
     native.upsert(uri, blob.body)
-    return Source(blob.version, blob.lines, blob.offset, uri in native)
+    return Source(blob.version, blob.lines, blob.offset, uri in native, blob.body_hash, blob.pending_checksum)
 
 
 def source_passages(row, blob, radius, budget):

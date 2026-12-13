@@ -29,6 +29,7 @@ class BaseStorage(BaseComponent):
     component_type = ComponentEnum.STORAGE
     config_model = StorageConfig
     guarantees = StorageOperations()
+    coarse_file_versions = False
 
     def __init__(self, *, name=None, backend="", app_context=None, **settings):
         super().__init__(name=name, backend=backend, app_context=app_context)

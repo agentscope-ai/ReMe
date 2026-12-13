@@ -105,9 +105,9 @@ reme download remefs_path=remefs://resource/plan.md local_path="$PWD/copy.md"
 | --- | --- |
 | `keyword_index` | BM25 检索 Markdown 正文 |
 | `tag_index` | 本地索引读取 Markdown 文件头的 `memory_tags: [research]`，每个文件最多 3 个标签，每个最长 64 字符 |
-| `file_graph` | 本地索引跟踪 `[[daily/meeting.md]]` 这样的文件链接 |
+| `file_graph` | 从 Markdown 内联链接、引用式链接和 WikiLink 建立双向查询关系。`[[b]]` 优先找同目录的 `b.md`，再找可读索引中唯一的同名文件。重名时写完整路径，如 `[[daily/b.md]]` |
 
-内部任务 `refresh_indexes` 每 30 秒依次刷新以上索引。`reconcile_indexes` 在服务启动后和每日 03:00 依次核对源文件版本并修复差异。两个任务都不对外开放。
+内部任务 `refresh_indexes` 合并 0.25 秒内通过 ReMe 写入的变更后刷新，并每 30 秒处理积压队列。`reconcile_indexes` 在启动时和之后每 5 分钟核对外部变更。两个任务都不对外开放。
 
 ## 用 Shell 像在 Linux 里一样查文件
 
