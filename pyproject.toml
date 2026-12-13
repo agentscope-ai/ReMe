@@ -57,6 +57,7 @@ dev = [
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.4.1",
+    "zstandard>=0.25.0",
 ]
 studio = ["reme_studio==0.4.3"]
 
