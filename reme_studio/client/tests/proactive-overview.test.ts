@@ -69,29 +69,23 @@ function update(previousRevision = 0, revision = 1): OverviewUpdate {
   };
 }
 
-test("older backends keep their overview with unknown priority counts", () => {
+test("missing priority counts cannot replace a valid overview", () => {
   const model = new ProactiveOverviewModel();
-  const legacy = snapshot();
-  Reflect.deleteProperty(legacy.overview.remy_inbox, "priority_counts");
-  model.apply(legacy);
-  assert.deepEqual(model.overview?.remy_inbox.priority_counts, {});
-  assert.equal("priority_counts" in legacy.overview.remy_inbox, false);
-
+  const incomplete = snapshot();
+  Reflect.deleteProperty(incomplete.overview.remy_inbox, "priority_counts");
+  assert.throws(() => model.apply(incomplete), /priority counts/);
+  assert.equal(model.overview, null);
+  model.apply(snapshot());
   const next = update();
   next.changes = [
     {
       collection: "remy_inbox",
       id: "remy_inbox",
-      value: { ...legacy.overview.remy_inbox, waiting_count: 3 },
+      value: incomplete.overview.remy_inbox,
     },
   ];
-  model.apply(next);
-  assert.equal(model.overview?.remy_inbox.waiting_count, 3);
-  assert.deepEqual(model.overview?.remy_inbox.priority_counts, {});
-  const unchanged = update(1, 2);
-  unchanged.changes = [];
-  model.apply(unchanged);
-  assert.equal(model.revision, 2);
+  assert.throws(() => model.apply(next), /priority counts/);
+  assert.equal(model.revision, 0);
 });
 
 test("priority counts update with the Remy queue and malformed totals preserve the last state", () => {

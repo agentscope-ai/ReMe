@@ -104,7 +104,7 @@ test("desktop launch settings share one profile with verified remote connections
   assert.deepEqual(Object.keys(reopened.connections), [local]);
 });
 
-test("desktop migrates reporting choices and stores reminder receipts separately", async (t) => {
+test("desktop stores reporting choices and reminder receipts separately", async (t) => {
   const directory = await mkdtemp(
     path.join(tmpdir(), "reme-reporting-settings-"),
   );
@@ -121,12 +121,15 @@ test("desktop migrates reporting choices and stores reminder receipts separately
       receipts: { notice: { presented: true, userRead: false } },
     },
   });
-  await writeFile(settingsFile, JSON.stringify({ theme: "dark", extra: true }));
-  await writeFile(presentationFile, receipts);
   await writeFile(
-    path.join(directory, "dialogue-sources.json"),
-    JSON.stringify({ [scope]: ["codex"], [other]: ["claude_code"] }),
+    settingsFile,
+    JSON.stringify({
+      theme: "dark",
+      extra: true,
+      dialogueSources: { [scope]: ["codex"], [other]: ["claude_code"] },
+    }),
   );
+  await writeFile(presentationFile, receipts);
 
   await storage.load();
   assert.deepEqual(storage.profile.getDialogueSources(scope), ["codex"]);
@@ -154,28 +157,16 @@ test("desktop migrates reporting choices and stores reminder receipts separately
   assert.equal(await readFile(presentationFile, "utf8"), receipts);
 });
 
-test("new reporting settings take precedence and a conflicting legacy file is recoverable", async (t) => {
-  const directory = await mkdtemp(
-    path.join(tmpdir(), "reme-reporting-settings-"),
-  );
+test("loading settings leaves unrelated files untouched", async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "reme-settings-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const legacy = JSON.stringify({ workspace: ["codex"] });
-  await writeFile(path.join(directory, "dialogue-sources.json"), legacy);
-  await writeFile(
-    path.join(directory, "settings.json"),
-    JSON.stringify({ dialogueSources: { workspace: [] } }),
-  );
-
+  const file = path.join(directory, "dialogue-sources.json");
+  const data = JSON.stringify({ workspace: ["codex"] });
+  await writeFile(file, data);
   const storage = new Storage(directory);
   await storage.load();
   assert.deepEqual(storage.profile.getDialogueSources("workspace"), []);
-  const files = (await readdir(directory)).sort();
-  assert.equal(files.length, 2);
-  assert.match(files[0], /^dialogue-sources\.json\..+\.bak$/);
-  assert.equal(await readFile(path.join(directory, files[0]), "utf8"), legacy);
-  await storage.profile.reset(storage.profile.revision);
-  await storage.load();
-  assert.deepEqual(storage.profile.getDialogueSources("workspace"), []);
+  assert.equal(await readFile(file, "utf8"), data);
 });
 
 test("an external listener owns its port through authentication and service restarts", async () => {
