@@ -2,7 +2,6 @@
 
 import asyncio
 import importlib
-import uuid
 from abc import abstractmethod
 from contextlib import aclosing, asynccontextmanager, suppress
 from pathlib import Path
@@ -43,14 +42,19 @@ class RemoteStorage(BaseStorage):
         self._reserved = [tuple(name.casefold().split("/")) for name in private]
 
     def _private(self, path, *, ancestors=False):
+        if path.parts and path.parts[-1].casefold() in self._staging:
+            return True
         parts = tuple(part.casefold() for part in path.parts)
         return any(parts[: len(root)] == root or (ancestors and root[: len(parts)] == parts) for root in self._reserved)
 
-    def _path(self, path, *, mutate=False):
+    def _check_path(self, path, *, mutate=False):
         if not isinstance(path, BackendPath):
             raise TypeError("backend operations require BackendPath")
         if self._private(path, ancestors=mutate):
             raise FileSystemError("permission_denied", "reserved storage path")
+
+    def _path(self, path):
+        """Translate validated paths, including internal upload destinations."""
         return "/".join((self.config.path, *path.parts))
 
     async def _start(self):
@@ -106,7 +110,7 @@ class RemoteStorage(BaseStorage):
     async def _change(self, method, path, target=None, *, overwrite=False, times=None): ...
 
     async def stat(self, path):
-        self._path(path)
+        self._check_path(path)
         async with self._request():
             info = await self._stat(path)
         if info.kind not in ("file", "directory"):
@@ -169,7 +173,7 @@ class RemoteStorage(BaseStorage):
             raise
 
     async def write_bytes(self, path, data, *, condition):
-        self._path(path, mutate=True)
+        self._check_path(path, mutate=True)
 
         async def check():
             info = await self._check(path, expected_version=condition.version, missing=condition.kind == "missing")
@@ -177,9 +181,9 @@ class RemoteStorage(BaseStorage):
                 raise FileSystemError("is_directory", f"not a file: {path}")
 
         await check()
-        temp = BackendPath((*path.parts[:-1], ".reme-" + uuid.uuid4().hex))
-        async with self._upload(temp, data):
-            async with self._mutation_lock:
+        with self._staging_name() as name:
+            temp = BackendPath((*path.parts[:-1], name))
+            async with self._upload(temp, data), self._mutation_lock:
                 await check()
                 return await self._commit("rename", temp, path, overwrite=condition.kind != "missing", publish=True)
 
@@ -194,14 +198,14 @@ class RemoteStorage(BaseStorage):
             raise
 
     async def mkdir(self, path):
-        self._path(path, mutate=True)
+        self._check_path(path, mutate=True)
         async with self._mutation_lock:
             await self._check(path, missing=True)
             return await self._commit("mkdir", path)
 
     async def rename(self, src, dst, *, overwrite=False):
-        self._path(src, mutate=True)
-        self._path(dst, mutate=True)
+        self._check_path(src, mutate=True)
+        self._check_path(dst, mutate=True)
         async with self._mutation_lock:
             await self.stat(src)
             target = await self._check(dst, missing=not overwrite)
@@ -210,15 +214,17 @@ class RemoteStorage(BaseStorage):
             return await self._commit("rename", src, dst, overwrite=overwrite)
 
     async def unlink(self, path, *, expected_version=None):
-        self._path(path, mutate=True)
+        self._check_path(path, mutate=True)
         async with self._mutation_lock:
             info = await self._check(path, expected_version=expected_version)
-            if info and info.kind != "file":
+            if info is None:
+                raise FileSystemError("not_found", f"missing path: {path}")
+            if info.kind != "file":
                 raise FileSystemError("is_directory", f"not a file: {path}")
             return await self._commit("unlink", path)
 
     async def rmdir(self, path):
-        self._path(path, mutate=True)
+        self._check_path(path, mutate=True)
         async with self._mutation_lock:
             if (await self.stat(path)).kind != "directory":
                 raise FileSystemError("not_directory", f"not a directory: {path}")
@@ -228,7 +234,7 @@ class RemoteStorage(BaseStorage):
             return await self._commit("rmdir", path)
 
     async def set_times(self, path, *, atime_ns=None, mtime_ns=None, expected_version=None):
-        self._path(path, mutate=True)
+        self._check_path(path, mutate=True)
         async with self._mutation_lock:
             info = await self._check(path, expected_version=expected_version)
             if info is None:

@@ -156,6 +156,24 @@ RemeUri = Annotated[
 
 
 @dataclass(frozen=True)
+class PathRestrictions:
+    """Independent workspace limits. Only the selected storage can resolve their paths."""
+
+    sources: tuple
+
+    @classmethod
+    def combine(cls, *owners):
+        sources = []
+        for owner in owners:
+            paths = owner.get("_allowed_paths")
+            if paths is not None and paths not in sources:
+                sources.append(paths)
+        if len(sources) < 2:
+            return sources[0] if sources else None
+        return cls(tuple(sources))
+
+
+@dataclass(frozen=True)
 class PathGrant:
     path: RemePath
     recursive: bool = True

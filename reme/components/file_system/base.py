@@ -5,7 +5,7 @@ from contextlib import AbstractAsyncContextManager
 
 from ...core.component import BaseComponent
 from ...enumeration import ComponentEnum
-from ...schema.file_path import RemePath
+from ...schema.file_path import PathRestrictions, RemePath
 from ...schema.file_system_config import FileSystemConfig
 from ...schema.python_execution import PythonRequest
 from ...schema.shell import (
@@ -17,7 +17,7 @@ from ...schema.shell import (
     WriteRequest,
 )
 from ..storage import BaseStorage, LocalStorage
-from .runtime.context import CallScope
+from .runtime.context import CallScope, intersect_paths
 
 
 class BaseFileSystem(BaseComponent):
@@ -71,7 +71,13 @@ class BaseFileSystem(BaseComponent):
                 await files.mkdir(path, parents=True)
 
     async def map_workspace_paths(self, allowed_paths):
-        return await self.storage.map_workspace_paths(allowed_paths)
+        if not isinstance(allowed_paths, PathRestrictions):
+            return await self.storage.map_workspace_paths(allowed_paths)
+        limits = None
+        for source in allowed_paths.sources:
+            grants = await self.map_workspace_paths(source)
+            limits = grants if limits is None else intersect_paths(limits, grants)
+        return limits
 
     @property
     @abstractmethod

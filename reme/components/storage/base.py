@@ -3,8 +3,10 @@
 import asyncio
 from abc import abstractmethod
 from collections.abc import AsyncIterator
+from contextlib import contextmanager
 from dataclasses import replace
 from functools import partial
+from uuid import uuid4
 from weakref import WeakValueDictionary
 
 from ...core.component import BaseComponent
@@ -39,6 +41,17 @@ class BaseStorage(BaseComponent):
         self._executor = None
         self.update_locks = WeakValueDictionary()
         self.subscriptions = set()
+        self._staging: set[str] = set()
+
+    @contextmanager
+    def _staging_name(self):
+        """Keep unfinished writes private without reserving user filenames by prefix."""
+        name = ".reme-" + uuid4().hex
+        self._staging.add(name)
+        try:
+            yield name
+        finally:
+            self._staging.remove(name)
 
     @property
     def capabilities(self) -> StorageOperations:

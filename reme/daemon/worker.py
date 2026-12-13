@@ -38,7 +38,7 @@ def managed_server(manager, token, restart, *, mount=None, configure_app=None, *
 
 def local_server(inputs, baseline, restart):
     """Build the normal supervised HTTP server from its complete launch inputs."""
-    manager = LaunchManagement(inputs["launch"], baseline, inputs["sources"], inputs["dotenv"], inputs["run_id"])
+    manager = LaunchManagement.from_worker(inputs, baseline)
     return managed_server(manager, inputs["token"], restart)
 
 

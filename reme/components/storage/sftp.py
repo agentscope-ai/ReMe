@@ -67,6 +67,7 @@ class SFTPStorage(RemoteStorage):
         return self._info(path, await self._client.lstat(await self._checked(path)))
 
     async def iterdir(self, path):
+        self._check_path(path)
         async with self._request():
             name = await self._checked(path, directory=True)
             entries = self._client.scandir(name)

@@ -1,6 +1,7 @@
 """HTTP listener for JSON, SSE, binary transfers and optional MCP and Studio."""
 
 import asyncio
+import inspect
 import warnings
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
@@ -11,11 +12,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.routing import BaseRoute, Route
 
 from ...constants import DEFAULT_MCP_PATH, FILE_TRANSFER_JOBS, OPENAPI_SCHEMA_PATH, REME_DEFAULT_HOST, REME_DEFAULT_PORT
+from ...core.job_scope import published_jobs
 from ...core.registry import R
 from ...jobs import BaseJob, StreamJob
-from ..access import ApiAccess, validate_python_listener
+from ..access import ApiAccess, validate_public_origins, validate_python_listener
 from ..base import BaseService
-from ..mcp.server import embedded_mcp
+from ..mcp.server import embedded_mcp, validate_mcp_path
 from ..mcp.tools import add_mcp_job
 from .routes import register_json, register_stream
 from .transfer import register_transfer
@@ -61,7 +63,7 @@ class HttpService(BaseService):
         self.web_enabled = web_enabled
         self.web_static_dir = web_static_dir
         self.mcp_enabled = mcp_enabled
-        self.mcp_path = self._validate_mcp_path(mcp_path)
+        self.mcp_path = validate_mcp_path(mcp_path)
         self.mcp_stateless_http = mcp_stateless_http
         self.injected_job_kwargs = dict(injected_job_kwargs or {})
         self.tool_error_on_failure = tool_error_on_failure
@@ -69,10 +71,20 @@ class HttpService(BaseService):
         self.mcp_app = None
         self._public_routes: list[BaseRoute] = []
 
+    @classmethod
+    def validate_launch(cls, config, *, authenticated: bool) -> None:
+        """Check candidate routes and listener options without binding or starting resources."""
+        service = cls(**config.service.backend_options, api_token="")
+        validate_python_listener(config.jobs.values(), service.host, authenticated=authenticated)
+        validate_public_origins(service.public_origins)
+        for name in published_jobs(config.jobs, config.service.jobs):
+            service._check_job_route(name)
+        inspect.signature(uvicorn.Config).bind(None, **service.kwargs)
+
     def build_service(self, app: "Application") -> None:
         """Create one FastAPI app containing JSON/SSE and optional MCP routes."""
         lifespan = self._lifespan(app, self.host, self.port)
-        validate_python_listener(app, self.host, self.api_token)
+        validate_python_listener(app.context.jobs.values(), self.host, authenticated=bool(self.api_token.strip()))
         if self.mcp_enabled:
             from fastmcp.utilities.lifespan import combine_lifespans
 
@@ -190,20 +202,3 @@ class HttpService(BaseService):
             for pattern in _WEBSOCKET_DEPRECATION_PATTERNS:
                 warnings.filterwarnings("ignore", category=DeprecationWarning, message=pattern)
             await self.build_server(app).serve()
-
-    @staticmethod
-    def _validate_mcp_path(path: str) -> str:
-        """Return a canonical, non-reserved absolute path for the MCP endpoint."""
-        if not path.startswith("/") or path == "/" or path.endswith("/"):
-            raise ValueError(
-                "mcp_path must start with '/', must not be '/', and must not end with '/'",
-            )
-        if "//" in path or any(segment in {".", ".."} for segment in path.split("/")):
-            raise ValueError("mcp_path must use non-empty literal path segments")
-        if any(char in path for char in "{}?#%\\") or any(
-            char.isspace() or ord(char) < 32 or ord(char) == 127 for char in path
-        ):
-            raise ValueError("mcp_path must be a literal URL path without route, query, or fragment syntax")
-        if path in {"/assets", "/docs", "/redoc", OPENAPI_SCHEMA_PATH}:
-            raise ValueError(f"mcp_path conflicts with reserved HTTP path {path!r}")
-        return path

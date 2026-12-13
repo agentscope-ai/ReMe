@@ -15,9 +15,8 @@ from ..enumeration import ComponentEnum
 from ..plugin import resolve_plugin_runtime
 from ..schema import ApplicationConfig, Response
 from ..schema.launch import LAUNCH_ENV_FIELDS, LaunchArgs, LaunchRejected, is_public_url
+from ..services.http import HttpService
 from ..utils.concurrency import complete_in_thread
-
-_LAUNCH_ENDPOINTS = {"restart_service"}
 
 
 class _LaunchInputError(ValueError):
@@ -69,15 +68,28 @@ def _check_bind_address(host: str, port: int) -> None:
 class LaunchManagement:
     """Hold one child's immutable inputs, environment provenance and restart handoff."""
 
-    def __init__(self, launch, baseline, sources, dotenv, run_id=None):
+    def __init__(self, launch, baseline, sources, dotenv, run_id=None, *, authenticated=False):
         self.launch = LaunchArgs.model_validate(launch).model_dump()
         self.baseline = baseline
         self.sources = sources
         self.dotenv = dotenv
+        self.authenticated = authenticated
         self.config, self.listener = self.resolve(launch)
         self.run_id = run_id or uuid4().hex
         self.pending = None
         self._reservation = asyncio.Lock()
+
+    @classmethod
+    def from_worker(cls, inputs, baseline):
+        """Keep the worker token out of the launch configuration."""
+        return cls(
+            inputs["launch"],
+            baseline,
+            inputs["sources"],
+            inputs["dotenv"],
+            inputs["run_id"],
+            authenticated=bool(inputs["token"].strip()),
+        )
 
     def application_config(self):
         """Include the private restart workflow only when assembling a managed worker."""
@@ -99,8 +111,9 @@ class LaunchManagement:
         service = typed.service
         if service.backend != "http":
             raise ValueError("Managed launches require the HTTP service")
-        if _LAUNCH_ENDPOINTS.intersection(typed.jobs) or getattr(service, "mcp_path", "").strip("/") in (
-            _LAUNCH_ENDPOINTS | {"health_check"}
+        if "restart_service" in typed.jobs or getattr(service, "mcp_path", None) in (
+            "/restart_service",
+            "/health_check",
         ):
             raise ValueError("Launch endpoint names are reserved")
         if any(getattr(service, key, None) for key in ("reload", "uds", "fd")) or getattr(service, "workers", 1) != 1:
@@ -112,6 +125,7 @@ class LaunchManagement:
             config.setdefault("service", {})["port"] = port
         if not isinstance(host, str) or not host.strip() or type(port) is not int or not 1 <= port <= 65535:
             raise ValueError("Invalid HTTP listener")
+        HttpService.validate_launch(typed, authenticated=self.authenticated)
         steps = (step for job in typed.jobs.values() if job.enabled for step in job.steps)
         groups = [(ComponentEnum.JOB, typed.jobs.values()), (ComponentEnum.STEP, steps)]
         groups.extend((kind, items.values()) for kind, items in typed.components.items())
@@ -166,7 +180,7 @@ class LaunchManagement:
             raise LaunchRejected(400, str(error)) from None
         except ValidationError:
             raise LaunchRejected(422, "Invalid launch parameters") from None
-        except (ValueError, TypeError, OSError, ImportError, YAMLError):
+        except (ValueError, TypeError, KeyError, OSError, ImportError, YAMLError):
             # Config and plugin errors can include values expanded from the cold environment.
             raise LaunchRejected(400, "Invalid launch configuration or listener") from None
         next_run = uuid4().hex

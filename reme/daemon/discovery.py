@@ -176,9 +176,18 @@ def _scan_reme_procs() -> Iterator[tuple[int, str, int]]:
         yield pid, host, port
 
 
-def running_app_config() -> dict | None:
-    """Return a running ReMe's connection settings and enabled plugins."""
-    return next((config for _, config in _iter_running_configs()), None)
+def running_app_config(*, host: str | None = None, port: int | None = None) -> dict | None:
+    """Use only the requested worker's aliases, MCP path and enabled plugins."""
+    for _, config in _iter_running_configs():
+        service = config.get("service", {})
+        if port is not None and str(service.get("port", REME_DEFAULT_PORT)) != str(port):
+            continue
+        if host is not None and normalize_connect_host(
+            service.get("host", REME_DEFAULT_HOST)
+        ) != normalize_connect_host(host):
+            continue
+        return config
+    return None
 
 
 async def locate_reme() -> tuple[str, int, int | None] | None:

@@ -163,3 +163,52 @@ async def test_failed_restart_receipt_releases_only_its_reservation(tmp_path):
         await retry({"type": "http"}, AsyncMock(), send)
         assert send.await_args.args[0]["type"] == "http.response.body"
         handoff.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_invalid_listener_is_rejected_before_restart_handoff(tmp_path):
+    """The serving worker must stay available after every rejected restart."""
+    from unittest.mock import AsyncMock
+
+    import httpx
+
+    from reme.daemon.worker import managed_server
+
+    args = {"config": "default", "workspace_dir": str(tmp_path), "log_to_file": False}
+    manager = LaunchManagement({"cli_args": args, "env": {}}, {}, {}, [])
+    handoff = AsyncMock()
+    api = managed_server(manager, "", handoff).config.app
+    async with (
+        api.router.lifespan_context(api),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=api), base_url="http://127.0.0.1") as client,
+    ):
+        for options in (
+            {"jobs": ["missing"]},
+            {"jobs": ["reconcile_indexes"]},
+            {"host": "0.0.0.0"},
+            {"mcp_path": "/version"},
+            {"mcp_path": "/invalid/"},
+            {"mcp_path": None},
+            {"transport": "stdio"},
+            {"public_origins": ["https://example.org/path"]},
+        ):
+            candidate = {"cli_args": {**args, "service": options}, "env": {}}
+            response = await client.post("/restart_service", json=candidate)
+            assert response.status_code in (400, 422), options
+            assert manager.pending is None
+        handoff.assert_not_awaited()
+        assert (await client.post("/version", json={})).json()["success"]
+        response = await client.post("/restart_service", json={"cli_args": args, "env": {}})
+        assert response.status_code == 202
+        handoff.assert_awaited_once()
+
+
+def test_network_restart_uses_the_workers_authentication_without_forwarding_it(tmp_path):
+    args = {"config": "default", "workspace_dir": str(tmp_path), "service": {"host": "0.0.0.0"}}
+    launch = {"cli_args": args, "env": {}}
+    inputs = {"launch": launch, "token": "fixture-token", "run_id": "initial", "sources": {}, "dotenv": []}
+    manager = LaunchManagement.from_worker(inputs, {})
+    _, connection, _ = manager.prepare(LaunchArgs.model_validate(launch))
+    assert connection["service"]["host"] == "0.0.0.0"
+    assert inputs["token"] not in manager.describe().model_dump_json()
+    assert "REME_API_TOKEN" not in manager.config["environment"]
