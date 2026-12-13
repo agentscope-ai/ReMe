@@ -1,4 +1,3 @@
-import { UiError } from "./i18n.ts";
 import { JobError, type ReMeClient } from "./reme-client.ts";
 import type { SettingsProfile } from "./settings-profile.ts";
 
@@ -391,11 +390,7 @@ export class LocationReporter {
         const rejected =
           error instanceof JobError &&
           ["location_invalid", "location_conflict"].includes(error.code);
-        const legacyRejection =
-          error instanceof UiError &&
-          error.key === "httpError" &&
-          [409, 413, 422].includes(Number(error.values.status));
-        if (!rejected && !legacyRejection) throw error;
+        if (!rejected) throw error;
         await this.settings.updateLocation((data) => {
           const current = data.profiles[target.scope];
           if (

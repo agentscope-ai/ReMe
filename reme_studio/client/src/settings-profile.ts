@@ -386,21 +386,6 @@ export class SettingsProfile {
     ]);
   }
 
-  async importDialogueSources(choices: Record<string, unknown>) {
-    if (this.reconfigure) return;
-    if (!Object.hasOwn(this.document, "dialogueSources")) {
-      try {
-        await this.commit([{ path: ["dialogueSources"], value: choices }]);
-      } catch (error) {
-        if (!(error instanceof UiError) || error.key !== "settingsConflict")
-          throw error;
-      }
-      await this.load();
-    }
-    const stored = this.document.dialogueSources;
-    if (object(stored)) return stored;
-  }
-
   async readLocation(): Promise<LocationData> {
     return readLocation(parse(await this.backend.read()));
   }
