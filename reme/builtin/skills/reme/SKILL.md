@@ -24,6 +24,7 @@ Choose by the clue you have. **Known path** leads to a direct read. **Topic or t
 
 - **Agent tools or MCP**. Select the tool bound to the target workspace and follow its current JSON schema. The tables show default names. Hosts may add a server name or namespace. Use the exact name displayed in this session.
 - **CLI**. In an authorized host terminal, run `reme <operation> key=value`. Pass each JSON field as one argument. Omit arguments for `{}`. Quote strings containing spaces and wrap JSON arrays in single quotes. Add `host=… port=…` for a remote service.
+  - If the service requires a token, set `REME_API_TOKEN` in the CLI environment to the same token the server uses. The CLI reads it automatically. Keep the token out of command arguments and replies.
 - Use one route per action. Never switch routes to bypass a grant. Check the destination before retrying a write with an unknown outcome. The tables describe defaults. Session grants determine what is available.
 
 ## Find memories
