@@ -4,6 +4,7 @@ import json
 import re
 
 from ...components.client.transfer import TransferError
+from ...config import deep_merge_config
 from ...config.start import connection_config
 from ...constants import FILE_TRANSFER_JOBS
 from ...daemon.discovery import running_app_config
@@ -30,22 +31,28 @@ def _cli_help(text: str, aliases: dict[str, str]) -> str:
     return re.sub(r"^🛠️ `([^`\n]+)`(?= — )", heading, text, flags=re.MULTILINE)
 
 
+def _client_runtime(kwargs: dict):
+    """Select a matching worker before resolving its plugins, aliases and client settings."""
+    fallback = {}
+    if isinstance(kwargs.get("config"), str):
+        fallback["config"] = kwargs.pop("config")
+    if isinstance(kwargs.get("service"), dict):
+        fallback["service"] = kwargs.pop("service")
+
+    overrides = fallback.get("service", {})
+    target = {key: source[key] for source in (overrides, kwargs) for key in ("host", "port") if key in source}
+    config = running_app_config(**target)
+    if config is None:
+        config = connection_config(fallback)
+    elif overrides:
+        config = deep_merge_config(config, {"service": overrides})
+    return resolve_plugin_runtime(config)
+
+
 async def call_server(job_name: str, /, **kwargs):
     """Prefer a running listener over disk defaults, then apply explicit overrides."""
-    resolve_kwargs = {}
-    if isinstance(kwargs.get("config"), str):
-        resolve_kwargs["config"] = kwargs.pop("config")
-    if isinstance(kwargs.get("service"), dict):
-        resolve_kwargs["service"] = kwargs.pop("service")
-
-    app_config = running_app_config()
-    if app_config is None:
-        app_config = connection_config(resolve_kwargs)
-    runtime = resolve_plugin_runtime(app_config)
-    app_config = runtime.config
-    service = app_config.get("service")
-    service = service if isinstance(service, dict) else {}
-
+    runtime = _client_runtime(kwargs)
+    service = runtime.config.get("service") or {}
     aliases = ServiceConfig.model_validate(service).cli_aliases
     job_name = aliases.get(job_name, job_name)
     service_backend = service.get("backend") or "http"

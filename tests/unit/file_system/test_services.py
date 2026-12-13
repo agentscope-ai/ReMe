@@ -234,6 +234,32 @@ def test_network_listener_requires_token_for_an_enabled_python_job_under_any_nam
     config["jobs"]["script"] = config["jobs"].pop("python")
     app = Application(**config)
     with pytest.raises(ValueError, match="REME_API_TOKEN"):
-        validate_python_listener(app, "0.0.0.0", "")
+        validate_python_listener(app.context.jobs.values(), "0.0.0.0", authenticated=False)
     app.context.jobs["script"].enabled = False
-    validate_python_listener(app, "0.0.0.0", "")
+    validate_python_listener(app.context.jobs.values(), "0.0.0.0", authenticated=False)
+
+
+@pytest.mark.asyncio
+async def test_service_and_job_limits_only_narrow_file_access(tmp_path):
+    config = resolve_app_config(config="default", workspace_dir=str(tmp_path), log_to_file=False, log_config=False)
+    (tmp_path / "daily/shared").mkdir(parents=True)
+    config["jobs"]["write"]["_allowed_paths"] = ["daily"]
+    config["service"]["injected_job_kwargs"] = {"_allowed_paths": ["daily/shared", "digest"]}
+    async with Application(**config) as app:
+        service = create_service(app, api_token="")
+        service.build_service(app)
+        service.add_jobs(app)
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=service.api), base_url="http://127.0.0.1"
+        ) as client:
+            for directory in ("daily", "digest", "daily/shared"):
+                path = f"remefs://{directory}/note.md"
+                result = await client.post("/write", json={"path": path, "content": "note"})
+                assert result.json()["success"] == (directory == "daily/shared"), result.text
+        for restriction in (None, [], "digest"):
+            result = await app.run_job(
+                "write", path="remefs://digest/note.md", content="no", _allowed_paths=restriction
+            )
+            assert not result.success
+        assert not (tmp_path / "digest/note.md").exists()
+        assert (tmp_path / "daily/shared/note.md").read_text() == "note"

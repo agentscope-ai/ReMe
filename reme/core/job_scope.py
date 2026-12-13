@@ -19,21 +19,39 @@ def is_tool_job(job):
     return not isinstance(job, (BackgroundJob, StreamJob))
 
 
-def visible_jobs(context, *, tools_only=False):
+def _public_jobs(jobs, allowlist):
     from ..jobs import BackgroundJob
+    from ..schema import JobConfig
 
-    allowlist = context.app_config.service.jobs
     scope = tool_scope.get()
-    for name, job in context.jobs.items():
+    for name, job in jobs.items():
         if not job.enabled or not job.enable_serve or isinstance(job, BackgroundJob):
+            continue
+        if isinstance(job, JobConfig) and job.backend in {"background", "cron"}:
             continue
         if allowlist is not None and name not in allowlist:
             continue
-        if scope is not None and name not in scope:
-            continue
-        if tools_only and not is_tool_job(job):
-            continue
-        yield name
+        if scope is None or name in scope:
+            yield name, job
+
+
+def published_jobs(jobs, allowlist):
+    """Reject incomplete service registrations before starting or replacing a worker."""
+    public = dict(_public_jobs(jobs, allowlist))
+    if allowlist is not None:
+        selected = set(allowlist)
+        if missing := selected.difference(jobs):
+            raise KeyError(f"Service jobs not found: {', '.join(sorted(missing))}")
+        if unavailable := selected.difference(public):
+            raise ValueError(f"Service jobs are not enabled for serving: {', '.join(sorted(unavailable))}")
+    return public
+
+
+def visible_jobs(context, *, tools_only=False):
+    """Narrow the public catalog to the current invocation and transport."""
+    for name, job in _public_jobs(context.jobs, context.app_config.service.jobs):
+        if not tools_only or is_tool_job(job):
+            yield name
 
 
 @contextmanager

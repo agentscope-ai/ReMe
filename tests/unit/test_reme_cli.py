@@ -197,7 +197,7 @@ def test_call_server_passes_client_kwargs_to_client(monkeypatch, capsys):
     """CLI helper forwards connection options to the selected client."""
     seen = {}
     _set_client_backend(monkeypatch, _recording_client(seen))
-    monkeypatch.setattr(remote, "running_app_config", lambda: None)
+    monkeypatch.setattr(remote, "running_app_config", lambda **_: None)
 
     async def run():
         await remote.call_server(
@@ -505,3 +505,24 @@ async def test_remote_cli_selects_embedded_mcp_only_for_streamable_http(monkeypa
         expected.update(host="localhost", port=8950, mcp_path="/tools")
     assert seen["client_kwargs"] == expected
     assert seen["payload"] == {}
+
+
+def test_remote_cli_uses_the_requested_worker_for_aliases_and_mcp(monkeypatch):
+    """Two workers can serve different Jobs and MCP paths under the same alias."""
+    workers = [
+        (11, 10, "127.0.0.1", 8127, ["show=search", "--mcp-path=/first"]),
+        (21, 20, "127.0.0.1", 8128, ["show=read", "--mcp-path=/second"]),
+    ]
+    monkeypatch.setattr(discovery, "running_http_workers", lambda: iter(workers))
+    seen = {}
+    _set_client_backend(monkeypatch, _recording_client(seen))
+    for selection in ({"port": 8128}, {"service": {"port": 8128}}):
+        asyncio.run(remote.call_server("show", backend="mcp", **selection))
+        assert seen["action"] == "read"
+        assert seen["client_kwargs"] == {
+            "host": "127.0.0.1",
+            "port": 8128,
+            "mcp_path": "/second",
+            "transport": "streamable-http",
+        }
+        assert seen["payload"] == {}

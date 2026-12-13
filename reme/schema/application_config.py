@@ -34,6 +34,11 @@ class ServiceConfig(ComponentConfig):
     show_metadata: bool = False
     cli_aliases: dict[str, str] = Field(default_factory=dict, description="CLI action names mapped to Job names")
 
+    @property
+    def backend_options(self) -> dict:
+        """Only pass listener settings to the selected service constructor."""
+        return self.model_dump(exclude={"jobs", "cli_aliases", "show_metadata", "api_token", "app_context"})
+
     @model_validator(mode="after")
     def validate_endpoint(self) -> Self:
         if self.backend == "cli" or {"job", "job_args"}.intersection(self.model_extra or {}):

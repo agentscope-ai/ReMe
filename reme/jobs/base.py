@@ -11,6 +11,7 @@ from ..core.context import ApplicationContext, RuntimeContext, _current_job_exec
 from ..core.registry import resolve_step
 from ..enumeration import ComponentEnum
 from ..schema import ComponentConfig, JobConfig, JobExecutionStatus, Response
+from ..schema.file_path import PathRestrictions
 
 if TYPE_CHECKING:
     from ..steps import BaseStep
@@ -85,7 +86,7 @@ class BaseJob(BaseComponent):
 
             Draft202012Validator.check_schema(self.parameters)
             self._validator = Draft202012Validator(self.parameters)
-        self.step_configs = steps or []
+        self.steps = [ComponentConfig.model_validate(step) for step in steps or ()]
         self.enabled = enabled
         self.enable_serve = enable_serve
         self.track_execution = self._track_execution_default if track_execution is None else track_execution
@@ -94,7 +95,7 @@ class BaseJob(BaseComponent):
     async def _start(self) -> None:
         if self.app_context is None:
             raise RuntimeError(f"app_context must be provided for job '{self.name}'")
-        self.step_specs = [resolve_step(raw, self.app_context) for raw in self.step_configs]
+        self.step_specs = [resolve_step(raw, self.app_context) for raw in self.steps]
 
     async def _close(self) -> None:
         self.step_specs.clear()
@@ -111,7 +112,10 @@ class BaseJob(BaseComponent):
     def _execution(self, **kwargs) -> Iterator[RuntimeContext]:
         """Count one call and optionally track it, preserving the caller's error handling."""
         self.check_enabled()
-        context = RuntimeContext(**{**self.kwargs, **kwargs})
+        arguments = {**self.kwargs, **kwargs}
+        if "_allowed_paths" in self.kwargs:
+            arguments["_allowed_paths"] = PathRestrictions.combine(self.kwargs, kwargs)
+        context = RuntimeContext(**arguments)
         owner = self.app_context
         execution = (
             owner.history.start_job_execution(self.name, track_execution=self.track_execution)

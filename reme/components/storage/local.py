@@ -8,7 +8,6 @@ import os
 import re
 import stat
 import sys
-import uuid
 from contextlib import ExitStack, AsyncExitStack, asynccontextmanager, contextmanager
 from ctypes import wintypes
 from dataclasses import dataclass
@@ -17,12 +16,11 @@ from pathlib import Path
 from weakref import WeakValueDictionary
 
 from ...core.registry import R
-from ...schema.file_path import BackendPath, RemePath
+from ...schema.file_path import BackendPath, PathGrant, RemePath
 from ...schema.storage import BackendFileInfo, BackendMutationReceipt, StorageOperations
 from ...schema.file_system_error import FileSystemError
 from ...schema.storage_config import LocalStorageConfig
 from .base import BaseStorage
-from ...schema.file_path import PathGrant
 
 
 def _version(info):
@@ -58,6 +56,8 @@ class LocalStorage(BaseStorage):
         self._reserved = () if _client_disk else tuple(tuple(name.casefold().split("/")) for name in private)
 
     def _private(self, parts, *, ancestors=False):
+        if parts and parts[-1].casefold() in self._staging:
+            return True
         path = tuple(name.casefold() for name in self.root.parts + parts)
         return any(path[: len(root)] == root or (ancestors and root[: len(path)] == path) for root in self._reserved)
 
@@ -237,8 +237,7 @@ class LocalStorage(BaseStorage):
 
     async def write_bytes(self, path, data, *, condition):
         async with self._locked(path):
-            with self._parent(path) as (parent, name):
-                temporary = ".reme-" + uuid.uuid4().hex
+            with self._parent(path) as (parent, name), self._staging_name() as temporary:
                 descriptor = self._os.open(
                     temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | self._os.O_NOFOLLOW, 0o600, dir_fd=parent
                 )

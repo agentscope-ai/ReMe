@@ -68,6 +68,7 @@ class SSHStorage(RemoteStorage):
         return self._info(path, await self._run(command))
 
     async def iterdir(self, path):
+        self._check_path(path)
         name = shlex.quote(self._path(path))
         command = (
             self._guard(path, directory=True)

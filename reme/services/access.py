@@ -32,21 +32,28 @@ def _allows_tokenless_host(bind_host: str, hostname: str | None) -> bool:
         return False
 
 
-def validate_python_listener(app, host, token):
-    if token.strip() or host.rstrip(".").lower() == "localhost":
+def validate_python_listener(jobs, host: str, *, authenticated: bool):
+    if authenticated or host.rstrip(".").lower() == "localhost":
         return
     try:
         if ipaddress.ip_address(host).is_loopback:
             return
     except ValueError:
         pass
-    for job in app.context.jobs.values():
-        if not job.enabled:
-            continue
-        for step in job.step_configs:
-            backend = step.get("backend") if isinstance(step, dict) else step.backend
-            if backend == "fs_python_step":
-                raise ValueError("Set REME_API_TOKEN before enabling a Python Job on a network listener")
+    if any(step.backend == "fs_python_step" for job in jobs if job.enabled for step in job.steps):
+        raise ValueError("Set REME_API_TOKEN before enabling a Python Job on a network listener")
+
+
+def validate_public_origins(origins: Sequence[str]) -> None:
+    for origin in origins:
+        if (
+            not isinstance(origin, str)
+            or not is_public_url(origin)
+            or not origin.startswith("https://")
+            or urlsplit(origin).path
+            or "\\" in origin
+        ):
+            raise ValueError("public_origins must contain HTTPS origins without paths")
 
 
 class ApiAccess:
@@ -67,14 +74,7 @@ class ApiAccess:
         self.token = token.strip().encode()
         self.workspace = sha256(workspace.encode()).hexdigest() if workspace else None
         self.bind_host = host.rstrip(".").lower()
-        for origin in public_origins:
-            if (
-                not is_public_url(origin)
-                or not origin.startswith("https://")
-                or urlsplit(origin).path
-                or "\\" in origin
-            ):
-                raise ValueError("public_origins must contain HTTPS origins without paths")
+        validate_public_origins(public_origins)
         self.public_origins = set(public_origins)
         self.public_hosts = {urlsplit(origin).hostname for origin in public_origins}
         self.routes = routes

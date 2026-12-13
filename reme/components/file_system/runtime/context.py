@@ -18,7 +18,7 @@ def grants(values):
     return tuple(dict.fromkeys(value if isinstance(value, PathGrant) else PathGrant(value) for value in values))
 
 
-def _common_paths(left, right):
+def intersect_paths(left, right):
     return tuple(dict.fromkeys(result for a in left for b in right if (result := a.intersection(b))))
 
 
@@ -73,14 +73,14 @@ class CallScope:
 
         return replace(
             self,
-            read_paths=_common_paths(self.read_paths, restrictions),
-            write_paths=_common_paths(self.write_paths, restrictions),
+            read_paths=intersect_paths(self.read_paths, restrictions),
+            write_paths=intersect_paths(self.write_paths, restrictions),
         )
 
     def intersect(self, other):
         return CallScope(
-            read_paths=_common_paths(self.read_paths, other.read_paths),
-            write_paths=_common_paths(self.write_paths, other.write_paths),
+            read_paths=intersect_paths(self.read_paths, other.read_paths),
+            write_paths=intersect_paths(self.write_paths, other.write_paths),
             commands=_common_names(self.commands, other.commands),
             ops=_common_names(self.ops, other.ops),
             stop_event=self.stop_event,
