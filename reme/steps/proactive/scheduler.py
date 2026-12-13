@@ -30,7 +30,9 @@ class AgentManagerLoopStep(BaseAgentStep):
     async def tick_runtime(self, runtime, definition):
         """Recover handoffs, admit due schedule input and start one eligible worker."""
         await runtime.recover_handoffs()
-        if definition.agent_type == "interval":
+        if definition.agent_type in ("interval", "time"):
+            # A pause or schedule edit can land after discovery. Admit the
+            # trigger under the same lock as manager updates.
             async with runtime.schedule_lock:
                 definition = await runtime.definition(include_deleted=True)
                 await self._schedule(runtime, definition)
