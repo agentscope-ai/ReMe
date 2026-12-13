@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from ..constants import REME_API_TOKEN, REME_SERVICE_INFO, normalize_connect_host
 from ..core.component import ComponentMixin
-from ..core.job_scope import visible_jobs
+from ..core.job_scope import published_jobs
 from ..enumeration import ComponentEnum
 from ..jobs import BaseJob
 from .banner import print_logo
@@ -39,16 +39,7 @@ class BaseService(ComponentMixin, ABC):
     def add_jobs(self, app: "Application") -> None:
         """A configured allowlist must resolve completely before serving."""
         requested = app.config.service.jobs
-        visible = set(visible_jobs(app.context))
-        if requested is not None:
-            selected = set(requested)
-            if missing := selected.difference(app.context.jobs):
-                raise KeyError(f"Service jobs not found: {', '.join(sorted(missing))}")
-            if unavailable := selected.difference(visible):
-                raise ValueError(f"Service jobs are not enabled for serving: {', '.join(sorted(unavailable))}")
-        for name, job in app.context.jobs.items():
-            if name not in visible:
-                continue
+        for name, job in published_jobs(app.context.jobs, requested).items():
             if not self.add_job(job) and requested is not None:
                 raise TypeError(f"Service does not support job: {name}")
 
@@ -84,8 +75,7 @@ def create_service(app: "Application", *, api_token: str | None = None) -> BaseS
         raise ValueError(f"Unregistered service backend: {config.backend!r}")
     if not issubclass(cls, BaseService):
         raise TypeError(f"Expected a BaseService implementation for {config.backend!r}")
-    options = config.model_dump(exclude={"jobs", "cli_aliases", "show_metadata", "api_token", "app_context"})
-    service = cls(app_context=app.context, api_token=api_token, **options)
+    service = cls(app_context=app.context, api_token=api_token, **config.backend_options)
     if app.config.enable_logo and getattr(service, "transport", None) != "stdio":
         print_logo(app.config, service)
     return service

@@ -5,6 +5,7 @@ from dataclasses import replace
 from ...components.file_system import BaseFileSystem, CallScope
 from ...core.dependencies import Ref
 from ...enumeration import ComponentEnum
+from ...schema.file_path import PathRestrictions
 from ...schema.file_system import FileSystemError
 from ..base_step import BaseStep
 
@@ -16,14 +17,7 @@ class ScopedStep(BaseStep):
 
     async def session_grants(self, job_name, visible, owners, previous):
         """Intersect every trusted ceiling and preserve the original session policy."""
-        paths = owners[0].get("_allowed_paths")
-        current = await self.tool_grants(paths, visible)
-        for owner in owners[1:]:
-            allowed = owner.get("_allowed_paths")
-            if allowed is not None and paths != allowed:
-                ceiling = await self.tool_grants(allowed, visible)
-                current = {key: scope.intersect(ceiling[key]) for key, scope in current.items()}
-                paths = allowed
+        current = await self.tool_grants(PathRestrictions.combine(*owners), visible)
         if previous is None:
             return {key: scope.binding() for key, scope in current.items()}
         if previous.keys() != current.keys():

@@ -422,11 +422,16 @@ async def test_local_mcp_bridge_uses_the_remote_http_grants(tmp_path, monkeypatc
 
         monkeypatch.setenv("REME_API_TOKEN", "transfer-test")
         monkeypatch.setattr(HttpClient, "_start", connect)
-        monkeypatch.setattr(MCPClient, "build_transport", lambda self: service.mcp_server)
+
+        def transport(client):
+            assert client.mcp_path == "/tools"
+            return service.mcp_server
+
+        monkeypatch.setattr(MCPClient, "build_transport", transport)
         path = disk / "plan.md"
         path.write_text("hello")
         uri = "remefs://resource/plan.md"
-        async with local_mcp_server(transfer_dir=str(disk)) as server, Client(server) as client:
+        async with local_mcp_server(transfer_dir=str(disk), mcp_path="/tools") as server, Client(server) as client:
             assert sorted(t.name for t in await client.list_tools()) == sorted("reme_" + name for name in allowed)
             payload = {"local_path": str(path), "remefs_path": uri}
             blocked = {**payload, "remefs_path": "remefs://daily/no"}

@@ -334,13 +334,7 @@ def private_server(inputs, baseline, restart, *, target):
             validate_workspace(ApplicationConfig.model_validate(config), WORKSPACE)
             return config, address
 
-    manager = SpaceLaunch(
-        inputs["launch"],
-        baseline,
-        inputs["sources"],
-        inputs["dotenv"],
-        inputs["run_id"],
-    )
+    manager = SpaceLaunch.from_worker(inputs, baseline)
     on_ready = None
 
     def configure(app):

@@ -201,6 +201,24 @@ async def test_backends_share_recursive_copy_rename_and_delete(backend_fs):
 
 
 @pytest.mark.asyncio
+async def test_backend_lists_only_published_files_during_a_write(backend_fs):
+    storage = backend_fs.storage
+    directory = BackendPath(("digest",))
+    note = directory.child("note.md")
+    user_file = directory.child(".reme-personal")
+    await storage.write_bytes(user_file, b"mine", condition=WriteCondition("missing"))
+
+    async def contents():
+        yield b"partial"
+        assert [entry.path async for entry in storage.iterdir(directory)] == [user_file]
+        yield b" complete"
+
+    await storage.write_bytes(note, contents(), condition=WriteCondition("missing"))
+    assert {entry.path async for entry in storage.iterdir(directory)} == {user_file, note}
+    assert b"".join([chunk async for chunk in storage.read_bytes(note)]) == b"partial complete"
+
+
+@pytest.mark.asyncio
 async def test_backend_chunk_reads_detect_concurrent_replacement(backend_fs):
     fs, scope, path = backend_fs, grants(), ROOT + "digest/large.bin"
     await fs.write(WriteRequest(path=path, content="a" * 180000), scope=scope)

@@ -3,7 +3,7 @@
 import asyncio
 import json
 import os
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -259,3 +259,25 @@ async def test_stdio_lifespan_does_not_advertise_a_listener(monkeypatch):
 def test_allowlist_belongs_to_application_config():
     with pytest.raises(TypeError, match="ApplicationConfig.service.jobs"):
         HttpService(jobs=[])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("transport", ["stdio", "sse", "streamable-http"])
+async def test_standalone_mcp_uses_custom_path_only_for_streamable_http(transport, monkeypatch):
+    from fastmcp import FastMCP
+
+    run = AsyncMock()
+    monkeypatch.setattr(FastMCP, "run_async", run)
+    await MCPService(transport=transport, mcp_path="/tools").serve(_DummyApp())
+    assert run.await_args.kwargs.get("path") == ("/tools" if transport == "streamable-http" else None)
+
+
+def test_service_registration_respects_a_parent_tool_scope():
+    from reme.core.job_scope import service_tool_scope
+
+    service = MCPService()
+    service.add_job = Mock(return_value=True)
+    app = _DummyApp(read=SequentialJob(name="read"), write=SequentialJob(name="write"))
+    with service_tool_scope({"read"}):
+        service.add_jobs(app)
+    service.add_job.assert_called_once_with(app.context.jobs["read"])
