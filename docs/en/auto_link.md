@@ -97,8 +97,7 @@ The decision was recorded in [[daily/2026-06-20/session.md]], while the supporti
 [[resource/2026-06-20/paper.md]].
 ```
 
-These edges represent the evidence behind a digest node. Plain-text descriptions do not count as source edges because
-only wikilinks can be parsed reliably by the file graph. The surrounding sentence must explain what each source
+These edges represent the evidence behind a digest node. The file graph recognizes both standard Markdown links and wikilinks. The surrounding sentence must explain what each source
 supports; a bare wikilink line is not valid Integrate output. For the complete parsing rules, see
 [Memory as File](./memory_as_file.md#wikilink).
 

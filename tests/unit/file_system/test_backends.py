@@ -604,3 +604,42 @@ async def test_shell_search_shares_globs_and_path_restrictions_across_storage(ba
     assert result.stdout.splitlines() == ["remefs://digest/a.py", "remefs://digest/b.yml"]
     result = await fs.shell(ShellRequest(cmd="rg --glob '*.{py,yml}' TODO remefs://digest | wc -l"), scope=scope)
     assert result.exit_code == 0 and result.stdout == "2\n"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="local peer requires POSIX")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("backend", ["ssh", "sftp"])
+async def test_remote_index_refresh_and_external_overwrite(tmp_path, ssh_options, backend, monkeypatch):
+    import os
+    import time
+
+    config = resolve_app_config(config="default", workspace_dir=str(tmp_path / "client"), log_to_file=False)
+    config["components"]["storage"] = {"local": {"backend": backend, **ssh_options}}
+    for job in ("refresh_indexes", "reconcile_indexes"):
+        config["jobs"][job]["cron"] = "0 0 1 1 *"
+    config["jobs"]["refresh_indexes"].pop("wake_on")
+    config["jobs"]["reconcile_indexes"]["run_on_start"] = False
+    uri = "remefs://daily/a.md"
+    physical = Path(ssh_options["path"]) / "daily/a.md"
+    old = "---\nmemory_tags: [red]\n---\nheron [[b]]"
+    new = "---\nmemory_tags: [sky]\n---\nrobin [[c]]"
+    async with Application(**config) as app:
+        repair = app.context.jobs["reconcile_indexes"]
+        assert (await app.run_job("write", path=uri, content=old)).success
+        # Preserve the SFTP v3 timestamp and length across an external edit.
+        stamp = int(time.time())
+        os.utime(physical, (stamp, stamp))
+        monkeypatch.setattr("reme.components.index.source.time", lambda: stamp + 0.1)
+        assert (await repair._execute_steps()).success
+        assert (await app.run_job("search", query="heron", tags=["red"])).metadata["results"]
+        physical.write_text(new)
+        if backend == "sftp":
+            os.utime(physical, (stamp, stamp))
+        assert not (await app.run_job("search", query="heron", tags=["red"])).metadata["results"]
+        assert not (await app.run_job("search", tags=["red"])).answer["items"]
+        monkeypatch.setattr("reme.components.index.source.time", lambda: stamp + 2)
+        assert (await repair._execute_steps()).success
+        assert (await app.run_job("search", query="robin", tags=["sky"])).metadata["results"]
+        graph = (await app.run_job("traverse", path=uri)).metadata["graph"]
+        assert [edge["target"] for edge in graph["edges"]] == ["daily/c.md"]
+        assert not (tmp_path / "client/daily/a.md").exists()

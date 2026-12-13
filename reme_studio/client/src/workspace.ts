@@ -134,6 +134,16 @@ export async function requestWorkspace(
         message_id: request.id,
       };
       break;
+    case "resolveWikiLink":
+      if (
+        typeof request.target !== "string" ||
+        !request.target ||
+        request.target.length > 4096
+      )
+        throw new UiError("invalidWorkspaceRequest");
+      job = "resolve_wikilink";
+      body = { source: fileUri(request.source), target: request.target };
+      break;
     case "list":
       if (
         request.includeHidden !== undefined &&

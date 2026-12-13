@@ -18,7 +18,10 @@ import type {
   TagFiles,
 } from "../../../client/src/protocol.ts";
 import { errorText, translator, UiError } from "../../../client/src/i18n.ts";
-import { resolveWorkspaceLink } from "../../../client/src/links.ts";
+import {
+  resolveWorkspaceLink,
+  shortWikiName,
+} from "../../../client/src/links.ts";
 import { useHost } from "../host.ts";
 import { useWorkspace } from "../resources.ts";
 import { buildTree, type FileTree } from "./model.ts";
@@ -252,6 +255,7 @@ export default function KnowledgeWorkspace({
   const [fileLoading, setFileLoading] = useState(false);
   const [requestError, setError] = useState<unknown>(null);
   const [fileError, setFileError] = useState<unknown>(null);
+  const [linkError, setLinkError] = useState<unknown>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   useNavigationBlocker("knowledge", Boolean(stack && active && editorOpen));
   useEffect(() => setDraft(query), [query]);
@@ -594,14 +598,51 @@ export default function KnowledgeWorkspace({
       );
     });
   };
+  const linkRequest = useRef(0);
+  useEffect(() => {
+    setLinkError(null);
+    return () => {
+      linkRequest.current++;
+    };
+  }, [selected, active, editorOpen]);
   const openLink = (url: string) => {
+    const id = ++linkRequest.current;
+    setLinkError(null);
+    const failed = (error: unknown) => {
+      if (id === linkRequest.current) setLinkError(error);
+    };
     if (fileSystemSource && !/^https?:\/\//i.test(url)) {
       const path = resolveWorkspaceLink(url, selectedPath);
-      if (path) leaveDocument(() => setSelected(workspaceUri(path)));
+      if (!path) return;
+      const target = shortWikiName(url);
+      if (
+        target &&
+        config?.jobs.includes("resolve_wikilink") &&
+        [config.daily_dir, config.digest_dir].some(
+          (dir) => dir && selectedPath.startsWith(dir + "/"),
+        )
+      ) {
+        void request<{ path: string | null; ambiguous: boolean }>({
+          type: "resolveWikiLink",
+          source: selected,
+          target,
+        })
+          .then(({ answer }) => {
+            if (id !== linkRequest.current) return;
+            const resolved = answer.path;
+            if (answer.ambiguous) throw new UiError("ambiguousWikiLink");
+            if (!resolved?.startsWith("remefs://"))
+              throw new UiError("invalidWorkspaceRequest");
+            leaveDocument(() => setSelected(resolved));
+          })
+          .catch(failed);
+      } else {
+        leaveDocument(() => setSelected(workspaceUri(path)));
+      }
       return;
     }
     void action({ type: "link.open", url, sourcePath: selectedPath }).catch(
-      setFileError,
+      failed,
     );
   };
   const selectDocument = (path: string) => {
@@ -610,6 +651,14 @@ export default function KnowledgeWorkspace({
   };
   const preview = selected && (
     <div className="document-pane">
+      {linkError !== null && (
+        <div className="navigator-error" role="alert">
+          {errorText(linkError, state.settings.language)}
+          <button className="subtle" onClick={() => setLinkError(null)}>
+            {t("closeNotice")}
+          </button>
+        </div>
+      )}
       <div className="document-scroll" ref={documentScroll}>
         {fileError !== null ? (
           <div className="document-error" role="alert">

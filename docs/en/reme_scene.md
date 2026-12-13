@@ -138,8 +138,7 @@ Changes to mining-rights policy in the DRC may affect KFM mine operations and sh
 The production decline and policy risk were recorded in [[daily/2026-05-18/cobalt-supply-risk.md]].
 ```
 
-Note that wikilinks use literal path semantics. Prefer complete workspace-relative paths with the `.md` extension. ReMe
-does not automatically resolve `[[cobalt]]` to a particular file.
+Use complete workspace-relative paths with the .md extension to avoid ambiguous names.
 
 ### Day 2: Interview findings refine existing nodes
 

@@ -6,11 +6,13 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from ...components.index.keyword import BaseKeywordIndex
+from ...components.index.source import STALE_SOURCE_ERRORS, matches_source
 from ...components.index.tag import BaseTagIndex
 from ...core.dependencies import Ref
 from ...core.registry import R
 from ...enumeration import ComponentEnum
 from ...schema.file_path import RemePath
+from ...schema.file_system_error import FileSystemError
 from ..file_system._base import ScopedStep
 
 
@@ -62,13 +64,31 @@ def require_indexes(response, **indexes):
 
 
 async def live_paths(index, scope, paths):
+    # Capture the tag generation before the first await. A concurrent publication
+    # must not combine an old candidate list with new tags for the same path.
+    selected = {}
+    for name in set(paths):
+        path = logical_path(name)
+        if scope.allows(path) and (source := index.sources.get(str(path))):
+            selected[name] = (path, source)
     visible = []
     async with index.file_system.files(scope=scope) as files:
-        for name in set(paths):
-            path = logical_path(name)
-            if scope.allows(path) and (info := await files.exists(path)) and info.kind == "file":
-                visible.append(name)
-    return sorted(visible)
+        for name, (path, source) in selected.items():
+            try:
+                if source.pending_checksum:
+                    current = matches_source(source, await files.read_blob(path))
+                else:
+                    info = await files.stat(path)
+                    current = info.kind == "file" and info.version == source.version
+            except FileSystemError as exc:
+                if exc.code not in STALE_SOURCE_ERRORS:
+                    raise
+                current = False
+            if current:
+                visible.append((name, str(path), source))
+            else:
+                index.enqueue_path(path)
+    return sorted(name for name, uri, source in visible if index.sources.get(uri) is source)
 
 
 @R.register("search_step")
@@ -95,13 +115,13 @@ class SearchStep(IndexQueryStep):
             indexes["tag_index"] = self.tag_index
         if not require_indexes(response, **indexes):
             return response
-        matches = None
+        versions = None
         if tags:
             index = self.tag_index
             tag_scope = await self.query_scope(index, request.path)
             candidates = await index.paths_for_tags(tags, match_all=request.tag_match == "all")
-            visible = await live_paths(index, tag_scope, candidates)
             if not query:
+                visible = await live_paths(index, tag_scope, candidates)
                 start = (request.page - 1) * request.limit
                 page = visible[start : start + request.limit]
                 response.answer = {
@@ -112,14 +132,21 @@ class SearchStep(IndexQueryStep):
                     "range": (start + 1, start + len(page)) if page else (0, 0),
                 }
                 return response
-            matches = {str(logical_path(p)) for p in visible}.__contains__
+            if index.file_system.storage is not self.keyword_index.file_system.storage:
+                raise ValueError("Combined search requires a common storage")
+            # Match immutable tag versions inside BM25's ranking lock, before top-k.
+            # The keyword index verifies the live source again before returning text.
+            versions = {}
+            for name in candidates:
+                path = logical_path(name)
+                if tag_scope.allows(path) and (source := index.sources.get(str(path))):
+                    versions[str(path)] = (source.version, source.pending_checksum)
         scope = await self.query_scope(self.keyword_index, request.path)
-        rows = await self.keyword_index.ranked_files(query, request.limit, scope=scope, matches=matches)
-        hits = await self.keyword_index.read_passages(
-            rows, scope=scope, context_lines=request.context_lines, limit=request.limit
+        examined, hits = await self.keyword_index.search_passages(
+            query, request.limit, scope=scope, context_lines=request.context_lines, source_versions=versions
         )
         response.metadata["results"] = [asdict(hit) for hit in hits]
-        response.metadata["counts"] = {"keyword": len(rows), "returned": len(hits)}
+        response.metadata["counts"] = {"keyword": examined, "returned": len(hits)}
         response.answer = "\n\n".join(
             "\n".join([hit.path, *(f"[{p.start_line}-{p.end_line}] {p.content}" for p in hit.passages)]) for hit in hits
         )

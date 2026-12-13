@@ -105,9 +105,9 @@ A `healthy` service may still be rebuilding an index. On `index_rebuilding`, run
 | --- | --- |
 | `keyword_index` | BM25 over Markdown body text |
 | `tag_index` | Local index of Markdown front matter such as `memory_tags: [research]`, up to 3 tags per file and 64 characters per tag |
-| `file_graph` | Local index of links such as `[[daily/meeting.md]]` |
+| `file_graph` | Follow inline Markdown links, reference links and wikilinks in either direction. `[[b]]` looks for a sibling `b.md` first and then a unique readable indexed match. Use a full path like `[[daily/b.md]]` for duplicate names. |
 
-The internal `refresh_indexes` Job processes queued changes in this order every 30 seconds. The internal `reconcile_indexes` Job checks source versions and repairs differences at startup and daily at 03:00. Neither Job is a public tool.
+The internal `refresh_indexes` Job batches ReMe writes for 0.25 seconds and drains the queue every 30 seconds. The internal `reconcile_indexes` Job checks external changes at startup and every five minutes. Neither Job is a public tool.
 
 ## Use the Linux-style shell
 

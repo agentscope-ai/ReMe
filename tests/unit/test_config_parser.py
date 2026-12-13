@@ -208,6 +208,7 @@ def test_builtin_profiles_cover_registered_steps():
     assert studio["jobs"].keys() - core["jobs"].keys() == {
         "service_info",
         "list_workspace",
+        "resolve_wikilink",
         "chat",
         "session_read",
         "session_status",

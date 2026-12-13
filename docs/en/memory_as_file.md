@@ -201,46 +201,26 @@ directory containing the file. For example, link from `digest/personal/preferenc
 See [writing methods](../wiki/writing.md).
 ```
 
-During normal ingestion, ReMe parses these links to `.md` files inside the workspace into `FileLink` edges with
-workspace-relative paths, allowing outgoing and incoming link expansion. Links may include `#anchors`; external URLs
-and code examples do not create these file relationships. Move and retarget currently rewrite only `[[...]]` links;
-check ordinary Markdown links after moving files.
+Reference links such as `[writing][id]` can use a definition in a separate paragraph, for example `[id]: ../wiki/writing.md`. Both forms accept fragments, omitted `.md` extensions and `remefs://` paths. Code, comments, escaped examples, ordinary images, non-Markdown attachments and external URLs produce no document edges.
 
 ### Wikilink
 
-Wikilinks express relationships between files with `[[...]]`:
+For a source file at `daily/a.md`, the following targets apply.
 
-```text
-[[daily/2026-06-20/session.md]]
-[[notes/example.md#L9]]
-[[notes/example.md#L9-L10]]
-[[notes/example.md#L9-L10,L15-L20]]
-```
+| Link | Target |
+| --- | --- |
+| `[[digest/wiki/b]]` | Workspace path `digest/wiki/b.md` |
+| `[[./b]]` | Sibling `daily/b.md` |
+| `[[../digest/b#heading]]` | `digest/b.md` with a heading fragment |
+| `[[remefs://digest/b.md]]` | Explicit path `digest/b.md` |
+| `[[b]]` or `[[b.md]]` | A sibling first, then a unique readable indexed file with that name |
 
-ReMe wikilinks use **literal path semantics**:
-
-```text
-[[X]]  -> target_path = "X"
-```
-
-ReMe does not append `.md` automatically, search by filename, or automatically resolve folder notes. Use complete
-workspace-relative paths with their extensions.
+Aliases such as `[[daily/b.md#heading|label]]` and document embeds such as `![[daily/b]]` create document links. Without a sibling, multiple visible candidates yield no edge. With no candidates, the graph retains the unresolved sibling path. Studio uses `resolve_wikilink` for the same scoped name lookup. Moving or deleting a file updates the index and leaves the source text intact.
 
 Anchors such as `#L9`, `#L9-L10`, and `#L9-L10,L15-L20` remain ordinary `target_anchor` strings in the graph. The graph
 parser does not validate line-anchor syntax, so values such as `#L0`, `#L10-L9`, and `#L9,` are also stored. The `read`
 job does not interpret an anchor appended to `path`; use the separate 1-based, inclusive `start_line` and `end_line`
-arguments to read a range, for example `read(path="digest/wiki/solar.md", start_line=9, end_line=10)`.
-
-Wikilinks support these behaviors:
-
-```text
-body link          -> create a FileLink
-move a file        -> rewrite [[old path]] in inbound edges by default
-delete a file      -> return remaining inbound edges so references can be cleaned up
-search match       -> expand inbound and outbound links to provide context
-```
-
-Parsed result:
+arguments to read a range, for example `reme read path=remefs://digest/wiki/solar.md start_line=9 end_line=10`.
 
 `FileLink` stores the source, target and an optional anchor.
 
@@ -250,11 +230,6 @@ FileLink
   target_path = notes/example.md
   target_anchor = L9-L10,L15-L20
 ```
-
-Older documents containing wrappers such as `related:: [[path]]`,
-`- related:: [[path]]`, or `[related:: [[path]]]` remain readable. ReMe ignores the surrounding text and indexes the
-inner `[[path]]` as an ordinary link. Graph changes are applied when source files pass through the normal ingestion
-path. `reme reindex scope=bm25` reads the original Markdown files and rebuilds their searchable lines.
 
 ### Sources and Relationships
 
@@ -287,8 +262,8 @@ through ReMe's file tools. Both follow the same conventions:
 |---------------|---------------------------------------------------------------------------------------------------------------------------------------------------|
 | Add memory    | Write to the appropriate directory, use frontmatter for Markdown, and prefer standard Markdown links relative to the current file.             |
 | Edit a body   | Preserve existing sources and important links. When correcting an old conclusion, explain how the new material changes the previous judgment. |
-| Move a file   | ReMe's move tool rewrites inbound wikilinks by default. Check ordinary Markdown links separately.                                               |
-| Delete a file | Check inbound links first. ReMe's delete tool returns source files that still point to the target, making dangling references easier to clean up. |
+| Move a file   | Inspect incoming links before moving a file and review paths in the source text afterwards.                                               |
+| Delete a file | Check incoming links first with `reme traverse direction=backward path=...`. |
 | Edit metadata | Use frontmatter for short fields. When the body changes substantially, update `description` as well.                                              |
 
 A practical rule is: **an agent may rewrite the wording, but it must not lose evidence edges**. In particular, Sources
@@ -314,9 +289,6 @@ When writing links, distinguish the formats:
 
 The shared background execution prompt supplies the actual workspace directory. Agents locate targets from that root,
 then convert paths for document-relative links. TASK.md and memory links need no hardcoded local absolute paths.
-
-This creates a clear boundary: ReMe does not treat `[[solar]]` as a repository-wide title search and does not assume
-Obsidian-style same-name resolution. `[[digest/wiki/solar.md]]` points to that exact path.
 
 Recommended practices:
 

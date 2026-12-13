@@ -9,12 +9,25 @@ from ....core.registry import R
 from ....schema.file_path import RemePath
 from ....schema.file_system import FileSystemError
 from ....utils.concurrency import complete_in_thread, finish_cleanup
+from ..markdown import FRONTMATTER_PARSER
 from ..snapshot import InvalidSnapshot, bucket_for
+from ..source import STALE_SOURCE_ERRORS, UNCHANGED, matches_source
 from .base import BaseKeywordIndex
 from .lines import RankedFile, Source, index_source, source_passages
 from .snapshot import KeywordSnapshot, SourceTable
 
-MISSING = {"not_found", "is_directory", "not_directory"}
+# The engine reports both per-document and corpus-wide limits. Only a malformed
+# or oversized individual document can be skipped without losing a whole update.
+_DOCUMENT_LIMITS = frozenset(
+    {
+        "document bytes",
+        "decoded document bytes",
+        "document tokens",
+        "line number",
+        "token bytes",
+        "normalized token bytes",
+    }
+)
 
 
 @R.register("bm25")
@@ -27,7 +40,6 @@ class BM25Index(BaseKeywordIndex):
         k1=1.5,
         b=0.75,
         max_documents=1_000_000,
-        version="v1",
         window_lines=8,
         **kwargs,
     ):
@@ -39,7 +51,7 @@ class BM25Index(BaseKeywordIndex):
         ):
             raise ValueError("stopwords must be a list of words")
         self.tokenizer, self.stopwords = tokenizer, stopwords
-        self.k1, self.b, self.version = k1, b, version
+        self.k1, self.b = k1, b
         if type(window_lines) is not int or not 1 <= window_lines <= 2**32 - 1:
             raise ValueError("window_lines must be a positive 32-bit integer")
         self.window_lines = window_lines
@@ -91,7 +103,8 @@ class BM25Index(BaseKeywordIndex):
         settings = {**self._settings, "source_dirs": list(map(str, self.source_dirs))}
         if self.source_dirs:
             settings["source_format"] = "file-postings"
-        self.snapshot = KeywordSnapshot(self.file_system, "bm25", self.name, self.version, settings)
+            settings["frontmatter_parser"] = FRONTMATTER_PARSER
+        self.snapshot = KeywordSnapshot(self.file_system, "bm25", self.name, settings)
         await self.load()
         await self._start_sources()
 
@@ -119,9 +132,12 @@ class BM25Index(BaseKeywordIndex):
                 path = RemePath.parse(uri)
                 if not self.accepts(path) or str(path) != uri:
                     raise InvalidSnapshot("invalid source URI")
-                version, total, offset, indexed = raw
+                version, total, offset, indexed, body_hash, checksum = raw
                 if (
                     not isinstance(version, str)
+                    or not isinstance(body_hash, str)
+                    or len(body_hash) != 64
+                    or (checksum is not None and (not isinstance(checksum, str) or len(checksum) != 64))
                     or type(total) is not int
                     or type(offset) is not int
                     or not 0 <= offset <= total
@@ -130,7 +146,7 @@ class BM25Index(BaseKeywordIndex):
                     and offset == total
                 ):
                     raise InvalidSnapshot("invalid BM25 source record")
-                group[uri] = Source(version, total, offset, indexed)
+                group[uri] = Source(version, total, offset, indexed, body_hash, checksum)
             elif raw is None:
                 group[uri] = None
             else:
@@ -219,7 +235,7 @@ class BM25Index(BaseKeywordIndex):
     async def score_documents(self, query, document_ids):
         return await self.retrieve_filtered(query, len(document_ids), list(document_ids))
 
-    async def ranked_files(self, query, limit, *, scope, matches=None, min_score=0.0):
+    async def ranked_files(self, query, limit, *, scope, matches=None, source_versions=None, min_score=0.0):
         """Select files and capture their versions and strongest evidence in the same index generation."""
         if not self.source_dirs:
             raise ValueError("file search requires source_dirs")
@@ -231,11 +247,23 @@ class BM25Index(BaseKeywordIndex):
 
             def rank():
                 allowed = None
-                if matches or scope != self.source_scope:
+                if source_versions is not None or matches or scope != self.source_scope:
+                    candidates = (
+                        sources.items()
+                        if source_versions is None
+                        else ((uri, sources.get(uri)) for uri in source_versions)
+                    )
                     allowed = [
                         uri
-                        for uri, record in sources.items()
-                        if record.indexed and scope.allows(uri) and (matches is None or matches(uri))
+                        for uri, record in candidates
+                        if record is not None
+                        and record.indexed
+                        and scope.allows(uri)
+                        and (
+                            source_versions is None
+                            or source_versions.get(uri) == (record.version, record.pending_checksum)
+                        )
+                        and (matches is None or matches(uri))
                     ]
                 hits = native.search(
                     query,
@@ -254,33 +282,47 @@ class BM25Index(BaseKeywordIndex):
             return await complete_in_thread(rank)
 
     async def search_files(self, query, limit, *, scope=None, matches=None, context_lines=2):
-        scope = scope or self.source_scope
-        rows = await self.ranked_files(query, limit, scope=scope, matches=matches)
-        return await self.read_passages(rows, scope=scope, context_lines=context_lines)
+        _, results = await self.search_passages(
+            query, limit, scope=scope or self.source_scope, matches=matches, context_lines=context_lines
+        )
+        return results
 
-    async def read_passages(self, rows, *, scope, context_lines, limit=None):
+    async def search_passages(self, query, limit, *, scope, context_lines, matches=None, source_versions=None):
+        """Expand the ranking only when stale hits leave room for more live results."""
         if type(context_lines) is not int or context_lines < 0:
             raise ValueError("context_lines must be a nonnegative integer")
-        results = []
+        results, seen = [], set()
         remaining = self.file_system.limits.max_output_bytes
-        for row in rows:
-            if remaining <= 0 or len(results) == limit:
-                break
-            try:
-                async with self.file_system.files(scope=scope) as files:
-                    blob = await files.read_blob(row.path)
-            except FileSystemError as exc:
-                if exc.code not in MISSING | {"file_conflict"}:
-                    raise
-            else:
-                if blob.version == row.source.version:
-                    hit = await asyncio.to_thread(source_passages, row, blob, context_lines, remaining)
-                    if hit.passages:
-                        remaining -= sum(len(p.content.encode()) for p in hit.passages)
-                        results.append(hit)
+        window = limit
+        while len(results) < limit and remaining > 0:
+            rows = await self.ranked_files(query, window, scope=scope, matches=matches, source_versions=source_versions)
+            for row in rows:
+                if row.path in seen:
                     continue
-            self.enqueue_path(RemePath.parse(row.path))
-        return results
+                seen.add(row.path)
+                hit = await self._read_hit(row, scope, context_lines, remaining)
+                if hit and hit.passages:
+                    remaining -= sum(len(p.content.encode()) for p in hit.passages)
+                    results.append(hit)
+                    if not remaining or len(results) == limit:
+                        break
+            if len(rows) < window or window >= self.n_docs:
+                break
+            window = min(2 * window, self.n_docs)
+        return len(seen), results
+
+    async def _read_hit(self, row, scope, context_lines, remaining):
+        try:
+            async with self.file_system.files(scope=scope) as files:
+                blob = await files.read_blob(row.path)
+        except FileSystemError as exc:
+            if exc.code not in STALE_SOURCE_ERRORS:
+                raise
+        else:
+            if matches_source(row.source, blob):
+                return await asyncio.to_thread(source_passages, row, blob, context_lines, remaining)
+        self.enqueue_path(RemePath.parse(row.path))
+        return None
 
     async def _publish_sources(self, paths, *, rebuild):
         async with self._writer, self.snapshot.writer:
@@ -294,7 +336,7 @@ class BM25Index(BaseKeywordIndex):
             groups = {}
             for bucket, members in by_bucket.items():
                 previous = {} if rebuild else self.sources.groups.get(bucket, {})
-                staged = await self._stage_files(members, previous)
+                staged = await self._stage_files(bucket, members, previous)
                 if staged is None:
                     continue
                 group, postings, deleted_keys, new_postings = staged
@@ -304,40 +346,62 @@ class BM25Index(BaseKeywordIndex):
                     await asyncio.to_thread(lambda: target.apply_update(target.prepare_update([], [postings])))
                 else:
                     removed.extend(deleted_keys)
-                    additions.append(new_postings)
+                    if new_postings is not None:
+                        additions.append(new_postings)
             if not rebuild and not changes:
                 return
             async with self._gate:
-                update = None if rebuild else await complete_in_thread(target.prepare_update, removed, additions)
+                update = None
+                if not rebuild and (removed or additions):
+                    update = await complete_in_thread(target.prepare_update, removed, additions)
             await finish_cleanup(self._commit(target, update, changes, groups, rebuild))
 
-    async def _stage_files(self, members, previous):
+    async def _stage_files(self, bucket, members, previous):
+        from reme_engine import RemeEngineError
+
         delta = None
-        updates = {}
+        updates, metadata = {}, {}
         for path in members:
             uri = str(path)
             record = previous.get(uri)
-            async with self.file_system.files(scope=self.source_scope) as files:
-                try:
-                    blob = await self.source_reader.read(files, path, record.version if record else None)
-                except FileSystemError as exc:
-                    if exc.code not in MISSING:
-                        raise
-                    if record is None:
-                        continue
-                    blob = None
-                else:
-                    if blob is None:
-                        continue
-                    if blob.version is None:
-                        raise FileSystemError("unsupported_operation", "BM25 source needs version tokens")
+            blob = await self._read_source(path, record)
+            if blob is UNCHANGED:
+                continue
+            if blob is None:
+                if record is not None:
+                    updates[uri] = None
+                continue
+            if blob.version is None:
+                raise FileSystemError("unsupported_operation", "BM25 source needs version tokens")
+            if record and record.body_hash == blob.body_hash:
+                metadata[uri] = record._replace(
+                    version=blob.version,
+                    total=blob.lines,
+                    body_offset=blob.offset,
+                    pending_checksum=blob.pending_checksum,
+                )
+                continue
             if delta is None:
                 delta = await asyncio.to_thread(self._new_index)
-            updates[uri] = await asyncio.to_thread(index_source, delta, uri, blob) if blob is not None else None
+            try:
+                updates[uri] = await asyncio.to_thread(index_source, delta, uri, blob)
+            except RemeEngineError as exc:
+                if exc.code != "LIMIT_EXCEEDED" or exc.details.get("resource") not in _DOCUMENT_LIMITS:
+                    raise
+                self.logger.warning(f"Skipping {path} in BM25 ({exc.message})")
+                if record is not None:
+                    updates[uri] = None
+        if not updates:
+            if not metadata:
+                return None
+            async with self._gate:
+                postings = await complete_in_thread(self._export_group, bucket)
+            return previous | metadata, postings, [], None
         if delta is None:
-            return None
+            delta = await asyncio.to_thread(self._new_index)
         # Only changed files enter the global posting lists. The on-disk bucket also carries its unchanged sources.
         group = {uri: record for uri, record in previous.items() if uri not in updates}
+        group.update(metadata)
         kept = [uri for uri, record in group.items() if record.indexed]
         deleted = [uri for uri in updates if uri in previous and previous[uri].indexed]
         group.update((uri, record) for uri, record in updates.items() if record is not None)
@@ -367,7 +431,7 @@ class BM25Index(BaseKeywordIndex):
                 self._request_rebuild()
             raise
         async with self._gate:
-            if not rebuild:
+            if update is not None:
                 try:
                     await complete_in_thread(target.apply_update, update)
                 except Exception:
