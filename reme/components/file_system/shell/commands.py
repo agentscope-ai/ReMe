@@ -163,9 +163,15 @@ async def execute(command, call, stdin, emit, plan):
         return 0
     if name == "sleep":
         call.check()
-        await asyncio.sleep(sleep_seconds(command))
-        call.check()
-        return 0
+        remaining = sleep_seconds(command)
+        deadline = time.perf_counter() + remaining
+        # Event-loop timers can fire up to one clock tick early.
+        while True:
+            await asyncio.sleep(remaining)
+            call.check()
+            remaining = deadline - time.perf_counter()
+            if remaining <= 0:
+                return 0
     if name == "echo":
         await emit((" ".join(args) + ("" if "n" in opts else "\n")).encode())
         return 0

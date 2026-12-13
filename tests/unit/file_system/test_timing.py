@@ -1,6 +1,7 @@
 import asyncio
 import time
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 
@@ -85,10 +86,27 @@ async def test_bad_time_commands_fail_preflight_before_mutation(filesystem, scop
 
 @pytest.mark.asyncio
 async def test_sleep_waits_then_continues(filesystem, scope):
-    started = time.monotonic()
+    started = time.perf_counter()
     result = await filesystem.shell(ShellRequest(cmd="sleep 0.02; echo awake"), scope=scope)
     assert result.exit_code == 0 and result.stdout == "awake\n"
-    assert time.monotonic() - started >= 0.02
+    assert time.perf_counter() - started >= 0.02
+
+
+@pytest.mark.asyncio
+async def test_sleep_waits_for_the_remainder_after_an_early_wakeup(filesystem, scope, monkeypatch):
+    elapsed = 0.0
+    waits = []
+
+    async def sleep(delay):
+        nonlocal elapsed
+        waits.append(delay)
+        elapsed += min(delay, 0.016)
+
+    monkeypatch.setattr(commands, "time", SimpleNamespace(perf_counter=lambda: elapsed))
+    monkeypatch.setattr(commands, "asyncio", SimpleNamespace(sleep=sleep))
+    result = await filesystem.shell(ShellRequest(cmd="sleep 0.02; echo awake"), scope=scope)
+    assert result.exit_code == 0 and result.stdout == "awake\n"
+    assert waits == pytest.approx([0.02, 0.004])
 
 
 @pytest.mark.asyncio
