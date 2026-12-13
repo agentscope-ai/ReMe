@@ -24,18 +24,35 @@ for (const endpoint of [
     const token = "test-token";
     const signal = new AbortController().signal;
     const requests: RequestInit[] = [];
-    const fetchRequest: typeof fetch = async (_url, options) => {
+    const fetchRequest: typeof fetch = async (url, options) => {
+      assert.equal(new URL(String(url)).pathname, "/service_info");
+      assert.deepEqual(JSON.parse(String(options?.body)), {
+        fields: ["launch_config"],
+      });
       requests.push(options!);
       return Response.json(
-        { success: true },
+        {
+          success: true,
+          answer: {
+            launch_config: {
+              cli_args: { config: "studio" },
+              env: {},
+              run_id: "worker",
+            },
+          },
+        },
         { status: requests.length === 1 ? 200 : 401 },
       );
     };
 
-    await new ReMeClient(endpoint, fetchRequest, token).manage(
+    const launch = await new ReMeClient(endpoint, fetchRequest, token).manage(
       { type: "backend", action: "get_launch_config" },
       signal,
     );
+    assert.deepEqual(launch, {
+      answer: { cli_args: { config: "studio" }, env: {} },
+      metadata: { run_id: "worker" },
+    });
     assert.equal(
       new Headers(requests[0].headers).get("x-reme-api-token"),
       "test-token",
@@ -128,13 +145,10 @@ test("health checks follow the replacement listener without forwarding credentia
 
 test("Studio maps preset fields and explicit custom speech bindings into CLI arguments", () => {
   const preset = {
-    cli_args: { config: "proactive_cc" },
+    cli_args: { config: "studio" },
     env: { REME_MODEL_EFFORT: "minimal" },
   };
   assert.deepEqual(setupModelFields(preset), ["LLM_API_KEY"]);
-  const agentScope = withCliValue(preset, "config", "proactive_as");
-  assert.deepEqual(setupModelFields(agentScope), ["LLM_API_KEY"]);
-  assert.deepEqual(speechPaths(agentScope), speechPaths(preset));
   assert.deepEqual(speechPaths(preset).tts_voice, [
     "components.tts.default.voice",
   ]);
@@ -165,22 +179,26 @@ test("selecting a Harness preset replaces a conflicting backend override and pre
     env: { LLM_API_KEY: { keep: true } },
   };
   assert.equal(agentPreset(custom), undefined);
-  const [codex, claudeCode, agentScope] = agentPresets;
-  for (const preset of [claudeCode, agentScope]) {
-    const next = withAgentPreset(custom, preset);
-    assert.equal(agentPreset(next), preset);
-    assert.deepEqual(next, {
-      cli_args: {
-        config: preset.config,
-        workspace_dir: "/workspace",
-        jobs: custom.cli_args.jobs,
-      },
-      env: custom.env,
-    });
-  }
-  const matching = withAgentPreset(custom, codex);
-  assert.equal(agentPreset(matching), codex);
-  assert.equal(matching.cli_args.components, custom.cli_args.components);
+  const [preset] = agentPresets;
+  const next = withAgentPreset(custom, preset);
+  assert.equal(agentPreset(next), preset);
+  assert.deepEqual(next, {
+    cli_args: {
+      config: "studio",
+      workspace_dir: "/workspace",
+      jobs: custom.cli_args.jobs,
+    },
+    env: custom.env,
+  });
+  const aligned = withCliValue(
+    custom,
+    "components.agent_wrapper.default.backend",
+    "agentscope",
+  );
+  assert.equal(
+    withAgentPreset(aligned, preset).cli_args.components,
+    aligned.cli_args.components,
+  );
 });
 
 test("replacement listeners support direct IPv6 access and reverse proxy URLs", () => {
@@ -232,7 +250,7 @@ test("ModelScope credentials are restricted to one HTTPS Studio API endpoint", a
     undefined,
     "platform-key",
   );
-  await client.call("get_client_info", {}, signal);
+  await client.call("service_info", {}, signal);
   assert.equal(requests[0].headers.get("Authorization"), "Bearer platform-key");
   assert.equal(requests[0].headers.get("X-ReMe-API-Token"), "reme-key");
   assert.equal(requests[0].redirect, "error");
@@ -251,7 +269,7 @@ test("ModelScope credentials are restricted to one HTTPS Studio API endpoint", a
       "reme-key",
       undefined,
       "platform-key",
-    ).call("get_client_info", {}, signal);
+    ).call("service_info", {}, signal);
     assert.equal(requests.at(-1)?.headers.has("authorization"), false);
   }
   await client.manage(
@@ -272,7 +290,7 @@ test("a hosted workspace reports a rejected API origin separately from a missing
     Response.json({ detail }, { status: 403 }),
   );
   await assert.rejects(
-    client.call("get_client_info", {}, new AbortController().signal),
+    client.call("service_info", {}, new AbortController().signal),
     { message: detail },
   );
 });
@@ -289,7 +307,7 @@ test("private HF lookup prompts for credentials; public Spaces use only the inst
     },
   );
   const signal = new AbortController().signal;
-  await assert.rejects(gate.call("get_client_info", {}, signal));
+  await assert.rejects(gate.call("service_info", {}, signal));
   assert.equal(locked, true);
   for (const token of ["", "private-read"]) {
     const client = new ReMeClient(
@@ -308,7 +326,7 @@ test("private HF lookup prompts for credentials; public Spaces use only the inst
       undefined,
       token,
     );
-    assert.equal(await client.call("get_client_info", {}, signal), 42);
+    assert.equal(await client.call("service_info", {}, signal), 42);
   }
 });
 
@@ -406,7 +424,7 @@ test("a private ModelScope restart keeps the saved credentials and can reconnect
     "saved",
   );
   const info = () =>
-    client.call("get_client_info", {}, new AbortController().signal);
+    client.call("service_info", {}, new AbortController().signal);
   for (let attempt = 0; attempt < 2; attempt++) {
     await assert.rejects(
       info(),

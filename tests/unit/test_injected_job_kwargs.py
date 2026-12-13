@@ -56,11 +56,11 @@ def test_merge_rejects_model_supplied_conflicts():
 
 def test_strip_injected_parameters_hides_keys_from_schema():
     job = _Job()
-    stripped = tool_parameters(job.parameters, {"date": "2025-06-01"})
+    stripped = tool_parameters(job, {"date": "2025-06-01"})
     assert "date" not in stripped["properties"]
     assert stripped["required"] == ["path", "content"]
     # Underscore keys never appear in schemas; stripping is a no-op then.
-    untouched = tool_parameters(job.parameters, {"_allowed_paths": ["x"]})
+    untouched = tool_parameters(job, {"_allowed_paths": ["x"]})
     assert untouched["properties"].keys() == job.parameters["properties"].keys()
     # The original job schema is never mutated.
     assert "date" in job.parameters["properties"]
@@ -85,7 +85,9 @@ def test_search_injection_exposes_only_query():
         "end_date": "2026-07-20",
     }
 
-    stripped = tool_parameters(parameters, injected)
+    job = _Job()
+    job.parameters = parameters
+    stripped = tool_parameters(job, injected)
 
     assert stripped["properties"] == {"query": {"type": "string"}}
     assert stripped["required"] == ["query"]

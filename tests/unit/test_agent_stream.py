@@ -31,7 +31,7 @@ from reme.components.client.http import HttpClient
 from reme.core.context import ApplicationContext, RuntimeContext
 from reme.enumeration import ChunkEnum
 from reme.schema import StreamChunk
-from reme.steps.common.chat import ChatStep
+from reme.steps.agent.chat import ChatStep
 
 from .service_test_support import call_action
 

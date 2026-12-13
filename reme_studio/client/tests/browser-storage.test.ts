@@ -140,7 +140,7 @@ test("browser document and Markdown actions preserve file identity and stay on t
     settingsBackend: new MemorySettings(),
     fetchRequest: async (url, init) => {
       const job = new URL(String(url)).pathname.slice(1);
-      if (job === "get_client_info")
+      if (job === "service_info")
         return Response.json({ success: true, answer: clientInfo });
       if (job === "watch_agent_session")
         return new Response(

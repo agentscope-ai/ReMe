@@ -39,7 +39,7 @@ from .sessions import AppendRecord, CcSessions, SessionData, input_frame, native
 if TYPE_CHECKING:
     from claude_agent_sdk import AssistantMessage, ResultMessage, UserMessage
 
-    from ....job.base import BaseJob
+    from .....jobs import BaseJob
 
 
 @dataclass(frozen=True)
@@ -57,7 +57,7 @@ class CcAgentWrapper(BaseAgentWrapper):
 
     SDK_PACKAGE = "claude-agent-sdk"
     SESSION_BACKEND = "claude_code"
-    MCP_SERVER_NAME = "mcp_server"
+    MCP_SERVER_NAME = "reme"
 
     def __init__(self, anthropic_relay: str | None = None, **kwargs):
         super().__init__(**kwargs)
@@ -457,7 +457,7 @@ class CcAgentWrapper(BaseAgentWrapper):
     ):
         from claude_agent_sdk import SdkMcpTool
 
-        from ....service.mcp_tools import image_content
+        from .....utils.mcp import image_content
 
         injected = cls._resolve_injected_job_kwargs(
             {"tool_context_id": tool_context_id, "injected_job_kwargs": injected_job_kwargs},
@@ -472,9 +472,9 @@ class CcAgentWrapper(BaseAgentWrapper):
             return {"content": blocks, "is_error": not response.success}
 
         return SdkMcpTool(
-            name=job.name,
+            name=job.name.removeprefix("reme_"),
             description=job.description,
-            input_schema=tool_parameters(job.parameters, injected),
+            input_schema=tool_parameters(job, injected),
             handler=run_job,
         )
 
@@ -518,7 +518,14 @@ class CcAgentWrapper(BaseAgentWrapper):
         option_fields = {field.name for field in fields(ClaudeAgentOptions)}
         option_kwargs = {key: value for key, value in kwargs.items() if key not in skip_keys and key in option_fields}
         role = option_kwargs.get("system_prompt")
-        base = self.get_base_instructions()
+        jobs = self._bound_tools(kwargs)
+        names = frozenset(job.name for job in jobs)
+        sdk_tools = [
+            self._make_tool(job, kwargs.get("tool_context_id"), kwargs.get("injected_job_kwargs"), names)
+            for job in jobs
+        ]
+        tool_names = [f"mcp__{self.MCP_SERVER_NAME}__{tool.name}" for tool in sdk_tools]
+        base = self.get_base_instructions(tool_names)
         if isinstance(role, dict):
             option_kwargs["system_prompt"] = self._append_system_prompt(role, base)
         else:
@@ -593,25 +600,18 @@ class CcAgentWrapper(BaseAgentWrapper):
         opts.cwd = opts.cwd or self.cwd
         claude_config_dir = self.session_path
         opts.env.setdefault("CLAUDE_CONFIG_DIR", str(claude_config_dir))
-        job_tools: list[str] = kwargs.get("job_tools", [])
-        resolved_jobs = self._resolve_job_tools(job_tools)
-        if resolved_jobs:
+        if sdk_tools:
             if not isinstance(opts.mcp_servers, dict):
                 raise ValueError("job_tools require mcp_servers to be a mapping so the ReMe SDK server can be merged")
             opts.mcp_servers = dict(opts.mcp_servers)
             if self.MCP_SERVER_NAME in opts.mcp_servers:
                 raise ValueError(f"mcp_servers already contains reserved server name {self.MCP_SERVER_NAME!r}")
-            names = frozenset(job.name for job in resolved_jobs)
-            sdk_tools = [
-                self._make_tool(job, kwargs.get("tool_context_id"), kwargs.get("injected_job_kwargs"), names)
-                for job in resolved_jobs
-            ]
             opts.mcp_servers[self.MCP_SERVER_NAME] = create_sdk_mcp_server(
                 name=self.MCP_SERVER_NAME,
                 tools=sdk_tools,
             )
             opts.allowed_tools = list(opts.allowed_tools)
-            opts.allowed_tools.extend(f"mcp__{self.MCP_SERVER_NAME}__{job.name}" for job in resolved_jobs)
+            opts.allowed_tools.extend(tool_names)
 
         if (output_schema := kwargs.get("output_schema")) is not None:
             opts.output_format = {"type": "json_schema", "schema": output_schema}

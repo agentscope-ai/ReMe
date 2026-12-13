@@ -1,38 +1,29 @@
-# Memory Search
+# Keyword and tag search
 
-Each Markdown file with searchable body text is one BM25 document. Search uses `remefs://daily` and `remefs://digest` on the bound FileSystem by default. Each result contains one source URI, its version and its matching passages. Original line numbers start at 1 and include front matter and blank lines. Only body text is scored.
+Use `reme search` for indexed notes. The MCP tool is `reme_search` and the HTTP route is `/search`. By default, search covers readable sources under `remefs://daily` and `remefs://digest`.
 
-## Run a search
+| Goal | CLI example | Result |
+| --- | --- | --- |
+| Find passages about SQLite | `reme search query=SQLite` | Passages ranked by relevance |
+| Browse notes tagged research | `reme search 'tags=["research"]' page=1` | Files and tags sorted by path |
+| Find SQLite in research notes | `reme search query=SQLite 'tags=["research"]'` | Tag filtering followed by keyword ranking |
 
-Start the service in one terminal.
+## Choose parameters
 
-```bash
-reme start config=default
-```
+Supply a nonempty query or at least one tag. A tag-only lookup uses just the tag index. For keyword queries, the built-in configuration selects BM25 through `components.keyword_index.default.backend`. For exact text or regex matches in unindexed files, use a command such as `reme shell cmd="rg -n SQLite remefs://project"`.
 
-Search from another terminal.
-
-```bash
-reme search query="SQLite" limit=5 context_lines=2
-reme search query="SQLite" context_lines=0
-reme search query="release" start_date=2026-06-01 end_date=2026-06-30
-reme search query="SQLite" 'tags=["research"]'
-```
-
-| Parameter | Meaning |
+| Parameter | Usage |
 | --- | --- |
-| `query` | Required search text |
-| `limit` | Maximum files, default 5 |
-| `context_lines` | Surrounding lines on each side, default 2. Use 0 for just the match |
-| `min_score` | Minimum native BM25 score, default 0 |
-| `start_date`, `end_date` | Inclusive bounds for dated source paths |
-| `tags` | Match any requested tag. An unavailable tag index returns an error |
-
-After authorization and date or tag filtering, a single-term query ranks files by whole-document BM25. For multi-term queries the first sorting key is the largest sum of distinct matching term IDFs in any eight consecutive lines. Ties use whole-document BM25, then URI. All files share corpus statistics. `min_score` filters the BM25 score. `context_lines` controls display only. Set `components.keyword_index.default.window_lines` to tune the ranking window without rebuilding the snapshot.
+| `query` | Search terms. The default index scores Markdown body text. Line numbers include front matter and blank lines |
+| `tags`, `tag_match` | Tag array. The default `any` accepts one match. Use `all` to require every tag |
+| `path` | Restrict the source scope, for example to `remefs://daily` |
+| `limit` | Defaults to 5 files. Tag-only pages allow up to 1,000 files |
+| `context_lines` | Keyword queries only. Defaults to 2 lines on each side. Set to 0 for matching lines alone |
+| `page` | Tag-only queries, starting at 1 |
 
 ## Read a result
 
-A search for `SQLite rollback` matches lines 6 and 7. With `context_lines=1`, the two intervals merge into lines 5 through 8. The scores and version below are illustrative.
+Keyword search returns source paths and passages in `answer` and structured hits in `metadata.results`. In this example, `SQLite rollback` matches lines 6 and 7. With `context_lines=1`, the adjacent passages merge into lines 5 through 8.
 
 ```json
 {
@@ -55,25 +46,17 @@ A search for `SQLite rollback` matches lines 6 and 7. With `context_lines=1`, th
 }
 ```
 
-Each selected file is read once and its source version is checked. Overlapping or touching ranges merge, while distant matches remain separate. Line and text limits retain the strongest evidence and set `truncated=true`. Changed sources re-enter the update queue. With a shared `tool_context_id`, only previously displayed matching lines of the same version are skipped. Use `reme reme_read path=remefs://daily/release.md start_line=5 end_line=8` to read this range.
+Verify the source with `reme read path=remefs://daily/release.md start_line=5 end_line=8`. A result that exceeds the display budget has `truncated=true`. For tag-only queries, `answer.items` contains the current page of files and tags, with totals in `total_files` and `total_pages`.
 
 ## Refresh and rebuild
 
-FileSystem writes, edits, moves and deletions enqueue affected source paths. The default CronJob checks the in-memory queue every five seconds. Local also watches external edits. Startup reconciliation compares source versions and recovers changes made while ReMe was offline.
+The default configuration uses two internal Cron Jobs. Each runs three Steps in order for BM25, tags and the file graph. Local and SQLite share this schedule.
 
-```bash
-reme reindex scope=bm25
-```
+- `refresh_indexes` processes changes made through ReMe every 30 seconds. If an index is busy with a source check, its queue stays intact for the next run.
+- `reconcile_indexes` checks source versions in the background at startup via `run_on_start: true` and daily at 03:00 in the application time zone via `steps`. Direct disk edits may remain invisible until this check. Each Step publishes its repairs before returning.
 
-Rebuild reads source files through the configured FileSystem. Local and SQLite use the same logical snapshot paths. The default manifest is `remefs://indexes/bm25/default/v1.bin`. Its sibling directory `v1.part/` holds content-addressed pages. An incremental commit replaces the touched buckets and publishes one manifest. If a source-backed snapshot is corrupt, search reports `index_rebuilding` until source recovery completes.
+Adjust each Job’s `cron` under `jobs` in `default.yaml`. Disabling `reconcile_indexes` turns off both startup and daily checks. Run `reme health_check show_metadata=true` to inspect index status.
 
-## Traverse return format
+Indexes update asynchronously after file changes. During a rebuild, `metadata.error.code` is `index_rebuilding`. Retry later or use the shell to read the sources directly.
 
-`TraverseStep` returns a readable summary of reached nodes and directed edges in `response.answer`. Node lines include
-available frontmatter names and concise descriptions; an unindexed path is marked as lacking indexed frontmatter while noting
-that the file may still exist on disk. When no edges are reached within the requested depth and direction, the answer
-says so explicitly.
-
-The complete structured `TraverseGraph` is available in `response.metadata.graph`. This changes the type of
-`response.answer` from a graph dictionary to a string. Programmatic callers that parsed the old answer should migrate
-to `response.metadata.graph` for seeds, direction, depth, nodes, and edges.
+Use `reme list_tags` to browse tags and `reme traverse` to follow file links. The traversal summary is in `answer`, with nodes and edges in `metadata.graph`.

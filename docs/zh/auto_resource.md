@@ -220,8 +220,7 @@ decompression-bomb 警告只会导致当前资源失败。缩放或转码前，�
 VLM 请求的 MIME 和卡片 frontmatter 中的 `media_type` 都使用 Pillow 根据实际图像字节识别的格式，
 而不是直接信任文件扩展名。
 
-图像预处理使用 `core` extra 中的 Pillow。HEIC 资源还需要可选的 `image-heif` extra：
-`pip install "reme-ai[image-heif]"`。其他受支持图像格式不会加载或依赖 HEIF 插件。
+图像预处理需要 Pillow，HEIC 资源还需安装 `pillow-heif`。
 
 ## 资源卡片
 

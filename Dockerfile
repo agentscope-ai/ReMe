@@ -35,7 +35,7 @@ RUN python scripts/package_studio.py && python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:${PATH}"
 RUN --mount=type=cache,target=/root/.cache/pip \
     python -m pip install --upgrade pip \
-    && python -m pip install /wheels/reme_engine-*.whl ./reme_studio/web/python ".[core,image-heif]" \
+    && python -m pip install /wheels/reme_engine-*.whl ./reme_studio/web/python ".[core,studio]" \
     && python -m pip check
 # Check installed resources away from the checkout, so source files cannot mask
 # incomplete wheels or a Studio package fetched accidentally from PyPI.

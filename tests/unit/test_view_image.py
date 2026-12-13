@@ -2,7 +2,6 @@
 
 import base64
 import json
-from io import BytesIO
 from types import SimpleNamespace
 
 import httpx
@@ -13,40 +12,41 @@ from agentscope.model import ChatResponse
 from agentscope.tool import Toolkit
 from claude_agent_sdk import create_sdk_mcp_server
 from mcp.types import CallToolRequestParams, ImageContent
-from PIL import Image
 
+from reme.services import create_service
 from reme import Application
 from reme.components.agent.agent_wrapper import AsAgentWrapper, CcAgentWrapper
 from reme.components.client.mcp import MCPClient
 from reme.config import resolve_app_config
+from tests.unit.file_system_support import PNG_3X2
 
 
 @pytest.mark.asyncio
 async def test_workspace_image_reaches_json_mcp_and_agents(tmp_path):
     app = Application(
         **resolve_app_config(
-            config="file_system", workspace_dir=str(tmp_path), enable_logo=False, log_to_file=False, log_config=False
+            config="default", workspace_dir=str(tmp_path), enable_logo=False, log_to_file=False, log_config=False
         )
     )
     path = "remefs://resource/screen.bin"
     (tmp_path / "resource").mkdir(exist_ok=True)
-    Image.new("RGB", (2304, 864)).save(tmp_path / "resource/screen.bin", format="PNG")
+    (tmp_path / "resource/screen.bin").write_bytes(PNG_3X2)
     args = {"path": path}
     async with app:
-        job = app.context.jobs["reme_view_image"]
-        service = app.context.service
+        job = app.context.jobs["view_image"]
+        service = create_service(app, api_token="")
         answer = (await job(**args)).answer
         prefix, data = answer["image_url"].split(",", 1)
         assert prefix == "data:image/png;base64"
         image = ImageContent(mime_type="image/png", data=data)
-        with Image.open(BytesIO(base64.b64decode(data, validate=True))) as preview:
-            assert preview.size == (answer["width"], answer["height"]) == (2048, 768)
+        assert base64.b64decode(data, validate=True) == PNG_3X2
+        assert (answer["width"], answer["height"]) == (3, 2)
 
         wrapper = AsAgentWrapper(app_context=app.context, as_llm="")
         narrow = {"job_tools": [job.name], "injected_job_kwargs": {"_allowed_paths": ["digest"]}}
         allowed = {"job_tools": [job.name], "injected_job_kwargs": {"_allowed_paths": ["resource/screen.bin"]}}
         (tool,) = wrapper._job_tools(allowed)
-        assert tool.name == job.name
+        assert tool.name == "reme_view_image"
         chunk = await tool(**args)
         (block,) = chunk.content
         assert isinstance(block, DataBlock)
@@ -83,18 +83,18 @@ async def test_workspace_image_reaches_json_mcp_and_agents(tmp_path):
             {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": data}}
         ]
 
-        service.build_service(app, api_token="")
+        service.build_service(app)
         service.add_jobs(app)
         async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=service.service), base_url="http://localhost"
+            transport=httpx.ASGITransport(app=service.api), base_url="http://localhost"
         ) as http:
-            envelope = (await http.post("/reme_view_image", json=args)).json()
+            envelope = (await http.post("/view_image", json=args)).json()
         assert envelope["success"]
         assert envelope["answer"] == answer
-        assert envelope["metadata"]["file_system"] == {"width": 2048, "height": 768}
+        assert envelope["metadata"]["file_system"] == {"width": 3, "height": 2}
 
         async with MCPClient(transport=service.mcp_server) as public:
-            result = await public.call_tool_result(job.name, args)
+            result = await public.call_tool_result(tool.name, args)
             assert not result.is_error and result.structured_content is None
             assert result.content == [image]
             (tmp_path / "resource/invalid.png").write_text("invalid image")
@@ -103,11 +103,11 @@ async def test_workspace_image_reaches_json_mcp_and_agents(tmp_path):
                 "remefs://resource/missing.png",
                 "../outside.png",
             ):
-                failed = await public.call_tool_result(job.name, {"path": invalid})
+                failed = await public.call_tool_result(tool.name, {"path": invalid})
                 assert failed.is_error and failed.content[0].type == "text"
 
         claude = CcAgentWrapper._make_tool(job, injected_job_kwargs={"_allowed_paths": ["resource/screen.bin"]})
         server = create_sdk_mcp_server("reme", tools=[claude])["instance"]
         handler = server.get_request_handler("tools/call").handler
-        claude_result = await handler(None, CallToolRequestParams(name=job.name, arguments=args))
+        claude_result = await handler(None, CallToolRequestParams(name="view_image", arguments=args))
         assert not claude_result.is_error and claude_result.content == [image]

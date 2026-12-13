@@ -60,7 +60,7 @@ Stop writes and back up the complete workspace. `session/`, `resource/`, `daily/
 
 ## Why is Studio unavailable?
 
-The base `reme-ai` package has no frontend assets. Install `reme-ai[web]` or `reme-ai[core]`, or set `service.web_static_dir`. Missing Studio assets do not disable the Job API.
+The base `reme-ai` package has no frontend assets. Install `reme-ai[core,studio]`, or set `service.web_static_dir`. Missing Studio assets do not disable the Job API.
 
 ## Which capabilities does the running service expose?
 

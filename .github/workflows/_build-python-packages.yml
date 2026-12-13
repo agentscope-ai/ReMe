@@ -76,17 +76,25 @@ jobs:
           "${RUNNER_TEMP}/reme-package-smoke/bin/python" -I - <<'PY'
           from importlib import metadata
           from importlib.resources import files
+          from importlib.util import find_spec
           import reme_engine
           import yaml
 
+          assert set(metadata.metadata("reme-ai").get_all("Provides-Extra")) == {"core", "dev", "studio"}
+          assert all(find_spec(name) is None for name in ("agentscope", "asyncssh", "openai_codex", "claude_agent_sdk"))
           assert "search" in reme_engine.engine_info().supported_operations
           assert metadata.packages_distributions()["reme_engine"] == ["reme-engine"]
 
+          for module in ("jobs", "services.http", "services.mcp", "services.cli", "steps.agent", "steps.system"):
+              assert find_spec(f"reme.{module}") is not None
+          for module in ("components.job", "components.service", "steps.common", "plugin.cli"):
+              assert find_spec(f"reme.{module}") is None
           assert files("reme.components.index.keyword").joinpath("stopwords.txt").read_text(encoding="utf-8").strip()
+          builtin = files("reme").joinpath("builtin")
           for name in ("reme", "reme_zh"):
-              assert files("reme.components.agent.skills").joinpath(name, "SKILL.md").read_text(encoding="utf-8").strip()
-          config = files("reme.config")
-          for path in ("default.yaml", "file_system.yaml", "overlays/managed.yaml"):
+              assert builtin.joinpath("skills", name, "SKILL.md").read_text(encoding="utf-8").strip()
+          config = builtin.joinpath("config")
+          for path in ("default.yaml", "studio.yaml", "_managed.yaml"):
               assert yaml.safe_load(config.joinpath(path).read_text(encoding="utf-8"))["jobs"]
           wrapper = files("reme.components.agent.agent_wrapper")
           prompts = yaml.safe_load(wrapper.joinpath("base.yaml").read_text(encoding="utf-8"))
@@ -117,10 +125,12 @@ jobs:
           REME_WHEEL="$(pwd)/$(ls dist/reme/reme_ai-[0-9]*.whl)"
           STUDIO_WHEEL="$(pwd)/$(ls dist/studio/reme_studio-[0-9]*.whl)"
           python -m venv "${RUNNER_TEMP}/reme-core-package-smoke"
-          "${RUNNER_TEMP}/reme-core-package-smoke/bin/python" -m pip install "${REME_WHEEL}[core]" "${STUDIO_WHEEL}"
+          "${RUNNER_TEMP}/reme-core-package-smoke/bin/python" -m pip install "${REME_WHEEL}[core,studio]" "${STUDIO_WHEEL}"
           cd "${RUNNER_TEMP}"
           "${RUNNER_TEMP}/reme-core-package-smoke/bin/python" -I - <<'PYCODE'
           from importlib.metadata import version
+          import asyncssh
+          from reme.components.agent.agent_wrapper import AsAgentWrapper, CcAgentWrapper, CodexAgentWrapper
           from reme_studio import static_dir
 
           assert version("reme-ai") == version("reme-studio")

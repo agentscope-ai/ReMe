@@ -119,10 +119,10 @@ for (const language of ["zh", "en"]) {
     overview.includes(`href="https://reme.agentscope.io${homeBlogRoute}"`),
     "the project overview must link to the published HoMe article",
   );
-  const configLink = overview.match(/<a\b[^>]*href="([^"]+)"[^>]*>\s*<code>reme\/config\/default\.yaml<\/code>\s*<\/a>/);
+  const configLink = overview.match(/<a\b[^>]*href="([^"]+)"[^>]*>\s*<code>reme\/builtin\/config\/default\.yaml<\/code>\s*<\/a>/);
   assert.equal(
     configLink?.[1],
-    "https://github.com/agentscope-ai/ReMe/blob/main/reme/config/default.yaml",
+    "https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/config/default.yaml",
     `${language} overview must link to the default configuration source`,
   );
   for (const benchmark of ["memlens", "mobilemem"]) {
@@ -142,7 +142,7 @@ for (const language of ["zh", "en"]) {
 
 const jobReference = await readFile(path.join(outputDir, "en/reference/jobs.html"), "utf8");
 assert.match(jobReference, /Job API Reference/);
-assert.match(jobReference, /auto_memory/);
+assert.match(jobReference, /reme_shell/);
 
 const outputFiles = new Set(await collectFiles(outputDir));
 const missingLinks = [];

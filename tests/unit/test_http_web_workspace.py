@@ -9,27 +9,30 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from reme.components.job import SequentialJob, StreamJob
-from reme.components.service import web_static
-from reme.components.service.http import HttpService
-from reme.components.service.web_static import (
+from reme.jobs import SequentialJob, StreamJob
+from reme.schema import Response, StreamChunk
+from reme.services.http import web as web_static
+from reme.services.http import HttpService
+from reme.services.http.web import (
     REME_WEB_STATIC_DIR,
     resolve_web_static_dir,
+    mount_web,
 )
 
 
 class _FakeApplication:
     def __init__(self) -> None:
-        self.config = SimpleNamespace(app_name="ReMe test", workspace_dir="/test")
-        self.context = SimpleNamespace(metadata={}, components={}, service=None, jobs={})
+        self.config = SimpleNamespace(app_name="ReMe test", workspace_dir="/test", service=SimpleNamespace(jobs=None))
+        self.context = SimpleNamespace(metadata={}, components={}, app_config=self.config, jobs={})
         self.started = False
         self.closed = False
 
-    async def start(self) -> None:
+    async def __aenter__(self):
         """Record that the application lifespan started."""
         self.started = True
+        return self
 
-    async def close(self) -> None:
+    async def __aexit__(self, *args) -> None:
         """Record that the application lifespan closed."""
         self.closed = True
 
@@ -54,13 +57,13 @@ def test_http_service_serves_workspace_without_shadowing_jobs(tmp_path: Path) ->
     service = HttpService(web_enabled=True, web_static_dir=str(static_dir))
     service.build_service(app)  # type: ignore[arg-type]
 
-    @service.service.post("/status")
+    @service.api.post("/status")
     async def status():
         return {"success": True}
 
-    service.finalize_service(app)  # type: ignore[arg-type]
+    service._public_routes.extend(mount_web(service.api, service.web_static_dir))  # type: ignore[arg-type]
 
-    with TestClient(service.service, base_url="http://localhost") as client:
+    with TestClient(service.api, base_url="http://localhost") as client:
         assert client.get("/").text == "<main>ReMe workspace</main>"
         assert client.get("/memory/topic").text == "<main>ReMe workspace</main>"
         assert client.get("/favicon.svg").text == "<svg></svg>"
@@ -86,14 +89,14 @@ def test_instance_token_protects_api_before_dispatch_and_leaves_studio_public(tm
     service.build_service(app)
     calls = []
 
-    @service.service.post("/work")
+    @service.api.post("/work")
     async def work():
         calls.append(True)
         return {"ok": True}
 
     service.add_job(StreamJob(name="stream"))
-    service.finalize_service(app)
-    with TestClient(service.service, base_url="http://localhost") as client:
+    service._public_routes.extend(mount_web(service.api, service.web_static_dir))
+    with TestClient(service.api, base_url="http://localhost") as client:
         assert client.get("/").status_code == client.get("/assets/app.js").status_code == 200
         expected = 401 if token and token.strip() else 200
         for headers in ({}, {"X-ReMe-API-Token": "wrong"}):
@@ -109,6 +112,33 @@ def test_instance_token_protects_api_before_dispatch_and_leaves_studio_public(tm
         assert stream.status_code == 200 and "data:[DONE]" in stream.text
 
 
+def test_http_injects_scope_and_rejects_conflicts_before_dispatch():
+    """JSON and SSE receive the same trusted arguments as embedded tools."""
+    calls = []
+
+    class Json(SequentialJob):
+        async def __call__(self, **kwargs):
+            calls.append(kwargs)
+            return Response(answer="ok")
+
+    class Stream(StreamJob):
+        async def __call__(self, stream_queue, **kwargs):
+            calls.append(kwargs)
+            await stream_queue.put(StreamChunk(chunk_type="done", done=True))
+
+    injected = {"_allowed_paths": ["remefs://daily"], "tenant": "local"}
+    service = HttpService(mcp_enabled=False, injected_job_kwargs=injected, api_token="")
+    service.build_service(_FakeApplication())
+    service.add_job(Json(name="read"))
+    service.add_job(Stream(name="chat"))
+    with TestClient(service.api, base_url="http://localhost") as client:
+        for route in ("/read", "/chat"):
+            assert client.post(route, json={"_allowed_paths": []}).status_code == 422
+            assert client.post(route, json={"tenant": "other"}).status_code == 422
+            assert client.post(route, json={"query": "ok"}).status_code == 200
+    assert calls == [{**injected, "query": "ok"}] * 2
+
+
 def test_http_service_can_disable_workspace(tmp_path: Path) -> None:
     """Leave the root route unregistered when workspace serving is disabled."""
     app = _FakeApplication()
@@ -116,10 +146,9 @@ def test_http_service_can_disable_workspace(tmp_path: Path) -> None:
         web_enabled=False,
         web_static_dir=str(_static_build(tmp_path)),
     )
-    service.build_service(app)  # type: ignore[arg-type]
-    service.finalize_service(app)  # type: ignore[arg-type]
+    service.build_server(app)
 
-    with TestClient(service.service, base_url="http://localhost") as client:
+    with TestClient(service.api, base_url="http://localhost") as client:
         assert client.get("/").status_code == 404
 
 
@@ -133,8 +162,8 @@ def test_http_service_exposes_non_stream_jobs_as_mcp_tools() -> None:
 
         assert service.add_job(job) is True
         assert service.mcp_server is not None
-        assert await service.mcp_server.get_tool("search") is not None
-        assert any(route.path == "/search" for route in service.service.routes)
+        assert await service.mcp_server.get_tool("reme_search") is not None
+        assert any(route.path == "/search" for route in service.api.routes)
 
     asyncio.run(run())
 
@@ -148,8 +177,8 @@ def test_http_service_skips_stream_jobs_for_mcp() -> None:
 
         assert service.add_job(StreamJob(name="stream")) is True
         assert service.mcp_server is not None
-        assert await service.mcp_server.get_tool("stream") is None
-        assert any(route.path == "/stream" for route in service.service.routes)
+        assert await service.mcp_server.get_tool("reme_stream") is None
+        assert any(route.path == "/stream" for route in service.api.routes)
 
     asyncio.run(run())
 
@@ -165,10 +194,11 @@ def test_http_service_uses_exact_mcp_path_and_runs_one_application_lifespan() ->
             self.start_count = 0
             self.close_count = 0
 
-        async def start(self) -> None:
+        async def __aenter__(self):
             self.start_count += 1
+            return self
 
-        async def close(self) -> None:
+        async def __aexit__(self, *args) -> None:
             self.close_count += 1
 
     app = CountingApplication()
@@ -188,7 +218,7 @@ def test_http_service_uses_exact_mcp_path_and_runs_one_application_lifespan() ->
 
     service.mcp_app.add_middleware(VerifyFastMCPAppMiddleware)
 
-    with TestClient(service.service, base_url="http://localhost", follow_redirects=False) as client:
+    with TestClient(service.api, base_url="http://localhost", follow_redirects=False) as client:
         response = client.post(
             "/mcp",
             headers={
@@ -220,7 +250,7 @@ def test_http_service_can_disable_mcp() -> None:
     service = HttpService(web_enabled=False, mcp_enabled=False)
     service.build_service(_FakeApplication())  # type: ignore[arg-type]
 
-    with TestClient(service.service, base_url="http://localhost") as client:
+    with TestClient(service.api, base_url="http://localhost") as client:
         assert client.post("/mcp", json={}).status_code == 404
 
 
@@ -251,12 +281,11 @@ def test_http_service_rejects_invalid_or_conflicting_mcp_paths() -> None:
 
 
 def test_http_service_fails_startup_preflight_for_mcp_job_conflict() -> None:
-    """Do not let BaseService's tolerant registration hide reserved-route conflicts."""
+    """Reject reserved-route conflicts during service registration."""
     service = HttpService(web_enabled=False)
     service.build_service(_FakeApplication())  # type: ignore[arg-type]
-    app = SimpleNamespace(
-        context=SimpleNamespace(jobs={"mcp": SequentialJob(name="mcp")}),
-    )
+    app = _FakeApplication()
+    app.context.jobs["mcp"] = SequentialJob(name="mcp")
 
     with pytest.raises(ValueError, match="conflicts with the MCP endpoint"):
         service.add_jobs(app)
@@ -266,7 +295,8 @@ def test_http_service_ignores_disabled_mcp_job_conflict() -> None:
     """A disabled job does not reserve a service route."""
     service = HttpService(web_enabled=False)
     service.build_service(_FakeApplication())  # type: ignore[arg-type]
-    app = SimpleNamespace(context=SimpleNamespace(jobs={"mcp": SequentialJob(name="mcp", enabled=False)}))
+    app = _FakeApplication()
+    app.context.jobs["mcp"] = SequentialJob(name="mcp", enabled=False)
 
     service.add_jobs(app)
 
@@ -285,10 +315,9 @@ def test_http_service_does_not_serve_symlinks_outside_static_dir(
 
     app = _FakeApplication()
     service = HttpService(web_enabled=True, web_static_dir=str(static_dir))
-    service.build_service(app)  # type: ignore[arg-type]
-    service.finalize_service(app)  # type: ignore[arg-type]
+    service.build_server(app)
 
-    with TestClient(service.service, base_url="http://localhost") as client:
+    with TestClient(service.api, base_url="http://localhost") as client:
         assert client.get("/escape.txt").text == "<main>ReMe workspace</main>"
 
 
@@ -321,7 +350,7 @@ def test_static_dir_uses_repository_build_from_another_directory(monkeypatch, tm
     static_dir = repository / "reme_studio" / "web" / "dist-static"
     static_dir.mkdir(parents=True)
     (static_dir / "index.html").write_text("<main>Studio</main>", encoding="utf-8")
-    monkeypatch.setattr(web_static, "__file__", str(repository / "reme" / "components" / "service" / "web_static.py"))
+    monkeypatch.setattr(web_static, "__file__", str(repository / "reme" / "services" / "http" / "web.py"))
     monkeypatch.setattr(web_static, "_packaged_studio_dir", lambda: None)
     monkeypatch.delenv(REME_WEB_STATIC_DIR, raising=False)
     monkeypatch.chdir(tmp_path)
@@ -334,7 +363,7 @@ def test_proxy_origin_accepts_only_the_configured_studio(monkeypatch):
     monkeypatch.setenv("REME_API_TOKEN", "test")
     service = HttpService(host="0.0.0.0", public_origins=["https://studio.example.org"], mcp_enabled=False)
     service.build_service(_FakeApplication())
-    with TestClient(service.service, base_url="http://internal-proxy:7860") as client:
+    with TestClient(service.api, base_url="http://internal-proxy:7860") as client:
         for origin, expected in [
             ("https://studio.example.org", 200),
             ("https://appassets.androidplatform.net", 200),
@@ -353,7 +382,7 @@ def test_tokenless_access_requires_an_explicit_host(monkeypatch):
     origins = ["https://studio.example.org", "https://api.example.org"]
     service = HttpService(host="0.0.0.0", public_origins=origins, mcp_enabled=False)
     service.build_service(_FakeApplication())
-    with TestClient(service.service) as client:
+    with TestClient(service.api) as client:
         for origin in origins:
             assert client.get("/openapi.json", headers={"host": origin.removeprefix("https://")}).status_code == 200
         assert client.get("/openapi.json", headers={"host": "other.example.org"}).status_code == 403
@@ -364,5 +393,5 @@ def test_invalid_proxy_origins_fail_before_serving(origin):
     """Trusted origins must be complete HTTPS origins without credentials or paths."""
     service = HttpService(public_origins=[origin], mcp_enabled=False)
     service.build_service(_FakeApplication())
-    with pytest.raises(ValueError, match="public_origins"), TestClient(service.service):
+    with pytest.raises(ValueError, match="public_origins"), TestClient(service.api):
         pass

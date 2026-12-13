@@ -197,8 +197,8 @@ test("a readable Remy session accepts input after a background error and keeps v
     await server.close();
   });
   t.mock.method(ReMeClient.prototype, "call", async (job: string) => {
-    assert.equal(job, "get_client_info");
-    return { ...clientInfo, asr: true };
+    assert.equal(job, "service_info");
+    return { ...clientInfo, jobs: [...clientInfo.jobs, "asr"] };
   });
   t.mock.method(
     ReMeClient.prototype,
@@ -366,6 +366,6 @@ test("mobile offers a new conversation only when the current Remy history is unr
   assert.equal(recoveryButton(), false);
   assert.deepEqual(
     calls.mock.calls.map(({ arguments: args }) => args[0]),
-    ["get_client_info"],
+    ["service_info"],
   );
 });

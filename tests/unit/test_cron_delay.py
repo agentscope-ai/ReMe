@@ -10,8 +10,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from reme.components.job import cron as cron_job_module
-from reme.components.job.cron import CronJob
+from reme.jobs import cron as cron_job_module
+from reme.jobs.cron import CronJob
 from reme.utils import timezone as timezone_utils
 
 

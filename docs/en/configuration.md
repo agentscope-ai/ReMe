@@ -5,7 +5,9 @@ description: ReMe configuration files, environment expansion, command-line overr
 
 # Configuration
 
-ReMe uses YAML or JSON to describe its Service, Jobs, and Components. The built-in default is `reme/config/default.yaml`. Select another configuration at startup and apply command-line overrides when needed.
+ReMe uses YAML or JSON to describe its Service, Jobs, and Components. The built-in default is `reme/builtin/config/default.yaml`. Select another configuration at startup and apply command-line overrides when needed.
+
+Built-in files starting with `_` are excluded from configuration discovery. Only supervised HTTP workers automatically merge `_managed.yaml` to enable service restarts.
 
 ## Precedence
 
@@ -19,11 +21,14 @@ Choose one startup command in one terminal and leave the service running:
 
 ```bash
 reme start
-reme start config=demo
+reme start config=studio
 reme start config=cookbook
 reme start config=/absolute/path/to/app.yaml
 reme start service.port=8181 workspace_dir=/data/reme
 ```
+
+The built-in `default` preset provides file operations, memory retrieval, health checks, help and version information. Replace `config=file_system` with `config=default`.
+The `studio` preset extends `default` with `service_info`, an agent, sessions, web search, location and speech. Managed workers inject the restart Job from `_managed.yaml` separately.
 
 `config` accepts a built-in name or a `.yaml`, `.yml`, or `.json` file. Overrides are deep-merged, so changing `service.port` preserves sibling service settings.
 The optional `cookbook` variant extends `default` and composes the separately installed Auto Fin, Daily Paper, and
@@ -32,7 +37,7 @@ loading. It also enables `text-embedding-v4` vector retrieval, uses AgentScope w
 `${LLM_MODEL_NAME:-qwen3.8-max}` by default, and runs the DingTalk bridge through Claude Code with the same
 `LLM_MODEL_NAME` and `LLM_API_KEY`.
 
-From another terminal, call `reme <job-name>`, such as `reme help`; the CLI discovers the running service configuration.
+Run `reme help` from another terminal to see Jobs and CLI aliases on the default service. The CLI discovers the running configuration.
 
 ## CLI values
 
@@ -84,6 +89,32 @@ When `timezone` is omitted, ReMe uses a valid IANA name from `TZ` or detects the
 Set `timezone: Asia/Shanghai` to keep the previous default across machines. An explicit `timezone: null` resolves local rules from `TZ` or the host's native timezone configuration. Cron jobs, collectors, daily notes, and retention dates share these rules.
 Set `TZ` to an IANA name such as `America/New_York`, or leave the variable unset. Empty values, invalid names, POSIX rule strings, and file paths raise an error when ReMe resolves the process timezone.
 
+## File storage
+
+`components.file_system.default.storage` selects a component name from `components.storage`.
+The default is `local`. To switch, uncomment the desired component in a copy of `default.yaml`,
+select its name in `storage`, and comment out unused components. Switching leaves existing files in place.
+
+| Component | Location of `remefs://daily/a.md` |
+| --- | --- |
+| `local` | `daily/a.md` in the local workspace |
+| `sqlite_default` | A file in `storage/sqlite/sqlite_default.db` in the local workspace |
+| `ssh_default` | `daily/a.md` under the remote `path` via SSH commands |
+| `sftp_default` | `daily/a.md` under the remote `path` via the SFTP subsystem |
+
+Install `reme-ai[core]` locally for both backends. Neither requires Python or ReMe on the remote host.
+SSH needs a POSIX shell and GNU or BSD file utilities. SFTP runs without a shell and requires POSIX rename support
+to replace existing files. Create a dedicated absolute directory without symlinks first. Restrict the account to this
+directory and avoid concurrent external writers. SFTP v3 has second-resolution timestamps and can miss same-size
+external changes within one second.
+
+Set `host` to `user@hostname` or an SSH config alias. Optional fields include `port`, `identity_file` and `known_hosts`.
+Verify the host key first. Each request defaults to `timeout_seconds: 30`. After a disconnect, check the remote
+files before restarting the service. Indexes and workspace locks stay local.
+
+To use an existing remote ReMe service, run `reme read --host=server --port=2333 path=remefs://daily/a.md`.
+This port belongs to ReMe. Specifying only `--port` keeps the configured client host.
+
 ## Enabling jobs
 
 `jobs.<name>.enabled` defaults to `true` for all Job types. Disabled jobs retain their configuration but do not
@@ -99,51 +130,36 @@ Restart the service to apply the override. The separate `auto_dream` API remains
 local calls. Background and cron jobs are never service-exposed.
 
 `jobs.<name>.track_execution` defaults to `true` for background/cron Jobs and `false` for base/stream Jobs.
-Set it explicitly to override either default, for example `reme start jobs.chat.track_execution=true`.
+Set it explicitly to override either default, for example `reme start config=studio jobs.chat.track_execution=true`.
 Execution records are memory-only and disappear when the Application is recreated. `job_history_limit=0` retains only
 running executions. See [Job execution status](./operations.md#job-execution-status) for queries and step paths.
 
 ## Cron initialization
 
-Cron Jobs accept optional `init_steps` (default `[]`). They run in order before the scheduler waits for its first
-trigger. For example, the proactive preset keeps Codex dialogue initialization and collection in one Job:
+Cron Jobs wait for the first scheduled trigger by default. With `run_on_start: true`, the same `steps` also run when the background task starts. This example runs at startup and daily at 03:00 in the application time zone.
 
 ```yaml
 jobs:
-  codex_dialogue_cron:
+  nightly_version:
     backend: cron
-    cron: "*/5 * * * *"
-    init_steps:
-      - backend: codex_dialogue_init_step
-        connector_job: codex_dialogue_cron
-        codex_home: &codex_home ${CODEX_HOME:-~/.codex}
+    cron: "0 3 * * *"
+    run_on_start: true
     steps:
-      - backend: codex_trace_step
-        connector_job: codex_dialogue_cron
-        codex_home: *codex_home
-        remote_client: null
-        runtime_names: []  # [auto_dream_procedural]
-      - backend: harness_dialogue_step
-        source: codex_dialogue
-        connector_job: codex_dialogue_cron
-        runtime_names: [auto_memory, notebook_follow_up]
+      - backend: version_step
 ```
 
-Set `remote_client` and `runtime_names` on each Step independently. The Markdown Step above inherits the Job's HTTP client if one is configured. An empty recipient list still allows upload. To send traces to Procedural memory, set the trace Step's recipients to `[auto_dream_procedural]` and select the HTTP client for its instance, or leave the client null for a local Runtime. Pending deliveries retain their saved destination and recipients.
+The supervisor retries startup failures with backoff until a run succeeds. With `supervisor: false`, the task exits on startup failure. Scheduled failures are logged and the next trigger still runs. Each run gets fresh Steps and a fresh context. Waiting creates no record. Steps should tolerate retries.
+
+A Step returning `success=False` allows later Steps to run before the shared response is checked. An exception interrupts the run. The built-in `reconcile_indexes` Job collects failures across all three indexes. The `refresh_indexes` Job waits for its first scheduled trigger.
+
+### Connector delivery
+
+Set `remote_client` and `runtime_names` on each Step independently. An empty recipient list still allows upload. To send traces to Procedural memory, set the trace Step's recipients to `[auto_dream_procedural]` and select the HTTP client for its instance, or leave the client null for a local Runtime. Pending deliveries retain their saved destination and recipients.
 
 The Connector recipient field was renamed from `task_names` to `runtime_names`. Update custom configurations and
 collectors. Before restarting with an existing workspace, also rename this key in saved Connector control files
 (`{metadata_dir}/proactive/connectors/*.json`), resource `.delivery.json` files and Harness `pending.json` batches.
 Keep recipient lists, event IDs and delivery results intact. The old field is not an alias.
-
-Only `steps` run at each scheduled time, using the application's timezone. Initialization and each trigger get fresh
-Step instances and separate runtime contexts and execution records. Share durable progress through workspace files
-or Components, rather than initialization outputs. Waiting creates no execution record.
-
-An initialization exception or `success=False` stops the initialization chain and prevents scheduling. With supervision
-enabled, the existing background supervisor retries with backoff; `supervisor=false` leaves the failure unretried.
-Initialization runs again whenever the job body restarts, so its Steps must be idempotent. Shutdown uses the same stop
-signal and cancellation cleanup as other background Jobs. Nonempty `init_steps` are rejected by other built-in Job types.
 
 ## LLM
 
@@ -174,31 +190,20 @@ Set the key and start the service in one terminal:
 
 ```bash
 export DASHSCOPE_API_KEY=sk-xxx
-reme start config=default
+reme start config=studio
 ```
 
 From another terminal, call `reme dashscope_search query="Latest Qwen models"`.
 A missing key does not prevent service startup; calls to this Job return a failure.
 The result's `search_info.search_results` preserves provider source fields; `content` is separate model-generated text.
-Page bodies and snippets are not guaranteed. See `reme/config/default.yaml` for the model, search strategy, and timeout.
+Page bodies and snippets are not guaranteed. See `reme/builtin/config/studio.yaml` for the model, search strategy, and timeout.
 
 ## Decision Model Configuration
 
 `as_decision_model` is a provider-independent interface for probabilistic decisions. The current `agentscope` adapter
 calls the TypeSafe API through AgentScope `2.0.13`. It evaluates named binary, choice, or score questions against shared text or a JSON object.
 
-Install the optional dependencies:
-
-```bash
-pip install "reme-ai[core,decision]"
-# For a source checkout:
-pip install -e ".[core,decision]"
-```
-
-`core` excludes the decision model SDK; `full` includes this extra. Environment variables alone do not enable decision models, and
-the default decision model configuration remains commented out. Startup does not import optional decision model modules or
-create a client. The first decision request checks dependencies and credentials; shutdown waits for active requests before
-closing the shared client.
+The following examples require a historical release with the `decision` extra. This release does not provide it.
 
 | Environment variable | Default | Purpose |
 |---|---|---|
@@ -276,21 +281,16 @@ See [Context compaction with decision models](./context_compaction.md) for the s
 
 ## Speech recognition and synthesis
 
-The `proactive` preset starts with speech recognition and synthesis off. To use either feature, set
-`DASHSCOPE_API_KEY` in **Settings → Voice**, enable the feature, and apply the settings.
-For a CLI launch, set the key in the environment and pass `jobs.asr.enabled=true` or `jobs.tts.enabled=true` independently.
-
-The `demo` preset enables both jobs for the `speech_demo` round trip. Set `DASHSCOPE_API_KEY` and start the service:
+Set `DASHSCOPE_API_KEY` and enable either or both speech Jobs. Both are disabled by default.
 
 ```bash
-reme start config=demo
+reme start config=studio jobs.asr.enabled=true jobs.tts.enabled=true
 ```
 
 From another terminal:
 
 ```bash
 reme tts text="Hello from ReMe."
-reme speech_demo text="Hello from ReMe."
 ```
 
 `asr` accepts Base64 `audio`, `audio_format` (`wav`, `mp3`, `pcm`, or `opus`), and optional `sample_rate`.
@@ -337,6 +337,8 @@ Configure Remy and Proactive Runtimes under `components.agent_runtime`; use `com
 
 ## Service and Jobs
 
+`components` defines reusable capabilities, `jobs` composes Steps, and `service` selects the host. Built-in service backends are `http` and `mcp`. Plugins can register others. Omit `service.jobs` to publish eligible Jobs or set it to `[]` to publish none. Use `reme start job=version` for a one-shot run.
+
 Minimal HTTP configuration:
 
 ```yaml
@@ -349,7 +351,11 @@ service:
   mcp_path: /mcp
 ```
 
-A Job declares a backend, parameter schema, and ordered Steps:
+Set the [CLI alias](./reference/cli.md#cli-aliases) `recall: search` to call `search` with `reme recall`. The HTTP path is `/search`, the MCP tool is `reme_search`, and the `service.jobs` allowlist uses `search`.
+
+For embedded agents, set `components.agent_wrapper.default.transfer_dir` to the absolute path of an existing, dedicated directory. Studio also reads `REME_TRANSFER_DIR`. Leave it empty to omit local transfer tools. External agents set their own directory in the [local MCP process](./services.md#file-transfers).
+
+A Job declares a backend, parameter schema, and ordered Steps.
 
 ```yaml
 jobs:
@@ -367,10 +373,12 @@ jobs:
 
 Set `enable_serve: false` to keep a Job internal. Background and cron Jobs are never service-exposed.
 
-## Inspect the effective configuration
+## Inspect the service
+
+Start the service with `reme start config=studio`, then query its workspace and available Jobs in another terminal.
 
 ```bash
-reme app_config
+reme service_info fields='["workspace_dir","jobs"]'
 ```
 
-The result is the merged, validated configuration with secrets redacted. Use it when diagnosing plugin or override precedence. The authoritative contracts remain `reme/schema/application_config.py` and `reme/config/default.yaml`.
+For the complete fields, see `reme/schema/application_config.py`. Defaults live in `reme/builtin/config/default.yaml`. Studio extensions live in `reme/builtin/config/studio.yaml`.

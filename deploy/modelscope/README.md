@@ -9,6 +9,8 @@ license: apache-2.0
 
 On the Studio page, select **Duplicate**, choose **Private**, and select free CPU. Add `LLM_API_KEY` to the copy’s Secrets, restart it, and open ReMe Studio. The Docker image installs dependencies from the Huawei Cloud PyPI mirror.
 
+The hosted `studio` profile disables the Python Job because the Space can start without an instance token.
+
 For speech recognition and synthesis, add `DASHSCOPE_API_KEY` to Secrets and set the Variable `REME_SPEECH_ENABLED=true` before restarting.
 
 ReMe uses `Asia/Shanghai` for workspace dates and scheduled tasks by default. Change **Time zone** in Studio's workspace settings to override it.

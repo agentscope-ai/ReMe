@@ -16,10 +16,13 @@ from ..core.entry_point import (
 )
 from .environment import expand_env_vars
 
-# Config files are looked up relative to this module's directory
-_CONFIG_DIR = Path(__file__).parent
+_CONFIG_DIR = Path(__file__).parent.parent / "builtin" / "config"
 # Extensions in priority order: yaml > yml > json when stems collide
 _SUPPORTED_EXTS = (".yaml", ".yml", ".json")
+
+
+def _is_public_config(path: Path) -> bool:
+    return not path.name.startswith("_") and path.suffix in _SUPPORTED_EXTS and path.is_file()
 
 
 def _discover_configs() -> dict[str, Path]:
@@ -28,7 +31,7 @@ def _discover_configs() -> dict[str, Path]:
     if _CONFIG_DIR.is_dir():
         # Sort by ext priority so registration order is deterministic across filesystems
         files = sorted(
-            (p for p in _CONFIG_DIR.iterdir() if p.is_file() and p.suffix in _SUPPORTED_EXTS),
+            (p for p in _CONFIG_DIR.iterdir() if _is_public_config(p)),
             key=lambda p: (_SUPPORTED_EXTS.index(p.suffix), p.name),
         )
         for p in files:
@@ -81,7 +84,9 @@ def _load_config(
         candidates = [p]
         if not p.is_absolute():
             config_dir = Path(get_config_dir()) if get_config_dir is not None else Path()
-            candidates = [config_dir / p, _CONFIG_DIR / p]
+            candidates = [config_dir / p]
+            if _is_public_config(_CONFIG_DIR / p):
+                candidates.append(_CONFIG_DIR / p)
         for candidate in candidates:
             if candidate.exists():
                 identity = str(candidate.resolve())
@@ -209,5 +214,5 @@ def resolve_app_config(
 
 def managed_jobs() -> dict:
     """Private overlay for supervised workers, outside named config discovery."""
-    path = _CONFIG_DIR / "overlays" / "managed.yaml"
+    path = _CONFIG_DIR / "_managed.yaml"
     return yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]

@@ -1,7 +1,7 @@
 """Public backend schemas."""
 
 from .client_info import ClientInfo, LocationCapability
-from .application_config import ApplicationConfig, ComponentConfig, JobConfig
+from .application_config import ApplicationConfig, ComponentConfig, JobConfig, ServiceConfig
 from .file_path import BackendPath, RemePath, RemeUri
 from .storage import BackendFileInfo, BackendMutationReceipt, StorageOperations
 from .file_system import (
@@ -68,6 +68,7 @@ __all__ = [
     "RemeUri",
     "Request",
     "Response",
+    "ServiceConfig",
     "SessionMessage",
     "SessionSnapshot",
     "SessionStatus",

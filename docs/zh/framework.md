@@ -2,8 +2,7 @@
 
 ## 1. 总览
 
-ReMe 的运行时可以理解为：**配置驱动的 Application 把组件和 Job 装配起来，Service 把可服务的 Job 暴露给 CLI、HTTP 或
-MCP，Job 再按顺序执行 Step**。
+**Application 组装组件和 Job。Job 按配置执行 Step，Step 使用组件。** HTTP 和 MCP 把 Job 发布给客户端，CLI 也能在本地直接执行同一个 Job。
 
 <p align="center">
   <img src="../figure/framework-structure.svg" alt="ReMe 代码框架结构：CLI、Service、Application、Job、Step 与 Component" width="92%">
@@ -24,6 +23,7 @@ flowchart LR
     CLI["reme CLI<br/>reme/reme.py"] --> Client["Client<br/>http / mcp"]
     Client --> Service["Service<br/>HTTP / MCP"]
     Service --> App["Application<br/>reme/core/application.py"]
+    CLI -->|"start job=..."| App
     App --> Jobs["Jobs<br/>base / stream / background / cron"]
     Jobs --> Steps["Steps<br/>reme/steps/**"]
     Steps --> Ctx["RuntimeContext<br/>data + Response + stream queue"]
@@ -35,14 +35,15 @@ flowchart LR
 
 | 层          | 主要目录                   | 职责                                                                      |
 |-------------|----------------------------|---------------------------------------------------------------------------|
-| CLI         | `reme/reme.py`             | 解析命令；`start` 启动服务；其他 action 通过 client 调用服务              |
-| Service     | `reme/components/service/` | 把 Job 注册成 HTTP endpoint 或 MCP tool                                   |
+| CLI | `reme/reme.py`、`reme/services/cli/` | 分发启动、单次执行、远程调用和插件管理命令 |
+| Service     | `reme/services/` | 把 Job 注册成 HTTP endpoint 或 MCP tool                                   |
 | Application | `reme/core/application.py`      | 读取配置后的对象装配、依赖拓扑启动、关闭、Job 调用                        |
-| Job         | `reme/components/job/`     | 编排一组 Step；决定同步、流式、后台、定时运行方式                         |
+| Job         | `reme/jobs/`     | 编排一组 Step；决定同步、流式、后台、定时运行方式                         |
 | Step        | `reme/steps/`              | 业务原子操作，例如读写文件、检索、索引、自进化                            |
 | Component   | `reme/components/`         | 可复用基础设施，例如 file_system、file_graph、keyword_index、agent_wrapper |
 | Schema      | `reme/schema/`             | `Request`、`Response`、`RemePath`、`FileNode`、配置模型等数据结构        |
-| Config      | `reme/config/`             | 默认 YAML 配置和命令行覆盖解析                                            |
+| Config      | `reme/config/`             | 配置加载和命令行覆盖解析 |
+| 内置资源 | `reme/builtin/` | 应用配置和智能体技能                                            |
 
 ## 2. 目录结构
 
@@ -52,18 +53,23 @@ reme/
   _version.py
   constants.py
   reme.py
-  components/   agent, client, file_system, index, job, location, search, service, speech, storage
-  config/       arguments.py, environment.py, loader.py, start.py, default.yaml, file_system.yaml, overlays/
-  core/         application.py, component.py, context.py, dependencies.py, job_scope.py, registry.py
+  builtin/
+    config/     default.yaml, studio.yaml, _managed.yaml
+    skills/     reme/, reme_zh/
+  components/   agent, client, file_system, index, location, search, speech, storage
+  config/       arguments.py, environment.py, loader.py, start.py
+  core/         application.py, component.py, context.py, dependencies.py, graph.py, history.py, job_scope.py, registry.py
   daemon/
   enumeration/
-  plugin/
+  jobs/         base.py, sequential.py, stream.py, background.py, cron.py
+  plugin/       installed.py, manager.py, manifest.py, validation.py
   schema/
-  steps/
+  services/     base.py, access.py, banner.py, cli/, http/, mcp/
+  steps/        base_step.py, agent/, file_system/, index/, location/, search/, speech.py, system/
   utils/
 ```
 
-`reme.py` 处理命令，`config/` 解析参数、环境变量和配置。默认配置继承 `file_system.yaml`。服务按配置开放 Job，Job 编排 Step，Step 调用组件。进程发现和受管重启归 `daemon/`。
+`reme.py` 处理命令，`config/` 解析参数、环境变量和配置。`studio.yaml` 继承 `default.yaml`。服务按配置开放 Job，Job 编排 Step，Step 调用组件。进程发现和受管重启归 `daemon/`。
 
 应用启动时锁定工作区。默认 FileSystem 通过所选存储准备工作区目录。索引从源文件重建。
 
@@ -75,16 +81,15 @@ reme/
 
 ```mermaid
 flowchart LR
-    A["main()"] --> B["parse_args(*sys.argv[1:])"]
-    B --> C{action}
-    C -->|" start "| D["load_env()"]
-    D --> E["resolve_app_config(**kwargs)"]
-    E --> F["precheck_start(service)"]
-    F --> G["Application(**config).run_app()"]
-    C -->|" find_reme "| H["cli_find_reme()"]
-    C -->|" 其他 action "| I["call_server(action, **kwargs)"]
-    I --> J["R.get(ComponentEnum.CLIENT, backend)"]
-    J --> K["client(action=action, **kwargs)"]
+    A["main()"] --> B{action}
+    B -->|plugins| C["plugin_cli()"]
+    B -->|start| D["start_application()"]
+    D -->|"job=..."| E["run_local()"]
+    D -->|http| F["run_supervised() → managed_server()"]
+    D -->|"MCP / plugin"| G["create_service(app).serve(app)"]
+    B -->|find_reme| H["cli_find_reme()"]
+    B -->|mcp| I["serve_stdio()"]
+    B -->|远程调用| J["call_server() → Client"]
 ```
 
 在一个终端启动服务并保持运行；省略 `config` 时使用默认配置：
@@ -105,7 +110,7 @@ reme search query="memory" backend=mcp
 
 | 能力         | 源码                    | 说明                                              |
 |--------------|-------------------------|---------------------------------------------------|
-| 默认配置     | `resolve_app_config()`  | 未指定 `config` 时加载 `reme/config/default.yaml` |
+| 默认配置     | `resolve_app_config()`  | 未指定 `config` 时加载 `reme/builtin/config/default.yaml` |
 | 指定配置     | `config=<name-or-path>` | 可传内置配置名或 YAML/JSON 文件路径               |
 | dot notation | `parse_dot_notation()`  | 例如 `service.port=8181`                          |
 | 环境变量     | `_expand_env_vars()`    | 支持 `${VAR}` 和 `${VAR:-default}`                |
@@ -113,7 +118,7 @@ reme search query="memory" backend=mcp
 
 ### 3.2 Service
 
-`BaseService.run_app()` 的顺序：
+`create_service(app)` 从应用自己的注册表选择服务。HTTP 和 MCP 在启动监听前注册 Job。服务启动和停止时，分别进入和退出应用的异步上下文。
 
 可通过可选的 `service.jobs` 列表将 HTTP 或 MCP 仅暴露给指定 Job。未配置时，所有 `enable_serve: true` 的 Job
 仍可被暴露；配置为空列表时不暴露任何 Job。该白名单不会覆盖 `enable_serve: false`。配置该列表后，缺失、禁用、不受支持或无效的已选
@@ -121,14 +126,12 @@ Job 会导致服务启动失败。
 
 ```mermaid
 flowchart LR
-    A["Service.build_service(app)"] --> B["读取 app.context.jobs"]
-    B --> C{"已启用且被 service.jobs 选中？"}
-    C -->|是| D["Service.add_job(job)"]
-    C -->|否| E["跳过注册"]
-    D --> F["Service.start_service(app)"]
-    E --> F
-    F --> G["lifespan 中 app.start()"]
-    G --> H["Application 启动 jobs"]
+    A["create_service(app)"] --> B["build_service(app)"]
+    B --> C["add_jobs(app)"]
+    C --> D["visible_jobs(app.context)"]
+    D --> E["add_job(job)"]
+    E --> F["HTTP / MCP"]
+    F --> G["lifespan → async with app"]
 ```
 
 服务按 Job 的输入和输出选择传输方式。
@@ -137,7 +140,7 @@ flowchart LR
 | --- | --- | --- |
 | 普通 JSON 请求 | `POST /<job.name>` 返回 `Response` | 注册为工具 |
 | 流式请求 | 用 SSE 发送片段和结束标记 | 跳过 |
-| `reme_upload` 和 `reme_download` | 专用路由传输字节，仍调用对应 Job | 跳过 |
+| `upload` 和 `download` | 专用路由传输字节 | [本地 stdio 工具](./services.md#file-transfers)传入本机路径和 ReMe URI |
 | 后台、定时、禁用或私有 Job | 不发布为通用接口 | 跳过 |
 
 配置 `service.web_enabled=true` 可以挂载 Studio。可用 `service.web_static_dir` 或 `REME_WEB_STATIC_DIR` 指定资源目录，也可以通过 `web` 安装 Studio。缺失静态资源时 Job API 仍可用。
@@ -181,7 +184,7 @@ class VersionStep(BaseStep):
 
 ### 4.2 内置注册与插件注册
 
-内置实现通过 package import 填充内置注册表；bootstrap 完成后 ReMe 会冻结这个模板，并为每个 `Application` 创建可写副本。
+`reme/__init__.py` 按 `components → jobs → steps → services` 的顺序导入内置实现，调用 `R.freeze()` 冻结模板。每个 `Application` 有自己的可写副本。
 运行期代码通过当前 Application 的注册表解析 backend，不能修改进程级模板。随后只加载最终配置中 `plugins` 明确启用的已安装插件。
 插件通过 Python `reme.plugins` entry-point group 暴露其 package。package 内的 `plugin.yaml` 只有两个可选 mapping：
 `backends` 将注册名映射到 `module:Class`，`application_defaults` 提供低优先级的 `ApplicationConfig` 配置片段。
@@ -230,11 +233,11 @@ flowchart LR
 ```mermaid
 flowchart LR
     A["Application(**kwargs)"] --> B["ApplicationContext(**kwargs)<br/>解析 ApplicationConfig"]
-    B --> D["_init_service()"]
-    D --> E["_init_components()"]
-    E --> F["_init_jobs()"]
-    F --> G["run_app()"]
-    G --> H["service.run_app(app)"]
+    B --> C["_init_components()"]
+    C --> D["_init_jobs()"]
+    D --> E["async with app"]
+    E --> F["app.run_job() / app.run_stream_job()"]
+    F --> G["app.close()"]
 ```
 
 启动顺序在 `Application._start()` 中：
@@ -253,7 +256,7 @@ flowchart LR
 
 ## 6. Job 模型
 
-Job 是外部可调用能力或后台任务的编排单元。配置位置是 `reme/config/default.yaml` 的 `jobs:`。
+Job 是外部可调用能力或后台任务的编排单元。配置位置是 `reme/builtin/config/default.yaml` 的 `jobs:`。
 
 ### 6.1 SequentialJob
 
@@ -309,7 +312,9 @@ flowchart LR
     J --> K["等待 close_timeout，超时 cancel"]
 ```
 
-默认 `BackgroundJob.__call__()` 也会按顺序执行配置里的 steps，但异常不会被吞掉，便于 supervisor 重启。
+默认情况下，后台 Job 顺序执行配置的 `steps`，执行完就退出。需要自定义循环时，子类可以覆盖
+`async def _run(self, context)`，定期检查 `context.stop_event.is_set()`，并在正常退出时返回
+`context.response`。异常应向上抛出，让 supervisor 决定是否重启。每次重启都会创建新的上下文，开启追踪后还会单独记录这次执行。
 
 ### 6.4 CronJob
 
@@ -324,13 +329,11 @@ jobs:
       - backend: version_step
 ```
 
-使用 `croniter` 按 `app_config.timezone` 计算下一次触发时间。可选的
-[`init_steps`](./configuration.md#cron-初始化) 在进入调度前执行，每次定时触发只运行 `steps`。
-初始化失败交给后台 supervisor 重试，因此初始化必须幂等。
+使用 `croniter` 按 `app_config.timezone` 计算下一次触发时间。设置 [`run_on_start: true`](./configuration.md#cron-初始化) 后，启动时也会执行相同的 `steps`。启动失败由 supervisor 重试，定时执行失败后等待下一次触发。
 
 ### 6.5 默认 Job 类型分布
 
-默认配置使用 `base` 和 `stream`。例如 `version` 和 `search` 返回一个响应，`chat` 返回流。后台和定时 Job 只在应用内部运行。
+默认配置的 `version` 和 `search` 使用 `base`，各返回一个响应。`studio` 的 `chat` 使用 `stream` 返回流。后台和定时 Job 只在应用内部运行。
 
 ## 7. Step 模型
 
@@ -390,9 +393,9 @@ steps:
 
 在 Step 的 `execute()` 中，`await self.dispatch_steps(["version_step"])` 按注册名创建子 Step。也可以传带 `backend` 的配置字典。子 Step 共用本次调用的上下文和响应。
 
-## 8. 默认配置里的组件
+## 8. 内置配置里的组件
 
-以下是合并 `file_system.yaml` 和 `default.yaml` 后的组件。
+`default` 提供存储、文件系统和三个索引组件。`studio` 继承这些组件，并增加定位、模型、Agent、联网搜索和语音组件。
 
 | 组件 | 实例 | Backend |
 | --- | --- | --- |
@@ -470,7 +473,7 @@ Claude Code 使用原生流式输入和零推理回执保存追加消息。
 审批状态，只有原生历史确认接受输入后才更新。
 
 `session_read` 和 `session_status` Job 使用各自 Step 配置中指定的 wrapper。
-先通过 `reme start config=default` 启动服务，再在另一个终端调用：
+先通过 `reme start config=studio` 启动服务，再在另一个终端调用：
 
 ```bash
 reme session_read session_id=YOUR_SESSION_ID
@@ -500,15 +503,15 @@ API key 模式默认使用 `qwen3.8-max` 处理主对话、代码审查、子任
 `codex_app_server.default.config_overrides` 和 `model_catalog` 中；ReMe 将原生 Codex 模型目录写为共享组件私有目录内的
 可重建元数据。`auto_review_model_override` 单独选择审批模型，仅修改主模型不会改变审批模型。原生会话压缩沿用
 thread 的模型。OAuth 使用账号支持的模型，通过独立的 `CODEX_OAUTH_MODEL_NAME` 覆盖。
-默认模型使用的环境变量见 [default.yaml](../../reme/config/default.yaml)。
+默认模型使用的环境变量见 [studio.yaml](../../reme/builtin/config/studio.yaml)。
 
 在 `components.codex_app_server.<名称>`（`backend: sdk`）中配置 `auth_mode`、`api_key`、`base_url`、`codex_home`、
 `codex_bin`、`config_overrides` 和 `experimental_api`。默认 Codex 目录为 `{workspace_dir}/.codex`。
 多个服务组件需要独立账号或会话存储时，分别显式配置 `codex_home`。
-Job 工具通过受限 MCP 入口调用当前 Application 中的 Job，明文 HTTP 模式复用现有
-监听器，TLS、CLI 和嵌入式模式使用随组件关闭的本地监听器。工具白名单及隐藏参数绑定到已加载的 thread；thread 卸载后可在
-恢复时重新绑定。内部 job 仅对显式选择的工具开放，不改变其公共服务可见性。关闭 wrapper 不关闭共享进程，由 Application
-统一关闭。连接断开时当前请求报错且不重放工具，后续请求可以重连并恢复会话。
+
+Codex 通过 `dynamicTools` 绑定本次会话的 Job。AgentScope 使用函数工具，Claude Code 使用 SDK 内置 MCP 服务。
+三者都以原始 Job 名检查权限。会话恢复和分叉保留首次绑定的权限，工具调用不会因断线而自动重放。
+文件传输由 [Agent 所在机器](./services.md#file-transfers)处理本机路径。
 
 ## 9. 新增 Step
 
@@ -516,7 +519,7 @@ Job 工具通过受限 MCP 入口调用当前 Application 中的 Job，明文 HT
 
 假设要新增一个把输入文本转大写的 Step。
 
-新建文件，例如 `reme/steps/common/uppercase.py`：
+新建文件，例如 `reme/steps/system/uppercase.py`：
 
 ```python
 from ..base_step import BaseStep
@@ -538,7 +541,7 @@ class UppercaseStep(BaseStep):
 
 ### 9.2 让 Step 被注册
 
-确认 `reme/steps/common/__init__.py` import 了新模块。新增：
+确认 `reme/steps/system/__init__.py` import 了新模块。新增：
 
 ```python
 from . import uppercase
@@ -588,7 +591,7 @@ Job 的参数校验与 Step 都可以通过 `self.context.arguments` 取得业�
 import pytest
 
 from reme.core.context import RuntimeContext
-from reme.steps.common.uppercase import UppercaseStep
+from reme.steps.system.uppercase import UppercaseStep
 
 
 @pytest.mark.asyncio
@@ -762,7 +765,7 @@ jobs:
 
 ### 10.6 什么时候需要新增 Job backend
 
-大多数场景只需要新增 Step + YAML Job。只有这些情况才考虑新增 `reme/components/job/*.py`：
+大多数场景只需要新增 Step + YAML Job。只有这些情况才考虑新增 `reme/jobs/*.py`：
 
 | 需求                       | 是否需要新 Job 类            |
 |----------------------------|------------------------------|
@@ -777,7 +780,7 @@ jobs:
 
 ```python
 from .sequential import SequentialJob
-from ...core.registry import R
+from ..core.registry import R
 
 
 @R.register("my_job_backend")
@@ -787,4 +790,4 @@ class MyJob(SequentialJob):
         return await super().__call__(**kwargs)
 ```
 
-同样需要确保模块被 `reme/components/job/__init__.py` import。
+同样需要确保模块被 `reme/jobs/__init__.py` import。

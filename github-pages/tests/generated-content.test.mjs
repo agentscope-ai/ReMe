@@ -69,7 +69,7 @@ test("maps mirrored pages back to their canonical repository sources", async () 
   assert.equal(sourceMap["zh/integrations/gemini-cli.md"], "integrations/gemini_cli/README_ZH.md");
   assert.equal(sourceMap["en/integrations/hermes.md"], "integrations/hermes_agent/README.md");
   assert.equal(sourceMap["zh/plugins/lme.md"], "plugins/lme/README_ZH.md");
-  assert.equal(sourceMap["en/reference/jobs.md"], "reme/config/default.yaml");
+  assert.equal(sourceMap["en/reference/jobs.md"], "reme/builtin/config/default.yaml");
   for (const language of ["zh", "en"]) {
     for (const benchmark of ["memlens", "mobilemem"]) {
       assert.equal(
@@ -115,14 +115,15 @@ test("publishes the root READMEs as localized project overviews", async () => {
   assert.match(chinese, /^---\ntitle: ReMe 项目介绍/m);
   assert.match(english, /href="\/zh\/overview"/);
   assert.match(chinese, /href="\/en\/overview"/);
-  assert.match(english, /https:\/\/reme\.agentscope\.io\/en\/blog_20260920/);
-  assert.doesNotMatch(english, /https:\/\/reme\.agentscope\.io\/zh\/blog_20260920/);
-  assert.match(chinese, /https:\/\/reme\.agentscope\.io\/zh\/blog_20260920/);
-  assert.match(english, /\[ReMe Memory Tags\]/);
-  assert.match(chinese, /\[给记忆加上“标签”\]/);
-  assert.match(english, /src="\.\.\/figure\/design-philosophy\.svg"/);
-  assert.match(english, /\(https:\/\/reme\.agentscope\.io\/en\/memory_search\)/);
-  assert.match(chinese, /\(https:\/\/reme\.agentscope\.io\/zh\/memory_search\)/);
+  for (const [language, overview] of [["en", english], ["zh", chinese]]) {
+    assert.equal(overview.match(/^(?:# |<h1\b)/gm)?.length, 1);
+    const image = overview.match(/<img [^>]*src="(\.\.\/figure\/[^"]+)"/);
+    assert.ok(image, "the overview must reference a local illustration");
+    await access(path.resolve(generatedDir, language, image[1]));
+    for (const page of ["memory_search", "blog_20260920"]) {
+      assert.ok(overview.includes(`(https://reme.agentscope.io/${language}/${page})`));
+    }
+  }
 });
 
 test("keeps Claude Code language switches on the documentation site", async () => {
@@ -179,16 +180,30 @@ test("publishes OpenClaw and Hermes integration figures with site-safe links", a
   assert.match(hermesEnglish, /\(\/zh\/integrations\/hermes\)/);
 });
 
-test("generates the callable Job reference from default.yaml", async () => {
-  const config = parseYaml(await readFile(path.join(repoDir, "reme/config/default.yaml"), "utf8"));
-  const callableJobs = Object.entries(config.jobs)
+test("generates the callable Job reference from both public presets", async () => {
+  const config = parseYaml(await readFile(path.join(repoDir, "reme/builtin/config/default.yaml"), "utf8"));
+  const studio = parseYaml(await readFile(path.join(repoDir, "reme/builtin/config/studio.yaml"), "utf8"));
+  const callableJobs = Object.entries({ ...config.jobs, ...studio.jobs })
     .filter(([, job]) => !["background", "cron"].includes(job.backend))
     .map(([name]) => name);
 
   for (const language of ["zh", "en"]) {
     const reference = await readFile(path.join(generatedDir, language, "reference", "jobs.md"), "utf8");
     for (const job of callableJobs) assert.ok(reference.includes(`### ${"`"}${job}${"`"}`), job);
-    assert.ok(reference.includes("### `reme_shell`"), "inherits the FileSystem jobs");
+    for (const name of callableJobs) {
+      const section = reference.split("### `" + name + "`")[1].split("\n##")[0];
+      assert.ok(section.includes("reme " + name), name);
+      if (name === "upload" || name === "download") {
+        assert.match(section, /\| `local_path` \| `string` \| (yes|是) \|/);
+        assert.match(section, /services.md#file-transfers/);
+        assert.doesNotMatch(section, /data_base64/);
+      }
+      assert.equal(section.includes("MCP · `reme_" + name + "`"), name !== "chat");
+    }
+    assert.match(reference, /reme start config=studio jobs\.tts\.enabled=true/);
+    assert.match(reference, /reme upload local_path=/);
+    assert.match(reference, /reme download remefs_path=/);
+    assert.doesNotMatch(reference, /^reme reme_/m);
     assert.ok(reference.includes("execution_timeout"), "keeps execution and client timeouts distinct");
   }
 });

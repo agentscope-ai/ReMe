@@ -4,6 +4,7 @@ from collections.abc import AsyncGenerator
 from typing import TYPE_CHECKING, Any
 
 from ...constants import DEFAULT_MCP_PATH, DEFAULT_MCP_SSE_PATH
+from ...core.job_scope import tool_name
 from ...core.registry import R
 from .base import BaseClient, api_token_headers
 
@@ -41,6 +42,7 @@ class MCPClient(BaseClient):
         host: str | None = None,
         port: int | None = None,
         timeout: float = 30.0,
+        mcp_path: str = DEFAULT_MCP_PATH,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -51,10 +53,11 @@ class MCPClient(BaseClient):
         if isinstance(transport, str) and transport != "stdio":
             self.host, self.port = self._resolve_service_address(host, port)
 
+        self.mcp_path = mcp_path
         self.transport = transport
         self.timeout = timeout
 
-    def _build_transport(self):
+    def build_transport(self):
         if not isinstance(self.transport, str):
             return self.transport
 
@@ -72,7 +75,7 @@ class MCPClient(BaseClient):
             args = self.kwargs.get("args", [])
             return cls(command=command, args=args)
 
-        path = DEFAULT_MCP_SSE_PATH if self.transport == "sse" else DEFAULT_MCP_PATH
+        path = DEFAULT_MCP_SSE_PATH if self.transport == "sse" else self.mcp_path
         url = self._build_service_url(self.host, self.port, path)
         headers = api_token_headers()
         if not headers:
@@ -94,7 +97,7 @@ class MCPClient(BaseClient):
         if self.client is None:
             from fastmcp import Client
 
-            self.client = Client(self._build_transport(), timeout=self.timeout)
+            self.client = Client(self.build_transport(), timeout=self.timeout)
             await self.client.__aenter__()
 
     async def call_tool_result(self, action: str, arguments: dict) -> "CallToolResult":
@@ -105,13 +108,17 @@ class MCPClient(BaseClient):
 
     # pylint: disable=invalid-overridden-method
     async def _execute(self, action: str, payload: dict) -> AsyncGenerator[str, None]:
-        result = await self.call_tool_result(action, payload)
+        yield await self.call_tool_text(tool_name(action), payload)
+
+    async def call_tool_text(self, name: str, arguments: dict) -> str:
+        """Call a tool by its exact wire name and raise on an MCP error."""
+        result = await self.call_tool_result(name, arguments)
         text = self._extract_text(result)
         if result.is_error:
             from fastmcp.exceptions import ToolError
 
             raise ToolError(text)
-        yield text
+        return text
 
     async def list_actions(self) -> list[dict]:
         """Return MCP tool descriptors using the SDK's snake_case field names."""

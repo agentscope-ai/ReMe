@@ -54,9 +54,6 @@ class BM25Index(BaseKeywordIndex):
         self.source_snapshot_valid = False
         self._reload = False
 
-    def accepts(self, path):
-        return super().accepts(path) and path.name.lower().endswith(".md")
-
     @property
     def document_ids(self):
         if self.source_dirs:
@@ -96,11 +93,10 @@ class BM25Index(BaseKeywordIndex):
             settings["source_format"] = "file-postings"
         self.snapshot = KeywordSnapshot(self.file_system, "bm25", self.name, self.version, settings)
         await self.load()
-        await self._start_refresh()
+        await self._start_sources()
 
     async def _close(self):
-        await self._stop_refresh()
-        self.source_reader = None
+        self._stop_sources()
         try:
             if self.is_started:
                 await self.dump()
@@ -190,7 +186,7 @@ class BM25Index(BaseKeywordIndex):
         self._dirty.clear()
         self.source_snapshot_valid = buckets is not None
         if self.source_dirs and buckets is None:
-            self.request_rebuild()
+            self._request_rebuild()
         self._reload = False
         return True
 
@@ -286,16 +282,7 @@ class BM25Index(BaseKeywordIndex):
             self.enqueue_path(RemePath.parse(row.path))
         return results
 
-    async def update_paths(self, paths):
-        await self._refresh_files(paths, rebuild=False)
-
-    async def rebuild_from_source(self):
-        if not self.source_dirs:
-            raise ValueError("source rebuild requires source_dirs")
-        paths = [info.path async for info in self._sources()]
-        await self._refresh_files(paths, rebuild=True)
-
-    async def _refresh_files(self, paths, *, rebuild):
+    async def _publish_sources(self, paths, *, rebuild):
         async with self._writer, self.snapshot.writer:
             if self._reload:
                 await self._load()
@@ -377,7 +364,7 @@ class BM25Index(BaseKeywordIndex):
         except FileSystemError as exc:
             if self.source_dirs and exc.code in {"file_conflict", "already_exists", "not_found"}:
                 self._reload = True
-                self.request_rebuild()
+                self._request_rebuild()
             raise
         async with self._gate:
             if not rebuild:
@@ -386,7 +373,7 @@ class BM25Index(BaseKeywordIndex):
                 except Exception:
                     self.source_snapshot_valid = False
                     self._reload = True
-                    self.request_rebuild()
+                    self._request_rebuild()
                     raise
             self.sources = SourceTable(groups) if rebuild else self.sources.replacing(groups)
             self._native, self._count = target, target.stats().documents
@@ -466,11 +453,11 @@ class BM25Index(BaseKeywordIndex):
             await finish_cleanup(publish())
 
     async def clear(self):
-        async with self._writer, self.snapshot.writer, self._gate:
+        async with self._consumer, self._writer, self.snapshot.writer, self._gate:
             await self.snapshot.clear()
             self._native = await asyncio.to_thread(self._new_index)
             self.sources, self._count = SourceTable(), 0
             self._dirty.clear()
             self.source_snapshot_valid = False
             if self.source_dirs:
-                self.request_rebuild()
+                self._request_rebuild()

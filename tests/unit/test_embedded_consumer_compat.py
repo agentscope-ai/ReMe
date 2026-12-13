@@ -68,8 +68,8 @@ def test_qwenpaw_style_config_preserves_optional_defaults(tmp_path):
     app = Application(**_qwenpaw_style_config(str(tmp_path)))
 
     assert app.config.environment == {}
-    assert app.context.service is not None
-    assert app.context.service.jobs is None
+    assert not hasattr(app.context, "service")
+    assert app.config.service.jobs is None
 
     wrapper = app.context.components[ComponentEnum.AGENT_WRAPPER]["default"]
     assert isinstance(wrapper, AsAgentWrapper)
@@ -111,7 +111,6 @@ def test_cancelled_embedded_close_waits_for_worker_before_store(tmp_path, monkey
         "log_to_console": False,
         "log_to_file": False,
         "thread_pool_max_workers": 1,
-        "service": {"backend": "cli"},
         "components": {
             "file_graph": {"default": {"backend": "local", "source_dirs": ["remefs://daily"]}},
             "storage": {"local": {"backend": "local"}},
@@ -304,7 +303,6 @@ def test_replace_component_flushes_persistent_state_before_start(tmp_path):
         (tmp_path / "daily").mkdir(exist_ok=True)
         (tmp_path / "daily" / "memory.md").write_text("source")
         await old_graph.reconcile()
-        await old_graph.flush_pending()
 
         replacement = await app.replace_component(
             "file_graph",

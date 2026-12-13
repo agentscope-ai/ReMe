@@ -59,7 +59,7 @@ HTTP 和服务级 MCP 提供同名的 `location_append`、`location_list` Job。
 
 ## 离线行政区
 
-原始坐标的读写不需要地图 Key 或边界数据。需要粗地址时，安装 `pip install 'reme-ai[location]'`，将 GeoJSON 边界文件放进工作区，再启动：
+原始坐标的读写不需要地图 Key 或边界数据。需要粗地址时，安装 `pip install 'reme-ai[core]'`，将 GeoJSON 边界文件放进工作区，再启动：
 
 ```bash
 REME_LOCATION_BOUNDARIES=maps/admin.geojson reme start config=proactive

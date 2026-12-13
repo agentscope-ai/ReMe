@@ -1,0 +1,327 @@
+workspace_dir: .reme
+storage_dir: storage
+index_dir: indexes
+
+service:
+  backend: http
+  host: 127.0.0.1
+  port: 2333
+  mcp_enabled: true
+  mcp_path: /mcp
+
+components:
+  storage:
+    # Enable the desired backend here and select its name in file_system.default.storage.
+    local:
+      backend: local
+      path: .
+    # sqlite_default:
+    #   backend: sqlite
+    # ssh_default:
+    #   backend: ssh
+    #   host: user@example.com  # Or a Host alias from ~/.ssh/config
+    #   path: /srv/reme/notes
+    #   port: 22  # Optional, defaults to SSH configuration
+    # sftp_default:
+    #   backend: sftp
+    #   host: user@example.com
+    #   path: /srv/reme/notes
+    #   identity_file: ~/.ssh/id_ed25519  # Optional
+
+  file_system:
+    default:
+      backend: base
+      storage: local  # local | sqlite_default | ssh_default | sftp_default
+      read_only: false
+
+  keyword_index:
+    default:
+      backend: bm25
+      file_system: default
+      source_dirs: &note_sources
+        - remefs://daily
+        - remefs://digest
+
+  tag_index:
+    default:
+      backend: local
+      file_system: default
+      source_dirs: *note_sources
+      tag_key: memory_tags
+      max_tags_per_file: 3
+      max_tag_length: 64
+
+  file_graph:
+    default:
+      backend: local
+      file_system: default
+      source_dirs: *note_sources
+
+jobs:
+  read:
+    backend: "base"
+    description: "Read text and its version from a remefs:// file. Line numbers start at 1 and include both endpoints."
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        path: {"pattern": "^remefs://", "minLength": 1, "type": "string"}
+        start_line: {"default": 1, "exclusiveMinimum": 0, "type": "integer"}
+        end_line: {"anyOf": [{"exclusiveMinimum": 0, "type": "integer"}, {"type": "null"}], "default": null}
+      required: ["path"]
+    steps:
+      - backend: fs_read_step
+        file_system: "default"
+        read_paths: ["remefs://daily", "remefs://digest", "remefs://resource", "remefs://project"]
+        write_paths: []
+
+  view_image:
+    backend: "base"
+    description: "Load a workspace image at high or original detail. Return a preview with dimensions or an image block for tools."
+    result_kind: "image"
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        path: {"pattern": "^remefs://", "type": "string", "minLength": 1}
+        detail: {"type": "string", "enum": ["high", "original"], "default": "high"}
+      required: ["path"]
+    steps:
+      - backend: fs_view_image_step
+        file_system: "default"
+        read_paths: ["remefs://daily", "remefs://digest", "remefs://resource", "remefs://project"]
+        write_paths: []
+
+  write:
+    backend: "base"
+    description: "Create a text file by default, or replace or append text. Set expected_version to reject stale writes."
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        path: {"pattern": "^remefs://", "minLength": 1, "type": "string"}
+        content: {"type": "string"}
+        mode: {"default": "create", "enum": ["create", "replace", "append"], "type": "string"}
+        expected_version: {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null}
+      required: ["path", "content"]
+    steps:
+      - backend: fs_write_step
+        file_system: "default"
+        read_paths: ["remefs://daily", "remefs://digest", "remefs://resource", "remefs://project"]
+        write_paths: ["remefs://daily", "remefs://digest", "remefs://project"]
+
+  edit:
+    backend: "base"
+    description: "Replace exact text. Require one match by default, set count for an exact match count or use replace_all. Check versions with expected_version."
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        path: {"pattern": "^remefs://", "minLength": 1, "type": "string"}
+        old: {"minLength": 1, "type": "string"}
+        new: {"type": "string"}
+        replace_all: {"default": false, "type": "boolean"}
+        count: {"anyOf": [{"exclusiveMinimum": 0, "type": "integer"}, {"type": "null"}], "default": null}
+        expected_version: {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null}
+      required: ["path", "old", "new"]
+    steps:
+      - backend: fs_edit_step
+        file_system: "default"
+        read_paths: ["remefs://daily", "remefs://digest", "remefs://resource", "remefs://project"]
+        write_paths: ["remefs://daily", "remefs://digest", "remefs://project"]
+
+  apply_patch:
+    backend: "base"
+    description: "Apply a ReMe patch to one or more files using workspace-relative paths. Return changed paths and commit guarantees."
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        patch: {"type": "string", "minLength": 1}
+      required: ["patch"]
+    steps:
+      - backend: fs_apply_patch_step
+        file_system: "default"
+        read_paths: ["remefs://daily", "remefs://digest", "remefs://resource", "remefs://project"]
+        write_paths: ["remefs://daily", "remefs://digest", "remefs://project"]
+
+  shell:
+    backend: "base"
+    description: "Run registered workspace commands with pipes, redirection and optional python -c. Each call starts at the workspace root."
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        cmd: {"minLength": 1, "type": "string"}
+        execution_timeout: {"anyOf": [{"exclusiveMinimum": 0, "type": "number"}, {"type": "null"}], "default": null}
+      required: ["cmd"]
+    steps:
+      - backend: fs_shell_step
+        file_system: "default"
+        read_paths: ["remefs://daily", "remefs://digest", "remefs://resource", "remefs://project"]
+        write_paths: ["remefs://daily", "remefs://digest", "remefs://project"]
+
+  python:
+    backend: "base"
+    description: "Run Python in a WASM sandbox. Use reme.read, reme.write and other reme methods for workspace access. No host files or network."
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        code: {"minLength": 1, "type": "string"}
+        execution_timeout: {"anyOf": [{"exclusiveMinimum": 0, "type": "number"}, {"type": "null"}], "default": null}
+      required: ["code"]
+    steps:
+      - backend: fs_python_step
+        file_system: "default"
+        read_paths: ["remefs://daily", "remefs://digest", "remefs://resource", "remefs://project"]
+        write_paths: ["remefs://daily", "remefs://digest", "remefs://project"]
+
+  upload:
+    backend: "base"
+    description: "Copy a local file or directory into remefs://. Skip identical files."
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        remefs_path: {"type": "string", "pattern": "^remefs://"}
+        overwrite: {"type": "boolean", "default": false}
+      required: ["remefs_path"]
+    steps:
+      - backend: fs_upload_step
+        file_system: "default"
+        read_paths: []
+        write_paths: ["remefs://daily", "remefs://digest", "remefs://resource", "remefs://project"]
+
+  download:
+    backend: "base"
+    description: "Copy a file or directory from remefs:// to the local disk."
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        remefs_path: {"type": "string", "pattern": "^remefs://"}
+      required: ["remefs_path"]
+    steps:
+      - backend: fs_download_step
+        file_system: "default"
+        read_paths: ["remefs://daily", "remefs://digest", "remefs://resource", "remefs://project"]
+        write_paths: []
+
+  search:
+    backend: "base"
+    description: "Search workspace notes by keyword or tag. Use query for ranked passages, tags for a paginated file list, or both to rank passages within matching files."
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        query: {"type": "string", "minLength": 1}
+        tags: {"type": "array", "items": {"type": "string", "minLength": 1}, "default": []}
+        tag_match: {"type": "string", "enum": ["any", "all"], "default": "any"}
+        path: {"type": "string", "minLength": 1}
+        limit: {"type": "integer", "minimum": 1, "default": 5}
+        context_lines: {"type": "integer", "minimum": 0, "default": 2}
+        page: {"type": "integer", "minimum": 1, "default": 1}
+      anyOf: [{"required": ["query"]}, {"required": ["tags"], "properties": {"tags": {"minItems": 1}}}]
+      allOf:
+        - if: {required: [query], properties: {query: {pattern: '\S'}}}
+          then: {not: {required: [page]}}
+          else: {not: {required: [context_lines]}, properties: {limit: {maximum: 1000}}}
+    steps:
+      - backend: search_step
+        keyword_index: "default"
+        tag_index: "default"
+
+  list_tags:
+    backend: "base"
+    description: "List tags and visible file counts, optionally filtered by path, sorted by tag or count, and paginated."
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        page: {"type": "integer", "minimum": 1, "default": 1}
+        order_by: {"type": "string", "enum": ["tag", "file_count"], "default": "tag"}
+        order: {"type": "string", "enum": ["asc", "desc"]}
+        page_size: {"type": "integer", "minimum": 1, "maximum": 1000, "default": 100}
+        path: {"type": "string", "minLength": 1}
+    steps:
+      - backend: list_tags_step
+        tag_index: "default"
+
+  traverse:
+    backend: "base"
+    description: "Follow incoming or outgoing links, or both, from one or more files up to the requested depth. Return a graph summary."
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        path: {"oneOf": [{"type": "string", "minLength": 1}, {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1}]}
+        depth: {"type": "integer", "minimum": 0, "default": 1}
+        direction: {"type": "string", "enum": ["forward", "backward", "both"], "default": "both"}
+      required: ["path"]
+    steps:
+      - backend: traverse_step
+        file_graph: "default"
+
+  refresh_indexes:
+    backend: cron
+    description: "Apply queued file changes to the keyword, tag and graph indexes."
+    cron: "* * * * * */30"
+    close_timeout: 0.1
+
+    steps:
+      - backend: refresh_index_step
+        keyword_index: default
+
+      - backend: refresh_index_step
+        tag_index: default
+
+      - backend: refresh_index_step
+        file_graph: default
+
+  reconcile_indexes:
+    backend: cron
+    description: "Check source versions and repair missing, changed or deleted entries in workspace indexes."
+    cron: "0 3 * * *"
+    close_timeout: 0.1
+    run_on_start: true
+
+    steps:
+      - backend: reconcile_index_step
+        keyword_index: default
+
+      - backend: reconcile_index_step
+        tag_index: default
+
+      - backend: reconcile_index_step
+        file_graph: default
+
+  health_check:
+    backend: "base"
+    description: "Check service health and report component readiness, index availability and version in the response metadata."
+    parameters:
+      type: object
+      additionalProperties: false
+      properties: {}
+    steps:
+      - backend: health_check_step
+
+  help:
+    backend: "base"
+    description: "List jobs visible to this caller with descriptions and parameter hints."
+    parameters:
+      type: object
+      additionalProperties: false
+      properties: {}
+    steps:
+      - backend: help_step
+
+  version:
+    backend: "base"
+    description: "Return the installed ReMe version."
+    parameters:
+      type: object
+      additionalProperties: false
+      properties: {}
+    steps:
+      - backend: version_step

@@ -149,6 +149,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn resized_pixels_match_the_reported_dimensions() {
+        for (width, height, detail, expected) in [
+            (2304, 864, ImageDetail::High, (2048, 768)),
+            (2048, 2048, ImageDetail::High, (1600, 1600)),
+            (6401, 100, ImageDetail::Original, (6000, 94)),
+        ] {
+            let mut source = Cursor::new(Vec::new());
+            DynamicImage::new_rgb8(width, height)
+                .write_to(&mut source, ImageFormat::Png)
+                .unwrap();
+            let preview = view_image_bytes(source.get_ref(), detail).unwrap();
+            let encoded = preview
+                .image_url
+                .strip_prefix("data:image/png;base64,")
+                .unwrap();
+            let output = STANDARD.decode(encoded).unwrap();
+            let decoded = image::load_from_memory(&output).unwrap();
+            assert_eq!(decoded.dimensions(), expected);
+            assert_eq!((preview.width, preview.height), expected);
+        }
+    }
+
+    #[test]
     fn previews_only_the_first_animation_frame() {
         // Red then blue, losslessly encoded. The APNG also has a separate yellow poster.
         let apng = concat!(

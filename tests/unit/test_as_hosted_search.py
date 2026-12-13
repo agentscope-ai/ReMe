@@ -14,7 +14,7 @@ from reme.config import resolve_app_config
 
 def _demo_app(protocol, endpoint, workspace):
     """Run the search wrapper and its local add job against the test provider."""
-    cfg = resolve_app_config(config="default", workspace_dir=str(workspace), log_config=False)
+    cfg = resolve_app_config(config="studio", workspace_dir=str(workspace), log_config=False)
     provider = cfg["components"]["as_llm"]["default"]
     provider.update(
         backend=protocol,
@@ -35,7 +35,7 @@ def _demo_app(protocol, endpoint, workspace):
             }
         },
     }
-    cfg.update(service={"backend": "cli"}, enable_logo=False, log_to_console=False, log_to_file=False)
+    cfg.update(enable_logo=False, log_to_console=False, log_to_file=False)
     return Application(**cfg)
 
 

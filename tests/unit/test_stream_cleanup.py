@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-from reme.components.job.stream import execute_stream_task
+from reme.jobs.stream import execute_stream_task
 
 
 @pytest.mark.asyncio

@@ -15,3 +15,7 @@ class BaseAnthropicRelay(BaseComponent):
     @abstractmethod
     def endpoint(self) -> str:
         """Return the base URL for the running relay."""
+
+    @abstractmethod
+    def bind_endpoint(self, host: str, port: int, *, tls: bool) -> str:
+        """Record the listener address and return the private route prefix."""

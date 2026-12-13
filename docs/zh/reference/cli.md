@@ -1,72 +1,99 @@
 ---
 title: CLI 参考
-description: ReMe 命令行语法、服务调用、配置覆盖与插件命令。
+description: 启动 ReMe，使用命令行调用 Job，并通过 service.cli_aliases 配置短命令。
 ---
 
 # CLI 参考
 
-ReMe 的基本语法是：
+命令格式为 `reme ACTION key=value ...`。`ACTION` 可以是 Job 名，也可以是配置中的别名。
 
-```text
-reme ACTION key=value ...
-```
+## 调用服务
 
-## 启动应用
-
-默认采用两阶段：在一个终端启动服务，再在另一个终端调用 Job。以下启动命令任选一条，并保持运行：
+在第一个终端启动服务并保持运行。
 
 ```bash
-reme start
-reme start config=demo
-reme start workspace_dir=/data/reme service.port=8181
+reme start config=default
 ```
 
-普通 `start` 启动配置中的 Service；省略 `config` 时使用 `default`，需要其他配置时再显式指定。
-
-## 调用 Job
-
-在另一个终端调用，Action 名就是 Job 名；CLI 会发现正在运行的服务配置：
+在另一个终端写一条笔记，搜索原文，再读回文件。
 
 ```bash
-reme help
-reme health_check
-reme search query="项目决策" limit=10
-reme read path=digest/wiki/project.md start_line=1 end_line=80
+reme write path=remefs://daily/plan.md content="TODO 发布文档"
+reme shell cmd="rg -n TODO remefs://daily"
+reme read path=remefs://daily/plan.md
 ```
 
-复杂值使用 JSON：
+`reme help` 显示当前服务开放的 Job 及其 CLI 别名。`reme list` 返回当前连接的 HTTP 路由或 MCP 工具描述。`reme find_reme` 查看运行中的服务地址和进程号。
+
+## CLI 别名 {#cli-aliases}
+
+CLI 和 HTTP 直接使用 Job 名。下表列出默认 MCP 工具名。使用宿主实际显示的名称。
+
+| Job | CLI 命令 | HTTP 路径 | MCP 工具 |
+| --- | --- | --- | --- |
+| `read` | `reme read` | `/read` | `reme_read` |
+| `write` | `reme write` | `/write` | `reme_write` |
+| `edit` | `reme edit` | `/edit` | `reme_edit` |
+| `apply_patch` | `reme apply_patch` | `/apply_patch` | `reme_apply_patch` |
+| `view_image` | `reme view_image` | `/view_image` | `reme_view_image` |
+| `shell` | `reme shell` | `/shell` | `reme_shell` |
+| `python` | `reme python` | `/python` | `reme_python` |
+| `upload` | `reme upload` | `/upload` | `reme_upload` |
+| `download` | `reme download` | `/download` | `reme_download` |
+| `search` | `reme search` | `/search` | `reme_search` |
+
+上传下载使用 `local_path` 和 `remefs_path`。CLI 可追加 `host=… port=…`。MCP 传文件时，在 Agent 本机启动 [`reme mcp`](../services.md#file-transfers)。
+
+在 `custom.yaml` 中给搜索和 Python 各加一个短名。左边是命令，右边是 [Job 名](./jobs.md)。
+
+```yaml
+extends: default
+service:
+  cli_aliases:
+    recall: search
+    py: python
+```
+
+停止上一个服务，在第一个终端运行 `reme start config=custom.yaml`。另一个终端会发现运行中的配置。
 
 ```bash
-reme auto_memory \
-  session_id=example \
-  messages='[{"role":"user","content":"记住这条偏好"}]'
+reme recall query="发布文档" limit=5
+reme py code='print(2 + 3)'
 ```
 
-服务选择参数 `backend`、`transport`、`host`、`port`、`timeout`、`command`、`args` 和 `show_metadata` 只用于构造客户端，不会泄漏到 Job 参数。
+- 多个别名可以指向同一个 Job。相同的键会覆盖继承的映射，其他键保留。
+- 别名须直接指向 Job，不能占用已有 Job 名或 `start`、`plugins`、`find_reme`、`mcp`、`list`、`upload`、`download` 等内置命令。文件传输使用 `reme upload` 和 `reme download`。
+- `service.jobs` 白名单填写 Job 名，例如 `[read, shell]`。别名只影响 CLI，权限、参数和返回值都由目标 Job 决定。
 
-## 配置覆盖
+## 参数与配置
+
+启动时用点号覆盖嵌套配置。参数名可以带 `-` 或 `--`。数组和对象用 JSON。
 
 ```bash
-reme start \
-  config=/path/to/custom.yaml \
-  service.port=8181 \
-  service.web_enabled=false \
-  plugins='["auto-fin"]'
+reme start config=studio service.port=8181 service.cli_aliases.recall=search
 ```
 
-参数前的 `-` 或 `--` 可以省略。嵌套键使用点号，数组和对象使用 JSON。
+`reme version backend=mcp` 默认连接此 HTTP 实例内嵌的 MCP，自动使用其端口和 `mcp_path`。独立 SSE 服务需指定 `transport=sse`。
 
-## 服务发现
+在另一个终端调用 `studio` 提供的服务信息查询。
 
 ```bash
-reme find_reme
+reme service_info fields='["workspace_dir","jobs"]'
 ```
 
-成功时输出可复用的服务信息；找不到服务时不会自动启动新进程。
+CLI 优先使用发现的服务配置，找不到时读取本地配置。`backend`、`transport`、`host`、`port`、`timeout`、`command`、`args` 和 `show_metadata` 用于客户端。Shell 和 Python 的执行时限用 `execution_timeout`。
 
-## 插件命令
+## 单次执行
 
-插件包管理是本地命令，不经过 HTTP 或 MCP：
+`reme start job=<Job 名>` 在本地启动应用、执行指定 Job 后退出。命令直接使用已启用的 Job 名，跳过服务发现和端口监听。即使 Job 只允许本地运行，也可以这样调用。远程调用请用 `reme version` 等命令。
+
+```bash
+reme start config=default job=read path=remefs://daily/plan.md
+```
+
+## 插件管理
+
+`reme plugins` 在本机管理插件。完整说明见[插件管理](../plugin_management.md)。
 
 ```bash
 reme plugins list
@@ -75,25 +102,3 @@ reme plugins validate auto-fin
 reme plugins install plugins/auto-fin
 reme plugins uninstall auto-fin
 ```
-
-完整说明见[插件管理](../plugin_management.md)。
-
-## 发现当前能力
-
-默认 Job 参数见 [Job API 参考](./jobs.md)。运行配置可能由插件和自定义 YAML 改变，因此自动化程序应优先调用：
-
-```bash
-reme help
-reme app_config
-```
-
-## 无服务单次执行
-
-脚本需要执行一个 Job 后退出时，可以使用一次性 CLI Service：
-
-```bash
-reme start config=default job=search query="关键词" limit=5
-```
-
-`start job=<name>` 通过正常应用生命周期在本地运行 Job，然后退出；它不会调用已经运行的服务。
-常规交互示例采用上面的两阶段流程。

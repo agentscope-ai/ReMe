@@ -20,6 +20,13 @@ function relativePath(value: unknown): string {
   return value;
 }
 
+export function workspaceUri(path: string): string {
+  return (
+    "remefs://" +
+    relativePath(path).split("/").map(encodeURIComponent).join("/")
+  );
+}
+
 function fileUri(path: string): string {
   if (!path.startsWith("remefs://") || path.length > 4096)
     throw new UiError("invalidWorkspaceRequest");
@@ -135,29 +142,8 @@ export async function requestWorkspace(
         throw new UiError("invalidWorkspaceRequest");
       job = "list_workspace";
       body = {
-        path: relativePath(request.path),
-        recursive: true,
-        ...(request.includeHidden !== undefined && {
-          include_hidden: request.includeHidden,
-        }),
-        sort_by: "mtime",
-        extensions: [
-          "md",
-          "mdx",
-          "txt",
-          "csv",
-          "json",
-          "jsonl",
-          "yaml",
-          "yml",
-          "png",
-          "jpg",
-          "jpeg",
-          "webp",
-          "gif",
-          "bmp",
-        ],
-        limit: 5000,
+        path: workspaceUri(request.path),
+        include_hidden: request.includeHidden ?? false,
       };
       break;
     case "image":
@@ -166,7 +152,7 @@ export async function requestWorkspace(
         request.path.startsWith("remefs://")
       ) {
         const result = await client.request<{ image_url: string }>(
-          "reme_view_image",
+          "view_image",
           { path: fileUri(request.path) },
           signal,
           { maxBytes: 12 * 1024 * 1024 },
@@ -193,7 +179,7 @@ export async function requestWorkspace(
           content: string;
           version: string;
           truncated: boolean;
-        }>("reme_read", { path: fileUri(request.path) }, signal);
+        }>("read", { path: fileUri(request.path) }, signal);
         return {
           ...result,
           answer: result.answer.content,
@@ -220,7 +206,7 @@ export async function requestWorkspace(
         )
           throw new UiError("invalidWorkspaceRequest");
         const result = await client.request<{ version: string }>(
-          "reme_write",
+          "write",
           {
             path: fileUri(request.path),
             content: request.content,
@@ -249,29 +235,21 @@ export async function requestWorkspace(
       body = { page, page_size: 60, order_by: "file_count" };
       break;
     case "tagFiles":
-      job = "list_tag_files";
-      body = {
-        tags: request.tags,
-        path: relativePath(request.path),
-        page,
-        page_size: 100,
-      };
-      break;
     case "search":
       if (
-        typeof request.query !== "string" ||
-        !request.query.trim() ||
-        request.query.length > 10000
+        request.type === "search" &&
+        (typeof request.query !== "string" ||
+          !request.query.trim() ||
+          request.query.length > 10000)
       )
         throw new UiError("invalidWorkspaceRequest");
-      job = "search_workspace";
+      job = "search";
       body = {
-        query: request.query,
         tags: request.tags,
-        limit: 50,
-        search_filter: request.path
-          ? { path_prefix: relativePath(request.path) + "/" }
-          : {},
+        path: workspaceUri(request.path),
+        ...(request.type === "search"
+          ? { query: request.query, limit: 50 }
+          : { page, limit: 100 }),
       };
       break;
     default:

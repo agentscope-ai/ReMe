@@ -7,16 +7,15 @@ import asyncio
 import pytest
 from fastapi import FastAPI
 
-from reme.components.job import StreamJob
-from reme.components.service.http import HttpService
+from reme.jobs import StreamJob
+from reme.services.http.routes import register_stream
 from reme.schema import Request, StreamChunk
 
 
 @pytest.fixture
 def stream_response(monkeypatch):
-    monkeypatch.setattr("reme.components.service.http._SSE_HEARTBEAT_INTERVAL", 0.01)
-    service = HttpService(mcp_enabled=False)
-    service.service = FastAPI()
+    monkeypatch.setattr("reme.services.http.routes._SSE_HEARTBEAT_INTERVAL", 0.01)
+    api = FastAPI()
 
     async def response(run):
         class FixtureStream(StreamJob):
@@ -24,8 +23,8 @@ def stream_response(monkeypatch):
                 await run(**kwargs)
 
         job = FixtureStream(name="fixture_stream", stream_queue_size=1)
-        service._add_stream_job(job)
-        return await service.service.routes[-1].endpoint(Request())
+        register_stream(api, job, {job.name}, {})
+        return await api.routes[-1].endpoint(Request())
 
     return response
 

@@ -10,7 +10,9 @@ import pytest
 import yaml
 
 from reme import reme as reme_module
-from reme.components.service.cli import CliService
+from reme import Application, __version__
+from reme.services.cli import remote, start
+from reme.services.cli.local import run_local
 from reme.config import start as cli_start
 from reme.core.component import ComponentMixin
 from reme.core.registry import create_application_registry
@@ -49,7 +51,7 @@ def _recording_client(seen, output="ok", base=object):
 
 def _set_client_backend(monkeypatch, client_cls):
     monkeypatch.setattr(
-        reme_module,
+        remote,
         "resolve_plugin_runtime",
         lambda config: PluginRuntime(
             config=dict(config),
@@ -111,196 +113,94 @@ def test_main_loads_env_before_calling_server(monkeypatch):
     async def fake_call_server(action, **kwargs):
         events.append(("call_server", action, kwargs))
 
-    monkeypatch.setitem(main_globals, "call_server", fake_call_server)
+    monkeypatch.setattr(remote, "call_server", fake_call_server)
 
     reme_module.main()
 
     assert events == ["load_env", ("call_server", "shell", {"cmd": "pwd"})]
 
 
-def test_main_saves_loaded_environment_in_start_config(monkeypatch):
-    """The startup config keeps the environment captured by the single global load."""
+def test_main_saves_loaded_environment_in_start_config(monkeypatch, tmp_path):
+    """The local application receives public environment values exactly once."""
     observed = {}
 
-    class FakeApplication:
-        """Capture the fully resolved application configuration."""
+    async def record(app, name, arguments):
+        observed.update(environment=app.config.environment, name=name, arguments=arguments)
+        assert not hasattr(app.context, "service")
 
-        def __init__(self, **kwargs):
-            """Record the application startup configuration."""
-            observed["config"] = kwargs
-
-        def run_app(self):
-            """Record that application startup continued."""
-            observed["ran"] = True
-
-    main_globals = reme_module.main.__globals__
-    monkeypatch.setattr("sys.argv", ["reme", "start"])
-    monkeypatch.setenv("REME_API_TOKEN", "private-api-value")
-    monkeypatch.setitem(
-        main_globals,
-        "load_env",
-        lambda: {"TOOL_ENV": "configured", "REME_API_TOKEN": "private-api-value"},
-    )
-    monkeypatch.setitem(main_globals, "prepare_start_connection", lambda _kwargs: {"service": {"backend": "cli"}})
-    monkeypatch.setitem(main_globals, "prepare_start_config", lambda _kwargs: {"service": {"backend": "cli"}})
-    monkeypatch.setitem(main_globals, "Application", FakeApplication)
-
+    monkeypatch.setattr(sys, "argv", ["reme", "start", "job=search", f"workspace_dir={tmp_path}", "query=hello"])
+    monkeypatch.setattr(reme_module, "load_env", lambda: {"TOOL_ENV": "configured", "REME_API_TOKEN": "private"})
+    monkeypatch.setattr(start, "run_local", record)
+    monkeypatch.setattr(start, "precheck_start", lambda _: pytest.fail("Local invocation probed a port"))
     reme_module.main()
-
-    assert observed == {
-        "config": {
-            "service": {"backend": "cli"},
-            "environment": {"TOOL_ENV": "configured"},
-        },
-        "ran": True,
-    }
+    assert observed == {"environment": {"TOOL_ENV": "configured"}, "name": "search", "arguments": {"query": "hello"}}
 
 
-def test_prepare_start_config_moves_unknown_start_args_to_job_args(monkeypatch):
-    """``reme start job=...`` is translated into a one-shot cli service config."""
+def test_local_job_config_separates_arguments(tmp_path):
+    name, arguments, config = cli_start.local_job_config(
+        {"config": "default", "workspace_dir": str(tmp_path), "job": "search", "query": "hello", "limit": 3}
+    )
+    assert name == "search" and arguments == {"query": "hello", "limit": 3}
+    assert config["workspace_dir"] == str(tmp_path)
+    assert config["enable_logo"] is config["log_to_console"] is False
+    assert config["service"]["backend"] == "http"
+    assert not {"job", "job_args"}.intersection(config["service"])
 
-    monkeypatch.setattr(
-        cli_start,
-        "resolve_app_config",
-        lambda **kwargs: {
-            **kwargs,
-            "service": {"backend": "http", "host": "127.0.0.1"},
+
+def test_port_precheck_skips_stdio():
+    assert not discovery.should_precheck_start({"backend": "mcp", "transport": "stdio"})
+    assert discovery.should_precheck_start({"backend": "http"})
+
+
+def _local_app(tmp_path, **options):
+    return Application(
+        workspace_dir=str(tmp_path),
+        log_to_console=False,
+        log_to_file=False,
+        service=options,
+        jobs={
+            "private": {"backend": "base", "enable_serve": False, "steps": [{"backend": "version_step"}]},
+            "help": {"backend": "base", "steps": [{"backend": "help_step"}]},
+            "fail": {"backend": "base", "steps": [{"backend": "web_search_step"}]},
         },
     )
 
-    cfg = cli_start.prepare_start_config(
-        {
-            "config": "jinli_lme",
-            "workspace_dir": "/tmp/reme",
-            "job": "search",
-            "query": "hello",
-            "limit": 3,
-        },
-    )
 
-    assert cfg["config"] == "jinli_lme"
-    assert cfg["workspace_dir"] == "/tmp/reme"
-    assert cfg["enable_logo"] is False
-    assert cfg["log_to_console"] is False
-    assert cfg["service"] == {
-        "backend": "cli",
-        "host": "127.0.0.1",
-        "job": "search",
-        "job_args": {"query": "hello", "limit": 3},
-    }
+@pytest.mark.asyncio
+async def test_run_local_executes_private_job_and_closes_app(tmp_path, capsys):
+    app = _local_app(tmp_path)
+    await run_local(app, "private", {})
+    assert not app.is_started
+    assert capsys.readouterr().out == f"{__version__}\n"
 
 
-def test_should_precheck_start_skips_cli_service():
-    """CLI service is local execution and should not run port prechecks."""
-    assert cli_start.should_precheck_start({"service": {"backend": "cli"}}) is False
-    assert cli_start.should_precheck_start({"service": {"backend": "http"}}) is True
+@pytest.mark.asyncio
+async def test_run_local_shows_metadata(tmp_path, capsys):
+    app = _local_app(tmp_path, show_metadata=True)
+    await run_local(app, "help", {})
+    assert capsys.readouterr().out.splitlines()[-1] == '{"job_count": 2}'
 
 
-def test_cli_service_runs_configured_job_and_closes_app(capsys):
-    """CLI service runs one local job through app lifecycle and prints its answer."""
-    events = []
-
-    class FakeApp:
-        """Minimal app stub for exercising CliService lifecycle."""
-
-        context = SimpleNamespace(jobs={})
-
-        async def start(self):
-            """Record app startup."""
-            events.append("start")
-
-        async def close(self):
-            """Record app shutdown."""
-            events.append("close")
-
-        async def run_job(self, name, **kwargs):
-            """Record job execution and return a successful response."""
-            events.append(("run_job", name, kwargs))
-            return SimpleNamespace(answer="found it", success=True, metadata={"hits": 1})
-
-    service = CliService(job="search", job_args={"query": "hello"})
-
-    service.start_service(FakeApp())
-
-    assert events == [
-        "start",
-        ("run_job", "search", {"query": "hello"}),
-        "close",
-    ]
-    assert capsys.readouterr().out == "found it\n"
-
-
-def test_cli_service_can_print_metadata_from_service_config(capsys):
-    """service.show_metadata controls optional CLI metadata output."""
-
-    class FakeApp:
-        """Minimal app stub for exercising metadata output."""
-
-        context = SimpleNamespace(jobs={})
-
-        async def start(self):
-            """No-op app startup."""
-
-        async def close(self):
-            """No-op app shutdown."""
-
-        async def run_job(self, _name, **_kwargs):
-            """Return a successful response with metadata."""
-            return SimpleNamespace(answer="found it", success=True, metadata={"hits": 1})
-
-    service = CliService(job="search", show_metadata=True)
-
-    service.start_service(FakeApp())
-
-    assert capsys.readouterr().out == 'found it\n{"hits": 1}\n'
-
-
-def test_cli_service_exits_nonzero_on_failed_response(capsys):
-    """Failed local CLI jobs write to stderr and produce a failing process status."""
-    events = []
-
-    class FakeApp:
-        """Minimal app stub for exercising failure handling."""
-
-        context = SimpleNamespace(jobs={})
-
-        async def start(self):
-            """Record app startup."""
-            events.append("start")
-
-        async def close(self):
-            """Record app shutdown."""
-            events.append("close")
-
-        async def run_job(self, name, **kwargs):
-            """Record job execution and return a failed response."""
-            events.append(("run_job", name, kwargs))
-            return SimpleNamespace(answer="boom", success=False, metadata={})
-
-    service = CliService(job="search", job_args={"query": "hello"})
-
-    with pytest.raises(SystemExit) as exc_info:
-        service.start_service(FakeApp())
-
-    assert exc_info.value.code == 1
-    assert events == [
-        "start",
-        ("run_job", "search", {"query": "hello"}),
-        "close",
-    ]
+@pytest.mark.asyncio
+async def test_run_local_exits_nonzero_and_closes_on_failure(tmp_path, capsys):
+    app = _local_app(tmp_path)
+    with pytest.raises(SystemExit) as error:
+        await run_local(app, "fail", {})
+    assert error.value.code == 1
+    assert not app.is_started
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert captured.err == "boom\n"
+    assert captured.err == "query is required\n"
 
 
 def test_call_server_passes_client_kwargs_to_client(monkeypatch, capsys):
     """CLI helper forwards connection options to the selected client."""
     seen = {}
     _set_client_backend(monkeypatch, _recording_client(seen))
-    monkeypatch.setattr(reme_module, "running_app_config", lambda: None)
+    monkeypatch.setattr(remote, "running_app_config", lambda: None)
 
     async def run():
-        await reme_module.call_server(
+        await remote.call_server(
             "search",
             backend="http",
             host="127.0.0.2",
@@ -321,7 +221,7 @@ def test_cli_preserves_job_action_argument(monkeypatch, capsys):
     """The Notebook job name and its action can coexist in one CLI invocation."""
     seen = {}
     _set_client_backend(monkeypatch, _recording_client(seen))
-    monkeypatch.setattr(reme_module, "running_app_config", lambda: None)
+    monkeypatch.setattr(remote, "running_app_config", lambda: None)
     monkeypatch.setattr(reme_module, "load_env", lambda: {})
     monkeypatch.setattr(
         sys,
@@ -338,10 +238,10 @@ def test_call_server_treats_show_metadata_as_client_kwarg(monkeypatch, capsys):
     """show_metadata controls client display and is not sent as a tool argument."""
     seen = {}
     _set_client_backend(monkeypatch, _recording_client(seen))
-    monkeypatch.setattr(reme_module, "running_app_config", lambda: None)
+    monkeypatch.setattr(remote, "running_app_config", lambda: None)
 
     async def run():
-        await reme_module.call_server("version", backend="http", show_metadata=True)
+        await remote.call_server("version", backend="http", show_metadata=True)
 
     asyncio.run(run())
 
@@ -355,27 +255,27 @@ def test_call_server_passes_shell_parameters_as_payload(monkeypatch, capsys):
     """Shell-specific parameter names do not collide with client options."""
     seen = {}
     _set_client_backend(monkeypatch, _recording_client(seen))
-    monkeypatch.setattr(reme_module, "running_app_config", lambda: None)
+    monkeypatch.setattr(remote, "running_app_config", lambda: None)
 
     async def run():
-        await reme_module.call_server("shell", backend="http", cmd="ls", shell_timeout=5)
+        await remote.call_server("shell", backend="http", cmd="ls", execution_timeout=5)
 
     asyncio.run(run())
 
     assert seen["action"] == "shell"
-    assert seen["payload"] == {"cmd": "ls", "shell_timeout": 5}
+    assert seen["payload"] == {"cmd": "ls", "execution_timeout": 5}
     assert capsys.readouterr().out == "ok\n"
 
 
 def test_call_server_passes_reme_python_parameters_as_payload(monkeypatch, capsys):
-    """reme_python's timeout parameter avoids the client-side timeout option."""
+    """python's timeout parameter avoids the client-side timeout option."""
     seen = {}
     _set_client_backend(monkeypatch, _recording_client(seen))
-    monkeypatch.setattr(reme_module, "running_app_config", lambda: None)
+    monkeypatch.setattr(remote, "running_app_config", lambda: None)
 
     async def run():
-        await reme_module.call_server(
-            "reme_python",
+        await remote.call_server(
+            "python",
             backend="http",
             code="print(1)",
             execution_timeout=5,
@@ -384,17 +284,76 @@ def test_call_server_passes_reme_python_parameters_as_payload(monkeypatch, capsy
 
     asyncio.run(run())
 
-    assert seen["action"] == "reme_python"
+    assert seen["action"] == "python"
     assert seen["payload"] == {"code": "print(1)", "execution_timeout": 5}
     assert seen["client_kwargs"] == {"host": "127.0.0.1", "port": 2333, "timeout": 1.5}
     assert capsys.readouterr().out == "ok\n"
 
 
+@pytest.mark.parametrize("backend", ["http", "mcp"])
+def test_cli_resolves_aliases_from_inherited_config(tmp_path, monkeypatch, backend):
+    """Custom aliases and built-in Job names resolve, independent of the transport."""
+    config = tmp_path / "client.yaml"
+    config.write_text(
+        "extends: default\n"
+        "service:\n"
+        "  cli_aliases: {recall: search, cat: read}\n"
+        "components: {llm: {default: {token: '${REME_TEST_SERVER_ONLY_TOKEN}'}}}\n",
+    )
+    monkeypatch.delenv("REME_TEST_SERVER_ONLY_TOKEN", raising=False)
+    monkeypatch.setattr(remote, "running_app_config", lambda: None)
+    seen = {}
+    _set_client_backend(monkeypatch, _recording_client(seen))
+    for action, job in (
+        ("recall", "search"),
+        ("cat", "read"),
+        ("write", "write"),
+        ("edit", "edit"),
+        ("apply_patch", "apply_patch"),
+        ("view_image", "view_image"),
+        ("read", "read"),
+        ("list", "list"),
+    ):
+        asyncio.run(remote.call_server(action, config=str(config), backend=backend, path="remefs://a.md"))
+        assert seen["action"] == job
+        assert seen["payload"] == {"path": "remefs://a.md"}
+        assert "cli_aliases" not in seen["client_kwargs"]
+
+
+def test_cli_help_only_labels_visible_jobs(monkeypatch, capsys):
+    """A mention in a description cannot advertise an alias for a hidden Job."""
+    aliases = {"read": "reme_read", "cat": "reme_read", "write": "reme_write", "h": "help"}
+    monkeypatch.setattr(remote, "running_app_config", lambda: {"service": {"cli_aliases": aliases}})
+    seen = {}
+    output = "🛠️ `reme_read` — See `reme_write` for updates.\n🛠️ `search` — Find notes\n✅"
+    _set_client_backend(monkeypatch, _recording_client(seen, output=output))
+
+    asyncio.run(remote.call_server("h"))
+
+    assert seen["action"] == "help" and seen["payload"] == {}
+    assert capsys.readouterr().out == (
+        "🛠️ `read`, `cat` (`reme_read`) — See `reme_write` for updates.\n🛠️ `search` — Find notes\n✅\n"
+    )
+
+
+def test_cli_aliases_are_explicit_and_do_not_rewrite_one_shot_jobs(monkeypatch):
+    """A service can have its own 'read' Job. One-shot startup always takes a Job name."""
+    seen = {}
+    _set_client_backend(monkeypatch, _recording_client(seen))
+    monkeypatch.setattr(remote, "running_app_config", lambda: {"service": {"backend": "http"}})
+
+    asyncio.run(remote.call_server("read"))
+
+    assert seen["action"] == "read"
+    name, _, _ = cli_start.local_job_config({"config": "default", "job": "read", "log_to_console": True})
+    assert name == "read"
+
+
 def test_no_job_parameter_collides_with_client_kwargs():
     """A job parameter named like a client option could never be set through the CLI."""
-    reserved = set(reme_module._CLIENT_KWARGS) | {"backend"}  # pylint: disable=protected-access
+    reserved = set(remote._CLIENT_KWARGS) | {"backend"}  # pylint: disable=protected-access
     repo_root = Path(reme_module.__file__).resolve().parents[1]
-    configs = sorted((repo_root / "reme" / "config").glob("*.yaml"))
+    configs = sorted((repo_root / "reme" / "builtin" / "config").glob("*.yaml"))
     configs += sorted(repo_root.glob("plugins/*/src/*/plugin.yaml"))
     for config_path in configs:
         jobs = yaml.safe_load(config_path.read_text(encoding="utf-8")).get("jobs") or {}
@@ -423,26 +382,27 @@ def test_call_server_uses_running_plugins_and_their_service_defaults(monkeypatch
                         "backend": "plugin-client",
                         "host": "127.0.0.9",
                         "port": 9911,
+                        "cli_aliases": {"recall": "search"},
                     },
                 },
             ),
         ],
     )
     monkeypatch.setattr(
-        reme_module,
-        "resolve_app_config",
+        remote,
+        "connection_config",
         lambda **_kwargs: {"service": {"backend": "http"}},
     )
-    monkeypatch.setattr(reme_module, "running_app_config", lambda: {"plugins": ["example"]})
+    monkeypatch.setattr(remote, "running_app_config", lambda: {"plugins": ["example"]})
 
     def resolve_runtime(config):
         registry = create_application_registry()
         manager.register(registry)
         return PluginRuntime(config=manager.merge_config(config), registry=registry)
 
-    monkeypatch.setattr(reme_module, "resolve_plugin_runtime", resolve_runtime)
+    monkeypatch.setattr(remote, "resolve_plugin_runtime", resolve_runtime)
 
-    asyncio.run(reme_module.call_server("search", query="hello"))
+    asyncio.run(remote.call_server("recall", query="hello"))
 
     assert seen["client_kwargs"]["host"] == "127.0.0.9"
     assert seen["client_kwargs"]["port"] == 9911
@@ -466,7 +426,7 @@ def test_call_server_uses_caller_config_when_running_config_cannot_be_replayed(t
     seen = {}
     _set_client_backend(monkeypatch, _recording_client(seen))
 
-    asyncio.run(reme_module.call_server("version", config=str(client_config)))
+    asyncio.run(remote.call_server("version", config=str(client_config)))
 
     assert seen["client_kwargs"] == {"port": 8128}
     assert seen["payload"] == {}
@@ -482,27 +442,66 @@ def test_cli_client_discovery_keeps_plugins_without_loading_provider_settings(tm
         "components: {model: {default: {api_key: '${REME_TEST_SERVER_ONLY_TOKEN}'}}}\n",
     )
     proc = SimpleNamespace(
-        info={"pid": 17, "cmdline": ["reme", "start", f"config={path}"]},
+        info={"pid": 17, "cmdline": ["reme", "start", f"config={path}", "log_config=false"]},
         cwd=lambda: str(tmp_path),
     )
     monkeypatch.setattr(discovery.psutil, "process_iter", lambda _attrs: iter([proc]))
 
-    assert reme_module.running_app_config() == {"plugins": ["example"], "service": {"backend": "http", "port": 8127}}
+    assert remote.running_app_config() == {"plugins": ["example"], "service": {"backend": "http", "port": 8127}}
 
 
 def test_call_server_skips_local_fallback_when_server_is_running(monkeypatch, capsys):
     """A usable running config prevents eager parsing of the local fallback."""
     seen = {}
     _set_client_backend(monkeypatch, _recording_client(seen))
-    monkeypatch.setattr(reme_module, "running_app_config", lambda: {"service": {"backend": "http"}})
+    monkeypatch.setattr(remote, "running_app_config", lambda: {"service": {"backend": "http"}})
 
     def fail_local_resolution(**_kwargs):
         raise AssertionError("local fallback should not be resolved")
 
-    monkeypatch.setattr(reme_module, "resolve_app_config", fail_local_resolution)
+    monkeypatch.setattr(remote, "connection_config", fail_local_resolution)
 
-    asyncio.run(reme_module.call_server("version"))
+    asyncio.run(remote.call_server("version"))
 
     assert seen["action"] == "version"
     assert seen["payload"] == {}
     assert capsys.readouterr().out == "ok\n"
+
+
+def test_start_without_backend_never_probes_a_port(monkeypatch, tmp_path):
+    path = tmp_path / "embedded.yaml"
+    path.write_text("jobs: {}\n", encoding="utf-8")
+    monkeypatch.setattr(start, "precheck_start", lambda _: pytest.fail("No configured listener"))
+    with pytest.raises(ValueError, match="service backend"):
+        start.start_application({"config": str(path)}, {}, {})
+
+
+def test_stdio_keeps_the_protocol_output_clean(monkeypatch, tmp_path):
+    observed = {}
+
+    class Server:
+        async def serve(self, app):
+            observed["config"] = app.config
+
+    monkeypatch.setattr(start, "create_service", lambda app, api_token: Server())
+    monkeypatch.setattr(start, "precheck_start", lambda _: pytest.fail("stdio probed a port"))
+    options = {"backend": "mcp", "transport": "stdio"}
+    start.start_application({"service": options, "workspace_dir": str(tmp_path), "log_to_file": False}, {}, {})
+    assert not observed["config"].log_to_console
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("transport", [None, "streamable-http", "sse", "stdio"])
+async def test_remote_cli_selects_embedded_mcp_only_for_streamable_http(monkeypatch, transport):
+    seen = {}
+    _set_client_backend(monkeypatch, _recording_client(seen))
+    service = {"backend": "http", "port": 8950, "host": "localhost", "mcp_path": "/tools", "show_metadata": True}
+    monkeypatch.setattr(remote, "running_app_config", lambda: {"service": service})
+
+    options = {} if transport is None else {"transport": transport}
+    await remote.call_server("version", backend="mcp", **options)
+    expected = {"transport": transport or "streamable-http"}
+    if transport in (None, "streamable-http"):
+        expected.update(host="localhost", port=8950, mcp_path="/tools")
+    assert seen["client_kwargs"] == expected
+    assert seen["payload"] == {}

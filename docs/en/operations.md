@@ -43,12 +43,10 @@ background shutdown), or `cancelled`. A failed response also records a failure e
 Terminal ERROR chunks also mark a run as failed; notifications with `will_retry=true` remain recoverable.
 Completed records clear the active step path; failures retain the innermost failed step path.
 
-Background Jobs record each body invocation, including supervisor restarts. Cron Jobs record each nonempty `init_steps`
+Background Jobs record each body invocation, including supervisor restarts. Cron Jobs record startup
 execution and each scheduled trigger separately; waiting for a schedule does not create an execution. A tracked Job
-that has not run returns an empty list. Watcher Jobs remain
-`running` while waiting for changes; a path such as `["watch_changes_step", "update_index_step"]` shows an active handler
-and returns to `["watch_changes_step"]` afterward. Step paths describe invocation boundaries, not progress inside a Step.
-Executor-backed Jobs finish their records when the worker body exits, even if the outer Future was cancelled earlier.
+that has not run returns an empty list. Both index Jobs continue with the remaining indexes and report failures at the end of the run.
+Step paths describe invocation boundaries, not progress inside a Step.
 
 Background/cron tracking is on by default; base/stream tracking is opt-in through `jobs.<name>.track_execution`.
 The `job_status` query itself is untracked by default. Records contain no request payloads or full responses, live only
@@ -67,7 +65,7 @@ cancelled calls. Its count is independent of execution tracking, query filters, 
 | CLI cannot find ReMe | `reme find_reme`, process state, startup directory, and port |
 | Automatic memory fails | LLM backend, model, API key, and base URL |
 | Missing keyword matches | Source directories, file permissions and the BM25 update Job |
-| New files are absent | Directory, extension, watcher, and `health_check` |
+| New files are absent | Directory, extension, refresh timing, and `health_check` |
 | Studio fails but API works | Installed web extra, static path, and browser console |
 | Installed plugin is unavailable | Python interpreter, `plugins` configuration, and service restart |
 
@@ -94,21 +92,7 @@ it does not make an HTTP page a secure context.
 
 ## Index maintenance
 
-```bash
-reme reindex scope=all
-reme reindex scope=bm25
-reme reindex scope=embedding
-```
-
-`reme reindex scope=bm25` scans configured source files. Embedding rebuilds use their stored chunks. Diagnose the watcher first when ingestion is the problem.
-
-When a ReMe upgrade or chunker configuration change alters chunking behavior, existing chunks do not refresh automatically. To apply the new behavior, follow [Recover derived state](#recover-derived-state).
-
-Rebuild a daily index page separately:
-
-```bash
-reme daily_reindex date=2026-09-04
-```
+Check index status with `reme health_check show_metadata=true`. After writing through ReMe, allow one background refresh cycle. For direct disk edits, wait for the daily check or restart the service when convenient to trigger an earlier check. See [Refresh and rebuild](./memory_search.md#refresh-and-rebuild).
 
 ## Backup
 
@@ -147,7 +131,7 @@ Do not remove anything until a backup exists. Then:
 3. verify that the failure is limited to `metadata/`;
 4. stop the service, so shutdown persistence cannot write the old in-memory state back over the cleanup;
 5. move only the affected store's derived state to an isolated backup location, preserving unrelated catalogs;
-6. restart with the same configuration and let watchers rebuild the files in their configured watch scope;
+6. restart with the same configuration and allow the indexes to check their configured sources in the background;
 7. validate search, graph traversal, and daily indexes.
 
 The internal layout of metadata files is not a public automation contract.

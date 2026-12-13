@@ -10,7 +10,7 @@ const secretFields = new Set(["LLM_API_KEY", "DASHSCOPE_API_KEY"]);
 const launchFields = new Set([
   ...secretFields,
   "LLM_BASE_URL",
-  "REME_MODEL_NAME",
+  "LLM_MODEL_NAME",
   "REME_MODEL_EFFORT",
 ]);
 

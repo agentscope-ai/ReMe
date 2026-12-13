@@ -3,6 +3,7 @@
 import pytest
 import pytest_asyncio
 
+from reme.services import create_service
 from reme import Application
 from reme.components.client.transfer import transfer
 from reme.config import resolve_app_config
@@ -26,19 +27,18 @@ async def test_directory_round_trip_and_query(storage, tmp_path):
 
         async def upload(overwrite=False):
             return await transfer(
-                "upload", job=app.context.jobs["reme_upload"], local_path=source, remefs_path=uri, overwrite=overwrite
+                "upload", job=app.context.jobs["upload"], local_path=source, remefs_path=uri, overwrite=overwrite
             )
 
         assert (await upload())["files_copied"] == 2
         assert (await upload())["files_skipped"] == 2
         destination = tmp_path / "backup"
-        await transfer("download", job=app.context.jobs["reme_download"], local_path=destination, remefs_path=uri)
+        await transfer("download", job=app.context.jobs["download"], local_path=destination, remefs_path=uri)
         assert (destination / "empty").is_dir()
         assert (destination / "image.zip").read_bytes() == b"PK\xff"
         for kind in ("keyword_index", "tag_index", "file_graph"):
             index = app.context.components[kind]["default"]
             await index.reconcile()
-            await index.flush_pending()
         hits = await app.run_job("search", query="SQLite", tags=["research"])
         assert hits.success and hits.metadata["results"][0]["passages"][0]["matched_lines"] == [4]
         tags = await app.run_job("search", tags=["research"])
@@ -64,16 +64,16 @@ async def test_binary_http_client_and_server_own_different_roots(tmp_path, stora
     source.parent.mkdir()
     with zipfile.ZipFile(source, "w") as archive:
         archive.writestr("example.txt", "a zip that is an ordinary file")
-    cfg = resolve_app_config(config="file_system", workspace_dir=str(tmp_path / "server"), log_to_file=False)
+    cfg = resolve_app_config(config="default", workspace_dir=str(tmp_path / "server"), log_to_file=False)
     cfg["components"]["storage"] = {"local": {"backend": storage}}
     async with Application(**cfg) as app:
-        service = app.context.service
-        service.build_service(app, api_token="test-instance")
+        service = create_service(app, api_token="test-instance")
+        service.build_service(app)
         service.add_jobs(app)
         async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=service.service), base_url="http://localhost"
+            transport=httpx.ASGITransport(app=service.api), base_url="http://localhost"
         ) as client:
-            assert (await client.post("/reme_download", json={"remefs_path": "remefs://project/z"})).status_code == 401
+            assert (await client.post("/download", json={"remefs_path": "remefs://project/z"})).status_code == 401
             client.headers["X-ReMe-API-Token"] = "test-instance"
             uri = "remefs://project/archive.zip"
             await transfer("upload", client=client, local_path=source, remefs_path=uri)
@@ -86,15 +86,15 @@ async def test_binary_http_client_and_server_own_different_roots(tmp_path, stora
                 archive.writestr("Nested/file", "ok")
                 archive.writestr("nested/file", "ambiguous")
             response = await client.post(
-                "/reme_upload",
+                "/upload",
                 params={"remefs_path": "remefs://project/unpacked"},
                 headers={"Content-Type": "application/zip"},
                 content=bad.getvalue(),
             )
             assert response.status_code == 200 and not response.json()["success"]
-            assert not (await app.run_job("reme_read", path="remefs://project/unpacked/first.txt")).success
+            assert not (await app.run_job("read", path="remefs://project/unpacked/first.txt")).success
             for invalid in ({"local_path": str(source)}, {"remefs_path": uri, "local_path": str(source)}):
-                assert (await client.post("/reme_download", json=invalid)).status_code == 422
+                assert (await client.post("/download", json=invalid)).status_code == 422
 
 
 @pytest_asyncio.fixture(params=["job", "http"])
@@ -103,20 +103,20 @@ async def transfer_endpoint(request, tmp_path):
     import httpx
 
     workspace = tmp_path.resolve() / "server"
-    cfg = resolve_app_config(config="file_system", workspace_dir=str(workspace), log_to_file=False)
+    cfg = resolve_app_config(config="default", workspace_dir=str(workspace), log_to_file=False)
     cfg["components"]["storage"]["local"]["path"] = "mount"
     async with Application(**cfg) as app:
-        service = app.context.service
-        service.build_service(app, api_token="transfer-test")
+        service = create_service(app, api_token="transfer-test")
+        service.build_service(app)
         service.add_jobs(app)
         async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=service.service),
+            transport=httpx.ASGITransport(app=service.api),
             base_url="http://localhost",
             headers={"X-ReMe-API-Token": "transfer-test"},
         ) as client:
 
             async def copy(action, local, uri):
-                endpoint = {"job": app.context.jobs["reme_" + action]} if request.param == "job" else {"client": client}
+                endpoint = {"job": app.context.jobs[action]} if request.param == "job" else {"client": client}
                 return await transfer(action, local_path=local, remefs_path=uri, **endpoint)
 
             yield copy, workspace / "mount"
@@ -158,9 +158,11 @@ async def test_partial_transfer_reports_commits_and_can_be_retried(transfer_endp
     write = ScopedFileOps.write_bytes
 
     async def fail_on_second_file(files, path, data, **kwargs):
-        attempted.append(path.name)
-        if len(attempted) == 2:
-            raise OSError("second file failed")
+        # Startup reconciliation may write index snapshots during the transfer.
+        if path.name in {"a.txt", "b.txt"}:
+            attempted.append(path.name)
+            if len(attempted) == 2:
+                raise OSError("second file failed")
         return await write(files, path, data, **kwargs)
 
     with monkeypatch.context() as patch:
@@ -245,23 +247,196 @@ async def test_directory_identity_survives_a_process_boundary(tmp_path):
 async def test_http_upload_uses_limits_of_configured_transfer_step(tmp_path):
     import httpx
 
-    cfg = resolve_app_config(config="file_system", workspace_dir=str(tmp_path), log_to_file=False)
+    cfg = resolve_app_config(config="default", workspace_dir=str(tmp_path), log_to_file=False)
     group = cfg["components"]["file_system"]
     group["small"] = {**group["default"], "limits": {"max_file_bytes": 4}}
-    steps = cfg["jobs"]["reme_upload"]["steps"]
+    steps = cfg["jobs"]["upload"]["steps"]
     steps[0]["file_system"] = "small"
     steps.insert(0, {"backend": "version_step"})
     async with Application(**cfg) as app:
-        service = app.context.service
-        service.build_service(app, api_token="test-instance")
+        service = create_service(app, api_token="test-instance")
+        service.build_service(app)
         service.add_jobs(app)
         async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=service.service),
+            transport=httpx.ASGITransport(app=service.api),
             base_url="http://localhost",
             headers={"X-ReMe-API-Token": "test-instance", "Content-Type": "application/octet-stream"},
         ) as client:
             uri = "remefs://project/note"
             params = {"remefs_path": uri}
-            assert (await client.post("/reme_upload", params=params, content=b"12345")).status_code == 413
-            accepted = await client.post("/reme_upload", params=params, content=b"1234")
+            assert (await client.post("/upload", params=params, content=b"12345")).status_code == 413
+            accepted = await client.post("/upload", params=params, content=b"1234")
             assert accepted.status_code == 200 and accepted.json()["success"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_stdio_transfer_tools_guard_both_paths(tmp_path, storage):
+    from reme.components.client.mcp import MCPClient
+
+    tmp_path = tmp_path.resolve()
+    disk = tmp_path / "disk"
+    disk.mkdir()
+    config = resolve_app_config(
+        workspace_dir=str(tmp_path / "ws"),
+        service={"backend": "mcp", "transport": "stdio", "transfer_dir": str(disk)},
+        log_config=False,
+        log_to_file=False,
+    )
+    if storage == "local":
+        config["service"]["injected_job_kwargs"] = {"_allowed_paths": ["resource"]}
+    else:
+        config["jobs"]["upload"]["steps"][0]["write_paths"] = ["remefs://resource"]
+        config["jobs"]["download"]["steps"][0]["read_paths"] = ["remefs://resource"]
+    config["components"]["storage"]["local"] = {"backend": storage}
+    config["components"]["file_system"]["default"]["limits"] = {"max_file_bytes": 4}
+    async with Application(**config) as app:
+        service = create_service(app)
+        service.build_service(app)
+        service.add_jobs(app)
+        async with MCPClient(transport=service.mcp_server) as client:
+            tools = {item["name"]: item for item in await client.list_actions()}
+            for name in ("reme_upload", "reme_download"):
+                schema = tools[name]["input_schema"]
+                assert set(schema["required"]) == {"local_path", "remefs_path"}
+                assert set(schema["properties"]) == {"local_path", "remefs_path", "overwrite"}
+            uri = "remefs://resource/a.bin"
+            source = disk / "input.bin"
+            source.write_bytes(b"\x00\xffab")
+            payload = {"local_path": str(source), "remefs_path": uri}
+            upload = await client.call_tool_result("reme_upload", payload)
+            assert not upload.is_error, upload.content
+            assert upload.structured_content["bytes_copied"] == 4
+            outside = tmp_path / "private"
+            outside.write_bytes(b"x")
+            for invalid in (
+                {"local_path": "input.bin"},
+                {"local_path": str(outside)},
+                {"local_path": str(disk / ".." / "private")},
+                {"remefs_path": "remefs://daily/blocked"},
+                {"data_base64": "x"},
+                {"kind": "directory"},
+                {"_allowed_paths": ["daily"]},
+            ):
+                for name in ("reme_upload", "reme_download"):
+                    result = await client.call_tool_result(name, {**payload, "overwrite": True, **invalid})
+                    assert result.is_error, (name, invalid, result)
+            assert outside.read_bytes() == b"x"
+            source.write_bytes(b"12345")
+            assert (await client.call_tool_result("reme_upload", {**payload, "overwrite": True})).is_error
+            source.write_bytes(b"")
+            assert (await client.call_tool_result("reme_download", payload)).is_error
+            result = await client.call_tool_result("reme_download", {**payload, "overwrite": True})
+            assert not result.is_error and "data_base64" not in result.structured_content
+            assert source.read_bytes() == b"\x00\xffab"
+            folder = disk / "src"
+            folder.mkdir()
+            (folder / "empty").mkdir()
+            (folder / "file").write_bytes(b"")
+            uri = "remefs://resource/folder"
+            target = disk / "target"
+            for name, path in [("reme_upload", folder), ("reme_download", target)]:
+                result = await client.call_tool_result(name, {"local_path": str(path), "remefs_path": uri})
+                assert not result.is_error, result.content
+            assert (target / "file").read_bytes() == b""
+            assert (target / "empty").is_dir()
+
+
+@pytest.mark.asyncio
+async def test_agent_transfer_grants_are_pinned_and_shared_by_wrappers(tmp_path):
+    from reme.components.agent.agent_wrapper import AsAgentWrapper, CcAgentWrapper, CodexAgentWrapper
+
+    disk = tmp_path.resolve() / "disk"
+    disk.mkdir()
+    config = resolve_app_config(workspace_dir=str(tmp_path / "server"), log_config=False, log_to_file=False)
+    async with Application(**config) as app:
+        agent = AsAgentWrapper(app_context=app.context)
+        assert not {"upload", "download"}.intersection((await agent._session_options({}))[0]["job_tools"])
+        agent = AsAgentWrapper(app_context=app.context, transfer_dir=disk)
+        options, binding = await agent._session_options(
+            {"job_tools": ["upload", "download"], "injected_job_kwargs": {"_allowed_paths": ["resource"]}}
+        )
+        await agent._save_binding("files", binding)
+        upload, download = agent._job_tools(options)
+        assert (upload.name, download.name) == ("reme_upload", "reme_download")
+        path = disk / "readme.md"
+        path.write_text("hello")
+        with pytest.raises(ValueError, match="authorized"):
+            await upload(local_path=str(path), remefs_path="remefs://daily/no")
+        uri = "remefs://resource/readme.md"
+        await upload(local_path=str(path), remefs_path=uri)
+        path.unlink()
+        await download(local_path=str(path), remefs_path=uri)
+        assert path.read_text() == "hello"
+        assert "download" not in (await agent._session_options({"sandbox": "read-only"}))[0]["job_tools"]
+        changed = AsAgentWrapper(app_context=app.context, transfer_dir=tmp_path.resolve())
+        with pytest.raises(ValueError, match="changed"):
+            await changed._session_options({"resume": "files"})
+        for wrapper, tool in ((CcAgentWrapper, "mcp__reme__upload"), (CodexAgentWrapper, "reme_upload")):
+            agent = wrapper(app_context=app.context, transfer_dir=disk)
+            jobs = agent._bound_tools(options)
+            assert jobs[0].parameters["required"] == ["local_path", "remefs_path"]
+            if wrapper is CcAgentWrapper:
+                opts = agent._build_options("copy", **options)
+                assert tool in opts.allowed_tools
+                prompt = opts.system_prompt["prompt"]
+            else:
+                prompt = agent._thread_options(options, jobs)["base_instructions"]
+            assert tool in prompt.splitlines()[-1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("allowed", [["read", "upload"], ["read", "upload", "download"]])
+async def test_local_mcp_bridge_uses_the_remote_http_grants(tmp_path, monkeypatch, allowed):
+    import httpx
+    from fastmcp import Client
+
+    from reme.components.client.http import HttpClient
+    from reme.components.client.mcp import MCPClient
+    from reme.services.mcp.bridge import local_mcp_server
+
+    disk = tmp_path.resolve() / "disk"
+    disk.mkdir()
+    config = resolve_app_config(
+        workspace_dir=str(tmp_path / "server"),
+        service={"jobs": allowed, "injected_job_kwargs": {"_allowed_paths": ["resource"]}},
+        log_config=False,
+        log_to_file=False,
+    )
+    async with Application(**config) as app:
+        service = create_service(app, api_token="transfer-test")
+        service.build_service(app)
+        service.add_jobs(app)
+
+        async def inspect_request(request):
+            assert str(disk) not in str(request.url)
+            assert str(disk).encode() not in await request.aread()
+
+        async def connect(self):
+            self.client = httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=service.api),
+                base_url="http://localhost",
+                headers=self.headers,
+                event_hooks={"request": [inspect_request]},
+            )
+
+        monkeypatch.setenv("REME_API_TOKEN", "transfer-test")
+        monkeypatch.setattr(HttpClient, "_start", connect)
+        monkeypatch.setattr(MCPClient, "build_transport", lambda self: service.mcp_server)
+        path = disk / "plan.md"
+        path.write_text("hello")
+        uri = "remefs://resource/plan.md"
+        async with local_mcp_server(transfer_dir=str(disk)) as server, Client(server) as client:
+            assert sorted(t.name for t in await client.list_tools()) == sorted("reme_" + name for name in allowed)
+            payload = {"local_path": str(path), "remefs_path": uri}
+            blocked = {**payload, "remefs_path": "remefs://daily/no"}
+            assert (await client.call_tool_mcp("reme_upload", blocked)).is_error
+            assert not (await client.call_tool_mcp("reme_upload", payload)).is_error
+            read = await client.call_tool("reme_read", {"path": uri})
+            assert read.structured_content["content"] == "hello"
+            path.unlink()
+            result = await client.call_tool_mcp("reme_download", payload)
+            if "download" in allowed:
+                assert not result.is_error and path.read_text() == "hello"
+            else:
+                assert result.is_error and not path.exists()

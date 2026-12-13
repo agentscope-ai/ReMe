@@ -8,7 +8,7 @@ from pathlib import Path
 from packaging.requirements import Requirement
 from packaging.version import Version
 
-_PIN = re.compile(r'"agentscope\[(model-ollama|classifier-jev)\]==[^"\n]+"')
+_PIN = re.compile(r'"agentscope\[model-ollama\]==[^"\n]+"')
 
 
 def _exact_agentscope_version(dependencies: list[str]) -> str:
@@ -33,17 +33,11 @@ def sync_pin(qwenpaw_text: str, reme_text: str) -> tuple[str, str]:
     qwenpaw = tomllib.loads(qwenpaw_text)
     reme = tomllib.loads(reme_text)
     version = _exact_agentscope_version(qwenpaw["project"]["dependencies"])
-    for extra in ("as", "decision"):
-        _exact_agentscope_version(reme["project"]["optional-dependencies"][extra])
-    matches = list(_PIN.finditer(reme_text))
-    if len(matches) != 2 or {match.group(1) for match in matches} != {"model-ollama", "classifier-jev"}:
-        raise ValueError(
-            f"Expected replaceable ReMe as and decision pins, found {len(matches)}",
-        )
-    return (
-        version,
-        _PIN.sub(lambda match: f'"agentscope[{match.group(1)}]=={version}"', reme_text),
-    )
+    _exact_agentscope_version(reme["project"]["optional-dependencies"]["core"])
+    updated, count = _PIN.subn(f'"agentscope[model-ollama]=={version}"', reme_text)
+    if count != 1:
+        raise ValueError(f"Expected one replaceable ReMe core pin, found {count}")
+    return version, updated
 
 
 def main() -> None:

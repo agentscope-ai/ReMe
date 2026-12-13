@@ -1,7 +1,7 @@
 [project]
 name = "reme-ai"
 dynamic = ["version"]
-description = "Remember Me, Refine Me."
+description = "A local-first file system for AI agent memory with a Linux-style shell, Python CodeAct, and pluggable storage."
 readme = "README.md"
 authors = [
     { name = "EconML team of Alibaba Tongyi Lab", email = "jinli.yl@alibaba-inc.com" },
@@ -21,18 +21,16 @@ classifiers = [
 ]
 
 dependencies = [
-    "agentscope[model-ollama]==2.0.13",
     "charset-normalizer>=3.4,<4",
     "croniter>=7.0.0",
     "fastapi>=0.162.0",
     "fastmcp>=4.1.4,<5",
     "httpx[socks]>=0.28.1",
+    "jsonschema>=4.18",
     "loguru>=0.7.3",
     "mcp>=2.3.0,<3",
     "mistletoe>=1.6.0",
-    "openai>=2.33.0",
     "psutil>=7.2.2",
-    "jsonschema>=4.18",
     "pydantic>=2.14.1",
     "pyyaml>=6.0.3",
     "reme-engine==0.1.2",
@@ -40,26 +38,27 @@ dependencies = [
     "tzdata>=2025.2",
     "tzlocal>=5.4.5",
     "uvicorn>=0.54.0",
-    "watchfiles>=1.3.0",
     "wasi-python==0.1.8",
 ]
 
 [project.optional-dependencies]
-web = ["reme_studio==0.4.3"]
 core = [
+    "agentscope[model-ollama]==2.0.13",
+    "aiohttp>=3.9,<4",
+    "anthropic>=0.40",
+    "asyncssh>=2.21,<3",
     "claude-agent-sdk==0.2.193",
+    "dashscope>=1.26.0",
     "openai-codex==0.177.3",
-    "pillow>=13.0.0",
+    "shapely>=2.1,<3",
 ]
-image-heif = ["pillow>=13.0.0", "pillow-heif>=1.8.1"]
-location = ["shapely>=2.1,<3"]
 dev = [
     "packaging>=26.3",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.4.1",
 ]
-full = ["reme-ai[core,dev,location,image-heif,web]"]
+studio = ["reme_studio==0.4.3"]
 
 [project.urls]
 Homepage = "https://github.com/agentscope-ai/ReMe"
@@ -74,7 +73,7 @@ packages = { find = { namespaces = false, where = ["."], include = ["reme", "rem
 include-package-data = true
 
 [tool.setuptools.package-data]
-"reme.components.agent.skills" = ["reme/SKILL.md", "reme_zh/SKILL.md"]
+"reme" = ["builtin/skills/*/SKILL.md"]
 "reme.components.index.keyword" = ["stopwords.txt"]
 "*" = ["py.typed", "**/*.yaml", "**/*.json"]
 

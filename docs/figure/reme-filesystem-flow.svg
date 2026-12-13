@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="464" viewBox="0 0 1280 464" role="img" aria-labelledby="title desc">
+  <title id="title">Two ways to access the same ReMe file system</title>
+  <desc id="desc">An AI agent can search daily notes using shell commands or Python. Both use remefs paths backed by local files or a database.</desc>
+  <defs>
+    <style>
+      text { fill: #202933; font: 600 24px -apple-system, BlinkMacSystemFont, Arial, "Liberation Sans", sans-serif }
+      .code, .tool { font: 18px 'SFMono-Regular', Consolas, 'Liberation Mono', monospace }
+      #python .code { font-size: 17.5px }
+      .tool { font-weight: 600 }
+      .accent { fill: #096f66 }
+      .string { fill: #495d80 }
+      .dim { fill: #687582; font-size: 16px }
+      .panel, .rule { fill: none; stroke: #d0d8de; stroke-width: 1.5 }
+      .icon, .symbol, #connections, .tree {
+        fill: none; stroke: #344453; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round
+      }
+      .symbol { stroke: #096f66; stroke-width: 3 }
+      #connections, .tree { stroke: #8b9aa7; stroke-width: 2 }
+      @media (prefers-color-scheme: dark) {
+        text { fill: #e1e7ee }
+        .accent { fill: #7ddaca }
+        .string { fill: #b0c6e6 }
+        .dim { fill: #a2afbd }
+        .panel, .rule { stroke: #465260 }
+        .icon { stroke: #ccd6e0 }
+        .symbol { stroke: #7ddaca }
+      }
+    </style>
+    <path id="arrow" d="m-7-7 7 7-7 7"/>
+  </defs>
+  <g id="connections">
+    <g>
+      <path d="M139 232H158Q174 232 174 216V130Q174 114 190 114H201M722 114H733Q749 114 749 130V196Q749 212 765 212H773"/>
+      <use href="#arrow" x="201" y="114"/><use href="#arrow" x="773" y="212"/>
+    </g>
+    <g>
+      <path d="M139 232H158Q174 232 174 248V313Q174 329 190 329H201M722 329H733Q749 329 749 313V268Q749 252 765 252H773"/>
+      <use href="#arrow" x="201" y="329"/><use href="#arrow" x="773" y="252"/>
+    </g>
+    <g>
+      <path d="M1046 232H1062Q1082 232 1082 212V151Q1082 131 1102 131H1131M1062 232Q1082 232 1082 252V313Q1082 333 1102 333H1131"/>
+      <use href="#arrow" x="1131" y="131"/><use href="#arrow" x="1131" y="333"/>
+    </g>
+  </g>
+  <svg id="agent" x="15" y="158" width="140" height="120" viewBox="0 0 140 120">
+    <g class="icon">
+      <rect x="33" y="43" width="80" height="62" rx="18"/>
+      <path d="M73 43V28H61M23 68V80M123 68V80"/>
+      <path d="M59 69V79M87 69V79" stroke-width="6"/>
+    </g>
+  </svg>
+  <svg id="shell" x="211" y="26" width="511" height="176" viewBox="0 0 511 176">
+    <rect x="1" y="1" width="509" height="174" rx="15" class="panel"/>
+    <path transform="translate(0 -10)" d="M25 28 36 39 25 50M41 50H53" class="symbol"/>
+    <text x="68" y="38">Linux-style shell</text>
+    <path d="M24 56H487" class="rule"/>
+    <text class="code" x="24" y="84"><tspan class="accent">ls</tspan> remefs://daily</text>
+    <text class="code" x="24" y="108"><tspan class="accent">cat</tspan> remefs://daily/mon.md</text>
+    <text class="code" x="24" y="132"><tspan class="accent">rg</tspan> -n <tspan class="string">'^TODO '</tspan> remefs://daily | <tspan class="accent">head</tspan> -n 5</text>
+    <text class="code" x="24" y="156"><tspan class="accent">sort</tspan> remefs://daily/tue.md | <tspan class="accent">uniq</tspan> -c</text>
+  </svg>
+  <svg id="python" x="211" y="220" width="511" height="218" viewBox="0 0 511 218">
+    <rect x="1" y="1" width="509" height="216" rx="15" class="panel"/>
+    <path transform="translate(0 -10)" d="M30 31 22 39 30 47M47 31 55 39 47 47M42 26 35 52" class="symbol"/>
+    <text x="68" y="38">Python CodeAct</text>
+    <path d="M24 56H487" class="rule"/>
+    <text class="code" x="24" y="79">hits = <tspan class="accent">reme.grep</tspan>(<tspan class="string">"^TODO "</tspan>, <tspan class="string">"remefs://daily"</tspan>)</text>
+    <text class="code" x="24" y="100"><tspan class="accent">if</tspan> hits.truncated: <tspan class="accent">raise</tspan> ValueError()</text>
+    <text class="code" x="24" y="120">tasks = <tspan class="accent">set</tspan>()</text>
+    <text class="code" x="24" y="140"><tspan class="accent">for</tspan> hit <tspan class="accent">in</tspan> hits.matches:</text>
+    <text class="code" x="66" y="160">tasks.add(hit.text.strip())</text>
+    <text class="code" x="24" y="180">text = <tspan class="string">"\n"</tspan>.join(sorted(tasks))</text>
+    <text class="code" x="24" y="200"><tspan class="accent">reme.write</tspan>(<tspan class="string">"remefs://digest/todo.md"</tspan>, text)</text>
+  </svg>
+  <svg id="filesystem" x="783" y="26" width="263" height="412" viewBox="0 0 263 412">
+    <rect x="1" y="1" width="261" height="410" rx="15" class="panel"/>
+    <g class="icon" transform="translate(131 65) scale(.82)">
+      <path d="M-49-19 0-43 49-19 0 5Z"/>
+      <path d="M-49 0 0 24 49 0M-49 19 0 43 49 19"/>
+    </g>
+    <text x="131" y="141" text-anchor="middle">ReMe FileSystem</text>
+    <path d="M24 160H239" class="rule"/>
+    <text x="42" y="192" class="tool accent">remefs://</text>
+    <path class="tree" d="M51 204V380H70M51 218H70M51 299H70M51 353H70M86 230V272H105M86 245H105M86 311V326H105"/>
+    <text x="79" y="224" class="code">daily/</text>
+    <text x="114" y="251" class="code string">mon.md</text>
+    <text x="114" y="278" class="code string">tue.md</text>
+    <text x="79" y="305" class="code">digest/</text>
+    <text x="114" y="332" class="code string">todo.md</text>
+    <text x="79" y="359" class="code">project/</text>
+    <text x="79" y="386" class="code">resource/</text>
+  </svg>
+  <svg id="storage" x="1110" y="0" width="160" height="464" viewBox="0 0 160 464" text-anchor="middle">
+    <svg id="local" x="40" y="84" width="86" height="78" viewBox="0 0 86 78">
+      <path class="icon" d="M10 59V17Q10 11 16 11H33L43 21H70Q76 21 76 27V59Q76 65 70 65H16Q10 65 10 59ZM10 31H76"/>
+    </svg>
+    <text x="83" y="197">Local files</text>
+    <text x="83" y="251" class="tool dim">OR</text>
+    <svg id="database" x="43" y="292" width="80" height="82" viewBox="0 0 80 82">
+      <g class="icon">
+        <ellipse cx="40" cy="17" rx="29" ry="11"/>
+        <path d="M11 17V61C11 76 69 76 69 61V17M11 39C11 54 69 54 69 39"/>
+      </g>
+    </svg>
+    <text x="83" y="405">Database</text>
+  </svg>
+</svg>

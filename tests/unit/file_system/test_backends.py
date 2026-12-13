@@ -1,16 +1,20 @@
-"""One file contract for Local and SQLite, plus SQLite durability and atomicity."""
+"""Shared storage contract and backend-specific durability checks."""
 
 import asyncio
 import codecs
 import sqlite3
+import sys
 import threading
+from pathlib import Path
 
 import pytest
 import pytest_asyncio
 
+from reme import Application
 from reme.components.file_system import CallScope
-from reme.components.storage import LocalStorage, SQLiteStorage
-from tests.unit.file_system_support import open_filesystem
+from reme.config import resolve_app_config
+from reme.components.storage import LocalStorage, SFTPStorage, SQLiteStorage, SSHStorage
+from tests.unit.file_system_support import PNG_3X2, open_filesystem
 from reme.core.context import ApplicationContext
 from reme.schema.file_path import BackendPath
 from reme.schema.file_system import FileSystemError, WriteCondition
@@ -28,18 +32,137 @@ def grants():
     return CallScope(read_paths=[ROOT], write_paths=[ROOT])
 
 
-@pytest_asyncio.fixture(params=["local", "sqlite"])
-async def backend_fs(request, tmp_path):
-    options = (
-        config(tmp_path)
-        if request.param == "sqlite"
-        else {"app_context": ApplicationContext(workspace_dir=str(tmp_path))}
-    )
-    cls = SQLiteStorage if request.param == "sqlite" else LocalStorage
+@pytest_asyncio.fixture
+async def ssh_options(tmp_path, request):
+    backend = request.node.callspec.params.get("backend_fs", request.node.callspec.params.get("backend"))
+    if backend not in ("ssh", "sftp"):
+        yield None
+        return
+
+    import asyncssh
+
+    peers = set()
+
+    async def local_peer(process):
+        task = asyncio.current_task()
+        peers.add(task)
+        task.add_done_callback(peers.discard)
+        child = await asyncio.create_subprocess_exec(
+            "/bin/sh", "-c", process.command, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE
+        )
+
+        async def forward_input():
+            try:
+                while chunk := await process.stdin.read(65536):
+                    child.stdin.write(chunk)
+                    await child.stdin.drain()
+            except asyncssh.ConnectionLost:
+                # The disconnect test aborts the transport while a peer may still be reading.
+                pass
+            finally:
+                child.stdin.close()
+
+        try:
+            async with asyncio.TaskGroup() as group:
+                writer = group.create_task(forward_input())
+                while chunk := await child.stdout.read(65536):
+                    process.stdout.write(chunk)
+                writer.cancel()
+        finally:
+            child.stdin.close()
+            await child.communicate()
+            process.exit(child.returncode)
+            await process.wait_closed()
+
+    host = asyncssh.generate_private_key("ssh-ed25519")
+    client = asyncssh.generate_private_key("ssh-ed25519")
+    client.write_private_key(tmp_path / "key")
+    client.write_public_key(tmp_path / "authorized_keys")
+    root = tmp_path.resolve() / "remote files"
+    root.mkdir()
+    service = {"sftp_factory": asyncssh.SFTPServer} if backend == "sftp" else {"process_factory": local_peer}
+    async with asyncssh.listen(
+        "127.0.0.1",
+        0,
+        server_host_keys=[host],
+        authorized_client_keys=str(tmp_path / "authorized_keys"),
+        encoding=None,
+        **service,
+    ) as server:
+        port = server.get_port()
+        known_hosts = tmp_path / "known_hosts"
+        known_hosts.write_bytes(f"[127.0.0.1]:{port} ".encode() + host.export_public_key())
+        yield dict(
+            host="test@127.0.0.1",
+            path=str(root),
+            port=port,
+            known_hosts=str(known_hosts),
+            identity_file=str(tmp_path / "key"),
+        )
+    await asyncio.gather(*peers)
+
+
+@pytest_asyncio.fixture(
+    params=[
+        "local",
+        "sqlite",
+        pytest.param(
+            "ssh",
+            marks=pytest.mark.skipif(sys.platform == "win32", reason="SSH peer requires a POSIX remote directory"),
+        ),
+        pytest.param("sftp", marks=pytest.mark.skipif(sys.platform == "win32", reason="local peer requires POSIX")),
+    ]
+)
+async def backend_fs(request, tmp_path, ssh_options):
+    cls = {"local": LocalStorage, "sqlite": SQLiteStorage, "ssh": SSHStorage, "sftp": SFTPStorage}[request.param]
+    options = config(tmp_path)
+    if cls in (SSHStorage, SFTPStorage):
+        options["storage_options"] = ssh_options
     async with open_filesystem(cls, **options) as fs:
         result = await fs.shell(ShellRequest(cmd=f"mkdir {ROOT}digest"), scope=grants())
         assert result.exit_code == 0, result
         yield fs
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [{"host": "-oProxyCommand=x"}, {"python": "python; echo"}, {"path": "/"}, {"path": "a"}, {"path": "/a/../b"}],
+)
+def test_ssh_rejects_unsafe_settings(invalid):
+    with pytest.raises(ValueError):
+        SSHStorage(**({"host": "example", "path": "/notes"} | invalid))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="local peer requires POSIX")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("backend", ["ssh", "sftp"])
+async def test_ssh_default_binding_and_disconnect(tmp_path, ssh_options, backend):
+    config = resolve_app_config(config="default", workspace_dir=str(tmp_path / "client"), log_to_file=False)
+    components = config["components"]
+    assert set(components["storage"]) == {"local"}
+    assert components["file_system"]["default"]["storage"] == "local"
+    components["storage"] = {backend + "_default": {"backend": backend, **ssh_options}}
+    components["file_system"]["default"]["storage"] = backend + "_default"
+    async with Application(**config) as app:
+        storage = app.context.components["file_system"]["default"].storage
+        assert isinstance(storage, SSHStorage if backend == "ssh" else SFTPStorage)
+        assert (await app.run_job("write", path="remefs://daily/msg.md", content="hello")).success
+        remote = Path(ssh_options["path"])
+        assert (remote / "daily/msg.md").read_text() == "hello"
+        assert not (tmp_path / "client/daily/msg.md").exists()
+        (remote / "escape").symlink_to(tmp_path)
+        with pytest.raises(FileSystemError):
+            await storage.stat(BackendPath(("escape", "client")))
+        path = BackendPath(("daily", "msg.md"))
+        with pytest.raises(FileSystemError) as conflict:
+            await storage.write_bytes(path, b"x" * 200000, condition=WriteCondition("missing"))
+        assert conflict.value.code == "already_exists"
+        assert (await storage.stat(path)).size == 5
+        storage._connection.abort()
+        await storage._connection.wait_closed()
+        with pytest.raises(FileSystemError) as failure:
+            await storage.unlink(path)
+        assert failure.value.code == "io_error" and (remote / "daily/msg.md").exists()
 
 
 @pytest.mark.asyncio
@@ -302,21 +425,15 @@ async def test_sqlite_does_not_repair_missing_durable_metadata(tmp_path):
 
 @pytest.mark.asyncio
 async def test_sqlite_uses_shared_image_and_python_operations(tmp_path):
-    import io
-
-    from PIL import Image
-
     from reme.schema.python_execution import PythonRequest
     from reme.schema.shell import ViewImageRequest
 
     options = config(tmp_path)
     async with open_filesystem(SQLiteStorage, **options) as fs:
-        image = io.BytesIO()
-        Image.new("RGB", (8, 5), "green").save(image, format="PNG")
         backend = fs.storage
-        await backend.write_bytes(BackendPath(("image.png",)), image.getvalue(), condition=WriteCondition("missing"))
+        await backend.write_bytes(BackendPath(("image.png",)), PNG_3X2, condition=WriteCondition("missing"))
         preview = await fs.view_image(ViewImageRequest(path=ROOT + "image.png"), scope=grants())
-        assert (preview.width, preview.height) == (8, 5) and preview.image_url.startswith("data:image/png;base64,")
+        assert (preview.width, preview.height) == (3, 2) and preview.image_url.startswith("data:image/png;base64,")
         await fs.write(WriteRequest(path=ROOT + "a.md", content="sqlite RPC"), scope=grants())
         code = f"""
 from datetime import datetime
@@ -386,7 +503,7 @@ async def test_sqlite_native_workspace_restrictions_fail_closed(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_partial_patch_reports_only_committed_uris(backend_fs, monkeypatch):
+async def test_partial_patch_reports_only_committed_uris(backend_fs):
     from reme.schema.shell import PatchRequest
 
     fs = backend_fs
@@ -394,9 +511,6 @@ async def test_partial_patch_reports_only_committed_uris(backend_fs, monkeypatch
         "*** Begin Patch\n*** Add File: digest/created.md\n+first\n"
         "*** Update File: digest/missing.md\n@@\n-old\n+new\n*** End Patch"
     )
-    # This test checks mutation receipts. Native watchers independently report on-disk changes.
-    if isinstance(fs.storage, LocalStorage):
-        monkeypatch.setattr(fs.storage, "watch_external", lambda: None)
     changes = []
     unsubscribe = fs.subscribe(kinds={"content"}, source_dirs=[ROOT + "digest"], enqueue=changes.append)
     try:

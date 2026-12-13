@@ -3,13 +3,17 @@
 import asyncio
 import json
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
 
+from ...constants import FILE_TRANSFER_JOBS
 from ...schema.application_config import ApplicationConfig
 from ...schema.file_path import RemePath
+from ...schema.file_system_error import FileSystemError
+from ...schema.file_transfer import TransferRequest
 from ...schema.response import Response
 from ..file_system import CallScope, FileSystem
 from ..file_system.transfer import (
@@ -49,6 +53,47 @@ async def local_files(local_path):
                 yield files, root
 
 
+class TransferTool:
+    """Bind a disk grant to a local Job or the HTTP client on the agent machine."""
+
+    result_kind = "auto"
+    parameters = TransferRequest.model_json_schema()
+
+    def __init__(self, name: str, directory: Path, *, job=None, client: httpx.AsyncClient | None = None):
+        self.name = name
+        self.directory = directory
+        self.job = job
+        self.client = client
+        direction = "from disk to ReMe" if name == "upload" else "from ReMe to disk"
+        self.description = f"Copy a file or directory {direction}. Use absolute local paths under {self.directory}."
+
+    async def __call__(self, **arguments):
+        # tool_arguments has already rejected caller-supplied private fields.
+        trusted = {k: arguments.pop(k) for k in list(arguments) if k.startswith("_") or k == "tool_context_id"}
+        try:
+            request = TransferRequest.model_validate(arguments)
+            path = Path(request.local_path)
+            if not path.is_absolute() or ".." in path.parts or not path.is_relative_to(self.directory):
+                raise ValueError("local_path is outside the authorized transfer directory")
+            if self.job is not None:
+                workspace = self.job.workspace_path
+                if path.is_relative_to(workspace) or workspace.is_relative_to(path):
+                    raise ValueError("Use remefs_path to access the workspace")
+            job = partial(self.job, **trusted) if self.job is not None else None
+            receipt = await transfer(self.name, job=job, client=self.client, **request.model_dump())
+            return Response(answer=receipt)
+        except (ValueError, OSError, FileSystemError, httpx.HTTPError) as exc:
+            return Response(success=False, answer=str(exc))
+
+
+def transfer_directory(directory: str | Path) -> Path:
+    """Require an explicit absolute directory. The disk backend rejects symlink traversal."""
+    path = Path(directory)
+    if not path.is_absolute() or ".." in path.parts or not path.name or not path.is_dir():
+        raise ValueError("transfer_dir must be an existing absolute directory below the filesystem root")
+    return path
+
+
 async def _upload(client, job, uri, media, data, overwrite, progress):
     if job is not None:
         channel = {"data": data, "media": media}
@@ -60,7 +105,7 @@ async def _upload(client, job, uri, media, data, overwrite, progress):
         # Only a complete server receipt can confirm which writes were committed.
         progress["outcome"] = "unknown"
         reply = await client.post(
-            "reme_upload",
+            "upload",
             params={"remefs_path": uri, "overwrite": overwrite},
             headers={"Content-Type": media, "Content-Length": str(data.tell())},
             content=chunks(data),
@@ -83,7 +128,7 @@ async def _download(client, job, uri, data, limits):
         if not result.success:
             raise ValueError(result.answer)
         return channel["media"]
-    async with client.stream("POST", "reme_download", json={"remefs_path": uri}) as reply:
+    async with client.stream("POST", "download", json={"remefs_path": uri}) as reply:
         reply.raise_for_status()
         media = reply.headers["content-type"].split(";")[0]
         limit = limits.max_file_bytes if media == FILE else limits.max_total_write_bytes
@@ -92,7 +137,7 @@ async def _download(client, job, uri, data, limits):
 
 
 async def transfer(action, *, local_path, remefs_path, overwrite=False, client=None, job=None):
-    if action not in {"upload", "download"} or (client is None) == (job is None):
+    if action not in FILE_TRANSFER_JOBS or (client is None) == (job is None):
         raise ValueError("Choose a transfer action and a running client or local Job")
     if type(overwrite) is not bool:
         raise ValueError("overwrite must be a boolean")

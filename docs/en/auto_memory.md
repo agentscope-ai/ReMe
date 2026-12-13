@@ -179,7 +179,7 @@ was actually created or modified is tagged, using its final path after any renam
 
 Tags describe the document's central entities and are stored in the configured frontmatter key (`memory_tags` by default).
 Per-file tagging failures are reported in `metadata.auto_tag` while preserving the memory response. Calls without note
-changes do not automatically retry failed tagging; the existing file watcher updates the tag index asynchronously.
+changes do not automatically retry failed tagging; the tag index updates asynchronously after a FileSystem change notification.
 
 Auto Memory only creates memory in the daily layer. To distill this material further into long-term `digest/` nodes, use
 [Auto Dream](./auto_dream.md). To search daily and digest content, use [Memory Search](./memory_search.md).

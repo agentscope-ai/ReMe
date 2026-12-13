@@ -5,13 +5,11 @@ description: Run ReMe and Studio in Docker with a user-owned persistent workspac
 
 # Docker Deployment
 
-The image includes ReMe's `core` and HEIF image dependencies and the Studio static frontend. One HTTP process serves the API,
-Studio at `/`, and MCP at `/mcp`. The default configuration keeps embeddings disabled; file operations and BM25 search do
-not require model credentials.
+The image includes ReMe's `core` dependencies, HEIF support and Studio assets. The default profile serves HTTP and MCP at `/mcp`. Set `REME_CONFIG=studio` to serve Studio at `/`. File operations and BM25 search work without model credentials.
 
 ## Build and run with Compose
 
-Use Docker Engine or Docker Desktop with Compose **2.24.0 or newer**. From the repository root:
+Use Docker Engine or Docker Desktop with Compose 2.24.0 or newer. The container listens on `0.0.0.0` and both profiles enable the Python Job, so they require a nonempty `REME_API_TOKEN`. Generate a value with `openssl rand -hex 32`. Set `REME_API_TOKEN` and `REME_CONFIG=studio` in the repository's `.env` before starting Compose.
 
 ```bash
 mkdir -p .reme
@@ -30,9 +28,7 @@ export REME_GID=$(id -g)
 docker compose up --build -d
 ```
 
-For model-powered memory evolution, copy the repository's `example.env` to `.env` if you do not already have one, then
-fill in your model credentials. Compose injects the optional `.env`
-file at runtime. `--env-file` controls variable interpolation, and `REME_ENV_FILE` selects the file injected into the container.
+See `example.env` for model credentials. `REME_ENV_FILE` selects the runtime environment file and defaults to `.env`.
 
 ## Use a published image
 
@@ -42,10 +38,11 @@ before their combined tags are published. Publication starts when the workflow i
 
 ```bash
 mkdir -p "$HOME/.reme"
+export REME_API_TOKEN="$(openssl rand -hex 32)"
 docker run -d --name reme \
   --user "$(id -u):$(id -g)" \
   -p 127.0.0.1:2333:2333 \
-  -e REME_API_TOKEN \
+  -e REME_API_TOKEN -e REME_CONFIG=studio \
   --mount "type=bind,source=$HOME/.reme,target=/data" \
   --restart unless-stopped \
   ghcr.io/agentscope-ai/reme:main
@@ -55,7 +52,7 @@ Add `--env-file /path/to/model.env` before the image name when using model crede
 replace `main` with a released version or image digest. To use the image with Compose, set `REME_IMAGE`, then run
 `docker compose pull` and `docker compose up -d --no-build`.
 
-To enable instance authentication with the `docker run` command above, export a random `REME_API_TOKEN` in the shell. With Docker Compose, set `REME_API_TOKEN` in the runtime environment file selected by `REME_ENV_FILE` (default `.env`). An unset or blank value disables token authentication.
+Keep the generated `REME_API_TOKEN` available for Studio and remote clients connecting to the container.
 
 ## Paths, configuration, and ports
 
@@ -67,7 +64,7 @@ filesystem; additional paths need additional mounts.
 | Setting | Meaning |
 |---|---|
 | `REME_WORKSPACE_DIR` | Container workspace; image default `/data`, fixed to `/data` by Compose |
-| `REME_CONFIG` | Existing config name or mounted YAML/JSON path; unset uses the built-in default |
+| `REME_CONFIG` | Built-in preset or mounted YAML/JSON path. Defaults to `default`. Select `studio` for `service_info`. |
 | `REME_HOST` | HTTP bind address; image and Compose use `0.0.0.0` |
 | `REME_PORT` | Container port override; Compose defaults to `2333` |
 | `TZ` | Optional IANA timezone for the container, such as `Asia/Shanghai` |
@@ -88,7 +85,7 @@ The container uses `/tmp/reme-home` as its temporary home directory.
 
 Studio launch overrides live in memory until the container stops. Set durable values in the deployment environment or mounted config file. Docker health checks discover the running ReMe listener.
 
-To customize the full job/component configuration, copy `reme/config/default.yaml` to `reme.yaml`, edit it, set
+To customize the full job/component configuration, copy `reme/builtin/config/default.yaml` to `reme.yaml`, edit it, set
 `REME_CONFIG=/etc/reme/config.yaml` in `.env`, and add `compose.override.yaml`:
 
 ```yaml
@@ -106,18 +103,18 @@ To override startup without changing the image:
 
 ```bash
 docker run --rm -p 127.0.0.1:2444:2444 \
-  --env TZ=UTC \
+  --env REME_API_TOKEN --env TZ=UTC \
   --mount "type=bind,source=$HOME/.reme,target=/data" \
   reme:local start service.port=2444
 docker compose exec reme reme health_check
-docker compose exec reme reme status
+docker compose exec reme reme find_reme
 ```
 
 From a host CLI, supply the published address explicitly, for example `reme health_check host=127.0.0.1 port=2444`.
 Host process discovery cannot reconstruct a container's startup arguments. Configure agent integrations to use the
 published HTTP or MCP endpoint instead of starting a second native ReMe on the same workspace.
 
-Set `REME_CONFIG=proactive` in the container environment to use the shared Studio workbench.
+Set `REME_CONFIG=studio` in the container environment to query service settings through `service_info`.
 
 ## Networking and optional tools
 

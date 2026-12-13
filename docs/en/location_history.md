@@ -59,7 +59,7 @@ Stop writes before backup, archival or manual cleanup, then restart to rebuild i
 
 ## Offline administrative areas
 
-Saving and reading coordinates needs neither a map key nor boundary data. For coarse area names, install `pip install 'reme-ai[location]'`, place a GeoJSON boundary file inside the workspace, and start:
+Saving and reading coordinates needs neither a map key nor boundary data. For coarse area names, install `pip install 'reme-ai[core]'`, place a GeoJSON boundary file inside the workspace, and start:
 
 ```bash
 REME_LOCATION_BOUNDARIES=maps/admin.geojson reme start config=proactive

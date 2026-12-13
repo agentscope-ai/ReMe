@@ -25,7 +25,7 @@
 ## 配置与调用
 
 ```bash
-pip install "reme-ai[core,decision]"
+# 仅适用于提供 decision 扩展的历史版本
 export DECISION_MODEL_API_KEY=your-typesafe-api-key
 export DECISION_MODEL_BACKEND=agentscope
 # 可选：DECISION_MODEL_NAME、DECISION_MODEL_BASE_URL

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from pydantic import BaseModel
 
+from ....constants import FILE_TRANSFER_JOBS
 from ....core.component import BaseComponent
 from ....core.job_scope import visible_jobs
 from ....enumeration import ChunkEnum, ComponentEnum
@@ -33,10 +34,11 @@ from ....utils.concurrency import complete_in_thread
 from ....utils.prompt import PromptHandler
 from ....utils.timezone import resolve_timezone
 from ....utils.workspace_files import WorkspaceFiles
-from ..skills import reme_skill
+from ...client.transfer import TransferTool, transfer_directory
+from .skills import reme_skill
 
 if TYPE_CHECKING:
-    from ...job.base import BaseJob
+    from ....jobs import BaseJob
 
 
 class BaseAgentWrapper(BaseComponent):
@@ -73,6 +75,7 @@ class BaseAgentWrapper(BaseComponent):
         cwd: str | Path | None = None,
         project_path: str | Path | None = None,
         native_tools: bool = False,
+        transfer_dir: str | Path | None = None,
         **kwargs,
     ) -> None:
         """Enable backend tools alongside ReMe jobs for new sessions only when requested."""
@@ -80,6 +83,7 @@ class BaseAgentWrapper(BaseComponent):
             raise ValueError("native_tools must be a boolean")
         super().__init__(**kwargs)
         self.native_tools = native_tools
+        self.transfer_dir = transfer_directory(transfer_dir) if transfer_dir else None
         self._cwd = cwd
         self._project_path = project_path
         language = self.app_context.app_config.language if self.app_context else ""
@@ -114,7 +118,7 @@ class BaseAgentWrapper(BaseComponent):
         """Adapt a Runtime's role instructions to the backend's native prompt format."""
         return prompt
 
-    def get_base_instructions(self) -> str:
+    def get_base_instructions(self, tool_names: list[str] | None = None) -> str:
         """Render the shared rules and packaged workspace skill in the application language."""
         timezone = self.app_context.app_config.timezone if self.app_context else None
         now = datetime.now(resolve_timezone(timezone))
@@ -123,7 +127,12 @@ class BaseAgentWrapper(BaseComponent):
             app_timezone=timezone or str(now.tzinfo),
             now=now.isoformat(),
         )
-        return "\n\n".join((rules, reme_skill(self.prompt.language == "zh")))
+        chinese = self.prompt.language == "zh"
+        parts = [rules, reme_skill(chinese)]
+        if tool_names is not None:
+            label = "本会话已授权的 ReMe 工具" if chinese else "ReMe tools granted in this session"
+            parts.append(f"{label}\n{', '.join(tool_names) or ('无' if chinese else 'None')}")
+        return "\n\n".join(parts)
 
     def add_job_tools(self, job_tools: list[str]) -> "BaseAgentWrapper":
         """Append job names as tools to the agent. Returns self for chaining."""
@@ -181,13 +190,17 @@ class BaseAgentWrapper(BaseComponent):
             injected["tool_context_id"] = tool_context_id
         return injected
 
-    def _resolve_job_tools(self, job_tools: list[str] | Literal["all"]) -> list["BaseJob"]:
+    def _resolve_job_tools(self, job_tools: list[str] | Literal["all"], *, sandbox=None) -> list["BaseJob"]:
         """Resolve the actual service and invocation scope before binding tools."""
         if not job_tools or (job_tools == "all" and self.app_context is None):
             return []
         if self.app_context is None:
             raise RuntimeError("Cannot resolve job_tools without an app_context")
         visible = set(visible_jobs(self.app_context, tools_only=True))
+        if self.transfer_dir is None:
+            visible.difference_update(FILE_TRANSFER_JOBS)
+        elif sandbox == "read-only":
+            visible.discard("download")
         if job_tools == "all":
             names = sorted(visible)
         elif isinstance(job_tools, list):
@@ -200,6 +213,13 @@ class BaseAgentWrapper(BaseComponent):
             if name not in visible:
                 raise ValueError(f"Job is unavailable as an Agent tool: {name}")
         return [self.app_context.jobs[name] for name in names]
+
+    def _bound_tools(self, options):
+        jobs = self._resolve_job_tools(options.get("job_tools") or [], sandbox=options.get("sandbox"))
+        return [
+            TransferTool(job.name, self.transfer_dir, job=job) if job.name in FILE_TRANSFER_JOBS else job
+            for job in jobs
+        ]
 
     def _append_system_prompt(self, prompt, section):
         """Append one ReMe skills section to the effective role prompt."""
@@ -379,7 +399,7 @@ class BaseAgentWrapper(BaseComponent):
         limits = {}
         names = frozenset(selected.get("job_tools", []))
         injected = options.get("injected_job_kwargs") or {}
-        for job in self._resolve_job_tools(selected.get("job_tools", [])):
+        for job in self._resolve_job_tools(selected.get("job_tools", []), sandbox=options.get("sandbox")):
             steps, scopes, declared = [], [], {}
             for index, (step, opts) in enumerate(job.step_specs):
                 steps.append(f"{step.__module__}.{step.__qualname__}")
@@ -405,6 +425,9 @@ class BaseAgentWrapper(BaseComponent):
                         declared[str(index)] = self._serialize(policy)
                 scopes.append(grants)
             jobs[job.name] = {"input_schema": self._serialize(job.parameters), "steps": steps, "scopes": scopes}
+            if job.name in FILE_TRANSFER_JOBS:
+                jobs[job.name]["transfer_dir"] = str(self.transfer_dir)
+                jobs[job.name]["input_schema"] = TransferTool.parameters
             if declared:
                 jobs[job.name]["declared_scopes"] = declared
             if any(scopes):
@@ -463,7 +486,7 @@ class BaseAgentWrapper(BaseComponent):
         if not isinstance(options["native_tools"], bool):
             raise ValueError("native_tools must be a boolean")
         if not resume or self.app_context is None or self.SDK_PACKAGE is None:
-            jobs = self._resolve_job_tools(options.get("job_tools", "all"))
+            jobs = self._resolve_job_tools(options.get("job_tools", "all"), sandbox=options.get("sandbox"))
             options["job_tools"] = [job.name for job in jobs]
         if self.app_context is None or self.SDK_PACKAGE is None:
             return options, None
