@@ -993,6 +993,10 @@ export const messages = {
     "当前服务未启用文档浏览功能。",
     "Document browsing is not enabled on this service.",
   ],
+  ambiguousWikiLink: [
+    "有多个同名笔记，请在链接中指定路径。",
+    "Several notes share this name. Include the folder in the link.",
+  ],
   invalidWorkspaceRequest: [
     "文档请求或路径无效。",
     "Invalid document request or path.",

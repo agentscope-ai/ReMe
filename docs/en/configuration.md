@@ -150,7 +150,7 @@ jobs:
 
 The supervisor retries startup failures with backoff until a run succeeds. With `supervisor: false`, the task exits on startup failure. Scheduled failures are logged and the next trigger still runs. Each run gets fresh Steps and a fresh context. Waiting creates no record. Steps should tolerate retries.
 
-A Step returning `success=False` allows later Steps to run before the shared response is checked. An exception interrupts the run. The built-in `reconcile_indexes` Job collects failures across all three indexes. The `refresh_indexes` Job waits for its first scheduled trigger.
+A Step returning `success=False` allows later Steps to run before the shared response is checked. An exception interrupts the run. The built-in `reconcile_indexes` Job collects failures across all three indexes. The `refresh_indexes` Job batches change notifications and periodically drains the queue.
 
 ### Connector delivery
 

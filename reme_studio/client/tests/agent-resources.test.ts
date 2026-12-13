@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resolveWorkspaceFile, resolveWorkspaceLink } from "../src/links.ts";
+import {
+  resolveWorkspaceFile,
+  resolveWorkspaceLink,
+  shortWikiName,
+} from "../src/links.ts";
 import { requestWorkspace } from "../src/workspace.ts";
 import type { ReMeClient } from "../src/reme-client.ts";
 
@@ -161,4 +165,62 @@ test("workspace resource requests use the new scoped contracts and reject retire
     );
   }
   assert.equal(calls.length, 3);
+});
+
+test("note links use the same URI, wiki, and relative path rules as the graph", async () => {
+  const from = "daily/source.md";
+  assert.equal(shortWikiName("#reme-file=.private"), ".private");
+  assert.equal(shortWikiName("#reme-file=note.png"), undefined);
+  assert.equal(shortWikiName("#reme-file=daily%2Fb"), undefined);
+  for (const [href, target] of [
+    ["#reme-file=b", "daily/b.md"],
+    ["#reme-file=.private", "daily/.private.md"],
+    ["#reme-file=b.md", "daily/b.md"],
+    ["#reme-file=.%2Fb", "daily/b.md"],
+    ["#reme-file=..%2Fdigest%2Fb", "digest/b.md"],
+    ["#reme-file=remefs%3A%2F%2Fdigest%2Fa%2520b", "digest/a b.md"],
+    ["remefs://digest/a%20b.md#part", "digest/a b.md"],
+    ["../digest/note?x=1#part", "digest/note.md"],
+    ["#reme-file=digest%2F100%25", "digest/100%.md"],
+    ["file.png", "daily/file.png"],
+  ])
+    assert.equal(resolveWorkspaceLink(href, from), target, href);
+  for (const href of [
+    "remefs://daily/../b",
+    "remefs://daily/%2F",
+    "remefs:///b",
+    "%2e%2e/b.md",
+    "#reme-file=..%2F..%2Fx",
+    "#reme-file=daily%5Cnote",
+    "daily//note",
+    "a%0Ab.md",
+  ])
+    assert.equal(resolveWorkspaceLink(href, from), undefined, href);
+  const client = {
+    request: async (job: string, body: unknown) => {
+      assert.equal(job, "resolve_wikilink");
+      assert.deepEqual(body, {
+        source: "remefs://daily/source.md",
+        target: "b",
+      });
+      return {
+        success: true,
+        answer: { path: "remefs://digest/b.md", ambiguous: false },
+        metadata: {},
+      };
+    },
+  } as unknown as ReMeClient;
+  const response = await requestWorkspace(
+    client,
+    {
+      type: "resolveWikiLink",
+      source: "remefs://daily/source.md",
+      target: "b",
+    },
+    new AbortController().signal,
+  );
+  assert.deepEqual(response.answer, {
+    path: "remefs://digest/b.md",
+    ambiguous: false,
+  });
 });

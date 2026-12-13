@@ -50,12 +50,15 @@
 
 ## 更新与重建
 
-默认配置有两个内部 Cron Job。每个 Job 都按 BM25、标签、文件图谱的顺序执行三个 Step。Local 和 SQLite 共用这套调度。
+Local、SQLite、SSH 和 SFTP 使用同一套调度。两个内部任务分别按 BM25、标签、文件图谱的顺序更新索引。
 
-- `refresh_indexes` 每 30 秒处理通过 ReMe 写入的变更。遇到正在核对的索引时，保留队列，下一轮再处理。
-- `reconcile_indexes` 在服务启动后通过 `run_on_start: true` 后台核对来源版本，每天按应用时区在 03:00 通过 `steps` 重复核对。直接修改磁盘文件的变更可能要等到核对时才会被发现。核对会直接发布修复结果。
+- 通过 ReMe 写文件时，`refresh_indexes` 收到 `index.changes` 通知，合并 0.25 秒内的修改后刷新。每 30 秒还会检查积压队列。
+- `reconcile_indexes` 在服务启动时和之后每 5 分钟扫描一次，核对新增、修改和删除的文件。直接用编辑器或远程工具修改文件后，通常要等到下一次扫描。
+- 在 `default.yaml` 里用 `jobs.refresh_indexes.coalesce_seconds` 调整合并时间，用两个任务各自的 `cron` 调整检查周期。关闭 `reconcile_indexes` 会同时关闭启动核对和定时核对。
 
-在 `default.yaml` 的 `jobs` 中调整各任务的 `cron`。关闭 `reconcile_indexes` 会同时关闭启动核对和每日核对。用 `reme health_check show_metadata=true` 查看索引状态。
+同一轮任务中，来源和权限相同的索引共享目录清单。仅修改 YAML 时会复用正文分词结果和链接，并更新命中行号。`name` 或 `description` 类型错误时，其余有效字段仍可用。单个文件解析失败会记录路径，下次核对时重试。联合搜索只返回正文与标签版本一致的结果。
+
+每个索引在自己的目录中写入 `head.bin` 和 `parts/`。解析规则变化时，受影响的索引从源文件重建。用 `reme health_check show_metadata=true` 查看索引状态。
 
 索引根据文件变化异步更新。索引正在重建时，`metadata.error.code` 为 `index_rebuilding`。可稍后重试或先用 Shell 查询原文。
 

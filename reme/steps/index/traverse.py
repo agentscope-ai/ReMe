@@ -3,6 +3,8 @@
 from collections import deque
 
 from ...components.index.graph import BaseFileGraph
+from ...components.index.resolver import document_target
+from ...schema.file_path import RemePath
 from ...core.dependencies import Ref
 from ...core.registry import R
 from ...enumeration import ComponentEnum
@@ -115,9 +117,9 @@ class TraverseStep(IndexQueryStep):
                 continue
             links = []
             if direction in {"forward", "both"}:
-                links.extend((link, link.target_path) for link in await index.get_outlinks(path, "all"))
+                links.extend((link, link.target_path) for link in await index.get_outlinks(path, "all", readable=scope))
             if direction in {"backward", "both"}:
-                links.extend((link, link.source_path) for link in await index.get_inlinks(path, "all"))
+                links.extend((link, link.source_path) for link in await index.get_inlinks(path, "all", readable=scope))
             for link, neighbor in links:
                 if not scope.allows(logical_path(neighbor)):
                     continue
@@ -133,10 +135,43 @@ class TraverseStep(IndexQueryStep):
             seeds=seeds,
             max_depth=depth,
             direction=direction,
-            indexed_nodes=await index.get_nodes(depths),
+            indexed_nodes=await index.get_nodes(depths, readable=scope),
             node_depths=depths,
             edge_depths=edges,
         )
         ctx.response.answer = _render_answer(graph)
         ctx.response.metadata["graph"] = {**graph.model_dump(), "truncated": truncated}
         return ctx.response
+
+
+@R.register("resolve_wikilink_step")
+class ResolveWikiLinkStep(IndexQueryStep):
+    """Use the same scoped name lookup for Studio clicks and bidirectional traversal."""
+
+    indexes = ("file_graph",)
+    file_graph = Ref(BaseFileGraph, ComponentEnum.FILE_GRAPH)
+
+    async def execute(self):
+        index = self.file_graph
+        response = self.context.response
+        if not require_indexes(response, file_graph=index):
+            return response
+        scope = await self.query_scope(index)
+        source = RemePath.parse(self.context.get("source"))
+        target = self.context.get("target")
+        if not scope.allows(source) or not isinstance(target, str):
+            raise ValueError("Invalid wiki link source or target")
+        destination = document_target(target.strip(), source.relative, wiki=True)
+        if destination is None:
+            raise ValueError("Expected a document target")
+        path, _, short = destination
+        if short:
+            path = index.resolve_name(path, scope)
+        if path is None:
+            response.answer = {"path": None, "ambiguous": True}
+        else:
+            resolved = RemePath.from_relative(path)
+            if not scope.allows(resolved):
+                raise ValueError("Target is outside the readable scope")
+            response.answer = {"path": str(resolved), "ambiguous": False}
+        return response

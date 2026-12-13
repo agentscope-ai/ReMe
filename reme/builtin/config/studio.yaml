@@ -94,6 +94,20 @@ jobs:
     steps:
       - backend: service_info_step
 
+  resolve_wikilink:
+    backend: "base"
+    description: "Resolve a Markdown note's wiki target within the readable graph. Omit the alias and anchor."
+    parameters:
+      type: object
+      additionalProperties: false
+      required: [source, target]
+      properties:
+        source: {type: string, pattern: "^remefs://"}
+        target: {type: string, minLength: 1, maxLength: 4096}
+    steps:
+      - backend: resolve_wikilink_step
+        file_graph: default
+
   list_workspace:
     backend: "base"
     description: "List readable Studio documents below a remefs:// directory, newest first."

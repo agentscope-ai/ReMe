@@ -13,6 +13,9 @@ from ._remote import RemoteStorage, chunks
 
 @R.register("sftp")
 class SFTPStorage(RemoteStorage):
+    # Version tokens may coincide for external writes of equal length in one second.
+    coarse_file_versions = True
+
     def __init__(self, *, backend="sftp", **kwargs):
         super().__init__(backend=backend, **kwargs)
         self._revisions = {}

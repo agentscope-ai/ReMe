@@ -151,7 +151,7 @@ jobs:
 
 启动执行失败时，默认由 supervisor 退避重试，成功后进入定时调度。`supervisor: false` 会让任务在启动失败后退出。定时执行失败会记录错误并等待下次触发。每轮使用新的 Step 和上下文，等待期间不产生执行记录。步骤应允许重复执行。
 
-Step 返回 `success=False` 时后续步骤仍会执行，最后检查共享响应。抛出异常会中断本轮。内置的 `reconcile_indexes` 据此汇总三个索引的核对结果。`refresh_indexes` 只按计划执行。
+Step 返回 `success=False` 时后续步骤仍会执行，最后检查共享响应。抛出异常会中断本轮。内置的 `reconcile_indexes` 据此汇总三个索引的核对结果。`refresh_indexes` 会在文件变更时合并刷新，并定时处理积压的变更。
 
 ### Connector 投递
 

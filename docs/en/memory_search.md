@@ -50,12 +50,15 @@ Verify the source with `reme read path=remefs://daily/release.md start_line=5 en
 
 ## Refresh and rebuild
 
-The default configuration uses two internal Cron Jobs. Each runs three Steps in order for BM25, tags and the file graph. Local and SQLite share this schedule.
+Local, SQLite, SSH and SFTP share two internal Jobs. Each runs the BM25, tag and graph Steps in order.
 
-- `refresh_indexes` processes changes made through ReMe every 30 seconds. If an index is busy with a source check, its queue stays intact for the next run.
-- `reconcile_indexes` checks source versions in the background at startup via `run_on_start: true` and daily at 03:00 in the application time zone via `steps`. Direct disk edits may remain invisible until this check. Each Step publishes its repairs before returning.
+- ReMe writes signal `index.changes`. The `refresh_indexes` Job batches writes for 0.25 seconds and also checks the queue every 30 seconds.
+- The `reconcile_indexes` Job scans at startup and every five minutes to find added, modified and deleted notes. Edits made in an external editor or remote shell normally appear after the next scan.
+- Configure `jobs.refresh_indexes.coalesce_seconds` and each Job’s `cron` in `default.yaml`. Disabling `reconcile_indexes` disables both startup and periodic scans.
 
-Adjust each Job’s `cron` under `jobs` in `default.yaml`. Disabling `reconcile_indexes` turns off both startup and daily checks. Run `reme health_check show_metadata=true` to inspect index status.
+Indexes with matching roots and permissions share one directory inventory per run. Header-only edits reuse body postings and links while updating evidence line numbers. A malformed `name` or `description` leaves independent valid fields available. A parse failure logs the affected path and the next scan retries that file. Combined searches require matching tag and keyword source versions.
+
+Each index stores `head.bin` and `parts/` under its own directory. Changes to parser rules rebuild affected indexes from source files. Check readiness with `reme health_check show_metadata=true`.
 
 Indexes update asynchronously after file changes. During a rebuild, `metadata.error.code` is `index_rebuilding`. Retry later or use the shell to read the sources directly.
 
