@@ -3,15 +3,15 @@
 # pylint: disable=protected-access
 
 import asyncio
-import threading
 from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import AsyncMock
 
 import pytest
 from pydantic import ValidationError
 
 from reme import Application
 from reme.components.agent.agent_wrapper import BaseAgentWrapper
-from reme.components.job import BackgroundJob, CronJob, SequentialJob, StreamJob
+from reme.jobs import BackgroundJob, CronJob, SequentialJob, StreamJob
 from reme.core.context import ApplicationContext, RuntimeContext
 from reme.enumeration import ChunkEnum
 from reme.schema import ApplicationConfig, JobConfig, Response, StreamChunk
@@ -58,16 +58,16 @@ async def test_foreground_tracking_is_opt_in_and_application_scoped(context):
     """Untracked calls leave no history, while tracked calls remain application-local."""
     job = _job(context)
     await job()
-    assert context.get_job_status() == {}
+    assert context.history.get_job_status() == {}
     job.track_execution = True
     app = object.__new__(Application)
     app.context = context
     assert (await app.run_job("test")).success
-    record = context.get_job_status()["test"][0]
+    record = context.history.get_job_status()["test"][0]
     assert record["status"] == "succeeded"
     assert record["finished_at"] >= record["started_at"]
-    assert not ApplicationContext().get_job_status()
-    assert context.get_job_count("test") == 2
+    assert not ApplicationContext().history.get_job_status()
+    assert context.history.get_job_count("test") == 2
 
 
 @pytest.mark.asyncio
@@ -76,13 +76,13 @@ async def test_nested_steps_report_live_path_and_restore_parent(context):
     observations = []
 
     async def child(step):
-        observations.append(context.get_job_status()["test"][0])
+        observations.append(context.history.get_job_status()["test"][0])
         assert step.context.data == {"request": "value"}
 
     async def parent(step):
-        before = context.get_job_status()["test"][0]
+        before = context.history.get_job_status()["test"][0]
         await step.dispatch_steps([{"backend": "callback_step", "callback": child}])
-        after = context.get_job_status()["test"][0]
+        after = context.history.get_job_status()["test"][0]
         assert before["step_path"] == after["step_path"] == ["callback_step"]
         assert before["step_started_at"] == after["step_started_at"]
 
@@ -91,7 +91,7 @@ async def test_nested_steps_report_live_path_and_restore_parent(context):
     await job(request="value")
     assert observations[0]["step_path"] == ["callback_step", "callback_step"]
     assert observations[0]["status"] == "running"
-    record = context.get_job_status()["test"][0]
+    record = context.history.get_job_status()["test"][0]
     assert record["step_path"] == []
     assert record["step_started_at"] is None
     assert record["failed_step"] is None
@@ -117,7 +117,7 @@ async def test_failure_retains_innermost_step_for_exceptions_and_failed_response
     await job.start()
     response = await job()
     assert not response.success
-    record = context.get_job_status()["test"][0]
+    record = context.history.get_job_status()["test"][0]
     assert record["status"] == "failed"
     assert record["failed_step"] == ["callback_step", "callback_step"]
     assert "failed child" in record["error"]
@@ -149,7 +149,7 @@ async def test_recovered_step_errors_do_not_hide_the_actual_terminal_failure(con
     job = _job(context, track_execution=True, steps=[{"backend": "callback_step", "callback": parent}])
     await job.start()
     response = await job()
-    record = context.get_job_status()["test"][0]
+    record = context.history.get_job_status()["test"][0]
     expected = {
         "recovered": None,
         "parent_failed": ["callback_step"],
@@ -190,7 +190,7 @@ async def test_recovered_response_failure_does_not_own_a_later_failure(context, 
     )
     await job.start()
     assert not (await job()).success
-    record = context.get_job_status()["test"][0]
+    record = context.history.get_job_status()["test"][0]
     assert record["error"] == "terminal_failure"
     assert record["failed_step"] == (["callback_step"] if nested else []) + ["terminal_failure"]
 
@@ -209,7 +209,7 @@ async def test_stream_failure_records_status_and_preserves_error_done_protocol(c
     chunks = [chunk async for chunk in app.run_stream_job("test")]
     assert [chunk.chunk_type for chunk in chunks] == [ChunkEnum.ERROR, ChunkEnum.DONE]
     assert chunks[-1].done
-    record = context.get_job_status()["test"][0]
+    record = context.history.get_job_status()["test"][0]
     assert record["status"] == "failed"
     assert record["error"] == "RuntimeError: stream failed"
     assert record["failed_step"] == ["callback_step"]
@@ -258,7 +258,7 @@ async def test_chat_error_chunks_match_execution_status_without_changing_stream(
         ChunkEnum.REPLY_END,
         ChunkEnum.DONE,
     ]
-    record = context.get_job_status()["test"][0]
+    record = context.history.get_job_status()["test"][0]
     assert record["status"] == ("succeeded" if will_retry else "failed")
     assert record["error"] == (None if will_retry else "provider failed")
     assert record["failed_step"] == (None if will_retry else ["chat_step"])
@@ -287,10 +287,10 @@ async def test_late_child_step_exit_cannot_reopen_a_completed_record(context):
     await job.start()
     try:
         assert (await job()).success
-        completed = context.get_job_status()["test"][0]
+        completed = context.history.get_job_status()["test"][0]
         release.set()
         await asyncio.gather(*tasks, return_exceptions=True)
-        assert context.get_job_status()["test"][0] == completed
+        assert context.history.get_job_status()["test"][0] == completed
     finally:
         release.set()
         await asyncio.gather(*tasks, return_exceptions=True)
@@ -311,17 +311,17 @@ async def test_same_name_concurrent_runs_and_cancellation_are_isolated(context):
     tasks = [asyncio.create_task(job(entered=event, release=release)) for event in entered]
     try:
         await asyncio.wait_for(asyncio.gather(*(event.wait() for event in entered)), 2)
-        records = context.get_job_status()["test"]
+        records = context.history.get_job_status()["test"]
         assert len({record["id"] for record in records}) == 2
         assert all(record["step_path"] == ["callback_step"] for record in records)
         tasks[0].cancel()
         with pytest.raises(asyncio.CancelledError):
             await tasks[0]
-        records = context.get_job_status()["test"]
+        records = context.history.get_job_status()["test"]
         assert [record["status"] for record in records] == ["running", "cancelled"]
         release.set()
         await tasks[1]
-        assert [record["status"] for record in context.get_job_status()["test"]] == ["succeeded", "cancelled"]
+        assert [record["status"] for record in context.history.get_job_status()["test"]] == ["succeeded", "cancelled"]
     finally:
         release.set()
         await asyncio.gather(*tasks, return_exceptions=True)
@@ -334,7 +334,7 @@ async def test_nested_job_has_its_own_tracking_switch(context, child_tracked):
 
     async def child(step):
         assert (step.context.job_execution is not None) is child_tracked
-        assert context.get_job_status("parent")["parent"][0]["step_path"] == ["callback_step"]
+        assert context.history.get_job_status("parent")["parent"][0]["step_path"] == ["callback_step"]
 
     child_job = _job(
         context,
@@ -355,7 +355,7 @@ async def test_nested_job_has_its_own_tracking_switch(context, child_tracked):
     )
     await parent_job.start()
     assert (await parent_job()).success
-    assert bool(context.get_job_status("child")["child"]) is child_tracked
+    assert bool(context.history.get_job_status("child")["child"]) is child_tracked
 
 
 @pytest.mark.asyncio
@@ -372,32 +372,32 @@ async def test_background_restarts_have_separate_records_and_graceful_stop(conte
         entered.set()
         await step.context.stop_event.wait()
 
-    job = _job(context, BackgroundJob, backoff_base=0, steps=[{"backend": "callback_step", "callback": body}])
+    job = _job(context, BackgroundJob, steps=[{"backend": "callback_step", "callback": body}])
+    job._wait_or_stop = AsyncMock()
     await job.start()
     try:
         await asyncio.wait_for(entered.wait(), 2)
-        assert [record["status"] for record in context.get_job_status()["test"]] == ["running", "failed"]
+        assert [record["status"] for record in context.history.get_job_status()["test"]] == ["running", "failed"]
     finally:
         await job.close()
-    assert [record["status"] for record in context.get_job_status()["test"]] == ["stopped", "failed"]
-    assert context.get_job_count("test") == 2
+    assert [record["status"] for record in context.history.get_job_status()["test"]] == ["stopped", "failed"]
+    assert context.history.get_job_count("test") == 2
 
 
 @pytest.mark.asyncio
 async def test_custom_background_body_is_tracked_by_supervisor(context):
-    """Overriding __call__ still gets lifecycle tracking and a step-aware runtime context."""
+    """Overriding _run gets lifecycle tracking and a step-aware runtime context."""
 
     async def body(step):
         assert step.context.job_execution is not None
-        assert context.get_job_status()["test"][0]["step_path"] == ["custom_step"]
+        assert context.history.get_job_status()["test"][0]["step_path"] == ["custom_step"]
         step.context.response.success = False
         step.context.response.answer = "custom failure"
 
     class CustomJob(BackgroundJob):
         """Simulate an extension providing its own job body."""
 
-        async def __call__(self, **kwargs):
-            runtime = RuntimeContext()
+        async def _run(self, runtime):
             await _CallbackStep(app_context=context, backend="custom_step", callback=body)(runtime)
             return runtime.response
 
@@ -405,11 +405,11 @@ async def test_custom_background_body_is_tracked_by_supervisor(context):
     await job.start()
     try:
         await asyncio.wait_for(job._task, 2)
-        record = context.get_job_status()["test"][0]
+        record = context.history.get_job_status()["test"][0]
         assert record["status"] == "failed"
         assert record["error"] == "custom failure"
         assert record["failed_step"] == ["custom_step"]
-        assert context.get_job_count("test") == 1
+        assert context.history.get_job_count("test") == 1
     finally:
         await job.close()
 
@@ -417,24 +417,56 @@ async def test_custom_background_body_is_tracked_by_supervisor(context):
 @pytest.mark.asyncio
 async def test_custom_background_super_call_preserves_runtime_overrides(context):
     """The supervisor's wrapper must not replace arguments supplied by an overridden body."""
+    response = Response()
+    queue = asyncio.Queue()
 
     async def body(step):
         assert step.context["value"] == "from-body"
+        assert step.context.response is response
+        assert step.context.stream_queue is queue
+        assert step.context.arguments == {"value": "from-body"}
 
     class CustomJob(BackgroundJob):
         """An extension can still specialize inputs before invoking the configured steps."""
 
         async def __call__(self, **kwargs):
-            return await super().__call__(value="from-body")
+            return await super().__call__(value="from-body", response=response, stream_queue=queue)
 
     job = _job(context, CustomJob, value="from-config", steps=[{"backend": "callback_step", "callback": body}])
     await job.start()
     try:
         await asyncio.wait_for(job._task, 2)
-        records = context.get_job_status()["test"]
+        records = context.history.get_job_status()["test"]
         assert len(records) == 1
         assert records[0]["status"] == "succeeded"
-        assert context.get_job_count("test") == 1
+        assert context.history.get_job_count("test") == 1
+    finally:
+        await job.close()
+
+
+@pytest.mark.asyncio
+async def test_nested_background_call_has_its_own_context_and_record(context):
+    seen = []
+
+    class NestedJob(BackgroundJob):
+        async def _run(self, runtime):
+            seen.append(runtime)
+            if runtime["level"] == 0:
+                await self(level=1)
+                assert runtime["level"] == 0
+                assert RuntimeContext().job_execution is runtime.job_execution
+            return runtime.response
+
+    job = _job(context, NestedJob, level=0)
+    await job.start()
+    try:
+        await asyncio.wait_for(job._task, 2)
+        outer, inner = seen
+        assert outer.stop_event is inner.stop_event is job._stop_event
+        assert outer.response is not inner.response
+        assert outer.job_execution.id != inner.job_execution.id
+        assert context.history.get_job_count("test") == 2
+        assert [record["status"] for record in context.history.get_job_status()["test"]] == ["succeeded", "succeeded"]
     finally:
         await job.close()
 
@@ -457,7 +489,7 @@ async def test_cron_records_triggers_not_scheduler_and_continues_after_failure(c
         nonlocal waits
         waits += 1
         if waits == 1:
-            assert context.get_job_status() == {"test": []}
+            assert context.history.get_job_status() == {"test": []}
         elif waits == 3:
             job._stop_event.set()
 
@@ -466,83 +498,57 @@ async def test_cron_records_triggers_not_scheduler_and_continues_after_failure(c
     await job.start()
     try:
         await asyncio.wait_for(job._task, 2)
-        records = context.get_job_status()["test"]
+        records = context.history.get_job_status()["test"]
         assert [record["status"] for record in records] == ["succeeded", "failed"]
         assert records[1]["failed_step"] == ["callback_step"]
-        assert context.get_job_count("test") == 2
+        assert context.history.get_job_count("test") == 2
     finally:
         await job.close()
 
 
 @pytest.mark.asyncio
-async def test_cron_initializes_before_scheduling_with_isolated_contexts_and_fresh_steps(context):
-    """Initialization is one ordered execution per start, separate from each scheduled run."""
-    initialized = []
-    triggered = []
-    steps = []
+async def test_cron_runs_same_steps_on_start_and_schedule_with_fresh_contexts(context):
+    runs = []
     waits = 0
 
-    async def first(step):
-        initialized.append(step.context)
-        steps.append(step)
-        assert step.context.data == {"source": "configured"}
-        step.context["initializing"] = True
-        step.context.response.answer = "initialization only"
-        step.context.response.metadata["initializing"] = True
-
-    async def second(step):
-        assert step.context is initialized[-1]
-        assert step.context["initializing"]
-
     async def body(step):
-        triggered.append(step.context)
-        steps.append(step)
         assert step.context.data == {"source": "configured"}
         assert step.context.response.answer == ""
-        assert step.context.response.metadata == {}
+        step.context["visited"] = True
+        step.context.response.answer = "done"
+        runs.append(step)
 
     job = _job(
         context,
         CronJob,
         cron="*/5 * * * *",
         source="configured",
-        init_steps=[
-            {"backend": "callback_step", "callback": first},
-            {"backend": "callback_step", "callback": second},
-        ],
+        run_on_start=True,
         steps=[{"backend": "callback_step", "callback": body}],
     )
 
     async def wait(_delay):
         nonlocal waits
         waits += 1
-        assert len(initialized) == starts
+        assert len(runs) == waits
         if waits % 3 == 0:
             job._stop_event.set()
 
     job._wait_or_stop = wait
-    job._next_fire_delay = lambda: 0
     for starts in (1, 2):
         await job.start()
         try:
             await asyncio.wait_for(job._task, 2)
-            assert len(triggered) == starts * 2
-            records = context.get_job_status()["test"]
-            assert len(records) == starts * 3
-            assert all(record["status"] == "succeeded" for record in records)
+            assert len(context.history.get_job_status()["test"]) == len(runs) == starts * 3
         finally:
             await job.close()
-        assert job.init_step_specs == []
-    contexts = initialized + triggered
-    assert len({id(item) for item in contexts}) == len(contexts)
-    assert len({id(step) for step in steps}) == len(steps)
-    assert "init_steps" not in job.kwargs
+    assert len({id(step.context) for step in runs}) == len({id(step) for step in runs}) == 6
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failure", ["exception", "response"])
 async def test_cron_retries_failed_initialization_before_scheduling(context, failure):
-    """Both error forms stop the init chain and reach the existing supervisor."""
+    """A failed response allows later Steps to run. Both failure forms reach the supervisor."""
     attempts = []
     finished = []
     waits = 0
@@ -563,22 +569,23 @@ async def test_cron_retries_failed_initialization_before_scheduling(context, fai
         context,
         CronJob,
         cron="* * * * *",
-        init_steps=[
+        run_on_start=True,
+        steps=[
             {"backend": "callback_step", "callback": initialize},
             {"backend": "callback_step", "callback": finish},
         ],
     )
 
     def next_delay():
-        assert len(attempts) == 2 and len(finished) == 1
+        assert len(attempts) == 2 and len(finished) == (2 if failure == "response" else 1)
         return 0
 
     async def wait(_delay):
         nonlocal waits
         waits += 1
         if waits == 1:
-            assert len(attempts) == 1 and not finished
-            record = context.get_job_status()["test"][0]
+            assert len(attempts) == 1 and len(finished) == (1 if failure == "response" else 0)
+            record = context.history.get_job_status()["test"][0]
             assert record["status"] == "failed"
             assert record["failed_step"] == ["callback_step"]
             assert "init failed" in record["error"]
@@ -592,16 +599,16 @@ async def test_cron_retries_failed_initialization_before_scheduling(context, fai
         await asyncio.wait_for(job._task, 2)
         assert waits == 2
         assert attempts[0] is not attempts[1]
-        assert [record["status"] for record in context.get_job_status()["test"]] == ["succeeded", "failed"]
+        assert [record["status"] for record in context.history.get_job_status()["test"]] == ["succeeded", "failed"]
     finally:
         await job.close()
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("backend", ["", "missing_step"])
-async def test_cron_rejects_invalid_init_steps_before_spawning_scheduler(context, backend):
-    """Invalid initializer registrations fail startup without leaving a running task."""
-    job = _job(context, CronJob, cron="* * * * *", init_steps=[{"backend": backend}])
+async def test_cron_rejects_invalid_steps_before_spawning_scheduler(context, backend):
+    """Invalid Step registrations fail startup without leaving a running task."""
+    job = _job(context, CronJob, cron="* * * * *", run_on_start=True, steps=[{"backend": backend}])
     with pytest.raises(ValueError, match="backend"):
         await job.start()
     assert job._task is None
@@ -630,11 +637,11 @@ async def test_cron_shutdown_during_initialization_never_starts_schedule(context
         CronJob,
         cron="* * * * *",
         close_timeout=0.01,
-        init_steps=[
+        run_on_start=True,
+        steps=[
             {"backend": "callback_step", "callback": initialize},
             {"backend": "callback_step", "callback": unexpected},
         ],
-        steps=[{"backend": "callback_step", "callback": unexpected}],
     )
     job._next_fire_delay = lambda: pytest.fail("shutdown must not start the schedule")
     await job.start()
@@ -644,46 +651,32 @@ async def test_cron_shutdown_during_initialization_never_starts_schedule(context
         await job.close()
     assert exited.is_set()
     assert job._task is None
-    assert job.init_step_specs == []
-    assert context.get_job_status()["test"][0]["status"] == ("stopped" if cooperative else "cancelled")
+    assert job.step_specs == []
+    assert context.history.get_job_status()["test"][0]["status"] == ("stopped" if cooperative else "cancelled")
 
 
-@pytest.mark.parametrize("cls", [SequentialJob, StreamJob, BackgroundJob])
-def test_init_steps_are_cron_only_and_never_become_runtime_inputs(context, cls):
-    """The shared typed option is consumed, and unsupported backends fail explicitly."""
-    config = JobConfig(backend=cls.__name__, init_steps=[{"backend": "callback_step"}])
-    assert config.init_steps[0].backend == "callback_step"
-    with pytest.raises(ValueError, match="only supported by cron"):
-        _job(context, cls, **config.model_dump(exclude={"backend"}))
-    job = _job(context, cls, **JobConfig().model_dump(exclude={"backend"}))
-    assert "init_steps" not in job.kwargs
+@pytest.mark.parametrize(
+    "option", ["init_steps", "fail_fast_init", "use_thread_pool", "backoff_base", "backoff_cap", "attempt_reset_after"]
+)
+def test_removed_options_cannot_become_step_inputs(option):
+    with pytest.raises(ValidationError, match=option):
+        JobConfig(backend="cron", **{option: False})
+    with pytest.raises(ValueError, match=option):
+        CronJob(cron="* * * * *", **{option: False})
 
 
-@pytest.mark.asyncio
-async def test_worker_future_cancellation_does_not_claim_thread_body_has_stopped(context):
-    """A timed-out executor Future cannot publish completion before its worker actually exits."""
-    entered, release = threading.Event(), threading.Event()
-
-    class ThreadJob(BackgroundJob):
-        """Keep the worker alive after the outer Future has been cancelled."""
-
-        async def __call__(self, **kwargs):
-            entered.set()
-            if not release.wait(timeout=3):
-                raise TimeoutError("worker was not released")
-            return Response()
-
-    context.thread_pool = ThreadPoolExecutor(max_workers=1)
-    job = _job(context, ThreadJob, use_thread_pool=True, close_timeout=0.01)
-    try:
-        await job.start()
-        assert await asyncio.to_thread(entered.wait, 2)
-        await job.close()
-        assert context.get_job_status()["test"][0]["status"] == "running"
-    finally:
-        release.set()
-        context.thread_pool.shutdown(wait=True)
-    assert context.get_job_status()["test"][0]["status"] == "stopped"
+def test_run_on_start_is_a_cron_boolean():
+    assert not JobConfig(backend="cron").run_on_start
+    assert "run_on_start" not in JobConfig(backend="base").model_dump()
+    assert JobConfig(backend="cron", run_on_start=True).model_dump()["run_on_start"] is True
+    with pytest.raises(ValidationError, match="run_on_start"):
+        JobConfig(backend="cron", run_on_start="false")
+    with pytest.raises(ValidationError, match="run_on_start"):
+        JobConfig(backend="base", run_on_start=True)
+    with pytest.raises(ValueError, match="run_on_start"):
+        BackgroundJob(run_on_start=True)
+    with pytest.raises(ValueError, match="run_on_start"):
+        CronJob(cron="* * * * *", run_on_start="false")
 
 
 @pytest.mark.asyncio
@@ -691,19 +684,19 @@ async def test_worker_future_cancellation_does_not_claim_thread_body_has_stopped
 async def test_retention_preserves_running_records_and_snapshots_are_detached(context, limit):
     """Only completed records count towards the cap, and clients cannot mutate stored paths."""
     context.app_config.job_history_limit = limit
-    active = context.start_job_execution("test")
-    context.enter_job_step(active, "waiting")
+    active = context.history.start_job_execution("test")
+    context.history.enter_job_step(active, "waiting")
     job = _job(context, track_execution=True)
     for _ in range(4):
         await job()
-    records = context.get_job_status(limit=20)["test"]
+    records = context.history.get_job_status(limit=20)["test"]
     assert len(records) == limit + 1
     assert records[-1]["status"] == "running"
     records[-1]["step_path"].append("tampered")
-    assert context.get_job_status(status="running")["test"][0]["step_path"] == ["waiting"]
-    context.finish_job_execution("test", active, "cancelled")
-    assert len(context.get_job_status()["test"]) == limit
-    assert context.get_job_count("test") == 5
+    assert context.history.get_job_status(status="running")["test"][0]["step_path"] == ["waiting"]
+    context.history.finish_job_execution("test", active, "cancelled")
+    assert len(context.history.get_job_status()["test"]) == limit
+    assert context.history.get_job_count("test") == 5
 
 
 @pytest.mark.parametrize("tracked", [True, False])
@@ -713,8 +706,8 @@ def test_concurrent_starts_count_every_call_independently_of_retained_history(co
     job = _job(context, track_execution=tracked)
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(lambda _: asyncio.run(job()), range(32)))
-    assert context.get_job_count("test") == 32
-    assert len(context.get_job_status("test")["test"]) == (2 if tracked else 0)
+    assert context.history.get_job_count("test") == 32
+    assert len(context.history.get_job_status("test")["test"]) == (2 if tracked else 0)
 
 
 @pytest.mark.asyncio
@@ -722,23 +715,23 @@ async def test_default_query_job_works_through_http_and_step_internal_calls(cont
     """The default config/registration produce a structured foreground query without self-history."""
     from reme.config import resolve_app_config
 
-    config = resolve_app_config(config="default", log_config=False)["jobs"]["service_info"]
+    config = resolve_app_config(config="studio", log_config=False)["jobs"]["service_info"]
     query = _job(context, name="service_info", **config)
     await query.start()
     work = _job(context, name="work", track_execution=True)
     await work()
     result = await query(fields=["job_status"], job_filter={"name": "work", "status": "succeeded", "limit": 1})
     assert result.success and result.answer["job_status"]["work"][0]["status"] == "succeeded"
-    assert "service_info" not in context.get_job_status()
+    assert "service_info" not in context.history.get_job_status()
 
 
 @pytest.mark.parametrize("kwargs", [{"limit": 0}, {"limit": True}, {"limit": "1"}, {"status": "unknown"}])
 def test_query_rejects_invalid_filters(context, kwargs):
     """Direct callers receive the same validation as the service's documented schema."""
     with pytest.raises(ValueError):
-        context.get_job_status(**kwargs)
+        context.history.get_job_status(**kwargs)
     with pytest.raises(KeyError, match="not found"):
-        context.get_job_status(name="missing")
+        context.history.get_job_status(name="missing")
 
 
 def test_retention_limit_is_validated_by_application_config():

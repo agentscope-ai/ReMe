@@ -5,15 +5,11 @@ import pytest
 from scripts.sync_qwenpaw_agentscope import sync_pin
 
 QWENPAW = '[project]\ndependencies = ["agentscope[model-ollama]==2.0.8"]\n'
-REME = (
-    "[project.optional-dependencies]\n"
-    'as = ["agentscope[model-ollama]==2.0.7.post1"]\n'
-    'decision = ["agentscope[classifier-jev]==2.0.7.post1"]\n'
-)
+REME = '[project.optional-dependencies]\ncore = ["agentscope[model-ollama]==2.0.7.post1"]\n'
 
 
-def test_sync_pin_updates_both_reme_pins():
-    """The model and decision extras must resolve to the same stable version."""
+def test_sync_pin_updates_core_pin():
+    """The core extra uses the upstream stable version."""
     version, updated = sync_pin(QWENPAW, REME)
     assert version == "2.0.8"
     assert updated == REME.replace("2.0.7.post1", "2.0.8")

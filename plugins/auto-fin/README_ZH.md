@@ -14,7 +14,7 @@ distribution：单个 `reme.plugins` entry point 暴露 `plugin.yaml`，其中�
 ### 1. 安装 ReMe 和 Auto Fin
 
 ```bash
-python -m pip install "reme-ai[core]>=0.4.1.12"
+python -m pip install "reme-ai[core]>=0.4.1.12,<0.4.3"
 reme plugins install plugins/auto-fin
 ```
 

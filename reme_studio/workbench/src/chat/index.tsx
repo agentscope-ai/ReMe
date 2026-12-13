@@ -527,7 +527,7 @@ export default function Chat({
                 !state.unreadableSessionId && (
                   <p className="start-hint">
                     {t("startService")}
-                    <code>reme start config=proactive</code>
+                    <code>reme start config=studio</code>
                   </p>
                 )}
             </>

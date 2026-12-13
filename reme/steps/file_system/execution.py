@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from ...components.job import SequentialJob
+from ...jobs import SequentialJob
 from ...core.registry import R
 from ...schema.python_execution import PythonRequest
 from ...schema.shell import ShellRequest
@@ -17,7 +17,7 @@ class ShellStep(FileSystemStep):
         shell = await super().file_scope(allowed_paths, visible)
         if self.app_context is None:
             return shell
-        job = self.app_context.jobs.get("reme_python")
+        job = self.app_context.jobs.get("python")
         if (
             "python" in shell.commands
             and shell.python_enabled

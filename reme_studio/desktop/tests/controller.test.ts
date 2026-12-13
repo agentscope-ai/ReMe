@@ -204,7 +204,7 @@ test("authoritative subscriptions reconcile replies and endpoint changes respect
   const taskRequests: Array<string | undefined> = [];
   let backendInfo = {
     ...clientInfo,
-    jobs: [...clientInfo.jobs, "list_agents"],
+    jobs: [...clientInfo.jobs, "list_agents", "asr", "tts"],
     asr: true,
     tts: true,
   };
@@ -215,7 +215,7 @@ test("authoritative subscriptions reconcile replies and endpoint changes respect
       return new Promise<void>((resolve) => {
         completeClear = resolve;
       });
-    assert.equal(job, "get_client_info");
+    assert.equal(job, "service_info");
     return backendInfo;
   });
   const untilAbort = (signal: AbortSignal) =>
@@ -303,7 +303,7 @@ test("authoritative subscriptions reconcile replies and endpoint changes respect
   assert.equal(controller.state.pending, null);
   assert.equal(controller.state.messages[0].id, "reply");
   assert.equal(observed.mock.calls.length, 1);
-  assert.deepEqual(calls, ["get_client_info", "list_agents"]);
+  assert.deepEqual(calls, ["service_info", "list_agents"]);
 
   waiting = true;
   await controller.send("Wait for confirmation");
@@ -500,7 +500,7 @@ test("unreadable Remy history waits for a user request and recovers on the same 
     ReMeClient.prototype,
     "call",
     async (job: string, body: unknown) => {
-      if (job === "get_client_info") return clientInfo;
+      if (job === "service_info") return clientInfo;
       assert.equal(job, "create_chat_session");
       rotations.push(body);
       return {};

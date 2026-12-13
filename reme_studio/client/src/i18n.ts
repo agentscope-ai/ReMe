@@ -986,8 +986,8 @@ export const messages = {
   previousPage: ["上一页", "Previous page"],
   pageLabel: ["第 {page} / {total} 页", "Page {page} of {total}"],
   tagsUnavailable: [
-    "标签浏览暂不可用，请检查服务是否启用标签索引与 list_tag_files。",
-    "Tag browsing is unavailable. Check the tag index and list_tag_files job.",
+    "标签浏览暂不可用，请检查服务是否启用标签索引与 search。",
+    "Tag browsing is unavailable. Check the tag index and search job.",
   ],
   workspaceUnavailable: [
     "当前服务未启用文档浏览功能。",
@@ -1001,10 +1001,6 @@ export const messages = {
   invalidTransparency: [
     "无效的背景透明设置。",
     "Invalid background transparency setting.",
-  ],
-  tagFilterUnavailable: [
-    "标签筛选未生效，请检查标签索引后重试。",
-    "The tag filter could not be applied. Check the tag index and retry.",
   ],
   speechSettings: ["语音", "Voice"],
   speechRecognitionHint: ["将说话内容转换为文字。", "Turn speech into text."],
@@ -1423,10 +1419,7 @@ export const messages = {
     "保存桌面设置失败：{error}",
     "Could not save desktop settings: {error}",
   ],
-  missingJob: [
-    "服务未启用 {job}，请使用 reme start config=proactive 启动",
-    "The service has not enabled {job}. Start it with reme start config=proactive",
-  ],
+  missingJob: ["服务未启用 {job}", "The service has not enabled {job}"],
   missingWorkspace: [
     "ReMe 未返回工作区路径",
     "ReMe did not return a workspace path",

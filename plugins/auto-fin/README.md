@@ -17,7 +17,7 @@ notes and the brief become durable memory. This directory is an independent Pyth
 ### 1. Install ReMe and Auto Fin
 
 ```bash
-python -m pip install "reme-ai[core]>=0.4.1.12"
+python -m pip install "reme-ai[core]>=0.4.1.12,<0.4.3"
 reme plugins install plugins/auto-fin
 ```
 

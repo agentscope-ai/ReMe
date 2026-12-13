@@ -5,12 +5,10 @@ import json
 import os
 import socket
 import sys
-from contextlib import asynccontextmanager
 
-import uvicorn
-
-from ..components.service.launch_routes import register_launch_routes
 from ..core.application import Application
+from ..services import HttpService, create_service
+from ..services.http.launch import register_launch_routes
 from .launch_management import LaunchManagement
 
 
@@ -26,32 +24,16 @@ def managed_server(manager, token, restart, *, mount=None, configure_app=None, *
         return {**result.answer, **result.metadata}
 
     app.context.metadata["launch.describe"] = describe
-    service = app.context.service
-    service.build_service(app, api_token=token)
-    service.add_jobs(app)
-    register_launch_routes(service, manager, restart)
-    if mount:
-        mount(service)
-    service.finalize_service(app)
-    options = {**service.kwargs, **server_options, "lifespan": "on"}
-    # HTTP draining shares the worker deadline with application cleanup on every launch.
-    drain = options.get("timeout_graceful_shutdown")
-    options["timeout_graceful_shutdown"] = 2 if drain is None else max(0, min(2, int(drain)))
-    server = uvicorn.Server(uvicorn.Config(service.service, host=service.host, port=service.port, **options))
-    application_lifespan = service.service.router.lifespan_context
+    service = create_service(app, api_token=token)
+    if not isinstance(service, HttpService):
+        raise TypeError("Managed workers require HttpService")
 
-    @asynccontextmanager
-    async def lifespan(api):
-        async with application_lifespan(api) as state:
-            try:
-                yield state
-            finally:
-                # Uvicorn cancels expired requests, then immediately starts lifespan shutdown.
-                # Their finalizers can still be using sessions and other Application resources.
-                await asyncio.gather(*server.server_state.tasks, return_exceptions=True)
+    def mount_routes(host):
+        register_launch_routes(host, manager, restart)
+        if mount is not None:
+            mount(host)
 
-    service.service.router.lifespan_context = lifespan
-    return server
+    return service.build_server(app, mount=mount_routes, managed=True, **server_options)
 
 
 def local_server(inputs, baseline, restart):

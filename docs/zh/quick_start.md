@@ -1,241 +1,95 @@
 ---
 title: 快速开始
-description: 安装并启动 ReMe，完成文件写入、检索和自动记忆的第一个闭环。
+description: 启动 ReMe，用 CLI 写笔记、查原文和修改文件，再通过 HTTP 或 MCP 读取同一份内容。
 ---
 
 # 快速开始
 
-本页用于完成第一次可运行闭环。需要完整配置字段时查看[基础配置](./configuration.md)；接入 HTTP 或 MCP 时查看[服务与部署](./services.md)。
+把一条发布计划写入工作区，再用 Shell 找到它、更新状态。这个示例无需模型或 API Key。
 
 ## 安装
 
-ReMe 要求 Python 3.11+。
-
-从 pip 安装：
+在新的 Python 环境中安装 ReMe。
 
 ```bash
-pip install "reme-ai[core]"
+python -m pip install reme-ai
 ```
 
-从源码安装：
+| 安装命令 | 包含的能力 |
+| --- | --- |
+| `pip install reme-ai` | 默认服务、CLI、HTTP、MCP、文件操作、搜索、本地和 SQLite 存储，无需 AgentScope |
+| `pip install "reme-ai[core]"` | 增加 AgentScope、Codex、Claude、SSH、SFTP、联网搜索和地理区域查询 |
+| `pip install "reme-ai[core,dev]"` | 增加开发工具和测试依赖 |
+| `pip install "reme-ai[core,studio]"` | 完整后端和 Studio 前端，可运行 `reme start config=studio` |
+
+`studio` 单独提供前端资源，`dev` 单独提供开发和测试工具。
+
+从源码运行时，准备好 Rust 工具链，在仓库根目录安装本地引擎和 Python 包。
 
 ```bash
-git clone https://github.com/agentscope-ai/ReMe.git
-cd ReMe
-pip install -e reme_studio/web/python -e ".[core]"
-cd reme_studio
-npm ci
-npm run build:static
-cd ..
+python -m pip install ./rust -e .
 ```
-
-静态构建步骤需要 Node.js 22.13 或更高版本，用于在从源码运行 ReMe 时提供 Studio。
-
-`core` extra 建议安装：当前代码会导入 AgentScope wrapper，自进化记忆也依赖它。
-
-如果要使用 `auto_memory`、`auto_resource`、`auto_dream` 和 proactive refresh 这类 Agent 流程，再配置 LLM：
-
-```bash
-cat > .env <<'EOF'
-LLM_BACKEND=openai
-LLM_MODEL_NAME=qwen3.7-plus
-LLM_API_KEY=your_api_key
-LLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
-EOF
-```
-
-只跑基础文件读写和 BM25 检索，可以先不配。
-
----
 
 ## 启动
 
-在一个终端启动 ReMe，并保持运行：
+在一个终端启动服务并保持运行。默认地址是 `127.0.0.1:2333`。如果端口被占用，在启动命令后加上 `service.port=8181`。
 
 ```bash
-reme start
+reme start config=default workspace_dir=.reme-quickstart
 ```
 
-默认服务地址是 `127.0.0.1:2333`。如果端口被占用：
+在另一个终端使用相同的 Python 环境。
 
 ```bash
-reme start service.port=8181
-```
-
-在另一个终端调用正在运行的服务：
-
-```bash
-reme version
 reme health_check
 reme help
 ```
 
-`reme help` 会列出服务端 action。普通命令会通过 HTTP 调用服务端 Job。
+`reme help` 会显示当前可用的命令。可以在 [`service.cli_aliases`](./reference/cli.md#cli-aliases) 中配置短名。
 
-使用 ReMe Studio 时，安装 `reme-ai[core]`，运行 `reme start config=proactive`，然后打开
-<http://127.0.0.1:2333/>。安装和开发说明见 [Studio 指南](https://github.com/agentscope-ai/ReMe/blob/main/reme_studio/README_ZH.md)。
+## 写入和检索
 
----
+`remefs://` 是 ReMe 文件系统的根目录。默认本地存储会把这条笔记保存到 `.reme-quickstart/daily/release.md`。
 
-## Workspace 目录
+```bash
+reme write path=remefs://daily/release.md content="TODO 发布文档"
+reme shell cmd="rg -n TODO remefs://daily"
+```
 
-默认 workspace 是当前目录下的 `.reme/`，启动时会自动创建：
+Shell 直接搜索文件，返回路径、行号和原文。
 
 ```text
-.reme/
-├── metadata/   # 索引、图谱、catalog 等持久状态
-├── session/    # 对话来源记录
-├── mem_session/ # Agent wrapper 生成的 session/配置
-├── resource/        # 外部资料
-├── daily/           # daily note
-└── digest/          # 长期记忆
+remefs://daily/release.md:1:TODO 发布文档
 ```
 
-目录分层、Markdown frontmatter 和 wikilink 语义见 [Memory as File](./memory_as_file.md)。
-
-也可以启动时指定：
+需要跨文件查找相关笔记时，用 [`reme search`](./memory_search.md)。给索引留一点更新时间。
 
 ```bash
-reme start workspace_dir=/tmp/reme-demo service.port=8181
+reme search query="发布文档" path=remefs://daily
 ```
 
----
+## 更新和核对
 
-## 写入、索引、检索
+将待办标记为已完成，再读回第一行。
 
 ```bash
-reme reme_shell cmd="mkdir -p remefs://digest/wiki"
-reme reme_write path=remefs://digest/wiki/quick-start-demo.md content="---
-name: 快速开始示例
----
-# 快速开始示例
-
-默认监听器会索引 daily 和 digest 中的 Markdown。
-
-相关链接 [[digest/wiki/search-demo.md]]"
+reme edit path=remefs://daily/release.md old=TODO new=DONE
+reme read path=remefs://daily/release.md start_line=1 end_line=1
 ```
 
-后台索引任务会更新改动过的 Markdown 文件。也可以从原文重建 BM25 文件索引。
+返回的 `content` 里能看到 `DONE 发布文档`。`reme write` 默认创建新文件，重复练习时可以换一个文件名。
+
+## 通过 HTTP 或 MCP 读取
+
+CLI 命令 `reme read` 调用的 Job 是 `read`。在默认端口上，可以直接请求同一个 Job。
 
 ```bash
-reme reindex scope=bm25
-```
-
-搜索：
-
-```bash
-reme search query="快速开始 示例 记忆" limit=5
-```
-
-读取：
-
-```bash
-reme reme_read path=remefs://digest/wiki/quick-start-demo.md start_line=1 end_line=20
-```
-
-每个命中都包含来源 URI、原文行号和上下文。详见[记忆检索](./memory_search.md)。
-
----
-
-## 文件与 Daily Note
-
-```bash
-reme reme_shell cmd="stat remefs://digest/wiki/quick-start-demo.md"
-reme reme_edit path=remefs://digest/wiki/quick-start-demo.md old="会索引" new="会持续索引"
-reme reme_shell cmd="find remefs://digest -type f -name '*.md'"
-```
-
-也可以通过 HTTP 列出这些文件。
-
-```bash
-curl -s http://127.0.0.1:2333/reme_shell \
+curl -s http://127.0.0.1:2333/read \
   -H 'Content-Type: application/json' \
-  -d '{"cmd":"find remefs://digest -type f -name \"*.md\""}'
+  -d '{"path":"remefs://daily/release.md"}'
 ```
 
-Daily note：
+把 Agent 的 MCP 客户端连接到 `http://127.0.0.1:2333/mcp`，调用 `reme_read`，参数同上。工具名中的 `reme_` 便于区分 ReMe 文件与宿主机文件。
+要传输本机文件或目录，使用[本地 stdio 接入或 CLI](./services.md#file-transfers)。
 
-```bash
-reme reme_shell cmd="mkdir -p remefs://daily/2026-06-20"
-reme reme_write path=remefs://daily/2026-06-20/demo-session.md content="---
-name: demo-session
-description: Demo session
----
-记录内容"
-reme daily_list date=2026-06-20
-reme daily_list start_date=2026-06-01 end_date=2026-06-20 page=1 page_size=20
-reme daily_reindex date=2026-06-20
-```
-
-使用默认 Local 存储时，`daily_list` 从工作区读取这些笔记，`daily_reindex` 可以刷新当天的目录。
-
-`daily_list` 只读。未传新参数时，仍列出 `date`（默认今天）的全部笔记，返回 `{date, count, notes}`。
-日期范围必须同时提供起止日期，包含两端，且不能与非空的 `date` 混用；按日期降序、同日路径升序排列。
-日期范围或显式的 `page` / `page_size` 会启用分页：页码默认 1，每页默认 100 条、最多 1000 条，
-metadata 增加 `page`、`page_size`、`total_notes`、`total_pages`。空范围页数为 0，越界页返回空列表；
-总数只统计可读取、有效且有权限访问的笔记。分页限制返回量，不限制扫描量；每次查询读取当前文件，不提供跨页快照。
-
----
-
-## 自动记忆
-
-```bash
-reme auto_memory \
-  session_id=chat-demo \
-  messages='[{"role":"user","content":"我偏好把项目经验沉淀成 Markdown。"},{"role":"assistant","content":"已记录。"}]' \
-  memory_hint="记录用户偏好"
-```
-
-外部资料放入 `resource/YYYY-MM-DD/` 或直接放在 `resource/` 下后，默认后台会监听文本资源
-(`md/txt/json/jsonl/csv/yaml/html`) 和图像资源 (`png/jpg/jpeg/webp/gif/bmp/tiff/heic`)。
-也可以手动触发：
-
-```bash
-reme auto_resource changes='[{"path":"resource/2026-06-20/report.md","change":"added"}]'
-```
-
-把 daily 整理到长期 digest：
-
-```bash
-reme auto_dream date=2026-06-20
-reme proactive_read date=2026-06-20
-```
-
-这些流程需要可用 LLM；未配置 LLM 时请先使用 `write/read/search` 这类基础能力。
-
-更多细节见 [Auto Memory](./auto_memory.md)、[Auto Resource](./auto_resource.md)、[Auto Dream](./auto_dream.md) 和
-[Proactive](./proactive.md)。
-
----
-
-## HTTP 与配置
-
-每个可服务 Job 都暴露为 `POST /<job>`：
-
-```bash
-curl -s http://127.0.0.1:2333/version \
-  -H 'Content-Type: application/json' \
-  -d '{}'
-
-curl -s http://127.0.0.1:2333/search \
-  -H 'Content-Type: application/json' \
-  -d '{"query":"快速开始","limit":5}'
-```
-
-默认配置来自 `reme/config/default.yaml`。启动时可以用 dot notation 覆盖：
-
-```bash
-reme start \
-  workspace_dir=/tmp/reme-demo \
-  service.host=127.0.0.1 \
-  service.port=8181 \
-  enable_logo=false
-```
-
-也可以指定 YAML/JSON 配置文件：
-
-```bash
-reme start config=/path/to/custom.yaml
-```
-
-下一步可以查看 [CLI 参考](./reference/cli.md)、[Job API 参考](./reference/jobs.md)和[诊断、备份与恢复](./operations.md)。
+更多示例见 [CLI 参考](./reference/cli.md)、[服务与部署](./services.md#mcp) 和[基础配置](./configuration.md)。

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from reme.components.job import cron as cron_job
+from reme.jobs import cron as cron_job
 from reme.core.context import ApplicationContext
 from reme.utils import timezone as timezone_utils
 

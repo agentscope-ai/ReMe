@@ -16,14 +16,12 @@ suggested_hardware: zero-a10g
 The public homepage previews Remy Chat. Duplicate this template into a **private** Space. Select ZeroGPU.
 Set `LLM_API_KEY` in the copy's Secrets, restart it, then sign in to the hosting platform and open the app.
 The homepage serves ReMe Studio and the same instance serves the ReMe HTTP API.
-To change the default DashScope Responses provider, set `LLM_BASE_URL` and `REME_MODEL_NAME`.
+To change the default DashScope provider, set `LLM_BASE_URL` and `LLM_MODEL_NAME`.
+The hosted `studio` profile disables the Python Job because the Space can start without an instance token.
+
 For speech recognition and synthesis, add `DASHSCOPE_API_KEY` to Secrets and set the Variable `REME_SPEECH_ENABLED=true` before restarting.
 
 ReMe uses `America/New_York` for workspace dates and scheduled tasks by default. Change **Time zone** in Studio's workspace settings to override it.
-
-On a dedicated private copy where the host disallows nested sandboxes, the owner can set the Variable
-`REME_CODEX_SANDBOX=full-access`. Commands then run with the Space process's filesystem and network access.
-The default is `workspace-write`.
 
 For API access, send your platform access token as `Authorization: Bearer <token>` to the private app.
 If you set the optional `REME_API_TOKEN` secret, also send `X-ReMe-API-Token`.

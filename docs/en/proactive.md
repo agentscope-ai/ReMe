@@ -18,7 +18,7 @@ or write proactive state.
 
 ## Configuration
 
-The default configuration is in `reme/config/default.yaml`. It defines the same refresh steps twice: a local-only
+The default configuration is in `reme/builtin/config/default.yaml`. It defines the same refresh steps twice: a local-only
 one-shot job for maintenance and debugging, and the scheduled job that runs every day at 18:00 in the application
 timezone:
 

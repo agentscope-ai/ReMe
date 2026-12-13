@@ -11,7 +11,7 @@ on:
       - 'README_ZH.md'
       - 'docs/**'
       - 'github-pages/**'
-      - 'reme/config/default.yaml'
+      - 'reme/builtin/config/**'
       - 'integrations/claude_code/README.md'
       - 'integrations/claude_code/README_ZH.md'
       - 'integrations/codex/README.md'

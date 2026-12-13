@@ -61,6 +61,7 @@ const externalDocumentRewrites = {
     ['href="./README.md"', 'href="/en/overview"'],
     ['href="./README_ZH.md"', 'href="/zh/overview"'],
     ['src="docs/figure/', 'src="../figure/'],
+    ["(https://reme.agentscope.io/en/benchmarks/", "(/en/benchmarks/"],
     ["(docs/en/", "(./"],
   ],
   "README_ZH.md": [
@@ -68,6 +69,7 @@ const externalDocumentRewrites = {
     ['href="./README.md"', 'href="/en/overview"'],
     ['href="./README_ZH.md"', 'href="/zh/overview"'],
     ['src="docs/figure/', 'src="../figure/'],
+    ["(https://reme.agentscope.io/zh/benchmarks/", "(/zh/benchmarks/"],
     ["(docs/zh/", "(./"],
   ],
   "integrations/claude_code/README.md": [
@@ -130,61 +132,31 @@ const externalDocumentRewrites = {
 };
 
 const externalDocumentPreambles = {
-  "README.md": "---\ntitle: ReMe Overview\ndescription: A local-first, self-evolving personal knowledge base for AI agents.\n---\n\n# ReMe Overview\n\n",
-  "README_ZH.md": "---\ntitle: ReMe 项目介绍\ndescription: 面向 AI Agent 的 local-first 自进化个人知识库。\n---\n\n# ReMe 项目介绍\n\n",
+  "README.md": "---\ntitle: ReMe Overview\ndescription: Use Linux-style commands and Python CodeAct to work with agent memory in local files or a database.\n---\n\n",
+  "README_ZH.md": "---\ntitle: ReMe 项目介绍\ndescription: Agent 用熟悉的 Linux 命令和 Python CodeAct 操作记忆，应用选择把文件存到本地目录或数据库。\n---\n\n",
 };
 
 const groupNames = {
-  zh: {
-    system: "系统与诊断",
-    memory: "记忆演化",
-    retrieval: "检索与图谱",
-    daily: "Daily Note",
-    files: "文件操作",
-  },
-  en: {
-    system: "System and diagnostics",
-    memory: "Memory evolution",
-    retrieval: "Retrieval and graph",
-    daily: "Daily notes",
-    files: "File operations",
-  },
+  zh: { system: "系统与诊断", retrieval: "检索与图谱", files: "文件操作", agent: "智能体与会话" },
+  en: { system: "System and diagnostics", retrieval: "Retrieval and graph", files: "File operations", agent: "Agents and sessions" },
 };
 
-const jobGroups = {
-  version: "system",
-  app_config: "system",
-  chat: "system",
-  health_check: "system",
-  status: "system",
-  help: "system",
-  auto_dream: "memory",
-  auto_memory: "memory",
-  auto_memory_cc: "memory",
-  auto_resource: "memory",
-  proactive: "memory",
-  traverse: "retrieval",
-  graph_snapshot: "retrieval",
-  reindex: "retrieval",
-  search: "retrieval",
-  node_search: "retrieval",
-  daily_list: "daily",
-  daily_reindex: "daily",
-  daily_write: "daily",
-  frontmatter_delete: "files",
-  frontmatter_read: "files",
-  frontmatter_update: "files",
-  stat: "files",
-  list: "files",
-  move: "files",
-  delete: "files",
-  read: "files",
-  load: "files",
-  read_image: "files",
-  write: "files",
-  save: "files",
-  edit: "files",
-};
+function jobGroup(name, job) {
+  if (job.steps?.some((step) => step.file_system)) return "files";
+  if (["search", "list_tags", "traverse", "dashscope_search"].includes(name)) return "retrieval";
+  if (["chat", "session_read", "session_status"].includes(name)) return "agent";
+  return "system";
+}
+
+function cliExamples(name, job, aliases) {
+  // Transfers read a local path on the client and use a dedicated HTTP transport.
+  if (name === "upload") return ['reme upload local_path="$PWD/plan.md" remefs_path=remefs://daily/plan.md'];
+  if (name === "download") return ['reme download remefs_path=remefs://daily/plan.md local_path="$PWD/copy.md"'];
+
+  const actions = Object.keys(aliases).filter((action) => aliases[action] === name);
+  const args = Object.keys(job.parameters?.properties || {}).length ? " ..." : "";
+  return (actions.length ? actions : [name]).map((action) => `reme ${action}${args}`);
+}
 
 function typeLabel(schema = {}) {
   if (schema.oneOf) return schema.oneOf.map(typeLabel).join(" or ");
@@ -202,13 +174,13 @@ function markdownCell(value) {
     .replaceAll("\n", " ");
 }
 
-function buildJobReference(config, language) {
+function buildJobReference(config, coreJobs, language) {
   const isZh = language === "zh";
   const jobs = Object.entries(config.jobs || {}).filter(([, job]) => !["background", "cron"].includes(job.backend));
   const sections = new Map();
 
   for (const [name, job] of jobs) {
-    const group = jobGroups[name] || "system";
+    const group = jobGroup(name, job);
     if (!sections.has(group)) sections.set(group, []);
     sections.get(group).push([name, job]);
   }
@@ -216,14 +188,14 @@ function buildJobReference(config, language) {
   const lines = [
     "---",
     `title: ${isZh ? "Job API 参考" : "Job API Reference"}`,
-    `description: ${isZh ? "从默认配置自动生成的可调用 Job、参数和服务边界。" : "Callable jobs, parameters, and service boundaries generated from the default configuration."}`,
+    `description: ${isZh ? "从内置配置自动生成的可调用 Job、参数和服务边界。" : "Callable jobs, parameters, and service boundaries generated from the built-in configurations."}`,
     "---",
     "",
     `# ${isZh ? "Job API 参考" : "Job API Reference"}`,
     "",
     isZh
-      ? "本页从 `reme/config/default.yaml` 自动生成。它描述默认应用中的可调用 Job；插件和自定义配置可以增加、删除或覆盖 Job。运行 `reme help` 可查看当前服务的实际能力。"
-      : "This page is generated from `reme/config/default.yaml`. It describes callable jobs in the default application; plugins and custom configurations may add, remove, or override jobs. Run `reme help` to inspect the active service.",
+      ? "本页根据 `default.yaml` 和 `studio.yaml` 生成。CLI 和 HTTP 使用 Job 名，MCP 工具加 `reme_` 前缀。运行 `reme help` 查看当前服务开放的操作。"
+      : "Generated from `default.yaml` and `studio.yaml`. CLI and HTTP use Job names. MCP tools add the `reme_` prefix. Run `reme help` to see the operations available on your service.",
     "",
     isZh
       ? "> 后台 Job 和 Cron Job 不通过服务暴露，因此不列入调用参考。"
@@ -234,10 +206,28 @@ function buildJobReference(config, language) {
   for (const [group, entries] of sections) {
     lines.push(`## ${groupNames[language][group]}`, "");
     for (const [name, job] of entries) {
-      const properties = job.parameters?.properties || {};
+      const properties = { ...job.parameters?.properties };
       const required = new Set(job.parameters?.required || []);
       lines.push(`### \`${name}\``, "", markdownCell(job.description || ""), "");
-      lines.push("```bash", `reme ${name}${Object.keys(properties).length ? " ..." : ""}`, "```", "");
+      if (job.backend !== "stream" && job.enable_serve !== false) {
+        lines.push("MCP · `reme_" + name + "`", "");
+      }
+      if (name === "upload" || name === "download") {
+        properties.local_path = { type: "string", description: isZh ? "Agent 本机绝对路径" : "Absolute path on the agent machine" };
+        properties.overwrite = { type: "boolean", default: false, description: isZh ? "允许替换不同内容" : "Replace different content" };
+        required.add("local_path");
+        lines.push(
+          isZh
+            ? "下表适用于 CLI 和[本地 MCP](../services.md#file-transfers)。HTTP 只传输文件内容和工作区地址。"
+            : "The table covers CLI and [local MCP](../services.md#file-transfers). HTTP streams the file contents using the workspace URI.",
+          "",
+        );
+      }
+      if (!Object.hasOwn(coreJobs, name)) {
+        const command = "reme start config=studio" + (job.enabled === false ? ` jobs.${name}.enabled=true` : "");
+        lines.push(isZh ? `启动扩展服务用 \`${command}\`。` : `Start the Studio backend with \`${command}\`.`, "");
+      }
+      lines.push("```bash", ...cliExamples(name, job, config.service?.cli_aliases || {}), "```", "");
       if (!Object.keys(properties).length) {
         lines.push(isZh ? "无参数。" : "No parameters.", "");
         continue;
@@ -349,12 +339,13 @@ async function loadConfig(filename, ancestors = []) {
   return mergeConfig(merged, config);
 }
 
-const defaultConfig = await loadConfig(path.join(repoDir, "reme/config/default.yaml"));
+const studioConfig = await loadConfig(path.join(repoDir, "reme/builtin/config/studio.yaml"));
+const defaultConfig = await loadConfig(path.join(repoDir, "reme/builtin/config/default.yaml"));
 for (const language of ["zh", "en"]) {
   const destination = path.join(outputDir, language, "reference", "jobs.md");
   await mkdir(path.dirname(destination), { recursive: true });
-  await writeFile(destination, buildJobReference(defaultConfig, language));
-  sourceMap[`${language}/reference/jobs.md`] = "reme/config/default.yaml";
+  await writeFile(destination, buildJobReference(studioConfig, defaultConfig.jobs, language));
+  sourceMap[`${language}/reference/jobs.md`] = "reme/builtin/config/default.yaml";
 }
 
 await writeFile(path.join(outputDir, ".source-map.json"), `${JSON.stringify(sourceMap, null, 2)}\n`);

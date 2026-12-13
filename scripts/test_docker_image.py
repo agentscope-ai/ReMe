@@ -89,7 +89,7 @@ def start_container(
         "--env",
         f"REME_PORT={2333 if cli_override else port}",
         "--env",
-        "REME_CONFIG=default",
+        "REME_CONFIG=studio" if web else "REME_CONFIG=default",
         image,
         "start",
         f"service.web_enabled={json.dumps(web)}",
@@ -113,18 +113,23 @@ def stop_container(container: str) -> None:
     docker("rm", container)
 
 
-def check_api_access(base_url: str, token: str) -> dict:
+def check_api_access(base_url: str, token: str, *, studio: bool = False) -> dict:
     """Verify that the published loopback requires the instance's private token."""
-    fields = {"fields": ["launch_config"]}
+    path = "/service_info" if studio else "/health_check"
+    fields = {"fields": ["launch_config"]} if studio else {}
     try:
-        request(base_url, "/service_info", fields)
+        request(base_url, path, fields)
     except HTTPError as error:
         assert error.code == 401
     else:
         raise AssertionError("Container management accepted a request without its token")
 
-    result, _ = request(base_url, "/service_info", fields, headers={"X-ReMe-API-Token": token})
+    result, _ = request(base_url, path, fields, headers={"X-ReMe-API-Token": token})
     assert result["success"], result
+    if not studio:
+        health = result["metadata"]["health"]
+        assert health["healthy"] and health["run_id"]
+        return health
     launch = result["answer"]["launch_config"]
     assert launch["run_id"]
     return launch
@@ -155,7 +160,8 @@ def check_mcp(base_url: str, token: str) -> None:
     request(base_url, "/mcp", {"jsonrpc": "2.0", "method": "notifications/initialized"}, headers)
     tools, _ = request(base_url, "/mcp", {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}, headers)
     names = {tool["name"] for tool in tools["result"]["tools"]}
-    assert {"version", "search", "health_check", "reme_read", "reme_write"} <= names
+    assert "reme_service_info" not in names
+    assert {"reme_version", "reme_search", "reme_health_check", "reme_read", "reme_write"} <= names
 
 
 def wait_for_persisted_note(api_request) -> None:
@@ -198,14 +204,14 @@ def run_smoke(image: str) -> None:
 
         try:
             base_url = start_container(image, container, data, token)
-            check_api_access(base_url, token)
             result, _ = api_request("/version", {})
             assert result["success"] and result["answer"] == version
+            health = check_api_access(base_url, token)
             check_mcp(base_url, token)
             note = "# Docker persistence\n\nDurable quokka memory survives container replacement.\n"
-            result, _ = api_request("/reme_write", {"path": "remefs://daily/smoke.md", "content": note})
+            result, _ = api_request("/write", {"path": "remefs://daily/smoke.md", "content": note})
             assert result["success"], result
-            result, _ = api_request("/reme_write", {"path": "remefs://daily/../../escape.md", "content": "blocked"})
+            result, _ = api_request("/write", {"path": "remefs://daily/../../escape.md", "content": "blocked"})
             assert not result["success"], result
             note_file = data / "daily/smoke.md"
             assert note_file.read_text() == note
@@ -213,19 +219,19 @@ def run_smoke(image: str) -> None:
             stop_container(container)
             # Recreate with a different CLI port to catch probes using stale ENV defaults.
             base_url = start_container(image, container, data, token, port=2433, cli_override=True)
-            check_api_access(base_url, token)
-            result, _ = api_request("/reme_read", {"path": "remefs://daily/smoke.md"})
+            assert check_api_access(base_url, token)["run_id"] != health["run_id"]
+            result, _ = api_request("/read", {"path": "remefs://daily/smoke.md"})
             assert result["success"] and result["answer"]["content"] == note
             wait_for_persisted_note(api_request)
             stop_container(container)
             base_url = start_container(image, container, data, token, web=True)
-            launch = check_api_access(base_url, token)
+            launch = check_api_access(base_url, token, studio=True)
             assert launch["env_fields"]["LLM_API_KEY"]["is_set"]
             assert "offline-smoke-fixture" not in json.dumps(launch)
             page, _ = request(base_url, "/")
             assert isinstance(page, str) and '<div id="root">' in page
             result, _ = api_request("/service_info", {"fields": ["jobs", "timezone"]})
-            assert result["success"] and "reme_read" in result["answer"]["jobs"]
+            assert result["success"] and "read" in result["answer"]["jobs"]
             assert result["answer"]["timezone"] == "Europe/London"
             stop_container(container)
         except Exception:

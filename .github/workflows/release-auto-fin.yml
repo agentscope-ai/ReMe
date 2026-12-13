@@ -43,8 +43,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install build pytest pytest-asyncio twine
-          python -m pip install -e ".[core]"
-          python -m pip install --no-deps -e plugins/auto-fin
+          python -m pip install "reme-ai[core]==0.4.2.3" ./plugins/auto-fin
 
       - name: Read plugin version
         id: package
@@ -60,7 +59,7 @@ jobs:
           PY
 
       - name: Run Auto Fin tests
-        run: python -m pytest plugins/auto-fin -q
+        run: python -I -m pytest -o pythonpath= --import-mode=importlib "$GITHUB_WORKSPACE/plugins/auto-fin/tests" -q
 
       - name: Build and check distributions
         run: |
@@ -76,7 +75,7 @@ jobs:
           python -m tarfile -l "${AUTO_FIN_SDIST}" | grep '/LICENSE'
           python -m venv "${RUNNER_TEMP}/reme-auto-fin-smoke"
           "${RUNNER_TEMP}/reme-auto-fin-smoke/bin/python" -m pip install \
-            "reme-ai[as]" "${AUTO_FIN_WHEEL}"
+            "reme-ai[core]==0.4.2.3" "${AUTO_FIN_WHEEL}"
           cd "${RUNNER_TEMP}"
           "${RUNNER_TEMP}/reme-auto-fin-smoke/bin/python" - <<'PY'
           from importlib.metadata import distribution

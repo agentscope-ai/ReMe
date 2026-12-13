@@ -8,7 +8,7 @@ from pathlib import Path, PureWindowsPath
 from stat import S_ISREG
 from uuid import uuid4
 
-from ..constants import DEFAULT_MAX_FILE_BYTES
+DEFAULT_MAX_FILE_BYTES = 20 * 1024 * 1024
 
 
 class WorkspaceFiles:

@@ -30,7 +30,11 @@ test("iOS management preserves API tokens and their endpoint scope", async () =>
                     contentType: "application/json",
                   };
                 case "request.read":
-                  return unread.delete(id) ? btoa('{"success":true}') : null;
+                  return unread.delete(id)
+                    ? btoa(
+                        '{"success":true,"answer":{"launch_config":{"cli_args":{},"env":{}}}}',
+                      )
+                    : null;
                 case "request.cancel":
                   unread.delete(id);
                   return true;
@@ -64,7 +68,7 @@ test("iOS management preserves API tokens and their endpoint scope", async () =>
       },
       signal,
     );
-    assert.equal(requests[0].url, endpoint + "/get_launch_config");
+    assert.equal(requests[0].url, endpoint + "/service_info");
     assert.equal(requests[0].method, "POST");
     assert.equal(requests[1].ifMatch, "first");
     for (const request of requests) {
@@ -86,7 +90,7 @@ test("iOS management preserves API tokens and their endpoint scope", async () =>
       /Unexpected redirect/,
     );
     assert.equal(requests.at(-1)?.followRedirects, false);
-    const legacy = await iosFetch(`${endpoint}/get_launch_config`, {
+    const legacy = await iosFetch(`${endpoint}/service_info`, {
       headers: { Authorization: "Bearer test-admin" },
     });
     assert.equal(legacy.status, 401);

@@ -189,11 +189,11 @@ test("an external listener owns its port through authentication and service rest
   const endpoint = `http://127.0.0.1:${address.port}`;
   const backend = new DesktopBackend(temp, directory, endpoint);
   try {
-    const response = await backend.fetch(endpoint + "/get_client_info");
+    const response = await backend.fetch(endpoint + "/service_info");
     assert.equal(response.status, 401);
     assert.equal(backend.owned, false);
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    await assert.rejects(backend.fetch(endpoint + "/get_client_info"));
+    await assert.rejects(backend.fetch(endpoint + "/service_info"));
     await assert.rejects(stat(directory), { code: "ENOENT" });
   } finally {
     server.close();

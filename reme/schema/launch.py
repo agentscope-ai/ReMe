@@ -43,6 +43,12 @@ def is_public_url(value: str) -> bool:
         return False
 
 
+class LaunchRejected(ValueError):
+    def __init__(self, status_code, detail):
+        super().__init__(detail)
+        self.status_code = status_code
+
+
 class KeepSecret(BaseModel):
     """Reuse a secret override held by this running instance."""
 

@@ -8,6 +8,8 @@ description: 使用 ReMe 的 HTTP、SSE、MCP 和 Studio 服务，并理解默�
 ReMe 可以作为本地 HTTP 服务、独立 MCP Server 或一次性 CLI Job 运行。默认 HTTP 服务监听
 `127.0.0.1:2333`；JSON API、SSE、MCP 与可选的 ReMe Studio 使用同一个对外端口。
 
+`reme start` 由守护进程管理 HTTP 服务。独立 MCP 使用自己的进程，内嵌 MCP 与 HTTP 共享同一个应用。`reme start job=version` 只运行一次，结束后释放工作区锁。
+
 ## HTTP 服务
 
 在一个终端启动服务并保持运行，以下启动命令任选一条：
@@ -98,7 +100,7 @@ HTTP 服务会在等待输出时发送 SSE 注释以保持连接。客户端忽�
 
 `backend: stream` 的 Job 仍使用 `POST /<job-name>`，但响应类型是 `text/event-stream`。每个 chunk 使用统一的 streaming schema；失败时会发出错误 chunk，并以终止事件结束。
 
-默认 `chat` 是 Stream Job：
+用 `reme start config=studio` 启动服务后，在另一终端调用流式 Job `chat`。
 
 ```bash
 curl -N http://127.0.0.1:2333/chat \
@@ -106,9 +108,7 @@ curl -N http://127.0.0.1:2333/chat \
   -d '{"query":"总结我的长期偏好"}'
 ```
 
-`proactive` 的工作区接口为 `list_workspace`、`search_workspace`、`load_file`、`save_file` 和 `get_client_info`。
-Studio 保存时提交完整原文，并将 `load_file` 返回的 `mtime` 作为 `expected_mtime`。文件已变化时返回 `file_conflict`。
-默认配置提供 `list`、`search`、`load`、`save` 和 `app_config`。
+`studio` 通过 `service_info` 查询配置，通过 `list_workspace` 浏览授权目录。`search` 支持关键词、标签或两者一起筛选。Studio 用 `read` 读取 `remefs://` 文档，将返回的 `version` 作为 `write` 的 `expected_version`，避免覆盖并发修改。
 
 `proactive` 配置提供 `ask_agent(query, agent_name=Remy)`，使用固定 Chat Agent 的当前原生会话，
 `create_chat_session` 创建并选中新会话。`demo` 继承这两个 Job，并提供 `list_chat_sessions`、
@@ -300,10 +300,9 @@ Agent 的 `waiting_reason / waiting_until / retry_at` 与调度器共用判断�
 
 ## MCP
 
-ReMe 使用 FastMCP 4 与 MCP Python SDK 2，宿主侧独立 MCP bridge 环境需要 `fastmcp>=4.1.4,<5`。
-CLI 工具列表使用 SDK 2 的 snake_case 字段，包括 `input_schema`、`output_schema` 和 annotation hints。
+只处理工作区内的文件时，直接连接 `http://127.0.0.1:2333/mcp`。需要在 Agent 本机和工作区之间传文件时，使用下方的本地 stdio 接入。两种方式选一种即可。
 
-默认 HTTP 服务会在 `/mcp` 挂载 streamable HTTP MCP：
+默认 HTTP 服务在同一个端口提供 MCP 与文件传输。
 
 ```yaml
 service:
@@ -321,18 +320,42 @@ reme start service.backend=mcp service.transport=sse service.port=2333
 reme start service.backend=mcp service.transport=streamable-http service.port=2333
 ```
 
-MCP tool 来自 `enable_serve: true` 的非流式 Job。`service.jobs` 可以设置允许列表；`injected_job_kwargs` 可以注入服务端管理、调用方不能覆盖的参数。
+只开放已启用且允许服务调用的非流式 Job。用 `service.jobs` 限制可见操作，例如 `[read, shell, upload, download]`。配置中使用原始 Job 名。网络 MCP 不会打开服务所在机器的磁盘路径。
 
-```yaml
-service:
-  backend: http
-  jobs: [search, read, traverse, auto_memory]
-  injected_job_kwargs:
-    tenant_id: local-user
-  tool_error_on_failure: true
+### 文件传输 {#file-transfers}
+
+**通过工具调用**。在 ReMe 所在机器启动 `reme start config=default`。在 Agent 所在机器安装 ReMe，准备一个专用目录，并让宿主用 stdio 启动以下命令。把 `/work/share` 换成已有目录的绝对路径，跨机器时将 `host` 和 `port` 改为服务实际地址。启用认证时，在本地进程的环境中设置 `REME_API_TOKEN`。
+
+```json
+{
+  "mcpServers": {
+    "memory": {
+      "command": "reme",
+      "args": ["mcp", "transfer_dir=/work/share", "host=127.0.0.1", "port=2333"]
+    }
+  }
+}
 ```
 
-### 虚拟文件路径
+`reme mcp` 转发普通 MCP 工具调用，并根据 HTTP 服务实际开放的传输接口注册以下工具。只有这个本地进程读写 `local_path`。它通过 `POST /upload` 和 `POST /download` 收发文件内容。服务器对 `remefs_path` 执行工作区权限和大小检查。
+
+| 本地 MCP 工具 | 参数 |
+| --- | --- |
+| `reme_upload` | `{"local_path":"/work/share/plan.md","remefs_path":"remefs://resource/plan.md"}` |
+| `reme_download` | `{"remefs_path":"remefs://resource/plan.md","local_path":"/work/share/copy.md"}` |
+
+**通过 CLI 调用**。从包含 `plan.md` 的目录执行以下命令。CLI 直接使用本机路径，无需另启 stdio 进程。
+
+```bash
+reme upload local_path="$PWD/plan.md" remefs_path=remefs://resource/plan.md host=127.0.0.1 port=2333
+reme download remefs_path=remefs://resource/plan.md local_path="$PWD/copy.md" host=127.0.0.1 port=2333
+```
+
+文件和目录使用相同参数。相同文件会跳过，覆盖不同内容需显式传入 `overwrite=true`。返回结果包含路径和复制、跳过的文件数。若上传中断且结果未知，先核对目标再重试。
+
+单机使用独立 stdio 服务时，可直接执行 `reme start service.backend=mcp service.transport=stdio service.transfer_dir=/work/share`。此命令自行启动工作区，适合没有运行中 HTTP 服务的场景。
+
+### 文件操作
 
 五个文件工具是 `reme_read`、`reme_write`、`reme_edit`、`reme_apply_patch` 和 `reme_view_image`。`reme_shell` 运行受限命令，`reme_python` 在 WASI 沙箱内通过 `reme` 组合文件操作和普通命令。直接脚本与 Shell 中的 `python -c` 均无法访问宿主磁盘或网络。Step 选择 FileSystem，FileSystem 绑定一个 Storage。根为 `remefs://`。同一个 `remefs://daily/a.md` 在 Local 对应工作区下的文件，在 SQLite 对应数据库内的文件节点。文件结果和 `changed_paths` 都返回逻辑 URI。
 
@@ -344,24 +367,26 @@ service:
 
 用 `cat >remefs://project/check.py <<'PY'` 写入多行原文，最后单独写一行 `PY`。文件路径用授权的 `remefs://` URI。`2>/dev/null` 保持原样，只丢弃当前命令的错误输出，不访问宿主设备。权限和资源限制仍会报错。
 
-例如，在一个终端启动 `reme start config=file_system`，另一个终端执行 `reme reme_read path=remefs://digest/a.md`。shell 中使用 `cat remefs://digest/a.md`，Python 编排中使用 `reme.read("remefs://digest/a.md")`；Python 原生文件接口不会自动识别这些地址。
+例如，在一个终端启动 `reme start config=default`，另一个终端执行 `reme read path=remefs://digest/a.md`。shell 中使用 `cat remefs://digest/a.md`，Python 编排中使用 `reme.read("remefs://digest/a.md")`；Python 原生文件接口不会自动识别这些地址。
 
 ### 查看工作区图片
 
 `reme_view_image` 的 `path` 接受 `remefs://...` 文件 URI 和可选清晰度 `detail`（`high` 或 `original`）。HTTP 返回预览的 `answer.image_url`、`width` 和 `height`。MCP 返回一个图片内容块。文件读取遵守 FileSystem 配置的读目录和本次调用授权的路径范围。
 
-运行 `reme start config=file_system`，客户端连接 `http://127.0.0.1:2333/mcp`，用 `{"path":"remefs://resource/screenshot.png"}` 调用 `reme_view_image`。服务启用认证时，通过 `X-ReMe-API-Token` 请求头传入实例 token。Python 客户端可用 `await client.call_tool_result("reme_view_image", arguments)` 获取有序的 MCP 内容块与错误标志。
+运行 `reme start config=default`，客户端连接 `http://127.0.0.1:2333/mcp`，用 `{"path":"remefs://resource/screenshot.png"}` 调用 `reme_view_image`。服务启用认证时，通过 `X-ReMe-API-Token` 请求头传入实例 token。Python 客户端可用 `await client.call_tool_result("reme_view_image", arguments)` 获取有序的 MCP 内容块与错误标志。
 
 使用本地示例时，按所用客户端选择一条命令注册服务。
 
 ```bash
-codex mcp add reme --url http://127.0.0.1:2333/mcp
-claude mcp add --transport http reme http://127.0.0.1:2333/mcp
+codex mcp add memory --url http://127.0.0.1:2333/mcp
+claude mcp add --transport http memory http://127.0.0.1:2333/mcp
 ```
 
-AgentScope、Claude Code 和 Codex 共用 ReMe 系统指令与包内 ReMe 技能。`language: zh` 选择中文版，其余语言默认使用英文版。可用 `skills` 添加工作区内的其他技能。
+### 内置 Agent
 
-wrapper 默认使用 `job_tools: all`，建会话时选出当前已启用、可见且能作为 JSON 工具调用的 Job。传名称列表可缩小范围，`[]` 表示不授权任何 Job。上传和下载使用客户端文件传输命令。续聊和分叉沿用原会话的工具权限。
+AgentScope 和 Codex 注册 `reme_write`，Claude Code 通过内置服务注册 `mcp__reme__write`。三者共用同一份 Skill，按本次会话实际注册的名字调用。设置 `language: zh` 使用中文。可用 `skills` 添加工作区技能。
+
+`job_tools: all` 选择会话可见的操作。传入原始 Job 名列表可以缩小范围，`[]` 表示不授权。内置工具需要配置 `components.agent_wrapper.default.transfer_dir` 才能传文件。Studio 也可用环境变量 `REME_TRANSFER_DIR` 设置这个本机目录。只读沙箱不提供下载。续聊和分叉沿用原授权，修改目录后要新建会话。
 
 三个后端共用布尔参数 `native_tools`。普通 wrapper 默认关闭，只提供已授权的 ReMe 工具。新建 `chat` 会话时默认开启，额外提供后端原生工具。后端已有的工具名单和沙箱限制仍然生效。用 ReMe 工具操作 `remefs://` 文件，用原生工具处理本机路径。
 
@@ -371,7 +396,7 @@ Codex 使用会话级配置关闭原生工具。ReMe 在 Codex 私有目录中�
 
 ## ReMe Studio
 
-安装 `reme-ai[core]` 后，运行 `reme start config=proactive` 启用 ReMe Studio：
+安装 `reme-ai[core,studio]` 后，运行 `reme start config=studio` 启用 ReMe Studio。
 
 ```text
 http://127.0.0.1:2333/
@@ -389,21 +414,21 @@ service:
 
 ### 后端设置
 
-首次配置模型时，先运行 `reme start config=setup` 打开 Studio，再在另一终端运行 `reme get_launch_config` 查看启动输入。Studio 可以选择 Codex（`proactive`）、Claude Code（`proactive_cc`）、AgentScope（`proactive_as`），或服务端的配置文件路径。
+运行 `reme start config=studio` 启动 Studio，在另一个终端用 `reme service_info fields='["launch_config"]'` 查看本次启动配置。
 
 父进程在冷启动时读取一次项目的 `.env`，同名系统环境变量优先。每次重启重新读取 YAML，用初始环境和本次环境覆盖展开变量，再合并显式 CLI 参数。Studio 修改仅在当前父进程生命周期内有效。需要持久保留的设置写入启动命令、YAML 或部署环境。
 
-`POST /get_launch_config` 的 `answer` 可直接作为重启请求。元数据包含 `run_id`、可管理的环境变量类型和凭据是否已设置。`POST /restart_service` 要求完整提交两个对象，例如
+向 `POST /service_info` 发送 `{"fields":["launch_config"]}`。从 `answer.launch_config` 读取 `run_id`、环境变量类型和凭据设置状态。向 `POST /restart_service` 提交完整的 `cli_args` 和 `env` 对象。
 
 ```json
-{"cli_args":{"config":"proactive","workspace_dir":"/data/reme"},"env":{"LLM_BASE_URL":"https://provider.example/v1"}}
+{"cli_args":{"config":"studio","workspace_dir":"/data/reme"},"env":{"LLM_BASE_URL":"https://provider.example/v1"}}
 ```
 
-Studio 将表单转换为 CLI 和环境覆盖。自定义服务端 YAML 的组件可通过完整 CLI 参数编辑。ReMe 按常规 YAML 与 CLI 合并规则启动，语音 Job 的启用状态由配置决定。Studio 通过 `get_launch_config` 解锁，重启就绪探针独立于配置的 Job。
+Studio 将表单转换为 CLI 和环境覆盖。自定义服务端 YAML 的组件可通过完整 CLI 参数编辑。ReMe 按常规 YAML 与 CLI 合并规则启动，语音 Job 的启用状态由配置决定。Studio 通过 `service_info` 解锁，重启就绪探针独立于配置的 Job。
 
 省略覆盖项会恢复首次环境或 YAML 默认值。已覆盖的密钥可用 `{"keep":true}` 保留，也可输入新值替换。使用 `If-Match` 携带当前 run ID 可检测过期编辑。HTTP 202 表示已接受重启。Studio 用 `If-Match` 携带重启返回的 run ID，轮询 `GET /health_check`。新进程就绪后返回匹配的 ID，缺少 ID 或值不符时返回 HTTP 412。切换端口时无需转发 API 令牌。需要详细健康信息时，按实例的鉴权设置调用 `POST /health_check`。
 
-ReMe 子进程直接提供 Studio 和 Job，替换进程期间监听会短暂中断。如果校验通过后启动仍失败，请查看服务日志并重新启动。两个接口使用统一的 HTTP 实例鉴权。Agent 工具无法调用这两个操作。
+ReMe 子进程直接提供 Studio 和 Job，替换进程期间监听会短暂中断。如果校验通过后启动仍失败，请查看服务日志并重新启动。HTTP 接口共用实例鉴权。重启只开放给受管 HTTP 实例，不注册为 MCP 工具。
 
 由代理终止 HTTPS 时，保留公网 `Host` 并设置 `X-Forwarded-Proto: https`。启用 `service.proxy_headers=true`，将 `service.forwarded_allow_ips` 限定为可信代理的 IP 或 CIDR。仅在监听端口只能由可信代理访问时使用 `*`。
 
@@ -489,13 +514,15 @@ ReMe 会记录本机运行服务的启动参数。普通 `reme <action>` 优先�
 
 ## 安全边界
 
+启用 Python Job 时，HTTP 或 MCP 服务监听非回环地址必须设置 `REME_API_TOKEN`。
+
 HTTP 服务默认绑定 `127.0.0.1`。可在环境变量或 `.env` 中设置 `REME_API_TOKEN` 来启用实例鉴权，进程环境变量优先。未设置或值仅含空白时关闭令牌校验，包括重启接口。更换令牌时，修改部署配置并重启整个服务。
 
 未设置令牌时，API 客户端可通过 `localhost`、回环 IP 或监听配置中的主机名或 IP 访问。通配监听（`0.0.0.0` 和 `::`）也接受网络 IP 地址。通过其他主机名访问时需要设置 `REME_API_TOKEN`，包括公网代理域名和 Docker Compose 服务名。
 
 启用鉴权后，HTTP 客户端通过 `X-ReMe-API-Token` 请求头访问 Job、SSE、启动配置、重启、健康检查、OpenAPI 和公共 MCP 端点。令牌缺失或错误时返回 HTTP 401。独立 MCP 服务的网络传输也校验这个请求头。Studio 可以直接加载登录页，输入正确令牌后，当前浏览器标签页会按服务地址记住它。
 
-Codex 调用内部工具时自动携带会话凭据，模型无需填写令牌。本地 MCP 的 stdio 传输无需 API 令牌。
+本地 stdio 连接无需令牌。`reme mcp` 连接开启鉴权的 ReMe 服务时，HTTP 与 MCP 客户端都会从本机环境读取 `REME_API_TOKEN`。
 
 Web 与 API 使用同源部署。远程使用时启用 HTTPS，并通过平台入口限制访问或设置实例令牌。Job 可读写工作区文件，可用 `service.jobs` 限制对外开放的 Job。
 

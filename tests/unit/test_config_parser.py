@@ -11,7 +11,20 @@ from reme.config import (
     parse_kwargs,
     resolve_app_config,
 )
-from reme.config.loader import _load_config, _read_config_file
+from reme.config.loader import _load_config, _read_config_file, managed_jobs
+from reme.core.registry import R
+from reme.enumeration import ComponentEnum
+
+
+@pytest.mark.parametrize("name", ["_managed", "_managed.yaml"])
+def test_private_config_is_not_a_builtin_preset(tmp_path, name):
+    with pytest.raises(FileNotFoundError):
+        _load_config(name, get_config_dir=lambda: str(tmp_path))
+
+
+def test_explicit_user_config_can_start_with_underscore(tmp_path):
+    (tmp_path / "_managed.yaml").write_text("jobs: {}", encoding="utf-8")
+    assert _load_config("_managed.yaml", get_config_dir=lambda: str(tmp_path)) == {"jobs": {}}
 
 
 def test_load_builtin_config_by_filename_with_suffix():
@@ -155,3 +168,67 @@ def test_expand_env_vars_converts_expanded_scalar_types(monkeypatch):
         "url": "http://localhost:18080",
         "string_bool": "false",
     }
+
+
+def test_builtin_profiles_cover_registered_steps():
+    """Keep the memory backend independent of Studio and managed restart."""
+    core = _load_config("default")
+    studio = _load_config("studio")
+    managed = managed_jobs()
+    assert not core["service"].get("web_enabled")
+    assert studio["service"]["web_enabled"] is True
+    assert set(core["components"]) == {
+        "storage",
+        "file_system",
+        "keyword_index",
+        "tag_index",
+        "file_graph",
+    }
+    assert set(core["jobs"]) == {
+        "read",
+        "view_image",
+        "write",
+        "edit",
+        "apply_patch",
+        "shell",
+        "python",
+        "upload",
+        "download",
+        "search",
+        "list_tags",
+        "traverse",
+        "refresh_indexes",
+        "reconcile_indexes",
+        "health_check",
+        "help",
+        "version",
+    }
+    for key in ("jobs", "components"):
+        assert core[key].items() <= studio[key].items()
+    assert studio["jobs"].keys() - core["jobs"].keys() == {
+        "service_info",
+        "list_workspace",
+        "chat",
+        "session_read",
+        "session_status",
+        "dashscope_search",
+        "location_append",
+        "location_list",
+        "asr",
+        "tts",
+    }
+    assert studio["components"].keys() - core["components"].keys() == {
+        "as_llm",
+        "agent_wrapper",
+        "search",
+        "location",
+        "asr",
+        "tts",
+    }
+    assert set(managed) == {"restart_service"}
+    assert not managed["restart_service"]["enable_serve"]
+    jobs = studio["jobs"] | managed
+    assert all(job["description"].strip() and job["description"].isascii() for job in jobs.values())
+    assert all(not name.startswith("reme_") for name in jobs)
+    steps = {step["backend"] for job in jobs.values() for step in job["steps"]}
+    assert steps == set(R.get_all(ComponentEnum.STEP))

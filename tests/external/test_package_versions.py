@@ -50,7 +50,7 @@ def _write_version_fixture(repository: Path) -> None:
     lock = {"packages": {name: {"version": "1.2.3"} for name in ("desktop", "web")}}
     (studio / "package-lock.json").write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
     (repository / "pyproject.toml").write_text(
-        '[project.optional-dependencies]\nweb = ["reme_studio==1.2.3"]\ncore = ["reme-ai[web]"]\n',
+        '[project.optional-dependencies]\nstudio = ["reme_studio==1.2.3"]\n',
         encoding="utf-8",
     )
 

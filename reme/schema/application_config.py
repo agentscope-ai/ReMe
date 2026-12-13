@@ -1,11 +1,13 @@
 """Application configuration models."""
 
 import os
+import re
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from ..constants import FILE_TRANSFER_JOBS
 from ..enumeration import component_type_name
 from .file_path import workspace_relative
 
@@ -25,6 +27,33 @@ class ComponentConfig(BaseModel):
     backend: str = Field(default="", description="Backend implementation class name")
 
 
+class ServiceConfig(ComponentConfig):
+    """Service settings shared by application startup and CLI discovery."""
+
+    jobs: list[str] | None = Field(default=None, description="Job allowlist. An empty list publishes nothing.")
+    show_metadata: bool = False
+    cli_aliases: dict[str, str] = Field(default_factory=dict, description="CLI action names mapped to Job names")
+
+    @model_validator(mode="after")
+    def validate_endpoint(self) -> Self:
+        if self.backend == "cli" or {"job", "job_args"}.intersection(self.model_extra or {}):
+            raise ValueError("Use 'reme start job=<name>' for local execution")
+        return self
+
+    @field_validator("cli_aliases")
+    @classmethod
+    def validate_cli_aliases(cls, aliases: dict[str, str]) -> dict[str, str]:
+        """Each shortcut must resolve directly to a Job callable with ordinary arguments."""
+        reserved = {"start", "plugins", "find_reme", "list", "mcp"} | FILE_TRANSFER_JOBS
+        for alias, job in aliases.items():
+            for name in (alias, job):
+                if not re.fullmatch(r"\w[\w.-]*", name) or name in reserved:
+                    raise ValueError(f"Invalid or reserved CLI name: {name!r}")
+            if job in aliases:
+                raise ValueError(f"CLI alias {alias!r} targets another alias: {job!r}")
+        return aliases
+
+
 class JobConfig(ComponentConfig):
     """Config for a job — an ordered sequence of step components. Keyed by name in ApplicationConfig.jobs."""
 
@@ -32,9 +61,11 @@ class JobConfig(ComponentConfig):
     result_kind: Literal["auto", "image"] = Field(default="auto", description="Tool result representation")
     parameters: dict = Field(default_factory=dict, description="Job-level parameters")
     steps: list[ComponentConfig] = Field(default_factory=list, description="Ordered step configs")
-    init_steps: list[ComponentConfig] = Field(
-        default_factory=list,
-        description="Cron-only steps run before entering the schedule; must be idempotent for supervisor retries",
+    run_on_start: bool = Field(
+        default=False,
+        strict=True,
+        exclude_if=lambda value: not value,
+        description="Cron only. Run the scheduled Steps once before waiting for the first trigger.",
     )
     enable_serve: bool = Field(default=True, description="Whether to expose this job through the service layer")
     enabled: bool = Field(default=True, description="Whether to start, serve, and allow execution of this job")
@@ -42,6 +73,29 @@ class JobConfig(ComponentConfig):
         default=None,
         description="Record execution and step status in memory; defaults on for background/cron, off otherwise",
     )
+
+    @staticmethod
+    def check_options(options: dict) -> None:
+        """Prevent retired scheduling options from becoming default Step inputs."""
+        removed = {
+            "init_steps",
+            "fail_fast_init",
+            "use_thread_pool",
+            "backoff_base",
+            "backoff_cap",
+            "attempt_reset_after",
+        }
+        if invalid := removed.intersection(options):
+            raise ValueError(f"Unsupported Job options: {', '.join(sorted(invalid))}")
+        if "run_on_start" in options:
+            raise ValueError("run_on_start is only supported by cron jobs")
+
+    @model_validator(mode="after")
+    def validate_options(self) -> Self:
+        self.check_options(self.model_extra or {})
+        if self.backend != "cron" and "run_on_start" in self.model_fields_set:
+            raise ValueError("run_on_start is only supported by cron jobs")
+        return self
 
 
 class ApplicationConfig(BaseModel):
@@ -75,7 +129,7 @@ class ApplicationConfig(BaseModel):
     log_to_file: bool = Field(default=True, description="Log to file")
     mcp_servers: dict[str, dict] = Field(default_factory=dict, description="MCP server configs by name")
     plugins: list[str] = Field(default_factory=list, description="Installed plugins enabled for this app")
-    service: ComponentConfig = Field(default_factory=ComponentConfig, description="Service endpoint config")
+    service: ServiceConfig = Field(default_factory=ServiceConfig, description="Service endpoint config")
     jobs: dict[str, JobConfig] = Field(default_factory=dict, description="Job definitions keyed by job name")
     thread_pool_max_workers: int = Field(default=0, description="Max worker threads; 0 to disable")
     job_history_limit: int = Field(default=100, ge=0, description="Completed executions retained per job in memory")
@@ -83,6 +137,23 @@ class ApplicationConfig(BaseModel):
         default_factory=dict,
         description="Component registry keyed by type then name",
     )
+
+    @model_validator(mode="after")
+    def validate_public_names(self) -> Self:
+        """Only the assembled application knows the complete set of configured Jobs."""
+        from ..core.job_scope import tool_name
+
+        conflicts = self.service.cli_aliases.keys() & self.jobs.keys()
+        if conflicts:
+            raise ValueError(f"CLI aliases shadow configured Jobs: {', '.join(sorted(conflicts))}")
+        published = {}
+        for name, job in self.jobs.items():
+            if job.enabled and job.enable_serve and job.backend not in {"background", "cron"}:
+                tool = tool_name(name)
+                if tool in published:
+                    raise ValueError(f"Conflicting tool name {tool!r} for Jobs {published[tool]!r} and {name!r}")
+                published[tool] = name
+        return self
 
     @property
     def workspace_directories(self) -> tuple[Path, ...]:
@@ -107,7 +178,10 @@ class ApplicationConfig(BaseModel):
             return {}
         if not isinstance(value, dict):
             return value
-        return {component_type_name(component_type): group for component_type, group in value.items()}
+        groups = {component_type_name(key): group for key, group in value.items()}
+        if invalid := groups.keys() & {"service", "job", "step"}:
+            raise ValueError(f"Invalid types under components: {', '.join(sorted(invalid))}")
+        return groups
 
     @field_validator("workspace_dir", mode="before")
     @classmethod

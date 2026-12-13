@@ -8,6 +8,7 @@ import pytest
 from fastmcp import Client
 from httpx import ASGITransport, AsyncClient
 
+from reme.services import create_service
 from reme.components.location import LocalLocationHistory
 from reme.components.location.base import (
     InvalidLocationSnapshot,
@@ -149,7 +150,7 @@ def location_boundary_file(request, tmp_path):
 async def test_location_jobs_share_http_and_mcp_history(tmp_path, boundary_file):
     """Open both Jobs through the standard service and share one durable record."""
     config = resolve_app_config(
-        config="default",
+        config="studio",
         _environment={"REME_LOCATION_BOUNDARIES": boundary_file},
         log_config=False,
     )
@@ -161,12 +162,12 @@ async def test_location_jobs_share_http_and_mcp_history(tmp_path, boundary_file)
         components={kind: config["components"][kind] for kind in ("storage", "file_system", "location")},
         jobs={name: config["jobs"][name] for name in ("service_info", "location_append", "location_list")},
     )
-    service = app.context.service
-    service.build_service(app, api_token="test-token")
+    service = create_service(app, api_token="test-token")
+    service.build_service(app)
     service.add_jobs(app)
     record = _fix().model_dump(mode="json")
     token = {"X-ReMe-API-Token": "test-token"}
-    async with app, AsyncClient(transport=ASGITransport(app=service.service), base_url="http://localhost") as http:
+    async with app, AsyncClient(transport=ASGITransport(app=service.api), base_url="http://localhost") as http:
         assert (await http.post("/location_append", json=record)).status_code == 401
         assert (await http.post("/mcp", json={})).status_code == 401
         info = (await http.post("/service_info", json={"fields": ["location"]}, headers=token)).json()["answer"]
@@ -182,15 +183,15 @@ async def test_location_jobs_share_http_and_mcp_history(tmp_path, boundary_file)
         assert not (tmp_path / "location/000001.jsonl").exists()
 
         async with Client(service.mcp_server) as mcp:
-            assert {tool.name for tool in await mcp.list_tools()} >= {"location_append", "location_list"}
-            receipt = (await mcp.call_tool("location_append", record)).structured_content
+            assert {tool.name for tool in await mcp.list_tools()} >= {"reme_location_append", "reme_location_list"}
+            receipt = (await mcp.call_tool("reme_location_append", record)).structured_content
             assert receipt["path"] == "remefs://location/000001.jsonl"
             assert (await http.post("/location_append", json=record, headers=token)).json()["answer"] == receipt
             conflict = (await http.post("/location_append", json={**record, "longitude": 21}, headers=token)).json()
             assert not conflict["success"] and conflict["metadata"]["code"] == "location_conflict"
 
             page = (await http.post("/location_list", json={}, headers=token)).json()["answer"]
-            assert (await mcp.call_tool("location_list", {})).structured_content == page
+            assert (await mcp.call_tool("reme_location_list", {})).structured_content == page
             assert len(page["items"]) == 1
             item = page["items"][0]
             assert item["record"]["id"] == record["id"]

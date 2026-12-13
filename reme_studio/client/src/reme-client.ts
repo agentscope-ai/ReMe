@@ -6,7 +6,7 @@ import {
 import { UiError } from "./i18n.ts";
 import { readStream } from "./stream.ts";
 import type { JobResponse, StreamChunk } from "./protocol.ts";
-import type { BackendRequest } from "./backend.ts";
+import type { BackendRequest, LaunchConfig, LaunchInput } from "./backend.ts";
 
 export function requiredCredential(error: unknown) {
   if (error instanceof UiError) {
@@ -63,9 +63,7 @@ export class ReMeClient {
     const mode = connectionMode(this.endpoint);
     const hosted = mode === "modelscope" || mode === "huggingface";
     const hiddenSpace =
-      hosted &&
-      job === "get_client_info" &&
-      [403, 404].includes(response.status);
+      hosted && job === "service_info" && [403, 404].includes(response.status);
     if (response.status === 401 || hiddenSpace) {
       const gateway = await response.json().catch(() => null);
       // ModelScope can remove the gateway route or its backing function during a restart.
@@ -158,10 +156,7 @@ export class ReMeClient {
       const fileError = payload?.metadata?.file_system as
         { error?: { code?: string } } | undefined;
       const code = payload?.metadata?.code ?? fileError?.error?.code;
-      if (
-        (job === "save_file" || job === "reme_write") &&
-        code === "file_conflict"
-      )
+      if ((job === "save_file" || job === "write") && code === "file_conflict")
         throw new UiError("documentConflict");
       if (typeof code === "string" && typeof payload?.answer === "string")
         throw new JobError(payload.answer, code);
@@ -204,9 +199,17 @@ export class ReMeClient {
       }
       return (await response.json()).run_id === request.runId;
     }
+    if (action === "get_launch_config") {
+      const { launch_config } = await this.call<{
+        launch_config: (LaunchInput & LaunchConfig["metadata"]) | null;
+      }>("service_info", { fields: ["launch_config"] }, timeout);
+      if (!launch_config) throw new UiError("invalidReMeService");
+      const { cli_args, env, ...metadata } = launch_config;
+      return { answer: { cli_args, env }, metadata } satisfies LaunchConfig;
+    }
     const response = await this.post(
       action,
-      "settings" in request ? request.settings : {},
+      request.settings,
       timeout,
       headers,
     );

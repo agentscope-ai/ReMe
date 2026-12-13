@@ -7,14 +7,19 @@ from collections.abc import Iterator
 import psutil
 from yaml import YAMLError
 
-from ..config import parse_kwargs, resolve_app_config
-from ..config.start import SERVICE_CONFIG_SECTIONS, should_precheck_start
+from ..config import parse_kwargs
+from ..config.start import connection_config
 from ..constants import (
     REME_API_CHALLENGE,
     REME_DEFAULT_HOST,
     REME_DEFAULT_PORT,
     normalize_connect_host,
 )
+
+
+def should_precheck_start(service: dict) -> bool:
+    """Only network listeners participate in local port discovery."""
+    return service.get("transport") != "stdio"
 
 
 async def find_reme(host: str, port: int) -> str:
@@ -100,7 +105,7 @@ def _start_arguments(cmdline: list[str]) -> list[str] | None:
 
 
 def running_http_workers():
-    """Read each worker's listener and enabled plugin names from its public arguments."""
+    """Read each worker's listener, plugins and CLI aliases from its public arguments."""
     for proc in psutil.process_iter(["pid", "ppid", "cmdline"]):
         try:
             cmd = proc.info["cmdline"] or []
@@ -113,9 +118,19 @@ def running_http_workers():
 def _iter_running_configs(*, allow_partial: bool = False) -> Iterator[tuple[int, dict]]:
     """Replay running ReMe configurations and allow startup overrides for port probes."""
     parents = set()
-    for pid, parent, host, port, plugins in running_http_workers():
+    for pid, parent, host, port, options in running_http_workers():
         parents.add(parent)
-        yield pid, {"service": {"backend": "http", "host": host, "port": port}, "plugins": plugins}
+        plugins = []
+        service = {"backend": "http", "host": host, "port": port}
+        for option in options:
+            key, separator, value = option.partition("=")
+            if not separator:
+                plugins.append(key)
+            elif key == "--mcp-path":
+                service["mcp_path"] = value
+            else:
+                service.setdefault("cli_aliases", {})[key] = value
+        yield pid, {"service": service, "plugins": plugins}
     for proc in psutil.process_iter(["pid", "cmdline"]):
         try:
             info = proc.info
@@ -134,12 +149,7 @@ def _iter_running_configs(*, allow_partial: bool = False) -> Iterator[tuple[int,
         if "job" in overrides:
             continue
         try:
-            config = resolve_app_config(
-                log_config=False,
-                _get_config_dir=proc.cwd,
-                _sections=SERVICE_CONFIG_SECTIONS,
-                **overrides,
-            )
+            config = connection_config(overrides, get_config_dir=proc.cwd)
         except psutil.NoSuchProcess:
             continue
         except (OSError, ValueError, psutil.AccessDenied, YAMLError):
@@ -150,7 +160,8 @@ def _iter_running_configs(*, allow_partial: bool = False) -> Iterator[tuple[int,
             if not isinstance(service, dict) or not service:
                 continue
             config = overrides
-        if should_precheck_start(config):
+        service = config.get("service", {})
+        if isinstance(service, dict) and should_precheck_start(service):
             yield info["pid"], config
 
 

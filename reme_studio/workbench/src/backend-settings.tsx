@@ -29,12 +29,6 @@ import "./backend-settings.css";
 
 export type BackendSettingsSection = "workspace" | "model" | "speech";
 
-function initialDraft(input: LaunchInput) {
-  return input.cli_args.config === "setup"
-    ? withCliValue(input, "config", "proactive")
-    : input;
-}
-
 export default function BackendSettingsPanel({
   language,
   active,
@@ -58,11 +52,11 @@ export default function BackendSettingsPanel({
   const { desktop } = useHost();
   const { request, endpoint, setLaunch: publishLaunch } = useBackendRequest();
   const [launch, setLaunch] = useState(setupLaunch);
-  const setup = launch?.answer.cli_args.config === "setup";
+  const setup = launch?.metadata.desktop_setup;
   const desktopSetup = Boolean(
     setup && setupLaunch && launch?.metadata.desktop_owned,
   );
-  const defaults = launch && initialDraft(launch.answer);
+  const defaults = launch?.answer;
   const [draft, setDraft] = useState<LaunchInput | undefined>(() => defaults);
   const [secretEdits, setSecretEdits] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>();
@@ -110,7 +104,7 @@ export default function BackendSettingsPanel({
         if (!live) return;
         setLaunch(next);
         publishLaunch(next);
-        setDraft(initialDraft(next.answer));
+        setDraft(next.answer);
         setSecretEdits({});
         setAdvanced(undefined);
       })

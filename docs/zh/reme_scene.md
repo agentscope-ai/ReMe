@@ -206,7 +206,7 @@ reme search query="锂电 上下游 三元 正极 钴 宁德" limit=5
 Agent 可以只看邻居目录就拼出产业链骨架；需要细节时，再调用：
 
 ```bash
-reme read path=digest/wiki/宁德时代.md
+reme read path=remefs://digest/wiki/宁德时代.md
 reme traverse path=digest/wiki/钴.md depth=2 direction=both
 ```
 
@@ -469,7 +469,7 @@ daily/2026-04-20/lunch-with-alice.md
 再读：
 
 ```bash
-reme read path=digest/wiki/deep-work.md
+reme read path=remefs://digest/wiki/deep-work.md
 ```
 
 最终答复：

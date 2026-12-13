@@ -22,7 +22,6 @@ async def test_tool_reads_and_cold_session_resume(tmp_path, backend):
         log_config=False,
         log_to_console=False,
         log_to_file=False,
-        service={"backend": "cli"},
     )
     components = config["components"]
     wrapper_options = {"backend": backend}
@@ -58,12 +57,12 @@ async def test_tool_reads_and_cold_session_resume(tmp_path, backend):
             marker = secrets.token_hex(10)
             file.write_text(marker, encoding="utf-8")
             wrapper = app.context.components["agent_wrapper"]["default"]
-            kwargs = {"resume": session_id} if session_id else {"job_tools": ["reme_read"]}
+            kwargs = {"resume": session_id} if session_id else {"job_tools": ["read"]}
             reply = await wrapper.reply(
                 "Call reme_read on remefs://daily/proof.txt. Reply with the exact current contents.", **kwargs
             )
             assert reply["status"] == "completed" and marker in reply["result"]
-            assert app.context.get_job_count("reme_read") >= 1
+            assert app.context.history.get_job_count("read") >= 1
             if session_id:
                 assert reply["session_id"] == session_id
                 assert await wrapper.session_exists(session_id)

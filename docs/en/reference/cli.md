@@ -1,73 +1,99 @@
 ---
 title: CLI Reference
-description: ReMe command syntax, service invocation, configuration overrides, and plugin commands.
+description: Start ReMe, call Jobs from the command line, and set short commands with service.cli_aliases.
 ---
 
 # CLI Reference
 
-The basic syntax is:
+Use `reme ACTION key=value ...`. The action can be a Job name or a configured alias.
 
-```text
-reme ACTION key=value ...
-```
+## Call a service
 
-## Start an Application
-
-Use two stages: start a service in one terminal, then call Jobs from another. Choose one startup command and leave it
-running:
+Start the service in one terminal and leave it running.
 
 ```bash
-reme start
-reme start config=demo
-reme start workspace_dir=/data/reme service.port=8181
+reme start config=default
 ```
 
-Plain `start` runs the configured Service. Omit `config` to use `default`; select another configuration when needed.
-
-## Call Jobs
-
-In another terminal, each action name is a Job name. The CLI discovers the running service configuration:
+In a second terminal, write a note, find its source line, and read the file back.
 
 ```bash
-reme help
-reme health_check
-reme search query="project decision" limit=10
-reme read path=digest/wiki/project.md start_line=1 end_line=80
+reme write path=remefs://daily/plan.md content="TODO publish docs"
+reme shell cmd="rg -n TODO remefs://daily"
+reme read path=remefs://daily/plan.md
 ```
 
-Use JSON for structured values:
+`reme help` shows the available Jobs and their CLI aliases. `reme list` returns HTTP routes or MCP tool descriptions for the active connection. `reme find_reme` reports the running service address and process ID.
+
+## CLI aliases {#cli-aliases}
+
+CLI commands and HTTP paths use Job names. The table shows default MCP names. Use the exact name the host provides.
+
+| Job | CLI command | HTTP path | MCP tool |
+| --- | --- | --- | --- |
+| `read` | `reme read` | `/read` | `reme_read` |
+| `write` | `reme write` | `/write` | `reme_write` |
+| `edit` | `reme edit` | `/edit` | `reme_edit` |
+| `apply_patch` | `reme apply_patch` | `/apply_patch` | `reme_apply_patch` |
+| `view_image` | `reme view_image` | `/view_image` | `reme_view_image` |
+| `shell` | `reme shell` | `/shell` | `reme_shell` |
+| `python` | `reme python` | `/python` | `reme_python` |
+| `upload` | `reme upload` | `/upload` | `reme_upload` |
+| `download` | `reme download` | `/download` | `reme_download` |
+| `search` | `reme search` | `/search` | `reme_search` |
+
+Transfers take `local_path` and `remefs_path`. Add `host=… port=…` for a remote CLI target. For MCP transfers, run [`reme mcp`](../services.md#file-transfers) on the agent machine.
+
+To add shortcuts for search and Python, save this as `custom.yaml`. Put the command on the left and the [Job name](./jobs.md) on the right.
+
+```yaml
+extends: default
+service:
+  cli_aliases:
+    recall: search
+    py: python
+```
+
+Stop the previous service and run `reme start config=custom.yaml` in the first terminal. The second terminal discovers the running configuration.
 
 ```bash
-reme auto_memory \
-  session_id=example \
-  messages='[{"role":"user","content":"Remember this preference"}]'
+reme recall query="publish docs" limit=5
+reme py code='print(2 + 3)'
 ```
 
-Client-selection arguments—`backend`, `transport`, `host`, `port`, `timeout`, `command`, `args`, and `show_metadata`—configure the client and never leak into the Job payload.
+- Multiple aliases can point to one Job. Overriding a key preserves the other inherited aliases.
+- Map each alias directly to a Job. Existing Job names and built-in commands such as `start`, `plugins`, `find_reme`, `mcp`, `list`, `upload`, and `download` are reserved. Use `reme upload` and `reme download` for file transfers.
+- Use Job names in the `service.jobs` allowlist, for example `[read, shell]`. Aliases apply only to the CLI. The target Job determines permissions, arguments, and results.
 
-## Configuration overrides
+## Arguments and configuration
+
+Use dots for nested overrides. Argument names accept an optional `-` or `--` prefix. Pass arrays and objects as JSON.
 
 ```bash
-reme start \
-  config=/path/to/custom.yaml \
-  service.port=8181 \
-  service.web_enabled=false \
-  plugins='["auto-fin"]'
+reme start config=studio service.port=8181 service.cli_aliases.recall=search
 ```
 
-Leading `-` or `--` is optional. Use dots for nested keys and JSON for arrays and objects.
+`reme version backend=mcp` uses the HTTP instance’s embedded MCP listener, including its port and `mcp_path`. Set `transport=sse` for a separate SSE listener.
 
-## Service discovery
+In another terminal, inspect the service information provided by the `studio` preset.
 
 ```bash
-reme find_reme
+reme service_info fields='["workspace_dir","jobs"]'
 ```
 
-This reports a discovered service but never starts or replaces a process.
+The CLI uses the running service configuration when available and falls back to local configuration. The client consumes `backend`, `transport`, `host`, `port`, `timeout`, `command`, `args`, and `show_metadata`. For a shell or Python execution time limit, use `execution_timeout`.
 
-## Plugin commands
+## Run a Job once
 
-Package management runs locally rather than through HTTP or MCP:
+`reme start job=<job-name>` starts the application locally, runs one Job, and exits. Use the name of an enabled Job, including a private one. This skips service discovery and opens no port. Use commands such as `reme version` to call the running service.
+
+```bash
+reme start config=default job=read path=remefs://daily/plan.md
+```
+
+## Manage plugins
+
+`reme plugins` manages local packages. See [Plugin Management](../plugin_management.md) for details.
 
 ```bash
 reme plugins list
@@ -76,25 +102,3 @@ reme plugins validate auto-fin
 reme plugins install plugins/auto-fin
 reme plugins uninstall auto-fin
 ```
-
-See [Plugin Management](../plugin_management.md) for the complete workflow.
-
-## Discover active capabilities
-
-The [Job API Reference](./jobs.md) describes the default configuration. Plugins and custom YAML may change the running service, so automation should prefer:
-
-```bash
-reme help
-reme app_config
-```
-
-## Run Once Without a Persistent Service
-
-For a script that needs to execute one Job and exit, use the one-shot CLI Service:
-
-```bash
-reme start config=default job=search query="keywords" limit=5
-```
-
-`start job=<name>` runs the Job locally through the normal application lifecycle and then exits. It does not call an
-already running service. Normal interactive examples use the two-stage workflow above.

@@ -39,7 +39,7 @@ The project requires Python 3.11 or later. A virtual environment is recommended:
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -e reme_studio/web/python -e ".[dev,full]"
+pip install -e reme_studio/web/python -e ".[core,dev,studio]"
 cd reme_studio
 npm ci
 npm run build:static
@@ -65,7 +65,7 @@ In practice:
   components through `BaseStep.Ref`.
 - Request, response, and persistent data structures belong in `reme/schema/` or `reme/enumeration/`. Do not scatter
   implicit structures through Step implementations.
-- Configuration-driven defaults belong in `reme/config/default.yaml`, and the default configuration must remain runnable
+- Configuration-driven defaults belong in `reme/builtin/config/default.yaml`, and the default configuration must remain runnable
   and testable.
 
 When adding a Step or Job, pay particular attention to these conventions:
@@ -93,7 +93,7 @@ Choose the appropriate entry point for the type of change:
 |-----------------------------------|-------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------|
 | Configuration or startup behavior | `reme/config/`, `reme/core/application.py`, `reme/reme.py` | Keep the default configuration runnable and avoid breaking existing CLI, HTTP, and MCP entry points.                                    |
 | Component capability              | `reme/components/`                                    | Reuse `BaseComponent`, the registry, and context objects.                                                                               |
-| Job or Step                       | `reme/components/job/`, `reme/steps/`                 | Follow the Job -> Step model in [ReMe Framework](./framework.md), keep request and response schemas clear, and add corresponding tests. |
+| Job or Step                       | `reme/jobs/`, `reme/steps/`                 | Follow the Job -> Step model in [ReMe Framework](./framework.md), keep request and response schemas clear, and add corresponding tests. |
 | Data structure                    | `reme/schema/`, `reme/enumeration/`                   | Preserve serialization compatibility and existing frontmatter and wikilink semantics.                                                   |
 | Utility                           | `reme/utils/`                                         | Keep function boundaries small and cover edge cases with unit tests.                                                                    |
 | User documentation                | `docs/en/`, `README.md`                               | Update documentation when user-visible behavior changes.                                                                                |
@@ -211,14 +211,14 @@ User guides should have matching `docs/zh/` and `docs/en/` versions and appear i
 `docs/.vitepress/config.mts`. The ReMe Studio, TypeScript, plugin, and benchmark READMEs remain canonical in their own
 directories; `github-pages/scripts/generate-content.mjs` mirrors them during builds. Never edit `.generated/` or `dist/`.
 
-The Job API reference is generated from `reme/config/default.yaml`. Update that YAML and its tests when a default Job
+The Job API reference is generated from `default.yaml` and `studio.yaml` in `reme/builtin/config/`. Update the owning YAML and its tests when a default Job
 contract changes rather than editing generated pages.
 
 Documentation should:
 
 - Use clear titles that directly identify a capability or flow.
 - Provide commands that can be copied and run.
-- Use real repository paths such as `reme/config/default.yaml`, `reme/steps/`, and `tests/unit/`.
+- Use real repository paths such as `reme/builtin/config/default.yaml`, `reme/steps/`, and `tests/unit/`.
 - Describe default behavior according to the current code, `pyproject.toml`, and default configuration.
 
 Validate the documentation site with:

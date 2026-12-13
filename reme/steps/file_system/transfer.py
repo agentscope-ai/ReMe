@@ -1,4 +1,4 @@
-"""Upload and download Steps for binary adapters."""
+"""Upload and download through a caller-supplied byte channel."""
 
 import asyncio
 
@@ -16,42 +16,36 @@ class _TransferStep(FileSystemStep):
         return CallScope(read_paths=paths, write_paths=paths if upload else [])
 
     async def execute(self):
-        from ...components.file_system.transfer import (
-            FILE,
-            collect_stream,
-            export,
-            receive,
-            transfer_input,
-        )
+        from ...components.file_system.transfer import FILE, collect_stream, export, receive, transfer_input
         from ...schema.file_path import RemePath
 
         channel = transfer_input.get()
-        if channel is None:
-            raise ValueError("File transfers require a binary transfer adapter")
-        root = RemePath.parse(self.context["remefs_path"])
         upload = self.operation == "upload"
+        if channel is None:
+            raise ValueError("File transfers require a client byte channel")
+        data = channel["data"]
+        root = RemePath.parse(self.context["remefs_path"])
         scope = await self.request_scope()
         if not scope.allows(root, write=upload):
             raise ValueError("Transfer path outside the authorized workspace")
+
         response = self.context.response
         progress = {"remefs_path": str(root)}
+        limits = self.file_system.limits
         if upload:
-            overwrite = self.context.get("overwrite", False)
-            if type(overwrite) is not bool:
-                raise ValueError("overwrite must be a boolean")
-            channel["progress"] = response.metadata["transfer"] = progress
-            limits = self.file_system.limits
+            response.metadata["transfer"] = progress
             async with asyncio.timeout(limits.max_timeout):
+                channel["progress"] = progress
+                media = channel["media"]
                 if "stream" in channel:
-                    limit = limits.max_file_bytes if channel["media"] == FILE else limits.max_total_write_bytes
-                    await collect_stream(channel["stream"], channel["data"], limit, channel["length"])
+                    limit = limits.max_file_bytes if media == FILE else limits.max_total_write_bytes
+                    await collect_stream(channel["stream"], data, limit, channel["length"])
                 async with self.file_system.files(scope=scope) as files:
-                    await receive(files, root, channel["media"], channel["data"], overwrite, progress)
+                    await receive(files, root, media, data, self.context.get("overwrite", False), progress)
         else:
             async with self.file_system.files(scope=scope) as files:
-                channel["media"] = await export(files, root, self.file_system.limits, channel["data"])
+                channel["media"] = await export(files, root, limits, data)
         response.answer = progress
-        return response
 
 
 @R.register("fs_upload_step")

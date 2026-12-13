@@ -37,7 +37,7 @@ ReMe 的核心代码位于：
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -e reme_studio/web/python -e ".[dev,full]"
+pip install -e reme_studio/web/python -e ".[core,dev,studio]"
 cd reme_studio
 npm ci
 npm run build:static
@@ -59,7 +59,7 @@ CLI / Client -> Service -> Application -> Job -> Step -> Component / Workspace
 - 可复用基础设施放在 `reme/components/`，通过 `BaseComponent.bind()` 声明组件依赖。
 - 业务原子操作放在 `reme/steps/`，通过 `BaseStep.Ref` 访问 file store、agent wrapper、catalog、LLM 等组件。
 - 请求、响应和持久化数据结构放在 `reme/schema/` 或 `reme/enumeration/`，不要把隐式结构散落在 Step 内部。
-- 配置驱动的默认行为写入 `reme/config/default.yaml`，并保持默认配置可启动、可测试。
+- 配置驱动的默认行为写入 `reme/builtin/config/default.yaml`，并保持默认配置可启动、可测试。
 
 新增 Step 或 Job 时，特别注意以下约定：
 
@@ -79,7 +79,7 @@ CLI / Client -> Service -> Application -> Job -> Step -> Component / Workspace
 |----------------|-------------------------------------------------------|------------------------------------------------------------------------------------------------------|
 | 配置或启动行为 | `reme/config/`、`reme/core/application.py`、`reme/reme.py` | 保持默认配置可运行，避免破坏现有 CLI、HTTP 和 MCP 入口                                               |
 | 组件能力       | `reme/components/`                                    | 优先复用 `BaseComponent`、registry 和上下文对象                                                      |
-| Job 或 Step    | `reme/components/job/`、`reme/steps/`                 | 遵照 [ReMe 代码框架](./framework.md) 的 Job -> Step 范式，保持请求、响应 schema 清晰，并补充对应测试 |
+| Job 或 Step    | `reme/jobs/`、`reme/steps/`                 | 遵照 [ReMe 代码框架](./framework.md) 的 Job -> Step 范式，保持请求、响应 schema 清晰，并补充对应测试 |
 | 数据结构       | `reme/schema/`、`reme/enumeration/`                   | 注意序列化兼容性和已有 front matter、wikilink 语义                                                   |
 | 工具函数       | `reme/utils/`                                         | 保持函数边界小，并用单元测试覆盖边界情况                                                             |
 | 用户文档       | `docs/zh/`、`README.md`                               | 当用户可见行为变化时同步更新文档                                                                     |
@@ -193,13 +193,13 @@ docs/
 TypeScript、插件和评测的 README 是各自目录中的规范源文件；`github-pages/scripts/generate-content.mjs` 会在构建时镜像它们，
 不要编辑 `.generated/` 或 `dist/`。
 
-`Job API 参考`由 `reme/config/default.yaml` 自动生成。修改默认 Job 参数时更新 YAML 和测试，不要手工维护生成页。
+`Job API 参考`由 `reme/builtin/config/` 下的 `default.yaml` 和 `studio.yaml` 自动生成。修改 Job 参数时更新 YAML 和测试，不要手工维护生成页。
 
 建议文档保持：
 
 - 标题明确，直接说明能力或流程。
 - 命令可以复制运行。
-- 涉及路径时使用仓库内真实路径，例如 `reme/config/default.yaml`、`reme/steps/`、`tests/unit/`。
+- 涉及路径时使用仓库内真实路径，例如 `reme/builtin/config/default.yaml`、`reme/steps/`、`tests/unit/`。
 - 涉及默认行为时，以当前代码和 `pyproject.toml`、默认配置为准。
 
 文档站检查：

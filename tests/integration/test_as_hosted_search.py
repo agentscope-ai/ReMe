@@ -3,16 +3,35 @@
 import os
 import random
 import re
+import struct
+import zlib
+from math import isqrt
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
-from PIL import Image, ImageDraw
 
 from reme import Application
 from reme.config import parse_env_file, resolve_app_config
 
 pytestmark = pytest.mark.skipif(os.getenv("REME_AS_INTEGRATION") != "1", reason="requires Bailian credentials")
+
+
+def _large_circle_png():
+    """Keep a recognizable red circle on a noisy background so the PNG exceeds 1 MiB."""
+
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+
+    width, height, radius = 1000, 900, 300
+    rng = random.Random(23)
+    rows = bytearray()
+    for y in range(height):
+        half = isqrt(max(0, radius**2 - (y - height // 2) ** 2))
+        margin = 3 * (width // 2 - half)
+        rows.extend(b"\0" + rng.randbytes(margin) + b"\xff\0\0" * (2 * half) + rng.randbytes(margin))
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
 
 
 @pytest.mark.asyncio
@@ -23,7 +42,7 @@ async def test_bailian_search_resume_and_workspace_image(protocol, tmp_path, mon
     env = {**(parse_env_file(env_path) if env_path.is_file() else {}), **os.environ}
     api_key = env.get("DASHSCOPE_API_KEY")
     assert api_key, "DASHSCOPE_API_KEY is required"
-    cfg = resolve_app_config(config="default", workspace_dir=str(tmp_path), log_config=False)
+    cfg = resolve_app_config(config="studio", workspace_dir=str(tmp_path), log_config=False)
     provider = cfg["components"]["as_llm"]["default"]
     endpoint = "compatible-mode/v1" if protocol == "openai_response" else "apps/anthropic"
     provider.update(
@@ -43,7 +62,7 @@ async def test_bailian_search_resume_and_workspace_image(protocol, tmp_path, mon
             }
         },
     }
-    cfg.update(service={"backend": "cli"}, enable_logo=False, log_to_console=False, log_to_file=False)
+    cfg.update(enable_logo=False, log_to_console=False, log_to_file=False)
     async with Application(**cfg) as app:
         wrapper = app.context.components["agent_wrapper"]["as"]
         requests = []
@@ -77,10 +96,8 @@ async def test_bailian_search_resume_and_workspace_image(protocol, tmp_path, mon
             blocks = [b for m in requests[0]["messages"] for b in m["content"] if isinstance(b, dict)]
             assert {"server_tool_use", "web_search_tool_result"} <= {b["type"] for b in blocks}
 
-        picture = Image.frombytes("RGB", (1000, 900), random.Random(23).randbytes(2700000))
-        ImageDraw.Draw(picture).ellipse((200, 150, 800, 750), fill="red")
         path = tmp_path / "sample.png"
-        picture.save(path)
+        path.write_bytes(_large_circle_png())
         assert path.stat().st_size > 1024**2
         requests.clear()
         vision = await wrapper.reply(

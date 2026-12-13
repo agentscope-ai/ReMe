@@ -4,7 +4,7 @@ from abc import abstractmethod
 from typing import ClassVar, Literal, TypedDict
 
 from ..base import RecordIndex
-from ....constants import DEFAULT_MAX_MEMORY_TAG_LENGTH, DEFAULT_MAX_MEMORY_TAGS, DEFAULT_MEMORY_TAG_KEY
+from ....constants import DEFAULT_MEMORY_TAG_KEY
 from ....enumeration import ComponentEnum
 
 TagOrderBy = Literal["tag", "file_count"]
@@ -32,8 +32,8 @@ class BaseTagIndex(RecordIndex):
     def __init__(
         self,
         tag_key: object = DEFAULT_MEMORY_TAG_KEY,
-        max_tags_per_file: int = DEFAULT_MAX_MEMORY_TAGS,
-        max_tag_length: int = DEFAULT_MAX_MEMORY_TAG_LENGTH,
+        max_tags_per_file: int = 3,
+        max_tag_length: int = 64,
         **kwargs,
     ):
         super().__init__(**kwargs)

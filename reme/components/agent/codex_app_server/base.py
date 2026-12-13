@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 from ....core.component import BaseComponent
 from ....enumeration import ComponentEnum
 from ....schema import SessionMessage, SessionSnapshot, SessionStatus, TokenUsage
-from ...job import BackgroundJob, StreamJob
+from ....core.job_scope import is_tool_job
 
 if TYPE_CHECKING:
     from openai_codex import AsyncThread
@@ -43,7 +43,7 @@ class BaseCodexAppServer(BaseComponent):
     @staticmethod
     def validate_job_tools(jobs: list[Any] | None) -> None:
         """Validate the currently configured job tools."""
-        if any(isinstance(job, (BackgroundJob, StreamJob)) for job in jobs or []):
+        if any(not is_tool_job(job) for job in jobs or []):
             raise TypeError("Codex job_tools must be non-stream request jobs")
         if any(not getattr(job, "enabled", True) for job in jobs or []):
             raise ValueError("Codex job_tools must be enabled")

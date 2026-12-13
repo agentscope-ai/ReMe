@@ -24,6 +24,7 @@ import { useWorkspace } from "../resources.ts";
 import { buildTree, type FileTree } from "./model.ts";
 import DocumentPreview from "./DocumentPreview.tsx";
 import DocumentEditor from "./DocumentEditor.tsx";
+import { workspaceUri } from "../../../client/src/workspace.ts";
 import SearchField from "../search-field.tsx";
 import { useNavigationBlocker, useNavigationState } from "../navigation.tsx";
 import { useDesktopNavigation } from "../desktop-navigation.tsx";
@@ -273,11 +274,7 @@ export default function KnowledgeWorkspace({
   const browsingTags = source === "tags";
   const activeTags = browsingTags ? selectedTags : undefined;
   const showFiles = !browsingTags || Boolean(query || activeTags?.length);
-  const listJob = query
-    ? "search_workspace"
-    : activeTags?.length
-      ? "list_tag_files"
-      : "list_workspace";
+  const listJob = query || activeTags?.length ? "search" : "list_workspace";
   const available = Boolean(config?.jobs.includes(listJob));
   const displayPath = (path: string) =>
     path.startsWith("remefs://")
@@ -293,8 +290,8 @@ export default function KnowledgeWorkspace({
   const isImage = /\.(png|jpe?g|webp|gif|bmp)$/i.test(selected);
   const fileJob = fileSystemSource
     ? isImage
-      ? "reme_view_image"
-      : "reme_read"
+      ? "view_image"
+      : "read"
     : isImage
       ? "read_image"
       : "load_file";
@@ -392,7 +389,6 @@ export default function KnowledgeWorkspace({
     const load = async () => {
       let next: string[];
       let hits: FileSearchHit[] = [];
-      let filter: { applied?: boolean; tags?: string[] } | undefined;
       if (query) {
         const result = await request<string>({
           type: "search",
@@ -400,7 +396,6 @@ export default function KnowledgeWorkspace({
           tags: activeTags ?? [],
           path: root,
         });
-        filter = result.metadata.tag_filter as typeof filter;
         hits = (result.metadata.results as FileSearchHit[] | undefined) ?? [];
         next = hits.map((hit) => hit.path);
         if (live) {
@@ -414,33 +409,24 @@ export default function KnowledgeWorkspace({
           path: root,
           page,
         });
-        filter = result.metadata.tag_filter as typeof filter;
-        next = result.answer.items.map((item) => item.path);
+        next = result.answer.items.map((item) => workspaceUri(item.path));
         if (live) {
           setPages(Math.max(1, result.answer.total_pages));
           setLimited(false);
         }
       } else {
-        const result = await request<string>({
+        const result = await request<{ items: string[]; truncated: boolean }>({
           type: "list",
           path: root,
           includeHidden,
         });
-        next = (result.metadata.items as string[] | undefined) ?? [];
+        next = result.answer.items;
         if (live) {
-          setLimited(next.length >= 5000);
+          setLimited(result.answer.truncated);
           setPages(1);
         }
       }
-      if (activeTags?.length && filter?.applied !== true)
-        throw new UiError("tagFilterUnavailable");
       if (live) {
-        if (
-          activeTags &&
-          filter?.tags &&
-          JSON.stringify(filter.tags) !== JSON.stringify(activeTags)
-        )
-          setSelectedTags(filter.tags);
         setPaths(next);
         setSearchHits(hits);
       }
@@ -565,7 +551,7 @@ export default function KnowledgeWorkspace({
   const canEdit = Boolean(
     revision &&
     !document?.truncated &&
-    config?.jobs.includes(fileSystemSource ? "reme_write" : "save_file") &&
+    config?.jobs.includes(fileSystemSource ? "write" : "save_file") &&
     /\.(mdx?|txt|csv|jsonl?|ya?ml)$/i.test(selected),
   );
   const tree = useMemo(
@@ -611,12 +597,7 @@ export default function KnowledgeWorkspace({
   const openLink = (url: string) => {
     if (fileSystemSource && !/^https?:\/\//i.test(url)) {
       const path = resolveWorkspaceLink(url, selectedPath);
-      if (path)
-        leaveDocument(() =>
-          setSelected(
-            "remefs://" + path.split("/").map(encodeURIComponent).join("/"),
-          ),
-        );
+      if (path) leaveDocument(() => setSelected(workspaceUri(path)));
       return;
     }
     void action({ type: "link.open", url, sourcePath: selectedPath }).catch(

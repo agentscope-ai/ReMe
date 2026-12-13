@@ -8,6 +8,8 @@ description: Run ReMe through HTTP, SSE, MCP, the CLI, and ReMe Studio while res
 ReMe can run as a local HTTP service, a standalone MCP server, or a one-shot CLI Job. By default HTTP binds to
 `127.0.0.1:2333`; one public port serves JSON, SSE, streamable HTTP MCP, and optional ReMe Studio.
 
+`reme start` runs HTTP under a supervisor. Standalone MCP runs in its own process. Embedded MCP shares the HTTP application. `reme start job=version` releases the workspace lock after one invocation.
+
 ## HTTP API
 
 Start the service in one terminal and leave it running. Choose one of these startup commands:
@@ -97,7 +99,7 @@ curl --fail-with-body "$REME_URL/files?action=resource" \
 The HTTP service sends SSE comments during silent waits to keep the connection active. Clients ignore these comments;
 only the terminal event ends the stream. Disconnecting cancels the request's job.
 
-Jobs with `backend: stream` also use `POST /<job-name>`, returning `text/event-stream`. Error paths emit an error chunk and always terminate the stream. The default `chat` Job is streaming:
+Jobs with `backend: stream` also use `POST /<job-name>`, returning `text/event-stream`. Error paths emit an error chunk and always terminate the stream. Start the service with `reme start config=studio` and call the streaming `chat` Job in another terminal.
 
 ```bash
 curl -N http://127.0.0.1:2333/chat \
@@ -105,9 +107,7 @@ curl -N http://127.0.0.1:2333/chat \
   -d '{"query":"Summarize my long-term preferences"}'
 ```
 
-The `proactive` preset uses `list_workspace`, `search_workspace`, `load_file`, `save_file` and `get_client_info` for workspace access.
-Studio sends the complete source and uses the `mtime` from `load_file` as `expected_mtime`. A changed file causes a `file_conflict` response.
-The default configuration provides `list`, `search`, `load`, `save` and `app_config`.
+Studio uses `service_info` for configuration and `list_workspace` for authorized files. `search` accepts keywords, tags or both. Studio opens `remefs://` documents with `read` and sends the returned `version` as `expected_version` to `write` to prevent lost updates.
 
 The `proactive` configuration exposes `ask_agent(query, agent_name=Remy)` for the fixed Chat Agent. It resumes the current
 native session; `create_chat_session` selects a fresh session. The `demo` preset inherits both Jobs and adds
@@ -331,11 +331,9 @@ to the workspace; use existing detail and paging Jobs for full history.
 
 ## MCP
 
-ReMe 0.4.2.2 uses FastMCP 4 and MCP Python SDK 2. Upgrade ReMe and host-side MCP bridges together;
-standalone bridge environments require `fastmcp>=4.1.4,<5`. CLI tool catalogs use SDK 2 snake_case fields,
-including `input_schema`, `output_schema`, and annotation hints.
+Connect to `http://127.0.0.1:2333/mcp` for operations inside the workspace. To move files between the agent machine and the workspace, use the local stdio setup below. Choose one connection per workspace.
 
-The default HTTP service mounts streamable HTTP MCP at `/mcp`:
+The default HTTP service provides MCP and binary file transfers on the same port.
 
 ```yaml
 service:
@@ -353,18 +351,42 @@ reme start service.backend=mcp service.transport=sse service.port=2333
 reme start service.backend=mcp service.transport=streamable-http service.port=2333
 ```
 
-MCP tools come from non-stream Jobs with `enable_serve: true`. Use `service.jobs` as an allowlist. `injected_job_kwargs` adds server-managed values that callers cannot override.
+MCP publishes enabled, service-visible, non-streaming Jobs. Restrict them with raw Job names in `service.jobs`, for example `[read, shell, upload, download]`. Network MCP never interprets caller paths as server disk paths.
 
-```yaml
-service:
-  backend: http
-  jobs: [search, read, traverse, auto_memory]
-  injected_job_kwargs:
-    tenant_id: local-user
-  tool_error_on_failure: true
+### File transfers {#file-transfers}
+
+**Agent tools**. Run `reme start config=default` on the ReMe machine. Install ReMe on the agent machine, prepare a dedicated directory, and have the host launch this stdio command. Replace `/work/share` with an existing absolute directory. For a remote workspace, change `host` and `port` to the service address. If authentication is enabled, set `REME_API_TOKEN` in the local process environment.
+
+```json
+{
+  "mcpServers": {
+    "memory": {
+      "command": "reme",
+      "args": ["mcp", "transfer_dir=/work/share", "host=127.0.0.1", "port=2333"]
+    }
+  }
+}
 ```
 
-### Virtual file paths
+`reme mcp` forwards workspace tools and registers the following local tools for transfers enabled on the HTTP service. Only the local process opens `local_path`. It streams the contents through `POST /upload` and `POST /download`. The server checks workspace grants and size limits for `remefs_path`.
+
+| Local MCP tool | Arguments |
+| --- | --- |
+| `reme_upload` | `{"local_path":"/work/share/plan.md","remefs_path":"remefs://resource/plan.md"}` |
+| `reme_download` | `{"remefs_path":"remefs://resource/plan.md","local_path":"/work/share/copy.md"}` |
+
+**CLI**. Run these commands in a directory containing `plan.md`. The CLI opens local paths directly, so it needs no stdio process.
+
+```bash
+reme upload local_path="$PWD/plan.md" remefs_path=remefs://resource/plan.md host=127.0.0.1 port=2333
+reme download remefs_path=remefs://resource/plan.md local_path="$PWD/copy.md" host=127.0.0.1 port=2333
+```
+
+Files and directories take the same arguments. Identical files are skipped. Set `overwrite=true` to replace different content. The receipt includes paths and counts of copied and skipped files. If an upload loses its receipt, check the destination before retrying.
+
+For a standalone local workspace, use `reme start service.backend=mcp service.transport=stdio service.transfer_dir=/work/share`. This starts its own workspace when no HTTP service is running.
+
+### File operations
 
 The five file tools are `reme_read`, `reme_write`, `reme_edit`, `reme_apply_patch`, and `reme_view_image`. Use `reme_shell` for restricted commands. Scripts in `reme_python` can combine file operations and registered commands through the injected `reme` object. Both this entry point and shell `python -c` run in WASI without host filesystem or network access. Each Step selects a FileSystem bound to one Storage. The root is `remefs://`. Local maps `remefs://daily/a.md` to a workspace file. SQLite maps the same URI to a database entry. Results and `changed_paths` use logical URIs.
 
@@ -376,24 +398,26 @@ Use `d=$(ls -td remefs://project/tmp/pytest-* | head -1); tail -16 "$d/service.l
 
 To write literal text, start with `cat >remefs://project/check.py <<'PY'` and finish with `PY` on a line by itself. Use authorized `remefs://` URIs for files. Keep `2>/dev/null` as written. It discards the current command's diagnostics without opening a host device. Permission and resource errors still surface.
 
-For example, run `reme start config=file_system` in one terminal, then `reme reme_read path=remefs://digest/a.md` in another. In shell commands use `cat remefs://digest/a.md`. Python orchestration uses `reme.read("remefs://digest/a.md")`; native Python file APIs do not interpret these addresses.
+For example, run `reme start config=default` in one terminal, then `reme read path=remefs://digest/a.md` in another. In shell commands use `cat remefs://digest/a.md`. Python orchestration uses `reme.read("remefs://digest/a.md")`; native Python file APIs do not interpret these addresses.
 
 ### Workspace images
 
-The `reme_view_image` job accepts a `remefs://...` file URI in `path` and optional `detail` (`high` or `original`). HTTP returns the preview as `answer.image_url`, `width` and `height`. MCP returns one image content block. File access uses the FileSystem job's read paths and the caller's scoped grants.
+The `reme_view_image` tool accepts a `remefs://...` file URI in `path` and optional `detail` (`high` or `original`). HTTP returns the preview as `answer.image_url`, `width` and `height`. MCP returns one image content block. File access uses the FileSystem job's read paths and the caller's scoped grants.
 
-Start the example with `reme start config=file_system`. Connect a client to `http://127.0.0.1:2333/mcp` and call `reme_view_image` with `{"path":"remefs://resource/screenshot.png"}`. When service authentication is configured, send the instance token in the `X-ReMe-API-Token` header. Python clients can use `await client.call_tool_result("reme_view_image", arguments)` for ordered MCP blocks and the error flag.
+Start the example with `reme start config=default`. Connect a client to `http://127.0.0.1:2333/mcp` and call `reme_view_image` with `{"path":"remefs://resource/screenshot.png"}`. When service authentication is configured, send the instance token in the `X-ReMe-API-Token` header. Python clients can use `await client.call_tool_result("reme_view_image", arguments)` for ordered MCP blocks and the error flag.
 
 For the local example, register the endpoint with the client you use.
 
 ```bash
-codex mcp add reme --url http://127.0.0.1:2333/mcp
-claude mcp add --transport http reme http://127.0.0.1:2333/mcp
+codex mcp add memory --url http://127.0.0.1:2333/mcp
+claude mcp add --transport http memory http://127.0.0.1:2333/mcp
 ```
 
-Embedded AgentScope, Claude Code and Codex agents share ReMe's system instructions and the packaged ReMe skill. Set `language: zh` for Chinese; other languages use the English skill. Extra workspace skills can be supplied via `skills`.
+### Embedded agents
 
-The wrapper default `job_tools: all` selects the enabled, visible jobs callable as JSON tools when creating the session. A list narrows the grant; `[]` grants no jobs. Upload and download use the client's file-transfer commands. Resumes and forks retain the original tool grant.
+AgentScope and Codex register `reme_write`. Embedded Claude Code uses `mcp__reme__write`. All three load the same Skill and use the names registered in the session. Set `language: zh` for Chinese or add workspace skills with `skills`.
+
+The default `job_tools: all` selects visible operations. Narrow the grant with a list of raw Job names or use `[]` to grant none. Set `components.agent_wrapper.default.transfer_dir` to enable local file transfers. Studio also accepts `REME_TRANSFER_DIR`. A read-only sandbox omits downloads. Resumes and forks keep the original grant. Start a new session after changing the directory.
 
 All three backends share the boolean `native_tools` option. Ordinary wrappers default to `false` and expose only authorized ReMe tools. New `chat` sessions default to `true` and also expose the backend's native tools, subject to its tool list and sandbox. Use ReMe tools for `remefs://` files and native tools for host paths.
 
@@ -403,7 +427,7 @@ For Codex, ReMe disables native tools per thread and creates a copy of the model
 
 ## ReMe Studio
 
-Install `reme-ai[core]` and run `reme start config=proactive` to serve Studio:
+Install `reme-ai[core,studio]` and run `reme start config=studio` to serve Studio.
 
 ```text
 http://127.0.0.1:2333/
@@ -413,21 +437,21 @@ Disable it with `service.web_enabled=false` or select a build with `service.web_
 
 ### Backend settings
 
-Run `reme start config=setup` to open Studio before configuring a model. In a second terminal, run `reme get_launch_config` to inspect the current launch. Studio can select Codex (`proactive`), Claude Code (`proactive_cc`), AgentScope (`proactive_as`), or a server-side config file.
+Run `reme start config=studio` to start Studio. In another terminal, run `reme service_info fields='["launch_config"]'` to inspect the current launch.
 
 The supervisor reads the first project `.env` once at cold start. System environment values take precedence over the file. Each restart rereads YAML, expands it against that initial environment plus the submitted overrides, and applies the explicit CLI arguments. Store durable changes in your launch command, YAML or deployment environment. Studio overrides last for this supervisor session.
 
-`POST /get_launch_config` returns the complete restart input in `answer`. Its metadata contains the current `run_id`, editable environment field types and credential presence. `POST /restart_service` accepts both required objects. For example:
+Send `{"fields":["launch_config"]}` to `POST /service_info`. Read the `run_id`, environment field types and credential presence from `answer.launch_config`. Submit the complete `cli_args` and `env` objects to `POST /restart_service`.
 
 ```json
-{"cli_args":{"config":"proactive","workspace_dir":"/data/reme"},"env":{"LLM_BASE_URL":"https://provider.example/v1"}}
+{"cli_args":{"config":"studio","workspace_dir":"/data/reme"},"env":{"LLM_BASE_URL":"https://provider.example/v1"}}
 ```
 
-Studio converts form fields into CLI and environment overrides. For a custom server-side YAML file, use the complete CLI arguments editor to configure its components. ReMe applies the normal YAML and CLI merge rules, including the enabled flags for speech jobs. Studio unlocks through `get_launch_config` and checks restart readiness independently of the configured jobs.
+Studio converts form fields into CLI and environment overrides. For a custom server-side YAML file, use the complete CLI arguments editor to configure its components. ReMe applies the normal YAML and CLI merge rules, including the enabled flags for speech jobs. Studio unlocks through `service_info` and checks restart readiness independently of the configured jobs.
 
 Include every override you intend to keep. Omitting an env override restores the cold-start value. A secret override can be retained with `{"keep":true}` or replaced with a new value. Include `If-Match` with the current run ID to detect stale edits. HTTP 202 acknowledges a restart. Studio polls `GET /health_check` with the acknowledged run ID in `If-Match`. Once the worker has started, it returns the matching ID. A stale or missing ID returns HTTP 412. This probe works across a port change without forwarding the API token. The detailed `POST /health_check` job uses the normal instance access policy.
 
-The ReMe child serves Studio and jobs directly. Restarting briefly interrupts the listener. If startup fails after validation, consult the service logs and relaunch. Both routes use the HTTP service’s instance authentication. Agent tools cannot invoke either operation.
+The ReMe child serves Studio and jobs directly. Restarting briefly interrupts the listener. If startup fails after validation, consult the service logs and relaunch. HTTP endpoints share instance authentication. Only managed HTTP instances expose the restart endpoint.
 
 When a proxy terminates HTTPS, preserve the public `Host` and set `X-Forwarded-Proto: https`. Enable `service.proxy_headers=true` and restrict `service.forwarded_allow_ips` to trusted proxy IPs or CIDRs. Use `*` only when the listener is reachable exclusively through trusted proxies.
 
@@ -520,13 +544,15 @@ Ordinary `reme <action>` commands prefer the running service's actual backend, h
 
 ## Security boundary
 
+Set `REME_API_TOKEN` before starting a non-loopback HTTP or MCP listener with a Python Job enabled.
+
 The HTTP service binds to `127.0.0.1` by default. Set `REME_API_TOKEN` in the environment or in `.env` to enable instance authentication. The process environment takes precedence. An unset or whitespace-only token disables this check, including for restart. To rotate the token, change the secret and restart the entire service.
 
 Without a token, API clients can use `localhost`, a loopback IP, or the configured listener hostname or IP. Wildcard listeners (`0.0.0.0` and `::`) also accept IP addresses on the network. Set `REME_API_TOKEN` when clients use another hostname, including a public proxy domain or a Docker Compose service name.
 
 When authentication is enabled, HTTP clients send the token in `X-ReMe-API-Token` for Jobs, SSE, launch settings, restart, health checks, OpenAPI and public MCP. A missing or incorrect token returns HTTP 401. The standalone MCP service also checks this header on its network transports. Studio loads its sign-in page and remembers the token for that endpoint in the current browser tab.
 
-Codex supplies its own session credential automatically when calling internal tools. Local MCP over stdio requires no API token.
+The local stdio connection needs no token. When `reme mcp` connects to an authenticated ReMe service, its HTTP and MCP clients read `REME_API_TOKEN` from the local environment.
 
 Serve the Web UI and API on the same origin. For remote access, use HTTPS and restrict the platform ingress or enable the instance token. Jobs can read and modify workspace files. Limit exposed Jobs with `service.jobs`.
 

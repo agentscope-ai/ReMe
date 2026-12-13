@@ -8,17 +8,19 @@ import pytest
 from reme import Application, __version__
 from reme.components.agent.agent_wrapper import AsAgentWrapper
 from reme.components.index.tag import LocalTagIndex
-from reme.components.job import StreamJob
-from reme.components.service.mcp_tools import make_mcp_job_tool
+from reme.jobs import StreamJob
+from reme.services import create_service
+from reme.services.cli.local import run_local
+from reme.services.mcp.tools import make_mcp_job_tool
 from reme.config import resolve_app_config
 from reme.core.job_scope import service_tool_scope, visible_jobs
 from reme.enumeration import ChunkEnum
 from reme.schema import StreamChunk
 
 
-def configuration(tmp_path):
+def configuration(tmp_path, preset="default"):
     return resolve_app_config(
-        config="default",
+        config=preset,
         workspace_dir=str(tmp_path),
         log_to_file=False,
         log_to_console=False,
@@ -37,7 +39,7 @@ async def test_replacing_filesystem_rebinds_snapshots_and_subscriptions(tmp_path
         fs = components["file_system"]["default"]
         indexes = [components[k]["default"] for k in ("keyword_index", "tag_index", "file_graph")]
         for index in indexes:
-            await index.flush_pending()
+            await index.refresh()
         count = len(fs.storage.subscriptions)
         replacement = await app.replace_component(
             "file_system", "default", config=app.config.components["file_system"]["default"]
@@ -47,18 +49,16 @@ async def test_replacing_filesystem_rebinds_snapshots_and_subscriptions(tmp_path
         for old in indexes:
             index = components[old.component_type]["default"]
             assert index.file_system is replacement and index.snapshot.fs is replacement
-            await index.flush_pending()
+            await index.refresh()
         assert (
-            await app.run_job(
-                "reme_write", path="remefs://daily/live.md", content="---\nmemory_tags: [Live]\n---\ntoday"
-            )
+            await app.run_job("write", path="remefs://daily/live.md", content="---\nmemory_tags: [Live]\n---\ntoday")
         ).success
         for old in indexes:
-            await components[old.component_type]["default"].flush_pending()
+            await components[old.component_type]["default"].refresh()
         result = await app.run_job("search", tags=["Live"])
         assert [row["path"] for row in result.answer["items"]] == ["daily/live.md"]
     async with Application(**config) as restored:
-        await restored.context.components["tag_index"]["default"].flush_pending()
+        await restored.context.components["tag_index"]["default"].refresh()
         result = await restored.run_job("search", tags=["Live"])
         assert result.success and len(result.answer["items"]) == 1
 
@@ -68,7 +68,7 @@ async def test_failed_index_restore_keeps_live_generation(tmp_path):
     async with Application(**configuration(tmp_path)) as app:
         fs = app.context.components["file_system"]["default"]
         tag = app.context.components["tag_index"]["default"]
-        await tag.flush_pending()
+        await tag.refresh()
         subscriptions = set(fs.storage.subscriptions)
         with patch.object(LocalTagIndex, "_start", side_effect=RuntimeError("restore failed")):
             with pytest.raises(RuntimeError, match="restore failed"):
@@ -78,19 +78,17 @@ async def test_failed_index_restore_keeps_live_generation(tmp_path):
         assert app.context.components["file_system"]["default"] is fs and fs.is_started
         assert set(fs.storage.subscriptions) == subscriptions
         assert (
-            await app.run_job(
-                "reme_write", path="remefs://daily/after.md", content="---\nmemory_tags: [After]\n---\nok"
-            )
+            await app.run_job("write", path="remefs://daily/after.md", content="---\nmemory_tags: [After]\n---\nok")
         ).success
-        await tag.flush_pending()
+        await tag.refresh()
         assert (await app.run_job("search", tags=["After"])).answer["items"]
 
 
 @pytest.mark.asyncio
 async def test_search_tolerates_trusted_tool_context_only(tmp_path):
     async with Application(**configuration(tmp_path)) as app:
-        await app.run_job("reme_write", path="remefs://daily/tool.md", content="---\nmemory_tags: [Tools]\n---\nok")
-        await app.context.components["tag_index"]["default"].flush_pending()
+        await app.run_job("write", path="remefs://daily/tool.md", content="---\nmemory_tags: [Tools]\n---\nok")
+        await app.context.components["tag_index"]["default"].refresh()
         context = app.context
         options = {"tags": ["Tools"]}
         direct = await app.run_job("search", **options)
@@ -114,7 +112,7 @@ async def test_search_tolerates_trusted_tool_context_only(tmp_path):
 
 @pytest.mark.asyncio
 async def test_selected_speech_revision_and_atomic_updates(tmp_path):
-    config = configuration(tmp_path)
+    config = configuration(tmp_path, "studio")
     config["components"]["tts"]["alternate"] = {"backend": "dashscope", "voice": "first", "api_key": "hidden"}
     config["jobs"]["tts"]["enabled"] = True
     config["jobs"]["tts"]["steps"][0]["tts"] = "alternate"
@@ -154,12 +152,11 @@ async def test_stream_backpressure_and_cli_cleanup(tmp_path, capsys):
 
     app = Application(
         workspace_dir=str(tmp_path),
-        service={"backend": "cli", "job": "version_stream"},
         jobs={"version_stream": {"backend": "stream", "stream_queue_size": 1, "steps": [{"backend": "version_step"}]}},
         log_to_file=False,
         enable_logo=False,
     )
-    await app.context.service._run_job(app)
+    await run_local(app, "version_stream", {})
     assert not app.is_started
     assert __version__ in capsys.readouterr().out
     async with app:
@@ -171,3 +168,39 @@ async def test_stream_backpressure_and_cli_cleanup(tmp_path, capsys):
         assert (await anext(stream)).chunk == "one"
         await stream.aclose()
         assert sizes == [1] and released.is_set()
+
+
+@pytest.mark.asyncio
+async def test_embedded_application_needs_no_listener(tmp_path):
+    config = configuration(tmp_path)
+    config.pop("service")
+    async with Application(**config) as app:
+        assert not hasattr(app.context, "service")
+        assert (await app.run_job("version")).answer == __version__
+        with pytest.raises(ValueError, match="service backend"):
+            create_service(app)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("preset", ["default", "studio"])
+async def test_http_and_mcp_publish_only_supported_jobs(tmp_path, preset):
+    config = configuration(tmp_path, preset)
+    app = Application(**config)
+    http = create_service(app, api_token="")
+    http.build_service(app)
+    http.add_jobs(app)
+    public = {
+        name
+        for name, job in app.config.jobs.items()
+        if job.enabled and job.enable_serve and job.backend not in {"background", "cron"}
+    }
+    tools = {f"reme_{name}" for name in public - {"upload", "download"} if app.config.jobs[name].backend != "stream"}
+    assert {r.path for r in http.api.routes if "POST" in (r.methods or ())} == {f"/{name}" for name in public}
+    assert {tool.name for tool in await http.mcp_server.list_tools()} == tools
+
+    config["service"] = {"backend": "mcp", "transport": "stdio"}
+    app = Application(**config)
+    mcp = create_service(app)
+    mcp.build_service(app)
+    mcp.add_jobs(app)
+    assert {tool.name for tool in await mcp.mcp_server.list_tools()} == tools

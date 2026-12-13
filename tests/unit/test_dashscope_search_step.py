@@ -11,7 +11,7 @@ from dashscope.api_entities.dashscope_response import (
 )
 
 from reme import Application
-from reme.components.job import SequentialJob
+from reme.jobs import SequentialJob
 from reme.components.search import DashScopeSearch
 from reme.config.loader import _load_config
 from reme.steps.search import WebSearchStep
@@ -48,18 +48,17 @@ def chunk(output=None, **kwargs):
 
 
 @pytest.mark.asyncio
-async def test_default_job_starts_without_key_and_rejects_call(monkeypatch, tmp_path):
-    """Default config loads and the registered job starts without credentials."""
+async def test_studio_job_starts_without_key_and_rejects_call(monkeypatch, tmp_path):
+    """Studio config loads and the registered job starts without credentials."""
     monkeypatch.delenv("DASHSCOPE_API_KEY", raising=False)
     call = AsyncMock(side_effect=AssertionError("must not contact provider"))
     monkeypatch.setattr(AioMultiModalConversation, "call", call)
-    defaults = _load_config("default.yaml")
-    config = defaults["jobs"]["dashscope_search"]
+    studio = _load_config("studio.yaml")
+    config = studio["jobs"]["dashscope_search"]
     app = Application(
         workspace_dir=str(tmp_path),
-        service={"backend": "cli"},
         jobs={"dashscope_search": config},
-        components={"search": defaults["components"]["search"]},
+        components={"search": studio["components"]["search"]},
         enable_logo=False,
         log_to_file=False,
     )

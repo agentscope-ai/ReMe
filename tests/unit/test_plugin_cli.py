@@ -10,7 +10,8 @@ import pytest
 from reme import reme as reme_module
 from reme.core.registry import R
 from reme.enumeration import ComponentEnum
-from reme.plugin import cli as plugin_cli_module
+from reme.plugin import installed, validation
+from reme.services.cli import plugins as plugin_cli_module
 
 
 class _FakeDistribution:
@@ -54,7 +55,7 @@ def _install_manifest(tmp_path: Path) -> _FakeEntryPoint:
 def test_list_plugins_does_not_load_plugin_code(monkeypatch, tmp_path, capsys):
     entry = _install_manifest(tmp_path)
     monkeypatch.setattr(
-        plugin_cli_module.metadata,
+        installed.metadata,
         "entry_points",
         lambda: _FakeEntryPoints([entry]),
     )
@@ -70,7 +71,7 @@ def test_list_plugins_does_not_load_plugin_code(monkeypatch, tmp_path, capsys):
 def test_list_plugins_marks_configured_plugins(monkeypatch, tmp_path, capsys):
     entry = _install_manifest(tmp_path)
     monkeypatch.setattr(
-        plugin_cli_module.metadata,
+        installed.metadata,
         "entry_points",
         lambda: _FakeEntryPoints([entry]),
     )
@@ -86,7 +87,7 @@ def test_list_plugins_marks_configured_plugins(monkeypatch, tmp_path, capsys):
 def test_show_plugin_reads_manifest_without_importing_backends(monkeypatch, tmp_path, capsys):
     entry = _install_manifest(tmp_path)
     monkeypatch.setattr(
-        plugin_cli_module.metadata,
+        installed.metadata,
         "entry_points",
         lambda: _FakeEntryPoints([entry]),
     )
@@ -100,7 +101,7 @@ def test_show_plugin_reads_manifest_without_importing_backends(monkeypatch, tmp_
 
 def test_object_entry_point_is_listed_as_unsupported_and_cannot_be_shown(monkeypatch, tmp_path, capsys):
     entry = _FakeEntryPoint("old-plugin", "old_plugin:plugin", _FakeDistribution(tmp_path))
-    monkeypatch.setattr(plugin_cli_module.metadata, "entry_points", lambda: _FakeEntryPoints([entry]))
+    monkeypatch.setattr(installed.metadata, "entry_points", lambda: _FakeEntryPoints([entry]))
 
     assert plugin_cli_module.plugin_cli(["list"]) == 0
     assert "unsupported" in capsys.readouterr().out
@@ -129,7 +130,7 @@ def test_show_plugin_preserves_registry_when_editable_fallback_imports_package(m
     )
     entry = _FakeEntryPoint("fallback", "fallback_plugin", _FakeDistribution(tmp_path / "missing"))
     monkeypatch.syspath_prepend(str(tmp_path))
-    monkeypatch.setattr(plugin_cli_module.metadata, "entry_points", lambda: _FakeEntryPoints([entry]))
+    monkeypatch.setattr(installed.metadata, "entry_points", lambda: _FakeEntryPoints([entry]))
 
     assert plugin_cli_module.plugin_cli(["show", "fallback"]) == 0
 
@@ -139,7 +140,7 @@ def test_show_plugin_preserves_registry_when_editable_fallback_imports_package(m
 
 def test_install_uses_current_python_pip(monkeypatch, capsys):
     commands = []
-    monkeypatch.setattr(plugin_cli_module, "_run_pip", lambda command: commands.append(command) or 0)
+    monkeypatch.setattr(installed, "_run_pip", lambda command: commands.append(command) or 0)
 
     assert plugin_cli_module.plugin_cli(["install", ".", "--editable", "--upgrade"]) == 0
 
@@ -150,12 +151,12 @@ def test_install_uses_current_python_pip(monkeypatch, capsys):
 def test_pip_uses_current_python_interpreter(monkeypatch):
     calls = []
     monkeypatch.setattr(
-        plugin_cli_module.subprocess,
+        installed.subprocess,
         "run",
         lambda command, **kwargs: calls.append((command, kwargs)) or SimpleNamespace(returncode=7),
     )
 
-    assert plugin_cli_module._run_pip(["install", "example"]) == 7
+    assert installed._run_pip(["install", "example"]) == 7
 
     assert calls == [
         (
@@ -169,11 +170,11 @@ def test_uninstall_resolves_plugin_to_distribution(monkeypatch, tmp_path, capsys
     entry = _install_manifest(tmp_path)
     commands = []
     monkeypatch.setattr(
-        plugin_cli_module.metadata,
+        installed.metadata,
         "entry_points",
         lambda: _FakeEntryPoints([entry]),
     )
-    monkeypatch.setattr(plugin_cli_module, "_run_pip", lambda command: commands.append(command) or 0)
+    monkeypatch.setattr(installed, "_run_pip", lambda command: commands.append(command) or 0)
 
     assert plugin_cli_module.plugin_cli(["uninstall", "auto-fin", "--yes"]) == 0
 
@@ -215,7 +216,7 @@ def test_validate_local_supports_backend_independent_src_layout(tmp_path, build_
         encoding="utf-8",
     )
 
-    assert plugin_cli_module._validate_local(tmp_path) == ["example"]
+    assert validation.validate_local(tmp_path) == ["example"]
 
 
 def test_validate_local_supports_setuptools_find_source_root(tmp_path):
@@ -244,7 +245,7 @@ def test_validate_local_supports_setuptools_find_source_root(tmp_path):
         encoding="utf-8",
     )
 
-    assert plugin_cli_module._validate_local(tmp_path) == ["example"]
+    assert validation.validate_local(tmp_path) == ["example"]
 
 
 def test_validate_local_preserves_registry_during_backend_imports(tmp_path):
@@ -277,12 +278,12 @@ def test_validate_local_preserves_registry_during_backend_imports(tmp_path):
         encoding="utf-8",
     )
 
-    assert plugin_cli_module._validate_local(tmp_path) == ["decorated"]
+    assert validation.validate_local(tmp_path) == ["decorated"]
     assert R.get(ComponentEnum.STEP, "local_import_side_effect") is None
 
 
 def test_plugin_command_errors_are_clean(monkeypatch, capsys):
-    monkeypatch.setattr(plugin_cli_module.metadata, "entry_points", _FakeEntryPoints)
+    monkeypatch.setattr(installed.metadata, "entry_points", _FakeEntryPoints)
 
     assert plugin_cli_module.plugin_cli(["show", "missing"]) == 1
 
