@@ -54,11 +54,20 @@ try {
   }
   assert.ok(![...files].some((file) => file.includes("openclaw")));
 
-  // Exercise the supported floor, development host, and every supported release line.
-  // Source tests and TypeScript compilation already run once in npm test/prepare.
-  // Each release line pins the framework versions DSH shipped with it: cordis and
-  // schemastery are peer ranges too, so a line that only moves the dsh packages
-  // would resolve a framework the plugin never sees in the wild.
+  // Exercise the supported floor, the development host, and every supported
+  // release line. Each release line pins the framework versions DSH shipped with
+  // it: cordis and schemastery are peer ranges too, so a line that only moves the
+  // dsh packages would resolve a framework the plugin never sees in the wild.
+  //
+  // What this proves is deliberately narrow: the packed tarball installs, and the
+  // host module imports with the exports the plugin declares. Source tests and
+  // TypeScript compilation run once in npm test/prepare; nothing here builds per
+  // host, runs the suite per host, or exercises a real Host or Client.
+  //
+  // `current` follows devDependencies. When those move to 0.3.0-rc.2 that row
+  // collides with the explicit 0.3.0-rc.2 row and the 0.2.1-rc.2 line silently
+  // leaves the matrix, so the dependency refresh has to add that outgoing line
+  // back explicitly instead of losing the coverage with the bump.
   for (const host of [
     { label: "minimum" },
     { label: "current" },
