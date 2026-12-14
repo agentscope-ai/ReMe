@@ -127,7 +127,7 @@ reme start jobs.dream_cron.enabled=false
 
 Restart the service to apply the override. The separate `auto_dream` API remains available, and other jobs continue running.
 `enable_serve` independently controls service exposure: `enabled=true, enable_serve=false` keeps a Job available for
-local calls. Background and cron jobs are never service-exposed.
+local calls. Background Jobs stay internal. Cron Jobs are private by default.
 
 `jobs.<name>.track_execution` defaults to `true` for background/cron Jobs and `false` for base/stream Jobs.
 Set it explicitly to override either default, for example `reme start config=studio jobs.chat.track_execution=true`.
@@ -136,17 +136,34 @@ running executions. See [Job execution status](./operations.md#job-execution-sta
 
 ## Cron initialization
 
-Cron Jobs wait for the first scheduled trigger by default. With `run_on_start: true`, the same `steps` also run when the background task starts. This example runs at startup and daily at 03:00 in the application time zone.
+Cron runs optional `init_steps` once in the background at startup. The `cron` timer and `wake_on` events run `steps`. Both lists may contain the same Steps. This Job records the version at startup and checks health daily at 03:00 in the application time zone.
 
 ```yaml
+service:
+  backend: http
 jobs:
-  nightly_version:
+  nightly_check:
     backend: cron
     cron: "0 3 * * *"
-    run_on_start: true
-    steps:
+    enable_serve: true
+    init_steps:
       - backend: version_step
+    steps:
+      - backend: health_check_step
 ```
+
+A manual call runs one phase and leaves the next trigger unchanged. Omit `phase` or pass `scheduled` to run `steps`. Pass `init` to run `init_steps`. Missing initialization Steps, an invalid phase or another active run of this Job returns a failure. Cron reserves `phase` and removes it before passing arguments to Steps.
+
+| Entry point | Regular run | Initialization |
+| --- | --- | --- |
+| HTTP | `POST /nightly_check` with `{}` | `POST /nightly_check` with `{"phase":"init"}` |
+| MCP | `reme_nightly_check` with `{}` | `reme_nightly_check` with `{"phase":"init"}` |
+| Service CLI | `reme nightly_check` | `reme nightly_check phase=init` |
+| Python | `await app.run_job("nightly_check")` | `await app.run_job("nightly_check", phase="init")` |
+
+Enable HTTP, MCP and service CLI calls with `enable_serve: true` and include the Job in `service.jobs` if configured. For one local invocation, use `reme start config=example.yaml job=nightly_check phase=init` with the service stopped. This mode skips automatic Cron scheduling and can run a private Job.
+
+Jobs with the same `lock_group` wait for one another throughout a run. Timers and retry delays leave the lock free. The default index Jobs share `lock_group: indexes` so refresh can apply queued changes after reconciliation.
 
 The supervisor retries startup failures with backoff until a run succeeds. With `supervisor: false`, the task exits on startup failure. Scheduled failures are logged and the next trigger still runs. Each run gets fresh Steps and a fresh context. Waiting creates no record. Steps should tolerate retries.
 
@@ -371,7 +388,7 @@ jobs:
       - backend: example_step
 ```
 
-Set `enable_serve: false` to keep a Job internal. Background and cron Jobs are never service-exposed.
+Set `enable_serve: false` to keep a Job internal. Cron Jobs require `enable_serve: true` for service calls.
 
 ## Inspect the service
 

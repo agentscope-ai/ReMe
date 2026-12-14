@@ -54,15 +54,12 @@ class LocalFileGraph(BaseFileGraph):
     def record_path(self, record):
         return record["node"]["path"]
 
-    def project(self, changes, *, replace):
-        updates = {
-            path: (
-                (FileNode.model_validate(row["node"]), [FileLink.model_validate(link) for link in row["short"]])
-                if row
-                else (None, [])
-            )
-            for path, row in changes.items()
-        }
+    def prepare_record(self, row):
+        if row is None:
+            return None, []
+        return FileNode.model_validate(row["node"]), [FileLink.model_validate(link) for link in row["short"]]
+
+    def project(self, updates, *, replace):
         if replace:
             self.nodes.clear()
             self.incoming.clear()

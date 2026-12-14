@@ -141,7 +141,8 @@ flowchart LR
 | 普通 JSON 请求 | `POST /<job.name>` 返回 `Response` | 注册为工具 |
 | 流式请求 | 用 SSE 发送片段和结束标记 | 跳过 |
 | `upload` 和 `download` | 专用路由传输字节 | [本地 stdio 工具](./services.md#file-transfers)传入本机路径和 ReMe URI |
-| 后台、定时、禁用或私有 Job | 不发布为通用接口 | 跳过 |
+| 显式开启 `enable_serve` 的 Cron Job | 每次 POST 运行一个阶段 | 注册带 `phase` 参数的工具 |
+| 后台、禁用或私有 Job | 不发布为通用接口 | 跳过 |
 
 配置 `service.web_enabled=true` 可以挂载 Studio。可用 `service.web_static_dir` 或 `REME_WEB_STATIC_DIR` 指定资源目录，也可以通过 `web` 安装 Studio。缺失静态资源时 Job API 仍可用。
 
@@ -318,7 +319,7 @@ flowchart LR
 
 ### 6.4 CronJob
 
-`CronJob` 继承 `BackgroundJob`，增加 `cron` 表达式：
+`CronJob` 和 `BackgroundJob` 共享后台任务的重试与停止逻辑。Cron 使用 `cron` 表达式调度。
 
 ```yaml
 jobs:
@@ -329,11 +330,11 @@ jobs:
       - backend: version_step
 ```
 
-使用 `croniter` 按 `app_config.timezone` 计算下一次触发时间。设置 [`run_on_start: true`](./configuration.md#cron-初始化) 后，启动时也会执行相同的 `steps`。启动失败由 supervisor 重试，定时执行失败后等待下一次触发。
+使用 `croniter` 按 `app_config.timezone` 计算下一次触发时间。[初始化和定时阶段](./configuration.md#cron-初始化)各有一组步骤，手动调用默认选择定时阶段。启动失败由 supervisor 重试，定时执行失败后等待下一次触发。
 
 ### 6.5 默认 Job 类型分布
 
-默认配置的 `version` 和 `search` 使用 `base`，各返回一个响应。`studio` 的 `chat` 使用 `stream` 返回流。后台和定时 Job 只在应用内部运行。
+默认配置的 `version` 和 `search` 使用 `base`，各返回一个响应。`studio` 的 `chat` 使用 `stream` 返回流。后台 Job 仅内部运行，定时 Job 默认不对外开放。
 
 ## 7. Step 模型
 

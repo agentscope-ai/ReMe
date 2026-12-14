@@ -227,12 +227,17 @@ async def test_shell_respects_python_job_and_caller_grants(tmp_path):
         assert (await app.run_job("shell", cmd="ls remefs://")).success
 
 
-def test_network_listener_requires_token_for_an_enabled_python_job_under_any_name(tmp_path):
+@pytest.mark.parametrize("init", [True, False])
+def test_network_listener_requires_token_for_an_enabled_python_job_under_any_name(tmp_path, init):
     from reme.services.access import validate_python_listener
 
     config = resolve_app_config(config="default", workspace_dir=str(tmp_path))
-    config["jobs"]["script"] = config["jobs"].pop("python")
+    job = config["jobs"]["script"] = config["jobs"].pop("python")
+    if init:
+        job.update(backend="cron", cron="0 3 * * *", init_steps=job.pop("steps"))
     app = Application(**config)
+    with pytest.raises(ValueError, match="REME_API_TOKEN"):
+        validate_python_listener(app.config.jobs.values(), "0.0.0.0", authenticated=False)
     with pytest.raises(ValueError, match="REME_API_TOKEN"):
         validate_python_listener(app.context.jobs.values(), "0.0.0.0", authenticated=False)
     app.context.jobs["script"].enabled = False

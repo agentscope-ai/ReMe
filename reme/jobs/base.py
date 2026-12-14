@@ -2,8 +2,8 @@
 
 import asyncio
 from abc import abstractmethod
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager, nullcontext
 from typing import TYPE_CHECKING
 
 from ..core.component import BaseComponent
@@ -12,6 +12,7 @@ from ..core.registry import resolve_step
 from ..enumeration import ComponentEnum
 from ..schema import ComponentConfig, JobConfig, JobExecutionStatus, Response
 from ..schema.file_path import PathRestrictions
+from ..schema.response import JOB_ERROR_METADATA_KEY
 
 if TYPE_CHECKING:
     from ..steps import BaseStep
@@ -70,6 +71,7 @@ class BaseJob(BaseComponent):
         parameters: dict | None = None,
         result_kind: str = "auto",
         steps: list[ComponentConfig | dict] | None = None,
+        lock_group: str | None = None,
         enable_serve: bool = True,
         enabled: bool = True,
         track_execution: bool | None = None,
@@ -87,31 +89,46 @@ class BaseJob(BaseComponent):
             Draft202012Validator.check_schema(self.parameters)
             self._validator = Draft202012Validator(self.parameters)
         self.steps = [ComponentConfig.model_validate(step) for step in steps or ()]
+        if lock_group is not None and (not isinstance(lock_group, str) or not lock_group.strip()):
+            raise ValueError("lock_group must be a nonempty group name")
+        self.lock_group = lock_group
         self.enabled = enabled
         self.enable_serve = enable_serve
         self.track_execution = self._track_execution_default if track_execution is None else track_execution
         self.step_specs: list[StepSpec] = []
 
+    @property
+    def all_steps(self) -> list[ComponentConfig]:
+        """Stable order used by both listener checks and per-Step session grants."""
+        return self.steps
+
     async def _start(self) -> None:
         if self.app_context is None:
             raise RuntimeError(f"app_context must be provided for job '{self.name}'")
-        self.step_specs = [resolve_step(raw, self.app_context) for raw in self.steps]
+        self.step_specs = [resolve_step(raw, self.app_context) for raw in self.all_steps]
 
     async def _close(self) -> None:
         self.step_specs.clear()
 
-    def _build_steps(self) -> list["BaseStep"]:
-        return [step_cls(**params) for step_cls, params in self.step_specs]
+    def _build_steps(self, selection: slice) -> list["BaseStep"]:
+        return [step_cls(**params) for step_cls, params in self.step_specs[selection]]
 
     def check_enabled(self) -> None:
         """Reject execution of a disabled job."""
         if not self.enabled:
             raise ValueError(f"Job '{self.name}' is disabled")
 
-    @contextmanager
-    def _execution(self, **kwargs) -> Iterator[RuntimeContext]:
+    @asynccontextmanager
+    async def _execution(self, **kwargs) -> AsyncIterator[RuntimeContext]:
         """Count one call and optionally track it, preserving the caller's error handling."""
         self.check_enabled()
+        guard = self.app_context.job_guard(self.lock_group) if self.lock_group else nullcontext()
+        async with guard:
+            with self._track(**kwargs) as context:
+                yield context
+
+    @contextmanager
+    def _track(self, **kwargs) -> Iterator[RuntimeContext]:
         arguments = {**self.kwargs, **kwargs}
         if "_allowed_paths" in self.kwargs:
             arguments["_allowed_paths"] = PathRestrictions.combine(self.kwargs, kwargs)
@@ -148,20 +165,31 @@ class BaseJob(BaseComponent):
             return "stopped", None
         return "succeeded", None
 
-    async def _run_steps(self, context: RuntimeContext) -> Response:
+    async def _run_steps(self, context: RuntimeContext, selection: slice = slice(None)) -> Response:
         """Execute fresh steps against a single invocation context."""
         if self._validator is not None:
             if error := next(self._validator.iter_errors(context.arguments), None):
                 # Report the field, without echoing the caller's script or input data.
                 raise ValueError(f"Invalid {self.name} arguments at {error.json_path} ({error.validator})")
         limits = context.data.pop("_session_step_grants", {}).get(self.name)
-        for i, step in enumerate(self._build_steps()):
+        for i, step in enumerate(self._build_steps(selection), start=selection.start or 0):
             if context.stop_event is not None and context.stop_event.is_set():
                 break
             if limits is not None:
                 step.tool_limits = limits[i]
             await step(context)
         return context.response
+
+    async def _respond(self, context: RuntimeContext, selection: slice = slice(None)) -> Response:
+        """Convert an uncaught Step failure into a single foreground response."""
+        try:
+            return await self._run_steps(context, selection)
+        except Exception as exc:
+            context.response.success = False
+            context.response.answer = _describe_exception(exc)
+            context.response.metadata[JOB_ERROR_METADATA_KEY] = _exception_details(exc)
+            self.logger.exception(f"Job '{self.name}' failed: {context.response.answer}")
+            return context.response
 
     @abstractmethod
     async def __call__(self, **kwargs):

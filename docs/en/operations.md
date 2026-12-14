@@ -44,7 +44,7 @@ Terminal ERROR chunks also mark a run as failed; notifications with `will_retry=
 Completed records clear the active step path; failures retain the innermost failed step path.
 
 Background Jobs record each body invocation, including supervisor restarts. Cron Jobs record startup
-execution and each scheduled trigger separately; waiting for a schedule does not create an execution. A tracked Job
+runs, scheduled triggers and manual calls separately. Waiting for a trigger creates no execution. A tracked Job
 that has not run returns an empty list. Both index Jobs continue with the remaining indexes and report failures at the end of the run.
 Step paths describe invocation boundaries, not progress inside a Step.
 

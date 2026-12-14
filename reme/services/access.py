@@ -40,7 +40,7 @@ def validate_python_listener(jobs, host: str, *, authenticated: bool):
             return
     except ValueError:
         pass
-    if any(step.backend == "fs_python_step" for job in jobs if job.enabled for step in job.steps):
+    if any(step.backend == "fs_python_step" for job in jobs if job.enabled for step in job.all_steps):
         raise ValueError("Set REME_API_TOKEN before enabling a Python Job on a network listener")
 
 

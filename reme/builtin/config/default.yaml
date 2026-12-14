@@ -265,6 +265,8 @@ jobs:
 
   refresh_indexes:
     backend: cron
+    lock_group: indexes
+    parameters: {type: object, additionalProperties: false}
     description: "Apply queued file changes to the keyword, tag and graph indexes."
     wake_on: index.changes
     coalesce_seconds: 0.25
@@ -283,10 +285,21 @@ jobs:
 
   reconcile_indexes:
     backend: cron
+    lock_group: indexes
+    parameters: {type: object, additionalProperties: false}
     description: "Check source versions and repair missing, changed or deleted entries in workspace indexes."
-    cron: "*/5 * * * *"
+    cron: "0 3 * * *"
     close_timeout: 0.1
-    run_on_start: true
+
+    init_steps:
+      - backend: reconcile_index_step
+        keyword_index: default
+
+      - backend: reconcile_index_step
+        tag_index: default
+
+      - backend: reconcile_index_step
+        file_graph: default
 
     steps:
       - backend: reconcile_index_step

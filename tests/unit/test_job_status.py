@@ -507,11 +507,16 @@ async def test_cron_records_triggers_not_scheduler_and_continues_after_failure(c
 
 
 @pytest.mark.asyncio
-async def test_cron_runs_same_steps_on_start_and_schedule_with_fresh_contexts(context):
+async def test_cron_runs_independent_phases_with_fresh_contexts(context):
     runs = []
     waits = 0
 
+    async def initialize(step):
+        assert len(runs) % 3 == 0
+        runs.append(step)
+
     async def body(step):
+        assert len(runs) % 3 != 0
         assert step.context.data == {"source": "configured"}
         assert step.context.response.answer == ""
         step.context["visited"] = True
@@ -523,7 +528,7 @@ async def test_cron_runs_same_steps_on_start_and_schedule_with_fresh_contexts(co
         CronJob,
         cron="*/5 * * * *",
         source="configured",
-        run_on_start=True,
+        init_steps=[{"backend": "callback_step", "callback": initialize}],
         steps=[{"backend": "callback_step", "callback": body}],
     )
 
@@ -543,6 +548,104 @@ async def test_cron_runs_same_steps_on_start_and_schedule_with_fresh_contexts(co
         finally:
             await job.close()
     assert len({id(step.context) for step in runs}) == len({id(step) for step in runs}) == 6
+
+
+@pytest.mark.asyncio
+async def test_cron_coalesces_wakes_while_waiting_for_group(context):
+    entered, release, refreshed = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    calls = []
+
+    async def initialize(_step):
+        entered.set()
+        await release.wait()
+        calls.append("init")
+
+    async def refresh(_step):
+        calls.append("refresh")
+        refreshed.set()
+
+    options = {"cron": "0 0 1 1 *", "lock_group": "indexes"}
+    first = _job(context, CronJob, init_steps=[{"backend": "callback_step", "callback": initialize}], **options)
+    second = _job(
+        context,
+        CronJob,
+        name="refresh",
+        wake_on="write",
+        steps=[{"backend": "callback_step", "callback": refresh}],
+        **options,
+    )
+    async with asyncio.timeout(2), first, second:
+        await entered.wait()
+        second._wake.set()
+        while not second._running.locked():
+            await asyncio.sleep(0)
+        second._wake.set()
+        assert not calls
+        assert context.history.get_job_count("refresh") == 0
+        release.set()
+        await refreshed.wait()
+        await asyncio.sleep(0)
+        assert calls == ["init", "refresh"]
+        assert not second._wake.is_set()
+
+
+@pytest.mark.asyncio
+async def test_nested_group_fails_fast_and_releases_lock(context):
+    async def invoke(step):
+        await step.run_job("child")
+
+    child = _job(context, name="child", lock_group="shared")
+    parent = _job(context, lock_group="shared", steps=[{"backend": "callback_step", "callback": invoke}])
+    async with asyncio.timeout(2), child, parent:
+        result = await parent()
+        assert not result.success and "deadlock" in result.answer
+        assert (await child()).success
+
+
+@pytest.mark.asyncio
+async def test_deferred_job_can_reenter_group_after_parent_releases_it(context):
+    start = asyncio.Event()
+
+    async def deferred():
+        await start.wait()
+        return await child()
+
+    child = _job(context, lock_group="shared")
+    async with asyncio.timeout(2), child:
+        async with context.job_guard("shared"):
+            task = asyncio.create_task(deferred())
+        async with context.job_guard("shared"):
+            start.set()
+            await asyncio.sleep(0)
+            assert not task.done()
+        assert (await task).success
+
+
+@pytest.mark.asyncio
+async def test_manual_cron_selects_one_phase_and_its_session_grants(context):
+    async def body(step):
+        assert step.context.arguments == {}
+        step.context.response.answer = step.tool_limits["marker"]
+
+    steps = [{"backend": "callback_step", "callback": body}]
+    job = _job(
+        context,
+        CronJob,
+        cron="0 0 1 1 *",
+        parameters={"type": "object", "additionalProperties": False},
+        steps=steps,
+        init_steps=steps,
+    )
+    context.schedule_cron = False
+    async with job:
+        grants = {"test": [{"marker": "regular"}, {"marker": "boot"}]}
+        assert (await job(_session_step_grants=grants)).answer == "regular"
+        assert (await job(phase="init", _session_step_grants=grants)).answer == "boot"
+        assert not (await job(phase="both")).success
+        assert not (await job(phase="scheduled", extra=True)).success
+        assert context.history.get_job_count("test") == 3
+    empty = _job(context, CronJob, cron="* * * * *")
+    assert "no init_steps" in (await empty(phase="init")).answer
 
 
 @pytest.mark.asyncio
@@ -569,8 +672,7 @@ async def test_cron_retries_failed_initialization_before_scheduling(context, fai
         context,
         CronJob,
         cron="* * * * *",
-        run_on_start=True,
-        steps=[
+        init_steps=[
             {"backend": "callback_step", "callback": initialize},
             {"backend": "callback_step", "callback": finish},
         ],
@@ -608,7 +710,7 @@ async def test_cron_retries_failed_initialization_before_scheduling(context, fai
 @pytest.mark.parametrize("backend", ["", "missing_step"])
 async def test_cron_rejects_invalid_steps_before_spawning_scheduler(context, backend):
     """Invalid Step registrations fail startup without leaving a running task."""
-    job = _job(context, CronJob, cron="* * * * *", run_on_start=True, steps=[{"backend": backend}])
+    job = _job(context, CronJob, cron="* * * * *", init_steps=[{"backend": backend}])
     with pytest.raises(ValueError, match="backend"):
         await job.start()
     assert job._task is None
@@ -637,8 +739,7 @@ async def test_cron_shutdown_during_initialization_never_starts_schedule(context
         CronJob,
         cron="* * * * *",
         close_timeout=0.01,
-        run_on_start=True,
-        steps=[
+        init_steps=[
             {"backend": "callback_step", "callback": initialize},
             {"backend": "callback_step", "callback": unexpected},
         ],
@@ -656,7 +757,8 @@ async def test_cron_shutdown_during_initialization_never_starts_schedule(context
 
 
 @pytest.mark.parametrize(
-    "option", ["init_steps", "fail_fast_init", "use_thread_pool", "backoff_base", "backoff_cap", "attempt_reset_after"]
+    "option",
+    ["run_on_start", "fail_fast_init", "use_thread_pool", "backoff_base", "backoff_cap", "attempt_reset_after"],
 )
 def test_removed_options_cannot_become_step_inputs(option):
     with pytest.raises(ValidationError, match=option):
@@ -665,18 +767,18 @@ def test_removed_options_cannot_become_step_inputs(option):
         CronJob(cron="* * * * *", **{option: False})
 
 
-def test_run_on_start_is_a_cron_boolean():
-    assert not JobConfig(backend="cron").run_on_start
-    assert "run_on_start" not in JobConfig(backend="base").model_dump()
-    assert JobConfig(backend="cron", run_on_start=True).model_dump()["run_on_start"] is True
-    with pytest.raises(ValidationError, match="run_on_start"):
-        JobConfig(backend="cron", run_on_start="false")
-    with pytest.raises(ValidationError, match="run_on_start"):
-        JobConfig(backend="base", run_on_start=True)
-    with pytest.raises(ValueError, match="run_on_start"):
-        BackgroundJob(run_on_start=True)
-    with pytest.raises(ValueError, match="run_on_start"):
-        CronJob(cron="* * * * *", run_on_start="false")
+def test_init_steps_are_cron_only_and_serving_is_opt_in():
+    assert not JobConfig(backend="cron").enable_serve
+    assert "init_steps" not in JobConfig(backend="base").model_dump()
+    assert JobConfig(backend="cron", init_steps=[{"backend": "version_step"}]).init_steps[0].backend == "version_step"
+    with pytest.raises(ValidationError, match="init_steps"):
+        JobConfig(backend="base", init_steps=[])
+    with pytest.raises(ValueError, match="init_steps"):
+        BackgroundJob(init_steps=[])
+    with pytest.raises(ValueError, match="phase"):
+        CronJob(cron="* * * * *", parameters={"properties": {"phase": {}}})
+    with pytest.raises(ValidationError, match="lock_group"):
+        JobConfig(backend="cron", lock_group="  ")
 
 
 @pytest.mark.asyncio

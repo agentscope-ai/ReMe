@@ -2,19 +2,32 @@
 
 import json
 import sys
-from contextlib import aclosing
+from contextlib import aclosing, asynccontextmanager
 
 from ...components.client.base import display_chunks
 from ...components.client.transfer import TransferError, transfer
 from ...constants import FILE_TRANSFER_JOBS
 from ...core.application import Application
-from ...jobs import StreamJob
+from ...jobs import CronJob, StreamJob
+
+
+@asynccontextmanager
+async def _local_job(app: Application, name: str):
+    """A one-shot Cron invocation must not also start automatic schedules."""
+    job = app.get_enabled_job(name)
+    schedule = app.context.schedule_cron
+    try:
+        if isinstance(job, CronJob):
+            app.context.schedule_cron = False
+        async with app:
+            yield job
+    finally:
+        app.context.schedule_cron = schedule
 
 
 async def run_local(app: Application, name: str, arguments: dict) -> None:
     """Keep the workspace and execution resources alive through the last output."""
-    async with app:
-        job = app.get_enabled_job(name)
+    async with _local_job(app, name) as job:
         if name in FILE_TRANSFER_JOBS:
             try:
                 receipt = await transfer(name, job=job, **arguments)

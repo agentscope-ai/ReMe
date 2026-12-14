@@ -203,6 +203,8 @@ def test_tool_names_have_one_namespace_and_cannot_collide():
     from reme.core.job_scope import tool_name
 
     assert tool_name("read") == tool_name("reme_read") == "reme_read"
+    with pytest.raises(ValidationError, match="Conflicting tool name"):
+        ApplicationConfig(jobs={"read": {}, "reme_read": {"backend": "cron", "enable_serve": True}})
     for backend in ("cron", "background"):
         ApplicationConfig(jobs={"read": {}, "reme_read": {"backend": backend}})
     with pytest.raises(ValidationError, match="Conflicting tool name"):

@@ -48,7 +48,7 @@ def test_call_captures_exception():
         job = SequentialJob(name="j")
         job.app_context = MagicMock()
         job.step_specs = []
-        job._build_steps = lambda: [failing_step]
+        job._build_steps = lambda _: [failing_step]
 
         response = await job()
         assert response.success is False
@@ -68,7 +68,7 @@ def test_call_preserves_cause_when_outer_exception_message_is_empty():
         job = SequentialJob(name="j")
         job.app_context = MagicMock()
         job.step_specs = []
-        job._build_steps = lambda: [failing_step]
+        job._build_steps = lambda _: [failing_step]
 
         response = await job()
         assert response.success is False
@@ -92,7 +92,7 @@ def test_base_job_runs_steps_in_order_with_call_overrides():
         job = SequentialJob(name="j", default_value="from-config")
         job.app_context = MagicMock()
         job.step_specs = []
-        job._build_steps = lambda: [first, second]
+        job._build_steps = lambda _: [first, second]
 
         response = await job(default_value="from-call", call_only=True)
         assert response.success is True
@@ -113,7 +113,7 @@ def test_stream_job_merges_config_kwargs_into_context():
         job = StreamJob(name="j", default_value="from-config")
         job.app_context = MagicMock()
         job.step_specs = []
-        job._build_steps = lambda: [step]
+        job._build_steps = lambda _: [step]
 
         await job(stream_queue=queue)
         done = await queue.get()
@@ -140,7 +140,7 @@ async def test_stream_job_logs_terminal_failures(failure):
     queue = asyncio.Queue()
     job = StreamJob(name="ask_agent")
     job.logger = MagicMock()
-    job._build_steps = lambda: [step]
+    job._build_steps = lambda _: [step]
     await job(stream_queue=queue)
 
     if failure == "exception":
@@ -215,9 +215,9 @@ def test_cron_job_records_each_triggered_execution(tmp_path):
 
         job._wait_or_stop = wait_once
         job._next_fire_delay = lambda: 0.0
-        job._build_steps = lambda: []
+        job._build_steps = lambda _: []
 
-        await job()
+        await job._run_background()
 
         assert app_context.history.get_job_count("nightly") == 1
 
@@ -349,7 +349,7 @@ def test_application_respects_job_enabled_switch(cls, enabled):
         app.logger = MagicMock()
         app.context = ApplicationContext()
         app._component_mutation_lock = asyncio.Lock()
-        context = SimpleNamespace(registry=ComponentRegistry(), metadata={})
+        context = app.context
         options = {"cron": "0 23 * * *"} if cls is CronJob else {}
         job = cls(
             enabled=enabled,
@@ -363,7 +363,7 @@ def test_application_respects_job_enabled_switch(cls, enabled):
             assert job.is_started is enabled
             assert app._started_components == ([job] if enabled else [])
             assert "enabled" not in job.kwargs
-            if isinstance(job, BackgroundJob):
+            if isinstance(job, (BackgroundJob, CronJob)):
                 assert (job._task is not None) is enabled
                 assert job.enable_serve is False
             if not enabled:
@@ -372,7 +372,7 @@ def test_application_respects_job_enabled_switch(cls, enabled):
             await app._close_started_components()
 
         assert not job.is_started
-        if isinstance(job, BackgroundJob):
+        if isinstance(job, (BackgroundJob, CronJob)):
             assert job._task is None
 
     asyncio.run(run())
@@ -564,7 +564,7 @@ async def test_job_error_metadata_preserves_status_and_causes_without_request_da
     app_context = ApplicationContext(workspace_dir=str(tmp_path))
     job = SequentialJob(name="structured-error", app_context=app_context, track_execution=True)
     app_context.jobs[job.name] = job
-    job._build_steps = lambda: [failing_step]
+    job._build_steps = lambda _: [failing_step]
     result = await job()
     details = result.metadata["reme.job_error"]
     assert not result.success
@@ -578,7 +578,7 @@ async def test_job_error_metadata_preserves_status_and_causes_without_request_da
     assert record["status"] == "failed"
     assert record["error"] == result.answer
 
-    job._build_steps = list
+    job._build_steps = lambda _: []
     following = await job()
     assert following.success
     assert "reme.job_error" not in following.metadata

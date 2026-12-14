@@ -148,7 +148,7 @@ def test_cancelled_embedded_close_waits_for_worker_before_store(tmp_path, monkey
             store_close_observations.append(worker_stopped.is_set())
             await original_store_close()
 
-        monkeypatch.setattr(job, "_build_steps", lambda: [pending_index_update])
+        monkeypatch.setattr(job, "_build_steps", lambda _: [pending_index_update])
         monkeypatch.setattr(store, "_close", observe_store_close)
         await app.start()
         worker = job._task

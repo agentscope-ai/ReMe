@@ -66,13 +66,16 @@ class JobConfig(ComponentConfig):
     result_kind: Literal["auto", "image"] = Field(default="auto", description="Tool result representation")
     parameters: dict = Field(default_factory=dict, description="Job-level parameters")
     steps: list[ComponentConfig] = Field(default_factory=list, description="Ordered step configs")
-    run_on_start: bool = Field(
-        default=False,
-        strict=True,
+    init_steps: list[ComponentConfig] = Field(
+        default_factory=list,
         exclude_if=lambda value: not value,
-        description="Cron only. Run the scheduled Steps once before waiting for the first trigger.",
+        description="Cron Steps run once at startup before waiting for triggers.",
     )
-    enable_serve: bool = Field(default=True, description="Whether to expose this job through the service layer")
+    lock_group: str | None = Field(default=None, pattern=r"\S", description="Serialize runs in this application group")
+    enable_serve: bool = Field(
+        default_factory=lambda data: data.get("backend") not in {"background", "cron"},
+        description="Expose the Job through the service layer. Cron requires explicit opt-in.",
+    )
     enabled: bool = Field(default=True, description="Whether to start, serve, and allow execution of this job")
     track_execution: bool | None = Field(
         default=None,
@@ -83,7 +86,7 @@ class JobConfig(ComponentConfig):
     def check_options(options: dict) -> None:
         """Prevent retired scheduling options from becoming default Step inputs."""
         removed = {
-            "init_steps",
+            "run_on_start",
             "fail_fast_init",
             "use_thread_pool",
             "backoff_base",
@@ -92,15 +95,19 @@ class JobConfig(ComponentConfig):
         }
         if invalid := removed.intersection(options):
             raise ValueError(f"Unsupported Job options: {', '.join(sorted(invalid))}")
-        if "run_on_start" in options:
-            raise ValueError("run_on_start is only supported by cron jobs")
+        if "init_steps" in options:
+            raise ValueError("init_steps is only supported by cron jobs")
 
     @model_validator(mode="after")
     def validate_options(self) -> Self:
         self.check_options(self.model_extra or {})
-        if self.backend != "cron" and "run_on_start" in self.model_fields_set:
-            raise ValueError("run_on_start is only supported by cron jobs")
+        if self.backend != "cron" and "init_steps" in self.model_fields_set:
+            raise ValueError("init_steps is only supported by cron jobs")
         return self
+
+    @property
+    def all_steps(self) -> list[ComponentConfig]:
+        return self.steps + self.init_steps
 
 
 class ApplicationConfig(BaseModel):
@@ -153,7 +160,7 @@ class ApplicationConfig(BaseModel):
             raise ValueError(f"CLI aliases shadow configured Jobs: {', '.join(sorted(conflicts))}")
         published = {}
         for name, job in self.jobs.items():
-            if job.enabled and job.enable_serve and job.backend not in {"background", "cron"}:
+            if job.enabled and job.enable_serve and job.backend != "background":
                 tool = tool_name(name)
                 if tool in published:
                     raise ValueError(f"Conflicting tool name {tool!r} for Jobs {published[tool]!r} and {name!r}")

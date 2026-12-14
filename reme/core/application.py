@@ -137,12 +137,16 @@ class Application(BaseComponent):
                 self.logger.info(f"Thread pool created with max_workers={pool_size}")
             components = topological_order(self.context.components)
             jobs = list(self.context.jobs.values())
-            base_jobs = [j for j in jobs if not isinstance(j, (StreamJob, BackgroundJob))]
+            base_jobs = [j for j in jobs if not isinstance(j, (StreamJob, BackgroundJob, CronJob))]
             stream_jobs = [j for j in jobs if isinstance(j, StreamJob)]
-            background_jobs = [j for j in jobs if isinstance(j, BackgroundJob) and not isinstance(j, CronJob)]
+            background_jobs = [j for j in jobs if isinstance(j, BackgroundJob)]
             cron_jobs = [j for j in jobs if isinstance(j, CronJob)]
+            cron_jobs.sort(key=lambda job: not job.init_steps)
             for c in components + base_jobs + stream_jobs + background_jobs + cron_jobs:
                 await self._start_one(c)
+            # Let startup runs enter their groups before the first foreground call.
+            if any(job.enabled and job.init_steps for job in cron_jobs):
+                await asyncio.sleep(0)
 
     async def _start_one(self, c: BaseComponent) -> None:
         """Start one component and record it for ordered shutdown."""
@@ -150,7 +154,7 @@ class Application(BaseComponent):
             self.logger.info(f"Skipping disabled job: {c.name}")
             return
         try:
-            if isinstance(c, BackgroundJob):
+            if isinstance(c, (BackgroundJob, CronJob)):
                 self.logger.info(f"Starting background job: {c.name}")
             await c.start()
             self._started_components.append(c)
@@ -312,10 +316,7 @@ class Application(BaseComponent):
 
     async def run_job(self, name: str, /, **kwargs) -> Response:
         """Execute a registered job by name and return its final Response."""
-        job = self.get_enabled_job(name)
-        if isinstance(job, CronJob):
-            return Response(success=False, answer=f"Cron job '{name}' runs automatically and cannot be run on demand")
-        return await job(**kwargs)
+        return await self.get_enabled_job(name)(**kwargs)
 
     async def run_stream_job(self, name: str, /, **kwargs) -> AsyncGenerator[StreamChunk, None]:
         """Execute a streaming job, yielding chunks as they are produced."""

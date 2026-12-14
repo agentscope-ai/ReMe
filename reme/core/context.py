@@ -2,6 +2,7 @@
 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
 
@@ -16,6 +17,7 @@ if TYPE_CHECKING:
 
 
 _current_job_execution: ContextVar[JobExecution | None] = ContextVar("reme_job_execution", default=None)
+_job_lock_chain: ContextVar[tuple[object, ...]] = ContextVar("reme_job_lock_chain", default=())
 
 
 class ApplicationContext:
@@ -31,6 +33,9 @@ class ApplicationContext:
         self.jobs: dict[str, "BaseJob"] = {}
         self.thread_pool: ThreadPoolExecutor | None = None
         self._component_guards: dict[tuple[str, str], asyncio.Lock] = {}
+        self._job_locks: dict[str, asyncio.Lock] = {}
+        self._job_owners: dict[str, object] = {}
+        self.schedule_cron = True
         self.history = JobHistory(self.jobs, self.app_config)
 
         # Application-lifetime shared state. Values remain available across Job and Step
@@ -42,6 +47,22 @@ class ApplicationContext:
     def component_guard(self, kind: str, name: str) -> asyncio.Lock:
         """Coordinate background work with replacement across component generations."""
         return self._component_guards.setdefault((kind, name), asyncio.Lock())
+
+    @asynccontextmanager
+    async def job_guard(self, group: str):
+        """Serialize whole invocations. A nested Job cannot wait for its own caller."""
+        # Child tasks inherit context and can outlive the caller's lock acquisition.
+        chain = _job_lock_chain.get()
+        if self._job_owners.get(group) in chain:
+            raise RuntimeError(f"Nested Job would deadlock on lock_group '{group}'")
+        async with self._job_locks.setdefault(group, asyncio.Lock()):
+            owner = self._job_owners[group] = object()
+            token = _job_lock_chain.set((*chain, owner))
+            try:
+                yield
+            finally:
+                _job_lock_chain.reset(token)
+                del self._job_owners[group]
 
 
 class RuntimeContext:

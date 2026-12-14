@@ -68,11 +68,15 @@ def matches_source(source, blob):
 class SourceBatch:
     """Reuse one authorized inventory for the duration of a maintenance Job only."""
 
-    def __init__(self):
+    def __init__(self, *, shared=False):
         self.versions = {}
         self.scanned = False
         self.started = time()
         self.identity = object()
+        # Keep a bounded prefix alive across full scans in different index orders.
+        # A rolling cache would evict these documents before the next Step reads them.
+        self.documents = {} if shared else None
+        self.remaining = 32 << 20
 
     async def inventory(self, scan):
         if not self.scanned:
@@ -124,19 +128,27 @@ class SourceReader:
             return await asyncio.to_thread(_parse, await files.read_blob(path), path)
         if previous and version == previous.version and previous.pending_checksum is None:
             return UNCHANGED
+        documents = batch.documents
         # Never reuse a coarse timestamp across maintenance runs. Newly written
         # files are checked again once the server's timestamp tick has elapsed.
         coarse = files.fs.storage.coarse_file_versions
         key = str(path), version, batch.identity if coarse else None
         async with self.locks.setdefault(key, asyncio.Lock()):
-            if key in self.cache:
+            if documents is not None and path in documents:
+                document = documents[path]
+            elif key in self.cache:
                 self.cache.move_to_end(key)
                 document = self.cache[key]
             else:
                 blob = await files.read_blob(path)
                 verify = coarse and (blob.mtime is None or blob.mtime.timestamp() + 1 >= batch.started)
                 document = await asyncio.to_thread(_parse, blob, path, verify)
-                if blob.version == version and document.size <= self.byte_limit:
+                if blob.version == version and documents is not None:
+                    cost = document.size + 1024  # Include a per-entry allowance for small documents.
+                    if cost <= batch.remaining:
+                        documents[path] = document
+                        batch.remaining -= cost
+                elif blob.version == version and document.size <= self.byte_limit:
                     while self.cache and (self.size + document.size > self.byte_limit or len(self.cache) >= 4096):
                         self.size -= self.cache.popitem(last=False)[1].size
                     self.cache[key] = document

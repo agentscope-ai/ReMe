@@ -50,7 +50,7 @@ reme start plugins='["auto-fin"]'
 
 ## 可以直接编辑 workspace 中的 Markdown 吗？
 
-可以。文件是事实源，默认每 5 分钟核对外部修改。应保留有效 frontmatter、使用完整 workspace-relative wikilink，并避免同时由多个编辑器无条件覆盖同一文件。
+可以。文件是事实源，默认在服务启动时和每天凌晨 3 点核对外部修改。应保留有效 frontmatter、使用完整 workspace-relative wikilink，并避免同时由多个编辑器无条件覆盖同一文件。
 
 ## 可以把服务暴露到公网吗？
 
