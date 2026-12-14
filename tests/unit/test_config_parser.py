@@ -55,6 +55,16 @@ def test_json_config_preserves_explicit_encoding(tmp_path):
     assert _load_config(str(path), encoding="latin-1") == {"app_name": "caf\u00e9"}
 
 
+def test_json_config_preserves_locale_encoding(tmp_path):
+    """The special text I/O encoding remains valid without a UTF-8 signature."""
+    path = tmp_path / "app.json"
+    original = b'{"service": {}}'
+    path.write_bytes(original)
+
+    assert _load_config(str(path), encoding="locale") == {"service": {}}
+    assert path.read_bytes() == original
+
+
 @pytest.mark.parametrize("encoding", ["utf-8", "UTF8", "utf_8", "utf-8-sig"])
 @pytest.mark.parametrize("signature_count", [0, 1, 2])
 def test_json_config_consumes_at_most_one_signature(tmp_path, encoding, signature_count):
