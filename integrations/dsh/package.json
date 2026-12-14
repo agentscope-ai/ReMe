@@ -1,6 +1,6 @@
 {
   "name": "@agentscope-ai/reme-dsh-plugin",
-  "version": "0.1.4",
+  "version": "0.1.3",
   "description": "ReMe memory and context integration for DeepSeek Harness",
   "type": "module",
   "main": "./dist/index.js",
@@ -29,6 +29,7 @@
         "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-connection",
         "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-settings-plugins",
         "@deepseek-ai/dsh-client-ui-plugin-manager",
         "@deepseek-ai/dsh-client-ui-primitives"
       ],
