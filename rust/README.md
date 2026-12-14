@@ -46,7 +46,7 @@ To build from this repository, install Rust 1.100.1 with a native linker, then r
 python -m pip install ./rust
 ```
 
-`rust/pyproject.toml` uses Maturin to build the same crate with its optional `python` feature. `abi3-py311` enables one stable-ABI wheel per platform for standard CPython 3.11 and newer. The wheel configuration targets Linux glibc x86_64/aarch64, macOS x86_64/arm64, and Windows x86_64. PyPy, free-threaded Python, and musl wheels are not configured.
+`rust/pyproject.toml` uses Maturin to build the same crate with its optional `python` feature. `abi3-py311` enables one stable-ABI wheel per platform for standard CPython 3.11 and newer. The wheel configuration targets both x86_64 and ARM64 on Linux (glibc), macOS, and Windows. PyPy, free-threaded Python, and musl wheels are not configured.
 
 ## Full-text search
 
