@@ -36,14 +36,24 @@ function createSnapshotStore(init) {
   };
 }
 
+/** The installed bundle is immutable for one run, and evaluating it is not free. */
+let formModelBundle;
+
 /**
  * Evaluate the SettingsFormModel this plugin links against, straight out of the
  * shipped primitives bundle.
  *
  * The package cannot be imported in Node (it loads CSS modules, icons and the
- * syntax highlighter), but the form model region is plain JavaScript. Running
- * that region means the card is exercised against DSH's real model instead of a
- * re-implementation of it; a changed bundle layout fails here loudly.
+ * syntax highlighter), so the harness plays DSH's browser module loader instead.
+ * DSH 0.3.x ships this package as one chunked bundle: `lib/client.js` holds
+ * several `window.__ModuleLoader__.load({ chunk, deps, factory })` registrations,
+ * and `require("./client.<lang>.js")` inside a factory resolves to the
+ * registration carrying that `chunk` name. Every chunk is evaluated for real —
+ * they are the syntax-highlighter grammars, and a self-referential stub makes
+ * `Registry.loadLanguage` recurse until the stack dies.
+ *
+ * Running DSH's own model means the card is exercised against it instead of a
+ * re-implementation; a changed bundle layout still fails here loudly.
  */
 function loadSettingsFormModel() {
   // Resolve the installed package rather than a fixed path: the packaged-plugin
@@ -52,25 +62,113 @@ function loadSettingsFormModel() {
   const manifest = createRequire(import.meta.url).resolve(
     "@deepseek-ai/dsh-client-ui-primitives/package.json",
   );
-  const source = readFileSync(
-    join(dirname(manifest), "lib", "index.js"),
-    "utf8",
+  formModelBundle ??= evaluateModuleLoaderBundle(
+    readFileSync(join(dirname(manifest), "lib", "client.js"), "utf8"),
   );
-  const start = source.indexOf(
-    "//#region lib/types/settings-form/form-model.js",
-  );
-  const end = source.indexOf("//#endregion", start + 1);
   assert.ok(
-    start >= 0 && end > start,
+    typeof formModelBundle.SettingsFormModel === "function",
     "unexpected @deepseek-ai/dsh-client-ui-primitives bundle layout",
   );
-  // The model binds its projections through `createSnapshotStore`, which the
-  // browser gets from `@deepseek-ai/dsh-client-store`; the harness passes the
-  // stand-in above instead.
-  return new Function(
-    "createSnapshotStore",
-    `${source.slice(start, end)}\nreturn SettingsFormModel;`,
-  )(createSnapshotStore);
+  return formModelBundle.SettingsFormModel;
+}
+
+/**
+ * Run one `window.__ModuleLoader__` bundle and return the entry's exports.
+ *
+ * The bundle registers each chunk before the entry that depends on it, so the
+ * registrations are recorded first and the factories run lazily afterwards. A
+ * factory is memoised under its chunk name before it runs, so a chunk that
+ * requires itself cannot loop.
+ * @param source Bundle text.
+ * @returns The entry registration's exports.
+ */
+function evaluateModuleLoaderBundle(source) {
+  const nodeRequire = createRequire(import.meta.url);
+  const jsxRuntime = nodeRequire("react/jsx-runtime");
+  const chunks = new Map();
+  let entry;
+  const element = () => ({
+    style: {},
+    dataset: {},
+    setAttribute() {},
+    appendChild() {},
+    addEventListener() {},
+    removeEventListener() {},
+    classList: { add() {}, remove() {} },
+  });
+  const windowStub = {
+    __ModuleLoader__: {
+      load(registration) {
+        if (registration.chunk === undefined) entry = registration;
+        else chunks.set(registration.chunk, registration);
+      },
+    },
+    addEventListener() {},
+    removeEventListener() {},
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    location: { href: "http://127.0.0.1/", search: "" },
+    setInterval: () => 0,
+    clearInterval() {},
+    setTimeout: () => 0,
+    clearTimeout() {},
+    getComputedStyle: () => ({ getPropertyValue: () => "" }),
+  };
+  vm.runInNewContext(
+    source,
+    {
+      window: windowStub,
+      self: windowStub,
+      location: windowStub.location,
+      matchMedia: windowStub.matchMedia,
+      getComputedStyle: windowStub.getComputedStyle,
+      document: {
+        createElement: element,
+        createTextNode: () => ({}),
+        head: element(),
+        body: element(),
+        documentElement: element(),
+        addEventListener() {},
+        removeEventListener() {},
+        querySelector: () => null,
+        querySelectorAll: () => [],
+      },
+      console: { log() {}, warn() {}, error() {} },
+      navigator: { userAgent: "node" },
+      URL,
+      setTimeout,
+      clearTimeout,
+      queueMicrotask,
+    },
+    { timeout: 30000 },
+  );
+  assert.ok(entry !== undefined, "module loader bundle registered no entry");
+  const evaluated = new Map();
+  const requireFrom = (specifier) => {
+    // The model binds its projections through `createSnapshotStore`, which the
+    // browser gets from `@deepseek-ai/dsh-client-store`; the harness passes the
+    // stand-in above instead.
+    if (specifier === "react") return React;
+    if (specifier === "react/jsx-runtime") return jsxRuntime;
+    if (specifier === "react-dom") return nodeRequire("react-dom");
+    if (specifier === "react-dom/client")
+      return nodeRequire("react-dom/client");
+    if (specifier === "@deepseek-ai/dsh-client-store")
+      return { createSnapshotStore };
+    assert.ok(
+      specifier.startsWith("."),
+      `unexpected external module ${specifier}`,
+    );
+    const chunk = specifier.slice("./".length);
+    if (!evaluated.has(chunk)) {
+      const registration = chunks.get(chunk);
+      assert.ok(registration !== undefined, `missing bundle chunk ${chunk}`);
+      evaluated.set(chunk, {});
+      const produced = registration.factory(requireFrom);
+      if (produced !== undefined) evaluated.set(chunk, produced);
+    }
+    return evaluated.get(chunk);
+  };
+  return entry.factory(requireFrom);
 }
 
 async function editor(mutate) {
