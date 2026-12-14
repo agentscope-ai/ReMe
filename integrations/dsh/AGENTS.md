@@ -19,9 +19,12 @@ npm test               # node --test tests/*.test.mjs  (pretest runs the build)
 npm run test:package   # six-version DSH matrix: packed import + source build + full suite
 ```
 
-`npm run format:check` reports false failures on a Windows checkout with `core.autocrlf=true`
-(Prettier sees CRLF). Run it on a `core.autocrlf=false` export instead. Do not run
-`npm run format` across the whole directory — it rewrites unrelated files.
+`npm run format:check` reports false failures on a Windows checkout with `core.autocrlf=true`:
+there is no Prettier config here, so the default `endOfLine: "lf"` applies, while Git's checkout
+leaves those working copies at `i/lf w/crlf` (confirm one with `git ls-files --eol <path>`). Run it
+on a `core.autocrlf=false` export instead. The false failure only covers files whose working copy
+is CRLF — a file you just added is LF, so a `format:check` complaint that names a **new** file is
+real. Do not run `npm run format` across the whole directory — it rewrites unrelated files.
 
 `npm run test:package` is the slow gate. Run it when the change touches the gateway
 signature, `package.json` peer ranges, `cordis.patch.yml`, or anything under `src/environment/`.
@@ -44,11 +47,11 @@ Then install that `.tgz`: `plugin_manager`'s `install_bundle` with `target` at t
 Pointing `target` at this directory leaves a **symlink into the repository** in the profile,
 which trips three things at once:
 
-| Trap | Consequence |
-|---|---|
+| Trap                                                                           | Consequence                                                                   |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
 | One careless edit in the repository changes the running plugin **immediately** | You cannot tell which copy is the release; live behaviour is not reproducible |
-| Build and packing tools leave `node_modules/` and a lockfile in the repository | **dirties git**; source and install artifacts end up in one directory |
-| The directory is moved, deleted, or switched to another branch | The running plugin breaks |
+| Build and packing tools leave `node_modules/` and a lockfile in the repository | **dirties git**; source and install artifacts end up in one directory         |
+| The directory is moved, deleted, or switched to another branch                 | The running plugin breaks                                                     |
 
 `dist/` and `node_modules/` are in `.gitignore` — they are artifacts, not source. A tarball is
 **not** ignored, so packing into this directory dirties git: pass
@@ -180,7 +183,7 @@ These are the ones that were broken before. They are not style preferences.
   their own endpoint and ignore it. Build the URL exactly the way the provider's SDK builds it;
   never rewrite the base URL. The probe reads the **saved** `.env` on disk, so the test button
   must be gated on _any_ unsaved change to a probe-dependent key, not just the backend. The
-  backend *name* must be interpreted as ReMe interprets it: an empty value or a known name in the
+  backend _name_ must be interpreted as ReMe interprets it: an empty value or a known name in the
   wrong case names a backend the service will refuse, so the probe reports that instead of
   testing a configuration the service cannot use. (Review finding: PR690 round 5.)
 - **A lookup table is consulted by its own entries only.** A plain object literal
