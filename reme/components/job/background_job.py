@@ -109,9 +109,13 @@ class BackgroundJob(BaseJob):
             self._stop_event = asyncio.Event()
             self._task = asyncio.create_task(self._run_with_supervisor())
 
-    async def _close(self) -> None:
+    def request_stop(self) -> None:
+        """Signal the worker without blocking shutdown of its peers."""
         if self._stop_event is not None:
             self._stop_event.set()
+
+    async def _close(self) -> None:
+        self.request_stop()
         if self._thread_worker is None:
             await self._shutdown_task()
         else:
