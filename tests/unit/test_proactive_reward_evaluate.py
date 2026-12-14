@@ -32,7 +32,13 @@ def fake_judge(monkeypatch):
 
 async def run_trial(name):
     trial = PILOTS / name
-    rollout = next((trial / "rollout").glob("*.jsonl"))
+    if not trial.is_dir():
+        trial = next((PILOTS / "jobs").glob(f"*/{name}"), None)
+    if trial is None or not trial.is_dir():
+        pytest.skip(f"pilot trial {name} not exported")
+    rollout = next((trial / "rollout").glob("*.jsonl"), None)
+    if rollout is None:
+        pytest.skip(f"pilot trial {name} has no rollout")
     return await evaluate_lib.evaluate(
         harbor_data_path=trial,
         rollout_path=rollout,

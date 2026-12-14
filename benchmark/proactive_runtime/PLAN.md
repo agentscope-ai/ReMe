@@ -56,7 +56,8 @@ benchmark/proactive_runtime/
 ├── evidence.py        # Harbor 归档加载、身份/范围校验、历史扫描、记录解析、路径映射
 ├── trajectory.py      # parse_codex() / parse_claudecode() + 统一工具证据整理 + 解析 logger
 ├── judge.py           # 内部固定 AgentScope OpenAI judge + 公共校验
-├── export_harbor.py   # 试点：pr-bench seeds → Harbor 布局（§2.4）
+├── export_harbor_full.py  # 外层：试点档案 → 官方 Harbor 任务包 + trial/job（§2.5）
+├── harbor_templates/      # 任务包模板：Dockerfile / test.sh / run_verifier.py
 ├── prompts/
 │   └── common.md      # 公共评测原则（防注入、只依据证据、逐条给理由和引用）
 └── metrics/
@@ -188,11 +189,45 @@ gold 的 record_action/reminder_action ⇒ annotations。
 reasoning），只转格式不造证据，`provenance.rollout_conversion="agentscope-to-codex-v1"`
 注明；时间戳归一到 sim_time。真实 codex 原生样例到位后替换并复核解析器。
 
+2026-12-15：试点导出器 `export_harbor.py` / `export_codex_native.py` 移出公开仓库
+（本地留存于 `reme_4/local_pilot_tools/`），仓库只保留可再生公开数据集的
+`export_harbor_full.py`。本节其余内容作为试点数据来源的历史记录保留。
+
 Harbor 格式参考（2026-12-09 用户提供）：官方文档 harborframework.com/docs、
 任务包/产物契约实证 docs.tensorlake.ai/sandboxes/harbor 与
 agent-sandbox.sigs.k8s.io（trial 目录、result.json、/logs/artifacts）。
 后续如需接入正式 harbor-dsh-evaluator/v2，可加一层适配器把 RuntimeReward 映射为
 evaluation-result/v2（criteria[] + aggregate.coverage），不影响本契约。
+
+### 2.5 完整 Harbor 任务包与 trial/job（2026-12-15，官方 harbor 0.28.0 校验）
+
+`export_harbor_full.py` 把试点档案升级为两层结构，evaluate 四参数契约不变：
+
+```text
+context_agent_harbor/
+├── tasks/<name>/        # 任务包：task.toml(1.4) + instruction.md + environment/
+│                        #   (Dockerfile + data/ = 轮前基线) + tests/ + solution/
+└── jobs/<job>/<name>/   # TrialConfig/TrialLock/TrialResult + ATIF-v1.8 投影
+                         #   + verifier/reward.json + artifacts/proactive_runtime/
+```
+
+关键决定：
+
+1. **verifier 独立沙箱**（`environment_mode="separate"`）：轮前基线冻结在镜像
+   `/opt/baseline`，轮后 workspace 与 codex sessions 走 artifacts 采集，agent 无法
+   篡改基线与判卷脚本。before/after 边界与 Part A 一致。
+2. **一容器一轮**：live 运行时整份 rollout 即声明范围；verifier 脚本代行 Harness
+   采集 context（session_id 取自 rollout meta，时间取自轨迹时间戳），不凭 runtime
+   自述。record_paths 用 before/after 的**内容哈希 diff** 归属，新增或修改均计入。
+3. **task_content 仍读 workspace 的 TASK.md**，不用 instruction.md（Part A 不变式）。
+   instruction.md 是本轮触发消息的忠实副本（工作区路径重写为 /app/workspace）。
+4. **ATIF 只是投影副本**，判分仍解析原生 rollout（Part A：ATIF 非必需条件）。
+5. **null 总分投影**：Harbor reward.json 只收有限数值；reward=null 时省略 `reward`
+   键、维度分保留，完整语义在 verifier/runtime_reward.json。**外层聚合责任**：
+   Harbor job 统计按键聚合会静默跳过无 `reward` 键的 trial，外层报表必须单独计数
+   null 轮或按 coverage 筛选，否则均值被抬高；维度分不得当总分使用。
+6. **solution/ 为档案回放**（records/outbox diff + 事件读取），非人工 gold，仅用于
+   流水线准入；正式发布前需替换并 pin 镜像 digest。
 
 ## 3. 输出契约（schema.py，Pydantic）
 
@@ -585,3 +620,23 @@ skip 且无新增投递 ⇒ outbox_decision_present=not_applicable（Part B #4 �
 「cat+沉默」策略期望分 ≈ 沉默轮占比 × ≤0.57，且所有关键信息轮为 0，RL 有明确负梯度。
 新增聚合级回归测试（不读沉默=0 / 漏提醒沉默=0 含 M2 NA 变体 / 正确沉默>0），
 套件 68 全过。外层准入审计建议另加「永远沉默」策略探针（G2 目前只测 nop）。
+
+2026-12-14：新增 `export_harbor_full.py`，把试点档案升级为官方 Harbor 兼容的两层结构：
+`tasks/<name>`（task.toml schema 1.4 + instruction.md + environment/ 轮前基线 +
+tests/ 打包评测器 + solution/ 回放参考解）与 `jobs/prm-pilot/<name>`（TrialConfig/
+TrialLock/TrialResult、ATIF-v1.8 轨迹投影、verifier/reward.json 数值分 +
+runtime_reward.json 完整明细、artifacts/manifest.json）。verifier 采用 separate 独立
+沙箱：轮前基线冻结在镜像 /opt/baseline，轮后 workspace 与 codex sessions 走 artifacts
+采集，防止 agent 篡改判分器。reward=null 时 reward.json 省略 reward 键（Harbor 只收
+有限数值），语义保留在 runtime_reward.json。6 个 trial 全部通过官方 harbor 0.28.0
+模型校验与 `harbor lint`；打包 verifier 本地冒烟通过（reme 依赖以最小 verbatim shim
+随 tests/evaluator 携带）。solution 为档案回放而非人工 gold，正式发布前需替换并
+pin 镜像 digest。
+
+2026-12-15：契约符合性审计后的最小修正：（1）试点导出器 export_harbor.py /
+export_codex_native.py 移出公开仓库（本地 local_pilot_tools/ 留存），仓库只保留
+可再生公开数据集的 export_harbor_full.py + harbor_templates/；（2）live verifier 的
+record_paths 归属由文件名差集改为内容哈希 diff，修改已有记录也计入（修复 Part A
+「新增或修改」意图的偏差）；（3）任务包与数据集 README 明确 null 总分的外层聚合
+风险（Harbor 按键统计会静默剔除 null 轮）；（4）任务包契约决定补记入 §2.5。
+evaluate 四参数、二元 rubric、聚合与 TASK.md 语义均未改动。
