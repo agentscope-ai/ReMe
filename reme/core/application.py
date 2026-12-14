@@ -5,7 +5,7 @@ import errno
 import os
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, ExitStack
 from pathlib import Path
 from typing import Any, AsyncGenerator, TypeVar
 
@@ -32,7 +32,7 @@ class Application(BaseComponent):
         self._started_components: list[BaseComponent] = []
         self._component_mutation_lock = asyncio.Lock()
 
-        self._workspace_lock: int | None = None
+        self._workspace_locks = ExitStack()
         logger = get_logger(
             log_to_console=self.config.log_to_console,
             log_to_file=self.config.log_to_file,
@@ -50,11 +50,11 @@ class Application(BaseComponent):
 
     # ----- Wiring (called once during __init__) --------------------------
 
-    def _acquire_workspace(self) -> None:
+    def _acquire_workspace(self, root: Path) -> None:
         """Let the OS release ownership even if a worker exits abruptly."""
-        root = Path(self.config.workspace_dir)
         root.mkdir(parents=True, exist_ok=True)
         fd = os.open(root / ".reme.lock", os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        self._workspace_locks.callback(os.close, fd)
         try:
             if os.name == "nt":
                 import msvcrt
@@ -65,11 +65,9 @@ class Application(BaseComponent):
 
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
-            os.close(fd)
             if exc.errno in (errno.EACCES, errno.EAGAIN):
                 raise RuntimeError(f"Workspace already in use: {root}") from exc
             raise
-        self._workspace_lock = fd
 
     def _init_components(self) -> None:
         """Instantiate every component declared under config.components."""
@@ -130,7 +128,8 @@ class Application(BaseComponent):
     async def _start(self) -> None:
         """Start components, then jobs as base > stream > background > cron."""
         async with self._component_mutation_lock:
-            self._acquire_workspace()
+            for root in self.config.workspace_directories:
+                self._acquire_workspace(root)
             pool_size = self.config.thread_pool_max_workers
             if pool_size > 0:
                 self.context.thread_pool = ThreadPoolExecutor(max_workers=pool_size)
@@ -163,9 +162,7 @@ class Application(BaseComponent):
         try:
             await finish_cleanup(self._close_started_components())
         finally:
-            if self._workspace_lock is not None:
-                os.close(self._workspace_lock)
-                self._workspace_lock = None
+            self._workspace_locks.close()
 
     async def _close_started_components(self) -> None:
         async with self._component_mutation_lock:

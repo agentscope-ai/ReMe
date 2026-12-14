@@ -311,31 +311,21 @@ def test_cron_uses_configured_timezone(monkeypatch):
 def test_application_starts_jobs_base_stream_background_cron(tmp_path):
     async def run():
         order = []
-        app = object.__new__(Application)
-        app.context = SimpleNamespace(
-            app_config=ApplicationContext(workspace_dir=str(tmp_path)).app_config,
-            jobs={
-                "cron": CronJob(cron="* * * * *", name="cron"),
-                "background": BackgroundJob(name="background"),
-                "stream": StreamJob(name="stream"),
-                "base": SequentialJob(name="base"),
-            },
-            thread_pool=None,
+        app = Application(workspace_dir=str(tmp_path), enable_logo=False, log_to_file=False)
+        app.context.jobs.update(
+            cron=CronJob(cron="* * * * *", name="cron"),
+            background=BackgroundJob(name="background"),
+            stream=StreamJob(name="stream"),
+            base=SequentialJob(name="base"),
         )
-        app._component_mutation_lock = asyncio.Lock()
-        app.context.components = {}
 
         async def start_one(component):
             order.append(component.name)
 
         app._start_one = start_one
 
-        app._workspace_lock = None
-        await Application._start(app)
-        import os
-
-        os.close(app._workspace_lock)
-        assert order == ["base", "stream", "background", "cron"]
+        async with app:
+            assert order == ["base", "stream", "background", "cron"]
 
     asyncio.run(run())
 
