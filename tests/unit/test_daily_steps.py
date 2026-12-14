@@ -625,6 +625,60 @@ async def test_day_index_ignores_markers_inside_fences(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("lead", "indent"),
+    [("- ", "  "), ("1. ", "   "), ("- 1. ", "     "), ("- Example:\n\n  ", "  ")],
+)
+@pytest.mark.parametrize("fence", ["```", "~~~"])
+@pytest.mark.parametrize("closed", [True, False])
+async def test_day_index_handles_fences_in_list_items(tmp_path, lead, indent, fence, closed):
+    index = tmp_path / "daily" / "2026-05-18.md"
+    index.parent.mkdir(parents=True)
+    example = (
+        f"{lead}{fence}markdown\n"
+        f"{indent}<!-- notes:auto -->\n"
+        f"{indent}Keep this example.\n"
+        f"{indent}<!-- /notes:auto -->"
+    )
+    if closed:
+        example += f"\n{indent}{fence}"
+    preface = f"{example}\n\nKeep this handwritten paragraph."
+    body = f"{preface}\n\n<!-- notes:auto -->\nStale index\n<!-- /notes:auto -->\n\nKeep the footer."
+    index.write_text(body + "\n", encoding="utf-8")
+    store = SimpleNamespace(workspace_path=tmp_path)
+
+    result = await daily_reindex_step.refresh_day_index(store, "2026-05-18", "daily")
+
+    assert "error" not in result
+    assert result["changed"] is True
+    assert frontmatter.loads(index.read_text(encoding="utf-8")).content == body.replace("Stale index", "(none)")
+    after = index.read_bytes()
+    result = await daily_reindex_step.refresh_day_index(store, "2026-05-18", "daily")
+    assert result["changed"] is False
+    assert index.read_bytes() == after
+
+
+@pytest.mark.asyncio
+async def test_day_index_appends_outside_a_list_fence_at_end_of_file(tmp_path):
+    index = tmp_path / "daily" / "2026-05-18.md"
+    index.parent.mkdir(parents=True)
+    body = "- ~~~markdown\n  <!-- notes:auto -->\n  Keep this example."
+    index.write_text(body + "\n", encoding="utf-8")
+    store = SimpleNamespace(workspace_path=tmp_path)
+
+    result = await daily_reindex_step.refresh_day_index(store, "2026-05-18", "daily")
+
+    assert "error" not in result
+    assert frontmatter.loads(index.read_text(encoding="utf-8")).content == (
+        f"{body}\n\n<!-- notes:auto -->\n(none)\n<!-- /notes:auto -->"
+    )
+    after = index.read_bytes()
+    result = await daily_reindex_step.refresh_day_index(store, "2026-05-18", "daily")
+    assert result["changed"] is False
+    assert index.read_bytes() == after
+
+
+@pytest.mark.asyncio
 async def test_day_index_does_not_append_inside_an_unclosed_code_fence(tmp_path):
     index = tmp_path / "daily" / "2026-05-18.md"
     index.parent.mkdir(parents=True)

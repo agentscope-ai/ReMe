@@ -40,6 +40,7 @@ def parse_daily_date(value) -> str | None:
 _NOTES_OPEN = "<!-- notes:auto -->"
 _NOTES_CLOSE = "<!-- /notes:auto -->"
 _FENCE_LINE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+_LIST_MARKER = re.compile(r"^ {0,3}(?:[-+*]|[0-9]{1,9}[.)]) {1,4}(?=\S)")
 _INDEX_HIDDEN_METADATA_KEYS = {"schema_version", "session_id", "source_conversation"}
 
 
@@ -65,24 +66,43 @@ def _rebuild_body(body: str, notes_content: str) -> str:
     lines = body.split("\n")
     markers = []
     fence = ""
+    fence_indent = 0
+    list_indents: list[int] = []
     for index, line in enumerate(lines):
-        match = _FENCE_LINE.match(line)
+        # Markdown list continuation is measured in columns, including tabs.
+        logical = line.expandtabs(4)
+        indent = len(logical) - len(logical.lstrip(" "))
+        if fence and logical.strip() and indent < fence_indent:
+            # An unterminated fence ends when its containing list item ends.
+            fence = ""
         if fence:
+            match = _FENCE_LINE.match(logical[fence_indent:])
             if match:
                 delimiter, suffix = match.groups()
-                if delimiter[0] == fence[0] and len(delimiter) >= len(fence) and not suffix.strip(" \t"):
+                if delimiter[0] == fence[0] and len(delimiter) >= len(fence) and not suffix.strip(" "):
                     fence = ""
             continue
-        if match:
+
+        if logical.strip():
+            while list_indents and indent < list_indents[-1]:
+                list_indents.pop()
+        container_indent = list_indents[-1] if list_indents else 0
+        logical = logical[container_indent:]
+        while marker_prefix := _LIST_MARKER.match(logical):
+            container_indent += marker_prefix.end()
+            list_indents.append(container_indent)
+            logical = logical[marker_prefix.end() :]
+        if match := _FENCE_LINE.match(logical):
             delimiter, suffix = match.groups()
             # CommonMark permits backticks only in a tilde fence's info string.
             if delimiter[0] == "~" or "`" not in suffix:
                 fence = delimiter
+                fence_indent = container_indent
                 continue
         if (marker := line.rstrip(" \t")) in (_NOTES_OPEN, _NOTES_CLOSE):
             markers.append((index, marker))
     if not markers:
-        if fence:
+        if fence and not fence_indent:
             raise ValueError("cannot append notes block inside an unclosed Markdown code fence")
         return f"{body.rstrip()}\n\n{block}\n" if body.strip() else f"{block}\n"
     if [marker for _, marker in markers] != [_NOTES_OPEN, _NOTES_CLOSE]:
