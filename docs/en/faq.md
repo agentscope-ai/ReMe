@@ -48,7 +48,7 @@ Restart a running service after changing package or enablement state.
 
 ## May I edit workspace Markdown directly?
 
-Yes. Files are the source of truth and the default schedule checks for external edits every five minutes. Keep frontmatter valid, use complete workspace-relative wikilinks, and avoid unconditional concurrent saves.
+Yes. Files are the source of truth and the default schedule checks for external edits at startup and daily at 03:00 in the application time zone. Keep frontmatter valid, use complete workspace-relative wikilinks, and avoid unconditional concurrent saves.
 
 ## May I expose ReMe publicly?
 

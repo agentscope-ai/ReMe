@@ -41,7 +41,7 @@ class StreamJob(BaseJob):
 
     async def __call__(self, **kwargs) -> None:
         """Run steps; emit failures as ERROR chunks, then a terminal DONE marker."""
-        with self._execution(**kwargs) as context:
+        async with self._execution(**kwargs) as context:
             try:
                 await self._run_steps(context)
                 # A regular Step can also be the only Step in a streaming Job.

@@ -80,8 +80,10 @@ class LocalTagIndex(BaseTagIndex):
             return {**previous, "version": blob.version}
         return self.make_record(path, blob)
 
-    def project(self, changes, *, replace):
-        updates = {path: tuple(row["tags"]) if row else () for path, row in changes.items()}
+    def prepare_record(self, row):
+        return tuple(row["tags"]) if row else ()
+
+    def project(self, updates, *, replace):
         if replace:
             self.path_to_tags.clear()
             self.tag_to_paths.clear()

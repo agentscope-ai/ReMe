@@ -53,8 +53,9 @@
 Local、SQLite、SSH 和 SFTP 使用同一套调度。两个内部任务分别按 BM25、标签、文件图谱的顺序更新索引。
 
 - 通过 ReMe 写文件时，`refresh_indexes` 收到 `index.changes` 通知，合并 0.25 秒内的修改后刷新。每 30 秒还会检查积压队列。
-- `reconcile_indexes` 在服务启动时和之后每 5 分钟扫描一次，核对新增、修改和删除的文件。直接用编辑器或远程工具修改文件后，通常要等到下一次扫描。
+- `reconcile_indexes` 在服务启动时后台扫描一次，之后按应用时区每天凌晨 3 点扫描，核对新增、修改和删除的文件。直接用编辑器或远程工具修改文件后，通常要等到下一次扫描。
 - 在 `default.yaml` 里用 `jobs.refresh_indexes.coalesce_seconds` 调整合并时间，用两个任务各自的 `cron` 调整检查周期。关闭 `reconcile_indexes` 会同时关闭启动核对和定时核对。
+- 两个索引 Job 默认不对外开放。需要手动核对外部修改时，可在启动服务时设置 `jobs.reconcile_indexes.enable_serve=true`，然后执行 `reme reconcile_indexes`。
 
 同一轮任务中，来源和权限相同的索引共享目录清单。仅修改 YAML 时会复用正文分词结果和链接，并更新命中行号。`name` 或 `description` 类型错误时，其余有效字段仍可用。单个文件解析失败会记录路径，下次核对时重试。联合搜索只返回正文与标签版本一致的结果。
 

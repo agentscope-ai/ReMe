@@ -53,8 +53,9 @@ Verify the source with `reme read path=remefs://daily/release.md start_line=5 en
 Local, SQLite, SSH and SFTP share two internal Jobs. Each runs the BM25, tag and graph Steps in order.
 
 - ReMe writes signal `index.changes`. The `refresh_indexes` Job batches writes for 0.25 seconds and also checks the queue every 30 seconds.
-- The `reconcile_indexes` Job scans at startup and every five minutes to find added, modified and deleted notes. Edits made in an external editor or remote shell normally appear after the next scan.
+- The `reconcile_indexes` Job scans in the background at startup and daily at 03:00 in the application time zone to find added, modified and deleted notes. Edits made in an external editor or remote shell normally appear after the next scan.
 - Configure `jobs.refresh_indexes.coalesce_seconds` and each Job’s `cron` in `default.yaml`. Disabling `reconcile_indexes` disables both startup and periodic scans.
+- For an immediate scan, set `jobs.reconcile_indexes.enable_serve=true` when starting the service, then call `reme reconcile_indexes`. Both index Jobs are private by default.
 
 Indexes with matching roots and permissions share one directory inventory per run. Header-only edits reuse body postings and links while updating evidence line numbers. A malformed `name` or `description` leaves independent valid fields available. A parse failure logs the affected path and the next scan retries that file. Combined searches require matching tag and keyword source versions.
 

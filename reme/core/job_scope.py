@@ -27,7 +27,7 @@ def _public_jobs(jobs, allowlist):
     for name, job in jobs.items():
         if not job.enabled or not job.enable_serve or isinstance(job, BackgroundJob):
             continue
-        if isinstance(job, JobConfig) and job.backend in {"background", "cron"}:
+        if isinstance(job, JobConfig) and job.backend == "background":
             continue
         if allowlist is not None and name not in allowlist:
             continue

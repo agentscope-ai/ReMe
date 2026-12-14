@@ -295,11 +295,95 @@ async def test_share_scan_debounce_and_detect_external_changes(tmp_path, monkeyp
             assert parse.call_count == 1 and not scans
         assert (await app.run_job("search", query="heron", tags=["green"])).metadata["results"]
         (tmp_path / "daily/auto.md").write_text("---\nmemory_tags: [black]\n---\nrobin [[daily/other]]")
-        assert (await app.context.jobs["reconcile_indexes"]._execute_steps()).success
+        assert (await app.run_job("reconcile_indexes")).success
         assert scans == ["keyword_index"]
         assert (await app.run_job("search", query="robin", tags=["black"])).metadata["results"]
         graph = indexes(app)[2]
         assert (await graph.get_outlinks("daily/auto.md", "all"))[0].target_path == "daily/other.md"
+
+
+@pytest.mark.asyncio
+async def test_cold_scan_shares_documents_without_retaining_them_in_the_reader(tmp_path):
+    from reme.components.index.source import SourceDocument
+
+    app = Application(**config_for(tmp_path, automatic=True))
+    app.context.schedule_cron = False
+    async with app:
+        for name in ("a", "b", "c"):
+            await write(app, f"daily/{name}.md", f"---\nmemory_tags: [bird]\n---\nheron {name}")
+        reader = indexes(app)[0].source_reader
+        with patch.object(SourceDocument, "parse", wraps=SourceDocument.parse) as parse:
+            assert (await app.run_job("reconcile_indexes")).success
+            assert (await app.run_job("refresh_indexes")).success
+            assert parse.call_count == 3
+        assert not reader.cache
+        assert all(len(index.sources) == 3 for index in indexes(app))
+
+
+@pytest.mark.asyncio
+async def test_initial_refresh_keeps_queued_paths_for_a_fresh_version_check(tmp_path, monkeypatch):
+    config = config_for(tmp_path, automatic=True)
+    config["jobs"]["reconcile_indexes"]["enabled"] = False
+    app = Application(**config)
+    app.context.schedule_cron = False
+    async with app:
+        keyword, tags, graph = indexes(app)
+        await write(app, "daily/a.md", "---\nmemory_tags: [red]\n---\nold [[daily/old]]")
+        refresh = keyword.refresh
+
+        async def edit_after_first_index(**kwargs):
+            await refresh(**kwargs)
+            (tmp_path / "daily/a.md").write_text("---\nmemory_tags: [blue]\n---\nkingfisher [[daily/new]]")
+
+        with monkeypatch.context() as patcher:
+            patcher.setattr(keyword, "refresh", edit_after_first_index)
+            assert (await app.run_job("refresh_indexes")).success
+        assert (await app.run_job("refresh_indexes")).success
+        assert await tags.tags_for_path("daily/a.md") == ["blue"]
+        assert [link.target_path for link in await graph.get_outlinks("daily/a.md", "all")] == ["daily/new.md"]
+        assert (await app.run_job("search", query="kingfisher", tags=["blue"])).metadata["results"]
+        assert all(not index._pending for index in indexes(app))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("external", [True, False])
+async def test_refresh_rechecks_queued_paths_after_shared_scan(tmp_path, monkeypatch, external):
+    app = Application(**config_for(tmp_path, automatic=True))
+    app.context.schedule_cron = False
+    async with asyncio.timeout(5), app:
+        keyword, tags, graph = indexes(app)
+        assert (await app.run_job("reconcile_indexes")).success
+        await write(app, "daily/a.md", "---\nmemory_tags: [red]\n---\nold [[daily/old]]")
+        scanned, resume = asyncio.Event(), asyncio.Event()
+        reconcile = keyword.reconcile
+
+        async def pause_after_keyword(**kwargs):
+            await reconcile(**kwargs)
+            scanned.set()
+            await resume.wait()
+
+        monkeypatch.setattr(keyword, "reconcile", pause_after_keyword)
+        running = asyncio.create_task(app.run_job("reconcile_indexes"))
+        await scanned.wait()
+        try:
+            latest = "---\nmemory_tags: [blue]\n---\nkingfisher [[daily/new]]"
+            if external:
+                (tmp_path / "daily/a.md").write_text(latest, encoding="utf-8")
+            else:
+                await write(app, "daily/a.md", latest)
+            refresh = asyncio.create_task(app.run_job("refresh_indexes"))
+            await asyncio.sleep(0)
+            assert not refresh.done()
+            assert not (await app.run_job("refresh_indexes")).success
+            assert not await tags.tags_for_path("daily/a.md")
+        finally:
+            resume.set()
+        assert (await running).success and (await refresh).success
+        assert len({index.sources["remefs://daily/a.md"].version for index in indexes(app)}) == 1
+        assert await tags.tags_for_path("daily/a.md") == ["blue"]
+        assert [link.target_path for link in await graph.get_outlinks("daily/a.md", "all")] == ["daily/new.md"]
+        assert (await app.run_job("search", query="kingfisher", tags=["blue"])).metadata["results"]
+        assert all(not index._pending for index in indexes(app))
 
 
 @pytest.mark.asyncio

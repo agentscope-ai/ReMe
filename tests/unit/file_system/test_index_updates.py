@@ -165,7 +165,7 @@ async def test_cancelled_reconciliation_retries_and_preserves_concurrent_writes(
 
         async with asyncio.timeout(5):
             with monkeypatch.context() as patcher:
-                patcher.setattr(index, "_queue_differences", slow_scan)
+                patcher.setattr(index, "_changed_paths", slow_scan)
                 task = asyncio.create_task(index.reconcile())
                 try:
                     await scanning.wait()
@@ -237,7 +237,7 @@ async def test_index_jobs_run_serially_and_isolate_failures(tmp_path, monkeypatc
             if name == "refresh_indexes":
                 monkeypatch.setattr(BaseIndex, "refresh", record)
             calls.clear()
-            result = await app.context.jobs[name]._execute_steps()
+            result = await app.run_job(name)
             assert not result.success and "keyword_index: offline" in result.answer
             assert calls == expected
 
@@ -252,7 +252,7 @@ async def test_periodic_check_recovers_unreported_changes(tmp_path, backend):
         refresh = app.context.jobs["refresh_indexes"]
         assert refresh.cron_expr == "* * * * * */30" and not refresh.enable_serve
         assert (await startup_record(app))["status"] == "succeeded"
-        assert job.cron_expr == "*/5 * * * *" and not job.enable_serve
+        assert job.cron_expr == "0 3 * * *" and not job.enable_serve
         indexes = [app.context.components[k]["default"] for k in ("keyword_index", "tag_index", "file_graph")]
         for index in indexes:
             # Drive refreshes explicitly and simulate a missed notification on either backend.
@@ -268,7 +268,7 @@ async def test_periodic_check_recovers_unreported_changes(tmp_path, backend):
             assert URI not in index.sources
 
         async def check():
-            assert (await job._execute_steps()).success
+            assert (await app.run_job("reconcile_indexes")).success
 
         await check()
         versions = [index.sources[URI].version for index in indexes]
@@ -299,13 +299,16 @@ async def test_slow_source_scan_does_not_hold_startup_requests_or_shutdown(tmp_p
         async with Application(**config) as app:
             await scanning.wait()
             result = await app.run_job("reconcile_indexes")
-            assert not result.success and "runs automatically" in result.answer
+            assert not result.success and "already running" in result.answer
             assert (await app.run_job("write", path=URI, content="still responsive")).success
-            assert (await app.context.jobs["refresh_indexes"]._execute_steps()).success
-            keyword = app.context.components["keyword_index"]["default"]
-            assert RemePath.parse(URI) in keyword._pending
-            for kind in ("tag_index", "file_graph"):
-                assert URI in app.context.components[kind]["default"].sources
+            refresh = asyncio.create_task(app.run_job("refresh_indexes"))
+            await asyncio.sleep(0)
+            assert not refresh.done()
+            refresh.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await refresh
+            for kind in ("keyword_index", "tag_index", "file_graph"):
+                assert RemePath.parse(URI) in app.context.components[kind]["default"]._pending
             assert (await app.run_job("read", path=URI)).answer["content"] == "still responsive"
         assert cancelled.is_set()
 

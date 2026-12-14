@@ -126,7 +126,7 @@ class LaunchManagement:
         if not isinstance(host, str) or not host.strip() or type(port) is not int or not 1 <= port <= 65535:
             raise ValueError("Invalid HTTP listener")
         HttpService.validate_launch(typed, authenticated=self.authenticated)
-        steps = (step for job in typed.jobs.values() if job.enabled for step in job.steps)
+        steps = (step for job in typed.jobs.values() if job.enabled for step in job.all_steps)
         groups = [(ComponentEnum.JOB, typed.jobs.values()), (ComponentEnum.STEP, steps)]
         groups.extend((kind, items.values()) for kind, items in typed.components.items())
         for kind, items in groups:

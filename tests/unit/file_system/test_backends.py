@@ -618,7 +618,7 @@ async def test_remote_index_refresh_and_external_overwrite(tmp_path, ssh_options
     for job in ("refresh_indexes", "reconcile_indexes"):
         config["jobs"][job]["cron"] = "0 0 1 1 *"
     config["jobs"]["refresh_indexes"].pop("wake_on")
-    config["jobs"]["reconcile_indexes"]["run_on_start"] = False
+    config["jobs"]["reconcile_indexes"].pop("init_steps")
     uri = "remefs://daily/a.md"
     physical = Path(ssh_options["path"]) / "daily/a.md"
     old = "---\nmemory_tags: [red]\n---\nheron [[b]]"
@@ -630,7 +630,7 @@ async def test_remote_index_refresh_and_external_overwrite(tmp_path, ssh_options
         stamp = int(time.time())
         os.utime(physical, (stamp, stamp))
         monkeypatch.setattr("reme.components.index.source.time", lambda: stamp + 0.1)
-        assert (await repair._execute_steps()).success
+        assert (await repair()).success
         assert (await app.run_job("search", query="heron", tags=["red"])).metadata["results"]
         physical.write_text(new)
         if backend == "sftp":
@@ -638,7 +638,7 @@ async def test_remote_index_refresh_and_external_overwrite(tmp_path, ssh_options
         assert not (await app.run_job("search", query="heron", tags=["red"])).metadata["results"]
         assert not (await app.run_job("search", tags=["red"])).answer["items"]
         monkeypatch.setattr("reme.components.index.source.time", lambda: stamp + 2)
-        assert (await repair._execute_steps()).success
+        assert (await repair()).success
         assert (await app.run_job("search", query="robin", tags=["sky"])).metadata["results"]
         graph = (await app.run_job("traverse", path=uri)).metadata["graph"]
         assert [edge["target"] for edge in graph["edges"]] == ["daily/c.md"]

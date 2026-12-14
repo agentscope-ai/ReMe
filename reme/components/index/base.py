@@ -82,8 +82,6 @@ class BaseIndex(BaseComponent):
             raise
 
     def enqueue_path(self, path):
-        if self._needs_rebuild:
-            return
         if not self.accepts(path):
             return
         self._pending[path] = None
@@ -113,17 +111,18 @@ class BaseIndex(BaseComponent):
         directories = [root for root in self.source_dirs if not any(root.is_within(e) for e in self.excluded_dirs)]
         while directories:
             root = directories.pop()
-            children = []
             async with self.file_system.files(scope=self.source_scope) as files:
-                seen = False
+                seen = 0
                 try:
                     async for info in files.iterdir(root, maintenance=True):
-                        seen = True
+                        seen += 1
+                        if seen % 128 == 0:
+                            await asyncio.sleep(0)
                         if info.kind == "directory":
                             if not any(info.path.is_within(excluded) for excluded in self.excluded_dirs):
                                 directories.append(info.path)
                         elif self.accepts(info.path):
-                            children.append(info)
+                            yield info
                 except FileSystemError as exc:
                     if seen or root not in self.source_dirs:
                         raise
@@ -131,17 +130,12 @@ class BaseIndex(BaseComponent):
                         continue
                     if exc.code != "not_found" or await files.exists(root):
                         raise
-            for offset, info in enumerate(children):
-                if offset % 128 == 0:
-                    await asyncio.sleep(0)
-                yield info
             await asyncio.sleep(0)
 
-    async def _queue_differences(self):
-        """Compare versions without dropping changes received during the scan."""
+    async def _changed_paths(self):
+        """Return source changes, or None when the snapshot needs a full rebuild."""
         if not self.source_snapshot_valid:
-            self._request_rebuild()
-            return
+            return None
         inventory = await self._batch.inventory(self._sources)
         unseen = await asyncio.to_thread(set, self.sources)
         changes = {}
@@ -158,8 +152,7 @@ class BaseIndex(BaseComponent):
                 await asyncio.sleep(0)
             path = RemePath.parse(key)
             if not self.accepts(path):
-                self._request_rebuild()
-                return
+                return None
             changes[path] = None
         return changes
 
@@ -181,7 +174,6 @@ class BaseIndex(BaseComponent):
             return None
 
     def _request_rebuild(self):
-        self._pending.clear()
         self._needs_rebuild = True
 
     async def refresh(self, *, batches=None):
@@ -210,39 +202,36 @@ class BaseIndex(BaseComponent):
     async def _apply_pending(self, batches=None):
         if not (self._pending or self._needs_reconcile or self._needs_rebuild):
             return
-        key = (self.source_reader, self.source_reader.generation, self.source_scope, tuple(self.excluded_dirs))
-        self._batch = SourceBatch() if batches is None else batches.setdefault(key, SourceBatch())
+        scan = self._needs_reconcile or self._needs_rebuild
+        key = (self.source_reader, self.source_reader.generation, self.source_scope, tuple(self.excluded_dirs), scan)
+        self._batch = SourceBatch() if batches is None else batches.setdefault(key, SourceBatch(shared=scan))
         try:
             await self._apply_batch()
         finally:
             self._batch = None
 
     async def _apply_batch(self):
-        # Detach before scanning so a concurrent write can never be consumed
-        # against the preceding inventory, even if that inventory is shared.
-        batch, self._pending = self._pending, {}
         rebuild, self._needs_rebuild = self._needs_rebuild, False
         reconcile, self._needs_reconcile = self._needs_reconcile, False
         try:
-            if rebuild:
-                batch = await self._batch.inventory(self._sources)
-            elif reconcile:
-                changes = await self._queue_differences()
-                if self._needs_rebuild:
-                    rebuild, self._needs_rebuild = True, False
-                    batch = await self._batch.inventory(self._sources)
-                else:
-                    batch.update(changes)
-            if not rebuild and not batch:
-                return
-            await self._publish_sources(batch, rebuild=rebuild)
+            if rebuild or reconcile:
+                # A shared inventory can predate an external edit. Leave queued paths
+                # for a fresh version check even when refresh runs the initial build.
+                paths = None if rebuild else await self._changed_paths()
+                if paths is None:
+                    rebuild = True
+                    paths = await self._batch.inventory(self._sources)
+            else:
+                paths, self._pending = self._pending, {}
+            if paths or rebuild:
+                await self._publish_sources(paths, rebuild=rebuild)
         except BaseException:
             if rebuild:
                 self._request_rebuild()
             elif reconcile:
                 self._needs_reconcile = True
             else:
-                for path in batch:
+                for path in paths:
                     self.enqueue_path(path)
             raise
 
@@ -270,8 +259,12 @@ class RecordIndex(BaseIndex):
         return self.make_record(path, blob)
 
     @abstractmethod
-    def project(self, changes, *, replace):
-        """Build and atomically install the query view from verified records."""
+    def prepare_record(self, row):
+        """Convert a persisted row or removal to a query entry off the event loop."""
+
+    @abstractmethod
+    def project(self, updates, *, replace):
+        """Apply prepared entries without yielding to concurrent readers."""
 
     def record_path(self, record):
         return record["path"]
@@ -292,7 +285,7 @@ class RecordIndex(BaseIndex):
                 if await self.snapshot.current_version() != self.snapshot.version:
                     continue
                 if buckets is not None:
-                    self._install(groups, rows, replace=True)
+                    await self._install(groups, rows, replace=True)
                     self.snapshot.buckets = buckets
             except (KeyError, ValueError, TypeError, FileSystemError) as exc:
                 if isinstance(exc, FileSystemError):
@@ -310,13 +303,17 @@ class RecordIndex(BaseIndex):
             self._request_rebuild()
         await self._start_sources()
 
-    def _install(self, groups, changes, *, replace):
-        versions = {
-            key: SimpleNamespace(version=row["version"], pending_checksum=row["pending_checksum"])
-            for key, row in changes.items()
-            if row is not None
-        }
-        self.project({RemePath.parse(key).relative: row for key, row in changes.items()}, replace=replace)
+    def _prepare(self, changes):
+        versions, updates = {}, {}
+        for key, row in changes.items():
+            if row is not None:
+                versions[key] = SimpleNamespace(version=row["version"], pending_checksum=row["pending_checksum"])
+            updates[RemePath.parse(key).relative] = self.prepare_record(row)
+        return versions, updates
+
+    async def _install(self, groups, changes, *, replace):
+        versions, updates = await asyncio.to_thread(self._prepare, changes) if changes else ({}, {})
+        self.project(updates, replace=replace)
         if replace:
             self.groups, self.sources = {}, {}
         for bucket, group in groups.items():
@@ -331,7 +328,7 @@ class RecordIndex(BaseIndex):
 
     async def _close(self):
         self._stop_sources()
-        self._install({}, {}, replace=True)
+        await self._install({}, {}, replace=True)
         self.source_snapshot_valid = False
         self._pending.clear()
 
@@ -388,6 +385,6 @@ class RecordIndex(BaseIndex):
                     self.snapshot.version = await self.snapshot.current_version()
                     self._request_rebuild()
                 raise
-            self._install(groups, changes, replace=replace)
+            await self._install(groups, changes, replace=replace)
 
         await finish_cleanup(commit())

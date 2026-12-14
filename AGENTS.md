@@ -33,7 +33,7 @@ behind the Job. Register built-ins before `R.freeze()`. Plugins extend only thei
 - Use `bind()` for component dependencies and `Ref` for Step dependencies. Build fresh Steps per call.
   Start dependencies first and close in reverse, including after failure. Publish replacements atomically.
 - Apply `enabled`, `enable_serve` and `service.jobs` before registration. An empty list exposes nothing.
-  Intersect nested scopes using raw Job names. MCP skips streams. Background and Cron stay internal.
+  Intersect nested scopes using raw Job names. MCP skips streams. Background stays internal. Cron is private unless explicitly enabled for serving.
 - Use `StreamJob.stream()` for cancellation and a single DONE. HTTP handles SSE and heartbeats.
 - Parse `remefs://` via `RemePath`. Intersect grants in file Steps and FileSystem, use Storage for I/O,
   and pass only authorized input to Rust. Preserve containment, limits, atomic writes and version checks.

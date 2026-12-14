@@ -146,7 +146,8 @@ The service chooses a transport based on the Job’s input and output.
 | JSON request | `POST /<job.name>` returns a `Response` | Register as a tool |
 | Stream | SSE chunks and a termination marker | Skip |
 | `upload` and `download` | Dedicated routes stream bytes | [Local stdio tools](./services.md#file-transfers) take a disk path and a ReMe URI |
-| Background, cron, disabled or private | No generic endpoint | Skip |
+| Cron with `enable_serve: true` | One phase per POST | One tool with a `phase` argument |
+| Background, disabled or private | No generic endpoint | Skip |
 
 Set `service.web_enabled=true` to mount Studio. Select a directory through `service.web_static_dir` or `REME_WEB_STATIC_DIR`, or use the `web` extra to install Studio. Job APIs remain available if the static assets are missing.
 
@@ -331,7 +332,7 @@ when tracking is enabled, a separate execution record.
 
 ### 6.4 CronJob
 
-`CronJob` extends `BackgroundJob` with a `cron` expression:
+`CronJob` and `BackgroundJob` share task supervision. A Cron Job also has a schedule.
 
 ```yaml
 jobs:
@@ -342,11 +343,11 @@ jobs:
       - backend: version_step
 ```
 
-The implementation uses `croniter` to calculate the next trigger time in `app_config.timezone`. With [`run_on_start: true`](./configuration.md#cron-initialization), the same `steps` also run at startup. The supervisor retries startup failures. Scheduled failures leave the next trigger in place.
+Cron uses `croniter` and `app_config.timezone` to calculate triggers. [Startup and manual phases](./configuration.md#cron-initialization) use independent Step lists. The supervisor retries startup failures. Scheduled failures leave the next trigger in place.
 
 ### 6.5 Default Job Types
 
-In `default`, `version` and `search` use `base` to return one response each. In `studio`, `chat` uses `stream` to send events. Background and cron Jobs stay internal.
+In `default`, `version` and `search` use `base` to return one response each. In `studio`, `chat` uses `stream` to send events. Background Jobs stay internal. Cron Jobs are private by default.
 
 ## 7. Step Model
 

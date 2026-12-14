@@ -181,6 +181,64 @@ async def test_embedded_application_needs_no_listener(tmp_path):
             create_service(app)
 
 
+def cron_app(tmp_path):
+    return Application(
+        workspace_dir=str(tmp_path),
+        log_to_file=False,
+        log_to_console=False,
+        enable_logo=False,
+        service={"backend": "http", "jobs": ["nightly"]},
+        jobs={
+            "nightly": {
+                "backend": "cron",
+                "enable_serve": True,
+                "cron": "0 3 * * *",
+                "init_steps": [{"backend": "version_step"}],
+                "steps": [{"backend": "health_check_step"}],
+                "parameters": {"type": "object", "additionalProperties": False},
+            },
+            "internal": {"backend": "cron", "cron": "0 3 * * *"},
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_cron_http_and_mcp_expose_the_same_two_phases(tmp_path):
+    import httpx
+    from fastmcp import Client
+
+    app = cron_app(tmp_path)
+    service = create_service(app, api_token="")
+    service.build_service(app)
+    service.add_jobs(app)
+    async with (
+        app,
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=service.api), base_url="http://127.0.0.1") as http,
+        Client(service.mcp_server) as mcp,
+    ):
+        assert (await http.post("/internal", json={})).status_code == 404
+        (tool,) = await mcp.list_tools()
+        assert tool.name == "reme_nightly"
+        phase = tool.input_schema["properties"]["phase"]
+        assert phase["enum"] == ["init", "scheduled"] and phase["default"] == "scheduled"
+        for args, expected in (({}, "healthy"), ({"phase": "init"}, __version__), ({"phase": "scheduled"}, "healthy")):
+            result = (await http.post("/nightly", json=args)).json()
+            assert result["success"] and result["answer"] == expected
+            assert (await mcp.call_tool("reme_nightly", args)).content[0].text == expected
+        assert not (await http.post("/nightly", json={"phase": "both"})).json()["success"]
+        assert app.context.history.get_job_count("nightly") == 7
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("args,expected", [({}, "healthy"), ({"phase": "init"}, __version__)])
+async def test_local_cron_runs_only_requested_phase(tmp_path, capsys, args, expected):
+    app = cron_app(tmp_path)
+    await run_local(app, "nightly", args)
+    assert capsys.readouterr().out.strip() == expected
+    assert app.context.history.get_job_count("nightly") == 1
+    assert app.context.schedule_cron
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("preset", ["default", "studio"])
 async def test_http_and_mcp_publish_only_supported_jobs(tmp_path, preset):
@@ -192,7 +250,7 @@ async def test_http_and_mcp_publish_only_supported_jobs(tmp_path, preset):
     public = {
         name
         for name, job in app.config.jobs.items()
-        if job.enabled and job.enable_serve and job.backend not in {"background", "cron"}
+        if job.enabled and job.enable_serve and job.backend != "background"
     }
     tools = {f"reme_{name}" for name in public - {"upload", "download"} if app.config.jobs[name].backend != "stream"}
     assert {r.path for r in http.api.routes if "POST" in (r.methods or ())} == {f"/{name}" for name in public}

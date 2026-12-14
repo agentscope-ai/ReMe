@@ -128,7 +128,7 @@ reme start jobs.dream_cron.enabled=false
 
 重启服务后生效。独立的 `auto_dream` 接口仍可调用，其他 Job 继续运行。
 `enable_serve` 独立控制接口暴露：`enabled=true, enable_serve=false` 允许本地调用。
-Background 和 cron Job 始终不暴露服务接口。
+Background Job 仅在内部运行。Cron Job 默认不对外开放。
 
 `jobs.<name>.track_execution` 对 background/cron Job 默认开启，对 base/stream Job 默认关闭。
 可以显式覆盖，例如 `reme start config=studio jobs.chat.track_execution=true` 为前台聊天开启记录。
@@ -137,17 +137,34 @@ Background 和 cron Job 始终不暴露服务接口。
 
 ## Cron 初始化
 
-Cron Job 默认等到首次定时触发。设置 `run_on_start: true` 后，后台任务启动时立即执行一次相同的 `steps`。下面的例子会在启动时和每天凌晨 3 点执行。
+Cron 在启动时用后台任务执行一次可选的 `init_steps`。到达定时时间或收到 `wake_on` 事件时执行 `steps`。两组可以使用相同的步骤。下面的 Job 在启动时记录版本，每天按应用时区在凌晨 3 点检查健康状态。
 
 ```yaml
+service:
+  backend: http
 jobs:
-  nightly_version:
+  nightly_check:
     backend: cron
     cron: "0 3 * * *"
-    run_on_start: true
-    steps:
+    enable_serve: true
+    init_steps:
       - backend: version_step
+    steps:
+      - backend: health_check_step
 ```
+
+手动调用只运行选中的一组，保留下一次定时触发时间。省略 `phase` 或传 `scheduled` 执行 `steps`，传 `init` 执行 `init_steps`。未配置初始化步骤却请求初始化、阶段参数无效、同一 Job 已在运行时，调用会返回失败。Cron 保留 `phase` 参数，传给 Step 前会移除它。
+
+| 调用入口 | 定时阶段 | 初始化阶段 |
+| --- | --- | --- |
+| HTTP | `POST /nightly_check`，请求体 `{}` | `POST /nightly_check`，请求体 `{"phase":"init"}` |
+| MCP | `reme_nightly_check`，参数 `{}` | `reme_nightly_check`，参数 `{"phase":"init"}` |
+| 服务 CLI | `reme nightly_check` | `reme nightly_check phase=init` |
+| Python | `await app.run_job("nightly_check")` | `await app.run_job("nightly_check", phase="init")` |
+
+要通过 HTTP、MCP 或服务 CLI 调用，请设置 `enable_serve: true`。如果配置了 `service.jobs`，还要把 Job 名加入列表。服务未运行时，可用 `reme start config=example.yaml job=nightly_check phase=init` 在本地单次执行。这个模式会跳过 Cron 自动调度，也可以执行私有 Job。
+
+同一应用内，配置相同 `lock_group` 的 Job 依次执行。每轮从第一步到最后一步持锁，等待定时触发和重试期间释放锁。默认的两个索引 Job 共用 `lock_group: indexes`，核对结束后再刷新排队的变更。
 
 启动执行失败时，默认由 supervisor 退避重试，成功后进入定时调度。`supervisor: false` 会让任务在启动失败后退出。定时执行失败会记录错误并等待下次触发。每轮使用新的 Step 和上下文，等待期间不产生执行记录。步骤应允许重复执行。
 
@@ -367,7 +384,7 @@ jobs:
       - backend: example_step
 ```
 
-设置 `enable_serve: false` 可以保留内部 Job、禁止 Service 暴露。后台和 Cron Job始终不会作为请求端点暴露。
+设置 `enable_serve: false` 可以保留内部 Job。Cron Job 需要显式设置 `enable_serve: true` 才能对外提供接口。
 
 ## 查看服务信息
 

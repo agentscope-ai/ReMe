@@ -111,7 +111,7 @@ ReMe 的主动智能运行时（Proactive Runtime）把本地长期记忆用于�
 
 Agent 需要先拿到资料，才能知道发生了什么。资料可以来自屏幕截图、工作对话、新闻和行情，也可以来自外部程序提交的日志或任务状态。
 
-采集器把原始资料保存到工作区，再提交一条事件，说明时间、来源、简要内容和文件位置。例如，`codex_dialogue_cron` 可设置 `run_on_start: true`，由采集 Step 在首次运行时建立读取基线，不导入旧历史，成功后每五分钟采集 Codex 新增对话和图片附件。`screen_capture_cron` 独立采集多屏截图，两路都交给 `auto_memory` Agent。采集本身不调用模型，分析留到任务执行时完成。
+采集器把原始资料保存到工作区，再提交一条事件，说明时间、来源、简要内容和文件位置。例如，`codex_dialogue_cron` 可把采集步骤同时写入 `init_steps` 和 `steps`，由采集 Step 在首次运行时建立读取基线，不导入旧历史，成功后每五分钟采集 Codex 新增对话和图片附件。`screen_capture_cron` 独立采集多屏截图，两路都交给 `auto_memory` Agent。采集本身不调用模型，分析留到任务执行时完成。
 
 内置采集器按 `resource/{source}/{date}/{batch}/` 保存每批资料。`date` 为应用时区的日期，格式是 `YYYY-MM-DD`；`batch` 由采集时的 `HHMMSS` 和六位随机十六进制字符组成。批次内的 `metadata.json` 记录来源和文件清单，截图按屏幕 ID 保存为 PNG。清单完整发布后，才向 Agent 投递事件。Codex 对话事件提供 `dialogue.md` 和图片路径，供 Agent 直接阅读。
 
