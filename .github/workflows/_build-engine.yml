@@ -71,6 +71,7 @@ jobs:
           - {os: macos-15-intel, platform: macos-x86_64, arch: x86_64}
           - {os: macos-latest, platform: macos-arm64, arch: arm64}
           - {os: windows-latest, platform: windows-x86_64, arch: AMD64}
+          - {os: windows-11-arm, platform: windows-arm64, arch: ARM64}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

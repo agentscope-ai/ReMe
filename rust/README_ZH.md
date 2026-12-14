@@ -46,7 +46,7 @@ Maturin 从 `rust/Cargo.toml` 读取引擎版本。引擎发布到 PyPI 后，Re
 python -m pip install ./rust
 ```
 
-`rust/pyproject.toml` 使用 Maturin，启用同一个 crate 的可选 `python` feature。`abi3-py311` 让每个平台的一个稳定 ABI wheel 支持标准 CPython 3.11 及更新版本。wheel 配置覆盖 Linux glibc x86_64/aarch64、macOS x86_64/arm64、Windows x86_64；未配置 PyPy、自由线程 Python 和 musl wheel。
+`rust/pyproject.toml` 使用 Maturin，启用同一个 crate 的可选 `python` feature。`abi3-py311` 让每个平台的一个稳定 ABI wheel 支持标准 CPython 3.11 及更新版本。wheel 构建配置覆盖 Linux（glibc）、macOS 和 Windows 的 x86_64 和 ARM64 两种架构。未配置 PyPy、自由线程 Python 和 musl wheel。
 
 ## 全文检索
 
