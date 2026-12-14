@@ -130,7 +130,7 @@ test("admits exactly the DSH releases the host gate admits", async () => {
       assert.equal(
         semver.satisfies(version, range, { includePrerelease: true }),
         host,
-        `${dependency} ${version} should be ${host ? "admitted" : "refused"} by the host gate`,
+        `${dependency} ${version} host admission`,
       );
     }
   }
@@ -156,7 +156,7 @@ test("reports the narrower npm reading for the same ranges", async () => {
       assert.equal(
         semver.satisfies(version, range),
         npmDefault,
-        `${dependency} ${version} should be ${npmDefault ? "satisfied" : "unsatisfied"} for npm`,
+        `${dependency} ${version} npm admission`,
       );
     }
   }
