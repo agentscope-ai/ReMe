@@ -64,13 +64,20 @@ try {
   // TypeScript compilation run once in npm test/prepare; nothing here builds per
   // host, runs the suite per host, or exercises a real Host or Client.
   //
-  // `current` follows devDependencies. When those move to 0.3.0-rc.2 that row
-  // collides with the explicit 0.3.0-rc.2 row and the 0.2.1-rc.2 line silently
-  // leaves the matrix, so the dependency refresh has to add that outgoing line
-  // back explicitly instead of losing the coverage with the bump.
+  // `current` follows devDependencies, so it now resolves to 0.3.0-rc.2 and
+  // duplicates the explicit 0.3.0-rc.2 row. Both stay: `current` tracks the
+  // development target, and the explicit per-line rows are what keeps the older
+  // releases covered once it moves on. 0.2.1-rc.2 is pinned for that reason --
+  // it was the `current` row until the development target moved.
   for (const host of [
     { label: "minimum" },
     { label: "current" },
+    {
+      label: "0.2.1-rc.2",
+      dsh: "0.2.1-rc.2",
+      cordis: "4.0.5",
+      schemastery: "3.18.5",
+    },
     {
       label: "0.2.2-alpha.2",
       dsh: "0.2.2-alpha.2",
