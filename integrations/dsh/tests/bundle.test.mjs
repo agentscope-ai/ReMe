@@ -32,6 +32,8 @@ test("declares one installable DeepSeek Harness plugin", async () => {
       "0.2.1-alpha.4",
       "0.2.1-rc.2",
       "0.2.2-alpha.2",
+      "0.3.0-rc.2",
+      "0.3.0",
     ]) {
       assert.ok(
         semver.satisfies(version, manifest.peerDependencies[dependency]),
@@ -42,7 +44,8 @@ test("declares one installable DeepSeek Harness plugin", async () => {
       "0.2.0-rc.1",
       "0.2.2-alpha.1",
       "0.3.0-alpha.1",
-      "0.3.0",
+      "0.3.0-rc.1",
+      "0.4.0",
     ]) {
       assert.equal(
         semver.satisfies(version, manifest.peerDependencies[dependency]),

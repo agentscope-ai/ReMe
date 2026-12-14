@@ -54,25 +54,43 @@ try {
   }
   assert.ok(![...files].some((file) => file.includes("openclaw")));
 
-  // Exercise the supported floor, development host, and newest supported release.
+  // Exercise the supported floor, development host, and every supported release line.
   // Source tests and TypeScript compilation already run once in npm test/prepare.
-  for (const host of ["minimum", "current", "0.2.2-alpha.2"]) {
-    const consumer = path.join(temporaryDirectory, host);
+  // Each release line pins the framework versions DSH shipped with it: cordis and
+  // schemastery are peer ranges too, so a line that only moves the dsh packages
+  // would resolve a framework the plugin never sees in the wild.
+  for (const host of [
+    { label: "minimum" },
+    { label: "current" },
+    {
+      label: "0.2.2-alpha.2",
+      dsh: "0.2.2-alpha.2",
+      cordis: "4.0.6-alpha.1",
+      schemastery: "3.18.6-alpha.1",
+    },
+    {
+      label: "0.3.0-rc.2",
+      dsh: "0.3.0-rc.2",
+      cordis: "4.2.0",
+      schemastery: "3.20.0",
+    },
+  ]) {
+    const consumer = path.join(temporaryDirectory, host.label);
     await mkdir(consumer);
     const dependencies = Object.fromEntries(
       Object.entries(manifest.peerDependencies).map(([name, range]) => [
         name,
-        host === "minimum"
+        host.label === "minimum"
           ? semver.minVersion(range).version
           : manifest.devDependencies[name],
       ]),
     );
-    if (host === "0.2.2-alpha.2") {
+    if (host.dsh !== undefined) {
       for (const name of Object.keys(dependencies)) {
-        if (name.startsWith("@deepseek-ai/dsh-")) dependencies[name] = host;
+        if (name.startsWith("@deepseek-ai/dsh-")) dependencies[name] = host.dsh;
       }
-      dependencies["@deepseek-ai/cordis"] = "4.0.6-alpha.1";
-      dependencies["@deepseek-ai/schemastery"] = "3.18.6-alpha.1";
+      dependencies["@deepseek-ai/cordis"] = host.cordis;
+      dependencies["@deepseek-ai/schemastery"] = host.schemastery;
     }
     dependencies[manifest.name] = path.join(
       temporaryDirectory,
@@ -104,7 +122,7 @@ try {
       ],
       { cwd: consumer },
     );
-    process.stdout.write(`DSH ${host}: packed import passed\n`);
+    process.stdout.write(`DSH ${host.label}: packed import passed\n`);
   }
 } finally {
   await rm(temporaryDirectory, { force: true, recursive: true });
