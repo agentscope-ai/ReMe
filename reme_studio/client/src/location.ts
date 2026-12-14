@@ -1,3 +1,4 @@
+import { randomUUID } from "./uuid.ts";
 import { UiError } from "./i18n.ts";
 import { JobError, type ReMeClient } from "./reme-client.ts";
 import type { SettingsProfile } from "./settings-profile.ts";
@@ -351,14 +352,14 @@ export class LocationReporter {
   ) {
     if (!validFix(fix) || Date.now() - Date.parse(fix.captured_at) > 120_000)
       throw new Error("Invalid or stale location fix");
-    const id = globalThis.crypto.randomUUID();
+    const id = randomUUID();
     await this.settings.updateLocation((data) => {
       const profile = data.profiles[target.scope];
       if (!profile || profile.mode === "off" || signal.aborted) return;
       profile.queue.push({
         ...fix,
         id,
-        device_id: (data.deviceId ??= globalThis.crypto.randomUUID()),
+        device_id: (data.deviceId ??= randomUUID()),
         platform: this.source.platform,
         trigger,
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || null,
