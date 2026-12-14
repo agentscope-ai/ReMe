@@ -124,7 +124,13 @@ class JsonFileChunker(BaseFileChunker):
             return FileNode(path=rel_path, st_mtime=stat.st_mtime), []
 
         json_text = raw_text
-        if raw_text.startswith("\ufeff") and self.encoding and lookup(self.encoding).name == "utf-8":
+        # "locale" is a text I/O option, not a registered codec name.
+        if (
+            raw_text.startswith("\ufeff")
+            and self.encoding
+            and self.encoding != "locale"
+            and lookup(self.encoding).name == "utf-8"
+        ):
             json_text = raw_text[1:]
         try:
             data = json.loads(json_text)

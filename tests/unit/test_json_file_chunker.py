@@ -7,6 +7,8 @@ import asyncio
 import json
 import os
 import tempfile
+from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -274,6 +276,19 @@ class TestEdgeCases:
         _, chunks = _run(JsonFileChunker(encoding="utf-8-sig").chunk(path))
 
         assert [chunk.text for chunk in chunks] == [text]
+
+    def test_locale_preserves_raw_text_fallback_for_bom(self, tmp_path):
+        text = '\ufeff{"key": "value"}\n'
+        path = tmp_path / "records.json"
+        path.write_bytes(text.encode("utf-8"))
+
+        # Simulate a UTF-8 locale even on hosts with a legacy code page.
+        with patch.object(Path, "read_text", return_value=text) as read:
+            _, chunks = _run(JsonFileChunker(encoding="locale").chunk(path))
+
+        read.assert_called_once_with(encoding="locale")
+        assert [chunk.text for chunk in chunks] == [text]
+        assert path.read_bytes() == text.encode("utf-8")
 
     def test_malformed_fallback(self, make_json):
         path = make_json(raw='{"bad": json}')
