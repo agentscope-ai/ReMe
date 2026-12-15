@@ -43,7 +43,7 @@ function createSnapshotStore(init) {
 }
 
 /** The installed bundle is immutable for one run, and evaluating it is not free. */
-let formModelBundle;
+let settingsFormModel;
 
 /**
  * Evaluate the SettingsFormModel this plugin links against, straight out of the
@@ -62,37 +62,60 @@ let formModelBundle;
  * re-implementation; a changed bundle layout still fails here loudly.
  */
 function loadSettingsFormModel() {
+  if (settingsFormModel !== undefined) return settingsFormModel;
   // Resolve the installed package rather than a fixed path: the packaged-plugin
   // check installs it hoisted above this package, while the repository keeps it
   // inside the package's own node_modules.
   const manifest = createRequire(import.meta.url).resolve(
     "@deepseek-ai/dsh-client-ui-primitives/package.json",
   );
-  formModelBundle ??= evaluateModuleLoaderBundle(
+  const { exports, diagnostics } = evaluateModuleLoaderBundle(
     readFileSync(join(dirname(manifest), "lib", "client.js"), "utf8"),
   );
+  // The bundle is third-party code, so its diagnostics are kept rather than
+  // dropped: the stubs below are meant to be faithful enough for it to stay
+  // quiet, and a message here means one of them is not.
+  assert.deepEqual(
+    diagnostics,
+    [],
+    "the primitives bundle logged while the harness evaluated it",
+  );
   assert.ok(
-    typeof formModelBundle.SettingsFormModel === "function",
+    typeof exports.SettingsFormModel === "function",
     "unexpected @deepseek-ai/dsh-client-ui-primitives bundle layout",
   );
-  return formModelBundle.SettingsFormModel;
+  settingsFormModel = exports.SettingsFormModel;
+  return settingsFormModel;
 }
 
 /**
  * Run one `window.__ModuleLoader__` bundle and return the entry's exports.
+ *
+ * This is a stand-in for one bundle layout, not a module loader: it resolves
+ * the `load({ chunk, factory })` registrations DSH ships, and `require()` from
+ * inside a factory reaches a chunk by the name in its `chunk` field. There is no
+ * dynamic import, no CSS module interop and no real DOM — the `window` and
+ * `document` objects below carry only what this bundle touches while it
+ * registers. Anything the bundle asks for that is not listed in `requireFrom`
+ * fails loudly instead of resolving from `node_modules`.
  *
  * The bundle registers each chunk before the entry that depends on it, so the
  * registrations are recorded first and the factories run lazily afterwards. A
  * factory is memoised under its chunk name before it runs, so a chunk that
  * requires itself cannot loop.
  * @param source Bundle text.
- * @returns The entry registration's exports.
+ * @returns The entry registration's exports, and everything the bundle logged.
  */
 function evaluateModuleLoaderBundle(source) {
   const nodeRequire = createRequire(import.meta.url);
   const jsxRuntime = nodeRequire("react/jsx-runtime");
   const chunks = new Map();
+  const diagnostics = [];
   let entry;
+  const record =
+    (level) =>
+    (...args) =>
+      diagnostics.push({ level, args });
   const element = () => ({
     style: {},
     dataset: {},
@@ -119,6 +142,21 @@ function evaluateModuleLoaderBundle(source) {
     clearTimeout() {},
     getComputedStyle: () => ({ getPropertyValue: () => "" }),
   };
+  const documentStub = {
+    // A page that declared a doctype reports `CSS1Compat`. KaTeX refuses to lay
+    // out in quirks mode and warns on load, so leaving this out would turn a
+    // missing stub into third-party noise.
+    compatMode: "CSS1Compat",
+    createElement: element,
+    createTextNode: () => ({}),
+    head: element(),
+    body: element(),
+    documentElement: element(),
+    addEventListener() {},
+    removeEventListener() {},
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  };
   vm.runInNewContext(
     source,
     {
@@ -127,18 +165,14 @@ function evaluateModuleLoaderBundle(source) {
       location: windowStub.location,
       matchMedia: windowStub.matchMedia,
       getComputedStyle: windowStub.getComputedStyle,
-      document: {
-        createElement: element,
-        createTextNode: () => ({}),
-        head: element(),
-        body: element(),
-        documentElement: element(),
-        addEventListener() {},
-        removeEventListener() {},
-        querySelector: () => null,
-        querySelectorAll: () => [],
+      document: documentStub,
+      console: {
+        log: record("log"),
+        debug: record("debug"),
+        info: record("info"),
+        warn: record("warn"),
+        error: record("error"),
       },
-      console: { log() {}, warn() {}, error() {} },
       navigator: { userAgent: "node" },
       URL,
       setTimeout,
@@ -174,7 +208,7 @@ function evaluateModuleLoaderBundle(source) {
     }
     return evaluated.get(chunk);
   };
-  return entry.factory(requireFrom);
+  return { exports: entry.factory(requireFrom), diagnostics };
 }
 
 async function editor(mutate) {
@@ -478,3 +512,81 @@ for (const endpoint of [
     },
   );
 }
+
+// The card is examined through the harness above, so what the harness does with
+// a bundle decides what the card is tested against. These pin the three
+// behaviours the card relies on — chunk resolution, one evaluation per chunk,
+// and errors that reach the caller — plus the boundary that makes the rest of
+// the harness predictable: an external it does not know is a mismatch, not
+// something to resolve on its own.
+
+test("the harness resolves chunks by name and evaluates each one once", () => {
+  const { exports, diagnostics } = evaluateModuleLoaderBundle(`
+    window.__ModuleLoader__.load({
+      chunk: "chunk.js",
+      factory() {
+        globalThis.calls = (globalThis.calls ?? 0) + 1;
+        return { value: 1 };
+      },
+    });
+    window.__ModuleLoader__.load({
+      factory: (require) => {
+        const first = require("./chunk.js");
+        const second = require("./chunk.js");
+        return { same: first === second, value: second.value, calls: globalThis.calls };
+      },
+    });
+  `);
+  // The entry's object was built in the bundle's own context, so it carries that
+  // context's prototypes: compare what it holds, not the object.
+  assert.equal(exports.same, true);
+  assert.equal(exports.value, 1);
+  assert.equal(exports.calls, 1);
+  assert.deepEqual(diagnostics, []);
+});
+
+test("the harness propagates a chunk that fails to evaluate", () => {
+  assert.throws(
+    () =>
+      evaluateModuleLoaderBundle(`
+        window.__ModuleLoader__.load({
+          chunk: "broken.js",
+          factory() {
+            throw new Error("chunk exploded");
+          },
+        });
+        window.__ModuleLoader__.load({ factory: (require) => require("./broken.js") });
+      `),
+    /chunk exploded/,
+  );
+});
+
+test("the harness refuses a chunk the bundle never registered", () => {
+  assert.throws(
+    () =>
+      evaluateModuleLoaderBundle(`
+        window.__ModuleLoader__.load({ factory: (require) => require("./absent.js") });
+      `),
+    /missing bundle chunk absent\.js/,
+  );
+});
+
+test("the harness resolves only the externals the card is given", () => {
+  assert.throws(
+    () =>
+      evaluateModuleLoaderBundle(`
+        window.__ModuleLoader__.load({ factory: (require) => require("left-pad") });
+      `),
+    /unexpected external module left-pad/,
+  );
+});
+
+test("the harness requires the bundle to register an entry", () => {
+  assert.throws(
+    () =>
+      evaluateModuleLoaderBundle(`
+        window.__ModuleLoader__.load({ chunk: "only.js", factory: () => ({}) });
+      `),
+    /registered no entry/,
+  );
+});
