@@ -5,6 +5,7 @@
 import importlib.util
 import json
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -46,6 +47,55 @@ def test_accepts_unterminated_final_transcript_line(codex_hook, tmp_path):
     payload = {"transcript_path": str(path), "last_assistant_message": "answer", "turn_id": "turn-one"}
     pair = codex_hook.completed_turn(payload, "session")
     assert [message["content"][0]["text"] for message in pair] == ["question", "answer"]
+
+
+@pytest.mark.parametrize(
+    ("source", "character"),
+    [("cli", "回"), ("cli", "目"), ("cli", None), ("subagent", "目")],
+    ids=["final-row", "first-row", "json", "subagent-header"],
+)
+def test_stop_retries_incomplete_transcript(codex_hook, tmp_path, monkeypatch, source, character):
+    """Retry an unfinished row and check the completed session metadata before queueing."""
+    path = tmp_path / "rollout.jsonl"
+    rows = [
+        {"type": "session_meta", "payload": {"cwd": "目录", "source": source}},
+        completed("turn-one", "UserMessage", "问题"),
+        completed("turn-one", "AgentMessage", "回答"),
+    ]
+    data = "\n".join(json.dumps(row, ensure_ascii=False) for row in rows).encode("utf-8")
+    cut = data.index(character.encode("utf-8")) + 1 if character else -2
+    path.write_bytes(data[:cut])
+    payload = {
+        "hook_event_name": "Stop",
+        "session_id": "session",
+        "transcript_path": str(path),
+        "last_assistant_message": "回答",
+        "turn_id": "turn-one",
+    }
+    clock = Mock()
+    clock.monotonic.side_effect = [0.0, 0.0, 3.0]
+    clock.sleep.side_effect = lambda _: path.write_bytes(data)
+    monkeypatch.setattr(codex_hook, "time", clock)
+    monkeypatch.setattr(codex_hook, "CAPTURE_SETTLE_SECONDS", 3.0)
+
+    codex_hook.handle_event(payload, capture_only=True)
+    clock.sleep.assert_called_once()
+    pending = list(codex_hook.queue_root(codex_hook.load_config()).rglob("*.json"))
+    if source == "subagent":
+        assert not pending
+    else:
+        assert len(pending) == 1
+        queued = json.loads(pending[0].read_text(encoding="utf-8"))
+        assert [message["content"][0]["text"] for message in queued["messages"]] == ["问题", "回答"]
+
+
+@pytest.mark.parametrize("invalid", [b"\xe5\n{}\n", b"\xff"])
+def test_invalid_utf8_is_not_a_pending_write(codex_hook, tmp_path, invalid):
+    """A broken sequence before a newline or an invalid start byte at EOF is corruption."""
+    path = tmp_path / "rollout.jsonl"
+    path.write_bytes(b"{}\n" + invalid)
+    with pytest.raises(UnicodeDecodeError):
+        list(codex_hook.transcript_messages(path))
 
 
 def test_uses_last_same_turn_final_answer_when_stop_text_differs(codex_hook, tmp_path):
@@ -95,22 +145,26 @@ def test_capture_rejects_mismatched_phase_less_reply(codex_hook, tmp_path, final
 
 
 @pytest.mark.parametrize("progress_phase", [None, "commentary"])
-def test_capture_skips_unfinished_final_record_after_retry_expires(codex_hook, tmp_path, monkeypatch, progress_phase):
+@pytest.mark.parametrize("split_utf8", [False, True])
+def test_capture_skips_unfinished_final_record_after_retry_expires(
+    codex_hook, tmp_path, monkeypatch, progress_phase, split_utf8
+):
     """An expired retry window must not persist progress while the final JSON is incomplete at EOF."""
     path = tmp_path / "rollout.jsonl"
     question = completed("turn-one", "UserMessage", "question")
     progress = completed("turn-one", "AgentMessage", "progress")
     if progress_phase is not None:
         progress["payload"]["item"]["phase"] = progress_phase
-    final = completed("turn-one", "AgentMessage", "final answer")
+    final = completed("turn-one", "AgentMessage", "回答")
     final["payload"]["item"]["phase"] = "final_answer"
     prefix = "".join(json.dumps(row) + "\n" for row in (question, progress))
-    final_json = json.dumps(final)
-    path.write_text(prefix + final_json[:-2], encoding="utf-8")
+    data = (prefix + json.dumps(final, ensure_ascii=False)).encode("utf-8")
+    cut = data.index("回".encode("utf-8")) + 1 if split_utf8 else -2
+    path.write_bytes(data[:cut])
     payload = {
         "session_id": "session",
         "transcript_path": str(path),
-        "last_assistant_message": "final answer",
+        "last_assistant_message": "回答",
         "turn_id": "turn-one",
     }
     monkeypatch.setattr(codex_hook, "CAPTURE_SETTLE_SECONDS", 3.0)
@@ -122,10 +176,10 @@ def test_capture_skips_unfinished_final_record_after_retry_expires(codex_hook, t
     assert not list(codex_hook.queue_root(config).rglob("*.json"))
     assert not list(codex_hook.queue_root(config).rglob("*.done"))
 
-    path.write_text(prefix + final_json, encoding="utf-8")
+    path.write_bytes(data)
     root = codex_hook.capture(config, payload)
     queued = json.loads(next(root.glob("*.json")).read_text(encoding="utf-8"))
-    assert [message["content"][0]["text"] for message in queued["messages"]] == ["question", "final answer"]
+    assert [message["content"][0]["text"] for message in queued["messages"]] == ["question", "回答"]
 
 
 def test_does_not_cross_turns_when_turn_id_is_unknown(codex_hook, tmp_path):
