@@ -29,6 +29,15 @@ CAPTURE_WAIT_SECONDS = 10
 CAPTURE_SETTLE_SECONDS = 3.0
 
 
+def _is_incomplete_utf8_at_eof(error: UnicodeDecodeError) -> bool:
+    """Return whether UTF-8 decoding stopped only because a code point is unfinished at EOF."""
+    return (
+        error.encoding.lower().replace("-", "") == "utf8"
+        and error.reason == "unexpected end of data"
+        and error.end == len(error.object)
+    )
+
+
 def clean_text(value: str) -> str:
     """Exclude automatic recall and injected reminders from source messages."""
     value = re.sub(r"<reme-context\b[^>]*>.*?</reme-context>", "", value, flags=re.DOTALL)
@@ -148,13 +157,24 @@ def completed_turn_with_retry(
 ) -> list[dict]:
     """Allow Codex a short window to finish writing the current transcript turn."""
     deadline = time.monotonic() + max(0, CAPTURE_SETTLE_SECONDS if timeout is None else timeout)
+
+    def read_turn(*, allow_fallback: bool = False) -> list[dict]:
+        try:
+            if allow_fallback:
+                return _completed_turn(payload, session, root_only=root_only, allow_fallback=True)
+            return completed_turn(payload, session, root_only=root_only)
+        except UnicodeDecodeError as error:
+            if _is_incomplete_utf8_at_eof(error):
+                return []
+            raise
+
     while True:
-        messages = completed_turn(payload, session, root_only=root_only)
+        messages = read_turn()
         if len(messages) == 2:
             return messages
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            return _completed_turn(payload, session, root_only=root_only, allow_fallback=True)
+            return read_turn(allow_fallback=True)
         time.sleep(min(0.1, remaining))
 
 

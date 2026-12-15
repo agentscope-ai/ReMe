@@ -158,6 +158,51 @@ def test_capture_retries_turn_materialization(codex_hook, monkeypatch):
     assert codex_hook.completed_turn_with_retry({}, "session", timeout=0.2) == pair
 
 
+def test_capture_retries_when_transcript_ends_mid_utf8_character(codex_hook, tmp_path, monkeypatch):
+    """A trailing partial UTF-8 code point is pending data, not a failed capture."""
+    path = tmp_path / "rollout.jsonl"
+    rows = [completed("turn-one", "UserMessage", "Question"), completed("turn-one", "AgentMessage", "回答")]
+    full_transcript = "\n".join(json.dumps(row, ensure_ascii=False) for row in rows).encode("utf-8")
+    first_character = full_transcript.index("回答".encode("utf-8"))
+    path.write_bytes(full_transcript[: first_character + 1])  # Include only the first byte of 回.
+    payload = {
+        "hook_event_name": "Stop",
+        "session_id": "session-one",
+        "transcript_path": str(path),
+        "last_assistant_message": "回答",
+        "turn_id": "turn-one",
+    }
+    sleeps = []
+
+    def finish_transcript(seconds):
+        sleeps.append(seconds)
+        path.write_bytes(full_transcript)
+
+    monkeypatch.setattr(codex_hook, "CAPTURE_SETTLE_SECONDS", 0.2)
+    monkeypatch.setattr(codex_hook.time, "sleep", finish_transcript)
+    codex_hook.handle_event(payload, capture_only=True)
+    root = codex_hook.session_queue(codex_hook.load_config(), payload)
+    assert root is not None
+    queued = json.loads(next(root.glob("*.json")).read_text(encoding="utf-8"))
+    assert sleeps
+    assert [message["content"][0]["text"] for message in queued["messages"]] == ["Question", "回答"]
+
+
+def test_capture_does_not_retry_invalid_utf8_bytes(codex_hook, tmp_path, monkeypatch):
+    """Invalid bytes within a transcript row stay visible instead of being treated as pending EOF."""
+    path = tmp_path / "rollout.jsonl"
+    row = json.dumps(completed("turn-one", "UserMessage", "Question"), ensure_ascii=False).encode("utf-8")
+    path.write_bytes(row[:2] + b"\xff" + row[2:])
+    payload = {"transcript_path": str(path), "last_assistant_message": "answer", "turn_id": "turn-one"}
+    sleeps = []
+    monkeypatch.setattr(codex_hook.time, "sleep", lambda seconds: sleeps.append(seconds))
+
+    with pytest.raises(UnicodeDecodeError):
+        codex_hook.completed_turn_with_retry(payload, "session", timeout=0.2)
+
+    assert sleeps == []
+
+
 def test_capture_waits_for_final_item_instead_of_accepting_phase_less_progress(codex_hook, tmp_path, monkeypatch):
     """Do not accept a phase-less intermediate item while the final reply may still be pending."""
     path = tmp_path / "rollout.jsonl"
