@@ -9,6 +9,12 @@ import React from "react";
 import { act, create } from "react-test-renderer";
 import { resolveConfig } from "../dist/config.js";
 
+// React treats `act` as an act environment only when this flag is set. Without
+// it every state update warns that the environment is not configured for act,
+// and the update is scheduled as a concurrent one instead of being flushed by
+// `act`. Set before the first render below.
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
 /**
  * The snapshot store the form model binds to.
  *
