@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { access, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { findBrokenLinks } from "./internal-links.mjs";
 
 const siteDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const outputDir = path.join(siteDir, "dist");
@@ -14,19 +15,6 @@ async function collectFiles(directory, prefix = "") {
     else files.push(relativePath);
   }
   return files;
-}
-
-function pageUrl(relativePath) {
-  if (relativePath === "index.html") return "/";
-  if (relativePath.endsWith("/index.html")) return `/${relativePath.slice(0, -"index.html".length)}`;
-  return `/${relativePath.slice(0, -".html".length)}`;
-}
-
-function routeExists(pathname, files) {
-  const relativePath = decodeURIComponent(pathname).replace(/^\/+/, "");
-  if (!relativePath) return files.has("index.html");
-  if (relativePath.endsWith("/")) return files.has(`${relativePath}index.html`);
-  return files.has(relativePath) || files.has(`${relativePath}.html`) || files.has(`${relativePath}/index.html`);
 }
 
 const requiredFiles = [
@@ -145,18 +133,11 @@ assert.match(jobReference, /Job API Reference/);
 assert.match(jobReference, /auto_memory/);
 
 const outputFiles = new Set(await collectFiles(outputDir));
-const missingLinks = [];
+const htmlPages = new Map();
 for (const relativePath of [...outputFiles].filter((file) => file.endsWith(".html"))) {
-  const html = await readFile(path.join(outputDir, relativePath), "utf8");
-  const currentUrl = new URL(pageUrl(relativePath), "https://reme-docs.local");
-  for (const match of html.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)) {
-    const href = match[1].replaceAll("&amp;", "&");
-    if (href.startsWith("#")) continue;
-    const target = new URL(href, currentUrl);
-    if (target.origin !== currentUrl.origin) continue;
-    if (!routeExists(target.pathname, outputFiles)) missingLinks.push(`${relativePath}: ${href}`);
-  }
+  htmlPages.set(relativePath, await readFile(path.join(outputDir, relativePath), "utf8"));
 }
+const missingLinks = findBrokenLinks(htmlPages, outputFiles);
 assert.deepEqual(missingLinks, [], `missing internal links:\n${missingLinks.join("\n")}`);
 
 console.log(`Verified ${requiredFiles.length} documentation build artifacts.`);

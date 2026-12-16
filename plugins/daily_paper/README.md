@@ -20,7 +20,7 @@ reme plugins install plugins/daily_paper
 ### 2. Configure the model environment
 
 Configure the LLM environment variables as described in the
-[ReMe model-configuration guide](../../README.md#optional-model-configuration). Other compatible models and providers
+[ReMe model-configuration guide](../../README.md#environment-variables). Other compatible models and providers
 can also be used. The workflow also requires network access to Hugging Face Papers and arXiv.
 
 ### 3. Start ReMe with the plugin

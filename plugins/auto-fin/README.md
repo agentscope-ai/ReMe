@@ -24,7 +24,7 @@ reme plugins install plugins/auto-fin
 ### 2. Configure the model environment
 
 Configure the LLM environment variables as described in the
-[ReMe model-configuration guide](../../README.md#optional-model-configuration). Other compatible models and providers
+[ReMe model-configuration guide](../../README.md#environment-variables). Other compatible models and providers
 can also be used.
 
 ### 3. Start ReMe with the plugin
