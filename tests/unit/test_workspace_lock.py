@@ -6,10 +6,36 @@ import sys
 import pytest
 
 from reme import Application
+from reme.schema import ApplicationConfig
 
 
 def application(path):
     return Application(workspace_dir=str(path), enable_logo=False, log_to_file=False)
+
+
+@pytest.mark.asyncio
+async def test_application_owns_all_workspace_directories_or_none(tmp_path):
+    alpha, beta = tmp_path / "alpha", tmp_path / "beta"
+
+    class TwoRoots(ApplicationConfig):
+        @property
+        def workspace_directories(self):
+            return alpha, beta
+
+    app = application(alpha)
+    app.context.app_config = TwoRoots(**app.config.model_dump())
+    async with application(beta):
+        with pytest.raises(RuntimeError, match="already in use.*beta"):
+            await app.start()
+        async with application(alpha):
+            pass
+
+    async with app:
+        for root in (alpha, beta):
+            with pytest.raises(RuntimeError, match="already in use"):
+                await application(root).start()
+    async with application(alpha), application(beta):
+        pass
 
 
 @pytest.mark.asyncio
