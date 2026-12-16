@@ -4,7 +4,7 @@
 
 This guide explains how to install, configure, and use `@agentscope-ai/reme-dsh-plugin` with DeepSeek Harness (DSH), including memory guidance injection, the `reme_search` tool, automatic memory, daily consolidation, and the ReMe Status page.
 
-The screenshots record an earlier local integration test against DSH `0.1.5-rc.2`; the supported releases are `0.1.7-rc.2`, `0.2.0-rc.2`, `0.2.1-alpha.2`, `0.2.1-alpha.4`, `0.2.1-rc.2`, and `0.2.2-alpha.2`. Both the interface and ReMe guidance are set to English, and the isolated DSH and ReMe workspaces contain only fictional Project Aurora data. No `.env` values, API keys, access tokens, or personal memories appear in the screenshots.
+The screenshots record an earlier local integration test against DSH `0.1.5-rc.2`. The releases verified since then are `0.1.7-rc.2`, `0.2.0-rc.2`, `0.2.1-alpha.2`, `0.2.1-alpha.4`, `0.2.1-rc.2`, `0.2.2-alpha.2`, and `0.3.0-rc.2`; the screenshots themselves still show the `0.1.5-rc.2` run, not a newer one. Both the interface and ReMe guidance are set to English, and the isolated DSH and ReMe workspaces contain only fictional Project Aurora data. No `.env` values, API keys, access tokens, or personal memories appear in the screenshots.
 
 ## 1. How the plugin works
 
@@ -26,13 +26,13 @@ The DSH adapter injects **usage guidance**, not every historical memory. Relevan
 ## 2. Requirements
 
 - ReMe is installed and its configuration exposes the `search`, `auto_memory`, and `auto_dream` jobs.
-- DeepSeek Harness `0.1.7-rc.2`, `0.2.0-rc.2`, `0.2.1-alpha.2`, `0.2.1-alpha.4`, `0.2.1-rc.2`, or `0.2.2-alpha.2`.
+- DeepSeek Harness `0.1.7-rc.2`, `0.2.0-rc.2`, `0.2.1-alpha.2`, `0.2.1-alpha.4`, `0.2.1-rc.2`, `0.2.2-alpha.2`, or `0.3.0-rc.2`.
 - Node.js `^22.19.0` or `>=24.0.0`, matching the current DSH engine range (DSH `0.2.2` needs Node 24.9 or newer).
 - Expose ReMe through the DSH browser’s origin using a reverse proxy. When ReMe requires an instance token, configure the gateway to supply `X-ReMe-API-Token` on the upstream request.
 
 The default endpoint is `http://127.0.0.1:2333`. See the [HTTP service access settings](../../docs/en/services.md#security-boundary) for remote deployments.
 
-Peer ranges cover the tested prerelease lines and compatible stable `0.1.x` / `0.2.x` releases. Other prerelease lines require validation before being added; `0.3.x` is excluded.
+Peer ranges cover the tested prerelease lines and compatible stable `0.1.x`, `0.2.x`, and `0.3.x` releases. Only `0.3.0-rc.2` has been run against a real host: installing it, restarting with it enabled, calling its host RPCs, loading its browser module, and uninstalling/reinstalling it were all verified. The rest of the `0.3.x` line — including stable `0.3.0` and the prereleases DSH itself admits — is accepted by the ranges but not verified release by release, so treat it as expected to work rather than tested. Other prerelease lines require validation before being added.
 
 ## 3. Install and start
 
