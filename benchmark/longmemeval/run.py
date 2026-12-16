@@ -297,6 +297,11 @@ async def evaluate_item(item: dict, eval_config: dict, item_index: int, eval_onl
                 f"after question_date={item['question_date']})",
             )
 
+    if not eval_only:
+        max_sessions = eval_config["dataset"].get("max_sessions", 0)
+        if max_sessions > 0:
+            sorted_sessions = sorted_sessions[:max_sessions]
+
     logger.info(
         "[Item %s] question_id=%s type=%s sessions=%d%s",
         item_index,

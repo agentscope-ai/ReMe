@@ -58,6 +58,7 @@ Model credentials use the environment variables declared by the shared benchmark
 | --- | --- |
 | `dataset.path` | Dataset file to evaluate (e.g. `longmemeval_s_reme_cleaned.json`); ground truth is included. |
 | `dataset.start_index` / `num_items` | Slice of items to evaluate. |
+| `dataset.max_sessions` | `0` or omitted = all eligible sessions; a positive value ingests the earliest N sessions per item after time sorting and future-session filtering. |
 | `dataset.question_types` | Filter by question type; empty = all. |
 | `dataset.workspace_root` | Per-item workspace root (`benchmark/longmemeval/workspaces/longmemeval-s`). |
 | `evaluation.num_workers` | `0` = auto (cpu-2), `1` = sequential, `>1` = parallel. |
@@ -78,6 +79,10 @@ python benchmark/longmemeval/run.py --log-level WARNING       # reduce eval runn
 python benchmark/longmemeval/run.py --reme-log-level WARNING  # reduce reme internal logs
 python benchmark/longmemeval/run.py --eval_only               # reuse existing workspaces, query + judge only
 ```
+
+`max_sessions` is for ingestion smoke tests: limiting history can remove evidence needed to answer a question,
+so those scores are not comparable to full-history results. `--eval_only` reuses the existing memory without
+applying this cap; run without `--eval_only` to rebuild a workspace with a different session limit.
 
 ### 2.3 Results
 
