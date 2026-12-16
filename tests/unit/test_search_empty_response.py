@@ -200,23 +200,27 @@ def test_search_partial_dedup_and_context_isolation_keep_hit_answers(tmp_path):
 
 
 @pytest.mark.parametrize("next_query", ["memory", ""], ids=["normal-hit", "invalid-query"])
-def test_search_reused_response_does_not_keep_empty_reason(tmp_path, next_query):
-    """A later hit or error must not inherit an earlier empty search explanation."""
+def test_search_reused_response_does_not_keep_previous_diagnostics(tmp_path, next_query):
+    """A later hit or error must not inherit diagnostics from an earlier search."""
 
     async def run():
         store = _store()
+        store.tag_index_enabled = False
         step = _step(tmp_path, store)
-        context = RuntimeContext(query="missing")
+        context = RuntimeContext(query="missing", tags=["python"], tool_context_id="ctx-1")
         context.response.metadata["other_step"] = "preserved"
         first = await step(context)
         assert first.answer == ""
         assert first.metadata["empty_result"]["reason"] == "no_results"
+        assert first.metadata["tag_filter"]["requested"] is True
+        assert first.metadata["dedup"]["tool_context_id"] == "ctx-1"
+        assert json.loads(first.model_dump_json())["metadata"] == first.metadata
 
         store.keyword_search.return_value = [_chunk()]
-        context.update({"query": next_query})
+        context.update({"query": next_query, "tags": [], "tool_context_id": ""})
         response = await step(context)
 
-        assert "empty_result" not in response.metadata
+        assert {"empty_result", "tag_filter", "dedup"}.isdisjoint(response.metadata)
         assert response.metadata["other_step"] == "preserved"
         if next_query:
             assert response.success
@@ -227,6 +231,24 @@ def test_search_reused_response_does_not_keep_empty_reason(tmp_path, next_query)
             assert response.answer == "Error: query cannot be empty"
 
     asyncio.run(run())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("replaced, stale", [("tag_filter", "dedup"), ("dedup", "tag_filter")])
+async def test_search_keeps_diagnostics_replaced_by_another_step(tmp_path, replaced, stale):
+    """Other steps can write the same keys, even with identical values."""
+    app_context = ApplicationContext(workspace_dir=str(tmp_path))
+    store = _store()
+    store.tag_index_enabled = False
+    context = RuntimeContext(query="missing", tags=["python"], tool_context_id="ctx-1")
+    first = await _step(tmp_path, store, app_context=app_context)(context)
+    replacement = dict(first.metadata[replaced])
+    first.metadata[replaced] = replacement
+
+    context.update({"tags": [], "tool_context_id": ""})
+    response = await _step(tmp_path, store, app_context=app_context)(context)
+    assert response.metadata[replaced] is replacement
+    assert stale not in response.metadata
 
 
 @pytest.mark.parametrize("show_metadata", [False, True], ids=["default-display", "show-metadata"])

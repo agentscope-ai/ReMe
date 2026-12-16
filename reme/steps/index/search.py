@@ -19,6 +19,12 @@ _DEFAULT_LIMIT_ENV: Final = "REME_SEARCH_LIMIT"
 _DEFAULT_LIMIT: Final = 5
 
 
+class _SearchDiagnostic(dict):
+    """Mark values written by SearchStep without adding fields to the serialized response."""
+
+    __slots__ = ()
+
+
 def _default_limit() -> int:
     value = os.getenv(_DEFAULT_LIMIT_ENV)
     if value is None:
@@ -214,7 +220,13 @@ class SearchStep(_ToolContextMixin, BaseStep):
 
     async def execute(self):
         assert self.context is not None
-        self.context.response.metadata.pop("empty_result", None)
+        metadata = self.context.response.metadata
+        metadata.pop("empty_result", None)
+        # Other steps can replace either diagnostic on the shared response.
+        for key in ("tag_filter", "dedup"):
+            if isinstance(metadata.get(key), _SearchDiagnostic):
+                del metadata[key]
+
         raw_query = self.context.get("query")
         query: str = "" if raw_query is None else str(raw_query).strip()
         limit: int = int(self.context.get("limit") or _default_limit())
@@ -318,7 +330,7 @@ class SearchStep(_ToolContextMixin, BaseStep):
             self.context.response.success = False
             self.context.response.answer = tag_error
             if tag_filter_metadata is not None:
-                self.context.response.metadata["tag_filter"] = tag_filter_metadata
+                metadata["tag_filter"] = _SearchDiagnostic(tag_filter_metadata)
             return self.context.response
 
         scope_prefix = self._apply_runtime_scope(search_filter)
@@ -389,22 +401,20 @@ class SearchStep(_ToolContextMixin, BaseStep):
 
         self.context.response.answer = "\n".join(answer_lines)
         if not fused:
-            self.context.response.metadata["empty_result"] = {
+            metadata["empty_result"] = {
                 "reason": "all_returned" if pre_dedup_count else "no_results",
                 "message": ALL_RETURNED_MESSAGE if pre_dedup_count else NO_RESULTS_MESSAGE,
             }
-        self.context.response.metadata["results"] = [
-            c.model_dump(exclude_none=True, exclude={"embedding"}) for c in fused
-        ]
-        self.context.response.metadata["link_expansion"] = link_expansion
-        self.context.response.metadata["counts"] = {
+        metadata["results"] = [c.model_dump(exclude_none=True, exclude={"embedding"}) for c in fused]
+        metadata["link_expansion"] = link_expansion
+        metadata["counts"] = {
             "vector": len(vector_results),
             "keyword": len(keyword_results),
             "returned": len(fused),
             "hybrid": hybrid,
         }
         if tag_filter_metadata is not None:
-            self.context.response.metadata["tag_filter"] = tag_filter_metadata
+            metadata["tag_filter"] = _SearchDiagnostic(tag_filter_metadata)
         if dedup is not None:
-            self.context.response.metadata["dedup"] = dedup
+            metadata["dedup"] = _SearchDiagnostic(dedup)
         return self.context.response
