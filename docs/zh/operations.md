@@ -71,6 +71,24 @@ Python 评测接口 `check_job_count(name, app.context)` 返回累计启动次�
 | Studio 空白但 API 正常 | web extra、静态构建路径和浏览器控制台 |
 | 插件安装后不可用 | 当前 Python 解释器、`plugins` 配置、服务重启 |
 
+### Studio 通过局域网 HTTP 访问失败
+
+先比较浏览器地址，不能只看 API 是否可用。浏览器通常将 `http://localhost` 和回环地址视为可信来源，
+但 `http://192.168.1.20:2333` 这样的地址不是安全上下文。使用私有局域网或 VPN 不会改变这一规则。
+
+| 现象 | 原因与处理 |
+| --- | --- |
+| 打开对话或发送消息时报 `crypto.randomUUID is not a function` | 旧版 Studio 静态资源直接调用了仅限安全上下文的 API。更新到包含 [#860](https://github.com/agentscope-ai/ReMe/pull/860) 的版本后，`randomUUID` 不可用时会改用 `crypto.getRandomValues`。源码安装还需重新构建 [Studio 静态资源](https://github.com/agentscope-ai/ReMe/blob/main/reme_studio/README_ZH.md#开发)、重启 ReMe 并重新加载页面，才能使用新的 JavaScript。 |
+| 对话正常，但麦克风录音或位置上报不可用 | 这些功能仍依赖仅限安全上下文的浏览器 API 和用户授权。请使用设备信任证书的 HTTPS，或在同一设备上通过回环地址访问。UUID 兼容实现不会让这些 API 在局域网 HTTP 页面上可用。 |
+
+在浏览器开发者控制台查看 `window.isSecureContext`，确认页面是否处于安全上下文。
+录音检查 `navigator.mediaDevices?.getUserMedia` 是否存在，定位检查 `navigator.geolocation`。
+若页面安全且 API 可用，再检查网站的麦克风、定位权限和设备的权限设置。
+
+手机上的 `localhost` 指向手机自身。手机访问电脑上的 ReMe 时，应使用电脑可达的地址，并通过 HTTPS
+使用这些浏览器功能。Web 与 API 保持同源，鉴权配置见[安全边界](./services.md#安全边界)。
+API 令牌用于验证请求身份，不会把 HTTP 页面变成安全上下文。
+
 ## 索引维护
 
 ```bash
