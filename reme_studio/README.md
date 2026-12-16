@@ -33,6 +33,14 @@ On desktop, the Settings gear and the **Settings** breadcrumb open the settings 
 
 If Studio finds an old or damaged settings file, it keeps the file and shows a warning. Saving a verified connection replaces the file. Choose **Settings → Advanced → Reset device settings** to clear saved connections, credentials and preferences in that file. On mobile, connection setup offers **Recovery options** when device settings need repair or the saved service cannot connect. The web connection screen offers the same action under **Advanced**. ReMe stores workspace files and conversations on the service.
 
+### Access over LAN HTTP
+
+For self-hosted Web Studio, HTTP on a LAN IP or VPN hostname is not a browser secure context.
+Current Studio can generate conversation IDs without `crypto.randomUUID`, but microphone recording and browser
+location still require a secure context and user permission. Use HTTPS with a certificate trusted by the device
+for these features. See [LAN HTTP troubleshooting](../docs/en/operations.md#studio-works-on-localhost-but-fails-over-lan-http)
+for the older conversation error, rebuilding static assets, and permission checks.
+
 ### Settings ownership
 
 | Scope | Settings and behavior |

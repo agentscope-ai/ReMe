@@ -71,6 +71,27 @@ cancelled calls. Its count is independent of execution tracking, query filters, 
 | Studio fails but API works | Installed web extra, static path, and browser console |
 | Installed plugin is unavailable | Python interpreter, `plugins` configuration, and service restart |
 
+### Studio works on localhost but fails over LAN HTTP
+
+Compare the browser address, not just whether the API responds. Browsers generally treat
+`http://localhost` and loopback addresses as potentially trustworthy, but an address such as
+`http://192.168.1.20:2333` is not a secure context. A private LAN or VPN does not change this rule.
+
+| Symptom | Diagnosis and next step |
+| --- | --- |
+| Opening a conversation or sending a message fails with `crypto.randomUUID is not a function` | Older Studio assets call an API restricted to secure contexts. Update to a revision containing [#860](https://github.com/agentscope-ai/ReMe/pull/860), which uses `crypto.getRandomValues` when `randomUUID` is unavailable. For a source installation, rebuild the [Studio static assets](https://github.com/agentscope-ai/ReMe/blob/main/reme_studio/README.md#develop), restart ReMe, and reload the page to load the new JavaScript. |
+| Chat works, but microphone recording or location reporting is unavailable | These features still depend on browser APIs restricted to secure contexts and on user permission. Serve Studio over HTTPS with a certificate trusted by the device, or use loopback access on the same device. The UUID fallback does not enable these APIs over LAN HTTP. |
+
+In the browser's developer console, `window.isSecureContext` reports whether the page is a secure context.
+For recording, check whether `navigator.mediaDevices?.getUserMedia` exists; for location, check
+`navigator.geolocation`. If the page is secure and an API is available, check the site's microphone or location
+permission and the device's permission settings next.
+
+When accessing ReMe from a phone, `localhost` refers to the phone itself. Use the server's reachable address
+and HTTPS for these browser features. Keep the Web UI and API on the same origin, and configure authentication
+as described in [Security boundary](./services.md#security-boundary). An API token authenticates requests;
+it does not make an HTTP page a secure context.
+
 ## Index maintenance
 
 ```bash
