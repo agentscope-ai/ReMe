@@ -15,11 +15,11 @@ from ..base_step import BaseStep
 class LocationListStep(BaseStep):
     """Return a page of recent committed fixes."""
 
-    history = Ref(BaseLocationHistory, ComponentEnum.LOCATION, optional=True)
+    location = Ref(BaseLocationHistory, ComponentEnum.LOCATION, optional=True)
 
     async def execute(self):
         response = self.context.response
-        history = self.history
+        history = self.location
         if history is None or not history.available:
             response.success = False
             response.answer = "Location history is unavailable."

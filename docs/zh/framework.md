@@ -54,8 +54,8 @@ reme/
   constants.py
   reme.py
   builtin/
-    config/     default.yaml, studio.yaml, _managed.yaml
-    skills/     reme/, reme_zh/
+    config/     file_system.yaml, default.yaml, studio.yaml, connector.yaml, _managed.yaml
+    skills/     reme/, record-skill/, index-skill/, reminder_skill/ 及对应的 _zh 中文版
   components/   agent, client, file_system, index, location, search, speech, storage
   config/       arguments.py, environment.py, loader.py, start.py
   core/         application.py, component.py, context.py, dependencies.py, graph.py, history.py, job_scope.py, registry.py
@@ -69,7 +69,7 @@ reme/
   utils/
 ```
 
-`reme.py` 处理命令，`config/` 解析参数、环境变量和配置。`studio.yaml` 继承 `default.yaml`。服务按配置开放 Job，Job 编排 Step，Step 调用组件。进程发现和受管重启归 `daemon/`。
+`reme.py` 处理命令，`config/` 解析参数、环境变量和配置。`default.yaml` 和 `connector.yaml` 分别继承 `file_system.yaml`，`studio.yaml` 继承 `default.yaml`。服务按配置开放 Job，Job 编排 Step，Step 调用组件。进程发现和受管重启归 `daemon/`。
 
 应用启动时锁定工作区。默认 FileSystem 通过所选存储准备工作区目录。索引从源文件重建。
 
@@ -511,7 +511,7 @@ thread 的模型。OAuth 使用账号支持的模型，通过独立的 `CODEX_OA
 多个服务组件需要独立账号或会话存储时，分别显式配置 `codex_home`。
 
 Codex 通过 `dynamicTools` 绑定本次会话的 Job。AgentScope 使用函数工具，Claude Code 使用 SDK 内置 MCP 服务。
-三者都以原始 Job 名检查权限。会话恢复和分叉保留首次绑定的权限，工具调用不会因断线而自动重放。
+三个后端每轮都按当前配置和原始 Job 名检查工具权限，续聊和分叉也一样。断线后不会自动重放工具调用。
 文件传输由 [Agent 所在机器](./services.md#file-transfers)处理本机路径。
 
 ## 9. 新增 Step

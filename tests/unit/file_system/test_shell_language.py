@@ -152,7 +152,7 @@ async def test_dynamic_paths_and_command_permissions_are_rechecked(tmp_path, run
         'p=$(echo remefs://outside/file); echo no >"$p"',
         "if test -z x; then cat remefs://project/file; fi",
     ):
-        limited = CallScope.from_config(read_paths=[ROOT], write_paths=[ROOT], commands=["test", "echo", "cat"])
+        limited = CallScope(read_paths=[ROOT], write_paths=[ROOT], commands=["test", "echo", "cat"])
         if cmd.startswith("if"):
             limited = CallScope(commands=["test"])
         result = await run(cmd, status=2, allowed=limited)

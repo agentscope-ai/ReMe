@@ -31,6 +31,10 @@ def normalize_connect_host(host: str) -> str:
 # The caller selects disk paths. These Jobs only receive a scoped byte channel.
 FILE_TRANSFER_JOBS = frozenset({"upload", "download"})
 
+# Private workspace roots shared by their owners and directory validation.
+INBOX_DIR = "agents"
+LOCATION_DIR = "location"
+
 # Shared by the native Agent session adapters.
 PROACTIVE_MESSAGE_ID_PREFIX = "reme-proactive-"
 

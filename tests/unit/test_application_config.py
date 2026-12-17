@@ -222,3 +222,34 @@ def test_single_invocation_is_a_cli_action(service):
 def test_execution_types_cannot_be_managed_as_resources(group):
     with pytest.raises(ValidationError, match="Invalid types under components"):
         ApplicationConfig(components={group: {"default": {"backend": "example"}}})
+
+
+def test_tool_names_are_unique_among_published_tools():
+    ApplicationConfig(jobs={"chat": {"backend": "stream"}, "reme_chat": {}})
+    ApplicationConfig(service={"jobs": ["read"]}, jobs={"read": {}, "reme_read": {}})
+    ApplicationConfig(service={"jobs": []}, jobs={"read": {}, "reme_read": {}})
+
+
+def test_file_step_grants_belong_to_each_application():
+    from reme.core.context import ApplicationContext
+    from reme.core.registry import resolve_step
+    from reme.schema import JobConfig
+
+    job = JobConfig(steps=[{"backend": "fs_shell_step", "read_paths": ["daily_dir", "remefs://fixed"]}])
+    plugin = JobConfig(steps=[{"backend": "external", "read_paths": ["plugin-relative"]}])
+    for root in ("diary", "notes/today"):
+        context = ApplicationContext(jobs={"shell": job, "other": plugin}, daily_dir=root)
+        cls, options = resolve_step(job.steps[0], context)
+        assert list(map(str, cls(**options).kwargs["read_paths"])) == [f"remefs://{root}", "remefs://fixed"]
+    assert job.steps[0].read_paths == ["daily_dir", "remefs://fixed"]
+    assert plugin.steps[0].read_paths == ["plugin-relative"]
+
+
+@pytest.mark.parametrize("root", ["resource", "Agents/private", "handoffs", "handoffs/subdir", "indexes"])
+def test_note_grants_cannot_include_private_directories(root):
+    with pytest.raises(ValidationError, match="overlaps"):
+        ApplicationConfig(
+            components={"file_system": {"default": {"backend": "base"}}},
+            auto_memory_dir="handoffs/subdir",
+            daily_dir=root,
+        )

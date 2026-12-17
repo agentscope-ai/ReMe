@@ -110,12 +110,11 @@ def test_cancelled_embedded_close_waits_for_worker_before_store(tmp_path, monkey
         "enable_logo": False,
         "log_to_console": False,
         "log_to_file": False,
-        "thread_pool_max_workers": 1,
         "components": {
             "file_graph": {"default": {"backend": "local", "source_dirs": ["remefs://daily"]}},
             "storage": {"local": {"backend": "local"}},
             "file_system": {"default": {"backend": "base", "storage": "local"}},
-            "keyword_index": {"default": {"backend": "bm25"}},
+            "keyword_index": {"default": {"backend": "bm25", "source_dirs": ["remefs://daily"]}},
         },
         "jobs": {"index": {"backend": "background", "supervisor": False, "close_timeout": 5}},
     }
@@ -152,7 +151,6 @@ def test_cancelled_embedded_close_waits_for_worker_before_store(tmp_path, monkey
         monkeypatch.setattr(store, "_close", observe_store_close)
         await app.start()
         worker = job._task
-        pool = app.context.thread_pool
         close_task = None
         try:
             await asyncio.wait_for(running.wait(), timeout=5)
@@ -179,7 +177,6 @@ def test_cancelled_embedded_close_waits_for_worker_before_store(tmp_path, monkey
             assert store_close_observations == [True]
             assert not app._started_components
             assert not app.is_started
-            assert app.context.thread_pool is None
             assert all(not c.is_started for group in app.context.components.values() for c in group.values())
             if not finish_by_timeout:
                 config["jobs"] = {}
@@ -196,7 +193,6 @@ def test_cancelled_embedded_close_waits_for_worker_before_store(tmp_path, monkey
                 close_task.cancel()
                 await asyncio.gather(close_task, return_exceptions=True)
             await app._close_started_components()
-            pool.shutdown(wait=True)
 
     asyncio.run(exercise_api())
 

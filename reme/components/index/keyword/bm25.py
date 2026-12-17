@@ -3,7 +3,6 @@
 import asyncio
 from collections import defaultdict
 from importlib.resources import files
-from itertools import chain
 
 from ....core.registry import R
 from ....schema.file_path import RemePath
@@ -44,6 +43,8 @@ class BM25Index(BaseKeywordIndex):
         **kwargs,
     ):
         super().__init__(name=kwargs.pop("name", None) or "default", **kwargs)
+        if not self.source_dirs:
+            raise ValueError("BM25 requires at least one source directory")
         if tokenizer not in {"regex", "jieba"}:
             raise ValueError("tokenizer must be regex or jieba")
         if stopwords is not None and (
@@ -59,7 +60,6 @@ class BM25Index(BaseKeywordIndex):
         self.sources = SourceTable()
         self._count = 0
         self._prototype = None
-        self._dirty = set()
         self._native = None
         self._writer = asyncio.Lock()
         self._gate = asyncio.Lock()
@@ -68,16 +68,11 @@ class BM25Index(BaseKeywordIndex):
 
     @property
     def document_ids(self):
-        if self.source_dirs:
-            return {uri for uri, record in self.sources.items() if record.indexed}
-        return self.sources.keys()
+        return {uri for uri, record in self.sources.items() if record.indexed}
 
     @property
     def n_docs(self):
         return self._count
-
-    def is_indexable(self, text):
-        return self._native.is_indexable(text)
 
     def _new_index(self):
         from reme_engine import RemeIndex
@@ -100,59 +95,51 @@ class BM25Index(BaseKeywordIndex):
             split_identifiers=False,
             index_limits={"max_documents": self.max_documents, "max_results": self.max_documents},
         )
-        settings = {**self._settings, "source_dirs": list(map(str, self.source_dirs))}
-        if self.source_dirs:
-            settings["source_format"] = "file-postings"
-            settings["frontmatter_parser"] = FRONTMATTER_PARSER
+        settings = {
+            **self._settings,
+            "source_dirs": list(map(str, self.source_dirs)),
+            "source_format": "file-postings",
+            "frontmatter_parser": FRONTMATTER_PARSER,
+        }
         self.snapshot = KeywordSnapshot(self.file_system, "bm25", self.name, settings)
         await self.load()
         await self._start_sources()
 
     async def _close(self):
         self._stop_sources()
-        try:
-            if self.is_started:
-                await self.dump()
-        finally:
-            async with self._writer, self._gate:
-                if self._native is not None:
-                    self._native.close()
-                self._native = self._prototype = None
-                self.sources, self._count = SourceTable(), 0
-                self._pending.clear()
-                self._dirty.clear()
-                self.source_snapshot_valid = self._needs_rebuild = self._reload = False
+        async with self._writer, self._gate:
+            if self._native is not None:
+                self._native.close()
+            self._native = self._prototype = None
+            self.sources, self._count = SourceTable(), 0
+            self._pending.clear()
+            self.source_snapshot_valid = self._needs_rebuild = self._reload = False
 
     def _decode(self, bucket, records, postings, target):
         if not isinstance(records, dict) or any(bucket_for(key) != bucket for key in records):
             raise InvalidSnapshot("invalid bucket membership")
         group = {}
         for uri, raw in records.items():
-            if self.source_dirs:
-                path = RemePath.parse(uri)
-                if not self.accepts(path) or str(path) != uri:
-                    raise InvalidSnapshot("invalid source URI")
-                version, total, offset, indexed, body_hash, checksum = raw
-                if (
-                    not isinstance(version, str)
-                    or not isinstance(body_hash, str)
-                    or len(body_hash) != 64
-                    or (checksum is not None and (not isinstance(checksum, str) or len(checksum) != 64))
-                    or type(total) is not int
-                    or type(offset) is not int
-                    or not 0 <= offset <= total
-                    or type(indexed) is not bool
-                    or indexed
-                    and offset == total
-                ):
-                    raise InvalidSnapshot("invalid BM25 source record")
-                group[uri] = Source(version, total, offset, indexed, body_hash, checksum)
-            elif raw is None:
-                group[uri] = None
-            else:
-                raise InvalidSnapshot("invalid document record")
+            path = RemePath.parse(uri)
+            if not self.accepts(path) or str(path) != uri:
+                raise InvalidSnapshot("invalid source URI")
+            version, total, offset, indexed, body_hash, checksum = raw
+            if (
+                not isinstance(version, str)
+                or not isinstance(body_hash, str)
+                or len(body_hash) != 64
+                or (checksum is not None and (not isinstance(checksum, str) or len(checksum) != 64))
+                or type(total) is not int
+                or type(offset) is not int
+                or not 0 <= offset <= total
+                or type(indexed) is not bool
+                or indexed
+                and offset == total
+            ):
+                raise InvalidSnapshot("invalid BM25 source record")
+            group[uri] = Source(version, total, offset, indexed, body_hash, checksum)
         update = target.prepare_update([], [postings])
-        keys = {uri for uri, record in group.items() if record is None or record.indexed}
+        keys = {uri for uri, record in group.items() if record.indexed}
         if keys != set(update.document_ids()):
             raise InvalidSnapshot("bucket records disagree with postings")
         target.apply_update(update)
@@ -192,56 +179,26 @@ class BM25Index(BaseKeywordIndex):
                 raise
             if self.snapshot.version != await self.snapshot.current_version():
                 return False
-            if not self.source_dirs:
-                raise InvalidSnapshot(f"cannot restore BM25 {self.snapshot.head}: {exc}") from exc
             self.logger.warning(f"BM25 requires a source rebuild: {exc}")
             target = await asyncio.to_thread(self._new_index)
             groups, buckets = {}, None
         self._native, self.sources, self._count = target, SourceTable(groups), target.stats().documents
         self.snapshot.buckets = buckets or {}
-        self._dirty.clear()
         self.source_snapshot_valid = buckets is not None
-        if self.source_dirs and buckets is None:
+        if buckets is None:
             self._request_rebuild()
         self._reload = False
         return True
 
     def _ready(self):
-        if self.source_dirs and not self.source_snapshot_valid:
+        if not self.source_snapshot_valid:
             raise FileSystemError("index_rebuilding", "BM25 is rebuilding from source files")
-
-    async def retrieve(self, query, limit=3):
-        async with self._gate:
-            self._ready()
-            return await self._rank(query, limit, None)
-
-    async def retrieve_filtered(self, query, limit, document_ids):
-        async with self._gate:
-            self._ready()
-            return await self._rank(query, limit, None if document_ids is None else list(document_ids))
-
-    async def _rank(self, query, limit, allowed=None):
-        if limit <= 0 or not self.n_docs or not query.strip():
-            return {}
-        hits = await complete_in_thread(
-            self._native.search,
-            query,
-            min(limit, self.n_docs),
-            allowed_documents=allowed,
-            window_lines=self.window_lines if self.source_dirs else None,
-        )
-        return {hit.document: hit.score for hit in hits}
-
-    async def score_documents(self, query, document_ids):
-        return await self.retrieve_filtered(query, len(document_ids), list(document_ids))
 
     async def ranked_files(self, query, limit, *, scope, matches=None, source_versions=None, min_score=0.0):
         """Select files and capture their versions and strongest evidence in the same index generation."""
-        if not self.source_dirs:
-            raise ValueError("file search requires source_dirs")
         async with self._gate:
             self._ready()
-            if limit <= 0 or not self.n_docs:
+            if limit <= 0 or not self.n_docs or not query.strip():
                 return []
             native, sources, count = self._native, self.sources, self.n_docs
 
@@ -419,14 +376,14 @@ class BM25Index(BaseKeywordIndex):
         return group, postings, deleted, new_postings
 
     def _export_group(self, bucket):
-        keys = [uri for uri, record in self.sources.groups[bucket].items() if record is None or record.indexed]
+        keys = [uri for uri, record in self.sources.groups[bucket].items() if record.indexed]
         return self._native.export_documents(keys)
 
     async def _commit(self, target, update, changes, groups, rebuild):
         try:
             await self.snapshot.publish(changes, replace=rebuild)
         except FileSystemError as exc:
-            if self.source_dirs and exc.code in {"file_conflict", "already_exists", "not_found"}:
+            if exc.code in {"file_conflict", "already_exists", "not_found"}:
                 self._reload = True
                 self._request_rebuild()
             raise
@@ -443,85 +400,10 @@ class BM25Index(BaseKeywordIndex):
             self._native, self._count = target, target.stats().documents
             self.source_snapshot_valid = True
 
-    def _manual(self):
-        if self.source_dirs:
-            raise ValueError("file-backed BM25 is updated through its FileSystem")
-
-    async def add_docs(self, docs_dict):
-        await self._mutate_docs(docs_dict, ())
-
-    async def delete_docs(self, doc_ids):
-        await self._mutate_docs({}, doc_ids)
-
-    async def _mutate_docs(self, docs, removed):
-        self._manual()
-        async with self._writer, self._gate:
-
-            def change():
-                for key in chain(docs, removed):
-                    if key in docs:
-                        self._native.upsert(key, docs[key])
-                    elif not self._native.delete(key):
-                        continue
-                    bucket = bucket_for(key)
-                    group = self.sources.groups.setdefault(bucket, {})
-                    self._dirty.add(bucket)
-                    if key in self._native:
-                        group[key] = None
-                    else:
-                        group.pop(key, None)
-
-            try:
-                await finish_cleanup(asyncio.to_thread(change))
-            finally:
-                self._count = self._native.stats().documents
-
-    async def dump(self):
-        async with self._writer, self.snapshot.writer:
-            if self._dirty:
-                await finish_cleanup(self._dump())
-
-    async def _dump(self):
-        changes = {}
-        for bucket in self._dirty:
-            group = self.sources.groups[bucket]
-            async with self._gate:
-                postings = await complete_in_thread(self._export_group, bucket) if group else None
-            changes[bucket] = await self.snapshot.stage_bucket(group, postings) if group else None
-        await self.snapshot.publish(changes)
-        self._dirty.clear()
-
-    async def reset_index(self, docs_dict):
-        self._manual()
-        async with self._writer, self.snapshot.writer:
-
-            def build():
-                target = self._new_index()
-                groups = defaultdict(dict)
-                for key, text in docs_dict.items():
-                    target.upsert(key, text)
-                    if key in target:
-                        groups[bucket_for(key)][key] = None
-                return target, groups
-
-            target, groups = await asyncio.to_thread(build)
-            pages = {}
-            for bucket, group in groups.items():
-                postings = await asyncio.to_thread(target.export_documents, list(group))
-                pages[bucket] = await self.snapshot.stage_bucket(group, postings)
-
-            async def publish():
-                await self._commit(target, None, pages, groups, True)
-                self._dirty.clear()
-
-            await finish_cleanup(publish())
-
     async def clear(self):
         async with self._consumer, self._writer, self.snapshot.writer, self._gate:
             await self.snapshot.clear()
             self._native = await asyncio.to_thread(self._new_index)
             self.sources, self._count = SourceTable(), 0
-            self._dirty.clear()
             self.source_snapshot_valid = False
-            if self.source_dirs:
-                self._request_rebuild()
+            self._request_rebuild()

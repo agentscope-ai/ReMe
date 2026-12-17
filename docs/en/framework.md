@@ -59,8 +59,8 @@ reme/
   constants.py
   reme.py
   builtin/
-    config/     default.yaml, studio.yaml, _managed.yaml
-    skills/     reme/, reme_zh/
+    config/     file_system.yaml, default.yaml, studio.yaml, connector.yaml, _managed.yaml
+    skills/     reme/, record-skill/, index-skill/, reminder_skill/ and their _zh variants
   components/   agent, client, file_system, index, location, search, speech, storage
   config/       arguments.py, environment.py, loader.py, start.py
   core/         application.py, component.py, context.py, dependencies.py, graph.py, history.py, job_scope.py, registry.py
@@ -74,7 +74,7 @@ reme/
   utils/
 ```
 
-`reme.py` dispatches commands. `config/` handles arguments, environment variables and configuration. `studio.yaml` extends `default.yaml`. Services expose Jobs, Jobs compose Steps, and Steps use components. Process discovery and managed restarts live in `daemon/`.
+`reme.py` dispatches commands. `config/` handles arguments, environment variables and configuration. `default.yaml` and `connector.yaml` each extend `file_system.yaml`. `studio.yaml` extends `default.yaml`. Services expose Jobs, Jobs compose Steps, and Steps use components. Process discovery and managed restarts live in `daemon/`.
 
 The application locks the workspace on startup. The default FileSystem prepares workspace directories through its selected storage backend. Indexes can be rebuilt from source files.
 
@@ -539,7 +539,7 @@ under `components.codex_app_server.<name>` (`backend: sdk`). The default Codex h
 Configure separate `codex_home` values when servers need independent account or session storage.
 
 Codex binds Jobs through `dynamicTools`. AgentScope uses function tools, and Claude Code uses an SDK MCP server.
-All three check grants against raw Job names. Resumes and forks keep the original grant. A disconnect does not
+All three check current grants by raw Job name on each call, including resumes and forks. A disconnect does not
 automatically replay a tool. [File transfers](./services.md#file-transfers) open disk paths on the agent machine.
 
 ## 9. Adding a Step

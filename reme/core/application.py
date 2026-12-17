@@ -4,7 +4,6 @@ import asyncio
 import errno
 import os
 from collections.abc import Mapping
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import AsyncExitStack, ExitStack
 from pathlib import Path
 from typing import Any, AsyncGenerator, TypeVar
@@ -130,10 +129,6 @@ class Application(BaseComponent):
         async with self._component_mutation_lock:
             for root in self.config.workspace_directories:
                 self._acquire_workspace(root)
-            pool_size = self.config.thread_pool_max_workers
-            if pool_size > 0:
-                self.context.thread_pool = ThreadPoolExecutor(max_workers=pool_size)
-                self.logger.info(f"Thread pool created with max_workers={pool_size}")
             components = topological_order(self.context.components)
             jobs = list(self.context.jobs.values())
             base_jobs = [j for j in jobs if not isinstance(j, (StreamJob, BackgroundJob, CronJob))]
@@ -181,9 +176,6 @@ class Application(BaseComponent):
                     )
                     if first_error is None:
                         first_error = exc
-            if self.context.thread_pool is not None:
-                await asyncio.to_thread(self.context.thread_pool.shutdown, wait=True)
-                self.context.thread_pool = None
             if first_error is not None:
                 raise first_error
 

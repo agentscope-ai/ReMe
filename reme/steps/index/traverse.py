@@ -85,7 +85,6 @@ def _render_answer(graph: TraverseGraph) -> str:
 class TraverseStep(IndexQueryStep):
     """Return a readable bounded traversal answer and its structured graph in metadata."""
 
-    indexes = ("file_graph",)
     file_graph = Ref(BaseFileGraph, ComponentEnum.FILE_GRAPH)
 
     async def execute(self):
@@ -148,7 +147,6 @@ class TraverseStep(IndexQueryStep):
 class ResolveWikiLinkStep(IndexQueryStep):
     """Use the same scoped name lookup for Studio clicks and bidirectional traversal."""
 
-    indexes = ("file_graph",)
     file_graph = Ref(BaseFileGraph, ComponentEnum.FILE_GRAPH)
 
     async def execute(self):

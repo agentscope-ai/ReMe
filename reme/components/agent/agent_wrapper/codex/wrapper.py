@@ -62,10 +62,7 @@ class _TurnUsage:
 class CodexAgentWrapper(BaseAgentWrapper):
     """Configure agents while sharing transport, authentication and session locks."""
 
-    # Codex replays developer instructions from history. Its base instructions can be replaced on resume and fork.
-    _SKILL_PROMPT_KEY = "_reme_skill_instructions"
     SDK_PACKAGE = "openai-codex"
-    SESSION_BACKEND = "codex"
     _SERVER_OPTIONS = frozenset(
         {
             "auth_mode",
@@ -97,12 +94,12 @@ class CodexAgentWrapper(BaseAgentWrapper):
         if invalid:
             raise TypeError(f"Configure Codex process options on codex_app_server: {', '.join(invalid)}")
 
-    def _reply_kwargs(self, kwargs: dict[str, Any]) -> dict[str, Any]:
+    def _merged_kwargs(self, kwargs: dict[str, Any]) -> dict[str, Any]:
         self._reject_server_options(kwargs)
         invalid = sorted({"app_server", "cwd"}.intersection(kwargs))
         if invalid:
             raise TypeError(f"Configure Codex wrapper options on the component: {', '.join(invalid)}")
-        return self._merged_kwargs(kwargs)
+        return super()._merged_kwargs(kwargs)
 
     @staticmethod
     def _enum(enum_cls: Any, value: Any, default: Any = None) -> Any:
@@ -122,8 +119,6 @@ class CodexAgentWrapper(BaseAgentWrapper):
             if "base_instructions" in kwargs
             else self.get_base_instructions([tool_name(job.name) for job in jobs])
         )
-        if section := kwargs.get(self._SKILL_PROMPT_KEY):
-            base_instructions = self._append_system_prompt(base_instructions, section)
         options = {
             "approval_mode": self._enum(ApprovalMode, kwargs.get("approval_mode"), ApprovalMode.deny_all),
             "base_instructions": base_instructions,
@@ -178,13 +173,6 @@ class CodexAgentWrapper(BaseAgentWrapper):
             raise ValueError("fork_session=True requires resume or session_id")
         jobs = None if compact else self._bound_tools(kwargs)
         BaseCodexAppServer.validate_job_tools(jobs)
-        if compact:
-            # Compaction and append can reopen a cold thread before its next turn.
-            saved = await self._load_binding(thread_id)
-            # A native thread without a ReMe binding keeps its existing SDK settings.
-            native_tools = saved is None or saved.get("options", {}).get("native_tools") is True
-        else:
-            native_tools = kwargs["native_tools"]
         await self.start()
         self._active += 1
         self._idle.clear()
@@ -193,10 +181,10 @@ class CodexAgentWrapper(BaseAgentWrapper):
                 thread_id,
                 fork=fork,
                 options={} if compact else self._thread_options(kwargs, jobs),
-                native_tools=native_tools,
+                # Append, guard and compaction reopen the native thread without changing tools.
+                native_tools=compact or kwargs["native_tools"],
                 turn_options={} if compact else self._turn_options(kwargs),
                 jobs=jobs,
-                capability_instructions=kwargs.get(self._SKILL_PROMPT_KEY, ""),
                 injected=self._resolve_injected_job_kwargs(kwargs),
                 keep_empty=keep_empty,
             ) as thread:
@@ -283,12 +271,11 @@ class CodexAgentWrapper(BaseAgentWrapper):
         )
 
     async def _create_session(self, **kwargs) -> str:
-        """Start an empty thread with the same instructions and tools as its future turns."""
-        options = self._reply_kwargs(kwargs)
-        created = options.get("fork_session") or not (options.get("resume") or options.get("session_id"))
+        """Start an empty thread with the current instructions and tools."""
+        created = kwargs.get("fork_session") or not (kwargs.get("resume") or kwargs.get("session_id"))
         thread = None
         try:
-            async with self._session(options, keep_empty=True) as thread:
+            async with self._session(kwargs, keep_empty=True) as thread:
                 return thread.id
         except BaseException:
             if created and thread is not None:
@@ -662,7 +649,6 @@ class CodexAgentWrapper(BaseAgentWrapper):
 
     async def _reply_stream(self, inputs: RunInput, **kwargs) -> AsyncGenerator[StreamChunk, None]:
         """Execute once, retaining every notification and a complete terminal outcome."""
-        kwargs = self._reply_kwargs(kwargs)
         output_schema = kwargs.get("output_schema")
         emitted_usage = None
         async with self._session(kwargs) as thread:

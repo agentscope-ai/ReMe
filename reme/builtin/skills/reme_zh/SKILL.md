@@ -9,7 +9,7 @@ description: 用 ReMe CLI 查找记忆、读写 remefs:// 文件、批量处理�
 
 ReMe 把记忆存成文件，`remefs://` 是工作区根目录。用 `reme shell` 读原文、搜索文件，用 `reme apply_patch` 修改文本。Python 中的 `reme.cat(path).text` 也能访问同一份原文。索引可以从原文重建。
 
-| 默认目录 | 内容示例 | 默认文件权限 | 索引范围 |
+| 目录 | 内容示例 | `file_system` 文件权限 | 索引范围 |
 | --- | --- | --- | --- |
 | `remefs://daily/` | 每日记录、会议笔记 | 读写 | Markdown |
 | `remefs://digest/` | 总结、提炼出的决定 | 读写 | Markdown |
@@ -32,7 +32,7 @@ reme shell cmd="cat remefs://daily/meeting.md"
 
 ## 找记忆
 
-默认只索引 `daily` 和 `digest` 里的 `.md` 文件。复核刚写入的内容，或查未索引的文件时，用 `shell`。
+`file_system` 只索引 `daily` 和 `digest` 里的 Markdown。默认配置还索引 `auto_memory`、`dream_global` 和 `project`，原文只能通过 Shell 指定获准的会话 JSONL 路径读取。复核刚写入的内容，或查未索引的文件时，用 `shell`。
 
 | CLI 示例 | 用途 |
 | --- | --- |
@@ -61,8 +61,9 @@ reme shell cmd="sed -n '1,12p' remefs://daily/meeting.md"
 | CLI 示例 | 用途 |
 | --- | --- |
 | `reme shell cmd="sed -n '1,3p' remefs://daily/meeting.md"` | 读原文、查目录、搜索和追加 |
+| `reme update_frontmatter path=remefs://daily/meeting.md key=description value="Release notes" expected_version=v1` | 按版本修改一个文件头字段。把 v1 换成 reme.stat(path).version 返回的版本 |
 | `reme apply_patch < changes.patch` | 新建、覆盖、局部修改或删除 UTF-8 文件 |
-| `reme view_image path=remefs://resource/board.png detail=high` | 看图片。细节可选 `high` 或 `original` |
+| `reme view_image path=remefs://daily/board.png detail=high` | 看图片。细节可选 `high` 或 `original` |
 | `reme python code="print(reme.head('remefs://daily/meeting.md', n=3).text)"` | 读取前三行，或在脚本里组合多步操作 |
 
 - 读全文用 `cat remefs://daily/meeting.md`。按行读用表中的 `sed`，行号从 1 开始，含首尾行。用 `>>` 追加，`>` 会覆盖原文。
@@ -117,9 +118,22 @@ PATCH
 `local_path` 是运行 CLI 的机器上的绝对路径，`remefs_path` 是工作区地址。文件和目录用法相同。相同内容会跳过，明确要覆盖时才传 `overwrite=true`。工具接入时，上传和下载需要授权本地 `transfer_dir`，网络 `/mcp` 不提供文件传输。
 
 ```bash
-reme upload local_path="$PWD/plan.md" remefs_path=remefs://resource/plan.md
-reme download remefs_path=remefs://resource/plan.md local_path="$PWD/copy.md"
+reme upload local_path="$PWD/plan.md" remefs_path=remefs://daily/plan.md
+reme download remefs_path=remefs://daily/plan.md local_path="$PWD/copy.md"
 ```
+
+## 上下文与提醒
+
+`default` 和 `studio` 还会索引 `remefs://auto_memory/`、`remefs://dream_global/` 和 `remefs://project/` 下的 Markdown 文件。先用 `reme list_context` 找概览，拿到 `origin_path` 后读取原文。文中的相对链接从当前文件所在目录解析。用 `reme help` 确认可用命令。
+
+| CLI 示例 | 用途 |
+| --- | --- |
+| `reme list_context type=session` | 从会话概览找到交接记录 |
+| `reme list_projects` | 查询项目与工作目录的映射 |
+| `reme manage_agent action=list` | 查看各 Agent 的开关和积压 |
+| `reme manage_reminder action=list` | 查看当前收件人的待处理提醒 |
+
+`watch_codex`、`watch_claude`、`run_auto_memory`、`run_dream_global` 和 `run_dream_project` 由服务调度。`read_inbox` 仅供当前任务读取本批输入。执行后台任务时，使用本批已注册的工具，只在指定目标目录内写入。
 
 ## 检查服务与索引
 
@@ -129,7 +143,7 @@ reme download remefs_path=remefs://resource/plan.md local_path="$PWD/copy.md"
 | `reme health_check` | 检查服务是否健康 |
 | `reme version` | 查看当前连接的 ReMe 服务版本 |
 
-默认配置 `default.yaml` 用 `reme start config=default` 启动，HTTP 地址为 `http://127.0.0.1:2333`，MCP 挂在 `/mcp`。默认工作区是 `.reme`，`file_system.default` 使用可写的本地存储 `storage.local`，根路径为 `.`。`storage_dir` 和 `index_dir` 分别为 `storage` 和 `indexes`。操作文件始终使用逻辑地址。
+`reme start` 启动 `default.yaml`，`reme start config=file_system` 只启用文件与检索功能。HTTP 地址为 `http://127.0.0.1:2333`，MCP 挂在 `/mcp`。默认工作区是 `.reme`，`file_system.default` 使用可写的本地存储 `storage.local`，根路径为 `.`。`storage_dir` 和 `index_dir` 分别为 `storage` 和 `indexes`。操作文件始终使用逻辑地址。
 
 服务返回 `healthy` 时索引仍可能在重建。遇到 `index_rebuilding` 时，运行 `reme health_check show_metadata=true`，查看返回的元数据中 `health.components` 下各索引的 `index_ready`，也可先用 Shell 查原文。
 

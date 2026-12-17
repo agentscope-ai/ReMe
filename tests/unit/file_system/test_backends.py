@@ -137,7 +137,7 @@ def test_ssh_rejects_unsafe_settings(invalid):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("backend", ["ssh", "sftp"])
 async def test_ssh_default_binding_and_disconnect(tmp_path, ssh_options, backend):
-    config = resolve_app_config(config="default", workspace_dir=str(tmp_path / "client"), log_to_file=False)
+    config = resolve_app_config(config="file_system", workspace_dir=str(tmp_path / "client"), log_to_file=False)
     components = config["components"]
     assert set(components["storage"]) == {"local"}
     assert components["file_system"]["default"]["storage"] == "local"
@@ -613,7 +613,7 @@ async def test_remote_index_refresh_and_external_overwrite(tmp_path, ssh_options
     import os
     import time
 
-    config = resolve_app_config(config="default", workspace_dir=str(tmp_path / "client"), log_to_file=False)
+    config = resolve_app_config(config="file_system", workspace_dir=str(tmp_path / "client"), log_to_file=False)
     config["components"]["storage"] = {"local": {"backend": backend, **ssh_options}}
     for job in ("refresh_indexes", "reconcile_indexes"):
         config["jobs"][job]["cron"] = "0 0 1 1 *"

@@ -32,48 +32,37 @@ def test_cc_runtime_prompts_preserve_configured_append_without_accumulating(tmp_
 
 
 @pytest.mark.parametrize("setting_sources", [None, ["user"], ["project"]])
-def test_claude_skill_catalog_preserves_native_options(tmp_path, setting_sources):
-    """The SDK gets its own skill defaults and the ReMe catalog in the preset append."""
+def test_claude_packaged_skill_preserves_native_options(tmp_path, setting_sources):
+    """Append ReMe instructions without modifying the native skill sources."""
     wrapper = _wrapper(tmp_path)
     wrapper.kwargs["system_prompt"] = {"type": "preset", "preset": "claude_code", "snapshot": False}
-    path = "reme_agents/Remy/skills/one/SKILL.md"
-    (tmp_path / path).parent.mkdir(parents=True)
-    (tmp_path / path).write_text("Private skill body.")
-    reference = {"name": "one", "description": "Use one", "path": path}
     role = wrapper.get_session_system_prompt("Chat role.")
-    kwargs = {"native_tools": True, "skills": [reference], "system_prompt": role}
+    kwargs = {"native_tools": True, "system_prompt": role}
     if setting_sources is not None:
         kwargs["setting_sources"] = setting_sources
     options = wrapper._build_options("hello", **wrapper._merged_kwargs(kwargs))
     assert options.skills is None and options.setting_sources == setting_sources
     assert options.system_prompt["snapshot"] is False and options.system_prompt["preset"] == "claude_code"
     assert role["append"] == "Chat role." and options.system_prompt["append"].startswith(role["append"])
-    assert path in options.system_prompt["append"] and "Private skill body." not in options.system_prompt["append"]
+    assert options.system_prompt["append"].count("# Using ReMe") == 1
     assert not (tmp_path / ".claude/skills").exists()
     assert not (Path(options.env["CLAUDE_CONFIG_DIR"]) / "skills").exists()
 
 
 @pytest.mark.parametrize("form", ["text", "custom", "file"])
-def test_claude_preserves_custom_role_when_appending_a_skill(tmp_path, form):
-    """The catalog works with every SDK custom prompt form."""
+def test_claude_preserves_custom_role_with_packaged_skill(tmp_path, form):
+    """The packaged skill works with every SDK custom prompt form."""
     wrapper = _wrapper(tmp_path)
-    path = tmp_path / "SKILL.md"
-    path.write_text("Skill body.")
     role_file = tmp_path / "role.md"
     role_file.write_text("Custom role.")
     custom = {"type": "custom", "prompt": "Custom role.", "snapshot": False}
     role = {"text": "Custom role.", "custom": custom, "file": {"type": "file", "path": "role.md"}}[form]
-    options = wrapper._merged_kwargs(
-        {
-            "system_prompt": role,
-            "skills": [{"name": "one", "description": "Read one", "path": "SKILL.md"}],
-        },
-    )
-    prompt = options["system_prompt"]
+    prompt = wrapper._build_options("hello", system_prompt=role).system_prompt
     if form == "custom":
         assert prompt["snapshot"] is False and custom["prompt"] == "Custom role."
+    if isinstance(prompt, dict):
         prompt = prompt["prompt"]
-    assert prompt.startswith("Custom role.") and "Read one" in prompt
+    assert "Custom role." in prompt and prompt.count("# Using ReMe") == 1
     assert role_file.read_text() == "Custom role."
 
 

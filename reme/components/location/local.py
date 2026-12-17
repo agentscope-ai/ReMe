@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import islice
 
+from ...constants import LOCATION_DIR
 from ...core.registry import R
 from ...schema.file_path import RemePath
 from ...schema.file_system_error import FileSystemError
@@ -20,7 +21,6 @@ from ...utils.concurrency import complete_in_thread
 from ..file_system import BaseFileSystem, CallScope
 from ._areas import LocationAreas
 from .base import (
-    LOCATION_DIR,
     BaseLocationHistory,
     InvalidLocationSnapshot,
     LocationAccessDenied,

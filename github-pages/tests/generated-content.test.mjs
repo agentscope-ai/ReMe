@@ -191,16 +191,26 @@ test("uses the default CLI for text operations in both languages", async () => {
   }
 });
 
-test("generates the callable Job reference from both public presets", async () => {
+test("generates only callable Jobs across the Studio inheritance chain", async () => {
+  const files = parseYaml(await readFile(path.join(repoDir, "reme/builtin/config/file_system.yaml"), "utf8"));
   const config = parseYaml(await readFile(path.join(repoDir, "reme/builtin/config/default.yaml"), "utf8"));
   const studio = parseYaml(await readFile(path.join(repoDir, "reme/builtin/config/studio.yaml"), "utf8"));
-  const jobs = { ...config.jobs, ...studio.jobs };
+  assert.equal(config.extends, "file_system");
+  assert.equal(studio.extends, "default");
+  const jobs = { ...files.jobs };
+  for (const preset of [config, studio]) {
+    for (const [name, job] of Object.entries(preset.jobs)) jobs[name] = { ...jobs[name], ...job };
+  }
   const callableJobs = Object.entries(jobs)
-    .filter(([, job]) => !["background", "cron"].includes(job.backend))
+    .filter(([, job]) => job.enable_serve !== false && !["background", "cron"].includes(job.backend))
     .map(([name]) => name);
 
   for (const language of ["zh", "en"]) {
     const reference = await readFile(path.join(generatedDir, language, "reference", "jobs.md"), "utf8");
+    assert.doesNotMatch(reference, /read_inbox|watch_codex|run_dream_project/);
+    assert.match(reference, /reme list_context type=session/);
+    assert.match(reference, /reme list_projects/);
+    assert.doesNotMatch(reference, /reme list_projects action=/);
     for (const job of callableJobs) assert.ok(reference.includes(`### ${"`"}${job}${"`"}`), job);
     for (const name of callableJobs) {
       const section = reference.split("### `" + name + "`")[1].split("\n##")[0];

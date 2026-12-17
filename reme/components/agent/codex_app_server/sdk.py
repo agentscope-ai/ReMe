@@ -31,7 +31,6 @@ class _ThreadState:
     appends: dict[str, SessionMessage] = field(default_factory=dict)
     users: int = 0
     revision: int = 0
-    binding: dict[str, Any] | None = None
     jobs: dict[str, Any] = field(default_factory=dict)
     injected: dict[str, Any] = field(default_factory=dict)
     completion: asyncio.Future[None] | None = None
@@ -42,7 +41,6 @@ class _ThreadState:
     history_observed: bool = False
     initializing: bool = False
     ephemeral: bool = False
-    ephemeral_contract: dict | None = None
     turn_options: dict[str, Any] = field(default_factory=dict)
 
 
@@ -448,17 +446,6 @@ class SdkCodexAppServer(BaseCodexAppServer):
         except Exception as exc:
             return {"success": False, "contentItems": [{"type": "inputText", "text": str(exc)}]}
 
-    def temporary_binding(self, session_id):
-        state = self._threads.get(session_id)
-        return state.ephemeral_contract if state else None
-
-    def bind_temporary(self, session_id, binding):
-        state = self._threads.get(session_id)
-        if state is None or not state.ephemeral:
-            return False
-        state.ephemeral_contract = binding
-        return True
-
     def _clear_threads(self):
         self._threads.clear()
 
@@ -653,7 +640,6 @@ class SdkCodexAppServer(BaseCodexAppServer):
         native_tools: bool = True,
         turn_options: dict[str, Any] | None = None,
         jobs: list[Any] | None = None,
-        capability_instructions: str = "",
         injected: dict[str, Any] | None = None,
         keep_empty: bool = False,
     ) -> AsyncIterator[AsyncThread]:
@@ -680,10 +666,6 @@ class SdkCodexAppServer(BaseCodexAppServer):
                         options["config"] = await reme_only_config(
                             codex, self.session_path, self._codex_bin, options.get("cwd"), options.get("config") or {}
                         )
-                    if source and source.binding and options.get("sandbox") is None:
-                        # An empty source may require thread_start, which has no native parent to inherit from.
-                        options["sandbox"] = source.binding["sandbox"]
-                        options["config"] = {**source.binding["workspace_write"], **(options.get("config") or {})}
                     prepared_turn_options = dict(state.turn_options)
                     prepared_turn_options.update(turn_options or {})
                     acquired = monotonic()
@@ -727,14 +709,6 @@ class SdkCodexAppServer(BaseCodexAppServer):
                         # Ephemeral forks have no rollout to resume after an unsubscribe.
                         state.pending = thread
                     state.turn_options = prepared_turn_options
-                    state.binding = {
-                        "sandbox": options.get("sandbox"),
-                        "workspace_write": {
-                            k: v
-                            for k, v in (options.get("config") or {}).items()
-                            if k.startswith("sandbox_workspace_write")
-                        },
-                    }
                 self._threads[thread.id] = state
                 if thread_id and not fork:
                     await self.wait_idle(thread)

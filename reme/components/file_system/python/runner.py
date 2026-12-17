@@ -9,7 +9,7 @@ from contextlib import suppress
 from pathlib import Path
 
 from ....schema.file_system import FileSystemError
-from ....schema.python_execution import PythonResult
+from ....schema.shell import ShellResult
 from ....utils.concurrency import finish_cleanup
 from ..runtime.engine import OutputCollector
 from .rpc import RemeBridge
@@ -124,7 +124,7 @@ class PythonRunner:
                     await process.stdin.drain()
                 elif kind == Message.EXIT:
                     reusable = True
-                    return PythonResult(
+                    return ShellResult(
                         exit_code=int(data),
                         stdout=stdout.text(),
                         stderr=stderr.text(),

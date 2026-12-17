@@ -9,7 +9,7 @@ from reme import Application
 from reme.components.index.base import BaseIndex
 from reme.components.index.keyword.bm25 import BM25Index
 from reme.config import resolve_app_config
-from reme.components.index.snapshot import InvalidSnapshot, bucket_for
+from reme.components.index.snapshot import bucket_for
 from reme.schema.file_system import FileSystemError
 from reme.schema.shell import WriteRequest
 from reme.components.file_system import CallScope
@@ -120,28 +120,16 @@ async def test_public_job_original_lines_incremental_publish_and_restart(tmp_pat
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("target", ["part", "manifest"])
-@pytest.mark.parametrize("managed", [True, False])
-async def test_corruption_rebuilds_only_when_sources_exist(tmp_path, target, managed):
-    roots = [URI.rsplit("/", 1)[0]] if managed else []
-    async with application(tmp_path, "local", source_dirs=roots) as app:
+async def test_corruption_rebuilds_from_files(tmp_path, target):
+    async with application(tmp_path, "local") as app:
         index = app.context.components["keyword_index"]["default"]
-        if managed:
-            await write(index.file_system, URI, "kingfisher")
-            await index.rebuild()
-        else:
-            await index.add_docs({"a": "kingfisher"})
-            await index.dump()
+        await write(index.file_system, URI, "kingfisher")
+        await index.rebuild()
         pages = next(iter(index.snapshot.buckets.values()))
         path = index.snapshot.parts.child(pages[0] + ".bin") if target == "part" else index.snapshot.head
         physical = tmp_path / path.relative
         physical.write_bytes(b"damaged")
-    if not managed:
-        with pytest.raises((InvalidSnapshot, RuntimeError), match="(?i)(restore|start|checksum)"):
-            async with application(tmp_path, "local", source_dirs=[]):
-                pytest.fail("manual index must fail startup")
-        assert physical.read_bytes() == b"damaged"
-        return
-    async with application(tmp_path, "local", source_dirs=roots) as app:
+    async with application(tmp_path, "local") as app:
         index = app.context.components["keyword_index"]["default"]
         with pytest.raises(FileSystemError, match="rebuilding"):
             await index.search_files("kingfisher", 1)
@@ -183,7 +171,7 @@ async def test_cancelled_reconciliation_retries_and_preserves_concurrent_writes(
 
 @pytest.mark.asyncio
 async def test_index_refresh_populates_sqlite(tmp_path):
-    job = resolve_app_config()["jobs"]["refresh_indexes"]
+    job = resolve_app_config(config="file_system")["jobs"]["refresh_indexes"]
     job["cron"] = "* * * * * *"
     job["steps"] = job["steps"][:2]
     async with application(tmp_path, "sqlite", jobs={"refresh_indexes": job}) as app:
@@ -212,7 +200,7 @@ async def startup_record(app):
 
 @pytest.mark.asyncio
 async def test_index_jobs_run_serially_and_isolate_failures(tmp_path, monkeypatch):
-    config = resolve_app_config(workspace_dir=str(tmp_path), log_config=False, log_to_file=False)
+    config = resolve_app_config(config="file_system", workspace_dir=str(tmp_path), log_config=False, log_to_file=False)
     calls = []
     active = False
 
@@ -245,7 +233,7 @@ async def test_index_jobs_run_serially_and_isolate_failures(tmp_path, monkeypatc
 @pytest.mark.asyncio
 @pytest.mark.parametrize("backend", ["local", "sqlite"])
 async def test_periodic_check_recovers_unreported_changes(tmp_path, backend):
-    config = resolve_app_config(workspace_dir=str(tmp_path), log_config=False, log_to_file=False)
+    config = resolve_app_config(config="file_system", workspace_dir=str(tmp_path), log_config=False, log_to_file=False)
     config["components"]["storage"] = {"local": {"backend": backend}}
     async with Application(**config) as app:
         job = app.context.jobs["reconcile_indexes"]
@@ -293,7 +281,7 @@ async def test_slow_source_scan_does_not_hold_startup_requests_or_shutdown(tmp_p
             cancelled.set()
         yield
 
-    config = resolve_app_config(workspace_dir=str(tmp_path), log_config=False, log_to_file=False)
+    config = resolve_app_config(config="file_system", workspace_dir=str(tmp_path), log_config=False, log_to_file=False)
     monkeypatch.setattr(BM25Index, "_sources", slow_sources)
     async with asyncio.timeout(5):
         async with Application(**config) as app:

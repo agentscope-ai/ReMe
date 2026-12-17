@@ -6,8 +6,6 @@ from ...core.component import BaseComponent
 from ...enumeration import ComponentEnum
 from ...schema.location import LocationInput, LocationQuery
 
-LOCATION_DIR = "location"
-
 
 class LocationAccessDenied(PermissionError):
     """The request cannot access this location history."""

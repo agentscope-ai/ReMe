@@ -6,7 +6,7 @@ description: 使用 Docker 运行 ReMe 和 Studio，并将持久记忆保存在�
 # Docker 部署
 
 镜像包含 ReMe 的 `core` 依赖、HEIF 图片支持和 Studio 静态资源。默认配置提供 HTTP API 和 `/mcp`。
-选择 `REME_CONFIG=studio` 后，根路径 `/` 提供 Studio。基础文件操作和 BM25 检索无需模型凭证。
+选择 `REME_CONFIG=studio` 后，根路径 `/` 提供 Studio。仅需文件操作和 BM25 检索时，设置 `REME_CONFIG=file_system`。默认配置和 Studio 会监听容器内可见的会话日志。
 
 要让 Web、Mac 和安卓连接同一个个人云端实例，见[搭建自己的云端 ReMe](./cloud_reme.md)。
 

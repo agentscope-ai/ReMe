@@ -622,25 +622,23 @@ async def test_deferred_job_can_reenter_group_after_parent_releases_it(context):
 
 
 @pytest.mark.asyncio
-async def test_manual_cron_selects_one_phase_and_its_session_grants(context):
+async def test_manual_cron_selects_one_phase(context):
     async def body(step):
         assert step.context.arguments == {}
-        step.context.response.answer = step.tool_limits["marker"]
+        step.context.response.answer = step.kwargs["marker"]
 
-    steps = [{"backend": "callback_step", "callback": body}]
     job = _job(
         context,
         CronJob,
         cron="0 0 1 1 *",
         parameters={"type": "object", "additionalProperties": False},
-        steps=steps,
-        init_steps=steps,
+        steps=[{"backend": "callback_step", "callback": body, "marker": "regular"}],
+        init_steps=[{"backend": "callback_step", "callback": body, "marker": "boot"}],
     )
     context.schedule_cron = False
     async with job:
-        grants = {"test": [{"marker": "regular"}, {"marker": "boot"}]}
-        assert (await job(_session_step_grants=grants)).answer == "regular"
-        assert (await job(phase="init", _session_step_grants=grants)).answer == "boot"
+        assert (await job()).answer == "regular"
+        assert (await job(phase="init")).answer == "boot"
         assert not (await job(phase="both")).success
         assert not (await job(phase="scheduled", extra=True)).success
         assert context.history.get_job_count("test") == 3

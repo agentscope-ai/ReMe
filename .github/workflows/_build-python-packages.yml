@@ -83,6 +83,8 @@ jobs:
           assert set(metadata.metadata("reme-ai").get_all("Provides-Extra")) == {"core", "dev", "studio"}
           assert all(find_spec(name) is None for name in ("agentscope", "asyncssh", "openai_codex", "claude_agent_sdk"))
           assert "search" in reme_engine.engine_info().supported_operations
+          assert "file_watching" in reme_engine.engine_info().supported_features
+          assert hasattr(reme_engine, "RemeJsonlWatcher")
           assert metadata.packages_distributions()["reme_engine"] == ["reme-engine"]
 
           for module in ("jobs", "services.http", "services.mcp", "services.cli", "steps.agent", "steps.system"):
@@ -91,10 +93,11 @@ jobs:
               assert find_spec(f"reme.{module}") is None
           assert files("reme.components.index.keyword").joinpath("stopwords.txt").read_text(encoding="utf-8").strip()
           builtin = files("reme").joinpath("builtin")
-          for name in ("reme", "reme_zh"):
-              assert builtin.joinpath("skills", name, "SKILL.md").read_text(encoding="utf-8").strip()
+          for name in ("reme", "record-skill", "index-skill", "reminder_skill"):
+              for suffix in ("", "_zh"):
+                  assert builtin.joinpath("skills", name + suffix, "SKILL.md").read_text(encoding="utf-8").strip()
           config = builtin.joinpath("config")
-          for path in ("default.yaml", "studio.yaml", "_managed.yaml"):
+          for path in ("file_system.yaml", "default.yaml", "studio.yaml", "connector.yaml", "_managed.yaml"):
               assert yaml.safe_load(config.joinpath(path).read_text(encoding="utf-8"))["jobs"]
           wrapper = files("reme.components.agent.agent_wrapper")
           prompts = yaml.safe_load(wrapper.joinpath("base.yaml").read_text(encoding="utf-8"))

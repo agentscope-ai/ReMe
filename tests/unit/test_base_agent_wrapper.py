@@ -112,10 +112,10 @@ async def test_native_tools_are_one_boolean_setting_for_all_backends(wrapper_cla
     context = ApplicationContext(workspace_dir=str(tmp_path))
     default = wrapper_class(app_context=context)
     enabled = wrapper_class(app_context=context, native_tools=True)
-    assert (await default._session_options({}))[0]["native_tools"] is False
-    assert (await default._session_options({"native_tools": True}))[0]["native_tools"] is True
-    assert (await enabled._session_options({}))[0]["native_tools"] is True
-    assert (await enabled._session_options({"native_tools": False}))[0]["native_tools"] is False
+    assert (await default._session_options({}))["native_tools"] is False
+    assert (await default._session_options({"native_tools": True}))["native_tools"] is True
+    assert (await enabled._session_options({}))["native_tools"] is True
+    assert (await enabled._session_options({"native_tools": False}))["native_tools"] is False
     with pytest.raises(ValueError, match="native_tools"):
         await default._session_options({"native_tools": "false"})
 
@@ -278,7 +278,7 @@ async def test_agentscope_structured_output_uses_model_tool_choice_policy(tmp_pa
 
 
 @pytest.mark.asyncio
-async def test_default_job_scope_is_shared_with_mcp_and_pinned_on_resume(tmp_path):
+async def test_current_job_scope_applies_to_new_resumed_and_forked_sessions(tmp_path):
     from reme.jobs import SequentialJob, StreamJob
     from reme.core.job_scope import service_tool_scope
 
@@ -288,19 +288,20 @@ async def test_default_job_scope_is_shared_with_mcp_and_pinned_on_resume(tmp_pat
         cls = StreamJob if name == "chat" else SequentialJob
         ctx.jobs[name] = cls(name=name, app_context=ctx, enable_serve=name != "private_job", enabled=name != "disabled")
     ctx.app_config.service.jobs = sorted(set(ctx.jobs) - {"unused"})
-    options, binding = await wrapper._session_options({})
+    options = await wrapper._session_options({})
     assert options["job_tools"] == ["download", "read_notes", "upload"] and options["native_tools"] is False
-    await wrapper._save_binding("initial", binding)
     ctx.jobs["new_job"] = SequentialJob(name="new_job", app_context=ctx)
     ctx.app_config.service.jobs.append("new_job")
-    assert (await wrapper._session_options({}))[0]["job_tools"] == ["download", "new_job", "read_notes", "upload"]
-    for extra in ({}, {"job_tools": "all"}, {"fork_session": True}):
-        resumed, _ = await wrapper._session_options({"resume": "initial", **extra})
-        assert resumed["job_tools"] == ["download", "read_notes", "upload"] and resumed["native_tools"] is False
-    assert (await wrapper._session_options({"job_tools": []}))[0]["job_tools"] == []
-    with pytest.raises(ValueError, match="native_tools"):
-        await wrapper._session_options({"resume": "initial", "native_tools": True})
+    for extra in ({}, {"resume": "initial"}, {"resume": "initial", "fork_session": True}):
+        options = await wrapper._session_options(extra)
+        assert options["job_tools"] == ["download", "new_job", "read_notes", "upload"]
+        assert options["native_tools"] is False
     with service_tool_scope({"new_job"}):
-        assert (await wrapper._session_options({}))[0]["job_tools"] == ["new_job"]
+        assert (await wrapper._session_options({"resume": "initial"}))["job_tools"] == ["new_job"]
         with pytest.raises(ValueError, match="unavailable"):
-            await wrapper._session_options({"resume": "initial"})
+            await wrapper._session_options({"resume": "initial", "job_tools": ["read_notes"]})
+
+    wrapper.kwargs["job_tools"] = ["read_notes"]
+    override = await wrapper._session_options({"resume": "initial", "job_tools": [], "native_tools": True})
+    assert override["job_tools"] == [] and override["native_tools"]
+    assert (await wrapper._session_options({"resume": "initial"}))["job_tools"] == ["read_notes"]

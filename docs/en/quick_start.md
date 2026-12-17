@@ -17,8 +17,8 @@ python -m pip install reme-ai
 
 | Install command | Included features |
 | --- | --- |
-| `pip install reme-ai` | Default service, CLI, HTTP, MCP, file operations, search, local and SQLite storage without AgentScope |
-| `pip install "reme-ai[core]"` | Adds AgentScope, Codex, Claude, SSH, SFTP, web search and area lookups |
+| `pip install reme-ai` | `file_system` preset, CLI, HTTP, MCP, file operations, search, local and SQLite storage without AgentScope |
+| `pip install "reme-ai[core]"` | Adds the default Context Layer, AgentScope, Codex, Claude, SSH, SFTP, web search and area lookups |
 | `pip install "reme-ai[core,dev]"` | Adds development and test tools |
 | `pip install "reme-ai[core,studio]"` | Full backend and Studio frontend for `reme start config=studio` |
 
@@ -35,8 +35,10 @@ python -m pip install ./rust -e .
 Start the service in one terminal and leave it running. The default address is `127.0.0.1:2333`. If the port is busy, add `service.port=8181` to the command.
 
 ```bash
-reme start config=default workspace_dir=.reme-quickstart
+reme start config=file_system workspace_dir=.reme-quickstart
 ```
+
+To process local sessions automatically, review the [preset and model settings](./configuration.md) before running `reme start`.
 
 Use the same Python environment in a second terminal. The CLI connects over HTTP by default. No MCP setup is required.
 

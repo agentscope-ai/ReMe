@@ -729,99 +729,98 @@ async def test_missing_source_rollout_only_tolerated_before_first_history(runtim
 
 
 @pytest.mark.asyncio
-async def test_cold_session_pins_the_job_schema_and_file_grant(tmp_path, monkeypatch):
+async def test_cold_resume_uses_current_chat_tools_and_file_permissions(tmp_path, monkeypatch):
     from reme import Application
     from reme.config import resolve_app_config
 
     def application(*, enable_read=True):
         cfg = resolve_app_config(config="studio", log_config=False, workspace_dir=str(tmp_path))
         cfg["jobs"]["read"]["enable_tool"] = enable_read
+        cfg["jobs"]["chat"]["steps"][0].update(job_tools=["read"], native_tools=False)
         return Application(**cfg)
 
     async with application() as app:
         wrapper = app.context.components["agent_wrapper"]["default"]
-        session_id = await wrapper.create_session(job_tools=["read"])
+        session_id = await wrapper.create_session(job_tools=[], native_tools=True)
+        assert not (wrapper.agent_root / "thread_bindings").exists()
+
     async with application(enable_read=False) as app:
         wrapper = app.context.components["agent_wrapper"]["default"]
+        options = await wrapper._session_options({"resume": session_id})
+        assert "read" not in options["job_tools"]
         with pytest.raises(ValueError, match="unavailable as an Agent tool: read"):
-            await wrapper._session_options({"resume": session_id})
+            await wrapper._session_options({"resume": session_id, "job_tools": ["read"]})
+
     async with application() as app:
         wrapper = app.context.components["agent_wrapper"]["default"]
-        options, original = await wrapper._session_options({"resume": session_id})
-        assert options["job_tools"] == ["read"]
 
         async def offline_reply(query, **kwargs):
             from reme.enumeration import ChunkEnum
             from reme.schema import StreamChunk
 
-            assert kwargs["job_tools"] == ["read"]
+            assert kwargs["job_tools"] == ["read"] and not kwargs["native_tools"]
+            assert kwargs["resume"] == session_id
             outcome = wrapper._reply_result(session_id=session_id, result=query, raw={})
             yield StreamChunk(chunk_type=ChunkEnum.REPLY_END, session_id=session_id, chunk=outcome)
 
         monkeypatch.setattr(wrapper, "_reply_stream", offline_reply)
         events = [c async for c in app.run_stream_job("chat", session_id=session_id, query="continue")]
         assert events[-1].done and events[-2].chunk["result"] == "continue"
-        with pytest.raises(ValueError, match="Cannot change job_tools"):
-            await wrapper._session_options({"resume": session_id, "job_tools": ["read", "search"]})
-        (grant,) = original["jobs"]["read"]["scopes"][0].values()
-        assert grant["read_paths"]
-        app.context.jobs["read"].step_specs[0][1]["read_paths"] = ["remefs://"]
-        resumed, restored = await wrapper._session_options({"resume": session_id})
-        assert restored == original
-        (tmp_path / "outside.txt").write_text("outside first grant", encoding="utf-8")
-        (reader,) = wrapper._job_tools(resumed)
+        options = await wrapper._session_options({"resume": session_id, "job_tools": ["read"]})
+        (reader,) = wrapper._job_tools(options)
+        (tmp_path / "outside.txt").write_text("visible with the current grant", encoding="utf-8")
+        settings = app.context.jobs["read"].step_specs[0][1]
+        settings["read_paths"] = ["remefs://"]
+        assert (await reader(path="remefs://outside.txt")).content
+        wrapper.kwargs["injected_job_kwargs"] = {"_allowed_paths": ["daily"]}
+        restricted = await wrapper._session_options(
+            {"resume": session_id, "job_tools": ["read"], "injected_job_kwargs": {"_allowed_paths": ["outside.txt"]}}
+        )
+        (restricted_reader,) = wrapper._job_tools(restricted)
+        with pytest.raises(ValueError, match="not authorized"):
+            await restricted_reader(path="remefs://outside.txt")
+        settings["read_paths"] = ["remefs://daily"]
         with pytest.raises(ValueError, match="not authorized"):
             await reader(path="remefs://outside.txt")
-        app.context.jobs["read"].step_specs[0][1]["read_paths"] = ["remefs://daily"]
-        with pytest.raises(ValueError, match="lost read_paths"):
-            await wrapper._session_options({"resume": session_id})
-        path = wrapper._binding_path(session_id)
-        path.write_text(json.dumps({"options": original["options"]}), encoding="utf-8")
-        with pytest.raises(ValueError, match="no effective tool binding"):
-            await wrapper._session_options({"resume": session_id})
         assert (await wrapper.read_session(session_id)).session_id == session_id
+        assert not (wrapper.agent_root / "thread_bindings").exists()
 
 
 @pytest.mark.asyncio
-async def test_cold_resume_and_fork_enforce_original_python_and_shell_grants(tmp_path):
+async def test_cold_resume_and_fork_use_current_python_and_shell_grants(tmp_path):
     from reme import Application
     from reme.config import resolve_app_config
 
-    def app(ops, commands):
+    def app(ops):
         config = resolve_app_config(config="studio", workspace_dir=str(tmp_path), log_to_file=False, log_config=False)
         config["components"]["file_system"]["default"]["python"] = {"exposed_ops": ops}
-        config["components"]["file_system"]["default"]["commands"] = commands
+        config["components"]["file_system"]["default"]["commands"] = [*ops, "python"]
+        config["components"]["agent_wrapper"]["default"]["job_tools"] = ["shell", "python"]
         return Application(**config)
 
-    jobs = ["shell", "python"]
-    async with app(["ls"], ["ls", "python"]) as original:
+    async with app(["ls"]) as original:
         wrapper = original.context.components["agent_wrapper"]["default"]
-        parent = await wrapper.create_session(job_tools=jobs)
+        parent = await wrapper.create_session()
 
-    async with app(["ls", "stat"], ["ls", "stat", "python"]) as expanded:
+    async with app(["ls", "stat"]) as expanded:
         wrapper = expanded.context.components["agent_wrapper"]["default"]
         child = await wrapper.create_session(resume=parent, fork_session=True)
-        fresh = await wrapper.create_session(job_tools=jobs)
-        assert len({child, fresh, parent}) == 3
-        for session in (parent, child, fresh):
-            options, _ = await wrapper._session_options({"resume": session})
+        assert child != parent
+        for session in (parent, child):
+            options = await wrapper._session_options({"resume": session})
             shell, python = wrapper._job_tools(options)
-            assert (await python(code="print(len(reme.ls()))")).content
             stat = "print(reme.stat('remefs://daily'))"
-            for tool, args in (
-                (python, {"code": stat}),
-                (shell, {"cmd": f'python -c "{stat}"'}),
-                (shell, {"cmd": "stat remefs://daily"}),
-            ):
-                if session == fresh:
-                    assert (await tool(**args)).content
-                else:
-                    with pytest.raises(ValueError):
-                        await tool(**args)
+            assert (await python(code=stat)).content
+            assert (await shell(cmd=f'python -c "{stat}"')).content
+            assert (await shell(cmd="stat remefs://daily")).content
 
-    async with app(["stat"], ["stat", "python"]) as reduced:
+    async with app(["stat"]) as reduced:
         wrapper = reduced.context.components["agent_wrapper"]["default"]
-        for fork in (False, True):
-            with pytest.raises(ValueError, match="lost (commands|ops).*ls"):
-                await wrapper.create_session(resume=parent, fork_session=fork)
-        assert (await wrapper.read_session(parent)).session_id == parent
+        for session in (parent, child):
+            options = await wrapper._session_options({"resume": session})
+            shell, python = wrapper._job_tools(options)
+            with pytest.raises(ValueError):
+                await shell(cmd="ls remefs://daily")
+            with pytest.raises(ValueError):
+                await python(code="print(reme.ls())")
+            assert (await wrapper.read_session(session)).session_id == session

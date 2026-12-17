@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 
 # Trusted adapters set the raw Job names visible in this individual invocation.
+private_job = ContextVar("reme_private_job", default=None)
 tool_scope = ContextVar("reme_tool_scope", default=None)
 
 
@@ -16,28 +17,34 @@ def is_tool_job(job):
     """Jobs callable with JSON arguments through both MCP and embedded agents."""
     from ..jobs import BackgroundJob, StreamJob
 
-    return not isinstance(job, (BackgroundJob, StreamJob)) and getattr(job, "enable_tool", True)
+    return (
+        getattr(job, "enable_tool", True)
+        and getattr(job, "backend", None) not in {"background", "stream"}
+        and not isinstance(job, (BackgroundJob, StreamJob))
+    )
 
 
-def _public_jobs(jobs, allowlist):
+def public_jobs(jobs, allowlist, *, tools_only=False, scope=None):
+    """Apply the same publication rules to declared and live Jobs."""
     from ..jobs import BackgroundJob
-    from ..schema import JobConfig
 
-    scope = tool_scope.get()
     for name, job in jobs.items():
-        if not job.enabled or not job.enable_serve or isinstance(job, BackgroundJob):
+        if (
+            not job.enabled
+            or not job.enable_serve
+            or isinstance(job, BackgroundJob)
+            or getattr(job, "backend", None) == "background"
+        ):
             continue
-        if isinstance(job, JobConfig) and job.backend == "background":
+        if (allowlist is not None and name not in allowlist) or (scope is not None and name not in scope):
             continue
-        if allowlist is not None and name not in allowlist:
-            continue
-        if scope is None or name in scope:
+        if not tools_only or is_tool_job(job):
             yield name, job
 
 
 def published_jobs(jobs, allowlist):
     """Reject incomplete service registrations before starting or replacing a worker."""
-    public = dict(_public_jobs(jobs, allowlist))
+    public = dict(public_jobs(jobs, allowlist, scope=tool_scope.get()))
     if allowlist is not None:
         selected = set(allowlist)
         if missing := selected.difference(jobs):
@@ -49,9 +56,9 @@ def published_jobs(jobs, allowlist):
 
 def visible_jobs(context, *, tools_only=False):
     """Narrow the public catalog to the current invocation and transport."""
-    for name, job in _public_jobs(context.jobs, context.app_config.service.jobs):
-        if not tools_only or is_tool_job(job):
-            yield name
+    jobs = public_jobs(context.jobs, context.app_config.service.jobs, tools_only=tools_only, scope=tool_scope.get())
+    for name, _ in jobs:
+        yield name
 
 
 @contextmanager

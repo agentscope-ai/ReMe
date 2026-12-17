@@ -1,0 +1,14 @@
+# Optional local screen sampling. Explicitly enable only with capture permission.
+extends: file_system
+components:
+  connector:
+    screenshots: {backend: screen_capture}
+
+jobs:
+  capture_screen:
+    backend: cron
+    description: Save changed screens in the local workspace.
+    enabled: false
+    cron: "*/5 * * * *"
+    steps:
+      - {backend: collect_connector_step, connector: screenshots}

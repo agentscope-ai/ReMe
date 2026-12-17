@@ -17,7 +17,7 @@ async def test_codex_sends_dynamic_tool_image_to_model(tmp_path, local_responses
     path = "remefs://resource/preview.png"
     native_path = tmp_path / "resource/preview.png"
     tool_calls[1] = (name, {"path": path})
-    config = resolve_app_config(config="default", workspace_dir=str(tmp_path), log_config=False)
+    config = resolve_app_config(config="file_system", workspace_dir=str(tmp_path), log_config=False)
     config["components"].update(
         codex_app_server={
             "default": {

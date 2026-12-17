@@ -7,9 +7,12 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from ..constants import FILE_TRANSFER_JOBS
+from ..constants import FILE_TRANSFER_JOBS, INBOX_DIR, LOCATION_DIR
 from ..enumeration import component_type_name
-from .file_path import workspace_relative
+from .file_path import RemePath, workspace_relative
+
+_CONTEXT_DIRS = ("resource_dir", "auto_memory_dir", "dream_global_dir")
+_FILE_DIRS = (*_CONTEXT_DIRS, "daily_dir", "digest_dir", "project_dir")
 
 
 def _default_timezone() -> str:
@@ -130,7 +133,9 @@ class ApplicationConfig(BaseModel):
     index_dir: str = "indexes"
     daily_dir: str = Field(default="daily", description="Subdirectory for daily memory")
     digest_dir: str = Field(default="digest", description="Subdirectory for digest memory")
-    project_dir: str = Field(default="project", description="Workspace-relative root for project Todo and Idea files")
+    project_dir: str = "project"
+    auto_memory_dir: str = "auto_memory"
+    dream_global_dir: str = "dream_global"
     enable_logo: bool = Field(default=True, description="Show ASCII logo on startup")
     timezone: str | None = Field(
         default_factory=_default_timezone,
@@ -140,11 +145,9 @@ class ApplicationConfig(BaseModel):
     language: str = Field(default="", description="Default language for LLM interactions")
     log_to_console: bool = Field(default=True, description="Log to console")
     log_to_file: bool = Field(default=True, description="Log to file")
-    mcp_servers: dict[str, dict] = Field(default_factory=dict, description="MCP server configs by name")
     plugins: list[str] = Field(default_factory=list, description="Installed plugins enabled for this app")
     service: ServiceConfig = Field(default_factory=ServiceConfig, description="Service endpoint config")
     jobs: dict[str, JobConfig] = Field(default_factory=dict, description="Job definitions keyed by job name")
-    thread_pool_max_workers: int = Field(default=0, description="Max worker threads; 0 to disable")
     job_history_limit: int = Field(default=100, ge=0, description="Completed executions retained per job in memory")
     components: dict[str, dict[str, ComponentConfig]] = Field(
         default_factory=dict,
@@ -154,18 +157,43 @@ class ApplicationConfig(BaseModel):
     @model_validator(mode="after")
     def validate_public_names(self) -> Self:
         """Only the assembled application knows the complete set of configured Jobs."""
-        from ..core.job_scope import tool_name
+        from ..core.job_scope import public_jobs, tool_name
 
         conflicts = self.service.cli_aliases.keys() & self.jobs.keys()
         if conflicts:
             raise ValueError(f"CLI aliases shadow configured Jobs: {', '.join(sorted(conflicts))}")
         published = {}
-        for name, job in self.jobs.items():
-            if job.enabled and job.enable_serve and job.enable_tool and job.backend != "background":
-                tool = tool_name(name)
-                if tool in published:
-                    raise ValueError(f"Conflicting tool name {tool!r} for Jobs {published[tool]!r} and {name!r}")
-                published[tool] = name
+        for name, job in public_jobs(self.jobs, self.service.jobs, tools_only=True):
+            tool = tool_name(name)
+            if tool in published:
+                raise ValueError(f"Conflicting tool name {tool!r} for Jobs {published[tool]!r} and {name!r}")
+            published[tool] = name
+        return self
+
+    def workspace_path(self, value):
+        """Expand directory settings only in configured path lists. Explicit URIs stay literal."""
+        if not isinstance(value, str) or value.startswith("remefs://"):
+            return RemePath.parse(value)
+        root, *parts = value.split("/")
+        if root not in _FILE_DIRS:
+            raise ValueError(f"Expected a workspace directory setting or remefs:// URI, got {value!r}")
+        path = RemePath.from_relative(getattr(self, root))
+        return path.join(parts) if parts else path
+
+    @model_validator(mode="after")
+    def validate_directory_scopes(self) -> Self:
+        """Keep ordinary note grants from exposing agent state, transcripts or read-only notes."""
+        if not self.components.get("file_system"):
+            return self
+        reserved = (self.agent_dir, self.storage_dir, self.index_dir, INBOX_DIR, LOCATION_DIR)
+        private = [RemePath.from_relative(path.casefold()) for path in reserved]
+        for key in _FILE_DIRS:
+            root = RemePath.from_relative(getattr(self, key).casefold())
+            for other in private:
+                if root.is_within(other) or other.is_within(root):
+                    raise ValueError(f"{key} overlaps a directory with different permissions: {other}")
+            if key in _CONTEXT_DIRS:
+                private.append(root)
         return self
 
     @property
@@ -202,7 +230,12 @@ class ApplicationConfig(BaseModel):
         """Expand home-relative paths once so every component sees the same absolute workspace."""
         return str(Path(value).expanduser().resolve(strict=False))
 
-    @field_validator("agent_dir", "daily_dir", "digest_dir", "resource_dir", "project_dir", "storage_dir", "index_dir")
+    @field_validator(
+        "agent_dir",
+        *_FILE_DIRS,
+        "storage_dir",
+        "index_dir",
+    )
     @classmethod
     def validate_workspace_subdirectory(cls, value: str) -> str:
         """Require a normalized workspace-relative subdirectory."""

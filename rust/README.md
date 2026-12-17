@@ -4,14 +4,64 @@
 
 ReMe's in-memory engine for BM25 full-text search and streaming file operations. One Rust crate, `reme-engine`, also provides the Python package `reme-engine` with the import name `reme_engine`.
 
-The engine has two independent objects:
+Rust and Python expose these independent entry points.
 
 | Object | Responsibility |
 | --- | --- |
 | `RemeIndex` | Native tokenization, document-level inverted index, BM25 ranking, and index bytes import/export. |
 | `RemeEngine` | Shared limits and lifecycle for `RemeStream`, which incrementally runs 21 file operations. |
+| `RemeFileWatcher` | Detect additions, edits, replacements and removals by polling file metadata. |
+| `RemeJsonlWatcher` | Read complete JSONL records incrementally and acknowledge processed byte ranges. |
 
-The index, stream and image APIs operate on supplied text or bytes. `apply_patch` accesses files under a directory selected by the caller.
+The index, stream and image APIs operate on supplied text or bytes. Watchers and `apply_patch` access files under a directory authorized by the caller.
+
+## Polling from Python
+
+Both watchers work independently of `RemeEngine`. Each synchronous `poll()` releases the GIL. The caller schedules scans and can interrupt a scan from another thread with `cancel()`. Watchers use no OS event subscriptions or background threads and never write to the source directory.
+
+```python
+from reme_engine import RemeFileWatcher, RemeJsonlWatcher
+
+with RemeFileWatcher("notes", suffixes=["md"]) as files:
+    baseline = files.poll()
+    for change in files.poll().changes:
+        print(change.kind, change.path)
+
+with RemeJsonlWatcher("sessions", pattern="*/*/*/rollout-*.jsonl") as sessions:
+    sessions.baseline()  # Skip history only on first activation.
+    batch = sessions.poll()
+    for chunk in batch.chunks:
+        print(chunk.path, chunk.start, chunk.end, len(chunk.data))
+    sessions.ack(batch)  # Printing counts as successful handling in this example.
+```
+
+- Supply an existing directory. Results use relative `pathlib.Path` objects. Use `/` between pattern components. Each `*` matches within one component. Combine `recursive`, `suffixes` and `filenames` to narrow the scan.
+- The first full `RemeFileWatcher` poll only builds a snapshot. Then use `poll(files=[...])` for active files, `poll(subtrees=[...])` for directory discovery and periodic `poll()` calls for full scans. Check each result's `errors` to distinguish failed lookups from deletions.
+- `RemeJsonlWatcher` starts at byte zero by default. Each `chunk.data` holds raw newline-terminated bytes and can be empty. Reset parser state on `chunk.reset` before decoding JSON. The default limits are 256 files and 32 MiB of new data per poll, with at most 20 MiB per record including its newline. Override `max_files`, `max_scan_bytes` and `max_record_bytes` in `limits`. Check `batch.errors` and use `batch.has_more` to detect deferred work.
+- For durable progress save the initial `sessions.checkpoint()` as JSON bytes. Set `offsets = {chunk.path: end}` to the last successfully handled line boundary. Persist `sessions.candidate(batch, offsets)` with the parser state before calling `sessions.ack(batch, offsets)`. Omit offsets from both calls for a complete batch. For per-file journals use `chunk.cursor_at(end)`. A new poll supersedes the previous batch and retries unacknowledged records. Resume from the committed state with `sessions.restore(saved_checkpoint)`.
+
+## Polling from Rust
+
+Create a watcher directly under a trusted root. Each call scans once on the calling thread. The caller schedules polls and owns the checkpoints. No native change notifications are required.
+
+```rust
+use reme_engine::{RemeFileWatcher, RemeJsonlWatcher, watcher::WatchOptions};
+
+let mut files = RemeFileWatcher::new("notes", WatchOptions::default())?;
+let baseline = files.poll()?; // Check baseline.errors before continuing.
+let changes = files.poll()?.changes;
+
+let rules = WatchOptions { pattern: Some("*/*/*/rollout-*.jsonl".into()), ..Default::default() };
+let mut sessions = RemeJsonlWatcher::new("sessions", rules, Default::default())?;
+sessions.baseline(|| false)?; // Skip history on first activation only.
+let batch = sessions.poll()?;
+// After processing and durably saving all returned records and their candidate cursors:
+sessions.ack(&batch, &batch.end_offsets())?;
+```
+
+- Use `poll_scope` with `ScanScope::Files` for active files and `Subtrees` for selected directories. Periodic `Full` scans discover changes elsewhere. Check per-path errors. A file created and removed between scans or rewritten without changing any tracked metadata can escape detection.
+- JSONL starts at byte zero unless you call `baseline` or `restore`. Each chunk yields byte ranges and newline-terminated bytes via `records()`. Handle `reset()` before parsing a truncated, replaced or rewritten file. JSON decoding belongs to the caller.
+- Use `candidate(&batch, &offsets)` for a full checkpoint or `cursor_at(end)` for a per-file journal. Restore the last committed `JsonlCheckpoint` after a restart and start with a full scan.
 
 ## Workspace patches and image previews
 
@@ -102,7 +152,7 @@ A complete document is the BM25 scoring unit. Its length and term frequency coun
 
 Queries retrieve documents matching any term. Scores accumulate only through matching postings; a bounded heap selects Top K. Ties sort by document key. With the default BM25 ordering, hits contain the sorted union of matching line numbers, counted from 1 using LF boundaries. This is neither phrase matching nor a guarantee that all query terms appear on the same line. Python reads source text to build snippets.
 
-`allowed_documents=None` searches the whole index; an empty sequence searches none. Python can filter by paths, tags, or links before ranking. Filter keys are bounded by `max_documents` and, in total bytes, `max_index_bytes`. Filters retain whole-corpus IDF and average length; Python still enforces access permissions. There is no chunking, embedding, vector search, RRF, file watcher, or public document version parameter.
+`allowed_documents=None` searches the whole index; an empty sequence searches none. Python can filter by paths, tags, or links before ranking. Filter keys are bounded by `max_documents` and, in total bytes, `max_index_bytes`. Filters retain whole-corpus IDF and average length; Python still enforces access permissions. `RemeIndex` has no built-in chunking, embedding, vector search, RRF, file watching or public document version parameter.
 
 ### Storage belongs to Python
 

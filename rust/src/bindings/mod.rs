@@ -7,6 +7,7 @@ mod handle;
 mod models;
 mod stream;
 mod tools;
+mod watcher;
 use pyo3::prelude::*;
 
 #[pyfunction]
@@ -24,6 +25,14 @@ fn reme_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<tools::PatchEdit>()?;
     module.add_function(wrap_pyfunction!(tools::parse_patch, module)?)?;
     module.add_class::<engine::Engine>()?;
+    module.add_class::<watcher::FileWatcher>()?;
+    module.add_class::<watcher::Stamp>()?;
+    module.add_class::<watcher::Change>()?;
+    module.add_class::<watcher::Delta>()?;
+    module.add_class::<watcher::WatchError>()?;
+    module.add_class::<watcher::JsonlWatcher>()?;
+    module.add_class::<watcher::Batch>()?;
+    module.add_class::<watcher::Chunk>()?;
     module.add_class::<fulltext::Index>()?;
     module.add_class::<fulltext::Update>()?;
     module.add_class::<fulltext::IndexHit>()?;

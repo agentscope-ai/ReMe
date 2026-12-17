@@ -17,7 +17,7 @@ npm ci
 npm run dev
 ```
 
-The development server prints its local URL. Restart it after changing a mirrored guide or `reme/builtin/config/default.yaml`
+The development server prints its local URL. Restart it after changing a mirrored guide or files under `reme/builtin/config/`
 so the generated source tree and Job reference are refreshed. Changes under `docs/` are also refreshed on restart.
 
 ## Validation
@@ -34,7 +34,7 @@ The production build is written to `github-pages/dist/` for the GitHub Pages wor
 ## Sources
 
 - `docs/`: canonical guides, VitePress configuration, theme, and brand assets
-- `reme/builtin/config/default.yaml`: generated callable Job reference
+- `file_system.yaml`, `default.yaml` and `studio.yaml` under `reme/builtin/config/` supply the callable Job reference.
 - `integrations/{dsh,openclaw}/README*.md`: TypeScript host plugins
 - `plugins/*/README*.md`: plugin guides
 - `benchmark/*/README*.md`: benchmark guides

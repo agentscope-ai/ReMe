@@ -58,7 +58,7 @@ async def test_reused_validation_still_checks_each_path(filesystem, native_calls
     (filesystem.workspace_path / "digest/a.md").write_text("allowed\n", newline="\n")
     (filesystem.workspace_path / "daily/private.md").write_text("secret\n", newline="\n")
     request = ShellRequest(cmd="for p in remefs://digest/a.md remefs://daily/private.md; do sed -n '1p' $p; done")
-    result = await filesystem.shell(request, scope=CallScope.from_config(read_paths=["remefs://digest"]))
+    result = await filesystem.shell(request, scope=CallScope(read_paths=["remefs://digest"]))
     assert result.exit_code == 2 and result.error["code"] == "permission_denied"
     assert result.stdout == "allowed\n"
     assert len(native_calls["validate"]) == 1

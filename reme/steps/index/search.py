@@ -32,26 +32,12 @@ def logical_path(text):
 
 
 class IndexQueryStep(ScopedStep):
-    indexes = ()
-
-    async def tool_grants(self, allowed_paths, visible):
-        grants = {}
-        for name in self.indexes:
-            index = getattr(self, name)
-            allowed = await index.file_system.map_workspace_paths(allowed_paths)
-            grants[self._grant_key(index)] = index.source_scope.restrict(allowed)
-        return grants
-
-    @staticmethod
-    def _grant_key(index):
-        return f"{index.component_type.value}/{index.name}/{index.file_system.grant_key}"
-
     async def query_scope(self, index, path=None):
         restrictions = await index.file_system.map_workspace_paths(self.context.get("_allowed_paths"))
-        scope = self.bound_scope(self._grant_key(index), index.source_scope.restrict(restrictions))
+        scope = index.source_scope.restrict(restrictions)
         if path is not None:
             scope = scope.restrict([logical_path(path)])
-        return scope.with_stop_event(self.context.stop_event)
+        return self.request_grant(index.file_system, scope)
 
 
 def require_indexes(response, **indexes):
@@ -93,7 +79,6 @@ async def live_paths(index, scope, paths):
 
 @R.register("search_step")
 class SearchStep(IndexQueryStep):
-    indexes = ("keyword_index", "tag_index")
     keyword_index = Ref(BaseKeywordIndex, ComponentEnum.KEYWORD_INDEX)
     tag_index = Ref(BaseTagIndex, ComponentEnum.TAG_INDEX)
 

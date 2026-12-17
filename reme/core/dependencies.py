@@ -99,6 +99,10 @@ class Ref:
             if isinstance(value, str):
                 name = value
                 break
+        return self.named(obj, name)
+
+    def named(self, obj: "BaseStep", name: str):
+        """Resolve an explicit, already authorized name without altering the Step's cached default."""
         if obj.app_context is None:
             if self.optional:
                 return None

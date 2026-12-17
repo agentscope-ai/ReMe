@@ -15,6 +15,7 @@ class ComponentEnum(str, Enum):
     TTS = "tts"
 
     STORAGE = "storage"
+    CONNECTOR = "connector"
     FILE_SYSTEM = "file_system"
 
     FILE_GRAPH = "file_graph"
@@ -36,6 +37,9 @@ class ComponentEnum(str, Enum):
     JOB = "job"
 
     AGENT_WRAPPER = "agent_wrapper"
+    CONTEXT_INDEX = "context_index"
+    INBOX = "inbox"
+    CONTEXT_AGENT = "context_agent"
 
     CODEX_APP_SERVER = "codex_app_server"
     ANTHROPIC_RELAY = "anthropic_relay"

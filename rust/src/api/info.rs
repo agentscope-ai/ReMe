@@ -12,6 +12,6 @@ pub fn engine_info() -> RemeEngineInfo {
             .into_iter()
             .map(super::RemeOperation::name)
             .collect(),
-        supported_features: vec!["file_computation", "full_text_index"],
+        supported_features: vec!["file_computation", "full_text_index", "file_watching"],
     }
 }

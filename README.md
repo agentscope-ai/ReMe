@@ -37,8 +37,10 @@ Build the engine and leave the service running in the first terminal.
 
 ```bash
 python -m pip install ./rust -e .
-reme start config=default workspace_dir=.reme-shell-demo/local
+reme start config=file_system workspace_dir=.reme-shell-demo/local
 ```
+
+This example uses `file_system`. With `reme-ai[core]` installed, `reme start` watches Codex and Claude Code sessions and sends selected conversations to the configured model. Review the [log directories and model settings](https://reme.agentscope.io/en/configuration) first.
 
 In a second terminal with the same environment, use `reme apply_patch` to write both notes and `reme shell` to search them. Start with an empty demo workspace because `Add File` overwrites files with the same names.
 
@@ -102,7 +104,7 @@ If you already have a local script or patch, [read it from standard input](https
 ## Change storage, keep the commands
 
 Each ReMe file system uses one storage backend. Both tools respect the paths you grant them.
-By default the shell and Python can read `resource/` and read or write `daily/`, `digest/`, and `project/`.
+With `file_system`, the shell and Python can read `resource/` and read or write `daily/`, `digest/`, and `project/`.
 The shell cannot launch arbitrary host programs. Sandboxed Python has no direct host file or network access.
 
 | Storage | What the application does |
@@ -113,7 +115,7 @@ The shell cannot launch arbitrary host programs. Sandboxed Python has no direct 
 To try database storage, stop the first service with Ctrl+C. Start a fresh workspace using the built-in SQLite adapter.
 
 ```bash
-reme start config=default workspace_dir=.reme-shell-demo/db \
+reme start config=file_system workspace_dir=.reme-shell-demo/db \
   components.storage.notes.backend=sqlite \
   components.file_system.default.storage=notes
 ```

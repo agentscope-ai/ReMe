@@ -49,6 +49,7 @@ core = [
     "asyncssh>=2.21,<3",
     "claude-agent-sdk==0.2.193",
     "dashscope>=1.26.0",
+    "mss>=10.2.0",
     "openai-codex==0.177.3",
     "shapely>=2.1,<3",
 ]

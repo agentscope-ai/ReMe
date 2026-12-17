@@ -1,6 +1,6 @@
 # Keyword and tag search
 
-Use `reme search` for indexed notes. The MCP tool is `reme_search` and the HTTP route is `/search`. By default, search covers readable sources under `remefs://daily` and `remefs://digest`.
+Use `reme search` for indexed notes. The MCP tool is `reme_search` and the HTTP route is `/search`. The `file_system` preset searches readable daily notes and digests. The `default` and Studio presets also cover session handoffs, global notes and project records. BM25 builds its index from workspace files and requires at least one directory in `source_dirs`.
 
 | Goal | CLI example | Result |
 | --- | --- | --- |
@@ -50,7 +50,7 @@ Verify the source with `reme shell cmd="sed -n '5,8p' remefs://daily/release.md"
 
 ## Refresh and rebuild
 
-Local, SQLite, SSH and SFTP share two internal Jobs. Each runs the BM25, tag and graph Steps in order.
+Local, SQLite, SSH and SFTP share two internal Jobs. Each updates the BM25, tag and graph indexes in order. The `default` and Studio presets also update the overview index used by `list_context`.
 
 - ReMe writes signal `index.changes`. The `refresh_indexes` Job batches writes for 0.25 seconds and also checks the queue every 30 seconds.
 - The `reconcile_indexes` Job scans in the background at startup and daily at 03:00 in the application time zone to find added, modified and deleted notes. Edits made in an external editor or remote shell normally appear after the next scan.

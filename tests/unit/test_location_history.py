@@ -147,13 +147,18 @@ def location_boundary_file(request, tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_location_jobs_share_http_and_mcp_history(tmp_path, boundary_file):
+@pytest.mark.parametrize("name", ["default", "device"])
+async def test_location_jobs_share_http_and_mcp_history(tmp_path, boundary_file, name):
     """Open both Jobs through the standard service and share one durable record."""
     config = resolve_app_config(
         config="studio",
         _environment={"REME_LOCATION_BOUNDARIES": boundary_file},
         log_config=False,
     )
+    locations = config["components"]["location"]
+    locations[name] = locations.pop("default")
+    for job in ("location_append", "location_list"):
+        config["jobs"][job]["steps"][0]["location"] = name
     app = Application(
         workspace_dir=tmp_path,
         enable_logo=False,
@@ -222,7 +227,7 @@ async def test_location_steps_only_require_public_history_operations():
     history = MemoryHistory()
     fix = _fix()
     allowed = ["location"]
-    receipt = await LocationAppendStep(history=history)(**fix.model_dump(), _allowed_paths=allowed)
+    receipt = await LocationAppendStep(location=history)(**fix.model_dump(), _allowed_paths=allowed)
     assert receipt.answer == {"id": str(fix.id), "paths": allowed}
-    page = await LocationListStep(history=history)(_allowed_paths=allowed)
+    page = await LocationListStep(location=history)(_allowed_paths=allowed)
     assert page.answer == {"paths": allowed}

@@ -1,7 +1,7 @@
 """Base step class for LLM workflow execution."""
 
-import copy
 from abc import ABC, abstractmethod
+from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
 from ..core.component import ComponentMixin
@@ -23,12 +23,6 @@ class BaseStep(ComponentMixin, ABC):
 
     component_type = ComponentEnum.STEP
 
-    def __new__(cls, *args, **kwargs):
-        # Snapshot init args so copy() can rebuild an equivalent instance later.
-        instance = object.__new__(cls)
-        instance._init_args, instance._init_kwargs = copy.copy(args), copy.copy(kwargs)
-        return instance
-
     def __init__(
         self,
         name: str | None = None,
@@ -38,24 +32,20 @@ class BaseStep(ComponentMixin, ABC):
         prompt_dict: dict[str, str] | None = None,
         input_mapping: dict[str, str] | None = None,
         output_mapping: dict[str, str] | None = None,
-        dispatch_steps: list[_DispatchStep] | None = None,
         **kwargs,
     ):
         super().__init__(name=name, backend=backend, app_context=app_context, **kwargs)
         self.language = language or (self.app_context.app_config.language if self.app_context is not None else "")
         self.input_mapping = input_mapping
         self.output_mapping = output_mapping
-        self.dispatch_step_specs = list(dispatch_steps or [])
         self.context: RuntimeContext | None = None
 
-        # Load class-level prompts first, then overlay caller-provided overrides.
-        # Walk MRO in reverse so most-derived class wins; subclasses without their
-        # own YAML inherit prompts from their parent (e.g. AutoDreamStep inherits
-        # dream.yaml from DreamStep).
-        self.prompt = PromptHandler(language=self.language)
-        for cls in reversed(self.__class__.__mro__):
-            self.prompt.load_prompt_by_class(cls)
-        self.prompt.load_prompt_dict(prompt_dict)
+        self._prompt_dict = prompt_dict
+
+    @cached_property
+    def prompt(self) -> PromptHandler:
+        """Only Steps using prompts need to look up templates."""
+        return PromptHandler.for_class(type(self), self.language).load_prompt_dict(self._prompt_dict)
 
     @abstractmethod
     async def execute(self):
@@ -118,10 +108,6 @@ class BaseStep(ComponentMixin, ABC):
                 return value
         return getattr(ApplicationConfig(), key)
 
-    def copy(self, **kwargs) -> "BaseStep":
-        """Construct a new instance from the original init args, applying overrides."""
-        return self.__class__(*self._init_args, **{**self._init_kwargs, **kwargs})
-
     def get_job(self, name: str, /) -> "BaseJob | None":
         """Return a job by name."""
         if self.app_context is None:
@@ -135,12 +121,6 @@ class BaseStep(ComponentMixin, ABC):
             raise RuntimeError(f"Job {name} not found")
         return await job(**kwargs)
 
-    def _resolve_dispatch_step(self, raw: _DispatchStep):
-        """Resolve a dispatch step spec to (step class, init params)."""
-        if not isinstance(raw, (str, dict)):
-            raise TypeError(f"Invalid dispatch step spec: {raw!r}")
-        return resolve_step(raw, self.app_context)
-
     async def dispatch_steps(self, dispatch_steps: list[_DispatchStep], **kwargs) -> list[Response]:
         """Run dispatch steps against the current context.
 
@@ -152,6 +132,6 @@ class BaseStep(ComponentMixin, ABC):
 
         responses: list[Response] = []
         for raw in dispatch_steps:
-            step_cls, params = self._resolve_dispatch_step(raw)
+            step_cls, params = resolve_step(raw, self.app_context)
             responses.append(await step_cls(**params)(self.context, **kwargs))
         return responses

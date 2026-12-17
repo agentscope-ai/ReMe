@@ -144,12 +144,15 @@ const groupNames = {
 function jobGroup(name, job) {
   if (job.steps?.some((step) => step.file_system)) return "files";
   if (["search", "list_tags", "traverse", "dashscope_search"].includes(name)) return "retrieval";
-  if (["chat", "session_read", "session_status"].includes(name)) return "agent";
+  if (["chat", "session_read", "session_status", "list_context", "manage_agent", "list_projects", "manage_reminder"].includes(name)) return "agent";
   return "system";
 }
 
 function cliExamples(name, job, aliases) {
-  if (name === "view_image") return ["reme view_image path=remefs://resource/board.png"];
+  if (name === "list_context") return ["reme list_context type=session"];
+  if (name === "list_projects") return ["reme list_projects"];
+  if (["manage_agent", "manage_reminder"].includes(name)) return [`reme ${name} action=list`];
+  if (name === "view_image") return ["reme view_image path=remefs://daily/board.png"];
   if (name === "shell") return ['reme shell cmd="cat remefs://daily/plan.md"'];
   if (name === "apply_patch") return ["reme apply_patch < changes.patch"];
   if (name === "python") return [`reme python code="print(reme.ls('remefs://daily'))"`];
@@ -181,7 +184,9 @@ function markdownCell(value) {
 
 function buildJobReference(config, coreJobs, language) {
   const isZh = language === "zh";
-  const jobs = Object.entries(config.jobs || {}).filter(([, job]) => !["background", "cron"].includes(job.backend));
+  const jobs = Object.entries(config.jobs || {}).filter(
+    ([, job]) => job.enable_serve !== false && !["background", "cron"].includes(job.backend),
+  );
   const sections = new Map();
 
   for (const [name, job] of jobs) {
@@ -199,8 +204,8 @@ function buildJobReference(config, coreJobs, language) {
     `# ${isZh ? "Job API 参考" : "Job API Reference"}`,
     "",
     isZh
-      ? "先运行 `reme help` 查看当前服务的命令。下面的 CLI 示例使用默认 HTTP 服务。需要 MCP 时，使用示例下方列出的工具名。本页根据 `default.yaml` 和 `studio.yaml` 生成。"
-      : "Run `reme help` to list commands on your service. The CLI examples use the default HTTP service. For MCP, use the tool name below each applicable example. This page is generated from `default.yaml` and `studio.yaml`.",
+      ? "先运行 `reme help` 查看当前服务的命令。下面的 CLI 示例使用默认 HTTP 服务。需要 MCP 时，使用示例下方列出的工具名。本页根据 `file_system.yaml`、`default.yaml` 和 `studio.yaml` 生成。"
+      : "Run `reme help` to list commands on your service. The CLI examples use the default HTTP service. For MCP, use the tool name below each applicable example. This page is generated from `file_system.yaml`, `default.yaml` and `studio.yaml`.",
     "",
     isZh
       ? "> 后台 Job 和 Cron Job 不通过服务暴露，因此不列入调用参考。"

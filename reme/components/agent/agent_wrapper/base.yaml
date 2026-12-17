@@ -53,12 +53,3 @@ base_instructions_zh: |-
 
   当前时区：{app_timezone}
   当前时间：{now}
-
-reme_skills: |-
-  ## ReMe Skills
-  When a skill applies, read its SKILL.md. Paths are relative to the ReMe workspace `{workspace_dir}`.
-  {entries}
-reme_skills_zh: |-
-  ## ReMe 技能
-  任务需要某项技能时，先读取对应的 SKILL.md。路径相对于 ReMe 工作区 `{workspace_dir}`。
-  {entries}

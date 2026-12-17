@@ -17,18 +17,18 @@ ReMe 使用 YAML 或 JSON 描述 Service、Job 和 Component。默认配置位�
 2. 选中的配置文件；未指定时使用内置 `default`。
 3. 命令行 dot notation 覆盖。
 
-在一个终端选择一条启动命令，并保持服务运行：
+## 选择预设
 
-```bash
-reme start
-reme start config=studio
-reme start config=cookbook
-reme start config=/absolute/path/to/app.yaml
-reme start service.port=8181 workspace_dir=/data/reme
-```
+| 启动命令 | 继承自 | 能力 | 安装包 |
+| --- | --- | --- | --- |
+| `reme start config=file_system` | — | 文件操作、检索、索引维护 | `reme-ai` |
+| `reme start` 或 `reme start config=default` | `file_system` | 监听 Codex 和 Claude Code，整理会话、全局偏好和项目记录 | `reme-ai[core]` |
+| `reme start config=studio` | `default` | 增加 Web 界面、聊天、联网搜索、定位与语音 | `reme-ai[core,studio]` |
+| `reme start config=connector` | `file_system` | 仅提供可选的本地截图任务，默认关闭 | `reme-ai[core]` |
 
-内置 `default` 提供文件操作、记忆检索、健康检查、帮助和版本查询。原来使用 `config=file_system` 的命令请改用 `config=default`。
-`studio` 继承 `default`，增加 `service_info`、内置 Agent、会话、联网搜索、定位和语音。受管进程单独注入 `_managed.yaml` 中的重启 Job。
+`default` 和 `studio` 会读取本机 `~/.codex/sessions` 和 `~/.claude/projects`，可分别用 `REME_CODEX_SESSIONS` 和 `REME_CLAUDE_PROJECTS` 指定其他目录。首次启动跳过已结束的历史轮次。整理任务会把选中的对话交给配置的模型，请先核对 `LLM_BASE_URL`、`LLM_MODEL_NAME` 和 `LLM_API_KEY`。仅使用文件服务时选择 `file_system`。
+
+使用自定义配置时运行 `reme start config=/absolute/path/to/app.yaml`。受管进程单独注入 `_managed.yaml` 中的重启 Job。
 
 `config` 支持内置配置名以及 `.yaml`、`.yml`、`.json` 文件。覆盖采用深度合并，不会因为修改 `service.port` 而丢失 `service` 下的其他字段。
 可选的 `cookbook` 变体继承 `default`，并组合独立安装的 Auto Fin、Daily Paper 与钉钉插件；配置加载前必须提供三个
@@ -73,31 +73,49 @@ base_url: ${LLM_BASE_URL:-https://example.com/v1}
 |---|---|---|
 | `app_name` | `ReMe` | 应用显示名称 |
 | `workspace_dir` | `.reme` | 用户拥有的 workspace 根目录，会规范化为绝对路径 |
-| `metadata_dir` | `metadata` | 索引、图谱和 catalog 等派生状态 |
-| `session_dir` | `session` | Agent 对话记录；标准 transcript 位于 `session/dialog` |
-| `mem_session_dir` | `mem_session` | Agent wrapper 的会话和配置 |
+| `index_dir` | `indexes` | 可从工作区重建的索引和图谱 |
+| `agent_dir` | `reme_agents` | Agent 工作目录 |
+| `storage_dir` | `storage` | 存储后端数据目录 |
+| `auto_memory_dir` | `auto_memory` | 按来源和会话整理的交接记录 |
+| `dream_global_dir` | `dream_global` | 全局偏好和主题记录 |
 | `resource_dir` | `resource` | 外部资料 |
 | `daily_dir` | `daily` | Daily memory |
 | `digest_dir` | `digest` | 长期整理后的记忆 |
-| `project_dir` | `project` | 项目目录，每个项目保存未归档 Todo/Idea JSON 和归档 JSONL |
+| `project_dir` | `project` | 各项目的概览和详情 |
 | `timezone` | 系统时区，兜底 `Asia/Shanghai` | Cron、日期和梦境流程使用的 IANA 时区 |
-| `language` | 空 | LLM 交互默认语言 |
+| `language` | 空 | LLM 交互默认语言。内置 ReMe 技能、Context Agent 初始任务和每批执行说明在 `zh` 及其变体（如 `zh-CN`、`zh_TW`）下使用中文，其他值和空值使用英文。已有 `TASK.md` 保持原样。 |
 | `plugins` | `[]` | 为当前 Application 启用的已安装插件 |
 | `service` | HTTP | 服务端配置 |
 | `jobs` | 默认 Job | Job 名到 Job 配置的映射 |
 | `job_history_limit` | `100` | 每个 Job 在应用内存中保留的已结束执行记录数；运行中的记录始终保留 |
 | `components` | 默认组件 | 按类型和名称组织的组件配置 |
 
-`session_dir` 必须保持 workspace-relative。其他 workspace 子目录也应使用清晰、稳定的相对名称。
+所有子目录都相对于工作区。内置索引的 `source_dirs` 和文件工具的权限列表可以引用目录设置。例如设置 `daily_dir: notes/today` 后，列表中的 `daily_dir` 会指向 `remefs://notes/today`。显式写入的 `remefs://` 路径保持不变。为避免扩大权限，普通笔记目录不能与会话原文、交接记录、全局记忆或私有状态目录重叠。覆盖列表会替换整份列表，权限列表设为 `[]` 即不授予对应权限。
 
 省略 `timezone` 时，ReMe 启动时优先使用 `TZ` 中有效的 IANA 时区名，否则探测系统时区。
 设置 `timezone: Asia/Shanghai` 可在不同机器上沿用原来的默认时区。显式设置 `timezone: null` 时，从 `TZ` 或主机原生时区配置解析本地规则。Cron、采集器、每日记忆和过期清理日期共用这些规则。
 `TZ` 使用 `America/New_York` 等 IANA 名称，也可不设置该变量。ReMe 解析进程时区时，遇到空值、无效名称、POSIX 规则字符串或文件路径会报错。
 
+## 项目工作目录
+
+默认配置会初始化 `project_context_agent`。在它的 `projects` 下为每个项目列出一个或多个绝对路径，默认 `{}` 不匹配任何目录。下面的配置让两个工作目录都归到 `reme`。
+
+```yaml
+extends: default
+components:
+  context_agent:
+    project_context_agent:
+      projects:
+        reme: [/work/ReMe2, /work/ReMe3]
+        axon: [/work/Axon2]
+```
+
+匹配时使用原始工作目录。根目录和它的子目录都可命中，嵌套时取最深的根。同一个根分给两个项目会导致初始化失败。修改配置后重启生效。映射用于判断每轮对话的项目归属，不授予访问这些目录的权限。用 `reme list_projects` 查看生效的映射。
+
 ## 文件存储
 
 `components.file_system.default.storage` 选择 `components.storage` 中的组件名。默认启用 `local`。
-切换时，在 `default.yaml` 的副本中取消目标组件的注释，修改 `storage`，并注释掉不用的组件。切换不会搬迁已有文件。
+切换时，在 `file_system.yaml` 的副本中取消目标组件的注释，修改 `storage`，并注释掉不用的组件。切换不会搬迁已有文件。
 
 | 组件名 | `remefs://daily/a.md` 的位置 |
 | --- | --- |
@@ -122,7 +140,7 @@ SFTP v3 时间戳精度为秒，外部程序在同一秒内等长改写文件可
 下面的配置允许 `reme python` 读取 `daily` 和 `digest`，只向 `digest` 写入。它保留了检索和生成交接清单需要的方法。
 
 ```yaml
-extends: default
+extends: file_system
 components:
   file_system:
     default:
@@ -198,14 +216,9 @@ jobs:
 
 Step 返回 `success=False` 时后续步骤仍会执行，最后检查共享响应。抛出异常会中断本轮。内置的 `reconcile_indexes` 据此汇总三个索引的核对结果。`refresh_indexes` 会在文件变更时合并刷新，并定时处理积压的变更。
 
-### Connector 投递
+### 会话采集和整理
 
-分别在采集和投递 Step 上配置 `remote_client` 和 `runtime_names`。接收方为空也可以上传。若要把执行记录交给流程记忆，在第一步设置 `runtime_names: [auto_dream_procedural]`，并指定目标实例的 HTTP 客户端。本机 Runtime 可以使用 `remote_client: null`。待投递包恢复时沿用已保存的目的地和接收方。
-
-Connector 的投递字段已由 `task_names` 改为 `runtime_names`，自定义配置和采集脚本需同步更新。
-使用已有工作区时，重启前还需将 Connector 控制文件（`{metadata_dir}/proactive/connectors/*.json`）、
-资源 `.delivery.json` 和 Harness `pending.json` 批次中的同名字段改为新名称，保留目标名单、事件 ID 和投递结果。
-旧字段不作为兼容别名。
+`default` 中的 `watch_codex` 和 `watch_claude` 按 `agent_names` 投递会话引用。每个 Context Agent 自动使用同名 Inbox 和它的文件系统。一个 `run_context_agent_step` 负责领取、准备入口和执行，模型返回 `completed` 后确认。`reconcile_indexes` 定时核对后按 `image_ttl_days` 和 `session_ttl_days` 清理图片和原文副本。默认分别保留 7 天和 90 天，单独设为 `null` 可关闭对应清理。
 
 ## LLM 配置
 

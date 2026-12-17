@@ -20,7 +20,7 @@ from tests.unit.file_system_support import PNG_3X2
 async def test_jobs_http_and_mcp_share_the_same_operations(tmp_path, monkeypatch, backend):
     monkeypatch.setenv("REME_SERVICE_INFO", "")
     config = resolve_app_config(
-        config="default", workspace_dir=str(tmp_path), enable_logo=False, log_to_file=False, log_config=False
+        config="file_system", workspace_dir=str(tmp_path), enable_logo=False, log_to_file=False, log_config=False
     )
     if backend == "sqlite":
         config["components"]["storage"]["sqlite_default"] = {"backend": "sqlite"}
@@ -97,7 +97,7 @@ async def test_jobs_http_and_mcp_share_the_same_operations(tmp_path, monkeypatch
         fs = app.context.components["file_system"]["default"]
         doc = await fs.read(
             ReadRequest(path="remefs://digest/a.md"),
-            scope=CallScope.from_config(read_paths=["remefs://digest"]),
+            scope=CallScope(read_paths=["remefs://digest"]),
         )
         assert doc.content == "world\n"
 
@@ -105,7 +105,7 @@ async def test_jobs_http_and_mcp_share_the_same_operations(tmp_path, monkeypatch
 @pytest.mark.asyncio
 @pytest.mark.parametrize("backend", ["local", "sqlite"])
 async def test_shell_and_python_share_tee_conditions(tmp_path, backend):
-    cfg = resolve_app_config(workspace_dir=str(tmp_path), log_config=False, log_to_file=False)
+    cfg = resolve_app_config(config="file_system", workspace_dir=str(tmp_path), log_config=False, log_to_file=False)
     cfg["components"]["storage"] = {"local": {"backend": backend}}
     async with Application(**cfg) as app:
         path = "remefs://digest/note.md"
@@ -145,7 +145,7 @@ print(reme.stat(p).version)
 async def test_python_permissions_use_method_names_for_both_entry_points(tmp_path):
     from shlex import quote
 
-    cfg = resolve_app_config(workspace_dir=str(tmp_path), log_config=False, log_to_file=False)
+    cfg = resolve_app_config(config="file_system", workspace_dir=str(tmp_path), log_config=False, log_to_file=False)
     cfg["components"]["file_system"]["default"]["python"] = {"exposed_ops": ["cat", "head", "sed", "tee"]}
     cfg["jobs"]["python"]["steps"][0].update(ops=["cat", "sed", "tee", "rm"], commands=["cat", "head", "sed", "rm"])
     async with Application(**cfg) as app:
@@ -200,7 +200,7 @@ async def test_studio_editor_keeps_versioned_http_access(tmp_path, backend):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("backend", ["local", "sqlite"])
 async def test_text_tools_work_without_python_or_structured_jobs(tmp_path, backend):
-    config = resolve_app_config(workspace_dir=str(tmp_path), log_to_file=False, log_config=False)
+    config = resolve_app_config(config="file_system", workspace_dir=str(tmp_path), log_to_file=False, log_config=False)
     config["components"]["storage"] = {"local": {"backend": backend}}
     config["service"]["jobs"] = ["shell", "apply_patch"]
     async with Application(**config) as app:
@@ -253,7 +253,7 @@ def test_one_shot_cli_uses_the_normal_lifecycle(tmp_path, explicit):
             "-m",
             "reme.reme",
             "start",
-            "config=default",
+            "config=file_system",
             "job=apply_patch",
             f"workspace_dir={tmp_path}",
             *args,
@@ -315,7 +315,7 @@ async def test_jobs_select_local_and_sqlite_components_by_name(tmp_path):
 async def test_shell_respects_python_job_and_caller_grants(tmp_path):
     from reme.core.job_scope import tool_scope
 
-    cfg = resolve_app_config(config="default", workspace_dir=str(tmp_path), enable_logo=False, log_to_file=False)
+    cfg = resolve_app_config(config="file_system", workspace_dir=str(tmp_path), enable_logo=False, log_to_file=False)
     cfg["service"]["jobs"] = ["shell"]
     options = cfg["jobs"]["python"]["steps"][0]
     options.update(read_paths=["remefs://daily"], write_paths=[], commands=["ls"], ops=["ls"])
@@ -355,7 +355,7 @@ async def test_shell_respects_python_job_and_caller_grants(tmp_path):
 def test_network_listener_requires_token_for_an_enabled_python_job_under_any_name(tmp_path, init):
     from reme.services.access import validate_python_listener
 
-    config = resolve_app_config(config="default", workspace_dir=str(tmp_path))
+    config = resolve_app_config(config="file_system", workspace_dir=str(tmp_path))
     job = config["jobs"]["script"] = config["jobs"].pop("python")
     if init:
         job.update(backend="cron", cron="0 3 * * *", init_steps=job.pop("steps"))
@@ -370,7 +370,7 @@ def test_network_listener_requires_token_for_an_enabled_python_job_under_any_nam
 
 @pytest.mark.asyncio
 async def test_service_and_job_limits_only_narrow_file_access(tmp_path):
-    config = resolve_app_config(config="default", workspace_dir=str(tmp_path), log_to_file=False, log_config=False)
+    config = resolve_app_config(config="file_system", workspace_dir=str(tmp_path), log_to_file=False, log_config=False)
     (tmp_path / "daily/shared").mkdir(parents=True)
     config["jobs"]["apply_patch"]["_allowed_paths"] = ["daily"]
     config["service"]["injected_job_kwargs"] = {"_allowed_paths": ["daily/shared", "digest"]}

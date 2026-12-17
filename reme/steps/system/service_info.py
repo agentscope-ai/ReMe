@@ -6,11 +6,13 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from ...constants import DEFAULT_MEMORY_TAG_KEY
+from ...core.context import RuntimeContext
 from ...core.job_scope import visible_jobs
 from ...core.registry import R
 from ...schema.client_info import ClientInfo
 from ...schema.job_execution import JobExecutionStatus
 from ..base_step import BaseStep
+from ..location import LocationAppendStep, LocationListStep
 from ..speech import TTSStep
 
 
@@ -52,20 +54,26 @@ class ServiceInfoStep(BaseStep):
     def _jobs(self):
         return sorted(visible_jobs(self.app_context))
 
+    def _step(self, name, step_type):
+        if name in self._jobs:
+            job = self.app_context.jobs[name]
+            for cls, params in job.step_specs:
+                if issubclass(cls, step_type):
+                    step = cls(**params)
+                    step.context = RuntimeContext(**job.kwargs)
+                    return step
+        return None
+
     def _location(self):
-        location = self.app_context.components.get("location", {}).get("default")
-        if location and location.available and {"location_append", "location_list"}.issubset(self._jobs):
+        append = self._step("location_append", LocationAppendStep)
+        listing = self._step("location_list", LocationListStep)
+        if append and listing and append.location and append.location is listing.location and append.location.available:
             return {"version": 1}
         return None
 
     def _speech_revision(self):
-        if "tts" not in self._jobs:
-            return None
-        job = self.app_context.jobs["tts"]
-        for cls, params in job.step_specs:
-            if issubclass(cls, TTSStep):
-                return cls(**params).speech_revision(job.kwargs)
-        return None
+        step = self._step("tts", TTSStep)
+        return step.tts.revision if step else None
 
     async def execute(self):
         request = InfoRequest.model_validate(self.context.arguments)

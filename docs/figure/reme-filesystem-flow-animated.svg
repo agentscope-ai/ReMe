@@ -1,0 +1,302 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1280" height="464" viewBox="0 0 1280 464" role="img" aria-labelledby="title desc">
+  <title id="title">Two ways to access the same ReMe file system</title>
+  <desc id="desc">Animated: an AI agent searches daily notes with Linux-style shell commands, then deduplicates and writes a handoff list with Python. Both use remefs paths; the storage backend swaps between local files and a database while the commands stay the same.</desc>
+  <defs>
+    <style>
+      :root {
+        --text: #202933; --accent: #096f66; --accent-soft: rgba(9, 111, 102, .10);
+        --string: #495d80; --dim: #687582; --panel: #d0d8de; --icon: #344453; --conn: #8b9aa7;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --text: #e1e7ee; --accent: #7ddaca; --accent-soft: rgba(125, 218, 202, .13);
+          --string: #b0c6e6; --dim: #a2afbd; --panel: #465260; --icon: #ccd6e0;
+        }
+      }
+      text { fill: var(--text); font: 600 24px -apple-system, BlinkMacSystemFont, Arial, "Liberation Sans", sans-serif }
+      .code, .tool { font: 18px 'SFMono-Regular', Consolas, 'Liberation Mono', monospace }
+      #python .code { font-size: 17.5px }
+      .tool { font-weight: 600 }
+      .accent { fill: var(--accent) }
+      .string { fill: var(--string) }
+      .dim { fill: var(--dim); font-size: 16px }
+      .panel, .rule { fill: none; stroke: var(--panel); stroke-width: 1.5 }
+      .icon, .symbol, #connections, .tree {
+        fill: none; stroke: var(--icon); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round
+      }
+      .symbol { stroke: var(--accent); stroke-width: 3 }
+      #connections, .tree { stroke: var(--conn); stroke-width: 2 }
+
+      /* ---- 12s master loop: shell 0-4.3s, python 4.5-8.3s, storage swap 8.6-12s ---- */
+
+      /* typed lines: clip reveal (stepped, like typing) + fade/dim lifecycle */
+      .line { animation: typeClip 12s steps(26, end) infinite, typeFade 12s linear infinite }
+      @keyframes typeClip {
+        0% { clip-path: inset(-6px 100% -6px -4px) }
+        8%, 100% { clip-path: inset(-6px 0% -6px -4px) }
+      }
+      @keyframes typeFade {
+        0% { opacity: 0 } 1% { opacity: 1 } 34% { opacity: 1 }
+        40% { opacity: .45 } 96% { opacity: .45 } 98.5%, 100% { opacity: 0 }
+      }
+
+      /* panel + tool pill highlight */
+      .glow-shell { animation: glowShell 12s linear infinite }
+      .glow-python { animation: glowPython 12s linear infinite }
+      .glow-fs { animation: glowFs 12s linear infinite }
+      @keyframes glowShell {
+        0%, 2% { stroke: var(--panel); stroke-width: 1.5 }
+        6%, 34% { stroke: var(--accent); stroke-width: 2 }
+        39%, 100% { stroke: var(--panel); stroke-width: 1.5 }
+      }
+      @keyframes glowPython {
+        0%, 36% { stroke: var(--panel); stroke-width: 1.5 }
+        41%, 68% { stroke: var(--accent); stroke-width: 2 }
+        73%, 100% { stroke: var(--panel); stroke-width: 1.5 }
+      }
+      @keyframes glowFs {
+        0%, 69% { stroke: var(--panel); stroke-width: 1.5 }
+        74%, 93% { stroke: var(--accent); stroke-width: 2 }
+        98%, 100% { stroke: var(--panel); stroke-width: 1.5 }
+      }
+      .pillbg { fill: transparent }
+      .pilltx { font: 600 12.5px 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; fill: var(--dim) }
+      .pillbg-shell { animation: pillBgShell 12s linear infinite }
+      .pilltx-shell { animation: pillTxShell 12s linear infinite }
+      .pillbg-python { animation: pillBgPython 12s linear infinite }
+      .pilltx-python { animation: pillTxPython 12s linear infinite }
+      @keyframes pillBgShell {
+        0%, 3% { fill: transparent } 7%, 34% { fill: var(--accent-soft) } 39%, 100% { fill: transparent }
+      }
+      @keyframes pillTxShell {
+        0%, 3% { fill: var(--dim) } 7%, 34% { fill: var(--accent) } 39%, 100% { fill: var(--dim) }
+      }
+      @keyframes pillBgPython {
+        0%, 38% { fill: transparent } 42%, 68% { fill: var(--accent-soft) } 73%, 100% { fill: transparent }
+      }
+      @keyframes pillTxPython {
+        0%, 38% { fill: var(--dim) } 42%, 68% { fill: var(--accent) } 73%, 100% { fill: var(--dim) }
+      }
+
+      /* flowing dashes + travelling dots on the active route */
+      .flow {
+        fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round;
+        stroke-dasharray: 6 10; opacity: 0; animation: dash 1.2s linear infinite
+      }
+      @keyframes dash { to { stroke-dashoffset: -32 } }
+      .flow-shell { animation: dash 1.2s linear infinite, fShell 12s linear infinite }
+      .flow-python { animation: dash 1.2s linear infinite, fPython 12s linear infinite }
+      .flow-local { animation: dash 1.2s linear infinite, fLocal 12s linear infinite }
+      .flow-db { animation: dash 1.2s linear infinite, fDb 12s linear infinite }
+      .dots { opacity: 0 }
+      .dots-shell { animation: fShell 12s linear infinite }
+      .dots-python { animation: fPython 12s linear infinite }
+      .dots-local { animation: fLocal 12s linear infinite }
+      .dots-db { animation: fDb 12s linear infinite }
+      .dot { fill: var(--accent) }
+      @keyframes fShell {
+        0%, 2% { opacity: 0 } 6%, 34% { opacity: .85 } 39%, 100% { opacity: 0 }
+      }
+      @keyframes fPython {
+        0%, 37% { opacity: 0 } 41%, 68% { opacity: .85 } 73%, 100% { opacity: 0 }
+      }
+      @keyframes fLocal {
+        0%, 4% { opacity: .55 } 68% { opacity: .55 } 73%, 95% { opacity: 0 } 99%, 100% { opacity: .55 }
+      }
+      @keyframes fDb {
+        0%, 70% { opacity: 0 } 75%, 93% { opacity: .85 } 98%, 100% { opacity: 0 }
+      }
+
+      /* shell search hits in the file tree */
+      .hit-mon { animation: hitMon 12s linear infinite }
+      .hit-tue { animation: hitTue 12s linear infinite }
+      @keyframes hitMon {
+        0%, 25% { fill: var(--string) } 28%, 32% { fill: var(--accent) } 36%, 100% { fill: var(--string) }
+      }
+      @keyframes hitTue {
+        0%, 28% { fill: var(--string) } 31%, 35% { fill: var(--accent) } 39%, 100% { fill: var(--string) }
+      }
+
+      /* python writes digest/todo.md */
+      .todo-write { animation: todoWrite 12s linear infinite }
+      @keyframes todoWrite {
+        0%, 64% { opacity: .22; fill: var(--string) }
+        68% { opacity: 1; fill: var(--accent) }
+        74% { opacity: 1; fill: var(--accent) }
+        80%, 90% { opacity: 1; fill: var(--string) }
+        96%, 100% { opacity: .22; fill: var(--string) }
+      }
+      .ripple {
+        fill: none; stroke: var(--accent); stroke-width: 2; opacity: 0;
+        transform-box: fill-box; transform-origin: center;
+        animation: ripple 12s ease-out infinite
+      }
+      @keyframes ripple {
+        0%, 65% { transform: scale(.3); opacity: 0 }
+        68% { transform: scale(.7); opacity: .55 }
+        78%, 100% { transform: scale(2.6); opacity: 0 }
+      }
+
+      /* storage swap: local files vs database, same remefs:// path */
+      .local-anim { animation: localOn 12s linear infinite }
+      .db-anim { animation: dbOn 12s linear infinite }
+      .local-tx { animation: localTx 12s linear infinite }
+      .db-tx { animation: dbTx 12s linear infinite }
+      .or-pulse { animation: orPulse 12s linear infinite }
+      @keyframes localOn {
+        0%, 68% { stroke: var(--accent) } 74%, 94% { stroke: var(--icon) } 98%, 100% { stroke: var(--accent) }
+      }
+      @keyframes dbOn {
+        0%, 68% { stroke: var(--icon) } 74%, 94% { stroke: var(--accent) } 98%, 100% { stroke: var(--icon) }
+      }
+      @keyframes localTx {
+        0%, 68% { fill: var(--accent) } 74%, 94% { fill: var(--text) } 98%, 100% { fill: var(--accent) }
+      }
+      @keyframes dbTx {
+        0%, 68% { fill: var(--text) } 74%, 94% { fill: var(--accent) } 98%, 100% { fill: var(--text) }
+      }
+      @keyframes orPulse {
+        0%, 68% { opacity: .6; fill: var(--dim) }
+        72%, 76% { opacity: 1; fill: var(--accent) }
+        82%, 100% { opacity: .6; fill: var(--dim) }
+      }
+
+      /* agent life: bob, blink, antenna signal */
+      .bob { transform-box: fill-box; animation: bob 3.2s ease-in-out infinite alternate }
+      .float { transform-box: fill-box; animation: bob 4.5s ease-in-out infinite alternate }
+      @keyframes bob { from { transform: translateY(0) } to { transform: translateY(-2.5px) } }
+      .eyes { animation: blink 12s linear infinite }
+      @keyframes blink {
+        0%, 4% { opacity: 1 } 4.5% { opacity: .1 }
+        5%, 44% { opacity: 1 } 44.5% { opacity: .1 }
+        45%, 85% { opacity: 1 } 85.5% { opacity: .1 }
+        86%, 100% { opacity: 1 }
+      }
+      .signal {
+        fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round;
+        opacity: 0; animation: signal 2.4s ease-out infinite
+      }
+      .s2 { animation-delay: -2s }
+      @keyframes signal { 0% { opacity: 0 } 30% { opacity: .9 } 70%, 100% { opacity: 0 } }
+
+      @media (prefers-reduced-motion: reduce) {
+        * { animation: none !important }
+        .dots { display: none }
+      }
+    </style>
+    <path id="arrow" d="m-7-7 7 7-7 7"/>
+  </defs>
+
+  <g id="connections">
+    <path id="p-shell-in" d="M139 232H158Q174 232 174 216V130Q174 114 190 114H201"/>
+    <path id="p-shell-out" d="M722 114H733Q749 114 749 130V196Q749 212 765 212H773"/>
+    <path id="p-py-in" d="M139 232H158Q174 232 174 248V313Q174 329 190 329H201"/>
+    <path id="p-py-out" d="M722 329H733Q749 329 749 313V268Q749 252 765 252H773"/>
+    <path id="p-local" d="M1046 232H1062Q1082 232 1082 212V151Q1082 131 1102 131H1131"/>
+    <path id="p-db" d="M1062 232Q1082 232 1082 252V313Q1082 333 1102 333H1131"/>
+    <use href="#arrow" x="201" y="114"/><use href="#arrow" x="773" y="212"/>
+    <use href="#arrow" x="201" y="329"/><use href="#arrow" x="773" y="252"/>
+    <use href="#arrow" x="1131" y="131"/><use href="#arrow" x="1131" y="333"/>
+  </g>
+
+  <!-- flowing dashes overlay the active route -->
+  <path class="flow flow-shell" d="M139 232H158Q174 232 174 216V130Q174 114 190 114H201M722 114H733Q749 114 749 130V196Q749 212 765 212H773"/>
+  <path class="flow flow-python" d="M139 232H158Q174 232 174 248V313Q174 329 190 329H201M722 329H733Q749 329 749 313V268Q749 252 765 252H773"/>
+  <path class="flow flow-local" d="M1046 232H1062Q1082 232 1082 212V151Q1082 131 1102 131H1131"/>
+  <path class="flow flow-db" d="M1062 232Q1082 232 1082 252V313Q1082 333 1102 333H1131"/>
+
+  <!-- travelling dots (SMIL motion, opacity gated by the master loop) -->
+  <g class="dots dots-shell">
+    <circle class="dot" r="3.4"><animateMotion dur="1.4s" repeatCount="indefinite" begin="0s"><mpath xlink:href="#p-shell-in" href="#p-shell-in"/></animateMotion></circle>
+    <circle class="dot" r="3.4"><animateMotion dur="1.4s" repeatCount="indefinite" begin="0.7s"><mpath xlink:href="#p-shell-out" href="#p-shell-out"/></animateMotion></circle>
+  </g>
+  <g class="dots dots-python">
+    <circle class="dot" r="3.4"><animateMotion dur="1.4s" repeatCount="indefinite" begin="0s"><mpath xlink:href="#p-py-in" href="#p-py-in"/></animateMotion></circle>
+    <circle class="dot" r="3.4"><animateMotion dur="1.4s" repeatCount="indefinite" begin="0.7s"><mpath xlink:href="#p-py-out" href="#p-py-out"/></animateMotion></circle>
+  </g>
+  <g class="dots dots-local">
+    <circle class="dot" r="3.4"><animateMotion dur="1.5s" repeatCount="indefinite" begin="0.3s"><mpath xlink:href="#p-local" href="#p-local"/></animateMotion></circle>
+  </g>
+  <g class="dots dots-db">
+    <circle class="dot" r="3.4"><animateMotion dur="1.5s" repeatCount="indefinite" begin="0.3s"><mpath xlink:href="#p-db" href="#p-db"/></animateMotion></circle>
+  </g>
+
+  <svg id="agent" x="15" y="158" width="140" height="120" viewBox="0 0 140 120">
+    <g class="bob">
+      <g class="icon">
+        <rect x="33" y="43" width="80" height="62" rx="18"/>
+        <path d="M73 43V28H61M23 68V80M123 68V80"/>
+      </g>
+      <path class="icon eyes" d="M59 69V79M87 69V79" stroke-width="6"/>
+      <path class="signal s1" d="M80 20Q87 28 80 36"/>
+      <path class="signal s2" d="M87 14Q97 28 87 42"/>
+    </g>
+  </svg>
+  <text x="85" y="300" text-anchor="middle" class="dim">AI Agent</text>
+
+  <svg id="shell" x="211" y="26" width="511" height="176" viewBox="0 0 511 176">
+    <rect x="1" y="1" width="509" height="174" rx="15" class="panel glow-shell"/>
+    <path transform="translate(0 -10)" d="M25 28 36 39 25 50M41 50H53" class="symbol"/>
+    <text x="68" y="38">Linux-style shell</text>
+    <rect class="pillbg pillbg-shell" x="382" y="16" width="112" height="27" rx="13.5"/>
+    <text class="pilltx pilltx-shell" x="438" y="34" text-anchor="middle">reme_shell</text>
+    <path d="M24 56H487" class="rule"/>
+    <text class="code line" style="animation-delay: -11.5s" x="24" y="84"><tspan class="accent">ls</tspan> remefs://daily</text>
+    <text class="code line" style="animation-delay: -10.7s" x="24" y="108"><tspan class="accent">cat</tspan> remefs://daily/mon.md</text>
+    <text class="code line" style="animation-delay: -9.9s" x="24" y="132"><tspan class="accent">rg</tspan> -n <tspan class="string">'^TODO '</tspan> remefs://daily | <tspan class="accent">head</tspan> -n 5</text>
+    <text class="code line" style="animation-delay: -9.1s" x="24" y="156"><tspan class="accent">sort</tspan> remefs://daily/tue.md | <tspan class="accent">uniq</tspan> -c</text>
+  </svg>
+
+  <svg id="python" x="211" y="220" width="511" height="218" viewBox="0 0 511 218">
+    <rect x="1" y="1" width="509" height="216" rx="15" class="panel glow-python"/>
+    <path transform="translate(0 -10)" d="M30 31 22 39 30 47M47 31 55 39 47 47M42 26 35 52" class="symbol"/>
+    <text x="68" y="38">Python CodeAct</text>
+    <rect class="pillbg pillbg-python" x="374" y="16" width="120" height="27" rx="13.5"/>
+    <text class="pilltx pilltx-python" x="434" y="34" text-anchor="middle">reme_python</text>
+    <path d="M24 56H487" class="rule"/>
+    <text class="code line" style="animation-delay: -7.3s" x="24" y="79">hits = <tspan class="accent">reme.grep</tspan>(<tspan class="string">"^TODO "</tspan>, <tspan class="string">"remefs://daily"</tspan>)</text>
+    <text class="code line" style="animation-delay: -6.8s" x="24" y="100"><tspan class="accent">if</tspan> hits.truncated: <tspan class="accent">raise</tspan> ValueError()</text>
+    <text class="code line" style="animation-delay: -6.3s" x="24" y="120">tasks = <tspan class="accent">set</tspan>()</text>
+    <text class="code line" style="animation-delay: -5.8s" x="24" y="140"><tspan class="accent">for</tspan> hit <tspan class="accent">in</tspan> hits.matches:</text>
+    <text class="code line" style="animation-delay: -5.4s" x="66" y="160">tasks.add(hit.text.strip())</text>
+    <text class="code line" style="animation-delay: -5s" x="24" y="180">text = <tspan class="string">"\n"</tspan>.join(sorted(tasks))</text>
+    <text class="code line" style="animation-delay: -4.6s" x="24" y="200"><tspan class="accent">reme.tee</tspan>(<tspan class="string">"remefs://digest/todo.md"</tspan>, stdin=text)</text>
+  </svg>
+
+  <svg id="filesystem" x="783" y="26" width="263" height="412" viewBox="0 0 263 412">
+    <rect x="1" y="1" width="261" height="410" rx="15" class="panel glow-fs"/>
+    <g class="icon" transform="translate(131 65) scale(.82)">
+      <g class="float">
+        <path d="M-49-19 0-43 49-19 0 5Z"/>
+        <path d="M-49 0 0 24 49 0M-49 19 0 43 49 19"/>
+      </g>
+    </g>
+    <text x="131" y="141" text-anchor="middle">ReMe FileSystem</text>
+    <path d="M24 160H239" class="rule"/>
+    <text x="42" y="192" class="tool accent">remefs://</text>
+    <path class="tree" d="M51 204V380H70M51 218H70M51 299H70M51 353H70M86 230V272H105M86 245H105M86 311V326H105"/>
+    <text x="79" y="224" class="code">daily/</text>
+    <text x="114" y="251" class="code string hit-mon">mon.md</text>
+    <text x="114" y="278" class="code string hit-tue">tue.md</text>
+    <text x="79" y="305" class="code">digest/</text>
+    <text x="114" y="332" class="code string todo-write">todo.md</text>
+    <circle class="ripple" cx="137" cy="326" r="13"/>
+    <text x="79" y="359" class="code">project/</text>
+    <text x="79" y="386" class="code">resource/</text>
+  </svg>
+
+  <svg id="storage" x="1110" y="0" width="160" height="464" viewBox="0 0 160 464" text-anchor="middle">
+    <svg id="local" x="40" y="84" width="86" height="78" viewBox="0 0 86 78">
+      <path class="icon local-anim" d="M10 59V17Q10 11 16 11H33L43 21H70Q76 21 76 27V59Q76 65 70 65H16Q10 65 10 59ZM10 31H76"/>
+    </svg>
+    <text x="83" y="197" class="local-tx">Local files</text>
+    <text x="83" y="251" class="tool dim or-pulse">OR</text>
+    <svg id="database" x="43" y="292" width="80" height="82" viewBox="0 0 80 82">
+      <g class="icon db-anim">
+        <ellipse cx="40" cy="17" rx="29" ry="11"/>
+        <path d="M11 17V61C11 76 69 76 69 61V17M11 39C11 54 69 54 69 39"/>
+      </g>
+    </svg>
+    <text x="83" y="405" class="db-tx">Database</text>
+  </svg>
+</svg>

@@ -25,7 +25,7 @@ ReMe keeps memory in an independent service and a user-owned workspace. Multiple
 
 ## Start with the CLI
 
-Run `reme start config=default` in an environment with ReMe installed, or connect to a running service. Give the agent the [ReMe skill](https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/skills/reme/SKILL.md) and let it run these commands in an authorized terminal.
+Run `reme start config=file_system` in an environment with ReMe installed, or connect to a running service. Give the agent the [ReMe skill](https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/skills/reme/SKILL.md) and let it run these commands in an authorized terminal.
 
 ```bash
 reme health_check

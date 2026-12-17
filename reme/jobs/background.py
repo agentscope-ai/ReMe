@@ -49,6 +49,11 @@ class SupervisedJob(BaseJob):
             # shield prevents wait_for's cancellation from propagating to the task itself,
             # so a timeout here truly times out instead of cancelling silently.
             await asyncio.wait_for(asyncio.shield(self._task), timeout=self.close_timeout)
+        except asyncio.CancelledError:
+            # A FileSystem call may cancel its own worker in response to stop_event.
+            # Cancellation of the caller closing this Job must still propagate.
+            if not self._task.cancelled() or asyncio.current_task().cancelling():
+                raise
         except asyncio.TimeoutError:
             self._task.cancel()
             with contextlib.suppress(BaseException):
