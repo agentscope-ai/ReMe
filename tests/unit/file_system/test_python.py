@@ -4,21 +4,25 @@ import shlex
 import pytest
 
 from reme.components.file_system import CallScope
-from reme.schema.python_execution import PythonRequest
+from reme.schema.python_execution import FILE_METHODS, PythonConfig, PythonRequest
 from reme.schema.shell import ShellRequest
 
 pytestmark = pytest.mark.asyncio
 
 
 async def test_python_orchestrates_file_tools_and_shell_search(filesystem, scope):
-    code = """
-reme.write('remefs://digest/a.md', 'TODO one\\nTODO two\\nTODO three\\n')
-search = reme.grep("TODO", "remefs://digest/a.md")
+    code = r"""
+p = 'remefs://digest/a.md'
+reme.tee(p, stdin='TODO one\nTODO two\nTODO three\n', create_only=True)
+search = reme.grep("TODO", p)
 assert [match.line for match in search.matches] == [1, 2, 3]
 count = len(search.matches)
-doc = reme.read('remefs://digest/a.md')
-reme.edit('remefs://digest/a.md', 'one', 'updated', expected_version=doc.version)
-reme.write('remefs://digest/result.json', str(count))
+version = reme.stat(p).version
+updated = reme.sed("s/one/updated/", p)
+assert reme.head(p, n=1).text == "TODO one\n"
+reme.tee(p, stdin=updated.text, expected_version=version)
+assert reme.cat(p).text == "TODO updated\nTODO two\nTODO three\n"
+reme.tee('remefs://digest/result.json', stdin=str(count), create_only=True)
 print(count)
 """
     result = await filesystem.python(PythonRequest(code=code), scope=scope)
@@ -33,7 +37,8 @@ print(count)
 
 async def test_large_utf8_write_through_wasm_bridge(filesystem, scope):
     result = await filesystem.python(
-        PythonRequest(code="reme.write('remefs://digest/large.md', '中' * 80000); print('ok')"), scope=scope
+        PythonRequest(code="out = reme.tee('remefs://digest/large.md', stdin='中' * 80000); assert out.truncated"),
+        scope=scope,
     )
     assert result.exit_code == 0, result
     assert (filesystem.workspace_path / "digest/large.md").read_text(encoding="utf-8") == "中" * 80000
@@ -58,7 +63,7 @@ async def test_sandbox_isolates_host_and_keeps_workspace_tools(
 import os, sys
 assert sys.platform == 'wasi'
 assert os.getenv('REME_TEST_PRIVATE_VALUE') is None
-assert reme.read('remefs://digest/asset.txt').content == 'workspace asset'
+assert reme.cat('remefs://digest/asset.txt').text == 'workspace asset'
 for path in ({str(asset)!r}, {str(external)!r}):
     for mode in ('rb', 'wb'):
         try:
@@ -96,11 +101,13 @@ async def test_shell_passes_binary_stdin_to_sandbox(filesystem, scope):
 
 
 async def test_python_rejects_hidden_ops_and_keeps_completed_writes_on_error(filesystem, scope):
-    code = "reme.write('remefs://digest/saved.md','saved'); " "reme.write('remefs://resource/forbidden.md','bad')"
+    code = (
+        "reme.tee('remefs://digest/saved.md', stdin='saved')\nreme.tee('remefs://resource/forbidden.md', stdin='bad')"
+    )
     result = await filesystem.python(PythonRequest(code=code), scope=scope)
     assert result.exit_code != 0 and result.model_dump(mode="json")["changed_paths"] == ["remefs://digest/saved.md"]
     restricted = CallScope.from_config(read_paths=["remefs://digest"], ops=[])
-    result = await filesystem.python(PythonRequest(code="reme.read('remefs://digest/saved.md')"), scope=restricted)
+    result = await filesystem.python(PythonRequest(code="reme.cat('remefs://digest/saved.md')"), scope=restricted)
     assert result.exit_code != 0
     result = await filesystem.python(PythonRequest(code="print(sum(range(10)))"), scope=restricted)
     assert result.exit_code == 0 and result.stdout == "45\n"
@@ -119,17 +126,72 @@ async def test_python_timeout_output_limit_and_close_do_not_leave_work(filesyste
     assert result.exit_code == 130 and not filesystem._active
 
 
-async def test_python_never_offers_recursive_interpreters(filesystem, scope):
-    result = await filesystem.python(
-        PythonRequest(
-            code=(
-                "assert not hasattr(reme, 'shell') and not hasattr(reme, 'python')\n"
-                "reme.command('python', ['-c', 'print(1)'])"
-            )
-        ),
-        scope=scope,
-    )
-    assert result.exit_code != 0
+async def test_python_only_exposes_named_methods_even_for_direct_rpc(filesystem, scope):
+    code = f"""
+assert {{name for name in dir(reme) if not name.startswith('_')}} == {set(FILE_METHODS)!r}
+for name in ('read', 'write', 'edit', 'command', 'shell', 'python'):
+    assert not hasattr(reme, name)
+    try:
+        reme._invoke(name, {{"name": "python", "argv": ["-c", "print(1)"]}})
+    except ReMeOperationError as e:
+        assert e.code == 'permission_denied'
+    else:
+        raise AssertionError(name)
+"""
+    result = await filesystem.python(PythonRequest(code=code), scope=scope)
+    assert result.exit_code == 0, result
+    for name in ("read", "write", "edit", "command"):
+        with pytest.raises(ValueError, match="unknown python.exposed_ops"):
+            PythonConfig(exposed_ops=[name])
+
+
+async def test_command_results_and_arguments_match_shell(filesystem, scope):
+    code = r"""
+p = "remefs://digest/测试 文件 $1.md"
+q = "remefs://digest/copy.md"
+reme.tee(p, stdin="one\ntwo\n")
+reme.tee(p, stdin=b"three\n", append=True)
+assert reme.head(p, n=1).text == "one\n"
+assert reme.tail(p, n=1).stdout == b"three\n"
+assert reme.cat(p, number=True).text.splitlines()[0].split() == ["1", "one"]
+assert reme.sed("2,3p", p, quiet=True).text == "two\nthree\n"
+assert reme.sed("s/one/1/", stdin=reme.cat(p).text).text == "1\ntwo\nthree\n"
+assert reme.sort(stdin=reme.cat(p).stdout).text == "one\nthree\ntwo\n"
+for args in ({}, {"path": p, "stdin": ""}):
+    try:
+        reme.sed("s/one/1/", **args)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError(args)
+reme.touch(q)
+reme.cp(p, q, overwrite=True)
+assert reme.cat(q).text == reme.cat(p).text
+reme.tee(q, stdin="changed")
+reme.mv(q, p, overwrite=True)
+assert reme.cat(p).text == "changed"
+"""
+    result = await filesystem.python(PythonRequest(code=code), scope=scope)
+    assert result.exit_code == 0, result
+
+
+async def test_truncated_output_cannot_be_used_as_complete_text(filesystem, scope):
+    filesystem.limits.max_output_bytes = 256
+    code = """
+p = "remefs://digest/long.txt"
+reme.tee(p, stdin="a" * 300)
+for result in (reme.cat(p), reme.sed("s/a/b/g", p)):
+    assert result.truncated and len(result.stdout) == 256
+    try:
+        reme.tee(p, stdin=result.text)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("truncated text was written")
+assert reme.read_bytes(p) == b"a" * 300
+"""
+    result = await filesystem.python(PythonRequest(code=code), scope=scope)
+    assert result.exit_code == 0, result
 
 
 async def test_sandbox_cannot_start_host_process(filesystem, scope):
@@ -170,8 +232,8 @@ async def test_pipeline_enforces_process_slots_and_releases_them(filesystem, sco
 
 async def test_grep_searches_text_by_default_and_preserves_explicit_globs(filesystem, scope):
     code = """
-reme.write("remefs://digest/a.py", "TODO")
-reme.write("remefs://digest/b.md", "TODO")
+reme.tee("remefs://digest/a.py", stdin="TODO")
+reme.tee("remefs://digest/b.md", stdin="TODO")
 print(len(reme.grep("TODO", "remefs://digest").matches))
 print(len(reme.grep("TODO", "remefs://digest", glob="*.md").matches))
 """

@@ -26,11 +26,23 @@ class Operations:
     def __init__(self, fs):
         self.fs = fs
 
-    async def append_bytes(self, path, data, call):
+    async def write_bytes(self, path, data, call, *, mode, expected_version=None):
+        """Commit staged shell output and Python bytes under the same per-file lock."""
+        if mode not in {"create", "replace", "append"} or mode == "create" and expected_version is not None:
+            raise FileSystemError("invalid_arguments", "Invalid write mode or version")
         files = ScopedFileOps(call)
         path = call.scope.require(path, write=True)
         async with self.fs.storage.update_locks.setdefault(path, asyncio.Lock()):
+            if mode == "replace":
+                condition = (
+                    WriteCondition("version", expected_version) if expected_version is not None else WriteCondition()
+                )
+                return await files.write_bytes(path, data, condition=condition)
+            if mode == "create":
+                return await files.write_bytes(path, data, condition=WriteCondition("missing"))
             previous = await files.exists(path)
+            if expected_version is not None and (previous is None or previous.version != expected_version):
+                raise FileSystemError("file_conflict", f"file version changed: {path}")
             if previous is None:
                 condition = WriteCondition("missing")
             else:

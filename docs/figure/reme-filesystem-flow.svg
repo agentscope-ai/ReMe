@@ -70,7 +70,7 @@
     <text class="code" x="24" y="140"><tspan class="accent">for</tspan> hit <tspan class="accent">in</tspan> hits.matches:</text>
     <text class="code" x="66" y="160">tasks.add(hit.text.strip())</text>
     <text class="code" x="24" y="180">text = <tspan class="string">"\n"</tspan>.join(sorted(tasks))</text>
-    <text class="code" x="24" y="200"><tspan class="accent">reme.write</tspan>(<tspan class="string">"remefs://digest/todo.md"</tspan>, text)</text>
+    <text class="code" x="24" y="200"><tspan class="accent">reme.tee</tspan>(<tspan class="string">"remefs://digest/todo.md"</tspan>, stdin=text)</text>
   </svg>
   <svg id="filesystem" x="783" y="26" width="263" height="412" viewBox="0 0 263 412">
     <rect x="1" y="1" width="261" height="410" rx="15" class="panel"/>

@@ -54,7 +54,7 @@ async def test_jobs_http_and_mcp_share_the_same_operations(tmp_path, monkeypatch
             response = await client.post(
                 "/python",
                 json={
-                    "code": "print(reme.read('remefs://digest/a.md').content, end='')",
+                    "code": "print(reme.cat('remefs://digest/a.md').text, end='')",
                     "execution_timeout": 5,
                 },
             )
@@ -71,9 +71,10 @@ async def test_jobs_http_and_mcp_share_the_same_operations(tmp_path, monkeypatch
             assert not result.is_error and result.content[0].text == "world\n"
             code = (
                 "p = 'remefs://digest/sdk.md'\n"
-                "reme.write(p, 'hello')\n"
-                "reme.edit(p, 'hello', 'world', expected_version=reme.read(p).version)\n"
-                "print(reme.read(p).content)"
+                "reme.tee(p, stdin='hello\\n', create_only=True)\n"
+                "version = reme.stat(p).version\n"
+                "reme.tee(p, stdin=reme.sed('s/hello/world/', p).text, expected_version=version)\n"
+                "print(reme.cat(p).text, end='')"
             )
             result = await client.call_tool("reme_python", {"code": code, "execution_timeout": 5})
             assert not result.is_error and result.content[0].text == "world\n"
@@ -87,7 +88,7 @@ async def test_jobs_http_and_mcp_share_the_same_operations(tmp_path, monkeypatch
             )
             script = (
                 "reme.apply_patch('*** Begin Patch\\n*** Add File: digest/py.md\\n+hello\\n*** End Patch'); "
-                "print(reme.read('remefs://digest/py.md').content.strip()); "
+                "print(reme.cat('remefs://digest/py.md').text.strip()); "
                 "reme.view_image('remefs://digest/test.png'); print(hasattr(reme, 'python'))"
             )
             result = await client.call_tool("reme_python", {"code": script, "execution_timeout": 5})
@@ -99,6 +100,78 @@ async def test_jobs_http_and_mcp_share_the_same_operations(tmp_path, monkeypatch
             scope=CallScope.from_config(read_paths=["remefs://digest"]),
         )
         assert doc.content == "world\n"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("backend", ["local", "sqlite"])
+async def test_shell_and_python_share_tee_conditions(tmp_path, backend):
+    cfg = resolve_app_config(workspace_dir=str(tmp_path), log_config=False, log_to_file=False)
+    cfg["components"]["storage"] = {"local": {"backend": backend}}
+    async with Application(**cfg) as app:
+        path = "remefs://digest/note.md"
+        create = f"printf original | tee --create-only {path}"
+        assert (await app.run_job("shell", cmd=create)).success
+        code = r"""
+p = "remefs://digest/note.md"
+v = reme.stat(p).version
+assert v and reme.cat(p).text == "original"
+reme.tee(p, stdin=" new", append=True, expected_version=v)
+for kwargs, error in [
+    (dict(create_only=True), "already_exists"),
+    (dict(expected_version=v), "file_conflict"),
+    (dict(append=True, expected_version=v), "file_conflict"),
+    (dict(append=True, create_only=True), "invalid_arguments"),
+    (dict(expected_version=v, create_only=True), "invalid_arguments"),
+]:
+    try:
+        reme.tee(p, stdin="unexpected", **kwargs)
+    except ReMeOperationError as exc:
+        assert exc.code == error, (exc.code, error)
+    else:
+        raise AssertionError(kwargs)
+assert reme.cat(p).text == "original new"
+print(reme.stat(p).version)
+"""
+        result = await app.run_job("python", code=code)
+        assert result.success, result.answer
+        save = f"printf saved | tee --expected-version '{result.answer.strip()}' {path}"
+        assert (await app.run_job("shell", cmd=save)).success
+        for command in (save, create, save + " remefs://digest/other.md", save.replace("tee ", "tee --create-only ")):
+            assert not (await app.run_job("shell", cmd=command)).success
+        assert (await app.run_job("shell", cmd=f"cat {path}")).answer == "saved"
+
+
+@pytest.mark.asyncio
+async def test_python_permissions_use_method_names_for_both_entry_points(tmp_path):
+    from shlex import quote
+
+    cfg = resolve_app_config(workspace_dir=str(tmp_path), log_config=False, log_to_file=False)
+    cfg["components"]["file_system"]["default"]["python"] = {"exposed_ops": ["cat", "head", "sed", "tee"]}
+    cfg["jobs"]["python"]["steps"][0].update(ops=["cat", "sed", "tee", "rm"], commands=["cat", "head", "sed", "rm"])
+    async with Application(**cfg) as app:
+        assert (await app.run_job("shell", cmd="echo original > remefs://daily/note.md")).success
+        code = r"""
+p = "remefs://daily/note.md"
+assert reme.cat(p).text == "original\n"
+assert reme.sed("s/original/new/", p).text == "new\n"
+for attempt in (
+    lambda: reme.rm(p),
+    lambda: reme.head(p),
+    lambda: reme.tee(p, stdin="bad"),
+    lambda: reme._invoke("tee", {"argv": [p]}),
+    lambda: reme._invoke("command", {"name": "rm", "argv": [p]}),
+):
+    try:
+        attempt()
+    except ReMeOperationError as exc:
+        assert exc.code == "permission_denied"
+    else:
+        raise AssertionError("unauthorized method")
+assert reme.cat(p).text == "original\n"
+"""
+        for job, kwargs in (("python", {"code": code}), ("shell", {"cmd": "python -c " + quote(code)})):
+            result = await app.run_job(job, **kwargs)
+            assert result.success, result.answer
 
 
 @pytest.mark.asyncio

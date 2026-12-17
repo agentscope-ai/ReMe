@@ -1,6 +1,6 @@
 """WASI host calls dispatched under the parent FileSystem invocation."""
 
-import asyncio
+import base64
 import json
 from contextvars import ContextVar
 
@@ -8,7 +8,8 @@ from pydantic import ValidationError
 from pydantic_core import to_json
 
 from ....schema.file_system import FileSystemError
-from ....schema.python_execution import FILE_TOOL_REQUESTS
+from ....schema.python_execution import ARGV_METHODS, STRUCTURED_COMMANDS
+from ....schema.shell import PatchRequest, ViewImageRequest
 
 inside_python = ContextVar("reme_inside_python", default=False)
 
@@ -52,11 +53,13 @@ class RemeBridge:
         call.check()
         if method not in self.allowed:
             raise FileSystemError("permission_denied", "operation is not exposed to this Python call")
-        if method not in FILE_TOOL_REQUESTS:
-            return await self.file_method(method, payload)
-        request = FILE_TOOL_REQUESTS[method].model_validate(payload)
+        if method in ARGV_METHODS:
+            return await self.command(method, payload)
+        if method == "apply_patch":
+            changes = await self.fs.operations.apply_patch(PatchRequest.model_validate(payload), call)
+            return changes.model_dump(mode="json")
         if method == "view_image":
-            preview = await self.fs.operations.view_image(request, call)
+            preview = await self.fs.operations.view_image(ViewImageRequest.model_validate(payload), call)
             call.consume(
                 "python_output",
                 len(preview.image_url),
@@ -64,40 +67,37 @@ class RemeBridge:
             )
             call.images.append(preview)
             return preview.model_dump(mode="json")
-        return (await getattr(self.fs.operations, method)(request, call)).model_dump(mode="json")
+        return await self.file_method(method, payload)
+
+    async def command(self, name, payload):
+        from ..runtime.engine import OutputCollector, bytes_source
+
+        argv = payload["argv"]
+        if not isinstance(argv, list) or not all(isinstance(arg, str) for arg in argv):
+            raise FileSystemError("invalid_arguments", "argv requires a list of strings")
+        stdin = base64.b64decode(payload.get("stdin", ""), validate=True)
+        output = OutputCollector(self.call.limits.max_output_bytes)
+        guard = inside_python.set(True)
+        try:
+            status = await self.fs.executor.run_argv([name, *argv], self.call, bytes_source(stdin), output.write)
+        finally:
+            inside_python.reset(guard)
+        return {
+            "exit_code": status,
+            "stdout": base64.b64encode(output.data).decode(),
+            "stderr": "",
+            "truncated": output.truncated,
+            "changed_paths": [str(path) for path in self.call.changed_paths],
+        }
 
     async def file_method(self, method, payload):
-        import base64
         from fnmatch import fnmatchcase
 
-        from ....schema.storage import WriteCondition
-        from ..runtime.engine import OutputCollector, bytes_source
         from ..runtime.files import ScopedFileOps
 
         files = ScopedFileOps(self.call)
-        if method == "command":
-            name, argv = payload["name"], payload["argv"]
-            if not isinstance(argv, list) or not all(isinstance(arg, str) for arg in argv):
-                raise FileSystemError("invalid_arguments", "argv requires a list of strings")
-            self.fs.registry.require(name, self.call.scope)
-            if name == "python":
-                raise FileSystemError("permission_denied", "Nested Python is unavailable")
-            stdin = base64.b64decode(payload.get("stdin", ""), validate=True)
-            output = OutputCollector(self.call.limits.max_output_bytes)
-            guard = inside_python.set(True)
-            try:
-                status = await self.fs.executor.run_argv([name, *argv], self.call, bytes_source(stdin), output.write)
-            finally:
-                inside_python.reset(guard)
-            return {
-                "exit_code": status,
-                "stdout": base64.b64encode(output.data).decode(),
-                "stderr": "",
-                "truncated": output.truncated,
-                "changed_paths": [str(path) for path in self.call.changed_paths],
-            }
         path = payload.get("path", "remefs://")
-        command = {"ls": "ls", "stat": "stat", "find": "find", "grep": "rg"}.get(method)
+        command = STRUCTURED_COMMANDS.get(method)
         if command:
             self.fs.registry.require(command, self.call.scope)
         if method == "ls":
@@ -156,24 +156,12 @@ class RemeBridge:
             return base64.b64encode(await files.collect(path)).decode()
         if method == "write_bytes":
             data = base64.b64decode(payload["data"], validate=True)
-            version, mode = payload.get("expected_version"), payload.get("mode", "create")
-            if mode not in {"create", "replace", "append"} or mode == "create" and version is not None:
-                raise FileSystemError("invalid_arguments", "Invalid write mode or version")
-            target = files.resolve(path, write=True)[0]
-            async with self.fs.storage.update_locks.setdefault(target, asyncio.Lock()):
-                if mode == "append":
-                    old = await files.exists(target)
-                    if old is not None:
-                        prior = await files.read_blob(target)
-                        if version is not None and version != prior.version:
-                            raise FileSystemError("file_conflict", "File changed")
-                        version, data = prior.version, prior.data + data
-                    elif version is None:
-                        mode = "create"
-                condition = (
-                    WriteCondition("missing")
-                    if mode == "create"
-                    else (WriteCondition("version", version) if version is not None else WriteCondition())
-                )
-                return (await files.write_bytes(target, data, condition=condition)).as_dict()
+            receipt = await self.fs.operations.write_bytes(
+                path,
+                data,
+                self.call,
+                mode=payload.get("mode", "create"),
+                expected_version=payload.get("expected_version"),
+            )
+            return receipt.as_dict()
         raise FileSystemError("permission_denied", f"Unknown file method: {method}")

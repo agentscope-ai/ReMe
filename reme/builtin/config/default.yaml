@@ -116,7 +116,11 @@ jobs:
 
   python:
     backend: "base"
-    description: "Run Python in a WASM sandbox. Pass multiline code with indentation intact. Use reme.read, reme.write and other reme methods for workspace access. No host files or network."
+    description: >-
+      Run Python in a WASI sandbox. Preserve indentation. Read with reme.cat(path).text,
+      search with reme.grep(), transform with reme.sed(), and save with reme.tee(path, stdin=text).
+      Use create_only=True to protect existing files or append=True to append.
+      Use reme.apply_patch() for contextual edits. No host files or network.
     parameters:
       type: object
       additionalProperties: false

@@ -181,7 +181,9 @@ SPECS = MappingProxyType(
         "date": Spec("read", flags="u", long_flags=("utc", "universal"), maximum=1),
         "sleep": Spec("read", minimum=1),
         "printf": _native(minimum=1, stop_at_operand=True),
-        "tee": Spec("content", paths="all", flags="a", minimum=1),
+        "tee": Spec(
+            "content", paths="all", flags="a", long_flags=("create-only",), long_values=("expected-version",), minimum=1
+        ),
         "seq": _native(values="s", minimum=1, maximum=3, numeric_operands=True),
         "basename": Spec("read", paths="first", minimum=1, maximum=2),
         "dirname": Spec("read", paths="all", minimum=1, maximum=1),

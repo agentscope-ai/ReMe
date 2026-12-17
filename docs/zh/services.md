@@ -19,7 +19,7 @@ reme shell cmd="rg -n TODO remefs://daily"
 reme apply_patch < changes.patch
 ```
 
-补丁从本机文件 `changes.patch` 读取。先看[完整 CLI 示例](./reference/cli.md#stdin)了解补丁格式。Studio 编辑器通过自己的 HTTP 接口读取版本并保存。Python 脚本可在 `reme python` 中调用 `reme.read()`、`reme.write()`、`reme.edit()`。
+补丁从本机文件 `changes.patch` 读取。先看[完整 CLI 示例](./reference/cli.md#stdin)了解补丁格式。Studio 编辑器通过自己的 HTTP 接口读取版本并保存。[Python 示例](./reference/cli.md#python-files)演示如何用 `reme.cat()` 读取、`reme.sed()` 处理、`reme.tee()` 按版本写回。
 
 ## HTTP 服务
 
@@ -380,7 +380,7 @@ Agent 通过 `reme_shell` 阅读和搜索文本，用 `reme_apply_patch` 修改 
 
 `*** Add File` 会覆盖已有文件。只改一处时用 `*** Update File` 并提供足够的上下文。多项修改依次执行，失败时已完成的修改会保留。`changed_paths` 使用逻辑 URI。
 
-需要版本检查或精确替换时，用 `reme_python` 调用 Python 方法。脚本在 WASI 沙箱中运行，无法直接访问宿主磁盘或网络。通过 MCP 调用 Shell 的 `python -c` 需要同时开放 `python` 工具。
+用 `reme_python` 组合多步操作。按版本保存时，在读取前先取 `reme.stat(path).version`，确认版本有效后将它传给 `reme.tee()` 的 `expected_version`。脚本在 WASI 沙箱中运行，无法直接访问宿主磁盘或网络。通过 MCP 调用 Shell 的 `python -c` 需要同时开放 `python` 工具。
 
 每个 Step 选择一个绑定了 Storage 的 FileSystem。同一个 `remefs://daily/a.md` 在 Local 对应工作区下的文件，在 SQLite 对应数据库内的文件节点。
 
@@ -392,7 +392,7 @@ Agent 通过 `reme_shell` 阅读和搜索文本，用 `reme_apply_patch` 修改 
 
 用 `cat >remefs://project/check.py <<'PY'` 写入多行原文，最后单独写一行 `PY`。文件路径用授权的 `remefs://` URI。`2>/dev/null` 保持原样，只丢弃当前命令的错误输出，不访问宿主设备。权限和资源限制仍会报错。
 
-读取同一个文件时，CLI 使用 `reme shell cmd="cat remefs://digest/a.md"`，Python 使用 `reme.read("remefs://digest/a.md")`。
+读取同一个文件时，CLI 使用 `reme shell cmd="cat remefs://digest/a.md"`，Python 使用 `reme.cat("remefs://digest/a.md").text`。
 
 ### 查看工作区图片
 

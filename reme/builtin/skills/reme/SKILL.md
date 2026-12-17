@@ -7,7 +7,7 @@ description: Use the ReMe CLI to find memories, read and change remefs:// files,
 
 ## The ReMe file system
 
-ReMe stores memories as files under `remefs://`. Use `reme shell` to read and search them, and `reme apply_patch` to change text. In Python, `reme.read()` accesses the same files. ReMe can rebuild indexes from these files.
+ReMe stores memories as files under `remefs://`. Use `reme shell` to read and search them, and `reme apply_patch` to change text. In Python, `reme.cat(path).text` accesses the same files. ReMe can rebuild indexes from these files.
 
 | Default directory | Example contents | Default file access | Indexed files |
 | --- | --- | --- | --- |
@@ -63,17 +63,17 @@ reme shell cmd="sed -n '1,12p' remefs://daily/meeting.md"
 | `reme shell cmd="sed -n '1,3p' remefs://daily/meeting.md"` | Read text, browse, search or append |
 | `reme apply_patch < changes.patch` | Create, overwrite, edit or delete UTF-8 files |
 | `reme view_image path=remefs://resource/board.png detail=high` | Inspect an image at `high` or `original` detail |
-| `reme python code="print(reme.read('remefs://daily/meeting.md').content)"` | Combine operations, check versions or replace exact text |
+| `reme python code="print(reme.head('remefs://daily/meeting.md', n=3).text)"` | Preview three lines or combine steps in a script |
 
 - Read a whole file with `cat remefs://daily/meeting.md`. The `sed` example reads lines 1 through 3 inclusive. Use `>>` to append or `>` to overwrite.
 - Use workspace-relative patch paths such as `daily/meeting.md`. `*** Add File` creates or overwrites a file with the supplied `+` lines. Use `*** Update File` for a local edit and include context to disambiguate repeated lines. Use `*** Delete File` to remove a file. Changes run in order. Check which changes persisted before retrying a failed patch.
-- For create-only writes, use `reme.write()` in Python. `reme.edit()` requires one exact match by default. To avoid overwriting a concurrent change, pass the `version` from `reme.read()` as `expected_version` to `reme.edit()` or `reme.write(..., mode="replace")`. Reread on conflict.
+- Use `tee --create-only` to protect existing files or `tee -a` to append. Plain `tee` overwrites. Python accepts `reme.tee(path, stdin=text, create_only=True)` or `append=True`. For concurrent edits, get `v = reme.stat(path).version` before reading, require a valid version, and pass `expected_version=v` when saving. Reread on conflict.
 
 Both `reme shell` and `reme python` accept a positive `execution_timeout` in seconds. CLI `timeout` controls the client wait. Each invocation starts fresh. See the command and code examples below.
 
 ## Pass multiline text from Bash
 
-For CLI calls, omit the body argument and use a quoted heredoc. Bash passes `$f` and quotes through to ReMe. Keep each closing marker alone at the start of its line. For direct tools or MCP, pass the same text as a string in `cmd`, `code` or `patch` without the outer CLI command or heredoc markers.
+For CLI calls, omit the body argument and use a quoted heredoc. Bash passes `$note` and quotes through to ReMe. Keep each closing marker alone at the start of its line. For direct tools or MCP, pass the same text as a string in `cmd`, `code` or `patch` without the outer CLI command or heredoc markers.
 
 ```bash
 reme apply_patch <<'PATCH'
@@ -85,13 +85,17 @@ reme apply_patch <<'PATCH'
 PATCH
 
 reme shell <<'EOF'
-for f in remefs://daily/*.md; do
-    rg 'TODO' "$f" | head -5
+notes=remefs://daily
+for note in "$notes"/*.md; do
+    hits=$(grep -n '^TODO ' "$note" | head -n 5)
+    if [ -n "$hits" ]; then
+        printf '%s\n%s\n' "$note" "$hits"
+    fi
 done
 EOF
 
 reme python <<'PY'
-for line in reme.read("remefs://daily/plan.md").content.splitlines():
+for line in reme.cat("remefs://daily/plan.md").text.splitlines():
     if "TODO" in line:
         print(line)
 PY
@@ -188,22 +192,24 @@ Use Python for requests like “Count each task once” or “Compare the two li
 
 Pass the script as `code` to `python` and use `print` for output. For example, run `reme python code="print(reme.ls('remefs://daily'))"` from the CLI. Each call runs in a fresh WASI sandbox without direct access to host files or the network. The shell's `python -c` uses the same sandbox model.
 
-Use these 17 methods on the preloaded `reme` object. Use `remefs://` addresses for `path`, `src`, and `dst`. Pass arguments after `*` by keyword. Current grants still apply.
+Use the following methods on the preloaded `reme` object. Use `remefs://` addresses for `path`, `src`, and `dst`. Pass arguments after `*` by keyword. Current grants still apply.
 
 | Python method and defaults | Purpose and result |
 | --- | --- |
 | `reme.ls(path="remefs://", *, hidden=False)` | List entries one level deep |
-| `reme.stat(path)` | Inspect one entry's `path`, `kind`, and `size` |
+| `reme.stat(path)` | Inspect `path`, `kind`, `size` and `version` |
 | `reme.find(path="remefs://", *, name="*", kind=None, max_depth=None, hidden=False)` | Find entries recursively. Filter by `file` or `directory` |
 | `reme.grep(pattern, path="remefs://", *, glob=None, literal=False, ignore_case=False, limit=100)` | Get `matches` and `truncated`. Each hit has `path`, `line`, `text` |
-| `reme.read(path, start_line=1, end_line=None)` | Read text and inspect `content`, `version`, and `truncated` |
+| `reme.cat(path, *, number=False)` | Read a file. Set `number=True` to number the lines |
+| `reme.head(path, *, n=10)` | Read the first n lines |
+| `reme.tail(path, *, n=10)` | Read the last n lines |
+| `reme.sed(script, path=None, *, stdin=None, quiet=False)` | Filter one file or `stdin`. `reme.sed("2,4p", path, quiet=True).text` selects lines 2–4 and leaves the file intact |
+| `reme.tee(path, *, stdin, append=False, create_only=False, expected_version=None)` | Save and echo text or bytes. Overwrite by default, append, create exclusively or check a version |
 | `reme.view_image(path, detail="high")` | Get image data and dimensions. The tool also sends the image to the model |
-| `reme.write(path, content, mode="create", expected_version=None)` | Write text and get `changed_paths` and `version` |
-| `reme.edit(path, old, new, replace_all=False, count=None, expected_version=None)` | Replace text. Set the expected match `count` or use `replace_all=True` |
 | `reme.apply_patch(patch)` | Apply a patch and check `changed_paths` |
 | `reme.read_bytes(path)` | Read raw `bytes` |
 | `reme.write_bytes(path, data, *, mode="create", expected_version=None)` | Write `bytes` and get `changed_paths` and `version` |
-| `reme.sort(*, stdin, unique=False, reverse=False, numeric=False)` | Sort text or bytes by line. Use `result.stdout.decode()` for text |
+| `reme.sort(*, stdin, unique=False, reverse=False, numeric=False)` | Sort text or bytes by line. Use `result.text` for text |
 | `reme.mkdir(path, *, parents=False)` | Create a directory, optionally including parents |
 | `reme.touch(path, *, create=True, atime=True, mtime=True)` | Create an empty file or update timestamps |
 | `reme.cp(src, dst, *, recursive=False, overwrite=False)` | Copy a file. Use `recursive=True` for directories |
@@ -211,7 +217,8 @@ Use these 17 methods on the preloaded `reme` object. Use `remefs://` addresses f
 | `reme.rm(path, *, recursive=False)` | Remove a file. Directories require `recursive=True` |
 
 - **For structured matches**, use `reme.grep()`. It uses the `rg` search engine and returns up to 100 matches by default. Check `truncated` before counting. Use `shell` for `rg` or `grep` flags and pipelines.
-- **For copies and moves**, existing files are protected by default. Passing `overwrite=True` to `reme.cp()` or `reme.mv()` currently fails. If replacement is intended, use `cp --overwrite` or `mv --overwrite` in `shell`.
+- **For text**, use `.text`. It raises on failure or truncation to prevent partial rewrites. `.stdout` contains bytes. A truncated `tee` echo can still mean a complete write. Check the file before retrying.
+- **For copies and moves**, existing destinations are protected by default. Set `overwrite=True` for intentional replacement, equivalent to `--overwrite` in the shell.
 
 **How many distinct tasks does each person have?** Search again so the five-line preview cannot limit the count. Split each line into status, owner, and task. Keep a set of unique tasks per owner.
 
@@ -229,4 +236,4 @@ report = "\n".join(f"{name} {len(items)}" for name, items in sorted(tasks.items(
 print(report)
 ```
 
-“Check API” appears twice. That leaves **three tasks**, two for Lin and one for Zhou. If the user asks to save the report, add `reme.write("remefs://digest/todo.md", report)` to the same script. Earlier writes can persist if a script fails. Check the files in `changed_paths` before retrying.
+“Check API” appears twice. That leaves **three tasks**, two for Lin and one for Zhou. If the user asks to save the report, add `reme.tee("remefs://digest/todo.md", stdin=report, create_only=True)` to the same script. Earlier writes can persist if a script fails. Check the files in `changed_paths` before retrying.

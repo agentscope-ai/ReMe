@@ -7,7 +7,7 @@ description: 用 ReMe CLI 查找记忆、读写 remefs:// 文件、批量处理�
 
 ## ReMe 文件系统
 
-ReMe 把记忆存成文件，`remefs://` 是工作区根目录。用 `reme shell` 读原文、搜索文件，用 `reme apply_patch` 修改文本。Python 中的 `reme.read()` 也能访问同一份原文。索引可以从原文重建。
+ReMe 把记忆存成文件，`remefs://` 是工作区根目录。用 `reme shell` 读原文、搜索文件，用 `reme apply_patch` 修改文本。Python 中的 `reme.cat(path).text` 也能访问同一份原文。索引可以从原文重建。
 
 | 默认目录 | 内容示例 | 默认文件权限 | 索引范围 |
 | --- | --- | --- | --- |
@@ -63,17 +63,17 @@ reme shell cmd="sed -n '1,12p' remefs://daily/meeting.md"
 | `reme shell cmd="sed -n '1,3p' remefs://daily/meeting.md"` | 读原文、查目录、搜索和追加 |
 | `reme apply_patch < changes.patch` | 新建、覆盖、局部修改或删除 UTF-8 文件 |
 | `reme view_image path=remefs://resource/board.png detail=high` | 看图片。细节可选 `high` 或 `original` |
-| `reme python code="print(reme.read('remefs://daily/meeting.md').content)"` | 组合操作、检查版本或精确替换 |
+| `reme python code="print(reme.head('remefs://daily/meeting.md', n=3).text)"` | 读取前三行，或在脚本里组合多步操作 |
 
 - 读全文用 `cat remefs://daily/meeting.md`。按行读用表中的 `sed`，行号从 1 开始，含首尾行。用 `>>` 追加，`>` 会覆盖原文。
 - 补丁头使用工作区相对路径，如 `daily/meeting.md`。`*** Add File` 会创建或整篇覆盖，每行以 `+` 开头。改局部用 `*** Update File`，遇到重复行就补充上下文。删除用 `*** Delete File`。多项修改按顺序执行，失败时先检查已生效的修改。
-- 只允许新建时用 Python 的 `reme.write()`。精确替换用 `reme.edit()`，默认要求原文只出现一次。要防止覆盖并发修改，把 `reme.read()` 返回的 `version` 作为 `expected_version` 传给 `reme.edit()` 或 `reme.write(..., mode="replace")`。冲突时先重读。
+- 只新建用 `tee --create-only`，追加用 `tee -a`，默认覆盖。Python 对应 `reme.tee(path, stdin=text, create_only=True)` 和 `append=True`。要防止覆盖并发修改，先取 `v = reme.stat(path).version`，确认版本有效后再读取正文，写回时传 `expected_version=v`。冲突时重新读取并核对。
 
 `reme shell` 和 `reme python` 都可传正数 `execution_timeout` 限制执行秒数。CLI 的 `timeout` 控制客户端等待时间。每次执行独立，命令和代码范例见下文。
 
 ## 从 Bash 传入多行文本
 
-用 CLI 时省略正文参数，改用带引号的 HereDoc。Bash 会保留 `$f` 和引号，交给 ReMe 处理。结束标记要单独顶格写。直接调用工具或 MCP 时，把正文作为字符串传入 `cmd`、`code` 或 `patch`，省去外层 CLI 命令和 HereDoc 标记。
+用 CLI 时省略正文参数，改用带引号的 HereDoc。Bash 会保留 `$note` 和引号，交给 ReMe 处理。结束标记要单独顶格写。直接调用工具或 MCP 时，把正文作为字符串传入 `cmd`、`code` 或 `patch`，省去外层 CLI 命令和 HereDoc 标记。
 
 ```bash
 reme apply_patch <<'PATCH'
@@ -85,13 +85,17 @@ reme apply_patch <<'PATCH'
 PATCH
 
 reme shell <<'EOF'
-for f in remefs://daily/*.md; do
-    rg 'TODO' "$f" | head -5
+notes=remefs://daily
+for note in "$notes"/*.md; do
+    hits=$(grep -n '^TODO ' "$note" | head -n 5)
+    if [ -n "$hits" ]; then
+        printf '%s\n%s\n' "$note" "$hits"
+    fi
 done
 EOF
 
 reme python <<'PY'
-for line in reme.read("remefs://daily/plan.md").content.splitlines():
+for line in reme.cat("remefs://daily/plan.md").text.splitlines():
     if "TODO" in line:
         print(line)
 PY
@@ -188,22 +192,24 @@ reme shell cmd="rg -n -g '*.md' '^TODO ' remefs://daily | head -n 5"
 
 把代码传给 `python` 的 `code` 参数，用 `print` 输出结果。CLI 示例为 `reme python code="print(reme.ls('remefs://daily'))"`。每次调用使用独立的 WASI 沙箱，无法直接访问本机文件和网络。Shell 的 `python -c` 也在沙箱里运行。
 
-沙箱已提供 `reme` 对象，直接用下面 17 个方法。`path`、`src`、`dst` 都用 `remefs://` 地址。`*` 后面的参数要写参数名。操作范围以当前授权为准。
+沙箱已提供 `reme` 对象，直接用下表中的方法。`path`、`src`、`dst` 都用 `remefs://` 地址。`*` 后面的参数要写参数名。操作范围以当前授权为准。
 
 | Python 方法和默认参数 | 用途和返回值 |
 | --- | --- |
 | `reme.ls(path="remefs://", *, hidden=False)` | 列出当前层的条目，返回列表 |
-| `reme.stat(path)` | 查看单个条目的 `path`、`kind`、`size` 等 |
+| `reme.stat(path)` | 查看 `path`、`kind`、`size` 和 `version` |
 | `reme.find(path="remefs://", *, name="*", kind=None, max_depth=None, hidden=False)` | 递归查找，返回条目列表。`kind` 可选 `file` 或 `directory` |
 | `reme.grep(pattern, path="remefs://", *, glob=None, literal=False, ignore_case=False, limit=100)` | 返回 `matches` 和 `truncated`。每条有 `path`、`line`、`text` |
-| `reme.read(path, start_line=1, end_line=None)` | 读文本，取 `content`、`version` 和 `truncated` |
+| `reme.cat(path, *, number=False)` | 读全文。用 `number=True` 显示行号 |
+| `reme.head(path, *, n=10)` | 读取前 n 行 |
+| `reme.tail(path, *, n=10)` | 读取后 n 行 |
+| `reme.sed(script, path=None, *, stdin=None, quiet=False)` | 处理文件或标准输入，二选一。`reme.sed("2,4p", path, quiet=True).text` 取第 2 到 4 行，原文件不变 |
+| `reme.tee(path, *, stdin, append=False, create_only=False, expected_version=None)` | 写入并回显文本或字节。默认覆盖，可追加、只新建或校验版本 |
 | `reme.view_image(path, detail="high")` | 返回图片和尺寸，图片会随工具结果发给模型 |
-| `reme.write(path, content, mode="create", expected_version=None)` | 写文本，返回 `changed_paths` 和 `version` |
-| `reme.edit(path, old, new, replace_all=False, count=None, expected_version=None)` | 替换原文。`count` 指预期匹配次数，与 `replace_all=True` 互斥 |
 | `reme.apply_patch(patch)` | 应用补丁，查看 `changed_paths` |
 | `reme.read_bytes(path)` | 读原始字节，返回 `bytes` |
 | `reme.write_bytes(path, data, *, mode="create", expected_version=None)` | 写入 `bytes`，返回 `changed_paths` 和 `version` |
-| `reme.sort(*, stdin, unique=False, reverse=False, numeric=False)` | 对文本或字节按行排序，用 `result.stdout.decode()` 取文本 |
+| `reme.sort(*, stdin, unique=False, reverse=False, numeric=False)` | 对文本或字节按行排序，用 `result.text` 取文本 |
 | `reme.mkdir(path, *, parents=False)` | 建目录。`parents=True` 可连同父目录一起建 |
 | `reme.touch(path, *, create=True, atime=True, mtime=True)` | 新建空文件或更新时间戳 |
 | `reme.cp(src, dst, *, recursive=False, overwrite=False)` | 复制文件。复制目录用 `recursive=True` |
@@ -211,7 +217,8 @@ reme shell cmd="rg -n -g '*.md' '^TODO ' remefs://daily | head -n 5"
 | `reme.rm(path, *, recursive=False)` | 删除文件。删除目录需显式传 `recursive=True` |
 
 - **逐条处理搜索结果**用 `reme.grep()`。它走 `rg` 的搜索逻辑，默认最多返回 100 条，统计前先查 `truncated`。需要 `rg`、`grep` 的命令行参数或管道时，用 `shell`。
-- **复制或移动文件**默认保留已有目标。当前 `reme.cp()` 和 `reme.mv()` 传 `overwrite=True` 会报错。确需覆盖时，在 `shell` 中用 `cp --overwrite` 或 `mv --overwrite`。
+- **处理命令输出**时，优先用 `.text`。命令失败或输出截断时它会报错，避免把半份结果写回。`.stdout` 是字节。`tee` 回显截断时文件可能已完整写入，重试前先核对。
+- **复制或移动文件**默认保留已有目标。确认需要覆盖时，传 `overwrite=True`，对应 Shell 的 `--overwrite`。
 
 **每人有几项待办？同一个人的同一件事只算一次。** 统计时重新查询，避免漏掉预览范围外的记录。每行按「状态 负责人 任务」拆开，给每个人建一个集合，重复的任务放进去也只算一次。
 
@@ -229,4 +236,4 @@ report = "\n".join(f"{name} {len(items)} 项" for name, items in sorted(tasks.it
 print(report)
 ```
 
-“核对接口”记了两次，去重后共 **3 项**，小林 2 项，小周 1 项。用户要求保存时，在同一段代码末尾加上 `reme.write("remefs://digest/todo.md", report)`。脚本中途失败时，之前的写入仍可能生效。重试前先核对 `changed_paths` 里的文件。
+“核对接口”记了两次，去重后共 **3 项**，小林 2 项，小周 1 项。用户要求保存时，在同一段代码末尾加上 `reme.tee("remefs://digest/todo.md", stdin=report, create_only=True)`。脚本中途失败时，之前的写入仍可能生效。重试前先核对 `changed_paths` 里的文件。
