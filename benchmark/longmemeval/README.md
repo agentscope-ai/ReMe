@@ -21,6 +21,11 @@ cd benchmark/longmemeval
 python download.py            # saves dataset/longmemeval_s_reme_cleaned.json; skips if already present
 ```
 
+The script downloads to a temporary file in the dataset directory and publishes the final filename only after
+the transfer completes. A failed transfer or Ctrl+C removes the temporary file, so running it again retries the
+download. Existing destination files are still skipped; move aside any incomplete file left by an older script
+before retrying.
+
 Ground truth is embedded in the data file.
 
 ## 2. Use the LME plugin
