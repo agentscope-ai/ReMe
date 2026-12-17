@@ -138,7 +138,10 @@ def test_workspace_skill_covers_default_jobs_and_validates_examples(chinese, mon
     public = {
         name
         for name, job in jobs.items()
-        if job.get("enabled", True) and job.get("enable_serve", True) and job["backend"] == "base"
+        if job.get("enabled", True)
+        and job.get("enable_serve", True)
+        and job.get("enable_tool", True)
+        and job["backend"] == "base"
     }
     rows = re.findall(r"^\| `(\w+)` \| `([^|`]+)` \| `reme (\w+)` \| .*? \| `(.+)` \|$", skill, re.MULTILINE)
     assert sorted(name for name, *_ in rows) == sorted(public)
@@ -162,6 +165,9 @@ def test_workspace_skill_covers_default_jobs_and_validates_examples(chinese, mon
         else:
             Draft202012Validator(jobs[name]["parameters"]).validate(args)
     for name in jobs.keys() - public:
-        assert f"`{name}`" in skill
+        if name in {"read", "write", "edit"}:
+            assert f"reme.{name}(" in skill
+        else:
+            assert f"`{name}`" in skill
         assert tool_name(name) not in skill and f"reme {name}" not in skill
     assert "data_base64" not in skill and "mcp__" not in skill

@@ -27,7 +27,7 @@ ReMe keeps memory in an independent service and a user-owned workspace. Multiple
 ## General memory loop
 
 1. Before answering, call `search` for relevant memory.
-2. Use `read` on high-value results and `traverse` when relationships matter.
+2. Verify sources with `cat` or `sed` in `reme_shell` and `traverse` when relationships matter.
 3. Retain workspace-relative source paths in the answer.
 4. At session end, pass source messages to `auto_memory`.
 5. Let background or scheduled workflows consolidate daily notes into digest memory.
@@ -36,10 +36,7 @@ An empty search result must remain empty; do not present model inference as reca
 
 ## MCP
 
-The default HTTP service exposes streamable HTTP MCP at `http://127.0.0.1:2333/mcp`. Common tools include `search`,
-`read`, `traverse`, `list`, `auto_memory`, and `proactive_read`.
-
-Use `service.jobs` to expose a read-only subset or keep write tools in a separate configuration.
+The default MCP endpoint is `http://127.0.0.1:2333/mcp`. Find relevant notes with `reme_search` and `reme_traverse`, inspect them with `reme_shell`, and change text with `reme_apply_patch`. The default shell can write files. For lookup only, restrict the service with `service.jobs: [search, list_tags, traverse]`.
 
 ## CLI and Skill
 

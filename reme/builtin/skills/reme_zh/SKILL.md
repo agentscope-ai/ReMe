@@ -7,7 +7,7 @@ description: 通过 Agent 工具、MCP 或 CLI 使用 ReMe。适用于检索记�
 
 ## ReMe 文件系统
 
-ReMe 把记忆存成文件，`remefs://` 是工作区根目录。用 `write` 写下的 `remefs://daily/meeting.md`，可以用 `read` 打开、用 Shell 的 `rg` 搜索，也可以用 Python 的 `reme.read()` 读取。它们访问同一份原文。索引可以从原文重建。
+ReMe 把记忆存成文件，`remefs://` 是工作区根目录。用 `shell` 读原文、搜索文件，用 `apply_patch` 修改文本。Python 中的 `reme.read()` 也能访问同一份原文。索引可以从原文重建。
 
 | 默认目录 | 内容示例 | 默认文件权限 | 索引范围 |
 | --- | --- | --- | --- |
@@ -29,7 +29,7 @@ ReMe 把记忆存成文件，`remefs://` 是工作区根目录。用 `write` 写
 
 ## 找记忆
 
-默认只索引 `daily` 和 `digest` 里的 `.md` 文件。复核刚写入的内容，或查未索引的文件时，用 `read` 或 `shell`。
+默认只索引 `daily` 和 `digest` 里的 `.md` 文件。复核刚写入的内容，或查未索引的文件时，用 `shell`。
 
 | 操作 | 工具 / MCP | CLI | 使用场景 | 参数示例 |
 | --- | --- | --- | --- | --- |
@@ -50,41 +50,36 @@ reme list_tags order_by=file_count page_size=10
 reme search 'tags=["research"]' page=1
 reme search query="发布" 'tags=["research"]' context_lines=1
 reme traverse path=remefs://daily/release.md direction=forward
-reme read path=remefs://daily/meeting.md start_line=1 end_line=12
+reme shell cmd="sed -n '1,12p' remefs://daily/meeting.md"
 ```
 
 ## 阅读和修改文件
 
 | 操作 | 工具 / MCP | CLI | 使用场景 | 参数示例 |
 | --- | --- | --- | --- | --- |
-| `read` | `reme_read` | `reme read` | 读原文。行号从 1 开始，包含首尾行 | `{"path":"remefs://daily/meeting.md","start_line":1,"end_line":3}` |
-| `view_image` | `reme_view_image` | `reme view_image` | 看白板照片或截图 | `{"path":"remefs://resource/board.png","detail":"high"}` |
-| `write` | `reme_write` | `reme write` | 新建笔记。追加用 `mode=append`，整篇替换用 `mode=replace` | `{"path":"remefs://digest/summary.md","content":"还有 3 项待办。"}` |
-| `edit` | `reme_edit` | `reme edit` | 改一处文字。默认要求原文只出现一次 | `{"path":"remefs://daily/meeting.md","old":"TODO 小林 补测试","new":"DONE 小林 补测试"}` |
-| `apply_patch` | `reme_apply_patch` | `reme apply_patch` | 一次改多处或多个文件。补丁头写工作区相对路径 | `{"patch":"*** Begin Patch\n*** Update File: daily/meeting.md\n@@\n-TODO 小周 更新文档\n+DONE 小周 更新文档\n*** End Patch"}` |
+| `shell` | `reme_shell` | `reme shell` | 读原文、查目录、搜索和追加 | `{"cmd":"sed -n '1,3p' remefs://daily/meeting.md"}` |
+| `apply_patch` | `reme_apply_patch` | `reme apply_patch` | 新建、覆盖、局部修改或删除 UTF-8 文件 | `{"patch":"*** Begin Patch\n*** Update File: daily/meeting.md\n@@\n-TODO 小周 更新文档\n+DONE 小周 更新文档\n*** End Patch"}` |
+| `view_image` | `reme_view_image` | `reme view_image` | 看图片。细节可选 `high` 或 `original` | `{"path":"remefs://resource/board.png","detail":"high"}` |
+| `python` | `reme_python` | `reme python` | 组合操作、检查版本或精确替换 | `{"code":"print(reme.read('remefs://daily/meeting.md').content)"}` |
 
-`read` 默认从第 1 行开始，不指定 `end_line` 时读到末尾或输出上限。检查 `truncated`，需要时分段读。看图默认 `detail=high`，查看原始细节用 `original`。
-
-`write` 的 `mode` 默认 `create`。`edit` 可用 `count` 指定预期匹配数，或用 `replace_all=true` 全部替换，二者不能同用。基于原文修改时，把 `read` 返回的 `version` 作为 `expected_version` 传给 `write` 或 `edit`。冲突时先重读。修改后按 `changed_paths` 核对结果。
-
-## 搜原文和批量处理
-
-| 操作 | 工具 / MCP | CLI | 使用场景 | 参数示例 |
-| --- | --- | --- | --- | --- |
-| `shell` | `reme_shell` | `reme shell` | 列目录、找文件、筛选文本 | `{"cmd":"ls remefs://daily"}` |
-| `python` | `reme_python` | `reme python` | 把多次文件操作和计算写进一段代码 | `{"code":"print(reme.read('remefs://daily/meeting.md').content)"}` |
+- 读全文用 `cat remefs://daily/meeting.md`。按行读用表中的 `sed`，行号从 1 开始，含首尾行。用 `>>` 追加，`>` 会覆盖原文。
+- 补丁头使用工作区相对路径，如 `daily/meeting.md`。`*** Add File` 会创建或整篇覆盖，每行以 `+` 开头。改局部用 `*** Update File`，遇到重复行就补充上下文。删除用 `*** Delete File`。多项修改按顺序执行，失败时先检查已生效的修改。
+- 只允许新建时用 Python 的 `reme.write()`。精确替换用 `reme.edit()`，默认要求原文只出现一次。要防止覆盖并发修改，把 `reme.read()` 返回的 `version` 作为 `expected_version` 传给 `reme.edit()` 或 `reme.write(..., mode="replace")`。冲突时先重读。
 
 `shell` 和 `python` 都可传正数 `execution_timeout` 限制执行秒数。CLI 的 `timeout` 控制客户端等待时间。每次执行独立，命令和代码范例见下文。
 
 ## 从 Bash 传入多行文本
 
-用 CLI 时省略正文参数，改用带引号的 HereDoc。Bash 会保留 `$f` 和引号，交给 ReMe 处理。结束标记要单独顶格写。直接调用工具或 MCP 时，把正文作为字符串传入 `content`、`cmd`、`code` 或 `patch`，省去外层 CLI 命令和 HereDoc 标记。
+用 CLI 时省略正文参数，改用带引号的 HereDoc。Bash 会保留 `$f` 和引号，交给 ReMe 处理。结束标记要单独顶格写。直接调用工具或 MCP 时，把正文作为字符串传入 `cmd`、`code` 或 `patch`，省去外层 CLI 命令和 HereDoc 标记。
 
 ```bash
-reme write path=remefs://daily/plan.md <<'NOTE'
-# 计划
-TODO 发布文档
-NOTE
+reme apply_patch <<'PATCH'
+*** Begin Patch
+*** Add File: daily/plan.md
++# 计划
++TODO 发布文档
+*** End Patch
+PATCH
 
 reme shell <<'EOF'
 for f in remefs://daily/*.md; do
@@ -108,7 +103,7 @@ reme apply_patch <<'PATCH'
 PATCH
 ```
 
-显式传入正文参数时不读标准输入。标准输入保留空格和末尾换行，零字节输入会报错。需要写入空文件时显式传 `content=''`。只把可信程序交给 `shell` 和 `python`。
+显式传入正文参数时不读标准输入。标准输入保留空格和末尾换行，零字节输入会报错。只把可信程序交给 `shell` 和 `python`。
 
 ## 在本机和工作区之间传文件
 
@@ -193,7 +188,7 @@ TODO 小林 补测试
 reme shell cmd="rg -n -g '*.md' '^TODO ' remefs://daily | head -n 5"
 ```
 
-这里会找到 **4 行**。其中一行是 `remefs://daily/meeting.md:2:TODO 小周 更新文档`。中间的 `2` 是行号。想知道前后还说了什么，就用表里的 `read` 读第 1 到 3 行。
+这里会找到 **4 行**。其中一行是 `remefs://daily/meeting.md:2:TODO 小周 更新文档`。中间的 `2` 是行号。想知道前后还说了什么，就用表里的 `sed` 读第 1 到 3 行。
 
 ## 用 Python 沙箱串起多步操作（CodeAct）
 

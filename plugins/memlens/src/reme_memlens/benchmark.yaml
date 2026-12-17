@@ -1,5 +1,8 @@
 extends: benchmark
 plugins: [memlens]
+jobs:
+  read:
+    enable_tool: true  # The benchmark agent only gets search and scoped reads.
 components:
   as_llm:
     default: &memory_model

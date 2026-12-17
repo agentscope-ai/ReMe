@@ -89,7 +89,7 @@ curl -s http://127.0.0.1:2333/read \
   -d '{"path":"remefs://daily/release.md"}'
 ```
 
-把 Agent 的 MCP 客户端连接到 `http://127.0.0.1:2333/mcp`，调用 `reme_read`，参数同上。工具名中的 `reme_` 便于区分 ReMe 文件与宿主机文件。
+把 Agent 的 MCP 客户端连接到 `http://127.0.0.1:2333/mcp`。调用 `reme_shell` 并传入 `{"cmd":"cat remefs://daily/release.md"}` 就能读到同一份笔记。修改文本用 [`reme_apply_patch`](./services.md#文件操作)。
 要传输本机文件或目录，使用[本地 stdio 接入或 CLI](./services.md#file-transfers)。
 
 更多示例见 [CLI 参考](./reference/cli.md)、[服务与部署](./services.md#mcp) 和[基础配置](./configuration.md)。

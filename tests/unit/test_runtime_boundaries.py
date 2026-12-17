@@ -252,7 +252,16 @@ async def test_http_and_mcp_publish_only_supported_jobs(tmp_path, preset):
         for name, job in app.config.jobs.items()
         if job.enabled and job.enable_serve and job.backend != "background"
     }
-    tools = {f"reme_{name}" for name in public - {"upload", "download"} if app.config.jobs[name].backend != "stream"}
+    text_jobs = {"read", "write", "edit"}
+    assert text_jobs <= public
+    agent = AsAgentWrapper(as_llm="", app_context=app.context)
+    available = {job.name for job in agent._resolve_job_tools("all")}
+    assert available == public - text_jobs - {"upload", "download", "chat"}
+    assert {"shell", "apply_patch", "python", "view_image"} <= available
+    for name in text_jobs:
+        with pytest.raises(ValueError, match="unavailable"):
+            agent._resolve_job_tools([name])
+    tools = {f"reme_{name}" for name in available}
     assert {r.path for r in http.api.routes if "POST" in (r.methods or ())} == {f"/{name}" for name in public}
     assert {tool.name for tool in await http.mcp_server.list_tools()} == tools
 

@@ -58,8 +58,11 @@ components:
       source_dirs: *note_sources
 
 jobs:
+  # Studio and HTTP clients use structured text operations with version checks.
+  # Agents use shell and apply_patch, or the same methods in sandboxed Python.
   read:
     backend: "base"
+    enable_tool: false
     description: "Read text and its version from a remefs:// file. Line numbers start at 1 and include both endpoints."
     parameters:
       type: object
@@ -94,6 +97,7 @@ jobs:
 
   write:
     backend: "base"
+    enable_tool: false
     description: "Create a text file by default, or replace or append text. Pass multiline content as-is. Set expected_version to reject stale writes."
     parameters:
       type: object
@@ -112,6 +116,7 @@ jobs:
 
   edit:
     backend: "base"
+    enable_tool: false
     description: "Replace exact text, including spaces and newlines in old and new. Require one match by default, set count for an exact match count or use replace_all. Check versions with expected_version."
     parameters:
       type: object
@@ -132,7 +137,12 @@ jobs:
 
   apply_patch:
     backend: "base"
-    description: "Apply one multiline ReMe patch to one or more files using workspace-relative paths. Return changed paths and commit guarantees."
+    description: >-
+      Change UTF-8 files using workspace-relative paths such as daily/note.md.
+      Wrap the patch in *** Begin Patch and *** End Patch. Use *** Add File: path
+      with +lines to create or overwrite, *** Update File: path with @@ and
+      context/-old/+new lines to edit, or *** Delete File: path to remove.
+      Multiple changes run in order without rollback.
     parameters:
       type: object
       additionalProperties: false
@@ -147,7 +157,10 @@ jobs:
 
   shell:
     backend: "base"
-    description: "Run registered workspace commands with pipes, redirection and optional python -c. Pass multiline cmd directly without a host shell wrapper. Each call starts at the workspace root."
+    description: >-
+      Read workspace files with cat or sed -n '1,30p' remefs://daily/note.md,
+      search with rg, and manage files with registered commands. Use > to replace
+      and >> to append. Pass multiline cmd directly. Each call starts at the workspace root.
     parameters:
       type: object
       additionalProperties: false

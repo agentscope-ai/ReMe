@@ -320,7 +320,7 @@ reme start service.backend=mcp service.transport=sse service.port=2333
 reme start service.backend=mcp service.transport=streamable-http service.port=2333
 ```
 
-只开放已启用且允许服务调用的非流式 Job。用 `service.jobs` 限制可见操作，例如 `[read, shell, upload, download]`。配置中使用原始 Job 名。网络 MCP 不会打开服务所在机器的磁盘路径。
+MCP 只注册已启用、允许对外服务且 `enable_tool` 为真的非流式 Job。用 `service.jobs` 限制范围，例如 `[shell, apply_patch, upload, download]`。配置中使用原始 Job 名。网络 MCP 不会打开服务所在机器的磁盘路径。
 
 ### 文件传输 {#file-transfers}
 
@@ -337,7 +337,7 @@ reme start service.backend=mcp service.transport=streamable-http service.port=23
 }
 ```
 
-`reme mcp` 转发普通 MCP 工具调用，并根据 HTTP 服务实际开放的传输接口注册以下工具。只有这个本地进程读写 `local_path`。它通过 `POST /upload` 和 `POST /download` 收发文件内容。服务器对 `remefs_path` 执行工作区权限和大小检查。
+`reme mcp` 转发普通 MCP 工具调用，并根据 HTTP 服务开放且允许用作工具的传输接口注册以下工具。只有这个本地进程读写 `local_path`。它通过 `POST /upload` 和 `POST /download` 收发文件内容。服务器对 `remefs_path` 执行工作区权限和大小检查。
 
 | 本地 MCP 工具 | 参数 |
 | --- | --- |
@@ -357,7 +357,21 @@ reme download remefs_path=remefs://resource/plan.md local_path="$PWD/copy.md" ho
 
 ### 文件操作
 
-五个文件工具是 `reme_read`、`reme_write`、`reme_edit`、`reme_apply_patch` 和 `reme_view_image`。`reme_shell` 运行受限命令，`reme_python` 在 WASI 沙箱内通过 `reme` 组合文件操作和普通命令。直接脚本与 Shell 中的 `python -c` 均无法访问宿主磁盘或网络。Step 选择 FileSystem，FileSystem 绑定一个 Storage。根为 `remefs://`。同一个 `remefs://daily/a.md` 在 Local 对应工作区下的文件，在 SQLite 对应数据库内的文件节点。文件结果和 `changed_paths` 都返回逻辑 URI。
+Agent 通过 `reme_shell` 阅读和搜索文本，用 `reme_apply_patch` 修改 UTF-8 文件。前者使用 `remefs://` 地址，后者的补丁头用工作区相对路径。
+
+```json
+{"cmd":"sed -n '1,3p' remefs://daily/meeting.md"}
+```
+
+```json
+{"patch":"*** Begin Patch\n*** Update File: daily/meeting.md\n@@\n-TODO 发布文档\n+DONE 发布文档\n*** End Patch"}
+```
+
+`*** Add File` 会覆盖已有文件。只改一处时用 `*** Update File` 并提供足够的上下文。多项修改依次执行，失败时已完成的修改会保留。`changed_paths` 使用逻辑 URI。
+
+默认的 `read`、`write`、`edit` Job 仍可通过 HTTP 和 CLI 调用。需要严格检查版本或匹配次数时，使用 `reme_python` 中的 `reme.read()`、`reme.write()` 和 `reme.edit()`。脚本在 WASI 沙箱中运行，无法直接访问宿主磁盘或网络。通过 MCP 调用 Shell 的 `python -c` 需要同时开放 `python` 工具。
+
+每个 Step 选择一个绑定了 Storage 的 FileSystem。同一个 `remefs://daily/a.md` 在 Local 对应工作区下的文件，在 SQLite 对应数据库内的文件节点。
 
 如需使用当前仓库的引擎源码，在仓库根目录运行 `python -m pip install ./rust`。
 
@@ -384,7 +398,7 @@ claude mcp add --transport http memory http://127.0.0.1:2333/mcp
 
 ### 内置 Agent
 
-AgentScope 和 Codex 注册 `reme_write`，Claude Code 通过内置服务注册 `mcp__reme__write`。三者共用同一份 Skill，按本次会话实际注册的名字调用。设置 `language: zh` 使用中文。可用 `skills` 添加工作区技能。
+AgentScope 和 Codex 注册 `reme_shell` 和 `reme_apply_patch`，Claude Code 通过内置服务注册 `mcp__reme__shell` 和 `mcp__reme__apply_patch`。三者共用同一份 Skill，按本次会话实际注册的名字调用。设置 `language: zh` 使用中文。可用 `skills` 添加工作区技能。
 
 `job_tools: all` 选择会话可见的操作。传入原始 Job 名列表可以缩小范围，`[]` 表示不授权。内置工具需要配置 `components.agent_wrapper.default.transfer_dir` 才能传文件。Studio 也可用环境变量 `REME_TRANSFER_DIR` 设置这个本机目录。只读沙箱不提供下载。续聊和分叉沿用原授权，修改目录后要新建会话。
 

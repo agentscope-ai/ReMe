@@ -87,6 +87,8 @@ extends: default
 plugins: [dingtalk]
 
 jobs:
+  read:
+    enable_tool: true  # 只给机器人读取原文的工具，无需授予 Shell 权限。
   dingtalk_agent:
     backend: background
     supervisor: true

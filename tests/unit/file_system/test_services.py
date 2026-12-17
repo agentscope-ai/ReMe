@@ -66,26 +66,20 @@ async def test_jobs_http_and_mcp_share_the_same_operations(tmp_path, monkeypatch
             assert response.status_code == 200 and not response.json()["success"]
         async with Client(service.mcp_server) as client:
             names = {tool.name for tool in await client.list_tools()}
-            assert names == {
-                f"reme_{name}"
-                for name, job in config["jobs"].items()
-                if job["backend"] == "base" and job.get("enable_serve", True) and name not in {"upload", "download"}
-            }
-            result = await client.call_tool("reme_write", {"path": "remefs://digest/mcp.md", "content": "hello"})
-            assert not result.is_error
-            result = await client.call_tool(
-                "reme_edit", {"path": "remefs://digest/mcp.md", "old": "hello", "new": "world"}
-            )
-            assert not result.is_error
-            result = await client.call_tool("reme_read", {"path": "remefs://digest/mcp.md"})
-            assert not result.is_error and "world" in str(result.content)
-            result = await client.call_tool("reme_read", {"path": "remefs://digest/a.md"})
-            assert not result.is_error
-            assert "world" in str(result.content)
+            assert names.isdisjoint({"reme_read", "reme_write", "reme_edit"})
+            help_text = (await client.call_tool("reme_help", {})).content[0].text
+            for name in ("read", "write", "edit"):
+                assert f"`{name}`" not in help_text
             result = await client.call_tool("reme_shell", {"cmd": "cat remefs://digest/a.md"})
             assert not result.is_error and result.content[0].text == "world\n"
-            result = await client.call_tool("reme_python", {"code": "print(1+1)", "execution_timeout": 5})
-            assert not result.is_error and result.content[0].text == "2\n"
+            code = (
+                "p = 'remefs://digest/sdk.md'\n"
+                "reme.write(p, 'hello')\n"
+                "reme.edit(p, 'hello', 'world', expected_version=reme.read(p).version)\n"
+                "print(reme.read(p).content)"
+            )
+            result = await client.call_tool("reme_python", {"code": code, "execution_timeout": 5})
+            assert not result.is_error and result.content[0].text == "world\n"
             from base64 import b64decode
 
             from reme.schema.file_path import BackendPath
@@ -108,6 +102,40 @@ async def test_jobs_http_and_mcp_share_the_same_operations(tmp_path, monkeypatch
             scope=CallScope.from_config(read_paths=["remefs://digest"]),
         )
         assert doc.content == "world\n"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("backend", ["local", "sqlite"])
+async def test_text_tools_work_without_python_or_structured_jobs(tmp_path, backend):
+    config = resolve_app_config(workspace_dir=str(tmp_path), log_to_file=False, log_config=False)
+    config["components"]["storage"] = {"local": {"backend": backend}}
+    config["service"]["jobs"] = ["shell", "apply_patch"]
+    async with Application(**config) as app:
+        service = create_service(app, api_token="")
+        service.build_service(app)
+        service.add_jobs(app)
+        async with Client(service.mcp_server) as client:
+            assert {tool.name for tool in await client.list_tools()} == {"reme_shell", "reme_apply_patch"}
+
+            async def patch(body):
+                result = await client.call_tool(
+                    "reme_apply_patch", {"patch": f"*** Begin Patch\n{body}\n*** End Patch"}
+                )
+                assert result.structured_content["changed_paths"] == ["remefs://digest/note.md"]
+
+            async def shell(cmd):
+                result = await client.call_tool("reme_shell", {"cmd": cmd})
+                return result.content[0].text if result.content else ""
+
+            await patch("*** Add File: digest/note.md\n+old\n+extra")
+            assert await shell("cat remefs://digest/note.md") == "old\nextra\n"
+            await patch("*** Add File: digest/note.md\n+first")
+            await shell("echo second >> remefs://digest/note.md")
+            assert await shell("sed -n '2p' remefs://digest/note.md") == "second\n"
+            await patch("*** Update File: digest/note.md\n@@\n-first\n+updated")
+            assert await shell("cat remefs://digest/note.md") == "updated\nsecond\n"
+            await patch("*** Delete File: digest/note.md")
+            assert await shell("test -e remefs://digest/note.md || echo missing") == "missing\n"
 
 
 @pytest.mark.asyncio

@@ -129,6 +129,8 @@ Restart the service to apply the override. The separate `auto_dream` API remains
 `enable_serve` independently controls service exposure: `enabled=true, enable_serve=false` keeps a Job available for
 local calls. Background Jobs stay internal. Cron Jobs are private by default.
 
+`jobs.<name>.enable_tool` controls registration with MCP and embedded agents. It defaults to `true`. The built-in `read`, `write`, and `edit` Jobs set it to `false` and remain available over HTTP and the default CLI. Neither `job_tools` nor `service.jobs` overrides this switch. For a read-only agent, set `jobs.read.enable_tool=true` and grant only `read` to avoid granting a writable shell. When the tool list changes, start a new session or restore the tools bound to the previous session.
+
 `jobs.<name>.track_execution` defaults to `true` for background/cron Jobs and `false` for base/stream Jobs.
 Set it explicitly to override either default, for example `reme start config=studio jobs.chat.track_execution=true`.
 Execution records are memory-only and disappear when the Application is recreated. `job_history_limit=0` retains only

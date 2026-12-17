@@ -29,7 +29,7 @@ ReMe 把记忆能力放在独立服务和用户拥有的 workspace 中。Agent �
 一个完整但可控的 Agent 记忆循环通常包含：
 
 1. 会话开始或回答前，用 `search` 找到相关记忆；
-2. 对高价值结果使用 `read`，必要时用 `traverse` 展开关系；
+2. 用 `reme_shell` 的 `cat` 或 `sed` 核对原文，必要时用 `traverse` 展开关系；
 3. 在回答中保留 workspace-relative 来源路径；
 4. 会话结束后，把原始消息交给 `auto_memory`；
 5. 由后台或定时任务把 daily 内容整理到 digest。
@@ -38,16 +38,7 @@ ReMe 把记忆能力放在独立服务和用户拥有的 workspace 中。Agent �
 
 ## MCP
 
-默认 HTTP 服务在 `http://127.0.0.1:2333/mcp` 提供 streamable HTTP MCP。常用工具包括：
-
-- `search`
-- `read`
-- `traverse`
-- `list`
-- `auto_memory`
-- `proactive_read`
-
-根据宿主风险模型，可以用 `service.jobs` 只暴露只读工具，或将写入工具放在单独配置中。
+默认 HTTP 服务在 `http://127.0.0.1:2333/mcp` 提供 MCP。用 `reme_search` 和 `reme_traverse` 找线索，用 `reme_shell` 读原文，用 `reme_apply_patch` 修改文本。默认 Shell 支持写入。只需检索时，可用 `service.jobs: [search, list_tags, traverse]` 限制可见工具。
 
 ## CLI 和 Skill
 
