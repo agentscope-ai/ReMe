@@ -1,13 +1,13 @@
 ---
 name: reme
-description: 通过 Agent 工具、MCP 或 CLI 使用 ReMe。适用于检索记忆、按标签和链接找笔记、读写 remefs:// 文件、传输本机文件、批量处理内容或检查 ReMe 服务。
+description: 用 ReMe CLI 查找记忆、读写 remefs:// 文件、批量处理笔记和传输文件。仅提供工具的会话可使用对应的 MCP 工具。
 ---
 
 # 使用 ReMe
 
 ## ReMe 文件系统
 
-ReMe 把记忆存成文件，`remefs://` 是工作区根目录。用 `shell` 读原文、搜索文件，用 `apply_patch` 修改文本。Python 中的 `reme.read()` 也能访问同一份原文。索引可以从原文重建。
+ReMe 把记忆存成文件，`remefs://` 是工作区根目录。用 `reme shell` 读原文、搜索文件，用 `reme apply_patch` 修改文本。Python 中的 `reme.read()` 也能访问同一份原文。索引可以从原文重建。
 
 | 默认目录 | 内容示例 | 默认文件权限 | 索引范围 |
 | --- | --- | --- | --- |
@@ -20,22 +20,25 @@ ReMe 把记忆存成文件，`remefs://` 是工作区根目录。用 `shell` 读
 
 先看手头的线索。**知道路径**就读原文，**只记得话题或标签**就查索引，**知道具体字样**就用 Shell 搜原文。跨文件去重、统计或生成报告用 Python。回答时引用核对过的文件路径和行号。
 
-## 选择入口
+## 用 CLI 接入
 
-- **Agent 工具或 MCP**。从目标工作区的工具列表里选操作，按当前参数定义传 JSON。表中是默认工具名。宿主可能另加服务名或命名空间，直接用会话显示的完整名称。
-- **CLI**。在已授权的本机终端执行 `reme <操作> key=value`。把表中 JSON 的每个字段写成一个参数，`{}` 表示无需参数。字符串含空格时加引号，数组用单引号包住 JSON。连接远端时可以追加 `host=… port=…`。
-  - 如果服务启用了令牌鉴权，请在运行 CLI 的环境中将 `REME_API_TOKEN` 设为与服务端相同的令牌。CLI 会自动读取，不要把令牌写入命令参数或回复。
-- 每次操作只用一个入口。不要换入口绕过权限，写入结果未知时先核对目标文件。下表列出默认能力，实际以会话授权为准。
+在获准执行命令的宿主终端里，先运行 `reme health_check` 和 `reme help`。默认 CLI 通过 HTTP 访问正在运行的 ReMe 服务，无需配置 MCP。连接远端时加上 `host=… port=…`。令牌放在环境变量 `REME_API_TOKEN` 里，避免写进命令或回复。
+
+```bash
+reme shell cmd="cat remefs://daily/meeting.md"
+```
+
+如果当前会话只提供工具，就用已授权的同名工具。上面的命令对应 `reme_shell`，参数是 `{"cmd":"cat remefs://daily/meeting.md"}`。其他命令也按 `reme <操作>` 对应 `reme_<操作>`，参数按工具定义传 JSON。不要在 ReMe Shell 里面再运行 `reme`，也不要切换入口绕过权限。写入结果不明时先核对文件。
 
 ## 找记忆
 
 默认只索引 `daily` 和 `digest` 里的 `.md` 文件。复核刚写入的内容，或查未索引的文件时，用 `shell`。
 
-| 操作 | 工具 / MCP | CLI | 使用场景 | 参数示例 |
-| --- | --- | --- | --- | --- |
-| `search` | `reme_search` | `reme search` | 用关键词找段落，用标签筛选文件 | `{"query":"发布","tags":["research"],"limit":5}` |
-| `list_tags` | `reme_list_tags` | `reme list_tags` | 不确定标签名时先看哪些标签最常用 | `{"path":"remefs://daily","order_by":"file_count","page_size":10}` |
-| `traverse` | `reme_traverse` | `reme traverse` | 找出哪些笔记链接到了这份笔记 | `{"path":"remefs://daily/meeting.md","direction":"backward","depth":1}` |
+| CLI 示例 | 用途 |
+| --- | --- |
+| `reme search query="发布" 'tags=["research"]' limit=5` | 用关键词找段落，用标签筛选文件 |
+| `reme list_tags path=remefs://daily order_by=file_count page_size=10` | 不确定标签名时先看哪些标签最常用 |
+| `reme traverse path=remefs://daily/meeting.md direction=backward depth=1` | 找出哪些笔记链接到了这份笔记 |
 
 - `search` 至少传非空 `query` 或 `tags`。用 `path` 缩小范围，`limit` 默认 5。多个标签默认 `tag_match=any`，要求全部命中用 `all`。
   - 有 `query` 时，可加标签筛选。默认按 BM25 排序，返回路径、行号和片段。`context_lines` 默认 2，设为 0 只看命中行。不要传 `page`。
@@ -55,18 +58,18 @@ reme shell cmd="sed -n '1,12p' remefs://daily/meeting.md"
 
 ## 阅读和修改文件
 
-| 操作 | 工具 / MCP | CLI | 使用场景 | 参数示例 |
-| --- | --- | --- | --- | --- |
-| `shell` | `reme_shell` | `reme shell` | 读原文、查目录、搜索和追加 | `{"cmd":"sed -n '1,3p' remefs://daily/meeting.md"}` |
-| `apply_patch` | `reme_apply_patch` | `reme apply_patch` | 新建、覆盖、局部修改或删除 UTF-8 文件 | `{"patch":"*** Begin Patch\n*** Update File: daily/meeting.md\n@@\n-TODO 小周 更新文档\n+DONE 小周 更新文档\n*** End Patch"}` |
-| `view_image` | `reme_view_image` | `reme view_image` | 看图片。细节可选 `high` 或 `original` | `{"path":"remefs://resource/board.png","detail":"high"}` |
-| `python` | `reme_python` | `reme python` | 组合操作、检查版本或精确替换 | `{"code":"print(reme.read('remefs://daily/meeting.md').content)"}` |
+| CLI 示例 | 用途 |
+| --- | --- |
+| `reme shell cmd="sed -n '1,3p' remefs://daily/meeting.md"` | 读原文、查目录、搜索和追加 |
+| `reme apply_patch < changes.patch` | 新建、覆盖、局部修改或删除 UTF-8 文件 |
+| `reme view_image path=remefs://resource/board.png detail=high` | 看图片。细节可选 `high` 或 `original` |
+| `reme python code="print(reme.read('remefs://daily/meeting.md').content)"` | 组合操作、检查版本或精确替换 |
 
 - 读全文用 `cat remefs://daily/meeting.md`。按行读用表中的 `sed`，行号从 1 开始，含首尾行。用 `>>` 追加，`>` 会覆盖原文。
 - 补丁头使用工作区相对路径，如 `daily/meeting.md`。`*** Add File` 会创建或整篇覆盖，每行以 `+` 开头。改局部用 `*** Update File`，遇到重复行就补充上下文。删除用 `*** Delete File`。多项修改按顺序执行，失败时先检查已生效的修改。
 - 只允许新建时用 Python 的 `reme.write()`。精确替换用 `reme.edit()`，默认要求原文只出现一次。要防止覆盖并发修改，把 `reme.read()` 返回的 `version` 作为 `expected_version` 传给 `reme.edit()` 或 `reme.write(..., mode="replace")`。冲突时先重读。
 
-`shell` 和 `python` 都可传正数 `execution_timeout` 限制执行秒数。CLI 的 `timeout` 控制客户端等待时间。每次执行独立，命令和代码范例见下文。
+`reme shell` 和 `reme python` 都可传正数 `execution_timeout` 限制执行秒数。CLI 的 `timeout` 控制客户端等待时间。每次执行独立，命令和代码范例见下文。
 
 ## 从 Bash 传入多行文本
 
@@ -107,12 +110,7 @@ PATCH
 
 ## 在本机和工作区之间传文件
 
-| 操作 | 工具 / MCP | CLI | 使用场景 | 参数示例 |
-| --- | --- | --- | --- | --- |
-| `upload` | `reme_upload` | `reme upload` | 从本机上传文件或目录 | `{"local_path":"/work/share/plan.md","remefs_path":"remefs://resource/plan.md"}` |
-| `download` | `reme_download` | `reme download` | 下载文件或目录到本机 | `{"remefs_path":"remefs://resource/plan.md","local_path":"/work/share/copy.md"}` |
-
-`local_path` 是 Agent 所在机器的绝对路径，`remefs_path` 是工作区完整地址。工具只访问授权的 `transfer_dir`。直连网络 `/mcp` 时没有这两个工具。需要传输时使用已授权的本地 stdio 接入或 CLI。文件和目录用法相同。相同内容会跳过，只有明确要覆盖时才传 `overwrite=true`。检查复制和跳过的文件数。
+`local_path` 是运行 CLI 的机器上的绝对路径，`remefs_path` 是工作区地址。文件和目录用法相同。相同内容会跳过，明确要覆盖时才传 `overwrite=true`。工具接入时，上传和下载需要授权本地 `transfer_dir`，网络 `/mcp` 不提供文件传输。
 
 ```bash
 reme upload local_path="$PWD/plan.md" remefs_path=remefs://resource/plan.md
@@ -121,11 +119,11 @@ reme download remefs_path=remefs://resource/plan.md local_path="$PWD/copy.md"
 
 ## 检查服务与索引
 
-| 操作 | 工具 / MCP | CLI | 使用场景 | 参数示例 |
-| --- | --- | --- | --- | --- |
-| `help` | `reme_help` | `reme help` | 查看可见操作和参数提示。返回的是原始操作名 | `{}` |
-| `health_check` | `reme_health_check` | `reme health_check` | 检查服务是否健康 | `{}` |
-| `version` | `reme_version` | `reme version` | 查看当前连接的 ReMe 服务版本 | `{}` |
+| CLI 示例 | 用途 |
+| --- | --- |
+| `reme help` | 查看可见操作和参数提示。返回的是原始操作名 |
+| `reme health_check` | 检查服务是否健康 |
+| `reme version` | 查看当前连接的 ReMe 服务版本 |
 
 默认配置 `default.yaml` 用 `reme start config=default` 启动，HTTP 地址为 `http://127.0.0.1:2333`，MCP 挂在 `/mcp`。默认工作区是 `.reme`，`file_system.default` 使用可写的本地存储 `storage.local`，根路径为 `.`。`storage_dir` 和 `index_dir` 分别为 `storage` 和 `indexes`。操作文件始终使用逻辑地址。
 
@@ -176,13 +174,7 @@ TODO 小周 更新文档
 TODO 小林 补测试
 ```
 
-用工具调用时，将命令放在 `cmd` 中。`rg` 只搜 Markdown 文件里以 `TODO ` 开头的行，`-n` 保留行号，`head` 最多显示 5 条。
-
-```json
-{"cmd":"rg -n -g '*.md' '^TODO ' remefs://daily | head -n 5"}
-```
-
-用 CLI 执行同一条命令。
+用 `rg` 搜索 Markdown 文件中以 `TODO ` 开头的行。`-n` 保留行号，`head` 最多显示 5 条。
 
 ```bash
 reme shell cmd="rg -n -g '*.md' '^TODO ' remefs://daily | head -n 5"

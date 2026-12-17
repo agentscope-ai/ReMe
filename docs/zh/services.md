@@ -10,6 +10,17 @@ ReMe 可以作为本地 HTTP 服务、独立 MCP Server 或一次性 CLI Job 运
 
 `reme start` 由守护进程管理 HTTP 服务。独立 MCP 使用自己的进程，内嵌 MCP 与 HTTP 共享同一个应用。`reme start job=version` 只运行一次，结束后释放工作区锁。
 
+## 从 CLI 访问工作区
+
+在第一个终端启动 `reme start config=default`。在另一个终端运行 `reme health_check` 检查连接，再用 `reme help` 查看当前服务的命令。CLI 默认直接调用 HTTP 接口，无需配置 MCP。
+
+```bash
+reme shell cmd="rg -n TODO remefs://daily"
+reme apply_patch < changes.patch
+```
+
+补丁从本机文件 `changes.patch` 读取。先看[完整 CLI 示例](./reference/cli.md#stdin)了解补丁格式。Studio 编辑器通过自己的 HTTP 接口读取版本并保存。Python 脚本可在 `reme python` 中调用 `reme.read()`、`reme.write()`、`reme.edit()`。
+
 ## HTTP 服务
 
 在一个终端启动服务并保持运行，以下启动命令任选一条：
@@ -369,7 +380,7 @@ Agent 通过 `reme_shell` 阅读和搜索文本，用 `reme_apply_patch` 修改 
 
 `*** Add File` 会覆盖已有文件。只改一处时用 `*** Update File` 并提供足够的上下文。多项修改依次执行，失败时已完成的修改会保留。`changed_paths` 使用逻辑 URI。
 
-默认的 `read`、`write`、`edit` Job 仍可通过 HTTP 和 CLI 调用。需要严格检查版本或匹配次数时，使用 `reme_python` 中的 `reme.read()`、`reme.write()` 和 `reme.edit()`。脚本在 WASI 沙箱中运行，无法直接访问宿主磁盘或网络。通过 MCP 调用 Shell 的 `python -c` 需要同时开放 `python` 工具。
+需要版本检查或精确替换时，用 `reme_python` 调用 Python 方法。脚本在 WASI 沙箱中运行，无法直接访问宿主磁盘或网络。通过 MCP 调用 Shell 的 `python -c` 需要同时开放 `python` 工具。
 
 每个 Step 选择一个绑定了 Storage 的 FileSystem。同一个 `remefs://daily/a.md` 在 Local 对应工作区下的文件，在 SQLite 对应数据库内的文件节点。
 
@@ -381,7 +392,7 @@ Agent 通过 `reme_shell` 阅读和搜索文本，用 `reme_apply_patch` 修改 
 
 用 `cat >remefs://project/check.py <<'PY'` 写入多行原文，最后单独写一行 `PY`。文件路径用授权的 `remefs://` URI。`2>/dev/null` 保持原样，只丢弃当前命令的错误输出，不访问宿主设备。权限和资源限制仍会报错。
 
-例如，在一个终端启动 `reme start config=default`，另一个终端执行 `reme read path=remefs://digest/a.md`。shell 中使用 `cat remefs://digest/a.md`，Python 编排中使用 `reme.read("remefs://digest/a.md")`；Python 原生文件接口不会自动识别这些地址。
+读取同一个文件时，CLI 使用 `reme shell cmd="cat remefs://digest/a.md"`，Python 使用 `reme.read("remefs://digest/a.md")`。
 
 ### 查看工作区图片
 

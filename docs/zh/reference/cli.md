@@ -18,9 +18,14 @@ reme start config=default
 在另一个终端写一条笔记，搜索原文，再读回文件。
 
 ```bash
-reme write path=remefs://daily/plan.md content="TODO 发布文档"
+reme apply_patch <<'PATCH'
+*** Begin Patch
+*** Add File: daily/plan.md
++TODO 发布文档
+*** End Patch
+PATCH
 reme shell cmd="rg -n TODO remefs://daily"
-reme read path=remefs://daily/plan.md
+reme shell cmd="cat remefs://daily/plan.md"
 ```
 
 `reme help` 显示当前服务开放的 Job 及其 CLI 别名。`reme list` 返回当前连接的 HTTP 路由或 MCP 工具描述。`reme find_reme` 查看运行中的服务地址和进程号。
@@ -31,7 +36,6 @@ reme read path=remefs://daily/plan.md
 
 | 命令 | 从标准输入读取 | 从本机文件读取的示例 |
 | --- | --- | --- |
-| `reme write` | `content` | `reme write path=remefs://daily/steps.md < steps.md` |
 | `reme shell` | `cmd` | `reme shell < script.sh` |
 | `reme python` | `code` | `reme python < script.py` |
 | `reme apply_patch` | `patch` | `reme apply_patch < changes.patch` |
@@ -39,10 +43,13 @@ reme read path=remefs://daily/plan.md
 下面的例子新建一篇笔记，分别用 Shell 和 Python 查找待办，然后将它标为完成。起始标记加引号，如 `<<'EOF'`，让 `$f` 在 ReMe Shell 里展开。结束标记要单独顶格写。
 
 ```bash
-reme write path=remefs://daily/steps.md <<'NOTE'
-# 计划
-TODO 发布文档
-NOTE
+reme apply_patch <<'PATCH'
+*** Begin Patch
+*** Add File: daily/steps.md
++# 计划
++TODO 发布文档
+*** End Patch
+PATCH
 
 reme shell <<'EOF'
 for f in remefs://daily/*.md; do
@@ -64,10 +71,11 @@ reme apply_patch <<'PATCH'
 +DONE 发布文档
 *** End Patch
 PATCH
+reme shell cmd="cat remefs://daily/steps.md"
 ```
 
 - 显式传入正文参数时，CLI 不读标准输入。`reme shell cmd="cat"` 不会把宿主机的管道转给 `cat`。只把可信命令和脚本交给 `shell` 和 `python`。
-- 正文按 UTF-8 读取到输入结束，保留空格、缩进和末尾换行。要避免末尾换行，可用 `printf '%s' '原文' | reme write path=remefs://daily/raw.txt`。零字节输入会报错，写空文件请显式传 `content=''`。
+- CLI 按 UTF-8 读取输入并保留空白，空输入会报错。补丁的 `Add File` 会覆盖同名文件，每个 `+` 行都带换行。若要精确写入无尾换行的文本，用 `reme shell cmd="printf '%s' '原文' > remefs://daily/raw.txt"`。
 - CLI 最多读取 32 MiB。服务端仍执行自己的限制。交互终端缺少正文时会立即提示用法。
 - [CLI 别名](#cli-aliases)和 `reme start job=python < script.py` 等本地单次执行都支持标准输入。本地执行使用原始 Job 名。直接调用 MCP 或 HTTP 时，照常把正文放进相应的字符串字段。
 
@@ -77,9 +85,6 @@ CLI 和 HTTP 直接使用 Job 名。下表列出默认 MCP 工具名。使用宿
 
 | Job | CLI 命令 | HTTP 路径 | MCP 工具 |
 | --- | --- | --- | --- |
-| `read` | `reme read` | `/read` | 默认关闭 |
-| `write` | `reme write` | `/write` | 默认关闭 |
-| `edit` | `reme edit` | `/edit` | 默认关闭 |
 | `apply_patch` | `reme apply_patch` | `/apply_patch` | `reme_apply_patch` |
 | `view_image` | `reme view_image` | `/view_image` | `reme_view_image` |
 | `shell` | `reme shell` | `/shell` | `reme_shell` |
@@ -88,7 +93,7 @@ CLI 和 HTTP 直接使用 Job 名。下表列出默认 MCP 工具名。使用宿
 | `download` | `reme download` | `/download` | `reme_download` |
 | `search` | `reme search` | `/search` | `reme_search` |
 
-默认 CLI 使用 HTTP。连接 MCP 时，用 `reme_shell` 读取文本、`reme_apply_patch` 修改文件。需要检查版本或匹配次数时，用 `reme_python` 调用相应的 Python 方法。
+CLI 默认使用 HTTP。用 `reme shell` 读取和追加文本，用 `reme apply_patch` 新建、修改和删除文件。需要版本检查或精确匹配时，在 `reme python` 中调用 `reme.read()`、`reme.write()` 和 `reme.edit()`。
 
 上传下载使用 `local_path` 和 `remefs_path`。CLI 可追加 `host=… port=…`。MCP 传文件时，在 Agent 本机启动 [`reme mcp`](../services.md#file-transfers)。
 
@@ -136,7 +141,7 @@ CLI 优先使用发现的服务配置，找不到时读取本地配置。`backen
 `reme start job=<Job 名>` 在本地启动应用、执行指定 Job 后退出。命令直接使用已启用的 Job 名，跳过服务发现和端口监听。即使 Job 只允许本地运行，也可以这样调用。远程调用请用 `reme version` 等命令。
 
 ```bash
-reme start config=default job=read path=remefs://daily/plan.md
+reme start config=default job=shell cmd="cat remefs://daily/plan.md"
 ```
 
 ## 插件管理

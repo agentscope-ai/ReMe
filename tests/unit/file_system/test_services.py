@@ -31,9 +31,9 @@ async def test_jobs_http_and_mcp_share_the_same_operations(tmp_path, monkeypatch
         scope = CallScope(read_paths=["remefs://"], write_paths=["remefs://"])
         result = await fs.shell(ShellRequest(cmd="mkdir -p remefs://digest"), scope=scope)
         assert result.exit_code == 0
-        created = await app.context.jobs["write"](path="remefs://digest/a.md", content="hello\n")
+        patch = "*** Begin Patch\n*** Add File: digest/a.md\n+hello\n*** End Patch"
+        created = await app.run_job("apply_patch", patch=patch)
         assert created.success, created
-        version = created.answer["version"]
         service = create_service(app, api_token="")
         assert "cli_aliases" not in service.kwargs
         service.build_service(app)
@@ -42,15 +42,12 @@ async def test_jobs_http_and_mcp_share_the_same_operations(tmp_path, monkeypatch
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=service.api), base_url="http://127.0.0.1"
         ) as client:
-            assert (await client.post("/reme_read", json={"path": "remefs://digest/a.md"})).status_code == 404
+            for name in ("read", "write", "edit", "reme_read"):
+                assert (await client.post(f"/{name}", json={})).status_code == 404
             response = await client.post(
-                "/edit",
-                json=dict(path="remefs://digest/a.md", old="hello", new="world", expected_version=version),
+                "/apply_patch",
+                json={"patch": "*** Begin Patch\n*** Update File: digest/a.md\n@@\n-hello\n+world\n*** End Patch"},
             )
-            assert response.status_code == 200 and response.json()["success"]
-            response = await client.post("/read", json={"path": "remefs://digest/a.md"})
-            assert response.status_code == 200 and response.json()["answer"]["content"] == "world\n"
-            response = await client.post("/write", json={"path": "remefs://digest/http.md", "content": "from HTTP"})
             assert response.status_code == 200 and response.json()["success"]
             response = await client.post("/shell", json={"cmd": "cat remefs://digest/a.md"})
             assert response.json()["answer"] == "world\n"
@@ -62,7 +59,7 @@ async def test_jobs_http_and_mcp_share_the_same_operations(tmp_path, monkeypatch
                 },
             )
             assert response.json()["success"] and response.json()["answer"] == "world\n"
-            response = await client.post("/read", json={"path": "remefs://digest/a.md", "file_system": "other"})
+            response = await client.post("/shell", json={"cmd": "cat remefs://digest/a.md", "file_system": "other"})
             assert response.status_code == 200 and not response.json()["success"]
         async with Client(service.mcp_server) as client:
             names = {tool.name for tool in await client.list_tools()}
@@ -102,6 +99,29 @@ async def test_jobs_http_and_mcp_share_the_same_operations(tmp_path, monkeypatch
             scope=CallScope.from_config(read_paths=["remefs://digest"]),
         )
         assert doc.content == "world\n"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("backend", ["local", "sqlite"])
+async def test_studio_editor_keeps_versioned_http_access(tmp_path, backend):
+    cfg = resolve_app_config(config="studio", workspace_dir=str(tmp_path), log_config=False, log_to_file=False)
+    cfg["components"]["storage"] = {"local": {"backend": backend}}
+    async with Application(**cfg) as app:
+        service = create_service(app, api_token="")
+        service.build_service(app)
+        service.add_jobs(app)
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=service.api), base_url="http://127.0.0.1"
+        ) as client:
+            path = "remefs://daily/note.md"
+            assert (await app.run_job("shell", cmd=f"printf original > {path}")).success
+            opened = (await client.post("/read", json={"path": path})).json()["answer"]
+            assert opened["content"] == "original" and opened["version"]
+            save = dict(path=path, content="saved", mode="replace", expected_version=opened["version"])
+            assert (await client.post("/write", json=save)).json()["success"]
+            stale = (await client.post("/write", json={**save, "content": "stale"})).json()
+            assert not stale["success"] and stale["metadata"]["file_system"]["error"]["code"] == "file_conflict"
+            assert (await app.run_job("shell", cmd=f"cat {path}")).answer == "saved"
 
 
 @pytest.mark.asyncio
@@ -150,9 +170,10 @@ async def test_composed_step_validates_only_its_explicit_request(filesystem, sco
         await step(RuntimeContext(file_request={"path": "remefs://digest/a.md", "root": "/"}))
 
 
-@pytest.mark.parametrize("args", [[], ["content=hello"]], ids=["stdin", "explicit"])
-def test_one_shot_cli_uses_the_normal_lifecycle(tmp_path, args):
-    body = '  {"中文":true}\r\n$HOME\\n\n\n'.encode()
+@pytest.mark.parametrize("explicit", [False, True], ids=["stdin", "explicit"])
+def test_one_shot_cli_uses_the_normal_lifecycle(tmp_path, explicit):
+    body = '*** Begin Patch\n*** Add File: digest/cli.md\n+  {"中文":true}\n+$HOME\\n\n+\n*** End Patch\n'
+    args = [f"patch={body}"] if explicit else []
     subprocess.run(
         [
             sys.executable,
@@ -160,18 +181,17 @@ def test_one_shot_cli_uses_the_normal_lifecycle(tmp_path, args):
             "reme.reme",
             "start",
             "config=default",
-            "job=write",
+            "job=apply_patch",
             f"workspace_dir={tmp_path}",
-            "path=remefs://digest/cli.md",
             *args,
             "enable_logo=false",
             "log_to_file=false",
         ],
-        input=body,
+        input=b"ignored" if explicit else body.encode(),
         check=True,
         timeout=180,
     )
-    assert (tmp_path / "digest/cli.md").read_bytes() == (b"hello" if args else body)
+    assert (tmp_path / "digest/cli.md").read_bytes() == '  {"中文":true}\n$HOME\\n\n\n'.encode()
 
 
 @pytest.mark.asyncio
@@ -279,7 +299,7 @@ def test_network_listener_requires_token_for_an_enabled_python_job_under_any_nam
 async def test_service_and_job_limits_only_narrow_file_access(tmp_path):
     config = resolve_app_config(config="default", workspace_dir=str(tmp_path), log_to_file=False, log_config=False)
     (tmp_path / "daily/shared").mkdir(parents=True)
-    config["jobs"]["write"]["_allowed_paths"] = ["daily"]
+    config["jobs"]["apply_patch"]["_allowed_paths"] = ["daily"]
     config["service"]["injected_job_kwargs"] = {"_allowed_paths": ["daily/shared", "digest"]}
     async with Application(**config) as app:
         service = create_service(app, api_token="")
@@ -289,13 +309,15 @@ async def test_service_and_job_limits_only_narrow_file_access(tmp_path):
             transport=httpx.ASGITransport(app=service.api), base_url="http://127.0.0.1"
         ) as client:
             for directory in ("daily", "digest", "daily/shared"):
-                path = f"remefs://{directory}/note.md"
-                result = await client.post("/write", json={"path": path, "content": "note"})
+                patch = f"*** Begin Patch\n*** Add File: {directory}/note.md\n+note\n*** End Patch"
+                result = await client.post("/apply_patch", json={"patch": patch})
                 assert result.json()["success"] == (directory == "daily/shared"), result.text
         for restriction in (None, [], "digest"):
             result = await app.run_job(
-                "write", path="remefs://digest/note.md", content="no", _allowed_paths=restriction
+                "apply_patch",
+                patch="*** Begin Patch\n*** Add File: digest/note.md\n+no\n*** End Patch",
+                _allowed_paths=restriction,
             )
             assert not result.success
         assert not (tmp_path / "digest/note.md").exists()
-        assert (tmp_path / "daily/shared/note.md").read_text() == "note"
+        assert (tmp_path / "daily/shared/note.md").read_text() == "note\n"

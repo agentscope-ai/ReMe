@@ -143,13 +143,16 @@ def test_workspace_skill_covers_default_jobs_and_validates_examples(chinese, mon
         and job.get("enable_tool", True)
         and job["backend"] == "base"
     }
-    rows = re.findall(r"^\| `(\w+)` \| `([^|`]+)` \| `reme (\w+)` \| .*? \| `(.+)` \|$", skill, re.MULTILINE)
-    assert sorted(name for name, *_ in rows) == sorted(public)
+    rows = re.findall(r"^\| `reme ([^`]+)` \| [^|]+ \|$", skill, re.MULTILINE)
     examples = []
-    for name, tool, command, example in rows:
-        assert tool == tool_name(name)
-        assert command == name
-        examples.append((name, json.loads(example)))
+    for command in rows:
+        if " < " in command:
+            assert command == "apply_patch < changes.patch"
+            continue  # The heredoc below supplies the actual patch.
+        examples.append(parse_args(*shlex.split(command)))
+    # The same read command appears once as a compact MCP equivalent.
+    assert "`reme_shell`" in skill
+    assert json.loads(re.search(r'`(\{"cmd":.*?\})`', skill)[1]) == {"cmd": "cat remefs://daily/meeting.md"}
     # Capture the body of a quoted heredoc without executing any commands from the skill.
     commands = re.findall(r"^reme ([^\n]+?)(?: <<'(\w+)'\n([\s\S]*?)^\2)?$", skill, re.MULTILINE)
     for command, delimiter, body in commands:
@@ -158,6 +161,7 @@ def test_workspace_skill_covers_default_jobs_and_validates_examples(chinese, mon
             monkeypatch.setattr(sys, "stdin", io.StringIO(body))
             args = fill_stdin(name, args)
         examples.append((name, args))
+    assert {name for name, _ in examples} == public
     for name, args in examples:
         assert name in public
         if name in FILE_TRANSFER_JOBS:
@@ -165,9 +169,9 @@ def test_workspace_skill_covers_default_jobs_and_validates_examples(chinese, mon
         else:
             Draft202012Validator(jobs[name]["parameters"]).validate(args)
     for name in jobs.keys() - public:
-        if name in {"read", "write", "edit"}:
-            assert f"reme.{name}(" in skill
-        else:
-            assert f"`{name}`" in skill
+        assert f"`{name}`" in skill
+        assert tool_name(name) not in skill and f"reme {name}" not in skill
+    for name in ("read", "write", "edit"):
+        assert f"reme.{name}(" in skill
         assert tool_name(name) not in skill and f"reme {name}" not in skill
     assert "data_base64" not in skill and "mcp__" not in skill

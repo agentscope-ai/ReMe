@@ -19,8 +19,8 @@ Your application chooses local files or a database. The agent uses the same `rem
 ## Why a file system?
 
 - **Linux-style shell.** Pipe `rg` into `head` to return just the first few matching lines. ReMe’s native Rust engine
-  processes streams of authorized data. Each `reme_shell` call starts fresh and runs a supported subset of Linux commands and flags.
-- **Python CodeAct.** An agent can express a multi-step action as code. In one `reme_python` call it can read notes,
+  processes streams of authorized data. Each `reme shell` call starts fresh and runs a supported subset of Linux commands and flags.
+- **Python CodeAct.** An agent can express a multi-step action as code. In one `reme python` call it can read notes,
   remove duplicates, save a report, and return just a count. The code runs in a WASI sandbox and accesses files through the preloaded `reme` object.
 - **Memory as File.** A decision, preference, or procedure has a path that another agent can read and update.
   With the default local backend, you can open the same Markdown in your editor and track changes in Git.
@@ -40,15 +40,18 @@ python -m pip install ./rust -e .
 reme start config=default workspace_dir=.reme-shell-demo/local
 ```
 
-In a second terminal with the same environment, pass Monday’s single task with `content=`.
-Use a Bash heredoc (`<<'NOTE'`) to write Tuesday’s two tasks on separate lines, then search both notes with ReMe Shell.
+In a second terminal with the same environment, use `reme apply_patch` to write both notes and `reme shell` to search them. Start with an empty demo workspace because `Add File` overwrites files with the same names.
 
 ```bash
-reme write path=remefs://daily/mon.md content="TODO publish docs"
-reme write path=remefs://daily/tue.md <<'NOTE'
-TODO publish docs
-TODO run tests
-NOTE
+reme apply_patch <<'PATCH'
+*** Begin Patch
+*** Add File: daily/mon.md
++TODO publish docs
+*** Add File: daily/tue.md
++TODO publish docs
++TODO run tests
+*** End Patch
+PATCH
 
 reme shell <<'SH'
 notes=remefs://daily
@@ -82,7 +85,7 @@ PY
 The script prints `2`. The next agent can read the handoff without seeing either meeting transcript.
 
 ```bash
-reme read path=remefs://digest/handoff.md
+reme shell cmd="cat remefs://digest/handoff.md"
 ```
 
 The file contains `TODO publish docs` and `TODO run tests`, one per line.
@@ -114,17 +117,21 @@ For a custom backend, available operations depend on the adapter and its permiss
 
 ## Connect your agent
 
-Point an MCP client such as [Codex or Claude Code](https://reme.agentscope.io/en/services#mcp) at `http://127.0.0.1:2333/mcp`.
-For uploads and downloads, use the [local stdio setup](https://reme.agentscope.io/en/services#file-transfers). The ReMe service can run on another machine.
-Try this request with the service running.
+Give Codex, Claude Code, or another agent access to the [ReMe CLI](https://reme.agentscope.io/en/reference/cli) in an authorized terminal. Keep the service running and check that the agent can run `reme`. The [ReMe skill](https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/skills/reme/SKILL.md) explains how to use the commands in this workspace.
 
-> Read `remefs://digest/handoff.md`. Which task came up in both meetings? Use the shell to verify it and cite both source lines.
+```bash
+reme health_check
+reme help
+reme shell cmd="rg -n 'TODO publish docs' remefs://daily"
+```
 
-The CLI command `reme shell`, the MCP tool `reme_shell`, and HTTP `POST /shell` all call the same Job.
-For a direct MCP call, put the two lines of shell code above in `cmd`. Omit the opening `reme shell <<'SH'` and closing `SH`.
-Run `reme help` to see the available commands or [configure CLI aliases](https://reme.agentscope.io/en/reference/cli#cli-aliases).
+Try this request.
 
-[Agent skill](https://github.com/agentscope-ai/ReMe/blob/main/skills/reme/SKILL.md) · [HTTP and MCP](https://reme.agentscope.io/en/services) · [Jobs](https://reme.agentscope.io/en/reference/jobs) · [`reme/builtin/config/default.yaml`](https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/config/default.yaml)
+> Use the ReMe CLI to read `remefs://digest/handoff.md`. Which task came up in both meetings? Check the original notes and cite both lines with their file names and line numbers.
+
+The CLI connects over HTTP by default. For clients that only support tool calls, use [MCP](https://reme.agentscope.io/en/services#mcp).
+
+[CLI reference](https://reme.agentscope.io/en/reference/cli) · [Jobs](https://reme.agentscope.io/en/reference/jobs) · [`reme/builtin/config/default.yaml`](https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/config/default.yaml)
 
 ## Research
 

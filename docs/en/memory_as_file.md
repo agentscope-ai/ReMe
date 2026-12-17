@@ -218,9 +218,7 @@ For a source file at `daily/a.md`, the following targets apply.
 Aliases such as `[[daily/b.md#heading|label]]` and document embeds such as `![[daily/b]]` create document links. Without a sibling, multiple visible candidates yield no edge. With no candidates, the graph retains the unresolved sibling path. Studio uses `resolve_wikilink` for the same scoped name lookup. Moving or deleting a file updates the index and leaves the source text intact.
 
 Anchors such as `#L9`, `#L9-L10`, and `#L9-L10,L15-L20` remain ordinary `target_anchor` strings in the graph. The graph
-parser does not validate line-anchor syntax, so values such as `#L0`, `#L10-L9`, and `#L9,` are also stored. The `read`
-job does not interpret an anchor appended to `path`; use the separate 1-based, inclusive `start_line` and `end_line`
-arguments to read a range, for example `reme read path=remefs://digest/wiki/solar.md start_line=9 end_line=10`.
+parser does not validate line-anchor syntax, so values such as `#L0`, `#L10-L9`, and `#L9,` are also stored. To read lines 9 through 10, omit the anchor and run `reme shell cmd="sed -n '9,10p' remefs://digest/wiki/solar.md"`.
 
 `FileLink` stores the source, target and an optional anchor.
 

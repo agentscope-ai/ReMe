@@ -11,7 +11,7 @@ ReMe keeps memory in an independent service and a user-owned workspace. Multiple
 
 | Scenario | Recommended interface |
 |---|---|
-| Local script or hook | ReMe CLI |
+| Agents with terminal access, scripts and hooks | [ReMe CLI](./reference/cli.md) |
 | Application backend | HTTP Client |
 | Tool-protocol host | MCP |
 | DeepSeek Harness | [`@agentscope-ai/reme-dsh-plugin`](./integrations/dsh.md) profile bundle |
@@ -22,27 +22,25 @@ ReMe keeps memory in an independent service and a user-owned workspace. Multiple
 | Gemini CLI | [Start ReMe, then install the extension](./integrations/gemini-cli.md) |
 | Hermes Agent | Memory provider adapter |
 | Codex | [Start ReMe, then install the plugin](./integrations/codex.md) |
-| Other coding agents | `reme_memory` Skill or MCP |
 
-## General memory loop
+## Start with the CLI
 
-1. Before answering, call `search` for relevant memory.
-2. Verify sources with `cat` or `sed` in `reme_shell` and `traverse` when relationships matter.
-3. Retain workspace-relative source paths in the answer.
-4. At session end, pass source messages to `auto_memory`.
-5. Let background or scheduled workflows consolidate daily notes into digest memory.
+Run `reme start config=default` in an environment with ReMe installed, or connect to a running service. Give the agent the [ReMe skill](https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/skills/reme/SKILL.md) and let it run these commands in an authorized terminal.
 
-An empty search result must remain empty; do not present model inference as recalled history.
+```bash
+reme health_check
+reme help
+reme search query="release" limit=5
+reme shell cmd="rg -n 'TODO' remefs://daily"
+```
+
+Use `cat` or `sed` in `reme shell` to verify the source. Cite the file path and line numbers. Change text with `reme apply_patch` and process multiple files with `reme python`. The [quick start](./quick_start.md) walks through an example.
+
+The CLI connects over HTTP by default. Add `host=… port=…` for a remote service. For lookup only, restrict the service with `service.jobs: [search, list_tags, traverse]`. The default shell can write files.
 
 ## MCP
 
-The default MCP endpoint is `http://127.0.0.1:2333/mcp`. Find relevant notes with `reme_search` and `reme_traverse`, inspect them with `reme_shell`, and change text with `reme_apply_patch`. The default shell can write files. For lookup only, restrict the service with `service.jobs: [search, list_tags, traverse]`.
-
-## CLI and Skill
-
-`skills/reme_memory/SKILL.md` defines a general workflow for agents that can run local commands: installation checks, service discovery, retrieval, reading, and persistence boundaries.
-
-It deliberately avoids silently modifying Python environments, stopping unknown processes on port conflicts, writing recalled tool output back as conversation source, or persisting credentials.
+For clients that only support tool calls, connect to `http://127.0.0.1:2333/mcp`. For example, `reme shell cmd="cat remefs://daily/plan.md"` maps to `reme_shell` with `{"cmd":"cat remefs://daily/plan.md"}`. See the [CLI and tool mapping](./reference/cli.md#cli-aliases).
 
 ## DeepSeek Harness
 

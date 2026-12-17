@@ -185,10 +185,7 @@ def test_builtin_profiles_cover_registered_steps():
         "file_graph",
     }
     assert set(core["jobs"]) == {
-        "read",
         "view_image",
-        "write",
-        "edit",
         "apply_patch",
         "shell",
         "python",
@@ -207,6 +204,8 @@ def test_builtin_profiles_cover_registered_steps():
         assert core[key].items() <= studio[key].items()
     assert studio["jobs"].keys() - core["jobs"].keys() == {
         "service_info",
+        "read",
+        "write",
         "list_workspace",
         "resolve_wikilink",
         "chat",

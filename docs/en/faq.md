@@ -7,8 +7,7 @@ description: Quick answers for ReMe installation, services, models, retrieval, f
 
 ## Do basic file operations require a model API key?
 
-No. `write`, `read`, `list`, `stat`, BM25 search, wikilink traversal, and `proactive_read` work without model
-credentials. `auto_memory`, `auto_resource`, `auto_dream`, and proactive refresh require an LLM.
+No. `reme shell`, `reme apply_patch`, `reme search` and `reme traverse` work without model credentials.
 
 ## Does keyword search require an embedding key?
 

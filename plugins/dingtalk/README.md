@@ -90,8 +90,13 @@ extends: default
 plugins: [dingtalk]
 
 jobs:
-  read:
-    enable_tool: true  # Grant this bot a read-only tool without granting shell access.
+  shell:
+    steps:
+      - backend: fs_shell_step
+        file_system: default
+        commands: [cat, head, tail, sed]
+        read_paths: ["remefs://daily", "remefs://digest"]
+        write_paths: []
   dingtalk_agent:
     backend: background
     supervisor: true
@@ -104,7 +109,7 @@ jobs:
         robot_code: ${DINGTALK_ROBOT_CODE}
         worker_count: 4
         builtin_tools: []
-        job_tools: [search, read]
+        job_tools: [search, shell]
 ```
 
 The same background Job is enabled by `reme/config/cookbook.yaml`. When used independently, start it with

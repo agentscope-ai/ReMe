@@ -10,6 +10,17 @@ ReMe can run as a local HTTP service, a standalone MCP server, or a one-shot CLI
 
 `reme start` runs HTTP under a supervisor. Standalone MCP runs in its own process. Embedded MCP shares the HTTP application. `reme start job=version` releases the workspace lock after one invocation.
 
+## Access the workspace from the CLI
+
+Start `reme start config=default` in one terminal. In another, run `reme health_check` to check connectivity and `reme help` to list commands. The CLI calls HTTP directly by default. No MCP setup is required.
+
+```bash
+reme shell cmd="rg -n TODO remefs://daily"
+reme apply_patch < changes.patch
+```
+
+The patch comes from a local file named `changes.patch`. See the [full CLI example](./reference/cli.md#stdin) for its format. The Studio editor uses its own HTTP endpoints for versioned reads and saves. Scripts in `reme python` can call `reme.read()`, `reme.write()`, and `reme.edit()`.
+
 ## HTTP API
 
 Start the service in one terminal and leave it running. Choose one of these startup commands:
@@ -400,7 +411,7 @@ Agents use `reme_shell` to read and search text and `reme_apply_patch` to change
 
 `*** Add File` overwrites an existing file. For local edits, use `*** Update File` with enough context to identify the intended passage. Changes run in order. Earlier changes persist if a later edit fails. `changed_paths` contains logical URIs.
 
-The `read`, `write`, and `edit` Jobs remain available over HTTP and the default CLI. For version checks or exact match counts, use `reme.read()`, `reme.write()`, and `reme.edit()` inside `reme_python`. Scripts run in WASI without direct host filesystem or network access. Shell `python -c` over MCP also requires the `python` tool to be visible.
+For version checks or exact replacements, use the Python methods inside `reme_python`. Scripts run in WASI without direct host filesystem or network access. Shell `python -c` over MCP also requires the `python` tool to be visible.
 
 Each Step selects a FileSystem bound to one Storage. Local maps `remefs://daily/a.md` to a workspace file. SQLite maps the same URI to a database entry.
 
@@ -412,7 +423,7 @@ Use `d=$(ls -td remefs://project/tmp/pytest-* | head -1); tail -16 "$d/service.l
 
 To write literal text, start with `cat >remefs://project/check.py <<'PY'` and finish with `PY` on a line by itself. Use authorized `remefs://` URIs for files. Keep `2>/dev/null` as written. It discards the current command's diagnostics without opening a host device. Permission and resource errors still surface.
 
-For example, run `reme start config=default` in one terminal, then `reme read path=remefs://digest/a.md` in another. In shell commands use `cat remefs://digest/a.md`. Python orchestration uses `reme.read("remefs://digest/a.md")`; native Python file APIs do not interpret these addresses.
+To open the same file, use `reme shell cmd="cat remefs://digest/a.md"` from the CLI or `reme.read("remefs://digest/a.md")` in Python.
 
 ### Workspace images
 

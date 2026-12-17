@@ -297,7 +297,7 @@ def test_call_server_passes_reme_python_parameters_as_payload(monkeypatch, capsy
     [
         ("shell", "shell", "cmd", {}, 'x=inner\necho "$x" | head -1\n'),
         ("py", "python", "code", {"execution_timeout": 5}, 'for i in range(2):\n    print("中文", i)\n'),
-        ("write", "write", "content", {"path": "remefs://daily/a", "mode": "append"}, '  {"a":true}\r\n\r\n'),
+        ("shell", "shell", "cmd", {}, '  echo "中文"\r\n\r\n'),
         ("apply_patch", "apply_patch", "patch", {}, "*** Begin Patch\n*** Add File: daily/a\n+$x\n*** End Patch\n"),
     ],
 )
@@ -320,16 +320,13 @@ def test_cli_never_probes_stdin_for_explicit_arguments_or_unrelated_jobs(monkeyp
     for name, arguments in (
         ("shell", {"cmd": ""}),
         ("python", {"code": None}),
-        ("write", {"path": "remefs://daily/a", "content": ""}),
+        ("write", {}),
         ("apply_patch", {"patch": "patch"}),
         ("search", {"tags": ["demo"]}),
         ("edit", {"old": "a", "new": ""}),
         ("custom", {}),
     ):
         assert stdin.fill_stdin(name, arguments) == arguments
-    for args in ({}, {"path": ""}, {"path": " "}, {"path": None}, {"path": 123}):
-        with pytest.raises(SystemExit, match="path="):
-            stdin.fill_stdin("write", args)
 
 
 @pytest.mark.parametrize(
@@ -353,7 +350,7 @@ def test_cli_stdin_failure_precedes_client_construction(monkeypatch, source, mes
     assert not seen and "secret" not in str(error.value)
 
 
-def test_cli_write_does_not_replace_a_file_with_empty_or_partial_input(monkeypatch):
+def test_cli_does_not_send_empty_or_partial_patches(monkeypatch):
     class BrokenPipe(io.BytesIO):
         def read(self, size):
             if self.tell():
@@ -366,7 +363,7 @@ def test_cli_write_does_not_replace_a_file_with_empty_or_partial_input(monkeypat
     for source, message in ((io.BytesIO(), "empty stdin"), (BrokenPipe(b"partial"), "cannot read stdin")):
         monkeypatch.setattr(sys, "stdin", source)
         with pytest.raises(SystemExit, match=message):
-            asyncio.run(remote.call_server("write", path="remefs://daily/a", mode="replace"))
+            asyncio.run(remote.call_server("apply_patch"))
     assert not seen
 
 
@@ -387,7 +384,7 @@ def test_cli_resolves_aliases_from_inherited_config(tmp_path, monkeypatch, backe
     config.write_text(
         "extends: default\n"
         "service:\n"
-        "  cli_aliases: {recall: search, cat: read}\n"
+        "  cli_aliases: {recall: search, sh: shell}\n"
         "components: {llm: {default: {token: '${REME_TEST_SERVER_ONLY_TOKEN}'}}}\n",
     )
     monkeypatch.delenv("REME_TEST_SERVER_ONLY_TOKEN", raising=False)
@@ -397,12 +394,10 @@ def test_cli_resolves_aliases_from_inherited_config(tmp_path, monkeypatch, backe
     path = {"path": "remefs://daily/a.md"}
     for action, job, payload in (
         ("recall", "search", {"query": "hello"}),
-        ("cat", "read", path),
-        ("write", "write", {**path, "content": "hello"}),
-        ("edit", "edit", {**path, "old": "hello", "new": "hi"}),
+        ("sh", "shell", {"cmd": "cat remefs://daily/a.md"}),
         ("apply_patch", "apply_patch", {"patch": "*** Begin Patch\n*** Delete File: daily/a.md\n*** End Patch"}),
         ("view_image", "view_image", path),
-        ("read", "read", path),
+        ("shell", "shell", {"cmd": "ls remefs://daily"}),
         ("list", "list", {}),
     ):
         asyncio.run(remote.call_server(action, config=str(config), backend=backend, **payload))
@@ -436,8 +431,8 @@ def test_cli_aliases_are_explicit_and_do_not_rewrite_one_shot_jobs(monkeypatch):
     asyncio.run(remote.call_server("read"))
 
     assert seen["action"] == "read"
-    name, _, _ = cli_start.local_job_config({"config": "default", "job": "read", "log_to_console": True})
-    assert name == "read"
+    name, _, _ = cli_start.local_job_config({"config": "default", "job": "shell", "log_to_console": True})
+    assert name == "shell"
 
 
 def test_no_job_parameter_collides_with_client_kwargs():

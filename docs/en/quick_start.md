@@ -1,6 +1,6 @@
 ---
 title: Quick Start
-description: Start ReMe, write and update a note from the CLI, and read the same file over HTTP or MCP.
+description: Start ReMe and use reme shell and reme apply_patch from the CLI to inspect, search, and change notes.
 ---
 
 # Quick Start
@@ -38,7 +38,7 @@ Start the service in one terminal and leave it running. The default address is `
 reme start config=default workspace_dir=.reme-quickstart
 ```
 
-Use the same Python environment in a second terminal.
+Use the same Python environment in a second terminal. The CLI connects over HTTP by default. No MCP setup is required.
 
 ```bash
 reme health_check
@@ -49,10 +49,15 @@ reme help
 
 ## Write and search
 
-`remefs://` is the root of the ReMe file system. With the default local storage, the note below lives at `.reme-quickstart/daily/release.md`.
+`remefs://` is the root of the ReMe file system. With local storage, the note lives at `.reme-quickstart/daily/release.md`. Use relative paths in patch headers. Start with an empty workspace because `Add File` overwrites existing files.
 
 ```bash
-reme write path=remefs://daily/release.md content="TODO publish docs"
+reme apply_patch <<'PATCH'
+*** Begin Patch
+*** Add File: daily/release.md
++TODO publish docs
+*** End Patch
+PATCH
 reme shell cmd="rg -n TODO remefs://daily"
 ```
 
@@ -73,23 +78,21 @@ reme search query="publish docs" path=remefs://daily
 Mark the task done, then read back the first line.
 
 ```bash
-reme edit path=remefs://daily/release.md old=TODO new=DONE
-reme read path=remefs://daily/release.md start_line=1 end_line=1
+reme apply_patch <<'PATCH'
+*** Begin Patch
+*** Update File: daily/release.md
+@@
+-TODO publish docs
++DONE publish docs
+*** End Patch
+PATCH
+reme shell cmd="sed -n '1p' remefs://daily/release.md"
 ```
 
-The `content` field now contains `DONE publish docs`. By default, `reme write` creates a new file. Use a fresh filename to repeat the exercise.
+The first line now reads `DONE publish docs`. If the same text occurs in several places, include surrounding lines in the patch to identify the intended change.
 
-## Read over HTTP or MCP
+## Give your agent CLI access
 
-The CLI command `reme read` calls the `read` Job. With the default port, you can call that Job directly over HTTP.
+In the same environment, ask your agent to run `reme help` and then `reme shell cmd="cat remefs://daily/release.md"`. Share the [ReMe skill](https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/skills/reme/SKILL.md) with your agent. See the [CLI reference](./reference/cli.md) for more examples.
 
-```bash
-curl -s http://127.0.0.1:2333/read \
-  -H 'Content-Type: application/json' \
-  -d '{"path":"remefs://daily/release.md"}'
-```
-
-Connect your agent's MCP client to `http://127.0.0.1:2333/mcp`. Read the same note with `reme_shell` and `{"cmd":"cat remefs://daily/release.md"}`. Use [`reme_apply_patch`](./services.md#file-operations) to change text.
-To transfer local files or directories, use [local stdio or the CLI](./services.md#file-transfers).
-
-See the [CLI Reference](./reference/cli.md), [Services and Deployment](./services.md#mcp), and [Configuration](./configuration.md) for more examples.
+For clients that only support tool calls, use [MCP](./services.md#mcp). The read command above maps to `reme_shell` with `{"cmd":"cat remefs://daily/release.md"}`.

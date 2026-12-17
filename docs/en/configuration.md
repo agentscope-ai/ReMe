@@ -112,7 +112,7 @@ Set `host` to `user@hostname` or an SSH config alias. Optional fields include `p
 Verify the host key first. Each request defaults to `timeout_seconds: 30`. After a disconnect, check the remote
 files before restarting the service. Indexes and workspace locks stay local.
 
-To use an existing remote ReMe service, run `reme read --host=server --port=2333 path=remefs://daily/a.md`.
+To use an existing remote ReMe service, run `reme shell host=server port=2333 cmd="cat remefs://daily/a.md"`.
 This port belongs to ReMe. Specifying only `--port` keeps the configured client host.
 
 ## Enabling jobs
@@ -129,7 +129,7 @@ Restart the service to apply the override. The separate `auto_dream` API remains
 `enable_serve` independently controls service exposure: `enabled=true, enable_serve=false` keeps a Job available for
 local calls. Background Jobs stay internal. Cron Jobs are private by default.
 
-`jobs.<name>.enable_tool` controls registration with MCP and embedded agents. It defaults to `true`. The built-in `read`, `write`, and `edit` Jobs set it to `false` and remain available over HTTP and the default CLI. Neither `job_tools` nor `service.jobs` overrides this switch. For a read-only agent, set `jobs.read.enable_tool=true` and grant only `read` to avoid granting a writable shell. When the tool list changes, start a new session or restore the tools bound to the previous session.
+`jobs.<name>.enable_tool` controls MCP and embedded agent registration. It defaults to `true`. The default configuration uses `reme shell` and `reme apply_patch` for text files. Studio adds `/read` and `/write` for the editor with `enable_tool: false`. Neither `job_tools` nor `service.jobs` overrides this switch. Start a new session after changing the tool list.
 
 `jobs.<name>.track_execution` defaults to `true` for background/cron Jobs and `false` for base/stream Jobs.
 Set it explicitly to override either default, for example `reme start config=studio jobs.chat.track_execution=true`.

@@ -149,6 +149,11 @@ function jobGroup(name, job) {
 }
 
 function cliExamples(name, job, aliases) {
+  if (name === "view_image") return ["reme view_image path=remefs://resource/board.png"];
+  if (name === "shell") return ['reme shell cmd="cat remefs://daily/plan.md"'];
+  if (name === "apply_patch") return ["reme apply_patch < changes.patch"];
+  if (name === "python") return [`reme python code="print(reme.ls('remefs://daily'))"`];
+  if (name === "search") return ['reme search query="TODO" limit=5'];
   // Transfers read a local path on the client and use a dedicated HTTP transport.
   if (name === "upload") return ['reme upload local_path="$PWD/plan.md" remefs_path=remefs://daily/plan.md'];
   if (name === "download") return ['reme download remefs_path=remefs://daily/plan.md local_path="$PWD/copy.md"'];
@@ -194,8 +199,8 @@ function buildJobReference(config, coreJobs, language) {
     `# ${isZh ? "Job API 参考" : "Job API Reference"}`,
     "",
     isZh
-      ? "本页根据 `default.yaml` 和 `studio.yaml` 生成。CLI 和 HTTP 使用 Job 名，MCP 工具加 `reme_` 前缀。运行 `reme help` 查看当前服务开放的操作。"
-      : "Generated from `default.yaml` and `studio.yaml`. CLI and HTTP use Job names. MCP tools add the `reme_` prefix. Run `reme help` to see the operations available on your service.",
+      ? "先运行 `reme help` 查看当前服务的命令。下面的 CLI 示例使用默认 HTTP 服务。需要 MCP 时，使用示例下方列出的工具名。本页根据 `default.yaml` 和 `studio.yaml` 生成。"
+      : "Run `reme help` to list commands on your service. The CLI examples use the default HTTP service. For MCP, use the tool name below each applicable example. This page is generated from `default.yaml` and `studio.yaml`.",
     "",
     isZh
       ? "> 后台 Job 和 Cron Job 不通过服务暴露，因此不列入调用参考。"
@@ -209,7 +214,16 @@ function buildJobReference(config, coreJobs, language) {
       const properties = { ...job.parameters?.properties };
       const required = new Set(job.parameters?.required || []);
       lines.push(`### \`${name}\``, "", markdownCell(job.description || ""), "");
-      if (job.backend !== "stream" && job.enable_serve !== false) {
+      if (!Object.hasOwn(coreJobs, name)) {
+        const command = "reme start config=studio" + (job.enabled === false ? ` jobs.${name}.enabled=true` : "");
+        lines.push(isZh ? `启动扩展服务用 \`${command}\`。` : `Start the Studio backend with \`${command}\`.`, "");
+      }
+      if (job.enable_tool === false && !Object.hasOwn(coreJobs, name)) {
+        lines.push("Studio · `POST /" + name + "`", "");
+      } else {
+        lines.push("```bash", ...cliExamples(name, job, config.service?.cli_aliases || {}), "```", "");
+      }
+      if (job.backend !== "stream" && job.enable_serve !== false && job.enable_tool !== false) {
         lines.push("MCP · `reme_" + name + "`", "");
       }
       if (name === "upload" || name === "download") {
@@ -223,11 +237,6 @@ function buildJobReference(config, coreJobs, language) {
           "",
         );
       }
-      if (!Object.hasOwn(coreJobs, name)) {
-        const command = "reme start config=studio" + (job.enabled === false ? ` jobs.${name}.enabled=true` : "");
-        lines.push(isZh ? `启动扩展服务用 \`${command}\`。` : `Start the Studio backend with \`${command}\`.`, "");
-      }
-      lines.push("```bash", ...cliExamples(name, job, config.service?.cli_aliases || {}), "```", "");
       if (!Object.keys(properties).length) {
         lines.push(isZh ? "无参数。" : "No parameters.", "");
         continue;

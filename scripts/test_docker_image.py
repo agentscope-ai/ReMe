@@ -210,9 +210,11 @@ def run_smoke(image: str) -> None:
             health = check_api_access(base_url, token)
             check_mcp(base_url, token)
             note = "# Docker persistence\n\nDurable quokka memory survives container replacement.\n"
-            result, _ = api_request("/write", {"path": "remefs://daily/smoke.md", "content": note})
+            lines = "".join(f"+{line}\n" for line in note.splitlines())
+            patch = f"*** Begin Patch\n*** Add File: daily/smoke.md\n{lines}*** End Patch"
+            result, _ = api_request("/apply_patch", {"patch": patch})
             assert result["success"], result
-            result, _ = api_request("/write", {"path": "remefs://daily/../../escape.md", "content": "blocked"})
+            result, _ = api_request("/apply_patch", {"patch": patch.replace("daily/smoke.md", "daily/../../escape.md")})
             assert not result["success"], result
             note_file = data / "daily/smoke.md"
             assert note_file.read_text() == note
@@ -221,8 +223,8 @@ def run_smoke(image: str) -> None:
             # Recreate with a different CLI port to catch probes using stale ENV defaults.
             base_url = start_container(image, container, data, token, port=2433, cli_override=True)
             assert check_api_access(base_url, token)["run_id"] != health["run_id"]
-            result, _ = api_request("/read", {"path": "remefs://daily/smoke.md"})
-            assert result["success"] and result["answer"]["content"] == note
+            result, _ = api_request("/shell", {"cmd": "cat remefs://daily/smoke.md"})
+            assert result["success"] and result["answer"] == note
             wait_for_persisted_note(api_request)
             stop_container(container)
             base_url = start_container(image, container, data, token, web=True)
