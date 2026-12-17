@@ -351,7 +351,7 @@ reme start service.backend=mcp service.transport=sse service.port=2333
 reme start service.backend=mcp service.transport=streamable-http service.port=2333
 ```
 
-MCP publishes enabled, service-visible, non-streaming Jobs. Restrict them with raw Job names in `service.jobs`, for example `[read, shell, upload, download]`. Network MCP never interprets caller paths as server disk paths.
+MCP registers enabled, service-visible, non-streaming Jobs with `enable_tool` set to `true`. Restrict them with raw Job names in `service.jobs`, for example `[shell, apply_patch, upload, download]`. Network MCP never opens paths on the server on behalf of a transfer client.
 
 ### File transfers {#file-transfers}
 
@@ -368,7 +368,7 @@ MCP publishes enabled, service-visible, non-streaming Jobs. Restrict them with r
 }
 ```
 
-`reme mcp` forwards workspace tools and registers the following local tools for transfers enabled on the HTTP service. Only the local process opens `local_path`. It streams the contents through `POST /upload` and `POST /download`. The server checks workspace grants and size limits for `remefs_path`.
+`reme mcp` forwards workspace tools and registers the following local tools for HTTP transfers that also allow tool use. Only the local process opens `local_path`. It streams the contents through `POST /upload` and `POST /download`. The server checks workspace grants and size limits for `remefs_path`.
 
 | Local MCP tool | Arguments |
 | --- | --- |
@@ -388,7 +388,21 @@ For a standalone local workspace, use `reme start service.backend=mcp service.tr
 
 ### File operations
 
-The five file tools are `reme_read`, `reme_write`, `reme_edit`, `reme_apply_patch`, and `reme_view_image`. Use `reme_shell` for restricted commands. Scripts in `reme_python` can combine file operations and registered commands through the injected `reme` object. Both this entry point and shell `python -c` run in WASI without host filesystem or network access. Each Step selects a FileSystem bound to one Storage. The root is `remefs://`. Local maps `remefs://daily/a.md` to a workspace file. SQLite maps the same URI to a database entry. Results and `changed_paths` use logical URIs.
+Agents use `reme_shell` to read and search text and `reme_apply_patch` to change UTF-8 files. Shell commands use `remefs://` URIs. Patch headers use workspace-relative paths.
+
+```json
+{"cmd":"sed -n '1,3p' remefs://daily/meeting.md"}
+```
+
+```json
+{"patch":"*** Begin Patch\n*** Update File: daily/meeting.md\n@@\n-TODO Publish docs\n+DONE Publish docs\n*** End Patch"}
+```
+
+`*** Add File` overwrites an existing file. For local edits, use `*** Update File` with enough context to identify the intended passage. Changes run in order. Earlier changes persist if a later edit fails. `changed_paths` contains logical URIs.
+
+The `read`, `write`, and `edit` Jobs remain available over HTTP and the default CLI. For version checks or exact match counts, use `reme.read()`, `reme.write()`, and `reme.edit()` inside `reme_python`. Scripts run in WASI without direct host filesystem or network access. Shell `python -c` over MCP also requires the `python` tool to be visible.
+
+Each Step selects a FileSystem bound to one Storage. Local maps `remefs://daily/a.md` to a workspace file. SQLite maps the same URI to a database entry.
 
 To build and install the engine from this checkout, run `python -m pip install ./rust` at the repository root.
 
@@ -415,7 +429,7 @@ claude mcp add --transport http memory http://127.0.0.1:2333/mcp
 
 ### Embedded agents
 
-AgentScope and Codex register `reme_write`. Embedded Claude Code uses `mcp__reme__write`. All three load the same Skill and use the names registered in the session. Set `language: zh` for Chinese or add workspace skills with `skills`.
+AgentScope and Codex register `reme_shell` and `reme_apply_patch`. Embedded Claude Code uses `mcp__reme__shell` and `mcp__reme__apply_patch`. All three load the same Skill and use the names registered in the session. Set `language: zh` for Chinese or add workspace skills with `skills`.
 
 The default `job_tools: all` selects visible operations. Narrow the grant with a list of raw Job names or use `[]` to grant none. Set `components.agent_wrapper.default.transfer_dir` to enable local file transfers. Studio also accepts `REME_TRANSFER_DIR`. A read-only sandbox omits downloads. Resumes and forks keep the original grant. Start a new session after changing the directory.
 

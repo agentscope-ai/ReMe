@@ -7,7 +7,7 @@ description: Use ReMe through agent tools, MCP, or the CLI to find memories by k
 
 ## The ReMe file system
 
-ReMe stores memories as files under the workspace root `remefs://`. After you create `remefs://daily/meeting.md` with `write`, you can open it with `read`, search it with `rg` in the shell, or read it with `reme.read()` in Python. All three access the same file. ReMe can rebuild its indexes from the source files.
+ReMe stores memories as files under `remefs://`. Use `shell` to read and search them, and `apply_patch` to change text. In Python, `reme.read()` accesses the same files. ReMe can rebuild indexes from these files.
 
 | Default directory | Example contents | Default file access | Indexed files |
 | --- | --- | --- | --- |
@@ -29,7 +29,7 @@ Choose by the clue you have. **Known path** leads to a direct read. **Topic or t
 
 ## Find memories
 
-By default, only `.md` files in `daily` and `digest` are indexed. Use `read` or `shell` to verify recent writes or inspect unindexed files.
+By default, only `.md` files in `daily` and `digest` are indexed. Use `shell` to verify recent writes or inspect unindexed files.
 
 | Operation | Tool / MCP | CLI | When to use it | Example arguments |
 | --- | --- | --- | --- | --- |
@@ -50,41 +50,36 @@ reme list_tags order_by=file_count page_size=10
 reme search 'tags=["research"]' page=1
 reme search query="release" 'tags=["research"]' context_lines=1
 reme traverse path=remefs://daily/release.md direction=forward
-reme read path=remefs://daily/meeting.md start_line=1 end_line=12
+reme shell cmd="sed -n '1,12p' remefs://daily/meeting.md"
 ```
 
 ## Read and change files
 
 | Operation | Tool / MCP | CLI | When to use it | Example arguments |
 | --- | --- | --- | --- | --- |
-| `read` | `reme_read` | `reme read` | Read source text. Line numbers start at 1 and include both ends | `{"path":"remefs://daily/meeting.md","start_line":1,"end_line":3}` |
-| `view_image` | `reme_view_image` | `reme view_image` | Inspect a whiteboard photo or screenshot | `{"path":"remefs://resource/board.png","detail":"high"}` |
-| `write` | `reme_write` | `reme write` | Create a note. Use `mode=append` to add text or `mode=replace` to rewrite it | `{"path":"remefs://digest/summary.md","content":"3 tasks remain."}` |
-| `edit` | `reme_edit` | `reme edit` | Fix one passage. By default the old text must occur exactly once | `{"path":"remefs://daily/meeting.md","old":"TODO Lin Add tests","new":"DONE Lin Add tests"}` |
-| `apply_patch` | `reme_apply_patch` | `reme apply_patch` | Change several passages or files. Use workspace-relative paths in patch headers | `{"patch":"*** Begin Patch\n*** Update File: daily/meeting.md\n@@\n-TODO Zhou Update docs\n+DONE Zhou Update docs\n*** End Patch"}` |
+| `shell` | `reme_shell` | `reme shell` | Read text, browse, search or append | `{"cmd":"sed -n '1,3p' remefs://daily/meeting.md"}` |
+| `apply_patch` | `reme_apply_patch` | `reme apply_patch` | Create, overwrite, edit or delete UTF-8 files | `{"patch":"*** Begin Patch\n*** Update File: daily/meeting.md\n@@\n-TODO Zhou Update docs\n+DONE Zhou Update docs\n*** End Patch"}` |
+| `view_image` | `reme_view_image` | `reme view_image` | Inspect an image at `high` or `original` detail | `{"path":"remefs://resource/board.png","detail":"high"}` |
+| `python` | `reme_python` | `reme python` | Combine operations, check versions or replace exact text | `{"code":"print(reme.read('remefs://daily/meeting.md').content)"}` |
 
-`read` starts at line 1 by default. Omitting `end_line` reads to the end or the output limit. Check `truncated` and request further ranges as needed. Images default to `detail=high`. Choose `original` for full detail.
-
-The default `write` mode is `create`. For `edit`, set `count` for an exact match count or `replace_all=true` for every match, never both. When changing existing text, pass the `version` from `read` as `expected_version` to `write` or `edit`. Reread on conflict. Verify the files in `changed_paths` after a change.
-
-## Search source text and process files in batches
-
-| Operation | Tool / MCP | CLI | When to use it | Example arguments |
-| --- | --- | --- | --- | --- |
-| `shell` | `reme_shell` | `reme shell` | List a directory, find files, or filter lines | `{"cmd":"ls remefs://daily"}` |
-| `python` | `reme_python` | `reme python` | Combine file operations and calculations in one script | `{"code":"print(reme.read('remefs://daily/meeting.md').content)"}` |
+- Read a whole file with `cat remefs://daily/meeting.md`. The `sed` example reads lines 1 through 3 inclusive. Use `>>` to append or `>` to overwrite.
+- Use workspace-relative patch paths such as `daily/meeting.md`. `*** Add File` creates or overwrites a file with the supplied `+` lines. Use `*** Update File` for a local edit and include context to disambiguate repeated lines. Use `*** Delete File` to remove a file. Changes run in order. Check which changes persisted before retrying a failed patch.
+- For create-only writes, use `reme.write()` in Python. `reme.edit()` requires one exact match by default. To avoid overwriting a concurrent change, pass the `version` from `reme.read()` as `expected_version` to `reme.edit()` or `reme.write(..., mode="replace")`. Reread on conflict.
 
 Both `shell` and `python` accept a positive `execution_timeout` in seconds. CLI `timeout` controls the client wait. Each invocation starts fresh. See the command and code examples below.
 
 ## Pass multiline text from Bash
 
-For CLI calls, omit the body argument and use a quoted heredoc. Bash passes `$f` and quotes through to ReMe. Keep each closing marker alone at the start of its line. For direct tools or MCP, pass the same text as a string in `content`, `cmd`, `code` or `patch` without the outer CLI command or heredoc markers.
+For CLI calls, omit the body argument and use a quoted heredoc. Bash passes `$f` and quotes through to ReMe. Keep each closing marker alone at the start of its line. For direct tools or MCP, pass the same text as a string in `cmd`, `code` or `patch` without the outer CLI command or heredoc markers.
 
 ```bash
-reme write path=remefs://daily/plan.md <<'NOTE'
-# Plan
-TODO Publish docs
-NOTE
+reme apply_patch <<'PATCH'
+*** Begin Patch
+*** Add File: daily/plan.md
++# Plan
++TODO Publish docs
+*** End Patch
+PATCH
 
 reme shell <<'EOF'
 for f in remefs://daily/*.md; do
@@ -108,7 +103,7 @@ reme apply_patch <<'PATCH'
 PATCH
 ```
 
-An explicit body argument takes precedence. Standard input preserves whitespace and the final newline. Empty input fails. To write an empty file, pass `content=''`. Only pass trusted programs to `shell` and `python`.
+An explicit body argument takes precedence. Standard input preserves whitespace and the final newline. Empty input fails. Only pass trusted programs to `shell` and `python`.
 
 ## Transfer files between the agent and ReMe
 
@@ -193,7 +188,7 @@ Run the same command from the CLI.
 reme shell cmd="rg -n -g '*.md' '^TODO ' remefs://daily | head -n 5"
 ```
 
-This returns **four lines**. One reads `remefs://daily/meeting.md:2:TODO Zhou Update docs`. The `2` is the line number. To see the surrounding text, use the `read` example in the table to read lines 1 through 3.
+This returns **four lines**. One reads `remefs://daily/meeting.md:2:TODO Zhou Update docs`. The `2` is the line number. To see the surrounding text, use the `sed` example in the table to read lines 1 through 3.
 
 ## Run multi-step tasks with sandboxed Python and CodeAct
 

@@ -130,6 +130,8 @@ reme start jobs.dream_cron.enabled=false
 `enable_serve` 独立控制接口暴露：`enabled=true, enable_serve=false` 允许本地调用。
 Background Job 仅在内部运行。Cron Job 默认不对外开放。
 
+`jobs.<name>.enable_tool` 控制 MCP 和内置 Agent 是否能把该 Job 注册成工具。它默认开启，内置的 `read`、`write`、`edit` 设为 `false`，仍可通过 HTTP 和默认 CLI 调用。`job_tools` 和 `service.jobs` 都不能绕过此开关。需要保留只读工具时，可设置 `jobs.read.enable_tool=true` 并只授权 `read`，无需开放可写的 Shell。工具列表有变动时，使用新会话，或先恢复旧会话绑定的工具。
+
 `jobs.<name>.track_execution` 对 background/cron Job 默认开启，对 base/stream Job 默认关闭。
 可以显式覆盖，例如 `reme start config=studio jobs.chat.track_execution=true` 为前台聊天开启记录。
 执行记录仅保存在内存中，重新创建 Application 后清空。`job_history_limit=0` 仅保留运行中的记录。

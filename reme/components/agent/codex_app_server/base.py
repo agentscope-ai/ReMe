@@ -44,7 +44,7 @@ class BaseCodexAppServer(BaseComponent):
     def validate_job_tools(jobs: list[Any] | None) -> None:
         """Validate the currently configured job tools."""
         if any(not is_tool_job(job) for job in jobs or []):
-            raise TypeError("Codex job_tools must be non-stream request jobs")
+            raise TypeError("Codex job_tools must be non-stream request jobs enabled for tool use")
         if any(not getattr(job, "enabled", True) for job in jobs or []):
             raise ValueError("Codex job_tools must be enabled")
 

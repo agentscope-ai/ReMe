@@ -134,7 +134,7 @@ flowchart LR
     F --> G["lifespan → async with app"]
 ```
 
-服务按 Job 的输入和输出选择传输方式。
+设置 `enable_tool: false` 可以保留 Job 的 HTTP 接口，同时从 MCP 和内置 Agent 的工具列表中移除它。下表假设 `enable_tool: true`。
 
 | Job 类型 | HTTP | MCP |
 | --- | --- | --- |

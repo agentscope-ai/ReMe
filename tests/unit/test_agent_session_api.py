@@ -733,13 +733,18 @@ async def test_cold_session_pins_the_job_schema_and_file_grant(tmp_path, monkeyp
     from reme import Application
     from reme.config import resolve_app_config
 
-    def application():
+    def application(*, enable_read=True):
         cfg = resolve_app_config(config="studio", log_config=False, workspace_dir=str(tmp_path))
+        cfg["jobs"]["read"]["enable_tool"] = enable_read
         return Application(**cfg)
 
     async with application() as app:
         wrapper = app.context.components["agent_wrapper"]["default"]
         session_id = await wrapper.create_session(job_tools=["read"])
+    async with application(enable_read=False) as app:
+        wrapper = app.context.components["agent_wrapper"]["default"]
+        with pytest.raises(ValueError, match="unavailable as an Agent tool: read"):
+            await wrapper._session_options({"resume": session_id})
     async with application() as app:
         wrapper = app.context.components["agent_wrapper"]["default"]
         options, original = await wrapper._session_options({"resume": session_id})

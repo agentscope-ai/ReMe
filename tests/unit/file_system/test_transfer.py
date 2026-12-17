@@ -386,8 +386,8 @@ async def test_agent_transfer_grants_are_pinned_and_shared_by_wrappers(tmp_path)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("allowed", [["read", "upload"], ["read", "upload", "download"]])
-async def test_local_mcp_bridge_uses_the_remote_http_grants(tmp_path, monkeypatch, allowed):
+@pytest.mark.parametrize("download", ["hidden", "http_only", "tool"])
+async def test_local_mcp_bridge_uses_the_remote_http_grants(tmp_path, monkeypatch, download):
     import httpx
     from fastmcp import Client
 
@@ -397,12 +397,16 @@ async def test_local_mcp_bridge_uses_the_remote_http_grants(tmp_path, monkeypatc
 
     disk = tmp_path.resolve() / "disk"
     disk.mkdir()
+    allowed = ["shell", "upload"]
+    if download != "hidden":
+        allowed.append("download")
     config = resolve_app_config(
         workspace_dir=str(tmp_path / "server"),
         service={"jobs": allowed, "injected_job_kwargs": {"_allowed_paths": ["resource"]}},
         log_config=False,
         log_to_file=False,
     )
+    config["jobs"]["download"]["enable_tool"] = download == "tool"
     async with Application(**config) as app:
         service = create_service(app, api_token="transfer-test")
         service.build_service(app)
@@ -432,16 +436,19 @@ async def test_local_mcp_bridge_uses_the_remote_http_grants(tmp_path, monkeypatc
         path.write_text("hello")
         uri = "remefs://resource/plan.md"
         async with local_mcp_server(transfer_dir=str(disk), mcp_path="/tools") as server, Client(server) as client:
-            assert sorted(t.name for t in await client.list_tools()) == sorted("reme_" + name for name in allowed)
+            expected = {"reme_shell", "reme_upload"}
+            if download == "tool":
+                expected.add("reme_download")
+            assert {t.name for t in await client.list_tools()} == expected
             payload = {"local_path": str(path), "remefs_path": uri}
             blocked = {**payload, "remefs_path": "remefs://daily/no"}
             assert (await client.call_tool_mcp("reme_upload", blocked)).is_error
             assert not (await client.call_tool_mcp("reme_upload", payload)).is_error
-            read = await client.call_tool("reme_read", {"path": uri})
-            assert read.structured_content["content"] == "hello"
+            read = await client.call_tool("reme_shell", {"cmd": f"cat {uri}"})
+            assert read.content[0].text == "hello"
             path.unlink()
             result = await client.call_tool_mcp("reme_download", payload)
-            if "download" in allowed:
+            if download == "tool":
                 assert not result.is_error and path.read_text() == "hello"
             else:
                 assert result.is_error and not path.exists()

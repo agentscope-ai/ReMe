@@ -75,6 +75,7 @@ class BaseJob(BaseComponent):
         enable_serve: bool = True,
         enabled: bool = True,
         track_execution: bool | None = None,
+        enable_tool: bool = True,
         **kwargs,
     ):
         JobConfig.check_options(kwargs)
@@ -94,6 +95,7 @@ class BaseJob(BaseComponent):
         self.lock_group = lock_group
         self.enabled = enabled
         self.enable_serve = enable_serve
+        self.enable_tool = enable_tool
         self.track_execution = self._track_execution_default if track_execution is None else track_execution
         self.step_specs: list[StepSpec] = []
 

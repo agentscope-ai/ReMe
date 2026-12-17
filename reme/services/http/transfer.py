@@ -5,7 +5,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict
 
 from ...components.file_system.transfer import DIRECTORY, FILE, chunks, run_transfer, spool
-from ...core.job_scope import service_tool_scope
+from ...core.job_scope import is_tool_job, service_tool_scope
 from ...schema.response import JOB_ERROR_METADATA_KEY
 from .routes import http_arguments
 
@@ -16,13 +16,16 @@ class DownloadRequest(BaseModel):
 
 
 def register_transfer(api, job, registered_names, injected):
+    # The local MCP bridge discovers transfers from HTTP, outside the server's MCP catalog.
+    extra = {"x-reme-enable-tool": is_tool_job(job)}
+
     async def run(channel, **arguments):
         with service_tool_scope(registered_names):
             return await run_transfer(job, channel, **http_arguments(arguments, injected))
 
     if job.name == "upload":
 
-        @api.post("/upload")
+        @api.post("/upload", openapi_extra=extra)
         async def upload(request: Request, remefs_path: str, overwrite: bool = False):
             media = request.headers.get("content-type", "").split(";")[0]
             if media not in (FILE, DIRECTORY):
@@ -41,7 +44,7 @@ def register_transfer(api, job, registered_names, injected):
 
     else:
 
-        @api.post("/download")
+        @api.post("/download", openapi_extra=extra)
         async def download(request: DownloadRequest):
             data = spool()
             channel = {"data": data}

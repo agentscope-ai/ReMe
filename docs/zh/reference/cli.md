@@ -77,9 +77,9 @@ CLI 和 HTTP 直接使用 Job 名。下表列出默认 MCP 工具名。使用宿
 
 | Job | CLI 命令 | HTTP 路径 | MCP 工具 |
 | --- | --- | --- | --- |
-| `read` | `reme read` | `/read` | `reme_read` |
-| `write` | `reme write` | `/write` | `reme_write` |
-| `edit` | `reme edit` | `/edit` | `reme_edit` |
+| `read` | `reme read` | `/read` | 默认关闭 |
+| `write` | `reme write` | `/write` | 默认关闭 |
+| `edit` | `reme edit` | `/edit` | 默认关闭 |
 | `apply_patch` | `reme apply_patch` | `/apply_patch` | `reme_apply_patch` |
 | `view_image` | `reme view_image` | `/view_image` | `reme_view_image` |
 | `shell` | `reme shell` | `/shell` | `reme_shell` |
@@ -87,6 +87,8 @@ CLI 和 HTTP 直接使用 Job 名。下表列出默认 MCP 工具名。使用宿
 | `upload` | `reme upload` | `/upload` | `reme_upload` |
 | `download` | `reme download` | `/download` | `reme_download` |
 | `search` | `reme search` | `/search` | `reme_search` |
+
+默认 CLI 使用 HTTP。连接 MCP 时，用 `reme_shell` 读取文本、`reme_apply_patch` 修改文件。需要检查版本或匹配次数时，用 `reme_python` 调用相应的 Python 方法。
 
 上传下载使用 `local_path` 和 `remefs_path`。CLI 可追加 `host=… port=…`。MCP 传文件时，在 Agent 本机启动 [`reme mcp`](../services.md#file-transfers)。
 
@@ -109,7 +111,7 @@ reme py code='print(2 + 3)'
 
 - 多个别名可以指向同一个 Job。相同的键会覆盖继承的映射，其他键保留。
 - 别名须直接指向 Job，不能占用已有 Job 名或 `start`、`plugins`、`find_reme`、`mcp`、`list`、`upload`、`download` 等内置命令。文件传输使用 `reme upload` 和 `reme download`。
-- `service.jobs` 白名单填写 Job 名，例如 `[read, shell]`。别名只影响 CLI，权限、参数和返回值都由目标 Job 决定。
+- `service.jobs` 白名单填写 Job 名，例如 `[shell, apply_patch]`。别名只影响 CLI，权限、参数和返回值都由目标 Job 决定。
 
 ## 参数与配置
 

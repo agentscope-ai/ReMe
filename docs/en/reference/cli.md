@@ -77,9 +77,9 @@ CLI commands and HTTP paths use Job names. The table shows default MCP names. Us
 
 | Job | CLI command | HTTP path | MCP tool |
 | --- | --- | --- | --- |
-| `read` | `reme read` | `/read` | `reme_read` |
-| `write` | `reme write` | `/write` | `reme_write` |
-| `edit` | `reme edit` | `/edit` | `reme_edit` |
+| `read` | `reme read` | `/read` | Off by default |
+| `write` | `reme write` | `/write` | Off by default |
+| `edit` | `reme edit` | `/edit` | Off by default |
 | `apply_patch` | `reme apply_patch` | `/apply_patch` | `reme_apply_patch` |
 | `view_image` | `reme view_image` | `/view_image` | `reme_view_image` |
 | `shell` | `reme shell` | `/shell` | `reme_shell` |
@@ -87,6 +87,8 @@ CLI commands and HTTP paths use Job names. The table shows default MCP names. Us
 | `upload` | `reme upload` | `/upload` | `reme_upload` |
 | `download` | `reme download` | `/download` | `reme_download` |
 | `search` | `reme search` | `/search` | `reme_search` |
+
+The default CLI uses HTTP. Over MCP, use `reme_shell` to read text and `reme_apply_patch` to change files. For version checks or exact match counts, call the Python methods through `reme_python`.
 
 Transfers take `local_path` and `remefs_path`. Add `host=… port=…` for a remote CLI target. For MCP transfers, run [`reme mcp`](../services.md#file-transfers) on the agent machine.
 
@@ -109,7 +111,7 @@ reme py code='print(2 + 3)'
 
 - Multiple aliases can point to one Job. Overriding a key preserves the other inherited aliases.
 - Map each alias directly to a Job. Existing Job names and built-in commands such as `start`, `plugins`, `find_reme`, `mcp`, `list`, `upload`, and `download` are reserved. Use `reme upload` and `reme download` for file transfers.
-- Use Job names in the `service.jobs` allowlist, for example `[read, shell]`. Aliases apply only to the CLI. The target Job determines permissions, arguments, and results.
+- Use Job names in the `service.jobs` allowlist, for example `[shell, apply_patch]`. Aliases apply only to the CLI. The target Job determines permissions, arguments, and results.
 
 ## Arguments and configuration
 

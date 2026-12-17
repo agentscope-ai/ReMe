@@ -17,12 +17,13 @@ async def test_tool_reads_and_cold_session_resume(tmp_path, backend):
     env_file = Path(__file__).resolve().parents[2] / ".env"
     env = {**(parse_env_file(env_file) if env_file.exists() else {}), **os.environ}
     config = resolve_app_config(
-        config="default",
+        config="studio",
         workspace_dir=str(tmp_path),
         log_config=False,
         log_to_console=False,
         log_to_file=False,
     )
+    config["jobs"]["shell"]["steps"][0].update(commands=["cat"], write_paths=[])
     components = config["components"]
     wrapper_options = {"backend": backend}
     if backend == "claude_code":
@@ -57,12 +58,12 @@ async def test_tool_reads_and_cold_session_resume(tmp_path, backend):
             marker = secrets.token_hex(10)
             file.write_text(marker, encoding="utf-8")
             wrapper = app.context.components["agent_wrapper"]["default"]
-            kwargs = {"resume": session_id} if session_id else {"job_tools": ["read"]}
+            kwargs = {"resume": session_id} if session_id else {"job_tools": ["shell"]}
             reply = await wrapper.reply(
-                "Call reme_read on remefs://daily/proof.txt. Reply with the exact current contents.", **kwargs
+                "Call reme_shell with cmd='cat remefs://daily/proof.txt'. Reply with the exact contents.", **kwargs
             )
             assert reply["status"] == "completed" and marker in reply["result"]
-            assert app.context.history.get_job_count("read") >= 1
+            assert app.context.history.get_job_count("shell") >= 1
             if session_id:
                 assert reply["session_id"] == session_id
                 assert await wrapper.session_exists(session_id)

@@ -16,7 +16,7 @@ def is_tool_job(job):
     """Jobs callable with JSON arguments through both MCP and embedded agents."""
     from ..jobs import BackgroundJob, StreamJob
 
-    return not isinstance(job, (BackgroundJob, StreamJob))
+    return not isinstance(job, (BackgroundJob, StreamJob)) and getattr(job, "enable_tool", True)
 
 
 def _public_jobs(jobs, allowlist):

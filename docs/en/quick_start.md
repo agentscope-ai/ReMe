@@ -89,7 +89,7 @@ curl -s http://127.0.0.1:2333/read \
   -d '{"path":"remefs://daily/release.md"}'
 ```
 
-Connect your agent's MCP client to `http://127.0.0.1:2333/mcp` and call `reme_read` with the same arguments. The `reme_` prefix distinguishes the tool from the agent's host file tools.
+Connect your agent's MCP client to `http://127.0.0.1:2333/mcp`. Read the same note with `reme_shell` and `{"cmd":"cat remefs://daily/release.md"}`. Use [`reme_apply_patch`](./services.md#file-operations) to change text.
 To transfer local files or directories, use [local stdio or the CLI](./services.md#file-transfers).
 
 See the [CLI Reference](./reference/cli.md), [Services and Deployment](./services.md#mcp), and [Configuration](./configuration.md) for more examples.

@@ -76,6 +76,7 @@ class JobConfig(ComponentConfig):
         default_factory=lambda data: data.get("backend") not in {"background", "cron"},
         description="Expose the Job through the service layer. Cron requires explicit opt-in.",
     )
+    enable_tool: bool = Field(default=True, description="Allow a served Job to be an MCP or embedded agent tool.")
     enabled: bool = Field(default=True, description="Whether to start, serve, and allow execution of this job")
     track_execution: bool | None = Field(
         default=None,
@@ -160,7 +161,7 @@ class ApplicationConfig(BaseModel):
             raise ValueError(f"CLI aliases shadow configured Jobs: {', '.join(sorted(conflicts))}")
         published = {}
         for name, job in self.jobs.items():
-            if job.enabled and job.enable_serve and job.backend != "background":
+            if job.enabled and job.enable_serve and job.enable_tool and job.backend != "background":
                 tool = tool_name(name)
                 if tool in published:
                     raise ValueError(f"Conflicting tool name {tool!r} for Jobs {published[tool]!r} and {name!r}")

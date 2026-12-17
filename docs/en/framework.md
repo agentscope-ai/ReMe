@@ -139,7 +139,7 @@ flowchart LR
     F --> G["lifespan → async with app"]
 ```
 
-The service chooses a transport based on the Job’s input and output.
+Set `enable_tool: false` to keep a served Job available over HTTP while excluding it from MCP and embedded agents. The transport rules below assume `enable_tool: true`.
 
 | Job type | HTTP | MCP |
 | --- | --- | --- |

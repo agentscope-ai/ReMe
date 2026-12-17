@@ -73,6 +73,16 @@ def test_empty_service_jobs_disables_job_registration():
     service.add_job.assert_not_called()
 
 
+def test_mcp_allowlist_cannot_enable_http_only_jobs(tmp_path):
+    service = MCPService(transport="stdio", transfer_dir=tmp_path)
+    for name in ("custom", "upload"):
+        job = SequentialJob(name=name, enable_tool=False)
+        app = _DummyApp([name], **{name: job})
+        service.build_service(app)
+        with pytest.raises(TypeError, match=f"Service does not support job: {name}"):
+            service.add_jobs(app)
+
+
 @pytest.mark.parametrize("options", [{"enable_serve": False}, {"enabled": False}])
 def test_explicit_service_jobs_reject_missing_disabled_and_unsupported_jobs(options):
     """An explicit service.jobs list fails instead of starting an incomplete service."""

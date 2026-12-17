@@ -90,6 +90,8 @@ extends: default
 plugins: [dingtalk]
 
 jobs:
+  read:
+    enable_tool: true  # Grant this bot a read-only tool without granting shell access.
   dingtalk_agent:
     backend: background
     supervisor: true
