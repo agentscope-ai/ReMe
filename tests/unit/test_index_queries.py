@@ -10,7 +10,7 @@ from reme.components.index.source import SourceDocument
 @pytest.mark.asyncio
 @pytest.mark.parametrize("storage", ["local", "sqlite"])
 async def test_index_versions_filters_and_rebuild(tmp_path, storage):
-    config = resolve_app_config(config="default", workspace_dir=str(tmp_path), log_to_file=False, log_config=False)
+    config = resolve_app_config(config="file_system", workspace_dir=str(tmp_path), log_to_file=False, log_config=False)
     # Drive publication explicitly to inspect intermediate snapshots.
     for name in ("refresh_indexes", "reconcile_indexes"):
         config["jobs"].pop(name)
@@ -58,7 +58,7 @@ async def test_paged_indexes_survive_interrupted_commit_and_restore_incrementall
     from reme.components.index.snapshot import bucket_for
     from reme.schema.file_system import FileSystemError
 
-    config = resolve_app_config(config="default", workspace_dir=str(tmp_path), log_to_file=False, log_config=False)
+    config = resolve_app_config(config="file_system", workspace_dir=str(tmp_path), log_to_file=False, log_config=False)
     # Drive publication explicitly to inspect intermediate snapshots.
     for name in ("refresh_indexes", "reconcile_indexes"):
         config["jobs"].pop(name)

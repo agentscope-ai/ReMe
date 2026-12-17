@@ -17,18 +17,18 @@ Configuration is merged in this order, with later values winning:
 2. The selected file; `default` is used when none is specified.
 3. CLI dot-notation overrides.
 
-Choose one startup command in one terminal and leave the service running:
+## Choose a preset
 
-```bash
-reme start
-reme start config=studio
-reme start config=cookbook
-reme start config=/absolute/path/to/app.yaml
-reme start service.port=8181 workspace_dir=/data/reme
-```
+| Start command | Extends | Capabilities | Package |
+| --- | --- | --- | --- |
+| `reme start config=file_system` | — | File operations, search and index maintenance | `reme-ai` |
+| `reme start` or `reme start config=default` | `file_system` | Watch Codex and Claude Code sessions and maintain handoffs, global preferences and project notes | `reme-ai[core]` |
+| `reme start config=studio` | `default` | Add the web UI, chat, web search, location and speech | `reme-ai[core,studio]` |
+| `reme start config=connector` | `file_system` | Optional local screen capture, disabled by default | `reme-ai[core]` |
 
-The built-in `default` preset provides file operations, memory retrieval, health checks, help and version information. Replace `config=file_system` with `config=default`.
-The `studio` preset extends `default` with `service_info`, an agent, sessions, web search, location and speech. Managed workers inject the restart Job from `_managed.yaml` separately.
+`default` and `studio` read local logs in `~/.codex/sessions` and `~/.claude/projects`. Set `REME_CODEX_SESSIONS` and `REME_CLAUDE_PROJECTS` to change those roots. The first run skips previously completed turns. The agents send selected conversations to the configured model. Check `LLM_BASE_URL`, `LLM_MODEL_NAME` and `LLM_API_KEY` before starting. Choose `file_system` for file operations alone.
+
+To load a custom file, run `reme start config=/absolute/path/to/app.yaml`. Managed workers inject the restart Job from `_managed.yaml` separately.
 
 `config` accepts a built-in name or a `.yaml`, `.yml`, or `.json` file. Overrides are deep-merged, so changing `service.port` preserves sibling service settings.
 The optional `cookbook` variant extends `default` and composes the separately installed Auto Fin, Daily Paper, and
@@ -68,31 +68,49 @@ Keep secrets in `.env` or the process environment, never in committed configurat
 |---|---|---|
 | `app_name` | `ReMe` | Display name |
 | `workspace_dir` | `.reme` | User-owned workspace root, normalized to an absolute path |
-| `metadata_dir` | `metadata` | Rebuildable indexes, graphs, and catalogs |
-| `session_dir` | `session` | Agent sessions; standard transcripts use `session/dialog` |
-| `mem_session_dir` | `mem_session` | Agent-wrapper sessions and configuration |
+| `index_dir` | `indexes` | Rebuildable indexes and graphs |
+| `agent_dir` | `reme_agents` | Agent working directories |
+| `storage_dir` | `storage` | Storage backend data |
+| `auto_memory_dir` | `auto_memory` | Handoffs organized by source and session |
+| `dream_global_dir` | `dream_global` | Global preferences and topic notes |
 | `resource_dir` | `resource` | External resources |
 | `daily_dir` | `daily` | Daily memory |
 | `digest_dir` | `digest` | Consolidated long-term memory |
-| `project_dir` | `project` | Project directories, each containing active Todo/Idea JSON and archive JSONL files |
+| `project_dir` | `project` | Project overviews and details |
 | `timezone` | System timezone, falling back to `Asia/Shanghai` | IANA timezone used for dates and cron jobs |
-| `language` | empty | Default language for LLM interactions |
+| `language` | empty | Default language for LLM interactions. The packaged ReMe skill, initial Context Agent tasks and batch instructions use Chinese for `zh` and its variants (e.g. `zh-CN` or `zh_TW`), and English otherwise. Existing `TASK.md` files are preserved. |
 | `plugins` | `[]` | Installed plugins enabled for this Application |
 | `service` | HTTP | Service configuration |
 | `jobs` | default Jobs | Job configurations by name |
 | `job_history_limit` | `100` | Completed executions retained per Job in application memory; running records are always retained |
 | `components` | defaults | Components grouped by type and name |
 
-`session_dir` must remain workspace-relative.
+Subdirectories are relative to the workspace. Built-in index sources (`source_dirs`) and file tool grants can reference directory settings. With `daily_dir: notes/today`, the list entry `daily_dir` resolves to `remefs://notes/today`. Explicit `remefs://` paths stay fixed. Keep ordinary note directories separate from transcripts, handoffs, global memory and private state to prevent overlapping grants. Overrides replace entire lists. An empty grant list (`[]`) grants no access of that kind.
 
 When `timezone` is omitted, ReMe uses a valid IANA name from `TZ` or detects the system's IANA timezone at startup.
 Set `timezone: Asia/Shanghai` to keep the previous default across machines. An explicit `timezone: null` resolves local rules from `TZ` or the host's native timezone configuration. Cron jobs, collectors, daily notes, and retention dates share these rules.
 Set `TZ` to an IANA name such as `America/New_York`, or leave the variable unset. Empty values, invalid names, POSIX rule strings, and file paths raise an error when ReMe resolves the process timezone.
 
+## Project working directories
+
+The default preset initializes `project_context_agent`. Its `projects` mapping assigns each project a list of absolute working directories. The default `{}` matches nothing. This example groups two directories under `reme`.
+
+```yaml
+extends: default
+components:
+  context_agent:
+    project_context_agent:
+      projects:
+        reme: [/work/ReMe2, /work/ReMe3]
+        axon: [/work/Axon2]
+```
+
+The agent matches the original working directory against each configured root and its descendants. The deepest matching root wins. Assigning the same root to two projects fails initialization. Restart after editing the configuration. Matching uses the working directory of each turn and grants no access to those directories. Run `reme list_projects` to inspect the effective bindings.
+
 ## File storage
 
 `components.file_system.default.storage` selects a component name from `components.storage`.
-The default is `local`. To switch, uncomment the desired component in a copy of `default.yaml`,
+The default is `local`. To switch, uncomment the desired component in a copy of `file_system.yaml`,
 select its name in `storage`, and comment out unused components. Switching leaves existing files in place.
 
 | Component | Location of `remefs://daily/a.md` |
@@ -120,7 +138,7 @@ This port belongs to ReMe. Specifying only `--port` keeps the configured client 
 This preset lets `reme python` read from `daily` and `digest` and write only to `digest`. It supports searching notes and generating the handoff.
 
 ```yaml
-extends: default
+extends: file_system
 components:
   file_system:
     default:
@@ -197,14 +215,9 @@ The supervisor retries startup failures with backoff until a run succeeds. With 
 
 A Step returning `success=False` allows later Steps to run before the shared response is checked. An exception interrupts the run. The built-in `reconcile_indexes` Job collects failures across all three indexes. The `refresh_indexes` Job batches change notifications and periodically drains the queue.
 
-### Connector delivery
+### Session collection and processing
 
-Set `remote_client` and `runtime_names` on each Step independently. An empty recipient list still allows upload. To send traces to Procedural memory, set the trace Step's recipients to `[auto_dream_procedural]` and select the HTTP client for its instance, or leave the client null for a local Runtime. Pending deliveries retain their saved destination and recipients.
-
-The Connector recipient field was renamed from `task_names` to `runtime_names`. Update custom configurations and
-collectors. Before restarting with an existing workspace, also rename this key in saved Connector control files
-(`{metadata_dir}/proactive/connectors/*.json`), resource `.delivery.json` files and Harness `pending.json` batches.
-Keep recipient lists, event IDs and delivery results intact. The old field is not an alias.
+In `default`, `watch_codex` and `watch_claude` deliver session references to the recipients in `agent_names`. Each Context Agent uses its namesake Inbox and that Inbox’s file system. One `run_context_agent_step` takes a batch, prepares the target and runs the agent. It acknowledges the batch when the reply status is `completed`. Scheduled `reconcile_indexes` runs also clean up copied images and transcripts after `image_ttl_days` (7) and `session_ttl_days` (90), respectively. Set either value to `null` to keep those copies indefinitely.
 
 ## LLM
 

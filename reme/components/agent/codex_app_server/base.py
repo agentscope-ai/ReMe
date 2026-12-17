@@ -26,12 +26,6 @@ class BaseCodexAppServer(BaseComponent):
         super().__init__(**kwargs)
         self._codex_home = codex_home
 
-    def temporary_binding(self, session_id):
-        return None
-
-    def bind_temporary(self, session_id, binding):
-        return False
-
     @property
     def session_path(self) -> Path:
         """Persistent Codex state under the workspace, unless an explicit home is configured."""
@@ -117,7 +111,6 @@ class BaseCodexAppServer(BaseComponent):
         native_tools: bool = True,
         turn_options: dict[str, Any] | None = None,
         jobs: list[Any] | None = None,
-        capability_instructions: str = "",
         injected: dict[str, Any] | None = None,
         mcp_startup_timeout: float = 30,
         mcp_tool_timeout: float = 300,

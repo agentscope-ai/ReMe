@@ -211,7 +211,7 @@ User guides should have matching `docs/zh/` and `docs/en/` versions and appear i
 `docs/.vitepress/config.mts`. The ReMe Studio, TypeScript, plugin, and benchmark READMEs remain canonical in their own
 directories; `github-pages/scripts/generate-content.mjs` mirrors them during builds. Never edit `.generated/` or `dist/`.
 
-The Job API reference is generated from `default.yaml` and `studio.yaml` in `reme/builtin/config/`. Update the owning YAML and its tests when a default Job
+The Job API reference is generated from `file_system.yaml`, `default.yaml` and `studio.yaml` in `reme/builtin/config/`. Update the owning YAML and its tests when a default Job
 contract changes rather than editing generated pages.
 
 Documentation should:

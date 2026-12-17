@@ -9,7 +9,7 @@ description: Use the ReMe CLI to find memories, read and change remefs:// files,
 
 ReMe stores memories as files under `remefs://`. Use `reme shell` to read and search them, and `reme apply_patch` to change text. In Python, `reme.cat(path).text` accesses the same files. ReMe can rebuild indexes from these files.
 
-| Default directory | Example contents | Default file access | Indexed files |
+| Directory | Example contents | File access in `file_system` | Indexed files |
 | --- | --- | --- | --- |
 | `remefs://daily/` | Daily logs and meeting notes | Read and write | Markdown |
 | `remefs://digest/` | Summaries and decisions | Read and write | Markdown |
@@ -32,7 +32,7 @@ In a tools-only session, use the granted equivalent. This example calls `reme_sh
 
 ## Find memories
 
-By default, only `.md` files in `daily` and `digest` are indexed. Use `shell` to verify recent writes or inspect unindexed files.
+The `file_system` preset indexes Markdown in `daily` and `digest`. The default preset also indexes `auto_memory`, `dream_global` and `project`. To read a transcript, specify its authorized JSONL path in the shell. Use `shell` to verify recent writes or inspect unindexed files.
 
 | CLI example | Purpose |
 | --- | --- |
@@ -61,8 +61,9 @@ reme shell cmd="sed -n '1,12p' remefs://daily/meeting.md"
 | CLI example | Purpose |
 | --- | --- |
 | `reme shell cmd="sed -n '1,3p' remefs://daily/meeting.md"` | Read text, browse, search or append |
+| `reme update_frontmatter path=remefs://daily/meeting.md key=description value="Release notes" expected_version=v1` | Set one Markdown field. Replace v1 with the version from reme.stat(path).version. |
 | `reme apply_patch < changes.patch` | Create, overwrite, edit or delete UTF-8 files |
-| `reme view_image path=remefs://resource/board.png detail=high` | Inspect an image at `high` or `original` detail |
+| `reme view_image path=remefs://daily/board.png detail=high` | Inspect an image at `high` or `original` detail |
 | `reme python code="print(reme.head('remefs://daily/meeting.md', n=3).text)"` | Preview three lines or combine steps in a script |
 
 - Read a whole file with `cat remefs://daily/meeting.md`. The `sed` example reads lines 1 through 3 inclusive. Use `>>` to append or `>` to overwrite.
@@ -117,9 +118,22 @@ An explicit body argument takes precedence. Standard input preserves whitespace 
 Use an absolute `local_path` on the machine running the CLI and a full `remefs_path` in the workspace. Files and directories take the same arguments. Identical files are skipped. Set `overwrite=true` only for intentional replacement. Tool-based transfers need a local `transfer_dir` grant. Network `/mcp` omits transfers.
 
 ```bash
-reme upload local_path="$PWD/plan.md" remefs_path=remefs://resource/plan.md
-reme download remefs_path=remefs://resource/plan.md local_path="$PWD/copy.md"
+reme upload local_path="$PWD/plan.md" remefs_path=remefs://daily/plan.md
+reme download remefs_path=remefs://daily/plan.md local_path="$PWD/copy.md"
 ```
+
+## Context and reminders
+
+The `default` and `studio` presets also index Markdown under `remefs://auto_memory/`, `remefs://dream_global/` and `remefs://project/`. Use `reme list_context` to find an overview, then read its `origin_path` if available. Follow relative links from that file's directory. Check `reme help` for available commands.
+
+| CLI example | Purpose |
+| --- | --- |
+| `reme list_context type=session` | Find a session handoff |
+| `reme list_projects` | List project and working directory bindings |
+| `reme manage_agent action=list` | Check which agents are enabled or have pending input |
+| `reme manage_reminder action=list` | List pending reminders for this recipient |
+
+The service schedules `watch_codex`, `watch_claude`, `run_auto_memory`, `run_dream_global` and `run_dream_project`. Only the active task can access its inputs with `read_inbox`. In a background task, use the tools registered for that batch and write only inside its target directory.
 
 ## Check the service and indexes
 
@@ -129,7 +143,7 @@ reme download remefs_path=remefs://resource/plan.md local_path="$PWD/copy.md"
 | `reme health_check` | Check service health |
 | `reme version` | Identify the version of the connected ReMe service |
 
-The `default.yaml` preset starts with `reme start config=default`. HTTP listens at `http://127.0.0.1:2333` with MCP mounted at `/mcp`. Inside the default `.reme` workspace, `file_system.default` uses writable `storage.local` rooted at `.`. The `storage_dir` and `index_dir` settings are `storage` and `indexes`. Always address workspace files by URI.
+Run `reme start` for the default Context Layer or `reme start config=file_system` for files and retrieval alone. HTTP listens at `http://127.0.0.1:2333` with MCP mounted at `/mcp`. Inside the default `.reme` workspace, `file_system.default` uses writable `storage.local` rooted at `.`. The `storage_dir` and `index_dir` settings are `storage` and `indexes`. Always address workspace files by URI.
 
 A `healthy` service may still be rebuilding an index. On `index_rebuilding`, run `reme health_check show_metadata=true` and inspect each index's `index_ready` under `health.components` in the returned metadata. Use the shell to check the sources directly while waiting.
 

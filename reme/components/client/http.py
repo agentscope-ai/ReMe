@@ -75,15 +75,6 @@ class HttpClient(BaseClient):
                 headers=self.headers,
             )
 
-    async def job_result(self, job: str, **payload) -> dict:
-        """Return the structured result, including per-recipient failures for connector sends."""
-        response = await self.client.post(job, json=payload)
-        response.raise_for_status()
-        result = response.json()
-        if not isinstance(result, dict) or not isinstance(result.get("answer"), dict):
-            raise RuntimeError(f"Remote job {job} returned no structured result")
-        return result["answer"]
-
     async def upload(self, local_path, remefs_path, *, overwrite=False):
         from .transfer import transfer
 

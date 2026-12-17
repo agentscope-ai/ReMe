@@ -14,7 +14,11 @@ from reme.config import resolve_app_config
 async def test_directory_round_trip_and_query(storage, tmp_path):
     tmp_path = tmp_path.resolve()
     config = resolve_app_config(
-        config="default", workspace_dir=str(tmp_path / "ws"), enable_logo=False, log_to_console=False, log_to_file=False
+        config="file_system",
+        workspace_dir=str(tmp_path / "ws"),
+        enable_logo=False,
+        log_to_console=False,
+        log_to_file=False,
     )
     config["components"]["storage"] = {"local": {"backend": storage}}
     source = tmp_path / "source"
@@ -64,7 +68,7 @@ async def test_binary_http_client_and_server_own_different_roots(tmp_path, stora
     source.parent.mkdir()
     with zipfile.ZipFile(source, "w") as archive:
         archive.writestr("example.txt", "a zip that is an ordinary file")
-    cfg = resolve_app_config(config="default", workspace_dir=str(tmp_path / "server"), log_to_file=False)
+    cfg = resolve_app_config(config="file_system", workspace_dir=str(tmp_path / "server"), log_to_file=False)
     cfg["components"]["storage"] = {"local": {"backend": storage}}
     async with Application(**cfg) as app:
         service = create_service(app, api_token="test-instance")
@@ -103,7 +107,7 @@ async def transfer_endpoint(request, tmp_path):
     import httpx
 
     workspace = tmp_path.resolve() / "server"
-    cfg = resolve_app_config(config="default", workspace_dir=str(workspace), log_to_file=False)
+    cfg = resolve_app_config(config="file_system", workspace_dir=str(workspace), log_to_file=False)
     cfg["components"]["storage"]["local"]["path"] = "mount"
     async with Application(**cfg) as app:
         service = create_service(app, api_token="transfer-test")
@@ -247,7 +251,7 @@ async def test_directory_identity_survives_a_process_boundary(tmp_path):
 async def test_http_upload_uses_limits_of_configured_transfer_step(tmp_path):
     import httpx
 
-    cfg = resolve_app_config(config="default", workspace_dir=str(tmp_path), log_to_file=False)
+    cfg = resolve_app_config(config="file_system", workspace_dir=str(tmp_path), log_to_file=False)
     group = cfg["components"]["file_system"]
     group["small"] = {**group["default"], "limits": {"max_file_bytes": 4}}
     steps = cfg["jobs"]["upload"]["steps"]
@@ -278,6 +282,7 @@ async def test_stdio_transfer_tools_guard_both_paths(tmp_path, storage):
     disk = tmp_path / "disk"
     disk.mkdir()
     config = resolve_app_config(
+        config="file_system",
         workspace_dir=str(tmp_path / "ws"),
         service={"backend": "mcp", "transport": "stdio", "transfer_dir": str(disk)},
         log_config=False,
@@ -343,20 +348,21 @@ async def test_stdio_transfer_tools_guard_both_paths(tmp_path, storage):
 
 
 @pytest.mark.asyncio
-async def test_agent_transfer_grants_are_pinned_and_shared_by_wrappers(tmp_path):
+async def test_agent_transfer_tools_use_the_current_directory_and_path_limits(tmp_path):
     from reme.components.agent.agent_wrapper import AsAgentWrapper, CcAgentWrapper, CodexAgentWrapper
 
     disk = tmp_path.resolve() / "disk"
     disk.mkdir()
-    config = resolve_app_config(workspace_dir=str(tmp_path / "server"), log_config=False, log_to_file=False)
+    config = resolve_app_config(
+        config="file_system", workspace_dir=str(tmp_path / "server"), log_config=False, log_to_file=False
+    )
     async with Application(**config) as app:
         agent = AsAgentWrapper(app_context=app.context)
-        assert not {"upload", "download"}.intersection((await agent._session_options({}))[0]["job_tools"])
+        assert not {"upload", "download"}.intersection((await agent._session_options({}))["job_tools"])
         agent = AsAgentWrapper(app_context=app.context, transfer_dir=disk)
-        options, binding = await agent._session_options(
+        options = await agent._session_options(
             {"job_tools": ["upload", "download"], "injected_job_kwargs": {"_allowed_paths": ["resource"]}}
         )
-        await agent._save_binding("files", binding)
         upload, download = agent._job_tools(options)
         assert (upload.name, download.name) == ("reme_upload", "reme_download")
         path = disk / "readme.md"
@@ -368,10 +374,13 @@ async def test_agent_transfer_grants_are_pinned_and_shared_by_wrappers(tmp_path)
         path.unlink()
         await download(local_path=str(path), remefs_path=uri)
         assert path.read_text() == "hello"
-        assert "download" not in (await agent._session_options({"sandbox": "read-only"}))[0]["job_tools"]
+        assert "download" not in (await agent._session_options({"sandbox": "read-only"}))["job_tools"]
         changed = AsAgentWrapper(app_context=app.context, transfer_dir=tmp_path.resolve())
-        with pytest.raises(ValueError, match="changed"):
-            await changed._session_options({"resume": "files"})
+        resumed = await changed._session_options({"resume": "files", "job_tools": ["download"]})
+        (download,) = changed._job_tools(resumed)
+        updated = tmp_path.resolve() / "updated.md"
+        await download(local_path=str(updated), remefs_path=uri)
+        assert updated.read_text() == "hello"
         for wrapper, tool in ((CcAgentWrapper, "mcp__reme__upload"), (CodexAgentWrapper, "reme_upload")):
             agent = wrapper(app_context=app.context, transfer_dir=disk)
             jobs = agent._bound_tools(options)
@@ -401,6 +410,7 @@ async def test_local_mcp_bridge_uses_the_remote_http_grants(tmp_path, monkeypatc
     if download != "hidden":
         allowed.append("download")
     config = resolve_app_config(
+        config="file_system",
         workspace_dir=str(tmp_path / "server"),
         service={"jobs": allowed, "injected_job_kwargs": {"_allowed_paths": ["resource"]}},
         log_config=False,

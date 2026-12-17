@@ -18,6 +18,7 @@ from ...schema.shell import (
 )
 from ..storage import BaseStorage, LocalStorage
 from .runtime.context import CallScope, intersect_paths
+from .records import writable
 
 
 class BaseFileSystem(BaseComponent):
@@ -52,21 +53,15 @@ class BaseFileSystem(BaseComponent):
         storage_dir = RemePath.from_relative(app_config.storage_dir if app_config else "storage")
         self.derived_dirs = (self.index_dir, storage_dir)
 
-    @property
-    def grant_key(self):
-        """Identify the logical volume independently of ephemeral runtime handles."""
-        location = getattr(self.storage.config, "path", getattr(self.storage, "database", ""))
-        return f"{self.name}/{self.storage.backend}/{self.storage.name}/{location}"
-
     async def prepare_workspace(self, config) -> None:
         """Initialize the application's writable directories using the configured backend."""
         if self.read_only:
             return
-        paths = tuple(
-            RemePath.from_relative(getattr(config, key))
-            for key in ("daily_dir", "digest_dir", "resource_dir", "project_dir")
-        )
-        async with self.files(scope=CallScope(paths, paths)) as files:
+        roots = [config.daily_dir, config.digest_dir, config.resource_dir, config.project_dir]
+        if config.components.get("context_agent"):
+            roots.extend((config.auto_memory_dir, config.dream_global_dir))
+        paths = tuple(map(RemePath.from_relative, roots))
+        async with self.files(scope=writable(*paths)) as files:
             for path in paths:
                 await files.mkdir(path, parents=True)
 

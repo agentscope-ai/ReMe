@@ -116,3 +116,30 @@ def file_links(body: str, path: str, *, short_links: list[FileLink] | None = Non
     if short_links is not None:
         short_links.extend(names.values())
     return list(links.values())
+
+
+class _UniqueLoader(yaml.SafeLoader):
+    """Edits must never silently discard duplicate or ambiguous fields."""
+
+    def construct_mapping(self, node, deep=False):
+        result = super().construct_mapping(node, deep)
+        if len(result) != len(node.value) or any(not isinstance(key, str) for key in result):
+            raise ValueError("Expected unique string keys in Markdown frontmatter")
+        return result
+
+
+def editable_frontmatter(text):
+    raw, body = split_frontmatter(text)
+    if raw is None:
+        if re.match(r"^\s*---[ \t]*(?:\r?\n|$)", body):
+            raise ValueError("Unterminated frontmatter")
+        return {}, "\n" + body
+    fields = yaml.load(raw, Loader=_UniqueLoader) if raw.strip() else {}
+    if not isinstance(fields, dict):
+        raise ValueError("Expected a YAML mapping")
+    return fields, body
+
+
+def render_markdown(fields, body):
+    header = yaml.safe_dump(fields, sort_keys=False, allow_unicode=True)
+    return f"---\n{header}---{body}".encode()

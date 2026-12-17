@@ -78,7 +78,7 @@ jobs:
           root = Path(os.environ["TEST_DIRECTORY"])
           unit = root / "tests" / "unit"
           shutil.copytree("tests/unit/file_system", unit / "file_system", dirs_exist_ok=True)
-          for name in ("file_system_support.py", "test_view_image.py", "test_workspace_lock.py"):
+          for name in ("conftest.py", "file_system_support.py", "test_view_image.py", "test_workspace_lock.py"):
               shutil.copy2(Path("tests/unit") / name, unit / name)
           for package in (root / "tests", unit):
               (package / "__init__.py").touch()

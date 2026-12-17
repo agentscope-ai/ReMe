@@ -25,7 +25,7 @@ from tests.unit.file_system_support import PNG_3X2
 async def test_workspace_image_reaches_json_mcp_and_agents(tmp_path):
     app = Application(
         **resolve_app_config(
-            config="default", workspace_dir=str(tmp_path), enable_logo=False, log_to_file=False, log_config=False
+            config="file_system", workspace_dir=str(tmp_path), enable_logo=False, log_to_file=False, log_config=False
         )
     )
     path = "remefs://resource/screen.bin"

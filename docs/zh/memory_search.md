@@ -1,6 +1,6 @@
 # 关键词与标签搜索
 
-用 `reme search` 搜索已索引的笔记。MCP 工具名为 `reme_search`，HTTP 路径为 `/search`。默认检索范围是 `remefs://daily` 和 `remefs://digest` 中有权读取的文件。
+用 `reme search` 搜索已索引的笔记。MCP 工具名为 `reme_search`，HTTP 路径为 `/search`。`file_system` 预设检索有权读取的日记和摘要。`default` 和 Studio 还包括会话交接、全局记忆和项目记录。BM25 直接从工作区文件建索引，`source_dirs` 至少要指定一个来源目录。
 
 | 想找什么 | CLI 示例 | 返回内容 |
 | --- | --- | --- |
@@ -50,7 +50,7 @@
 
 ## 更新与重建
 
-Local、SQLite、SSH 和 SFTP 使用同一套调度。两个内部任务分别按 BM25、标签、文件图谱的顺序更新索引。
+Local、SQLite、SSH 和 SFTP 使用同一套调度。两个内部任务依次更新 BM25、标签和文件图谱。`default` 和 Studio 还会更新供 `list_context` 使用的概览索引。
 
 - 通过 ReMe 写文件时，`refresh_indexes` 收到 `index.changes` 通知，合并 0.25 秒内的修改后刷新。每 30 秒还会检查积压队列。
 - `reconcile_indexes` 在服务启动时后台扫描一次，之后按应用时区每天凌晨 3 点扫描，核对新增、修改和删除的文件。直接用编辑器或远程工具修改文件后，通常要等到下一次扫描。

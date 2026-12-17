@@ -50,7 +50,9 @@ def test_invalid_name_preserves_independent_fields(invalid):
 
 
 def config_for(tmp_path, storage="local", *, automatic=False):
-    config = resolve_app_config(workspace_dir=str(tmp_path), log_config=False, log_to_file=False, enable_logo=False)
+    config = resolve_app_config(
+        config="file_system", workspace_dir=str(tmp_path), log_config=False, log_to_file=False, enable_logo=False
+    )
     config["components"]["storage"] = {"local": {"backend": storage}}
     if not automatic:
         for name in ("refresh_indexes", "reconcile_indexes"):

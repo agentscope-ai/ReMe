@@ -148,7 +148,6 @@ async def test_continue_resolves_latest_main_session_and_holds_its_lease(wrapper
         )
 
     monkeypatch.setattr(CcAgentWrapper, "_stream_messages", staticmethod(query))
-    await wrapper._save_binding(source_id, (await wrapper._session_options({}))[1])
     pending = asyncio.create_task(wrapper.reply("continue", continue_conversation=True, fork_session=fork))
     try:
         await asyncio.wait_for(started.wait(), 2)
@@ -736,7 +735,7 @@ async def test_claude_history_waits_for_partial_unicode_and_reports_complete_dam
 
 
 @pytest.mark.asyncio
-async def test_fork_inherits_web_search_mode_and_revocation_preserves_history(wrapper, monkeypatch):
+async def test_resume_and_fork_follow_current_web_search_availability(wrapper, monkeypatch):
     relay = SimpleNamespace(endpoint=None, upstream="https://upstream.example")
     wrapper.anthropic_relay = relay
     wrapper.kwargs["native_tools"] = True
@@ -746,15 +745,11 @@ async def test_fork_inherits_web_search_mode_and_revocation_preserves_history(wr
     relay.endpoint = "http://127.0.0.1:2333/relay"
     child = await wrapper.create_session(resume=parent, fork_session=True)
     for identifier in (parent, child):
-        options, binding = await wrapper._session_options({"resume": identifier})
-        assert binding["web_search"] == "disabled" and "2333" not in json.dumps(binding)
-        assert "WebSearch" in wrapper._build_options("", **options).disallowed_tools
-    fresh = await wrapper.create_session()
-    blocked = await wrapper.create_session(tools=["Read"])
+        options = await wrapper._session_options({"resume": identifier})
+        assert "WebSearch" not in (wrapper._build_options("", **options).disallowed_tools or [])
     relay.endpoint = None
     for fork in (False, True):
-        with pytest.raises(ValueError, match="original relay route"):
-            await wrapper.create_session(resume=fresh, fork_session=fork)
-    assert (await wrapper.read_session(fresh)).session_id == fresh
-    assert (await wrapper._session_options({"resume": blocked}))[1]["web_search"] == "disabled"
+        options = await wrapper._session_options({"resume": child, "fork_session": fork})
+        assert "WebSearch" in wrapper._build_options("", **options).disallowed_tools
+    assert (await wrapper.read_session(parent)).session_id == parent
     logger.warning.assert_called_once()

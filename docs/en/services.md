@@ -10,9 +10,11 @@ ReMe can run as a local HTTP service, a standalone MCP server, or a one-shot CLI
 
 `reme start` runs HTTP under a supervisor. Standalone MCP runs in its own process. Embedded MCP shares the HTTP application. `reme start job=version` releases the workspace lock after one invocation.
 
+Both `reme start` and `reme start config=studio` watch local sessions and send selected turns to the configured model. Use `reme start config=file_system` for file operations and search alone. See [configuration](./configuration.md).
+
 ## Access the workspace from the CLI
 
-Start `reme start config=default` in one terminal. In another, run `reme health_check` to check connectivity and `reme help` to list commands. The CLI calls HTTP directly by default. No MCP setup is required.
+Start `reme start config=file_system` in one terminal. In another, run `reme health_check` to check connectivity and `reme help` to list commands. The CLI calls HTTP directly by default. No MCP setup is required.
 
 ```bash
 reme shell cmd="rg -n TODO remefs://daily"
@@ -162,9 +164,9 @@ reme manage_proactive_runtime action=create agent_type=event agent_name=experime
 ```
 
 `manage_proactive_runtime` supports `list/create/status/update/delete/query`. All background tasks use the private
-`run_proactive_agent` Job. Configure preset `initial_task`, `skills`, `job_tools` and session options under
+`run_proactive_agent` Job. Configure preset `initial_task`, `job_tools` and session options under
 `components.agent_runtime`. A Runtime creates TASK.md only when missing and reads the current document on each run.
-Dynamic creation accepts `task_description`, `skills` and `job_tools`; AgentManager applies `runtime_defaults` and checks
+Dynamic creation accepts `task_description` and `job_tools`; AgentManager applies `runtime_defaults` and checks
 `allowed_job_tools`. Trusted injected tool constraints are configured by the operator. Existing task files are preserved.
 Trigger type and session bindings are fixed after creation and retained on restoration. Dynamic settings remain in the
 workspace's per-task `config.json`.
@@ -173,7 +175,7 @@ Client Agent views remain available through list_agents and the session endpoint
 
 Creation requires `agent_type=event`, `agent_type=time`, or `agent_type=interval`. Cron tasks use `schedule` in the
 application timezone. Interval tasks use `first_delay_minutes` and `interval_minutes`, with null for a single run.
-Trigger type, skills and tool bindings are immutable after creation. Update accepts execution settings, including
+Trigger type and tool bindings are immutable after creation. Update accepts execution settings, including
 `interval_minutes` and a one-time `next_delay_minutes` for a waiting interval task. Pause allows the current round to finish. Delete cancels execution and
 preserves files; restoring the same name retains its bindings and history. `manage_proactive_runtime action=status` returns the workspace-relative `task_path` of `TASK.md`.
 Studio uses `load_file` and `save_file` at that path. Pass `metadata.mtime` from the load response as `expected_mtime` when saving.
@@ -274,23 +276,6 @@ agent_manager_loop schedules tasks; chat_notifications_loop schedules reminders.
 run_chat_agent, run_proactive_agent, process_chat_notifications, submit_chat_reply, check_markdown and submit_summary are private execution endpoints.
 The public ask_agent stream owns DONE. For tasks, pass the displayed `run_id` to ask about that run. By default the request selects the active run or latest committed run. After a successful commit, each question adds a read-only turn to the selected session. A failed or interrupted target returns an error.
 
-Each Runtime binds ReMe skills by name. When Remy opens a primary session, it renders the bound built-ins in the
-configured language under `{reme_agent_dir}/{agent_name}/skills/.generated/`. The Runtime preserves a file edited in place
-and uses an available path for the next render. Queries in the same
-session reuse those files. Opening a new session renders them again. Closing the Runtime removes them.
-Background tasks own their generated files for one automatic execution and release them on completion, failure or
-cancellation. Read-only follow-ups and notification forks receive an empty ReMe skill list.
-
-User-authored skills live at `{reme_agent_dir}/{agent_name}/skills/{name}/SKILL.md`. Keep the name and description
-in YAML frontmatter and any supporting files alongside the manifest.
-
-Wrappers accept a list of `{name, description, path}` references. The system prompt lists only the selected ReMe skills
-with workspace-relative paths. An empty list omits the section. Codex, Claude Code and AgentScope manage their own
-native skill settings. Job tools are bound separately.
-
-For a background task with `proactive-record`, ReMe renders the daily directory, output path, lookback window and
-search limit before opening the session.
-
 The workflow selects the execution Jobs.
 The shared prompt loader is `reme/utils/prompt.py`; Runtime initialization does not inspect execution Steps.
 Per-run query and input templates belong to `reme/steps/proactive/agent.yaml`. Customize them through
@@ -366,7 +351,7 @@ MCP registers enabled, service-visible, non-streaming Jobs with `enable_tool` se
 
 ### File transfers {#file-transfers}
 
-**Agent tools**. Run `reme start config=default` on the ReMe machine. Install ReMe on the agent machine, prepare a dedicated directory, and have the host launch this stdio command. Replace `/work/share` with an existing absolute directory. For a remote workspace, change `host` and `port` to the service address. If authentication is enabled, set `REME_API_TOKEN` in the local process environment.
+**Agent tools**. Run `reme start config=file_system` on the ReMe machine. Install ReMe on the agent machine, prepare a dedicated directory, and have the host launch this stdio command. Replace `/work/share` with an existing absolute directory. For a remote workspace, change `host` and `port` to the service address. If authentication is enabled, set `REME_API_TOKEN` in the local process environment.
 
 ```json
 {
@@ -429,7 +414,7 @@ To open the same file, use `reme shell cmd="cat remefs://digest/a.md"` from the 
 
 The `reme_view_image` tool accepts a `remefs://...` file URI in `path` and optional `detail` (`high` or `original`). HTTP returns the preview as `answer.image_url`, `width` and `height`. MCP returns one image content block. File access uses the FileSystem job's read paths and the caller's scoped grants.
 
-Start the example with `reme start config=default`. Connect a client to `http://127.0.0.1:2333/mcp` and call `reme_view_image` with `{"path":"remefs://resource/screenshot.png"}`. When service authentication is configured, send the instance token in the `X-ReMe-API-Token` header. Python clients can use `await client.call_tool_result("reme_view_image", arguments)` for ordered MCP blocks and the error flag.
+Start the example with `reme start config=file_system`. Connect a client to `http://127.0.0.1:2333/mcp` and call `reme_view_image` with `{"path":"remefs://resource/screenshot.png"}`. When service authentication is configured, send the instance token in the `X-ReMe-API-Token` header. Python clients can use `await client.call_tool_result("reme_view_image", arguments)` for ordered MCP blocks and the error flag.
 
 For the local example, register the endpoint with the client you use.
 
@@ -440,13 +425,22 @@ claude mcp add --transport http memory http://127.0.0.1:2333/mcp
 
 ### Embedded agents
 
-AgentScope and Codex register `reme_shell` and `reme_apply_patch`. Embedded Claude Code uses `mcp__reme__shell` and `mcp__reme__apply_patch`. All three load the same Skill and use the names registered in the session. Set `language: zh` for Chinese or add workspace skills with `skills`.
+AgentScope and Codex register `reme_shell` and `reme_apply_patch`. Embedded Claude Code uses `mcp__reme__shell` and `mcp__reme__apply_patch`. All three use the tool names registered in the session.
 
-The default `job_tools: all` selects visible operations. Narrow the grant with a list of raw Job names or use `[]` to grant none. Set `components.agent_wrapper.default.transfer_dir` to enable local file transfers. Studio also accepts `REME_TRANSFER_DIR`. A read-only sandbox omits downloads. Resumes and forks keep the original grant. Start a new session after changing the directory.
+Agent wrappers include the ReMe tool guide automatically. Context Agents select task skills by name in `components.context_agent.<name>.skills`. For example, `[record-skill, index-skill]` provides guidance on writing records, choosing tags and linking files. Dream-Global also uses `reminder_skill`. Set `job_tools` separately to grant access to tools.
 
-All three backends share the boolean `native_tools` option. Ordinary wrappers default to `false` and expose only authorized ReMe tools. New `chat` sessions default to `true` and also expose the backend's native tools, subject to its tool list and sandbox. Use ReMe tools for `remefs://` files and native tools for host paths.
+Both types of agent load skills from the installed package at initialization. Set `language: zh` for Chinese. Variants such as `zh-CN` and `zh_TW` also select Chinese. Other languages and the empty default select English. Each batch reads the latest `TASK.md` and appends the selected skill bodies. Changing the language and restarting preserves existing task files.
 
-Set `native_tools: true` under `components.agent_wrapper.default` to change the wrapper default. Set `native_tools: false` on `chat_step` to change the chat default, or pass `await wrapper.create_session(native_tools=False)` in Python. Resumes and forks inherit the original setting. Start a new session to change it.
+Set tool defaults under `components.agent_wrapper.default`. Each call can override them, including on resume and fork. ReMe does not store tool settings in session files.
+
+- `job_tools` selects ReMe tools. The default `all` includes every visible tool. Pass a list of raw Job names to narrow the selection or `[]` to disable all ReMe tools.
+- `native_tools` controls the backend’s native tools. Wrappers default to `false`. The `chat_step` inherits the wrapper setting unless configured explicitly. Studio enables native tools for `chat`. Context Agents disable them for each run. The backend’s tool list and sandbox still apply. Chats with per-request path restrictions disable native tools and pass the restrictions to ReMe tools.
+
+For example, `await wrapper.reply("Continue", resume=session_id, native_tools=False, job_tools=["shell"])` selects only the ReMe `shell` for this turn.
+
+Use ReMe tools for `remefs://` files and native tools for host paths. Set `components.agent_wrapper.default.transfer_dir` to enable local file transfers. Studio also accepts `REME_TRANSFER_DIR`. A read-only sandbox omits downloads.
+
+Codex registers dynamic tools when a thread starts. On resume, ReMe rejects calls to removed tools. Start a new thread to expose newly added tools to the model.
 
 For Codex, ReMe disables native tools per thread and creates a copy of the model catalog in the private Codex directory, preserving the models' context limits and reasoning settings. Both modes can share one app-server.
 

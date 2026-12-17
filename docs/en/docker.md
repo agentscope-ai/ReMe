@@ -5,7 +5,7 @@ description: Run ReMe and Studio in Docker with a user-owned persistent workspac
 
 # Docker Deployment
 
-The image includes ReMe's `core` dependencies, HEIF support and Studio assets. The default profile serves HTTP and MCP at `/mcp`. Set `REME_CONFIG=studio` to serve Studio at `/`. File operations and BM25 search work without model credentials.
+The image includes ReMe's `core` dependencies, HEIF support and Studio assets. The default profile serves HTTP and MCP at `/mcp`. Set `REME_CONFIG=studio` to serve Studio at `/`. Set `REME_CONFIG=file_system` for file operations and BM25 search alone. The default and Studio presets watch session logs visible inside the container.
 
 ## Build and run with Compose
 

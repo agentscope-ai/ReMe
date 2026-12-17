@@ -12,7 +12,7 @@ description: 启动 ReMe，使用命令行调用 Job，并通过 service.cli_ali
 在第一个终端启动服务并保持运行。
 
 ```bash
-reme start config=default
+reme start config=file_system
 ```
 
 在另一个终端写一条笔记，搜索原文，再读回文件。
@@ -128,7 +128,7 @@ CLI 默认使用 HTTP。用 `reme shell` 读写文本，用 `reme apply_patch` �
 在 `custom.yaml` 中给搜索和 Python 各加一个短名。左边是命令，右边是 [Job 名](./jobs.md)。
 
 ```yaml
-extends: default
+extends: file_system
 service:
   cli_aliases:
     recall: search
@@ -169,7 +169,7 @@ CLI 优先使用发现的服务配置，找不到时读取本地配置。`backen
 `reme start job=<Job 名>` 在本地启动应用、执行指定 Job 后退出。命令直接使用已启用的 Job 名，跳过服务发现和端口监听。即使 Job 只允许本地运行，也可以这样调用。远程调用请用 `reme version` 等命令。
 
 ```bash
-reme start config=default job=shell cmd="cat remefs://daily/plan.md"
+reme start config=file_system job=shell cmd="cat remefs://daily/plan.md"
 ```
 
 ## 插件管理

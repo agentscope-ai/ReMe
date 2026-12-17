@@ -12,7 +12,7 @@ Use `reme ACTION key=value ...`. The action can be a Job name or a configured al
 Start the service in one terminal and leave it running.
 
 ```bash
-reme start config=default
+reme start config=file_system
 ```
 
 In a second terminal, write a note, find its source line, and read the file back.
@@ -128,7 +128,7 @@ Transfers take `local_path` and `remefs_path`. Add `host=… port=…` for a rem
 To add shortcuts for search and Python, save this as `custom.yaml`. Put the command on the left and the [Job name](./jobs.md) on the right.
 
 ```yaml
-extends: default
+extends: file_system
 service:
   cli_aliases:
     recall: search
@@ -169,7 +169,7 @@ The CLI uses the running service configuration when available and falls back to 
 `reme start job=<job-name>` starts the application locally, runs one Job, and exits. Use the name of an enabled Job, including a private one. This skips service discovery and opens no port. Use commands such as `reme version` to call the running service.
 
 ```bash
-reme start config=default job=shell cmd="cat remefs://daily/plan.md"
+reme start config=file_system job=shell cmd="cat remefs://daily/plan.md"
 ```
 
 ## Manage plugins

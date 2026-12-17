@@ -1,7 +1,6 @@
 """Bounded, workspace-contained persistence for agent configuration and session bindings."""
 
 import errno
-import json
 import os
 import sys
 from pathlib import Path, PureWindowsPath
@@ -45,13 +44,6 @@ class WorkspaceFiles:
         if len(data) > DEFAULT_MAX_FILE_BYTES:
             raise ValueError("agent runtime file exceeds the byte limit")
         return data.decode("utf-8")
-
-    def read_json(self, path: Path, default):
-        """Only an absent file receives a default; corruption remains explicit."""
-        try:
-            return json.loads(self.read(path))
-        except FileNotFoundError:
-            return default
 
     def _mkdir(self, path):
         missing, parent = [], path

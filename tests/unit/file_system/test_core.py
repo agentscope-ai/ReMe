@@ -84,7 +84,7 @@ async def test_minimal_filesystem_inherits_commands_and_real_native_computation(
         app_context=ApplicationContext(workspace_dir=str(tmp_path)),
         engine={"input_chunk_bytes": 7, "output_chunk_bytes": 1024, "work_per_step": 3},
     )
-    scope = CallScope.from_config(read_paths=["remefs://digest"], write_paths=["remefs://digest"])
+    scope = CallScope(read_paths=["remefs://digest"], write_paths=["remefs://digest"])
     async with context as fs:
         for command, expected in [
             ("rg -n TODO remefs://digest | head -n 1", "remefs://digest/a.md:1:TODO one\n"),
@@ -126,7 +126,7 @@ def test_engine_configuration_rejects_invalid_or_host_only_fields(config):
 
 @pytest.mark.asyncio
 async def test_parent_creation_does_not_create_unauthorized_ancestors(filesystem, tmp_path):
-    scope = CallScope.from_config(read_paths=["remefs://digest/a/b"], write_paths=["remefs://digest/a/b"])
+    scope = CallScope(read_paths=["remefs://digest/a/b"], write_paths=["remefs://digest/a/b"])
     result = await filesystem.shell(ShellRequest(cmd="mkdir -p remefs://digest/a/b"), scope=scope)
     assert result.exit_code == 2 and not (tmp_path / "digest/a").exists()
 

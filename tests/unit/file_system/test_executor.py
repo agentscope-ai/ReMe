@@ -70,7 +70,7 @@ async def test_early_close_does_not_publish_tee_or_error_redirects(filesystem, s
 
 @pytest.mark.asyncio
 async def test_command_permission_and_loop_budget_are_shared(filesystem, scope):
-    restricted = CallScope.from_config(read_paths=["remefs://digest"], commands=[])
+    restricted = CallScope(read_paths=["remefs://digest"], commands=[])
     result = await filesystem.shell(ShellRequest(cmd="echo secret"), scope=restricted)
     assert result.exit_code == 2 and result.error["code"] == "permission_denied"
     filesystem.limits.max_commands = 2

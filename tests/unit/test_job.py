@@ -432,18 +432,14 @@ def test_application_start_failure_propagates_and_closes_started_components(tmp_
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("component_fails", [False, True])
-async def test_application_component_close_preserves_first_error_and_closes_pool(
-    tmp_path, monkeypatch, component_fails
-):
+async def test_application_component_close_preserves_first_error(tmp_path, component_fails):
     app = Application(
         workspace_dir=str(tmp_path),
         enable_logo=False,
         log_to_console=False,
         log_to_file=False,
-        thread_pool_max_workers=1,
     )
     await app.start()
-    pool = app.context.thread_pool
     if component_fails:
         app._started_components.append(
             SimpleNamespace(
@@ -467,9 +463,6 @@ async def test_application_component_close_preserves_first_error_and_closes_pool
         await app.close()
 
     assert not app._started_components
-    assert app.context.thread_pool is None
-    with pytest.raises(RuntimeError, match="cannot schedule new futures after shutdown"):
-        pool.submit(lambda: None)
 
 
 @pytest.mark.parametrize("cancel_count", [1, 2])
@@ -500,13 +493,10 @@ def test_cancelled_application_close_finishes_remaining_cleanup(tmp_path, cancel
                 enable_logo=False,
                 log_to_console=False,
                 log_to_file=False,
-                thread_pool_max_workers=1,
                 components={"storage": {name: {"backend": "test_shutdown"} for name in ("a", "b")}},
             )
 
         await app.start()
-        pool = app.context.thread_pool
-        assert pool is not None
         close_task = asyncio.create_task(app.close())
         try:
             await asyncio.wait_for(closing.wait(), timeout=5)
@@ -523,16 +513,12 @@ def test_cancelled_application_close_finishes_remaining_cleanup(tmp_path, cancel
             assert closed == ["b", "a"]
             assert all(not component.is_started for component in app.context.components["storage"].values())
             assert not app.is_started
-            assert app.context.thread_pool is None
-            with pytest.raises(RuntimeError, match="cannot schedule new futures after shutdown"):
-                pool.submit(lambda: None)
         finally:
             release.set()
             close_task.cancel()
             await asyncio.gather(close_task, return_exceptions=True)
             for component in app.context.components["storage"].values():
                 await component.close()
-            pool.shutdown(wait=True)
 
     asyncio.run(run())
 

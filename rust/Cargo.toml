@@ -44,6 +44,12 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"
 similar = "2"
 
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+winapi-util = "0.1"
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

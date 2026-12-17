@@ -89,7 +89,7 @@ def start_container(
         "--env",
         f"REME_PORT={2333 if cli_override else port}",
         "--env",
-        "REME_CONFIG=studio" if web else "REME_CONFIG=default",
+        "REME_CONFIG=studio" if web else "REME_CONFIG=file_system",
         image,
         "start",
         f"service.web_enabled={json.dumps(web)}",

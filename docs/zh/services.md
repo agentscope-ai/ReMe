@@ -10,9 +10,11 @@ ReMe 可以作为本地 HTTP 服务、独立 MCP Server 或一次性 CLI Job 运
 
 `reme start` 由守护进程管理 HTTP 服务。独立 MCP 使用自己的进程，内嵌 MCP 与 HTTP 共享同一个应用。`reme start job=version` 只运行一次，结束后释放工作区锁。
 
+`reme start` 和 `reme start config=studio` 会监听本机会话，整理任务会把选中的对话交给配置的模型。仅提供文件和检索服务时，使用 `reme start config=file_system`。详见[预设选择](./configuration.md)。
+
 ## 从 CLI 访问工作区
 
-在第一个终端启动 `reme start config=default`。在另一个终端运行 `reme health_check` 检查连接，再用 `reme help` 查看当前服务的命令。CLI 默认直接调用 HTTP 接口，无需配置 MCP。
+在第一个终端启动 `reme start config=file_system`。在另一个终端运行 `reme health_check` 检查连接，再用 `reme help` 查看当前服务的命令。CLI 默认直接调用 HTTP 接口，无需配置 MCP。
 
 ```bash
 reme shell cmd="rg -n TODO remefs://daily"
@@ -161,9 +163,9 @@ reme manage_proactive_runtime action=create agent_type=event agent_name=experime
 ```
 
 `manage_proactive_runtime` 支持 `list/create/status/update/delete/query`。所有后台任务共用私有 Job `run_proactive_agent`。
-预设 Runtime 的 `initial_task`、`skills`、`job_tools` 和会话选项统一配置在 `components.agent_runtime` 下。
+预设 Runtime 的 `initial_task`、`job_tools` 和会话选项统一配置在 `components.agent_runtime` 下。
 Runtime 只在 TASK.md 不存在时写入初始文本，每轮执行读取当前文档，保留用户修改。
-动态创建支持 `task_description`、`skills`、`job_tools`，由 AgentManager 应用 `runtime_defaults` 并检查
+动态创建支持 `task_description`、`job_tools`，由 AgentManager 应用 `runtime_defaults` 并检查
 `allowed_job_tools`；工具的可信注入约束由部署配置指定。触发类型和会话绑定创建后固定，同名恢复时保留。
 每个任务的动态运行配置保存在工作区内的 `config.json` 中。
 创建、状态和更新返回原始运行信息：运行设置在 `config`，`running` 表示正在执行；列表返回 `items/total`。
@@ -171,7 +173,7 @@ Runtime 只在 TASK.md 不存在时写入初始文本，每轮执行读取当前
 
 创建时须传 `agent_type=event`、`agent_type=time` 或 `agent_type=interval`。固定日程用 `schedule` Cron 表达式，按应用时区执行。
 间隔任务通过 `first_delay_minutes` 和 `interval_minutes` 设置首次延迟和成功后的等待时间，后者传 `null` 表示只执行一次。
-创建后触发类型、skills 和工具绑定固定。`update` 可修改已有执行设置和默认间隔，等待中的间隔任务可用 `next_delay_minutes` 单次改期。
+创建后触发类型和工具绑定固定。`update` 可修改已有执行设置和默认间隔，等待中的间隔任务可用 `next_delay_minutes` 单次改期。
 暂停让当前轮完成，删除取消执行并保留工作区文件。同名恢复沿用工具绑定和历史。
 `manage_proactive_runtime action=status` 返回 `TASK.md` 的工作区相对路径 `task_path`。Studio 用通用的 `load_file` 和 `save_file` 读写该路径。保存时将读取返回的 `metadata.mtime` 作为 `expected_mtime` 提交。
 
@@ -255,18 +257,6 @@ ChatOutbox 在调用原生写入前持久化 `dispatching`；结果不确定时�
 `run_chat_agent`、`run_proactive_agent`、`process_chat_notifications`、`submit_chat_reply`、`check_markdown` 和 `submit_summary` 均不对服务公开。
 前台 ask_agent 负责外层流的 DONE。任务页通过 `run_id` 指定正在查看的运行。缺省时选择正在执行的一轮，空闲时选择最近一次成功运行。目标运行成功提交后，问题和回答作为只读问答写入同一会话。目标运行失败或取消时返回错误。
 
-每个 Runtime 按名称绑定 ReMe 技能。Remy 打开主会话时，按配置语言将绑定的内置技能渲染到
-`{reme_agent_dir}/{agent_name}/skills/.generated/` 下。如果生成的文件已被编辑，Runtime 会保留原文件，在可用路径重新生成。同一会话的多次提问复用这些文件。
-开启新会话时重新生成，关闭 Runtime 时清理。后台任务在每次自动执行期间持有自己的技能文件，完成、失败或取消时清理。
-后台任务的只读追问和 Remy 通知分支使用空技能清单。
-
-用户自建技能位于 `{reme_agent_dir}/{agent_name}/skills/{name}/SKILL.md`，在 YAML frontmatter 中填写 `name` 和 `description`，配套文件可放在旁边。
-
-Wrapper 的 `skills` 接受 `{name, description, path}` 列表。system prompt 只列出选中的 ReMe 技能和工作区相对路径，列表为空时省略整段。
-Codex、Claude Code 和 AgentScope 各自管理原生技能设置。Job 工具由 `job_tools` 单独绑定。
-
-绑定 `proactive-record` 的后台任务在创建会话前，将每日记录目录、本轮输出路径、回看时长和搜索次数写入技能文件。
-
 工作流负责选择执行 Job。
 公共提示词加载器位于 `reme/utils/prompt.py`，Runtime 初始化不再反查执行 Step。
 本轮 query 和输入模板位于 `reme/steps/proactive/agent.yaml`，通过 `jobs.run_proactive_agent.steps[0].prompt_dict`
@@ -335,7 +325,7 @@ MCP 只注册已启用、允许对外服务且 `enable_tool` 为真的非流式 
 
 ### 文件传输 {#file-transfers}
 
-**通过工具调用**。在 ReMe 所在机器启动 `reme start config=default`。在 Agent 所在机器安装 ReMe，准备一个专用目录，并让宿主用 stdio 启动以下命令。把 `/work/share` 换成已有目录的绝对路径，跨机器时将 `host` 和 `port` 改为服务实际地址。启用认证时，在本地进程的环境中设置 `REME_API_TOKEN`。
+**通过工具调用**。在 ReMe 所在机器启动 `reme start config=file_system`。在 Agent 所在机器安装 ReMe，准备一个专用目录，并让宿主用 stdio 启动以下命令。把 `/work/share` 换成已有目录的绝对路径，跨机器时将 `host` 和 `port` 改为服务实际地址。启用认证时，在本地进程的环境中设置 `REME_API_TOKEN`。
 
 ```json
 {
@@ -398,7 +388,7 @@ Agent 通过 `reme_shell` 阅读和搜索文本，用 `reme_apply_patch` 修改 
 
 `reme_view_image` 的 `path` 接受 `remefs://...` 文件 URI 和可选清晰度 `detail`（`high` 或 `original`）。HTTP 返回预览的 `answer.image_url`、`width` 和 `height`。MCP 返回一个图片内容块。文件读取遵守 FileSystem 配置的读目录和本次调用授权的路径范围。
 
-运行 `reme start config=default`，客户端连接 `http://127.0.0.1:2333/mcp`，用 `{"path":"remefs://resource/screenshot.png"}` 调用 `reme_view_image`。服务启用认证时，通过 `X-ReMe-API-Token` 请求头传入实例 token。Python 客户端可用 `await client.call_tool_result("reme_view_image", arguments)` 获取有序的 MCP 内容块与错误标志。
+运行 `reme start config=file_system`，客户端连接 `http://127.0.0.1:2333/mcp`，用 `{"path":"remefs://resource/screenshot.png"}` 调用 `reme_view_image`。服务启用认证时，通过 `X-ReMe-API-Token` 请求头传入实例 token。Python 客户端可用 `await client.call_tool_result("reme_view_image", arguments)` 获取有序的 MCP 内容块与错误标志。
 
 使用本地示例时，按所用客户端选择一条命令注册服务。
 
@@ -409,13 +399,22 @@ claude mcp add --transport http memory http://127.0.0.1:2333/mcp
 
 ### 内置 Agent
 
-AgentScope 和 Codex 注册 `reme_shell` 和 `reme_apply_patch`，Claude Code 通过内置服务注册 `mcp__reme__shell` 和 `mcp__reme__apply_patch`。三者共用同一份 Skill，按本次会话实际注册的名字调用。设置 `language: zh` 使用中文。可用 `skills` 添加工作区技能。
+AgentScope 和 Codex 注册 `reme_shell` 和 `reme_apply_patch`，Claude Code 通过内置服务注册 `mcp__reme__shell` 和 `mcp__reme__apply_patch`。三个后端都按本次会话实际注册的名字调用。
 
-`job_tools: all` 选择会话可见的操作。传入原始 Job 名列表可以缩小范围，`[]` 表示不授权。内置工具需要配置 `components.agent_wrapper.default.transfer_dir` 才能传文件。Studio 也可用环境变量 `REME_TRANSFER_DIR` 设置这个本机目录。只读沙箱不提供下载。续聊和分叉沿用原授权，修改目录后要新建会话。
+AgentWrapper 自动加入 ReMe 通用工具说明。Context Agent 在 `components.context_agent.<名称>.skills` 中按名称选择任务技能。例如 `[record-skill, index-skill]` 负责整理记录、维护标签和链接。Dream-Global 还用 `reminder_skill` 判断是否提醒。工具权限由 `job_tools` 单独授予。
 
-三个后端共用布尔参数 `native_tools`。普通 wrapper 默认关闭，只提供已授权的 ReMe 工具。新建 `chat` 会话时默认开启，额外提供后端原生工具。后端已有的工具名单和沙箱限制仍然生效。用 ReMe 工具操作 `remefs://` 文件，用原生工具处理本机路径。
+两类 Agent 都在初始化时从安装包加载技能。`language: zh`、`zh-CN`、`zh_TW` 等中文设置使用中文版，其他语言和空值使用英文版。每批执行时，Context Agent 读取最新的 `TASK.md`，附上所选技能的正文。切换语言并重启会保留已有的任务文件。
 
-在 `components.agent_wrapper.default` 设置 `native_tools: true` 可修改普通会话的默认值。也可以在 `chat_step` 设置 `native_tools: false`，或在 Python 新建会话时传 `await wrapper.create_session(native_tools=False)`。续聊和分叉沿用创建时的设置。需要切换时，请新建会话。
+在 `components.agent_wrapper.default` 设置工具默认值。每轮调用都可以覆盖默认值，续聊和分叉也一样。ReMe 不把工具配置写进会话文件。
+
+- `job_tools` 选择 ReMe 工具。默认 `all` 表示当前可见的全部工具，也可以传原始 Job 名列表。`[]` 表示关闭全部 ReMe 工具。
+- `native_tools` 控制后端原生工具。wrapper 默认关闭，`chat_step` 未指定时沿用 wrapper 的设置。Studio 的 `chat` 显式开启，Context Agent 执行时关闭。后端的工具名单和沙箱限制仍然生效。受目录限制的聊天会关闭原生工具，并将目录限制传给 ReMe 工具。
+
+例如，`await wrapper.reply("继续", resume=session_id, native_tools=False, job_tools=["shell"])` 让这一轮只使用 ReMe 的 `shell`。
+
+用 ReMe 工具操作 `remefs://` 文件，用原生工具处理本机路径。要传输文件，设置 `components.agent_wrapper.default.transfer_dir`。Studio 也可用 `REME_TRANSFER_DIR` 指定本机目录。只读沙箱不提供下载。
+
+Codex 只在创建线程时注册动态工具。续聊时，ReMe 会拒绝已移除的工具。要让模型看到新增工具，请新建线程。
 
 Codex 使用会话级配置关闭原生工具。ReMe 在 Codex 私有目录中生成一份模型目录副本，保留原模型的上下文长度和推理设置。同一个 app-server 可同时处理两种会话。
 

@@ -193,7 +193,7 @@ docs/
 TypeScript、插件和评测的 README 是各自目录中的规范源文件；`github-pages/scripts/generate-content.mjs` 会在构建时镜像它们，
 不要编辑 `.generated/` 或 `dist/`。
 
-`Job API 参考`由 `reme/builtin/config/` 下的 `default.yaml` 和 `studio.yaml` 自动生成。修改 Job 参数时更新 YAML 和测试，不要手工维护生成页。
+`Job API 参考`由 `reme/builtin/config/` 下的 `file_system.yaml`、`default.yaml` 和 `studio.yaml` 自动生成。修改 Job 参数时更新 YAML 和测试，不要手工维护生成页。
 
 建议文档保持：
 

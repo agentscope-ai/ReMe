@@ -17,8 +17,8 @@ python -m pip install reme-ai
 
 | 安装命令 | 包含的能力 |
 | --- | --- |
-| `pip install reme-ai` | 默认服务、CLI、HTTP、MCP、文件操作、搜索、本地和 SQLite 存储，无需 AgentScope |
-| `pip install "reme-ai[core]"` | 增加 AgentScope、Codex、Claude、SSH、SFTP、联网搜索和地理区域查询 |
+| `pip install reme-ai` | `file_system` 预设、CLI、HTTP、MCP、文件操作、搜索、本地和 SQLite 存储，无需 AgentScope |
+| `pip install "reme-ai[core]"` | 增加默认 Context Layer、AgentScope、Codex、Claude、SSH、SFTP、联网搜索和地理区域查询 |
 | `pip install "reme-ai[core,dev]"` | 增加开发工具和测试依赖 |
 | `pip install "reme-ai[core,studio]"` | 完整后端和 Studio 前端，可运行 `reme start config=studio` |
 
@@ -35,8 +35,10 @@ python -m pip install ./rust -e .
 在一个终端启动服务并保持运行。默认地址是 `127.0.0.1:2333`。如果端口被占用，在启动命令后加上 `service.port=8181`。
 
 ```bash
-reme start config=default workspace_dir=.reme-quickstart
+reme start config=file_system workspace_dir=.reme-quickstart
 ```
+
+需要自动整理本地会话时，请先查看[预设与模型配置](./configuration.md)，再使用 `reme start`。
 
 在另一个终端使用相同的 Python 环境。CLI 默认通过 HTTP 连接服务，无需配置 MCP。
 

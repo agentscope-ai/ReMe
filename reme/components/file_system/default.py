@@ -7,7 +7,6 @@ from contextlib import asynccontextmanager
 from ...core.registry import R
 from ...schema.file_path import RemePath
 from ...schema.file_system_error import FileSystemError
-from ...schema.python_execution import PythonResult
 from ...schema.shell import ShellResult
 from ...utils.concurrency import finish_cleanup
 from .base import BaseFileSystem
@@ -151,12 +150,11 @@ class FileSystem(BaseFileSystem):
                 raise error
             return result
         if error is not None:
-            cls = ShellResult if kind == "shell" else PythonResult
             stdout = call.stdout.text() if call.stdout is not None else ""
             remaining = self.limits.max_output_bytes - len(stdout.encode())
             stderr_bytes = ((call.stderr.text() if call.stderr is not None else "") + error.message).encode()
             stderr = stderr_bytes[:remaining].decode("utf-8", errors="ignore")
-            result = cls(
+            result = ShellResult(
                 exit_code=(124 if error.code == "timeout" else 130 if error.code == "cancelled" else 2),
                 stdout=stdout,
                 stderr=stderr,

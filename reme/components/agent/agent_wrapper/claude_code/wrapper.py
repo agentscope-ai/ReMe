@@ -56,7 +56,6 @@ class CcAgentWrapper(BaseAgentWrapper):
     """Agent wrapper backed by Claude Code SDK."""
 
     SDK_PACKAGE = "claude-agent-sdk"
-    SESSION_BACKEND = "claude_code"
     MCP_SERVER_NAME = "reme"
 
     def __init__(self, anthropic_relay: str | None = None, **kwargs):
@@ -124,10 +123,8 @@ class CcAgentWrapper(BaseAgentWrapper):
                 {
                     **(overrides or {}),
                     "job_tools": [],
-                    "skills": [],
                     "mcp_servers": {},
                     "tools": [],
-                    "_web_search_mode": "disabled",
                     "output_schema": None,
                     "resume": None if new else session_id,
                     "session_id": session_id if new else None,
@@ -172,7 +169,6 @@ class CcAgentWrapper(BaseAgentWrapper):
         CLI --resume --fork-session also restores the running source's input queue.
         Neither path clones a tool process or interrupts the source execution.
         """
-        kwargs = self._merged_kwargs(kwargs)
         options = self._build_options("", **kwargs)
         source = self._sessions.validate_id(options.resume) if options.resume else None
         if source and options.session_id and not options.fork_session:
@@ -492,16 +488,6 @@ class CcAgentWrapper(BaseAgentWrapper):
             return "direct"
         return "relay" if self.anthropic_relay.endpoint else "unavailable"
 
-    async def _binding(self, options, saved=None):
-        binding = await super()._binding(options, saved)
-        current = self._web_search_mode(options)
-        mode = saved["web_search"] if saved is not None else current
-        if mode in ("direct", "relay") and mode != current:
-            raise ValueError(f"Claude WebSearch requires its original {mode} route; start a new session")
-        binding["web_search"] = "disabled" if mode == "unavailable" else mode
-        options["_web_search_mode"] = mode
-        return binding
-
     def _build_options(self, inputs: Any, stream: bool = False, **kwargs) -> Any:
         """Build ClaudeAgentOptions from kwargs.
 
@@ -514,7 +500,7 @@ class CcAgentWrapper(BaseAgentWrapper):
         if not isinstance(inputs, str):
             raise NotImplementedError("Only string input is supported for Claude Code.")
 
-        skip_keys = {"skills", "job_tools", "injected_job_kwargs", "output_schema", "api_key", "base_url", "credential"}
+        skip_keys = {"job_tools", "injected_job_kwargs", "output_schema", "api_key", "base_url", "credential"}
         option_fields = {field.name for field in fields(ClaudeAgentOptions)}
         option_kwargs = {key: value for key, value in kwargs.items() if key not in skip_keys and key in option_fields}
         role = option_kwargs.get("system_prompt")
@@ -529,7 +515,7 @@ class CcAgentWrapper(BaseAgentWrapper):
         if isinstance(role, dict):
             option_kwargs["system_prompt"] = self._append_system_prompt(role, base)
         else:
-            # Rebuild the timestamp and workspace skill catalog on resume.
+            # Refresh the timestamp and granted tools on resume.
             option_kwargs["system_prompt"] = {
                 "type": "custom",
                 "prompt": self._append_system_prompt(base, role),
@@ -573,10 +559,7 @@ class CcAgentWrapper(BaseAgentWrapper):
             environment = {**os.environ, **opts.env}
             bypass = environment.get("no_proxy") or environment.get("NO_PROXY", "")
             opts.env["no_proxy"] = opts.env["NO_PROXY"] = f"{bypass},{REME_IPV4_LOOPBACK_HOST}".lstrip(",")
-        current = self._web_search_mode(kwargs)
-        mode = kwargs.get("_web_search_mode", current)
-        if mode in ("direct", "relay") and current != mode:
-            raise ValueError(f"Claude WebSearch requires its original {mode} route; start a new session")
+        mode = self._web_search_mode(kwargs)
         if mode in ("disabled", "unavailable"):
             opts.disallowed_tools = list(dict.fromkeys([*(opts.disallowed_tools or []), "WebSearch"]))
         if mode == "unavailable" and not self._warned_relay:
@@ -841,25 +824,24 @@ class CcAgentWrapper(BaseAgentWrapper):
             raise RuntimeError(result["error"] or f"Claude Code session compaction {result['status']}")
 
     async def _session_options(self, kwargs):
-        if kwargs.get("continue_conversation"):
-            options = self._build_options("", **self._merged_kwargs(kwargs))
-            if options.session_id and not options.fork_session:
+        options = await super()._session_options(kwargs)
+        if options.get("continue_conversation"):
+            sdk = self._build_options("", **options)
+            if sdk.session_id and not sdk.fork_session:
                 raise ValueError("session_id cannot be used with continue_conversation unless fork_session=True")
-            async with asyncio.timeout(options.load_timeout_ms / 1000):
-                source = options.resume or await self._sessions.latest(
-                    self._sessions.location(options), options.session_store
+            async with asyncio.timeout(sdk.load_timeout_ms / 1000):
+                options["resume"] = sdk.resume or await self._sessions.latest(
+                    self._sessions.location(sdk), sdk.session_store
                 )
-            kwargs = {**kwargs, "resume": source, "continue_conversation": False}
-        # Binding lookup and fork checks must use the same UUID spelling as the session store.
-        kwargs = kwargs.copy()
-        for key in ("resume", "session_id"):
-            if value := kwargs.get(key, self.kwargs.get(key)):
-                kwargs[key] = self._sessions.validate_id(value)
-        return await super()._session_options(kwargs)
+            options["continue_conversation"] = False
+        # The native project follows the saved session unless this call specifies a cwd.
+        if options.get("resume") and "cwd" not in kwargs:
+            options.pop("cwd", None)
+        return options
 
     async def _reply_stream(self, inputs: Any, **kwargs) -> AsyncGenerator[StreamChunk, None]:
         """Keep one session lease through SDK shutdown and metadata publication."""
-        options = self._build_options(inputs, stream=True, **self._merged_kwargs(kwargs))
+        options = self._build_options(inputs, stream=True, **kwargs)
         if options.resume:
             options.resume = self._sessions.validate_id(options.resume)
             if options.session_id and not options.fork_session:

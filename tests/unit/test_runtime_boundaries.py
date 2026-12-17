@@ -18,7 +18,7 @@ from reme.enumeration import ChunkEnum
 from reme.schema import StreamChunk
 
 
-def configuration(tmp_path, preset="default"):
+def configuration(tmp_path, preset="file_system"):
     return resolve_app_config(
         config=preset,
         workspace_dir=str(tmp_path),

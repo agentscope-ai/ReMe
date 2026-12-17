@@ -1,7 +1,6 @@
 """Shared application state and per-invocation execution context."""
 
 import asyncio
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
@@ -31,7 +30,6 @@ class ApplicationContext:
         # Populated by Application during initialization.
         self.components: dict[str, dict[str, "BaseComponent"]] = {}
         self.jobs: dict[str, "BaseJob"] = {}
-        self.thread_pool: ThreadPoolExecutor | None = None
         self._component_guards: dict[tuple[str, str], asyncio.Lock] = {}
         self._job_locks: dict[str, asyncio.Lock] = {}
         self._job_owners: dict[str, object] = {}

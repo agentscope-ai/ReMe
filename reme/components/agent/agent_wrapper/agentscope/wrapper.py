@@ -168,7 +168,6 @@ class AsAgentWrapper(BaseAgentWrapper):
     """Agent wrapper backed by AgentScope framework."""
 
     SDK_PACKAGE = "agentscope"
-    SESSION_BACKEND = "agentscope"
 
     @staticmethod
     def _agentscope_usage(usage: Any) -> TokenUsage:
@@ -282,7 +281,6 @@ class AsAgentWrapper(BaseAgentWrapper):
                     history = AsStateHandler(path).history_path()
                     path.unlink()
                     history.unlink(missing_ok=True)
-                    self._binding_path(path.parent.name).unlink(missing_ok=True)
                     path.parent.rmdir()
                     removed += 1
             except (OSError, ValueError) as exc:
@@ -425,7 +423,7 @@ class AsAgentWrapper(BaseAgentWrapper):
 
     async def _create_session(self, **kwargs) -> str:
         """Persist a fresh state or independent live snapshot without calling a model."""
-        kwargs = self._sessions.options(self._merged_kwargs(kwargs))
+        kwargs = self._sessions.options(kwargs)
         options = {key: kwargs[key] for key in ("session_id", "resume", "fork_session") if key in kwargs}
         async with self._sessions.open(options, PermissionMode(kwargs.get("permission_mode", "bypass"))) as session:
             if not options.get("resume") and self._sessions.path(session.state.session_id).exists():
@@ -482,8 +480,8 @@ class AsAgentWrapper(BaseAgentWrapper):
 
     async def compact_session(self, session_id: str) -> None:
         """Force compression of an AgentScope session."""
-        options, _ = await self._session_options({"resume": session_id})
-        kwargs = self._sessions.options(self._merged_kwargs(options))
+        options = await self._session_options({"resume": session_id})
+        kwargs = self._sessions.options(options)
         async with self._sessions.open(
             kwargs,
             PermissionMode(kwargs.get("permission_mode", "bypass")),
@@ -606,7 +604,7 @@ class AsAgentWrapper(BaseAgentWrapper):
 
     async def _reply_stream(self, inputs: Any, **kwargs) -> AsyncGenerator[StreamChunk, None]:
         """Execute once, streaming native events followed by the complete outcome."""
-        kwargs = self._sessions.options(self._merged_kwargs(kwargs))
+        kwargs = self._sessions.options(kwargs)
         async with (
             self._sessions.open(
                 kwargs,

@@ -43,7 +43,7 @@ class _StreamingAgent(CodexAgentWrapper):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("resume", [False, True])
 async def test_chat_step_streams_rich_chunks_and_resumes_session(tmp_path, resume):
-    """Only a new session receives the configured tool declaration."""
+    """Every chat turn receives the current Step configuration."""
 
     app_context = ApplicationContext(workspace_dir=str(tmp_path), timezone="Asia/Shanghai")
     agent = _StreamingAgent(app_context=app_context)
@@ -57,10 +57,24 @@ async def test_chat_step_streams_rich_chunks_and_resumes_session(tmp_path, resum
     assert chunks[0].tool_call_name == "search"
     assert chunks[1].session_id == "session-new"
     assert chunks[2].chunk["result"] == "hello"
+    expected = {"job_tools": ["search", "shell"]}
     if resume:
-        assert agent.reply_kwargs == {"resume": "session-old"}
-    else:
-        assert agent.reply_kwargs == {"job_tools": ["search", "shell"], "native_tools": True}
+        expected["resume"] = "session-old"
+    assert agent.reply_kwargs == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("allowed", [[], ["daily"]])
+async def test_restricted_chat_forwards_file_grants_and_disables_native_tools(tmp_path, allowed):
+    app_context = ApplicationContext(workspace_dir=str(tmp_path))
+    agent = _StreamingAgent(app_context=app_context)
+    context = RuntimeContext(stream_queue=asyncio.Queue(), query="hi", session_id="resume", _allowed_paths=allowed)
+    await ChatStep(agent_wrapper=agent, app_context=app_context, native_tools=True)(context)
+    assert agent.reply_kwargs == {
+        "resume": "resume",
+        "native_tools": False,
+        "injected_job_kwargs": {"_allowed_paths": allowed},
+    }
 
 
 @pytest.mark.asyncio

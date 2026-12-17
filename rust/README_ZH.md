@@ -4,14 +4,64 @@
 
 ReMe 的内存计算引擎，提供 BM25 全文检索和流式文件计算。一个 Rust crate `reme-engine`，同时构建为独立的 Python 包 `reme-engine`，导入名为 `reme_engine`。
 
-引擎只有两个独立的核心对象：
+Rust 和 Python 都提供以下独立入口。
 
 | 对象 | 职责 |
 | --- | --- |
 | `RemeIndex` | 原生分词、文档倒排索引、BM25 排序、索引内存字节的导入与导出。 |
 | `RemeEngine` | 管理文件计算的共享预算和生命周期，通过 `RemeStream` 增量执行 21 种操作。 |
+| `RemeFileWatcher` | 轮询文件元数据，识别新增、修改、替换和删除。 |
+| `RemeJsonlWatcher` | 增量读取完整的 JSONL 记录，按处理成功的字节范围确认进度。 |
 
-索引、流式计算和图片预览处理调用方提供的文本或字节。`apply_patch` 直接访问调用方指定的工作区。
+索引、流式计算和图片预览处理调用方提供的文本或字节。监控器和 `apply_patch` 直接访问调用方授权的目录。
+
+## 在 Python 中轮询
+
+两个监控器都能独立创建，不需要先创建 `RemeEngine`。每次 `poll()` 同步扫描一次，释放 GIL。调用方安排轮询间隔，也可以在另一个线程调用 `cancel()` 中断当前扫描。监控器不订阅系统事件，不启动后台线程，不向来源目录写文件。
+
+```python
+from reme_engine import RemeFileWatcher, RemeJsonlWatcher
+
+with RemeFileWatcher("notes", suffixes=["md"]) as files:
+    baseline = files.poll()
+    for change in files.poll().changes:
+        print(change.kind, change.path)
+
+with RemeJsonlWatcher("sessions", pattern="*/*/*/rollout-*.jsonl") as sessions:
+    sessions.baseline()  # 仅首次启用时跳过历史
+    batch = sessions.poll()
+    for chunk in batch.chunks:
+        print(chunk.path, chunk.start, chunk.end, len(chunk.data))
+    sessions.ack(batch)  # 示例将打印视为处理成功
+```
+
+- 根目录必须存在。返回的路径是相对根目录的 `pathlib.Path`。`pattern` 用 `/` 分层，单个 `*` 只匹配一层内的字符。可以组合 `recursive`、`suffixes` 和 `filenames` 过滤文件。
+- `RemeFileWatcher` 首次全扫只建立快照。之后用 `poll(files=[...])` 检查活跃文件，`poll(subtrees=[...])` 发现目录下的新文件，定期用 `poll()` 全扫。检查每次结果的 `errors`，区分读取失败和文件删除。
+- `RemeJsonlWatcher` 默认从头读。每个 `chunk.data` 是以换行结束的原始字节，可能为空。看到 `chunk.reset` 后先重置该文件的解析状态。调用方负责 JSON 解码。默认每轮最多读取 256 个文件、32 MiB 新数据，单行含换行最多 20 MiB。可用 `limits` 中的 `max_files`、`max_scan_bytes`、`max_record_bytes` 调整。检查 `batch.errors`，有积压时 `batch.has_more` 为真。
+- 需要持久进度时，保存首次基线的 `sessions.checkpoint()`（JSON 字节）。用 `offsets = {chunk.path: end}` 指定已处理的完整行末尾。先将 `sessions.candidate(batch, offsets)` 返回的候选进度与解析状态一起持久保存，再调用 `sessions.ack(batch, offsets)` 确认。两处省略偏移量表示处理整批。只需追加单文件进度时，可用 `chunk.cursor_at(end)`。再次轮询会使上一批失效，未确认的内容会重试。重启时用 `sessions.restore(saved_checkpoint)` 恢复已提交的进度。
+
+## 在 Rust 中轮询
+
+直接在已授权的根目录创建监控对象。每次调用在当前线程中执行一次，调度和进度持久化由调用方负责。无需订阅操作系统文件事件。
+
+```rust
+use reme_engine::{RemeFileWatcher, RemeJsonlWatcher, watcher::WatchOptions};
+
+let mut files = RemeFileWatcher::new("notes", WatchOptions::default())?;
+let baseline = files.poll()?; // 继续前先检查 baseline.errors
+let changes = files.poll()?.changes;
+
+let rules = WatchOptions { pattern: Some("*/*/*/rollout-*.jsonl".into()), ..Default::default() };
+let mut sessions = RemeJsonlWatcher::new("sessions", rules, Default::default())?;
+sessions.baseline(|| false)?; // 仅首次启用时跳过历史
+let batch = sessions.poll()?;
+// 所有返回记录处理成功并持久保存候选游标后，再确认本批进度
+sessions.ack(&batch, &batch.end_offsets())?;
+```
+
+- 调用 `poll_scope` 时可选择 `ScanScope::Files` 检查活跃文件，或用 `Subtrees` 扫描指定目录。周期性执行 `Full` 检查其他路径，并检查各路径的错误。两次扫描之间创建又删除的文件，以及所有被跟踪元数据都不变的原地改写，可能无法发现。
+- JSONL 默认从头读，也可以调用 `baseline` 跳过历史，或用 `restore` 恢复进度。每个数据块的 `records()` 返回字节区间和以换行结束的原始字节。遇到截断、替换或重写时，根据 `reset()` 重置解析状态。调用方负责 JSON 解码。
+- 用 `candidate(&batch, &offsets)` 生成待持久保存的完整进度，也可以用 `cursor_at(end)` 逐文件记录进度。重启时恢复已提交的 `JsonlCheckpoint`，先执行一次完整扫描。
 
 ## 工作区补丁与图片预览
 
@@ -102,7 +152,7 @@ with RemeIndex(tokenizer="jieba", encoding="utf-8") as restored:
 
 多词查询按任一词命中召回，只遍历匹配词的倒排记录累计分数，用有界堆取 Top K；同分按文档标识排序。默认 BM25 排序返回去重后按原文位置排列的行号；设置 `window_lines` 时优先返回局部证据强的行号，从 1 开始，按 LF 换行计数。它不是短语匹配，也不保证所有查询词在同一行。Python 根据行号读取原文，生成上下文片段。
 
-`allowed_documents=None` 搜索全库，空序列不搜索任何文档。Python 可以先按路径、tags 或链接筛选，再交给 Rust 排名；筛选标识的数量受 `max_documents` 限制，字节总量受 `max_index_bytes` 限制；过滤不改变全库 IDF 和平均文档长度，访问授权仍由 Python 负责。这里没有 chunking、embedding、向量检索、RRF、文件监控或对外的文档版本参数。
+`allowed_documents=None` 搜索全库，空序列不搜索任何文档。Python 可以先按路径、tags 或链接筛选，再交给 Rust 排名；筛选标识的数量受 `max_documents` 限制，字节总量受 `max_index_bytes` 限制；过滤不改变全库 IDF 和平均文档长度，访问授权仍由 Python 负责。`RemeIndex` 本身不提供 chunking、embedding、向量检索、RRF、文件监控或对外的文档版本参数。
 
 ### Python 负责加载和保存
 

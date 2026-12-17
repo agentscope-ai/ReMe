@@ -14,7 +14,7 @@
 Agent 可以用熟悉的 Linux 命令从会议笔记里找出待办，再用一段 Python 去重，写成一份交接清单。
 应用决定把笔记存在本地目录还是数据库里。Agent 始终使用 `remefs://` 路径，底层换了存储，命令和代码照用。
 
-<img src="docs/figure/reme-filesystem-flow.svg" width="100%" alt="AI Agent 通过 reme_shell 或 reme_python 访问同一个 ReMe 文件系统，底层可选本地文件或数据库。">
+<img src="docs/figure/reme-filesystem-flow-animated.svg" width="100%" alt="AI Agent 通过 reme_shell 或 reme_python 访问同一个 ReMe 文件系统，底层可选本地文件或数据库。">
 
 ## 为什么用文件系统做记忆？
 
@@ -35,8 +35,10 @@ Agent 可以用熟悉的 Linux 命令从会议笔记里找出待办，再用一�
 
 ```bash
 python -m pip install ./rust -e .
-reme start config=default workspace_dir=.reme-shell-demo/local
+reme start config=file_system workspace_dir=.reme-shell-demo/local
 ```
+
+本例使用 `file_system`。安装 `reme-ai[core]` 后，直接运行 `reme start` 会监听 Codex 和 Claude Code 会话，并将选中的对话交给配置的模型整理。请先确认[日志目录和模型配置](https://reme.agentscope.io/zh/configuration)。
 
 在第二个终端激活同一环境。用 `reme apply_patch` 一次写入两份会议记录，再用 `reme shell` 查找待办。补丁里的 `Add File` 会覆盖同名文件，请使用空的示例工作区。
 
@@ -99,7 +101,7 @@ reme shell cmd="cat remefs://digest/handoff.md"
 ## 换存储，命令照用
 
 每个 ReMe 文件系统绑定一个存储后端。Shell 和 Python 都遵守你授予的文件权限。
-默认情况下，两者可以读取 `resource/`，读写 `daily/`、`digest/` 和 `project/`。
+在 `file_system` 预设中，两者可以读取 `resource/`，读写 `daily/`、`digest/` 和 `project/`。
 Shell 不能任意启动宿主机程序，沙箱里的 Python 不能直接访问宿主机文件或网络。
 
 | 存储方式 | 应用如何处理文件 |
@@ -110,7 +112,7 @@ Shell 不能任意启动宿主机程序，沙箱里的 Python 不能直接访问
 可以用内置的 SQLite 适配器验证这一点。在第一个终端按 Ctrl+C 停止服务，然后用空工作区重新启动。
 
 ```bash
-reme start config=default workspace_dir=.reme-shell-demo/db \
+reme start config=file_system workspace_dir=.reme-shell-demo/db \
   components.storage.notes.backend=sqlite \
   components.file_system.default.storage=notes
 ```

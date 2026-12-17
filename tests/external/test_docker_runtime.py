@@ -13,12 +13,12 @@ from reme.schema import ApplicationConfig
 from scripts import reme_container, test_docker_image
 
 
-def test_offline_smoke_uses_the_default_jobs_without_model_loops():
+def test_offline_smoke_uses_file_system_without_model_loops():
     """The offline smoke starts the actual shipped configuration without fake Job overrides."""
-    config = resolve_app_config(config="default", log_config=False)
+    config = resolve_app_config(config="file_system", log_config=False)
     jobs = {key: job for key, job in config["jobs"].items() if job.get("enabled", True)}
     assert "service_info" not in config["jobs"]
-    assert {"health_check", "version", "search", "read", "write"} <= jobs.keys()
+    assert {"health_check", "version", "search", "shell", "apply_patch"} <= jobs.keys()
     scheduled = {name for name, job in jobs.items() if job["backend"] in {"background", "cron"}}
     assert scheduled == {"refresh_indexes", "reconcile_indexes"}
 

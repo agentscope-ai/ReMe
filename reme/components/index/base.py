@@ -37,7 +37,8 @@ class BaseIndex(BaseComponent):
         )
         if pending_limit <= 0:
             raise ValueError("pending_limit must be positive")
-        roots = sorted(set(map(RemePath.parse, source_dirs)))
+        resolve = self.app_context.app_config.workspace_path if self.app_context else RemePath.parse
+        roots = sorted(set(map(resolve, source_dirs)))
         self.source_dirs = tuple(
             path for path in roots if not any(path != root and path.is_within(root) for root in roots)
         )

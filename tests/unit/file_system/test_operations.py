@@ -100,7 +100,7 @@ async def test_scope_is_per_call_and_restrictions_cannot_expand_it(filesystem, s
     assert [str(grant.path) for grant in restricted.read_paths] == ["remefs://digest/private"]
     assert not restricted.allows("remefs://daily/a.md")
     with pytest.raises(FileSystemError):
-        CallScope.from_config(read_paths=["remefs://digest"], write_paths=["remefs://resource"])
+        CallScope(read_paths=["remefs://digest"], write_paths=["remefs://resource"])
 
 
 @pytest.mark.asyncio

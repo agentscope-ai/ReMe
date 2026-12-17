@@ -22,10 +22,9 @@ from .shell import (
     MutationResult,
     ShellResult,
 )
-from .python_execution import PythonRequest, PythonResult
+from .python_execution import PythonRequest
 from .agent_reply import AgentReply, collect_reply, replay_reply
 from .agent_session import SessionMessage, SessionSnapshot, SessionStatus
-from .agent_skill import SkillSpec
 from .file_front_matter import FileFrontMatter
 from .job_execution import JobExecution, JobExecutionStatus
 from .file_link import FileLink
@@ -61,7 +60,6 @@ __all__ = [
     "MutationResult",
     "PatchRequest",
     "PythonRequest",
-    "PythonResult",
     "ReadRequest",
     "ReadResult",
     "RemePath",
@@ -74,7 +72,6 @@ __all__ = [
     "SessionStatus",
     "ShellRequest",
     "ShellResult",
-    "SkillSpec",
     "StorageOperations",
     "StreamChunk",
     "TTSResult",

@@ -20,7 +20,7 @@ async def filesystem(tmp_path):
 
 @pytest_asyncio.fixture
 async def scope():
-    return CallScope.from_config(
+    return CallScope(
         read_paths=[
             "remefs://daily",
             "remefs://digest",

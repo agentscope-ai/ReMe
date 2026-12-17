@@ -2,12 +2,12 @@
 
 import base64
 
-from ..components.speech.asr import BaseASR
-from ..components.speech.tts import BaseTTS
-from ..core.dependencies import Ref
-from ..core.registry import R
-from ..enumeration import ComponentEnum
-from .base_step import BaseStep
+from ...components.speech.asr import BaseASR
+from ...components.speech.tts import BaseTTS
+from ...core.dependencies import Ref
+from ...core.registry import R
+from ...enumeration import ComponentEnum
+from ..base_step import BaseStep
 
 
 @R.register("tts_step")
@@ -15,13 +15,6 @@ class TTSStep(BaseStep):
     """Synthesize text and publish audio for the next Step or a JSON client."""
 
     tts = Ref(BaseTTS, ComponentEnum.TTS)
-
-    def speech_revision(self, defaults):
-        """Resolve the same configured component a synthesis call would use."""
-        from ..core.context import RuntimeContext
-
-        self.context = RuntimeContext(**defaults)
-        return self.tts.revision
 
     async def execute(self):
         assert self.context is not None

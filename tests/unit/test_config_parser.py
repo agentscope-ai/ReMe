@@ -14,6 +14,7 @@ from reme.config import (
 from reme.config.loader import _load_config, _read_config_file, managed_jobs
 from reme.core.registry import R
 from reme.enumeration import ComponentEnum
+from reme.schema import JobConfig
 
 
 @pytest.mark.parametrize("name", ["_managed", "_managed.yaml"])
@@ -172,21 +173,24 @@ def test_expand_env_vars_converts_expanded_scalar_types(monkeypatch):
 
 def test_builtin_profiles_cover_registered_steps():
     """Keep the memory backend independent of Studio and managed restart."""
-    core = _load_config("default")
+    files = _load_config("file_system")
+    core = resolve_app_config(log_config=False)
+    assert core == _load_config("default")
     studio = _load_config("studio")
     managed = managed_jobs()
     assert not core["service"].get("web_enabled")
     assert studio["service"]["web_enabled"] is True
-    assert set(core["components"]) == {
+    assert set(files["components"]) == {
         "storage",
         "file_system",
         "keyword_index",
         "tag_index",
         "file_graph",
     }
-    assert set(core["jobs"]) == {
+    assert set(files["jobs"]) == {
         "view_image",
         "apply_patch",
+        "update_frontmatter",
         "shell",
         "python",
         "upload",
@@ -200,8 +204,25 @@ def test_builtin_profiles_cover_registered_steps():
         "help",
         "version",
     }
-    for key in ("jobs", "components"):
-        assert core[key].items() <= studio[key].items()
+    assert core["jobs"].keys() - files["jobs"].keys() == {
+        "list_context",
+        "manage_agent",
+        "list_projects",
+        "manage_reminder",
+        "read_inbox",
+        "watch_codex",
+        "watch_claude",
+        "run_auto_memory",
+        "run_dream_global",
+        "run_dream_project",
+    }
+    assert core["components"]["context_agent"]["project_context_agent"]["projects"] == {}
+    assert core["jobs"].items() <= studio["jobs"].items()
+    assert core["components"]["context_agent"] == studio["components"]["context_agent"]
+    assert (
+        core["components"]["agent_wrapper"]["default"].items()
+        <= studio["components"]["agent_wrapper"]["default"].items()
+    )
     assert studio["jobs"].keys() - core["jobs"].keys() == {
         "service_info",
         "read",
@@ -218,8 +239,6 @@ def test_builtin_profiles_cover_registered_steps():
         "tts",
     }
     assert studio["components"].keys() - core["components"].keys() == {
-        "as_llm",
-        "agent_wrapper",
         "search",
         "location",
         "asr",
@@ -227,8 +246,15 @@ def test_builtin_profiles_cover_registered_steps():
     }
     assert set(managed) == {"restart_service"}
     assert not managed["restart_service"]["enable_serve"]
-    jobs = studio["jobs"] | managed
-    assert all(job["description"].strip() and job["description"].isascii() for job in jobs.values())
-    assert all(not name.startswith("reme_") for name in jobs)
-    steps = {step["backend"] for job in jobs.values() for step in job["steps"]}
+    connector = _load_config("connector")
+    assert "context_agent" not in connector["components"]
+    assert set(connector["jobs"]) - set(files["jobs"]) == {"capture_screen"}
+    assert not JobConfig.model_validate(connector["jobs"]["capture_screen"]).enable_serve
+    assert not connector["jobs"]["capture_screen"]["enabled"]
+    steps = set()
+    for jobs in (files["jobs"], core["jobs"], studio["jobs"], connector["jobs"], managed):
+        assert all(job["description"].strip() and job["description"].isascii() for job in jobs.values())
+        assert all(not name.startswith("reme_") for name in jobs)
+        for job in jobs.values():
+            steps.update(step["backend"] for step in job["steps"] + job.get("init_steps", []))
     assert steps == set(R.get_all(ComponentEnum.STEP))

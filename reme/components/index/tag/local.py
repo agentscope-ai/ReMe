@@ -12,6 +12,13 @@ class LocalTagIndex(BaseTagIndex):
     reserved_tag_keys = frozenset(FileFrontMatter.model_fields) | {
         "kind",
         "session_id",
+        "working_directories",
+        "project_names",
+        "project_name",
+        "topic_name",
+        "harness",
+        "resource_path",
+        "source_ranges",
         "source_conversation",
         "source_resource",
         "status",

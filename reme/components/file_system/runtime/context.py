@@ -56,10 +56,6 @@ class CallScope:
         ):
             raise FileSystemError("invalid_scope", "write paths must be within read paths")
 
-    @classmethod
-    def from_config(cls, *, read_paths=(), write_paths=(), commands=None, ops=None):
-        return cls(read_paths, write_paths, commands, ops)
-
     def with_stop_event(self, event):
         return replace(self, stop_event=event)
 
@@ -91,45 +87,6 @@ class CallScope:
                 else None
             ),
         )
-
-    def binding(self):
-        def paths(grants):
-            return [[str(grant.path), grant.recursive] for grant in grants]
-
-        return {
-            "read_paths": paths(self.read_paths),
-            "write_paths": paths(self.write_paths),
-            "commands": sorted(self.commands) if self.commands is not None else None,
-            "ops": sorted(self.ops) if self.ops is not None else None,
-            "python_enabled": self.python_enabled,
-            "nested_python": self.nested_python.binding() if self.nested_python is not None else None,
-        }
-
-    @classmethod
-    def from_binding(cls, data):
-        return cls(
-            read_paths=[PathGrant(path, recursive) for path, recursive in data["read_paths"]],
-            write_paths=[PathGrant(path, recursive) for path, recursive in data["write_paths"]],
-            commands=data["commands"],
-            ops=data["ops"],
-            python_enabled=data["python_enabled"],
-            nested_python=cls.from_binding(data["nested_python"]) if data["nested_python"] is not None else None,
-        )
-
-    def require_available(self, current, tool):
-        for name in ("read_paths", "write_paths"):
-            for grant in getattr(self, name):
-                if not any(root.intersection(grant) == grant for root in getattr(current, name)):
-                    raise ValueError(f"{tool} lost {name} access to {grant.path}; start a new session")
-        for name in ("commands", "ops"):
-            before, now = getattr(self, name), getattr(current, name)
-            if now is not None and (before is None or before - now):
-                missing = ", ".join(sorted(before - now)) if before is not None else "unrestricted"
-                raise ValueError(f"{tool} lost {name}: {missing}; start a new session")
-        if self.python_enabled and not current.python_enabled or self.nested_python and not current.nested_python:
-            raise ValueError(f"{tool} lost Python access; start a new session")
-        if self.nested_python:
-            self.nested_python.require_available(current.nested_python, tool + " python")
 
     def allows(self, path, *, write=False, navigation=False):
         path = RemePath.parse(path)

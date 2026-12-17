@@ -441,7 +441,6 @@ async def test_empty_session_preserves_thread_options_and_resumes_without_genera
     session_id = await first.create_session(**options)
     client = _Codex.instances[0]
     assert client.opened[0][0] == "start"
-    assert first.app_server._threads[session_id].binding is not None
     assert client.unsubscribed == []
     assert not client.threads[session_id].inputs
     result = await first.reply("first message", resume=session_id, **options)
@@ -735,15 +734,18 @@ async def test_resume_fork_and_sdk_options_remain_explicit(system, approval_mode
 
 
 @pytest.mark.asyncio
-async def test_live_resume_keeps_workspace_network_without_a_turn_override(system):
+async def test_resume_leaves_unspecified_sandbox_to_the_native_thread(system):
     first, _, _, _ = system
     original = await first.reply("one", sandbox="workspace-write", sandbox_network_access=True)
     thread_id = original["session_id"]
     await first.reply("two", resume=thread_id)
     client = _Codex.instances[0]
     assert client.opened[0][2]["config"]["sandbox_workspace_write.network_access"] is True
-    assert client.opened[-1][2]["sandbox"].value == "workspace-write"
+    assert client.opened[-1][2]["sandbox"] is None
+    assert "sandbox_workspace_write.network_access" not in client.opened[-1][2]["config"]
     assert all("sandbox" not in turn for turn in client.threads[thread_id].options)
+    await first.reply("fork", resume=thread_id, fork_session=True)
+    assert client.opened[-1][2]["sandbox"] is None
 
 
 @pytest.mark.asyncio
@@ -756,7 +758,7 @@ async def test_live_resume_keeps_workspace_network_without_a_turn_override(syste
         {"injected_job_kwargs": {"_allowed_paths": ["other.md"]}},
     ],
 )
-async def test_loaded_thread_constraints_cannot_be_changed_by_another_wrapper(system, changes):
+async def test_resumed_thread_uses_the_calling_wrappers_current_tools(system, changes):
     first, second, server, _ = system
     binding = {
         "sandbox": "workspace-write",
@@ -767,11 +769,18 @@ async def test_loaded_thread_constraints_cannot_be_changed_by_another_wrapper(sy
     }
     original = await first.reply("one", **binding)
     thread_id = original["session_id"]
-    tools = dict(server._threads[thread_id].jobs)
-    with pytest.raises(ValueError, match="(?i)cannot change"):
-        await second.reply("two", session_id=thread_id, **{**binding, **changes})
-    assert server._threads[thread_id].jobs == tools
-    await second.reply("three", session_id=thread_id, **binding)
+    current = {**binding, **changes}
+    await second.reply("two", session_id=thread_id, **current)
+    state = server._threads[thread_id]
+    assert list(state.jobs) == [f"reme_{name}" for name in current["job_tools"]]
+    assert state.injected == {**current["injected_job_kwargs"], "tool_context_id": current["tool_context_id"]}
+    config = _Codex.instances[0].opened[-1][2]["config"]
+    assert config["sandbox_workspace_write.network_access"] is current["sandbox_network_access"]
+    if not current["job_tools"]:
+        call = {"threadId": thread_id, "tool": "reme_search", "arguments": {"query": "stale"}}
+        assert not (await server._tool_call(call))["success"]
+    await second.reply("three", session_id=thread_id)
+    assert not state.injected
 
 
 @pytest.mark.asyncio
@@ -1402,24 +1411,17 @@ def test_event_to_chunks_preserves_new_turn_scoped_notifications():
 
 
 @pytest.mark.asyncio
-async def test_codex_keeps_reme_catalog_in_replaceable_base_instructions(system):
+async def test_codex_preserves_role_and_includes_packaged_skill_once_on_resume(system):
     first, _, _, _ = system
-    path = "reme_agents/background/skills/run-task/SKILL.md"
-    manifest = first.workspace_path / path
-    manifest.parent.mkdir(parents=True)
-    manifest.write_text("Private body.")
-    native = first.cwd / ".agents/skills/run-task/SKILL.md"
-    skill = {"name": "run-task", "description": "Run the task", "path": path}
-    options = {"job_tools": [], "skills": [skill], "system_prompt": "Background role."}
+    options = {"job_tools": [], "system_prompt": "Background role."}
     session = await first.create_session(**options)
     assert (await first.reply("execute", resume=session, **options))["status"] == "completed"
     sdk = _Codex.instances[0]
     for _, _, native_options in sdk.opened:
         assert native_options["developer_instructions"] == "Background role."
         prompt = native_options["base_instructions"]
-        assert prompt.count(path) == 1
-        assert "Private body." not in prompt and not any("skill" in key for key in native_options["config"])
-    assert not native.parent.exists() and manifest.is_file()
+        assert prompt.count("# Using ReMe") == 1
+        assert not any("skill" in key for key in native_options["config"])
 
 
 @pytest.mark.parametrize("review_status", ["approved", "denied"])
@@ -1510,7 +1512,7 @@ async def test_resume_honors_explicit_native_options(system):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failure", ["binding", "resume", "cancelled"])
+@pytest.mark.parametrize("failure", ["resume", "cancelled"])
 async def test_rejected_resume_preserves_settings_for_retry_and_fork(system, monkeypatch, failure):
     first, second, server, _ = system
     source_id = (
@@ -1519,14 +1521,9 @@ async def test_rejected_resume_preserves_settings_for_retry_and_fork(system, mon
     native = _Codex.instances[0]
     original_settings = dict(server._threads[source_id].turn_options)
     changes = {"model": "rejected-model", "system_prompt": "Rejected instructions.", "effort": "low"}
-    if failure == "binding":
-        changes["job_tools"] = []
-        expected = ValueError
-    else:
-        expected = asyncio.CancelledError if failure == "cancelled" else ValueError
+    expected = asyncio.CancelledError if failure == "cancelled" else ValueError
     with monkeypatch.context() as patch:
-        if failure != "binding":
-            patch.setattr(native, "thread_resume", AsyncMock(side_effect=expected("resume rejected")))
+        patch.setattr(native, "thread_resume", AsyncMock(side_effect=expected("resume rejected")))
         with pytest.raises(expected):
             await first.reply("must not execute", resume=source_id, **changes)
     assert native.threads[source_id].inputs == ["source"]
@@ -1807,11 +1804,11 @@ async def test_empty_session_retains_turn_settings_before_its_first_reply(system
 
 
 @pytest.mark.asyncio
-async def test_codex_default_grants_only_reme_jobs_and_preserves_the_choice(system):
+async def test_codex_native_tools_follow_current_options_on_resume_and_fork(system):
     wrapper, _, _, job = system
     session_id = await wrapper.create_session()
     assert [tool["name"] for tool in _Codex.instances[0].opened[0][2]["dynamicTools"]] == [f"reme_{job.name}"]
-    options, _ = await wrapper._session_options({"resume": session_id})
+    options = await wrapper._session_options({"resume": session_id})
     assert options["native_tools"] is False
     config = _Codex.instances[0].opened[0][2]["config"]
     model = json.loads(Path(config["model_catalog_json"]).read_text())["models"][0]
@@ -1820,13 +1817,14 @@ async def test_codex_default_grants_only_reme_jobs_and_preserves_the_choice(syst
     assert model["context_window"] == source["context_window"] == 12345
     assert model["shell_type"] == "disabled" and model["apply_patch_tool_type"] is None
     assert config["features"]["view_image"] is False and config["features"]["goals"] is False
-    with pytest.raises(ValueError, match="Cannot change native_tools"):
-        await wrapper.reply("hello", resume=session_id, native_tools=True)
     await wrapper.reply("first", resume=session_id)
+    await wrapper.reply("hello", resume=session_id, native_tools=True)
+    assert _Codex.instances[0].opened[-1][2]["config"] == {}
     await wrapper.compact_session(session_id)
-    assert _Codex.instances[0].opened[-1][2]["config"] == config
+    assert "config" not in _Codex.instances[0].opened[-1][2]
     await wrapper.reply("second", resume=session_id, fork_session=True)
     assert _Codex.instances[0].opened[-1][2]["config"] == config
     chat = await wrapper.create_session(native_tools=True)
     assert _Codex.instances[0].opened[-1][2]["config"] == {}
-    assert (await wrapper._session_options({"resume": chat}))[0]["native_tools"] is True
+    assert (await wrapper._session_options({"resume": chat}))["native_tools"] is False
+    assert not (wrapper.agent_root / "thread_bindings").exists()

@@ -106,7 +106,7 @@ async def test_python_rejects_hidden_ops_and_keeps_completed_writes_on_error(fil
     )
     result = await filesystem.python(PythonRequest(code=code), scope=scope)
     assert result.exit_code != 0 and result.model_dump(mode="json")["changed_paths"] == ["remefs://digest/saved.md"]
-    restricted = CallScope.from_config(read_paths=["remefs://digest"], ops=[])
+    restricted = CallScope(read_paths=["remefs://digest"], ops=[])
     result = await filesystem.python(PythonRequest(code="reme.cat('remefs://digest/saved.md')"), scope=restricted)
     assert result.exit_code != 0
     result = await filesystem.python(PythonRequest(code="print(sum(range(10)))"), scope=restricted)

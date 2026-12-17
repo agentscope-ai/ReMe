@@ -173,12 +173,9 @@ class BaseJob(BaseComponent):
             if error := next(self._validator.iter_errors(context.arguments), None):
                 # Report the field, without echoing the caller's script or input data.
                 raise ValueError(f"Invalid {self.name} arguments at {error.json_path} ({error.validator})")
-        limits = context.data.pop("_session_step_grants", {}).get(self.name)
-        for i, step in enumerate(self._build_steps(selection), start=selection.start or 0):
+        for step in self._build_steps(selection):
             if context.stop_event is not None and context.stop_event.is_set():
                 break
-            if limits is not None:
-                step.tool_limits = limits[i]
             await step(context)
         return context.response
 

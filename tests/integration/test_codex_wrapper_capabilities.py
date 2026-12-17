@@ -1,4 +1,4 @@
-"""Opt-in live checks for skills and ReMe job tools."""
+"""Opt-in live checks for ReMe job tools."""
 
 # pylint: disable=redefined-outer-name
 
@@ -76,31 +76,6 @@ async def wrapper(tmp_path):
     app.context.registry.add("codex_capability_probe_step", _ProbeStep, owner=__name__)
     async with app:
         yield app.context.components["agent_wrapper"]["default"]
-
-
-@pytest.mark.asyncio
-async def test_live_codex_add_skill_reads_instructions(wrapper, tmp_path):
-    """The expected answer exists only inside the newly added skill file."""
-    marker = secrets.token_hex(16)
-    source = tmp_path / "reme_agents/probe/skills/capability_probe"
-    source.mkdir(parents=True)
-    (source / "SKILL.md").write_text(
-        "---\nname: capability_probe\ndescription: Return the verification token when explicitly invoked.\n---\n\n"
-        f"When invoked, reply with exactly this token and no other text: {marker}\n",
-        encoding="utf-8",
-    )
-    wrapper.set_skills(
-        [
-            {
-                "name": "capability_probe",
-                "description": "Read the verification token",
-                "path": (source / "SKILL.md").relative_to(tmp_path).as_posix(),
-            },
-        ],
-    )
-    result = await wrapper.reply("Use the ReMe capability_probe skill and return its token.", native_tools=True)
-    assert result["result"].strip() == marker
-    assert not (tmp_path / ".agents/skills/capability_probe").exists()
 
 
 @pytest.mark.asyncio

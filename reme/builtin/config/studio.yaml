@@ -1,39 +1,12 @@
 extends: default
 
-agent_dir: reme_agents
-
 service:
   web_enabled: true
 
 components:
-  as_llm:
-    default:
-      backend: ${LLM_BACKEND:-openai}
-      model: ${LLM_MODEL_NAME:-qwen3.7-plus}
-      stream: true
-      context_size: 200000
-      max_retries: 3
-      credential:
-        api_key: ${LLM_API_KEY:-}
-        base_url: ${LLM_BASE_URL:-}
-      parameters:
-        max_tokens: 65536
-        thinking_enable: false
-
   agent_wrapper:
     default:
-      backend: agentscope
       transfer_dir: ${REME_TRANSFER_DIR:-}
-      as_llm: default
-      permission_mode: bypass
-      react_config:
-        max_iters: 30
-      context_config:
-        trigger_ratio: 0.8
-        reserve_ratio: 0.1
-        tool_result_limit: 50000
-      model_config:
-        max_retries: 1
 
   search:
     default:
@@ -85,7 +58,7 @@ jobs:
     steps:
       - backend: fs_read_step
         file_system: "default"
-        read_paths: ["remefs://daily", "remefs://digest", "remefs://resource", "remefs://project"]
+        read_paths: &studio_notes [daily_dir, digest_dir, project_dir, auto_memory_dir, dream_global_dir]
         write_paths: []
 
   write:
@@ -104,8 +77,8 @@ jobs:
     steps:
       - backend: fs_write_step
         file_system: "default"
-        read_paths: ["remefs://daily", "remefs://digest", "remefs://resource", "remefs://project"]
-        write_paths: ["remefs://daily", "remefs://digest", "remefs://project"]
+        read_paths: *studio_notes
+        write_paths: [daily_dir, digest_dir, project_dir]
 
   service_info:
     backend: "base"
@@ -159,7 +132,7 @@ jobs:
     steps:
       - backend: list_workspace_step
         file_system: default
-        read_paths: ["remefs://daily", "remefs://digest", "remefs://resource", "remefs://project"]
+        read_paths: *studio_notes
         extensions: [.md, .mdx, .txt, .csv, .json, .jsonl, .yaml, .yml, .png, .jpg, .jpeg, .webp, .gif, .bmp]
         limit: 5000
 
@@ -175,6 +148,7 @@ jobs:
       required: ["query"]
     steps:
       - backend: chat_step
+        native_tools: true
         agent_wrapper: "default"
 
   session_read:

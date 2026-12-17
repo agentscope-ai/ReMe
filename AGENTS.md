@@ -21,7 +21,7 @@ HTTP / MCP / CLI → configured Job → Steps → Components
 | `plugin/` | Discover, validate and activate installed extensions. Keep command parsing in `services/cli/`. |
 | `schema/`, `enumeration/`, `utils/` | Define shared data contracts, names and primitives. |
 
-Find the Job in `builtin/config/default.yaml` or `studio.yaml`. For example, `dashscope_search` selects
+Find the Job in `builtin/config/`. Both `default.yaml` and `connector.yaml` extend `file_system.yaml`. Studio extends `default.yaml`. For example, `dashscope_search` selects
 `web_search_step`, whose `search: default` resolves to `components.search.default`. Keep business rules
 behind the Job. Register built-ins before `R.freeze()`. Plugins extend only their application's registry.
 

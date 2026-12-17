@@ -2,7 +2,7 @@
 
 from pydantic import Field, field_validator
 
-from .shell import PositiveInt, ShellResult, StrictModel, Timeout
+from .shell import PositiveInt, StrictModel, Timeout
 
 # Each guest method has its own grant. Only these methods may submit argv to the shell executor.
 ARGV_METHODS = frozenset({"cat", "head", "tail", "sed", "tee", "sort", "mkdir", "rm", "cp", "mv", "touch"})
@@ -25,10 +25,6 @@ class PythonRequest(StrictModel):
         if not value.strip():
             raise ValueError("code must not be blank")
         return value
-
-
-class PythonResult(ShellResult):
-    """Shell-compatible result of a Python subprocess."""
 
 
 class PythonConfig(StrictModel):

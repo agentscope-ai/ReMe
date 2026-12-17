@@ -890,11 +890,13 @@ dependencies = [
  "num-traits",
  "pyo3",
  "regex",
+ "rustix",
  "same-file",
  "serde",
  "serde_json",
  "sha2",
  "similar",
+ "winapi-util",
 ]
 
 [[package]]

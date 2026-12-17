@@ -25,7 +25,7 @@ ReMe 把记忆能力放在独立服务和用户拥有的 workspace 中。Agent �
 
 ## 先用 CLI 接入
 
-在已安装 ReMe 的环境里运行 `reme start config=default`。已有服务时直接连接。让 Agent 在获准的终端里执行以下命令，并提供 [ReMe 中文 Skill](https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/skills/reme_zh/SKILL.md) 作为操作指南。
+在已安装 ReMe 的环境里运行 `reme start config=file_system`。已有服务时直接连接。让 Agent 在获准的终端里执行以下命令，并提供 [ReMe 中文 Skill](https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/skills/reme_zh/SKILL.md) 作为操作指南。
 
 ```bash
 reme health_check
