@@ -25,6 +25,52 @@ reme read path=remefs://daily/plan.md
 
 `reme help` shows the available Jobs and their CLI aliases. `reme list` returns HTTP routes or MCP tool descriptions for the active connection. `reme find_reme` reports the running service address and process ID.
 
+## Pass multiline text on standard input {#stdin}
+
+For short commands, keep using `cmd="..."`. In Bash, you can omit the body argument and use a quoted heredoc, a pipe, or file redirection to preserve variables, quotes, and indentation. The CLI fills one argument based on the resolved Job name.
+
+| Command | Argument from stdin | Example using a local file |
+| --- | --- | --- |
+| `reme write` | `content` | `reme write path=remefs://daily/steps.md < steps.md` |
+| `reme shell` | `cmd` | `reme shell < script.sh` |
+| `reme python` | `code` | `reme python < script.py` |
+| `reme apply_patch` | `patch` | `reme apply_patch < changes.patch` |
+
+Create a note, find its task with both the shell and Python, then mark it done. Quote the opening delimiter as in `<<'EOF'` so that ReMe Shell expands `$f`. Put each closing delimiter alone at the start of a line.
+
+```bash
+reme write path=remefs://daily/steps.md <<'NOTE'
+# Plan
+TODO Publish docs
+NOTE
+
+reme shell <<'EOF'
+for f in remefs://daily/*.md; do
+    rg 'TODO' "$f" | head -5
+done
+EOF
+
+reme python execution_timeout=10 <<'PY'
+for line in reme.read("remefs://daily/steps.md").content.splitlines():
+    if "TODO" in line:
+        print(line)
+PY
+
+reme apply_patch <<'PATCH'
+*** Begin Patch
+*** Update File: daily/steps.md
+@@
+-TODO Publish docs
++DONE Publish docs
+*** End Patch
+PATCH
+```
+
+- An explicit body argument takes precedence. With `reme shell cmd="cat"` the CLI ignores stdin, so the host pipe never reaches `cat`. Only send trusted programs to `shell` and `python`.
+- The CLI reads UTF-8 through EOF and preserves whitespace, including the final newline. To omit that newline, use `printf '%s' 'text' | reme write path=remefs://daily/raw.txt`. Empty stdin fails. To write an empty file, pass `content=''`.
+- The CLI accepts up to 32 MiB on stdin. Server limits still apply. If the body is missing at an interactive terminal, the CLI immediately shows usage.
+- Standard input works with [CLI aliases](#cli-aliases) and one-shot calls such as `reme start job=python < script.py`. One-shot calls take the original Job name. For direct MCP or HTTP calls, keep passing the text in the corresponding string field.
+
 ## CLI aliases {#cli-aliases}
 
 CLI commands and HTTP paths use Job names. The table shows default MCP names. Use the exact name the host provides.

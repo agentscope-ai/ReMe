@@ -11,6 +11,7 @@ from ...daemon.discovery import running_app_config
 from ...enumeration import ComponentEnum
 from ...plugin import resolve_plugin_runtime
 from ...schema import ServiceConfig
+from .stdin import fill_stdin
 
 _CLIENT_KWARGS = {"host", "port", "timeout", "transport", "mcp_path", "command", "args", "show_metadata"}
 
@@ -49,8 +50,8 @@ def _client_runtime(kwargs: dict):
     return resolve_plugin_runtime(config)
 
 
-async def call_server(job_name: str, /, **kwargs):
-    """Prefer a running listener over disk defaults, then apply explicit overrides."""
+def call_server(job_name: str, /, **kwargs):
+    """Prepare the CLI request and return the coroutine that sends it."""
     runtime = _client_runtime(kwargs)
     service = runtime.config.get("service") or {}
     aliases = ServiceConfig.model_validate(service).cli_aliases
@@ -81,15 +82,21 @@ async def call_server(job_name: str, /, **kwargs):
     client_cls = runtime.registry.get(ComponentEnum.CLIENT, backend)
     if client_cls is None:
         raise ValueError(f"Unknown client backend: {backend!r}")
+    # Read before asyncio.run installs its SIGINT handler so Ctrl+C can interrupt a waiting pipe.
+    payload = fill_stdin(job_name, kwargs)
+    return _send_request(client_cls, client_kwargs, backend, job_name, payload, aliases)
+
+
+async def _send_request(client_cls, client_kwargs, backend, job_name, payload, aliases):
     async with client_cls(**client_kwargs) as client:
         if job_name in FILE_TRANSFER_JOBS and backend == "http":
             try:
-                result = await getattr(client, job_name)(**kwargs)
+                result = await getattr(client, job_name)(**payload)
             except TransferError as exc:
                 raise SystemExit(str(exc)) from None
             print(json.dumps(result, ensure_ascii=False))
             return
-        async for chunk in client.call_job(job_name, kwargs):
+        async for chunk in client.call_job(job_name, payload):
             if job_name == "help" and aliases:
                 chunk = _cli_help(chunk, aliases)
             print(chunk, end="", flush=True)

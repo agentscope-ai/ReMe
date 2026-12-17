@@ -116,11 +116,13 @@ async def test_backends_receive_the_same_packaged_instructions(tmp_path, monkeyp
 
 
 @pytest.mark.parametrize("chinese", [True, False])
-def test_workspace_skill_covers_default_jobs_and_validates_examples(chinese):
+def test_workspace_skill_covers_default_jobs_and_validates_examples(chinese, monkeypatch):
     """Keep each published operation callable from the documented tool and CLI examples."""
+    import io
     import json
     import re
     import shlex
+    import sys
 
     from jsonschema import Draft202012Validator
 
@@ -129,6 +131,7 @@ def test_workspace_skill_covers_default_jobs_and_validates_examples(chinese):
     from reme.constants import FILE_TRANSFER_JOBS
     from reme.core.job_scope import tool_name
     from reme.schema.file_transfer import TransferRequest
+    from reme.services.cli.stdin import fill_stdin
 
     skill = reme_skill(chinese)
     jobs = resolve_app_config(config="default", log_config=False)["jobs"]
@@ -144,8 +147,14 @@ def test_workspace_skill_covers_default_jobs_and_validates_examples(chinese):
         assert tool == tool_name(name)
         assert command == name
         examples.append((name, json.loads(example)))
-    for command in re.findall(r"^reme (.+)$", skill, re.MULTILINE):
-        examples.append(parse_args(*shlex.split(command)))
+    # Capture the body of a quoted heredoc without executing any commands from the skill.
+    commands = re.findall(r"^reme ([^\n]+?)(?: <<'(\w+)'\n([\s\S]*?)^\2)?$", skill, re.MULTILINE)
+    for command, delimiter, body in commands:
+        name, args = parse_args(*shlex.split(command))
+        if delimiter:
+            monkeypatch.setattr(sys, "stdin", io.StringIO(body))
+            args = fill_stdin(name, args)
+        examples.append((name, args))
     for name, args in examples:
         assert name in public
         if name in FILE_TRANSFER_JOBS:
