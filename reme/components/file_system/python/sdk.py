@@ -20,6 +20,15 @@ class Result(dict):
             raise AttributeError(key) from exc
 
 
+class CommandResult(Result):
+    @property
+    def text(self):
+        """Only complete, successful output is suitable for a text transformation."""
+        if self.exit_code or self.truncated:
+            raise ValueError("Incomplete command output. Check exit_code and truncated before using stdout.")
+        return self.stdout.decode("utf-8")
+
+
 def result(value):
     if isinstance(value, dict):
         return Result({key: result(item) for key, item in value.items()})
@@ -35,28 +44,6 @@ class RemeProxy:
         if "error" in response:
             raise ReMeOperationError(response["error"])
         return result(response["result"])
-
-    def read(self, path, start_line=1, end_line=None):
-        return self._invoke("read", dict(path=path, start_line=start_line, end_line=end_line))
-
-    def write(self, path, content, mode="create", expected_version=None):
-        return self._invoke(
-            "write",
-            dict(path=path, content=content, mode=mode, expected_version=expected_version),
-        )
-
-    def edit(self, path, old, new, replace_all=False, count=None, expected_version=None):
-        return self._invoke(
-            "edit",
-            dict(
-                path=path,
-                old=old,
-                new=new,
-                replace_all=replace_all,
-                count=count,
-                expected_version=expected_version,
-            ),
-        )
 
     def apply_patch(self, patch):
         return self._invoke("apply_patch", dict(patch=patch))
@@ -112,32 +99,58 @@ class RemeProxy:
             ),
         )
 
-    def command(self, name, argv, *, stdin=None):
-        data = stdin.encode() if isinstance(stdin, str) else stdin or b""
-        result = self._invoke("command", dict(name=name, argv=argv, stdin=base64.b64encode(data).decode()))
-        result.stdout = base64.b64decode(result["stdout"])
-        result["stdout"] = result.stdout
-        return result
+    def _command(self, name, argv, *, stdin=b""):
+        data = stdin.encode() if isinstance(stdin, str) else stdin
+        reply = self._invoke(name, dict(argv=argv, stdin=base64.b64encode(data).decode()))
+        reply["stdout"] = base64.b64decode(reply["stdout"])
+        return CommandResult(reply)
+
+    def cat(self, path, *, number=False):
+        return self._command("cat", [*(["-n"] if number else []), "--", path])
+
+    def head(self, path, *, n=10):
+        return self._command("head", ["-n", str(n), "--", path])
+
+    def tail(self, path, *, n=10):
+        return self._command("tail", ["-n", str(n), "--", path])
+
+    def sed(self, script, path=None, *, stdin=None, quiet=False):
+        if (path is None) == (stdin is None):
+            raise ValueError("sed requires exactly one of path or stdin")
+        args = [*(["-n"] if quiet else []), "-e", script]
+        if path is not None:
+            return self._command("sed", [*args, "--", path])
+        return self._command("sed", args, stdin=stdin)
+
+    def tee(self, path, *, stdin, append=False, create_only=False, expected_version=None):
+        args = []
+        if append:
+            args.append("-a")
+        if create_only:
+            args.append("--create-only")
+        if expected_version is not None:
+            args.extend(["--expected-version", expected_version])
+        return self._command("tee", [*args, "--", path], stdin=stdin)
 
     def sort(self, *, stdin, unique=False, reverse=False, numeric=False):
-        return self.command(
+        return self._command(
             "sort",
             [f for f, yes in (("-u", unique), ("-r", reverse), ("-n", numeric)) if yes],
             stdin=stdin,
         )
 
     def mkdir(self, path, *, parents=False):
-        return self.command("mkdir", [*(["-p"] if parents else []), "--", path])
+        return self._command("mkdir", [*(["-p"] if parents else []), "--", path])
 
     def rm(self, path, *, recursive=False):
-        return self.command("rm", [*(["-r"] if recursive else []), "--", path])
+        return self._command("rm", [*(["-r"] if recursive else []), "--", path])
 
     def cp(self, src, dst, *, recursive=False, overwrite=False):
-        return self.command(
+        return self._command(
             "cp",
             [
                 *(["-r"] if recursive else []),
-                *(["-f"] if overwrite else []),
+                *(["--overwrite"] if overwrite else []),
                 "--",
                 src,
                 dst,
@@ -145,10 +158,10 @@ class RemeProxy:
         )
 
     def mv(self, src, dst, *, overwrite=False):
-        return self.command("mv", [*(["-f"] if overwrite else []), "--", src, dst])
+        return self._command("mv", [*(["--overwrite"] if overwrite else []), "--", src, dst])
 
     def touch(self, path, *, create=True, atime=True, mtime=True):
-        return self.command(
+        return self._command(
             "touch",
             [
                 *([] if create else ["-c"]),

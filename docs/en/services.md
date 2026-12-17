@@ -19,7 +19,7 @@ reme shell cmd="rg -n TODO remefs://daily"
 reme apply_patch < changes.patch
 ```
 
-The patch comes from a local file named `changes.patch`. See the [full CLI example](./reference/cli.md#stdin) for its format. The Studio editor uses its own HTTP endpoints for versioned reads and saves. Scripts in `reme python` can call `reme.read()`, `reme.write()`, and `reme.edit()`.
+The patch comes from a local file named `changes.patch`. See the [full CLI example](./reference/cli.md#stdin) for its format. The Studio editor uses its own HTTP endpoints for versioned reads and saves. The [Python example](./reference/cli.md#python-files) reads with `reme.cat()`, transforms with `reme.sed()` and saves with `reme.tee()` using a version check.
 
 ## HTTP API
 
@@ -411,7 +411,7 @@ Agents use `reme_shell` to read and search text and `reme_apply_patch` to change
 
 `*** Add File` overwrites an existing file. For local edits, use `*** Update File` with enough context to identify the intended passage. Changes run in order. Earlier changes persist if a later edit fails. `changed_paths` contains logical URIs.
 
-For version checks or exact replacements, use the Python methods inside `reme_python`. Scripts run in WASI without direct host filesystem or network access. Shell `python -c` over MCP also requires the `python` tool to be visible.
+Use `reme_python` to combine operations. For conditional saves, capture `reme.stat(path).version` before reading and pass a valid version to `reme.tee()` as `expected_version`. Scripts run in WASI without direct host filesystem or network access. Shell `python -c` over MCP also requires the `python` tool to be visible.
 
 Each Step selects a FileSystem bound to one Storage. Local maps `remefs://daily/a.md` to a workspace file. SQLite maps the same URI to a database entry.
 
@@ -423,7 +423,7 @@ Use `d=$(ls -td remefs://project/tmp/pytest-* | head -1); tail -16 "$d/service.l
 
 To write literal text, start with `cat >remefs://project/check.py <<'PY'` and finish with `PY` on a line by itself. Use authorized `remefs://` URIs for files. Keep `2>/dev/null` as written. It discards the current command's diagnostics without opening a host device. Permission and resource errors still surface.
 
-To open the same file, use `reme shell cmd="cat remefs://digest/a.md"` from the CLI or `reme.read("remefs://digest/a.md")` in Python.
+To open the same file, use `reme shell cmd="cat remefs://digest/a.md"` from the CLI or `reme.cat("remefs://digest/a.md").text` in Python.
 
 ### Workspace images
 

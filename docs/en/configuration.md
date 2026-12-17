@@ -115,6 +115,32 @@ files before restarting the service. Indexes and workspace locks stay local.
 To use an existing remote ReMe service, run `reme shell host=server port=2333 cmd="cat remefs://daily/a.md"`.
 This port belongs to ReMe. Specifying only `--port` keeps the configured client host.
 
+## Restrict Python file operations {#python-files}
+
+This preset lets `reme python` read from `daily` and `digest` and write only to `digest`. It supports searching notes and generating the handoff.
+
+```yaml
+extends: default
+components:
+  file_system:
+    default:
+      python:
+        exposed_ops: [cat, head, tail, sed, stat, grep, tee]
+jobs:
+  python:
+    steps:
+      - backend: fs_python_step
+        file_system: default
+        read_paths: ["remefs://daily", "remefs://digest"]
+        write_paths: ["remefs://digest"]
+        ops: [cat, head, tail, sed, stat, grep, tee]
+        commands: [cat, head, tail, sed, stat, rg, tee]
+```
+
+`exposed_ops` sets the maximum set of Python methods. Step `ops` can narrow that set. Omit it to inherit the set or use `[]` to disable all file methods. Command-backed methods also require the corresponding entry in `commands`. In particular, `reme.grep()` requires `rg`. To allow patches, add `apply_patch` to both method lists.
+
+These rules govern Python scripts. Standalone `shell` and `apply_patch` Jobs have their own path grants. Shell `python -c` uses the intersection of the shell and Python grants. Start a new session after changing permissions.
+
 ## Enabling jobs
 
 `jobs.<name>.enabled` defaults to `true` for all Job types. Disabled jobs retain their configuration but do not

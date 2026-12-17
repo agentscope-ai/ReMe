@@ -53,27 +53,34 @@ PATCH
 
 reme shell <<'SH'
 notes=remefs://daily
-rg -n '^TODO ' "$notes" | head -n 5
+for note in "$notes"/*.md; do
+    hits=$(grep -n '^TODO ' "$note" | head -n 5)
+    if [ -n "$hits" ]; then
+        printf '%s\n%s\n' "$note" "$hits"
+    fi
+done
 SH
 ```
 
-`<<'SH'` 中的单引号让 Bash 原样传入脚本，`$notes` 由 ReMe Shell 展开。结果列出文件路径、行号和原文，两次会议都提到了发布文档。
+`<<'SH'` 让 Bash 把脚本原样交给 ReMe。`for` 遍历每天的 Markdown 笔记，`grep -n` 找出行首的 `TODO` 并保留行号，`head` 每份最多取 5 条。`if` 跳过没有待办的文件。两次会议都提到了发布文档。
 
 ```text
-remefs://daily/mon.md:1:TODO publish docs
-remefs://daily/tue.md:1:TODO publish docs
-remefs://daily/tue.md:2:TODO run tests
+remefs://daily/mon.md
+1:TODO publish docs
+remefs://daily/tue.md
+1:TODO publish docs
+2:TODO run tests
 ```
 
-接下来用 `reme python` 一次完成去重和写回。脚本重新搜索文件，避免只统计预览的前五行。写入前还会检查搜索结果是否被截断。
+接下来用 `reme python` 一次完成去重和写回。脚本重新搜索文件，避免遗漏每份笔记预览之外的待办。写入前检查搜索结果是否被截断。`create_only=True` 只新建文件，已有交接清单会保留。
 
 ```bash
 reme python <<'PY'
-hits = reme.grep("^TODO ", "remefs://daily")
+hits = reme.grep("^TODO ", "remefs://daily", glob="*.md")
 if hits.truncated:
     raise ValueError("Narrow the search before counting")
 tasks = sorted({hit.text.strip() for hit in hits.matches})
-reme.write("remefs://digest/handoff.md", "\n".join(tasks))
+reme.tee("remefs://digest/handoff.md", stdin="\n".join(tasks), create_only=True)
 print(len(tasks))
 PY
 ```

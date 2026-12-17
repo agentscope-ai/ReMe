@@ -117,6 +117,32 @@ SFTP v3 时间戳精度为秒，外部程序在同一秒内等长改写文件可
 如果远端已经运行 ReMe，可直接调用远端服务，例如 `reme shell host=server port=2333 cmd="cat remefs://daily/a.md"`。
 这里的端口是 ReMe 服务端口。只指定 `--port` 时，主机沿用客户端配置。
 
+## 限制 Python 文件操作 {#python-files}
+
+下面的配置允许 `reme python` 读取 `daily` 和 `digest`，只向 `digest` 写入。它保留了检索和生成交接清单需要的方法。
+
+```yaml
+extends: default
+components:
+  file_system:
+    default:
+      python:
+        exposed_ops: [cat, head, tail, sed, stat, grep, tee]
+jobs:
+  python:
+    steps:
+      - backend: fs_python_step
+        file_system: default
+        read_paths: ["remefs://daily", "remefs://digest"]
+        write_paths: ["remefs://digest"]
+        ops: [cat, head, tail, sed, stat, grep, tee]
+        commands: [cat, head, tail, sed, stat, rg, tee]
+```
+
+`exposed_ops` 按 Python 方法名设置上限。Step 的 `ops` 可进一步缩小范围，省略时继承上限，填 `[]` 禁用所有文件方法。使用命令的方法还要通过 `commands` 检查。其中 `reme.grep()` 需要 `rg`。若要允许补丁，在两处方法列表中加入 `apply_patch`。
+
+这些设置约束 Python 脚本。独立的 `shell` 和 `apply_patch` Job 有各自的目录权限。Shell 中的 `python -c` 只能使用两边都允许的范围。调整权限后请新建会话。
+
 ## Job 启停
 
 `jobs.<name>.enabled` 默认为 `true`，适用于所有 Job 类型。禁用的 Job 保留配置，但不启动、不暴露接口，

@@ -40,7 +40,7 @@ For short commands, keep using `cmd="..."`. In Bash, you can omit the body argum
 | `reme python` | `code` | `reme python < script.py` |
 | `reme apply_patch` | `patch` | `reme apply_patch < changes.patch` |
 
-Create a note, find its task with both the shell and Python, then mark it done. Quote the opening delimiter as in `<<'EOF'` so that ReMe Shell expands `$f`. Put each closing delimiter alone at the start of a line.
+Create a note, find its task with both the shell and Python, then mark it done. Quote the opening delimiter as in `<<'EOF'` so that ReMe Shell expands `$note`. Put each closing delimiter alone at the start of a line.
 
 ```bash
 reme apply_patch <<'PATCH'
@@ -52,13 +52,17 @@ reme apply_patch <<'PATCH'
 PATCH
 
 reme shell <<'EOF'
-for f in remefs://daily/*.md; do
-    rg 'TODO' "$f" | head -5
+notes=remefs://daily
+for note in "$notes"/*.md; do
+    hits=$(grep -n '^TODO ' "$note" | head -n 5)
+    if [ -n "$hits" ]; then
+        printf '%s\n%s\n' "$note" "$hits"
+    fi
 done
 EOF
 
 reme python execution_timeout=10 <<'PY'
-for line in reme.read("remefs://daily/steps.md").content.splitlines():
+for line in reme.cat("remefs://daily/steps.md").text.splitlines():
     if "TODO" in line:
         print(line)
 PY
@@ -79,6 +83,30 @@ reme shell cmd="cat remefs://daily/steps.md"
 - The CLI accepts up to 32 MiB on stdin. Server limits still apply. If the body is missing at an interactive terminal, the CLI immediately shows usage.
 - Standard input works with [CLI aliases](#cli-aliases) and one-shot calls such as `reme start job=python < script.py`. One-shot calls take the original Job name. For direct MCP or HTTP calls, keep passing the text in the corresponding string field.
 
+## Combine file commands in Python {#python-files}
+
+Continue the example above by marking the single completed task for review. Capture the version before reading. The save succeeds only if the file still has that version.
+
+```bash
+reme python <<'PY'
+path = "remefs://daily/steps.md"
+version = reme.stat(path).version
+if not version:
+    raise ValueError("File version unavailable")
+text = reme.cat(path).text
+if text.count("DONE ") != 1:
+    raise ValueError("Expected one completed task")
+updated = reme.sed("s/DONE /REVIEW /", stdin=text).text
+reme.tee(path, stdin=updated, expected_version=version)
+print(reme.tail(path, n=1).text, end="")
+PY
+```
+
+- Use `reme.head(path, n=3).text` for the first three lines or `reme.sed("2,4p", path, quiet=True).text` for lines 2–4. `sed` produces output without changing the file. For contextual edits use `reme.apply_patch(patch)`.
+- `.text` returns complete UTF-8 text and raises on failure or truncation. For bytes, inspect `.truncated` before using `.stdout`. Use `reme.read_bytes()` and `reme.write_bytes()` for raw binary files.
+- `reme.tee(path, stdin=text)` overwrites by default. Set `append=True` to append. Use `create_only=True` alone to protect existing files. ReMe Shell supports `tee`, `tee -a`, `tee --create-only` and `tee --expected-version VERSION`. Reread on version conflicts. A truncated echo can still mean a complete write.
+- See [how to restrict methods and directories](../configuration.md#python-files).
+
 ## CLI aliases {#cli-aliases}
 
 CLI commands and HTTP paths use Job names. The table shows default MCP names. Use the exact name the host provides.
@@ -93,7 +121,7 @@ CLI commands and HTTP paths use Job names. The table shows default MCP names. Us
 | `download` | `reme download` | `/download` | `reme_download` |
 | `search` | `reme search` | `/search` | `reme_search` |
 
-The CLI uses HTTP by default. Use `reme shell` to read and append text and `reme apply_patch` to create, change and delete files. For version checks or exact matches, call `reme.read()`, `reme.write()` and `reme.edit()` inside `reme python`.
+The CLI uses HTTP by default. Use `reme shell` for text I/O and `reme apply_patch` to create, change and delete files. See the [Python example](#python-files) for multi-step edits with version checks.
 
 Transfers take `local_path` and `remefs_path`. Add `host=… port=…` for a remote CLI target. For MCP transfers, run [`reme mcp`](../services.md#file-transfers) on the agent machine.
 

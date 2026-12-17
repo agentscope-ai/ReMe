@@ -459,9 +459,9 @@ from datetime import datetime
 copied = reme.cp('{ROOT}a.md', '{ROOT}b.md')
 assert copied.changed_paths == ['{ROOT}b.md']
 assert datetime.fromisoformat(reme.stat('{ROOT}b.md').mtime)
-print(reme.read('{ROOT}b.md').content)
+print(reme.cat('{ROOT}b.md').text)
 reme.rm('{ROOT}b.md')
-print(reme.read('{ROOT}a.md').path)
+print(reme.stat('{ROOT}a.md').path)
 """
         result = await fs.python(PythonRequest(code=code, execution_timeout=5), scope=grants())
         assert result.exit_code == 0 and result.stdout == "sqlite RPC\n" + ROOT + "a.md\n"

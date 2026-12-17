@@ -27,6 +27,11 @@ def validate(command):
         sleep_seconds(command)
     if command.name in ("test", "["):
         test_arguments(command)
+    if name == "tee":
+        if "create-only" in opts and ("a" in opts or "expected-version" in opts):
+            raise argument_error("tee --create-only cannot be combined with -a or --expected-version")
+        if "expected-version" in opts and (len(command.operands) != 1 or not opts["expected-version"]):
+            raise argument_error("tee --expected-version requires a version and one target")
 
 
 async def run_python(command, call, stdin, emit, plan):
@@ -226,11 +231,12 @@ async def execute(command, call, stdin, emit, plan):
                 raise FileSystemError("limit_exceeded", "max_redirect_bytes exceeded")
             data.extend(chunk)
             await emit(chunk)
+        mode = "append" if "a" in opts else "create" if "create-only" in opts else "replace"
+        content = bytes(data)
         for path in args:
-            if "a" in opts:
-                await call.fs.operations.append_bytes(path, bytes(data), call)
-            else:
-                await files.write_bytes(path, bytes(data))
+            await call.fs.operations.write_bytes(
+                path, content, call, mode=mode, expected_version=opts.get("expected-version")
+            )
         return 0
     raise argument_error(f"no command handler for {name}")
 

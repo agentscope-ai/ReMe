@@ -40,7 +40,7 @@ reme shell cmd="cat remefs://daily/plan.md"
 | `reme python` | `code` | `reme python < script.py` |
 | `reme apply_patch` | `patch` | `reme apply_patch < changes.patch` |
 
-下面的例子新建一篇笔记，分别用 Shell 和 Python 查找待办，然后将它标为完成。起始标记加引号，如 `<<'EOF'`，让 `$f` 在 ReMe Shell 里展开。结束标记要单独顶格写。
+下面的例子新建一篇笔记，分别用 Shell 和 Python 查找待办，然后将它标为完成。起始标记加引号，如 `<<'EOF'`，让 `$note` 在 ReMe Shell 里展开。结束标记要单独顶格写。
 
 ```bash
 reme apply_patch <<'PATCH'
@@ -52,13 +52,17 @@ reme apply_patch <<'PATCH'
 PATCH
 
 reme shell <<'EOF'
-for f in remefs://daily/*.md; do
-    rg 'TODO' "$f" | head -5
+notes=remefs://daily
+for note in "$notes"/*.md; do
+    hits=$(grep -n '^TODO ' "$note" | head -n 5)
+    if [ -n "$hits" ]; then
+        printf '%s\n%s\n' "$note" "$hits"
+    fi
 done
 EOF
 
 reme python execution_timeout=10 <<'PY'
-for line in reme.read("remefs://daily/steps.md").content.splitlines():
+for line in reme.cat("remefs://daily/steps.md").text.splitlines():
     if "TODO" in line:
         print(line)
 PY
@@ -79,6 +83,30 @@ reme shell cmd="cat remefs://daily/steps.md"
 - CLI 最多读取 32 MiB。服务端仍执行自己的限制。交互终端缺少正文时会立即提示用法。
 - [CLI 别名](#cli-aliases)和 `reme start job=python < script.py` 等本地单次执行都支持标准输入。本地执行使用原始 Job 名。直接调用 MCP 或 HTTP 时，照常把正文放进相应的字符串字段。
 
+## 在 Python 里组合文件命令 {#python-files}
+
+接着上面的例子，把唯一一条已完成任务标成待复核。先取版本，再读正文。只有文件仍是这个版本时，才能写回。
+
+```bash
+reme python <<'PY'
+path = "remefs://daily/steps.md"
+version = reme.stat(path).version
+if not version:
+    raise ValueError("File version unavailable")
+text = reme.cat(path).text
+if text.count("DONE ") != 1:
+    raise ValueError("Expected one completed task")
+updated = reme.sed("s/DONE /REVIEW /", stdin=text).text
+reme.tee(path, stdin=updated, expected_version=version)
+print(reme.tail(path, n=1).text, end="")
+PY
+```
+
+- `reme.head(path, n=3).text` 取前三行，`reme.sed("2,4p", path, quiet=True).text` 取第 2 到 4 行。`sed` 只输出结果，局部修改也可用 `reme.apply_patch(patch)`。
+- `.text` 返回完整的 UTF-8 文本。命令失败或输出被截断时会报错。需要字节时使用 `.stdout` 并检查 `.truncated`。原始二进制文件用 `reme.read_bytes()` 和 `reme.write_bytes()`。
+- `reme.tee(path, stdin=text)` 默认覆盖，`append=True` 追加。`create_only=True` 只新建，不能与追加或版本检查合用。ReMe Shell 对应 `tee`、`tee -a`、`tee --create-only` 和 `tee --expected-version VERSION`。版本冲突时重读并核对。回显截断时文件可能已经写完。
+- 查看[如何限制脚本能调用的方法和目录](../configuration.md#python-files)。
+
 ## CLI 别名 {#cli-aliases}
 
 CLI 和 HTTP 直接使用 Job 名。下表列出默认 MCP 工具名。使用宿主实际显示的名称。
@@ -93,7 +121,7 @@ CLI 和 HTTP 直接使用 Job 名。下表列出默认 MCP 工具名。使用宿
 | `download` | `reme download` | `/download` | `reme_download` |
 | `search` | `reme search` | `/search` | `reme_search` |
 
-CLI 默认使用 HTTP。用 `reme shell` 读取和追加文本，用 `reme apply_patch` 新建、修改和删除文件。需要版本检查或精确匹配时，在 `reme python` 中调用 `reme.read()`、`reme.write()` 和 `reme.edit()`。
+CLI 默认使用 HTTP。用 `reme shell` 读写文本，用 `reme apply_patch` 创建、修改和删除文件。多步处理和按版本保存见 [Python 示例](#python-files)。
 
 上传下载使用 `local_path` 和 `remefs_path`。CLI 可追加 `host=… port=…`。MCP 传文件时，在 Agent 本机启动 [`reme mcp`](../services.md#file-transfers)。
 

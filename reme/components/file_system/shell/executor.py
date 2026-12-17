@@ -353,8 +353,6 @@ class Executor:
                     return status
         if commands[-1].target is not None:
             operator, target = commands[-1].target
-            if operator == ">>":
-                await self.fs.operations.append_bytes(target, bytes(staged), call)
-            else:
-                await ScopedFileOps(call).write_bytes(target, bytes(staged))
+            mode = "append" if operator == ">>" else "replace"
+            await self.fs.operations.write_bytes(target, bytes(staged), call, mode=mode)
         return statuses[-1]

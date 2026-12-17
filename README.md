@@ -55,29 +55,35 @@ PATCH
 
 reme shell <<'SH'
 notes=remefs://daily
-rg -n '^TODO ' "$notes" | head -n 5
+for note in "$notes"/*.md; do
+    hits=$(grep -n '^TODO ' "$note" | head -n 5)
+    if [ -n "$hits" ]; then
+        printf '%s\n%s\n' "$note" "$hits"
+    fi
+done
 SH
 ```
 
-The single quotes in `<<'SH'` tell Bash to pass the script through unchanged. ReMe Shell expands `$notes`.
-The paths and line numbers show that both meetings mentioned publishing the docs.
+The quoted `SH` passes the script unchanged to ReMe. The `for` loop visits each Markdown note. `grep -n` finds tasks with line numbers, `head` keeps up to five per note, and `if` skips notes with no tasks. Both meetings mentioned publishing the docs.
 
 ```text
-remefs://daily/mon.md:1:TODO publish docs
-remefs://daily/tue.md:1:TODO publish docs
-remefs://daily/tue.md:2:TODO run tests
+remefs://daily/mon.md
+1:TODO publish docs
+remefs://daily/tue.md
+1:TODO publish docs
+2:TODO run tests
 ```
 
-Use `reme python` to remove duplicates and save the handoff. The script searches the files again so the five-line preview cannot limit the count.
-It checks for truncation before writing the result.
+Use `reme python` to remove duplicates and save the handoff. The script searches the files again so the per-note preview cannot limit the count.
+It checks for truncated results before saving. `create_only=True` protects an existing handoff.
 
 ```bash
 reme python <<'PY'
-hits = reme.grep("^TODO ", "remefs://daily")
+hits = reme.grep("^TODO ", "remefs://daily", glob="*.md")
 if hits.truncated:
     raise ValueError("Narrow the search before counting")
 tasks = sorted({hit.text.strip() for hit in hits.matches})
-reme.write("remefs://digest/handoff.md", "\n".join(tasks))
+reme.tee("remefs://digest/handoff.md", stdin="\n".join(tasks), create_only=True)
 print(len(tasks))
 PY
 ```

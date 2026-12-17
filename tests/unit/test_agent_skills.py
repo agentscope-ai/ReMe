@@ -131,6 +131,7 @@ def test_workspace_skill_covers_default_jobs_and_validates_examples(chinese, mon
     from reme.constants import FILE_TRANSFER_JOBS
     from reme.core.job_scope import tool_name
     from reme.schema.file_transfer import TransferRequest
+    from reme.schema.python_execution import FILE_METHODS
     from reme.services.cli.stdin import fill_stdin
 
     skill = reme_skill(chinese)
@@ -171,7 +172,9 @@ def test_workspace_skill_covers_default_jobs_and_validates_examples(chinese, mon
     for name in jobs.keys() - public:
         assert f"`{name}`" in skill
         assert tool_name(name) not in skill and f"reme {name}" not in skill
+    assert set(re.findall(r"^\| `reme\.(\w+)\(", skill, re.MULTILINE)) == FILE_METHODS
+    assert "reme.command" not in skill
     for name in ("read", "write", "edit"):
-        assert f"reme.{name}(" in skill
+        assert f"reme.{name}(" not in skill
         assert tool_name(name) not in skill and f"reme {name}" not in skill
     assert "data_base64" not in skill and "mcp__" not in skill

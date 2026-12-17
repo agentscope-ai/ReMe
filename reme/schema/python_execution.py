@@ -2,28 +2,17 @@
 
 from pydantic import Field, field_validator
 
-from .shell import (
-    EditRequest,
-    PatchRequest,
-    PositiveInt,
-    ReadRequest,
-    ShellResult,
-    StrictModel,
-    Timeout,
-    ViewImageRequest,
-    WriteRequest,
-)
+from .shell import PositiveInt, ShellResult, StrictModel, Timeout
 
-FILE_TOOL_REQUESTS = {
-    "read": ReadRequest,
-    "write": WriteRequest,
-    "edit": EditRequest,
-    "apply_patch": PatchRequest,
-    "view_image": ViewImageRequest,
-}
+# Each guest method has its own grant. Only these methods may submit argv to the shell executor.
+ARGV_METHODS = frozenset({"cat", "head", "tail", "sed", "tee", "sort", "mkdir", "rm", "cp", "mv", "touch"})
+STRUCTURED_COMMANDS = {"ls": "ls", "stat": "stat", "find": "find", "grep": "rg"}
+FILE_METHODS = ARGV_METHODS.union(STRUCTURED_COMMANDS, {"apply_patch", "view_image", "read_bytes", "write_bytes"})
 
 
-FILE_METHODS = {*FILE_TOOL_REQUESTS, "ls", "stat", "find", "command", "read_bytes", "write_bytes", "grep"}
+def python_commands(ops):
+    """Shell commands reachable from the selected Python methods."""
+    return (ARGV_METHODS & ops) | {name for op, name in STRUCTURED_COMMANDS.items() if op in ops}
 
 
 class PythonRequest(StrictModel):

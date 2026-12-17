@@ -7,6 +7,7 @@ from ...core.dependencies import Ref
 from ...enumeration import ComponentEnum
 from ...schema.file_path import PathRestrictions
 from ...schema.file_system import FileSystemError
+from ...schema.python_execution import python_commands
 from ..base_step import BaseStep
 
 
@@ -62,9 +63,7 @@ class FileSystemStep(ScopedStep):
             if scope.ops is not None:
                 ops &= scope.ops
             if self.operation == "python":
-                commands -= {"python"}
-                if "command" not in ops:
-                    commands &= {{"grep": "rg"}.get(op, op) for op in ops & {"ls", "stat", "find", "grep"}}
+                commands &= python_commands(ops)
             scope = replace(scope, commands=commands, ops=ops)
         return scope
 
