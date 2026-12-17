@@ -23,7 +23,8 @@ async def test_index_versions_filters_and_rebuild(tmp_path, storage):
             "c": "heron",
         }
         for name, note in notes.items():
-            assert (await app.run_job("write", path=f"remefs://daily/{name}.md", content=note)).success
+            cmd = f"printf '%s' '{note}' > remefs://daily/{name}.md"
+            assert (await app.run_job("shell", cmd=cmd)).success
         with patch.object(SourceDocument, "parse", wraps=SourceDocument.parse) as parse:
             for index in indexes:
                 await index.rebuild()
@@ -41,9 +42,8 @@ async def test_index_versions_filters_and_rebuild(tmp_path, storage):
         assert not (await app.run_job("search", query="heron", start_date="2026-01-01")).success
         graph = await app.run_job("traverse", path="daily/b.md", direction="backward")
         assert graph.success and all(edge["target"] == "daily/b.md" for edge in graph.metadata["graph"]["edges"])
-        await app.run_job(
-            "write", path="remefs://daily/a.md", content="---\nmemory_tags: [new]\n---\nredwing", mode="replace"
-        )
+        cmd = "printf '%s' '---\nmemory_tags: [new]\n---\nredwing' > remefs://daily/a.md"
+        assert (await app.run_job("shell", cmd=cmd)).success
         await indexes[0].refresh()
         assert (await app.run_job("search", query="redwing")).metadata["results"]
         assert await paths(tags=["new"]) == []
@@ -82,7 +82,7 @@ async def test_paged_indexes_survive_interrupted_commit_and_restore_incrementall
     async with Application(**config) as app:
         tag, graph = indexes(app)
         for path, note in [(f"remefs://daily/{n}.md", "other") for n in range(28)] + [(uri, old_note)]:
-            assert (await app.run_job("write", path=path, content=note)).success
+            assert (await app.run_job("shell", cmd=f"printf '%s' '{note}' > {path}")).success
         for index in (tag, graph):
             await index.rebuild()
             assert len(index.snapshot.manifest_pages) > 1
@@ -90,7 +90,7 @@ async def test_paged_indexes_survive_interrupted_commit_and_restore_incrementall
         assert await tag.tags_for_path(rel) == ["original"]
         assert len(await graph.get_outlinks(rel, "all")) == 36
 
-        result = await app.run_job("write", path=uri, content="---\nmemory_tags: [new]\n---\nnew", mode="replace")
+        result = await app.run_job("shell", cmd=f"printf '%s' '---\nmemory_tags: [new]\n---\nnew' > {uri}")
         assert result.success
         write_bytes = ScopedFileOps.write_bytes
         originals = {index: index.snapshot.buckets.copy() for index in (tag, graph)}

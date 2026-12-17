@@ -114,7 +114,7 @@ SFTP v3 时间戳精度为秒，外部程序在同一秒内等长改写文件可
 `host` 可填 `user@hostname` 或 SSH 配置别名。可以指定 `port`、`identity_file` 和 `known_hosts`，请提前核验主机密钥。
 每次请求默认超时 `timeout_seconds: 30`。断线后先核对远端文件，再重启服务。索引和工作区锁留在本机。
 
-如果远端已经运行 ReMe，可直接调用远端服务，例如 `reme read --host=server --port=2333 path=remefs://daily/a.md`。
+如果远端已经运行 ReMe，可直接调用远端服务，例如 `reme shell host=server port=2333 cmd="cat remefs://daily/a.md"`。
 这里的端口是 ReMe 服务端口。只指定 `--port` 时，主机沿用客户端配置。
 
 ## Job 启停
@@ -130,7 +130,7 @@ reme start jobs.dream_cron.enabled=false
 `enable_serve` 独立控制接口暴露：`enabled=true, enable_serve=false` 允许本地调用。
 Background Job 仅在内部运行。Cron Job 默认不对外开放。
 
-`jobs.<name>.enable_tool` 控制 MCP 和内置 Agent 是否能把该 Job 注册成工具。它默认开启，内置的 `read`、`write`、`edit` 设为 `false`，仍可通过 HTTP 和默认 CLI 调用。`job_tools` 和 `service.jobs` 都不能绕过此开关。需要保留只读工具时，可设置 `jobs.read.enable_tool=true` 并只授权 `read`，无需开放可写的 Shell。工具列表有变动时，使用新会话，或先恢复旧会话绑定的工具。
+`jobs.<name>.enable_tool` 控制 MCP 和内置 Agent 能否把 Job 注册成工具，默认开启。默认配置通过 `reme shell` 和 `reme apply_patch` 读写文本。Studio 另有用于编辑器的 `/read` 和 `/write`，两者都设置了 `enable_tool: false`。`job_tools` 和 `service.jobs` 不能绕过这个开关。工具列表变更后，请新建会话。
 
 `jobs.<name>.track_execution` 对 background/cron Job 默认开启，对 base/stream Job 默认关闭。
 可以显式覆盖，例如 `reme start config=studio jobs.chat.track_execution=true` 为前台聊天开启记录。

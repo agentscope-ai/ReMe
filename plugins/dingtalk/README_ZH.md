@@ -87,8 +87,13 @@ extends: default
 plugins: [dingtalk]
 
 jobs:
-  read:
-    enable_tool: true  # 只给机器人读取原文的工具，无需授予 Shell 权限。
+  shell:
+    steps:
+      - backend: fs_shell_step
+        file_system: default
+        commands: [cat, head, tail, sed]
+        read_paths: ["remefs://daily", "remefs://digest"]
+        write_paths: []
   dingtalk_agent:
     backend: background
     supervisor: true
@@ -101,7 +106,7 @@ jobs:
         robot_code: ${DINGTALK_ROBOT_CODE}
         worker_count: 4
         builtin_tools: []
-        job_tools: [search, read]
+        job_tools: [search, shell]
 ```
 
 `reme/config/cookbook.yaml` 已启用同样的后台 Job。独立使用时通过 `reme start config=/path/to/dingtalk.yaml` 启动。

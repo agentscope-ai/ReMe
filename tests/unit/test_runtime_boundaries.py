@@ -50,9 +50,8 @@ async def test_replacing_filesystem_rebinds_snapshots_and_subscriptions(tmp_path
             index = components[old.component_type]["default"]
             assert index.file_system is replacement and index.snapshot.fs is replacement
             await index.refresh()
-        assert (
-            await app.run_job("write", path="remefs://daily/live.md", content="---\nmemory_tags: [Live]\n---\ntoday")
-        ).success
+        cmd = "printf '%s' '---\nmemory_tags: [Live]\n---\ntoday' > remefs://daily/live.md"
+        assert (await app.run_job("shell", cmd=cmd)).success
         for old in indexes:
             await components[old.component_type]["default"].refresh()
         result = await app.run_job("search", tags=["Live"])
@@ -77,9 +76,8 @@ async def test_failed_index_restore_keeps_live_generation(tmp_path):
                 )
         assert app.context.components["file_system"]["default"] is fs and fs.is_started
         assert set(fs.storage.subscriptions) == subscriptions
-        assert (
-            await app.run_job("write", path="remefs://daily/after.md", content="---\nmemory_tags: [After]\n---\nok")
-        ).success
+        cmd = "printf '%s' '---\nmemory_tags: [After]\n---\nok' > remefs://daily/after.md"
+        assert (await app.run_job("shell", cmd=cmd)).success
         await tag.refresh()
         assert (await app.run_job("search", tags=["After"])).answer["items"]
 
@@ -87,7 +85,8 @@ async def test_failed_index_restore_keeps_live_generation(tmp_path):
 @pytest.mark.asyncio
 async def test_search_tolerates_trusted_tool_context_only(tmp_path):
     async with Application(**configuration(tmp_path)) as app:
-        await app.run_job("write", path="remefs://daily/tool.md", content="---\nmemory_tags: [Tools]\n---\nok")
+        cmd = "printf '%s' '---\nmemory_tags: [Tools]\n---\nok' > remefs://daily/tool.md"
+        assert (await app.run_job("shell", cmd=cmd)).success
         await app.context.components["tag_index"]["default"].refresh()
         context = app.context
         options = {"tags": ["Tools"]}
@@ -253,13 +252,13 @@ async def test_http_and_mcp_publish_only_supported_jobs(tmp_path, preset):
         if job.enabled and job.enable_serve and job.backend != "background"
     }
     text_jobs = {"read", "write", "edit"}
-    assert text_jobs <= public
+    assert public & text_jobs == ({"read", "write"} if preset == "studio" else set())
     agent = AsAgentWrapper(as_llm="", app_context=app.context)
     available = {job.name for job in agent._resolve_job_tools("all")}
     assert available == public - text_jobs - {"upload", "download", "chat"}
     assert {"shell", "apply_patch", "python", "view_image"} <= available
     for name in text_jobs:
-        with pytest.raises(ValueError, match="unavailable"):
+        with pytest.raises(ValueError if name in public else KeyError):
             agent._resolve_job_tools([name])
     tools = {f"reme_{name}" for name in available}
     assert {r.path for r in http.api.routes if "POST" in (r.methods or ())} == {f"/{name}" for name in public}

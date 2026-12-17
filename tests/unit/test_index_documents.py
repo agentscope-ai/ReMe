@@ -6,8 +6,10 @@ from unittest.mock import patch
 import pytest
 
 from reme import Application
+from reme.components.file_system import CallScope
 from reme.components.index.markdown import file_links, frontmatter
 from reme.config import resolve_app_config
+from reme.schema.shell import WriteRequest
 
 
 def test_markdown_tokens_and_document_paths():
@@ -61,8 +63,10 @@ def indexes(app):
 
 
 async def write(app, path, content):
-    response = await app.run_job("write", path=f"remefs://{path}", content=content, mode="replace")
-    assert response.success, response
+    fs = app.context.components["file_system"]["default"]
+    uri = f"remefs://{path}"
+    scope = CallScope(read_paths=[uri], write_paths=[uri])
+    await fs.write(WriteRequest(path=uri, content=content, mode="replace"), scope=scope)
 
 
 @pytest.mark.asyncio

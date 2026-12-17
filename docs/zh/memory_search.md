@@ -46,7 +46,7 @@
 }
 ```
 
-可用 `reme read path=remefs://daily/release.md start_line=5 end_line=8` 核对原文。超过展示预算时，`truncated` 为真。只查标签时，`answer.items` 列出当前页的文件和标签，`total_files` 和 `total_pages` 给出总数。
+可用 `reme shell cmd="sed -n '5,8p' remefs://daily/release.md"` 核对原文。超过展示预算时，`truncated` 为真。只查标签时，`answer.items` 列出当前页的文件和标签，`total_files` 和 `total_pages` 给出总数。
 
 ## 更新与重建
 

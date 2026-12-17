@@ -46,7 +46,7 @@ Keyword search returns source paths and passages in `answer` and structured hits
 }
 ```
 
-Verify the source with `reme read path=remefs://daily/release.md start_line=5 end_line=8`. A result that exceeds the display budget has `truncated=true`. For tag-only queries, `answer.items` contains the current page of files and tags, with totals in `total_files` and `total_pages`.
+Verify the source with `reme shell cmd="sed -n '5,8p' remefs://daily/release.md"`. A result that exceeds the display budget has `truncated=true`. For tag-only queries, `answer.items` contains the current page of files and tags, with totals in `total_files` and `total_pages`.
 
 ## Refresh and rebuild
 

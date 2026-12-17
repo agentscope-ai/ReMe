@@ -7,8 +7,7 @@ description: ReMe 安装、服务、模型、检索、文件和插件问题的�
 
 ## 基础文件操作需要模型 API Key 吗？
 
-不需要。`write`、`read`、`list`、`stat`、BM25 搜索、wikilink 遍历和 `proactive_read` 可以在没有模型凭据时
-运行。`auto_memory`、`auto_resource`、`auto_dream` 和 proactive refresh 需要 LLM。
+不需要。`reme shell`、`reme apply_patch`、`reme search` 和 `reme traverse` 都可以在没有模型凭据时运行。
 
 ## 关键词搜索需要 Embedding Key 吗？
 

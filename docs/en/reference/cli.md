@@ -18,9 +18,14 @@ reme start config=default
 In a second terminal, write a note, find its source line, and read the file back.
 
 ```bash
-reme write path=remefs://daily/plan.md content="TODO publish docs"
+reme apply_patch <<'PATCH'
+*** Begin Patch
+*** Add File: daily/plan.md
++TODO publish docs
+*** End Patch
+PATCH
 reme shell cmd="rg -n TODO remefs://daily"
-reme read path=remefs://daily/plan.md
+reme shell cmd="cat remefs://daily/plan.md"
 ```
 
 `reme help` shows the available Jobs and their CLI aliases. `reme list` returns HTTP routes or MCP tool descriptions for the active connection. `reme find_reme` reports the running service address and process ID.
@@ -31,7 +36,6 @@ For short commands, keep using `cmd="..."`. In Bash, you can omit the body argum
 
 | Command | Argument from stdin | Example using a local file |
 | --- | --- | --- |
-| `reme write` | `content` | `reme write path=remefs://daily/steps.md < steps.md` |
 | `reme shell` | `cmd` | `reme shell < script.sh` |
 | `reme python` | `code` | `reme python < script.py` |
 | `reme apply_patch` | `patch` | `reme apply_patch < changes.patch` |
@@ -39,10 +43,13 @@ For short commands, keep using `cmd="..."`. In Bash, you can omit the body argum
 Create a note, find its task with both the shell and Python, then mark it done. Quote the opening delimiter as in `<<'EOF'` so that ReMe Shell expands `$f`. Put each closing delimiter alone at the start of a line.
 
 ```bash
-reme write path=remefs://daily/steps.md <<'NOTE'
-# Plan
-TODO Publish docs
-NOTE
+reme apply_patch <<'PATCH'
+*** Begin Patch
+*** Add File: daily/steps.md
++# Plan
++TODO publish docs
+*** End Patch
+PATCH
 
 reme shell <<'EOF'
 for f in remefs://daily/*.md; do
@@ -60,14 +67,15 @@ reme apply_patch <<'PATCH'
 *** Begin Patch
 *** Update File: daily/steps.md
 @@
--TODO Publish docs
-+DONE Publish docs
+-TODO publish docs
++DONE publish docs
 *** End Patch
 PATCH
+reme shell cmd="cat remefs://daily/steps.md"
 ```
 
 - An explicit body argument takes precedence. With `reme shell cmd="cat"` the CLI ignores stdin, so the host pipe never reaches `cat`. Only send trusted programs to `shell` and `python`.
-- The CLI reads UTF-8 through EOF and preserves whitespace, including the final newline. To omit that newline, use `printf '%s' 'text' | reme write path=remefs://daily/raw.txt`. Empty stdin fails. To write an empty file, pass `content=''`.
+- The CLI reads UTF-8 and preserves whitespace. Empty input fails. `Add File` overwrites an existing file and adds a newline for each `+` line. To omit the final newline, run `reme shell cmd="printf '%s' 'text' > remefs://daily/raw.txt"`.
 - The CLI accepts up to 32 MiB on stdin. Server limits still apply. If the body is missing at an interactive terminal, the CLI immediately shows usage.
 - Standard input works with [CLI aliases](#cli-aliases) and one-shot calls such as `reme start job=python < script.py`. One-shot calls take the original Job name. For direct MCP or HTTP calls, keep passing the text in the corresponding string field.
 
@@ -77,9 +85,6 @@ CLI commands and HTTP paths use Job names. The table shows default MCP names. Us
 
 | Job | CLI command | HTTP path | MCP tool |
 | --- | --- | --- | --- |
-| `read` | `reme read` | `/read` | Off by default |
-| `write` | `reme write` | `/write` | Off by default |
-| `edit` | `reme edit` | `/edit` | Off by default |
 | `apply_patch` | `reme apply_patch` | `/apply_patch` | `reme_apply_patch` |
 | `view_image` | `reme view_image` | `/view_image` | `reme_view_image` |
 | `shell` | `reme shell` | `/shell` | `reme_shell` |
@@ -88,7 +93,7 @@ CLI commands and HTTP paths use Job names. The table shows default MCP names. Us
 | `download` | `reme download` | `/download` | `reme_download` |
 | `search` | `reme search` | `/search` | `reme_search` |
 
-The default CLI uses HTTP. Over MCP, use `reme_shell` to read text and `reme_apply_patch` to change files. For version checks or exact match counts, call the Python methods through `reme_python`.
+The CLI uses HTTP by default. Use `reme shell` to read and append text and `reme apply_patch` to create, change and delete files. For version checks or exact matches, call `reme.read()`, `reme.write()` and `reme.edit()` inside `reme python`.
 
 Transfers take `local_path` and `remefs_path`. Add `host=… port=…` for a remote CLI target. For MCP transfers, run [`reme mcp`](../services.md#file-transfers) on the agent machine.
 
@@ -136,7 +141,7 @@ The CLI uses the running service configuration when available and falls back to 
 `reme start job=<job-name>` starts the application locally, runs one Job, and exits. Use the name of an enabled Job, including a private one. This skips service discovery and opens no port. Use commands such as `reme version` to call the running service.
 
 ```bash
-reme start config=default job=read path=remefs://daily/plan.md
+reme start config=default job=shell cmd="cat remefs://daily/plan.md"
 ```
 
 ## Manage plugins

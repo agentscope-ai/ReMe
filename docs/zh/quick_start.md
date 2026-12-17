@@ -1,6 +1,6 @@
 ---
 title: 快速开始
-description: 启动 ReMe，用 CLI 写笔记、查原文和修改文件，再通过 HTTP 或 MCP 读取同一份内容。
+description: 用 ReMe CLI 启动服务，通过 reme shell 和 reme apply_patch 读写笔记、搜索原文并核对改动。
 ---
 
 # 快速开始
@@ -38,7 +38,7 @@ python -m pip install ./rust -e .
 reme start config=default workspace_dir=.reme-quickstart
 ```
 
-在另一个终端使用相同的 Python 环境。
+在另一个终端使用相同的 Python 环境。CLI 默认通过 HTTP 连接服务，无需配置 MCP。
 
 ```bash
 reme health_check
@@ -49,10 +49,15 @@ reme help
 
 ## 写入和检索
 
-`remefs://` 是 ReMe 文件系统的根目录。默认本地存储会把这条笔记保存到 `.reme-quickstart/daily/release.md`。
+`remefs://` 是 ReMe 文件系统的根目录。默认本地存储会把这条笔记保存到 `.reme-quickstart/daily/release.md`。补丁头使用相对路径。`Add File` 会覆盖同名文件，请用空工作区练习。
 
 ```bash
-reme write path=remefs://daily/release.md content="TODO 发布文档"
+reme apply_patch <<'PATCH'
+*** Begin Patch
+*** Add File: daily/release.md
++TODO 发布文档
+*** End Patch
+PATCH
 reme shell cmd="rg -n TODO remefs://daily"
 ```
 
@@ -73,23 +78,21 @@ reme search query="发布文档" path=remefs://daily
 将待办标记为已完成，再读回第一行。
 
 ```bash
-reme edit path=remefs://daily/release.md old=TODO new=DONE
-reme read path=remefs://daily/release.md start_line=1 end_line=1
+reme apply_patch <<'PATCH'
+*** Begin Patch
+*** Update File: daily/release.md
+@@
+-TODO 发布文档
++DONE 发布文档
+*** End Patch
+PATCH
+reme shell cmd="sed -n '1p' remefs://daily/release.md"
 ```
 
-返回的 `content` 里能看到 `DONE 发布文档`。`reme write` 默认创建新文件，重复练习时可以换一个文件名。
+第一行现在是 `DONE 发布文档`。多处内容相同时，在补丁中加上前后文，指定要改的位置。
 
-## 通过 HTTP 或 MCP 读取
+## 让 Agent 使用 CLI
 
-CLI 命令 `reme read` 调用的 Job 是 `read`。在默认端口上，可以直接请求同一个 Job。
+让 Agent 在同一环境中运行 `reme help`，再试着执行 `reme shell cmd="cat remefs://daily/release.md"`。可以把 [ReMe 中文 Skill](https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/skills/reme_zh/SKILL.md) 交给 Agent。更多示例见 [CLI 参考](./reference/cli.md)。
 
-```bash
-curl -s http://127.0.0.1:2333/read \
-  -H 'Content-Type: application/json' \
-  -d '{"path":"remefs://daily/release.md"}'
-```
-
-把 Agent 的 MCP 客户端连接到 `http://127.0.0.1:2333/mcp`。调用 `reme_shell` 并传入 `{"cmd":"cat remefs://daily/release.md"}` 就能读到同一份笔记。修改文本用 [`reme_apply_patch`](./services.md#文件操作)。
-要传输本机文件或目录，使用[本地 stdio 接入或 CLI](./services.md#file-transfers)。
-
-更多示例见 [CLI 参考](./reference/cli.md)、[服务与部署](./services.md#mcp) 和[基础配置](./configuration.md)。
+客户端只能调用工具时，可选用 [MCP](./services.md#mcp)。上面的读取命令对应 `reme_shell`，参数为 `{"cmd":"cat remefs://daily/release.md"}`。

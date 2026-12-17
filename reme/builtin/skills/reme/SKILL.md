@@ -1,13 +1,13 @@
 ---
 name: reme
-description: Use ReMe through agent tools, MCP, or the CLI to find memories by keyword, tag, or link, read and update remefs:// files, transfer local files, process notes in batches, or check the ReMe service.
+description: Use the ReMe CLI to find memories, read and change remefs:// files, process notes in batches, and transfer files. Use the corresponding MCP tools in tools-only sessions.
 ---
 
 # Using ReMe
 
 ## The ReMe file system
 
-ReMe stores memories as files under `remefs://`. Use `shell` to read and search them, and `apply_patch` to change text. In Python, `reme.read()` accesses the same files. ReMe can rebuild indexes from these files.
+ReMe stores memories as files under `remefs://`. Use `reme shell` to read and search them, and `reme apply_patch` to change text. In Python, `reme.read()` accesses the same files. ReMe can rebuild indexes from these files.
 
 | Default directory | Example contents | Default file access | Indexed files |
 | --- | --- | --- | --- |
@@ -20,22 +20,25 @@ The default storage uses local files. A database backend uses the same workspace
 
 Choose by the clue you have. **Known path** leads to a direct read. **Topic or tag** leads to indexed search. **Exact words or patterns** lead to the shell. Use Python to deduplicate, count, or combine records. Cite verified paths and line numbers when reporting findings.
 
-## Choose an entry point
+## Start with the CLI
 
-- **Agent tools or MCP**. Select the tool bound to the target workspace and follow its current JSON schema. The tables show default names. Hosts may add a server name or namespace. Use the exact name displayed in this session.
-- **CLI**. In an authorized host terminal, run `reme <operation> key=value`. Pass each JSON field as one argument. Omit arguments for `{}`. Quote strings containing spaces and wrap JSON arrays in single quotes. Add `host=… port=…` for a remote service.
-  - If the service requires a token, set `REME_API_TOKEN` in the CLI environment to the same token the server uses. The CLI reads it automatically. Keep the token out of command arguments and replies.
-- Use one route per action. Never switch routes to bypass a grant. Check the destination before retrying a write with an unknown outcome. The tables describe defaults. Session grants determine what is available.
+In an authorized host terminal, run `reme health_check` and `reme help`. The CLI connects to the running ReMe service over HTTP by default. No MCP setup is required. Add `host=… port=…` for a remote service. Keep tokens in the `REME_API_TOKEN` environment variable, out of commands and replies.
+
+```bash
+reme shell cmd="cat remefs://daily/meeting.md"
+```
+
+In a tools-only session, use the granted equivalent. This example calls `reme_shell` with `{"cmd":"cat remefs://daily/meeting.md"}`. In general, `reme <action>` maps to `reme_<action>` with JSON arguments matching the tool schema. Use the name shown in the session. Never run `reme` inside ReMe Shell or switch routes to bypass permissions. Check the file before retrying a write with an unknown outcome.
 
 ## Find memories
 
 By default, only `.md` files in `daily` and `digest` are indexed. Use `shell` to verify recent writes or inspect unindexed files.
 
-| Operation | Tool / MCP | CLI | When to use it | Example arguments |
-| --- | --- | --- | --- | --- |
-| `search` | `reme_search` | `reme search` | Rank passages by keyword or filter files by tag | `{"query":"release","tags":["research"],"limit":5}` |
-| `list_tags` | `reme_list_tags` | `reme list_tags` | Discover common tags before filtering | `{"path":"remefs://daily","order_by":"file_count","page_size":10}` |
-| `traverse` | `reme_traverse` | `reme traverse` | Find notes that link to this one | `{"path":"remefs://daily/meeting.md","direction":"backward","depth":1}` |
+| CLI example | Purpose |
+| --- | --- |
+| `reme search query="release" 'tags=["research"]' limit=5` | Rank passages by keyword or filter files by tag |
+| `reme list_tags path=remefs://daily order_by=file_count page_size=10` | Discover common tags before filtering |
+| `reme traverse path=remefs://daily/meeting.md direction=backward depth=1` | Find notes that link to this one |
 
 - `search` requires a nonempty `query` or `tags`. Narrow the scope with `path`. The default `limit` is 5. Use `tag_match=all` to require every tag. The default is `any`.
   - With `query`, optionally filter by tag. The default BM25 ranking returns passages with paths and line ranges. Set `context_lines=0` for matching lines alone, or keep the default of 2. Omit `page`.
@@ -55,18 +58,18 @@ reme shell cmd="sed -n '1,12p' remefs://daily/meeting.md"
 
 ## Read and change files
 
-| Operation | Tool / MCP | CLI | When to use it | Example arguments |
-| --- | --- | --- | --- | --- |
-| `shell` | `reme_shell` | `reme shell` | Read text, browse, search or append | `{"cmd":"sed -n '1,3p' remefs://daily/meeting.md"}` |
-| `apply_patch` | `reme_apply_patch` | `reme apply_patch` | Create, overwrite, edit or delete UTF-8 files | `{"patch":"*** Begin Patch\n*** Update File: daily/meeting.md\n@@\n-TODO Zhou Update docs\n+DONE Zhou Update docs\n*** End Patch"}` |
-| `view_image` | `reme_view_image` | `reme view_image` | Inspect an image at `high` or `original` detail | `{"path":"remefs://resource/board.png","detail":"high"}` |
-| `python` | `reme_python` | `reme python` | Combine operations, check versions or replace exact text | `{"code":"print(reme.read('remefs://daily/meeting.md').content)"}` |
+| CLI example | Purpose |
+| --- | --- |
+| `reme shell cmd="sed -n '1,3p' remefs://daily/meeting.md"` | Read text, browse, search or append |
+| `reme apply_patch < changes.patch` | Create, overwrite, edit or delete UTF-8 files |
+| `reme view_image path=remefs://resource/board.png detail=high` | Inspect an image at `high` or `original` detail |
+| `reme python code="print(reme.read('remefs://daily/meeting.md').content)"` | Combine operations, check versions or replace exact text |
 
 - Read a whole file with `cat remefs://daily/meeting.md`. The `sed` example reads lines 1 through 3 inclusive. Use `>>` to append or `>` to overwrite.
 - Use workspace-relative patch paths such as `daily/meeting.md`. `*** Add File` creates or overwrites a file with the supplied `+` lines. Use `*** Update File` for a local edit and include context to disambiguate repeated lines. Use `*** Delete File` to remove a file. Changes run in order. Check which changes persisted before retrying a failed patch.
 - For create-only writes, use `reme.write()` in Python. `reme.edit()` requires one exact match by default. To avoid overwriting a concurrent change, pass the `version` from `reme.read()` as `expected_version` to `reme.edit()` or `reme.write(..., mode="replace")`. Reread on conflict.
 
-Both `shell` and `python` accept a positive `execution_timeout` in seconds. CLI `timeout` controls the client wait. Each invocation starts fresh. See the command and code examples below.
+Both `reme shell` and `reme python` accept a positive `execution_timeout` in seconds. CLI `timeout` controls the client wait. Each invocation starts fresh. See the command and code examples below.
 
 ## Pass multiline text from Bash
 
@@ -107,12 +110,7 @@ An explicit body argument takes precedence. Standard input preserves whitespace 
 
 ## Transfer files between the agent and ReMe
 
-| Operation | Tool / MCP | CLI | When to use it | Example arguments |
-| --- | --- | --- | --- | --- |
-| `upload` | `reme_upload` | `reme upload` | Copy a local file or directory to ReMe | `{"local_path":"/work/share/plan.md","remefs_path":"remefs://resource/plan.md"}` |
-| `download` | `reme_download` | `reme download` | Copy a file or directory to local disk | `{"remefs_path":"remefs://resource/plan.md","local_path":"/work/share/copy.md"}` |
-
-Use an absolute `local_path` on the agent machine and a full `remefs_path` in the workspace. Tools can access only the granted `transfer_dir`. A direct network `/mcp` connection omits these two tools. For transfers use an authorized local stdio connection or the CLI. Files and directories take the same arguments. Identical files are skipped. Set `overwrite=true` only when replacement is intended. Check copied and skipped counts.
+Use an absolute `local_path` on the machine running the CLI and a full `remefs_path` in the workspace. Files and directories take the same arguments. Identical files are skipped. Set `overwrite=true` only for intentional replacement. Tool-based transfers need a local `transfer_dir` grant. Network `/mcp` omits transfers.
 
 ```bash
 reme upload local_path="$PWD/plan.md" remefs_path=remefs://resource/plan.md
@@ -121,11 +119,11 @@ reme download remefs_path=remefs://resource/plan.md local_path="$PWD/copy.md"
 
 ## Check the service and indexes
 
-| Operation | Tool / MCP | CLI | When to use it | Example arguments |
-| --- | --- | --- | --- | --- |
-| `help` | `reme_help` | `reme help` | List visible operations by their raw names and inspect parameter hints | `{}` |
-| `health_check` | `reme_health_check` | `reme health_check` | Check service health | `{}` |
-| `version` | `reme_version` | `reme version` | Identify the version of the connected ReMe service | `{}` |
+| CLI example | Purpose |
+| --- | --- |
+| `reme help` | List visible operations by their raw names and inspect parameter hints |
+| `reme health_check` | Check service health |
+| `reme version` | Identify the version of the connected ReMe service |
 
 The `default.yaml` preset starts with `reme start config=default`. HTTP listens at `http://127.0.0.1:2333` with MCP mounted at `/mcp`. Inside the default `.reme` workspace, `file_system.default` uses writable `storage.local` rooted at `.`. The `storage_dir` and `index_dir` settings are `storage` and `indexes`. Always address workspace files by URI.
 
@@ -176,13 +174,7 @@ TODO Zhou Update docs
 TODO Lin Add tests
 ```
 
-Pass the command as `cmd` to the shell tool. The `rg` command finds lines starting with `TODO ` in Markdown files. The `-n` flag includes line numbers and `head` limits the preview to five matches.
-
-```json
-{"cmd":"rg -n -g '*.md' '^TODO ' remefs://daily | head -n 5"}
-```
-
-Run the same command from the CLI.
+Use `rg` to find lines starting with `TODO ` in Markdown files. The `-n` flag includes line numbers and `head` limits the preview to five matches.
 
 ```bash
 reme shell cmd="rg -n -g '*.md' '^TODO ' remefs://daily | head -n 5"

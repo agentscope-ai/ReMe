@@ -180,10 +180,22 @@ test("publishes OpenClaw and Hermes integration figures with site-safe links", a
   assert.match(hermesEnglish, /\(\/zh\/integrations\/hermes\)/);
 });
 
+test("uses the default CLI for text operations in both languages", async () => {
+  for (const lang of ["zh", "en"]) {
+    for (const page of ["overview", "quick_start", "reference/cli", "integrations"]) {
+      const text = await readFile(path.join(generatedDir, lang, page + ".md"), "utf8");
+      assert.doesNotMatch(text, /\breme (?:read|write|edit)\b|\bjob=(?:read|write|edit)\b/);
+      assert.match(text, /^reme shell\b/m);
+      assert.match(text, /\breme apply_patch\b/);
+    }
+  }
+});
+
 test("generates the callable Job reference from both public presets", async () => {
   const config = parseYaml(await readFile(path.join(repoDir, "reme/builtin/config/default.yaml"), "utf8"));
   const studio = parseYaml(await readFile(path.join(repoDir, "reme/builtin/config/studio.yaml"), "utf8"));
-  const callableJobs = Object.entries({ ...config.jobs, ...studio.jobs })
+  const jobs = { ...config.jobs, ...studio.jobs };
+  const callableJobs = Object.entries(jobs)
     .filter(([, job]) => !["background", "cron"].includes(job.backend))
     .map(([name]) => name);
 
@@ -192,14 +204,26 @@ test("generates the callable Job reference from both public presets", async () =
     for (const job of callableJobs) assert.ok(reference.includes(`### ${"`"}${job}${"`"}`), job);
     for (const name of callableJobs) {
       const section = reference.split("### `" + name + "`")[1].split("\n##")[0];
-      assert.ok(section.includes("reme " + name), name);
+      if (name === "read" || name === "write") {
+        assert.ok(section.includes("Studio · `POST /" + name + "`"), name);
+      } else {
+        assert.ok(section.includes("reme " + name), name);
+      }
       if (name === "upload" || name === "download") {
         assert.match(section, /\| `local_path` \| `string` \| (yes|是) \|/);
         assert.match(section, /services.md#file-transfers/);
         assert.doesNotMatch(section, /data_base64/);
       }
-      assert.equal(section.includes("MCP · `reme_" + name + "`"), name !== "chat");
+      const mcp = section.indexOf("MCP · `reme_" + name + "`");
+      const job = jobs[name];
+      assert.equal(mcp >= 0, job.backend !== "stream" && job.enable_serve !== false && job.enable_tool !== false, name);
+      if (mcp >= 0) assert.ok(section.indexOf("reme " + name) < mcp, name);
     }
+    assert.doesNotMatch(reference, /MCP · `reme_(read|write|edit)`/);
+    assert.doesNotMatch(reference, /^reme (read|write|edit)\b/m);
+    assert.doesNotMatch(reference, /^### `edit`/m);
+    assert.match(reference, /reme shell cmd="cat remefs:\/\/daily\/plan\.md"/);
+    assert.match(reference, /reme apply_patch < changes\.patch/);
     assert.match(reference, /reme start config=studio jobs\.tts\.enabled=true/);
     assert.match(reference, /reme upload local_path=/);
     assert.match(reference, /reme download remefs_path=/);

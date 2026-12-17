@@ -69,6 +69,44 @@ components:
       timeout: 60
 
 jobs:
+  # The Studio editor loads a file version and sends it back when saving.
+  read:
+    backend: "base"
+    enable_tool: false
+    description: "Read text and its version from a remefs:// file. Line numbers start at 1 and include both endpoints."
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        path: {"pattern": "^remefs://", "minLength": 1, "type": "string"}
+        start_line: {"default": 1, "exclusiveMinimum": 0, "type": "integer"}
+        end_line: {"anyOf": [{"exclusiveMinimum": 0, "type": "integer"}, {"type": "null"}], "default": null}
+      required: ["path"]
+    steps:
+      - backend: fs_read_step
+        file_system: "default"
+        read_paths: ["remefs://daily", "remefs://digest", "remefs://resource", "remefs://project"]
+        write_paths: []
+
+  write:
+    backend: "base"
+    enable_tool: false
+    description: "Create a text file by default, or replace or append text. Pass multiline content as-is. Set expected_version to reject stale writes."
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        path: {"pattern": "^remefs://", "minLength": 1, "type": "string"}
+        content: {"type": "string"}
+        mode: {"default": "create", "enum": ["create", "replace", "append"], "type": "string"}
+        expected_version: {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null}
+      required: ["path", "content"]
+    steps:
+      - backend: fs_write_step
+        file_system: "default"
+        read_paths: ["remefs://daily", "remefs://digest", "remefs://resource", "remefs://project"]
+        write_paths: ["remefs://daily", "remefs://digest", "remefs://project"]
+
   service_info:
     backend: "base"
     description: "Return selected workspace settings, visible jobs, capabilities, execution history or managed launch settings."

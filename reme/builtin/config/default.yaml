@@ -58,79 +58,21 @@ components:
       source_dirs: *note_sources
 
 jobs:
-  # Studio and HTTP clients use structured text operations with version checks.
-  # Agents use shell and apply_patch, or the same methods in sandboxed Python.
-  read:
+  shell:
     backend: "base"
-    enable_tool: false
-    description: "Read text and its version from a remefs:// file. Line numbers start at 1 and include both endpoints."
+    description: >-
+      Read workspace files with cat or sed -n '1,30p' remefs://daily/note.md,
+      search with rg, and manage files with registered commands. Use > to replace
+      and >> to append. Pass multiline cmd directly. Each call starts at the workspace root.
     parameters:
       type: object
       additionalProperties: false
       properties:
-        path: {"pattern": "^remefs://", "minLength": 1, "type": "string"}
-        start_line: {"default": 1, "exclusiveMinimum": 0, "type": "integer"}
-        end_line: {"anyOf": [{"exclusiveMinimum": 0, "type": "integer"}, {"type": "null"}], "default": null}
-      required: ["path"]
+        cmd: {"minLength": 1, "type": "string"}
+        execution_timeout: {"anyOf": [{"exclusiveMinimum": 0, "type": "number"}, {"type": "null"}], "default": null}
+      required: ["cmd"]
     steps:
-      - backend: fs_read_step
-        file_system: "default"
-        read_paths: ["remefs://daily", "remefs://digest", "remefs://resource", "remefs://project"]
-        write_paths: []
-
-  view_image:
-    backend: "base"
-    description: "Load a workspace image at high or original detail. Return a preview with dimensions or an image block for tools."
-    result_kind: "image"
-    parameters:
-      type: object
-      additionalProperties: false
-      properties:
-        path: {"pattern": "^remefs://", "type": "string", "minLength": 1}
-        detail: {"type": "string", "enum": ["high", "original"], "default": "high"}
-      required: ["path"]
-    steps:
-      - backend: fs_view_image_step
-        file_system: "default"
-        read_paths: ["remefs://daily", "remefs://digest", "remefs://resource", "remefs://project"]
-        write_paths: []
-
-  write:
-    backend: "base"
-    enable_tool: false
-    description: "Create a text file by default, or replace or append text. Pass multiline content as-is. Set expected_version to reject stale writes."
-    parameters:
-      type: object
-      additionalProperties: false
-      properties:
-        path: {"pattern": "^remefs://", "minLength": 1, "type": "string"}
-        content: {"type": "string"}
-        mode: {"default": "create", "enum": ["create", "replace", "append"], "type": "string"}
-        expected_version: {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null}
-      required: ["path", "content"]
-    steps:
-      - backend: fs_write_step
-        file_system: "default"
-        read_paths: ["remefs://daily", "remefs://digest", "remefs://resource", "remefs://project"]
-        write_paths: ["remefs://daily", "remefs://digest", "remefs://project"]
-
-  edit:
-    backend: "base"
-    enable_tool: false
-    description: "Replace exact text, including spaces and newlines in old and new. Require one match by default, set count for an exact match count or use replace_all. Check versions with expected_version."
-    parameters:
-      type: object
-      additionalProperties: false
-      properties:
-        path: {"pattern": "^remefs://", "minLength": 1, "type": "string"}
-        old: {"minLength": 1, "type": "string"}
-        new: {"type": "string"}
-        replace_all: {"default": false, "type": "boolean"}
-        count: {"anyOf": [{"exclusiveMinimum": 0, "type": "integer"}, {"type": "null"}], "default": null}
-        expected_version: {"anyOf": [{"type": "string"}, {"type": "null"}], "default": null}
-      required: ["path", "old", "new"]
-    steps:
-      - backend: fs_edit_step
+      - backend: fs_shell_step
         file_system: "default"
         read_paths: ["remefs://daily", "remefs://digest", "remefs://resource", "remefs://project"]
         write_paths: ["remefs://daily", "remefs://digest", "remefs://project"]
@@ -155,24 +97,22 @@ jobs:
         read_paths: ["remefs://daily", "remefs://digest", "remefs://resource", "remefs://project"]
         write_paths: ["remefs://daily", "remefs://digest", "remefs://project"]
 
-  shell:
+  view_image:
     backend: "base"
-    description: >-
-      Read workspace files with cat or sed -n '1,30p' remefs://daily/note.md,
-      search with rg, and manage files with registered commands. Use > to replace
-      and >> to append. Pass multiline cmd directly. Each call starts at the workspace root.
+    description: "Load a workspace image at high or original detail. Return a preview with dimensions or an image block for tools."
+    result_kind: "image"
     parameters:
       type: object
       additionalProperties: false
       properties:
-        cmd: {"minLength": 1, "type": "string"}
-        execution_timeout: {"anyOf": [{"exclusiveMinimum": 0, "type": "number"}, {"type": "null"}], "default": null}
-      required: ["cmd"]
+        path: {"pattern": "^remefs://", "type": "string", "minLength": 1}
+        detail: {"type": "string", "enum": ["high", "original"], "default": "high"}
+      required: ["path"]
     steps:
-      - backend: fs_shell_step
+      - backend: fs_view_image_step
         file_system: "default"
         read_paths: ["remefs://daily", "remefs://digest", "remefs://resource", "remefs://project"]
-        write_paths: ["remefs://daily", "remefs://digest", "remefs://project"]
+        write_paths: []
 
   python:
     backend: "base"

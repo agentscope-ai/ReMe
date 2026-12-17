@@ -19,8 +19,8 @@ Agent 可以用熟悉的 Linux 命令从会议笔记里找出待办，再用一�
 ## 为什么用文件系统做记忆？
 
 - **Linux 风格的 Shell。** 把 `rg` 的结果通过管道交给 `head`，模型只需看前几行。ReMe 的原生 Rust 引擎流式处理已授权的数据。
-  `reme_shell` 支持常用 Linux 命令和部分参数，每次调用独立执行。
-- **Python CodeAct。** Agent 把多步操作写成一段代码。一次 `reme_python` 调用就能读笔记、去重、保存报告，最后只把数量返回给模型。
+  `reme shell` 支持常用 Linux 命令和部分参数，每次调用独立执行。
+- **Python CodeAct。** Agent 把多步操作写成一段代码。一次 `reme python` 调用就能读笔记、去重、保存报告，最后只把数量返回给模型。
   代码在 WASI 沙箱中执行，通过预置的 `reme` 对象访问获准读写的文件。
 - **Memory as File，记忆写成文件。** 一条决策、一项偏好、一套操作流程，都可以保存在有明确路径的文件里，供下一个 Agent 读取和修改。
   使用默认的本地存储时，你可以直接用编辑器打开同一份 Markdown，用 Git 追踪变化。
@@ -38,14 +38,18 @@ python -m pip install ./rust -e .
 reme start config=default workspace_dir=.reme-shell-demo/local
 ```
 
-在第二个终端激活同一环境。周一只有一条待办，直接用 `content=` 写入。周二有两条，用 Bash 的 `<<'NOTE'` 逐行写，再用 ReMe Shell 搜索两份笔记。
+在第二个终端激活同一环境。用 `reme apply_patch` 一次写入两份会议记录，再用 `reme shell` 查找待办。补丁里的 `Add File` 会覆盖同名文件，请使用空的示例工作区。
 
 ```bash
-reme write path=remefs://daily/mon.md content="TODO publish docs"
-reme write path=remefs://daily/tue.md <<'NOTE'
-TODO publish docs
-TODO run tests
-NOTE
+reme apply_patch <<'PATCH'
+*** Begin Patch
+*** Add File: daily/mon.md
++TODO publish docs
+*** Add File: daily/tue.md
++TODO publish docs
++TODO run tests
+*** End Patch
+PATCH
 
 reme shell <<'SH'
 notes=remefs://daily
@@ -77,7 +81,7 @@ PY
 脚本输出 `2`。下一个 Agent 只需读交接清单，无需重读两份会议记录。
 
 ```bash
-reme read path=remefs://digest/handoff.md
+reme shell cmd="cat remefs://digest/handoff.md"
 ```
 
 文件里有两行，分别是 `TODO publish docs` 和 `TODO run tests`。
@@ -109,17 +113,21 @@ reme start config=default workspace_dir=.reme-shell-demo/db \
 
 ## 接入你的 Agent
 
-把 [Codex 或 Claude Code](https://reme.agentscope.io/zh/services#mcp) 等客户端的 MCP 地址设为 `http://127.0.0.1:2333/mcp`。
-需要上传或下载本机文件时，改用[本地 stdio 接入](https://reme.agentscope.io/zh/services#file-transfers)。ReMe 服务可以运行在另一台机器上。
-保持服务运行，试着把下面这个任务交给 Agent。
+让 Codex、Claude Code 等 Agent 在获准使用的终端里运行 [ReMe CLI](https://reme.agentscope.io/zh/reference/cli)。保持上面的服务运行，确保 Agent 能找到 `reme` 命令。可以把[中文 Skill](https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/skills/reme_zh/SKILL.md) 交给 Agent，让它按同一套命令访问工作区。
 
-> 读取 `remefs://digest/handoff.md`。哪项待办在两次会议里都出现了？请用 Shell 核对，并引用两处原文和行号。
+```bash
+reme health_check
+reme help
+reme shell cmd="rg -n 'TODO publish docs' remefs://daily"
+```
 
-CLI 命令 `reme shell`、MCP 工具 `reme_shell` 和 HTTP 请求 `POST /shell` 调用同一个 Job。
-直接调用 MCP 时，把上面两行 Shell 脚本放进 `cmd` 字段，省去 `reme shell <<'SH'` 和结尾的 `SH`。
-运行 `reme help` 查看当前可用的命令，也可以[自定义 CLI 别名](https://reme.agentscope.io/zh/reference/cli#cli-aliases)。
+试着把下面这个任务交给 Agent。
 
-[Agent 技能](https://github.com/agentscope-ai/ReMe/blob/main/skills/reme_zh/SKILL.md) · [HTTP 与 MCP](https://reme.agentscope.io/zh/services) · [Job 参考](https://reme.agentscope.io/zh/reference/jobs) · [`reme/builtin/config/default.yaml`](https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/config/default.yaml)
+> 用 ReMe CLI 阅读 `remefs://digest/handoff.md`。哪项待办在两次会议里都出现了？请核对会议记录，引用两处原文和行号。
+
+CLI 默认通过 HTTP 连接服务。客户端只支持工具调用时，可选用 [MCP](https://reme.agentscope.io/zh/services#mcp)。
+
+[CLI 参考](https://reme.agentscope.io/zh/reference/cli) · [Job 参考](https://reme.agentscope.io/zh/reference/jobs) · [`reme/builtin/config/default.yaml`](https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/config/default.yaml)
 
 ## 研究
 

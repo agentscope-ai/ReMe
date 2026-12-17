@@ -2,7 +2,7 @@
 
 import sys
 
-_STDIN_FIELDS = {"shell": "cmd", "python": "code", "write": "content", "apply_patch": "patch"}
+_STDIN_FIELDS = {"shell": "cmd", "python": "code", "apply_patch": "patch"}
 _MAX_STDIN_BYTES = 32 * 1024 * 1024
 
 
@@ -11,10 +11,6 @@ def fill_stdin(job_name: str, arguments: dict) -> dict:
     field = _STDIN_FIELDS.get(job_name)
     if field is None or field in arguments:
         return arguments
-    if job_name == "write":
-        path = arguments.get("path")
-        if not isinstance(path, str) or not path.strip():
-            raise SystemExit("reme write requires path=remefs://...")
     return {**arguments, field: _read_stdin_text(job_name, field)}
 
 

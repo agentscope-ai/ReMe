@@ -146,7 +146,7 @@ async def test_ssh_default_binding_and_disconnect(tmp_path, ssh_options, backend
     async with Application(**config) as app:
         storage = app.context.components["file_system"]["default"].storage
         assert isinstance(storage, SSHStorage if backend == "ssh" else SFTPStorage)
-        assert (await app.run_job("write", path="remefs://daily/msg.md", content="hello")).success
+        assert (await app.run_job("shell", cmd="printf hello > remefs://daily/msg.md")).success
         remote = Path(ssh_options["path"])
         assert (remote / "daily/msg.md").read_text() == "hello"
         assert not (tmp_path / "client/daily/msg.md").exists()
@@ -625,7 +625,7 @@ async def test_remote_index_refresh_and_external_overwrite(tmp_path, ssh_options
     new = "---\nmemory_tags: [sky]\n---\nrobin [[c]]"
     async with Application(**config) as app:
         repair = app.context.jobs["reconcile_indexes"]
-        assert (await app.run_job("write", path=uri, content=old)).success
+        assert (await app.run_job("shell", cmd=f"printf '%s' '{old}' > {uri}")).success
         # Preserve the SFTP v3 timestamp and length across an external edit.
         stamp = int(time.time())
         os.utime(physical, (stamp, stamp))

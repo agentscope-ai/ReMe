@@ -211,7 +211,7 @@ Glencore's third-quarter cobalt output fell 18% year over year...
 The agent can assemble a supply-chain outline from the neighbor directory alone. When it needs details, it can call:
 
 ```bash
-reme read path=remefs://digest/wiki/catl.md
+reme shell cmd="cat remefs://digest/wiki/catl.md"
 reme traverse path=digest/wiki/cobalt.md depth=2 direction=both
 ```
 
@@ -481,7 +481,7 @@ daily/2026-04-20/lunch-with-alice.md
 Then read:
 
 ```bash
-reme read path=remefs://digest/wiki/deep-work.md
+reme shell cmd="cat remefs://digest/wiki/deep-work.md"
 ```
 
 Final response:

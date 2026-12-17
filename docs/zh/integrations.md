@@ -11,7 +11,7 @@ ReMe 把记忆能力放在独立服务和用户拥有的 workspace 中。Agent �
 
 | 场景 | 推荐方式 |
 |---|---|
-| 本机脚本或 Hook | ReMe CLI |
+| 能执行终端命令的 Agent、本机脚本或 Hook | [ReMe CLI](./reference/cli.md) |
 | 应用后端 | HTTP Client |
 | 支持工具协议的 Agent | MCP |
 | DeepSeek Harness | [`@agentscope-ai/reme-dsh-plugin`](./integrations/dsh.md) profile bundle |
@@ -22,34 +22,25 @@ ReMe 把记忆能力放在独立服务和用户拥有的 workspace 中。Agent �
 | Gemini CLI | [启动 ReMe 后安装扩展](./integrations/gemini-cli.md) |
 | Hermes Agent | Memory provider adapter |
 | Codex | [启动 ReMe 后安装插件](./integrations/codex.md) |
-| 其他 coding agent | `reme_memory` Skill 或 MCP |
 
-## 通用接入循环
+## 先用 CLI 接入
 
-一个完整但可控的 Agent 记忆循环通常包含：
+在已安装 ReMe 的环境里运行 `reme start config=default`。已有服务时直接连接。让 Agent 在获准的终端里执行以下命令，并提供 [ReMe 中文 Skill](https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/skills/reme_zh/SKILL.md) 作为操作指南。
 
-1. 会话开始或回答前，用 `search` 找到相关记忆；
-2. 用 `reme_shell` 的 `cat` 或 `sed` 核对原文，必要时用 `traverse` 展开关系；
-3. 在回答中保留 workspace-relative 来源路径；
-4. 会话结束后，把原始消息交给 `auto_memory`；
-5. 由后台或定时任务把 daily 内容整理到 digest。
+```bash
+reme health_check
+reme help
+reme search query="发布" limit=5
+reme shell cmd="rg -n 'TODO' remefs://daily"
+```
 
-搜索不到内容时应明确返回空结果，不应把模型推测当成历史记忆。
+找到相关文件后，用 `reme shell` 的 `cat` 或 `sed` 核对原文，引用文件路径和行号。用 `reme apply_patch` 修改文本，跨文件计算用 `reme python`。完整流程见[快速开始](./quick_start.md)。
+
+CLI 默认通过 HTTP 访问服务。远端调用时添加 `host=… port=…`。如果只允许检索，可设置 `service.jobs: [search, list_tags, traverse]`。默认 Shell 允许写入，请按任务授权。
 
 ## MCP
 
-默认 HTTP 服务在 `http://127.0.0.1:2333/mcp` 提供 MCP。用 `reme_search` 和 `reme_traverse` 找线索，用 `reme_shell` 读原文，用 `reme_apply_patch` 修改文本。默认 Shell 支持写入。只需检索时，可用 `service.jobs: [search, list_tags, traverse]` 限制可见工具。
-
-## CLI 和 Skill
-
-仓库中的 `skills/reme_memory/SKILL.md` 描述了一个通用 Agent 工作流，包括安装检查、服务发现、检索、读取和写入边界。它适合能够执行本地命令的 Agent。
-
-Skill 不应：
-
-- 未经允许安装或升级 Python 环境；
-- 发现端口冲突后停止未知进程；
-- 把召回的工具结果再次写入对话来源；
-- 将密钥或敏感信息写入记忆。
+客户端仅支持工具调用时，可连接 `http://127.0.0.1:2333/mcp`。例如 `reme shell cmd="cat remefs://daily/plan.md"` 对应 `reme_shell` 和 `{"cmd":"cat remefs://daily/plan.md"}`。其他操作见 [CLI 与工具对照](./reference/cli.md#cli-aliases)。
 
 ## DeepSeek Harness
 

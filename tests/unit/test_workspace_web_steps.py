@@ -50,7 +50,7 @@ async def test_chat_step_streams_rich_chunks_and_resumes_session(tmp_path, resum
     queue = asyncio.Queue()
     context = RuntimeContext(stream_queue=queue, query="hello", **({"session_id": "session-old"} if resume else {}))
 
-    response = await ChatStep(agent_wrapper=agent, app_context=app_context, job_tools=["search", "read"])(context)
+    response = await ChatStep(agent_wrapper=agent, app_context=app_context, job_tools=["search", "shell"])(context)
 
     chunks = [await queue.get(), await queue.get(), await queue.get()]
     assert response.answer == "hello"
@@ -60,7 +60,7 @@ async def test_chat_step_streams_rich_chunks_and_resumes_session(tmp_path, resum
     if resume:
         assert agent.reply_kwargs == {"resume": "session-old"}
     else:
-        assert agent.reply_kwargs == {"job_tools": ["search", "read"], "native_tools": True}
+        assert agent.reply_kwargs == {"job_tools": ["search", "shell"], "native_tools": True}
 
 
 @pytest.mark.asyncio

@@ -201,9 +201,7 @@ Frontmatter 适合放稳定、短小、结构化的字段；正文适合放需�
 支持 `[[daily/b.md#标题|显示文字]]` 和文档嵌入 `![[daily/b]]`。同目录没有目标且其他目录有多个可见候选时，图谱不会猜测目标。无候选时保留指向同目录的待解析链接。Studio 通过 `resolve_wikilink` 使用相同的短名称匹配规则。文件移动或删除后会更新索引，保留原文。
 
 `#L9`、`#L9-L10` 和 `#L9-L10,L15-L20` 这类锚点会作为普通 `target_anchor` 字符串保存在图谱中。图谱解析器不会校验行号锚点，因此
-`#L0`、`#L10-L9`、`#L9,` 也会被保存。`read` 不会解析追加在 `path` 后的锚点；读取指定范围时需要分别传入从 1 开始、首尾均包含的
-`start_line` 和 `end_line`，例如
-`reme read path=remefs://digest/wiki/光伏.md start_line=9 end_line=10`。
+`#L0`、`#L10-L9`、`#L9,` 也会被保存。读取第 9 到 10 行时，去掉文件路径后的锚点，用 `reme shell cmd="sed -n '9,10p' remefs://digest/wiki/光伏.md"`。
 
 `FileLink` 保存来源、目标和可选锚点。
 

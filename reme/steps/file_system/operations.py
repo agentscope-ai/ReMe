@@ -1,13 +1,7 @@
 """Ordinary file operations."""
 
 from ...core.registry import R
-from ...schema.shell import (
-    EditRequest,
-    PatchRequest,
-    ReadRequest,
-    ViewImageRequest,
-    WriteRequest,
-)
+from ...schema.shell import PatchRequest, ReadRequest, ViewImageRequest, WriteRequest
 from ._base import FileSystemStep
 
 
@@ -19,11 +13,6 @@ class ReadStep(FileSystemStep):
 @R.register("fs_write_step")
 class WriteStep(FileSystemStep):
     operation, request_model = "write", WriteRequest
-
-
-@R.register("fs_edit_step")
-class EditStep(FileSystemStep):
-    operation, request_model = "edit", EditRequest
 
 
 @R.register("fs_apply_patch_step")

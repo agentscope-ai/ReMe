@@ -92,7 +92,7 @@ async def test_binary_http_client_and_server_own_different_roots(tmp_path, stora
                 content=bad.getvalue(),
             )
             assert response.status_code == 200 and not response.json()["success"]
-            assert not (await app.run_job("read", path="remefs://project/unpacked/first.txt")).success
+            assert not (await app.run_job("shell", cmd="test -e remefs://project/unpacked/first.txt")).success
             for invalid in ({"local_path": str(source)}, {"remefs_path": uri, "local_path": str(source)}):
                 assert (await client.post("/download", json=invalid)).status_code == 422
 

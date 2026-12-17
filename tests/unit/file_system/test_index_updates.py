@@ -300,7 +300,7 @@ async def test_slow_source_scan_does_not_hold_startup_requests_or_shutdown(tmp_p
             await scanning.wait()
             result = await app.run_job("reconcile_indexes")
             assert not result.success and "already running" in result.answer
-            assert (await app.run_job("write", path=URI, content="still responsive")).success
+            assert (await app.run_job("shell", cmd=f"printf 'still responsive' > {URI}")).success
             refresh = asyncio.create_task(app.run_job("refresh_indexes"))
             await asyncio.sleep(0)
             assert not refresh.done()
@@ -309,7 +309,7 @@ async def test_slow_source_scan_does_not_hold_startup_requests_or_shutdown(tmp_p
                 await refresh
             for kind in ("keyword_index", "tag_index", "file_graph"):
                 assert RemePath.parse(URI) in app.context.components[kind]["default"]._pending
-            assert (await app.run_job("read", path=URI)).answer["content"] == "still responsive"
+            assert (await app.run_job("shell", cmd=f"cat {URI}")).answer == "still responsive"
         assert cancelled.is_set()
 
 
