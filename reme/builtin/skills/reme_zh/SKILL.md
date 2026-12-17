@@ -76,6 +76,40 @@ reme read path=remefs://daily/meeting.md start_line=1 end_line=12
 
 `shell` 和 `python` 都可传正数 `execution_timeout` 限制执行秒数。CLI 的 `timeout` 控制客户端等待时间。每次执行独立，命令和代码范例见下文。
 
+## 从 Bash 传入多行文本
+
+用 CLI 时省略正文参数，改用带引号的 HereDoc。Bash 会保留 `$f` 和引号，交给 ReMe 处理。结束标记要单独顶格写。直接调用工具或 MCP 时，把正文作为字符串传入 `content`、`cmd`、`code` 或 `patch`，省去外层 CLI 命令和 HereDoc 标记。
+
+```bash
+reme write path=remefs://daily/plan.md <<'NOTE'
+# 计划
+TODO 发布文档
+NOTE
+
+reme shell <<'EOF'
+for f in remefs://daily/*.md; do
+    rg 'TODO' "$f" | head -5
+done
+EOF
+
+reme python <<'PY'
+for line in reme.read("remefs://daily/plan.md").content.splitlines():
+    if "TODO" in line:
+        print(line)
+PY
+
+reme apply_patch <<'PATCH'
+*** Begin Patch
+*** Update File: daily/plan.md
+@@
+-TODO 发布文档
++DONE 发布文档
+*** End Patch
+PATCH
+```
+
+显式传入正文参数时不读标准输入。标准输入保留空格和末尾换行，零字节输入会报错。需要写入空文件时显式传 `content=''`。只把可信程序交给 `shell` 和 `python`。
+
 ## 在本机和工作区之间传文件
 
 | 操作 | 工具 / MCP | CLI | 使用场景 | 参数示例 |

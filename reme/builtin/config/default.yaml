@@ -94,7 +94,7 @@ jobs:
 
   write:
     backend: "base"
-    description: "Create a text file by default, or replace or append text. Set expected_version to reject stale writes."
+    description: "Create a text file by default, or replace or append text. Pass multiline content as-is. Set expected_version to reject stale writes."
     parameters:
       type: object
       additionalProperties: false
@@ -112,7 +112,7 @@ jobs:
 
   edit:
     backend: "base"
-    description: "Replace exact text. Require one match by default, set count for an exact match count or use replace_all. Check versions with expected_version."
+    description: "Replace exact text, including spaces and newlines in old and new. Require one match by default, set count for an exact match count or use replace_all. Check versions with expected_version."
     parameters:
       type: object
       additionalProperties: false
@@ -132,7 +132,7 @@ jobs:
 
   apply_patch:
     backend: "base"
-    description: "Apply a ReMe patch to one or more files using workspace-relative paths. Return changed paths and commit guarantees."
+    description: "Apply one multiline ReMe patch to one or more files using workspace-relative paths. Return changed paths and commit guarantees."
     parameters:
       type: object
       additionalProperties: false
@@ -147,7 +147,7 @@ jobs:
 
   shell:
     backend: "base"
-    description: "Run registered workspace commands with pipes, redirection and optional python -c. Each call starts at the workspace root."
+    description: "Run registered workspace commands with pipes, redirection and optional python -c. Pass multiline cmd directly without a host shell wrapper. Each call starts at the workspace root."
     parameters:
       type: object
       additionalProperties: false
@@ -163,7 +163,7 @@ jobs:
 
   python:
     backend: "base"
-    description: "Run Python in a WASM sandbox. Use reme.read, reme.write and other reme methods for workspace access. No host files or network."
+    description: "Run Python in a WASM sandbox. Pass multiline code with indentation intact. Use reme.read, reme.write and other reme methods for workspace access. No host files or network."
     parameters:
       type: object
       additionalProperties: false

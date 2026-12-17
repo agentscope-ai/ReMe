@@ -40,15 +40,24 @@ python -m pip install ./rust -e .
 reme start config=default workspace_dir=.reme-shell-demo/local
 ```
 
-In a second terminal with the same environment, create two notes. The last command runs a pipeline inside ReMe.
+In a second terminal with the same environment, pass Monday’s single task with `content=`.
+Use a Bash heredoc (`<<'NOTE'`) to write Tuesday’s two tasks on separate lines, then search both notes with ReMe Shell.
 
 ```bash
 reme write path=remefs://daily/mon.md content="TODO publish docs"
-reme write path=remefs://daily/tue.md content='"TODO publish docs\nTODO run tests"'
-reme shell cmd="rg -n '^TODO ' remefs://daily | head -n 5"
+reme write path=remefs://daily/tue.md <<'NOTE'
+TODO publish docs
+TODO run tests
+NOTE
+
+reme shell <<'SH'
+notes=remefs://daily
+rg -n '^TODO ' "$notes" | head -n 5
+SH
 ```
 
-The shell returns the source paths and line numbers. One task appears in both notes.
+The single quotes in `<<'SH'` tell Bash to pass the script through unchanged. ReMe Shell expands `$notes`.
+The paths and line numbers show that both meetings mentioned publishing the docs.
 
 ```text
 remefs://daily/mon.md:1:TODO publish docs
@@ -56,18 +65,18 @@ remefs://daily/tue.md:1:TODO publish docs
 remefs://daily/tue.md:2:TODO run tests
 ```
 
-Run the whole step with `reme python`. It searches the files again so the five-line preview cannot limit the count.
+Use `reme python` to remove duplicates and save the handoff. The script searches the files again so the five-line preview cannot limit the count.
 It checks for truncation before writing the result.
 
 ```bash
-reme python code='
+reme python <<'PY'
 hits = reme.grep("^TODO ", "remefs://daily")
 if hits.truncated:
     raise ValueError("Narrow the search before counting")
 tasks = sorted({hit.text.strip() for hit in hits.matches})
 reme.write("remefs://digest/handoff.md", "\n".join(tasks))
 print(len(tasks))
-'
+PY
 ```
 
 The script prints `2`. The next agent can read the handoff without seeing either meeting transcript.
@@ -78,6 +87,8 @@ reme read path=remefs://digest/handoff.md
 
 The file contains `TODO publish docs` and `TODO run tests`, one per line.
 You can also open `.reme-shell-demo/local/digest/handoff.md` directly.
+
+If you already have a local script or patch, [read it from standard input](https://reme.agentscope.io/en/reference/cli#stdin) with `reme python < script.py` or `reme apply_patch < changes.patch`.
 
 ## Change storage, keep the commands
 
@@ -110,6 +121,7 @@ Try this request with the service running.
 > Read `remefs://digest/handoff.md`. Which task came up in both meetings? Use the shell to verify it and cite both source lines.
 
 The CLI command `reme shell`, the MCP tool `reme_shell`, and HTTP `POST /shell` all call the same Job.
+For a direct MCP call, put the two lines of shell code above in `cmd`. Omit the opening `reme shell <<'SH'` and closing `SH`.
 Run `reme help` to see the available commands or [configure CLI aliases](https://reme.agentscope.io/en/reference/cli#cli-aliases).
 
 [Agent skill](https://github.com/agentscope-ai/ReMe/blob/main/skills/reme/SKILL.md) · [HTTP and MCP](https://reme.agentscope.io/en/services) · [Jobs](https://reme.agentscope.io/en/reference/jobs) · [`reme/builtin/config/default.yaml`](https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/config/default.yaml)

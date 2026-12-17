@@ -38,15 +38,22 @@ python -m pip install ./rust -e .
 reme start config=default workspace_dir=.reme-shell-demo/local
 ```
 
-在第二个终端激活同一环境，写入两份笔记。最后一条命令让 ReMe 执行一条 Shell 管道。
+在第二个终端激活同一环境。周一只有一条待办，直接用 `content=` 写入。周二有两条，用 Bash 的 `<<'NOTE'` 逐行写，再用 ReMe Shell 搜索两份笔记。
 
 ```bash
 reme write path=remefs://daily/mon.md content="TODO publish docs"
-reme write path=remefs://daily/tue.md content='"TODO publish docs\nTODO run tests"'
-reme shell cmd="rg -n '^TODO ' remefs://daily | head -n 5"
+reme write path=remefs://daily/tue.md <<'NOTE'
+TODO publish docs
+TODO run tests
+NOTE
+
+reme shell <<'SH'
+notes=remefs://daily
+rg -n '^TODO ' "$notes" | head -n 5
+SH
 ```
 
-Shell 返回文件路径、行号和原文。可以看到，两次会议都提到了发布文档。
+`<<'SH'` 中的单引号让 Bash 原样传入脚本，`$notes` 由 ReMe Shell 展开。结果列出文件路径、行号和原文，两次会议都提到了发布文档。
 
 ```text
 remefs://daily/mon.md:1:TODO publish docs
@@ -57,14 +64,14 @@ remefs://daily/tue.md:2:TODO run tests
 接下来用 `reme python` 一次完成去重和写回。脚本重新搜索文件，避免只统计预览的前五行。写入前还会检查搜索结果是否被截断。
 
 ```bash
-reme python code='
+reme python <<'PY'
 hits = reme.grep("^TODO ", "remefs://daily")
 if hits.truncated:
     raise ValueError("Narrow the search before counting")
 tasks = sorted({hit.text.strip() for hit in hits.matches})
 reme.write("remefs://digest/handoff.md", "\n".join(tasks))
 print(len(tasks))
-'
+PY
 ```
 
 脚本输出 `2`。下一个 Agent 只需读交接清单，无需重读两份会议记录。
@@ -75,6 +82,8 @@ reme read path=remefs://digest/handoff.md
 
 文件里有两行，分别是 `TODO publish docs` 和 `TODO run tests`。
 你也可以直接打开本地的 `.reme-shell-demo/local/digest/handoff.md` 查看。
+
+如果本机已有脚本或补丁，可以[用重定向传入文件内容](https://reme.agentscope.io/zh/reference/cli#stdin)，例如 `reme python < script.py` 或 `reme apply_patch < changes.patch`。
 
 ## 换存储，命令照用
 
@@ -107,6 +116,7 @@ reme start config=default workspace_dir=.reme-shell-demo/db \
 > 读取 `remefs://digest/handoff.md`。哪项待办在两次会议里都出现了？请用 Shell 核对，并引用两处原文和行号。
 
 CLI 命令 `reme shell`、MCP 工具 `reme_shell` 和 HTTP 请求 `POST /shell` 调用同一个 Job。
+直接调用 MCP 时，把上面两行 Shell 脚本放进 `cmd` 字段，省去 `reme shell <<'SH'` 和结尾的 `SH`。
 运行 `reme help` 查看当前可用的命令，也可以[自定义 CLI 别名](https://reme.agentscope.io/zh/reference/cli#cli-aliases)。
 
 [Agent 技能](https://github.com/agentscope-ai/ReMe/blob/main/skills/reme_zh/SKILL.md) · [HTTP 与 MCP](https://reme.agentscope.io/zh/services) · [Job 参考](https://reme.agentscope.io/zh/reference/jobs) · [`reme/builtin/config/default.yaml`](https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/config/default.yaml)

@@ -25,6 +25,52 @@ reme read path=remefs://daily/plan.md
 
 `reme help` 显示当前服务开放的 Job 及其 CLI 别名。`reme list` 返回当前连接的 HTTP 路由或 MCP 工具描述。`reme find_reme` 查看运行中的服务地址和进程号。
 
+## 用标准输入传多行文本 {#stdin}
+
+在 Bash 中，短内容可以继续写成 `cmd="..."`。如果正文有变量、引号或多行缩进，省略对应的参数，用带引号的 HereDoc、管道或文件重定向传入。CLI 根据最终的 Job 名填入一个参数。
+
+| 命令 | 从标准输入读取 | 从本机文件读取的示例 |
+| --- | --- | --- |
+| `reme write` | `content` | `reme write path=remefs://daily/steps.md < steps.md` |
+| `reme shell` | `cmd` | `reme shell < script.sh` |
+| `reme python` | `code` | `reme python < script.py` |
+| `reme apply_patch` | `patch` | `reme apply_patch < changes.patch` |
+
+下面的例子新建一篇笔记，分别用 Shell 和 Python 查找待办，然后将它标为完成。起始标记加引号，如 `<<'EOF'`，让 `$f` 在 ReMe Shell 里展开。结束标记要单独顶格写。
+
+```bash
+reme write path=remefs://daily/steps.md <<'NOTE'
+# 计划
+TODO 发布文档
+NOTE
+
+reme shell <<'EOF'
+for f in remefs://daily/*.md; do
+    rg 'TODO' "$f" | head -5
+done
+EOF
+
+reme python execution_timeout=10 <<'PY'
+for line in reme.read("remefs://daily/steps.md").content.splitlines():
+    if "TODO" in line:
+        print(line)
+PY
+
+reme apply_patch <<'PATCH'
+*** Begin Patch
+*** Update File: daily/steps.md
+@@
+-TODO 发布文档
++DONE 发布文档
+*** End Patch
+PATCH
+```
+
+- 显式传入正文参数时，CLI 不读标准输入。`reme shell cmd="cat"` 不会把宿主机的管道转给 `cat`。只把可信命令和脚本交给 `shell` 和 `python`。
+- 正文按 UTF-8 读取到输入结束，保留空格、缩进和末尾换行。要避免末尾换行，可用 `printf '%s' '原文' | reme write path=remefs://daily/raw.txt`。零字节输入会报错，写空文件请显式传 `content=''`。
+- CLI 最多读取 32 MiB。服务端仍执行自己的限制。交互终端缺少正文时会立即提示用法。
+- [CLI 别名](#cli-aliases)和 `reme start job=python < script.py` 等本地单次执行都支持标准输入。本地执行使用原始 Job 名。直接调用 MCP 或 HTTP 时，照常把正文放进相应的字符串字段。
+
 ## CLI 别名 {#cli-aliases}
 
 CLI 和 HTTP 直接使用 Job 名。下表列出默认 MCP 工具名。使用宿主实际显示的名称。

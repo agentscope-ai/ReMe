@@ -1,6 +1,7 @@
 """Tests for the ReMe CLI entry helpers."""
 
 import asyncio
+import io
 import subprocess
 import sys
 from pathlib import Path
@@ -11,7 +12,7 @@ import yaml
 
 from reme import reme as reme_module
 from reme import Application, __version__
-from reme.services.cli import remote, start
+from reme.services.cli import remote, start, stdin
 from reme.services.cli.local import run_local
 from reme.config import start as cli_start
 from reme.core.component import ComponentMixin
@@ -291,6 +292,95 @@ def test_call_server_passes_reme_python_parameters_as_payload(monkeypatch, capsy
 
 
 @pytest.mark.parametrize("backend", ["http", "mcp"])
+@pytest.mark.parametrize(
+    "action, job, field, options, body",
+    [
+        ("shell", "shell", "cmd", {}, 'x=inner\necho "$x" | head -1\n'),
+        ("py", "python", "code", {"execution_timeout": 5}, 'for i in range(2):\n    print("中文", i)\n'),
+        ("write", "write", "content", {"path": "remefs://daily/a", "mode": "append"}, '  {"a":true}\r\n\r\n'),
+        ("apply_patch", "apply_patch", "patch", {}, "*** Begin Patch\n*** Add File: daily/a\n+$x\n*** End Patch\n"),
+    ],
+)
+def test_cli_stdin_uses_resolved_job_and_preserves_text(monkeypatch, backend, action, job, field, options, body):
+    seen = {}
+    _set_client_backend(monkeypatch, _recording_client(seen))
+    monkeypatch.setattr(remote, "running_app_config", lambda: {"service": {"cli_aliases": {"py": "python"}}})
+    # The CLI must finish reading before asyncio.run takes over Ctrl+C handling.
+    with io.TextIOWrapper(io.BytesIO(body.encode()), encoding="ascii") as source:
+        monkeypatch.setattr(sys, "stdin", source)
+        request = remote.call_server(action, backend=backend, timeout=20, **options)
+    asyncio.run(request)
+    assert seen["action"] == job
+    assert seen["payload"] == {**options, field: body}
+    assert seen["client_kwargs"]["timeout"] == 20
+
+
+def test_cli_never_probes_stdin_for_explicit_arguments_or_unrelated_jobs(monkeypatch):
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(isatty=lambda: pytest.fail("unexpected stdin probe")))
+    for name, arguments in (
+        ("shell", {"cmd": ""}),
+        ("python", {"code": None}),
+        ("write", {"path": "remefs://daily/a", "content": ""}),
+        ("apply_patch", {"patch": "patch"}),
+        ("search", {"tags": ["demo"]}),
+        ("edit", {"old": "a", "new": ""}),
+        ("custom", {}),
+    ):
+        assert stdin.fill_stdin(name, arguments) == arguments
+    for args in ({}, {"path": ""}, {"path": " "}, {"path": None}, {"path": 123}):
+        with pytest.raises(SystemExit, match="path="):
+            stdin.fill_stdin("write", args)
+
+
+@pytest.mark.parametrize(
+    "source, message",
+    [
+        (None, "cmd="),
+        (SimpleNamespace(isatty=lambda: True), "cmd="),
+        (io.BytesIO(), "empty stdin"),
+        (io.BytesIO(b"\xff"), "UTF-8"),
+        (io.BytesIO(b"secret"), "exceeds"),
+    ],
+)
+def test_cli_stdin_failure_precedes_client_construction(monkeypatch, source, message):
+    seen = {}
+    _set_client_backend(monkeypatch, _recording_client(seen))
+    monkeypatch.setattr(remote, "running_app_config", lambda: {})
+    monkeypatch.setattr(stdin, "_MAX_STDIN_BYTES", 5)
+    monkeypatch.setattr(sys, "stdin", source)
+    with pytest.raises(SystemExit, match=message) as error:
+        asyncio.run(remote.call_server("shell"))
+    assert not seen and "secret" not in str(error.value)
+
+
+def test_cli_write_does_not_replace_a_file_with_empty_or_partial_input(monkeypatch):
+    class BrokenPipe(io.BytesIO):
+        def read(self, size):
+            if self.tell():
+                raise OSError("read failed")
+            return super().read(size)
+
+    seen = {}
+    _set_client_backend(monkeypatch, _recording_client(seen))
+    monkeypatch.setattr(remote, "running_app_config", lambda: {})
+    for source, message in ((io.BytesIO(), "empty stdin"), (BrokenPipe(b"partial"), "cannot read stdin")):
+        monkeypatch.setattr(sys, "stdin", source)
+        with pytest.raises(SystemExit, match=message):
+            asyncio.run(remote.call_server("write", path="remefs://daily/a", mode="replace"))
+    assert not seen
+
+
+def test_cli_stdin_limit_counts_utf8_bytes_and_preserves_whitespace(monkeypatch):
+    monkeypatch.setattr(stdin, "_MAX_STDIN_BYTES", 4)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(" 文"))
+    assert stdin.fill_stdin("shell", {}) == {"cmd": " 文"}
+    monkeypatch.setattr(sys, "stdin", io.BytesIO("中文".encode()))
+    with pytest.raises(SystemExit, match="exceeds"):
+        stdin.fill_stdin("shell", {})
+    assert sys.stdin.tell() == 5
+
+
+@pytest.mark.parametrize("backend", ["http", "mcp"])
 def test_cli_resolves_aliases_from_inherited_config(tmp_path, monkeypatch, backend):
     """Custom aliases and built-in Job names resolve, independent of the transport."""
     config = tmp_path / "client.yaml"
@@ -304,19 +394,20 @@ def test_cli_resolves_aliases_from_inherited_config(tmp_path, monkeypatch, backe
     monkeypatch.setattr(remote, "running_app_config", lambda: None)
     seen = {}
     _set_client_backend(monkeypatch, _recording_client(seen))
-    for action, job in (
-        ("recall", "search"),
-        ("cat", "read"),
-        ("write", "write"),
-        ("edit", "edit"),
-        ("apply_patch", "apply_patch"),
-        ("view_image", "view_image"),
-        ("read", "read"),
-        ("list", "list"),
+    path = {"path": "remefs://daily/a.md"}
+    for action, job, payload in (
+        ("recall", "search", {"query": "hello"}),
+        ("cat", "read", path),
+        ("write", "write", {**path, "content": "hello"}),
+        ("edit", "edit", {**path, "old": "hello", "new": "hi"}),
+        ("apply_patch", "apply_patch", {"patch": "*** Begin Patch\n*** Delete File: daily/a.md\n*** End Patch"}),
+        ("view_image", "view_image", path),
+        ("read", "read", path),
+        ("list", "list", {}),
     ):
-        asyncio.run(remote.call_server(action, config=str(config), backend=backend, path="remefs://a.md"))
+        asyncio.run(remote.call_server(action, config=str(config), backend=backend, **payload))
         assert seen["action"] == job
-        assert seen["payload"] == {"path": "remefs://a.md"}
+        assert seen["payload"] == payload
         assert "cli_aliases" not in seen["client_kwargs"]
 
 

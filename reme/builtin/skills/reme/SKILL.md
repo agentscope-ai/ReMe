@@ -76,6 +76,40 @@ The default `write` mode is `create`. For `edit`, set `count` for an exact match
 
 Both `shell` and `python` accept a positive `execution_timeout` in seconds. CLI `timeout` controls the client wait. Each invocation starts fresh. See the command and code examples below.
 
+## Pass multiline text from Bash
+
+For CLI calls, omit the body argument and use a quoted heredoc. Bash passes `$f` and quotes through to ReMe. Keep each closing marker alone at the start of its line. For direct tools or MCP, pass the same text as a string in `content`, `cmd`, `code` or `patch` without the outer CLI command or heredoc markers.
+
+```bash
+reme write path=remefs://daily/plan.md <<'NOTE'
+# Plan
+TODO Publish docs
+NOTE
+
+reme shell <<'EOF'
+for f in remefs://daily/*.md; do
+    rg 'TODO' "$f" | head -5
+done
+EOF
+
+reme python <<'PY'
+for line in reme.read("remefs://daily/plan.md").content.splitlines():
+    if "TODO" in line:
+        print(line)
+PY
+
+reme apply_patch <<'PATCH'
+*** Begin Patch
+*** Update File: daily/plan.md
+@@
+-TODO Publish docs
++DONE Publish docs
+*** End Patch
+PATCH
+```
+
+An explicit body argument takes precedence. Standard input preserves whitespace and the final newline. Empty input fails. To write an empty file, pass `content=''`. Only pass trusted programs to `shell` and `python`.
+
 ## Transfer files between the agent and ReMe
 
 | Operation | Tool / MCP | CLI | When to use it | Example arguments |

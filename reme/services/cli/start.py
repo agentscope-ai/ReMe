@@ -14,6 +14,7 @@ from ...plugin import resolve_plugin_runtime
 from ...schema import ServiceConfig
 from ..base import create_service
 from .local import run_local
+from .stdin import fill_stdin
 
 
 def precheck_start(svc_config: dict | None) -> bool:
@@ -76,6 +77,7 @@ def start_application(arguments: dict, environment: dict, inherited: dict[str, s
     try:
         if service is None:
             job, job_args, config = local_job_config(arguments)
+            job_args = fill_stdin(job, job_args)
             config["environment"] = public_env
             asyncio.run(run_local(Application(**config), job, job_args))
             return

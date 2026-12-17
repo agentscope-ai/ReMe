@@ -122,7 +122,9 @@ async def test_composed_step_validates_only_its_explicit_request(filesystem, sco
         await step(RuntimeContext(file_request={"path": "remefs://digest/a.md", "root": "/"}))
 
 
-def test_one_shot_cli_uses_the_normal_lifecycle(tmp_path):
+@pytest.mark.parametrize("args", [[], ["content=hello"]], ids=["stdin", "explicit"])
+def test_one_shot_cli_uses_the_normal_lifecycle(tmp_path, args):
+    body = '  {"中文":true}\r\n$HOME\\n\n\n'.encode()
     subprocess.run(
         [
             sys.executable,
@@ -133,14 +135,15 @@ def test_one_shot_cli_uses_the_normal_lifecycle(tmp_path):
             "job=write",
             f"workspace_dir={tmp_path}",
             "path=remefs://digest/cli.md",
-            "content=hello",
+            *args,
             "enable_logo=false",
             "log_to_file=false",
         ],
+        input=body,
         check=True,
         timeout=180,
     )
-    assert (tmp_path / "digest/cli.md").read_text() == "hello"
+    assert (tmp_path / "digest/cli.md").read_bytes() == (b"hello" if args else body)
 
 
 @pytest.mark.asyncio
