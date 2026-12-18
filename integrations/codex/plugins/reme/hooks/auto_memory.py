@@ -36,13 +36,26 @@ def clean_text(value: str) -> str:
     return re.sub(r"<system-reminder>.*?</system-reminder>", "", value, flags=re.DOTALL).strip()
 
 
+def _decode_transcript_line(raw: bytes) -> str | None:
+    """Defer only a UTF-8 sequence cut short at EOF. A newline would invalidate it."""
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        if exc.reason == "unexpected end of data" and exc.end == len(raw):
+            return None
+        raise
+
+
 def transcript_messages(path: Path, *, root_only: bool = True):
     """Read current completed-item events, excluding reasoning and response-item duplicates."""
-    with path.open(encoding="utf-8") as handle:
-        for index, line in enumerate(handle):
+    with path.open("rb") as handle:
+        for index, raw in enumerate(handle):
+            line = _decode_transcript_line(raw)
+            if line is None:
+                return
             try:
                 record = json.loads(line.rstrip("\r\n"))
-            except (json.JSONDecodeError, UnicodeError):
+            except json.JSONDecodeError:
                 if not line.endswith("\n"):
                     return
                 continue
@@ -291,8 +304,12 @@ def is_root_session(payload: dict, *, inspect_transcript: bool = True) -> bool:
         if "subagents" in path.parts:
             return False
         if inspect_transcript and path.is_file():
-            with path.open(encoding="utf-8") as handle:
-                first = json.loads(handle.readline())
+            with path.open("rb") as handle:
+                line = _decode_transcript_line(handle.readline())
+            if line is None:
+                # Only Stop capture rechecks session_meta on every transcript read.
+                return payload.get("hook_event_name") == "Stop"
+            first = json.loads(line)
             if isinstance(first, dict) and first.get("type") == "session_meta":
                 source = first.get("payload", {}).get("source")
                 if source == "subagent" or isinstance(source, dict) and "subagent" in source:
