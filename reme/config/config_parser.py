@@ -104,6 +104,12 @@ def parse_dot_notation(dot_list: list[str]) -> dict:
     return result
 
 
+def _finite_float_or_text(text: str) -> float | str:
+    """Preserve the spelling of a float that cannot travel in a JSON request."""
+    number = float(text)
+    return number if math.isfinite(number) else text
+
+
 def _convert_value(value_str: str) -> Any:
     """Convert string to appropriate Python type.
 
@@ -125,17 +131,15 @@ def _convert_value(value_str: str) -> Any:
 
     # Skip int/float for leading-zero strings to keep zip codes / ids intact
     if not _LEADING_ZERO_RE.match(s):
-        for converter in (int, float):
+        for converter in (int, _finite_float_or_text):
             try:
-                number = converter(s)
+                return converter(s)
             except ValueError:
                 continue
-            # float() also reads "nan" and "inf", which no JSON request can carry
-            return number if isinstance(number, int) or math.isfinite(number) else s
 
     # JSON handles lists, dicts, and explicitly-quoted strings
     try:
-        return json.loads(s)
+        return json.loads(s, parse_float=_finite_float_or_text, parse_constant=str)
     except ValueError:
         pass
 

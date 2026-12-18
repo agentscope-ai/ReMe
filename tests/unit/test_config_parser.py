@@ -1,5 +1,6 @@
 """Tests for configuration parsing helpers."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -116,6 +117,17 @@ def test_parse_kwargs_keeps_non_finite_numbers_as_strings(value):
         "limit": 5,
         "min_score": 0.5,
     }
+
+
+@pytest.mark.parametrize("token", ["NaN", "Infinity", "-Infinity", "1e999", "-9E+999"])
+def test_cli_collections_remain_json_serializable_with_nonfinite_values(token):
+    """Structured arguments can be sent as a strict JSON request, preserving other value types."""
+    action, payload = parse_args("search", f'filters={{"values":[7, 1e-2, {token}, true, null, "1e999"]}}')
+
+    wire = json.dumps(payload, allow_nan=False)
+
+    assert action == "search"
+    assert json.loads(wire) == {"filters": {"values": [7, 0.01, token, True, None, "1e999"]}}
 
 
 @pytest.mark.parametrize("item", ["=1", ".a=1", "a.=1", "a..b=1"])
