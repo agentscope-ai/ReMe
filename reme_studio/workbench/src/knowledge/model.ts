@@ -1,5 +1,16 @@
 import { parseDocument } from "yaml";
 
+export function tagFilePage(requested: number, totalPages: number) {
+  const pages = Math.max(1, totalPages);
+  return { page: Math.min(requested, pages), pages };
+}
+
+export function tagPagerLocation(pages: number, stack: boolean) {
+  if (pages <= 1) return null;
+  // The stacked layout replaces the file tree with the tag timeline.
+  return stack ? "timeline" : "tree";
+}
+
 export interface FileTree {
   name: string;
   path: string;

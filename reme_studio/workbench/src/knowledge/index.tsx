@@ -16,7 +16,12 @@ import type { StudioState, TagFiles } from "../../../client/src/protocol.ts";
 import { errorText, translator, UiError } from "../../../client/src/i18n.ts";
 import { useHost } from "../host.ts";
 import { useWorkspace } from "../resources.ts";
-import { buildTree, type FileTree } from "./model.ts";
+import {
+  buildTree,
+  tagFilePage,
+  tagPagerLocation,
+  type FileTree,
+} from "./model.ts";
 import DocumentPreview from "./DocumentPreview.tsx";
 import DocumentEditor from "./DocumentEditor.tsx";
 import SearchField from "../search-field.tsx";
@@ -261,6 +266,14 @@ export default function KnowledgeWorkspace({
     Math.ceil(timelineItems.length / DAILY_PAGE_SIZE),
   );
   const timelinePage = daily ? Math.min(dailyPage, dailyPages) : page;
+  const tagPager =
+    listJob === "list_tag_files" ? tagPagerLocation(pages, stack) : null;
+  const timelinePages = daily
+    ? dailyPages
+    : tagPager === "timeline"
+      ? pages
+      : 1;
+  const setTimelinePage = daily ? setDailyPage : setPage;
   useEffect(() => {
     const target = state.documentTarget;
     if (!target) {
@@ -317,6 +330,8 @@ export default function KnowledgeWorkspace({
     setError(null);
     const load = async () => {
       let next: string[];
+      let pagination = { page, pages: 1 };
+      let limited = false;
       let filter: { applied?: boolean; tags?: string[] } | undefined;
       if (query) {
         const result = await request<string>({
@@ -329,10 +344,6 @@ export default function KnowledgeWorkspace({
         const results = result.metadata.results as
           { path: string }[] | undefined;
         next = [...new Set((results ?? []).map((item) => item.path))];
-        if (live) {
-          setLimited(false);
-          setPages(1);
-        }
       } else if (activeTags?.length) {
         const result = await request<TagFiles>({
           type: "tagFiles",
@@ -341,11 +352,8 @@ export default function KnowledgeWorkspace({
           page,
         });
         filter = result.metadata.tag_filter as typeof filter;
+        pagination = tagFilePage(page, result.answer.total_pages);
         next = result.answer.items.map((item) => item.path);
-        if (live) {
-          setPages(Math.max(1, result.answer.total_pages));
-          setLimited(false);
-        }
       } else {
         const result = await request<string>({
           type: "list",
@@ -353,10 +361,7 @@ export default function KnowledgeWorkspace({
           includeHidden,
         });
         next = (result.metadata.items as string[] | undefined) ?? [];
-        if (live) {
-          setLimited(next.length >= 5000);
-          setPages(1);
-        }
+        limited = next.length >= 5000;
       }
       if (activeTags?.length && filter?.applied !== true)
         throw new UiError("tagFilterUnavailable");
@@ -367,6 +372,13 @@ export default function KnowledgeWorkspace({
           JSON.stringify(filter.tags) !== JSON.stringify(activeTags)
         )
           setSelectedTags(filter.tags);
+        setLimited(limited);
+        setPages(pagination.pages);
+        // When a refresh removes the last page, fetch the last remaining one.
+        if (pagination.page < page) {
+          setPage(pagination.page);
+          return;
+        }
         setPaths(next);
       }
     };
@@ -759,7 +771,7 @@ export default function KnowledgeWorkspace({
           }}
         />
         {limited && <p className="navigator-note">{t("limitedFiles")}</p>}
-        {pages > 1 && (
+        {tagPager === "tree" && (
           <div className="pagination">
             <button
               aria-label={t("previousPage")}
@@ -838,7 +850,7 @@ export default function KnowledgeWorkspace({
                         : timelineItems
                     }
                   />
-                  {daily && dailyPages > 1 && (
+                  {timelinePages > 1 && (
                     <nav
                       className="timeline-pagination"
                       aria-label={t("navigation")}
@@ -849,7 +861,7 @@ export default function KnowledgeWorkspace({
                         disabled={editorOpen || timelinePage <= 1}
                         onClick={() => {
                           selectDocument("");
-                          setDailyPage(timelinePage - 1);
+                          setTimelinePage(timelinePage - 1);
                         }}
                       >
                         <ArrowLeft size={14} aria-hidden />
@@ -857,16 +869,16 @@ export default function KnowledgeWorkspace({
                       <span>
                         {t("pageLabel", {
                           page: timelinePage,
-                          total: dailyPages,
+                          total: timelinePages,
                         })}
                       </span>
                       <button
                         className="icon-button"
                         aria-label={t("nextPage")}
-                        disabled={editorOpen || timelinePage >= dailyPages}
+                        disabled={editorOpen || timelinePage >= timelinePages}
                         onClick={() => {
                           selectDocument("");
-                          setDailyPage(timelinePage + 1);
+                          setTimelinePage(timelinePage + 1);
                         }}
                       >
                         <ArrowRight size={14} aria-hidden />
