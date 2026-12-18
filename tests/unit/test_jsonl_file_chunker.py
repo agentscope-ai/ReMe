@@ -7,6 +7,8 @@ import json
 import os
 import tempfile
 
+import pytest
+
 from reme.components.file_chunker import JsonlFileChunker
 
 # ---------------------------------------------------------------------------
@@ -189,6 +191,40 @@ def test_overlap_lines_shared():
         print(f"  Created {len(chunks)} chunks with overlap")
     finally:
         os.unlink(path)
+
+
+@pytest.mark.parametrize(
+    ("values", "mode", "overlap", "line_cap", "expected"),
+    [
+        (["a" * 12, "b" * 12, "c" * 12, "d" * 37], "chars", 30, None, [(1, 3), (3, 4)]),
+        (["日" * 4, "月" * 4, "星" * 4, "雪" * 12], "bytes", 30, None, [(1, 3), (3, 4)]),
+        (["a", "b", "c", "d"], "chars", 4, 2, [(1, 2), (2, 3), (3, 4)]),
+        (["a", "b", "c" * 70], "chars", 4, None, [(1, 2), (3, 3)]),
+    ],
+)
+def test_overlap_leaves_room_for_the_next_record(tmp_path, values, mode, overlap, line_cap, expected):
+    """Retain the largest usable suffix while including a new record in every window."""
+    records = [json.dumps(value, ensure_ascii=False) + "\n" for value in values]
+    path = tmp_path / "records.jsonl"
+    path.write_text("".join(records), encoding="utf-8")
+    chunker = JsonlFileChunker(max_chars=64, max_overlap_chars=overlap, max_lines_per_chunk=line_cap, mode=mode)
+
+    _, chunks = _run(chunker.chunk(path))
+
+    assert [(chunk.start_line, chunk.end_line) for chunk in chunks] == expected
+    assert [chunk.text for chunk in chunks] == ["".join(records[start - 1 : end]) for start, end in expected]
+
+
+def test_line_capped_chunks_drop_overlap_if_it_covers_all_records(tmp_path):
+    path = tmp_path / "records.jsonl"
+    path.write_text("".join(f'"{number:03d}"\n' for number in range(1000)), encoding="utf-8")
+    chunker = JsonlFileChunker(max_chars=2000, max_overlap_chars=120, max_lines_per_chunk=20)
+
+    _, chunks = _run(chunker.chunk(path))
+
+    assert [(chunk.start_line, chunk.end_line) for chunk in chunks] == [
+        (start, start + 19) for start in range(1, 1001, 20)
+    ]
 
 
 def test_overlap_capped_by_max_overlap_chars():
