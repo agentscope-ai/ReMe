@@ -20,16 +20,16 @@ canonical "new target" — the agent decides per-reference whether
 to rewrite (via ``file_move`` to a merge target), edit the
 citing prose, or accept dangling.
 
-Permission: honors the request-scoped ``_allowed_paths`` constraint
-injected by the server into the RuntimeContext; without it, restricting
-read/edit/write alone would still let a scoped request delete any path
-in the workspace, including whole folders.
+Permission: honors the request-scoped ``_allowed_paths`` and
+``_allowed_write_paths`` constraints injected by the server into the
+RuntimeContext; without them, restricting read/edit/write alone would still let
+a scoped request delete any path in the workspace, including whole folders.
 """
 
 import shutil
 from pathlib import Path
 
-from ._path import check_path_permission, resolve_path
+from ._path import check_write_permission, resolve_path
 from ..base_step import BaseStep
 from ...core.registry import R
 from ...utils.documents.wikilink_handler import WikilinkHandler
@@ -79,7 +79,12 @@ class DeleteStep(BaseStep):
         target, err = resolve_path(workspace_dir, path)
         if err or target is None:
             return {"path": path, "error": err or "invalid path"}
-        if not check_path_permission(workspace_dir, target, self.context.get("_allowed_paths")):
+        if not check_write_permission(
+            workspace_dir,
+            target,
+            self.context.get("_allowed_paths"),
+            self.context.get("_allowed_write_paths"),
+        ):
             return {"path": path, "error": "no permission to delete this path"}
         if target.is_file():
             inbound = await WikilinkHandler.find_inbound(self.file_store, target=path)

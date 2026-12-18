@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from ._path import check_path_permission, display_path, gate_md, resolve_path
+from ._path import check_write_permission, display_path, gate_md, resolve_path
 from ..base_step import BaseStep
 from ...utils.files.path_lock import get_path_lock
 
@@ -14,6 +14,7 @@ async def frontmatter_target(
     workspace_path: Path,
     path: str,
     allowed_paths: object,
+    allowed_write_paths: object = None,
 ) -> AsyncIterator[tuple[Path | None, dict]]:
     """Yield a locked Markdown target or its path error payload."""
     workspace = Path(workspace_path or ".").resolve()
@@ -26,7 +27,7 @@ async def frontmatter_target(
 
     original_target = target
     target, is_md = gate_md(target)
-    if not check_path_permission(workspace, target, allowed_paths):
+    if not check_write_permission(workspace, target, allowed_paths, allowed_write_paths):
         payload["error"] = "no permission to update this file"
         yield None, payload
     else:

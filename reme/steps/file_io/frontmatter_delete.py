@@ -8,10 +8,10 @@ zero-side-effect read.
 
 ``path`` is a path relative to the workspace.
 
-Permission: honors the request-scoped ``_allowed_paths`` constraint
-injected by the server into the RuntimeContext; without it, restricting
-read/edit/write alone would still leave frontmatter of arbitrary workspace
-Markdown files mutable.
+Permission: honors the request-scoped ``_allowed_paths`` and
+``_allowed_write_paths`` constraints injected by the server into the
+RuntimeContext; without them, restricting read/edit/write alone would still
+leave frontmatter of arbitrary workspace Markdown files mutable.
 """
 
 import frontmatter
@@ -35,7 +35,13 @@ class FrontmatterDeleteStep(BaseStep):
         keys = list(keys)
 
         allowed_paths = self.context.get("_allowed_paths")
-        async with frontmatter_target(self.file_store.workspace_path, path, allowed_paths) as (target, payload):
+        allowed_write_paths = self.context.get("_allowed_write_paths")
+        async with frontmatter_target(
+            self.file_store.workspace_path,
+            path,
+            allowed_paths,
+            allowed_write_paths,
+        ) as (target, payload):
             if target is not None:
                 if not keys:
                     payload["error"] = "keys is empty"

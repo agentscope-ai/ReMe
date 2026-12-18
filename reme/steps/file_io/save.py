@@ -8,7 +8,7 @@ from ._base import _FileIOStep
 from ._file_io import detect_file_encoding, write_file_safe
 from ...utils.files.file_version import FileChangedError
 from ...utils.files.path_lock import get_path_lock
-from ._path import check_path_permission, resolve_path
+from ._path import check_write_permission, resolve_path
 from ...core.registry import R
 
 
@@ -34,7 +34,12 @@ class SaveStep(_FileIOStep):
         if error or target is None:
             self._fail(error or "invalid path", path=raw_path)
             return self.context.response
-        if not check_path_permission(self.workspace_path, target, self.context.get("_allowed_paths")):
+        if not check_write_permission(
+            self.workspace_path,
+            target,
+            self.context.get("_allowed_paths"),
+            self.context.get("_allowed_write_paths"),
+        ):
             self._fail("no permission to write this file", path=raw_path)
             return self.context.response
         lock = await get_path_lock(target)

@@ -23,10 +23,10 @@ from ...core.registry import R
 class FrontmatterUpdateStep(BaseStep):
     """Set frontmatter keys on a markdown file from a ``metadata`` dict.
 
-    Permission: honors the request-scoped ``_allowed_paths`` constraint
-    injected by the server into the RuntimeContext;
-    without it, restricting read/edit/write alone would still leave
-    frontmatter of arbitrary workspace Markdown files mutable.
+    Permission: honors the request-scoped ``_allowed_paths`` and
+    ``_allowed_write_paths`` constraints injected by the server into the
+    RuntimeContext; without them, restricting read/edit/write alone would still
+    leave frontmatter of arbitrary workspace Markdown files mutable.
 
     ``_allowed_frontmatter_keys`` optionally limits updates to an injected
     list of top-level keys.  Omitting it (or setting it to ``None``) preserves
@@ -53,7 +53,13 @@ class FrontmatterUpdateStep(BaseStep):
                     key_error = f"frontmatter key(s) not allowed: {names}"
 
         allowed_paths = self.context.get("_allowed_paths")
-        async with frontmatter_target(self.file_store.workspace_path, path, allowed_paths) as (target, payload):
+        allowed_write_paths = self.context.get("_allowed_write_paths")
+        async with frontmatter_target(
+            self.file_store.workspace_path,
+            path,
+            allowed_paths,
+            allowed_write_paths,
+        ) as (target, payload):
             if target is not None:
                 if not metadata:
                     payload["error"] = "no fields to update"
