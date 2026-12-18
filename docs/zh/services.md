@@ -120,8 +120,21 @@ Studio 通过 `list_agents` 独立读取 Agent 列表。`watch_agent_session` �
 
 ## 主动智能运行时 {#proactive-runtime}
 
-`proactive` 初始化一个 Remy 和四个后台 Runtime：项目记忆、笔记跟进、金融、科技早报。
-它们位于 `components.agent_runtime`；`components.agent_manager.default` 只管理后台任务。
+`proactive` 预设启动 Remy 并配置下列后台 Runtime。调用任务管理或提醒 Job 时，用 Runtime ID 作为 `agent_name`。
+
+| Runtime ID | 触发方式 | 用途 |
+| --- | --- | --- |
+| `auto_memory` | 对话和截图事件 | 记录项目进展、用户要求和已验证的发现。 |
+| `notebook_follow_up` | 对话事件 | 跟进笔记中已有的条目。 |
+| `auto_fin` | 金融新闻和行情事件 | 跟踪市场并报告显著涨跌。 |
+| `tech_news` | 应用时区每天 08:00 | 整理 AI 与科技简报。 |
+| `auto_dream_personal` | 批量 Markdown 对话事件 | 整理个人偏好和长期要求。 |
+| `auto_dream_procedural` | 批量 JSONL 执行记录（默认关闭） | 整理已验证的方法。 |
+| `auto_dream_wiki` | 批量 Markdown 对话事件 | 整理可长期查阅的知识。 |
+
+[Auto Dream](./auto_dream.md) 介绍记忆任务的输入与批处理规则。`proactive_cc` 继承同一组后台任务。
+
+Runtime 在 `components.agent_runtime` 中配置，`components.agent_manager.default` 只管理后台任务。
 Runtime 持有会话引用、执行锁、独立 Inbox 和 Outbox，Job 负责单轮执行和调度，Step 每次调用重新创建。
 共享的 AgentWrapper 和 App Server 仍由 Application 管理。
 
