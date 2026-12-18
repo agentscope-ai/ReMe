@@ -1,15 +1,17 @@
-# OS / editor
+# OS / local tools
 .DS_Store
 .idea/
 .vscode/
 .qoder/
 *.code-workspace
+.codegraph/
+.claude/skills/
+/.doc/
 
 # Local environment
 .env
 .env.*
 !.env.example
-!example.env
 .venv/
 venv/
 env/
@@ -18,8 +20,6 @@ private*/
 # Python caches / test artifacts
 __pycache__/
 *.py[cod]
-*$py.class
-.ipynb_checkpoints/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
@@ -32,11 +32,10 @@ build/
 dist/
 node_modules/
 *.egg-info/
-integrations/*/reports/
+/rust/target/
 
 # Logs / temporary files
 *.log
-nohup.out
 nohup*.out
 log/
 logs/
@@ -44,54 +43,14 @@ runs/
 tmp*/
 temp*/
 .trash/
-
-# Local tool indexes (rebuildable, machine-local)
-.codegraph/
-
-# Local previews and experiment outputs
 /outputs/
 
 # ReMe runtime data
 .reme/
 .reme-shell-demo/
 reme_workspace/
-reme_workspace_auto_fin_real_test*/
+daily/
 vault/
 *.db
 *.sqlite
 *.sqlite3
-
-# Documentation build outputs
-docs/_build/
-site/
-
-evaluation/
-# Home's evaluation package is source code, not benchmark output.
-!plugins/home/src/reme_home/evaluation/
-!plugins/home/src/reme_home/evaluation/*.py
-# The pi-Bench suite ships its own trace-history render config, which must
-# stay in git even though it lives under an evaluation/ directory.
-!benchmark/pibench/config/bench/evaluation/
-!benchmark/pibench/config/bench/evaluation/**
-datasets/
-
-# Claude Code skills (local only)
-.claude/skills/
-
-# Benchmark memory workspaces (created on demand by run.py via mkdir)
-benchmark/*/workspaces/
-
-# Benchmark datasets (LongMemEval via download.py, BEAM via git clone)
-benchmark/*/dataset/
-
-# Benchmark outputs (created on demand by run.py via mkdir)
-benchmark/*/results/
-
-# integration tests outputs
-tests/integration/logs/
-daily/
-
-# ReMe native engine build artifacts
-/rust/target/
-/rust/.venv/
-/rust/dist/

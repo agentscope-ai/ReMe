@@ -1,66 +1,30 @@
-# 关键词与标签搜索
+# 从线索查回原文
 
-用 `reme search` 搜索已索引的笔记。MCP 工具名为 `reme_search`，HTTP 路径为 `/search`。`file_system` 预设检索有权读取的日记和摘要。`default` 和 Studio 还包括会话交接、全局记忆和项目记录。BM25 直接从工作区文件建索引，`source_dirs` 至少要指定一个来源目录。
+在[快速开始](./quick_start.md)的工作区里，周一写的是 `timeout`，周二用的是 `timed out`。试着分别找出两段。
 
-| 想找什么 | CLI 示例 | 返回内容 |
-| --- | --- | --- |
-| 提到 SQLite 的段落 | `reme search query=SQLite` | 按相关性排列的原文片段 |
-| 标记为 research 的笔记 | `reme search 'tags=["research"]' page=1` | 按路径排序的文件和标签 |
-| 研究笔记中的 SQLite 段落 | `reme search query=SQLite 'tags=["research"]'` | 先按标签筛选，再按关键词排序 |
-
-## 选择参数
-
-至少给出一个非空关键词或标签。只传标签时只查标签索引。传入关键词时，内置配置通过 `components.keyword_index.default.backend` 选择 BM25。要按精确文本或正则表达式查找未索引的文件，可用 `reme shell cmd="rg -n SQLite remefs://project"`。
-
-| 参数 | 用法 |
-| --- | --- |
-| `query` | 关键词。默认对 Markdown 正文评分，原文行号包含开头的元数据和空行 |
-| `tags`、`tag_match` | 标签数组，默认 `any` 匹配任一标签，`all` 要求全部匹配 |
-| `path` | 缩小范围，例如 `remefs://daily` |
-| `limit` | 默认返回 5 个文件。只查标签时每页最多 1000 个文件 |
-| `context_lines` | 仅限关键词搜索，默认保留命中行前后各 2 行，设为 0 只返回命中行 |
-| `page` | 仅限标签查询，从 1 开始 |
-
-## 读懂结果
-
-关键词搜索的 `answer` 包含来源和原文片段，`metadata.results` 保存结构化结果。以下示例中，查询 `SQLite rollback` 命中第 6、7 行。`context_lines=1` 让相邻片段合并成第 5 至 8 行。
-
-```json
-{
-  "path": "remefs://daily/release.md",
-  "version": "source-v7",
-  "score": 1.35,
-  "coverage": 2.1,
-  "passages": [
-    {
-      "start_line": 5,
-      "end_line": 8,
-      "matched_lines": [
-        6,
-        7
-      ],
-      "content": "准备\nSQLite 发布\nrollback 步骤\n验证\n"
-    }
-  ],
-  "truncated": false
-}
+```bash
+reme search query=timeout limit=5
+reme shell cmd="grep -n 'timed out' remefs://daily/*.md"
 ```
 
-可用 `reme shell cmd="sed -n '5,8p' remefs://daily/release.md"` 核对原文。超过展示预算时，`truncated` 为真。只查标签时，`answer.items` 列出当前页的文件和标签，`total_files` 和 `total_pages` 给出总数。
+## 用标签缩小范围 {#tags}
 
-## 更新与重建
+当同一个意思有多种写法，可以给笔记设置一致的标签。在示例工作区执行以下命令。第一条会替换整组标签，已有笔记请先合并要保留的标签。
 
-Local、SQLite、SSH 和 SFTP 使用同一套调度。两个内部任务依次更新 BM25、标签和文件图谱。`default` 和 Studio 还会更新供 `list_context` 使用的概览索引。
+```bash
+reme update_frontmatter path=remefs://daily/tue.md key=memory_tags 'value=["mail"]'
+```
 
-- 通过 ReMe 写文件时，`refresh_indexes` 收到 `index.changes` 通知，合并 0.25 秒内的修改后刷新。每 30 秒还会检查积压队列。
-- `reconcile_indexes` 在服务启动时后台扫描一次，之后按应用时区每天凌晨 3 点扫描，核对新增、修改和删除的文件。直接用编辑器或远程工具修改文件后，通常要等到下一次扫描。
-- 在 `default.yaml` 里用 `jobs.refresh_indexes.coalesce_seconds` 调整合并时间，用两个任务各自的 `cron` 调整检查周期。关闭 `reconcile_indexes` 会同时关闭启动核对和定时核对。
-- 两个索引 Job 默认不对外开放。需要手动核对外部修改时，可在启动服务时设置 `jobs.reconcile_indexes.enable_serve=true`，然后执行 `reme reconcile_indexes`。
+标签索引异步刷新。稍后再查询，预期会看到标签 `mail` 和 `daily/tue.md`。若结果暂时为空，先检查文件头，再稍后重试。
 
-同一轮任务中，来源和权限相同的索引共享目录清单。仅修改 YAML 时会复用正文分词结果和链接，并更新命中行号。`name` 或 `description` 类型错误时，其余有效字段仍可用。单个文件解析失败会记录路径，下次核对时重试。联合搜索只返回正文与标签版本一致的结果。
+```bash
+reme list_tags path=remefs://daily
+reme search 'tags=["mail"]'
+reme traverse path=remefs://daily/tue.md direction=backward depth=1
+```
 
-每个索引在自己的目录中写入 `head.bin` 和 `parts/`。解析规则变化时，受影响的索引从源文件重建。用 `reme health_check show_metadata=true` 查看索引状态。
+`traverse` 查询其他文件指向周二笔记的链接。没有建立链接时，结果可能为空。示例交接里的纯文本行号不会自动成为图上的边。详见[索引 Skill](./reference/skills.md)。
 
-索引根据文件变化异步更新。索引正在重建时，`metadata.error.code` 为 `index_rebuilding`。可稍后重试或先用 Shell 查询原文。
+## 搜不到时
 
-用 `reme list_tags` 浏览标签，或用 `reme traverse` 查看文件链接。关系摘要在 `answer` 中，节点和边在 `metadata.graph` 中。
+先用 `cat` 确认文件和路径，再核对当前预设的索引范围。关键词、标签和图谱从文件派生。写入后到下一次刷新之间会有延迟。检查应用日志中的索引刷新结果，先保留工作区原文。

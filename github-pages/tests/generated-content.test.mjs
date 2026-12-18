@@ -15,12 +15,31 @@ test("generates every required bilingual guide", async () => {
   const names = [
     "overview.md",
     "configuration.md",
-    "services.md",
-    "docker.md",
-    "operations.md",
-    "integrations.md",
+    "introduction.md",
+    "file_system.md",
+    "shell.md",
+    "python.md",
+    "integration.md",
+    "connector.md",
+    "context_agent.md",
+    "memory.md",
+    "context.md",
+    "reminder.md",
+    "plugins/index.md",
+    "plugins/harness_connector.md",
+    "plugins/domain_context_agent.md",
+    "deployment.md",
+    "reference/skills.md",
+    "blog/index.md",
+    "blog/reme5.md",
+    "index.md",
+    "quick_start.md",
+    "memory_search.md",
+    "auto_memory.md",
+    "proactive_runtime.md",
+    "contributing.md",
+    "plugins/finance-watch.md",
     "plugin_development.md",
-    "faq.md",
     "reference/cli.md",
     "reference/jobs.md",
     "benchmarks/memlens.md",
@@ -29,46 +48,14 @@ test("generates every required bilingual guide", async () => {
   for (const language of ["zh", "en"]) {
     for (const name of names) await access(path.join(generatedDir, language, name));
   }
-  await access(path.join(generatedDir, "zh/integrations/claude-code.md"));
-  await access(path.join(generatedDir, "en/integrations/claude-code.md"));
-  await access(path.join(generatedDir, "en/integrations/codex.md"));
-  await access(path.join(generatedDir, "zh/integrations/codex.md"));
-  await access(path.join(generatedDir, "en/integrations/qoder.md"));
-  await access(path.join(generatedDir, "zh/integrations/qoder.md"));
-  await access(path.join(generatedDir, "en/integrations/zcode.md"));
-  await access(path.join(generatedDir, "zh/integrations/zcode.md"));
-  await access(path.join(generatedDir, "en/integrations/gemini-cli.md"));
-  await access(path.join(generatedDir, "zh/integrations/gemini-cli.md"));
-  await access(path.join(generatedDir, "zh/integrations/hermes.md"));
-  await access(path.join(generatedDir, "en/integrations/hermes.md"));
-  await access(path.join(generatedDir, "zh/integrations/dsh.md"));
-  await access(path.join(generatedDir, "en/integrations/dsh.md"));
-  await access(path.join(generatedDir, "zh/integrations/openclaw.md"));
-  await access(path.join(generatedDir, "en/integrations/openclaw.md"));
-  await access(path.join(generatedDir, "public/figures/dsh/reme-status-overview.png"));
-  for (const name of ["qwenpaw.png", "deepseek-harness.svg", "openclaw.svg", "claude-code.png", "hermes.svg", "zvec.ico", "faiss.png"]) {
-    await access(path.join(generatedDir, "public/ecosystem", name));
-  }
 });
 
 test("maps mirrored pages back to their canonical repository sources", async () => {
   const sourceMap = JSON.parse(await readFile(path.join(generatedDir, ".source-map.json"), "utf8"));
   assert.equal(sourceMap["zh/overview.md"], "README_ZH.md");
   assert.equal(sourceMap["en/overview.md"], "README.md");
-  assert.equal(sourceMap["en/integrations/dsh.md"], "integrations/dsh/README.md");
-  assert.equal(sourceMap["zh/integrations/openclaw.md"], "integrations/openclaw/README_ZH.md");
-  assert.equal(sourceMap["en/integrations/claude-code.md"], "integrations/claude_code/README.md");
-  assert.equal(sourceMap["zh/integrations/claude-code.md"], "integrations/claude_code/README_ZH.md");
-  assert.equal(sourceMap["en/integrations/codex.md"], "integrations/codex/README.md");
-  assert.equal(sourceMap["zh/integrations/codex.md"], "integrations/codex/README_ZH.md");
-  assert.equal(sourceMap["en/integrations/qoder.md"], "integrations/qoder/README.md");
-  assert.equal(sourceMap["zh/integrations/qoder.md"], "integrations/qoder/README_ZH.md");
-  assert.equal(sourceMap["en/integrations/zcode.md"], "integrations/zcode/README.md");
-  assert.equal(sourceMap["zh/integrations/zcode.md"], "integrations/zcode/README_ZH.md");
-  assert.equal(sourceMap["en/integrations/gemini-cli.md"], "integrations/gemini_cli/README.md");
-  assert.equal(sourceMap["zh/integrations/gemini-cli.md"], "integrations/gemini_cli/README_ZH.md");
-  assert.equal(sourceMap["en/integrations/hermes.md"], "integrations/hermes_agent/README.md");
-  assert.equal(sourceMap["zh/plugins/lme.md"], "plugins/lme/README_ZH.md");
+  assert.equal(sourceMap["zh/plugins/finance-watch.md"], "plugins/finance-watch/README.md");
+  assert.equal(sourceMap["en/plugins/finance-watch.md"], undefined);
   assert.equal(sourceMap["en/reference/jobs.md"], "reme/builtin/config/default.yaml");
   for (const language of ["zh", "en"]) {
     for (const benchmark of ["memlens", "mobilemem"]) {
@@ -101,11 +88,35 @@ test("preserves legacy MemLens addresses and anchors with a generated redirect",
   }
 });
 
-test("publishes the canonical benchmark chart for both blog languages", async () => {
-  const name = "memlens-256k-four-models-judge.svg";
-  const source = await readFile(path.join(repoDir, "benchmark/memlens/docs/figure", name), "utf8");
-  const published = await readFile(path.join(generatedDir, "public/figures/benchmarks/memlens", name), "utf8");
-  assert.equal(published, source);
+test("legacy guides preserve the site prefix, query and anchor", async () => {
+  for (const lang of ["zh", "en"]) {
+    for (const [from, to] of [["reference/cli", "integration"], ["memory_as_file", "file_system"], ["reme-blog", "blog/"]]) {
+      const page = await readFile(path.join(generatedDir, lang, from + ".md"), "utf8");
+      const { head } = parseYaml(page.split("---")[1]);
+      const location = { search: "?a=1", hash: "#section", replace: (url) => { location.href = url; } };
+      runInNewContext(head[1][2], { window: { location }, location });
+      const url = new URL(location.href, `https://example.org/ReMe/${lang}/${from}`);
+      assert.equal(url.pathname + url.search + url.hash, `/ReMe/${lang}/${to}?a=1#section`);
+    }
+    assert.equal(legacyRoutes[lang + "-memory_as_file"], `/${lang}/file_system`);
+  }
+});
+
+test("archived evaluation links preserve anchors on a pinned revision", async () => {
+  for (const language of ["zh", "en"]) {
+    for (const name of ["beam", "longmemeval", "memlens", "mobilemem", "pibench", "toolmemory"]) {
+      const page = await readFile(path.join(generatedDir, language, "benchmarks", name + ".md"), "utf8");
+      const { head } = parseYaml(page.split("---")[1]);
+      let target;
+      runInNewContext(head[1][2], {
+        window: { location: { hash: "#results", replace: (value) => { target = new URL(value); } } },
+      });
+      assert.equal(target.origin, "https://github.com");
+      assert.match(target.pathname, /^\/agentscope-ai\/ReMe\/blob\/[a-f0-9]{40}\/benchmark\//);
+      assert.ok(target.pathname.includes(`/benchmark/${name}/`));
+      assert.equal(target.hash, "#results");
+    }
+  }
 });
 
 test("publishes the root READMEs as localized project overviews", async () => {
@@ -120,69 +131,15 @@ test("publishes the root READMEs as localized project overviews", async () => {
     const image = overview.match(/<img [^>]*src="(\.\.\/figure\/[^"]+)"/);
     assert.ok(image, "the overview must reference a local illustration");
     await access(path.resolve(generatedDir, language, image[1]));
-    for (const page of ["memory_search", "blog_20260920"]) {
+    for (const page of ["memory_search", "context"]) {
       assert.ok(overview.includes(`(https://reme.agentscope.io/${language}/${page})`));
     }
   }
 });
 
-test("keeps Claude Code language switches on the documentation site", async () => {
-  const english = await readFile(path.join(generatedDir, "en/integrations/claude-code.md"), "utf8");
-  const chinese = await readFile(path.join(generatedDir, "zh/integrations/claude-code.md"), "utf8");
-  assert.match(english, /\[中文说明\]\(\/zh\/integrations\/claude-code\)/);
-  assert.match(chinese, /\[English\]\(\/en\/integrations\/claude-code\)/);
-  assert.doesNotMatch(english, /\]\([^)]*README_ZH\.md\)/);
-  assert.doesNotMatch(chinese, /\]\([^)]*README\.md\)/);
-});
-
-test("keeps Qoder language switches on the documentation site", async () => {
-  const english = await readFile(path.join(generatedDir, "en/integrations/qoder.md"), "utf8");
-  const chinese = await readFile(path.join(generatedDir, "zh/integrations/qoder.md"), "utf8");
-  assert.match(english, /\[中文说明\]\(\/zh\/integrations\/qoder\)/);
-  assert.match(chinese, /\[English\]\(\/en\/integrations\/qoder\)/);
-  assert.doesNotMatch(english, /\]\([^)]*README_ZH\.md\)/);
-  assert.doesNotMatch(chinese, /\]\([^)]*README\.md\)/);
-});
-
-test("keeps ZCode language switches on the documentation site", async () => {
-  const english = await readFile(path.join(generatedDir, "en/integrations/zcode.md"), "utf8");
-  const chinese = await readFile(path.join(generatedDir, "zh/integrations/zcode.md"), "utf8");
-  assert.match(english, /\[中文说明\]\(\/zh\/integrations\/zcode\)/);
-  assert.match(chinese, /\[English\]\(\/en\/integrations\/zcode\)/);
-  assert.doesNotMatch(english, /\]\([^)]*README_ZH\.md\)/);
-  assert.doesNotMatch(chinese, /\]\([^)]*README\.md\)/);
-});
-
-test("keeps Gemini CLI language switches on the documentation site", async () => {
-  const english = await readFile(path.join(generatedDir, "en/integrations/gemini-cli.md"), "utf8");
-  const chinese = await readFile(path.join(generatedDir, "zh/integrations/gemini-cli.md"), "utf8");
-  assert.match(english, /\[中文说明\]\(\/zh\/integrations\/gemini-cli\)/);
-  assert.match(chinese, /\[English\]\(\/en\/integrations\/gemini-cli\)/);
-  assert.doesNotMatch(english, /\]\([^)]*README_ZH\.md\)/);
-  assert.doesNotMatch(chinese, /\]\([^)]*README\.md\)/);
-});
-
-test("publishes OpenClaw and Hermes integration figures with site-safe links", async () => {
-  for (const [page, integration] of [
-    ["en/integrations/openclaw.md", "openclaw"],
-    ["zh/integrations/openclaw.md", "openclaw"],
-    ["en/integrations/hermes.md", "hermes"],
-  ]) {
-    const content = await readFile(path.join(generatedDir, page), "utf8");
-    const images = [...content.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)];
-    assert.ok(images.length, `${page}: screenshots must exist`);
-    for (const [, source] of images) {
-      assert.ok(source.startsWith(`/figures/${integration}/`), `${page}: ${source}`);
-      await access(path.join(generatedDir, "public", source.slice(1)));
-    }
-  }
-  const hermesEnglish = await readFile(path.join(generatedDir, "en/integrations/hermes.md"), "utf8");
-  assert.match(hermesEnglish, /\(\/zh\/integrations\/hermes\)/);
-});
-
 test("uses the default CLI for text operations in both languages", async () => {
   for (const lang of ["zh", "en"]) {
-    for (const page of ["overview", "quick_start", "reference/cli", "integrations"]) {
+    for (const page of ["overview", "quick_start", "integration"]) {
       const text = await readFile(path.join(generatedDir, lang, page + ".md"), "utf8");
       assert.doesNotMatch(text, /\breme (?:read|write|edit)\b|\bjob=(?:read|write|edit)\b/);
       assert.match(text, /^reme shell\b/m);
@@ -191,18 +148,14 @@ test("uses the default CLI for text operations in both languages", async () => {
   }
 });
 
-test("generates only callable Jobs across the Studio inheritance chain", async () => {
+test("generates only callable Jobs from the default and file system presets", async () => {
   const files = parseYaml(await readFile(path.join(repoDir, "reme/builtin/config/file_system.yaml"), "utf8"));
   const config = parseYaml(await readFile(path.join(repoDir, "reme/builtin/config/default.yaml"), "utf8"));
-  const studio = parseYaml(await readFile(path.join(repoDir, "reme/builtin/config/studio.yaml"), "utf8"));
   assert.equal(config.extends, "file_system");
-  assert.equal(studio.extends, "default");
   const jobs = { ...files.jobs };
-  for (const preset of [config, studio]) {
-    for (const [name, job] of Object.entries(preset.jobs)) jobs[name] = { ...jobs[name], ...job };
-  }
+  for (const [name, job] of Object.entries(config.jobs)) jobs[name] = { ...jobs[name], ...job };
   const callableJobs = Object.entries(jobs)
-    .filter(([, job]) => job.enable_serve !== false && !["background", "cron"].includes(job.backend))
+    .filter(([, job]) => job.enabled !== false && job.enable_serve !== false && !["background", "cron"].includes(job.backend))
     .map(([name]) => name);
 
   for (const language of ["zh", "en"]) {
@@ -214,27 +167,23 @@ test("generates only callable Jobs across the Studio inheritance chain", async (
     for (const job of callableJobs) assert.ok(reference.includes(`### ${"`"}${job}${"`"}`), job);
     for (const name of callableJobs) {
       const section = reference.split("### `" + name + "`")[1].split("\n##")[0];
-      if (name === "read" || name === "write") {
-        assert.ok(section.includes("Studio · `POST /" + name + "`"), name);
-      } else {
-        assert.ok(section.includes("reme " + name), name);
-      }
+      assert.ok(section.includes("reme " + name), name);
+      assert.equal(section.includes("file_system · default"), name in files.jobs, name);
       if (name === "upload" || name === "download") {
         assert.match(section, /\| `local_path` \| `string` \| (yes|是) \|/);
-        assert.match(section, /services.md#file-transfers/);
+        assert.match(section, /integration.md#file-transfers/);
         assert.doesNotMatch(section, /data_base64/);
       }
       const mcp = section.indexOf("MCP · `reme_" + name + "`");
       const job = jobs[name];
-      assert.equal(mcp >= 0, job.backend !== "stream" && job.enable_serve !== false && job.enable_tool !== false, name);
+      assert.equal(mcp >= 0, job.backend !== "stream" && job.enable_serve !== false && job.enable_tool !== false && !["upload", "download"].includes(name), name);
       if (mcp >= 0) assert.ok(section.indexOf("reme " + name) < mcp, name);
     }
     assert.doesNotMatch(reference, /MCP · `reme_(read|write|edit)`/);
     assert.doesNotMatch(reference, /^reme (read|write|edit)\b/m);
-    assert.doesNotMatch(reference, /^### `edit`/m);
-    assert.match(reference, /reme shell cmd="cat remefs:\/\/daily\/plan\.md"/);
+    assert.doesNotMatch(reference, /^### `(?:read|write|edit|chat|tts|asr)`/m);
+    assert.match(reference, /reme shell cmd="cat remefs:\/\/daily\/tue\.md"/);
     assert.match(reference, /reme apply_patch < changes\.patch/);
-    assert.match(reference, /reme start config=studio jobs\.tts\.enabled=true/);
     assert.match(reference, /reme upload local_path=/);
     assert.match(reference, /reme download remefs_path=/);
     assert.doesNotMatch(reference, /^reme reme_/m);
@@ -246,7 +195,6 @@ test("keeps generated content disposable and excludes internal plans", async () 
   await assert.rejects(access(path.join(generatedDir, "plans")));
   await access(path.join(generatedDir, ".vitepress", "config.mts"));
   await access(path.join(generatedDir, "public", "reme-icon.svg"));
-  await access(path.join(generatedDir, "public", "reme-logo.svg"));
   assert.equal(
     (await readFile(path.join(generatedDir, "public", "CNAME"), "utf8")).trim(),
     "reme.agentscope.io",
@@ -262,5 +210,20 @@ test("maps every legacy query-string document ID to a generated page", async () 
     assert.match(route, /^\/(?:zh|en)\//, id);
     const relative = route.endsWith("/") ? `${route.slice(1)}index.md` : `${route.slice(1)}.md`;
     await access(path.join(generatedDir, relative));
+  }
+});
+
+test("links the launch article and the four shipped Skills in both languages", async () => {
+  for (const lang of ["zh", "en"]) {
+    const page = (name) => readFile(path.join(generatedDir, lang, name + ".md"), "utf8");
+    assert.match(await page("blog/index"), /\(\.\/reme5\.md\)/);
+    const post = await page("blog/reme5");
+    for (const topic of ["harness_connector", "domain_context_agent"]) {
+      assert.ok(post.includes(`../plugins/${topic}.md`));
+    }
+    const skills = await page("reference/skills");
+    for (const name of ["reme", "record-skill", "index-skill", "reminder_skill"]) {
+      assert.ok(skills.includes(`/${name}${lang === "zh" ? "_zh" : ""}/SKILL.md`));
+    }
   }
 });

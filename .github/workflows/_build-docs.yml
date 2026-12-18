@@ -3,11 +3,6 @@ name: _Build documentation
 on:
   workflow_call:
     inputs:
-      run_tests:
-        description: Run the documentation test suite before building
-        required: false
-        default: true
-        type: boolean
       upload_pages_artifact:
         description: Upload the build for a later GitHub Pages deployment job
         required: false
@@ -43,7 +38,6 @@ jobs:
         run: npm ci
 
       - name: Run tests
-        if: inputs.run_tests
         run: npm test
 
       - name: Build documentation

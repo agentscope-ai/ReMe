@@ -1,0 +1,295 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="1280" height="632" viewBox="0 0 1280 632" role="img" aria-labelledby="title desc">
+  <title id="title">ReMe • From agents to files</title>
+  <desc id="desc">Agents use the ReMe Skill with the CLI or MCP to access context or work directly with files.
+    Context Agents use the Record, Index and Reminder skills as configured. The shell finds tasks in daily
+    notes and Python writes a handoff. The remefs paths stay the same across Local, SQLite, SSH and SFTP.</desc>
+  <defs>
+    <style>
+      :root {
+        --text: #202933; --dim: #536578; --icon: #344453; --string: #445e87;
+        --accent: #096f66; --soft: #e9f6f3; --blue: #315faf; --sky: #eff5ff;
+        --panel: #cbd6df; --conn: #90a1b1; --amber: #aa5e10;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --text: #e1e7ee; --dim: #afc2d5; --icon: #ccd6e0; --string: #b0c6e6;
+          --accent: #7ddaca; --soft: #10322f; --blue: #96bfff; --sky: #162841;
+          --panel: #44576c; --conn: #73879a; --amber: #ffc279;
+        }
+      }
+      text { fill: var(--text); font: 600 23px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif }
+      .heading { font-size: 28px; font-weight: 700; letter-spacing: -.55px }
+      .skill { font-size: 22px }
+      .note { font-size: 18px; font-weight: 500; fill: var(--dim) }
+      .code, .file { font: 18px "SFMono-Regular", Consolas, "Liberation Mono", monospace }
+      .file { font-size: 19px }
+      .accent { fill: var(--accent) }
+      .blue { fill: var(--blue) }
+      .string { fill: var(--string) }
+      .panel, .rule { fill: none; stroke: var(--panel); stroke-width: 1.7 }
+      .icon, .symbol, .wire, .flow, .branch, .signal {
+        fill: none; stroke-linecap: round; stroke-linejoin: round;
+      }
+      .icon { stroke: var(--icon); stroke-width: 4 }
+      .symbol { stroke: var(--accent); stroke-width: 3 }
+      .wire, .branch { stroke: var(--conn); stroke-width: 2.2 }
+      .flow { stroke: var(--accent); stroke-width: 3.6; stroke-dasharray: 7 10; opacity: 0 }
+      .signal { stroke: var(--accent); stroke-width: 3 }
+      .context { stroke: var(--blue) }
+      .backend { color: var(--icon) }
+      .backend .icon { stroke: currentColor }
+      .backend text { fill: currentColor }
+      .line { transform-box: fill-box }
+      .summary { display: none }
+      @media (max-width: 540px) {
+        .listing, .tool-name { display: none }
+        .summary { display: inline }
+        .heading { font-size: 31px }
+        .skill { font-size: 25px }
+        .file { font-size: 21px }
+        .wire, .branch { stroke-width: 3 }
+        #shell text, #python text { font-size: 28px }
+      }
+      /* The base frame is complete, including all commands, without animation. */
+      @media (prefers-reduced-motion: no-preference) {
+        .eyes { animation: blink 6s linear infinite }
+        .signal { animation: signal 2.8s ease-out var(--delay, 0s) infinite }
+        .flow { animation: dash 1s linear infinite, active 16s linear var(--at) infinite }
+        .panel { animation: edge 16s linear var(--at) infinite }
+        .backend { animation: chosen 16s linear var(--at) infinite }
+        .line { animation: type 16s steps(28, end) var(--at) infinite }
+        .listing { transform-box: fill-box; animation: reveal-shell 16s linear 4s infinite }
+        #python .listing { animation-name: reveal-python; animation-delay: 8s }
+        #python .line { animation-name: quick-type }
+        .hit { animation: hit 16s linear var(--at) infinite }
+        .save { animation: save 16s ease-out infinite; transform-box: fill-box; transform-origin: center }
+      }
+      @keyframes blink { 0%, 46%, 50%, 100% { opacity: 1 } 48% { opacity: 0 } }
+      @keyframes signal { 0%, 70%, 100% { opacity: 0 } 30% { opacity: 1 } }
+      @keyframes dash { to { stroke-dashoffset: -34 } }
+      @keyframes active { 0%, 25%, 100% { opacity: 0 } 3%, 22% { opacity: 1 } }
+      @keyframes edge {
+        0%, 25%, 100% { stroke: var(--panel) }
+        3%, 22% { stroke: var(--highlight, var(--accent)); stroke-width: 2.5 }
+      }
+      @keyframes chosen {
+        0%, 25%, 100% { color: var(--icon) }
+        3%, 22% { color: var(--accent) }
+      }
+      /* Uncover one line at a time while its text types across the row. */
+      @keyframes reveal-shell {
+        0% { clip-path: inset(-4px -4px 100%); animation-timing-function: steps(3, jump-start) }
+        18.75%, 100% { clip-path: inset(-4px -4px -2px) }
+      }
+      @keyframes reveal-python {
+        0% { clip-path: inset(-4px -4px 100%); animation-timing-function: steps(7, jump-start) }
+        21.875%, 100% { clip-path: inset(-4px -4px -2px) }
+      }
+      @keyframes type {
+        0% { clip-path: inset(-5px 100% -5px -4px) }
+        6%, 100% { clip-path: inset(-5px -5px -5px -4px) }
+      }
+      @keyframes quick-type {
+        0% { clip-path: inset(-5px 100% -5px -4px) }
+        3%, 100% { clip-path: inset(-5px -5px -5px -4px) }
+      }
+      @keyframes hit {
+        0%, 24%, 100% { fill: var(--string) }
+        2%, 21% { fill: var(--accent); font-weight: 700 }
+      }
+      @keyframes save {
+        0%, 70% { opacity: 0; transform: scale(.4) }
+        72% { opacity: .8 }
+        80%, 100% { opacity: 0; transform: scale(2.2) }
+      }
+    </style>
+    <path id="arrow" d="M-7 -7L0 0 -7 7"/>
+    <path id="skills" d="M640 66V72Q640 83 629 83H415Q399 83 399 99V106M640 72Q640 83 651 83H925Q941 83 941 99V106"/>
+    <path id="internal" d="M128 155V202"/>
+    <path id="direct" d="M941 155V161Q941 178 924 178H589Q573 178 573 194V202"/>
+    <path id="lookup" d="M941 155V161Q941 178 924 178H196Q180 178 180 194V202"/>
+    <path id="shell-in" d="M266 430H281Q298 430 298 413V336Q298 320 314 320H320"/>
+    <path id="shell-out" d="M816 320H826Q842 320 842 336V396Q842 412 858 412H864"/>
+    <path id="python-in" d="M266 430H281Q298 430 298 447V495Q298 511 314 511H320"/>
+    <path id="python-out" d="M816 511H826Q842 511 842 495V464Q842 448 858 448H864"/>
+    <path id="local" d="M1108 430H1116Q1132 430 1132 414V296Q1132 280 1148 280H1160"/>
+    <path id="sqlite" d="M1108 430H1116Q1132 430 1132 414V391Q1132 375 1148 375H1160"/>
+    <path id="ssh" d="M1108 430H1116Q1132 430 1132 446V454Q1132 470 1148 470H1160"/>
+    <path id="sftp" d="M1108 430H1116Q1132 430 1132 446V549Q1132 565 1148 565H1160"/>
+  </defs>
+
+  <!-- Agents and the skills they use. -->
+  <g transform="translate(583 18) scale(.6)">
+    <g class="icon" stroke-width="5">
+      <rect x="-40" y="13" width="80" height="62" rx="18"/>
+      <path d="M0 13V-2H-12M-50 38V50M50 38V50"/>
+      <path class="eyes" d="M-14 39V49M14 39V49" style="stroke-width:6"/>
+    </g>
+    <path class="signal" d="M7 -10Q14 -2 7 6"/>
+    <path class="signal" style="--delay:.32s" d="M14 -16Q24 -2 14 12"/>
+  </g>
+  <text x="628" y="52" class="heading" style="font-size:33px">Agents</text>
+  <g class="wire">
+    <use xlink:href="#skills"/>
+    <use xlink:href="#internal" stroke-dasharray="4 6"/>
+    <use xlink:href="#direct"/>
+    <use xlink:href="#lookup"/>
+    <use xlink:href="#arrow" transform="translate(128 202) rotate(90)"/>
+    <use xlink:href="#arrow" transform="translate(180 202) rotate(90)"/>
+    <use xlink:href="#arrow" transform="translate(573 202) rotate(90)"/>
+  </g>
+  <use class="flow context" xlink:href="#internal" style="--at:0s"/>
+  <use class="flow" xlink:href="#direct" style="--at:4s"/>
+  <use class="flow" xlink:href="#lookup" style="--at:12s"/>
+  <g text-anchor="middle">
+    <rect x="103" y="106" width="592" height="49" rx="15" fill="var(--sky)" stroke="var(--blue)" stroke-opacity=".36"/>
+    <path class="rule" d="M291 117V144M470 117V144"/>
+    <text class="skill blue" x="197" y="138">Record Skill</text>
+    <text class="skill blue" x="380" y="138">Index Skill</text>
+    <text class="skill blue" x="582" y="138">Reminder Skill</text>
+    <rect x="761" y="106" width="360" height="49" rx="15" fill="var(--soft)" stroke="var(--accent)" stroke-opacity=".42"/>
+    <path class="rule" d="M947 117V144"/>
+    <text class="skill accent" x="854" y="138">ReMe Skill</text>
+    <text class="skill accent" x="1034" y="138">CLI / MCP</text>
+  </g>
+
+  <!-- The context agent and a direct tool call share the same workspace. -->
+  <g class="wire">
+    <use xlink:href="#shell-in"/><use xlink:href="#shell-out"/>
+    <use xlink:href="#python-in"/><use xlink:href="#python-out"/>
+    <use xlink:href="#local"/><use xlink:href="#sqlite"/>
+    <use xlink:href="#ssh"/><use xlink:href="#sftp"/>
+    <use xlink:href="#arrow" x="320" y="320"/><use xlink:href="#arrow" x="864" y="412"/>
+    <use xlink:href="#arrow" x="320" y="511"/><use xlink:href="#arrow" x="864" y="448"/>
+    <use xlink:href="#arrow" x="1160" y="280"/><use xlink:href="#arrow" x="1160" y="375"/>
+    <use xlink:href="#arrow" x="1160" y="470"/><use xlink:href="#arrow" x="1160" y="565"/>
+  </g>
+  <use class="flow context" xlink:href="#shell-in" style="--at:1.5s"/>
+  <use class="flow" xlink:href="#shell-out" style="--at:4s"/>
+  <use class="flow" xlink:href="#direct" style="--at:8s"/>
+  <use class="flow" xlink:href="#python-out" style="--at:8s"/>
+  <use class="flow" xlink:href="#local" style="--at:0s"/>
+  <use class="flow" xlink:href="#sqlite" style="--at:4s"/>
+  <use class="flow" xlink:href="#ssh" style="--at:8s"/>
+  <use class="flow" xlink:href="#sftp" style="--at:12s"/>
+
+  <g class="titles" text-anchor="middle">
+    <text class="heading" x="139" y="232">Context Layer</text>
+    <text class="heading" x="573" y="232">FS Tools</text>
+    <text class="heading" x="991" y="232">File System</text>
+    <text class="heading" x="1218" y="232">Backend</text>
+  </g>
+
+  <g id="context">
+    <rect class="panel" x="12" y="252" width="254" height="364" rx="15" style="--at:0s;--highlight:var(--blue)"/>
+    <g class="symbol context" transform="translate(50 296) scale(.8) rotate(45)">
+      <path d="M0 -33V-23M0 23V33M-14 -23H14V-18Q14 -8 4 -8H-4Q-14 -8 -14 -18ZM-14 9H14V17Q14 23 4 23H-4Q-14 23 -14 17ZM-6 9V0M6 9V0"/>
+    </g>
+    <text x="84" y="293">Connector</text>
+    <text class="note" x="84" y="319">Session logs</text>
+    <g class="wire">
+      <path d="M50 325V346M50 404V425"/>
+      <use xlink:href="#arrow" transform="translate(50 346) rotate(90)"/>
+      <use xlink:href="#arrow" transform="translate(50 425) rotate(90)"/>
+    </g>
+    <g class="symbol context" transform="translate(50 375) scale(.78)">
+      <path d="M-25 2L-18 -18H18L25 2V19H-25ZM-25 2H-11L-6 9H6L11 2H25M-8 -8H8"/>
+    </g>
+    <text x="84" y="372">Inbox</text>
+    <text class="note" x="84" y="398">New messages</text>
+    <g class="symbol context" transform="translate(50 460) scale(.8)">
+      <rect x="-23" y="-19" width="46" height="37" rx="10"/>
+      <path d="M0 -19V-27H-8M-29 -4V4M29 -4V4M-8 -4V3M8 -4V3"/>
+    </g>
+    <text x="84" y="456">Context Agent</text>
+    <text class="note" x="84" y="482">Update memory</text>
+    <path class="rule" d="M31 505H247"/>
+    <text class="note" text-anchor="middle" x="139" y="542">Session · Project · Global</text>
+    <g transform="translate(76 577)" class="symbol" style="stroke:var(--amber);stroke-width:2.4">
+      <path d="M-11 6Q-8 3 -8 -3A8 8 0 0 1 8 -3Q8 3 11 6ZM-2 10Q0 13 2 10M0 -11V-13"/>
+    </g>
+    <text class="note" x="98" y="583" style="fill:var(--amber)">Reminders</text>
+  </g>
+
+  <!-- The same two daily notes and handoff as the README walkthrough. -->
+  <g id="shell" transform="translate(330 252)">
+    <rect class="panel" width="486" height="136" rx="15" style="--at:4s"/>
+    <path class="symbol" d="M21 16L32 27 21 38M37 38H49"/>
+    <text x="65" y="35">Linux-style shell</text>
+    <text x="464" y="34" class="code accent tool-name" text-anchor="end">reme_shell</text>
+    <path class="rule" d="M20 51H466"/>
+    <g class="summary">
+      <text class="code accent" x="20" y="105">rg '^TODO ' remefs://daily</text>
+    </g>
+    <g class="listing">
+      <text x="20" y="77" class="code line" style="--at:4s"><tspan class="accent">ls</tspan> remefs://daily</text>
+      <text x="20" y="101" class="code line" style="--at:5s"><tspan class="accent">cat</tspan> remefs://daily/mon.md</text>
+      <text x="20" y="125" class="code line" style="--at:6s"><tspan class="accent">rg</tspan> -n <tspan class="string">'^TODO '</tspan> remefs://daily | <tspan class="accent">head</tspan> -n 5</text>
+    </g>
+  </g>
+  <g id="python" transform="translate(330 406)">
+    <rect class="panel" width="486" height="210" rx="15" style="--at:8s"/>
+    <path class="symbol" d="M28 19L20 27 28 35M44 19L52 27 44 35M39 15L32 39"/>
+    <text x="65" y="35">Python CodeAct</text>
+    <text x="464" y="34" class="code accent tool-name" text-anchor="end">reme_python</text>
+    <path class="rule" d="M20 51H466"/>
+    <g class="summary">
+      <text x="20" y="96">3 matches → 2 tasks</text>
+      <text class="code accent" x="20" y="160">remefs://digest/handoff.md</text>
+    </g>
+    <g class="listing">
+      <text x="20" y="73" class="code line" style="--at:8s">p = <tspan class="string">"remefs://daily"</tspan></text>
+      <text x="20" y="94" class="code line" style="--at:8.5s">r = <tspan class="accent">reme.grep</tspan>(<tspan class="string">"^TODO "</tspan>, p, glob=<tspan class="string">"*.md"</tspan>)</text>
+      <text x="20" y="115" class="code line" style="--at:9s"><tspan class="accent">if</tspan> r.truncated: <tspan class="accent">raise</tspan> ValueError()</text>
+      <text x="20" y="136" class="code line" style="--at:9.5s">ts = {h.text.strip() <tspan class="accent">for</tspan> h <tspan class="accent">in</tspan> r.matches}</text>
+      <text x="20" y="157" class="code line" style="--at:10s">s = <tspan class="string">"\n"</tspan>.join(sorted(ts))</text>
+      <text x="20" y="178" class="code line" style="--at:10.5s">out = <tspan class="string">"remefs://digest/handoff.md"</tspan></text>
+      <text x="20" y="199" class="code line" style="--at:11s"><tspan class="accent">reme.tee</tspan>(out, stdin=s, create_only=<tspan class="accent">True</tspan>)</text>
+    </g>
+  </g>
+
+  <g id="filesystem" transform="translate(874 252)">
+    <rect class="panel" width="234" height="364" rx="15" style="--at:12s"/>
+    <g class="icon" transform="translate(117 302) scale(.74)">
+      <path d="M-49-19 0-43 49-19 0 5ZM-49 0 0 24 49 0M-49 19 0 43 49 19"/>
+    </g>
+    <text x="23" y="40" class="file accent" style="font-weight:700">remefs://</text>
+    <path class="branch" d="M30 55V232H47M30 72H47M30 152H47M30 205H47M66 85V125H83M66 99H83M66 165V179H83"/>
+    <text x="55" y="78" class="file">daily/</text>
+    <text x="90" y="105" class="file string hit" style="--at:5.6s">mon.md</text>
+    <text x="90" y="131" class="file string hit" style="--at:6.5s">tue.md</text>
+    <text x="55" y="158" class="file">digest/</text>
+    <text x="90" y="185" class="file string hit" style="--at:11s">handoff.md</text>
+    <circle class="save" cx="146" cy="179" r="15" fill="none" stroke="var(--accent)" opacity="0" stroke-width="2"/>
+    <text x="55" y="211" class="file">project/</text>
+    <text x="55" y="238" class="file">resource/</text>
+    <path class="rule" d="M20 255H214"/>
+  </g>
+
+  <!-- Alternative backends for the same paths. -->
+  <g text-anchor="middle">
+    <g class="backend" style="--at:0s" transform="translate(1218 280)">
+      <path class="icon" transform="scale(.7)" d="M-33 21V-21Q-33 -27 -27 -27H-10L0 -17H27Q33 -17 33 -11V21Q33 27 27 27H-27Q-33 27 -33 21ZM-33 -7H33"/>
+      <text y="48">Local</text>
+    </g>
+    <g class="backend" style="--at:4s" transform="translate(1218 375)">
+      <g class="icon" transform="scale(.67)">
+        <ellipse cy="-22" rx="29" ry="11"/>
+        <path d="M-29 -22V22C-29 37 29 37 29 22V-22M-29 0C-29 15 29 15 29 0"/>
+      </g>
+      <text y="50">SQLite</text>
+    </g>
+    <g class="backend" style="--at:8s" transform="translate(1218 470)">
+      <g class="icon" style="stroke-width:3">
+        <rect x="-23" y="-19" width="46" height="33" rx="4"/>
+        <path d="M-9 21H9M0 14V21M-12 -8L-6 -3 -12 2M0 2H9"/>
+      </g>
+      <text y="48">SSH</text>
+    </g>
+    <g class="backend" style="--at:12s" transform="translate(1218 565)">
+      <path class="icon" d="M-19 -10H19L10 -19M19 -10L10 -1M19 10H-19L-10 19M-19 10L-10 1" style="stroke-width:3.5"/>
+      <text y="48">SFTP</text>
+    </g>
+  </g>
+</svg>

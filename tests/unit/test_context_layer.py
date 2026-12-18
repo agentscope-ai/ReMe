@@ -25,10 +25,18 @@ async def test_connector_does_not_replay_a_session_after_restart(make_app, tmp_p
     ]
     source.write_text("".join(json.dumps(event) + "\n" for event in events))
     log = tmp_path / "workspace/resource/codex/abc.jsonl"
-    async with make_app("default", components={"connector": {"local_codex": {"start_at": "beginning"}}}) as app:
+    async with make_app("default") as app:
+        assert (await app.run_job("watch_codex")).success
+        assert not log.exists()
+
+    with source.open("a") as stream:
+        for event in events[1:]:
+            event["payload"]["turn_id"] = "b"
+            stream.write(json.dumps(event) + "\n")
+    async with make_app("default") as app:
         assert (await app.run_job("watch_codex")).success
         original = log.read_bytes()
-        assert b"question" in original
+        assert [json.loads(row)["turn_id"] for row in original.splitlines()] == ["b", "b"]
     async with make_app("default") as app:
         assert (await app.run_job("watch_codex")).success
         assert log.read_bytes() == original

@@ -5,7 +5,7 @@ description = "Monitor major CLS events and the BTC daily candle with ReMe."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11"
-dependencies = ["reme-ai>=0.4.3,<0.5", "finance-mcp>=0.2.1,<0.3"]
+dependencies = ["reme-ai>=0.5.0,<0.6", "finance-mcp>=0.2.1,<0.3"]
 
 [project.entry-points."reme.plugins"]
 finance-watch = "reme_finance_watch"

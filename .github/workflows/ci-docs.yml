@@ -6,34 +6,13 @@ on:
     paths:
       - '.github/workflows/ci-docs.yml'
       - '.github/workflows/_build-docs.yml'
-      - 'AGENTS.md'
       - 'README.md'
       - 'README_ZH.md'
       - 'docs/**'
       - 'github-pages/**'
       - 'reme/builtin/config/**'
-      - 'integrations/claude_code/README.md'
-      - 'integrations/claude_code/README_ZH.md'
-      - 'integrations/codex/README.md'
-      - 'integrations/codex/README_ZH.md'
-      - 'integrations/codex/figures/**'
-      - 'integrations/qoder/README.md'
-      - 'integrations/qoder/README_ZH.md'
-      - 'integrations/zcode/README.md'
-      - 'integrations/zcode/README_ZH.md'
-      - 'integrations/gemini_cli/README.md'
-      - 'integrations/gemini_cli/README_ZH.md'
-      - 'integrations/hermes_agent/README.md'
-      - 'integrations/hermes_agent/figures/**'
-      - 'integrations/dsh/README*.md'
-      - 'integrations/dsh/figures/**'
-      - 'integrations/openclaw/README*.md'
-      - 'integrations/openclaw/figures/**'
-      - 'plugins/*/README*.md'
-      - 'benchmark/*/README*.md'
-      - 'benchmark/memlens/docs/**'
-      - 'benchmark/mobilemem/docs/**'
-      - 'benchmark/toolmemory/gitcha.png'
+      - 'reme/builtin/skills/**'
+      - 'plugins/finance-watch/README*.md'
   workflow_dispatch:
 
 concurrency:
@@ -47,5 +26,3 @@ jobs:
   documentation:
     name: Test and build documentation
     uses: ./.github/workflows/_build-docs.yml
-    with:
-      run_tests: true

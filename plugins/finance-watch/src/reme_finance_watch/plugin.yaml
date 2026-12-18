@@ -1,41 +1,27 @@
 backends:
   finance_cls: reme_finance_watch.connector:ClsConnector
-  finance_btc: reme_finance_watch.connector:BtcConnector
+  finance_inbox: reme_finance_watch.connector:FinanceInbox
   finance_watch: reme_finance_watch.agent:FinanceAgent
 
 application_defaults:
   components:
     connector:
       finance_cls: {backend: finance_cls}
-      finance_btc: {backend: finance_btc}
     inbox:
-      finance_watch: {backend: message}
+      finance_watch: {backend: finance_inbox}
     context_agent:
       finance_watch:
         backend: finance_watch
         personal_agent_id: remy
         agent_wrapper: default
         topic_name: finance
-        job_tools: [read_inbox, shell, python, update_frontmatter]
-        skills: [record-skill]
+        job_tools: [read_inbox, shell, apply_patch, update_frontmatter, manage_reminder]
+        skills: [record-skill, reminder_skill]
   jobs:
-    collect_finance_cls:
+    run_finance_watch:
       backend: cron
-      description: Collect a small batch of CLS news.
+      description: Review unread CLS news and the live BTCUSDT daily change in one batch.
       cron: "*/5 * * * *"
       steps:
         - {backend: collect_connector_step, connector: finance_cls, inbox: finance_watch, page_size: 20}
-    collect_finance_btc:
-      backend: cron
-      description: Check the live BTCUSDT daily candle.
-      cron: "* * * * *"
-      steps:
-        - {backend: collect_connector_step, connector: finance_btc, inbox: finance_watch}
-    run_finance_watch:
-      backend: cron
-      description: Maintain finance notes and submit qualifying alerts.
-      cron: "*/5 * * * *"
-      wake_on: inbox.finance_watch
-      coalesce_seconds: 1
-      steps:
         - {backend: run_context_agent_step, context_agent: finance_watch}

@@ -1,1 +1,0 @@
-../../reme/builtin/skills/reme_zh/SKILL.md

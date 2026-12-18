@@ -1,100 +1,53 @@
----
-title: 快速开始
-description: 用 ReMe CLI 启动服务，通过 reme shell 和 reme apply_patch 读写笔记、搜索原文并核对改动。
----
+# 十分钟完成一次交接
 
-# 快速开始
+示例使用两份虚构的邮件故障记录。目标是找出重复的待办，保存一份带出处的交接文件。全程无需模型密钥。
 
-把一条发布计划写入工作区，再用 Shell 找到它、更新状态。这个示例无需模型或 API Key。
+## 启动文件服务
 
-## 安装
-
-在新的 Python 环境中安装 ReMe。
-
-```bash
-python -m pip install reme-ai
-```
-
-| 安装命令 | 包含的能力 |
-| --- | --- |
-| `pip install reme-ai` | `file_system` 预设、CLI、HTTP、MCP、文件操作、搜索、本地和 SQLite 存储，无需 AgentScope |
-| `pip install "reme-ai[core]"` | 增加默认 Context Layer、AgentScope、Codex、Claude、SSH、SFTP、联网搜索和地理区域查询 |
-| `pip install "reme-ai[core,dev]"` | 增加开发工具和测试依赖 |
-| `pip install "reme-ai[core,studio]"` | 完整后端和 Studio 前端，可运行 `reme start config=studio` |
-
-`studio` 单独提供前端资源，`dev` 单独提供开发和测试工具。
-
-从源码运行时，准备好 Rust 工具链，在仓库根目录安装本地引擎和 Python 包。
+在 ReMe 源码根目录打开两个 Bash 终端，使用同一个 Python 3.11+ 虚拟环境，并准备 Rust 工具链。请使用新的工作区，避免覆盖同名笔记。第一个终端执行后保持运行。
 
 ```bash
 python -m pip install ./rust -e .
+reme start config=file_system workspace_dir=.reme-shell-demo/mailer
 ```
 
-## 启动
+## 写入两份记录 {#notes}
 
-在一个终端启动服务并保持运行。默认地址是 `127.0.0.1:2333`。如果端口被占用，在启动命令后加上 `service.port=8181`。
-
-```bash
-reme start config=file_system workspace_dir=.reme-quickstart
-```
-
-需要自动整理本地会话时，请先查看[预设与模型配置](./configuration.md)，再使用 `reme start`。
-
-在另一个终端使用相同的 Python 环境。CLI 默认通过 HTTP 连接服务，无需配置 MCP。
-
-```bash
-reme health_check
-reme help
-```
-
-`reme help` 会显示当前可用的命令。可以在 [`service.cli_aliases`](./reference/cli.md#cli-aliases) 中配置短名。
-
-## 写入和检索
-
-`remefs://` 是 ReMe 文件系统的根目录。默认本地存储会把这条笔记保存到 `.reme-quickstart/daily/release.md`。补丁头使用相对路径。`Add File` 会覆盖同名文件，请用空工作区练习。
+第二个终端先执行 `reme health_check` 确认服务可用，然后运行以下命令。
 
 ```bash
 reme apply_patch <<'PATCH'
 *** Begin Patch
-*** Add File: daily/release.md
-+TODO 发布文档
+*** Add File: daily/mon.md
++Mail 42 arrived twice after a timeout.
++TODO trace message 42
+*** Add File: daily/tue.md
++The server accepted mail 42 before the client timed out.
++TODO trace message 42
++TODO test retry with the same message ID
 *** End Patch
 PATCH
-reme shell cmd="rg -n TODO remefs://daily"
+reme shell cmd="grep -n TODO remefs://daily/*.md"
 ```
 
-Shell 直接搜索文件，返回路径、行号和原文。
+会看到三行，其中 `trace message 42` 出现两次。若要跟着[博客](./blog/reme5.md)体验，可在这里切换到文章继续。
 
-```text
-remefs://daily/release.md:1:TODO 发布文档
-```
-
-需要跨文件查找相关笔记时，用 [`reme search`](./memory_search.md)。给索引留一点更新时间。
+## 合并并保留出处
 
 ```bash
-reme search query="发布文档" path=remefs://daily
+reme python <<'PY'
+tasks = {}
+for hit in reme.iter_grep("^TODO ", "remefs://daily", glob="*.md"):
+    tasks.setdefault(hit.text.strip(), []).append(f"{hit.path}#{hit.line}")
+lines = [f"{task} ({', '.join(refs)})" for task, refs in tasks.items()]
+reme.tee("remefs://digest/handoff.md", stdin="\n".join(lines), create_only=True)
+print(len(tasks))
+PY
+reme shell cmd="cat remefs://digest/handoff.md"
 ```
 
-## 更新和核对
+输出的计数是 `2`。其中一项同时指向 `mon.md#2` 和 `tue.md#2`。脚本用 `#` 后的数字记录当时的行号。打开一个新终端，重复最后一条命令即可读取交接结果。
 
-将待办标记为已完成，再读回第一行。
+## 结束和重跑
 
-```bash
-reme apply_patch <<'PATCH'
-*** Begin Patch
-*** Update File: daily/release.md
-@@
--TODO 发布文档
-+DONE 发布文档
-*** End Patch
-PATCH
-reme shell cmd="sed -n '1p' remefs://daily/release.md"
-```
-
-第一行现在是 `DONE 发布文档`。多处内容相同时，在补丁中加上前后文，指定要改的位置。
-
-## 让 Agent 使用 CLI
-
-让 Agent 在同一环境中运行 `reme help`，再试着执行 `reme shell cmd="cat remefs://daily/release.md"`。可以把 [ReMe 中文 Skill](https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/skills/reme_zh/SKILL.md) 交给 Agent。更多示例见 [CLI 参考](./reference/cli.md)。
-
-客户端只能调用工具时，可选用 [MCP](./services.md#mcp)。上面的读取命令对应 `reme_shell`，参数为 `{"cmd":"cat remefs://daily/release.md"}`。
+在第一个终端按 Ctrl+C 停止服务。本地文件仍在 `.reme-shell-demo/mailer`。重启同一工作区即可继续阅读。`create_only=True` 会拒绝覆盖已有清单，重做实验请换工作区。下一步可以[接入 Agent](./integration.md)或[启用自动整理](./configuration.md)。

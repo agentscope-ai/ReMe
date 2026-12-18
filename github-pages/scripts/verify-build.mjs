@@ -34,14 +34,6 @@ const requiredFiles = [
   "404.html",
   "CNAME",
   "reme-icon.svg",
-  "reme-logo.svg",
-  "ecosystem/qwenpaw.png",
-  "ecosystem/deepseek-harness.svg",
-  "ecosystem/openclaw.svg",
-  "ecosystem/claude-code.png",
-  "ecosystem/hermes.svg",
-  "ecosystem/zvec.ico",
-  "ecosystem/faiss.png",
   "hashmap.json",
   "sitemap.xml",
   "llms.txt",
@@ -54,23 +46,17 @@ const requiredFiles = [
   "en/traffic.html",
   "zh/configuration.html",
   "en/configuration.html",
-  "zh/reme-blog.html",
-  "en/reme-blog.html",
-  "zh/blog_20260920.html",
-  "en/blog_20260920.html",
-  "zh/blog_20261009.html",
-  "en/blog_20261009.html",
-  "zh/blog_20261124.html",
-  "en/blog_20261124.html",
+  ...["zh", "en"].flatMap((lang) =>
+    ["quick_start", "context", "memory", "reminder", "plugins/index", "plugins/finance-watch", "contributing", "blog/index", "blog/reme5", "reference/skills"]
+      .map((page) => `${lang}/${page}.html`)),
   "zh/benchmarks/memlens.html",
   "en/benchmarks/memlens.html",
   "zh/benchmarks/mobilemem.html",
   "en/benchmarks/mobilemem.html",
   "zh/memlens_256k_evaluation.html",
   "en/memlens_256k_evaluation.html",
-  "figures/benchmarks/memlens/memlens-256k-four-models-judge.svg",
-  "zh/services.html",
-  "en/services.html",
+  "zh/integration.html",
+  "en/integration.html",
   "zh/reference/jobs.html",
   "en/reference/jobs.html",
   "zh/configuration/llms.txt",
@@ -91,54 +77,13 @@ assert.ok(sitemap.includes("<lastmod>"), "sitemap must include canonical-source 
 assert.ok(!sitemap.includes("<loc>https://reme.agentscope.io/</loc>"), "root redirect must not be indexed");
 assert.ok(!sitemap.includes('hreflang="zh-CN" href="https://reme.agentscope.io/"'), "root must not duplicate zh-CN");
 
+assert.ok(!sitemap.includes("/auto_memory<"), "redirects must stay out of the sitemap");
+assert.ok(sitemap.includes("/en/file_system<"), "the file system guide must be indexed");
+
 const ChineseConfiguration = await readFile(path.join(outputDir, "zh/configuration.html"), "utf8");
 assert.match(ChineseConfiguration, /搜索文档/);
 assert.match(ChineseConfiguration, /复制 Markdown/);
 assert.match(ChineseConfiguration, /在 GitHub 查看源文件/);
-
-const ChineseBlog = await readFile(path.join(outputDir, "zh/blog_20260920.html"), "utf8");
-assert.match(ChineseBlog, /<h1[^>]*>给记忆加上“标签”/);
-assert.match(ChineseBlog, />记忆标签<\/p>/, "the Chinese sidebar must use the localized article name");
-assert.match(
-  ChineseBlog,
-  /<a class="VPLink link link" href="\/zh\/reme-blog"[^>]*>.*?<h2 class="text"[^>]*>ReMe 博客<\/h2>/,
-  "the blog sidebar heading must link to the blog landing page",
-);
-
-const EnglishBlog = await readFile(path.join(outputDir, "en/blog_20260920.html"), "utf8");
-assert.match(EnglishBlog, /<h1[^>]*>ReMe Memory Tags/);
-assert.match(EnglishBlog, /How Does the Tag Index Work\?/);
-assert.doesNotMatch(EnglishBlog, /full article is currently available in Chinese/);
-
-for (const language of ["zh", "en"]) {
-  const multimodalBlog = await readFile(path.join(outputDir, language, "blog_20261009.html"), "utf8");
-  const homeBlogRoute = `/${language}/blog_20261124`;
-  assert.ok(multimodalBlog.includes(`href="${homeBlogRoute}"`), "the blog sidebar must link to the HoMe article");
-  const overview = await readFile(path.join(outputDir, language, "overview.html"), "utf8");
-  assert.ok(
-    overview.includes(`href="https://reme.agentscope.io${homeBlogRoute}"`),
-    "the project overview must link to the published HoMe article",
-  );
-  const configLink = overview.match(/<a\b[^>]*href="([^"]+)"[^>]*>\s*<code>reme\/builtin\/config\/default\.yaml<\/code>\s*<\/a>/);
-  assert.equal(
-    configLink?.[1],
-    "https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/config/default.yaml",
-    `${language} overview must link to the default configuration source`,
-  );
-  for (const benchmark of ["memlens", "mobilemem"]) {
-    const route = `/${language}/benchmarks/${benchmark}`;
-    assert.ok(multimodalBlog.includes(`href="${route}"`), `multimodal blog must link to ${route}`);
-    assert.ok(overview.includes(`href="${route}"`), `project overview must link to ${route}`);
-    const evaluation = await readFile(path.join(outputDir, language, "benchmarks", `${benchmark}.html`), "utf8");
-    assert.ok(evaluation.includes(`href="/${language}/blog_20261009#`), "evaluation must link back to its blog section");
-    assert.ok(
-      evaluation.includes(`https://github.com/agentscope-ai/ReMe/blob/main/benchmark/${benchmark}/docs/${language}/evaluation.md`),
-      "evaluation source link must identify the canonical benchmark document",
-    );
-  }
-  assert.match(multimodalBlog, /src="\/figures\/benchmarks\/memlens\/[^"]+\.svg"/);
-  assert.doesNotMatch(multimodalBlog, /https:\/\/raw\.githubusercontent\.com\/agentscope-ai\/ReMe\/main\/benchmark\/memlens\/docs\/figure\//);
-}
 
 const jobReference = await readFile(path.join(outputDir, "en/reference/jobs.html"), "utf8");
 assert.match(jobReference, /Job API Reference/);
@@ -148,11 +93,15 @@ const outputFiles = new Set(await collectFiles(outputDir));
 const missingLinks = [];
 for (const relativePath of [...outputFiles].filter((file) => file.endsWith(".html"))) {
   const html = await readFile(path.join(outputDir, relativePath), "utf8");
-  const currentUrl = new URL(pageUrl(relativePath), "https://reme-docs.local");
+  const currentUrl = new URL(pageUrl(relativePath), "https://reme.agentscope.io");
   for (const match of html.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)) {
     const href = match[1].replaceAll("&amp;", "&");
     if (href.startsWith("#")) continue;
     const target = new URL(href, currentUrl);
+    if (target.origin === "https://github.com" && target.pathname.startsWith("/agentscope-ai/ReMe/blob/main/docs/")) {
+      const source = decodeURIComponent(target.pathname.slice("/agentscope-ai/ReMe/blob/main/".length));
+      await access(path.join(siteDir, "..", source));
+    }
     if (target.origin !== currentUrl.origin) continue;
     if (!routeExists(target.pathname, outputFiles)) missingLinks.push(`${relativePath}: ${href}`);
   }

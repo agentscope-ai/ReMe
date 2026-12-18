@@ -11,9 +11,9 @@ python -m pip install -e ../finance-mcp -e ./plugins/finance-watch
 reme plugins validate ./plugins/finance-watch
 ```
 
-把 `finance-watch` 加到宿主配置的 `plugins` 列表中，重启 ReMe 即可启用。插件沿用宿主的文件系统、模型和 `record-skill`，会将快讯和触发提醒的行情交给模型整理。
+把 `finance-watch` 加到宿主配置的 `plugins` 列表中，重启 ReMe 即可启用。插件沿用宿主的文件系统和模型。每 5 分钟，金融 Agent 一次读取最多 20 条未消费快讯和 1 条 BTCUSDT 当日日 K，根据当前任务决定是否记笔记、是否提醒。
 
-如需用 `manage_agent` 暂停或恢复采集和整理，在授权名单中加入 `finance_watch`。下面以默认配置为例。列表会整体替换，请保留已有的插件和 Agent。
+如需用 `manage_agent` 查看、修改任务或切换启停状态，在授权名单中加入 `finance_watch`。下面以默认配置为例。列表会整体替换，请保留已有的插件和 Agent。
 
 ```yaml
 plugins: [finance-watch]
@@ -29,7 +29,29 @@ reme manage_agent action=disable agent_name=finance_watch
 reme manage_agent action=enable agent_name=finance_watch
 ```
 
-## 提醒规则
+## 一轮如何运行
+
+[私有定时任务](src/reme_finance_watch/plugin.yaml) `run_finance_watch` 每 5 分钟按顺序采集、领取和处理一批数据。消息到达不会额外唤醒模型。两个来源都没有可用数据时跳过本轮。
+
+- **快讯**首次取最近 5 分钟，此后沿游标按时间顺序读取，向前重查 2 分钟。相同 ID、相同修改时间只消费一次，修订再次交给 Agent。超过 20 条的部分从下一条未消费快讯继续。停机后从原位置分段追赶，单次向前扫描最多 1 小时，不按新闻年龄跳过积压。
+- **BTC** 每轮都向币安取一次北京时间当日日 K。涨跌幅 `change_pct` 等于 `(最新价 - 日开盘价) × 100 / 日开盘价`，单位为百分数。当天已经提醒或价格没变，仍提供本轮快照。两个采样点之间的短暂越线可能看不到。
+- **失败时** 一个来源不可用就只提供另一个。快讯先与游标一起保存，Agent 读取本批并完成后才确认。执行失败或中断时，下一轮重试原快讯，并重新取日 K。同一轮重复读取不会换数据。
+
+## 默认任务如何判断
+
+每轮优先读取 `remefs://agents/finance_watch/TASK.md`。文件不存在时直接使用插件的[内置任务](src/reme_finance_watch/agent.yaml)，升级后重启即可使用新版。启动、查看和切换开关都不会创建任务文件。
+
+用 `reme manage_agent action=get_task agent_name=finance_watch` 查看生效的任务。`source=default` 表示内置任务，`source=workspace` 表示使用工作区文件。只改阈值时，保留其余规则并提交修改后的完整任务。将完整正文保存到本机 `finance.md` 后执行
+
+```bash
+reme manage_agent action=update_task agent_name=finance_watch < finance.md
+```
+
+下个批次生效。旧版本自动生成的文件也会优先使用。确认不再需要其中的内容后，用 `reme manage_agent action=reset_task agent_name=finance_watch` 删除该文件，恢复跟随插件更新。
+
+`record-skill` 指导模型维护有效结论、来源和未决影响，清理过时内容。正文用 `apply_patch`，摘要用 `update_frontmatter`，Shell 只读。允许只记录、只提醒、两者都做或保持静默。
+
+以下是默认任务的提醒规则。
 
 | 来源 | 触发条件 | 不触发的例子 |
 | --- | --- | --- |
@@ -37,18 +59,16 @@ reme manage_agent action=enable agent_name=finance_watch
 | 重要 AI 事件 | 已发布的重大能力或成本突破，或已生效且影响整个行业的监管、算力限制 | 产品预告、榜单变化、常规升级 |
 | BTCUSDT 日 K | 按北京时间计算，最新价相对当日开盘价的涨跌幅绝对值严格超过 5% | 恰好涨跌 5%、当天再次越线、新闻中的价格 |
 
-[采集器](src/reme_finance_watch/connector.py) 每 5 分钟检查财联社，每批最多 20 条，向前重查 2 分钟，停机后最多回看 1 小时。模型只提议新闻提醒，[插件代码](src/reme_finance_watch/agent.py) 会核对本批来源、发布时间和影响范围。相同事件沿用同一去重键，写入失败会重试，超过 1 小时的新闻不再补发。
+[采集代码](src/reme_finance_watch/connector.py) 只提供数据和发布时间距今的秒数 `age_seconds`。默认任务要求仅对最近一小时内的重大新闻提醒，新闻的修改时间不重置时效。价格快讯和提及 BTC 的重大政策新闻由模型区分。
 
-BTC 由程序独立判断。每分钟采样一次，当天首次触发后停止取价，北京时间次日零点重新计算。开盘价为 100 时，105 不触发，105.01 触发。两次采样之间短暂越线又回落可能漏报。
+Agent 按 `reminder_skill` 先查历史，再通过 `manage_reminder` 直接提交。收件箱按来源和 `dedup_key` 去重。相同事件需要沿用同一键，提示词的业务判断可能出错。提交成功表示进入收件箱，送达和已读另看回执。
 
 ## 工作区文件
 
 | 路径 | 用途 |
 | --- | --- |
 | `remefs://dream_global/finance/OVERVIEW.md` | 金融笔记和摘要 |
-| `remefs://agents/finance_watch/TASK.md` | 首次启动时从[任务模板](src/reme_finance_watch/agent.yaml)创建，以后保留用户修改 |
+| `remefs://agents/finance_watch/TASK.md` | 可选的自定义任务，由 `update_task` 保存，`reset_task` 删除 |
 | `remefs://agents/finance_watch/control.json` | 首次切换开关后保存启停状态 |
-| `remefs://agents/finance_watch/inbox.json` | 采集进度、待处理批次、近期事件键和待重试的提醒 |
+| `remefs://agents/finance_watch/inbox.json` | 财联社游标和待确认的快讯页 |
 | `remefs://agents/remy/inbox/n_<hash>.json` | 每条提醒的内容和处理状态 |
-
-删除笔记不会重置去重记录。提醒写入收件箱时状态为 `pending`，实际送达和用户已读由渠道回执确认。三个定时任务及工具授权见[插件配置](src/reme_finance_watch/plugin.yaml)。
