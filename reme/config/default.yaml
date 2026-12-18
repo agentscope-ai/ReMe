@@ -600,6 +600,7 @@ jobs:
       List daily notes without changing files or indexes. Defaults to all notes for today; date selects one day.
       Alternatively, start_date and end_date select an inclusive range, newest day first then path ascending.
       Range queries or explicit page/page_size opt into pagination (defaults: page 1, page_size 100).
+      The answer includes the selected dates and the number of notes returned.
       Metadata adds page, page_size, total_notes and total_pages; count and notes describe the returned page.
     parameters:
       type: object

@@ -53,6 +53,7 @@ async def test_range_is_inclusive_newest_first_and_keeps_full_frontmatter(step, 
             {"path": "daily/2024-02-29/a.md", "name": "a", "date": "custom", "labels": ["one", "two"]},
         ],
     }
+    assert response.answer.splitlines()[0].endswith("start_date: 2024-02-29 end_date: 2024-03-01 count: 2")
     assert "daily/2024-03-01/new.md" in response.answer
     assert "daily/2024-02-29/b.md" not in response.answer
 
@@ -65,6 +66,7 @@ async def test_opt_in_pagination_preserves_unpaged_single_day_shape(step, tmp_pa
     await step(date="2024-03-01")
     assert set(step.context.response.metadata) == {"date", "count", "notes"}
     assert step.context.response.metadata["count"] == 3
+    assert step.context.response.answer.splitlines()[0] == "date: 2024-03-01 count: 3"
     await step(date="2024-03-01", page=2, page_size=2)
     result = step.context.response.metadata
     assert result["count"] == 1 and result["total_notes"] == 3
@@ -73,6 +75,8 @@ async def test_opt_in_pagination_preserves_unpaged_single_day_shape(step, tmp_pa
     assert step.context.response.success
     assert step.context.response.metadata["notes"] == []
     assert step.context.response.metadata["total_pages"] == 2
+    assert step.context.response.answer.splitlines()[0].endswith("date: 2024-03-01 count: 0")
+    assert "No notes on page 3" in step.context.response.answer
 
 
 @pytest.mark.asyncio
@@ -129,6 +133,9 @@ async def test_empty_range_is_read_only_and_has_no_pages(step, tmp_path):
     assert step.context.response.metadata["total_notes"] == 0
     assert step.context.response.metadata["total_pages"] == 0
     assert step.context.response.metadata["notes"] == []
+    assert "start_date: 0001-01-01 end_date: 9999-12-31 count: 0" in step.context.response.answer
+    await step(date="2024-03-01")
+    assert step.context.response.answer == "No notes found for 2024-03-01"
     assert not (tmp_path / "daily").exists()
 
 
@@ -264,7 +271,7 @@ async def test_scanning_stays_off_the_event_loop(step, tmp_path, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_registered_job_and_http_endpoint_use_the_updated_schema(step, tmp_path):
-    """Exercise the configured Job and HTTP boundary rather than only a Step helper."""
+    """Expose dates and counts at the configured MCP boundary with HTTP metadata intact."""
     import httpx
     import yaml
 
@@ -309,10 +316,13 @@ async def test_registered_job_and_http_endpoint_use_the_updated_schema(step, tmp
         mcp.add_job(job)
         tool = await mcp.service.get_tool("daily_list")
         result = await tool.run({"start_date": "2024-02-29", "end_date": "2024-03-01", "page_size": 1})
-        assert "total_notes: 2" in str(result.content)
-        assert "daily/2024-03-01/new.md" in str(result.content)
-        assert "daily/2024-02-29/old.md" not in str(result.content)
+        answer = result.content[0].text
+        assert "total_notes: 2" in answer
+        assert "start_date: 2024-02-29 end_date: 2024-03-01 count: 1" in answer
+        assert "daily/2024-03-01/new.md" in answer
+        assert "daily/2024-02-29/old.md" not in answer
         legacy = await tool.run({"date": "2024-03-01"})
-        assert "total_notes:" not in str(legacy.content)
+        assert legacy.content[0].text.splitlines()[0] == "date: 2024-03-01 count: 1"
+        assert "total_notes:" not in legacy.content[0].text
     finally:
         await job.close()
