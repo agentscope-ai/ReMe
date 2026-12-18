@@ -27,7 +27,7 @@ def _canonical_version(value: str) -> str:
         canonical = str(Version(value))
     except InvalidVersion as error:
         raise ValueError(
-            f"Invalid PEP 440 version {value!r}. Use a version such as 0.4.3, then rerun this command.",
+            f"Invalid PEP 440 version {value!r}. Use a version such as 0.5.0, then rerun this command.",
         ) from error
     if canonical != value:
         raise ValueError(f"Version {value!r} is not canonical PEP 440; use {canonical!r} instead.")
@@ -105,7 +105,7 @@ def bump_version(version: str, repository: Path = REPOSITORY_DIR) -> str:
 def main() -> None:
     """Run the version validation or update command."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("version", nargs="?", help="New ReMe version, for example 0.4.3")
+    parser.add_argument("version", nargs="?", help="New ReMe version, for example 0.5.0")
     parser.add_argument("--check", action="store_true", help="Validate the version without changing files")
     parser.add_argument("--expected-version", help="Also require this release/tag version; a leading v is accepted")
     args = parser.parse_args()

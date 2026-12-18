@@ -1,11 +1,14 @@
-"""Use the in-memory finance-mcp APIs. ReMe owns scheduling and durable progress."""
+"""Keep unread news durable and attach one current daily candle per review."""
 
+import asyncio
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from finance_mcp.steps import BinanceKlinesDownloadStep, ClsNewsDownloadStep
 
 from reme.components.connector import BaseConnector, Page
+from reme.components.inbox import MessageInbox
 
 SHANGHAI = timezone(timedelta(hours=8))
 
@@ -21,38 +24,79 @@ class ClsConnector(BaseConnector):
         since = datetime.fromisoformat(cursor["until"]) if cursor else end - timedelta(minutes=5)
         if end <= since:
             return None
-        # A short overlap catches late reports and edits. Never flood the user after downtime.
-        start = max(since - timedelta(minutes=2), end - timedelta(hours=1))
-        rows = await ClsNewsDownloadStep.download(start=start, end=end)
+        # Scan forward after downtime. Never jump over unread news to reach the latest window.
+        start = since - timedelta(minutes=2) if cursor else since
+        end = min(end, since + timedelta(hours=1))
+        try:
+            async with asyncio.timeout(50):
+                rows = await ClsNewsDownloadStep.download(start=start, end=end)
+        except Exception:
+            self.logger.exception("CLS download failed, keeping the cursor for the next review")
+            return None if cursor else Page([], {"until": since.isoformat(), "seen": {}})
+
         seen = dict(cursor.get("seen", {}))
         changes = [row for row in rows if seen.get(row["news_id"]) != row["modified_at"]]
-        more = len(changes) > request.limit
         batch = changes[: request.limit]
-        items = [{"kind": "cls", **row} for row in batch]
-        if more:
+        if len(changes) > request.limit:
             # The next unread article can share the last article's publication second.
-            end = datetime.fromisoformat(changes[request.limit]["published_at"])
+            # Late arrivals in the overlap must not reopen already consumed history.
+            end = max(since, datetime.fromisoformat(changes[request.limit]["published_at"]))
         recent = (end - timedelta(minutes=2)).isoformat()
         seen.update({row["news_id"]: row["modified_at"] for row in batch})
         keep = {r["news_id"]: seen[r["news_id"]] for r in rows if r["published_at"] >= recent and r["news_id"] in seen}
-        if not items and end.date() != since.date():
-            items.append({"kind": "cleanup"})
-        return Page(items, {"until": end.isoformat(), "seen": keep})
+        return Page([{"kind": "cls", **row} for row in batch], {"until": end.isoformat(), "seen": keep})
 
 
-def daily_change(opened, close):
-    return (Decimal(close) / Decimal(opened) - 1) * 100
+async def current_btc():
+    bar = await BinanceKlinesDownloadStep.download_daily("BTCUSDT")
+    sampled = now()
+    day = bar["open_time"].astimezone(SHANGHAI).date()
+    if day != sampled.date():
+        raise ValueError("BTCUSDT daily candle is not for today")
+    opened, close = Decimal(bar["open"]), Decimal(bar["close"])
+    return {
+        "kind": "btc",
+        "symbol": "BTCUSDT",
+        "day": day.isoformat(),
+        "sampled_at": sampled.isoformat(),
+        "open": str(opened),
+        "close": str(close),
+        "change_pct": format((close - opened) * 100 / opened, "f"),
+    }
 
 
-class BtcConnector(BaseConnector):
-    async def fetch(self, request):
-        day = now().date().isoformat()
-        if request.cursor == {"day": day}:
+@dataclass(frozen=True)
+class FinanceBatch:
+    news: list
+    as_of: datetime
+    btc: dict | None
+
+
+class FinanceInbox(MessageInbox):
+    """The news page survives retries. A quote is frozen only for the current run."""
+
+    async def take(self, *, match_project=None):
+        news = await super().take(match_project=match_project)
+        if not self.control.enabled or self.control.running:
             return None
-        bar = await BinanceKlinesDownloadStep.download_daily("BTCUSDT")
-        if bar["open_time"].astimezone(SHANGHAI).date().isoformat() != day:
-            return None
-        if abs(daily_change(bar["open"], bar["close"])) <= 5:
-            return None
-        body = {"kind": "btc", "day": day, "open": str(bar["open"]), "close": str(bar["close"])}
-        return Page([body], {"day": day})
+        try:
+            async with asyncio.timeout(15):
+                btc = await current_btc()
+        except Exception:
+            self.logger.exception("BTCUSDT download failed, continuing with unread news")
+            btc = None
+        return FinanceBatch(news, now(), btc) if news or btc else None
+
+    async def read_items(self, batch):
+        items = await super().read_items(batch.news)
+        for item in items:
+            if item["kind"] == "cls":
+                published = datetime.fromisoformat(item["published_at"])
+                item["age_seconds"] = int((batch.as_of - published).total_seconds())
+        if batch.btc:
+            items.append(batch.btc)
+        return items
+
+    async def ack(self, batch):
+        if batch.news:
+            await super().ack(batch.news)

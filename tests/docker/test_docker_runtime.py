@@ -7,9 +7,9 @@ from unittest.mock import Mock
 
 import pytest
 
-from reme.components.client.http import HttpClient
 from reme.config import parse_kwargs, resolve_app_config
 from reme.schema import ApplicationConfig
+from reme.services.cli.output import write_response
 from scripts import reme_container
 from tests.docker import test_docker_image
 
@@ -24,11 +24,12 @@ def test_offline_smoke_uses_file_system_without_model_loops():
     assert scheduled == {"refresh_indexes", "reconcile_indexes"}
 
 
-def test_smoke_checks_the_rendered_health_response(monkeypatch):
-    """The HTTP client prints the answer and a separate success indicator."""
+def test_smoke_checks_the_rendered_health_response(monkeypatch, capsys):
+    """Use the same stdout as the CLI health check in the container."""
     payload = {"success": True, "answer": "healthy", "metadata": {"health": {"healthy": True}}}
     monkeypatch.setattr(test_docker_image, "request", Mock(return_value=(payload, {})))
-    display = HttpClient()._format_for_display(json.dumps(payload))
+    write_response(payload)
+    display = capsys.readouterr().out.strip()
     docker = Mock(side_effect=["", display, "HOST=127.0.0.1 PORT=2432 PID=42"])
     monkeypatch.setattr(test_docker_image, "docker", docker)
     test_docker_image.wait_ready("container", "http://localhost", 2432, "secret")

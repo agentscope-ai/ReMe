@@ -1,100 +1,53 @@
----
-title: Quick Start
-description: Start ReMe and use reme shell and reme apply_patch from the CLI to inspect, search, and change notes.
----
+# Make a handoff in ten minutes
 
-# Quick Start
+Use two fictional mail incident notes to merge repeated tasks while preserving their sources. No model key is required.
 
-Write a release task, find the source line with a shell command, and mark it done. This example runs without a model or API key.
+## Start a file service
 
-## Installation
-
-Install ReMe in a fresh Python environment.
-
-```bash
-python -m pip install reme-ai
-```
-
-| Install command | Included features |
-| --- | --- |
-| `pip install reme-ai` | `file_system` preset, CLI, HTTP, MCP, file operations, search, local and SQLite storage without AgentScope |
-| `pip install "reme-ai[core]"` | Adds the default Context Layer, AgentScope, Codex, Claude, SSH, SFTP, web search and area lookups |
-| `pip install "reme-ai[core,dev]"` | Adds development and test tools |
-| `pip install "reme-ai[core,studio]"` | Full backend and Studio frontend for `reme start config=studio` |
-
-The `studio` extra supplies only frontend assets. The `dev` extra supplies development and test tools.
-
-For a source checkout, install a Rust toolchain and run this command at the repository root to build the local engine and install the Python package.
+Open two Bash terminals at the ReMe source root with the same Python 3.11+ virtual environment and a Rust toolchain. Choose a fresh workspace to avoid overwriting notes. Leave the first terminal running.
 
 ```bash
 python -m pip install ./rust -e .
+reme start config=file_system workspace_dir=.reme-shell-demo/mailer
 ```
 
-## Start the service
+## Write two notes {#notes}
 
-Start the service in one terminal and leave it running. The default address is `127.0.0.1:2333`. If the port is busy, add `service.port=8181` to the command.
-
-```bash
-reme start config=file_system workspace_dir=.reme-quickstart
-```
-
-To process local sessions automatically, review the [preset and model settings](./configuration.md) before running `reme start`.
-
-Use the same Python environment in a second terminal. The CLI connects over HTTP by default. No MCP setup is required.
-
-```bash
-reme health_check
-reme help
-```
-
-`reme help` shows the available commands. Set your own shortcuts in [`service.cli_aliases`](./reference/cli.md#cli-aliases).
-
-## Write and search
-
-`remefs://` is the root of the ReMe file system. With local storage, the note lives at `.reme-quickstart/daily/release.md`. Use relative paths in patch headers. Start with an empty workspace because `Add File` overwrites existing files.
+In the second terminal, check `reme health_check` and run the following commands.
 
 ```bash
 reme apply_patch <<'PATCH'
 *** Begin Patch
-*** Add File: daily/release.md
-+TODO publish docs
+*** Add File: daily/mon.md
++Mail 42 arrived twice after a timeout.
++TODO trace message 42
+*** Add File: daily/tue.md
++The server accepted mail 42 before the client timed out.
++TODO trace message 42
++TODO test retry with the same message ID
 *** End Patch
 PATCH
-reme shell cmd="rg -n TODO remefs://daily"
+reme shell cmd="grep -n TODO remefs://daily/*.md"
 ```
 
-The shell searches the files directly and returns the path, line number, and source text.
+The search prints three lines. Two mention `trace message 42`. If you are following the [launch article](./blog/reme5.md), return to it now.
 
-```text
-remefs://daily/release.md:1:TODO publish docs
-```
-
-Use [`reme search`](./memory_search.md) to find related notes across files. Allow a moment for the index to update.
+## Merge tasks and retain evidence
 
 ```bash
-reme search query="publish docs" path=remefs://daily
+reme python <<'PY'
+tasks = {}
+for hit in reme.iter_grep("^TODO ", "remefs://daily", glob="*.md"):
+    tasks.setdefault(hit.text.strip(), []).append(f"{hit.path}#{hit.line}")
+lines = [f"{task} ({', '.join(refs)})" for task, refs in tasks.items()]
+reme.tee("remefs://digest/handoff.md", stdin="\n".join(lines), create_only=True)
+print(len(tasks))
+PY
+reme shell cmd="cat remefs://digest/handoff.md"
 ```
 
-## Edit and verify
+The count is `2`. One task references both `mon.md#2` and `tue.md#2`. The script uses `#` for the original line number. Run the last command in a new terminal to pick up the handoff.
 
-Mark the task done, then read back the first line.
+## Stop and resume
 
-```bash
-reme apply_patch <<'PATCH'
-*** Begin Patch
-*** Update File: daily/release.md
-@@
--TODO publish docs
-+DONE publish docs
-*** End Patch
-PATCH
-reme shell cmd="sed -n '1p' remefs://daily/release.md"
-```
-
-The first line now reads `DONE publish docs`. If the same text occurs in several places, include surrounding lines in the patch to identify the intended change.
-
-## Give your agent CLI access
-
-In the same environment, ask your agent to run `reme help` and then `reme shell cmd="cat remefs://daily/release.md"`. Share the [ReMe skill](https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/skills/reme/SKILL.md) with your agent. See the [CLI reference](./reference/cli.md) for more examples.
-
-For clients that only support tool calls, use [MCP](./services.md#mcp). The read command above maps to `reme_shell` with `{"cmd":"cat remefs://daily/release.md"}`.
+Press Ctrl+C in the first terminal. The files remain in `.reme-shell-demo/mailer`. Restart with the same workspace to read them. The script uses `create_only=True` to protect the existing handoff. Use a fresh workspace to repeat the experiment. Next, [connect an agent](./integration.md) or [enable context processing](./configuration.md).

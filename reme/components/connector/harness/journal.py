@@ -6,6 +6,7 @@ import json
 from copy import deepcopy
 from datetime import datetime
 from hashlib import sha256
+from pathlib import Path
 from time import time
 from uuid import uuid4
 
@@ -103,6 +104,9 @@ class Journal:
         self.baseline = {}
 
     async def restore(self, scope):
+        # Rust canonicalizes Windows roots with an extended path prefix. Keep its
+        # checkpoint spelling separate from the Python-owned session records.
+        native_root = json.loads(self.reader.checkpoint())["root"]
         cursors = {}
         async with self.fs.files(scope=scope) as files:
             await files.mkdir(self.folder, parents=True)
@@ -120,13 +124,13 @@ class Journal:
             cursors[relative] = record["cursor"]
             self.sessions[relative] = Session(self.watcher.backend, path.name.removesuffix(".cursor.json"))
         if cursors:
-            self.reader.restore(encode({"root": self.root, "files": cursors, "resume_after": None}))
+            self.reader.restore(encode({"root": native_root, "files": cursors, "resume_after": None}))
 
         # The initial scan can span several polls. Save its boundaries before committing
         # any file, including when the root was empty and logs appear during downtime.
         if baseline:
             checkpoint = json.loads(baseline.data)
-            if checkpoint["root"] != self.root:
+            if checkpoint["root"] != native_root:
                 raise ValueError("Session baseline belongs to another root")
             self.baseline_version = baseline.version
         elif not cursors and self.watcher.start_at == "end":
@@ -140,7 +144,10 @@ class Journal:
             self.reader = self.watcher._reader = self.watcher.open_reader()
         else:
             return
-        self.baseline = {path: c for path, c in checkpoint["files"].items() if path not in cursors and c["offset"]}
+        for path, cursor in checkpoint["files"].items():
+            relative = Path(path).as_posix()
+            if relative not in cursors and cursor["offset"]:
+                self.baseline[relative] = cursor
 
     async def poll(self, scope):
         batch = await self.watcher._read_native(self.reader.poll)

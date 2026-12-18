@@ -21,8 +21,8 @@ HTTP / MCP / CLI → configured Job → Steps → Components
 | `plugin/` | Discover, validate and activate installed extensions. Keep command parsing in `services/cli/`. |
 | `schema/`, `enumeration/`, `utils/` | Define shared data contracts, names and primitives. |
 
-Find the Job in `builtin/config/`. Both `default.yaml` and `connector.yaml` extend `file_system.yaml`. Studio extends `default.yaml`. For example, `dashscope_search` selects
-`web_search_step`, whose `search: default` resolves to `components.search.default`. Keep business rules
+Find the Job in `builtin/config/`. Both `default.yaml` and `connector.yaml` extend `file_system.yaml`. For example, `shell` selects
+`fs_shell_step`, whose `file_system: default` resolves to `components.file_system.default`. Keep business rules
 behind the Job. Register built-ins before `R.freeze()`. Plugins extend only their application's registry.
 
 ## Runtime rules
@@ -48,5 +48,5 @@ runtime state and build output out of commits. Use isolated workspaces and mock 
   `python -m pytest tests/unit -q --tb=short` and `pre-commit run --all-files`.
 - Check moved packages in an installed wheel outside the checkout. Verify resources, CLI, HTTP and MCP.
   Test plugins pinned to historical versions in separate environments.
-- Follow the engine workflow for Rust. For Studio use Node 22.13+ and run format, type and test checks.
+- Follow the engine workflow for Rust.
   Edit guides in `docs/` and run `npm test` and `npm run build` from `github-pages/`.

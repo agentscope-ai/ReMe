@@ -97,15 +97,18 @@ class WorkspaceFiles:
     @staticmethod
     def _create_exclusive(path: Path, data: bytes) -> None:
         descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(descriptor, "wb") as handle:
-            try:
+        created = None
+        try:
+            with os.fdopen(descriptor, "wb") as handle:
+                created = os.fstat(descriptor)
                 handle.write(data)
                 handle.flush()
                 sync_file(descriptor)
-            except BaseException:
-                if path.exists() and os.path.samestat(path.lstat(), os.fstat(descriptor)):
-                    path.unlink()
-                raise
+        except BaseException:
+            # Windows requires closing the handle before removing a partial file.
+            if created is not None and path.exists() and os.path.samestat(path.lstat(), created):
+                path.unlink(missing_ok=True)
+            raise
 
 
 def sync_file(fd: int) -> None:
