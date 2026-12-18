@@ -89,7 +89,7 @@ Auto Dream currently consolidates daily memory into personal, procedural, and wi
 of the three agents its own cron schedule and instructions about which evidence to use.
 
 The time-triggered agents can draw context from `daily/` and `digest/` notes.
-[Current Auto Dream inputs and outputs](./auto_dream.md#inputs-and-outputs)
+[Current Auto Dream inputs and defaults](./auto_dream.md#inputs-and-defaults)
 
 ### Predefined agents and workflows
 

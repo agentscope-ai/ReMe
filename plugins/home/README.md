@@ -77,6 +77,8 @@ reme home_prepare spec_path=prepare.yaml
 
 Prepare once per workspace. Use a new workspace for another experiment.
 
+<a id="3-run-home"></a>
+
 ## 3. Run HoMe
 
 With the service running, run an optional unscored smoke test and then start
@@ -129,6 +131,8 @@ cases share one source. The primary construction-equivalence report is stored
 under `automatic_construction_reuse.source_reviews`, keyed by its
 `source_validation` path. The evaluation response derives the probability scope
 and per-case reuse reasons from the automatic reuse policy and its selected cases.
+
+<a id="4-run-a-benchmark-experiment"></a>
 
 ## 4. Run a benchmark experiment
 

@@ -75,7 +75,7 @@ Work 也可以主动汇报。现在的原型已经用新增 Codex 对话和截�
 每个 Agent 采用自己的 Cron 日程和资料整理规则。
 
 定时 Agent 可以从 `daily/` 和 `digest/` 的笔记中获取背景。
-[当前 Auto Dream 的输入输出](./auto_dream.md#输入和输出)
+[当前 Auto Dream 的输入与默认开关](./auto_dream.md#输入与默认开关)
 
 ### 预设 Agent 和工作流
 

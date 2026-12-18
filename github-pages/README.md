@@ -29,6 +29,9 @@ npm run preview
 ```
 
 The test suite verifies bilingual core pages, canonical-source mappings, generated Job coverage, and disposable output.
+After rendering, the build checks internal link destinations and HTML fragments, including same-page and
+percent-encoded Chinese anchors. A missing section fails the build and reports the source page and link.
+External sites and fragments inside non-HTML assets are not checked.
 The production build is written to `github-pages/dist/` for the GitHub Pages workflow.
 
 ## Sources

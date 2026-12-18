@@ -163,7 +163,7 @@ function docsSidebar(language: "zh" | "en"): DefaultTheme.SidebarItem[] {
       items: [
         { text: "CLI", link: `/${language}/reference/cli` },
         { text: zh ? "Job API" : "Job API", link: `/${language}/reference/jobs` },
-        { text: "HTTP / MCP", link: `/${language}/services#http-api` },
+        { text: "HTTP / MCP", link: `/${language}/services#${zh ? "http-服务" : "http-api"}` },
         { text: zh ? "诊断、备份与恢复" : "Diagnostics, Backup, and Recovery", link: `/${language}/operations` },
       ],
     },

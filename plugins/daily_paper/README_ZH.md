@@ -17,7 +17,7 @@ reme plugins install plugins/daily_paper
 
 ### 2. 配置模型环境变量
 
-按照 ReMe README 的[可选模型配置说明](../../README_ZH.md#可选模型配置)配置 LLM 环境变量，也可以使用其他兼容的模型和
+按照 ReMe README 的[环境变量配置说明](../../README_ZH.md#环境变量配置)配置 LLM 环境变量，也可以使用其他兼容的模型和
 服务商。工作流还需要能够访问 Hugging Face Papers 和 arXiv。
 
 ### 3. 带插件启动 ReMe
