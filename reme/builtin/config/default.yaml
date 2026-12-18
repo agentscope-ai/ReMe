@@ -1,0 +1,278 @@
+extends: file_system
+
+components:
+  as_llm:
+    default:
+      backend: ${LLM_BACKEND:-openai}
+      model: ${LLM_MODEL_NAME:-qwen3.7-plus}
+      stream: true
+      context_size: 200000
+      max_retries: 3
+      credential:
+        api_key: ${LLM_API_KEY:-}
+        base_url: ${LLM_BASE_URL:-}
+      parameters:
+        max_tokens: 65536
+        thinking_enable: false
+
+  agent_wrapper:
+    default:
+      backend: agentscope
+      as_llm: default
+      permission_mode: bypass
+      react_config:
+        max_iters: 30
+      context_config:
+        trigger_ratio: 0.8
+        reserve_ratio: 0.1
+        tool_result_limit: 50000
+      model_config:
+        max_retries: 1
+
+  keyword_index:
+    default:
+      source_dirs: &note_sources
+        - daily_dir
+        - digest_dir
+        - auto_memory_dir
+        - dream_global_dir
+        - project_dir
+  tag_index:
+    default: {source_dirs: *note_sources}
+  file_graph:
+    default: {source_dirs: *note_sources}
+  context_index:
+    default:
+      backend: local
+      file_system: default
+      context_agent: project_context_agent
+      source_dirs: [auto_memory_dir, project_dir, dream_global_dir]
+  connector:
+    local_codex:
+      backend: codex
+      root: ${REME_CODEX_SESSIONS:-~/.codex/sessions}
+      file_system: default
+      agent_names: &presets [auto_memory, dream_global, project_context_agent]
+    local_claude:
+      backend: claude_code
+      root: ${REME_CLAUDE_PROJECTS:-~/.claude/projects}
+      file_system: default
+      agent_names: *presets
+  inbox:
+    auto_memory: {backend: harness, group_by: [harness, session_id]}
+    dream_global: {backend: harness}
+    project_context_agent: {backend: harness, group_by: [working_directory]}
+    remy: {backend: reme}
+  context_agent:
+    auto_memory:
+      backend: base
+      agent_wrapper: default
+      job_tools: &record_tools [read_inbox, shell, view_image, python, apply_patch, list_tags, update_frontmatter, search, traverse]
+      skills: &record_skills [record-skill, index-skill]
+    dream_global:
+      backend: base
+      topic_name: global
+      agent_wrapper: default
+      personal_agent_id: remy
+      job_tools: [read_inbox, shell, view_image, python, apply_patch, list_tags, update_frontmatter, search, traverse, manage_reminder]
+      skills: [record-skill, index-skill, reminder_skill]
+    project_context_agent:
+      backend: project
+      # Map project names to absolute working directories on the source machines.
+      # Example: projects: {reme: [/work/ReMe2, /work/ReMe3], axon: [/work/Axon2]}
+      projects: {}
+      agent_wrapper: default
+      job_tools: *record_tools
+      skills: *record_skills
+
+jobs:
+  shell:
+    parameters:
+      properties:
+        expected_generation:
+          type: string
+          minLength: 1
+          description: For a saved session JSONL citation, pass its generation. Current Inbox commands are already pinned.
+    steps:
+      - backend: fs_shell_step
+        file_system: default
+        read_paths: *note_sources
+        write_paths: &ordinary [daily_dir, digest_dir, project_dir]
+        session_paths: [resource_dir/codex, resource_dir/claude_code]
+  python:
+    steps:
+      - backend: fs_python_step
+        file_system: default
+        read_paths: *note_sources
+        write_paths: *ordinary
+        batch_write_paths: *note_sources
+  update_frontmatter:
+    steps:
+      - backend: update_frontmatter_step
+        file_system: default
+        tag_index: default
+        read_paths: *note_sources
+        write_paths: *ordinary
+        batch_write_paths: *note_sources
+  view_image:
+    steps:
+      - backend: fs_view_image_step
+        file_system: default
+        read_paths: *note_sources
+        batch_read_paths: [resource_dir/images]
+  apply_patch:
+    steps:
+      - backend: fs_apply_patch_step
+        file_system: default
+        read_paths: *note_sources
+        write_paths: *ordinary
+        batch_write_paths: *note_sources
+  upload:
+    steps:
+      - {backend: fs_upload_step, file_system: default, read_paths: [], write_paths: *ordinary}
+  download:
+    steps:
+      - {backend: fs_download_step, file_system: default, read_paths: *note_sources, write_paths: []}
+  read_inbox:
+    backend: base
+    enable_serve: false
+    description: Get this batch's input references. Read each returned reme_shell.cmd exactly as given.
+    parameters: {type: object, additionalProperties: false, properties: {}}
+    steps:
+      - {backend: read_inbox_step}
+  manage_reminder:
+    backend: base
+    description: List reminders, add or cancel your own, or mark one read as the recipient.
+    parameters:
+      type: object
+      additionalProperties: false
+      required: [action]
+      properties:
+        action: {enum: [list, add, cancel, mark_read]}
+        status: {enum: [pending, read, cancelled]}
+        notice_id: {type: string, minLength: 1}
+        dedup_key: {type: string, minLength: 1}
+        message:
+          type: object
+          additionalProperties: false
+          required: [priority, title, content]
+          properties:
+            priority: {enum: [P0, P1, P2]}
+            title: {type: string, minLength: 1}
+            content: {type: string, minLength: 1}
+            context_refs: {type: array, items: {type: string, pattern: "^remefs://"}}
+      allOf:
+        - if: {properties: {action: {const: add}}}
+          then: {required: [message, dedup_key]}
+        - if: {properties: {action: {enum: [cancel, mark_read]}}}
+          then: {required: [notice_id]}
+    steps:
+      - {backend: manage_reminder_step, inbox: remy}
+  watch_codex:
+    backend: cron
+    description: Collect Codex session messages.
+    cron: "* * * * *"
+    init_steps: &watch_codex
+      - {backend: harness_watch_step, connector: local_codex}
+    steps: *watch_codex
+  watch_claude:
+    backend: cron
+    description: Collect Claude Code session messages.
+    cron: "* * * * *"
+    init_steps: &watch_claude
+      - {backend: harness_watch_step, connector: local_claude}
+    steps: *watch_claude
+  list_context:
+    backend: base
+    description: List authorized global, project and session overviews.
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        type: {type: string, enum: [session, project, global]}
+        harness: {type: string, minLength: 1}
+        session_id: {type: string, minLength: 1}
+        project_name: {type: string, minLength: 1}
+        group_by: {type: string, const: harness}
+        limit: {type: integer, minimum: 1, maximum: 20, default: 20}
+        page: {type: integer, minimum: 1, default: 1}
+      allOf:
+        - if:
+            anyOf: [{required: [harness]}, {required: [session_id]}, {required: [group_by]}]
+          then: {properties: {type: {const: session}}}
+        - if: {required: [project_name]}
+          then: {properties: {type: {enum: [session, project]}}}
+    steps:
+      - {backend: list_context_step, context_index: default}
+  list_projects:
+    backend: base
+    description: List authorized project path bindings.
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        project_name: {type: string, minLength: 1}
+    steps:
+      - {backend: list_projects_step, context_agent: project_context_agent}
+  manage_agent:
+    backend: base
+    description: Manage context agents. Get the current task, replace it in full, or reset it to the packaged default.
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        action: {type: string, enum: [list, enable, disable, get_task, update_task, reset_task]}
+        agent_name: {type: string, minLength: 1}
+        task: {type: string, pattern: '\S', description: Complete task text for update_task only.}
+      required: [action]
+      allOf:
+        - if: {properties: {action: {const: list}}}
+          else: {required: [agent_name]}
+        - if: {properties: {action: {const: update_task}}}
+          then: {required: [task]}
+          else: {not: {required: [task]}}
+    steps:
+      - {backend: manage_agent_step, agent_names: *presets}
+  run_auto_memory:
+    backend: cron
+    description: Prepare the next session handoff.
+    cron: "*/5 * * * *"
+    wake_on: inbox.auto_memory
+    coalesce_seconds: 1
+    steps:
+      - {backend: run_context_agent_step, context_agent: auto_memory}
+  run_dream_global:
+    backend: cron
+    description: Review evidence for stable global preferences.
+    cron: "*/5 * * * *"
+    steps:
+      - {backend: run_context_agent_step, context_agent: dream_global}
+  run_dream_project:
+    backend: cron
+    description: Update project memory from one working directory.
+    cron: "*/5 * * * *"
+    wake_on: inbox.project_context_agent
+    coalesce_seconds: 1
+    steps:
+      - {backend: run_context_agent_step, context_agent: project_context_agent}
+  refresh_indexes:
+    steps:
+      - {backend: refresh_index_step, keyword_index: default}
+      - {backend: refresh_index_step, tag_index: default}
+      - {backend: refresh_index_step, file_graph: default}
+      - {backend: refresh_index_step, context_index: default}
+  reconcile_indexes:
+    init_steps:
+      - &keyword {backend: reconcile_index_step, keyword_index: default}
+      - &tags {backend: reconcile_index_step, tag_index: default}
+      - &graph {backend: reconcile_index_step, file_graph: default}
+      - &context {backend: reconcile_index_step, context_index: default}
+    steps:
+      - *keyword
+      - *tags
+      - *graph
+      - *context
+      - backend: cleanup_resource_step
+        file_system: default
+        image_ttl_days: 7
+        session_ttl_days: 90

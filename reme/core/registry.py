@@ -5,8 +5,8 @@ from contextlib import contextmanager
 from threading import RLock
 from typing import Callable, TypeVar, cast
 
-from ..components.base import ComponentMixin
 from ..enumeration import ComponentEnum, ComponentType, component_type_name
+from .component import ComponentMixin
 
 T = TypeVar("T", bound=ComponentMixin)
 
@@ -23,6 +23,13 @@ class ComponentRegistry:
         self._owners: dict[tuple[str, str], str] = {}
         self._lock = RLock()
         self._frozen = False
+        self._builtins_loaded = False
+
+    def _prepare(self) -> None:
+        # Decorators populate the template during imports. Readers and plugin
+        # snapshots must always observe the complete, frozen registry.
+        if self is R and not self._builtins_loaded:
+            self.freeze()
 
     def _ensure_mutable(self) -> None:
         """Reject changes after this registry becomes an immutable template."""
@@ -40,6 +47,8 @@ class ComponentRegistry:
         if not name:
             raise ValueError("Component name cannot be empty")
 
+        if owner is not None or not cls.__module__.startswith("reme."):
+            self._prepare()
         with self._lock:
             self._ensure_mutable()
             group = self._registry.setdefault(component_type, {})
@@ -85,17 +94,20 @@ class ComponentRegistry:
 
     def get(self, component_type: ComponentType, name: str) -> type[ComponentMixin] | None:
         """Look up a registered class; return None if not found."""
+        self._prepare()
         with self._lock:
             return self._registry.get(component_type_name(component_type), {}).get(name)
 
     def get_all(self, component_type: ComponentType) -> dict[str, type[ComponentMixin]]:
         """Return a shallow copy of all classes registered under `component_type`."""
+        self._prepare()
         with self._lock:
             return dict(self._registry.get(component_type_name(component_type), {}))
 
     def unregister(self, component_type: ComponentType, name: str) -> bool:
         """Remove an entry; return True if it existed, False otherwise."""
         component_type = component_type_name(component_type)
+        self._prepare()
         with self._lock:
             self._ensure_mutable()
             if (group := self._registry.get(component_type)) and name in group:
@@ -106,6 +118,7 @@ class ComponentRegistry:
 
     def clear(self) -> None:
         """Drop every registered entry."""
+        self._prepare()
         with self._lock:
             self._ensure_mutable()
             self._registry.clear()
@@ -113,18 +126,26 @@ class ComponentRegistry:
 
     def freeze(self) -> None:
         """Make this registry an immutable template for future copies."""
+        if self is R and not self._builtins_loaded:
+            # Import before locking: decorators may be running on another thread.
+            from . import builtins  # noqa: F401
+
         with self._lock:
             self._frozen = True
+            if self is R:
+                self._builtins_loaded = True
 
     @property
     def frozen(self) -> bool:
         """Whether mutating operations are disabled."""
+        self._prepare()
         with self._lock:
             return self._frozen
 
     def copy(self) -> "ComponentRegistry":
         """Return an independent registry containing the same providers."""
         copied = ComponentRegistry()
+        self._prepare()
         with self._lock:
             for component_type, group in self._registry.items():
                 for name, implementation in group.items():
@@ -134,6 +155,7 @@ class ComponentRegistry:
     @contextmanager
     def preserve(self, *, allow_mutation: bool = False) -> Iterator[None]:
         """Restore the registry after code that may register through import side effects."""
+        self._prepare()
         with self._lock:
             registry = {component_type: dict(group) for component_type, group in self._registry.items()}
             owners = dict(self._owners)
@@ -156,3 +178,19 @@ R = ComponentRegistry()
 def create_application_registry() -> ComponentRegistry:
     """Return a mutable registry initialized from the frozen built-in template."""
     return R.copy()
+
+
+def resolve_step(raw, context):
+    """Normalize one Step specification and resolve it in its owning registry."""
+    from ..schema import ComponentConfig
+
+    if isinstance(raw, str):
+        raw = {"backend": raw}
+    config = raw if isinstance(raw, ComponentConfig) else ComponentConfig.model_validate(raw)
+    if not config.backend:
+        raise ValueError("Step is missing the required 'backend' field")
+    registry = context.registry if context is not None else R
+    cls = registry.get(ComponentEnum.STEP, config.backend)
+    if cls is None:
+        raise ValueError(f"Unregistered backend '{config.backend}' of type '{ComponentEnum.STEP}'")
+    return cls, {**config.model_dump(), "app_context": context}

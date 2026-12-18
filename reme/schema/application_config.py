@@ -1,18 +1,23 @@
 """Application configuration models."""
 
 import os
+import re
 from pathlib import Path
-from pathlib import PurePosixPath, PureWindowsPath
+from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from ..constants import FILE_TRANSFER_JOBS, INBOX_DIR, LOCATION_DIR
 from ..enumeration import component_type_name
-from .event import Event
+from .file_path import RemePath, workspace_relative
+
+_CONTEXT_DIRS = ("resource_dir", "auto_memory_dir", "dream_global_dir")
+_FILE_DIRS = (*_CONTEXT_DIRS, "daily_dir", "digest_dir", "project_dir")
 
 
 def _default_timezone() -> str:
     """Use the system's IANA timezone when it can be resolved."""
-    from ..utils.timezone_utils import default_timezone_name
+    from ..utils.timezone import default_timezone_name
 
     return default_timezone_name()
 
@@ -25,22 +30,88 @@ class ComponentConfig(BaseModel):
     backend: str = Field(default="", description="Backend implementation class name")
 
 
+class ServiceConfig(ComponentConfig):
+    """Service settings shared by application startup and CLI discovery."""
+
+    jobs: list[str] | None = Field(default=None, description="Job allowlist. An empty list publishes nothing.")
+    show_metadata: bool = False
+    cli_aliases: dict[str, str] = Field(default_factory=dict, description="CLI action names mapped to Job names")
+
+    @property
+    def backend_options(self) -> dict:
+        """Only pass listener settings to the selected service constructor."""
+        return self.model_dump(exclude={"jobs", "cli_aliases", "show_metadata", "api_token", "app_context"})
+
+    @model_validator(mode="after")
+    def validate_endpoint(self) -> Self:
+        if self.backend == "cli" or {"job", "job_args"}.intersection(self.model_extra or {}):
+            raise ValueError("Use 'reme start job=<name>' for local execution")
+        return self
+
+    @field_validator("cli_aliases")
+    @classmethod
+    def validate_cli_aliases(cls, aliases: dict[str, str]) -> dict[str, str]:
+        """Each shortcut must resolve directly to a Job callable with ordinary arguments."""
+        reserved = {"start", "plugins", "find_reme", "list", "mcp"} | FILE_TRANSFER_JOBS
+        for alias, job in aliases.items():
+            for name in (alias, job):
+                if not re.fullmatch(r"\w[\w.-]*", name) or name in reserved:
+                    raise ValueError(f"Invalid or reserved CLI name: {name!r}")
+            if job in aliases:
+                raise ValueError(f"CLI alias {alias!r} targets another alias: {job!r}")
+        return aliases
+
+
 class JobConfig(ComponentConfig):
     """Config for a job — an ordered sequence of step components. Keyed by name in ApplicationConfig.jobs."""
 
     description: str = Field(default="", description="Human-readable description")
+    result_kind: Literal["auto", "image"] = Field(default="auto", description="Tool result representation")
     parameters: dict = Field(default_factory=dict, description="Job-level parameters")
     steps: list[ComponentConfig] = Field(default_factory=list, description="Ordered step configs")
     init_steps: list[ComponentConfig] = Field(
         default_factory=list,
-        description="Cron-only steps run before entering the schedule; must be idempotent for supervisor retries",
+        exclude_if=lambda value: not value,
+        description="Cron Steps run once at startup before waiting for triggers.",
     )
-    enable_serve: bool = Field(default=True, description="Whether to expose this job through the service layer")
+    lock_group: str | None = Field(default=None, pattern=r"\S", description="Serialize runs in this application group")
+    enable_serve: bool = Field(
+        default_factory=lambda data: data.get("backend") not in {"background", "cron"},
+        description="Expose the Job through the service layer. Cron requires explicit opt-in.",
+    )
+    enable_tool: bool = Field(default=True, description="Allow a served Job to be an MCP or embedded agent tool.")
     enabled: bool = Field(default=True, description="Whether to start, serve, and allow execution of this job")
     track_execution: bool | None = Field(
         default=None,
         description="Record execution and step status in memory; defaults on for background/cron, off otherwise",
     )
+
+    @staticmethod
+    def check_options(options: dict) -> None:
+        """Prevent retired scheduling options from becoming default Step inputs."""
+        removed = {
+            "run_on_start",
+            "fail_fast_init",
+            "use_thread_pool",
+            "backoff_base",
+            "backoff_cap",
+            "attempt_reset_after",
+        }
+        if invalid := removed.intersection(options):
+            raise ValueError(f"Unsupported Job options: {', '.join(sorted(invalid))}")
+        if "init_steps" in options:
+            raise ValueError("init_steps is only supported by cron jobs")
+
+    @model_validator(mode="after")
+    def validate_options(self) -> Self:
+        self.check_options(self.model_extra or {})
+        if self.backend != "cron" and "init_steps" in self.model_fields_set:
+            raise ValueError("init_steps is only supported by cron jobs")
+        return self
+
+    @property
+    def all_steps(self) -> list[ComponentConfig]:
+        return self.steps + self.init_steps
 
 
 class ApplicationConfig(BaseModel):
@@ -56,15 +127,15 @@ class ApplicationConfig(BaseModel):
         description="Workspace root directory for runtime files",
         validate_default=True,
     )
-    metadata_dir: str = Field(default="metadata", description="Subdirectory for ReMe persistent state")
-    session_dir: str = Field(default="session", description="Subdirectory for persisted agent sessions")
-    # dialog_dir was removed; standard transcripts are always derived as ``{session_dir}/dialog``.
-    mem_session_dir: str = Field(default="mem_session", description="Subdirectory for persisted agent sessions")
     resource_dir: str = Field(default="resource", description="Subdirectory for external assets")
-    reme_agent_dir: str = Field(default="reme_agents", description="Subdirectory for application-owned agents")
+    agent_dir: str = "reme_agents"
+    storage_dir: str = "storage"
+    index_dir: str = "indexes"
     daily_dir: str = Field(default="daily", description="Subdirectory for daily memory")
     digest_dir: str = Field(default="digest", description="Subdirectory for digest memory")
-    project_dir: str = Field(default="project", description="Workspace-relative root for project Todo and Idea files")
+    project_dir: str = "project"
+    auto_memory_dir: str = "auto_memory"
+    dream_global_dir: str = "dream_global"
     enable_logo: bool = Field(default=True, description="Show ASCII logo on startup")
     timezone: str | None = Field(
         default_factory=_default_timezone,
@@ -74,38 +145,68 @@ class ApplicationConfig(BaseModel):
     language: str = Field(default="", description="Default language for LLM interactions")
     log_to_console: bool = Field(default=True, description="Log to console")
     log_to_file: bool = Field(default=True, description="Log to file")
-    mcp_servers: dict[str, dict] = Field(default_factory=dict, description="MCP server configs by name")
     plugins: list[str] = Field(default_factory=list, description="Installed plugins enabled for this app")
-    service: ComponentConfig = Field(default_factory=ComponentConfig, description="Service endpoint config")
+    service: ServiceConfig = Field(default_factory=ServiceConfig, description="Service endpoint config")
     jobs: dict[str, JobConfig] = Field(default_factory=dict, description="Job definitions keyed by job name")
-    thread_pool_max_workers: int = Field(default=0, description="Max worker threads; 0 to disable")
     job_history_limit: int = Field(default=100, ge=0, description="Completed executions retained per job in memory")
     components: dict[str, dict[str, ComponentConfig]] = Field(
         default_factory=dict,
         description="Component registry keyed by type then name",
     )
 
+    @model_validator(mode="after")
+    def validate_public_names(self) -> Self:
+        """Only the assembled application knows the complete set of configured Jobs."""
+        from ..core.job_scope import public_jobs, tool_name
+
+        conflicts = self.service.cli_aliases.keys() & self.jobs.keys()
+        if conflicts:
+            raise ValueError(f"CLI aliases shadow configured Jobs: {', '.join(sorted(conflicts))}")
+        published = {}
+        for name, job in public_jobs(self.jobs, self.service.jobs, tools_only=True):
+            tool = tool_name(name)
+            if tool in published:
+                raise ValueError(f"Conflicting tool name {tool!r} for Jobs {published[tool]!r} and {name!r}")
+            published[tool] = name
+        return self
+
+    def workspace_path(self, value):
+        """Expand directory settings only in configured path lists. Explicit URIs stay literal."""
+        if not isinstance(value, str) or value.startswith("remefs://"):
+            return RemePath.parse(value)
+        root, *parts = value.split("/")
+        if root not in _FILE_DIRS:
+            raise ValueError(f"Expected a workspace directory setting or remefs:// URI, got {value!r}")
+        path = RemePath.from_relative(getattr(self, root))
+        return path.join(parts) if parts else path
+
+    @model_validator(mode="after")
+    def validate_directory_scopes(self) -> Self:
+        """Keep ordinary note grants from exposing agent state, transcripts or read-only notes."""
+        if not self.components.get("file_system"):
+            return self
+        reserved = (self.agent_dir, self.storage_dir, self.index_dir, INBOX_DIR, LOCATION_DIR)
+        private = [RemePath.from_relative(path.casefold()) for path in reserved]
+        for key in _FILE_DIRS:
+            root = RemePath.from_relative(getattr(self, key).casefold())
+            for other in private:
+                if root.is_within(other) or other.is_within(root):
+                    raise ValueError(f"{key} overlaps a directory with different permissions: {other}")
+            if key in _CONTEXT_DIRS:
+                private.append(root)
+        return self
+
     @property
     def workspace_directories(self) -> tuple[Path, ...]:
         """Directories materialized when this application starts."""
-        root = Path(self.workspace_dir)
-        subdirs = (
-            self.metadata_dir,
-            self.session_dir,
-            self.mem_session_dir,
-            self.resource_dir,
-            self.daily_dir,
-            self.digest_dir,
-            self.project_dir,
-        )
-        return (root, *(root / name for name in subdirs if name))
+        return (Path(self.workspace_dir),)
 
     @field_validator("timezone")
     @classmethod
     def validate_local_timezone(cls, value: str | None) -> str | None:
         """Validate an explicit process timezone before local-time jobs start."""
         if value is None and "TZ" in os.environ:
-            from ..utils.timezone_utils import system_timezone
+            from ..utils.timezone import system_timezone
 
             system_timezone()
         return value
@@ -118,7 +219,10 @@ class ApplicationConfig(BaseModel):
             return {}
         if not isinstance(value, dict):
             return value
-        return {component_type_name(component_type): group for component_type, group in value.items()}
+        groups = {component_type_name(key): group for key, group in value.items()}
+        if invalid := groups.keys() & {"service", "job", "step"}:
+            raise ValueError(f"Invalid types under components: {', '.join(sorted(invalid))}")
+        return groups
 
     @field_validator("workspace_dir", mode="before")
     @classmethod
@@ -126,17 +230,15 @@ class ApplicationConfig(BaseModel):
         """Expand home-relative paths once so every component sees the same absolute workspace."""
         return str(Path(value).expanduser().resolve(strict=False))
 
-    @field_validator("session_dir")
-    @classmethod
-    def validate_session_dir(cls, value: str) -> str:
-        """Keep standard session storage inside the configured workspace."""
-        path = value.strip()
-        if PurePosixPath(path.replace("\\", "/")).is_absolute() or PureWindowsPath(path).anchor:
-            raise ValueError("session_dir must be a workspace-relative path")
-        return value
-
-    @field_validator("reme_agent_dir", "project_dir")
+    @field_validator(
+        "agent_dir",
+        *_FILE_DIRS,
+        "storage_dir",
+        "index_dir",
+    )
     @classmethod
     def validate_workspace_subdirectory(cls, value: str) -> str:
         """Require a normalized workspace-relative subdirectory."""
-        return Event.validate_paths([value])[0]
+        if value == ".":
+            raise ValueError("a workspace subdirectory must be below the workspace root")
+        return workspace_relative(value)

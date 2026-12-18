@@ -36,8 +36,14 @@ function collectMarkdown(directory: string, root = directory): string[] {
   return files.sort();
 }
 
+// Old addresses stay reachable, but only canonical documents belong in the indexes.
+const pages = collectMarkdown(sourceRoot).filter((page) => {
+  if (page === "index.md") return false;
+  const source = fs.readFileSync(path.join(sourceRoot, page), "utf8");
+  return !source.includes("name: robots, content: noindex");
+});
+
 function buildLlmsFiles(outDir: string) {
-  const pages = collectMarkdown(sourceRoot);
   const index = [
     "# ReMe Documentation",
     "",
@@ -48,7 +54,7 @@ function buildLlmsFiles(outDir: string) {
       const title = source.match(/^#\s+(.+)$/m)?.[1]
         || source.match(/^title:\s*(.+)$/m)?.[1]
         || path.basename(relativePath, ".md");
-      const route = relativePath.replace(/(?:^|\/)index\.md$/, "").replace(/\.md$/, "");
+      const route = relativePath.replace(/(^|\/)index\.md$/, "$1").replace(/\.md$/, "");
       return `- [${title}](https://reme.agentscope.io/${route})`;
     }),
     "",
@@ -106,167 +112,56 @@ const legacyRedirectScript = `(() => {
   }
 })();`;
 
-function nav(language: "zh" | "en"): DefaultTheme.NavItem[] {
-  const zh = language === "zh";
+type Language = "zh" | "en";
+
+function nav(lang: Language) {
+  const zh = lang === "zh";
   return [
-    { text: zh ? "首页" : "Home", link: `/${language}/` },
-    { text: zh ? "文档" : "Docs", link: `/${language}/quick_start` },
-    { text: zh ? "集成" : "Integrations", link: `/${language}/integrations` },
-    { text: zh ? "插件" : "Plugins", link: `/${language}/plugin_management` },
-    { text: zh ? "评测" : "Benchmarks", link: `/${language}/benchmarks/longmemeval` },
-    { text: zh ? "博客" : "Blog", link: `/${language}/reme-blog` },
-    { text: zh ? "常见问题" : "FAQ", link: `/${language}/faq` },
+    { text: zh ? "快速开始" : "Quick start", link: `/${lang}/quick_start` },
+    { text: "File System", link: `/${lang}/file_system` },
+    { text: "Context Agent", link: `/${lang}/context_agent` },
+    { text: zh ? "插件" : "Plugins", link: `/${lang}/plugins/` },
+    { text: zh ? "参考" : "Reference", link: `/${lang}/reference/jobs` },
+    { text: zh ? "博客" : "Blog", link: `/${lang}/blog/`, activeMatch: `^/${lang}/blog/` },
   ];
 }
 
-function docsSidebar(language: "zh" | "en"): DefaultTheme.SidebarItem[] {
-  const zh = language === "zh";
+function sidebars(lang: Language): DefaultTheme.Sidebar {
+  const zh = lang === "zh";
+  const link = (path: string, cn: string, en: string) => ({ text: zh ? cn : en, link: `/${lang}/${path}` });
   return [
-    {
-      text: zh ? "开始使用" : "Get Started",
-      collapsed: false,
-      items: [
-        { text: zh ? "项目介绍" : "Introduction", link: `/${language}/overview` },
-        { text: zh ? "快速开始" : "Quick Start", link: `/${language}/quick_start` },
-        { text: zh ? "基础配置" : "Configuration", link: `/${language}/configuration` },
-        { text: zh ? "服务与部署" : "Services and Deployment", link: `/${language}/services` },
-        { text: zh ? "Docker 部署" : "Docker Deployment", link: `/${language}/docker` },
-        { text: zh ? "搭建自己的云端 ReMe" : "Deploy your own cloud ReMe", link: `/${language}/cloud_reme` },
-      ],
-    },
-    {
-      text: zh ? "核心概念" : "Core Concepts",
-      collapsed: false,
-      items: [
-        { text: zh ? "文件即记忆" : "Memory as File", link: `/${language}/memory_as_file` },
-        { text: zh ? "记忆检索" : "Memory Search", link: `/${language}/memory_search` },
-        { text: zh ? "自动关联" : "Auto Link", link: `/${language}/auto_link` },
-        { text: zh ? "主动智能运行时" : "Proactive Runtime", link: `/${language}/proactive_runtime` },
-        { text: zh ? "位置历史" : "Location History", link: `/${language}/location_history` },
-        { text: zh ? "应用场景" : "Application Scenarios", link: `/${language}/reme_scene` },
-      ],
-    },
-    {
-      text: zh ? "记忆工作流" : "Memory Workflows",
-      collapsed: false,
-      items: [
-        { text: "Auto Memory", link: `/${language}/auto_memory` },
-        { text: "Auto Resource", link: `/${language}/auto_resource` },
-        { text: "Auto Dream", link: `/${language}/auto_dream` },
-        { text: zh ? "Proactive 主题读取" : "Proactive", link: `/${language}/proactive` },
-        { text: zh ? "决策模型上下文压缩" : "Context Compaction", link: `/${language}/context_compaction` },
-      ],
-    },
-    {
-      text: zh ? "API 与运维" : "API and Operations",
-      collapsed: true,
-      items: [
-        { text: "CLI", link: `/${language}/reference/cli` },
-        { text: zh ? "Job API" : "Job API", link: `/${language}/reference/jobs` },
-        { text: "HTTP / MCP", link: `/${language}/services#http-api` },
-        { text: zh ? "诊断、备份与恢复" : "Diagnostics, Backup, and Recovery", link: `/${language}/operations` },
-      ],
-    },
-    {
-      text: zh ? "开发者" : "Development",
-      collapsed: true,
-      items: [
-        { text: zh ? "代码框架" : "Framework", link: `/${language}/framework` },
-        { text: zh ? "开源与贡献" : "Contributing", link: `/${language}/contributing` },
-      ],
-    },
+    { text: "ReMe", items: [
+      link("introduction", "项目介绍", "Introduction"),
+      link("quick_start", "快速开始", "Quick start"),
+      link("configuration", "选择配置", "Configuration"),
+    ] },
+    { text: "File System", items: [
+      link("file_system", "工作区与存储", "Workspace and storage"),
+      link("shell", "Shell", "Shell"),
+      link("python", "Python CodeAct", "Python CodeAct"),
+      link("memory_search", "索引与检索", "Indexes and search"),
+      link("integration", "Agent 接入", "Connect an agent"),
+    ] },
+    { text: "Context Agent", items: [
+      link("connector", "会话采集", "Connectors"),
+      link("context_agent", "任务与处理流程", "Tasks and processing"),
+      link("memory", "长期记忆", "Long-term memory"),
+      link("context", "跨会话上下文", "Shared context"),
+      link("reminder", "主动提醒", "Reminders"),
+    ] },
+    { text: zh ? "插件" : "Plugins", items: [
+      link("plugins/", "贡献路径", "Contribution paths"),
+      link("plugins/harness_connector", "接入新 Harness", "Harness Connector"),
+      link("plugins/domain_context_agent", "领域 Context Agent", "Domain Context Agent"),
+      link("plugins/finance-watch", "Finance Watch", "Finance Watch"),
+      link("contributing", "开源贡献", "Contributing"),
+    ] },
+    { text: zh ? "参考" : "Reference", items: [
+      link("deployment", "部署与恢复", "Deployment and recovery"),
+      link("reference/jobs", "Job API", "Job API"),
+      link("reference/skills", "内置 Skills", "Built-in Skills"),
+    ] },
   ];
-}
-
-function integrationsSidebar(language: "zh" | "en"): DefaultTheme.SidebarItem[] {
-  const zh = language === "zh";
-  return [{
-    text: zh ? "Agent 集成" : "Agent Integrations",
-    collapsed: false,
-    items: [
-      { text: zh ? "集成总览" : "Overview", link: `/${language}/integrations` },
-      { text: "Claude Code", link: `/${language}/integrations/claude-code` },
-      { text: "Codex", link: `/${language}/integrations/codex` },
-      { text: "Qoder", link: `/${language}/integrations/qoder` },
-      { text: "ZCode", link: `/${language}/integrations/zcode` },
-      { text: "Gemini CLI", link: `/${language}/integrations/gemini-cli` },
-      { text: "Hermes Agent", link: `/${language}/integrations/hermes` },
-      { text: "DeepSeek Harness", link: `/${language}/integrations/dsh` },
-      { text: "OpenClaw", link: `/${language}/integrations/openclaw` },
-    ],
-  }];
-}
-
-function pluginsSidebar(language: "zh" | "en"): DefaultTheme.SidebarItem[] {
-  const zh = language === "zh";
-  return [{
-    text: zh ? "插件" : "Plugins",
-    collapsed: false,
-    items: [
-      { text: zh ? "插件管理" : "Plugin Management", link: `/${language}/plugin_management` },
-      { text: zh ? "插件开发" : "Plugin Development", link: `/${language}/plugin_development` },
-      { text: zh ? "每日论文" : "Daily Paper", link: `/${language}/plugins/daily-paper` },
-      { text: "Auto Fin", link: `/${language}/plugins/auto-fin` },
-      { text: "LME", link: `/${language}/plugins/lme` },
-      { text: "BEAM", link: `/${language}/plugins/beam` },
-    ],
-  }];
-}
-
-function benchmarksSidebar(language: "zh" | "en"): DefaultTheme.SidebarItem[] {
-  const zh = language === "zh";
-  return [{
-    text: zh ? "记忆能力评测" : "Memory Benchmarks",
-    collapsed: false,
-    items: [
-      { text: "LongMemEval", link: `/${language}/benchmarks/longmemeval` },
-      { text: "MemLens-256K", link: `/${language}/benchmarks/memlens` },
-      { text: "MobileMem", link: `/${language}/benchmarks/mobilemem` },
-      { text: "BEAM", link: `/${language}/benchmarks/beam` },
-      { text: "π-Bench", link: `/${language}/benchmarks/pibench` },
-      { text: "Tool Memory / ExpG", link: `/${language}/benchmarks/toolmemory` },
-    ],
-  }];
-}
-
-function singlePageSidebar(language: "zh" | "en", page: "blog" | "faq"): DefaultTheme.SidebarItem[] {
-  const zh = language === "zh";
-  if (page === "blog") {
-    return [{
-      text: zh ? "ReMe 博客" : "ReMe Blog",
-      link: `/${language}/reme-blog`,
-      collapsed: false,
-      items: [
-        { text: zh ? "ReMe介绍" : "About ReMe", link: `/${language}/reme-blog` },
-        { text: zh ? "记忆标签" : "Memory Tags", link: `/${language}/blog_20260920` },
-        { text: zh ? "图片记忆" : "Image Memory", link: `/${language}/blog_20261009` },
-        { text: "HoMe", link: `/${language}/blog_20261124` },
-      ],
-    }];
-  }
-  return [{
-    text: zh ? "帮助" : "Help",
-    collapsed: false,
-    items: [{
-      text: zh ? "常见问题" : "Frequently Asked Questions",
-      link: `/${language}/faq`,
-    }],
-  }];
-}
-
-function sidebars(language: "zh" | "en"): DefaultTheme.SidebarMulti {
-  return {
-    [`/${language}/integrations`]: integrationsSidebar(language),
-    [`/${language}/workspace/`]: [],
-    [`/${language}/plugins/`]: pluginsSidebar(language),
-    [`/${language}/plugin_management`]: pluginsSidebar(language),
-    [`/${language}/plugin_development`]: pluginsSidebar(language),
-    [`/${language}/benchmarks/`]: benchmarksSidebar(language),
-    [`/${language}/reme-blog`]: singlePageSidebar(language, "blog"),
-    [`/${language}/blog_`]: singlePageSidebar(language, "blog"),
-    [`/${language}/faq`]: singlePageSidebar(language, "faq"),
-    [`/${language}/`]: docsSidebar(language),
-  };
 }
 
 function configureRepositoryLinks(md: any) {
@@ -286,14 +181,10 @@ function configureRepositoryLinks(md: any) {
           const suffix = target.slice(cleanTarget.length);
           const mirroredPath = mirroredPaths[originalTarget]
             || (originalTarget.startsWith("docs/") ? originalTarget.slice("docs/".length) : undefined);
-          const figurePrefix = "benchmark/memlens/docs/figure/";
+
           let url: string;
           if (mirroredPath && fs.existsSync(path.join(sourceRoot, mirroredPath))) {
             url = `/${mirroredPath.replace(/\.md$/, "")}${suffix}`;
-          } else if (originalTarget.startsWith(figurePrefix)) {
-            url = `/figures/benchmarks/memlens/${originalTarget.slice(figurePrefix.length)}${suffix}`;
-          } else if (ruleName === "image") {
-            url = `https://raw.githubusercontent.com/agentscope-ai/ReMe/main/${originalTarget}${suffix}`;
           } else {
             url = `${repository}/blob/main/${originalTarget}${suffix}`;
           }
@@ -316,12 +207,13 @@ export default defineConfig({
   sitemap: {
     hostname: "https://reme.agentscope.io",
     transformItems(items) {
-      const isRoot = (url: string) => url.replace(/^\/+|\/+$/g, "") === "";
-      return items.filter((item) => !isRoot(item.url)).map((item) => {
-        const route = item.url.replace(/^\/+/, "");
-        const relativePath = !route || route.endsWith("/") ? `${route}index.md` : `${route}.md`;
-        const links = item.links?.filter((link) => !isRoot(link.url));
-        return { ...item, links, lastmod: sourceLastUpdated(relativePath) };
+      function pageFor(url: string) {
+        const route = url.replace(/^\/+/, "");
+        return !route || route.endsWith("/") ? `${route}index.md` : `${route}.md`;
+      }
+      return items.filter((item) => pages.includes(pageFor(item.url))).map((item) => {
+        const links = item.links?.filter((link) => pages.includes(pageFor(link.url)));
+        return { ...item, links, lastmod: sourceLastUpdated(pageFor(item.url)) };
       });
     },
   },
@@ -342,7 +234,8 @@ export default defineConfig({
   },
   transformPageData(pageData, { siteConfig }) {
     const sourcePath = path.join(siteConfig.srcDir, pageData.relativePath);
-    pageData.frontmatter._sourcePath = sourcePathFor(pageData.relativePath);
+    const source = sourcePathFor(pageData.relativePath);
+    pageData.frontmatter._sourcePath = pageData.frontmatter.redirect || source.startsWith("benchmark/") ? "" : source;
     pageData.lastUpdated = sourceLastUpdated(pageData.relativePath);
     try {
       pageData.frontmatter._rawMarkdown = fs.readFileSync(sourcePath, "utf8");

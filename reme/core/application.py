@@ -1,29 +1,25 @@
 """Main application entry point."""
 
 import asyncio
-import heapq
+import errno
+import os
 from collections.abc import Mapping
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import aclosing
-from inspect import getattr_static
+from contextlib import AsyncExitStack, ExitStack
+from pathlib import Path
 from typing import Any, AsyncGenerator, TypeVar
 
-from .context import ApplicationContext
 from .._version import __version__
-from ..components.base import BaseComponent
-from ..components.job import BackgroundJob, BaseJob, CronJob, StreamJob
-from ..components.service import BaseService
 from ..enumeration import ComponentEnum, ComponentType, component_type_name
+from ..jobs import BackgroundJob, BaseJob, CronJob, StreamJob
 from ..plugin import resolve_plugin_runtime
 from ..schema import ComponentConfig, Response, StreamChunk
-from ..utils.async_utils import finish_cleanup
-from ..utils.streaming import execute_stream_task
-from .banner import print_logo
-from ..utils.logger_utils import get_logger
+from ..utils.concurrency import finish_cleanup
+from ..utils.logging import get_logger
+from .component import BaseComponent
+from .context import ApplicationContext
+from .graph import topological_order
 
 T = TypeVar("T", bound=BaseComponent)
-_NodeKey = tuple[str, str]
-_UNSET = object()
 
 
 class Application(BaseComponent):
@@ -35,17 +31,13 @@ class Application(BaseComponent):
         self._started_components: list[BaseComponent] = []
         self._component_mutation_lock = asyncio.Lock()
 
-        self._setup_workspace_directories()
+        self._workspace_locks = ExitStack()
         logger = get_logger(
             log_to_console=self.config.log_to_console,
             log_to_file=self.config.log_to_file,
             force_init=True,
         )
         super().__init__()
-        self._init_service()
-
-        if self.config.enable_logo:
-            print_logo(self.config, self.context.service)
         logger.info(f"Initializing {self.config.app_name} Application v{__version__}")
         self._init_components()
         self._init_jobs()
@@ -57,19 +49,24 @@ class Application(BaseComponent):
 
     # ----- Wiring (called once during __init__) --------------------------
 
-    def _setup_workspace_directories(self) -> None:
-        """Ensure the workspace root and configured subdirectories exist on disk."""
-        for path in self.config.workspace_directories:
-            path.mkdir(parents=True, exist_ok=True)
+    def _acquire_workspace(self, root: Path) -> None:
+        """Let the OS release ownership even if a worker exits abruptly."""
+        root.mkdir(parents=True, exist_ok=True)
+        fd = os.open(root / ".reme.lock", os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        self._workspace_locks.callback(os.close, fd)
+        try:
+            if os.name == "nt":
+                import msvcrt
 
-    def _init_service(self) -> None:
-        """Instantiate the single service backend declared in config.service."""
-        self.context.service = self._instantiate(
-            ComponentEnum.SERVICE,
-            self.config.service,
-            label="Service",
-            expected_type=BaseService,
-        )
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            if exc.errno in (errno.EACCES, errno.EAGAIN):
+                raise RuntimeError(f"Workspace already in use: {root}") from exc
+            raise
 
     def _init_components(self) -> None:
         """Instantiate every component declared under config.components."""
@@ -102,15 +99,13 @@ class Application(BaseComponent):
         *,
         label: str,
         expected_type: type[T],
-        name: str | None = None,
+        name: str,
     ) -> T:
         """Resolve cfg.backend through the registry and construct the instance.
 
         `label` is the human-readable identifier used only in error messages.
         `expected_type` narrows the return type and guards against a backend
         registered under the wrong component type.
-        `name` is forwarded to the constructor for named components/jobs;
-        leave it None for the service, which is keyed solely by type.
         """
         if not cfg.backend:
             raise ValueError(f"{label} is missing the required 'backend' field")
@@ -120,80 +115,32 @@ class Application(BaseComponent):
 
         params = cfg.model_dump()
         params["app_context"] = self.context
-        if name is not None:
-            params.setdefault("name", name)
+        params["name"] = name
         instance = backend_cls(**params)
         if not isinstance(instance, expected_type):
             got, want = type(instance).__name__, expected_type.__name__
             raise TypeError(f"{label} backend '{cfg.backend}' produced {got}, expected {want} subclass")
         return instance
 
-    # ----- Dependency ordering ------------------------------------------
-
-    def _topological_order(
-        self,
-        replacement: tuple[_NodeKey, BaseComponent] | None = None,
-    ) -> list[BaseComponent]:
-        """Return components in dependency order via Kahn's algorithm; raise on missing dep or cycle."""
-        nodes: dict[_NodeKey, BaseComponent] = {
-            (ctype, name): comp for ctype, group in self.context.components.items() for name, comp in group.items()
-        }
-        if replacement is not None:
-            nodes[replacement[0]] = replacement[1]
-        in_degree, dependents = self._build_dependency_graph(nodes)
-
-        ready = [k for k, d in in_degree.items() if d == 0]
-        heapq.heapify(ready)
-        ordered: list[BaseComponent] = []
-        while ready:
-            key = heapq.heappop(ready)
-            ordered.append(nodes[key])
-            for downstream in dependents[key]:
-                in_degree[downstream] -= 1
-                if in_degree[downstream] == 0:
-                    heapq.heappush(ready, downstream)
-
-        if len(ordered) != len(nodes):
-            unresolved = [f"{k[0]}:{k[1]}" for k, d in in_degree.items() if d > 0]
-            raise ValueError(f"Circular dependency detected among: {unresolved}")
-        return ordered
-
-    @staticmethod
-    def _build_dependency_graph(
-        nodes: dict[_NodeKey, BaseComponent],
-    ) -> tuple[dict[_NodeKey, int], dict[_NodeKey, list[_NodeKey]]]:
-        """Compute in-degree and adjacency lists; raise if a required dep is missing."""
-        in_degree: dict[_NodeKey, int] = dict.fromkeys(nodes, 0)
-        dependents: dict[_NodeKey, list[_NodeKey]] = {k: [] for k in nodes}
-        for key, comp in nodes.items():
-            for dep in comp.dependencies:
-                dep_key = (dep.ctype, dep.name)
-                if dep_key in nodes:
-                    dependents[dep_key].append(key)
-                    in_degree[key] += 1
-                elif not dep.optional:
-                    raise ValueError(
-                        f"Component {key[0]}:{key[1]} depends on unregistered {dep.ctype}:{dep.name}",
-                    )
-        return in_degree, dependents
-
     # ----- Lifecycle -----------------------------------------------------
 
     async def _start(self) -> None:
         """Start components, then jobs as base > stream > background > cron."""
         async with self._component_mutation_lock:
-            pool_size = self.config.thread_pool_max_workers
-            if pool_size > 0:
-                self.context.thread_pool = ThreadPoolExecutor(max_workers=pool_size)
-                self.logger.info(f"Thread pool created with max_workers={pool_size}")
-            components = self._topological_order()
+            for root in self.config.workspace_directories:
+                self._acquire_workspace(root)
+            components = topological_order(self.context.components)
             jobs = list(self.context.jobs.values())
-            base_jobs = [j for j in jobs if not isinstance(j, (StreamJob, BackgroundJob))]
+            base_jobs = [j for j in jobs if not isinstance(j, (StreamJob, BackgroundJob, CronJob))]
             stream_jobs = [j for j in jobs if isinstance(j, StreamJob)]
-            background_jobs = [j for j in jobs if isinstance(j, BackgroundJob) and not isinstance(j, CronJob)]
+            background_jobs = [j for j in jobs if isinstance(j, BackgroundJob)]
             cron_jobs = [j for j in jobs if isinstance(j, CronJob)]
+            cron_jobs.sort(key=lambda job: not job.init_steps)
             for c in components + base_jobs + stream_jobs + background_jobs + cron_jobs:
                 await self._start_one(c)
+            # Let startup runs enter their groups before the first foreground call.
+            if any(job.enabled and job.init_steps for job in cron_jobs):
+                await asyncio.sleep(0)
 
     async def _start_one(self, c: BaseComponent) -> None:
         """Start one component and record it for ordered shutdown."""
@@ -201,7 +148,7 @@ class Application(BaseComponent):
             self.logger.info(f"Skipping disabled job: {c.name}")
             return
         try:
-            if isinstance(c, BackgroundJob):
+            if isinstance(c, (BackgroundJob, CronJob)):
                 self.logger.info(f"Starting background job: {c.name}")
             await c.start()
             self._started_components.append(c)
@@ -211,7 +158,10 @@ class Application(BaseComponent):
 
     async def _close(self) -> None:
         """Close in reverse start order so every peer outlives its dependents."""
-        await finish_cleanup(self._close_started_components())
+        try:
+            await finish_cleanup(self._close_started_components())
+        finally:
+            self._workspace_locks.close()
 
     async def _close_started_components(self) -> None:
         async with self._component_mutation_lock:
@@ -226,9 +176,6 @@ class Application(BaseComponent):
                     )
                     if first_error is None:
                         first_error = exc
-            if self.context.thread_pool is not None:
-                await asyncio.to_thread(self.context.thread_pool.shutdown, wait=True)
-                self.context.thread_pool = None
             if first_error is not None:
                 raise first_error
 
@@ -241,33 +188,16 @@ class Application(BaseComponent):
                 raise KeyError(f"Component '{name}' not found in {component_type}")
 
             component = group[name]
-            # Validate fields without evaluating lazy properties before injection.
-            for key in kwargs:
-                if getattr_static(component, key, _UNSET) is _UNSET and not hasattr(component, key):
-                    raise AttributeError(f"Component {component_type}:{name} has no attribute '{key}'")
-            for key, value in kwargs.items():
-                setattr(component, key, value)
+            component.update_runtime(kwargs)
             return component
 
-    def _replacement_shutdown_order(
-        self,
-        old_component: BaseComponent,
-        replacement: BaseComponent,
-        replacement_order: list[BaseComponent],
-    ) -> list[BaseComponent]:
-        """Precompute shutdown tracking using identity, not component hashing."""
-        started_ids = {id(component) for component in self._started_components}
-        started_ids.discard(id(old_component))
-        started_ids.add(id(replacement))
-        component_ids = {
-            id(component) for components in self.context.components.values() for component in components.values()
-        }
-        non_components = [
-            component
-            for component in self._started_components
-            if component is not old_component and id(component) not in component_ids
-        ]
-        return [component for component in replacement_order if id(component) in started_ids] + non_components
+    async def _retire(self, components):
+        """Close a superseded or aborted generation in reverse startup order."""
+        for component in reversed(components):
+            try:
+                await component.close()
+            except Exception:
+                self.logger.exception(f"Failed to close {component.component_type}:{component.name}")
 
     async def replace_component(
         self,
@@ -292,7 +222,7 @@ class Application(BaseComponent):
         calls that may retain component references across this operation and
         migrate state explicitly when changing between incompatible backends.
         """
-        async with self._component_mutation_lock:
+        async with self._component_mutation_lock, AsyncExitStack() as guards:
             component_type = component_type_name(component_enum)
             group = self.context.components.get(component_type)
             config_group = self.config.components.get(component_type)
@@ -312,64 +242,60 @@ class Application(BaseComponent):
                 expected_type=BaseComponent,
                 name=name,
             )
-            # Validate fields without evaluating lazy properties before injection.
-            for key, value in (runtime_updates or {}).items():
-                if getattr_static(replacement, key, _UNSET) is _UNSET and not hasattr(replacement, key):
-                    raise AttributeError(
-                        f"Replacement {component_type}:{name} has no attribute '{key}'",
-                    )
-                setattr(replacement, key, value)
+            replacement.update_runtime(dict(runtime_updates or {}))
+            key = component_type, name
+            order = topological_order(self.context.components, (key, replacement))
+            if not old_component.is_started:
+                group[name] = replacement
+                config_group[name] = replacement_config
+                return replacement
 
-            node_key = (component_type, name)
-            replacement_order = Application._topological_order(self, replacement=(node_key, replacement))
-            was_started = old_component.is_started
+            # Prepare in dependency order. Consumers with active resources need
+            # new subscriptions and snapshots. Simple bindings can switch in place.
+            prepared = {}
+            started = []
+            current = self.context.components
+            try:
+                for candidate in order:
+                    kind = component_type_name(candidate.component_type)
+                    if candidate is not replacement:
+                        if not candidate.rebuild_on_dependency_change or not any(
+                            (dep.ctype, dep.name) in prepared for dep in candidate.dependencies
+                        ):
+                            continue
+                        candidate = self._instantiate(
+                            kind,
+                            self.config.components[kind][candidate.name],
+                            label=f"Component '{candidate.name}'",
+                            expected_type=BaseComponent,
+                            name=candidate.name,
+                        )
+                    candidate.bind_prepared(prepared)
+                    await guards.enter_async_context(self.context.component_guard(kind, candidate.name))
+                    await current[kind][candidate.name].dump()
+                    await candidate.start()
+                    started.append(candidate)
+                    prepared[kind, candidate.name] = candidate
+            except BaseException:
+                await finish_cleanup(self._retire(started))
+                raise
 
-            consumers: list[tuple[BaseComponent, str]] = []
-            candidates: list[BaseComponent] = [
-                component for components in self.context.components.values() for component in components.values()
-            ]
-            candidates.extend(self.context.jobs.values())
-            if self.context.service is not None:
-                candidates.append(self.context.service)
-            for consumer in candidates:
-                if consumer is old_component:
-                    continue
-                for attr, dependency in consumer.dependency_bindings.items():
-                    if (
-                        dependency.ctype == component_type
-                        and dependency.name == name
-                        and consumer.__dict__.get(attr) is old_component
-                    ):
-                        consumers.append((consumer, attr))
-
-            replacement_started_components = (
-                self._replacement_shutdown_order(old_component, replacement, replacement_order) if was_started else None
-            )
-            if was_started:
-                await old_component.dump()
-                await replacement.start()
-
-            # Commit the new generation synchronously so observers cannot see
-            # a context with only some dependency references updated.
-            group[name] = replacement
+            # Publish synchronously. Retain Job instances and preserve
+            # shutdown ordering even for unhashable user-defined components.
+            retired = [c for c in self._started_components if (c.component_type, c.name) in prepared]
+            jobs = [c for c in self._started_components if isinstance(c, BaseJob)]
+            for (kind, instance_name), new in prepared.items():
+                current[kind][instance_name] = new
             config_group[name] = replacement_config
-            for consumer, attr in consumers:
-                consumer.__dict__[attr] = replacement
-            if replacement_started_components is not None:
-                self._started_components = replacement_started_components
-
-            if was_started:
-                try:
-                    await old_component.close()
-                except Exception as exc:  # The committed replacement remains authoritative.
-                    self.logger.exception(
-                        f"Failed to close replaced component {component_type}:{name}: {exc}",
-                    )
+            self._started_components = [current[c.component_type][c.name] for c in order] + jobs
+            for consumer in self._started_components:
+                consumer.bind_prepared(prepared)
+            await finish_cleanup(self._retire(retired))
             return replacement
 
     # ----- Job execution -------------------------------------------------
 
-    def _get_enabled_job(self, name: str) -> BaseJob:
+    def get_enabled_job(self, name: str) -> BaseJob:
         """Resolve a job and reject execution when disabled."""
         if name not in self.context.jobs:
             raise KeyError(f"Job '{name}' not found")
@@ -379,18 +305,13 @@ class Application(BaseComponent):
 
     async def run_job(self, name: str, /, **kwargs) -> Response:
         """Execute a registered job by name and return its final Response."""
-        return await self._get_enabled_job(name)(**kwargs)
+        return await self.get_enabled_job(name)(**kwargs)
 
     async def run_stream_job(self, name: str, /, **kwargs) -> AsyncGenerator[StreamChunk, None]:
         """Execute a streaming job, yielding chunks as they are produced."""
-        job = self._get_enabled_job(name)
-        stream_queue: asyncio.Queue = asyncio.Queue()
-        task = asyncio.create_task(job(stream_queue=stream_queue, **kwargs))
-        async with aclosing(execute_stream_task(stream_queue, task, name)) as chunks:
+        job = self.get_enabled_job(name)
+        if not isinstance(job, StreamJob):
+            raise TypeError(f"Job '{name}' is not a stream job")
+        async with job.stream(**kwargs) as chunks:
             async for chunk in chunks:
                 yield chunk
-
-    def run_app(self):
-        """Serve the application through the configured service backend."""
-        assert isinstance(self.context.service, BaseService)
-        self.context.service.run_app(app=self)

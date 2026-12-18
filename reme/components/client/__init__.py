@@ -1,7 +1,7 @@
 """Client components."""
 
-from .base_client import BaseClient
-from .http_client import HttpClient
-from .mcp_client import MCPClient
+from .base import BaseClient
+from .http import HttpClient
+from .mcp import MCPClient
 
 __all__ = ["BaseClient", "HttpClient", "MCPClient"]

@@ -1,0 +1,306 @@
+service:
+  backend: http
+  host: 127.0.0.1
+  port: 2333
+  mcp_enabled: true
+  mcp_path: /mcp
+
+components:
+  storage:
+    # Enable the desired backend here and select its name in file_system.default.storage.
+    local:
+      backend: local
+      path: .
+    # sqlite_default:
+    #   backend: sqlite
+    # ssh_default:
+    #   backend: ssh
+    #   host: user@example.com  # Or a Host alias from ~/.ssh/config
+    #   path: /srv/reme/notes
+    #   port: 22  # Optional, defaults to SSH configuration
+    # sftp_default:
+    #   backend: sftp
+    #   host: user@example.com
+    #   path: /srv/reme/notes
+    #   identity_file: ~/.ssh/id_ed25519  # Optional
+
+  file_system:
+    default:
+      backend: base
+      storage: local  # local | sqlite_default | ssh_default | sftp_default
+
+  keyword_index:
+    default:
+      backend: bm25
+      file_system: default
+      source_dirs: &note_sources
+        - daily_dir
+        - digest_dir
+
+  tag_index:
+    default:
+      backend: local
+      file_system: default
+      source_dirs: *note_sources
+      tag_key: memory_tags
+      max_tags_per_file: 3
+      max_tag_length: 64
+
+  file_graph:
+    default:
+      backend: local
+      file_system: default
+      source_dirs: *note_sources
+
+jobs:
+  shell:
+    backend: "base"
+    description: >-
+      Read workspace files with cat or sed -n '1,30p' remefs://daily/note.md,
+      search with rg, and use COMMAND --help for options and examples. Use > to replace
+      and >> to append. With write access use sed -i for in-place edits. Pass multiline cmd directly. Each call starts at the workspace root.
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        cmd: {"minLength": 1, "type": "string"}
+        execution_timeout: {"anyOf": [{"exclusiveMinimum": 0, "type": "number"}, {"type": "null"}], "default": null}
+      required: ["cmd"]
+    steps:
+      - backend: fs_shell_step
+        file_system: "default"
+        read_paths: &public [daily_dir, digest_dir, resource_dir, project_dir]
+        write_paths: &editable_notes [daily_dir, digest_dir, project_dir]
+
+  apply_patch:
+    backend: "base"
+    description: >-
+      Change UTF-8 files using workspace-relative paths such as daily/note.md.
+      Wrap the patch in *** Begin Patch and *** End Patch. Use *** Add File: path
+      with +lines to create or overwrite, *** Update File: path with @@ and
+      context/-old/+new lines to edit, or *** Delete File: path to remove.
+      Multiple changes run in order without rollback.
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        patch: {"type": "string", "minLength": 1}
+      required: ["patch"]
+    steps:
+      - backend: fs_apply_patch_step
+        file_system: "default"
+        read_paths: *public
+        write_paths: *editable_notes
+
+  view_image:
+    backend: "base"
+    description: "Load a workspace image at high or original detail. Return a preview with dimensions or an image block for tools."
+    result_kind: "image"
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        path: {"pattern": "^remefs://", "type": "string", "minLength": 1}
+        detail: {"type": "string", "enum": ["high", "original"], "default": "high"}
+      required: ["path"]
+    steps:
+      - backend: fs_view_image_step
+        file_system: "default"
+        read_paths: *public
+        write_paths: []
+
+  python:
+    backend: "base"
+    description: >-
+      Run Python in a WASI sandbox. Preserve indentation. Read with reme.cat(path).text,
+      preview with reme.grep(), transform with reme.sed(), and save with reme.tee(path, stdin=text).
+      For full scans iterate reme.iter_grep(pattern, path), reme.iter_find(path) or reme.iter_lines(path).
+      Use create_only=True to protect existing files or append=True to append.
+      Use reme.apply_patch() for contextual edits. No host files or network.
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        code: {"minLength": 1, "type": "string"}
+        execution_timeout: {"anyOf": [{"exclusiveMinimum": 0, "type": "number"}, {"type": "null"}], "default": null}
+      required: ["code"]
+    steps:
+      - backend: fs_python_step
+        file_system: "default"
+        read_paths: *public
+        write_paths: *editable_notes
+
+  upload:
+    backend: "base"
+    description: "Copy a local file or directory into remefs://. Skip identical files."
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        remefs_path: {"type": "string", "pattern": "^remefs://"}
+        overwrite: {"type": "boolean", "default": false}
+      required: ["remefs_path"]
+    steps:
+      - backend: fs_upload_step
+        file_system: "default"
+        read_paths: []
+        write_paths: *public
+
+  download:
+    backend: "base"
+    description: "Copy a file or directory from remefs:// to the local disk."
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        remefs_path: {"type": "string", "pattern": "^remefs://"}
+      required: ["remefs_path"]
+    steps:
+      - backend: fs_download_step
+        file_system: "default"
+        read_paths: *public
+        write_paths: []
+
+  update_frontmatter:
+    backend: base
+    description: Update one Markdown field. Pass a string for description and a JSON array of strings for memory_tags.
+    parameters:
+      type: object
+      additionalProperties: false
+      required: [path, key, value]
+      properties:
+        path:
+          type: string
+          pattern: "^remefs://.+[.][mM][dD]$"
+          description: Full path to the existing Markdown file, including its filename.
+        key: {type: string, minLength: 1}
+        value: {oneOf: [{type: string}, {type: array, items: {type: string}}]}
+        expected_version:
+          type: string
+          minLength: 1
+          description: Optional file version. Reject the edit if the note has changed since it was read.
+    steps:
+      - backend: update_frontmatter_step
+        file_system: default
+        tag_index: default
+        read_paths: *editable_notes
+        write_paths: *editable_notes
+
+  search:
+    backend: "base"
+    description: "Search workspace notes by keyword or tag. Use query for ranked passages, tags for a paginated file list, or both to rank passages within matching files."
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        query: {"type": "string", "minLength": 1}
+        tags: {"type": "array", "items": {"type": "string", "minLength": 1}, "default": []}
+        tag_match: {"type": "string", "enum": ["any", "all"], "default": "any"}
+        path: {"type": "string", "minLength": 1}
+        limit: {"type": "integer", "minimum": 1, "default": 5}
+        context_lines: {"type": "integer", "minimum": 0, "default": 2}
+        page: {"type": "integer", "minimum": 1, "default": 1}
+      anyOf: [{"required": ["query"]}, {"required": ["tags"], "properties": {"tags": {"minItems": 1}}}]
+      allOf:
+        - if: {required: [query], properties: {query: {pattern: '\S'}}}
+          then: {not: {required: [page]}}
+          else: {not: {required: [context_lines]}, properties: {limit: {maximum: 1000}}}
+    steps:
+      - backend: search_step
+        keyword_index: "default"
+        tag_index: "default"
+
+  list_tags:
+    backend: "base"
+    description: "List tags and visible file counts, optionally filtered by path, sorted by tag or count, and paginated."
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        page: {"type": "integer", "minimum": 1, "default": 1}
+        order_by: {"type": "string", "enum": ["tag", "file_count"], "default": "tag"}
+        order: {"type": "string", "enum": ["asc", "desc"]}
+        page_size: {"type": "integer", "minimum": 1, "maximum": 1000, "default": 100}
+        path: {"type": "string", "minLength": 1}
+    steps:
+      - backend: list_tags_step
+        tag_index: "default"
+
+  traverse:
+    backend: "base"
+    description: "Follow incoming or outgoing links, or both, from one or more files up to the requested depth. Return a graph summary."
+    parameters:
+      type: object
+      additionalProperties: false
+      properties:
+        path: {"oneOf": [{"type": "string", "minLength": 1}, {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1}]}
+        depth: {"type": "integer", "minimum": 0, "default": 1}
+        direction: {"type": "string", "enum": ["forward", "backward", "both"], "default": "both"}
+      required: ["path"]
+    steps:
+      - backend: traverse_step
+        file_graph: "default"
+
+  refresh_indexes:
+    backend: cron
+    lock_group: indexes
+    parameters: {type: object, additionalProperties: false}
+    description: "Apply queued file changes to the keyword, tag and graph indexes."
+    wake_on: index.changes
+    coalesce_seconds: 0.25
+    cron: "* * * * * */30"
+    close_timeout: 0.1
+
+    steps:
+      - backend: refresh_index_step
+        keyword_index: default
+
+      - backend: refresh_index_step
+        tag_index: default
+
+      - backend: refresh_index_step
+        file_graph: default
+
+  reconcile_indexes:
+    backend: cron
+    lock_group: indexes
+    parameters: {type: object, additionalProperties: false}
+    description: "Check source versions and repair missing, changed or deleted entries in workspace indexes."
+    cron: "0 3 * * *"
+    close_timeout: 0.1
+
+    init_steps: &reconcile
+      - {backend: reconcile_index_step, keyword_index: default}
+      - {backend: reconcile_index_step, tag_index: default}
+      - {backend: reconcile_index_step, file_graph: default}
+    steps: *reconcile
+
+  health_check:
+    backend: "base"
+    description: "Check service health and report component readiness, index availability and version in the response metadata."
+    parameters:
+      type: object
+      additionalProperties: false
+      properties: {}
+    steps:
+      - backend: health_check_step
+
+  help:
+    backend: "base"
+    description: "List jobs visible to this caller with descriptions and parameter hints."
+    parameters:
+      type: object
+      additionalProperties: false
+      properties: {}
+    steps:
+      - backend: help_step
+
+  version:
+    backend: "base"
+    description: "Return the installed ReMe version."
+    parameters:
+      type: object
+      additionalProperties: false
+      properties: {}
+    steps:
+      - backend: version_step

@@ -3,6 +3,7 @@
 import inspect
 import json
 import re
+from importlib.resources import files
 from pathlib import Path
 
 import yaml
@@ -27,6 +28,22 @@ class PromptHandler:
         self.language: str = language.strip()
 
     # ----- Loading -------------------------------------------------------
+
+    @classmethod
+    def for_class(cls, owner: type, language: str) -> "PromptHandler":
+        """Load inherited templates using the application's primary language."""
+        handler = cls(language=language.lower().replace("_", "-").partition("-")[0])
+        for base in reversed(owner.__mro__):
+            handler.load_prompt_by_class(base)
+        return handler
+
+    def load_skill(self, name: str) -> str:
+        """Read the localized Markdown body of a built-in skill."""
+        if name not in ("reme", "record-skill", "index-skill", "reminder_skill"):
+            raise ValueError(f"Unknown built-in skill: {name}")
+        directory = f"{name}_zh" if self.language == "zh" else name
+        path = files("reme").joinpath("builtin", "skills", directory, "SKILL.md")
+        return path.read_text(encoding="utf-8").split("\n---\n", 1)[1].strip()
 
     def load_prompt_by_file(
         self,
@@ -93,17 +110,6 @@ class PromptHandler:
         raise KeyError(
             f"Prompt '{prompt_name}' not found. Available: {list(self.data.keys())[:10]}",
         )
-
-    def has_prompt(self, prompt_name: str) -> bool:
-        """True if either the localized or bare prompt is registered."""
-        return any(k in self.data for k in self._candidate_keys(prompt_name))
-
-    def list_prompts(self, language_filter: str | None = None) -> list[str]:
-        """List all keys, optionally filtered to those ending with ``_<language>``."""
-        if language_filter is None:
-            return list(self.data.keys())
-        suffix = f"_{language_filter.strip()}"
-        return [k for k in self.data if k.endswith(suffix)]
 
     # ----- Formatting ----------------------------------------------------
 

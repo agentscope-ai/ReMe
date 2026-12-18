@@ -198,7 +198,7 @@ fn plain(character: char) -> char {
     }
 }
 
-fn update(original: &str, hunks: &[Hunk<'_>]) -> io::Result<String> {
+fn update(original: &str, hunks: &[Hunk]) -> io::Result<String> {
     let mut result = String::new();
     let body = original
         .strip_prefix('\u{feff}')
@@ -213,19 +213,19 @@ fn update(original: &str, hunks: &[Hunk<'_>]) -> io::Result<String> {
     let mut cursor = 0;
     for hunk in hunks {
         let mut start = cursor;
-        if let Some(anchor) = hunk.anchor {
+        if let Some(anchor) = hunk.anchor.as_deref() {
             start = locate(&source, &[anchor], start, false)? + 1;
         }
         let old: Vec<_> = hunk
             .lines
             .iter()
             .filter(|(kind, _)| *kind != '+')
-            .map(|(_, text)| *text)
+            .map(|(_, text)| text.as_str())
             .collect();
         let at = locate(&source, &old, start, hunk.end)?;
         result.extend(source[cursor..at].iter().copied());
         cursor = at;
-        for &(kind, text) in &hunk.lines {
+        for (kind, text) in &hunk.lines {
             match kind {
                 '+' => {
                     if !result.is_empty() && result != "\u{feff}" && !result.ends_with(['\r', '\n'])
@@ -248,4 +248,55 @@ fn update(original: &str, hunks: &[Hunk<'_>]) -> io::Result<String> {
         result.push_str(ending);
     }
     Ok(result)
+}
+
+/// A validated edit whose contents can be applied to any storage backend.
+pub struct FileEdit {
+    pub path: String,
+    pub destination: Option<String>,
+    pub kind: &'static str,
+    added: String,
+    hunks: Vec<Hunk>,
+}
+
+impl FileEdit {
+    pub fn render(&self, original: &str) -> io::Result<String> {
+        let output = match self.kind {
+            "add" => self.added.clone(),
+            "update" => update(original, &self.hunks)?,
+            _ => return Err(invalid("delete has no output")),
+        };
+        if output.len() > MAX_TEXT {
+            return Err(invalid("updated file exceeds 8 MiB"));
+        }
+        Ok(output)
+    }
+}
+
+pub fn parse_patch(text: &str) -> io::Result<Vec<FileEdit>> {
+    if text.len() > MAX_TEXT {
+        return Err(invalid("patch exceeds 8 MiB"));
+    }
+    parse::parse(text)?
+        .into_iter()
+        .map(|(path, edit)| {
+            let (kind, destination, added, hunks) = match edit {
+                Edit::Delete => ("delete", None, String::new(), Vec::new()),
+                Edit::Add(text) => ("add", None, text, Vec::new()),
+                Edit::Update { destination, hunks } => (
+                    "update",
+                    destination.map(|p| p.to_string_lossy().into_owned()),
+                    String::new(),
+                    hunks,
+                ),
+            };
+            Ok(FileEdit {
+                path: path.to_string_lossy().into_owned(),
+                destination,
+                kind,
+                added,
+                hunks,
+            })
+        })
+        .collect()
 }

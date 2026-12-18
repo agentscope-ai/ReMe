@@ -12,7 +12,8 @@ from contextlib import contextmanager, suppress
 
 import psutil
 
-from ..constants import REME_API_TOKEN, REME_DEFAULT_HOST, REME_DEFAULT_PORT
+from ..constants import DEFAULT_MCP_PATH, REME_API_TOKEN, REME_DEFAULT_HOST, REME_DEFAULT_PORT
+from ..schema import ServiceConfig
 from ..schema.launch import LAUNCH_ENV_FIELDS
 
 
@@ -105,9 +106,14 @@ def run_supervised(
             service = connection["service"]
             host = service.get("host") or REME_DEFAULT_HOST
             port = service.get("port") or REME_DEFAULT_PORT
+            # Only public names belong on argv. Keep the full launch config on stdin.
+            aliases = ServiceConfig.model_validate(service).cli_aliases
             parent, child = socket.socketpair()
             with parent, child:
                 command = [sys.executable, *worker, str(host), str(port), *connection["plugins"]]
+                command.extend(f"{alias}={job}" for alias, job in aliases.items())
+                if service.get("mcp_path", DEFAULT_MCP_PATH) != DEFAULT_MCP_PATH:
+                    command.append(f"--mcp-path={service['mcp_path']}")
                 options = (
                     {}
                     if os.name == "nt"
@@ -139,7 +145,7 @@ def run_supervised(
                         message = _handoff(parent, stop)
                     finally:
                         parent.close()
-                        # Leave the desktop owner's watchdog time to reap the supervisor.
+                        # Leave the parent process's watchdog time to reap the supervisor.
                         status = _wait_for_worker(process, timeout=8)
                 if status:
                     raise SystemExit(status if status > 0 else 128 - status)

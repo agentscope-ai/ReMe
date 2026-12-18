@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import sys
+from pathlib import Path
 from urllib.request import ProxyHandler, Request, build_opener
 
 _ENV_OVERRIDES = {
@@ -33,9 +33,10 @@ def start_command(arguments: list[str], environment: dict[str, str]) -> list[str
 
 def healthcheck() -> int:
     """Probe the currently running child's listener, including after a port change."""
-    from reme.reme import running_http_workers
+    from reme.components.client.base import api_token_headers
+    from reme.config import load_env
     from reme.constants import normalize_connect_host
-    from reme.utils.env_utils import api_token_headers, load_env
+    from reme.daemon.discovery import running_http_workers
 
     try:
         _, _, host, port, _ = next(running_http_workers())

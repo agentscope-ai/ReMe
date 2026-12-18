@@ -26,6 +26,9 @@ pub(crate) fn create(
     configuration: RemeSortConfig,
     context: &mut OperationContext,
 ) -> RemeResult<Box<dyn Operator>> {
+    if configuration.human_numeric && configuration.numeric {
+        return Err(RemeError::config("sort -h and -n are mutually exclusive"));
+    }
     if configuration
         .delimiter
         .as_ref()
@@ -59,7 +62,9 @@ fn keys_compare(configuration: &RemeSortConfig, left: &[u8], right: &[u8]) -> Or
     let left = content(left);
     let right = content(right);
     if configuration.keys.is_empty() {
-        let order = if configuration.numeric {
+        let order = if configuration.human_numeric {
+            number::human_compare(left, right)
+        } else if configuration.numeric {
             number::compare(left, right)
         } else {
             left.cmp(right)
@@ -76,7 +81,9 @@ fn keys_compare(configuration: &RemeSortConfig, left: &[u8], right: &[u8]) -> Or
             key::bytes(left, spec, delimiter),
             key::bytes(right, spec, delimiter),
         );
-        let order = if spec.numeric.unwrap_or(configuration.numeric) {
+        let order = if configuration.human_numeric && spec.numeric.is_none() {
+            number::human_compare(a, b)
+        } else if spec.numeric.unwrap_or(configuration.numeric) {
             number::compare(a, b)
         } else {
             a.cmp(b)

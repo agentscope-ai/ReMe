@@ -1,0 +1,135 @@
+"""WASI host calls dispatched under the parent FileSystem invocation."""
+
+import base64
+import json
+from contextlib import aclosing
+from contextvars import ContextVar
+
+from pydantic import ValidationError
+from pydantic_core import to_json
+
+from ....schema.file_system import FileSystemError
+from ....schema.python_execution import ARGV_METHODS, STRUCTURED_COMMANDS
+from ....schema.shell import PatchRequest, ViewImageRequest
+from .iterators import SOURCES, PythonIterators, find_entries, grep_matches
+
+inside_python = ContextVar("reme_inside_python", default=False)
+
+
+class RemeBridge:
+    def __init__(self, call, scope):
+        self.call, self.fs, self.scope = call, call.fs, scope
+        self.iterators = PythonIterators(call)
+        upper = frozenset(self.fs.python_config.exposed_ops)
+        self.allowed = upper if scope.ops is None else upper & scope.ops
+
+    async def respond(self, data):
+        """Validate even raw guest calls before dispatching them under this invocation's grants."""
+        self.call.consume("rpc_calls", maximum=self.fs.python_config.max_rpc_calls)
+        try:
+            message = json.loads(data)
+            if not (
+                isinstance(message, list)
+                and len(message) == 2
+                and isinstance(message[0], str)
+                and isinstance(message[1], dict)
+            ):
+                raise ValueError("invalid request")
+            with self.call.rpc_scope(self.scope):
+                result = await self.invoke(*message)
+            response = {"result": result}
+        except FileSystemError as exc:
+            if exc.code in ("limit_exceeded", "timeout", "cancelled"):
+                raise
+            response = {"error": exc.as_dict()}
+        except (ValidationError, ValueError, TypeError, KeyError, RecursionError):
+            response = {
+                "error": {
+                    "code": "invalid_request",
+                    "message": "Invalid file operation arguments",
+                }
+            }
+        return to_json(response)
+
+    async def invoke(self, method, payload):
+        call = self.call
+        call.check()
+        if method not in self.allowed:
+            raise FileSystemError("permission_denied", "operation is not exposed to this Python call")
+        if method in ARGV_METHODS:
+            return await self.command(method, payload)
+        if method == "apply_patch":
+            changes = await self.fs.operations.apply_patch(PatchRequest.model_validate(payload), call)
+            return changes.model_dump(mode="json")
+        if method == "view_image":
+            preview = await self.fs.operations.view_image(ViewImageRequest.model_validate(payload), call)
+            call.consume(
+                "python_output",
+                len(preview.image_url),
+                maximum=call.limits.max_output_bytes,
+            )
+            call.images.append(preview)
+            return preview.model_dump(mode="json")
+        return await self.file_method(method, payload)
+
+    async def command(self, name, payload):
+        from ..runtime.engine import OutputCollector, bytes_source
+
+        argv = payload["argv"]
+        if not isinstance(argv, list) or not all(isinstance(arg, str) for arg in argv):
+            raise FileSystemError("invalid_arguments", "argv requires a list of strings")
+        stdin = base64.b64decode(payload.get("stdin", ""), validate=True)
+        output = OutputCollector(self.call.limits.max_output_bytes)
+        guard = inside_python.set(True)
+        try:
+            status = await self.fs.executor.run_argv([name, *argv], self.call, bytes_source(stdin), output.write)
+        finally:
+            inside_python.reset(guard)
+        return {
+            "exit_code": status,
+            "stdout": base64.b64encode(output.data).decode(),
+            "stderr": "",
+            "truncated": output.truncated,
+            "changed_paths": [str(path) for path in self.call.changed_paths],
+        }
+
+    async def file_method(self, method, payload):
+        from ..runtime.files import ScopedFileOps
+
+        files = ScopedFileOps(self.call)
+        path = payload.get("path", "remefs://")
+        command = STRUCTURED_COMMANDS.get(method)
+        if command:
+            self.fs.registry.require(command, self.call.scope)
+        if method in SOURCES:
+            return await self.iterators.request(method, **payload)
+        if method == "ls":
+            return [info.as_dict() async for info in files.iterdir(path, hidden=payload.get("hidden", False))]
+        if method == "stat":
+            return (await files.stat(path, navigation=True)).as_dict()
+        if method == "find":
+            return [item async for item in find_entries(self.call, **payload)]
+        if method == "grep":
+            limit = payload.pop("limit", 100)
+            if type(limit) is not int or limit < 1 or limit > self.call.limits.max_entries:
+                raise FileSystemError("invalid_arguments", "Invalid grep limit")
+            matches = []
+            async with aclosing(grep_matches(self.call, **payload)) as events:
+                async for match in events:
+                    if len(matches) == limit:
+                        return {"matches": matches, "truncated": True}
+                    matches.append(match)
+            return {"matches": matches, "truncated": False}
+        if method == "read_bytes":
+            return base64.b64encode(await files.collect(path)).decode()
+        if method == "write_bytes":
+            data = base64.b64decode(payload["data"], validate=True)
+            receipt = await self.fs.operations.write_bytes(
+                path,
+                data,
+                self.call,
+                mode=payload.get("mode", "create"),
+                expected_version=payload.get("expected_version"),
+            )
+            return receipt.as_dict()
+        raise FileSystemError("permission_denied", f"Unknown file method: {method}")

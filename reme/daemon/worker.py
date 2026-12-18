@@ -5,51 +5,35 @@ import json
 import os
 import socket
 import sys
-from contextlib import asynccontextmanager
 
-import uvicorn
-
-from ..components.service.launch_management import LaunchManagement
 from ..core.application import Application
+from ..services import HttpService, create_service
+from ..services.http.launch import register_launch_routes
+from .launch_management import LaunchManagement
 
 
 def managed_server(manager, token, restart, *, mount=None, configure_app=None, **server_options):
-    """Assemble Studio, jobs and launch management before installing the web fallback."""
-    app = Application(**manager.config)
+    """Assemble jobs and launch management on the same HTTP server."""
+    app = Application(**manager.application_config())
     if configure_app is not None:
         configure_app(app)
     app.context.metadata["launch.run_id"] = manager.run_id
-    service = app.context.service
-    service.build_service(app, api_token=token)
-    service.add_jobs(app)
-    manager.register(service, restart)
-    if mount:
-        mount(service)
-    service.finalize_service(app)
-    options = {**service.kwargs, **server_options, "lifespan": "on"}
-    # HTTP draining shares the worker deadline with application cleanup on every launch.
-    drain = options.get("timeout_graceful_shutdown")
-    options["timeout_graceful_shutdown"] = 2 if drain is None else max(0, min(2, int(drain)))
-    server = uvicorn.Server(uvicorn.Config(service.service, host=service.host, port=service.port, **options))
-    application_lifespan = service.service.router.lifespan_context
 
-    @asynccontextmanager
-    async def lifespan(api):
-        async with application_lifespan(api) as state:
-            try:
-                yield state
-            finally:
-                # Uvicorn cancels expired requests, then immediately starts lifespan shutdown.
-                # Their finalizers can still be using sessions and other Application resources.
-                await asyncio.gather(*server.server_state.tasks, return_exceptions=True)
+    service = create_service(app, api_token=token)
+    if not isinstance(service, HttpService):
+        raise TypeError("Managed workers require HttpService")
 
-    service.service.router.lifespan_context = lifespan
-    return server
+    def mount_routes(host):
+        register_launch_routes(host, manager, restart)
+        if mount is not None:
+            mount(host)
+
+    return service.build_server(app, mount=mount_routes, managed=True, **server_options)
 
 
 def local_server(inputs, baseline, restart):
     """Build the normal supervised HTTP server from its complete launch inputs."""
-    manager = LaunchManagement(inputs["launch"], baseline, inputs["sources"], inputs["dotenv"], inputs["run_id"])
+    manager = LaunchManagement.from_worker(inputs, baseline)
     return managed_server(manager, inputs["token"], restart)
 
 

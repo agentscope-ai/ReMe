@@ -54,86 +54,67 @@ jobs:
           python -m build --outdir dist/reme
           python -m twine check dist/reme/*
 
+      - uses: dtolnay/rust-toolchain@1.100.1
+        if: ${{ !inputs.upload_artifacts }}
+      - name: Build the checkout's engine for branch validation
+        if: ${{ !inputs.upload_artifacts }}
+        run: python -m pip wheel --no-deps ./rust -w "${RUNNER_TEMP}/engine"
+
       - name: Verify distributions and isolated installation
         run: |
           REME_WHEEL="$(pwd)/$(ls dist/reme/reme_ai-[0-9]*.whl)"
           python -m zipfile -l "${REME_WHEEL}" | (! grep 'reme/web/')
-          python -m zipfile -l "${REME_WHEEL}" | (! grep 'reme_studio/')
           python -m venv "${RUNNER_TEMP}/reme-package-smoke"
-          "${RUNNER_TEMP}/reme-package-smoke/bin/python" -m pip install "${REME_WHEEL}[as]"
+          # Release artifacts must also install with publicly available dependencies.
+          if [[ "${{ inputs.upload_artifacts }}" != "true" ]]; then
+            "${RUNNER_TEMP}/reme-package-smoke/bin/python" -m pip install "${RUNNER_TEMP}"/engine/reme_engine-*.whl
+          fi
+          "${RUNNER_TEMP}/reme-package-smoke/bin/python" -m pip install "${REME_WHEEL}"
           "${RUNNER_TEMP}/reme-package-smoke/bin/python" -m pip check
           cd "${RUNNER_TEMP}"
           "${RUNNER_TEMP}/reme-package-smoke/bin/python" -I - <<'PY'
           from importlib import metadata
           from importlib.resources import files
+          from importlib.util import find_spec
           import reme_engine
           import yaml
 
+          assert set(metadata.metadata("reme-ai").get_all("Provides-Extra")) == {"core", "dev"}
+          assert all(find_spec(name) is None for name in ("agentscope", "asyncssh", "openai_codex", "claude_agent_sdk"))
           assert "search" in reme_engine.engine_info().supported_operations
+          assert "file_watching" in reme_engine.engine_info().supported_features
+          assert hasattr(reme_engine, "RemeJsonlWatcher")
           assert metadata.packages_distributions()["reme_engine"] == ["reme-engine"]
 
-          assert files("reme.components.tokenizer").joinpath("stopwords").read_text(encoding="utf-8").strip()
-          root = files("reme.components.proactive.runtime")
-          for name in ("manage_proactive_runtime", "manage_connector", "manage_notebook", "proactive_record"):
-              skill = yaml.safe_load(root.joinpath("skills", name + ".yaml").read_text(encoding="utf-8"))
-              assert skill["name"] == name.replace("_", "-")
-              assert skill["description"] and skill["content"] and skill["content_zh"]
-          for package, names in (
-              ("reme.components.agent_wrapper", ("base_agent_wrapper",)),
-              ("reme.components.agent_wrapper.agentscope", ("wrapper",)),
-              ("reme.components.agent_wrapper.codex", ("wrapper",)),
-              ("reme.components.proactive.runtime", ("chat", "proactive")),
-              ("reme.steps.proactive", ("agent",)),
-              ("reme.steps.proactive.chat", ("notifications",)),
-              ("reme.steps.proactive.connector.harness", ("base", "codex_dialogue", "claude_code_dialogue")),
-          ):
-              for name in names:
-                  assert yaml.safe_load(files(package).joinpath(name + ".yaml").read_text(encoding="utf-8"))
+          for module in ("jobs", "services.http", "services.mcp", "services.cli", "steps.context_agent", "steps.system"):
+              assert find_spec(f"reme.{module}") is not None
+          for module in ("components.job", "components.service", "steps.common", "plugin.cli"):
+              assert find_spec(f"reme.{module}") is None
+          assert files("reme.components.index.keyword").joinpath("stopwords.txt").read_text(encoding="utf-8").strip()
+          builtin = files("reme").joinpath("builtin")
+          for name in ("reme", "record-skill", "index-skill", "reminder_skill"):
+              for suffix in ("", "_zh"):
+                  assert builtin.joinpath("skills", name + suffix, "SKILL.md").read_text(encoding="utf-8").strip()
+          config = builtin.joinpath("config")
+          for path in ("file_system.yaml", "default.yaml", "connector.yaml", "_managed.yaml"):
+              assert yaml.safe_load(config.joinpath(path).read_text(encoding="utf-8"))["jobs"]
+          wrapper = files("reme.components.agent.agent_wrapper")
+          prompts = yaml.safe_load(wrapper.joinpath("base.yaml").read_text(encoding="utf-8"))
+          assert prompts["base_instructions"] and prompts["base_instructions_zh"]
           PY
-
-      - name: Set up Node for Studio
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version: '22.22.3'
-          cache: npm
-          cache-dependency-path: reme_studio/package-lock.json
-
-      - name: Build Studio distributions
-        run: |
-          npm ci --prefix reme_studio --ignore-scripts
-          npm run build:static --prefix reme_studio
-          mkdir -p dist/studio-npm
-          npm pack ./reme_studio/web --pack-destination dist/studio-npm
-          python scripts/package_studio.py
-          python -m build reme_studio/web/python --outdir dist/studio
-          python -m twine check dist/studio/*
-          tar -tzf dist/studio-npm/*.tgz | grep '^package/dist-static/index.html$'
 
       - name: Verify released core dependencies
         if: inputs.upload_artifacts
         run: |
           REME_WHEEL="$(pwd)/$(ls dist/reme/reme_ai-[0-9]*.whl)"
-          STUDIO_WHEEL="$(pwd)/$(ls dist/studio/reme_studio-[0-9]*.whl)"
           python -m venv "${RUNNER_TEMP}/reme-core-package-smoke"
-          "${RUNNER_TEMP}/reme-core-package-smoke/bin/python" -m pip install "${REME_WHEEL}[core]" "${STUDIO_WHEEL}"
+          "${RUNNER_TEMP}/reme-core-package-smoke/bin/python" -m pip install "${REME_WHEEL}[core]"
           cd "${RUNNER_TEMP}"
           "${RUNNER_TEMP}/reme-core-package-smoke/bin/python" -I - <<'PYCODE'
-          from importlib.metadata import version
-          from reme_studio import static_dir
+          import asyncssh
+          from reme.components.agent.agent_wrapper import AsAgentWrapper, CcAgentWrapper, CodexAgentWrapper
 
-          assert version("reme-ai") == version("reme-studio")
-          assert (static_dir() / "index.html").is_file()
           PYCODE
-
-      - name: Upload Studio distributions
-        if: inputs.upload_artifacts
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: studio-distributions
-          path: |
-            dist/studio/
-            dist/studio-npm/
-          if-no-files-found: error
 
       - name: Upload ReMe distributions
         if: inputs.upload_artifacts

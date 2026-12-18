@@ -78,7 +78,7 @@ configuration!(RemeSelectConfig {
 configuration!(RemeEmptyConfig {});
 configuration!(RemeCutConfig {
     ranges:Vec<(usize,Option<usize>)>=vec![(1,Some(1))],
-    delimiter:RemeBytes=RemeBytes(vec![b'\t']), suppress_undelimited:bool=false
+    delimiter:RemeBytes=RemeBytes(vec![b'\t']), suppress_undelimited:bool=false, characters:bool=false
 });
 configuration!(RemeUniqConfig {
     count: bool = false,
@@ -90,7 +90,7 @@ configuration!(RemeSortKey {
     end_char:Option<usize>=None, numeric:Option<bool>=None, reverse:Option<bool>=None
 });
 configuration!(RemeSortConfig {
-    numeric:bool=false, reverse:bool=false, unique:bool=false,
+    numeric:bool=false, human_numeric:bool=false, reverse:bool=false, unique:bool=false,
     keys:Vec<RemeSortKey>=vec![], delimiter:Option<RemeBytes>=None
 });
 configuration!(RemeDiffConfig { labels:Vec<String>=vec!["left".into(),"right".into()], context:usize=3 });

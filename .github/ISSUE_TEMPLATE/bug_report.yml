@@ -47,7 +47,7 @@ body:
     id: reme-version
     attributes:
       label: ReMe version
-      placeholder: e.g. 0.4.1.8 or a commit SHA
+      placeholder: e.g. 0.5.0 or a commit SHA
     validations:
       required: true
 
@@ -81,7 +81,6 @@ body:
         - Memory or workspace files
         - Search, catalog, graph, or index
         - Model or agent integration
-        - ReMe Studio
         - Plugin or external integration
         - Packaging or installation
         - Other

@@ -1,14 +1,12 @@
 [project]
 name = "reme-ai"
 dynamic = ["version"]
-description = "Remember Me, Refine Me."
+description = "A local-first file system for AI agent memory with a Linux-style shell, Python CodeAct, and pluggable storage."
 readme = "README.md"
-authors = [
-    { name = "EconML team of Alibaba Tongyi Lab", email = "jinli.yl@alibaba-inc.com" },
-]
+authors = [{ name = "EconML team of Alibaba Tongyi Lab" }]
 license = "Apache-2.0"
 requires-python = ">=3.11"
-keywords = ["llm", "memory", "agent", "agentscope", "ai", "mcp", "reme"]
+keywords = ["memory", "agent", "llm", "mcp", "reme"]
 
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -21,89 +19,45 @@ classifiers = [
 ]
 
 dependencies = [
-    "aiofiles>=24.1.0",
+    "charset-normalizer>=3.4,<4",
     "croniter>=7.0.0",
-    "python-multipart>=0.0.20",
     "fastapi>=0.162.0",
     "fastmcp>=4.1.4,<5",
     "httpx[socks]>=0.28.1",
+    "jsonschema>=4.18",
     "loguru>=0.7.3",
     "mcp>=2.3.0,<3",
     "mistletoe>=1.6.0",
-    "numpy>=2.4.6; python_version < '3.12'",
-    "numpy>=2.5.4; python_version >= '3.12'",
-    "openai>=2.33.0",
     "psutil>=7.2.2",
     "pydantic>=2.14.1",
-    "python-frontmatter>=1.3.0",
     "pyyaml>=6.0.3",
-    "reme-engine==0.1.0",
+    "reme-engine==0.1.2",
     "rich>=15.0.0",
     "tzdata>=2025.2",
     "tzlocal>=5.4.5",
     "uvicorn>=0.54.0",
-    "watchfiles>=1.3.0",
-    "zstandard>=0.25.0",
+    "wasi-python==0.1.8",
 ]
 
 [project.optional-dependencies]
-as = [
-    "agentscope[model-ollama]==2.0.13",
-]
-decision = [
-    "agentscope[classifier-jev]==2.0.13",
-]
-web = [
-    "reme_studio==0.4.3",
-]
-proactive = [
-    "reme-ai[as]",
-    "dashscope>=1.26.0",
-    "pillow>=13.0.0",
-    "mss>=10.2.0",
-    "claude-agent-sdk>=0.2.189",
-    "openai-codex>=0.174.0",
-    "pproxy>=2.7.9,<3",
-    "networkx>=3.6.1; python_version < '3.12'",
-    "networkx>=3.6; python_full_version == '3.14.1'",
-    "networkx>=3.7; python_version >= '3.12' and python_full_version != '3.14.1'",
-]
 core = [
-    "reme-ai[proactive]",
-    "faiss-cpu>=1.15.1",
-    "zvec>=0.8.0",
-    "jieba>=0.42.1",
-    "rjieba>=0.2.2",
-    "neo4j>=6.4.1",
-    "polars>=2.1.0",
-    "reme-ai[web]",
-]
-qwen-tokenizer = [
-    "tokenizers>=0.23.3,<1",
-]
-image-heif = [
-    "pillow>=13.0.0",
-    "pillow-heif>=1.8.1",
-]
-location = [
-    "shapely>=2.1,<3",
+    "agentscope[model-ollama]==2.0.13",
+    "anthropic>=0.40",
+    "asyncssh>=2.21,<3",
+    "claude-agent-sdk==0.2.193",
+    "dashscope>=1.26.0",
+    "mss>=10.2.0",
+    "openai-codex==0.177.3",
 ]
 dev = [
+    "aiohttp>=3.9,<4",
     "packaging>=26.3",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.4.1",
 ]
-full = [
-    "reme-ai[core]",
-    "reme-ai[qwen-tokenizer]",
-    "reme-ai[decision]",
-    "reme-ai[dev]",
-    "reme-ai[image-heif]",
-]
 
 [project.urls]
-Homepage = "https://github.com/agentscope-ai/ReMe"
 Documentation = "https://reme.agentscope.io"
 Repository = "https://github.com/agentscope-ai/ReMe"
 
@@ -111,12 +65,12 @@ Repository = "https://github.com/agentscope-ai/ReMe"
 reme = "reme.reme:main"
 
 [tool.setuptools]
-packages = { find = { where = ["."], include = ["reme", "reme.*"], exclude = ["reme_studio*"] } }
-include-package-data = true
+packages = { find = { namespaces = false, include = ["reme", "reme.*"] } }
 
 [tool.setuptools.package-data]
-"*" = ["py.typed", "**/*.yaml", "**/*.json"]
-"reme.components.tokenizer" = ["stopwords"]
+"reme" = ["builtin/skills/*/SKILL.md"]
+"reme.components.index.keyword" = ["stopwords.txt"]
+"*" = ["**/*.yaml"]
 
 [tool.setuptools.dynamic]
 version = { attr = "reme._version.__version__" }
@@ -129,6 +83,3 @@ build-backend = "setuptools.build_meta"
 asyncio_default_fixture_loop_scope = "function"
 pythonpath = ["."]
 testpaths = ["tests/unit"]
-markers = ["external_plugin: exercises a standalone Python plugin or its benchmark runner"]
-python_files = ["test_*.py"]
-python_functions = ["test_*"]

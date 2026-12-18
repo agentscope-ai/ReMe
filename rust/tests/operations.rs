@@ -1,5 +1,4 @@
-mod common;
-use common::*;
+use crate::common::*;
 use reme_engine::*;
 use serde_json::json;
 
@@ -342,4 +341,28 @@ fn printf_integer_precision_and_sign_padding() {
         ),
         "   +012||-02  "
     );
+}
+
+#[test]
+fn cut_characters_and_human_numeric_sort() {
+    for chunk in [1, 3, 65_536] {
+        assert_eq!(
+            text(
+                "cut",
+                json!({"characters":true,"ranges":[[5,null],[1,2],[2,2]]}),
+                "中文ab😄\nA\n\nhello",
+                chunk
+            ),
+            "中文😄\nA\n\nheo"
+        );
+        assert_eq!(
+            text(
+                "sort",
+                json!({"human_numeric":true}),
+                "10M x\n1G\n-3K\n2.5M y\n900K\n0\n",
+                chunk
+            ),
+            "-3K\n0\n900K\n2.5M y\n10M x\n1G\n"
+        );
+    }
 }

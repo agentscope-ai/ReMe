@@ -1,0 +1,23 @@
+[project]
+name = "reme-finance-watch"
+version = "0.1.0"
+description = "Monitor major CLS events and the BTC daily candle with ReMe."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+dependencies = ["reme-ai>=0.5.0,<0.6", "finance-mcp>=0.2.1,<0.3"]
+
+[project.entry-points."reme.plugins"]
+finance-watch = "reme_finance_watch"
+
+[tool.setuptools.package-data]
+reme_finance_watch = ["*.yaml"]
+
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["src", "../.."]
+testpaths = ["tests"]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"

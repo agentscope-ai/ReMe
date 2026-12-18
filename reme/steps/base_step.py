@@ -1,115 +1,27 @@
 """Base step class for LLM workflow execution."""
 
-import copy
-from abc import abstractmethod, ABC
-from typing import Any, TYPE_CHECKING
+from abc import ABC, abstractmethod
+from functools import cached_property
+from typing import TYPE_CHECKING, Any
 
-from agentscope.model import ChatModelBase
-
-from ..components.agent_wrapper.base_agent_wrapper import BaseAgentWrapper
-from ..components.base import ComponentMixin
-from ..core.registry import R
-from ..components.file_catalog import BaseFileCatalog
-from ..components.file_store import BaseFileStore
-from ..utils.prompt import PromptHandler
+from ..core.component import ComponentMixin
 from ..core.context import RuntimeContext
+from ..core.registry import resolve_step
 from ..enumeration import ComponentEnum
 from ..schema import ApplicationConfig, Response
-from ..constants import DEFAULT_MAX_FILE_BYTES
+from ..utils.prompt import PromptHandler
 
 if TYPE_CHECKING:
+    from ..jobs import BaseJob
     from ..core.context import ApplicationContext
-    from ..components.job import BaseJob
 
-_UNSET = object()
 _DispatchStep = str | dict[str, Any]
-
-
-class Ref:
-    """Descriptor that lazily resolves a component dependency for Steps.
-
-    Replaces the ``@property`` + ``_resolve()`` boilerplate with a single
-    class-level declaration::
-
-        as_llm = Ref(ChatModelBase, ComponentEnum.AS_LLM, "model")
-        file_store = Ref(BaseFileStore, ComponentEnum.FILE_STORE)
-
-    Resolution follows a 3-source fallback identical to the old ``_resolve``:
-    ``kwargs`` -> ``context`` -> ``app_context`` component registry.
-    The resolved value is cached on the instance for its lifetime
-    (steps are rebuilt per job call via ``_build_steps``).
-    """
-
-    __slots__ = ("base_cls", "comp_enum", "attr", "optional", "key", "_cache_attr")
-
-    def __init__(self, base_cls: type, comp_enum: ComponentEnum, attr: str | None = None, *, optional: bool = False):
-        self.base_cls = base_cls
-        self.comp_enum = comp_enum
-        self.attr = attr
-        self.optional = optional
-        self.key: str = ""
-        self._cache_attr: str = ""
-
-    def __set_name__(self, owner: type, name: str) -> None:
-        self.key = name
-        self._cache_attr = f"_ref_{name}"
-
-    def __get__(self, obj: "BaseStep | None", objtype: type | None = None):
-        if obj is None:
-            return self
-        cached = obj.__dict__.get(self._cache_attr, _UNSET)
-        if cached is not _UNSET:
-            return cached
-        value = self._resolve(obj)
-        obj.__dict__[self._cache_attr] = value
-        return value
-
-    def __set__(self, obj: "BaseStep", value) -> None:
-        obj.__dict__[self._cache_attr] = value
-
-    def __delete__(self, obj: "BaseStep") -> None:
-        obj.__dict__.pop(self._cache_attr, None)
-
-    def _resolve(self, obj: "BaseStep"):
-        sources = (obj.kwargs, obj.context or {})
-        for source in sources:
-            value = source.get(self.key)
-            if isinstance(value, self.base_cls):
-                return value
-
-        name = "default"
-        for source in sources:
-            value = source.get(self.key)
-            if isinstance(value, str):
-                name = value
-                break
-        if obj.app_context is None:
-            if self.optional:
-                return None
-            raise RuntimeError(f"app_context is not set when resolving '{self.key}'")
-        comp = obj.app_context.components.get(self.comp_enum, {}).get(name)
-        if comp is None:
-            if self.optional:
-                return None
-            raise KeyError(f"Component '{name}' not found in {self.comp_enum.value}")
-        return getattr(comp, self.attr) if self.attr else comp
 
 
 class BaseStep(ComponentMixin, ABC):
     """Composable unit of an LLM workflow."""
 
     component_type = ComponentEnum.STEP
-
-    as_llm: ChatModelBase = Ref(ChatModelBase, ComponentEnum.AS_LLM, "model")
-    agent_wrapper: BaseAgentWrapper = Ref(BaseAgentWrapper, ComponentEnum.AGENT_WRAPPER, optional=True)
-    file_catalog: BaseFileCatalog = Ref(BaseFileCatalog, ComponentEnum.FILE_CATALOG, optional=True)
-    file_store: BaseFileStore = Ref(BaseFileStore, ComponentEnum.FILE_STORE)
-
-    def __new__(cls, *args, **kwargs):
-        # Snapshot init args so copy() can rebuild an equivalent instance later.
-        instance = object.__new__(cls)
-        instance._init_args, instance._init_kwargs = copy.copy(args), copy.copy(kwargs)
-        return instance
 
     def __init__(
         self,
@@ -120,24 +32,20 @@ class BaseStep(ComponentMixin, ABC):
         prompt_dict: dict[str, str] | None = None,
         input_mapping: dict[str, str] | None = None,
         output_mapping: dict[str, str] | None = None,
-        dispatch_steps: list[_DispatchStep] | None = None,
         **kwargs,
     ):
         super().__init__(name=name, backend=backend, app_context=app_context, **kwargs)
         self.language = language or (self.app_context.app_config.language if self.app_context is not None else "")
         self.input_mapping = input_mapping
         self.output_mapping = output_mapping
-        self.dispatch_step_specs = list(dispatch_steps or [])
         self.context: RuntimeContext | None = None
 
-        # Load class-level prompts first, then overlay caller-provided overrides.
-        # Walk MRO in reverse so most-derived class wins; subclasses without their
-        # own YAML inherit prompts from their parent (e.g. AutoDreamStep inherits
-        # dream.yaml from DreamStep).
-        self.prompt = PromptHandler(language=self.language)
-        for cls in reversed(self.__class__.__mro__):
-            self.prompt.load_prompt_by_class(cls)
-        self.prompt.load_prompt_dict(prompt_dict)
+        self._prompt_dict = prompt_dict
+
+    @cached_property
+    def prompt(self) -> PromptHandler:
+        """Only Steps using prompts need to look up templates."""
+        return PromptHandler.for_class(type(self), self.language).load_prompt_dict(self._prompt_dict)
 
     @abstractmethod
     async def execute(self):
@@ -154,7 +62,7 @@ class BaseStep(ComponentMixin, ABC):
         failed = False
         response_failed = None
         if execution is not None and self.app_context is not None:
-            previous = self.app_context.enter_job_step(execution, self.backend or self.name)
+            previous = self.app_context.history.enter_job_step(execution, self.backend or self.name)
             self.context.step_error = None
         try:
             if self.input_mapping:
@@ -175,7 +83,7 @@ class BaseStep(ComponentMixin, ABC):
             raise
         finally:
             if previous is not None:
-                self.app_context.leave_job_step(
+                self.app_context.history.leave_job_step(
                     execution,
                     previous,
                     failed,
@@ -200,17 +108,6 @@ class BaseStep(ComponentMixin, ABC):
                 return value
         return getattr(ApplicationConfig(), key)
 
-    def max_file_bytes(self) -> int:
-        """Return the content-processing size limit from Step or Job context."""
-        value = self.kwargs.get("max_file_bytes")
-        if value is None and self.context is not None:
-            value = self.context.get("max_file_bytes")
-        return int(value) if value is not None else DEFAULT_MAX_FILE_BYTES
-
-    def copy(self, **kwargs) -> "BaseStep":
-        """Construct a new instance from the original init args, applying overrides."""
-        return self.__class__(*self._init_args, **{**self._init_kwargs, **kwargs})
-
     def get_job(self, name: str, /) -> "BaseJob | None":
         """Return a job by name."""
         if self.app_context is None:
@@ -224,25 +121,6 @@ class BaseStep(ComponentMixin, ABC):
             raise RuntimeError(f"Job {name} not found")
         return await job(**kwargs)
 
-    def _resolve_dispatch_step(self, raw: _DispatchStep):
-        """Resolve a dispatch step spec to (step class, init params)."""
-        if isinstance(raw, str):
-            params: dict[str, Any] = {"backend": raw}
-        elif isinstance(raw, dict):
-            params = dict(raw)
-        else:
-            raise TypeError(f"Invalid dispatch step spec: {raw!r}")
-
-        backend = params.get("backend", "")
-        if not backend:
-            raise ValueError("Dispatch step is missing the required 'backend' field")
-        registry = self.app_context.registry if self.app_context is not None else R
-        step_cls = registry.get(ComponentEnum.STEP, backend)
-        if step_cls is None:
-            raise RuntimeError(f"Unregistered step '{backend}'")
-        params["app_context"] = self.app_context
-        return step_cls, params
-
     async def dispatch_steps(self, dispatch_steps: list[_DispatchStep], **kwargs) -> list[Response]:
         """Run dispatch steps against the current context.
 
@@ -254,6 +132,6 @@ class BaseStep(ComponentMixin, ABC):
 
         responses: list[Response] = []
         for raw in dispatch_steps:
-            step_cls, params = self._resolve_dispatch_step(raw)
+            step_cls, params = resolve_step(raw, self.app_context)
             responses.append(await step_cls(**params)(self.context, **kwargs))
         return responses
