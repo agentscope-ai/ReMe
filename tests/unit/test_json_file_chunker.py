@@ -7,6 +7,8 @@ import asyncio
 import json
 import os
 import tempfile
+from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -92,6 +94,23 @@ def _build_tree(chunker, data):
 
 
 class TestBasicChunking:
+    @pytest.mark.parametrize("indent", [None, 2])
+    def test_utf8_bom_keeps_structured_chunks_and_ranges(self, tmp_path, indent):
+        path = tmp_path / "records.json"
+        payload = {f"field-{i}": "\ufeff中文" + "x" * 80 for i in range(10)}
+        text = json.dumps(payload, ensure_ascii=False, indent=indent)
+        chunker = JsonFileChunker(chunk_chars=256)
+        path.write_text(text, encoding="utf-8")
+        _, expected = _run(chunker.chunk(path))
+        assert len(expected) > 1
+        path.write_text(text, encoding="utf-8-sig")
+        node, actual = _run(chunker.chunk(path))
+        assert [(c.text, c.start_line, c.end_line) for c in actual] == [
+            (c.text, c.start_line, c.end_line) for c in expected
+        ]
+        assert node.chunk_ids == [c.id for c in expected]
+        assert _merge_chunks(actual) == payload
+
     def test_empty_file(self, make_json):
         path = make_json(raw="")
         _, chunks = _run(JsonFileChunker().chunk(path))
@@ -228,6 +247,28 @@ class TestLineRanges:
 
 
 class TestEdgeCases:
+    def test_utf8_sig_keeps_raw_text_fallback_for_two_boms(self, tmp_path):
+        text = '\ufeff{"key": "value"}\n'
+        path = tmp_path / "records.json"
+        path.write_text(text, encoding="utf-8-sig")
+
+        _, chunks = _run(JsonFileChunker(encoding="utf-8-sig").chunk(path))
+
+        assert [chunk.text for chunk in chunks] == [text]
+
+    def test_locale_preserves_raw_text_fallback_for_bom(self, tmp_path):
+        text = '\ufeff{"key": "value"}\n'
+        path = tmp_path / "records.json"
+        path.write_bytes(text.encode("utf-8"))
+
+        # Simulate a UTF-8 locale even on hosts with a legacy code page.
+        with patch.object(Path, "read_text", return_value=text) as read:
+            _, chunks = _run(JsonFileChunker(encoding="locale").chunk(path))
+
+        read.assert_called_once_with(encoding="locale")
+        assert [chunk.text for chunk in chunks] == [text]
+        assert path.read_bytes() == text.encode("utf-8")
+
     def test_malformed_fallback(self, make_json):
         path = make_json(raw='{"bad": json}')
         _, chunks = _run(JsonFileChunker().chunk(path))
