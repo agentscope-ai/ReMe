@@ -4,6 +4,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..utils.execution import execution_data, tool_text
+
 JOB_ERROR_METADATA_KEY = "reme.job_error"
 
 
@@ -29,5 +31,7 @@ class Response(BaseModel):
         if self.success and result_kind == "image":
             return None, [self.answer]
         text = self.answer if isinstance(self.answer, str) else json.dumps(self.answer, ensure_ascii=False)
-        data = self.metadata.get("reme_python") or self.metadata.get("reme_shell") or {}
+        data = execution_data(self.metadata) or {}
+        if self.success and "exit_code" in data:
+            text = tool_text(data)
         return text, data.get("images", []) if self.success else []

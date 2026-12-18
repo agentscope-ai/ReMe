@@ -67,14 +67,14 @@ components:
     auto_memory:
       backend: base
       agent_wrapper: default
-      job_tools: &record_tools [read_inbox, shell, view_image, python, list_tags, update_frontmatter, search, traverse]
+      job_tools: &record_tools [read_inbox, shell, view_image, python, apply_patch, list_tags, update_frontmatter, search, traverse]
       skills: &record_skills [record-skill, index-skill]
     dream_global:
       backend: base
       topic_name: global
       agent_wrapper: default
       personal_agent_id: remy
-      job_tools: [read_inbox, shell, view_image, python, list_tags, update_frontmatter, search, traverse, manage_reminder]
+      job_tools: [read_inbox, shell, view_image, python, apply_patch, list_tags, update_frontmatter, search, traverse, manage_reminder]
       skills: [record-skill, index-skill, reminder_skill]
     project_context_agent:
       backend: project
@@ -122,7 +122,11 @@ jobs:
         batch_read_paths: [resource_dir/images]
   apply_patch:
     steps:
-      - {backend: fs_apply_patch_step, file_system: default, read_paths: *note_sources, write_paths: *ordinary}
+      - backend: fs_apply_patch_step
+        file_system: default
+        read_paths: *note_sources
+        write_paths: *ordinary
+        batch_write_paths: *note_sources
   upload:
     steps:
       - {backend: fs_upload_step, file_system: default, read_paths: [], write_paths: *ordinary}
@@ -212,16 +216,21 @@ jobs:
       - {backend: list_projects_step, context_agent: project_context_agent}
   manage_agent:
     backend: base
-    description: List, enable or disable configured context agents.
+    description: Manage context agents. Get the current task, replace it in full, or reset it to the packaged default.
     parameters:
       type: object
       additionalProperties: false
       properties:
-        action: {type: string, enum: [list, enable, disable]}
+        action: {type: string, enum: [list, enable, disable, get_task, update_task, reset_task]}
         agent_name: {type: string, minLength: 1}
+        task: {type: string, pattern: '\S', description: Complete task text for update_task only.}
       required: [action]
-      if: {properties: {action: {enum: [enable, disable]}}}
-      then: {required: [agent_name]}
+      allOf:
+        - if: {properties: {action: {const: list}}}
+          else: {required: [agent_name]}
+        - if: {properties: {action: {const: update_task}}}
+          then: {required: [task]}
+          else: {not: {required: [task]}}
     steps:
       - {backend: manage_agent_step, agent_names: *presets}
   run_auto_memory:

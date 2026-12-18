@@ -5,7 +5,6 @@ import socket
 from collections.abc import Iterator
 
 import psutil
-from yaml import YAMLError
 
 from ..config import parse_kwargs
 from ..config.start import connection_config
@@ -131,6 +130,8 @@ def _iter_running_configs(*, allow_partial: bool = False) -> Iterator[tuple[int,
             else:
                 service.setdefault("cli_aliases", {})[key] = value
         yield pid, {"service": service, "plugins": plugins}
+    from yaml import YAMLError
+
     for proc in psutil.process_iter(["pid", "cmdline"]):
         try:
             info = proc.info

@@ -38,11 +38,11 @@ reme_shell(cmd="cat remefs://auto_memory/codex/abc/verification.md")
 
 ## 3. 保存并回查
 
-- 改正文时，在 `reme_python` 中取 `v = reme.stat(p).version`，再读 `text = reme.cat(p).text`。确认版本有效且目标段落只出现一次，再用 `reme.tee(p, stdin=text.replace(old, new), expected_version=v)` 保存。保留用户手写内容和出处。
-- 改标签时，用文件完整的 `remefs://` 路径 `p` 和最新版本 `v` 写入完整标签列表。遇到冲突就重读合并。
+- 正文链接用 `reme_apply_patch(patch=补丁)` 局部修改，保留手写内容和出处。
+- 用完整的 `remefs://` 路径和完整的 JSON 数组更新标签，数组外不要加引号。冲突时重读合并。
 
 ```text
-reme_update_frontmatter(path=p, key="memory_tags", value=["shell", "redirection"], expected_version=v)
+reme_update_frontmatter(path=p, key="memory_tags", value=["shell", "redirection"])
 ```
 
 保存后读回文件，逐一打开改过的链接。仅当入口的 `description` 缺失或过时时才更新。索引刷新后，用 `reme_search(tags=["redirection"])` 按标签查找，用 `reme_traverse(path=p, direction="forward")` 查当前文件引用了谁，反向用 `backward`。索引暂时查不到时，无需重复写入。

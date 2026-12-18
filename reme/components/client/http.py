@@ -4,6 +4,7 @@ import json
 import os
 import re
 from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from hashlib import sha256
 
 import httpx
@@ -19,6 +20,28 @@ from ...core.registry import R
 from ...enumeration import ChunkEnum
 from ...schema import StreamChunk
 from .base import BaseClient, api_token_headers, display_chunks
+
+
+def event_chunk(line: str) -> StreamChunk | None:
+    """Decode one ReMe event, ignoring heartbeats and non-data fields."""
+    if not line.startswith("data:"):
+        return None
+    data = line[len("data:") :]
+    if data.strip() == REME_SSE_DONE_MARKER:
+        return StreamChunk(chunk_type=ChunkEnum.DONE, chunk="", done=True)
+    return StreamChunk(**json.loads(data))
+
+
+async def event_chunks(lines):
+    """Decode ReMe SSE without treating a broken stream as successful."""
+    async for line in lines:
+        chunk = event_chunk(line)
+        if chunk is None:
+            continue
+        yield chunk
+        if chunk.done or chunk.chunk_type == ChunkEnum.DONE:
+            return
+    raise RuntimeError("Stream ended without DONE")
 
 
 @R.register("http")
@@ -89,33 +112,29 @@ class HttpClient(BaseClient):
             "download", client=self.client, local_path=local_path, remefs_path=remefs_path, overwrite=overwrite
         )
 
+    @asynccontextmanager
+    async def job_response(self, action: str, payload: dict):
+        """Open one Job response, preserving the distinction between JSON and SSE."""
+        if self.client is None:
+            raise RuntimeError("Client not initialized. Call _start() first.")
+
+        async with self.client.stream("POST", f"/{action}", json=payload) as resp:
+            resp.raise_for_status()
+            yield resp
+
     async def _iter_stream_chunks(self, action: str, payload: dict) -> AsyncGenerator[StreamChunk, None]:
         """Send request and yield raw StreamChunks; auto-detects JSON vs SSE via Content-Type.
 
         For JSON responses: yields a single CONTENT chunk with the raw response body.
         For SSE responses: yields each streaming chunk as it arrives.
         """
-        if self.client is None:
-            raise RuntimeError("Client not initialized. Call _start() first.")
-
-        async with self.client.stream("POST", f"/{action}", json=payload) as resp:
-            resp.raise_for_status()
+        async with self.job_response(action, payload) as resp:
             ctype = resp.headers.get("content-type", "")
 
             if ctype.startswith(SSE_MEDIA_TYPE):
-                async for line in resp.aiter_lines():
-                    if not line.startswith("data:"):
-                        continue
-                    data_str = line[len("data:") :]
-                    if data_str.strip() == REME_SSE_DONE_MARKER:
-                        yield StreamChunk(chunk_type=ChunkEnum.DONE, chunk="", done=True)
-                        return
-                    data = json.loads(data_str)
-                    chunk = StreamChunk(**data)
+                async for chunk in event_chunks(resp.aiter_lines()):
                     yield chunk
-                    if chunk.done or chunk.chunk_type == ChunkEnum.DONE:
-                        return
-                raise RuntimeError("Stream ended without DONE")
+                return
             body = await resp.aread()
             yield StreamChunk(chunk_type=ChunkEnum.CONTENT, chunk=body.decode())
 

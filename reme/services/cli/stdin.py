@@ -9,6 +9,8 @@ _MAX_STDIN_BYTES = 32 * 1024 * 1024
 def fill_stdin(job_name: str, arguments: dict) -> dict:
     """Use the resolved Job name and leave explicit arguments and other commands alone."""
     field = _STDIN_FIELDS.get(job_name)
+    if job_name == "manage_agent" and arguments.get("action") == "update_task":
+        field = "task"
     if field is None or field in arguments:
         return arguments
     return {**arguments, field: _read_stdin_text(job_name, field)}

@@ -38,11 +38,11 @@ Use relative links to accessible files. Reuse existing links and repair them aft
 
 ## 3. Save and verify
 
-- For a body edit in `reme_python`, get `v = reme.stat(p).version` and read `text = reme.cat(p).text`. Confirm the version is present and the passage is unique before calling `reme.tee(p, stdin=text.replace(old, new), expected_version=v)`. Preserve user edits and sources.
-- For a tag change, use the full `remefs://` path `p`, the latest version `v` and the complete tag list. Reread and merge on conflict.
+- Edit links with `reme_apply_patch(patch=patch)`. Preserve handwritten text and sources.
+- For tags, pass the full `remefs://` path and a complete JSON array. Never quote the array as a string. Reread and merge on conflict.
 
 ```text
-reme_update_frontmatter(path=p, key="memory_tags", value=["shell", "redirection"], expected_version=v)
+reme_update_frontmatter(path=p, key="memory_tags", value=["shell", "redirection"])
 ```
 
 Read back the file and follow changed links. Update the overview's `description` only if missing or stale. After indexing, `reme_search(tags=["redirection"])` finds tagged files and `reme_traverse(path=p, direction="forward")` lists outgoing links. Use `backward` for incoming links. An index delay alone is no reason to repeat a write.

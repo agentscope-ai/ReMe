@@ -113,7 +113,7 @@ class MCPClient(BaseClient):
     async def call_tool_text(self, name: str, arguments: dict) -> str:
         """Call a tool by its exact wire name and raise on an MCP error."""
         result = await self.call_tool_result(name, arguments)
-        text = self._extract_text(result)
+        text = self.extract_text(result)
         if result.is_error:
             from fastmcp.exceptions import ToolError
 
@@ -134,7 +134,7 @@ class MCPClient(BaseClient):
             self.client = None
 
     @staticmethod
-    def _extract_text(result: "CallToolResult") -> str:
+    def extract_text(result: "CallToolResult") -> str:
         """Render MCP results for text-only callers without printing binary data."""
         parts = []
         for block in result.content:

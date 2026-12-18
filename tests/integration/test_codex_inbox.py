@@ -1,19 +1,19 @@
-"""Verify that tool calls coming from the native transport can access only their own batch."""
+"""Read a connector batch through the Codex transport."""
 
 import asyncio
 import json
 
 import pytest
 
-from reme import Application
-from reme.config import resolve_app_config
-
 
 @pytest.mark.asyncio
-async def test_codex_reads_current_context_batch(tmp_path, local_responses, tool_calls):
-    url, requests = local_responses
-    tool_calls[1] = ("reme_read_inbox", {})
-    tool_calls[2] = ("reme_shell", {"cmd": "sed -n '1,2p' remefs://resource/codex/abc.jsonl"})
+async def test_codex_reads_current_context_batch(tmp_path, codex):
+    make_app, requests = codex
+    app = make_app(
+        "default",
+        ("reme_read_inbox", {}),
+        ("reme_shell", {"cmd": "sed -n '1,2p' remefs://resource/codex/abc.jsonl"}),
+    )
     source = tmp_path / "sessions" / "2026/01/02/rollout-abc.jsonl"
     source.parent.mkdir(parents=True)
     events = [
@@ -22,16 +22,6 @@ async def test_codex_reads_current_context_batch(tmp_path, local_responses, tool
         {"type": "event_msg", "payload": {"type": "task_complete", "turn_id": "a", "last_agent_message": "done"}},
     ]
     source.write_text("".join(json.dumps(event) + "\n" for event in events))
-    config = resolve_app_config(workspace_dir=str(tmp_path / "out"), log_config=False, log_to_file=False)
-    groups = config["components"]
-    groups["connector"]["local_codex"].update(root=str(tmp_path / "sessions"), start_at="beginning")
-    groups["connector"]["local_claude"]["root"] = str(tmp_path / "claude")
-    groups["codex_app_server"] = {
-        "default": {"backend": "sdk", "api_key": "local-stub", "base_url": url, "codex_home": str(tmp_path / ".codex")}
-    }
-    groups["agent_wrapper"]["default"] = {"backend": "codex", "model": "gpt-5.2", "cwd": str(tmp_path)}
-    app = Application(**config)
-    app.context.schedule_cron = False
     async with asyncio.timeout(60), app:
         assert (await app.run_job("watch_codex")).success
         result = await app.run_job("run_auto_memory")

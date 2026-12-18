@@ -3,17 +3,13 @@ name: CI / Rust engine
 on:
   push:
     branches: [main]
-    paths:
+    paths: &sources
       - 'rust/**'
       - '.github/workflows/ci-rust.yml'
       - '.github/workflows/_build-engine.yml'
       - '.github/workflows/release-engine.yml'
   pull_request:
-    paths:
-      - 'rust/**'
-      - '.github/workflows/ci-rust.yml'
-      - '.github/workflows/_build-engine.yml'
-      - '.github/workflows/release-engine.yml'
+    paths: *sources
   workflow_dispatch:
 
 permissions:

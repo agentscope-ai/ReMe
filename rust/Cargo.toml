@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "reme-engine"
 version = "0.1.2"
 edition = "2024"
@@ -13,10 +14,13 @@ categories = ["text-processing"]
 repository = "https://github.com/agentscope-ai/ReMe"
 include = [
     "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "pyproject.toml",
-    "README.md", "README_ZH.md", "LICENSE", "THIRD_PARTY_NOTICES", "reme_engine.pyi",
-    "src/**/*.rs", "tests/**/*.rs", "python_tests/*.py", "python_tests/pytest.ini",
-    "examples/*.rs", "benchmarks/*.py",
+    "/README.md", "/README_ZH.md", "LICENSE", "THIRD_PARTY_NOTICES", "reme_engine.pyi",
+    "src/**/*.rs", "tests/*.rs", "python_tests/test_engine.py",
 ]
+
+[[test]]
+name = "engine"
+path = "tests/main.rs"
 
 [lib]
 name = "reme_engine"

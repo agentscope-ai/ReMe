@@ -55,7 +55,7 @@ class MCPService(BaseService):
         port: int = REME_DEFAULT_PORT,
         mcp_path: str = DEFAULT_MCP_PATH,
         injected_job_kwargs: dict[str, Any] | None = None,
-        tool_error_on_failure: bool = False,
+        tool_error_on_failure: bool = True,
         transfer_dir: str | None = None,
         **kwargs,
     ):

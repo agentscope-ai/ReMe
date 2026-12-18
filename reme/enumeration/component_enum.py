@@ -10,23 +10,15 @@ class ComponentEnum(str, Enum):
 
     AS_LLM = "as_llm"
 
-    ASR = "asr"
-
-    TTS = "tts"
-
     STORAGE = "storage"
     CONNECTOR = "connector"
     FILE_SYSTEM = "file_system"
 
     FILE_GRAPH = "file_graph"
 
-    LOCATION = "location"
-
     KEYWORD_INDEX = "keyword_index"
 
     TAG_INDEX = "tag_index"
-
-    SEARCH = "search"
 
     SERVICE = "service"
 

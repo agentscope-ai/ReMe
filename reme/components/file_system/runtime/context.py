@@ -38,6 +38,7 @@ class CallScope:
     nested_python: "CallScope | None" = None
 
     python_enabled: bool = True
+    patch_body_only: bool = False
 
     def __post_init__(self):
         if self.stop_event is not None and not isinstance(self.stop_event, asyncio.Event):
@@ -81,6 +82,7 @@ class CallScope:
             ops=_common_names(self.ops, other.ops),
             stop_event=self.stop_event,
             python_enabled=self.python_enabled and other.python_enabled,
+            patch_body_only=self.patch_body_only or other.patch_body_only,
             nested_python=(
                 self.nested_python.intersect(other.nested_python)
                 if self.nested_python is not None and other.nested_python is not None

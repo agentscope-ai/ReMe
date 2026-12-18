@@ -1,4 +1,4 @@
-"""HTTP listener for JSON, SSE, binary transfers and optional MCP and Studio."""
+"""HTTP listener for JSON, SSE, binary transfers and optional MCP."""
 
 import asyncio
 import inspect
@@ -21,7 +21,6 @@ from ..mcp.server import embedded_mcp, validate_mcp_path
 from ..mcp.tools import add_mcp_job
 from .routes import register_json, register_stream
 from .transfer import register_transfer
-from .web import mount_web
 
 if TYPE_CHECKING:
     from ...core.application import Application
@@ -43,13 +42,11 @@ class HttpService(BaseService):
         self,
         host: str = REME_DEFAULT_HOST,
         port: int = REME_DEFAULT_PORT,
-        web_enabled: bool = False,
-        web_static_dir: str | None = None,
         mcp_enabled: bool = True,
         mcp_path: str = DEFAULT_MCP_PATH,
         mcp_stateless_http: bool = False,
         injected_job_kwargs: dict[str, Any] | None = None,
-        tool_error_on_failure: bool = False,
+        tool_error_on_failure: bool = True,
         public_origins: list[str] | None = None,
         **kwargs,
     ):
@@ -60,8 +57,6 @@ class HttpService(BaseService):
         self._mcp_jobs: set[str] = set()
         self.public_origins = public_origins or []
         self.port: int = port
-        self.web_enabled = web_enabled
-        self.web_static_dir = web_static_dir
         self.mcp_enabled = mcp_enabled
         self.mcp_path = validate_mcp_path(mcp_path)
         self.mcp_stateless_http = mcp_stateless_http
@@ -169,13 +164,11 @@ class HttpService(BaseService):
         managed: bool = False,
         **server_options,
     ) -> uvicorn.Server:
-        """Assemble all API routes before the optional Studio fallback."""
+        """Build the HTTP server with job and management routes."""
         self.build_service(app)
         self.add_jobs(app)
         if mount is not None:
             mount(self)
-        if self.web_enabled:
-            self._public_routes.extend(mount_web(self.api, self.web_static_dir))
         options = {**self.kwargs, **server_options, "lifespan": "on"}
         # Managed workers share their shutdown deadline with application cleanup.
         if managed:

@@ -14,6 +14,11 @@ class WriteStep(FileSystemStep):
     operation = "write"
 
 
+@R.register("fs_edit_step")
+class EditStep(FileSystemStep):
+    operation = "edit"
+
+
 @R.register("fs_apply_patch_step")
 class PatchStep(FileSystemStep):
     operation = "apply_patch"

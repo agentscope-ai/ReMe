@@ -145,7 +145,7 @@ def run_supervised(
                         message = _handoff(parent, stop)
                     finally:
                         parent.close()
-                        # Leave the desktop owner's watchdog time to reap the supervisor.
+                        # Leave the parent process's watchdog time to reap the supervisor.
                         status = _wait_for_worker(process, timeout=8)
                 if status:
                     raise SystemExit(status if status > 0 else 128 - status)

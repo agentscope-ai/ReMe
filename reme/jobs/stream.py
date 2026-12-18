@@ -68,54 +68,41 @@ async def execute_stream_task(
 ) -> AsyncGenerator[StreamChunk, None]:
     """Yield queued chunks while monitoring the producer and cancel it on exit."""
     logger = get_logger()
-    consumer: asyncio.Task[StreamChunk] | None = None
+    consumer = None
+    finished = False
     try:
         while True:
-            consumer = get_chunk = asyncio.create_task(stream_queue.get())
-            done, _pending = await asyncio.wait({get_chunk, task}, return_when=asyncio.FIRST_COMPLETED)
+            if not finished:
+                consumer = asyncio.create_task(stream_queue.get())
+                await asyncio.wait({consumer, task}, return_when=asyncio.FIRST_COMPLETED)
+                finished = task.done()
+                if not consumer.done():
+                    # Join the empty-queue waiter before reporting completion.
+                    consumer.cancel()
+                    await finish_cleanup(asyncio.gather(consumer, return_exceptions=True))
+                    consumer = None
+            if finished:
+                if task.cancelled():
+                    raise asyncio.CancelledError(f"Task cancelled: {task_name}" if task_name else "Task cancelled")
+                if (exc := task.exception()) is not None:
+                    message = f"Task error in {task_name}: {exc}" if task_name else f"Task error: {exc}"
+                    logger.error(message, exc_info=exc)
+                    raise exc
 
-            # Producer still running — relay the next chunk and continue.
-            if task not in done:
-                chunk = get_chunk.result()
-                yield chunk
-                if chunk.done:
-                    return
-                continue
-
-            # Producer finished. Capture any pending chunk, then stop the consumer wait
-            # so we can inspect task state safely.
-            pending_chunk: StreamChunk | None = None
-            if get_chunk in done:
-                pending_chunk = get_chunk.result()
-            else:
-                get_chunk.cancel()
-                await finish_cleanup(asyncio.gather(get_chunk, return_exceptions=True))
-
-            # Surface task failure first — an exception trumps trailing data.
-            if task.cancelled():
-                msg = f"Task cancelled: {task_name}" if task_name else "Task cancelled"
-                raise asyncio.CancelledError(msg)
-            exc = task.exception()
-            if exc is not None:
-                log_msg = f"Task error in {task_name}: {exc}" if task_name else f"Task error: {exc}"
-                logger.error(log_msg, exc_info=exc)
-                raise exc
-
-            # Producer ended cleanly — flush pending + drain queue so no chunk is lost,
-            # then emit the terminal sentinel.
-            if pending_chunk is not None:
-                yield pending_chunk
-                if pending_chunk.done:
-                    return
-            while not stream_queue.empty():
+            if consumer is not None:
+                chunk = consumer.result()
+                consumer = None
+            elif not stream_queue.empty():
                 chunk = stream_queue.get_nowait()
-                yield chunk
-                if chunk.done:
-                    return
+            else:
+                # The producer exited without an explicit sentinel.
+                chunk = StreamChunk(chunk_type=ChunkEnum.DONE, done=True)
 
-            yield StreamChunk(chunk_type=ChunkEnum.DONE, chunk="", done=True)
-            return
-
+            if chunk.chunk_type == ChunkEnum.DONE and not chunk.done:
+                chunk = chunk.model_copy(update={"done": True})
+            yield chunk
+            if chunk.done:
+                return
     finally:
         owned = [task, *([consumer] if consumer is not None else [])]
         for pending in owned:

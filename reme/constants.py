@@ -33,6 +33,7 @@ FILE_TRANSFER_JOBS = frozenset({"upload", "download"})
 
 # Private workspace roots shared by their owners and directory validation.
 INBOX_DIR = "agents"
+# Keep historical device location data outside ordinary workspace grants.
 LOCATION_DIR = "location"
 
 # Shared by the native Agent session adapters.

@@ -1,6 +1,6 @@
-"""Import built-in component packages before freezing the registry."""
+"""Reusable application components."""
 
-from . import agent, client, connector, context_agent, file_system, inbox, index, location, search, speech, storage
+from importlib import import_module
 
 __all__ = [
     "agent",
@@ -10,8 +10,11 @@ __all__ = [
     "file_system",
     "inbox",
     "index",
-    "location",
-    "search",
-    "speech",
     "storage",
 ]
+
+
+def __getattr__(name):
+    if name not in __all__:
+        raise AttributeError(name)
+    return import_module("." + name, __name__)

@@ -6,7 +6,15 @@ from .shell import PositiveInt, StrictModel, Timeout
 
 # Each guest method has its own grant. Only these methods may submit argv to the shell executor.
 ARGV_METHODS = frozenset({"cat", "head", "tail", "sed", "tee", "sort", "mkdir", "rm", "cp", "mv", "touch"})
-STRUCTURED_COMMANDS = {"ls": "ls", "stat": "stat", "find": "find", "grep": "rg"}
+STRUCTURED_COMMANDS = {
+    "ls": "ls",
+    "stat": "stat",
+    "find": "find",
+    "grep": "rg",
+    "iter_find": "find",
+    "iter_grep": "rg",
+    "iter_lines": "cat",
+}
 FILE_METHODS = ARGV_METHODS.union(STRUCTURED_COMMANDS, {"apply_patch", "view_image", "read_bytes", "write_bytes"})
 
 

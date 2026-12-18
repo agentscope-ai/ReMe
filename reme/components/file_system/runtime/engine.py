@@ -71,18 +71,44 @@ class Pipe:
 
 
 class OutputCollector:
-    def __init__(self, limit):
+    def __init__(self, limit, *, keep_tail=False):
         self.limit, self.data, self.truncated = limit, bytearray(), False
+        self.keep_tail = keep_tail
 
     async def write(self, data):
         remaining = self.limit - len(self.data)
-        self.data.extend(data[:remaining])
+        if self.keep_tail and len(data) > remaining:
+            del self.data[: len(data) - remaining]
+            self.data.extend(data[-self.limit :])
+        else:
+            self.data.extend(data[:remaining])
         self.truncated |= len(data) > remaining
 
     def text(self):
         encoded = self.data.decode("utf-8", errors="replace").encode()
         self.truncated |= len(encoded) > self.limit
-        return encoded[: self.limit].decode("utf-8", errors="ignore")
+        kept = encoded[-self.limit :] if self.keep_tail else encoded[: self.limit]
+        return kept.decode("utf-8", errors="ignore")
+
+
+def captured_output(stdout, stderr, limit, *, message=""):
+    """Share the byte budget. Retain the final diagnostic even after a full stdout."""
+    out = stdout.text().encode() if stdout is not None else b""
+    err = stderr.text() if stderr is not None else ""
+    if message:
+        err += ("\n" if err and not err.endswith("\n") else "") + message
+    diagnostic = err.encode()
+    truncated = (
+        len(out) + len(diagnostic) > limit
+        or (stdout is not None and stdout.truncated)
+        or (stderr is not None and stderr.truncated)
+    )
+    diagnostic = diagnostic[-limit:]
+    return dict(
+        stdout=out[: limit - len(diagnostic)].decode(errors="ignore"),
+        stderr=diagnostic.decode(errors="ignore"),
+        truncated=truncated,
+    )
 
 
 async def bytes_source(data):

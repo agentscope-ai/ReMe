@@ -69,7 +69,7 @@ def make_mcp_job_tool(
 
             blocks = [TextContent(type="text", text=text)] if text is not None else []
             return ToolResult(content=[*blocks, *map(image_content, previews)])
-        return response.answer
+        return text if isinstance(response.answer, str) else response.answer
 
     parameters = tool_parameters(job, injected_job_kwargs)
     parameters.setdefault("type", "object")

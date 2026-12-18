@@ -276,19 +276,12 @@ pre-commit run --all-files
 python -m pip install build pytest
 python -m build rust --outdir rust/dist
 python -m pip install --force-reinstall rust/dist/reme_engine-*.whl
-python -I -m pytest -c rust/python_tests/pytest.ini rust/python_tests -q
+python -I -m pytest -c rust/pyproject.toml rust/python_tests -q
 ```
 
 构建先生成 sdist，再从 sdist 构建 wheel。Rust 测试覆盖操作行为、流生命周期、预算、独立 BM25 公式对照、分词、更新原子性和缓存校验。Python 测试调用实际安装的扩展，检查包信息、类型文件和线程调用。引擎 CI 检查 rustfmt 和 Clippy。运行 `cargo +1.100.1 fmt --manifest-path rust/Cargo.toml --all` 可以自动格式化代码。
 
-基准覆盖全部 21 个操作。先安装 release wheel 和 [run.py](benchmarks/run.py) 中使用的命令行工具。macOS 优先使用系统自带的程序，包括 `openssl`、`seq`、`jq` 和 `xxd`。
-
-```bash
-python rust/benchmarks/run.py --output-dir /tmp/reme-engine-bench --repetitions 7 --chunks 512,4096,65536
-cargo +1.100.1 run --release --locked --manifest-path rust/Cargo.toml --example benchmark -- /tmp/reme-engine-bench/cases.json 7 65536
-```
-
-Python 脚本生成固定输入和命令行参考结果，校验输出及退出状态，记录耗时中位数、哈希、输入输出大小和 API 调用次数。Rust 示例使用同一份参考结果，排除 Python 调用开销。原生引擎在计时前读取输入。Python 计时包括打开流、收集事件和生成可比较的输出。命令行计时包括进程启动和管道传输。`diff`、`paste` 和 `comm` 的命令行程序会在计时内读取两份准备好的文件。`format` 和 `sequence` 均从参数读取输入。仅将 VM 总步数上限提高到一亿，其他限制保持默认。结果取决于本机工具；macOS/BSD 数据不能代表 GNU/Linux 性能。生成的数据和结果应放在仓库外；省略 `--output-dir` 时使用临时目录。`--prepare` 只生成输入和参考结果。
+性能测试见仓库的 [benchmark/performance](https://github.com/agentscope-ai/ReMe/tree/main/benchmark/performance)，覆盖文件遍历、追加写入、索引更新和搜索。
 
 `ci-rust.yml` 验证原生包。`_build-engine.yml` 为独立的 `release-engine.yml` 构建 crate、sdist 和各平台 wheel。`engine-v<VERSION>` 标签对应 Cargo 版本；手动运行可以选择发布目标，也可以只构建。发布需要仓库配置 crates.io token 和 PyPI trusted publisher。
 

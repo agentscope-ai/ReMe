@@ -3,7 +3,7 @@ name: CI and Release / Docker
 on:
   pull_request:
     branches: [main]
-    paths:
+    paths: &sources
       - '.github/workflows/docker.yml'
       - 'Dockerfile'
       - '.dockerignore'
@@ -14,27 +14,11 @@ on:
       - 'LICENSE'
       - 'reme/**'
       - 'rust/**'
-      - 'reme_studio/**'
-      - 'scripts/package_studio.py'
       - 'scripts/reme_container.py'
-      - 'scripts/test_docker_image.py'
+      - 'tests/docker/test_docker_image.py'
   push:
     branches: [main]
-    paths:
-      - '.github/workflows/docker.yml'
-      - 'Dockerfile'
-      - '.dockerignore'
-      - 'docker-compose.yml'
-      - 'example.env'
-      - 'pyproject.toml'
-      - 'README.md'
-      - 'LICENSE'
-      - 'reme/**'
-      - 'rust/**'
-      - 'reme_studio/**'
-      - 'scripts/package_studio.py'
-      - 'scripts/reme_container.py'
-      - 'scripts/test_docker_image.py'
+    paths: *sources
   workflow_call:
     inputs:
       release_tag:
@@ -117,13 +101,12 @@ jobs:
           platforms: linux/${{ matrix.arch }}
           load: true
           tags: reme:smoke
-          build-args: REME_STUDIO_REVISION=${{ inputs.source_ref || github.sha }}
           labels: ${{ steps.metadata.outputs.labels }}
           cache-from: type=gha,scope=reme-${{ matrix.arch }}
           cache-to: type=gha,mode=${{ github.event_name == 'pull_request' && 'min' || 'max' }},scope=reme-${{ matrix.arch }}
 
       - name: Test installed image and persistent workspace
-        run: python scripts/test_docker_image.py --image reme:smoke
+        run: python tests/docker/test_docker_image.py --image reme:smoke
 
       - name: Log in to GHCR
         if: env.PUBLISH_IMAGE == 'true'
@@ -141,7 +124,6 @@ jobs:
           context: .
           platforms: linux/${{ matrix.arch }}
           outputs: type=image,name=${{ steps.image.outputs.name }},push-by-digest=true,name-canonical=true,push=true
-          build-args: REME_STUDIO_REVISION=${{ inputs.source_ref || github.sha }}
           labels: ${{ steps.metadata.outputs.labels }}
           cache-from: type=gha,scope=reme-${{ matrix.arch }}
           provenance: mode=max

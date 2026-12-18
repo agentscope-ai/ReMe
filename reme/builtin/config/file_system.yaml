@@ -57,8 +57,8 @@ jobs:
     backend: "base"
     description: >-
       Read workspace files with cat or sed -n '1,30p' remefs://daily/note.md,
-      search with rg, and manage files with registered commands. Use > to replace
-      and >> to append. Pass multiline cmd directly. Each call starts at the workspace root.
+      search with rg, and use COMMAND --help for options and examples. Use > to replace
+      and >> to append. With write access use sed -i for in-place edits. Pass multiline cmd directly. Each call starts at the workspace root.
     parameters:
       type: object
       additionalProperties: false
@@ -113,7 +113,8 @@ jobs:
     backend: "base"
     description: >-
       Run Python in a WASI sandbox. Preserve indentation. Read with reme.cat(path).text,
-      search with reme.grep(), transform with reme.sed(), and save with reme.tee(path, stdin=text).
+      preview with reme.grep(), transform with reme.sed(), and save with reme.tee(path, stdin=text).
+      For full scans iterate reme.iter_grep(pattern, path), reme.iter_find(path) or reme.iter_lines(path).
       Use create_only=True to protect existing files or append=True to append.
       Use reme.apply_patch() for contextual edits. No host files or network.
     parameters:
@@ -162,16 +163,22 @@ jobs:
 
   update_frontmatter:
     backend: base
-    description: Update a Markdown description or tag list using its current file version.
+    description: Update one Markdown field. Pass a string for description and a JSON array of strings for memory_tags.
     parameters:
       type: object
       additionalProperties: false
-      required: [path, key, value, expected_version]
+      required: [path, key, value]
       properties:
-        path: {type: string, pattern: "^remefs://"}
+        path:
+          type: string
+          pattern: "^remefs://.+[.][mM][dD]$"
+          description: Full path to the existing Markdown file, including its filename.
         key: {type: string, minLength: 1}
         value: {oneOf: [{type: string}, {type: array, items: {type: string}}]}
-        expected_version: {type: string, minLength: 1}
+        expected_version:
+          type: string
+          minLength: 1
+          description: Optional file version. Reject the edit if the note has changed since it was read.
     steps:
       - backend: update_frontmatter_step
         file_system: default

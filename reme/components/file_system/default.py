@@ -12,7 +12,7 @@ from ...utils.concurrency import finish_cleanup
 from .base import BaseFileSystem
 from .python.runner import PythonRunner
 from .runtime.context import CallScope, ExecutionContext
-from .runtime.engine import RustEngine
+from .runtime.engine import RustEngine, captured_output
 from .runtime.files import ScopedFileOps
 from .runtime.operations import Operations, SearchOperation
 from .shell.executor import Executor
@@ -150,18 +150,11 @@ class FileSystem(BaseFileSystem):
                 raise error
             return result
         if error is not None:
-            stdout = call.stdout.text() if call.stdout is not None else ""
-            remaining = self.limits.max_output_bytes - len(stdout.encode())
-            stderr_bytes = ((call.stderr.text() if call.stderr is not None else "") + error.message).encode()
-            stderr = stderr_bytes[:remaining].decode("utf-8", errors="ignore")
             result = ShellResult(
                 exit_code=(124 if error.code == "timeout" else 130 if error.code == "cancelled" else 2),
-                stdout=stdout,
-                stderr=stderr,
+                **captured_output(call.stdout, call.stderr, self.limits.max_output_bytes, message=error.message),
                 timed_out=error.code == "timeout",
                 error=error.as_dict(),
-                truncated=(call.stdout.truncated if call.stdout is not None else False)
-                or len(stderr_bytes) > remaining,
             )
         result.changed_paths = list(call.changed_paths)
         result.stages = call.stages

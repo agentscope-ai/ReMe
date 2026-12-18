@@ -13,17 +13,12 @@ from .launch_management import LaunchManagement
 
 
 def managed_server(manager, token, restart, *, mount=None, configure_app=None, **server_options):
-    """Assemble Studio, jobs and launch management before installing the web fallback."""
+    """Assemble jobs and launch management on the same HTTP server."""
     app = Application(**manager.application_config())
     if configure_app is not None:
         configure_app(app)
     app.context.metadata["launch.run_id"] = manager.run_id
 
-    def describe():
-        result = manager.describe()
-        return {**result.answer, **result.metadata}
-
-    app.context.metadata["launch.describe"] = describe
     service = create_service(app, api_token=token)
     if not isinstance(service, HttpService):
         raise TypeError("Managed workers require HttpService")

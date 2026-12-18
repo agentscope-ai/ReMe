@@ -57,7 +57,7 @@ def validate_public_origins(origins: Sequence[str]) -> None:
 
 
 class ApiAccess:
-    """Guard the API, leaving Studio assets and scoped agent transports to their own handlers."""
+    """Guard the API, leaving scoped agent transports to their own handlers."""
 
     def __init__(
         self,
@@ -92,7 +92,7 @@ class ApiAccess:
         await self.app(scope, receive, send)
 
     def _public_route(self, scope: Scope) -> bool:
-        # Honor route ordering: the Studio GET fallback must never shadow a real API route.
+        # Only the first matching route can own the access check.
         for route in self.routes:
             if route.matches(scope)[0] is Match.FULL:
                 return any(route is public for public in self.public_routes)
@@ -115,7 +115,6 @@ class ApiAccess:
         if origin and origin not in {
             *self.public_origins,
             f"{request.url.scheme}://{request.url.netloc}",
-            "https://appassets.androidplatform.net",
         }:
             return 403, "Cross-origin API request"
         if not origin and fetch_site == "cross-site":

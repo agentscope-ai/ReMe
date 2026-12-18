@@ -2,6 +2,7 @@
 
 import base64
 import json
+from contextlib import aclosing
 from contextvars import ContextVar
 
 from pydantic import ValidationError
@@ -10,6 +11,7 @@ from pydantic_core import to_json
 from ....schema.file_system import FileSystemError
 from ....schema.python_execution import ARGV_METHODS, STRUCTURED_COMMANDS
 from ....schema.shell import PatchRequest, ViewImageRequest
+from .iterators import SOURCES, PythonIterators, find_entries, grep_matches
 
 inside_python = ContextVar("reme_inside_python", default=False)
 
@@ -17,6 +19,7 @@ inside_python = ContextVar("reme_inside_python", default=False)
 class RemeBridge:
     def __init__(self, call, scope):
         self.call, self.fs, self.scope = call, call.fs, scope
+        self.iterators = PythonIterators(call)
         upper = frozenset(self.fs.python_config.exposed_ops)
         self.allowed = upper if scope.ops is None else upper & scope.ops
 
@@ -91,8 +94,6 @@ class RemeBridge:
         }
 
     async def file_method(self, method, payload):
-        from fnmatch import fnmatchcase
-
         from ..runtime.files import ScopedFileOps
 
         files = ScopedFileOps(self.call)
@@ -100,57 +101,24 @@ class RemeBridge:
         command = STRUCTURED_COMMANDS.get(method)
         if command:
             self.fs.registry.require(command, self.call.scope)
+        if method in SOURCES:
+            return await self.iterators.request(method, **payload)
         if method == "ls":
             return [info.as_dict() async for info in files.iterdir(path, hidden=payload.get("hidden", False))]
         if method == "stat":
             return (await files.stat(path, navigation=True)).as_dict()
         if method == "find":
-            return [
-                info.as_dict()
-                async for info in files.walk(
-                    path,
-                    hidden=payload.get("hidden", False),
-                    maxdepth=payload.get("max_depth"),
-                )
-                if fnmatchcase(info.path.name, payload.get("name", "*")) and payload.get("kind") in (None, info.kind)
-            ]
+            return [item async for item in find_entries(self.call, **payload)]
         if method == "grep":
-            from contextlib import aclosing
-
-            from ..shell.compute import search_plan
-
-            limit = payload.get("limit", 100)
+            limit = payload.pop("limit", 100)
             if type(limit) is not int or limit < 1 or limit > self.call.limits.max_entries:
                 raise FileSystemError("invalid_arguments", "Invalid grep limit")
-            args = [
-                *(["-F"] if payload.get("literal") else []),
-                *(["-i"] if payload.get("ignore_case") else []),
-                "-e",
-                payload["pattern"],
-                "--",
-                path,
-            ]
-            plan = search_plan(self.fs.registry.parse("rg", args, self.call.scope))
-            config, paths = plan.configuration, plan.paths
-            run = self.fs.search.run(
-                config,
-                paths,
-                self.call,
-                globs=[payload["glob"]] if payload.get("glob") else (),
-            )
             matches = []
-            async with aclosing(self.fs.search.events(run)) as events:
-                async for event in events:
-                    if hasattr(event, "line_number"):
-                        if len(matches) == limit:
-                            return {"matches": matches, "truncated": True}
-                        matches.append(
-                            {
-                                "path": event.path,
-                                "line": event.line_number,
-                                "text": event.text,
-                            }
-                        )
+            async with aclosing(grep_matches(self.call, **payload)) as events:
+                async for match in events:
+                    if len(matches) == limit:
+                        return {"matches": matches, "truncated": True}
+                    matches.append(match)
             return {"matches": matches, "truncated": False}
         if method == "read_bytes":
             return base64.b64encode(await files.collect(path)).decode()

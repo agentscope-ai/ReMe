@@ -1,5 +1,4 @@
-mod common;
-use common::*;
+use crate::common::*;
 use reme_engine::*;
 use serde_json::{Value, json};
 #[test]

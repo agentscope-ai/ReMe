@@ -2,14 +2,13 @@
 
 from collections.abc import Callable
 
-from ..schema import ApplicationConfig
-from .loader import resolve_app_config
-
 SERVICE_CONFIG_SECTIONS = frozenset({"service", "plugins"})
 
 
 def connection_config(arguments: dict, *, get_config_dir: Callable[[], str] | None = None) -> dict:
     """Read only the sections needed to select a listener or a client."""
+    from .loader import resolve_app_config
+
     keys = {"config", *SERVICE_CONFIG_SECTIONS}
     overrides = {key: arguments[key] for key in keys.intersection(arguments)}
     return resolve_app_config(
@@ -19,6 +18,9 @@ def connection_config(arguments: dict, *, get_config_dir: Callable[[], str] | No
 
 def local_job_config(arguments: dict) -> tuple[str, dict, dict]:
     """Split startup overrides from the original, unaliased Job arguments."""
+    from ..schema import ApplicationConfig
+    from .loader import resolve_app_config
+
     options = dict(arguments)
     name = options.pop("job")
     if not isinstance(name, str) or not name:

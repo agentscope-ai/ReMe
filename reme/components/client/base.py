@@ -82,32 +82,39 @@ def api_token_headers() -> dict[str, str]:
     return {REME_API_TOKEN_HEADER: token} if token else {}
 
 
+def display_chunk(chunk, text_blocks: dict[str, str]) -> str | None:
+    """Render one event using the snapshots already displayed for this response."""
+    if chunk.chunk_type == ChunkEnum.ERROR and chunk.metadata.get("will_retry") is not True:
+        raise RuntimeError(str(chunk.chunk))
+    if chunk.chunk_type == ChunkEnum.DONE:
+        return None
+    if chunk.chunk_type == ChunkEnum.REPLY_END and chunk.status != "completed":
+        outcome = chunk.chunk if isinstance(chunk.chunk, dict) else {}
+        raise RuntimeError(
+            outcome.get("error") or chunk.metadata.get("error") or f"Agent reply ended: {chunk.status}",
+        )
+    chunk_payload = chunk.chunk
+    if chunk.chunk_type in {ChunkEnum.REPLY_START, ChunkEnum.REPLY_END}:
+        return None
+    if chunk_payload is None or chunk.metadata.get("visibility") == "diagnostic":
+        return None
+    if chunk.chunk_type == ChunkEnum.CONTENT and isinstance(chunk_payload, str) and chunk.block_id:
+        previous = text_blocks.get(chunk.block_id, "")
+        text_blocks[chunk.block_id] = previous + chunk_payload if chunk.event == "delta" else chunk_payload
+        if chunk.event != "delta":
+            chunk_payload = (
+                chunk_payload[len(previous) :] if chunk_payload.startswith(previous) else "\n" + chunk_payload
+            )
+        if not chunk_payload:
+            return None
+    text = chunk_payload if isinstance(chunk_payload, str) else json.dumps(chunk_payload, ensure_ascii=False)
+    return text
+
+
 async def display_chunks(chunks):
     """Render deltas once and surface terminal failures to both CLI entry points."""
     text_blocks: dict[str, str] = {}
     async for chunk in chunks:
-        if chunk.chunk_type == ChunkEnum.ERROR and chunk.metadata.get("will_retry") is not True:
-            raise RuntimeError(str(chunk.chunk))
-        if chunk.chunk_type == ChunkEnum.DONE:
-            continue
-        if chunk.chunk_type == ChunkEnum.REPLY_END and chunk.status != "completed":
-            outcome = chunk.chunk if isinstance(chunk.chunk, dict) else {}
-            raise RuntimeError(
-                outcome.get("error") or chunk.metadata.get("error") or f"Agent reply ended: {chunk.status}",
-            )
-        chunk_payload = chunk.chunk
-        if chunk.chunk_type in {ChunkEnum.REPLY_START, ChunkEnum.REPLY_END}:
-            continue
-        if chunk_payload is None or chunk.metadata.get("visibility") == "diagnostic":
-            continue
-        if chunk.chunk_type == ChunkEnum.CONTENT and isinstance(chunk_payload, str) and chunk.block_id:
-            previous = text_blocks.get(chunk.block_id, "")
-            text_blocks[chunk.block_id] = previous + chunk_payload if chunk.event == "delta" else chunk_payload
-            if chunk.event != "delta":
-                chunk_payload = (
-                    chunk_payload[len(previous) :] if chunk_payload.startswith(previous) else "\n" + chunk_payload
-                )
-            if not chunk_payload:
-                continue
-        text = chunk_payload if isinstance(chunk_payload, str) else json.dumps(chunk_payload, ensure_ascii=False)
-        yield text
+        text = display_chunk(chunk, text_blocks)
+        if text is not None:
+            yield text

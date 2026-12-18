@@ -52,7 +52,7 @@ class Preflight:
         for index in parsed.path_positions(plan):
             if argv[index] == "-" and self.executor.allows_stdin(parsed, plan):
                 continue
-            self.path(command.words[index], variables)
+            self.path(command.words[index], variables, write=parsed.in_place)
         if isinstance(command.input, HereDocument):
             await self.word(command.input.body, variables, depth)
         elif command.input is not None:
