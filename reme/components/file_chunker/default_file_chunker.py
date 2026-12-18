@@ -1,6 +1,7 @@
 """Default file chunker — byte-based overlapping chunking."""
 
 from bisect import bisect_right
+from codecs import lookup
 from pathlib import Path
 from typing import Literal
 
@@ -112,6 +113,7 @@ class DefaultFileChunker(BaseFileChunker):
         enables link-aware chunking.
         """
         content_bytes = content.encode(self.encoding)
+        is_utf8 = lookup(self.encoding).name in {"utf-8", "utf-8-sig"}
         n = len(content_bytes)
         newline_positions = [i for i, b in enumerate(content_bytes) if b == ord("\n")]
         if parse_links:
@@ -132,6 +134,11 @@ class DefaultFileChunker(BaseFileChunker):
                 span = self._span_containing(end, link_spans, link_starts)
                 if span is not None and span[0] - start >= min_chunk:
                     end = span[0]
+                # When overlap would stall the loop, the next chunk starts at end.
+                # Move the cut back so neither decode drops part of the same character.
+                if is_utf8 and end - start <= self.overlap_byte_size:
+                    while content_bytes[end] & 0xC0 == 0x80:
+                        end -= 1
 
             chunk_text = content_bytes[start:end].decode(self.encoding, errors="ignore")
             start_line = bisect_right(newline_positions, start - 1) + 1
