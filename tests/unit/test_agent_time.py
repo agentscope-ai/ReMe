@@ -49,6 +49,63 @@ async def test_full_time_queue_still_starts_its_consumer(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_time_tick_respects_pause_after_discovery(tmp_path, monkeypatch):
+    clocks = [{"agent_type": "time", "agent_name": "clock", "schedule": "0 * * * *"}]
+    async with running_system(tmp_path, runtimes=clocks) as (manager, context, _):
+        definitions, runtimes, _ = await manager.discover()
+        runtime = runtimes["clock"]
+        await runtime.inbox.append(Event(id="queued", event_ts=runtime.now(), source="time", description="Due"))
+        await manager.update("clock", {"enabled": False})
+
+        loop = AgentManagerLoopStep(app_context=context)
+        called = AsyncMock(return_value=Response())
+        monkeypatch.setattr(loop, "run_job", called)
+        await loop.tick_runtime(runtime, definitions["clock"])
+        assert runtime.worker is None
+        assert runtime.schedule is None
+        assert await runtime.inbox.pending_ids() == {"queued"}
+
+        await manager.update("clock", {"enabled": True})
+        await loop.tick()
+        await runtime.worker
+        called.assert_awaited_once_with("run_proactive_agent", agent_name="clock")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("previous", "during_append"),
+    [({"enabled": False}, False), ({"enabled": False}, True), ({"schedule": "30 * * * *"}, False)],
+)
+async def test_stale_status_cannot_discard_a_due_time_trigger(tmp_path, monkeypatch, previous, during_append):
+    clocks = [{"agent_type": "time", "agent_name": "clock", "schedule": "0 * * * *", **previous}]
+    async with running_system(tmp_path, runtimes=clocks) as (manager, context, _):
+        runtime = await manager.resolve("clock")
+        stale = await runtime.definition()
+        await manager.update("clock", {"enabled": True, "schedule": "0 * * * *"})
+        trigger = runtime.next_trigger(await runtime.definition())
+        monkeypatch.setattr(runtime, "now", lambda: trigger)
+        append = runtime.inbox.append
+
+        async def append_with_status(*args, **kwargs):
+            result = await append(*args, **kwargs)
+            # A concurrent overview can still hold the definition from before the update.
+            await runtime.status(stale)
+            return result
+
+        if during_append:
+            monkeypatch.setattr(runtime.inbox, "append", append_with_status)
+        else:
+            await runtime.status(stale)
+        loop = AgentManagerLoopStep(app_context=context)
+        monkeypatch.setattr(loop, "run_job", AsyncMock(return_value=Response()))
+        await loop.tick()
+        assert runtime.worker is not None
+        await runtime.worker
+        assert runtime.schedule[1] == trigger + timedelta(hours=1)
+        assert await runtime.inbox.pending_ids() == {f"time-clock-{int(trigger.timestamp())}"}
+
+
+@pytest.mark.asyncio
 async def test_pausing_does_not_cancel_current_lease_and_resuming_keeps_inputs(tmp_path, monkeypatch):
     async with running_system(tmp_path, runtimes=[{"agent_type": "event", "agent_name": "monitor"}]) as (
         manager,

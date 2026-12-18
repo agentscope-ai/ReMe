@@ -213,6 +213,8 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
         if value is None:
             definition = ProactiveRuntimeDefinition(**self.initial_config.model_dump(), created_at=self.now())
             await complete_in_thread(self.files.write_json, self.config_path, definition.model_dump(mode="json"))
+        # Establish the first occurrence here, independently of status polling.
+        self.next_trigger(definition)
         self.inbox = EventInbox(
             name=f"{self.name}_inbox",
             directory=self.to_workspace_relative(self.directory / "inbox"),
@@ -259,7 +261,7 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
         next_trigger = (
             self.interval_trigger(definition, snapshot)
             if definition.agent_type == "interval"
-            else self.next_trigger(definition)
+            else self.next_trigger(definition, cache=False)
         )
         reason, until = self.waiting_state(definition, snapshot)
         return {
@@ -297,7 +299,7 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
             reason, until = "retry_backoff", self.retry_at
         elif not snapshot["pending_count"]:
             if definition.agent_type == "time":
-                reason, until = "waiting_schedule", self.next_trigger(definition)
+                reason, until = "waiting_schedule", self.next_trigger(definition, cache=False)
             elif definition.agent_type == "interval":
                 reason, until = "waiting_schedule", self.interval_trigger(definition, snapshot)
             else:
@@ -521,15 +523,17 @@ class ProactiveAgentRuntime(BaseAgentRuntime):
         self.delivery_error = "; ".join(errors)[:2000] or None
         self.live_turns.notify()
 
-    def next_trigger(self, definition):
-        """Cache the next occurrence for the current enabled schedule expression."""
-        if not definition.enabled or definition.agent_type != "time":
-            self.schedule = None
-            return None
-        key = (definition.schedule, self.app_context.app_config.timezone if self.app_context else None)
-        if self.schedule is None or self.schedule[0] != key:
-            self.schedule = (key, self._next_cron_time(definition.schedule, self.now()))
-        return self.schedule[1]
+    def next_trigger(self, definition, *, cache=True):
+        """Status views may hold older definitions and must not change the scheduler's cursor."""
+        schedule = None
+        if definition.enabled and definition.agent_type == "time":
+            key = (definition.schedule, self.app_context.app_config.timezone if self.app_context else None)
+            schedule = self.schedule
+            if schedule is None or schedule[0] != key:
+                schedule = (key, self._next_cron_time(definition.schedule, self.now()))
+        if cache:
+            self.schedule = schedule
+        return schedule[1] if schedule else None
 
     @staticmethod
     def interval_after(now, minutes):
