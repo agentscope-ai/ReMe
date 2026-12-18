@@ -54,9 +54,6 @@ const translations = {
       { name: "BEAM 100K", setting: "20 cases · 400 题", score: 66.1 },
       { name: "BEAM 1M", setting: "35 cases · 700 题 · HoMe 优化", score: 70.4 },
     ],
-    piLabel: "π-Bench 主动性",
-    piDetail: "5 类用户画像的平均 PROC 得分",
-    piDelta: "较 NanoBot +2.4%",
     sectionLabel: "03 / PLUGINS",
     sectionTitle: "用 ReMe 跟进论文和财经资讯",
     products: [
@@ -113,9 +110,6 @@ const translations = {
       { name: "BEAM 100K", setting: "20 cases · 400 questions", score: 66.1 },
       { name: "BEAM 1M", setting: "35 cases · 700 questions · HoMe optimized", score: 70.4 },
     ],
-    piLabel: "π-Bench proactivity",
-    piDetail: "Average PROC score across five personas",
-    piDelta: "+2.4% over NanoBot",
     sectionLabel: "03 / PLUGINS",
     sectionTitle: "Follow papers and financial news with ReMe",
     products: [
@@ -264,15 +258,6 @@ onMounted(async () => {
             <strong class="benchmark-score">{{ benchmark.score.toFixed(1) }}%</strong>
           </div>
         </div>
-        <a class="pi-score" :href="localLink(`/${lang}/benchmarks/pibench`)" :aria-label="`${text.piLabel}: 0.580`">
-          <span class="pi-symbol">π</span>
-          <span>
-            <small>{{ text.piLabel }}</small>
-            <strong>0.580</strong>
-            <em>{{ text.piDetail }}</em>
-          </span>
-          <b>{{ text.piDelta }} ↗</b>
-        </a>
       </div>
     </section>
 
@@ -434,11 +419,6 @@ onMounted(async () => {
 .benchmark-track { height: 10px; overflow: hidden; border-radius: 99px; background: rgba(255, 255, 255, 0.09); }
 .benchmark-track span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #38d3ae, #85ead2); box-shadow: 0 0 22px rgba(66, 220, 182, 0.28); }
 .benchmark-score { color: white; font: 740 20px/1 var(--vp-font-family-mono); text-align: right; }
-.pi-score { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; gap: 18px; align-items: center; padding: 20px; border: 1px solid rgba(142, 160, 255, 0.27); border-radius: 18px; color: white; background: linear-gradient(110deg, rgba(82, 105, 216, 0.23), rgba(82, 105, 216, 0.08)); text-decoration: none; }
-.pi-symbol { display: grid; place-items: center; width: 58px; height: 58px; border-radius: 15px; color: #b9c6ff; background: rgba(107, 129, 236, 0.18); font: 700 31px/1 Georgia, serif; }
-.pi-score small, .pi-score em { display: block; color: #aabbb4; font-size: 12px; font-style: normal; }
-.pi-score strong { display: block; margin: 4px 0; font: 750 25px/1 var(--vp-font-family-mono); }
-.pi-score b { color: #a9b7ff; font-size: 13px; white-space: nowrap; }
 .product-section { position: relative; display: flex; min-height: calc(100vh - 64px); flex-direction: column; justify-content: center; padding: 112px 0 120px; }
 .product-section::before { position: absolute; z-index: -1; inset: 0 calc(50% - 50vw); border-top: 1px solid var(--home-line); background: var(--section-light); content: ""; }
 .section-heading { display: grid; grid-template-columns: minmax(190px, 0.38fr) minmax(0, 1fr); gap: 40px; align-items: start; margin-bottom: 36px; }
@@ -491,9 +471,6 @@ onMounted(async () => {
   .benchmark-row { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
   .benchmark-track { grid-column: 1 / -1; grid-row: 2; }
   .benchmark-score { grid-column: 2; grid-row: 1; }
-  .pi-score { grid-template-columns: 48px minmax(0, 1fr); }
-  .pi-symbol { width: 48px; height: 48px; }
-  .pi-score b { grid-column: 2; }
   .traffic-window { height: 660px; min-height: 0; border-radius: 17px; }
 }
 @media (max-width: 520px) {

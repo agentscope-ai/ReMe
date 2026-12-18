@@ -37,8 +37,6 @@ export const legacyRoutes = {
   "beam-en": "/en/benchmarks/beam",
   "longmemeval-zh": "/zh/benchmarks/longmemeval",
   "longmemeval-en": "/en/benchmarks/longmemeval",
-  "pibench-zh": "/zh/benchmarks/pibench",
-  "pibench-en": "/en/benchmarks/pibench",
   "toolmemory-zh": "/zh/benchmarks/toolmemory",
   "toolmemory-en": "/en/benchmarks/toolmemory",
   "agents-guide": "https://github.com/agentscope-ai/ReMe/blob/main/AGENTS.md",
