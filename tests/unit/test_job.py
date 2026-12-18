@@ -3,6 +3,7 @@
 # pylint: disable=protected-access,missing-function-docstring,missing-class-docstring,no-self-argument,unused-argument
 
 import asyncio
+import threading
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -336,6 +337,115 @@ def test_cron_uses_configured_timezone(monkeypatch):
 
     assert delay > 0
     assert seen["timezone"] == "America/New_York"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("with_queued_job", [False, True])
+async def test_threaded_job_timeout_joins_worker_before_closing_dependency(tmp_path, monkeypatch, with_queued_job):
+    """Timing out a threaded job must cancel its coroutine and join its cleanup."""
+    started = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    observations = []
+
+    class Resource(BaseComponent):
+        component_type = ComponentEnum.FILE_CHUNKER
+
+        async def _close(self):
+            observations.append("resource closed")
+
+    job_config = {"backend": "background", "supervisor": False, "use_thread_pool": True, "close_timeout": 0.05}
+    jobs = {"worker": job_config}
+    if with_queued_job:
+        jobs["queued"] = job_config.copy()
+    with R.preserve(allow_mutation=True):
+        R.register(Resource, "test_threaded_resource")
+        app = Application(
+            workspace_dir=str(tmp_path),
+            enable_logo=False,
+            log_to_console=False,
+            log_to_file=False,
+            thread_pool_max_workers=1,
+            service={"backend": "cli"},
+            components={"file_chunker": {"default": {"backend": "test_threaded_resource"}}},
+            jobs=jobs,
+        )
+    resource = app.context.components["file_chunker"]["default"]
+
+    async def worker(_context):
+        loop.call_soon_threadsafe(started.set)
+        try:
+            async with asyncio.timeout(1):
+                await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            observations.append("worker cancelled")
+            raise
+        finally:
+            await asyncio.sleep(0)
+            observations.append(("worker cleaned up", resource.is_started))
+
+    async def queued(_context):
+        observations.append("queued job ran")
+
+    monkeypatch.setattr(app.context.jobs["worker"], "_build_steps", lambda: [worker])
+    if with_queued_job:
+        monkeypatch.setattr(app.context.jobs["queued"], "_build_steps", lambda: [queued])
+    await app.start()
+    try:
+        await asyncio.wait_for(started.wait(), timeout=5)
+        await asyncio.wait_for(app.close(), timeout=5)
+        assert observations == ["worker cancelled", ("worker cleaned up", True), "resource closed"]
+    finally:
+        await app.close()
+
+
+@pytest.mark.asyncio
+async def test_shutdown_signals_both_threaded_jobs_before_waiting_for_cleanup(tmp_path, monkeypatch):
+    """The last worker to start needs its peer to stop before it can finish."""
+    ready = [asyncio.Event(), asyncio.Event()]
+    loop = asyncio.get_running_loop()
+    released = threading.Event()
+    observations = []
+
+    class Resource(BaseComponent):
+        component_type = ComponentEnum.FILE_CHUNKER
+
+        async def _close(self):
+            observations.append("resource closed")
+
+    config = {"backend": "background", "supervisor": False, "use_thread_pool": True, "close_timeout": 0.05}
+    with R.preserve(allow_mutation=True):
+        R.register(Resource, "test_shared_worker_resource")
+        app = Application(
+            workspace_dir=str(tmp_path),
+            enable_logo=False,
+            log_to_console=False,
+            log_to_file=False,
+            thread_pool_max_workers=2,
+            service={"backend": "cli"},
+            components={"file_chunker": {"default": {"backend": "test_shared_worker_resource"}}},
+            jobs={"first": config, "second": config.copy()},
+        )
+
+    async def first(context):
+        loop.call_soon_threadsafe(ready[0].set)
+        if context.stop_event.wait(timeout=5):
+            released.set()
+
+    async def second(context):
+        loop.call_soon_threadsafe(ready[1].set)
+        if context.stop_event.wait(timeout=5):
+            observations.append(("peer stopped", released.wait(timeout=2)))
+
+    monkeypatch.setattr(app.context.jobs["first"], "_build_steps", lambda: [first])
+    monkeypatch.setattr(app.context.jobs["second"], "_build_steps", lambda: [second])
+    await app.start()
+    try:
+        await asyncio.wait_for(asyncio.gather(*(event.wait() for event in ready)), timeout=5)
+        await app.close()
+        assert observations == [("peer stopped", True), "resource closed"]
+    finally:
+        released.set()
+        await app.close()
 
 
 def test_application_starts_jobs_base_stream_background_cron():

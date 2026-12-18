@@ -216,6 +216,10 @@ class Application(BaseComponent):
     async def _close_started_components(self) -> None:
         async with self._component_mutation_lock:
             first_error = None
+            # A worker may need a peer to observe its stop signal before it can exit.
+            for component in reversed(self._started_components):
+                if isinstance(component, BackgroundJob):
+                    component.request_stop()
             while self._started_components:
                 component = self._started_components.pop()
                 try:
@@ -226,6 +230,9 @@ class Application(BaseComponent):
                     )
                     if first_error is None:
                         first_error = exc
+                finally:
+                    if isinstance(component, BackgroundJob):
+                        await component.wait_for_thread_cleanup()
             if self.context.thread_pool is not None:
                 await asyncio.to_thread(self.context.thread_pool.shutdown, wait=True)
                 self.context.thread_pool = None
