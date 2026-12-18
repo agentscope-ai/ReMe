@@ -2,6 +2,7 @@
 
 import datetime
 import errno
+import re
 from pathlib import Path
 
 import frontmatter
@@ -38,6 +39,8 @@ def parse_daily_date(value) -> str | None:
 
 _NOTES_OPEN = "<!-- notes:auto -->"
 _NOTES_CLOSE = "<!-- /notes:auto -->"
+_FENCE_LINE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+_LIST_MARKER = re.compile(r"^ {0,3}(?:[-+*]|[0-9]{1,9}[.)]) {1,4}(?=\S)")
 _INDEX_HIDDEN_METADATA_KEYS = {"schema_version", "session_id", "source_conversation"}
 
 
@@ -60,9 +63,52 @@ def _render_notes_block(notes: list[dict]) -> str:
 def _rebuild_body(body: str, notes_content: str) -> str:
     """Replace or append the auto block, preserving surrounding content."""
     block = f"{_NOTES_OPEN}\n{notes_content}\n{_NOTES_CLOSE}"
-    if _NOTES_OPEN in body and _NOTES_CLOSE in body:
-        return body.split(_NOTES_OPEN, 1)[0] + block + body.split(_NOTES_CLOSE, 1)[1]
-    return f"{body.rstrip()}\n\n{block}\n" if body.strip() else f"{block}\n"
+    lines = body.split("\n")
+    markers = []
+    fence = ""
+    fence_indent = 0
+    list_indents: list[int] = []
+    for index, line in enumerate(lines):
+        # Markdown list continuation is measured in columns, including tabs.
+        logical = line.expandtabs(4)
+        indent = len(logical) - len(logical.lstrip(" "))
+        if fence and logical.strip() and indent < fence_indent:
+            # An unterminated fence ends when its containing list item ends.
+            fence = ""
+        if fence:
+            match = _FENCE_LINE.match(logical[fence_indent:])
+            if match:
+                delimiter, suffix = match.groups()
+                if delimiter[0] == fence[0] and len(delimiter) >= len(fence) and not suffix.strip(" "):
+                    fence = ""
+            continue
+
+        if logical.strip():
+            while list_indents and indent < list_indents[-1]:
+                list_indents.pop()
+        container_indent = list_indents[-1] if list_indents else 0
+        logical = logical[container_indent:]
+        while marker_prefix := _LIST_MARKER.match(logical):
+            container_indent += marker_prefix.end()
+            list_indents.append(container_indent)
+            logical = logical[marker_prefix.end() :]
+        if match := _FENCE_LINE.match(logical):
+            delimiter, suffix = match.groups()
+            # CommonMark permits backticks only in a tilde fence's info string.
+            if delimiter[0] == "~" or "`" not in suffix:
+                fence = delimiter
+                fence_indent = container_indent
+                continue
+        if (marker := line.rstrip(" \t")) in (_NOTES_OPEN, _NOTES_CLOSE):
+            markers.append((index, marker))
+    if not markers:
+        if fence and not fence_indent:
+            raise ValueError("cannot append notes block inside an unclosed Markdown code fence")
+        return f"{body.rstrip()}\n\n{block}\n" if body.strip() else f"{block}\n"
+    if [marker for _, marker in markers] != [_NOTES_OPEN, _NOTES_CLOSE]:
+        raise ValueError("invalid notes block markers; expected one opening and one closing marker in order")
+    start, end = (index for index, _ in markers)
+    return "\n".join([*lines[:start], block, *lines[end + 1 :]])
 
 
 def scan_notes(workspace_dir: Path, date: str, daily_dir: str, *, allowed_paths=None) -> list[dict]:
@@ -165,6 +211,7 @@ async def refresh_day_index(file_store, date: str, daily_dir: str) -> dict:
         try:
             existing_text = index_abs.read_text(encoding="utf-8")
             post = frontmatter.loads(existing_text)
+            new_body = _rebuild_body(post.content, notes_block)
         except (UnicodeError, ValueError, TypeError, yaml.YAMLError, OSError) as exc:
             # Never replace a derived index we could not read. Avoid exposing
             # filesystem paths or other host details from OSError messages.
@@ -177,7 +224,6 @@ async def refresh_day_index(file_store, date: str, daily_dir: str) -> dict:
                 "changed": False,
                 "error": f"daily index is unreadable: {reason}",
             }
-        new_body = _rebuild_body(post.content, notes_block)
         merged = dict(post.metadata or {})
         if not merged.get("name"):
             merged["name"] = fm["name"]
