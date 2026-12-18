@@ -18,6 +18,7 @@ from agentscope.message import DataBlock, Msg, TextBlock, UserMsg
 from ._evolve import agent_reply_result_text, format_history, now
 from ..base_step import BaseStep
 from ..file_io import extract_daily_date, parse_daily_date, refresh_day_index, write_file_safe
+from ...constants import TRUSTED_SESSION_ID_KWARG
 from ...utils.files.path_lock import get_path_lock
 from ..file_io import validate_filename_component, validate_session_id
 from ..file_io import IMAGE_MIME_BY_EXT, check_path_permission, resolve_path
@@ -312,13 +313,18 @@ class AutoMemoryStep(BaseStep):
         if not response.success:
             raise RuntimeError(f"frontmatter_update failed: {response.answer}")
 
-    async def _rename_from_frontmatter_name(self, path: str, day: str) -> str:
+    async def _rename_from_frontmatter_name(self, path: str, day: str, previous_name: str | None = None) -> str:
         meta = self._frontmatter(path)
         name = str(meta.get("name", "")).strip()
         if not name:
             return path
         if err := validate_filename_component(name, kind="name"):
             raise RuntimeError(err)
+
+        # A suffixed filename is an allocation decision made by daily_write.
+        # Keep it when the agent left the note's semantic name unchanged.
+        if previous_name is not None and name == previous_name:
+            return path
 
         target_path = self._daily_note_path(day, name)
         if target_path == path:
@@ -626,6 +632,9 @@ class AutoMemoryStep(BaseStep):
         created = note is None
         before_note_path = note_path
         before_note_bytes = self._note_bytes(note_path) if note_path else None
+        before_note_name = None
+        if before_note_bytes is not None:
+            before_note_name = str(frontmatter.loads(before_note_bytes.decode("utf-8")).get("name", "")).strip()
         # Keep attachment provenance even when the Agent uses a full rewrite,
         # or this call updates an image-backed note with images disabled.
         image_sources = []
@@ -667,8 +676,11 @@ class AutoMemoryStep(BaseStep):
         # model supplies the date from the prompt.
         if reply_kwargs is None:
             reply_kwargs = self._reply_extra_kwargs(day)
+        injected_job_kwargs = dict(reply_kwargs.get("injected_job_kwargs") or {})
+        injected_job_kwargs[TRUSTED_SESSION_ID_KWARG] = session_id
         if not created:
-            reply_kwargs["injected_job_kwargs"] = {"_allowed_paths": [note_path]}
+            injected_job_kwargs["_allowed_paths"] = [note_path]
+        reply_kwargs["injected_job_kwargs"] = injected_job_kwargs
         result = await self.agent_wrapper.reply(
             user_message,
             system_prompt=self.prompt_format("system_prompt"),
@@ -703,7 +715,7 @@ class AutoMemoryStep(BaseStep):
         else:
             try:
                 await self._ensure_session_frontmatter(note_path, session_id, image_sources)
-                note_path = await self._rename_from_frontmatter_name(note_path, day)
+                note_path = await self._rename_from_frontmatter_name(note_path, day, before_note_name)
             except RuntimeError as exc:
                 self.context.response.success = False
                 self.context.response.answer = str(exc)

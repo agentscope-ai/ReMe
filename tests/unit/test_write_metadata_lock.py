@@ -94,6 +94,27 @@ async def test_write_metadata_reserved_keys_ignored():
 
 
 @pytest.mark.asyncio
+async def test_write_enforces_trusted_session_provenance_over_metadata():
+    """A tool call cannot publish model-supplied session attribution when the server injected one."""
+
+    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
+        store = await _make_store()
+        resp = await _write(
+            store,
+            path="note.md",
+            content="body",
+            metadata={"session_id": "forged", "source_conversation": "[[other.jsonl]]", "tag": "kept"},
+            _trusted_session_id="trusted-session",
+        )
+        assert resp.success is True
+        post = frontmatter.loads((Path(tmp) / "note.md").read_text(encoding="utf-8"))
+        assert post.metadata["session_id"] == "trusted-session"
+        assert post.metadata["source_conversation"] == "[[session/dialog/trusted-session.jsonl]]"
+        assert post.metadata["tag"] == "kept"
+        await store.close()
+
+
+@pytest.mark.asyncio
 async def test_write_no_metadata_preserves_legacy_shape():
     """No ``metadata`` arg → frontmatter still contains only name/description."""
 

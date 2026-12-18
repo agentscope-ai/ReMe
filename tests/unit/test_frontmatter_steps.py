@@ -93,6 +93,27 @@ async def test_update_no_suffix_autoappends_md():
 
 
 @pytest.mark.asyncio
+async def test_update_enforces_trusted_session_provenance():
+    """Frontmatter updates cannot persist forged daily-note attribution."""
+    with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):
+        note = _seed(Path(tmp), NOTE, BODY)
+        store = await _make_store()
+        resp = await _run(
+            FrontmatterUpdateStep,
+            store,
+            path=NOTE,
+            metadata={"session_id": "forged", "source_conversation": "[[other.jsonl]]", "tag": "kept"},
+            _trusted_session_id="trusted-session",
+        )
+        assert resp.success is True
+        post = frontmatter.loads(note.read_text(encoding="utf-8"))
+        assert post.metadata["session_id"] == "trusted-session"
+        assert post.metadata["source_conversation"] == "[[session/dialog/trusted-session.jsonl]]"
+        assert post.metadata["tag"] == "kept"
+        await store.close()
+
+
+@pytest.mark.asyncio
 async def test_update_honors_injected_frontmatter_key_scope():
     """Injected key scope rejects the entire update when any key is outside it."""
     with tempfile.TemporaryDirectory() as tmp, temp_chdir(tmp):

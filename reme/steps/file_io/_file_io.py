@@ -164,8 +164,14 @@ async def write_file_safe(
     *,
     max_bytes: int | None = None,
     expected_version: os.stat_result | None = None,
+    exclusive: bool = False,
 ) -> None:
-    """Publish complete bytes, optionally requiring the original file version."""
+    """Publish complete bytes, optionally requiring the original file version.
+
+    When ``exclusive`` is true, fail if the target already exists instead of
+    replacing it. This is useful for names that must be claimed without a
+    check-then-write race.
+    """
     if isinstance(content, str):
         try:
             if codecs.lookup(encoding).name == "utf-16":
@@ -204,13 +210,28 @@ async def write_file_safe(
                 handle.write(payload)
             if mode is not None:
                 os.chmod(temporary, mode)
-            if expected_version is not None:
+            if exclusive:
+                # Atomically publish without replacing a destination another
+                # writer may have created after our initial scan.
                 try:
-                    current = file_path.lstat()
-                except FileNotFoundError as exc:
-                    raise FileChangedError(f"File disappeared: {file_path}") from exc
-                check_file_version(file_path, expected_version, current)
-            os.replace(temporary, file_path)
+                    os.link(temporary, file_path)
+                except FileExistsError:
+                    raise
+                except OSError as exc:
+                    # Do not expose an empty placeholder while publishing. If
+                    # this filesystem cannot atomically link the complete
+                    # temporary file into place, fail without claiming a path.
+                    raise OSError(
+                        f"atomic exclusive publication failed for {file_path}: {exc}",
+                    ) from exc
+            else:
+                if expected_version is not None:
+                    try:
+                        current = file_path.lstat()
+                    except FileNotFoundError as exc:
+                        raise FileChangedError(f"File disappeared: {file_path}") from exc
+                    check_file_version(file_path, expected_version, current)
+                os.replace(temporary, file_path)
         finally:
             Path(temporary).unlink(missing_ok=True)
 
