@@ -4,9 +4,11 @@
 
 import importlib.util
 import json
+import os
 from pathlib import Path
 import shlex
 import shutil
+import subprocess
 from unittest.mock import patch
 
 import pytest
@@ -133,8 +135,10 @@ def test_failed_replacement_restores_the_previous_installation(setup, failure):
     assert not settings.exists()
 
 
-def test_cli_defaults_to_http_and_reports_native_install_commands(setup, monkeypatch, capsys):
-    module, host, settings, _ = setup
+def test_cli_defaults_to_http_and_reports_native_install_commands(setup, tmp_path, monkeypatch, capsys):
+    module, host, _, _ = setup
+    home = tmp_path / "host's \u2018\u2019\u201a\u201b $notes & data"
+    monkeypatch.setenv("CODEX_HOME" if host == "codex" else "CLAUDE_CONFIG_DIR", str(home))
     monkeypatch.setattr("sys.argv", [str(SCRIPT), host])
     module.main()
     output = capsys.readouterr().out
@@ -143,7 +147,36 @@ def test_cli_defaults_to_http_and_reports_native_install_commands(setup, monkeyp
     command = "plugin add reme@reme-codex" if host == "codex" else "claude plugin install reme@reme-marketplace"
     assert command in output
     registration = next(line for line in output.splitlines() if "plugin marketplace add" in line)
-    assert shlex.split(registration)[-1] == str(settings.parent / "plugin-marketplace")
+    if os.name == "nt":
+        # Read the argument values from PowerShell's parse tree without running the command.
+        script = """
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$tokens = $null
+$errors = $null
+$command = [System.Management.Automation.Language.Parser]::ParseInput(
+    $env:REME_TEST_REGISTRATION, [ref]$tokens, [ref]$errors
+)
+if ($errors.Count -or $command.EndBlock.Statements.Count -ne 1) { throw 'Expected one complete command' }
+$pipeline = $command.EndBlock.Statements[0].PipelineElements
+if ($pipeline.Count -ne 1) { throw 'Expected one command element' }
+$arguments = @($pipeline[0].CommandElements | ForEach-Object { $_.SafeGetValue() })
+ConvertTo-Json -InputObject $arguments -Compress
+"""
+        parsed = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+            env={**os.environ, "REME_TEST_REGISTRATION": registration},
+            capture_output=True,
+            encoding="utf-8",
+            check=False,
+        )
+        assert parsed.returncode == 0, parsed.stderr
+        arguments = json.loads(parsed.stdout)
+        assert "Run the following commands in PowerShell." in output
+    else:
+        arguments = shlex.split(registration)
+    executable = "codex" if host == "codex" else "claude"
+    assert arguments == [executable, "plugin", "marketplace", "add", str(home / "reme/plugin-marketplace")]
 
 
 def test_invalid_transport_fails_before_writing(setup):

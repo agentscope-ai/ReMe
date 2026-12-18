@@ -90,6 +90,17 @@ def configure(host: str, transport: str = "http", mcp_url: str | None = None, ap
     return destination.resolve()
 
 
+def _marketplace_argument(path: Path) -> str:
+    """Quote a marketplace path for the shell used in the printed instructions."""
+    value = str(path)
+    if os.name != "nt":
+        return shlex.quote(value)
+    # PowerShell treats ASCII and typographic single quotation marks as delimiters.
+    quotes = "'\u2018\u2019\u201a\u201b"
+    escaped = value.translate(str.maketrans({quote: quote * 2 for quote in quotes}))
+    return f"'{escaped}'"
+
+
 def main() -> None:
     """Print native installation commands after preparing the selected connection."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -106,11 +117,14 @@ def main() -> None:
     except (OSError, ValueError, RuntimeError) as exc:
         parser.exit(1, f"ReMe configuration failed: {exc}\n")
     print(f"Prepared {args.transport} MCP in {destination}")
+    if os.name == "nt":
+        print("Run the following commands in PowerShell.")
+    marketplace = _marketplace_argument(destination)
     if args.host == "codex":
-        print(f"codex plugin marketplace add {shlex.quote(str(destination))}")
+        print(f"codex plugin marketplace add {marketplace}")
         print("codex plugin add reme@reme-codex")
     else:
-        print(f"claude plugin marketplace add {shlex.quote(str(destination))}")
+        print(f"claude plugin marketplace add {marketplace}")
         print("claude plugin install reme@reme-marketplace")
     print(
         "For an existing installation, reinstall the plugin from this source, restart the host, and review Hooks.",
