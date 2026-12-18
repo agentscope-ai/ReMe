@@ -242,6 +242,62 @@ def test_start_failure_rolls_back_partial_resources():
     asyncio.run(run())
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fails_first", [False, True])
+async def test_repeated_cancellation_waits_for_component_start_rollback(tmp_path, fails_first):
+    opened = asyncio.Event()
+    closing = asyncio.Event()
+    release = asyncio.Event()
+    owned = StubComponent(name="owned")
+    resource_path = tmp_path / "component-resource"
+
+    class PartialStart(StubComponent):
+        resource = None
+
+        async def _start(self):
+            self.resource = resource_path.open("w", encoding="utf-8")
+            opened.set()
+            if fails_first:
+                raise RuntimeError("original startup failure")
+            await asyncio.Event().wait()
+
+        async def _close(self):
+            closing.set()
+            await release.wait()
+            assert owned.is_started
+            self.resource.close()
+            await super()._close()
+
+    component = PartialStart()
+    component.dep = BaseComponent.bind("owned", StubComponent, default_factory=lambda: owned)
+    task = asyncio.create_task(component.start())
+    try:
+        await asyncio.wait_for(opened.wait(), timeout=2)
+        if not fails_first:
+            task.cancel("original startup cancellation")
+        await asyncio.wait_for(closing.wait(), timeout=2)
+
+        for _ in range(2):
+            task.cancel("later cancellation")
+            await asyncio.sleep(0)
+            assert not task.done()
+            assert owned.is_started
+
+        release.set()
+        error = RuntimeError if fails_first else asyncio.CancelledError
+        message = "original startup failure" if fails_first else "original startup cancellation"
+        with pytest.raises(error, match=message):
+            await asyncio.wait_for(task, timeout=2)
+        assert component.resource.closed
+        assert component.close_count == owned.close_count == 1
+        assert not component.is_started and not owned.is_started
+    finally:
+        release.set()
+        await asyncio.gather(task, return_exceptions=True)
+        if component.resource is not None:
+            component.resource.close()
+
+
 # -- standalone resolution ----------------------------------------------------
 
 
