@@ -1,6 +1,5 @@
 """Public backend schemas."""
 
-from .client_info import ClientInfo, LocationCapability
 from .application_config import ApplicationConfig, ComponentConfig, JobConfig, ServiceConfig
 from .file_path import BackendPath, RemePath, RemeUri
 from .storage import BackendFileInfo, BackendMutationReceipt, StorageOperations
@@ -32,17 +31,12 @@ from .file_node import FileNode
 from .request import Request
 from .response import Response
 from .stream_chunk import StreamChunk
-from .speech import ASRResult, AudioFormat, TTSResult
 from .token_usage import TokenUsage
 from .traverse_graph import TraverseGraph, TraverseGraphEdge, TraverseGraphNode
 
 __all__ = [
-    "ClientInfo",
-    "LocationCapability",
-    "ASRResult",
     "AgentReply",
     "ApplicationConfig",
-    "AudioFormat",
     "BackendFileInfo",
     "BackendMutationReceipt",
     "BackendPath",
@@ -74,7 +68,6 @@ __all__ = [
     "ShellResult",
     "StorageOperations",
     "StreamChunk",
-    "TTSResult",
     "TokenUsage",
     "TraverseGraph",
     "TraverseGraphEdge",

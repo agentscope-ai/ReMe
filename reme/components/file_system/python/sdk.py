@@ -24,8 +24,12 @@ class CommandResult(Result):
     @property
     def text(self):
         """Only complete, successful output is suitable for a text transformation."""
-        if self.exit_code or self.truncated:
-            raise ValueError("Incomplete command output. Check exit_code and truncated before using stdout.")
+        if self.exit_code:
+            raise ValueError(f"Command failed with exit code {self.exit_code}. Check stderr before using stdout.")
+        if self.truncated:
+            raise ValueError(
+                "Output truncated. Use reme.iter_lines(path) for a large text file. Check writes before retrying."
+            )
         return self.stdout.decode("utf-8")
 
 
@@ -85,6 +89,46 @@ class RemeProxy:
             ),
         )
 
+    def _iterate(self, method, **options):
+        cursor = None
+        try:
+            while True:
+                page = self._invoke(method, options)
+                cursor = page.cursor
+                yield from page["items"]
+                if cursor is None:
+                    return
+                options = dict(cursor=cursor)
+                cursor = None
+        finally:
+            if cursor is not None and not sys.is_finalizing():
+                self._invoke(method, dict(cursor=cursor, close=True))
+
+    def iter_find(self, path="remefs://", *, name="*", kind=None, max_depth=None, hidden=False, page_size=256):
+        return self._iterate(
+            "iter_find",
+            path=path,
+            name=name,
+            kind=kind,
+            max_depth=max_depth,
+            hidden=hidden,
+            page_size=page_size,
+        )
+
+    def iter_grep(self, pattern, path="remefs://", *, glob=None, literal=False, ignore_case=False, page_size=256):
+        return self._iterate(
+            "iter_grep",
+            pattern=pattern,
+            path=path,
+            glob=glob,
+            literal=literal,
+            ignore_case=ignore_case,
+            page_size=page_size,
+        )
+
+    def iter_lines(self, path, *, keepends=False, page_size=4096):
+        return self._iterate("iter_lines", path=path, keepends=keepends, page_size=page_size)
+
     def read_bytes(self, path):
         return base64.b64decode(self._invoke("read_bytes", dict(path=path)))
 
@@ -114,10 +158,12 @@ class RemeProxy:
     def tail(self, path, *, n=10):
         return self._command("tail", ["-n", str(n), "--", path])
 
-    def sed(self, script, path=None, *, stdin=None, quiet=False):
+    def sed(self, script, path=None, *, stdin=None, quiet=False, in_place=False):
         if (path is None) == (stdin is None):
             raise ValueError("sed requires exactly one of path or stdin")
-        args = [*(["-n"] if quiet else []), "-e", script]
+        if in_place and path is None:
+            raise ValueError("sed in_place requires a file path")
+        args = [*(["-i"] if in_place else []), *(["-n"] if quiet else []), "-e", script]
         if path is not None:
             return self._command("sed", [*args, "--", path])
         return self._command("sed", args, stdin=stdin)

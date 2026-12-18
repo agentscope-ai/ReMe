@@ -1,10 +1,9 @@
 """Verify the tool declarations the real app-server sends to a loopback model."""
 
+import asyncio
 import json
 
 import pytest
-
-from reme import Application
 
 
 def _tool_specs(request):
@@ -20,33 +19,10 @@ def _tool_specs(request):
 
 
 @pytest.mark.asyncio
-async def test_native_tools_are_isolated_across_codex_threads(tmp_path, local_responses):
+async def test_native_tools_are_isolated_across_codex_threads(codex):
     """Check native, ReMe-only and empty tool sets on one SDK process."""
-    base_url, requests = local_responses
-    async with Application(
-        workspace_dir=str(tmp_path),
-        log_to_file=False,
-        components={
-            "codex_app_server": {
-                "default": {
-                    "backend": "sdk",
-                    "api_key": "local-stub",
-                    "base_url": base_url,
-                    "config_overrides": ["features.plugins=false"],
-                }
-            },
-            "agent_wrapper": {"default": {"backend": "codex", "model": "gpt-6.3-astra"}},
-        },
-        jobs={
-            "reme_probe": {
-                "backend": "base",
-                "description": "Read the local version",
-                "enable_serve": True,
-                "parameters": {"type": "object", "properties": {}},
-                "steps": [{"backend": "version_step"}],
-            }
-        },
-    ) as app:
+    make_app, requests = codex
+    async with asyncio.timeout(60), make_app("file_system", model="gpt-6.3-astra", jobs=["version"]) as app:
         wrapper = app.context.components["agent_wrapper"]["default"]
 
         async def run(**kwargs):
@@ -55,14 +31,14 @@ async def test_native_tools_are_isolated_across_codex_threads(tmp_path, local_re
             return result["session_id"], list(_tool_specs(requests[-1]))
 
         session, regular = await run()
-        assert [tool["name"] for tool in regular] == ["reme_probe"]
+        assert [tool["name"] for tool in regular] == ["reme_version"]
         _, native = await run(native_tools=True)
         native_schema = json.dumps(native)
-        assert all(name in native_schema for name in ("exec_command", "apply_patch", "reme_probe"))
+        assert all(name in native_schema for name in ("exec_command", "apply_patch", "reme_version"))
         _, resumed = await run(resume=session)
         _, forked = await run(resume=session, fork_session=True)
         assert resumed == forked == regular
         _, empty = await run(job_tools=[])
         assert empty == []
         _, custom_model = await run(model="probe")
-        assert [tool["name"] for tool in custom_model] == ["reme_probe"]
+        assert [tool["name"] for tool in custom_model] == ["reme_version"]

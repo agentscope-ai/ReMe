@@ -51,7 +51,7 @@ build = [
     "cp311-win_arm64",
 ]
 test-requires = ["pytest>=9.2"]
-test-command = "python -I -m pytest -c {project}/python_tests/pytest.ini {project}/python_tests -q"
+test-command = "python -I -m pytest -c {project}/pyproject.toml {project}/python_tests -q"
 
 [tool.cibuildwheel.linux]
 manylinux-x86_64-image = "manylinux2014"

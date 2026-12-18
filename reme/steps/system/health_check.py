@@ -16,9 +16,7 @@ class HealthCheckStep(BaseStep):
                 state = {"is_started": instance.is_started}
                 if hasattr(instance, "source_snapshot_valid"):
                     state["index_ready"] = instance.source_snapshot_valid
-                if kind == "location":
-                    state["available"] = instance.available
-                healthy &= state["is_started"] and state.get("available", True)
+                healthy &= state["is_started"]
                 bucket[name] = state
         health = {"version": __version__, "healthy": healthy, "components": components}
         if run_id := self.app_context.metadata.get("launch.run_id"):

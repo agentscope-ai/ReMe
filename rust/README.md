@@ -276,19 +276,12 @@ pre-commit run --all-files
 python -m pip install build pytest
 python -m build rust --outdir rust/dist
 python -m pip install --force-reinstall rust/dist/reme_engine-*.whl
-python -I -m pytest -c rust/python_tests/pytest.ini rust/python_tests -q
+python -I -m pytest -c rust/pyproject.toml rust/python_tests -q
 ```
 
 The build first creates an sdist, then builds the wheel from that sdist. Rust tests cover operation behavior, stream lifecycle, budgets, independent BM25 scoring, tokenization, transactional updates, and cache validation. Python tests exercise the installed extension, package metadata/types, and threaded use. Engine CI checks rustfmt and Clippy. Run `cargo +1.100.1 fmt --manifest-path rust/Cargo.toml --all` to apply formatting.
 
-The benchmark compares all 21 operations with local commands. Install a release wheel and the command-line tools listed in [run.py](benchmarks/run.py). On macOS the runner prefers the system binaries, including `openssl`, `seq`, `jq` and `xxd`.
-
-```bash
-python rust/benchmarks/run.py --output-dir /tmp/reme-engine-bench --repetitions 7 --chunks 512,4096,65536
-cargo +1.100.1 run --release --locked --manifest-path rust/Cargo.toml --example benchmark -- /tmp/reme-engine-bench/cases.json 7 65536
-```
-
-The Python runner creates deterministic inputs and CLI references, verifies output/status, and records medians, hashes, input/output sizes, and API-call counts. The Rust example checks the same references without Python. Native runs load inputs before timing. Python timings include opening the stream, collecting events and rendering comparable output. CLI timings include process startup and pipes. For `diff`, `paste` and `comm`, the CLI reads two prepared files during timing. For `format` and `sequence`, both sides take their input from arguments. Only the VM step limit is raised to 100 million. Results depend on the host's tools: macOS/BSD measurements do not establish GNU/Linux performance. Generated inputs and results belong outside the repository; without `--output-dir`, the runner creates a temporary directory. Use `--prepare` to generate references without timing.
+See [benchmark/performance](https://github.com/agentscope-ai/ReMe/tree/main/benchmark/performance) for traversal, append, index update and search benchmarks.
 
 `ci-rust.yml` validates the native package. `_build-engine.yml` builds the crate, sdist and platform wheels for the independent `release-engine.yml` workflow. `engine-v<VERSION>` tags select the Cargo version; manual runs can select registry publication or build-only validation. Publishing requires the repository's crates.io token and PyPI trusted publisher setup.
 

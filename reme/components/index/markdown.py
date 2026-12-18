@@ -19,6 +19,7 @@ LINK_PARSER = 1
 # Mistletoe keeps the active document and token extensions in process-wide state.
 MARKDOWN_PARSE_LOCK = Lock()
 _FRONTMATTER = re.compile(r"\A(?:[ \t]*\r?\n)*---[ \t]*\r?\n(.*?)^---[ \t]*(?=\r?$)", re.MULTILINE | re.DOTALL)
+_HEADER_START = re.compile(r"^\s*---[ \t]*(?:\r?\n|$)")
 logger = logging.getLogger(__name__)
 
 
@@ -131,7 +132,7 @@ class _UniqueLoader(yaml.SafeLoader):
 def editable_frontmatter(text):
     raw, body = split_frontmatter(text)
     if raw is None:
-        if re.match(r"^\s*---[ \t]*(?:\r?\n|$)", body):
+        if _HEADER_START.match(body):
             raise ValueError("Unterminated frontmatter")
         return {}, "\n" + body
     fields = yaml.load(raw, Loader=_UniqueLoader) if raw.strip() else {}
@@ -143,3 +144,17 @@ def editable_frontmatter(text):
 def render_markdown(fields, body):
     header = yaml.safe_dump(fields, sort_keys=False, allow_unicode=True)
     return f"---\n{header}---{body}".encode()
+
+
+def split_patch_body(text: str) -> tuple[str, str]:
+    """Keep the header, BOM and delimiter line ending outside Markdown patch matching."""
+    raw, body = split_frontmatter(text)
+    prefix = text[: len(text) - len(body)]
+    if raw is not None:
+        newline = "\r\n" if body.startswith("\r\n") else "\n"
+        return prefix + newline, body.removeprefix(newline)
+    return prefix, body
+
+
+def starts_frontmatter(text: str) -> bool:
+    return bool(_HEADER_START.match(text.removeprefix("\ufeff")))

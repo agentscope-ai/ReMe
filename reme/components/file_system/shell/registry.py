@@ -44,6 +44,9 @@ class Spec:
         while index < len(argv):
             word = argv[index]
             index += 1
+            # echo treats everything after the leading -n flags as text, including Markdown separators.
+            if not positional and name == "echo" and word != "--" and not re.fullmatch(r"-n+", word):
+                positional = True
             if not positional and word == "--":
                 positional = True
             elif not positional and word.startswith("--"):
@@ -101,6 +104,10 @@ class ParsedCommand:
     @property
     def spec(self):
         return SPECS[self.name]
+
+    @property
+    def in_place(self):
+        return self.name == "sed" and "i" in self.options
 
     def path_positions(self, plan):
         """Preflight, glob expansion and execution consume exactly the same roles."""
@@ -168,7 +175,9 @@ SPECS = MappingProxyType(
             repeated=("e", "g"),
         ),
         "grep": _search(flags="niFlrvcqE", values="eCAmB", repeated=("e",)),
-        "sed": _native(flags="nE", values="e", repeated=("e",)),
+        "sed": _native(
+            flags="nEi", values="e", repeated=("e",), long_flags=("in-place",), aliases=(("in-place", "i"),)
+        ),
         "wc": _native(flags="lwc"),
         "sort": _native(flags="nruh", values="kt", repeated=("k",)),
         "python": Spec("composite", execute=commands.run_python, values="c", maximum=0),
@@ -240,30 +249,9 @@ def parse_command(name, argv):
 
 
 def help_text(name):
-    spec = SPECS[name]
-    prefix = "-" if name == "find" else "--"
-    options = [*(f"-{k}" for k in spec.flags), *(f"-{k} VALUE" for k in spec.values)]
-    options.extend(prefix + k for k in spec.long_flags)
-    options.extend(prefix + k + " VALUE" for k in spec.long_values)
-    if name == "find":
-        options.extend(["!", "-o"])
-    if name in ("head", "tail"):
-        options.append("-N")
-    example = {
-        "rg": "rg -n TODO remefs://project",
-        "grep": "grep -r TODO remefs://project",
-        "head": "head -20 remefs://project/file",
-        "tail": "tail -20 remefs://project/file",
-        "find": "find remefs://project -name '*.py'",
-    }.get(name)
-    lines = [f"Usage: {name} [OPTIONS] [ARGUMENTS]", "Options: " + " ".join([*options, "--help"])]
-    if spec.paths != "none" or spec.prepare in (compute.native_plan, compute.search_plan):
-        lines.append("File paths use remefs:// URIs.")
-    if name in ("head", "tail", "rg", "grep", "cut", "sed", "sort", "cat"):
-        lines.append("Reads stdin from a pipe or < when no file is given.")
-    if example:
-        lines.append(f"Example: {example}")
-    return "\n".join(lines) + "\n"
+    from .help import command_help
+
+    return command_help(name, SPECS[name])
 
 
 class CommandRegistry:
@@ -279,4 +267,9 @@ class CommandRegistry:
 
     def parse(self, name, argv, scope):
         self.require(name, scope)
-        return parse_command(name, argv)
+        try:
+            return parse_command(name, argv)
+        except FileSystemError as exc:
+            if exc.code != "invalid_arguments":
+                raise
+            raise argument_error(f"{exc.message}. Try '{name} --help'.") from exc

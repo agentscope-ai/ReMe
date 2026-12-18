@@ -6,7 +6,7 @@ mod cursor;
 mod jsonl;
 mod scanner;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::ops::Bound::{Excluded, Unbounded};
 use std::path::{Path, PathBuf};
@@ -115,8 +115,13 @@ impl RemeFileWatcher {
                 after: Some(stamp),
             });
         }
+        // A failed subtree hides all its descendants. Avoid scanning the whole
+        // error list for every missing file when many directories are offline.
+        let failed: BTreeSet<_> = errors.iter().map(|e| e.path.as_path()).collect();
         let mut check_deleted = |path: &Path, stamp: &FileStamp| {
-            if !files.contains_key(path) && !errors.iter().any(|e| path.starts_with(&e.path)) {
+            if !files.contains_key(path)
+                && (failed.is_empty() || !path.ancestors().any(|p| failed.contains(p)))
+            {
                 changes.push(FileChange {
                     path: path.to_owned(),
                     kind: ChangeKind::Deleted,

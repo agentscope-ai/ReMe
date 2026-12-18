@@ -4,7 +4,7 @@ import asyncio
 from collections.abc import AsyncGenerator
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import StreamingResponse
 
 from ...constants import REME_SSE_DONE_MARKER, SSE_MEDIA_TYPE
 from ...core.job_scope import service_tool_scope, tool_arguments
@@ -29,8 +29,6 @@ def register_json(api: FastAPI, job: BaseJob, registered_names: set[str], inject
     async def endpoint(request: Request) -> Response:
         with service_tool_scope(registered_names):
             result = await job(**http_arguments(request.model_dump(exclude_unset=True), injected))
-        if job.name == "service_info":
-            return JSONResponse(result.model_dump(mode="json"), headers={"Cache-Control": "no-store"})
         return result
 
     api.post(
@@ -59,7 +57,8 @@ def register_stream(api: FastAPI, job: StreamJob, registered_names: set[str], in
                             chunk = pending.result()
                         except StopAsyncIteration:
                             return
-                        payload = REME_SSE_DONE_MARKER if chunk.done else chunk.model_dump_json()
+                        # Unicode line separators also split lines in HTTP clients such as httpx.
+                        payload = REME_SSE_DONE_MARKER if chunk.done else chunk.model_dump_json(ensure_ascii=True)
                         yield f"data:{payload}\n\n".encode()
                         if chunk.done:
                             return

@@ -59,6 +59,10 @@ class ContextRun:
                 images = item.get("reme_view_image.path", [])
                 paths.extend([images] if isinstance(images, str) else images)
             return CallScope(paths)
+        if step.operation == "apply_patch":
+            return CallScope([target], [target], patch_body_only=True)
+        if "apply_patch" in self.agent.job_tools and step.operation != "update_frontmatter":
+            return CallScope([target])
         return CallScope([target], [target])
 
 
@@ -112,11 +116,24 @@ class ContextAgent(BaseComponent):
 
         if self.inbox:
             self.uses_harness = isinstance(self.inbox, HarnessInbox)
-            self.task = self.inbox.root.child("TASK.md")
-            async with self.file_system.files(scope=writable(self.task)) as files:
-                if not await existing(files, self.task):
-                    task = self.prompt.get_prompt(f"task_{self.kind}")
-                    await save(files, self.task, (task + "\n").encode() if task else b"", None)
+            self.task_path = self.inbox.root.child("TASK.md")
+
+    async def get_task(self) -> tuple[str, str]:
+        """Resolve the task on each batch so only explicit overrides survive upgrades."""
+        async with self.file_system.files(scope=CallScope([self.task_path])) as files:
+            override = await existing(files, self.task_path)
+        if override is not None:
+            return override.data.decode(), "workspace"
+        return self.prompt.get_prompt(f"task_{self.kind}"), "default"
+
+    async def set_task(self, task: str | None):
+        """Replace the workspace override, or remove it to resume using the packaged task."""
+        async with self.file_system.files(scope=writable(self.task_path)) as files:
+            previous = await existing(files, self.task_path)
+            if task is not None:
+                await save(files, self.task_path, task.encode(), previous)
+            elif previous is not None:
+                await files.unlink(self.task_path, version=previous.version)
 
     async def _close(self):
         if self.active:
@@ -163,13 +180,18 @@ class ContextAgent(BaseComponent):
 
     def instructions(self, path, task):
         batch = self.prompt.prompt_format(
-            "batch_instructions", path=path, harness=self.uses_harness, messages=not self.uses_harness
+            "batch_instructions",
+            path=path,
+            harness=self.uses_harness,
+            messages=not self.uses_harness,
+            session=self.kind == "session",
+            profile=self.kind == "global",
+            project=self.kind == "project",
         )
         return "\n\n".join(filter(None, (task, *self.skills, batch)))
 
     async def reply(self, run, **options):
-        async with self.file_system.files(scope=CallScope([self.task])) as files:
-            task = (await files.collect(self.task)).decode()
+        task, _ = await self.get_task()
         query = self.instructions(run.path, task)
         run.validate()
         injected = {"_context_agent": self.name, "_context_run_id": run.run_id}

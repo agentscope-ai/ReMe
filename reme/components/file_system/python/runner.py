@@ -11,7 +11,7 @@ from pathlib import Path
 from ....schema.file_system import FileSystemError
 from ....schema.shell import ShellResult
 from ....utils.concurrency import finish_cleanup
-from ..runtime.engine import OutputCollector
+from ..runtime.engine import OutputCollector, captured_output
 from .rpc import RemeBridge
 from .worker import HEADER, Message, packet
 
@@ -81,7 +81,7 @@ class PythonRunner:
 
     async def _execute(self, code, call, stdin):
         limit = call.limits.max_output_bytes
-        stdout, stderr = OutputCollector(limit), OutputCollector(limit)
+        stdout, stderr = OutputCollector(limit), OutputCollector(limit, keep_tail=True)
         scope = call.scope
         input_data = bytearray()
         if stdin is None:
@@ -126,10 +126,8 @@ class PythonRunner:
                     reusable = True
                     return ShellResult(
                         exit_code=int(data),
-                        stdout=stdout.text(),
-                        stderr=stderr.text(),
+                        **captured_output(stdout, stderr, limit),
                         images=call.images,
-                        truncated=stdout.truncated or stderr.truncated,
                     )
                 elif kind == Message.LIMIT:
                     raise FileSystemError("limit_exceeded", data.decode())
@@ -143,10 +141,14 @@ class PythonRunner:
         ) as exc:
             raise FileSystemError("sandbox_error", "Python sandbox stopped unexpectedly") from exc
         finally:
-            if reusable:
-                self._idle.append(process)
-            else:
-                await finish_cleanup(self._dispose(process))
+            try:
+                if bridge.iterators.active:
+                    await finish_cleanup(bridge.iterators.aclose())
+            finally:
+                if reusable:
+                    self._idle.append(process)
+                else:
+                    await finish_cleanup(self._dispose(process))
 
     @staticmethod
     async def _spawn():

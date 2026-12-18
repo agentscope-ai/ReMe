@@ -1,12 +1,10 @@
 """Dispatch the ReMe command line without constructing an application."""
 
-import asyncio
 import os
 import sys
 from collections.abc import Sequence
 
 from .config import load_env, parse_action, parse_kwargs
-from .services.cli import remote, start
 
 
 def _parse_cli_invocation(argv: Sequence[str]) -> tuple[str, tuple[str, ...]]:
@@ -30,16 +28,23 @@ def main() -> None:
     inherited = dict(os.environ)
     environment = load_env()
     kwargs = parse_kwargs(*arguments)
+    if action in ("start", "find_reme"):
+        from .services.cli import start
+
     if action == "start":
         start.start_application(kwargs, environment, inherited)
     elif action == "mcp":
+        import asyncio
+
         from .services.mcp.bridge import serve_stdio
 
         asyncio.run(serve_stdio(**kwargs))
     elif action == "find_reme":
         start.cli_find_reme()
     else:
-        asyncio.run(remote.call_server(action, **kwargs))
+        from .services.cli import remote
+
+        remote.call_server(action, **kwargs)
 
 
 if __name__ == "__main__":

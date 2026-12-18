@@ -5,32 +5,17 @@ import base64
 
 import pytest
 
-from reme import Application
-from reme.config import resolve_app_config
-from tests.unit.file_system_support import PNG_3X2
+PNG_3X2 = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAEElEQVR4nGMQaPgHQQxwFgBXyAlV9mmW3QAAAABJRU5ErkJggg=="
+)
 
 
 @pytest.mark.asyncio
-async def test_codex_sends_dynamic_tool_image_to_model(tmp_path, local_responses, tool_calls):
-    base_url, requests = local_responses
-    name = "reme_view_image"
-    path = "remefs://resource/preview.png"
-    native_path = tmp_path / "resource/preview.png"
-    tool_calls[1] = (name, {"path": path})
-    config = resolve_app_config(config="file_system", workspace_dir=str(tmp_path), log_config=False)
-    config["components"].update(
-        codex_app_server={
-            "default": {
-                "backend": "sdk",
-                "api_key": "local-stub",
-                "base_url": base_url,
-                "codex_home": str(tmp_path / ".codex"),
-            }
-        },
-        agent_wrapper={"default": {"backend": "codex", "model": "gpt-5.2", "cwd": str(tmp_path)}},
-    )
-    async with asyncio.timeout(60), Application(**config) as app:
-        native_path.write_bytes(PNG_3X2)
+async def test_codex_sends_dynamic_tool_image_to_model(tmp_path, codex):
+    make_app, requests = codex
+    app = make_app("file_system", ("reme_view_image", {"path": "remefs://resource/preview.png"}))
+    async with asyncio.timeout(60), app:
+        (tmp_path / "workspace/resource/preview.png").write_bytes(PNG_3X2)
         wrapper = app.context.components["agent_wrapper"]["default"]
         result = await wrapper.reply(
             "View the preview.",

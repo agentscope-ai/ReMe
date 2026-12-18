@@ -1,4 +1,4 @@
-"""List or switch only the agents authorized by the configured management Job."""
+"""Manage status and task overrides for agents authorized by the configured Job."""
 
 from ...components.context_agent import ContextAgent
 from ...core.dependencies import Ref
@@ -19,12 +19,22 @@ class ManageAgentStep(BaseStep):
             raise PermissionError("Managing an agent requires its full workspace")
         if selected and selected not in allowed or not selected and action != "list":
             raise PermissionError("Unknown or unauthorized agent")
+        if action in ("get_task", "update_task", "reset_task"):
+            agent = type(self).context_agent.named(self, selected)
+            if action == "update_task":
+                await agent.set_task(self.context["task"])
+            elif action == "reset_task":
+                await agent.set_task(None)
+            task, source = await agent.get_task()
+            self.context.response.answer = {"agent_name": selected, "source": source, "task": task}
+            return self.context.response
+
         results = []
         for name in [selected] if selected else allowed:
             target = type(self).context_agent.named(self, name)
             inbox = target.inbox
             control = inbox.control
-            if action != "list":
+            if action in ("enable", "disable"):
                 await control.switch(action == "enable")
                 if control.enabled:
                     inbox.wake()

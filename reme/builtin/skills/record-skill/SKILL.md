@@ -11,7 +11,7 @@ Start with the assigned `OVERVIEW.md` and relevant details. Preserve user edits 
 
 Keep changes that will help someone understand the user, make a decision or continue the work. Honor explicit requests to remember or forget something.
 
-- Skip greetings, thanks, repeated facts and retries that reveal nothing new. Leave a header-only overview empty when there is nothing useful to add.
+- Skip greetings, thanks, repeated facts and retries that reveal nothing new. If the status is unchanged but a blocker or prerequisite is newly confirmed, add that reason once. Leave a header-only overview empty when there is nothing useful to add.
 - Avoid rewriting files just to rephrase, refresh dates or adjust formatting unless requested.
 - Edit only what changed. A simple “OK” rarely needs recording. If it settles a pending choice, record the decision.
 - Update the original passage. For example, replace “reproduce the redirect failure” with “redirection fails when the target directory is read-only” once verified.
@@ -33,12 +33,22 @@ Keep changes that will help someone understand the user, make a decision or cont
 
 ## 3. Save and verify
 
-1. Save the details with their sources. Check each file's version before editing. On conflict, reread and merge.
-2. Read back the details, check each link and list every file once. Remove obsolete copies only after verifying the merged text and updated links.
-3. After editing the overview or its details, check `description` on `OVERVIEW.md`. Update it only if missing or stale. Summarize the entire record, including any current blocker or next step. Use its full `remefs://` path `p` and latest version `v`.
+**Use `reme_apply_patch(patch=patch)` for body text and `reme_update_frontmatter` for descriptions and tags.** Shell and Python are read-only in this task. Exclude YAML and its delimiters from patches.
+
+Remove `remefs://` from the actual target path in the patch. The overview already exists. For an empty body, use `*** Update File` and start every line after `@@` with `+`, even blank lines. Never use `---` as context.
 
 ```text
-reme_update_frontmatter(path=p, key="description", value=summary, expected_version=v)
+*** Begin Patch
+*** Update File: auto_memory/codex/abc/OVERVIEW.md
+@@
++Verification passed.
+*** End Patch
 ```
 
-Read back the saved result.
+For corrections use `-old line` and `+new line` under `@@`, with adjacent context for repeated lines. Preserve handwritten lines verbatim unless asked to change them. Use `*** Add File` only for new details. Read back the facts, sources and links. Reread before retrying a failed patch.
+
+Check the overview even after a detail-only edit. If the description is missing or stale, summarize the saved facts and blockers using the full `remefs://` path and read back the result.
+
+```text
+reme_update_frontmatter(path=p, key="description", value=summary)
+```

@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from ..utils.execution import tool_text
 from .file_path import RemeUri
 
 PositiveInt = Annotated[int, Field(strict=True, gt=0)]
@@ -103,7 +104,10 @@ class ShellResult(StrictModel):
     error: dict | None = None
 
     def render_text(self):
-        return self.stdout or self.stderr
+        # Preserve plain output on success, including warnings from earlier stages.
+        if not self.exit_code and not self.stderr:
+            return self.stdout
+        return tool_text(vars(self))
 
 
 class EngineConfig(StrictModel):

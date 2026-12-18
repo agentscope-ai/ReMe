@@ -12,6 +12,7 @@ from ..runtime.engine import (
     OutputCollector,
     Pipe,
     bytes_source,
+    captured_output,
     close_source,
 )
 from ..runtime.files import ScopedFileOps
@@ -35,6 +36,7 @@ class Stage:
     source: str | bytes | None = None
     target: tuple[str, str] | None = None
     discard_stderr: bool = False
+    in_place: bool = False
 
 
 def _lookup_failure(exc):
@@ -153,20 +155,13 @@ class Executor:
         output = OutputCollector(call.limits.max_output_bytes)
         if capture:
             call.stdout = output
-            call.stderr = OutputCollector(call.limits.max_output_bytes)
+            call.stderr = OutputCollector(call.limits.max_output_bytes, keep_tail=True)
         status = await self.program(program, call, output.write, {})
-        stdout = output.text()
-        remaining = call.limits.max_output_bytes - len(stdout.encode())
-        stderr = call.stderr.text().encode() if call.stderr is not None else b""
         return ShellResult(
             exit_code=status.code,
             error=status.error,
             images=call.images,
-            stdout=stdout,
-            stderr=stderr[:remaining].decode(errors="ignore"),
-            truncated=output.truncated
-            or len(stderr) > remaining
-            or (call.stderr is not None and call.stderr.truncated),
+            **captured_output(output, call.stderr, call.limits.max_output_bytes),
             changed_paths=list(call.changed_paths),
             stages=call.stages[first_stage:],
             duration_ms=(time.monotonic() - started) * 1000,
@@ -265,7 +260,7 @@ class Executor:
             path = await self.redirection(command.output[1], call, variables)
             call.scope.require(path, write=True)
             target = command.output[0], path
-        return Stage(argv, source, target, command.discard_stderr)
+        return Stage(argv, source, target, command.discard_stderr, parsed.in_place)
 
     async def pipeline(self, node: Pipeline, call, emit, variables):
         commands = [await self.stage(command, call, variables) for command in node.commands]
@@ -275,7 +270,7 @@ class Executor:
         for stage in commands:
             if isinstance(stage.command, list):
                 name = stage.command[0]
-                kind = self.registry.commands[name].op_kind
+                kind = "content" if stage.in_place else self.registry.commands[name].op_kind
             else:
                 name = "for" if isinstance(stage.command, For) else "if"
                 kind = "control"

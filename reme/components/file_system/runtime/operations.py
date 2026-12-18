@@ -73,12 +73,18 @@ class Operations:
             edits = await self.fs.engine.step(parse_patch, request.patch)
         except OSError as exc:
             raise FileSystemError("invalid_patch", str(exc)) from exc
+        body_only = call.scope.patch_body_only
+        if body_only:
+            from ...index.markdown import split_patch_body, starts_frontmatter
+
         plan = []
         for edit in edits:
             source = RemePath.from_relative(edit.path)
             target = RemePath.from_relative(edit.destination) if edit.destination else source
             for path in (source, target):
                 files.resolve(path, write=True)
+            if body_only and (edit.kind == "delete" or edit.destination or not source.name.lower().endswith(".md")):
+                raise FileSystemError("invalid_patch", "Only update Markdown bodies or add new Markdown details")
             plan.append((edit, source, target))
 
         for edit, source, target in plan:
@@ -87,7 +93,9 @@ class Operations:
                 continue
             before = await files.exists(target)
             condition = version_condition(before.version) if before else WriteCondition("missing")
-            original = ""
+            if body_only and edit.kind == "add" and (before or target.name == "OVERVIEW.md"):
+                raise FileSystemError("invalid_patch", "Use *** Update File for existing notes and overviews")
+            original = prefix = ""
             if edit.kind == "update":
                 blob = await files.read_blob(source)
                 try:
@@ -97,13 +105,25 @@ class Operations:
                 source_condition = version_condition(blob.version)
                 if target == source:
                     condition = source_condition
+                if body_only:
+                    prefix, original = split_patch_body(original)
             try:
                 text = await self.fs.engine.step(edit.render, original)
             except OSError as exc:
+                if body_only and not original.strip():
+                    raise FileSystemError(
+                        "invalid_patch",
+                        "Empty Markdown body. Leave out the YAML and --- lines. Append only +lines like this:\n"
+                        f"*** Begin Patch\n*** Update File: {edit.path}\n@@\n+Your text\n*** End Patch",
+                    ) from exc
                 raise FileSystemError("invalid_patch", f"{source}: {exc}") from exc
+            if body_only and starts_frontmatter(text):
+                raise FileSystemError(
+                    "invalid_patch", "Omit the YAML header. Use reme_update_frontmatter for metadata."
+                )
             if not target.parent.is_root and await files.exists(target.parent, navigation=True) is None:
                 await files.mkdir(target.parent, parents=True)
-            await files.write_bytes(target, text.encode(), condition=condition)
+            await files.write_bytes(target, (prefix + text).encode(), condition=condition)
             if source != target:
                 await files.unlink(source, version=source_condition.version)
         return MutationResult(changed_paths=list(call.changed_paths), atomic=False)

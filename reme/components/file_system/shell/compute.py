@@ -6,9 +6,12 @@ from contextlib import aclosing
 from dataclasses import dataclass
 
 from ....schema.file_path import RemePath
+from ....schema.file_system import FileSystemError
+from ..runtime.engine import bytes_source
 from ..runtime.files import ScopedFileOps
+from ..runtime.operations import version_condition
 from ..runtime.patterns import FileGlobs
-from ..runtime.text import joined, named, source
+from ..runtime.text import joined, named, snapshot, source
 from .parser import argument_error, integer
 
 
@@ -131,6 +134,8 @@ def native_plan(command):
             if not args:
                 raise argument_error("sed requires a program")
             scripts, paths = [args[0]], args[1:]
+        if command.in_place and (not paths or "-" in paths):
+            raise argument_error("sed -i requires file paths, not stdin")
         kind, config, mode = "sed", dict(scripts=scripts, quiet="n" in opts), "files"
     elif name == "jq":
         variables = {}
@@ -218,9 +223,34 @@ def search_plan(command):
     return NativePlan("search", config, tuple(args), globs=FileGlobs(opts.get("g", ())))
 
 
+async def _sed_in_place(plan, paths, call):
+    files = ScopedFileOps(call)
+    for path in paths:
+        files.resolve(path, write=True)
+    for path in paths:
+        doc = await snapshot(files, path)
+        condition = version_condition(doc.version)
+        data = bytes_source(doc.text.encode())
+        run = call.fs.engine.run("sed", plan.configuration, call, files=named(("-",), call, data))
+        output = bytearray()
+        async with aclosing(run.output()) as chunks:
+            async for chunk in chunks:
+                if len(output) + len(chunk) > call.limits.max_file_bytes:
+                    raise FileSystemError("limit_exceeded", "max_file_bytes exceeded")
+                output.extend(chunk)
+        if run.status:
+            return run.status
+        text = output.decode()
+        if text != doc.text:
+            await files.write_bytes(path, doc.encode(text), condition=condition)
+    return 0
+
+
 async def execute(command, call, stdin, emit, plan):
     engine, name = call.fs.engine, command.name
     paths = tuple("-" if path == "-" else str(RemePath.parse(path)) for path in plan.paths) or ("-",)
+    if command.in_place:
+        return await _sed_in_place(plan, paths, call)
     if name in ("wc", "md5sum", "sha256sum"):
         total = [0, 0, 0]
         for path in paths:

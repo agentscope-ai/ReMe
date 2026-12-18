@@ -102,7 +102,7 @@ jobs:
         shell: bash
         run: |
           python -m pip install pytest wheelhouse/*.whl
-          python -I -m pytest -c rust/python_tests/pytest.ini rust/python_tests -q
+          python -I -m pytest -c rust/pyproject.toml rust/python_tests -q
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: engine-python-${{ matrix.platform }}
