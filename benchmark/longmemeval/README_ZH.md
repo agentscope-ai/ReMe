@@ -50,6 +50,7 @@ editable 安装会让 [`plugins/lme`](../../plugins/lme/README_ZH.md) 下的源�
 | --- | --- |
 | `dataset.path` | 待评测的数据集文件（如 `longmemeval_s_reme_cleaned.json`），已包含 ground truth。 |
 | `dataset.start_index` / `num_items` | 评测条目的切片范围。 |
+| `dataset.max_sessions` | `0` 或省略表示全部可用会话；正数表示按时间排序并过滤未来会话后，每个条目只摄入最早的 N 个会话。 |
 | `dataset.question_types` | 按问题类型过滤，空表示全部。 |
 | `dataset.workspace_root` | 条目工作区根目录（`benchmark/longmemeval/workspaces/longmemeval-s`）。 |
 | `evaluation.num_workers` | `0` = 自动（cpu-2），`1` = 串行，`>1` = 并行。 |
@@ -70,6 +71,9 @@ python benchmark/longmemeval/run.py --log-level WARNING       # 降低评测 run
 python benchmark/longmemeval/run.py --reme-log-level WARNING  # 降低 reme 内部日志
 python benchmark/longmemeval/run.py --eval_only               # 复用已有工作区，仅执行查询 + 评判
 ```
+
+`max_sessions` 用于摄取流程的小样本测试。限制历史可能移除回答所需的证据，因此得分不能与完整历史评测直接比较。
+`--eval_only` 复用已有记忆，不应用此上限；如需以不同的会话上限重建工作区，请不带 `--eval_only` 运行。
 
 ### 2.3 结果
 
