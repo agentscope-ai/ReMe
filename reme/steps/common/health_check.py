@@ -55,7 +55,11 @@ def _mb_str(*objs) -> str:
 
 
 def _embedding_status(comp) -> dict:
-    cache = getattr(comp, "_embedding_cache", {}) or {}
+    cache = getattr(comp, "_cache", None)
+    if cache is None:
+        cache = getattr(comp, "_embedding_cache", None)
+    if not isinstance(cache, Mapping):
+        cache = {}
     model = getattr(comp, "model", None)
     try:
         dims = comp.dimensions
