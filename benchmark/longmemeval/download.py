@@ -13,6 +13,7 @@ Usage:
 
 import os
 import sys
+import tempfile
 import urllib.request
 
 BASE_URL = "https://hf-mirror.com/datasets/agentscope-ai/ReMe_longmemeval_clean_s_v2/resolve/main"
@@ -35,15 +36,22 @@ def download_file(filename: str):
         return
 
     print(f"  [downloading] {filename} ...")
+    temporary_path = None
     try:
-        urllib.request.urlretrieve(url, dest, reporthook=_progress)
-        size = os.path.getsize(dest)
+        with tempfile.NamedTemporaryFile(
+            prefix=f".{filename}.", suffix=".part", dir=TARGET_DIR, delete=False
+        ) as temporary:
+            temporary_path = temporary.name
+        urllib.request.urlretrieve(url, temporary_path, reporthook=_progress)
+        size = os.path.getsize(temporary_path)
+        os.replace(temporary_path, dest)
         print(f"\n  [done] {filename} ({size / 1024 / 1024:.1f} MB)")
     except Exception as e:
         print(f"\n  [error] {filename}: {e}")
-        if os.path.exists(dest):
-            os.remove(dest)
         sys.exit(1)
+    finally:
+        if temporary_path is not None and os.path.exists(temporary_path):
+            os.remove(temporary_path)
 
 
 def _progress(block_num, block_size, total_size):

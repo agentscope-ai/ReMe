@@ -18,6 +18,9 @@ cd benchmark/longmemeval
 python download.py            # 保存为 dataset/longmemeval_s_reme_cleaned.json，已存在则自动跳过
 ```
 
+脚本先写入数据集目录中的临时文件，完整传输后才发布为最终文件名。传输失败或按 Ctrl+C 中断时会清理临时文件，
+再次运行即可重新下载。已有的目标文件仍会跳过；若旧版脚本留下了不完整的目标文件，请先移走该文件后重试。
+
 ground truth 已内嵌在数据文件中。
 
 ## 2. 使用 LME 插件
