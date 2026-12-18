@@ -2,7 +2,11 @@
 
 import asyncio
 from collections import OrderedDict
+from contextlib import suppress
+import os
 from pathlib import Path
+from stat import S_IMODE
+from tempfile import TemporaryDirectory
 
 import numpy as np
 
@@ -452,7 +456,16 @@ class LocalEmbeddingStore(BaseEmbeddingStore):
         keys = np.array([key for key, _ in cache], dtype=str)
         embeddings = np.stack([embedding for _, embedding in cache])
         try:
-            np.savez(path, keys=keys, embeddings=embeddings)
+            # Follow an existing cache symlink as the original write did.
+            path = path.resolve()
+            with TemporaryDirectory(dir=path.parent, prefix=".reme-embedding-") as directory:
+                staged = Path(directory) / "cache.npz"
+                np.savez(staged, keys=keys, embeddings=embeddings)
+                # Check write access and preserve the existing mode without truncating the cache.
+                with suppress(FileNotFoundError):
+                    with os.fdopen(os.open(path, os.O_WRONLY), "wb") as existing:
+                        staged.chmod(S_IMODE(os.fstat(existing.fileno()).st_mode))
+                staged.replace(path)
             self.logger.info(f"Saved {len(cache)} embeddings to {path}")
         except Exception:
             self.logger.exception("Failed to save embedding cache")

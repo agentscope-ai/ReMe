@@ -6,6 +6,7 @@ import asyncio
 from hashlib import sha256
 import json
 from types import SimpleNamespace
+from zipfile import ZipFile
 
 import httpx
 import numpy as np
@@ -844,6 +845,65 @@ async def test_cache_is_saved_and_restored_per_vector_space(monkeypatch, tmp_pat
     await store._sync_cache_space()
 
     np.testing.assert_array_equal(store._cache_get(key), np.array([1.0, 0.0], dtype=np.float16))
+
+
+@pytest.mark.asyncio
+async def test_interrupted_cache_dump_preserves_last_complete_snapshot(monkeypatch, tmp_path):
+    """A failed NPZ member write leaves the previous cache available on restart."""
+    monkeypatch.setattr(LocalEmbeddingStore, "component_metadata_path", property(lambda _self: tmp_path))
+    store = LocalEmbeddingStore(name="cache")
+    store.as_embedding = FakeAsEmbedding()
+    await store.get_embeddings(["original"])
+    await store.dump()
+    original = store.cache_path.read_bytes()
+    await store.get_embeddings(["new"])
+
+    open_member = ZipFile.open
+
+    def fail_vectors(archive, name, mode="r", *args, **kwargs):
+        if mode == "w" and name == "embeddings.npy":
+            raise OSError("interrupted embedding write")
+        return open_member(archive, name, mode, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ZipFile, "open", fail_vectors)
+        await store.dump()
+
+    assert store.cache_path.read_bytes() == original
+    assert list(tmp_path.iterdir()) == [store.cache_path]
+    await store.load()
+    assert list(store._cache) == [sha256(b"original").hexdigest()]
+
+
+@pytest.mark.asyncio
+async def test_cache_dump_keeps_previous_snapshot_readable_until_publication(monkeypatch, tmp_path):
+    """An independent reader sees a complete cache even during NPZ serialization."""
+    monkeypatch.setattr(LocalEmbeddingStore, "component_metadata_path", property(lambda _self: tmp_path))
+    store = LocalEmbeddingStore(name="cache")
+    store.as_embedding = FakeAsEmbedding()
+    await store.get_embeddings(["original"])
+    await store.dump()
+    original = store.cache_path.read_bytes()
+    await store.get_embeddings(["new"])
+
+    observed = []
+    open_member = ZipFile.open
+
+    def observe_vectors(archive, name, mode="r", *args, **kwargs):
+        if mode == "w" and name == "embeddings.npy":
+            observed.append(store.cache_path.read_bytes())
+        return open_member(archive, name, mode, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ZipFile, "open", observe_vectors)
+        await store.dump()
+
+    assert observed == [original]
+    assert list(tmp_path.iterdir()) == [store.cache_path]
+    restored = LocalEmbeddingStore(name="cache")
+    restored.as_embedding = FakeAsEmbedding()
+    await restored.start()
+    assert list(restored._cache) == [sha256(text).hexdigest() for text in [b"original", b"new"]]
 
 
 @pytest.mark.asyncio
