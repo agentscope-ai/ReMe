@@ -30,6 +30,7 @@ import numpy as np
 
 from .base_keyword_index import BaseKeywordIndex
 from ...core.registry import R
+from ...enumeration import ComponentEnum
 from ...utils.async_utils import complete_in_thread
 
 
@@ -57,6 +58,7 @@ class BM25Index(BaseKeywordIndex):
         # IDF cache; invalidated whenever live-doc count or postings change.
         self._idf_cache: dict[int, float] = {}
         self._dump_lock = asyncio.Lock()
+        self._snapshot_read_failed = False
 
     # -- Properties -----------------------------------------------------------
 
@@ -428,7 +430,8 @@ class BM25Index(BaseKeywordIndex):
         """Persist the index via temp file + atomic rename to avoid torn writes."""
         async with self._dump_lock:
             if self.n_docs == 0 and not self.vocab:
-                self.index_file.unlink(missing_ok=True)
+                if not self._snapshot_read_failed:
+                    self.index_file.unlink(missing_ok=True)
                 return
             try:
                 # Keep snapshotting synchronous so the worker receives one coherent
@@ -453,21 +456,53 @@ class BM25Index(BaseKeywordIndex):
             tmp.unlink(missing_ok=True)
 
     async def load(self) -> None:
-        """Load from disk; missing file is a no-op, corrupt file resets state."""
-        if not self.index_file.exists():
-            return
+        """Retry a read once before allowing a file store to rebuild its index."""
         try:
-            data = await asyncio.to_thread(self._load_sync)
+            try:
+                data = await asyncio.to_thread(self._load_sync)
+            except OSError:
+                data = await asyncio.to_thread(self._load_sync)
+            self._snapshot_read_failed = False
+            if data is None:
+                return
             self._restore(data)
             self.logger.info(f"Loaded {self.n_docs} docs from {self.index_file}")
+        except OSError as exc:
+            if self.is_started or not self._has_file_store_checkpoint():
+                raise
+            self._snapshot_read_failed = True
+            self.logger.warning(
+                f"Could not read {self.index_file}; the file store can rebuild the keyword index: {exc}"
+            )
         except Exception as e:
             self.logger.exception(f"Failed to load index: {e}")
             self.index_file.unlink(missing_ok=True)
             await self.clear()
 
-    def _load_sync(self) -> dict:
-        with open(self.index_file, "rb") as file:
-            return pickle.load(file)
+    def _has_file_store_checkpoint(self) -> bool:
+        if self.app_context is None:
+            return False
+        from ..file_store.local_file_store import LocalFileStore
+
+        return any(
+            isinstance(store, LocalFileStore)
+            and (dependency := store.dependency_bindings.get("keyword_index")) is not None
+            and dependency.name == self.name
+            and store.chunks_path.is_file()
+            for store in self.app_context.components.get(ComponentEnum.FILE_STORE, {}).values()
+        )
+
+    def _load_sync(self) -> dict | None:
+        target = self.index_file
+        try:
+            file = open(target, "rb")
+        except FileNotFoundError:
+            return None
+        with file:
+            snapshot = pickle.load(file)
+        if not isinstance(snapshot, dict):
+            raise ValueError("Expected a BM25 snapshot dictionary")
+        return snapshot
 
     async def clear(self) -> None:
         """Reset in-memory state and remove the persisted file."""
@@ -483,6 +518,7 @@ class BM25Index(BaseKeywordIndex):
             self._posting_tfs = {}
             self._idf_cache = {}
             self.index_file.unlink(missing_ok=True)
+            self._snapshot_read_failed = False
 
     # -- Compaction -----------------------------------------------------------
 
