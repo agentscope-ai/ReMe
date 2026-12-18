@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { JSX } from "react";
 import { SettingsFormModel } from "@deepseek-ai/dsh-client-ui-primitives";
 import type {
   SettingsFieldState,

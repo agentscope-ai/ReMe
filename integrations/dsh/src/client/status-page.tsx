@@ -5,6 +5,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import type { JSX } from "react";
 import { MarkdownText } from "@deepseek-ai/dsh-client-ui-primitives";
 
 import { ReMeClient } from "../reme/client.js";

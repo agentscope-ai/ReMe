@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { JSX, ReactNode } from "react";
 
 import type { PythonEnv, PythonOrigin } from "../types.js";
 import type { EnvTranslator } from "./locales.js";
