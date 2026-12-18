@@ -7,6 +7,7 @@ import asyncio
 import base64
 import datetime
 import json
+import os
 import tempfile
 import threading
 import time
@@ -22,6 +23,7 @@ from reme.components.file_store import (
     ZvecLocalFileStore,
 )
 from reme.components.file_store import local_file_store as local_file_store_module
+from reme.components.file_graph import LocalFileGraph, NxFileGraph
 from reme.components.file_graph import local_file_graph as local_file_graph_module
 from reme.components.keyword_index import bm25_index as bm25_index_module
 from reme.components.embedding_store import LocalEmbeddingStore
@@ -247,6 +249,43 @@ async def test_keyword_only_upsert_removes_old_chunks_and_docs():
         assert "old" not in store.file_chunks
         assert await store.keyword_search("obsoleteword", 5, {}) == []
         assert [c.id for c in await store.keyword_search("freshword", 5, {})] == ["new"]
+        await store.close()
+
+
+@pytest.mark.parametrize("graph_cls", [LocalFileGraph, NxFileGraph])
+@pytest.mark.asyncio
+async def test_checkpoint_reports_graph_write_failure_and_can_retry(tmp_path, monkeypatch, graph_cls):
+    """A failed graph publication must be visible to the caller of the complete store checkpoint."""
+    monkeypatch.chdir(tmp_path)
+    store = _new_local_store("checkpoint")
+    graph = graph_cls()
+    store.file_graph = graph
+    store._owned.append(graph)
+    await store.start()
+    try:
+        await store.upsert([(node("old.md"), [chunk("old", "old.md", "original")])])
+        await store.dump()
+        previous = graph._graph_file.read_bytes()
+        await store.upsert([(node("new.md"), [chunk("new", "new.md", "additional")])])
+
+        replace = os.replace
+
+        def fail_graph_replace(source, target):
+            if target == graph._graph_file:
+                raise OSError("graph checkpoint unavailable")
+            return replace(source, target)
+
+        with monkeypatch.context() as failure:
+            failure.setattr(os, "replace", fail_graph_replace)
+            with pytest.raises(OSError, match="graph checkpoint unavailable"):
+                await store.dump()
+        assert graph._graph_file.read_bytes() == previous
+
+        await store.dump()
+        reopened = graph_cls()
+        await reopened.load()
+        assert {n.path for n in await reopened.get_nodes()} == {"old.md", "new.md"}
+    finally:
         await store.close()
 
 

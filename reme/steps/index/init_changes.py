@@ -77,6 +77,8 @@ class InitChangesStep(BaseStep):
                 else:
                     del self.context[retry_key]
         else:
+            if self.monitor_type == "file_store":
+                await self.file_store.retry_pending_checkpoint()
             self.logger.info(f"[{self.name}] {self.monitor_type}:{self.monitor_name} is up to date")
         self.context.response.metadata["counts"] = counts
         return self.context.response

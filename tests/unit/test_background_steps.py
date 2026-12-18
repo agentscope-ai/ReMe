@@ -27,6 +27,8 @@ import numpy as np
 import pytest
 from watchfiles import Change
 
+from reme import Application
+from reme.config.config_parser import resolve_app_config
 from reme.core.registry import R
 from reme.components.agent_wrapper import BaseAgentWrapper
 from reme.components.file_chunker import DefaultFileChunker, JsonFileChunker
@@ -57,6 +59,7 @@ from reme.steps.index import (
 from reme.steps.index._change_batch import bucket_changes
 from reme.utils.files.file_version import FileChangedError
 from reme.utils.files.file_watch import WatchRule, build_watch_rules, collect_existing, match_file
+from reme.utils.files.jsonl_zst import read_jsonl_zst
 
 warnings.filterwarnings("ignore", category=DeprecationWarning, module="jieba")
 warnings.filterwarnings("ignore", category=DeprecationWarning, module="pkg_resources")
@@ -935,6 +938,73 @@ def test_index_update_loop_init_dispatch_updates_store_across_batches():
                 await fs.close()
 
     asyncio.run(run())
+
+
+@pytest.mark.asyncio
+async def test_index_update_loop_retries_graph_checkpoint_before_watching(tmp_path, monkeypatch):
+    config = resolve_app_config(config="default", workspace_dir=str(tmp_path), log_config=False, enable_logo=False)
+    config["jobs"] = {"index_update_loop": config["jobs"]["index_update_loop"]}
+    config["components"] = {
+        key: config["components"][key]
+        for key in ("file_store", "file_graph", "file_chunker", "keyword_index", "tokenizer", "tag_index")
+        if key in config["components"]
+    }
+    app = Application(**config)
+    source = write_file(tmp_path / app.config.daily_dir / "source.md", "checkpoint retry")
+    graph = app.context.components[ComponentEnum.FILE_GRAPH]["default"]
+    checkpoint = graph._graph_file
+    replace = os.replace
+    attempts = 0
+    watching = asyncio.Event()
+
+    def fail_first_graph_write(src, target):
+        nonlocal attempts
+        if target == checkpoint:
+            attempts += 1
+            if attempts == 1:
+                raise OSError("temporary graph checkpoint failure")
+        return replace(src, target)
+
+    async def watch_after_scan(*_paths, stop_event, **_kwargs):
+        watching.set()
+        await stop_event.wait()
+        yield set()
+
+    monkeypatch.setattr(os, "replace", fail_first_graph_write)
+    monkeypatch.setattr("reme.steps.index.watch_changes.awatch", watch_after_scan)
+    await app.start()
+    try:
+        await asyncio.wait_for(watching.wait(), timeout=10)
+        assert attempts == 2
+        assert checkpoint.is_file()
+        stored_paths = [FileNode.model_validate_json(line).path for line in read_jsonl_zst(checkpoint)]
+        assert stored_paths == [source.relative_to(tmp_path).as_posix()]
+    finally:
+        await app.close()
+
+
+@pytest.mark.asyncio
+async def test_application_closes_remaining_components_before_reporting_graph_error(tmp_path, monkeypatch):
+    app = Application(
+        workspace_dir=str(tmp_path),
+        enable_logo=False,
+        service={"backend": "http"},
+        components={"file_graph": {"default": {"backend": "local"}}, "tokenizer": {"default": {"backend": "regex"}}},
+    )
+    await app.start()
+    graph = app.context.components[ComponentEnum.FILE_GRAPH]["default"]
+    tokenizer = app.context.components[ComponentEnum.TOKENIZER]["default"]
+    replace = os.replace
+
+    def fail_graph_write(src, target):
+        if target == graph._graph_file:
+            raise OSError("graph checkpoint failed during shutdown")
+        return replace(src, target)
+
+    monkeypatch.setattr(os, "replace", fail_graph_write)
+    with pytest.raises(OSError, match="graph checkpoint failed during shutdown"):
+        await app.close()
+    assert not tokenizer.is_started
 
 
 def test_index_update_loop_retries_source_changed_during_initial_scan(monkeypatch: pytest.MonkeyPatch) -> None:
