@@ -6,7 +6,7 @@ import type {
 export type TaskAgentType = Exclude<AgentView["agent_type"], "chat">;
 export type ProactiveRuntimeSettings = Omit<
   WireSettings,
-  "interval_minutes" | "event_trigger"
+  "interval_minutes" | "event_trigger" | "projects"
 > &
   Partial<Pick<WireSettings, "interval_minutes" | "event_trigger">>;
 

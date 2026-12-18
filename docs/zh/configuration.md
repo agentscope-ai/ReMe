@@ -74,7 +74,7 @@ base_url: ${LLM_BASE_URL:-https://example.com/v1}
 | `resource_dir` | `resource` | 外部资料 |
 | `daily_dir` | `daily` | Daily memory |
 | `digest_dir` | `digest` | 长期整理后的记忆 |
-| `project_dir` | `project` | 项目目录，每个项目保存未归档 Todo/Idea JSON 和归档 JSONL |
+| `project_dir` | `project` | 项目目录，保存项目 Markdown 记忆，以及 Notebook 的 Todo/Idea JSON 和归档 JSONL |
 | `timezone` | 系统时区，兜底 `Asia/Shanghai` | Cron、日期和梦境流程使用的 IANA 时区 |
 | `language` | 空 | LLM 交互默认语言 |
 | `plugins` | `[]` | 为当前 Application 启用的已安装插件 |
@@ -130,7 +130,7 @@ jobs:
       - backend: harness_dialogue_step
         source: codex_dialogue
         connector_job: codex_dialogue_cron
-        runtime_names: [auto_memory, notebook_follow_up]
+        runtime_names: [auto_memory, auto_notebook]
 ```
 
 分别在两个 Step 上配置 `remote_client` 和 `runtime_names`。上例中的 Markdown Step 会继承 Job 配置的 HTTP 客户端。接收方为空也可以上传。若要把执行记录交给流程记忆，在第一步设置 `runtime_names: [auto_dream_procedural]`，并指定目标实例的 HTTP 客户端。本机 Runtime 可以使用 `remote_client: null`。待投递包恢复时沿用已保存的目的地和接收方。

@@ -226,6 +226,30 @@ class LocalAgentManager(BaseAgentManager):
             identifiers = await runtime.append(events, source_ref=source_ref)
         return {"agent_name": agent_name, "event_ids": identifiers}
 
+    async def manage_projects(self, request):
+        """Read-modify-write one mapping under the same lock as all runtime edits."""
+        async with self.lock:
+            self._check_open()
+            definition = await self.definition(request.agent_name)
+            await self._resolve_locked(definition)
+            if definition.memory_scope != "project":
+                raise ValueError("Project mapping requires memory_scope=project")
+            projects = dict(definition.projects)
+            if request.expected_projects is not None and request.expected_projects != projects:
+                raise ValueError("Project mapping changed; read it again before updating")
+            if request.action == "upsert":
+                projects[request.project_name] = request.paths
+            elif request.action == "delete":
+                projects.pop(request.project_name, None)
+            if request.action != "list":
+                definition = await complete_in_thread(
+                    self.registry.update,
+                    request.agent_name,
+                    {"projects": projects},
+                    self.now(),
+                )
+            return {"agent_name": request.agent_name, "projects": definition.projects}
+
     async def status(self, agent_name):
         """Read operational settings and state from the Runtime owners."""
         runtime = await self.resolve(agent_name)

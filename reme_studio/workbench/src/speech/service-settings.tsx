@@ -1,4 +1,5 @@
-import { Mic, Volume2 } from "lucide-react";
+import { Cable, Mic, Volume2 } from "lucide-react";
+import type { ReactNode } from "react";
 import type {
   SpeechCapabilities,
   SpeechValues,
@@ -6,6 +7,7 @@ import type {
 import { translator, type Language } from "../../../client/src/i18n.ts";
 import TextField from "../backend-field.tsx";
 import { Switch } from "../ui.tsx";
+import SettingsCard from "../settings/card.tsx";
 import "./settings.css";
 
 export default function SpeechServiceSettings({
@@ -16,6 +18,7 @@ export default function SpeechServiceSettings({
   onKeyChange,
   onChange,
   onReset,
+  apiKeyAction,
 }: {
   language: Language;
   config: SpeechCapabilities;
@@ -27,6 +30,7 @@ export default function SpeechServiceSettings({
     value: SpeechValues[K],
   ) => void;
   onReset: () => void;
+  apiKeyAction?: ReactNode;
 }) {
   const t = translator(language);
   const enabled = draft.asr_enabled || draft.tts_enabled;
@@ -39,13 +43,16 @@ export default function SpeechServiceSettings({
       value={draft[name]}
       placeholder={t("backendInherited")}
       language={language}
+      showOptional={false}
       onChange={(value) => onChange(name, value)}
     />
   );
   return (
     <>
-      <legend>{t("backendSpeechGroup")}</legend>
-      <p className="settings-note">{t("backendSpeechHint")}</p>
+      <div className="settings-section-title">
+        <h3>{t("backendSpeechGroup")}</h3>
+        <p>{t("backendSpeechHint")}</p>
+      </div>
       {!config.asr_available && !config.tts_available && (
         <p className="settings-note">{t("backendSpeechCli")}</p>
       )}
@@ -102,28 +109,11 @@ export default function SpeechServiceSettings({
         )}
       </div>
       {(config.asr_available || config.tts_available) && (
-        <div className="speech-connection">
-          <h3>{t("speechConnection")}</h3>
-          <TextField
-            label={t("backendDashscopeKey")}
-            value={apiKey}
-            type="password"
-            required={enabled}
-            configured={config.dashscope_api_key_set}
-            language={language}
-            hint={t("backendSpeechKeyHint")}
-            onChange={onKeyChange}
-          />
-          <div className="speech-connection-options">
-            <TextField
-              label={t("backendSpeechUrl")}
-              value={draft.speech_base_url}
-              type="url"
-              placeholder={t("backendInherited")}
-              language={language}
-              hint={t("backendSpeechUrlHint")}
-              onChange={(value) => onChange("speech_base_url", value)}
-            />
+        <SettingsCard
+          icon={Cable}
+          title={t("speechConnection")}
+          className="speech-connection"
+          action={
             <button
               type="button"
               className="subtle speech-reset"
@@ -131,8 +121,37 @@ export default function SpeechServiceSettings({
             >
               {t("backendResetSpeech")}
             </button>
+          }
+        >
+          <div className="settings-card-fields" data-columns="2">
+            <TextField
+              label={t("backendDashscopeKey")}
+              value={apiKey}
+              type="password"
+              required={enabled}
+              configured={config.dashscope_api_key_set}
+              language={language}
+              showOptional={false}
+              actions={apiKeyAction}
+              hint={
+                config.dashscope_api_key_set && !apiKey
+                  ? `${t("savedSecretHint")} · ${t("backendSpeechKeyHint")}`
+                  : t("backendSpeechKeyHint")
+              }
+              onChange={onKeyChange}
+            />
+            <TextField
+              label={t("backendSpeechUrl")}
+              value={draft.speech_base_url}
+              type="url"
+              placeholder={t("backendInherited")}
+              language={language}
+              showOptional={false}
+              hint={t("backendSpeechUrlHint")}
+              onChange={(value) => onChange("speech_base_url", value)}
+            />
           </div>
-        </div>
+        </SettingsCard>
       )}
     </>
   );

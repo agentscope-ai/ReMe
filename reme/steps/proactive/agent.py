@@ -11,7 +11,6 @@ from time import monotonic
 from .base import BaseAgentStep, ActivityTracker
 from ...core.registry import R
 from ...enumeration import ChunkEnum
-from ...enumeration import DreamBucketEnum
 from ...schema import AgentActivity, TokenUsage, collect_reply
 from ...schema.proactive_runtime import AgentReminder
 from ...schema.proactive_agent import INTERVAL_CONTROL_SKILL, INTERVAL_CONTROL_TOOL, ProactiveRecordDecision
@@ -145,68 +144,95 @@ class ProactiveAgentStep(BaseAgentStep):
         return decision.reminder(path.relative_to(files.workspace).as_posix())
 
     async def execute(self):
-        self._timeout = asyncio.timeout(self.timeout_seconds)
-        async with self._timeout:
-            return await self._execute_round()
-
-    async def _execute_round(self):
         arguments = self.parameters()
         if set(arguments) != {"agent_name"}:
             raise ValueError("Task execution requires only agent_name")
         self.runtime = await self.agent_manager.resolve(arguments["agent_name"])
         self.require_paths(self.workspace_path)
+        self._timeout = asyncio.timeout(self.timeout_seconds)
+        async with self._timeout, self.runtime.execution():
+            definition = await self.runtime.definition()
+            if definition.memory_scope != "project" or not definition.enabled:
+                return await self._execute_round()
+            return await self._execute_projects()
+
+    async def _execute_projects(self):
+        """Try every frozen project; retain failed inputs without blocking other destinations."""
+        groups = {}
+        for identifier in await self.runtime.select_events():
+            name = self.runtime.event_batch.project_names[identifier]
+            groups.setdefault(name, []).append(identifier)
+        results, errors = [], []
+        paused = False
+        for name, identifiers in groups.items():
+            while set(identifiers) & await self.runtime.inbox.pending_ids():
+                try:
+                    await self._execute_round(item_ids=identifiers)
+                except Exception as exc:
+                    errors.append(f"{name or 'unmatched inputs'}: {exc}")
+                    break
+                result = dict(self.context.response.answer)
+                results.append(result)
+                paused = bool(result.get("skipped"))
+                if paused or not result.get("processed"):
+                    break
+            if paused:
+                break
+        if errors:
+            raise RuntimeError("Project memory failed: " + "; ".join(errors))
+        self.context.response.answer = {
+            "agent_name": self.runtime.name,
+            "processed": sum(result.get("processed", 0) for result in results),
+            "projects": results,
+        }
+        return self.context.response
+
+    async def _execute_round(self, *, item_ids=None):
         record = None
         self.context.response.metadata.pop("reme.agent_run", None)
         activity = None
         run_error = None
         started, outcome = monotonic(), "failed"
         try:
-            async with self.runtime.execution():
-                agent = await self.runtime.definition()
-                if "proactive-record" in agent.skills:
-                    record = RoundRecord(self.runtime.files)
-                if not agent.enabled:
-                    self.context.response.answer = {"agent_name": agent.agent_name, "skipped": "disabled"}
-                    return self.context.response
-                selected = None
-                if agent.event_trigger is not None and self.runtime.retry_items is None:
-                    selected = await self.runtime.select_events()
-                batch = await self.runtime.inbox.claim(
-                    limit=agent.max_batch_events if agent.agent_type == "event" else 1,
-                    item_ids=self.runtime.retry_items or selected,
+            agent = await self.runtime.definition()
+            if "proactive-record" in agent.skills:
+                record = RoundRecord(self.runtime.files)
+            if not agent.enabled:
+                self.context.response.answer = {"agent_name": agent.agent_name, "skipped": "disabled"}
+                return self.context.response
+            batch = await self.runtime.claim_events(agent, item_ids=item_ids)
+            if batch is None:
+                self.context.response.answer = {"agent_name": agent.agent_name, "processed": 0}
+                return self.context.response
+            self.runtime.retry_items = [item["id"] for item in batch["items"]]
+            self.runtime.last_started_at = self.runtime.now()
+            self.runtime.begin_run(batch)
+            self.runtime.activity = activity = AgentActivity(
+                session_id="",
+                turn_id=batch["token"],
+                source="task",
+                task_id=agent.agent_name,
+                phase="working",
+                started_at=self.runtime.last_started_at,
+            )
+            try:
+                if any((item["source"] == "time") != (agent.agent_type != "event") for item in batch["items"]):
+                    raise ValueError("Inputs do not match the task trigger type")
+                reminder, session_id = await self._execute(agent, batch["items"], record=record)
+                self.context.response.answer = await finish_cleanup(
+                    self.runtime.commit_round(batch, reminder, session_id, record),
                 )
-                if batch is None:
-                    self.context.response.answer = {"agent_name": agent.agent_name, "processed": 0}
-                    return self.context.response
-                self.runtime.retry_items = [item["id"] for item in batch["items"]]
-                self.runtime.last_started_at = self.runtime.now()
-                self.runtime.begin_run(batch)
-                self.runtime.activity = activity = AgentActivity(
-                    session_id="",
-                    turn_id=batch["token"],
-                    source="task",
-                    task_id=agent.agent_name,
-                    phase="working",
-                    started_at=self.runtime.last_started_at,
+                if self.runtime.markdown_run is not None:
+                    self.context.response.metadata["markdown_check"] = self.runtime.markdown_run.last_report
+                self.runtime.activity = self.runtime.activity.model_copy(
+                    update={"session_id": session_id, "phase": "completed"},
                 )
-                try:
-                    if any((item["source"] == "time") != (agent.agent_type != "event") for item in batch["items"]):
-                        raise ValueError("Inputs do not match the task trigger type")
-                    reminder, session_id = await self._execute(agent, batch["items"], record=record)
-                    self.context.response.answer = await finish_cleanup(
-                        self.runtime.commit_round(batch, reminder, session_id, record),
-                    )
-                    if self.runtime.markdown_run is not None:
-                        self.context.response.metadata["markdown_check"] = self.runtime.markdown_run.last_report
-                    self.runtime.activity = self.runtime.activity.model_copy(
-                        update={"session_id": session_id, "phase": "completed"},
-                    )
-                except BaseException:
-                    await finish_cleanup(self.runtime.discard_round_record(record, batch))
-                    raise
-                finally:
-                    await finish_cleanup(self.runtime.inbox.nack(batch["token"]))
-                outcome = "completed"
+            except BaseException:
+                await finish_cleanup(self.runtime.discard_round_record(record, batch))
+                raise
+            finally:
+                await finish_cleanup(self.runtime.inbox.nack(batch["token"]))
+            outcome = "completed"
         except BaseException as exc:
             run_error = str(exc) or type(exc).__name__
             if isinstance(exc, asyncio.CancelledError):
@@ -251,17 +277,19 @@ class ProactiveAgentStep(BaseAgentStep):
                 record_path=paths["record_path"],
             )
         if "memory-dream" in agent.skills:
-            digest = runtime.files.path(self.config_value("digest_dir"))
-            bucket = runtime.files.checked(
-                digest / DreamBucketEnum(agent.injected_job_kwargs.get("_digest_bucket")).value,
-            )
-            self.require_paths(bucket)
+            target = runtime.memory_target
+            config = self.app_context.app_config
+            root = runtime.files.path(target.directory(config))
+            self.require_paths(root)
+            if target.scope == "project":
+                await complete_in_thread(runtime.files.write, root / "PROJECT.md", "", create_only=True)
             return await asyncio.to_thread(
                 MarkdownRun,
                 runtime.files,
-                bucket,
-                profile="digest",
-                link_root=digest,
+                root,
+                profile="memory",
+                plain_paths=[root / "PROJECT.md"] if target.scope == "project" else [],
+                link_root=runtime.files.path(config.project_dir if target.scope == "project" else config.digest_dir),
                 resource_root=runtime.files.path(self.config_value("resource_dir")),
             )
         return None
@@ -310,6 +338,12 @@ class ProactiveAgentStep(BaseAgentStep):
             {k: self.to_workspace_relative(paths[k]) for k in ("daily_dir", "record_path")} if record else {}
         )
         query = self.build_query(events, record_context, task_content, is_time=is_time)
+        if runtime.memory_target is not None:
+            query += "\n\n" + self.prompt_format(
+                "memory_target",
+                directory=runtime.memory_target.directory(self.app_context.app_config),
+                project_name=runtime.memory_target.project_name or "",
+            )
         if agent_type == "interval":
             query += "\n\n" + self.prompt_format(
                 "interval_recurring" if recurring_interval else "interval_once",
@@ -384,6 +418,8 @@ class ProactiveAgentStep(BaseAgentStep):
             if recurring_interval:
                 options["job_tools"] = [*options["job_tools"], INTERVAL_CONTROL_TOOL]
             options["injected_job_kwargs"]["_run_id"] = runtime.active_run["run_id"]
+            if runtime.memory_target is not None:
+                options["injected_job_kwargs"]["_memory_target"] = runtime.memory_target.model_dump()
             try:
                 try:
                     async with asyncio.timeout_at(deadline):

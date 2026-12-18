@@ -1,0 +1,89 @@
+name: manage-projects
+description: Set up and manage proactive project memory from Harness conversations, including Runtime creation, project paths and input subscriptions.
+description_zh: 通过 Harness 工具的对话记录建立和维护项目长期记忆，创建主动记忆 Runtime，管理项目路径和资料接入。
+content: |
+  # Set up and manage project memory
+
+  When the user wants an agent to remember a project over time, connect conversations collected from Harness tools such as Codex and Claude Code to a project memory Runtime. That Runtime uses memory-dream to manage and update each project's long-term memory in its bound project directory.
+
+  ## 1. Choose or create the memory Runtime
+
+  Call manage_proactive_runtime with action=list and inspect the relevant task's status. Reuse auto_project when suitable; adding a project normally needs another path mapping, not another Runtime. Create a Runtime when none exists or the user needs independent execution settings. The Runtime must use agent_type=event, memory_scope=project, skills=["memory-dream"] and job_tools=["list_memory","search_workspace","submit_summary"]. check_markdown is bound automatically. Use event_trigger={"pending_turns_threshold":20,"max_interval_hours":6} unless the user needs different batching.
+
+  For example, when auto_project does not exist, pass this to manage_proactive_runtime:
+
+  ```json
+  {
+    "action": "create",
+    "agent_name": "auto_project",
+    "agent_type": "event",
+    "memory_scope": "project",
+    "skills": ["memory-dream"],
+    "job_tools": ["list_memory", "search_workspace", "submit_summary"],
+    "event_trigger": {"pending_turns_threshold": 20, "max_interval_hours": 6},
+    "task_description": "Maintain the current project's long-term memory from relevant events. Read PROJECT.md first as the project overview and topic entry point; develop it gradually from supported facts and link related topics. Modify only the bound project directory. Remind only for a user decision or a substantial change; routine organization stays silent."
+  }
+  ```
+
+  Put project memory requirements in TASK.md, using the task_path returned by status. Use manage_proactive_runtime to change enabled, batching or reminder windows; reuse manage-proactive-runtime for other lifecycle operations.
+
+  ## 2. Bind the project's source directories
+
+  Use manage_projects with the selected agent_name; it defaults to auto_project. Call action=list first. For upsert, supply project_name and its complete paths list, preserving paths the user did not ask to remove. Include expected_projects from the last listing on writes; if it changed, reread and merge the user's intended change.
+
+  ```json
+  {"action":"upsert","agent_name":"auto_project","project_name":"reme","paths":["/Users/me/work/ReMe","C:/work/ReMe"],"expected_projects":{}}
+  ```
+
+  The example assumes the mapping was empty. Use the actual returned mapping in expected_projects. Project names are portable folder names shared with Notebook, including Chinese names. Each path must be an absolute directory on the source machine running the Harness, not a conversation-file path. POSIX, Windows drive and UNC paths are supported and need not exist on the ReMe server. Do not guess missing paths.
+  Matching uses event.metadata.working_directory, includes the configured root and its descendants, and chooses the deepest matching root. One normalized root cannot belong to two projects. Empty mappings or path lists match nothing. Only related events enter project memory; unmatched events do not start a model session.
+  For delete, supply project_name. Removing a mapping preserves project memory. Changes affect inputs not yet frozen into a run and do not replay history. Read back the mapping after a write.
+
+  ## 3. Connect Harness conversations and verify
+
+  Call manage_connector with action=list. Reuse the user's existing Harness sources and inspect their dialogue outputs. For Codex and Claude Code, these are normally codex_dialogue and claude_code_dialogue under preset:codex_dialogue_cron and preset:claude_code_dialogue_cron. Use the returned source_id and output names, especially for remote or custom sources.
+  If the selected Runtime is absent from a dialogue output's runtime_names, append it while preserving all existing recipients, then call action=update with outputs mapping that dialogue source to the complete merged list. Omit other outputs to preserve them. Default presets already include auto_project. Check the source's enabled state and enable the chosen collection source when starting collection. Reuse manage-connector for remote input setup; do not change remote_client to configure local recipients.
+  Finally reread sources, project mappings and Runtime status. Verify enabled, available, last_error and delivery state. Saved settings do not prove that a conversation was collected or processed: report actual observations, and check project run receipts and files after relevant input arrives. Pausing a Runtime does not pause collection. When stopping project memory, remove only the requested mapping or this Runtime's subscription; preserve other projects, shared recipients and existing memory files.
+content_zh: |
+  # 建立和管理项目长期记忆
+
+  用户希望 Agent 长期记住某个项目时，把 Codex、Claude Code 等 Harness 工具采集的对话记录接入项目记忆 Runtime。该 Runtime 使用 memory-dream，管理和更新各项目绑定目录下的长期记忆。
+
+  ## 1. 选择或创建主动记忆 Runtime
+
+  调用 manage_proactive_runtime 的 action=list，并查看相关任务的 status。合适时复用 auto_project；新增项目通常只要增加路径映射，不需要再建一个 Runtime。没有现成任务，或用户需要独立执行设置时，再创建 Runtime。必须使用 agent_type=event、memory_scope=project、skills=["memory-dream"]、job_tools=["list_memory","search_workspace","submit_summary"]，check_markdown 自动绑定。没有其他批处理要求时，使用 event_trigger={"pending_turns_threshold":20,"max_interval_hours":6}。
+
+  例如，auto_project 尚不存在时，调用 manage_proactive_runtime：
+
+  ```json
+  {
+    "action": "create",
+    "agent_name": "auto_project",
+    "agent_type": "event",
+    "memory_scope": "project",
+    "skills": ["memory-dream"],
+    "job_tools": ["list_memory", "search_workspace", "submit_summary"],
+    "event_trigger": {"pending_turns_threshold": 20, "max_interval_hours": 6},
+    "task_description": "根据相关事件维护当前项目的长期记忆。先阅读 PROJECT.md，作为项目概览和主题入口，依据事实逐步完善并链接相关主题。只修改当前绑定项目目录。需要用户决策或有实质变化时提醒，普通整理保持静默。"
+  }
+  ```
+
+  项目记忆的具体要求写在 TASK.md，路径从 status 的 task_path 获取。通过 manage_proactive_runtime 修改 enabled、批处理或提醒时段，其他生命周期操作参考 manage-proactive-runtime。
+
+  ## 2. 绑定项目来源目录
+
+  使用 manage_projects，传选定的 agent_name，默认是 auto_project。先调用 action=list。upsert 传 project_name 和该项目完整的 paths 列表，保留用户没有要求删除的路径。写入时带上最近读取的 expected_projects；配置已变化时重新读取，再合并用户要求的修改。
+
+  ```json
+  {"action":"upsert","agent_name":"auto_project","project_name":"reme","paths":["/Users/me/work/ReMe","C:/work/ReMe"],"expected_projects":{}}
+  ```
+
+  示例假设原映射为空，expected_projects 要替换为实际读取的完整映射。项目名使用与 Notebook 相同的跨平台文件夹命名规则，支持中文。path 是运行 Harness 的来源机器上的绝对项目目录，不是对话文件路径。支持 POSIX、Windows 盘符和 UNC，不要求在 ReMe 服务器上存在；不要猜测缺失路径。
+  匹配使用 event.metadata.working_directory，包含根目录及其子目录，多个根目录命中时取最深者；同一个规范化根目录不能分给两个项目。空映射或空路径列表不匹配任何目录。只有相关事件进入项目记忆，不匹配的事件不会启动模型会话。
+  delete 传 project_name，删除映射保留项目记忆。修改影响尚未冻结的输入，不重放历史事件。写入后回读映射。
+
+  ## 3. 接入 Harness 对话并核对
+
+  调用 manage_connector 的 action=list，复用用户已有的 Harness 来源，检查其 dialogue 产物。Codex、Claude Code 通常分别使用 preset:codex_dialogue_cron 下的 codex_dialogue，以及 preset:claude_code_dialogue_cron 下的 claude_code_dialogue。source_id 和产物名以实际返回为准，远程或自建来源也按返回值处理。
+  所选 Runtime 不在 dialogue 产物的 runtime_names 中时，保留已有接收方并追加它，再调用 action=update，通过 outputs 将该 dialogue source 映射为合并后的完整名单；省略其他产物以保留其配置。默认预设已经包含 auto_project。检查来源 enabled，开始采集时启用所选来源。远程资料接入参考 manage-connector；本地接收名单不通过 remote_client 修改。
+  最后回读来源、项目映射和 Runtime status，核对 enabled、available、last_error 和投递状态。保存成功不等于已采集或已处理；有相关输入后再看项目运行回执和记忆文件，只报告实际核实的结果。暂停 Runtime 不会暂停采集。停止项目记忆时，只移除用户指定的映射或本 Runtime 的订阅，保留其他项目、共享接收方和已有记忆文件。

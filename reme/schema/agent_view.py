@@ -9,6 +9,7 @@ from .proactive_runtime import AgentName, AgentType, RequestId
 from .agent_activity import ActivityPhase, ActivitySource
 from .agent_message import AgentMessage, ClientModel
 from .proactive_agent import ProactiveRuntimeSettings
+from .auto_project import MemoryScope
 
 
 class AgentView(ProactiveRuntimeSettings):
@@ -18,6 +19,8 @@ class AgentView(ProactiveRuntimeSettings):
 
     agent_name: AgentName
     agent_type: AgentType
+    memory_scope: MemoryScope | None = None
+    project_name: str | None = None
     status: Literal["active", "idle", "not_loaded", "error"] = "idle"
     session_id: str | None = None
     run_id: str | None = None

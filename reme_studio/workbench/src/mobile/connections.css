@@ -124,6 +124,12 @@
 .mobile-connection-selection .online {
   background: var(--unread);
 }
+.mobile-connection-selection .status-pill[data-status="connected"] {
+  padding: 4px 10px;
+  border-radius: 20px;
+  color: var(--unread);
+  background: var(--unread-soft);
+}
 .mobile-connection-more {
   grid-area: more;
 }

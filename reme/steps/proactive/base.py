@@ -50,8 +50,7 @@ class BaseAgentStep(BaseStep):
             "_inbox_turn",
             "_automatic_notebook",
             "_on_chunk",
-            "_digest_bucket",
-            "_search_scope",
+            "_memory_target",
             "_run_id",
         }
         return {key: value for key, value in self.context.data.items() if key not in injected}

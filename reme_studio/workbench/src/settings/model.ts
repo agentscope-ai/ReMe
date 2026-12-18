@@ -24,7 +24,7 @@ export const sections = [
   ["speechSettings", AudioLines, "speechSettingsHint"],
   ["desktopCompanion", Sparkles, "remyHint"],
   ["notificationSettings", Bell, "notificationSettingsHint"],
-  ["advancedSettings", SlidersHorizontal, "resetDeviceSettingsHint"],
+  ["advancedSettings", SlidersHorizontal, "advancedSettingsHint"],
   ["about", Info, "aboutHint"],
 ] as const;
 

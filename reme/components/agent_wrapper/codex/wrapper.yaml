@@ -4,7 +4,8 @@ backend_instructions: |
 file_edit_instructions: |
   # Tool use
 
-  - To edit files, run the `apply_patch` command through `exec_command`. Pass each command below as the `cmd` argument to `exec_command`, replacing the paths and content to suit the task.
+  - To edit files, run each `apply_patch` command by itself through `exec_command`, with no other shell commands before or after it.
+    Pass the command as `cmd`, replacing the paths and content to suit the task. Read back the result in a separate call.
   - To create a file, use `*** Add File: path` and prefix every content line with `+`:
 
     ```bash
@@ -46,7 +47,8 @@ backend_instructions_zh: |
 file_edit_instructions_zh: |
   # 工具使用
 
-  - 编辑文件时，通过 `exec_command` 执行 `apply_patch` 补丁命令。下面的命令均作为 `exec_command` 的 `cmd` 执行，按实际任务替换路径和内容。
+  - 编辑文件时，通过 `exec_command` 单独执行 `apply_patch` 补丁命令，不在前后拼接其他 shell 命令。
+    命令作为 `cmd` 传入，按实际任务替换路径和内容；回读检查另开一次调用。
   - 新建文件使用 `*** Add File: 路径`，每行内容以 `+` 开头：
 
     ```bash

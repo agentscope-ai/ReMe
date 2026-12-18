@@ -32,6 +32,8 @@ query_zh: |-
   {record_instruction}
 
 interval_once: This task runs once. Save a nonempty reminder in this round's record. Successful submission completes the task automatically.
+memory_target: 'Maintain only `{directory}`. Project identity (when present): `{project_name}`. Use list_memory without arguments for its files.'
+memory_target_zh: '本轮只维护 `{directory}`。项目名（如有）：`{project_name}`。调用 list_memory，不传参数，查看目录内的文件。'
 interval_once_zh: 此任务只执行一次。请在本轮记录中写一条有效的提醒。记录提交成功后任务自动完成。
 interval_recurring: The round started at {now}. The default delay after a successful round is {interval_minutes} minutes. Use `plan-next-wakeup` to decide when to wake up again or finish.
 interval_recurring_zh: 本轮开始时间为 {now}。每轮成功后默认等待 {interval_minutes} 分钟。用 `plan-next-wakeup` 决定下次何时唤醒或是否结束。

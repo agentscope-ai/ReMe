@@ -204,7 +204,7 @@ async def test_harness_trace_and_markdown_both_obey_their_own_output_overrides(
         await controls.update(
             "codex_dialogue_cron",
             outputs={
-                "codex_trace": ["notebook_follow_up"],
+                "codex_trace": ["auto_notebook"],
                 "codex_dialogue": ["auto_memory"],
             },
         )
@@ -214,7 +214,7 @@ async def test_harness_trace_and_markdown_both_obey_their_own_output_overrides(
         assert result.success and result.answer["dialogue_messages"] == 1
         await HarnessDialogueStep(source="codex_dialogue", **{**options, "runtime_names": []})(trace.context)
         for name, expected in (
-            ("notebook_follow_up", "codex_trace"),
+            ("auto_notebook", "codex_trace"),
             ("auto_memory", "codex_dialogue"),
         ):
             rows = (await inboxes[name].overview())["items"]
@@ -314,7 +314,7 @@ async def test_large_image_and_qa_batches_reach_both_outputs_without_loss(tmp_pa
         await controls.update(
             options["connector_job"],
             name='图文 "collector"',
-            outputs={f"{provider}_trace": ["notebook_follow_up"]},
+            outputs={f"{provider}_trace": ["auto_notebook"]},
         )
         records = []
         for number in range(256):
@@ -359,7 +359,7 @@ async def test_large_image_and_qa_batches_reach_both_outputs_without_loss(tmp_pa
             if not response.answer["dialogue_messages"]:
                 break
         assert total == 512 and response.answer["dialogue_messages"] == 0
-        for name in [*targets, "notebook_follow_up"]:
+        for name in [*targets, "auto_notebook"]:
             inbox = inboxes[name]
             events = [row["item"] for row in (await inbox.read(state="pending", limit=100))["items"]]
             assert len(events) >= 2

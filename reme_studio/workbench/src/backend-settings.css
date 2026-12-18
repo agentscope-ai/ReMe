@@ -2,6 +2,7 @@
   display: grid;
   gap: 22px;
   min-width: 0;
+  container-type: inline-size;
 }
 .backend-settings form {
   display: grid;
@@ -16,11 +17,6 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
 }
-.backend-section legend {
-  padding: 0 7px;
-  font-size: var(--text-body);
-  font-weight: var(--weight-medium);
-}
 .backend-field {
   display: grid;
   min-width: 0;
@@ -33,6 +29,28 @@
   justify-content: flex-start;
   align-items: baseline;
   gap: 8px;
+}
+.backend-field-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  min-height: 20px;
+}
+.backend-field-heading > label {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.backend-env-field {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: 6px;
+}
+.backend-env-field > .backend-field-reset {
+  justify-self: start;
 }
 .backend-field-rule {
   margin-left: 0;
@@ -108,6 +126,18 @@
     SFMono-Regular,
     monospace;
   tab-size: 2;
+}
+.backend-editor > .backend-cli {
+  padding: 12px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.backend-editor > .backend-cli[open] {
+  padding-bottom: 18px;
+}
+.backend-editor > .backend-cli textarea {
+  margin-top: 10px;
 }
 .backend-settings footer {
   display: flex;
@@ -204,6 +234,92 @@
 }
 .backend-select[aria-expanded="true"] {
   border-color: var(--accent);
+}
+.backend-settings .backend-editor {
+  gap: 16px;
+  padding: 0;
+  border: 0;
+}
+.backend-editor > .settings-card {
+  margin: 0;
+}
+.backend-editor .settings-note {
+  color: var(--muted);
+  font-size: var(--text-caption);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.backend-inline-card > :is(.backend-field, .backend-env-field) {
+  width: 220px;
+}
+.backend-model-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.backend-model-fields [data-field="LLM_BASE_URL"] {
+  grid-column: 1 / -1;
+}
+.backend-editor .backend-field-reset {
+  flex-shrink: 0;
+  padding: 2px 0;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.backend-editor .backend-field-reset:hover {
+  background: transparent;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.backend-settings .backend-editor-footer {
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 4px 2px 0;
+}
+.backend-editor-footer .settings-note {
+  flex: 1;
+  max-width: 48ch;
+}
+.backend-editor-footer .primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 10px 16px;
+}
+@container (max-width: 560px) {
+  .backend-inline-card,
+  .backend-model-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .backend-inline-card {
+    padding: 0;
+  }
+  .backend-inline-card .settings-card-heading {
+    padding: 18px;
+  }
+  .backend-inline-card > :is(.backend-field, .backend-env-field) {
+    width: calc(100% - 36px);
+    margin: 0 18px 18px;
+  }
+  .backend-editor .backend-field :is(input, select),
+  .backend-editor .backend-select {
+    min-height: 44px;
+  }
+  .backend-settings .backend-editor-footer {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+  .backend-editor-footer .settings-note {
+    max-width: none;
+  }
+  .backend-editor-footer .primary {
+    min-height: 44px;
+  }
 }
 .backend-local-fields {
   display: grid;

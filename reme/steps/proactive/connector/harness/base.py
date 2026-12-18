@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from ._dialogue_index import BaseDialogueIndex
-from ._package import HarnessPackageStep
+from ._package import HarnessPackageStep, dialogue_filename, dialogue_groups
 from ._trace import completed_turn_ids
 from ..base import connector_enabled, resource_package_id
 from .....constants import DEFAULT_INBOX_ITEM_BYTES
@@ -72,38 +72,44 @@ class BaseHarnessConnectorStep(HarnessPackageStep):
 
     def _events_fit(self, index, rows, images, now, batch_id):
         """Bound routed traces and readable dialogue with their own images and QA identities."""
-        for source, filename, description in (
+        for source, description in (
             (
                 self.source,
-                "dialogue.jsonl",
                 self.prompt_format("trace_description", harness=self.get_prompt("harness")),
             ),
-            (self.dialogue_source, "dialogue.md", self.get_prompt("description")),
+            (self.dialogue_source, self.get_prompt("description")),
         ):
             if source == self.source:
                 if not self.runtime_names:
                     continue
-                event_rows, image_names = rows, images
+                groups = {None: rows}
             else:
-                event_rows = [row for row in rows if row["role"] in {"user", "assistant"}]
-                if not event_rows:
-                    continue
-                image_names = dict.fromkeys(name for row in event_rows for name in row.get("image_paths", []))
+                groups = dialogue_groups(row for row in rows if row["role"] in {"user", "assistant"})
             target = index.directory.with_name(source) / now.date().isoformat() / batch_id
-            event = Event(
-                id="resource-" + "0" * 64,
-                event_ts=now,
-                source=source,
-                description=description,
-                paths=[
-                    (target / name).relative_to(index.files.workspace).as_posix()
-                    for name in ("metadata.json", filename, *image_names)
-                ],
-                completed_turn_ids=sorted(completed_turn_ids(event_rows)),
-                metadata={"source_ref": self.source_ref.model_dump(mode="json"), "harness": index.harness},
-            )
-            if len(event.model_dump_json().encode("utf-8")) + 1 > DEFAULT_INBOX_ITEM_BYTES:
-                return False
+            for cwd, event_rows in groups.items():
+                filename = "dialogue.jsonl" if cwd is None else dialogue_filename(cwd)
+                image_names = (
+                    images
+                    if cwd is None
+                    else dict.fromkeys(name for row in event_rows for name in row.get("image_paths", []))
+                )
+                metadata = {"source_ref": self.source_ref.model_dump(mode="json"), "harness": index.harness}
+                if cwd is not None:
+                    metadata["working_directory"] = cwd
+                event = Event(
+                    id="resource-" + "0" * 64,
+                    event_ts=now,
+                    source=source,
+                    description=description,
+                    paths=[
+                        (target / name).relative_to(index.files.workspace).as_posix()
+                        for name in ("metadata.json", filename, *image_names)
+                    ],
+                    completed_turn_ids=sorted(completed_turn_ids(event_rows)),
+                    metadata=metadata,
+                )
+                if len(event.model_dump_json().encode("utf-8")) + 1 > DEFAULT_INBOX_ITEM_BYTES:
+                    return False
         return True
 
     def _prepare(self, index):
@@ -200,7 +206,7 @@ class BaseHarnessConnectorStep(HarnessPackageStep):
                 "errors": batch["errors"],
             }
             if result and (batch["trace"]["runtime_names"] or batch["trace"].get("destination")):
-                self.context.response.answer["trace_event_ids"] = [result[0]]
+                self.context.response.answer["trace_event_ids"] = result[0]
                 if result[1]:
                     self.context.response.answer["trace_rejected"] = result[1]
         return self.context.response

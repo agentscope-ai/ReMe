@@ -5,6 +5,7 @@
 import asyncio
 import json
 
+import frontmatter
 import pytest
 
 from reme.core.context import RuntimeContext
@@ -14,6 +15,7 @@ from reme.core.registry import R
 from reme.enumeration import ComponentEnum
 from reme.schema.proactive_agent import ManageProactiveRuntimeRequest
 from reme.schema.application_config import ApplicationConfig
+from reme.schema.auto_project import MemoryTarget
 from reme.steps.proactive.agent_api import AgentListStep, AgentSessionStep, AskAgentStep
 from reme.steps.proactive.tools import ManageProactiveRuntimeStep
 from .proactive_helpers import running_system, queue_event, runtime_config
@@ -47,12 +49,13 @@ def test_builtin_configuration_has_domain_and_memory_runtimes_and_private_execut
     assert set(components["agent_runtime"]) == {
         "Remy",
         "auto_memory",
-        "notebook_follow_up",
+        "auto_notebook",
         "auto_fin",
         "tech_news",
         "auto_dream_personal",
         "auto_dream_procedural",
         "auto_dream_wiki",
+        "auto_project",
     }
     assert not {"agent_inbox", "proactive_manager"} & components.keys()
     manager = components["agent_manager"]["default"]
@@ -75,7 +78,7 @@ def test_builtin_configuration_has_domain_and_memory_runtimes_and_private_execut
         "agent_manager_loop",
         "run_proactive_agent",
         "submit_chat_reply",
-        "list_digest_memory",
+        "list_memory",
         "submit_summary",
     ]:
         assert jobs[job]["enable_serve"] is False
@@ -86,8 +89,8 @@ def test_builtin_configuration_has_domain_and_memory_runtimes_and_private_execut
     ):
         runtime = components["agent_runtime"][agent_name]
         assert runtime["agent_type"] == "event" and runtime["skills"] == ["memory-dream"]
-        assert runtime["injected_job_kwargs"] == {"_digest_bucket": bucket, "_search_scope": "digest"}
-        assert set(runtime["job_tools"]) == {"list_digest_memory", "search_workspace", "submit_summary"}
+        assert runtime["memory_scope"] == bucket
+        assert set(runtime["job_tools"]) == {"list_memory", "search_workspace", "submit_summary"}
         assert runtime["max_batch_events"] == 30
     assert "daily_memory_cron" not in jobs
     assert not any(name.startswith("auto_dream_") and name.endswith("_cron") for name in jobs)
@@ -250,12 +253,14 @@ async def test_chat_internal_job_preserves_one_service_response_and_formal_bindi
             "manage_proactive_runtime",
             "manage_connector",
             "manage_notebook",
+            "manage_projects",
             "location_list",
         ]
         assert [item["name"] for item in wrapper.turns[-1][1]["skills"]] == [
             "manage-proactive-runtime",
             "manage-connector",
             "manage-notebook",
+            "manage-projects",
         ]
         assert not any(chunk.chunk_type == "done" for chunk in list(queue._queue))
         listing = (await AgentListStep(app_context=context, agent_runtime="Remy")()).answer
@@ -280,7 +285,7 @@ async def test_task_document_defaults_are_created_without_model_calls(tmp_path):
 @pytest.mark.asyncio
 async def test_bound_skills_live_for_one_chat_session_or_background_use(tmp_path, language, owner, monkeypatch):
     """The same template can be loaded concurrently without changing logical session bindings."""
-    async with running_system(tmp_path, language=language, runtimes=[runtime_config("notebook_follow_up", owner)]) as (
+    async with running_system(tmp_path, language=language, runtimes=[runtime_config("auto_notebook", owner)]) as (
         manager,
         context,
         wrapper,
@@ -289,9 +294,9 @@ async def test_bound_skills_live_for_one_chat_session_or_background_use(tmp_path
         runtime = await manager.resolve(owner)
         first = chat.session_options()["skills"]
         second = runtime.session_options()["skills"]
-        assert len(first) == 3 and len(second) == 2
-        assert first[-1]["name"] == second[-1]["name"] == "manage-notebook"
-        foreground = tmp_path / first[-1]["path"]
+        assert len(first) == 4 and len(second) == 2
+        assert first[-2]["name"] == second[-1]["name"] == "manage-notebook"
+        foreground = tmp_path / first[-2]["path"]
         background = tmp_path / second[-1]["path"]
         assert foreground.is_relative_to(chat.directory) and background.is_relative_to(runtime.directory)
         assert not foreground.exists() and not background.exists()
@@ -324,12 +329,14 @@ async def test_bound_skills_live_for_one_chat_session_or_background_use(tmp_path
 @pytest.mark.parametrize("language", ["en", "zh"])
 @pytest.mark.parametrize(
     "preset,skill",
-    [("notebook_follow_up", "proactive-record"), ("auto_dream_personal", "memory-dream")],
+    [("auto_notebook", "proactive-record"), ("auto_dream_personal", "memory-dream")],
 )
 @pytest.mark.asyncio
 async def test_memory_skills_render_the_current_resource_directory(tmp_path, language, preset, skill):
     async with running_system(tmp_path, language=language, runtimes=[runtime_config(preset)]) as (manager, context, _):
         runtime = await manager.resolve("monitor")
+        if skill == "memory-dream":
+            runtime.memory_target = MemoryTarget(scope="personal")
         for directory in ("resource", "captures/原始资料", ""):
             context.app_config.resource_dir = directory
             record = {"daily_dir": "daily", "record_path": "daily/example.md"} if skill == "proactive-record" else {}
@@ -337,6 +344,83 @@ async def test_memory_skills_render_the_current_resource_directory(tmp_path, lan
                 reference = next(value for value in runtime.skills.active_references if value.name == skill)
                 text = (tmp_path / reference.path).read_text(encoding="utf-8")
                 assert f"`{directory or 'resource'}`" in text and "{resource_dir}" not in text
+
+
+@pytest.mark.parametrize("language", ["en", "zh"])
+@pytest.mark.asyncio
+async def test_memory_skill_renders_one_target_per_use(tmp_path, language):
+    from reme.steps.index import SearchStep
+    from .test_search_step import FakeSearchStore
+
+    async with running_system(tmp_path, language=language, runtimes=[runtime_config("auto_project")]) as (
+        manager,
+        context,
+        _,
+    ):
+        runtime = await manager.resolve("monitor")
+        context.app_config.digest_dir = "knowledge/长期记忆"
+        context.app_config.project_dir = "projects/项目"
+        runtime.initial_config.max_local_search_calls = 17
+        (unbound,) = runtime.skills.references()
+        assert "{memory_subject}" not in unbound.description
+        with pytest.raises(ValueError, match="bound memory target"):
+            async with runtime.skills.use():
+                pytest.fail("An unbound memory skill must not be published")
+        assert runtime.skills.active_references is None
+        assert not list(runtime.directory.rglob("SKILL.md"))
+
+        previous = None
+        for scope, name, label in (
+            ("personal", None, "Personal"),
+            ("procedure", None, "Procedural"),
+            ("wiki", None, "Wiki"),
+            ("project", "reme", "reme"),
+            ("project", "知识库", "知识库"),
+        ):
+            target = MemoryTarget(scope=scope, project_name=name)
+            runtime.memory_target = target
+            # Even a reference captured before claiming a target must be refreshed at publication.
+            runtime.skills.prepare(references=[unbound])
+            try:
+                (reference,) = runtime.session_options()["skills"]
+                path = tmp_path / reference["path"]
+                document = frontmatter.loads(path.read_text(encoding="utf-8"))
+                heading = document.content.splitlines()[0]
+                directory = target.directory(context.app_config)
+                assert document["name"] == reference["name"] == "memory-dream"
+                assert document["description"] == reference["description"]
+                assert label in reference["description"] and label in heading
+                assert f"`{directory}`" in document.content
+                assert f"`{tmp_path.resolve().as_posix()}`" in document.content
+                assert "17" in document.content
+                assert not any(
+                    key in document.content
+                    for key in (
+                        "{memory_",
+                        "{workspace_dir}",
+                        "{project_name}",
+                        "{resource_dir}",
+                        "{max_local_search_calls}",
+                    )
+                )
+                # Native search instructions must name the same root as the actual scoped search Job.
+                store = FakeSearchStore()
+                response = await SearchStep(app_context=context, file_store=store, expand_links=False)(
+                    RuntimeContext(query="related memory", _memory_target=target.model_dump()),
+                )
+                assert response.success and store.calls
+                prefixes = {call[-1]["path_prefix"].rstrip("/") for call in store.calls}
+                assert len(prefixes) == 1
+                (search_directory,) = prefixes
+                assert f"`{search_directory}`" in document.content
+                if previous is not None:
+                    description, old_heading, old_directory = previous
+                    assert description != reference["description"]
+                    assert old_heading not in document.content and f"`{old_directory}`" not in document.content
+                previous = reference["description"], heading, directory
+            finally:
+                runtime.skills.close()
+            assert not path.exists()
 
 
 @pytest.mark.asyncio
@@ -389,11 +473,11 @@ async def test_failed_rotation_preserves_primary_session_and_its_skills(tmp_path
         chat = context.components["agent_runtime"]["Remy"]
         session = await chat.ensure_session()
         original = chat.session_options()["skills"]
-        chat.binding.skills = ["memory-dream"]
+        chat.binding.skills = ["plan-next-wakeup"]
 
         async def fail(**options):
-            (dream,) = options["skills"]
-            assert dream["name"] == "memory-dream" and (tmp_path / dream["path"]).is_file()
+            (skill,) = options["skills"]
+            assert skill["name"] == "plan-next-wakeup" and (tmp_path / skill["path"]).is_file()
             raise RuntimeError("Cannot create native session")
 
         with monkeypatch.context() as patch:
@@ -403,9 +487,9 @@ async def test_failed_rotation_preserves_primary_session_and_its_skills(tmp_path
         assert await chat.ensure_session() == session
         assert chat.session_options()["skills"] == original
         assert all((tmp_path / spec["path"]).is_file() for spec in original)
-        assert not list(chat.directory.rglob("memory-dream/SKILL.md"))
+        assert not list(chat.directory.rglob("plan-next-wakeup/SKILL.md"))
         assert await chat.ensure_session(new=True) != session
-        assert [spec["name"] for spec in chat.session_options()["skills"]] == ["memory-dream"]
+        assert [spec["name"] for spec in chat.session_options()["skills"]] == ["plan-next-wakeup"]
         assert all(not (tmp_path / spec["path"]).exists() for spec in original)
 
 
@@ -499,7 +583,7 @@ async def test_runtime_initializes_without_jobs_and_restores_its_own_binding(tmp
     """Task files and capabilities are component-owned before any inference runs."""
     async with running_system(tmp_path) as (manager, context, wrapper):
         context.app_config.jobs.clear()
-        config = runtime_config("notebook_follow_up")
+        config = runtime_config("auto_notebook")
         config.update(task_description="Original task", recent_history_hours=12, max_local_search_calls=3)
         await manager.create(config)
         runtime = await manager.resolve("monitor")

@@ -5,32 +5,22 @@ import { translator } from "../../../client/src/i18n.ts";
 import type { StudioState } from "../../../client/src/protocol.ts";
 import { connectionMode } from "../../../client/src/settings.ts";
 import ConnectionList, { AddConnection } from "./connection-list.tsx";
-import SettingsFields, {
-  type PreferenceControls,
-} from "../settings/fields.tsx";
+import SettingsFields from "../settings/fields.tsx";
 import {
   sections,
+  desktopGroups,
+  settingsSectionAvailable,
   useSettingsSection,
   type SettingsSection,
 } from "../settings/model.ts";
 import { githubUrl } from "../links.ts";
-import SelectField from "../select-field.tsx";
+import ThemePicker from "../settings/theme.tsx";
 import MobilePage from "./page.tsx";
 
-const groups = [
-  ["general", ["appearance", "notificationSettings"]],
-  [
-    "settingsServiceGroup",
-    [
-      "connectionSettings",
-      "locationSettings",
-      "workspaceSettings",
-      "modelSettings",
-      "speechSettings",
-    ],
-  ],
-  ["settingsMaintenanceGroup", ["advancedSettings", "about"]],
-] as const;
+const groups = desktopGroups.map(
+  ([heading, ids]) =>
+    [heading, ids.filter((id) => settingsSectionAvailable(id, false))] as const,
+);
 
 export default function MobileSettings({
   state,
@@ -80,7 +70,7 @@ export default function MobileSettings({
                 open={open}
                 addingConnection={adding}
                 registerGuard={registerGuard}
-                appearance={(controls) => <MobileTheme {...controls} />}
+                appearance={(controls) => <ThemePicker {...controls} />}
                 renderSection={() =>
                   current === "connectionSettings" && (
                     <>
@@ -136,32 +126,5 @@ export default function MobileSettings({
         )}
       </MobilePage>
     </section>
-  );
-}
-
-function MobileTheme({ state, saving, run }: PreferenceControls) {
-  const t = translator(state.settings.language);
-  return (
-    <div className="setting-group">
-      <div className="setting-row">
-        <strong>{t("theme")}</strong>
-        <SelectField
-          label={t("theme")}
-          value={state.settings.theme}
-          disabled={saving}
-          options={[
-            { value: "system", label: t("systemTheme") },
-            { value: "light", label: t("lightTheme") },
-            { value: "dark", label: t("darkTheme") },
-          ]}
-          onChange={(theme) =>
-            void run({
-              type: "settings.update",
-              theme,
-            })
-          }
-        />
-      </div>
-    </div>
   );
 }

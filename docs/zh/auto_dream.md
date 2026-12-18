@@ -10,7 +10,7 @@ Auto Dream 直接读取 Codex 和 Claude Code 的新增事件，持续维护 Per
 | auto_dream_wiki | 同上 | digest/wiki/ | 开启 |
 | auto_dream_procedural | JSONL 执行记录，含工具参数、结果和对话 | digest/procedure/ | 关闭 |
 
-目录遵循 `digest_dir`。采集一次，MD 分别投递给 Auto Memory、Notebook Follow-up、Personal 和 Wiki；各自有独立收件箱和处理进度。Dream 不再扫描 Auto Memory 的 daily 记录。
+目录遵循 `digest_dir`。采集一次，按原始 cwd 生成 MD 分片，分别投递给 Auto Memory、Auto Notebook、Personal、Wiki 和 Auto Project；各自有独立收件箱和处理进度。
 
 用 `reme start config=proactive` 启动；`proactive_cc` 和 `proactive_as` 使用相同的工作流。Procedural 需要同时开启执行开关，并在 Codex/CC 的 trace 输出接收名单中加入 `auto_dream_procedural`。默认不投递 JSONL，因此不会为关闭的任务积压资料。采集和路由配置见 [Auto Resource](./auto_resource.md)。
 
@@ -45,7 +45,7 @@ event_trigger:
 - Procedural 保留经过实际验证的方法、前提、步骤、结果和失败边界。
 - Wiki 保留有依据的概念、事实、结论、背景和适用范围。
 
-三个任务共用 `memory-dream` Skill：先读新增事件，再调用 `list_digest_memory` 看已有主题；用 Harness 内置关键词、正则搜索和 `search_workspace` 查找相关内容，尽量维护已有主题，没有合适位置再新建。
+三个任务共用 `memory-dream` Skill：先读新增事件，再调用 `list_memory` 看已有主题；用 Harness 内置关键词、正则搜索和 `search_workspace` 查找相关内容，尽量维护已有主题，没有合适位置再新建。
 
 同主题原地更新，重复主题合并；清理已失效、被替代、重复、没有保留价值或用户要求忘记的内容。主题没有有效内容时删除文档。仍有效的旧信息继续保留，不能只因年代久或最近没用到就删除。冲突按原始表态、生效时间和适用范围判断。
 
@@ -78,3 +78,46 @@ submit_summary(priority="P1", messages="这个项目以后默认用中文还是�
 无变化、普通整理和小修小改不提醒；不调用或传空 `messages` 都不会新增提醒。工具只负责提醒，任务完成和收件箱消费由框架处理。提醒自动携带本轮实际修改的文件路径和运行来源；通知标识不是文件路径。提醒写入发件箱后由系统可靠投递，提交不代表用户已经看到。
 
 修改内置 Skill 模板后需重启服务以刷新进程缓存。
+
+## Auto Project
+
+`auto_project` 是一个独立的事件型 Runtime，使用同一个 `memory-dream` Skill 和 `list_memory`、`search_workspace`、`check_markdown`、`submit_summary` 工具。
+`memory_scope=project` 表示按项目整理；三个 Dream 的 `memory_scope` 分别是 `personal`、`procedure`、`wiki`。
+框架为每个会话绑定目标，`list_memory` 不接受模型提供的目录。Auto Project 不绑定 Notebook 工具。
+
+默认映射 `components.agent_runtime.auto_project.projects: {}`，因此不会启动项目整理会话。可以在首次启动的 YAML 中配置：
+
+```yaml
+components:
+  agent_runtime:
+    auto_project:
+      projects:
+        reme:
+          - /Users/yuli/workspace/ReMe
+          - /home/me/work/ReMe
+        mobile:
+          - /Users/yuli/workspace/ReMe/reme_studio/mobile
+```
+
+运行后映射保存在 `reme_agents/auto_project/config.json`，重启保留修改。Remy 使用 `manage-projects` Skill
+创建或复用项目记忆 Runtime、管理项目路径，并接入 Codex、Claude Code 等 Harness 的对话记录。
+Runtime 按项目维护长期记忆；新增项目通常复用默认 `auto_project`，独立执行设置才需要另建 Runtime。
+也可以在另一个终端管理映射：
+
+```bash
+reme manage_projects action=list
+reme manage_projects action=upsert project_name=reme 'paths=["/Users/yuli/workspace/ReMe","C:/work/ReMe"]'
+reme manage_projects action=delete project_name=reme
+```
+
+项目名使用与 Notebook 相同的项目文件夹命名规则，支持中文并通过跨平台文件名校验。`paths` 是来源机器上的绝对目录，支持 POSIX、Windows 盘符和 UNC，不要求在服务器上存在。
+匹配使用 `event.metadata.working_directory`，包含配置目录及其子目录，`ReMe` 不匹配 `ReMe2`。嵌套目录取最深的匹配；同一个根目录不能属于两个项目。
+所有事件来源采用相同规则，无 cwd、无效 cwd 或未命中时跳过；空列表不匹配任何目录。
+
+触发后，框架冻结本批输入的项目归属，逐项目创建新会话，分别校验和提交成功回执。普通项目错误保留输入并继续其他项目，最后统一报告失败。每次执行也会接纳新到达的待处理输入，一个项目持续失败不会阻塞其他项目的新事件。取消或整体超时仍结束执行。已完成输入不重复处理，重启或修改映射不会改变已冻结归属。
+修改映射影响尚未冻结的输入，不回扫历史。删除映射保留项目文件。
+
+每个项目的 Markdown 保存在 `project/{name}/`，路径遵循 `project_dir`。代码仅在缺失时创建空的 `PROJECT.md`，不覆盖已有内容；主题文件按需创建。
+`auto_project.initial_task` 说明 `PROJECT.md` 是项目整体介绍和主题入口，要求从有依据的新信息逐步完善；它可以为空或使用普通 Markdown。
+其他主题保留 name、description 文件头要求。目录加入 Markdown 索引监听；检索在排序前限定到当前项目。
+与其他长期记忆一样，正文、图片、HTML 和来源元数据禁止引用临时资源，ACK 前再次校验。

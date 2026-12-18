@@ -3,6 +3,7 @@
 import asyncio
 from contextlib import suppress
 from datetime import datetime
+from hashlib import sha256
 from pathlib import Path
 from tempfile import mkdtemp
 import shutil
@@ -17,6 +18,19 @@ from .....schema.resource_metadata import RESOURCE_METADATA_FILENAME
 from .....utils.async_utils import finish_cleanup
 from .....utils.files.file_sync import sync_directory
 from .....utils.timezone_utils import resolve_timezone
+
+
+def dialogue_filename(directory):
+    """Keep publication and event budgeting on the same stable slice filename."""
+    return f"dialogue-{sha256(directory.encode()).hexdigest()[:16]}.md"
+
+
+def dialogue_groups(rows):
+    """Preserve message order within each original working directory."""
+    groups = {}
+    for row in rows:
+        groups.setdefault(row["cwd"], []).append(row)
+    return groups
 
 
 class HarnessPackageStep(BaseConnectorStep):
@@ -44,7 +58,7 @@ class HarnessPackageStep(BaseConnectorStep):
                 await finish_cleanup(task)
             raise
 
-    def _stage(self, index, batch, slot, target, now, description, rows, write_payloads):
+    def _stage(self, index, batch, slot, target, now, description, rows, write_payloads, payload_metadata=None):
         files = index.files
         self.require_paths(target)
         files.checked(target.parent).mkdir(parents=True, exist_ok=True)
@@ -53,15 +67,16 @@ class HarnessPackageStep(BaseConnectorStep):
         stage = Path(mkdtemp(prefix=".harness-", dir=target.parent))
         try:
             names = write_payloads(stage)
-            entries = [{"path": name} for name in names]
-            timestamps = [datetime.fromisoformat(row["timestamp"]) for row in rows]
-            entries[0].update(
-                harness=index.harness,
-                first_event_at=min(timestamps).isoformat(),
-                last_event_at=max(timestamps).isoformat(),
-                working_directories=sorted({row["cwd"] for row in rows}),
-                completed_turn_ids=sorted(completed_turn_ids(rows)),
-            )
+            entries = [{"path": name, **(payload_metadata or {}).get(name, {})} for name in names]
+            if self.output_kind != "dialogue":
+                timestamps = [datetime.fromisoformat(row["timestamp"]) for row in rows]
+                entries[0].update(
+                    harness=index.harness,
+                    first_event_at=min(timestamps).isoformat(),
+                    last_event_at=max(timestamps).isoformat(),
+                    working_directories=sorted({row["cwd"] for row in rows}),
+                    completed_turn_ids=sorted(completed_turn_ids(rows)),
+                )
             metadata = ResourceMetadata(
                 dataclass=type(self).__name__,
                 source=self.source,
@@ -117,14 +132,27 @@ class HarnessPackageStep(BaseConnectorStep):
         existing = files.read_json(manifest, None)
         if existing is not None and existing != resource["metadata"]:
             raise ValueError("Harness resource conflicts with its saved manifest")
-        event = resource_event(
-            files.workspace,
-            target,
-            metadata,
-            paths,
-            SourceRef.model_validate(saved["source_ref"]),
+        reference = SourceRef.model_validate(saved["source_ref"])
+        events = []
+        entries = (
+            [item for item in metadata.files if item.path.endswith(".md")] if self.output_kind == "dialogue" else [None]
         )
-        event = event.model_copy(update={"metadata": {**event.metadata, "harness": index.harness}})
+        for entry in entries:
+            selected = metadata
+            payloads = paths
+            if entry is not None:
+                names = [entry.path, *entry.model_extra["images"]]
+                selected = metadata.model_copy(
+                    update={"files": [item for item in metadata.files if item.path in names]},
+                )
+                payloads = [target / name for name in names]
+            event = resource_event(files.workspace, target, selected, payloads, reference)
+            event_metadata = {**event.metadata, "harness": index.harness}
+            if entry is not None:
+                event_metadata["working_directory"] = entry.model_extra["working_directory"]
+                identity = f"{target.relative_to(files.workspace).as_posix()}/{entry.path}"
+                event = event.model_copy(update={"id": "resource-" + sha256(identity.encode()).hexdigest()})
+            events.append(event.model_copy(update={"metadata": event_metadata}))
         self._check_stopped()
         collection = directory / ".collection.json"
         if not collection.exists():
@@ -139,7 +167,7 @@ class HarnessPackageStep(BaseConnectorStep):
                     "destination": saved.get("destination"),
                     "delivered_to": [],
                     "rejected": {},
-                    "events": [event.model_dump(mode="json")],
+                    "events": [event.model_dump(mode="json") for event in events],
                     "collected_at": files.read_json(collection, {})["collected_at"],
                 }
                 files.write_json(receipt, state)
@@ -148,11 +176,11 @@ class HarnessPackageStep(BaseConnectorStep):
             sync_directory(target.parent)
         if existing is None:
             files.write_json(manifest, resource["metadata"])
-        return target / RESOURCE_METADATA_FILENAME, event
+        return target / RESOURCE_METADATA_FILENAME, events
 
-    async def _deliver(self, index, manifest, event):
+    async def _deliver(self, index, manifest, events):
         self.package_changed(manifest.parent)
         if not await self.deliver_resource(manifest):
             return None
         receipt = await self._offload(index.files.read_json, manifest.with_name(".delivery.json"), {})
-        return event.id, receipt.get("rejected", {})
+        return [event.id for event in events], receipt.get("rejected", {})

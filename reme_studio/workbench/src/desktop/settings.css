@@ -83,8 +83,8 @@
   width: 34px;
   height: 34px;
   border-radius: var(--radius-sm);
-  background: var(--soft);
-  color: var(--ink);
+  background: var(--unread-soft);
+  color: var(--unread);
 }
 
 .desktop-settings-card-title {
@@ -136,23 +136,26 @@
   justify-content: space-between;
   gap: 12px;
 }
+.desktop-settings-heading h2:focus-visible {
+  outline: none;
+}
 
 .collector-header {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
   gap: 12px;
-  padding: 18px 20px;
+  padding: 22px;
 }
 
 .collector-icon {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  background: var(--soft);
-  color: var(--muted);
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-md);
+  background: var(--unread-soft);
+  color: var(--unread);
 }
 
 .collector-header p {

@@ -62,3 +62,9 @@ class EventInbox(BaseInbox):
             if run_id is not None:
                 raise ValueError(f"No completed task run for {run_id}")
             return None
+
+    async def pending_events(self):
+        """Freeze routing from a consistent input snapshot without claiming files."""
+        async with self.changed:
+            self._check_open()
+            return deepcopy(sorted(self._pending.values(), key=self.sort_key))

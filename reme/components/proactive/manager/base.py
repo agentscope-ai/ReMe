@@ -45,6 +45,10 @@ class BaseAgentManager(BaseComponent):
     async def append_events(self, agent_name, events, *, source_ref=None):
         """Append to one receiver independently."""
 
+    async def manage_projects(self, request):
+        """Manage a project Runtime's persistent source directory mapping."""
+        raise NotImplementedError
+
     async def deliver_events(self, runtime_names, events, *, source_ref=None):
         """Fan out independently and distinguish rejection from retryable failure."""
         results = await asyncio.gather(

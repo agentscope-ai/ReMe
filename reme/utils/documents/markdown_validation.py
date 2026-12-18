@@ -1,8 +1,8 @@
 """Shared, file-native checks for memory topics and proactive records."""
 
 from hashlib import sha256
-from pathlib import Path
-from posixpath import join, normpath
+from pathlib import Path, PureWindowsPath
+from posixpath import normpath
 from urllib.parse import unquote, urlsplit
 
 import yaml
@@ -61,14 +61,16 @@ class MarkdownRun:
         record_path=None,
         link_root=None,
         resource_root=None,
+        plain_paths=(),
     ):
         self.files = files
         self.root = files.checked(root)
         self.profile = profile
+        self.plain_paths = frozenset(files.checked(path) for path in plain_paths)
         self.record_path = record_path
         self.link_root = files.checked(link_root or root)
         self.resource_root = files.checked(resource_root) if resource_root is not None else files.path("resource")
-        self.baseline = self._snapshot() if profile == "digest" else {}
+        self.baseline = self._snapshot() if profile == "memory" else {}
         self.last_report = None
 
     def _read(self, path):
@@ -92,17 +94,43 @@ class MarkdownRun:
         url = urlsplit(target)
         if url.scheme in {"http", "https", "mailto", "data"} or url.netloc or not url.path:
             return None
-        if url.scheme or Path(unquote(url.path)).is_absolute() or "\\" in url.path:
+        decoded = unquote(url.path)
+        if url.scheme or Path(decoded).is_absolute() or PureWindowsPath(decoded).anchor or "\\" in decoded:
             raise ValueError(f"Use a portable relative link: {target}")
-        directory = path.parent.relative_to(self.files.workspace).as_posix()
-        return self.files.path(normpath(join(directory, unquote(url.path))))
+        candidate = path.parent / decoded
+        resolved = self.files.checked(Path(normpath(candidate)))
+        if candidate.resolve() != resolved:
+            raise ValueError(f"Local link must not traverse a symlink: {target}")
+        return resolved
 
-    def _links(self, path, body):
+    @classmethod
+    def _source_targets(cls, value):
+        """Read provenance paths as well as Markdown links in source metadata."""
+        if isinstance(value, dict):
+            for item in value.values():
+                yield from cls._source_targets(item)
+        elif isinstance(value, list):
+            for item in value:
+                yield from cls._source_targets(item)
+        elif isinstance(value, str):
+            targets = markdown_link_targets(value)
+            if targets:
+                yield from targets
+            elif value.startswith(("./", "../")) or (
+                not any(char.isspace() for char in value) and ("/" in value or value.endswith(".md"))
+            ):
+                yield value
+
+    def _links(self, path, body, metadata=None):
         errors = []
-        for target in sorted(markdown_link_targets(body)):
+        targets = markdown_link_targets(body)
+        if self.profile == "memory":
+            for key in ("source", "sources", "references", "links", "evidence"):
+                targets.update(self._source_targets((metadata or {}).get(key)))
+        for target in sorted(targets):
             try:
                 resolved = self._target(path, target)
-                if self.profile == "digest" and resolved is not None and resolved.is_relative_to(self.resource_root):
+                if self.profile == "memory" and resolved is not None and resolved.is_relative_to(self.resource_root):
                     raise ValueError(
                         f"Long-term memory cannot link to temporary resources: {target}. "
                         "Include the evidence summary and source identifiers in the topic instead.",
@@ -116,8 +144,8 @@ class MarkdownRun:
     def check(self, *, allow_missing_record=False):
         """Return actionable diagnostics; no memory is modified by this checker."""
         errors, warnings, current = [], [], {}
-        if self.profile == "digest":
-            paths = sorted(path for path in self.root.rglob("*.md") if path.is_file())
+        if self.profile == "memory":
+            paths = sorted({path for path in self.root.rglob("*.md") if path.is_file()} | self.plain_paths)
         else:
             paths = [self.record_path] if self.record_path.exists() or not allow_missing_record else []
         # Recheck the whole category so invalid output from a failed earlier run
@@ -127,13 +155,19 @@ class MarkdownRun:
             try:
                 text, version = self._read(path)
                 current[relative] = version
-                if self.profile == "digest":
-                    _, body = topic_metadata(text, path)
+                metadata = {}
+                if self.profile == "memory":
+                    if path in self.plain_paths:
+                        body = text
+                        if split_frontmatter(text)[0] is not None:
+                            metadata, body = parse_markdown(text)
+                    else:
+                        metadata, body = topic_metadata(text, path)
                 else:
                     metadata, body = parse_markdown(text)
                     decision = ProactiveRecordDecision.parse(metadata)
                     body += "\n" + decision.reminder_message
-                errors.extend({"path": relative, "message": error} for error in self._links(path, body))
+                errors.extend({"path": relative, "message": error} for error in self._links(path, body, metadata))
             except (OSError, ValueError, yaml.YAMLError) as exc:
                 errors.append({"path": relative, "message": str(exc)})
         changed = [path for path, version in current.items() if self.baseline.get(path) != version]

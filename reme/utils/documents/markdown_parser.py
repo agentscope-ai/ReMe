@@ -1,13 +1,14 @@
 """Shared Markdown parsing for callers that use mistletoe."""
 
 from threading import Lock
+from html.parser import HTMLParser
 import re
 from posixpath import dirname, join, normpath
 from urllib.parse import unquote, urlsplit
 
 from ...schema.file_link import FileLink
 
-# Both Document and MarkdownRenderer use process-wide parser state.
+# Document and renderers use process-wide parser state.
 MARKDOWN_PARSE_LOCK = Lock()
 _FRONTMATTER = re.compile(r"\A(?:[ \t]*\r?\n)*---[ \t]*\r?\n(.*?)^---[ \t]*(?=\r?$)", re.MULTILINE | re.DOTALL)
 
@@ -20,24 +21,42 @@ def split_frontmatter(text: str) -> tuple[str | None, str]:
     return None, text
 
 
+class _HtmlLinkTargets(HTMLParser):
+    """Include raw HTML references supported by Markdown, outside code examples."""
+
+    def __init__(self):
+        super().__init__()
+        self.targets = set()
+
+    def handle_starttag(self, tag, attrs):
+        self.targets.update(value for key, value in attrs if key in {"href", "src"} and value)
+
+
 def markdown_link_targets(content: str) -> set[str]:
     """Collect Markdown links and image targets outside code spans and blocks."""
     if not content:
         return set()
-    from mistletoe.block_token import Document
-    from mistletoe.span_token import Image, Link
+    from mistletoe.block_token import Document, BlockCode, CodeFence, HtmlBlock
+    from mistletoe.span_token import Image, Link, InlineCode, HtmlSpan
+    from mistletoe.html_renderer import HTMLRenderer
 
-    with MARKDOWN_PARSE_LOCK:
+    with MARKDOWN_PARSE_LOCK, HTMLRenderer():
         document = Document(content.replace("\r\n", "\n"))
 
     targets = set()
     nodes = [document]
     while nodes:
         node = nodes.pop()
+        if isinstance(node, (BlockCode, CodeFence, InlineCode)):
+            continue
         if isinstance(node, Link):
             targets.add(node.target)
         elif isinstance(node, Image):
             targets.add(node.src)
+        elif isinstance(node, (HtmlBlock, HtmlSpan)):
+            parser = _HtmlLinkTargets()
+            parser.feed(node.content)
+            targets.update(parser.targets)
         nodes.extend(node.children or ())
     return targets
 

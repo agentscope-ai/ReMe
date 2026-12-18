@@ -1,12 +1,5 @@
 import { useEffect, useState } from "react";
-import {
-  ArrowUpRight,
-  Check,
-  CloudUpload,
-  Monitor,
-  Moon,
-  Sun,
-} from "lucide-react";
+import { ArrowUpRight, CloudUpload, Sparkles } from "lucide-react";
 import { translator } from "../../../client/src/i18n.ts";
 import {
   dialogueSources,
@@ -15,6 +8,8 @@ import {
 import { useHost } from "../host.ts";
 import { Switch } from "../ui.tsx";
 import type { PreferenceControls } from "../settings/fields.tsx";
+import SettingsCard from "../settings/card.tsx";
+import ThemePicker from "../settings/theme.tsx";
 
 export function DesktopAppearance({
   state,
@@ -25,47 +20,7 @@ export function DesktopAppearance({
   const t = translator(state.settings.language);
   return (
     <>
-      <div className="setting-group appearance-group">
-        <h3>{t("theme")}</h3>
-        <div className="theme-options" role="group" aria-label={t("theme")}>
-          {(["light", "dark", "system"] as const).map((theme) => {
-            const Icon =
-              theme === "light" ? Sun : theme === "dark" ? Moon : Monitor;
-            return (
-              <button
-                key={theme}
-                aria-pressed={state.settings.theme === theme}
-                disabled={saving}
-                onClick={() => void run({ type: "settings.update", theme })}
-              >
-                <div className={`theme-preview ${theme}`}>
-                  <div className="mini-sidebar" />
-                  <div className="mini-content">
-                    <i />
-                    <i />
-                    <i />
-                  </div>
-                  {state.settings.theme === theme && (
-                    <span>
-                      <Check size={12} />
-                    </span>
-                  )}
-                </div>
-                <span>
-                  <Icon size={14} />
-                  {t(
-                    theme === "system"
-                      ? "systemTheme"
-                      : theme === "light"
-                        ? "lightTheme"
-                        : "darkTheme",
-                  )}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      <ThemePicker state={state} saving={saving} run={run} />
       {windowTransparency && (
         <div className="setting-group">
           <div className="setting-row">
@@ -123,11 +78,11 @@ export function DataReporting({ state, saving, run }: PreferenceControls) {
           <CloudUpload size={20} strokeWidth={1.7} aria-hidden />
         </span>
         <div>
-          {remote && (
-            <h3 title={endpoint}>
-              {t("reportingDestination", { name: destination })}
-            </h3>
-          )}
+          <h3 title={remote ? endpoint : undefined}>
+            {remote
+              ? t("reportingDestination", { name: destination })
+              : t("localDialogueCollection")}
+          </h3>
           <p>{t(hint)}</p>
           {phase && (
             <p className="collector-phase" data-phase={phase} role="status">
@@ -181,7 +136,7 @@ export function CompanionPreferences({
             <img src={desktopControls.companionAvatar} alt="Remy" />
             <span>{t("companionCaption")}</span>
           </div>
-          <div className="setting-group">
+          <SettingsCard icon={Sparkles} title={t("companionBehavior")}>
             <label className="setting-range">
               <span>
                 {t("characterSize")}
@@ -269,7 +224,7 @@ export function CompanionPreferences({
                 }
               />
             </div>
-          </div>
+          </SettingsCard>
           <button
             className="text-action"
             onClick={() => void run(desktopControls.resetCompanion)}

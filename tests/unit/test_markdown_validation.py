@@ -32,7 +32,7 @@ def topic(path, body="Current, useful memory.", description="Useful topic"):
 )
 def test_invalid_topic_returns_actionable_errors(tmp_path, text):
     root = tmp_path / "digest/personal"
-    run = MarkdownRun(WorkspaceFiles(tmp_path), root, profile="digest")
+    run = MarkdownRun(WorkspaceFiles(tmp_path), root, profile="memory")
     write(root / "topic.md", text)
     report = run.check()
     assert not report["valid"] and report["errors"][0]["path"] == "digest/personal/topic.md"
@@ -40,12 +40,24 @@ def test_invalid_topic_returns_actionable_errors(tmp_path, text):
     assert run.check()["valid"]
 
 
+@pytest.mark.parametrize("target", ["asset%5Cname.txt", "C%3A/note.txt"])
+def test_encoded_windows_paths_are_not_portable_memory_links(tmp_path, target):
+    from urllib.parse import unquote
+
+    root = tmp_path / "digest/personal"
+    write(root / unquote(target), "Evidence")
+    topic(root / "topic.md", f"[Evidence]({target})")
+    report = MarkdownRun(WorkspaceFiles(tmp_path), root, profile="memory").check()
+    assert not report["valid"]
+    assert "portable relative link" in report["errors"][0]["message"]
+
+
 def test_links_and_deletions_are_checked_without_changing_files(tmp_path):
     root = tmp_path / "digest/personal"
     old, kept = root / "old.md", root / "kept.md"
     topic(old)
     topic(kept, "[old](old.md)")
-    run = MarkdownRun(WorkspaceFiles(tmp_path), root, profile="digest", link_root=root.parent)
+    run = MarkdownRun(WorkspaceFiles(tmp_path), root, profile="memory", link_root=root.parent)
     old.unlink()
     assert not run.check()["valid"]
     topic(kept, "New memory. ` [not a link](missing.md) `")
@@ -53,14 +65,14 @@ def test_links_and_deletions_are_checked_without_changing_files(tmp_path):
     assert report["valid"] and report["deleted_paths"] == ["digest/personal/old.md"]
 
 
-@pytest.mark.parametrize("profile", ["digest", "record"])
+@pytest.mark.parametrize("profile", ["memory", "record"])
 def test_parent_relative_links_resolve_inside_the_workspace(tmp_path, profile):
     topic(tmp_path / "digest/wiki/related topic.md")
     write(tmp_path / "resource/source.md", "Original evidence")
-    root = tmp_path / ("digest/personal" if profile == "digest" else "daily/2026-12-07")
+    root = tmp_path / ("digest/personal" if profile == "memory" else "daily/2026-12-07")
     path = root / "topic.md"
     body = "[Related](../../digest/wiki/related%20topic.md#section)"
-    if profile == "digest":
+    if profile == "memory":
         body += "\n[Sibling category](../wiki/related%20topic.md)"
         topic(path, body)
     else:
@@ -78,22 +90,46 @@ def test_long_term_memory_rejects_temporary_sources_even_before_expiry(tmp_path,
     if exists:
         write(source, "Temporary source")
     topic(root / "topic.md", f"[Evidence](../../{resource_dir}/2026-12-01/batch/dialogue.md)")
-    run = MarkdownRun(WorkspaceFiles(tmp_path), root, profile="digest", resource_root=tmp_path / resource_dir)
+    run = MarkdownRun(WorkspaceFiles(tmp_path), root, profile="memory", resource_root=tmp_path / resource_dir)
     report = run.check()
     assert not report["valid"] and "temporary resources" in report["errors"][0]["message"]
 
 
-@pytest.mark.parametrize("profile", ["digest", "record"])
+@pytest.mark.parametrize(
+    "content,valid",
+    [
+        ('<img alt="release *preview*" src="../../resource/preview.png">', False),
+        ('Preview <img alt="release *preview*" src="../../resource/preview.png">', False),
+        ('<div>\n<img alt="release *preview*" src="../../resource/preview.png">\n</div>', False),
+        ('Preview <a title="release *preview*" href="../../resource/preview.png">source</a>', False),
+        ('&lt;img src="../../resource/preview.png"&gt;', True),
+        (r'\<img src="../../resource/preview.png">', True),
+        ('`<img src="../../resource/preview.png">`', True),
+        ('```html\n<img src="../../resource/preview.png">\n```', True),
+        ('    <img src="../../resource/preview.png">', True),
+    ],
+)
+def test_project_html_links_distinguish_markup_from_text_examples(tmp_path, content, valid):
+    root = tmp_path / "project/reme"
+    path = root / "PROJECT.md"
+    write(path, content)
+    report = MarkdownRun(WorkspaceFiles(tmp_path), root, profile="memory", plain_paths=[path]).check()
+    assert report["valid"] is valid
+    if not valid:
+        assert "temporary resources" in report["errors"][0]["message"]
+
+
+@pytest.mark.parametrize("profile", ["memory", "record"])
 def test_persistent_memory_and_record_links_survive_resource_cleanup(tmp_path, profile):
     from datetime import date
     from reme.schema.resource_cleanup import ResourceCleanupPolicy
     from reme.utils.files.resource_cleanup import ResourceCleanup
 
-    root = tmp_path / ("digest/personal" if profile == "digest" else "daily/2026-12-07")
+    root = tmp_path / ("digest/personal" if profile == "memory" else "daily/2026-12-07")
     source = tmp_path / "resource/codex_dialogue/2026-12-01/batch/dialogue.md"
     write(source, "Use isolated workspaces for tests.")
     path = root / "testing.md"
-    if profile == "digest":
+    if profile == "memory":
         topic(root / "related.md")
         topic(path, "Use isolated workspaces for tests. [Related](related.md)\nSource: Codex, 2026-12-01, session abc.")
     else:
@@ -116,7 +152,7 @@ def test_persistent_memory_and_record_links_survive_resource_cleanup(tmp_path, p
 def test_relative_link_resolution_rejects_workspace_escapes(tmp_path, target):
     root = tmp_path / "digest/personal"
     topic(root / "topic.md", f"[Invalid]({target})")
-    assert not MarkdownRun(WorkspaceFiles(tmp_path), root, profile="digest").check()["valid"]
+    assert not MarkdownRun(WorkspaceFiles(tmp_path), root, profile="memory").check()["valid"]
 
 
 def test_relative_links_reject_symlink_targets(tmp_path):
@@ -124,7 +160,7 @@ def test_relative_links_reject_symlink_targets(tmp_path):
     topic(tmp_path / "digest/wiki/related.md")
     (tmp_path / "digest/alias").symlink_to(tmp_path / "digest/wiki", target_is_directory=True)
     topic(root / "topic.md", "[Alias](../alias/related.md)")
-    assert not MarkdownRun(WorkspaceFiles(tmp_path), root, profile="digest").check()["valid"]
+    assert not MarkdownRun(WorkspaceFiles(tmp_path), root, profile="memory").check()["valid"]
 
 
 def test_frontmatter_preserves_indented_separators_and_rejects_duplicate_keys():
@@ -154,7 +190,7 @@ def test_other_categories_report_warnings_without_blocking_the_bound_category(tm
     old = root / "old.md"
     topic(old)
     topic(root.parent / "wiki/related.md", "[Old](../personal/old.md)\n[Nonportable](/outside.md)")
-    run = MarkdownRun(WorkspaceFiles(tmp_path), root, profile="digest", link_root=root.parent)
+    run = MarkdownRun(WorkspaceFiles(tmp_path), root, profile="memory", link_root=root.parent)
     old.unlink()
     report = run.check()
     assert report["valid"] and report["warnings"]

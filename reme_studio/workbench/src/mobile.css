@@ -377,8 +377,8 @@ html[data-android-insets="pending"] :is(.mobile-workbench, .backend-setup) {
   align-items: center;
   gap: 12px;
   width: 100%;
-  min-height: 54px;
-  padding: 8px 14px;
+  min-height: 64px;
+  padding: 10px 14px;
   border: 0;
   background: transparent;
   color: var(--ink);
@@ -388,6 +388,12 @@ html[data-android-insets="pending"] :is(.mobile-workbench, .backend-setup) {
   border-top: 1px solid var(--line);
 }
 .mobile-setting-link > svg:first-child {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  padding: 8px;
+  border-radius: var(--radius-md);
+  background: var(--unread-soft);
   color: var(--mobile-accent);
 }
 .mobile-setting-link > span {
