@@ -74,12 +74,13 @@ class NodeSearchStep(BaseStep):
         digest_dir = self.config_value("digest_dir")
         digest_prefix = digest_dir.rstrip("/") + "/"
 
-        # Over-fetch — digest filter drops a lot of raw hits.
+        # Restrict both candidate windows before unrelated files can crowd out digest nodes.
+        search_filter = {"path_prefix": digest_prefix}
         candidates = candidate_count(limit, candidate_multiplier)
 
         vector_chunks, keyword_chunks = await asyncio.gather(
-            self.file_store.vector_search(query, candidates, {}),
-            self.file_store.keyword_search(query, candidates, {}),
+            self.file_store.vector_search(query, candidates, search_filter),
+            self.file_store.keyword_search(query, candidates, search_filter),
         )
 
         def _node_dedup(chunks: list) -> list[str]:

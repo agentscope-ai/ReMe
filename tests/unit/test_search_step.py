@@ -4,11 +4,13 @@
 
 import asyncio
 import importlib.util
+from contextlib import chdir
 from pathlib import Path
 
 import pytest
 from agentscope.message import Msg
 
+from reme.components.file_chunker import DefaultFileChunker
 from reme.components.file_store import BaseFileStore
 from reme.components.file_store.local_file_store import LocalFileStore
 from reme.components.tag_index import LocalTagIndex
@@ -694,6 +696,27 @@ async def test_search_distinguishes_no_matches_from_seen_results(step_cls, sourc
     second = await step(RuntimeContext(query="alpha", tool_context_id="ctx-1"))
     assert second.metadata["results"] == []
     assert second.answer == ALL_RETURNED_MESSAGE
+
+
+@pytest.mark.parametrize("other_dir", ["daily", "memory/digest-old"])
+@pytest.mark.asyncio
+async def test_node_search_scopes_candidates_before_ranking(tmp_path, other_dir):
+    """Higher-ranked files outside the digest directory must not consume the candidate limit."""
+    app = ApplicationContext(workspace_dir=str(tmp_path), digest_dir="memory/digest")
+    other = Path(other_dir) / "search.md"
+    digest = Path("memory/digest/wiki/search.md")
+    with chdir(tmp_path):
+        other.parent.mkdir(parents=True)
+        digest.parent.mkdir(parents=True)
+        other.write_text("Memory Search", encoding="utf-8")
+        digest.write_text("Memory Search is ReMe's memory retrieval entry point.", encoding="utf-8")
+        async with LocalFileStore(embedding_store="") as store, DefaultFileChunker() as chunker:
+            await store.upsert([await chunker.chunk(path) for path in (other, digest)])
+            assert [c.path for c in await store.keyword_search("search", 1, {})] == [other.as_posix()]
+
+            step = NodeSearchStep(app_context=app, file_store=store, candidate_multiplier=1)
+            response = await step(RuntimeContext(query="search", limit=1))
+            assert [hit["path"] for hit in response.metadata["hits"]] == [digest.as_posix()]
 
 
 _QUERY_STEP_CLASSES = [
