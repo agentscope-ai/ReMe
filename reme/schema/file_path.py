@@ -1,5 +1,6 @@
 """Immutable logical and backend paths; URI decoding happens only at this boundary."""
 
+import ntpath
 import re
 from dataclasses import dataclass
 from pathlib import PurePosixPath, PureWindowsPath
@@ -12,6 +13,13 @@ from reme.schema.file_system_error import FileSystemError
 
 BAD_ESCAPE = re.compile(r"%(?![0-9a-fA-F]{2})")
 MAX_URI_BYTES = 4096
+
+
+def is_windows_reserved(name: str) -> bool:
+    """Check a single path component on every host, including Python 3.11 and 3.12."""
+    if hasattr(ntpath, "isreserved"):
+        return ntpath.isreserved(name)
+    return PureWindowsPath(name).is_reserved()
 
 
 def validate_parts(parts):

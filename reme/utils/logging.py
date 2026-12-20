@@ -64,7 +64,7 @@ def _init_loguru(log_dir: str, level: str, log_to_console: bool, log_to_file: bo
 
     if log_to_console:
         logger.add(
-            sink=sys.stdout,
+            sink=sys.stderr,
             level=level,
             format=_LOGURU_FORMAT,
             colorize=True,
@@ -118,7 +118,7 @@ def _init_stdlib(log_dir: str, level: str, log_to_console: bool, log_to_file: bo
     formatter = _QwenPawStdlibFormatter(_STDLIB_FORMAT, datefmt=_STDLIB_DATEFMT)
 
     if log_to_console:
-        console_handler = logging.StreamHandler(sys.stdout)
+        console_handler = logging.StreamHandler(sys.stderr)
         console_handler.setLevel(level)
         console_handler.setFormatter(formatter)
         logger.addHandler(console_handler)

@@ -7,10 +7,9 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from pathlib import PureWindowsPath
 
 from ...core.registry import R
-from ...schema.file_path import BackendPath
+from ...schema.file_path import BackendPath, is_windows_reserved
 from ...schema.file_system_error import FileSystemError
 from ...schema.storage import BackendFileInfo, BackendMutationReceipt, StorageOperations
 from ...utils.concurrency import finish_cleanup
@@ -36,7 +35,7 @@ class SQLiteStorage(BaseStorage):
         directory = self.app_context.app_config.storage_dir if self.app_context else "storage"
         name = self.name or "sqlite_default"
         BackendPath((name,))
-        if PureWindowsPath(name).drive or any(c in name for c in ':*?"<>|') or PureWindowsPath(name).is_reserved():
+        if any(c in name for c in ':*?"<>|') or is_windows_reserved(name):
             raise ValueError("SQLite storage name must be a portable filename")
         self.database = BackendPath((*directory.split("/"), "sqlite", f"{name}.db"))
         self._connection = None

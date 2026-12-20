@@ -50,7 +50,8 @@ def test_workload_sizes_and_limits():
 )
 async def test_three_shells(monkeypatch):
     result = await run(SimpleNamespace(mode="warm", repeats=1, check_only=True))
-    assert all(not row["errors"] and all(row["equal"].values()) for row in result["warm"]["checks"])
+    for row in result["warm"]["checks"]:
+        assert not row["errors"] and all(row["equal"].values()), row
     async with runners("warm") as group:
         files = preview.notes(8)
         for runner in group:

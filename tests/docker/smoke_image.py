@@ -200,7 +200,8 @@ def run_smoke(image: str) -> None:
         try:
             base_url = start_container(image, container, data, token)
             result, _ = api_request("/version", {})
-            assert result["success"] and result["answer"] == version
+            assert result["success"], result
+            assert result["answer"] == version, (result["answer"], version)
             health = check_api_access(base_url, token)
             check_mcp(base_url, token)
             note = "# Docker persistence\n\nDurable quokka memory survives container replacement.\n"

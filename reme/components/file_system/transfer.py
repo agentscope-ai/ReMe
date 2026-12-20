@@ -8,10 +8,10 @@ import zipfile
 from contextvars import ContextVar
 from hashlib import blake2b
 from os import urandom
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 from tempfile import SpooledTemporaryFile
 
-from ...schema.file_path import RemePath
+from ...schema.file_path import RemePath, is_windows_reserved
 from ...schema.file_system_error import FileSystemError
 from ...schema.storage import WriteCondition
 from ...utils.concurrency import complete_in_thread
@@ -119,10 +119,7 @@ def entries(archive, limits):
         directory = member.is_dir()
         parts = tuple(name.removesuffix("/").split("/"))
         RemePath(parts)
-        if any(
-            PureWindowsPath(p).drive or p.endswith((" ", ".")) or PureWindowsPath(p).is_reserved() or ":" in p
-            for p in parts
-        ):
+        if any(":" in p or p.endswith((" ", ".")) or is_windows_reserved(p) for p in parts):
             raise ValueError("Invalid portable filename")
         kind = stat.S_IFMT(member.external_attr >> 16)
         if kind not in (0, stat.S_IFDIR if directory else stat.S_IFREG):

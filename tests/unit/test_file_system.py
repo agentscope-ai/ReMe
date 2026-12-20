@@ -1,5 +1,6 @@
 """Core workspace operations and public entry points."""
 
+import json
 import subprocess
 import sys
 from unittest.mock import AsyncMock
@@ -21,7 +22,7 @@ def test_retired_note_roots_do_not_silently_change(make_app, option, replacement
 
 
 def test_cli_patch_from_stdin(tmp_path):
-    subprocess.run(
+    result = subprocess.run(
         [
             sys.executable,
             "-m",
@@ -32,11 +33,16 @@ def test_cli_patch_from_stdin(tmp_path):
             f"workspace_dir={tmp_path}",
             "enable_logo=false",
             "log_to_file=false",
+            "log_to_console=true",
+            "cli_json=true",
         ],
         input="*** Begin Patch\n*** Add File: project/cli.md\n+中文 $HOME\n*** End Patch\n".encode(),
+        capture_output=True,
         check=True,
         timeout=60,
     )
+    assert json.loads(result.stdout)["success"]
+    assert result.stderr
     assert (tmp_path / "project/cli.md").read_bytes() == "中文 $HOME\n".encode()
 
 

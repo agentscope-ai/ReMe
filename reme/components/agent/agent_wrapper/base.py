@@ -77,6 +77,9 @@ class BaseAgentWrapper(BaseComponent):
         language = self.app_context.app_config.language if self.app_context else ""
         self.prompt = PromptHandler.for_class(type(self), language)
         self._reme_skill = self.prompt.load_skill("reme")
+
+    async def _start(self) -> None:
+        """Report the SDK once the application's logging settings are active."""
         if self.SDK_PACKAGE:
             try:
                 sdk_version = metadata.version(self.SDK_PACKAGE)
