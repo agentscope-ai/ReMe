@@ -39,64 +39,102 @@ ReMe 是一个开源、本地优先的 AI Agent 记忆系统，由**记忆文件
 
 ## 📰 最新动态
 
-- [2026.12] - **`NEW`** **[认识 ReMe5](https://reme.agentscope.io/zh/blog/reme5)** —— 面向 AI Agent 的本地优先记忆文件系统与统一上下文层。
+- [2026.12] - **`NEW`** **[ReMe5 正式发布](https://reme.agentscope.io/zh/blog/reme5)** —— 面向 AI Agent 的本地优先记忆文件系统与统一上下文层。
 
-## 快速开始
+## 🚀 快速开始
 
-一封邮件投递了两次，应该增加重试次数吗？用 `file_system` 预设查一查。它不采集会话，也不需要模型或 API 密钥。
+### 安装
 
-**1. 启动 ReMe。** 准备好 Rust 工具链，在[仓库根目录](https://github.com/agentscope-ai/ReMe)打开两个终端，激活同一个 Python 3.11+ 虚拟环境。在第一个终端执行以下命令，保持服务运行。
+需要 Python 3.11+。
+
+**从 pip 安装**
 
 ```bash
-python -m pip install ./rust -e .
-reme start config=file_system workspace_dir=.reme-shell-demo/mailer
+pip install "reme-ai[core]"
 ```
 
-**2. 查清第 42 号邮件的投递过程。** 在第二个终端写入两天的排查记录，按邮件编号搜索。请使用空的示例工作区，`Add File` 会覆盖同名文件。
+**从源码安装**（需要 [Rust](https://rustup.rs/) 1.100.1）
 
 ```bash
-reme apply_patch <<'PATCH'
-*** Begin Patch
-*** Add File: project/mon.md
-+The client timed out sending mail 42.
-+TODO trace mail 42
-*** Add File: project/tue.md
-+The server accepted mail 42 before the timeout.
-+TODO trace mail 42
-+TODO test retries with the same message ID
-*** End Patch
-PATCH
-
-reme shell cmd="rg -n 'mail 42' remefs://project"
+git clone https://github.com/agentscope-ai/ReMe.git
+cd ReMe
+pip install ./rust -e ".[core]"
 ```
 
-关键线索在 `tue.md` 第一行。**客户端超时前，服务端已经收到了邮件。** 此时重试可能导致重复投递。
+### 启动 ReMe 服务
 
-**3. 留下交接清单。** 两天的笔记里有三行 TODO，实际只有两件事。下面的脚本合并重复项，保留每条记录的文件路径和行号。
+ReMe 默认监听 Codex 和 Claude Code 会话，并将选中的内容发给模型。先[配置模型和日志来源](https://reme.agentscope.io/zh/configuration)，再在第一个终端启动服务并保持运行。
 
 ```bash
-reme python <<'PY'
-tasks = {}
-for hit in reme.iter_grep("^TODO ", "remefs://project", glob="*.md"):
-    tasks.setdefault(hit.text, []).append(f"{hit.path}#{hit.line}")
-lines = [f"{task} ({', '.join(refs)})" for task, refs in tasks.items()]
-reme.tee("remefs://project/handoff.md", stdin="\n".join(lines), create_only=True)
-PY
+reme start
 
-reme shell cmd="cat remefs://project/handoff.md"
+# 自定义监听地址、端口和工作区
+# reme start service.host=127.0.0.1 service.port=2444 workspace_dir=./.reme-demo
+```
+
+### 5 分钟 ReMe Demo
+
+在第二个终端激活同一个 Python 环境。ReMe CLI 默认连接 `127.0.0.1:2333`。使用上面的自定义配置时，给每条命令加上 `host=127.0.0.1 port=2444`。
+
+**`reme shell` 写入并查找待办事项**
+
+请使用空工作区，示例会覆盖 `project/` 下的 `mon.md` 和 `tue.md`。
+
+```bash
+reme shell <<'SH'
+echo 'TODO trace mail 42' > remefs://project/mon.md
+echo 'TODO trace mail 42' > remefs://project/tue.md
+echo 'TODO test retries' >> remefs://project/tue.md
+rg -n '^TODO ' remefs://project | head -n 5
+SH
 ```
 
 ```text
-TODO trace mail 42 (remefs://project/mon.md#2, remefs://project/tue.md#2)
-TODO test retries with the same message ID (remefs://project/tue.md#3)
+remefs://project/mon.md:1:TODO trace mail 42
+remefs://project/tue.md:1:TODO trace mail 42
+remefs://project/tue.md:2:TODO test retries
 ```
 
-现在打开 `.reme-shell-demo/mailer/project/handoff.md`，就能看到同一份清单。`create_only=True` 保护已有文件，重跑示例时请换一个空工作区。
+**`reme python` 保存并打印去重后的两项任务**
+
+```bash
+reme python <<'PY'
+notes = reme.iter_grep("^TODO ", "remefs://project", glob="*.md")
+tasks = sorted({hit.text.strip() for hit in notes})
+handoff = "\n".join(tasks)
+reme.tee("remefs://project/handoff.md", stdin=handoff, create_only=True)
+print(handoff)
+PY
+```
+
+```text
+TODO test retries
+TODO trace mail 42
+```
+
+**`reme list_context` 查询最近一次会话**
+
+```bash
+reme list_context type=session limit=1
+```
+
+下面是 ReMe [处理一轮 Codex 会话](#上下文层)后返回的 `session.items[0]` 示例。新工作区如果只有上面两份笔记，`items` 为空。
+
+```json
+{
+  "description": "Trace mail 42 and test retries with the same message ID.",
+  "origin_path": "remefs://auto_memory/codex/mail-42/OVERVIEW.md",
+  "harness": "codex",
+  "session_id": "mail-42"
+}
+```
+
+[查看使用 `reme apply_patch` 并保留出处的完整示例](https://reme.agentscope.io/zh/quick_start)
 
 <details>
 <summary>切换存储后端，保留相同的 remefs:// 路径</summary>
 
-默认把文件保存在本地目录。内置后端还支持 SSH、SFTP 和 SQLite。接入其他数据库需要自定义存储适配器。切换后端不会自动迁移已有文件。要试用 SQLite，先停止当前服务，再启动空工作区，重跑快速开始的第 2、3 步。
+默认把文件保存在本地目录。内置后端还支持 SSH、SFTP 和 SQLite。接入其他数据库需要自定义存储适配器。切换后端不会自动迁移已有文件。要试用 SQLite，先停止当前服务，再启动空工作区，重跑上面的 Shell 和 Python 示例。
 
 ```bash
 reme start config=file_system workspace_dir=.reme-shell-demo/db \
@@ -107,6 +145,16 @@ reme start config=file_system workspace_dir=.reme-shell-demo/db \
 [文件系统与权限](https://reme.agentscope.io/zh/file_system) · [Docker 部署与备份](https://reme.agentscope.io/zh/deployment) · [自定义存储](https://github.com/agentscope-ai/ReMe/blob/main/reme/components/storage/base.py)
 
 </details>
+
+## 🤝 将 ReMe 接入你的 Agent
+
+保持 ReMe 服务运行，把 [ReMe Skill](reme/builtin/skills/reme_zh/SKILL.md) 保存到 Agent 的技能目录下，路径为 `reme/SKILL.md`。在 Agent 的终端运行 `reme health_check`，返回 `healthy` 即可通过 CLI 使用 ReMe。
+
+完成上面的演示后，在新会话中试试这句话。
+
+> 用 ReMe 读取 `remefs://project/handoff.md`。哪项任务同时出现在 `mon.md` 和 `tue.md` 中？请给出文件路径和行号。
+
+[接入指南](https://reme.agentscope.io/zh/integration) · [命令参考](https://reme.agentscope.io/zh/reference/jobs)
 
 ## 上下文层
 
@@ -122,35 +170,9 @@ reme start config=file_system workspace_dir=.reme-shell-demo/db \
 
 **先确定哪些日志可以交给模型。** 直接执行 `reme start` 默认会监听 `~/.codex/sessions` 和 `~/.claude/projects`，并把选中的内容发给配置的模型。请按[配置指南](https://reme.agentscope.io/zh/configuration)设置模型、`REME_CODEX_SESSIONS` 和 `REME_CLAUDE_PROJECTS`。如需项目记忆，请先[绑定项目目录](https://reme.agentscope.io/zh/context)。
 
-停止第一个终端里的服务，为这个示例启动独立工作区。
-
-```bash
-python -m pip install ./rust -e ".[core]"
-reme start config=default workspace_dir=.reme-shell-demo/context
-```
-
-ReMe 默认从日志末尾开始读取。启动后，在授权目录中产生一轮新对话。等整理完成后，在第二个终端按范围查询已有记录。
-
-```bash
-reme list_context type=session
-reme list_context type=project
-reme list_context type=global
-```
+修改配置后请重启 ReMe。ReMe 默认从日志末尾开始读取。启动后，在授权目录中产生一轮新对话。等整理完成后，重新运行上面的 `reme list_context` 命令。
 
 个人助手还可以用 `reme manage_reminder action=list status=pending` 查询[待处理提醒](https://reme.agentscope.io/zh/reminder)。
-
-## 接入你的 Agent
-
-- **通过 CLI 接入**。把 [ReMe Skill](reme/builtin/skills/reme_zh/SKILL.md) 交给能运行 `reme` 的 Agent，它就可以直接调用 `reme shell`、`reme python` 和 `reme search`。
-- **通过 MCP 接入**。保持服务运行，让客户端连接 `http://127.0.0.1:2333/mcp`。
-
-根据正在运行的工作区，在新会话中试试下面的任务。
-
-> **快速开始** · 用 ReMe 读取 `remefs://project/handoff.md`，查回两天的原始笔记。我们应该直接增加发信重试次数吗？请引用证据，给出下一步测试建议。
-
-> **上下文层** · 用 ReMe 找到我最近一次 Codex 会话的交接记录。哪些结论已经验证？还有什么问题没解决？我应该从哪里接着做？
-
-[接入指南](https://reme.agentscope.io/zh/integration) · [命令参考](https://reme.agentscope.io/zh/reference/jobs) · [内置 Skills](https://reme.agentscope.io/zh/reference/skills)
 
 ## 扩展 ReMe
 

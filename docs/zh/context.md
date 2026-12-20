@@ -20,6 +20,8 @@ reme list_context type=session harness=codex limit=5
 reme list_context type=global
 ```
 
+会话查询结果中，工作目录未知时省略 `working_directories`，没有匹配项目时省略 `project_names`。
+
 匹配时优先选择最深的已配置祖先目录。项目已列出但没有概览时，检查日志中的工作路径、[采集起点](./connector.md)、Agent 状态和索引刷新。只有手写笔记时，请直接用 `reme search`。
 
 ## 交接时如何核实
