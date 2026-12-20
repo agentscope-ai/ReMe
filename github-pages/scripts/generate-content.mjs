@@ -30,6 +30,7 @@ const archivedBenchmarks = [
 
 const externalDocumentRewrites = {
   "README.md": [
+    ['src="github-pages/public/favicon.svg"', 'src="/reme-icon.svg"'],
     ['href="./LICENSE"', 'href="https://github.com/agentscope-ai/ReMe/blob/main/LICENSE"'],
     ['href="./README.md"', 'href="/en/overview"'],
     ['href="./README_ZH.md"', 'href="/zh/overview"'],
@@ -39,6 +40,7 @@ const externalDocumentRewrites = {
     ["(docs/en/", "(./"],
   ],
   "README_ZH.md": [
+    ['src="github-pages/public/favicon.svg"', 'src="/reme-icon.svg"'],
     ['href="./LICENSE"', 'href="https://github.com/agentscope-ai/ReMe/blob/main/LICENSE"'],
     ['href="./README.md"', 'href="/en/overview"'],
     ['href="./README_ZH.md"', 'href="/zh/overview"'],

@@ -130,6 +130,7 @@ test("publishes the root READMEs as localized project overviews", async () => {
     // Shell comments inside fenced examples are not Markdown headings.
     const prose = overview.replace(/^```[^\n]*\n[\s\S]*?^```[ \t]*$/gm, "");
     assert.equal(prose.match(/^(?:# |<h1\b)/gm)?.length, 1);
+    assert.match(overview, /<h1[^>]*>\s*<img src="\/reme-icon\.svg"/);
     const skill = language === "en" ? "reme" : "reme_zh";
     assert.ok(overview.includes(`(https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/skills/${skill}/SKILL.md)`));
     const image = overview.match(/<img [^>]*src="(\.\.\/figure\/[^"]+)"/);
@@ -198,7 +199,10 @@ test("generates only callable Jobs from the default and file system presets", as
 test("keeps generated content disposable and excludes internal plans", async () => {
   await assert.rejects(access(path.join(generatedDir, "plans")));
   await access(path.join(generatedDir, ".vitepress", "config.mts"));
-  await access(path.join(generatedDir, "public", "reme-icon.svg"));
+  assert.deepEqual(
+    await readFile(path.join(generatedDir, "public", "reme-icon.svg")),
+    await readFile(path.join(siteDir, "public", "favicon.svg")),
+  );
   assert.equal(
     (await readFile(path.join(generatedDir, "public", "CNAME"), "utf8")).trim(),
     "reme.agentscope.io",
