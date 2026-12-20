@@ -163,21 +163,7 @@ reme start config=file_system workspace_dir=.reme-shell-demo/db \
 
 ### ReMe File System
 
-Agent 可以用 Linux 风格的 Shell 命令和 Python CodeAct 在共享的 `remefs://` 工作区中读写记忆。以上面的邮件任务为例，ReMe 处理完一次 Codex 会话后，工作区可能包含这些文件。
-
-```text
-remefs://
-├── global/                       # 跨项目的知识和偏好
-│   ├── OVERVIEW.md
-│   └── preferences.md
-├── project/                      # 项目笔记和决策
-│   ├── handoff.md
-│   └── mailer/OVERVIEW.md
-├── auto_memory/                  # 会话摘要和后续任务
-│   └── codex/mail-42/OVERVIEW.md
-└── resource/                     # 采集到的会话消息
-    └── codex/mail-42.jsonl
-```
+Agent 可以用 Linux 风格的 Shell 命令和 Python CodeAct 在共享的 `remefs://` 工作区中读写记忆。
 
 记忆以 Markdown 文件为准。ReMe 可以根据正文、frontmatter 和链接重建索引。
 

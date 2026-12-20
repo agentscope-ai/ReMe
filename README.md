@@ -163,21 +163,7 @@ After the demo, try this in a new session.
 
 ### ReMe File System
 
-Agents use Linux-style shell commands and Python CodeAct to read and write memory in a shared `remefs://` workspace. Here’s how the mail example could look after ReMe processes a Codex session.
-
-```text
-remefs://
-├── global/                       # Knowledge and preferences across projects
-│   ├── OVERVIEW.md
-│   └── preferences.md
-├── project/                      # Project notes and decisions
-│   ├── handoff.md
-│   └── mailer/OVERVIEW.md
-├── auto_memory/                  # Session summaries and next steps
-│   └── codex/mail-42/OVERVIEW.md
-└── resource/                     # Captured messages
-    └── codex/mail-42.jsonl
-```
+Agents use Linux-style shell commands and Python CodeAct to read and write memory in a shared `remefs://` workspace.
 
 Markdown files are the source of truth. ReMe can rebuild its indexes from the text, frontmatter and links in these files.
 
