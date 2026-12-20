@@ -13,7 +13,7 @@ from benchmark import search, storage
 from benchmark.common import latency, rounds
 from benchmark.fixtures import BACKENDS
 from benchmark.report import render
-from benchmark.shell import preview, scaling, suite
+from benchmark.shell import preview, scaling, small, suite
 from benchmark.shell.cases import Case, workloads
 from benchmark.shell.runners import Output, runners
 from benchmark.shell.suite import measure, run, validate
@@ -85,15 +85,44 @@ async def test_three_shells(monkeypatch):
         assert not removed["errors"] and all(removed["equal"].values())
 
 
-def test_published_tables_match_samples():
+@pytest.mark.parametrize(("data", "page"), [("linux.json", "README.md"), ("small.json", "small.md")])
+def test_published_tables_match_samples(data, page):
     root = Path(__file__).resolve().parents[2]
     results = root / "benchmark/results"
-    report = json.loads((results / "linux.json").read_text(encoding="utf-8"))
-    assert render(report) in (results / "README.md").read_text(encoding="utf-8")
+    report = json.loads((results / data).read_text(encoding="utf-8"))
+    assert render(report) in (results / page).read_text(encoding="utf-8")
     for language, name in [("en", "README.md"), ("zh", "README_ZH.md")]:
         homepage = (root / name).read_text(encoding="utf-8")
         for table in render(report, language).split("\n\n"):
             assert table in homepage
+
+
+def test_small_files_match_published_workloads():
+    path = Path(__file__).resolve().parents[2] / "benchmark/results/small.json"
+    report = json.loads(path.read_text(encoding="utf-8"))
+    rows = iter(report["small"])
+    for files, cases in small.workloads():
+        digest = suite.fingerprint(files)
+        for case in cases:
+            row = next(rows)
+            assert (row["case"], row["script"], row["expected_exit"]) == (case.name, case.script, case.code)
+            assert row["files_sha256"] == digest and not row["errors"]
+            assert all(len(values) == report["repeats"] for values in row["samples_ms"].values())
+            if case.name in {"cat-16KiB", "cat-4x4096", "cat-16x1024", "cat-64x256"}:
+                assert len(case.stdout.encode()) == 16384
+    assert next(rows, None) is None
+
+
+def test_small_files_optional_baseline():
+    row = dict(case="cat-1KiB", samples_ms=dict(bash=[1], local=[2], sqlite=[3]), errors={})
+    report = dict(small=[row], repeats=1, reme_python_sha256={"current": "current"})
+    assert "speedup" not in render(report)
+    report["reme_python_sha256"]["baseline"] = "before"
+    row["samples_ms"]["baseline"] = [5]
+    assert "2.50×" in render(report)
+    row["errors"]["baseline"] = "truncated"
+    text = render(report)
+    assert "FAIL" in text and "truncated" in text and "×" not in text
 
 
 def test_no_ratio_for_failed_sample():

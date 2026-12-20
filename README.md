@@ -232,13 +232,37 @@ We ran 22 fixed scripts on identical files and compared stdout, stderr, exit sta
 | File changes | 5/5 | 5/5 | 5/5 |
 | Total | 22/22 | 22/22 | 22/22 |
 
-### How long does each task take?
+### How much faster is Local on small files?
 
-We pinned each batch to four physical cores and rotated the execution order. Each cell summarizes 60 trials across two batches of 30. These warm runs include launching external tools in Bash and parsing, permission checks and storage access in ReMe. They exclude worker startup. Lower is better.
+**Batching helped most when the same 16 KiB was spread across many files.** Reading a single file took Local from 0.98 to 0.95 ms. Reading 64 files went from 27.65 to 7.55 ms, a **3.66× speedup**. Bash read the same 64 files in 1.14 ms.
+
+All four workers used identical UTF-8 notes and rotated on the same four physical cores. Each cell covers 100 warm trials including command execution and output transfer. Local speedup divides the previous median by the new median. Values above 1 mean faster reads.
+
+| Small files (median, ms) | Bash | Local before | Local after | SQLite | Local speedup |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Read 128 B | 0.59 | 0.81 | 0.77 | 0.78 | 1.05× |
+| Read 1 KiB | 0.55 | 0.87 | 0.82 | 0.79 | 1.06× |
+| Read 4 KiB | 0.56 | 0.87 | 0.85 | 0.83 | 1.02× |
+| Read 32 KiB | 0.57 | 1.11 | 1.05 | 1.07 | 1.06× |
+| First 5 lines of 8 KiB | 0.60 | 1.29 | 1.31 | 1.38 | 0.99× |
+| Lines 61–65 of 8 KiB | 0.78 | 1.75 | 1.70 | 1.75 | 1.03× |
+| Search 8 KiB with rg | 1.54 | 2.17 | 1.78 | 1.71 | 1.22× |
+| Read 1 × 16 KiB | 0.56 | 0.98 | 0.95 | 0.96 | 1.03× |
+| Read 4 × 4 KiB | 0.61 | 2.82 | 1.61 | 1.45 | 1.75× |
+| Read 16 × 1 KiB | 0.78 | 8.05 | 2.93 | 2.46 | 2.74× |
+| Read 64 × 256 B | 1.14 | 27.65 | 7.55 | 6.30 | 3.66× |
+| Search 4 × 1 KiB with rg | 3.80 | 5.25 | 2.76 | 2.54 | 1.90× |
+| Search 16 × 1 KiB with rg | 3.88 | 13.93 | 4.03 | 3.42 | 3.46× |
+| Search 32 × 1 KiB with rg | 4.06 | 25.10 | 5.46 | 4.58 | 4.60× |
+
+Local finished ahead of Bash with ripgrep on four notes and took about the same time on 16. Reading the first five lines of a single note barely changed. [All 30 tasks, P95 and raw samples](benchmark/results/small.md)
+
+### How do larger workloads compare?
+
+This separate experiment used four physical cores per batch and rotated the execution order. Each cell summarizes 60 trials across two batches of 30. These warm runs include launching external tools in Bash and parsing, permission checks and storage access in ReMe. They exclude worker startup. Lower is better.
 
 | Task (median / P95, ms) | Bash | ReMe Local | ReMe SQLite |
 | --- | ---: | ---: | ---: |
-| Read 1 KiB | 0.59 / 0.82 | 0.79 / 0.90 | 0.79 / 0.86 |
 | Extract 20 lines from 4 MiB | 3.11 / 3.50 | 20.24 / 21.02 | 25.89 / 26.80 |
 | Search 1,000 notes | 8.60 / 9.75 | 87.61 / 89.37 | 69.14 / 70.16 |
 | First 5 hits near the start of 4 MiB | 2.31 / 2.86 | 3.34 / 3.60 | 5.45 / 6.05 |

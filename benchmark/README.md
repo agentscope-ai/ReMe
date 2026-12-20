@@ -30,6 +30,19 @@ python -m benchmark report shell.json --readme zh
 
 本次发布结果使用 glibc 2.35。预热和 CLI 各跑两批，每批 30 轮，三组在同一个任务内轮换执行。表格根据合并后的 60 次原始耗时计算中位数和 P95。具体 CPU 分配、工具版本、机器负载与复现命令见[实验环境](results/README.md#environment)。
 
+## 小文件读取
+
+[30 项实测](results/small.md)单独测常驻进程。单篇读取覆盖 128 B 到 32 KiB，8 KiB 笔记另测按行读取、计数、搜索和预览。多文件读取固定 16 KiB 总量，分别读 1、4、16、64 个文件。另用 4、16、32 篇 1 KiB 笔记测搜索命中、无命中和管道计数。
+
+```bash
+python -m benchmark small --repeats 100 > small.json
+python -m benchmark small --baseline ../reme-before --repeats 100 > comparison.json
+python -m benchmark report comparison.json --readme zh
+python -m benchmark report benchmark/results/small.json
+```
+
+第一条命令比较 Bash、Local、SQLite。第二条额外启动一个 Local 进程，加载指定源码目录中的 `reme/`。该目录必须可信，两版共用当前解释器和引擎。各组轮换执行，改前耗时除以改后耗时得到 Local 提速倍数。发布的表格只使用校验通过且样本数完整的结果。
+
 ## 如何校验
 
 1. [执行器](shell/runners.py) 为三组准备相同的工作区，逐文件核对内容。脚本里的 `@` 分别替换成 `project` 和 `remefs://project`。固定 `LC_ALL=C`，脚本不依赖上次调用设置的变量或工作目录。

@@ -151,12 +151,13 @@ class Runner:
 
 
 @asynccontextmanager
-async def runners(mode):
-    """Keep three independent volumes on one filesystem, outside the checkout."""
+async def runners(mode, *, baseline=None):
+    """Keep independent volumes on one filesystem, outside the checkout."""
     with TemporaryDirectory() as base:
         async with AsyncExitStack() as stack:
             group = []
-            for name in NAMES:
+            names = (*NAMES, "baseline") if baseline else NAMES
+            for name in names:
                 workspace = Path(base) / name
                 context = ApplicationContext(workspace_dir=str(workspace))
                 backend = SQLiteStorage if name == "sqlite" else LocalStorage
@@ -174,7 +175,11 @@ async def runners(mode):
                 options = {"env": env, "cwd": workspace}
                 runner = Runner(name, storage, options)
                 if mode == "warm":
-                    argv = BASH if name == "bash" else [sys.executable, "-m", "benchmark.shell.worker", name]
+                    worker = Path(__file__).resolve().with_name("worker.py")
+                    if name == "baseline":
+                        env["PYTHONPATH"] = str(baseline.resolve()) + os.pathsep + env["PYTHONPATH"]
+                    backend_name = "local" if name == "baseline" else name
+                    argv = BASH if name == "bash" else [sys.executable, str(worker), backend_name]
                     runner.worker = await stack.enter_async_context(process(argv, options))
                 else:
                     runner.cli = BASH + ["-c"] if name == "bash" else await service(stack, name, options)

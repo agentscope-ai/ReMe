@@ -15,6 +15,9 @@ def parse_args():
     shell.add_argument("--mode", choices=["warm", "cli", "both"], default="warm")
     shell.add_argument("--sizes", type=positive, nargs="+", default=[100, 1000])
     shell.add_argument("--check-only", action="store_true")
+    small = commands.add_parser("small", help="warm reads of small UTF-8 notes")
+    small.add_argument("--baseline", type=Path, help="also run Local from this ReMe checkout")
+    small.add_argument("--repeats", type=positive, default=60)
     preview = commands.add_parser("preview", help="full search vs first five hits in each Shell")
     preview.add_argument("--files", type=positive, default=100)
     scaling = commands.add_parser("scaling", help="concurrent searches sharing one FileSystem")
@@ -79,6 +82,14 @@ def main():
         from .report import render
 
         print(render(json.loads(args.source.read_text(encoding="utf-8")), args.readme))
+        return
+    if args.command == "small":
+        from .shell import small
+
+        result = asyncio.run(small.run(args))
+        print(json.dumps(result, ensure_ascii=False))
+        if any(row["errors"] for row in result["small"]):
+            raise SystemExit(1)
         return
     if args.command == "shell":
         from .shell import suite

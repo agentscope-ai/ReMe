@@ -82,7 +82,7 @@ async def check(group):
 
 async def measure(group, case, notes, repeats):
     expected = {path: text.encode() for path, text in after(notes, case).items()}
-    samples = {name: [] for name in NAMES}
+    samples = {runner.name: [] for runner in group}
     errors = {}
     for trial, runner in rounds(group, repeats):
         if runner.name in errors:
@@ -141,11 +141,17 @@ async def run(args):
             report[mode] = dict(checks=checks, tasks=[])
             if args.check_only:
                 continue
-            for notes, cases in workloads(args.sizes):
-                await load(group, notes)
-                digest = fingerprint(notes)
-                for case in cases:
-                    print(mode, case.name, file=sys.stderr, flush=True)
-                    row = await measure(group, case, notes, args.repeats)
-                    report[mode]["tasks"].append(dict(row, files_sha256=digest))
+            report[mode]["tasks"] = await measure_tasks(group, workloads(args.sizes), args.repeats, mode)
     return report
+
+
+async def measure_tasks(group, fixtures, repeats, mode):
+    tasks = []
+    for notes, cases in fixtures:
+        await load(group, notes)
+        digest = fingerprint(notes)
+        for case in cases:
+            print(mode, case.name, file=sys.stderr, flush=True)
+            row = await measure(group, case, notes, repeats)
+            tasks.append(dict(row, files_sha256=digest))
+    return tasks

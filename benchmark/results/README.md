@@ -2,6 +2,8 @@
 
 [Method and commands](../README.md) · [Scripts and expected output](../shell/cases.py) · [5,400 individual Shell timings](linux.json) · [Storage and search measurements](diagnostics.json)
 
+[Small-file reads](small.md) compare Bash, both versions of Local and SQLite in a separate 30-task run with 100 trials per cell.
+
 ## Environment
 
 We ran Bash, ReMe Local and ReMe SQLite on one Linux server. Each batch used four physical cores. All three configurations used separate workspaces on the same local ext4 volume.
