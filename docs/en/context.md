@@ -20,6 +20,8 @@ reme list_context type=session harness=codex limit=5
 reme list_context type=global
 ```
 
+Session results omit `working_directories` when no directory is known and `project_names` when no project matches.
+
 The deepest matching ancestor wins. If a project appears without an overview, inspect the logged working directory, [collection start position](./connector.md), agent status and index refresh. For manually written notes use `reme search`.
 
 ## Verify a handoff

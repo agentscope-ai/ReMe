@@ -32,6 +32,27 @@ async def test_global_overview_uses_configured_directory(make_app, tmp_path, opt
         assert not (await app.run_job("shell", cmd=f"echo changed > {target}")).success
 
 
+async def test_list_context_omits_only_empty_session_lists(make_app, tmp_path):
+    root = tmp_path / "workspace/resource/codex"
+    root.mkdir(parents=True)
+    for session, dirs in (("unknown", []), ("unmapped", ["/other"]), ("mapped", ["/work/app"])):
+        record = {"version": 1, "directories": dirs}
+        (root / f"{session}.session.json").write_text(json.dumps(record), encoding="utf-8")
+
+    config = {"context_agent": {"project_context_agent": {"projects": {"mailer": ["/work"]}}}}
+    async with make_app("default", components=config) as app:
+        await app.context.components["context_index"]["default"].reconcile()
+        result = await app.run_job("list_context", type="session")
+        assert result.success
+        items = {item["session_id"]: item for item in result.answer["session"]["items"]}
+        assert "working_directories" not in items["unknown"]
+        assert "project_names" not in items["unknown"]
+        assert items["unmapped"]["working_directories"] == ["/other"]
+        assert "project_names" not in items["unmapped"]
+        assert items["mapped"]["working_directories"] == ["/work/app"]
+        assert items["mapped"]["project_names"] == ["mailer"]
+
+
 async def test_connector_does_not_replay_a_session_after_restart(make_app, tmp_path):
     source = tmp_path / "codex/2026/01/02/rollout-abc.jsonl"
     source.parent.mkdir(parents=True)

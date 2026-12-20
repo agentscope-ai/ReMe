@@ -39,64 +39,102 @@ The Memory File System lets agents read, write and organize memory as Markdown f
 
 ## 📰 Latest Updates
 
-- [2026.12] - **`NEW`** **[Introducing ReMe5](https://reme.agentscope.io/en/blog/reme5)** — a local-first memory file system and a unified context layer for AI agents.
+- [2026.12] - **`NEW`** **[ReMe5 Released](https://reme.agentscope.io/en/blog/reme5)** — a local-first memory file system and a unified context layer for AI agents.
 
-## Quick start
+## 🚀 Quick Start
 
-An email arrived twice. Should you increase the retry count? Use the `file_system` preset to investigate without a model, API key or session collection.
+### Installation
 
-**1. Start ReMe.** Open two terminals at the [repository root](https://github.com/agentscope-ai/ReMe) with the same Python 3.11+ virtual environment and a Rust toolchain. Run these commands in the first terminal and leave the service running.
+Requires Python 3.11+.
+
+**Install from pip**
 
 ```bash
-python -m pip install ./rust -e .
-reme start config=file_system workspace_dir=.reme-shell-demo/mailer
+pip install "reme-ai[core]"
 ```
 
-**2. Find out what happened to mail 42.** In the second terminal, save two notes and search them. Use an empty demo workspace because `Add File` overwrites files with the same names.
+**Install from source** (requires [Rust](https://rustup.rs/) 1.100.1)
 
 ```bash
-reme apply_patch <<'PATCH'
-*** Begin Patch
-*** Add File: project/mon.md
-+The client timed out sending mail 42.
-+TODO trace mail 42
-*** Add File: project/tue.md
-+The server accepted mail 42 before the timeout.
-+TODO trace mail 42
-+TODO test retries with the same message ID
-*** End Patch
-PATCH
-
-reme shell cmd="rg -n 'mail 42' remefs://project"
+git clone https://github.com/agentscope-ai/ReMe.git
+cd ReMe
+pip install ./rust -e ".[core]"
 ```
 
-The first line of `tue.md` explains the risk. **The server accepted the email before the client timed out.** Retrying could send it twice.
+### Start ReMe Service
 
-**3. Leave a handoff.** The notes contain three TODO lines but only two tasks. This script merges duplicates and keeps every source path and line number.
+By default, ReMe watches Codex and Claude Code sessions and sends selected content to your model. [Configure your model and log sources](https://reme.agentscope.io/en/configuration), then leave ReMe running in the first terminal.
 
 ```bash
-reme python <<'PY'
-tasks = {}
-for hit in reme.iter_grep("^TODO ", "remefs://project", glob="*.md"):
-    tasks.setdefault(hit.text, []).append(f"{hit.path}#{hit.line}")
-lines = [f"{task} ({', '.join(refs)})" for task, refs in tasks.items()]
-reme.tee("remefs://project/handoff.md", stdin="\n".join(lines), create_only=True)
-PY
+reme start
 
-reme shell cmd="cat remefs://project/handoff.md"
+# Custom host, port and workspace
+# reme start service.host=127.0.0.1 service.port=2444 workspace_dir=./.reme-demo
+```
+
+### 5-Minute ReMe Demo
+
+Open a second terminal in the same Python environment. The ReMe CLI defaults to `127.0.0.1:2333`. For the custom service above, add `host=127.0.0.1 port=2444` to each command.
+
+**`reme shell` — Write two notes and find their tasks**
+
+Use a fresh workspace. The example overwrites `mon.md` and `tue.md` in `project/`.
+
+```bash
+reme shell <<'SH'
+echo 'TODO trace mail 42' > remefs://project/mon.md
+echo 'TODO trace mail 42' > remefs://project/tue.md
+echo 'TODO test retries' >> remefs://project/tue.md
+rg -n '^TODO ' remefs://project | head -n 5
+SH
 ```
 
 ```text
-TODO trace mail 42 (remefs://project/mon.md#2, remefs://project/tue.md#2)
-TODO test retries with the same message ID (remefs://project/tue.md#3)
+remefs://project/mon.md:1:TODO trace mail 42
+remefs://project/tue.md:1:TODO trace mail 42
+remefs://project/tue.md:2:TODO test retries
 ```
 
-Open `.reme-shell-demo/mailer/project/handoff.md` in your editor to see the same list. The script uses `create_only=True` to protect an existing handoff. Use a fresh workspace to repeat the demo.
+**`reme python` — Save and print the two unique tasks**
+
+```bash
+reme python <<'PY'
+notes = reme.iter_grep("^TODO ", "remefs://project", glob="*.md")
+tasks = sorted({hit.text.strip() for hit in notes})
+handoff = "\n".join(tasks)
+reme.tee("remefs://project/handoff.md", stdin=handoff, create_only=True)
+print(handoff)
+PY
+```
+
+```text
+TODO test retries
+TODO trace mail 42
+```
+
+**`reme list_context` — Check the latest session**
+
+```bash
+reme list_context type=session limit=1
+```
+
+Example `session.items[0]` after ReMe [processes a Codex session](#context-layer). In a fresh workspace, the two notes alone leave `items` empty.
+
+```json
+{
+  "description": "Trace mail 42 and test retries with the same message ID.",
+  "origin_path": "remefs://auto_memory/codex/mail-42/OVERVIEW.md",
+  "harness": "codex",
+  "session_id": "mail-42"
+}
+```
+
+[Full example with `reme apply_patch` and source references](https://reme.agentscope.io/en/quick_start)
 
 <details>
 <summary>Change storage backends and keep the same remefs:// paths</summary>
 
-ReMe stores files locally by default. SSH, SFTP and SQLite are also built in. Other databases require a custom storage adapter. Switching backends does not migrate existing files. To try SQLite, stop the current service, start an empty workspace and repeat steps 2 and 3 of the quick start.
+ReMe stores files locally by default. SSH, SFTP and SQLite are also built in. Other databases require a custom storage adapter. Switching backends does not migrate existing files. To try SQLite, stop the current service, start an empty workspace and repeat the shell and Python examples.
 
 ```bash
 reme start config=file_system workspace_dir=.reme-shell-demo/db \
@@ -107,6 +145,16 @@ reme start config=file_system workspace_dir=.reme-shell-demo/db \
 [Files and permissions](https://reme.agentscope.io/en/file_system) · [Docker and backups](https://reme.agentscope.io/en/deployment) · [Custom storage](https://github.com/agentscope-ai/ReMe/blob/main/reme/components/storage/base.py)
 
 </details>
+
+## 🤝 Use ReMe with Your Agent
+
+Keep ReMe running and save the [ReMe Skill](reme/builtin/skills/reme/SKILL.md) as `reme/SKILL.md` in your agent’s skills directory. Run `reme health_check` in the agent’s terminal. If it returns `healthy`, the agent can use the ReMe CLI.
+
+After the demo, try this in a new session.
+
+> Use ReMe to read `remefs://project/handoff.md`. Which task appears in both `mon.md` and `tue.md`? Cite the file paths and line numbers.
+
+[Integration guide](https://reme.agentscope.io/en/integration) · [Command reference](https://reme.agentscope.io/en/reference/jobs)
 
 ## Context layer
 
@@ -122,35 +170,9 @@ With the `default` preset, [Harness Watchers](https://reme.agentscope.io/en/conn
 
 **Choose which logs to share with the model.** By default, `reme start` watches `~/.codex/sessions` and `~/.claude/projects` and sends selected content to the configured model. Follow the [configuration guide](https://reme.agentscope.io/en/configuration) to set your model, `REME_CODEX_SESSIONS` and `REME_CLAUDE_PROJECTS`. For project memory, [map your working directories](https://reme.agentscope.io/en/context) to a project.
 
-Stop the first service and start a separate workspace for this example.
-
-```bash
-python -m pip install ./rust -e ".[core]"
-reme start config=default workspace_dir=.reme-shell-demo/context
-```
-
-ReMe starts at the end of each log by default. Start a new conversation in a directory you authorized. Once ReMe has processed it, use the second terminal to see which records are available.
-
-```bash
-reme list_context type=session
-reme list_context type=project
-reme list_context type=global
-```
+Restart ReMe if you changed the configuration. ReMe starts at the end of each log by default. Start a new conversation in a directory you authorized. Once ReMe has processed it, rerun the `reme list_context` command above.
 
 A personal agent can also use `reme manage_reminder action=list status=pending` to check [pending reminders](https://reme.agentscope.io/en/reminder).
-
-## Use ReMe with your agent
-
-- **CLI.** Give an agent that can run `reme` the [ReMe Skill](reme/builtin/skills/reme/SKILL.md). It can call `reme shell`, `reme python` and `reme search` directly.
-- **MCP.** Connect your client to `http://127.0.0.1:2333/mcp` while the service is running.
-
-Try one of these prompts in a new session, depending on which workspace is running.
-
-> **Quick start** — Read `remefs://project/handoff.md` with ReMe and check the original notes from both days. Should we increase the email retry count? Cite the evidence and suggest the next test.
-
-> **Context layer** — Find my latest Codex handoff in ReMe. What did we verify, what remains open and where should I start?
-
-[Integration guide](https://reme.agentscope.io/en/integration) · [Command reference](https://reme.agentscope.io/en/reference/jobs) · [Built-in skills](https://reme.agentscope.io/en/reference/skills)
 
 ## Extend ReMe
 

@@ -191,7 +191,11 @@ class LocalContextIndex(BaseContextIndex):
             dirs, names = self.memberships[key]
             if not direct and not any(scope.allows(self.projects.child(name)) for name in names):
                 return None
-            item.update(harness=key[0], session_id=key[1], working_directories=list(dirs), project_names=list(names))
+            item.update(harness=key[0], session_id=key[1])
+            if dirs:
+                item["working_directories"] = list(dirs)
+            if names:
+                item["project_names"] = list(names)
         return item
 
     async def query(self, request, scope):
