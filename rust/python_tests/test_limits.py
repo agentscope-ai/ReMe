@@ -17,5 +17,5 @@ def test_resolve_limits():
 
 def test_restore_files(tmp_path):
     watcher = RemeJsonlWatcher(tmp_path)
-    assert str(watcher.root) == str(tmp_path.resolve())
+    assert tmp_path.samefile(watcher.root)
     watcher.restore_files(b"{}")
