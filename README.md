@@ -1,5 +1,5 @@
 <h1 align="center">
-  <img src="docs/figure/reme_logo.svg" width="38%" alt="ReMe" style="margin-inline: auto">
+  <img src="github-pages/public/favicon.svg" width="112" height="112" alt="ReMe" style="margin-inline: auto">
 </h1>
 
 <p align="center" class="reme-badges">
