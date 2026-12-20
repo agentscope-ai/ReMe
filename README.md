@@ -215,15 +215,30 @@ A personal agent can also use [`reme manage_reminder action=list status=pending`
 - **Add a [Harness Connector](https://reme.agentscope.io/en/plugins/harness_connector).** Bring another agent’s session logs into ReMe so existing Context Agents can process them.
 - **Improve the code or docs.** Follow the [contributing guide](https://reme.agentscope.io/en/contributing) to set up your environment, run checks and submit a pull request.
 
-## Research and benchmarks
+## ReMe Shell benchmarks
 
-We compared Bash, ReMe Local and ReMe SQLite on one Linux server running Alibaba Group Enterprise Linux 7.2 (kernel 4.19.91). It had two Intel Xeon Platinum 8369B processors (64 cores, 128 threads in total) and about 755 GiB of RAM. All three used the same ext4 volume.
+**Local and SQLite both read a single 128 B to 16 KiB note in under 1 ms at the median.** Searching four 1 KiB notes with `rg` took 2.76 ms on Local, 2.54 ms on SQLite and 3.80 ms in Bash with ripgrep.
 
-The benchmark used glibc 2.35, Bash 4.2.46, ripgrep 14.1.1, Python 3.12.14 and SQLite 3.53.4. We tested a ReMe 0.5.0 development snapshot with a release build of reme-engine 0.1.3.
+### Small-file reads and searches
 
-### Does ReMe Shell match Linux Bash?
+These 10 selected tasks ran on the same four physical cores in rotating order. Each median covers 100 warm trials including command execution and output transfer. Timings exclude worker startup.
 
-We ran 22 fixed scripts on identical files and compared stdout, stderr, exit status and the resulting files. For unordered multi-file searches we normalized path prefixes and ignored traversal order.
+| Small files (median, ms) | Bash | ReMe Local | ReMe SQLite |
+| --- | ---: | ---: | ---: |
+| Read 128 B | 0.59 | 0.77 | 0.78 |
+| Read 512 B | 0.55 | 0.79 | 0.79 |
+| Read 1 KiB | 0.55 | 0.82 | 0.79 |
+| Read 2 KiB | 0.56 | 0.83 | 0.80 |
+| Read 4 KiB | 0.56 | 0.85 | 0.83 |
+| Read 8 KiB | 0.55 | 0.88 | 0.87 |
+| Read 16 KiB | 0.56 | 0.95 | 0.96 |
+| Read 32 KiB | 0.57 | 1.05 | 1.07 |
+| Search 4 × 1 KiB with rg | 3.80 | 2.76 | 2.54 |
+| Search 16 × 1 KiB with rg | 3.88 | 4.03 | 3.42 |
+
+### Matching Linux Bash
+
+We ran 22 scripts on identical files and compared stdout, stderr, exit status and resulting file contents. For unordered multi-file searches we normalized path prefixes and ignored traversal order.
 
 | Matching results | Local ↔ Bash | SQLite ↔ Bash | Local ↔ SQLite |
 | --- | ---: | ---: | ---: |
@@ -232,48 +247,9 @@ We ran 22 fixed scripts on identical files and compared stdout, stderr, exit sta
 | File changes | 5/5 | 5/5 | 5/5 |
 | Total | 22/22 | 22/22 | 22/22 |
 
-### How much faster is Local on small files?
+**Test environment** — One Alibaba Group Enterprise Linux 7.2 server (kernel 4.19.91, glibc 2.35) with two Intel Xeon Platinum 8369B processors (64 cores, 128 threads), about 755 GiB of RAM and local ext4 storage. We used Bash 4.2.46, ripgrep 14.1.1, Python 3.12.14, SQLite 3.53.4, a ReMe 0.5.0 development snapshot and a release build of reme-engine 0.1.3.
 
-**Batching helped most when the same 16 KiB was spread across many files.** Reading a single file took Local from 0.98 to 0.95 ms. Reading 64 files went from 27.65 to 7.55 ms, a **3.66× speedup**. Bash read the same 64 files in 1.14 ms.
-
-All four workers used identical UTF-8 notes and rotated on the same four physical cores. Each cell covers 100 warm trials including command execution and output transfer. Local speedup divides the previous median by the new median. Values above 1 mean faster reads.
-
-| Small files (median, ms) | Bash | Local before | Local after | SQLite | Local speedup |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Read 128 B | 0.59 | 0.81 | 0.77 | 0.78 | 1.05× |
-| Read 1 KiB | 0.55 | 0.87 | 0.82 | 0.79 | 1.06× |
-| Read 4 KiB | 0.56 | 0.87 | 0.85 | 0.83 | 1.02× |
-| Read 32 KiB | 0.57 | 1.11 | 1.05 | 1.07 | 1.06× |
-| First 5 lines of 8 KiB | 0.60 | 1.29 | 1.31 | 1.38 | 0.99× |
-| Lines 61–65 of 8 KiB | 0.78 | 1.75 | 1.70 | 1.75 | 1.03× |
-| Search 8 KiB with rg | 1.54 | 2.17 | 1.78 | 1.71 | 1.22× |
-| Read 1 × 16 KiB | 0.56 | 0.98 | 0.95 | 0.96 | 1.03× |
-| Read 4 × 4 KiB | 0.61 | 2.82 | 1.61 | 1.45 | 1.75× |
-| Read 16 × 1 KiB | 0.78 | 8.05 | 2.93 | 2.46 | 2.74× |
-| Read 64 × 256 B | 1.14 | 27.65 | 7.55 | 6.30 | 3.66× |
-| Search 4 × 1 KiB with rg | 3.80 | 5.25 | 2.76 | 2.54 | 1.90× |
-| Search 16 × 1 KiB with rg | 3.88 | 13.93 | 4.03 | 3.42 | 3.46× |
-| Search 32 × 1 KiB with rg | 4.06 | 25.10 | 5.46 | 4.58 | 4.60× |
-
-Local finished ahead of Bash with ripgrep on four notes and took about the same time on 16. Reading the first five lines of a single note barely changed. [All 30 tasks, P95 and raw samples](benchmark/results/small.md)
-
-### How do larger workloads compare?
-
-This separate experiment used four physical cores per batch and rotated the execution order. Each cell summarizes 60 trials across two batches of 30. These warm runs include launching external tools in Bash and parsing, permission checks and storage access in ReMe. They exclude worker startup. Lower is better.
-
-| Task (median / P95, ms) | Bash | ReMe Local | ReMe SQLite |
-| --- | ---: | ---: | ---: |
-| Extract 20 lines from 4 MiB | 3.11 / 3.50 | 20.24 / 21.02 | 25.89 / 26.80 |
-| Search 1,000 notes | 8.60 / 9.75 | 87.61 / 89.37 | 69.14 / 70.16 |
-| First 5 hits near the start of 4 MiB | 2.31 / 2.86 | 3.34 / 3.60 | 5.45 / 6.05 |
-| Deduplicate tasks across 1,000 notes | 9.52 / 9.94 | 110.78 / 112.05 | 91.86 / 92.99 |
-| Append 1 byte to 4 MiB | 0.20 / 0.22 | 14.61 / 17.82 | 33.27 / 35.95 |
-
-Median time to **search 1,000 notes** fell from 702.36 to 87.61 ms on Local (**8.0×** faster) and from 625.06 to 69.14 ms on SQLite (**9.0×** faster). The baseline used 12 trials per cell. The optimized medians were still 10.2× and 8.0× the time of Bash with ripgrep in the same batches.
-
-**Starting a fresh CLI** to read 1 KiB took 1.71 ms for Bash, 72.89 ms for Local and 72.91 ms for SQLite at the median. ReMe includes client startup and an HTTP request to a running service on the same host.
-
-[Before and after](benchmark/OPTIMIZATION.md) · [Methodology](benchmark/README.md) · [Full settings, CLI timings and raw samples](benchmark/results/README.md)
+[All 30 small-file tasks and P95](benchmark/results/small.md) · [Large files, 1,000-note searches and CLI](benchmark/results/README.md) · [Methodology](benchmark/README.md)
 
 ## 📚 Documentation
 

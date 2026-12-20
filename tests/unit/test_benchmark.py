@@ -120,6 +120,10 @@ def test_small_files_optional_baseline():
     report["reme_python_sha256"]["baseline"] = "before"
     row["samples_ms"]["baseline"] = [5]
     assert "2.50×" in render(report)
+    for locale in ("en", "zh"):
+        homepage = render(report, locale)
+        assert "| 1.00 | 2.00 | 3.00 |" in homepage
+        assert "5.00" not in homepage and "2.50×" not in homepage
     row["errors"]["baseline"] = "truncated"
     text = render(report)
     assert "FAIL" in text and "truncated" in text and "×" not in text

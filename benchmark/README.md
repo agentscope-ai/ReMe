@@ -26,6 +26,8 @@ python -m benchmark report shell.json --readme en
 python -m benchmark report shell.json --readme zh
 ```
 
+首页的结果一致性表由 `shell` 样本生成，小文件性能表由 `small` 样本生成。两者都支持 `report --readme en` 和 `report --readme zh`。
+
 默认只跑 `warm`。使用 `--mode cli` 可单独测客户端。进度写入 stderr，结果 JSON 写入 stdout。用 `python -m benchmark report benchmark/results/linux.json` 可直接重建已发布的两组表格，只需要 Python 标准库。新实验应另存文件，确认环境、失败项和样本数后再更新首页。
 
 本次发布结果使用 glibc 2.35。预热和 CLI 各跑两批，每批 30 轮，三组在同一个任务内轮换执行。表格根据合并后的 60 次原始耗时计算中位数和 P95。具体 CPU 分配、工具版本、机器负载与复现命令见[实验环境](results/README.md#environment)。
