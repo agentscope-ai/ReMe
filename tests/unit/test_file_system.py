@@ -68,9 +68,15 @@ async def test_workspace_lock_released_on_close(make_app):
 async def test_python_reads_shell_output_without_a_model(make_app):
     async with make_app() as app:
         assert "agent_wrapper" not in app.context.components
-        assert (await app.run_job("shell", cmd="echo hello > remefs://project/a.md")).success
-        result = await app.run_job("python", code="print(reme.cat('remefs://project/a.md').text, end='')")
+        assert (await app.run_job("shell", cmd="mkdir -p remefs://project/mailer")).success
+        assert (await app.run_job("shell", cmd="echo hello > remefs://project/mailer/a.md")).success
+        result = await app.run_job("python", code="print(reme.cat('remefs://project/mailer/a.md').text, end='')")
         assert result.success and result.answer == "hello\n"
+        matches = await app.run_job(
+            "python",
+            code="print([hit.line for hit in reme.iter_grep('hello', 'remefs://project/mailer', glob='*.md')])",
+        )
+        assert matches.success and matches.answer.strip() == "[1]"
 
 
 @pytest.mark.asyncio

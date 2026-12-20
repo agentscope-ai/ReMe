@@ -8,10 +8,10 @@ description: 用 ReMe CLI 查找记忆、读写 remefs:// 文件、批量处理�
 在宿主终端先用 `reme health_check` 和 `reme help` 确认服务和权限。CLI 默认走 HTTP，远端加 `host=… port=…`，令牌只放在 `REME_API_TOKEN` 环境变量里。
 
 ```bash
-reme shell cmd="cat remefs://project/meeting.md"
+reme shell cmd="cat remefs://project/mailer/meeting.md"
 ```
 
-只有工具时用已授权的 `reme_shell`，参数为 `{"cmd":"cat remefs://project/meeting.md"}`。其他 `reme <操作>` 同理，按实际工具名传 JSON。不要在 ReMe Shell 里运行 `reme` 或切换入口绕过权限。
+只有工具时用已授权的 `reme_shell`，参数为 `{"cmd":"cat remefs://project/mailer/meeting.md"}`。其他 `reme <操作>` 同理，按实际工具名传 JSON。不要在 ReMe Shell 里运行 `reme` 或切换入口绕过权限。
 
 `remefs://` 指向服务工作区。已知路径就读原文，记得字样用 `rg`，按话题或标签用 `search`，跨文件统计用 Python。引用核对过的路径和行号。
 在 `file_system` 中，`project/` 可读写，其中的 Markdown 会建索引。`resource/` 可读，可上传下载。
@@ -21,15 +21,15 @@ reme shell cmd="cat remefs://project/meeting.md"
 | CLI 示例 | 用途 |
 | --- | --- |
 | `reme search query="发布" 'tags=["research"]' limit=5` | 用关键词找段落，用标签筛选文件 |
-| `reme list_tags path=remefs://project order_by=file_count page_size=10` | 不确定标签名时先看哪些标签最常用 |
-| `reme traverse path=remefs://project/meeting.md direction=backward depth=1` | 找出哪些笔记链接到了这份笔记 |
-| `reme shell cmd="sed -n '1,3p' remefs://project/meeting.md"` | 读原文、查目录、搜索和追加 |
-| `reme shell cmd="sed -i 's/pending/verified/g' remefs://project/meeting.md"` | 在可写目录原地替换，默认不输出内容。Context Agent 的 Shell 只读 |
-| `reme update_frontmatter path=remefs://project/meeting.md key=description value="Release notes"` | 只改 Markdown 摘要或标签，保留正文 |
+| `reme list_tags path=remefs://project/mailer order_by=file_count page_size=10` | 不确定标签名时先看哪些标签最常用 |
+| `reme traverse path=remefs://project/mailer/meeting.md direction=backward depth=1` | 找出哪些笔记链接到了这份笔记 |
+| `reme shell cmd="sed -n '1,3p' remefs://project/mailer/meeting.md"` | 读原文、查目录、搜索和追加 |
+| `reme shell cmd="sed -i 's/pending/verified/g' remefs://project/mailer/meeting.md"` | 在可写目录原地替换，默认不输出内容。Context Agent 的 Shell 只读 |
+| `reme update_frontmatter path=remefs://project/mailer/meeting.md key=description value="Release notes"` | 只改 Markdown 摘要或标签，保留正文 |
 | `reme apply_patch < changes.patch` | 新建、覆盖、局部修改或删除 UTF-8 文件 |
-| `reme view_image path=remefs://project/board.png detail=high` | 看图片。细节可选 `high` 或 `original` |
-| `reme python code="print(reme.head('remefs://project/meeting.md', n=3).text)"` | 读取前三行，或在脚本里组合多步操作 |
-| `reme list_context type=session` | 从会话概览找到交接记录 |
+| `reme view_image path=remefs://project/mailer/board.png detail=high` | 看图片。细节可选 `high` 或 `original` |
+| `reme python code="print(reme.head('remefs://project/mailer/meeting.md', n=3).text)"` | 读取前三行，或在脚本里组合多步操作 |
+| `reme list_context type=session` | 查找会话概览 |
 | `reme list_projects` | 查询项目与工作目录的映射 |
 | `reme manage_agent action=list` | 查看各 Agent 的开关和积压 |
 | `reme manage_agent action=get_task agent_name=auto-dream` | 查看生效的完整任务及来源 |
@@ -49,19 +49,20 @@ reme shell cmd="cat remefs://project/meeting.md"
 
 ## 从 Bash 传入多行文本
 
-省略正文参数，用带引号的 HereDoc 保留缩进和变量。直接调用工具时只传 `patch`、`cmd` 或 `code` 的正文。以下示例会写入 `project/plan.md`。
+省略正文参数，用带引号的 HereDoc 保留缩进和变量。直接调用工具时只传 `patch`、`cmd` 或 `code` 的正文。以下示例会写入 `project/mailer/plan.md`。
 
 ```bash
+reme shell cmd="mkdir -p remefs://project/mailer"
 reme apply_patch <<'PATCH'
 *** Begin Patch
-*** Add File: project/plan.md
+*** Add File: project/mailer/plan.md
 +# 计划
 +TODO 发布文档
 *** End Patch
 PATCH
 
 reme shell <<'EOF'
-notes=remefs://project
+notes=remefs://project/mailer
 for note in "$notes"/*.md; do
     hits=$(grep -n '^TODO ' "$note" | head -n 5)
     if [ -n "$hits" ]; then
@@ -71,14 +72,14 @@ done
 EOF
 
 reme python <<'PY'
-for line in reme.iter_lines("remefs://project/plan.md"):
+for line in reme.iter_lines("remefs://project/mailer/plan.md"):
     if "TODO" in line:
         print(line)
 PY
 
 reme apply_patch <<'PATCH'
 *** Begin Patch
-*** Update File: project/plan.md
+*** Update File: project/mailer/plan.md
 @@
 -TODO 发布文档
 +DONE 发布文档
@@ -89,8 +90,8 @@ PATCH
 本机文件用物理绝对路径。默认跳过相同内容，明确覆盖时加 `overwrite=true`。工具传输需要本机 `transfer_dir` 授权，网络 `/mcp` 不提供传输。
 
 ```bash
-reme upload local_path="$(pwd -P)/plan.md" remefs_path=remefs://project/plan.md
-reme download remefs_path=remefs://project/plan.md local_path="$(pwd -P)/copy.md"
+reme upload local_path="$(pwd -P)/plan.md" remefs_path=remefs://project/mailer/plan.md
+reme download remefs_path=remefs://project/mailer/plan.md local_path="$(pwd -P)/copy.md"
 ```
 
 ## Shell 命令速查
@@ -113,7 +114,7 @@ reme download remefs_path=remefs://project/plan.md local_path="$(pwd -P)/copy.md
 | 查看时间、等待 | `date` `sleep` |
 | 在沙箱里执行 Python | `python -c` |
 
-**哪些项目笔记里写了待办？** 假设 `remefs://project/meeting.md` 里有三行，另一份 `remefs://project/sync.md` 也记了第一行。
+**哪些项目笔记里写了待办？** 假设 `remefs://project/mailer/meeting.md` 里有三行，另一份 `remefs://project/mailer/sync.md` 也记了第一行。
 
 ```text
 TODO 小林 核对接口
@@ -124,7 +125,7 @@ TODO 小林 补测试
 用 `rg` 搜索 Markdown 文件中以 `TODO ` 开头的行。`-n` 保留行号，`head` 最多显示 5 条。
 
 ```bash
-reme shell cmd="rg -n -g '*.md' '^TODO ' remefs://project | head -n 5"
+reme shell cmd="rg -n -g '*.md' '^TODO ' remefs://project/mailer | head -n 5"
 ```
 
 ## Python 批处理
@@ -161,7 +162,7 @@ reme shell cmd="rg -n -g '*.md' '^TODO ' remefs://project | head -n 5"
 
 ```python
 tasks = {}
-for hit in reme.iter_grep("^TODO ", "remefs://project", glob="*.md"):
+for hit in reme.iter_grep("^TODO ", "remefs://project/mailer", glob="*.md"):
     _, owner, task = hit.text.strip().split(maxsplit=2)
     tasks.setdefault(owner, set()).add(task)
 
@@ -169,6 +170,6 @@ report = "\n".join(f"{name} {len(items)} 项" for name, items in sorted(tasks.it
 print(report)
 ```
 
-“核对接口”记了两次，去重后共 **3 项**，小林 2 项，小周 1 项。用户要求保存时，在同一段代码末尾加上 `reme.tee("remefs://project/todo.md", stdin=report, create_only=True)`。脚本中途失败时，之前的写入仍可能生效。重试前先核对 `changed_paths` 里的文件。
+“核对接口”记了两次，去重后共 **3 项**，小林 2 项，小周 1 项。用户要求保存时，在同一段代码末尾加上 `reme.tee("remefs://project/mailer/todo.md", stdin=report, create_only=True)`。脚本中途失败时，之前的写入仍可能生效。重试前先核对 `changed_paths` 里的文件。
 
 并发修改时先用 `reme.stat(path).version` 取版本，再读文件，最后用 `reme.tee(path, stdin=text, expected_version=version)` 写回。版本冲突时重新读取。回显截断时文件可能已写完整。

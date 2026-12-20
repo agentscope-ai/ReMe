@@ -3,9 +3,7 @@ import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { runInNewContext } from "node:vm";
 import { parse as parseYaml } from "yaml";
-import { legacyRoutes } from "../../docs/.vitepress/legacy-routes.mjs";
 
 const siteDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoDir = path.resolve(siteDir, "..");
@@ -16,6 +14,8 @@ test("generates every required bilingual guide", async () => {
     "overview.md",
     "configuration.md",
     "introduction.md",
+    "architecture.md",
+    "troubleshooting.md",
     "file_system.md",
     "shell.md",
     "python.md",
@@ -35,15 +35,9 @@ test("generates every required bilingual guide", async () => {
     "index.md",
     "quick_start.md",
     "memory_search.md",
-    "auto_memory.md",
-    "proactive_runtime.md",
     "contributing.md",
     "plugins/finance-watch.md",
-    "plugin_development.md",
-    "reference/cli.md",
     "reference/jobs.md",
-    "benchmarks/memlens.md",
-    "benchmarks/mobilemem.md",
   ];
   for (const language of ["zh", "en"]) {
     for (const name of names) await access(path.join(generatedDir, language, name));
@@ -57,66 +51,6 @@ test("maps mirrored pages back to their canonical repository sources", async () 
   assert.equal(sourceMap["zh/plugins/finance-watch.md"], "plugins/finance-watch/README.md");
   assert.equal(sourceMap["en/plugins/finance-watch.md"], undefined);
   assert.equal(sourceMap["en/reference/jobs.md"], "reme/builtin/config/default.yaml");
-  for (const language of ["zh", "en"]) {
-    for (const benchmark of ["memlens", "mobilemem"]) {
-      assert.equal(
-        sourceMap[`${language}/benchmarks/${benchmark}.md`],
-        `benchmark/${benchmark}/docs/${language}/evaluation.md`,
-      );
-    }
-  }
-});
-
-test("preserves legacy MemLens addresses and anchors with a generated redirect", async () => {
-  for (const language of ["zh", "en"]) {
-    const legacy = await readFile(path.join(generatedDir, language, "memlens_256k_evaluation.md"), "utf8");
-    const frontmatter = parseYaml(legacy.split("---")[1]);
-    assert.deepEqual(frontmatter.head[0], ["meta", { name: "robots", content: "noindex" }]);
-    assert.match(legacy, /\[MemLens-256K\]\(\.\/benchmarks\/memlens\.md\)/);
-    let destination;
-    runInNewContext(frontmatter.head[1][2], {
-      window: { location: { hash: "#evaluation-settings", replace: (value) => { destination = value; } } },
-    });
-    for (const base of ["/", "/ReMe/"]) {
-      for (const extension of ["", ".html"]) {
-        const oldUrl = `https://reme-docs.local${base}${language}/memlens_256k_evaluation${extension}`;
-        const target = new URL(destination, oldUrl);
-        assert.equal(target.pathname, `${base}${language}/benchmarks/memlens`);
-        assert.equal(target.hash, "#evaluation-settings");
-      }
-    }
-  }
-});
-
-test("legacy guides preserve the site prefix, query and anchor", async () => {
-  for (const lang of ["zh", "en"]) {
-    for (const [from, to] of [["reference/cli", "integration"], ["memory_as_file", "file_system"], ["reme-blog", "blog/"]]) {
-      const page = await readFile(path.join(generatedDir, lang, from + ".md"), "utf8");
-      const { head } = parseYaml(page.split("---")[1]);
-      const location = { search: "?a=1", hash: "#section", replace: (url) => { location.href = url; } };
-      runInNewContext(head[1][2], { window: { location }, location });
-      const url = new URL(location.href, `https://example.org/ReMe/${lang}/${from}`);
-      assert.equal(url.pathname + url.search + url.hash, `/ReMe/${lang}/${to}?a=1#section`);
-    }
-    assert.equal(legacyRoutes[lang + "-memory_as_file"], `/${lang}/file_system`);
-  }
-});
-
-test("archived evaluation links preserve anchors on a pinned revision", async () => {
-  for (const language of ["zh", "en"]) {
-    for (const name of ["beam", "longmemeval", "memlens", "mobilemem", "pibench", "toolmemory"]) {
-      const page = await readFile(path.join(generatedDir, language, "benchmarks", name + ".md"), "utf8");
-      const { head } = parseYaml(page.split("---")[1]);
-      let target;
-      runInNewContext(head[1][2], {
-        window: { location: { hash: "#results", replace: (value) => { target = new URL(value); } } },
-      });
-      assert.equal(target.origin, "https://github.com");
-      assert.match(target.pathname, /^\/agentscope-ai\/ReMe\/blob\/[a-f0-9]{40}\/benchmark\//);
-      assert.ok(target.pathname.includes(`/benchmark/${name}/`));
-      assert.equal(target.hash, "#results");
-    }
-  }
 });
 
 test("publishes the root READMEs as localized project overviews", async () => {
@@ -137,7 +71,7 @@ test("publishes the root READMEs as localized project overviews", async () => {
     assert.ok(image, "the overview must reference a local illustration");
     await access(path.resolve(generatedDir, language, image[1]));
     for (const page of ["memory_search", "context"]) {
-      assert.ok(overview.includes(`(https://reme.agentscope.io/${language}/${page})`));
+      assert.ok(overview.includes(`(/${language}/${page})`));
     }
   }
 });
@@ -159,9 +93,11 @@ test("generates only callable Jobs from the default and file system presets", as
   assert.equal(config.extends, "file_system");
   const jobs = { ...files.jobs };
   for (const [name, job] of Object.entries(config.jobs)) jobs[name] = { ...jobs[name], ...job };
-  const callableJobs = Object.entries(jobs)
-    .filter(([, job]) => job.enabled !== false && job.enable_serve !== false && !["background", "cron"].includes(job.backend))
-    .map(([name]) => name);
+  const callableJobs = [
+    "shell", "apply_patch", "view_image", "python", "upload", "download", "update_frontmatter",
+    "search", "list_tags", "traverse", "health_check", "help", "version",
+    "manage_reminder", "list_context", "list_projects", "manage_agent",
+  ];
 
   for (const language of ["zh", "en"]) {
     const reference = await readFile(path.join(generatedDir, language, "reference", "jobs.md"), "utf8");
@@ -169,7 +105,8 @@ test("generates only callable Jobs from the default and file system presets", as
     assert.match(reference, /reme list_context type=session/);
     assert.match(reference, /reme list_projects/);
     assert.doesNotMatch(reference, /reme list_projects action=/);
-    for (const job of callableJobs) assert.ok(reference.includes(`### ${"`"}${job}${"`"}`), job);
+    const headings = [...reference.matchAll(/^### `([a-z_]+)`$/gm)].map(([, name]) => name);
+    assert.deepEqual(headings.sort(), [...callableJobs].sort());
     for (const name of callableJobs) {
       const section = reference.split("### `" + name + "`")[1].split("\n##")[0];
       assert.ok(section.includes("reme " + name), name);
@@ -181,13 +118,13 @@ test("generates only callable Jobs from the default and file system presets", as
       }
       const mcp = section.indexOf("MCP · `reme_" + name + "`");
       const job = jobs[name];
-      assert.equal(mcp >= 0, job.backend !== "stream" && job.enable_serve !== false && job.enable_tool !== false && !["upload", "download"].includes(name), name);
+      assert.equal(mcp >= 0, job.backend !== "stream" && job.enable_tool !== false && !["upload", "download"].includes(name), name);
       if (mcp >= 0) assert.ok(section.indexOf("reme " + name) < mcp, name);
     }
     assert.doesNotMatch(reference, /MCP · `reme_(read|write|edit)`/);
     assert.doesNotMatch(reference, /^reme (read|write|edit)\b/m);
     assert.doesNotMatch(reference, /^### `(?:read|write|edit|chat|tts|asr)`/m);
-    assert.match(reference, /reme shell cmd="cat remefs:\/\/project\/tue\.md"/);
+    assert.match(reference, /reme shell cmd="cat remefs:\/\/project\/mailer\/tue\.md"/);
     assert.match(reference, /reme apply_patch < changes\.patch/);
     assert.match(reference, /reme upload local_path=/);
     assert.match(reference, /reme download remefs_path=/);
@@ -209,22 +146,13 @@ test("keeps generated content disposable and excludes internal plans", async () 
   );
 });
 
-test("maps every legacy query-string document ID to a generated page", async () => {
-  assert.equal(legacyRoutes["en-quick_start"], "/en/quick_start");
-  assert.equal(legacyRoutes["agents-guide"], "https://github.com/agentscope-ai/ReMe/blob/main/AGENTS.md");
-
-  for (const [id, route] of Object.entries(legacyRoutes)) {
-    if (route.startsWith("https://")) continue;
-    assert.match(route, /^\/(?:zh|en)\//, id);
-    const relative = route.endsWith("/") ? `${route.slice(1)}index.md` : `${route.slice(1)}.md`;
-    await access(path.join(generatedDir, relative));
-  }
-});
-
 test("links the launch article and the four shipped Skills in both languages", async () => {
   for (const lang of ["zh", "en"]) {
     const page = (name) => readFile(path.join(generatedDir, lang, name + ".md"), "utf8");
-    assert.match(await page("blog/index"), /\(\.\/reme5\.md\)/);
+    const blog = await page("blog/index");
+    assert.match(blog, /^## \[[^\]]+\]\(\.\/reme5\.md\)$/m);
+    assert.equal(blog.match(/\(\.\/reme5\.md\)/g)?.length, 1);
+    assert.doesNotMatch(blog, /!\[|\(\/(en|zh)\/blog\//);
     const post = await page("blog/reme5");
     for (const topic of ["harness_connector", "domain_context_agent"]) {
       assert.ok(post.includes(`../plugins/${topic}.md`));
@@ -233,5 +161,47 @@ test("links the launch article and the four shipped Skills in both languages", a
     for (const name of ["reme", "record-skill", "index-skill", "reminder_skill"]) {
       assert.ok(skills.includes(`/${name}${lang === "zh" ? "_zh" : ""}/SKILL.md`));
     }
+  }
+});
+
+test("the product demo uses the three bilingual tutorial results in order", async () => {
+  const examples = JSON.parse(await readFile(path.join(generatedDir, ".vitepress/project-demo.json"), "utf8"));
+  const [find, count, verify] = examples;
+  assert.equal(examples.length, 3);
+  assert.match(find.command, /^reme shell .*grep/);
+  assert.equal(find.output.split("\n").length, 3);
+  assert.match(count.command, /^reme python/);
+  assert.equal(count.output, "2");
+  assert.ok(find.command.includes("remefs://project/mailer/*.md"));
+  assert.ok(count.command.includes("remefs://project/mailer"));
+  assert.ok(verify.command.includes("head -n 1 remefs://project/mailer/tue.md"));
+  assert.equal(verify.output, "The server accepted mail 42 before the client timed out.");
+});
+
+test("task diagrams are accessible, transparent and shared by both languages", async () => {
+  for (const name of ["cover", "files", "hub", "index", "layers", "pipeline", "plugins", "reminders", "scopes"]) {
+    const file = `figure/reme5/${name}.svg`;
+    const svg = await readFile(path.join(generatedDir, file), "utf8");
+    assert.match(svg, /role="img" aria-labelledby="title desc"/);
+    assert.match(svg, /<title id="title">[^<]+<\/title>/);
+    assert.match(svg, /<desc id="desc">[^<]+<\/desc>/);
+    assert.match(svg, /prefers-color-scheme:\s*dark/);
+    assert.match(svg, /prefers-reduced-motion:\s*no-preference/);
+    assert.doesNotMatch(svg, /<rect [^>]*width="100%"/);
+    for (const lang of ["zh", "en"]) {
+      const post = await readFile(path.join(generatedDir, lang, "blog/reme5.md"), "utf8");
+      assert.ok(post.includes(file), `${lang} article should use ${file}`);
+    }
+  }
+});
+
+test("Job tables explain alternatives and required arguments for each action", async () => {
+  for (const lang of ["zh", "en"]) {
+    const reference = await readFile(path.join(generatedDir, lang, "reference/jobs.md"), "utf8");
+    assert.ok(reference.includes("| `execution_timeout` | `number or null` |"));
+    assert.ok(reference.includes("| `notice_id` | `string` | `cancel` / `mark_read` |"));
+    assert.ok(reference.includes("| `message` | `object` | `add` |"));
+    assert.ok(reference.includes("| `task` | `string` | `update_task` |"));
+    assert.match(reference, /\| `query` \| `string` \| (one of|任选其一) \|/);
   }
 });

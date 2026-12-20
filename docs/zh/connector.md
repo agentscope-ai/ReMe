@@ -7,6 +7,8 @@
 | Codex | REME_CODEX_SESSIONS | `*/*/*/rollout-*.jsonl` |
 | Claude Code | REME_CLAUDE_PROJECTS | `*/*.jsonl` |
 
+![日志采集、收件箱和完成确认](../figure/reme5/pipeline.svg)
+
 ## 采集的消息保存在哪里？
 
 Harness Watcher 解析新增事件，对消息做脱敏和长度限制，再写入 `remefs://resource/codex/<session_id>.jsonl` 或 `remefs://resource/claude_code/<session_id>.jsonl`。支持的图片附件保存在 `resource/images/`。原始日志仍留在各自的 Harness 目录中。

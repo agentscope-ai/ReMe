@@ -5,10 +5,10 @@
 ## 查看和定位
 
 ```bash
-reme shell cmd="ls remefs://project"
-reme shell cmd="grep -n TODO remefs://project/*.md | head -n 3"
+reme shell cmd="ls remefs://project/mailer"
+reme shell cmd="grep -n TODO remefs://project/mailer/*.md | head -n 3"
 reme shell <<'SH'
-for note in remefs://project/*.md; do
+for note in remefs://project/mailer/*.md; do
   echo "$note"
   sed -n '1,2p' "$note"
 done
@@ -22,13 +22,13 @@ SH
 ```bash
 reme apply_patch <<'PATCH'
 *** Begin Patch
-*** Update File: project/mon.md
+*** Update File: project/mailer/mon.md
 @@
 -TODO trace message 42
 +DONE trace message 42
 *** End Patch
 PATCH
-reme shell cmd="cat remefs://project/mon.md"
+reme shell cmd="cat remefs://project/mailer/mon.md"
 ```
 
 第二次运行同一补丁时旧内容已变化，应先读回原文。涉及图片时，对已有文件使用 `reme view_image path=remefs://resource/trace.png`。完整命令范围见[用户 Skill](./reference/skills.md)。

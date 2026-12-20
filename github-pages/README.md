@@ -4,6 +4,8 @@ This package builds the VitePress site published at <https://reme.agentscope.io>
 `docs/`. Selected guides and repository READMEs are mirrored into a disposable
 source tree during the build. Do not edit `.generated/` or `dist/`.
 
+See the [design document](./DESIGN.md) for the product story, page structure and illustration guide.
+
 ## Requirements
 
 - Node.js 22.13 or newer
@@ -44,8 +46,9 @@ When adding a canonical guide, add both `docs/zh/<name>.md` and `docs/en/<name>.
 sidebar in `docs/.vitepress/config.mts`. Add repository-owned guides to `externalDocuments` in the generator rather than
 duplicating their full content under `docs/`.
 
-Existing benchmark routes redirect to the archived reports at a fixed Git revision.
-The previous `/{language}/memlens_256k_evaluation` address redirects to the MemLens page while preserving its anchor.
+The home page reads its three command and output pairs from the bilingual quick starts. Keep the paired
+`bash` and `text` blocks identical in both languages. Run the example against a fresh file service when changing it.
+Use canonical paths for links. The build only publishes the current guides and reference pages.
 
 ## Deployment
 

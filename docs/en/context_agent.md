@@ -2,6 +2,16 @@
 
 Take `auto_memory`. Once a connector delivers messages, the agent takes pending work for one session, loads its task and Skills, reads authorized sources and updates notes. A successful run acknowledges the batch. Writes made before interruption may survive, so a retry should inspect the current note first.
 
+## Which task handles a turn?
+
+| Built-in task | Evidence selection | Schedule |
+| --- | --- | --- |
+| `auto_memory` | Group by harness and session ID | Wake on new batches and check periodically |
+| `auto-project` | Group by source working directory and match a configured project | Wake on new batches and check periodically |
+| `auto-dream` | Review evidence for lasting preferences | Check every five minutes by default |
+
+ReMe acknowledges the references when the model returns `completed` and the batch is still valid. This advances only the current task. A task can finish without finding anything worth writing. To verify the result, [find the overview](./context.md) and check its sources.
+
 ## Inspect the active task
 
 ```bash

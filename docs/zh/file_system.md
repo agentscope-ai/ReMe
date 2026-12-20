@@ -1,21 +1,28 @@
-# 记忆文件系统
+# ReMe 文件系统
 
-`remefs://project/mon.md` 指向服务工作区。默认本地存储把它映射为工作区下的 `project/mon.md`。远端客户端与服务端可以在不同机器上。
+`remefs://project/mailer/mon.md` 指向服务工作区。默认本地存储把它映射为工作区下的 `project/mailer/mon.md`。远端客户端与服务端可以在不同机器上。
 
 ## Shell 与 Python 如何共享文件
 
 ![两种工具使用同一文件系统](../figure/reme-filesystem-flow-animated.svg)
 
+按 `project/<项目名>/` 组织笔记。[快速开始](./quick_start.md)在 `mailer` 下创建两份笔记。下面用 Shell 读取周一的原文，再用 Python 统计同一文件的行数，预期为 `2`。
+
+```bash
+reme shell cmd="cat remefs://project/mailer/mon.md"
+reme python code="print(len(reme.cat('remefs://project/mailer/mon.md').text.splitlines()))"
+```
+
 ## file_system 预设
 
 | 目录 | Shell 与 Python | 用途 |
 | --- | --- | --- |
-| project | 读写 | 项目笔记和交接清单，Markdown 默认进入索引 |
+| project | 读写 | 按项目分目录保存笔记，Markdown 默认进入索引 |
 | resource | 只读 | 读取授权的来源材料。需要传入文件时使用上传接口 |
 
 Job、服务和本次调用的授权共同限制操作范围。若读写失败，先检查当前预设与目标路径。不要通过其他入口绕过权限。
 
-`default` 预设还会索引 `auto_memory/` 下的会话交接记录和 `global/` 下的长期偏好。普通 Agent 可以读取这些记录，由 Context Agent 维护。
+`default` 预设还会索引 `auto_memory/` 下的会话概览和 `global/` 下的长期偏好。普通 Agent 可以读取这些记录，由 Context Agent 维护。
 
 ## 更换存储
 
@@ -26,7 +33,7 @@ reme start config=file_system workspace_dir=.reme-shell-demo/db \
   components.storage.notes.backend=sqlite components.file_system.default.storage=notes
 ```
 
-可重复[快速开始](./quick_start.md#notes)的写入步骤。路径不变，已有本地数据不会随配置自动迁移。SSH 和 SFTP 后端还需远端目录、认证和可用的连接环境，配置示例见 [file_system.yaml](https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/config/file_system.yaml)。
+可重复[快速开始](./quick_start.md#notes)的写入步骤。路径不变，已有本地数据不会随配置自动迁移。SSH 和 SFTP 后端还需远端目录、认证和可用的连接环境。例如，在 `components.storage.remote` 下配置 `backend: sftp`、`host: user@example.com` 和 `path: /srv/notes`，再把 `components.file_system.default.storage` 设为 `remote`。
 
 ## 避免覆盖并发修改
 

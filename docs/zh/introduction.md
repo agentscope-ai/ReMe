@@ -1,13 +1,29 @@
-# ReMe 能帮你做什么？
+# 认识 ReMe
 
-一个会话查清了故障，另一个会话负责修复。怎样让接手的 Agent 找到已经查过的证据？ReMe 让它们使用同一份有路径、有权限边界的记忆。
+ReMe 为 AI Agent 提供本地优先的记忆文件系统和统一上下文层。Agent 可以直接读写项目笔记，也可以查询已整理的会话进展、项目决策和长期偏好。
 
-![Agent 可以直接读写文件，也可以查询 Context Agent 在同一个 ReMe 文件系统里整理的记忆。](../figure/reme-overview-animated.svg)
+## 两种方式，同一个工作区
 
-## 选择你的起点
+**直接操作文件。** 知道要保存什么，就把结论、证据和下一步写进 Markdown。Shell 查原文，Python 可以一次整理多份记录。选择 `file_system` 时，无需配置模型或读取会话日志。
 
-- **让现有 Agent 自己读写。** 用 [File System](./file_system.md) 存 Markdown。Agent 通过 Skill 和 CLI 或 MCP 搜索、编辑、批量处理。工作区可以独立运行，无需模型。
-- **让 ReMe 持续整理。** 开启 [Context Agent](./context_agent.md) 后，允许采集的会话增量进入 Inbox。整理结果可按会话、项目和全局查询。先核对数据范围和模型配置。
-- **贡献更多能力。** [插件](./plugins/index.md)可以引入新的会话格式或新的领域判断。
+**从会话整理记忆。** 需要自动整理时，选择 `default`，先配置模型和允许读取的日志目录。Context Agent 根据新对话更新会话、项目和全局范围的记录。个人助手还能查询待处理提醒。
 
-第一次使用建议先做[两份笔记的交接实验](./quick_start.md)。要了解设计取舍，读 [ReMe 设计博客](./blog/reme5.md)。
+## 如何找到项目上下文
+
+配置模型、授权会话来源并[绑定项目工作目录](./context.md)后，`auto-project` 会根据匹配的会话更新项目概览。下面以 `mailer` 为例。查询结果里有 `origin_path` 时，再按返回的路径读原文。刚建立映射时，概览可能还未生成。
+
+![查询项目概览并按返回的路径查看原文](../figure/reme5/cover.svg)
+
+## 从你要做的事开始
+
+| 想完成的任务 | 去哪里 | 完成标志 |
+| --- | --- | --- |
+| 试用文件工具 | [快速开始](./quick_start.md) | 三条匹配中有两项不同的待办 |
+| 在现有 Agent 中使用 | [接入 Agent](./integration.md) | 新会话能从两份项目笔记中找到重复项 |
+| 跨工作目录延续任务 | [配置与授权](./configuration.md) → [共享上下文](./context.md) | 两个目录映射到同一项目 |
+| 了解读取和写入的边界 | [设计与架构](./architecture.md) | 能区分原始记录、记忆文件与派生索引 |
+| 添加专业能力 | [开发插件](./plugins/index.md) | 接入新的会话格式或领域事件 |
+
+本地优先意味着默认使用本地文件存储。启用上下文处理后，选中的内容可能会发送给配置的模型提供方。只需要文件工具时，可直接启动 `reme start config=file_system`。
+
+[项目 README](./overview.md) · [ReMe 5 设计故事](./blog/reme5.md) · [问题排查](./troubleshooting.md)

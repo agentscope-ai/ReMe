@@ -1,13 +1,29 @@
-# What can ReMe do?
+# What is ReMe?
 
-One session investigates a bug. Another implements the fix. ReMe lets both agents work with the same evidence in a permissioned workspace.
+ReMe gives AI agents a local-first memory file system and a unified context layer. Agents can work directly with project notes or query session progress, project decisions and long-term preferences.
 
-![Agents use file tools directly or retrieve context that Context Agents maintain in the same ReMe file system.](../figure/reme-overview-animated.svg)
+## Two ways to use one workspace
 
-## Choose a starting point
+**Work directly with files.** Write a decision, its sources and the next action in Markdown. Search the original lines with Shell or process many notes with Python. The `file_system` preset works without a model or access to session logs.
 
-- **Let your agent write its own notes.** Use the [File System](./file_system.md) to store Markdown. A Skill and CLI or MCP give the agent tools for search, edits and batch work. This layer works without a model.
-- **Let ReMe maintain handoffs.** [Context Agents](./context_agent.md) consume selected session updates through inboxes. Query the results by session, project or global scope. Review log access and model configuration first.
-- **Extend ReMe.** [Plugins](./plugins/index.md) can add session formats or domain knowledge.
+**Build memory from conversations.** Choose `default` after configuring a model and the log directories you want to share. Context Agents use new turns to maintain session, project and global records. A personal assistant can also check for pending reminders.
 
-Start with [a two-note handoff](./quick_start.md). Read the [ReMe design article](./blog/reme5.md) for the design decisions.
+## Find project context
+
+After you configure a model, authorize session logs and [map the project directories](./context.md), `auto-project` can update a project overview from matching sessions. For the example project `mailer`, open the path returned in `origin_path` when available. A newly mapped project may have no overview yet.
+
+![Query the project and open the overview at the returned path](../figure/reme5/cover.svg)
+
+## Start with a task
+
+| Goal | Guide | Check the result |
+| --- | --- | --- |
+| Explore project notes | [Quick start](./quick_start.md) | Find two distinct tasks in three matches |
+| Use your existing agent | [Connect an agent](./integration.md) | A new session can locate the repeated task in both notes |
+| Work across checkouts | [Configuration](./configuration.md) → [Shared context](./context.md) | Two working directories map to one project |
+| Understand access and storage | [Design and architecture](./architecture.md) | Distinguish source records, memory files and derived indexes |
+| Extend ReMe | [Build a plugin](./plugins/index.md) | Add a session format or process domain events |
+
+Local-first describes the default storage. When you enable context processing, selected content can go to your configured model provider. For file tools alone, start with `reme start config=file_system`.
+
+[Project README](./overview.md) · [The ReMe 5 story](./blog/reme5.md) · [Troubleshooting](./troubleshooting.md)

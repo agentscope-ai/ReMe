@@ -14,4 +14,4 @@ Each task consumes its own inbox. One emergency decision should stay local to it
 
 ## Correct an old conclusion
 
-Record the new test result with its source. If the same ID produces a single delivery on Thursday, specify the version and conditions tested. Then [query context](./context.md) to see if the handoff has caught up.
+Record the new test result with its source. If the same ID produces a single delivery on Thursday, specify the version and conditions tested. Then [query context](./context.md) to see if the overview has caught up.

@@ -3,7 +3,7 @@
 | 预设 | 适用场景 | 数据来源 |
 | --- | --- | --- |
 | [file_system](https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/config/file_system.yaml) | 已有 Agent 通过 CLI 或 MCP 操作文件 | 主动写入或导入的内容 |
-| [default](https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/config/default.yaml) | 跨会话交接、项目记忆和提醒 | 继承文件系统，增加会话采集和模型处理 |
+| [default](https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/config/default.yaml) | 会话概览、项目记忆和提醒 | 继承文件系统，增加会话采集和模型处理 |
 
 `reme start` 默认选择 `default`。只需要文件操作时显式使用 `config=file_system`。
 
@@ -33,3 +33,11 @@ service:
 ```
 
 停止原服务，在同一终端运行 `reme start config=mailer.yaml workspace_dir=.reme-shell-demo/context`。从第二个终端用 `reme health_check port=2444` 验证。下文命令均假定使用默认端口 2333。
+
+## 确认启动结果
+
+在另一个终端运行 `reme help`。使用 `file_system` 时能看到 `shell` 和 `python`。换用 `default` 后，默认还会看到 `list_context` 和 `manage_agent`。如果设置了服务白名单，可见命令会更少。
+
+- 想把同一项目的多个目录连起来，先[配置项目映射](./context.md)。
+- 想确认哪一轮对话已经被处理，查看 [Context Agent 的任务与进度](./context_agent.md)。
+- 命令不存在或查询为空时，按[排障指南](./troubleshooting.md)检查服务和授权。

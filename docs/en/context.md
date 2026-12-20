@@ -24,6 +24,17 @@ Session results omit `working_directories` when no directory is known and `proje
 
 The deepest matching ancestor wins. If a project appears without an overview, inspect the logged working directory, [collection start position](./connector.md), agent status and index refresh. For manually written notes use `reme search`.
 
-## Verify a handoff
+## Read the result
+
+1. Scan the `description` of each entry in `session.items`. A null `origin_path` can mean that activity was collected before the overview was ready.
+2. Open the returned `origin_path`. A project overview can explain a shared decision. The session overview contains the investigation that led to it.
+3. For a long list, count sessions by harness and then filter by project. Pass `page=2` for the next page.
+
+```bash
+reme list_context type=session group_by=harness
+reme list_context type=session project_name=mailer limit=5
+```
+
+## Verify an overview
 
 Find the decision in the project overview and its evidence in the session overview. For stored session excerpts, use the returned read command and generation information to avoid quoting a replaced log. State when a source is outside your access scope.

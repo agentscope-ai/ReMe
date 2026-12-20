@@ -1,1 +1,68 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 304" font-family="Inter, Arial, sans-serif"><title>CONTRIBUTIONS</title><defs><marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6" fill="none" stroke="#80efd3"/></marker><pattern width="18" height="18" patternUnits="userSpaceOnUse" id="grid"><circle cx="1" cy="1" r="1" fill="#80efd3" opacity=".18"/></pattern></defs><rect width="840" height="304" rx="22" fill="#0a302b"/><rect width="840" height="304" rx="22" fill="url(#grid)"/><text x="32" y="40" font-size="16" fill="#80efd3" font-weight="700" text-anchor="start">ReMe     /     CONTRIBUTIONS</text><text x="805" y="40" font-size="16" fill="#80efd3" font-weight="700" text-anchor="end">09 / 09</text><rect x="30" y="76" width="308" height="84" rx="13" stroke="#79a99b" stroke-opacity=".45" fill="#b3f2db"/><text x="184" y="110" font-size="21" fill="#153d35" font-weight="600" text-anchor="middle">New session format</text><text x="184" y="138" font-size="17" fill="#153d35" font-weight="400" text-anchor="middle">Harness Connector</text><path d="M338 118H495" stroke="#80efd3" stroke-width="2.6" fill="none" marker-end="url(#tip)"/><rect x="501" y="76" width="309" height="84" rx="13" stroke="#79a99b" stroke-opacity=".45" fill="#ffffff"/><text x="655.5" y="110" font-size="21" fill="#153d35" font-weight="600" text-anchor="middle">Built-in agents</text><text x="655.5" y="138" font-size="17" fill="#153d35" font-weight="400" text-anchor="middle">Session + project</text><rect x="30" y="193" width="308" height="84" rx="13" stroke="#79a99b" stroke-opacity=".45" fill="#ffe4a6"/><text x="184" y="227" font-size="21" fill="#153d35" font-weight="600" text-anchor="middle">Domain events</text><text x="184" y="255" font-size="17" fill="#153d35" font-weight="400" text-anchor="middle">News + prices</text><path d="M338 235H495" stroke="#80efd3" stroke-width="2.6" fill="none" marker-end="url(#tip)"/><rect x="501" y="193" width="309" height="84" rx="13" stroke="#79a99b" stroke-opacity=".45" fill="#ffffff"/><text x="655.5" y="227" font-size="21" fill="#153d35" font-weight="600" text-anchor="middle">Domain Context Agent</text><text x="655.5" y="255" font-size="17" fill="#153d35" font-weight="400" text-anchor="middle">Finance Watch</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 282" role="img" aria-labelledby="title desc">
+  <title id="title">Two kinds of contribution</title>
+  <desc id="desc">A connector parses a new session format. A domain agent interprets events and decides when to notify.</desc>
+  <defs>
+    <style>
+      :root { --ink:#202933; --muted:#536578; --line:#c3cfdc; --path:#8499ae; --teal:#096f66; --blue:#315faf; --amber:#a75708 }
+      @media (prefers-color-scheme: dark) {
+        :root { --ink:#e5edf6; --muted:#b6c6da; --line:#506174; --path:#90a5bc; --teal:#7ddaca; --blue:#96bfff; --amber:#ffc273 }
+      }
+      .green { color:var(--teal) } .blue { color:var(--blue) } .amber { color:var(--amber) }
+      text { text-anchor:middle; font:600 23px -apple-system,BlinkMacSystemFont,Arial,sans-serif; fill:var(--ink) }
+      .small { font-size:20px } .sub { font-size:17px; font-weight:450; fill:var(--muted) }
+      .code { font:17px 'SFMono-Regular',Consolas,monospace; fill:var(--teal) }
+      path,rect { fill:none; stroke:var(--line); stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round }
+      .icon { stroke:currentColor; stroke-width:3 }
+      .wire { marker-end:url(#tip); stroke:var(--path); stroke-width:2 }
+      .pulse { display:none; stroke:currentColor; stroke-width:3.5; stroke-dasharray:5 13 }
+      @media (prefers-reduced-motion:no-preference) {
+        .pulse { display:inline; animation:travel 1.6s linear infinite, light 5s ease-in-out infinite }
+        @keyframes travel { to { stroke-dashoffset:-54 } }
+        @keyframes light { 0%,65%,100% {opacity:0} 20%,45% {opacity:1} }
+      }
+    </style>
+    <marker id="tip" orient="auto" markerUnits="userSpaceOnUse" markerWidth="16" markerHeight="16" refX="12" refY="8">
+      <path style="stroke:var(--path);stroke-width:2.2" d="M5 1L12 8L5 15"/>
+    </marker>
+  </defs>
+  <g transform="translate(10 27)" class="blue">
+    <rect width="252" height="86" rx="18"/>
+    <path class="icon" transform="translate(40 43) scale(.76)" d="M-21 -15H21V15H-21ZM-12 -7L-5 0L-12 7M0 7H10"/>
+  <text x="149" y="39" class="small">New harness</text>
+  <text x="149" y="64" class="sub">Session format</text>
+  </g>
+  <g transform="translate(334 27)" class="blue">
+    <rect width="252" height="86" rx="18"/>
+    <path class="icon" transform="translate(40 43) scale(.76)" d="M-16 -3L3 16M-13 0Q-21 23 1 14L12 3L-3 -12L-14 -1M-13 13L-21 21M1 -8L11 -18M8 -1L18 -11"/>
+  <text x="149" y="39" class="small">Connector</text>
+  <text x="149" y="64" class="sub">Normalize turns</text>
+  </g>
+  <g class="blue"><path class="wire" d="M267 70H326"/><path class="pulse" style="animation-delay:-3s" d="M267 70H326"/></g>
+  <g transform="translate(658 27)" class="blue">
+    <rect width="252" height="86" rx="18"/>
+    <path class="icon" transform="translate(40 43) scale(.76)" d="M-10 -14H10Q19 -14 19 -5V7Q19 16 10 16H-10Q-19 16 -19 7V-5Q-19 -14 -10 -14M0 -14V-21H-5M-24 -3V5M24 -3V5M-7 -2V4M7 -2V4"/>
+  <text x="149" y="39" class="small">Built-in agents</text>
+  <text x="149" y="64" class="sub">Update overviews</text>
+  </g>
+  <g class="blue"><path class="wire" d="M591 70H650"/><path class="pulse" style="animation-delay:-2s" d="M591 70H650"/></g>
+  <g transform="translate(10 169)" class="green">
+    <rect width="252" height="86" rx="18"/>
+    <path class="icon" transform="translate(40 43) scale(.76)" d="M-19 -18V17H21M-13 6L-4 -5L4 2L20 -14M10 -14H20V-4"/>
+  <text x="149" y="39" class="small">Domain feed</text>
+  <text x="149" y="64" class="sub">News · prices</text>
+  </g>
+  <g transform="translate(334 169)" class="green">
+    <rect width="252" height="86" rx="18"/>
+    <path class="icon" transform="translate(40 43) scale(.76)" d="M-10 -14H10Q19 -14 19 -5V7Q19 16 10 16H-10Q-19 16 -19 7V-5Q-19 -14 -10 -14M0 -14V-21H-5M-24 -3V5M24 -3V5M-7 -2V4M7 -2V4"/>
+  <text x="149" y="39" class="small">Context Agent</text>
+  <text x="149" y="64" class="sub">Evaluate changes</text>
+  </g>
+  <g class="green"><path class="wire" d="M267 212H326"/><path class="pulse" style="animation-delay:-1s" d="M267 212H326"/></g>
+  <g transform="translate(658 169)" class="amber">
+    <rect width="252" height="86" rx="18"/>
+    <path class="icon" transform="translate(40 43) scale(.76)" d="M-18 12H18Q13 8 13 -3A13 13 0 0 0 -13 -3Q-13 8 -18 12ZM-4 17Q0 23 4 17M0 -21V-16"/>
+  <text x="149" y="39" class="small">Notes + alerts</text>
+  <text x="149" y="64" class="sub">Finance Watch</text>
+  </g>
+  <g class="amber"><path class="wire" d="M591 212H650"/><path class="pulse" style="animation-delay:-0s" d="M591 212H650"/></g>
+</svg>

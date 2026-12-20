@@ -8,8 +8,6 @@ sidebar: false
 
 [ReMe Blog](./index.md) · [简体中文](/zh/blog/reme5)
 
-![Two sessions connected by a handoff with sources](../../figure/reme5/cover.svg)
-
 On Monday a customer receives the same email twice. The client log shows a single timeout.
 
 On Tuesday you and Codex discover the other half of the story. The mail server accepted the message before the client timed out. The client never saw the confirmation and sent it again. You agree to write a test that submits the same message ID twice and counts deliveries.
@@ -28,13 +26,13 @@ We’ll use a fictional incident to explore the two layers of ReMe. You can repr
 
 A note saying “fix mail timeouts” sends the next engineer back to square one. A transcript of three days of conversation leaves them searching for a single decisive line.
 
-A useful handoff answers three questions.
+The next agent needs answers to three questions.
 
 - **What happened?** The server accepted message 42 before the client timed out.
 - **What decision did that change?** Hold off on extra retries. They could cause duplicate delivery.
 - **What remains unverified?** Does submitting the same message ID twice produce just one delivery?
 
-ReMe gives this handoff a stable address. Agents can edit it directly or delegate ongoing maintenance to a Context Agent.
+Agents can work directly with project notes. When the context layer is enabled, Context Agents also maintain overviews from authorized sessions.
 
 ![Agents and Context Agents share a file workspace](../../figure/reme5/layers.svg)
 
@@ -45,36 +43,29 @@ Give a coding agent two notes and it can inspect the originals, then write a sho
 After [writing the sample notes](../quick_start.md#notes), run this command.
 
 ```bash
-reme shell cmd="grep -n TODO remefs://project/*.md"
+reme shell cmd="grep -n TODO remefs://project/mailer/*.md"
 ```
 
 ```text
-remefs://project/mon.md:2:TODO trace message 42
-remefs://project/tue.md:2:TODO trace message 42
-remefs://project/tue.md:3:TODO test retry with the same message ID
+remefs://project/mailer/mon.md:2:TODO trace message 42
+remefs://project/mailer/tue.md:2:TODO trace message 42
+remefs://project/mailer/tue.md:3:TODO test retry with the same message ID
 ```
 
-A plain set would lose a useful clue. Someone brought up message 42 on two consecutive days. Keep both references when merging the tasks.
+Count distinct tasks in Python. The original notes and their line numbers remain available for inspection.
 
 ```bash
 reme python <<'PY'
-tasks = {}
-for hit in reme.iter_grep("^TODO ", "remefs://project", glob="*.md"):
-    tasks.setdefault(hit.text.strip(), []).append(f"{hit.path}#{hit.line}")
-lines = [f"{task} ({', '.join(refs)})" for task, refs in tasks.items()]
-reme.tee("remefs://project/handoff.md", stdin="\n".join(lines), create_only=True)
-print(len(tasks))
+notes = reme.iter_grep("^TODO ", "remefs://project/mailer", glob="*.md")
+print(len({hit.text.strip() for hit in notes}))
 PY
-reme shell cmd="cat remefs://project/handoff.md"
 ```
 
-The script prints `2`. The first line of the handoff points back to both notes.
+**Output**
 
 ```text
-TODO trace message 42 (remefs://project/mon.md#2, remefs://project/tue.md#2)
+2
 ```
-
-The script adds `#2` to mark line two. Recheck the line after edits. With `create_only=True`, a rerun can’t overwrite a colleague’s additions.
 
 ![Shell and sandboxed Python share the same authorized paths](../../figure/reme5/files.svg)
 
@@ -84,10 +75,10 @@ Each Shell invocation starts at the workspace root. A Rust engine runs supported
 
 Weeks later, you might remember only the timeout. Running `reme search query="timeout" limit=5` finds Monday’s note. Tuesday’s author wrote “timed out” instead. A keyword search can miss half the story.
 
-Follow that second reference from the handoff.
+Open Tuesday’s note from the Shell results.
 
 ```bash
-reme shell cmd="cat remefs://project/tue.md"
+reme shell cmd="cat remefs://project/mailer/tue.md"
 ```
 
 The first line reads “The server accepted mail 42 before the client timed out.” That changes where to investigate.
@@ -96,7 +87,7 @@ The first line reads “The server accepted mail 42 before the client timed out.
 
 BM25 ranks matches, tags collect notes by topic, and the graph follows links between files. ReMe can rebuild those indexes from the files. The evidence in the notes determines whether a conclusion still holds.
 
-## 04　Who writes the handoff after you close the window?
+## 04　How does a session become an overview?
 
 Python can merge identical lines. Working out which theory was disproved in twenty turns of conversation takes more context.
 
@@ -128,6 +119,8 @@ The agents process their own inputs. Project membership depends on working direc
 
 A new session on the same service can inspect the context it has permission to read.
 
+![Three interfaces for querying context](../../figure/reme5/hub.svg)
+
 ```bash
 reme list_projects
 reme list_context type=project project_name=mailer
@@ -136,7 +129,7 @@ reme list_context type=session
 
 This assumes you have [bound the mailer project](../context.md) and processed a session. The notes we wrote by hand won’t turn into session logs.
 
-![Different clients can query one shared context](../../figure/reme5/hub.svg)
+![Read the project overview using its returned location](../../figure/reme5/cover.svg)
 
 With Tuesday’s evidence, Wednesday’s investigation can start with a more precise question.
 
@@ -166,6 +159,6 @@ If you know a domain, build a [Domain Context Agent](../plugins/domain_context_a
 
 Suppose Thursday’s test confirms that the server now deduplicates by message ID. Tuesday’s instruction to hold off on retries needs revisiting. Keep the evidence, record the test result and update the next step.
 
-That’s why a handoff needs a source and a place to edit it. The next agent should know both why you stopped and what would let you move forward.
+Keep the original evidence alongside the updated decision. The next agent should know both why you stopped and what would let you move forward.
 
 [Try the example](../quick_start.md) · [Configure collection](../configuration.md) · [Contribute](../contributing.md)

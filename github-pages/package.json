@@ -9,8 +9,8 @@
   "scripts": {
     "content": "node scripts/generate-content.mjs",
     "dev": "npm run content && vitepress dev .generated/site",
-    "build": "npm run content && vitepress build .generated/site --outDir dist && node scripts/verify-build.mjs",
-    "preview": "vitepress preview .generated/site --outDir dist",
+    "build": "npm run content && vitepress build .generated/site && node scripts/verify-build.mjs",
+    "preview": "vitepress preview .generated/site",
     "test": "npm run content && node --test tests/*.test.mjs"
   },
   "devDependencies": {

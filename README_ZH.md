@@ -35,7 +35,7 @@ ReMe 是面向 AI Agent 的开源记忆系统。**ReMe File System** 默认将�
 
 - **统一的集中式上下文层。** 不同 Agent 共享会话进展、项目决策和长期偏好，换个会话也能接着做。遇到需要你决策的重要变化时，ReMe 可以把提醒和依据写入统一收件箱，由个人助手通知你。→ [跨会话上下文](https://reme.agentscope.io/zh/context) · [主动提醒](https://reme.agentscope.io/zh/reminder)
 - **Agent 熟悉的文件系统。** Agent 可以用 Linux 风格的 Shell 命令和管道定位原文，也能用 Python CodeAct 自定义处理逻辑，在一次沙箱调用中完成跨文件检索、去重和写回。→ [Shell](https://reme.agentscope.io/zh/shell) · [Python CodeAct](https://reme.agentscope.io/zh/python)
-- **Memory as File, File as Memory。** Markdown 正文保存记忆，YAML frontmatter 记录摘要和标签。BM25 索引、标签索引和链接图都能从文件重建。搜索结果能定位到笔记原文，交接记录还能追溯到对应的会话片段。→ [记忆检索](https://reme.agentscope.io/zh/memory_search) · [会话采集](https://reme.agentscope.io/zh/connector)
+- **Memory as File, File as Memory。** Markdown 正文保存记忆，YAML frontmatter 记录摘要和标签。BM25 索引、标签索引和链接图都能从文件重建。搜索结果能定位到笔记原文，会话概览还能追溯到对应的会话片段。→ [记忆检索](https://reme.agentscope.io/zh/memory_search) · [会话采集](https://reme.agentscope.io/zh/connector)
 - **面向不同领域的 Context Agent。** Context Agent 能结合已有知识理解新动态、更新长期记忆，并判断何时需要主动提醒。例如，[Finance Watch](https://reme.agentscope.io/zh/plugins/finance-watch) 持续跟踪金融新闻和市场行情。欢迎社区贡献更多领域的 Context Agent。→ [构建你的 Context Agent](https://reme.agentscope.io/zh/plugins/domain_context_agent)
 
 ## 📰 最新动态
@@ -81,30 +81,29 @@ reme start
 
 ```bash
 reme shell <<'SH'
-echo 'TODO trace mail 42' > remefs://project/mon.md
-echo 'TODO trace mail 42' > remefs://project/tue.md
-echo 'TODO test retries' >> remefs://project/tue.md
-rg -n '^TODO ' remefs://project | head -n 5
+mkdir -p remefs://project/mailer
+echo 'TODO trace mail 42' > remefs://project/mailer/mon.md
+echo 'TODO trace mail 42' > remefs://project/mailer/tue.md
+echo 'TODO test retries' >> remefs://project/mailer/tue.md
+rg -n '^TODO ' remefs://project/mailer | head -n 5
 SH
 ```
 
 **输出**
 
 ```text
-remefs://project/mon.md:1:TODO trace mail 42
-remefs://project/tue.md:1:TODO trace mail 42
-remefs://project/tue.md:2:TODO test retries
+remefs://project/mailer/mon.md:1:TODO trace mail 42
+remefs://project/mailer/tue.md:1:TODO trace mail 42
+remefs://project/mailer/tue.md:2:TODO test retries
 ```
 
-**`reme python` 保存并打印去重后的两项任务**
+**`reme python` 打印去重后的两项任务**
 
 ```bash
 reme python <<'PY'
-notes = reme.iter_grep("^TODO ", "remefs://project", glob="*.md")
+notes = reme.iter_grep("^TODO ", "remefs://project/mailer", glob="*.md")
 tasks = sorted({hit.text.strip() for hit in notes})
-handoff = "\n".join(tasks)
-reme.tee("remefs://project/handoff.md", stdin=handoff, create_only=True)
-print(handoff)
+print("\n".join(tasks))
 PY
 ```
 
@@ -155,7 +154,7 @@ reme start config=file_system workspace_dir=.reme-shell-demo/db \
 
 完成上面的演示后，在新会话中试试这句话。
 
-> 用 ReMe 读取 `remefs://project/handoff.md`。哪项任务同时出现在 `mon.md` 和 `tue.md` 中？请给出文件路径和行号。
+> 用 ReMe 检查 `remefs://project/mailer/` 下的笔记。哪项任务同时出现在 `mon.md` 和 `tue.md` 中？请给出文件路径和行号。
 
 [接入指南](https://reme.agentscope.io/zh/integration) · [命令参考](https://reme.agentscope.io/zh/reference/jobs)
 
