@@ -25,11 +25,11 @@
 
 ## ReMe 是什么？
 
-ReMe 是一个开源、本地优先的 AI Agent 记忆系统，由**记忆文件系统（Memory File System）**和**统一上下文层（Unified Context Layer）**构成。
+ReMe 是面向 AI Agent 的开源记忆系统。**ReMe File System** 默认将记忆保存为本地 Markdown 文件。你可以直接用编辑器修改，Agent 也能用 Shell 命令或 Python 检索、读写同一份文件。
 
-记忆文件系统让 Agent 用熟悉的 Shell 命令和 Python 读写、整理 Markdown 记忆文件。开启统一上下文层后，ReMe 会持续将授权的会话整理为共享记忆，让不同 Agent 跨会话延续工作、共享上下文，并通过个人助手主动提醒你值得关注的变化。
+开启**统一上下文层**后，ReMe 会把你授权的会话整理成共享记忆。你可以在 Codex 里开始一项任务，再让 Claude Code 根据上次会话的决策和待办接着做。ReMe 还可以把提醒发到个人助手的收件箱。
 
-<img src="docs/figure/reme-overview-animated.svg" width="100%" alt="Agent 可以通过 CLI 或 MCP 直接读写文件。开启 Context Layer 后，Context Agent 会把会话日志整理成共享记忆，保存在同一个 ReMe 文件系统里。">
+<img src="docs/figure/reme-overview-animated.svg" width="100%" alt="ReMe 采集会话日志，为共享上下文建立索引并发送提醒。Agent 通过 Shell 命令和 Python 读写记忆文件。">
 
 ## 为什么用 ReMe？
 
