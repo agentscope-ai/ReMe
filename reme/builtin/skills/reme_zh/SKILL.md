@@ -32,8 +32,8 @@ reme shell cmd="cat remefs://project/meeting.md"
 | `reme list_context type=session` | 从会话概览找到交接记录 |
 | `reme list_projects` | 查询项目与工作目录的映射 |
 | `reme manage_agent action=list` | 查看各 Agent 的开关和积压 |
-| `reme manage_agent action=get_task agent_name=dream_global` | 查看生效的完整任务及来源 |
-| `reme manage_agent action=reset_task agent_name=dream_global` | 删除自定义任务，恢复内置默认值 |
+| `reme manage_agent action=get_task agent_name=auto-dream` | 查看生效的完整任务及来源 |
+| `reme manage_agent action=reset_task agent_name=auto-dream` | 删除自定义任务，恢复内置默认值 |
 | `reme manage_reminder action=list` | 查看当前收件人的待处理提醒 |
 | `reme help` | 查看可见操作和参数提示。返回的是原始操作名 |
 | `reme health_check` | 检查服务是否健康 |
@@ -41,11 +41,11 @@ reme shell cmd="cat remefs://project/meeting.md"
 
 - `search` 至少给 `query` 或 `tags`。关键词检索返回片段，可加 `context_lines`，不传 `page`。仅标签检索按文件分页，`page` 从 1 开始。多标签默认匹配任一，全部命中用 `tag_match=all`。相对路径补上 `remefs://`。
 - `default` 还索引 `auto_memory/`、`global/`。从会话概览的 `origin_path` 查原文，读取会话 JSONL 只用已授权的 Shell 命令。遇到 `index_rebuilding` 时先查原文，用 `reme health_check show_metadata=true` 查看 `index_ready`。
-- `refresh_indexes`、`reconcile_indexes`、`watch_codex`、`watch_claude`、`run_auto_memory`、`run_dream_global`、`run_dream_project` 由服务调度。`read_inbox` 仅供当前任务使用。后台任务只在指定目录写入。
+- `refresh_indexes`、`reconcile_indexes`、`watch_codex`、`watch_claude`、`run_auto_memory`、`run_auto_dream`、`run_auto_project` 由服务调度。`read_inbox` 仅供当前任务使用。后台任务只在指定目录写入。
 - 补丁用相对路径。`*** Add File` 可覆盖已有文件，每行以 `+` 开头。改局部用 `*** Update File`，删文件用 `*** Delete File`。Context Agent 的 Shell 只读，正文用 `apply_patch`，摘要和标签用 `update_frontmatter`。
 - HTTP CLI 保留 Shell 和 Python 的退出码。加 `cli_json=true` 查看完整响应。`execution_timeout` 限制执行秒数，`timeout` 限制客户端等待。失败后先检查 `[Modified]` 或 `changed_paths`，避免重复写入。
 
-要修改任务，先用 `get_task` 读当前 `task`，保留用户没要求变更的部分。用 `reme manage_agent action=update_task agent_name=dream_global < task.md` 提交改好的完整正文，工具调用将正文传给 `task`。下批生效。`source=default` 跟随内置版本，`source=workspace` 优先读 `remefs://agents/<agent_name>/TASK.md`。仅在用户要求恢复默认时使用 `reset_task`。
+要修改任务，先用 `get_task` 读当前 `task`，保留用户没要求变更的部分。用 `reme manage_agent action=update_task agent_name=auto-dream < task.md` 提交改好的完整正文，工具调用将正文传给 `task`。下批生效。`source=default` 跟随内置版本，`source=workspace` 优先读 `remefs://agents/<agent_name>/TASK.md`。仅在用户要求恢复默认时使用 `reset_task`。
 
 ## 从 Bash 传入多行文本
 

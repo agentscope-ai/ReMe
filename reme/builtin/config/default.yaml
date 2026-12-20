@@ -40,14 +40,14 @@ components:
     default:
       backend: local
       file_system: default
-      context_agent: project_context_agent
+      context_agent: auto-project
       source_dirs: *note_sources
   connector:
     local_codex:
       backend: codex
       root: ${REME_CODEX_SESSIONS:-~/.codex/sessions}
       file_system: default
-      agent_names: &presets [auto_memory, dream_global, project_context_agent]
+      agent_names: &presets [auto_memory, auto-dream, auto-project]
     local_claude:
       backend: claude_code
       root: ${REME_CLAUDE_PROJECTS:-~/.claude/projects}
@@ -55,8 +55,8 @@ components:
       agent_names: *presets
   inbox:
     auto_memory: {backend: harness, group_by: [harness, session_id]}
-    dream_global: {backend: harness}
-    project_context_agent: {backend: harness, group_by: [working_directory]}
+    auto-dream: {backend: harness}
+    auto-project: {backend: harness, group_by: [working_directory]}
     remy: {backend: reme}
   context_agent:
     auto_memory:
@@ -64,14 +64,14 @@ components:
       agent_wrapper: default
       job_tools: &record_tools [read_inbox, shell, view_image, python, apply_patch, list_tags, update_frontmatter, search, traverse]
       skills: &record_skills [record-skill, index-skill]
-    dream_global:
+    auto-dream:
       backend: base
       topic_name: global
       agent_wrapper: default
       personal_agent_id: remy
       job_tools: [read_inbox, shell, view_image, python, apply_patch, list_tags, update_frontmatter, search, traverse, manage_reminder]
       skills: [record-skill, index-skill, reminder_skill]
-    project_context_agent:
+    auto-project:
       backend: project
       # Map project names to absolute working directories on the source machines.
       # Example: projects: {reme: [/work/ReMe2, /work/ReMe3], axon: [/work/Axon2]}
@@ -208,7 +208,7 @@ jobs:
       properties:
         project_name: {type: string, minLength: 1}
     steps:
-      - {backend: list_projects_step, context_agent: project_context_agent}
+      - {backend: list_projects_step, context_agent: auto-project}
   manage_agent:
     backend: base
     description: Manage context agents. Get the current task, replace it in full, or reset it to the packaged default.
@@ -236,20 +236,20 @@ jobs:
     coalesce_seconds: 1
     steps:
       - {backend: run_context_agent_step, context_agent: auto_memory}
-  run_dream_global:
+  run_auto_dream:
     backend: cron
     description: Review evidence for stable global preferences.
     cron: "*/5 * * * *"
     steps:
-      - {backend: run_context_agent_step, context_agent: dream_global}
-  run_dream_project:
+      - {backend: run_context_agent_step, context_agent: auto-dream}
+  run_auto_project:
     backend: cron
     description: Update project memory from one working directory.
     cron: "*/5 * * * *"
-    wake_on: inbox.project_context_agent
+    wake_on: inbox.auto-project
     coalesce_seconds: 1
     steps:
-      - {backend: run_context_agent_step, context_agent: project_context_agent}
+      - {backend: run_context_agent_step, context_agent: auto-project}
   refresh_indexes:
     steps:
       - {backend: refresh_index_step, keyword_index: default}

@@ -21,7 +21,7 @@ jobs:
   manage_agent:
     steps:
       - backend: manage_agent_step
-        agent_names: [auto_memory, dream_global, project_context_agent, finance_watch]
+        agent_names: [auto_memory, auto-dream, auto-project, finance_watch]
 ```
 
 ```bash
@@ -51,8 +51,6 @@ ReMe 的[私有任务](src/reme_finance_watch/plugin.yaml) `run_finance_watch` �
 财联社以外的滚动列表首次只交付最近一小时的新闻，只有日期的保留当天。后续比较同一来源和 ID 的内容变化。滚动列表无法回补已经移出窗口的消息。日历仅表示计划，不能据此推断实际发布时间。
 
 每个来源失败时保留自己的进度，其他来源照常处理。待处理页、剩余消息和来源位置在 ReMe 的 `MessageInbox` 一起提交。处理成功且读取过本批才确认，失败或中断时下一轮先重试原消息，再取新消息。行情则每轮重新采样，同一轮内重复读取结果固定。没有待处理消息、行情也未刷新时跳过模型调用。
-
-升级时，插件会在原收件箱中迁移旧版 `finance_cls` 的采集位置和未读消息。若要继续使用 `dream_global/finance/` 下的旧笔记，请将宿主的 `global_dir` 设为 `dream_global`，该设置会影响所有全局记忆。
 
 ### 切换存储后端
 

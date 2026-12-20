@@ -7,8 +7,8 @@ Use the [mail incident](./blog/reme5.md) to decide where a fact belongs. These a
 | Agent | Default location | Example |
 | --- | --- | --- |
 | auto_memory | `auto_memory/<harness>/<session_id>/` | Reproduction steps and the next test |
-| project_context_agent | `project/<name>/` | Hold mailer retries until server deduplication is verified |
-| dream_global | `global/` | Stable preferences supported across multiple projects |
+| auto-project | `project/<name>/` | Hold mailer retries until server deduplication is verified |
+| auto-dream | `global/` | Stable preferences supported across multiple projects |
 
 Each task consumes its own inbox. One emergency decision should stay local to its project. Read `OVERVIEW.md` for the current conclusion, sources and remaining work. As evidence accumulates, an agent can move detail to linked subpages.
 

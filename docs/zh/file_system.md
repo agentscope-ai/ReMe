@@ -17,11 +17,6 @@ Job、服务和本次调用的授权共同限制操作范围。若读写失败�
 
 `default` 预设还会索引 `auto_memory/` 下的会话交接记录和 `global/` 下的长期偏好。普通 Agent 可以读取这些记录，由 Context Agent 维护。
 
-**旧工作区迁移。** ReMe 会保留原来的文件。配置中仍有旧目录选项时，启动会报错并提示如何修改。
-
-- 如需沿用旧的全局记忆目录，启动时设置 `global_dir=dream_global`。如果原先自定义了 `dream_global_dir`，请将配置项改名为 `global_dir`，保留原值。
-- 移除 `daily_dir` 和 `digest_dir`，笔记路径改用 `project_dir`。要继续检索原来 `daily/` 和 `digest/` 里的笔记，请将所需文件分别复制到 `project/` 下两个未占用的子目录，并更新链接。
-
 ## 更换存储
 
 停止原服务，再用一个空工作区验证 SQLite。

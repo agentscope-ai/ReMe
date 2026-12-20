@@ -6,7 +6,7 @@ Map two checkouts to one project. First [configure the model and approved inputs
 extends: default
 components:
   context_agent:
-    project_context_agent:
+    auto-project:
       projects:
         mailer: [/work/mailer, /work/mailer-review]
 ```

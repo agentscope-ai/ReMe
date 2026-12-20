@@ -32,8 +32,8 @@ In `file_system`, read and write notes in `project/`. ReMe indexes Markdown ther
 | `reme list_context type=session` | Find a session handoff |
 | `reme list_projects` | List project and working directory bindings |
 | `reme manage_agent action=list` | Check which agents are enabled or have pending input |
-| `reme manage_agent action=get_task agent_name=dream_global` | Read the effective task and its source |
-| `reme manage_agent action=reset_task agent_name=dream_global` | Delete the override and use the packaged task |
+| `reme manage_agent action=get_task agent_name=auto-dream` | Read the effective task and its source |
+| `reme manage_agent action=reset_task agent_name=auto-dream` | Delete the override and use the packaged task |
 | `reme manage_reminder action=list` | List pending reminders for this recipient |
 | `reme help` | List visible operations by their raw names and inspect parameter hints |
 | `reme health_check` | Check service health |
@@ -41,11 +41,11 @@ In `file_system`, read and write notes in `project/`. ReMe indexes Markdown ther
 
 - Supply `query` or `tags` to `search`. Keyword queries return passages and allow `context_lines` without `page`. Tag-only queries return files starting at `page=1`. Use `tag_match=all` to require every tag. Prefix relative results with `remefs://`.
 - `default` also indexes `auto_memory/` and `global/`. Follow `origin_path` from a session overview. Read session JSONL only with authorized shell commands. On `index_rebuilding`, read the sources and check `index_ready` via `reme health_check show_metadata=true`.
-- The service schedules `refresh_indexes`, `reconcile_indexes`, `watch_codex`, `watch_claude`, `run_auto_memory`, `run_dream_global` and `run_dream_project`. Only the active task uses `read_inbox`. Write only to its assigned directory.
+- The service schedules `refresh_indexes`, `reconcile_indexes`, `watch_codex`, `watch_claude`, `run_auto_memory`, `run_auto_dream` and `run_auto_project`. Only the active task uses `read_inbox`. Write only to its assigned directory.
 - Use relative patch paths. `*** Add File` can overwrite a file. Prefix each added line with `+`. Edit with `*** Update File` and delete with `*** Delete File`. Context Agent shells are read-only. Use `apply_patch` for the body and `update_frontmatter` for descriptions and tags.
 - The HTTP CLI preserves Shell and Python exit codes. Use `cli_json=true` for the full response. Set `execution_timeout` for execution seconds and `timeout` for client wait time. Check `[Modified]` or `changed_paths` before retrying a failed write.
 
-To change a task, use `get_task` first. Preserve unrelated instructions and submit the full revised text with `reme manage_agent action=update_task agent_name=dream_global < task.md` or pass it as `task` in the tool call. Changes apply next batch. A `source` of `default` follows package updates. A `source` of `workspace` uses `remefs://agents/<agent_name>/TASK.md` first. Use `reset_task` only when asked to restore defaults.
+To change a task, use `get_task` first. Preserve unrelated instructions and submit the full revised text with `reme manage_agent action=update_task agent_name=auto-dream < task.md` or pass it as `task` in the tool call. Changes apply next batch. A `source` of `default` follows package updates. A `source` of `workspace` uses `remefs://agents/<agent_name>/TASK.md` first. Use `reset_task` only when asked to restore defaults.
 
 ## Pass multiline text from Bash
 
