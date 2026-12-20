@@ -89,6 +89,8 @@ rg -n '^TODO ' remefs://project | head -n 5
 SH
 ```
 
+**Output**
+
 ```text
 remefs://project/mon.md:1:TODO trace mail 42
 remefs://project/tue.md:1:TODO trace mail 42
@@ -107,6 +109,8 @@ print(handoff)
 PY
 ```
 
+**Output**
+
 ```text
 TODO test retries
 TODO trace mail 42
@@ -118,7 +122,7 @@ TODO trace mail 42
 reme list_context type=session limit=1
 ```
 
-Example `session.items[0]` after ReMe [processes a Codex session](#context-layer). In a fresh workspace, the two notes alone leave `items` empty.
+**Sample output** (`session.items[0]`)
 
 ```json
 {
@@ -128,6 +132,8 @@ Example `session.items[0]` after ReMe [processes a Codex session](#context-layer
   "session_id": "mail-42"
 }
 ```
+
+This example assumes ReMe has [processed a Codex session](#context-layer). In a fresh workspace, the two notes alone leave `items` empty.
 
 [Full example with `reme apply_patch` and source references](https://reme.agentscope.io/en/quick_start)
 

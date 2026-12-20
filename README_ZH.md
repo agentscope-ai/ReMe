@@ -89,6 +89,8 @@ rg -n '^TODO ' remefs://project | head -n 5
 SH
 ```
 
+**输出**
+
 ```text
 remefs://project/mon.md:1:TODO trace mail 42
 remefs://project/tue.md:1:TODO trace mail 42
@@ -107,6 +109,8 @@ print(handoff)
 PY
 ```
 
+**输出**
+
 ```text
 TODO test retries
 TODO trace mail 42
@@ -118,7 +122,7 @@ TODO trace mail 42
 reme list_context type=session limit=1
 ```
 
-下面是 ReMe [处理一轮 Codex 会话](#上下文层)后返回的 `session.items[0]` 示例。新工作区如果只有上面两份笔记，`items` 为空。
+**示例输出**（`session.items[0]`）
 
 ```json
 {
@@ -128,6 +132,8 @@ reme list_context type=session limit=1
   "session_id": "mail-42"
 }
 ```
+
+这是 ReMe [处理一轮 Codex 会话](#上下文层)后的结果。新工作区如果只有上面两份笔记，`items` 为空。
 
 [查看使用 `reme apply_patch` 并保留出处的完整示例](https://reme.agentscope.io/zh/quick_start)
 
