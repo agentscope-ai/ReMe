@@ -38,27 +38,13 @@ const requiredFiles = [
   "sitemap.xml",
   "llms.txt",
   "llms-full.txt",
-  "zh/index.html",
-  "en/index.html",
-  "zh/overview.html",
-  "en/overview.html",
-  "zh/traffic.html",
-  "en/traffic.html",
-  "zh/configuration.html",
-  "en/configuration.html",
-  ...["zh", "en"].flatMap((lang) =>
-    ["quick_start", "context", "memory", "reminder", "plugins/index", "plugins/finance-watch", "contributing", "blog/index", "blog/reme5", "reference/skills"]
-      .map((page) => `${lang}/${page}.html`)),
-  "zh/benchmarks/memlens.html",
-  "en/benchmarks/memlens.html",
-  "zh/benchmarks/mobilemem.html",
-  "en/benchmarks/mobilemem.html",
-  "zh/memlens_256k_evaluation.html",
-  "en/memlens_256k_evaluation.html",
-  "zh/integration.html",
-  "en/integration.html",
-  "zh/reference/jobs.html",
-  "en/reference/jobs.html",
+  ...["zh", "en"].flatMap((lang) => [
+    "index", "overview", "traffic", "introduction", "architecture", "quick_start", "configuration",
+    "integration", "file_system", "shell", "python", "memory_search", "context_agent", "connector",
+    "context", "memory", "reminder", "plugins/index", "plugins/harness_connector", "plugins/domain_context_agent",
+    "plugins/finance-watch", "contributing", "blog/index", "blog/reme5", "reference/skills", "reference/jobs",
+    "deployment", "troubleshooting",
+  ].map((page) => `${lang}/${page}.html`)),
   "zh/configuration/llms.txt",
   "en/configuration/llms.txt",
 ];
@@ -70,15 +56,48 @@ assert.equal((await readFile(path.join(outputDir, "CNAME"), "utf8")).trim(), "re
 const homepage = await readFile(path.join(outputDir, "index.html"), "utf8");
 assert.ok(homepage.includes('href="/en/"'), "root language switch must link to /en/");
 assert.ok(!homepage.includes('href="/en/ex"'), "root language switch must not produce /en/ex");
-assert.ok(homepage.includes('"en-quick_start":"/en/quick_start"'), "legacy redirects must be embedded");
 
 const sitemap = await readFile(path.join(outputDir, "sitemap.xml"), "utf8");
 assert.ok(sitemap.includes("<lastmod>"), "sitemap must include canonical-source update times");
 assert.ok(!sitemap.includes("<loc>https://reme.agentscope.io/</loc>"), "root redirect must not be indexed");
 assert.ok(!sitemap.includes('hreflang="zh-CN" href="https://reme.agentscope.io/"'), "root must not duplicate zh-CN");
 
-assert.ok(!sitemap.includes("/auto_memory<"), "redirects must stay out of the sitemap");
 assert.ok(sitemap.includes("/en/file_system<"), "the file system guide must be indexed");
+
+function links(html) {
+  return [...html.matchAll(/<a\b[^>]*href="([^"]+)"/g)].map(([, href]) => href);
+}
+
+for (const lang of ["zh", "en"]) {
+  const home = await readFile(path.join(outputDir, lang, "index.html"), "utf8");
+  for (const guide of ["quick_start", "architecture", "file_system", "context_agent", "integration", "reminder", "plugins/"]) {
+    assert.ok(home.includes(`href="/${lang}/${guide}"`), `missing home link to ${lang}/${guide}`);
+  }
+  const nav = home.match(/<nav [^>]*VPNavBarMenu[^>]*>(.*?)<\/nav>/s)?.[1] ?? "";
+  const sections = ["introduction", "file_system", "integration", "reference/jobs"];
+  const routes = ["", ...sections, "blog/"].map((slug) => `/${lang}/${slug}`);
+  assert.deepEqual(links(nav), routes, `unexpected navigation for ${lang}`);
+
+  const grouped = [];
+  for (const entry of sections) {
+    const html = await readFile(path.join(outputDir, lang, `${entry}.html`), "utf8");
+    const sidebar = html.match(/<nav [^>]*id="VPSidebarNav"[^>]*>(.*?)<\/nav>/s)?.[1] ?? "";
+    assert.ok((sidebar.match(/<h2\b/g) ?? []).length >= 2, `missing sidebar groups in ${entry}`);
+    grouped.push(...links(sidebar));
+  }
+  const guides = (await collectFiles(path.join(outputDir, lang)))
+    .filter((file) => file.endsWith(".html") && !/^(index\.html|traffic\.html|blog\/)/.test(file))
+    .map((file) => pageUrl(path.posix.join(lang, file)));
+  assert.deepEqual(grouped.sort(), guides.sort(), "each guide must appear in exactly one sidebar group");
+  assert.ok(home.includes("GitHub Stars") && home.includes("Forks"));
+  const map = home.match(/<figure [^>]*class="capabilities"[^>]*>(.*?)<\/figure>/s)?.[1] ?? "";
+  const features = ["file_system", "connector", "quick_start", "context", "memory_search", "reminder"];
+  assert.deepEqual(links(map), features.map((slug) => `/${lang}/${slug}`), `missing feature links for ${lang}`);
+  const architecture = await readFile(path.join(outputDir, lang, "architecture.html"), "utf8");
+  assert.match(architecture, /<img [^>]*data-diagram/);
+  assert.ok(sitemap.includes(`/${lang}/architecture<`));
+}
+assert.doesNotMatch(await readFile(path.join(outputDir, "llms-full.txt"), "utf8"), /<(HomePage|TrafficPage) /);
 
 const ChineseConfiguration = await readFile(path.join(outputDir, "zh/configuration.html"), "utf8");
 assert.match(ChineseConfiguration, /搜索文档/);
@@ -94,7 +113,17 @@ const missingLinks = [];
 for (const relativePath of [...outputFiles].filter((file) => file.endsWith(".html"))) {
   const html = await readFile(path.join(outputDir, relativePath), "utf8");
   const currentUrl = new URL(pageUrl(relativePath), "https://reme.agentscope.io");
-  for (const match of html.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)) {
+  const locale = currentUrl.pathname.match(/^\/(zh|en)\//)?.[1];
+  if (locale) {
+    const target = locale === "zh" ? "en" : "zh";
+    if (currentUrl.pathname !== `/${locale}/` && currentUrl.pathname !== `/${locale}/traffic`) {
+      await access(path.join(outputDir, currentUrl.pathname, "llms.txt"));
+    }
+    const alternate = currentUrl.pathname.replace(`/${locale}/`, `/${target}/`);
+    const toggle = html.match(/<a [^>]*class="language-switch"[^>]*>/)?.[0] ?? "";
+    assert.ok(toggle.includes(`href="${alternate}"`), `incorrect language switch on ${relativePath}`);
+  }
+  for (const match of html.matchAll(/<(?:a|img)\b[^>]*?\b(?:href|src)="([^"]+)"/g)) {
     const href = match[1].replaceAll("&amp;", "&");
     if (href.startsWith("#")) continue;
     const target = new URL(href, currentUrl);

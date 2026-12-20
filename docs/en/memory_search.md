@@ -4,26 +4,44 @@ Monday’s [sample note](./quick_start.md) uses `timeout` and Tuesday’s uses `
 
 ```bash
 reme search query=timeout limit=5
-reme shell cmd="grep -n 'timed out' remefs://project/*.md"
+reme shell cmd="grep -n 'timed out' remefs://project/mailer/*.md"
 ```
+
+![Keyword, tag and link indexes lead back to files](../figure/reme5/index.svg)
 
 ## Filter by tag {#tags}
 
 Give related notes a shared tag when authors use different terms. Try this in the demo workspace. The first command replaces the entire tag list, so merge existing tags first on your own notes.
 
 ```bash
-reme update_frontmatter path=remefs://project/tue.md key=memory_tags 'value=["mail"]'
+reme update_frontmatter path=remefs://project/mailer/tue.md key=memory_tags 'value=["mail"]'
 ```
 
-Tag updates are asynchronous. After the index refreshes, expect the tag `mail` and the path `project/tue.md`. If results are empty, check the file header and retry after a refresh.
+Tag updates are asynchronous. After the index refreshes, expect the tag `mail` and the path `project/mailer/tue.md`. If results are empty, check the file header and retry after a refresh.
 
 ```bash
-reme list_tags path=remefs://project
+reme list_tags path=remefs://project/mailer
 reme search 'tags=["mail"]'
-reme traverse path=remefs://project/tue.md direction=backward depth=1
+reme traverse path=remefs://project/mailer/tue.md direction=backward depth=1
 ```
 
 `traverse` looks for links pointing to Tuesday’s note. Empty results are expected without incoming links. The example’s plain line numbers do not create graph edges. See the [index Skill](./reference/skills.md).
+
+## Verify a backlink
+
+Add a relative link to Tuesday’s note. This patch writes `project/mailer/links.md` in the demo workspace. Allow the index to refresh before querying again.
+
+```bash
+reme apply_patch <<'PATCH'
+*** Begin Patch
+*** Add File: project/mailer/links.md
++[See Tuesday](tue.md)
+*** End Patch
+PATCH
+reme traverse path=remefs://project/mailer/tue.md direction=backward depth=1
+```
+
+Expect the edge `project/mailer/links.md -> project/mailer/tue.md`. Editing frontmatter can shift body line numbers. Verify the original text before citing it.
 
 ## When a note is missing
 

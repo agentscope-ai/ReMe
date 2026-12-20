@@ -2,9 +2,11 @@
 
 | 你想解决的问题 | 从这里开始 | 可以复用什么 |
 | --- | --- | --- |
-| 让 ReMe 读懂一种新的 Agent 日志 | [Harness Connector](./harness_connector.md) | 收件箱、会话交接、项目记忆 |
+| 让 ReMe 读懂一种新的 Agent 日志 | [Harness Connector](./harness_connector.md) | 收件箱、会话概览、项目记忆 |
 | 把财经、研究或业务事件整理成可用记忆 | [领域 Context Agent](./domain_context_agent.md) | 工具、文件系统、调度、提醒 |
 | 只想让现有 Agent 访问 ReMe | [Skill + CLI](../integration.md) | 无需开发插件 |
+
+![扩展数据源或处理领域事件](../../figure/reme5/plugins.svg)
 
 ## 安装一个可信的示例
 

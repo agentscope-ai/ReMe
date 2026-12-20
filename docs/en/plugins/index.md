@@ -2,9 +2,11 @@
 
 | Goal | Starting point | What you reuse |
 | --- | --- | --- |
-| Read a new coding agent’s logs | [Harness Connector](./harness_connector.md) | Inboxes, handoffs and project memory |
+| Read a new coding agent’s logs | [Harness Connector](./harness_connector.md) | Inboxes, session overviews and project memory |
 | Turn domain events into useful memory | [Domain Context Agent](./domain_context_agent.md) | Tools, files, scheduling and reminders |
 | Give an existing agent access | [Skill and CLI](../integration.md) | No plugin required |
+
+![Add a source or process domain events](../../figure/reme5/plugins.svg)
 
 ## Install a trusted example
 

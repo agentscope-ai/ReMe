@@ -8,10 +8,10 @@ description: Use the ReMe CLI to find memories, read and change remefs:// files,
 In the host terminal, check `reme health_check` and `reme help` first. The CLI uses HTTP by default. For a remote service add `host=… port=…`. Keep tokens in the `REME_API_TOKEN` environment variable.
 
 ```bash
-reme shell cmd="cat remefs://project/meeting.md"
+reme shell cmd="cat remefs://project/mailer/meeting.md"
 ```
 
-In a tools-only session call the granted `reme_shell` with `{"cmd":"cat remefs://project/meeting.md"}`. Map other CLI actions to the available tools using their JSON schemas. Never run `reme` inside ReMe Shell or change routes to bypass permissions.
+In a tools-only session call the granted `reme_shell` with `{"cmd":"cat remefs://project/mailer/meeting.md"}`. Map other CLI actions to the available tools using their JSON schemas. Never run `reme` inside ReMe Shell or change routes to bypass permissions.
 
 Use `remefs://` for the service workspace. Read known paths directly, use `rg` for exact text, `search` for topics or tags and Python for aggregates. Cite verified paths and line numbers.
 In `file_system`, read and write notes in `project/`. ReMe indexes Markdown there. Use `resource/` for readable attachments, uploads and downloads.
@@ -21,15 +21,15 @@ In `file_system`, read and write notes in `project/`. ReMe indexes Markdown ther
 | CLI example | Purpose |
 | --- | --- |
 | `reme search query="release" 'tags=["research"]' limit=5` | Rank passages by keyword or filter files by tag |
-| `reme list_tags path=remefs://project order_by=file_count page_size=10` | Discover common tags before filtering |
-| `reme traverse path=remefs://project/meeting.md direction=backward depth=1` | Find notes that link to this one |
-| `reme shell cmd="sed -n '1,3p' remefs://project/meeting.md"` | Read text, browse, search or append |
-| `reme shell cmd="sed -i 's/pending/verified/g' remefs://project/meeting.md"` | Edit a writable file in place, with no stdout. Context Agent shells are read-only |
-| `reme update_frontmatter path=remefs://project/meeting.md key=description value="Release notes"` | Set a Markdown description or tags and preserve the body |
+| `reme list_tags path=remefs://project/mailer order_by=file_count page_size=10` | Discover common tags before filtering |
+| `reme traverse path=remefs://project/mailer/meeting.md direction=backward depth=1` | Find notes that link to this one |
+| `reme shell cmd="sed -n '1,3p' remefs://project/mailer/meeting.md"` | Read text, browse, search or append |
+| `reme shell cmd="sed -i 's/pending/verified/g' remefs://project/mailer/meeting.md"` | Edit a writable file in place, with no stdout. Context Agent shells are read-only |
+| `reme update_frontmatter path=remefs://project/mailer/meeting.md key=description value="Release notes"` | Set a Markdown description or tags and preserve the body |
 | `reme apply_patch < changes.patch` | Create, overwrite, edit or delete UTF-8 files |
-| `reme view_image path=remefs://project/board.png detail=high` | Inspect an image at `high` or `original` detail |
-| `reme python code="print(reme.head('remefs://project/meeting.md', n=3).text)"` | Preview three lines or combine steps in a script |
-| `reme list_context type=session` | Find a session handoff |
+| `reme view_image path=remefs://project/mailer/board.png detail=high` | Inspect an image at `high` or `original` detail |
+| `reme python code="print(reme.head('remefs://project/mailer/meeting.md', n=3).text)"` | Preview three lines or combine steps in a script |
+| `reme list_context type=session` | Find a session overview |
 | `reme list_projects` | List project and working directory bindings |
 | `reme manage_agent action=list` | Check which agents are enabled or have pending input |
 | `reme manage_agent action=get_task agent_name=auto-dream` | Read the effective task and its source |
@@ -49,19 +49,20 @@ To change a task, use `get_task` first. Preserve unrelated instructions and subm
 
 ## Pass multiline text from Bash
 
-Omit the body argument and quote the heredoc marker to preserve indentation and variables. For tool calls pass only the body as `patch`, `cmd` or `code`. This example writes `project/plan.md`.
+Omit the body argument and quote the heredoc marker to preserve indentation and variables. For tool calls pass only the body as `patch`, `cmd` or `code`. This example writes `project/mailer/plan.md`.
 
 ```bash
+reme shell cmd="mkdir -p remefs://project/mailer"
 reme apply_patch <<'PATCH'
 *** Begin Patch
-*** Add File: project/plan.md
+*** Add File: project/mailer/plan.md
 +# Plan
 +TODO Publish docs
 *** End Patch
 PATCH
 
 reme shell <<'EOF'
-notes=remefs://project
+notes=remefs://project/mailer
 for note in "$notes"/*.md; do
     hits=$(grep -n '^TODO ' "$note" | head -n 5)
     if [ -n "$hits" ]; then
@@ -71,14 +72,14 @@ done
 EOF
 
 reme python <<'PY'
-for line in reme.iter_lines("remefs://project/plan.md"):
+for line in reme.iter_lines("remefs://project/mailer/plan.md"):
     if "TODO" in line:
         print(line)
 PY
 
 reme apply_patch <<'PATCH'
 *** Begin Patch
-*** Update File: project/plan.md
+*** Update File: project/mailer/plan.md
 @@
 -TODO Publish docs
 +DONE Publish docs
@@ -89,8 +90,8 @@ PATCH
 Use physical absolute paths on the CLI machine. Identical files are skipped. Set `overwrite=true` only for intentional replacements. Tools need a local `transfer_dir` grant. Network `/mcp` omits transfers.
 
 ```bash
-reme upload local_path="$(pwd -P)/plan.md" remefs_path=remefs://project/plan.md
-reme download remefs_path=remefs://project/plan.md local_path="$(pwd -P)/copy.md"
+reme upload local_path="$(pwd -P)/plan.md" remefs_path=remefs://project/mailer/plan.md
+reme download remefs_path=remefs://project/mailer/plan.md local_path="$(pwd -P)/copy.md"
 ```
 
 ## Shell quick reference
@@ -113,7 +114,7 @@ Use `|` to pipe, `<` to read, `>` to replace and `>>` to append. Pass `--` befor
 | Show the time or wait | `date` `sleep` |
 | Run sandboxed Python | `python -c` |
 
-**Which project notes mention open tasks?** Suppose `remefs://project/meeting.md` has these three lines and `remefs://project/sync.md` repeats the first one.
+**Which project notes mention open tasks?** Suppose `remefs://project/mailer/meeting.md` has these three lines and `remefs://project/mailer/sync.md` repeats the first one.
 
 ```text
 TODO Lin Check API
@@ -124,7 +125,7 @@ TODO Lin Add tests
 Use `rg` to find lines starting with `TODO ` in Markdown files. The `-n` flag includes line numbers and `head` limits the preview to five matches.
 
 ```bash
-reme shell cmd="rg -n -g '*.md' '^TODO ' remefs://project | head -n 5"
+reme shell cmd="rg -n -g '*.md' '^TODO ' remefs://project/mailer | head -n 5"
 ```
 
 ## Python batch processing
@@ -161,7 +162,7 @@ For short text use `.text`, which raises on failure or truncation. Preview with 
 
 ```python
 tasks = {}
-for hit in reme.iter_grep("^TODO ", "remefs://project", glob="*.md"):
+for hit in reme.iter_grep("^TODO ", "remefs://project/mailer", glob="*.md"):
     _, owner, task = hit.text.strip().split(maxsplit=2)
     tasks.setdefault(owner, set()).add(task)
 
@@ -169,6 +170,6 @@ report = "\n".join(f"{name} {len(items)}" for name, items in sorted(tasks.items(
 print(report)
 ```
 
-“Check API” appears twice. That leaves **three tasks**, two for Lin and one for Zhou. If the user asks to save the report, add `reme.tee("remefs://project/todo.md", stdin=report, create_only=True)` to the same script. Earlier writes can persist if a script fails. Check the files in `changed_paths` before retrying.
+“Check API” appears twice. That leaves **three tasks**, two for Lin and one for Zhou. If the user asks to save the report, add `reme.tee("remefs://project/mailer/todo.md", stdin=report, create_only=True)` to the same script. Earlier writes can persist if a script fails. Check the files in `changed_paths` before retrying.
 
 For concurrent edits, get `reme.stat(path).version` before reading. Save with `reme.tee(path, stdin=text, expected_version=version)`. On conflict, read again. A truncated echo can accompany a complete write.

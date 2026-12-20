@@ -1,1 +1,62 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 510" font-family="Inter, Arial, sans-serif"><title>REME     /     TWO LAYERS</title><defs><marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6" fill="none" stroke="#087760"/></marker><pattern width="18" height="18" patternUnits="userSpaceOnUse" id="grid"><circle cx="1" cy="1" r="1" fill="#087760" opacity=".18"/></pattern></defs><rect width="840" height="510" rx="22" fill="#eef5f2"/><rect width="840" height="510" rx="22" fill="url(#grid)"/><text x="32" y="40" font-size="16" fill="#087760" font-weight="700" text-anchor="start">ReMe     /     REME     /     TWO LAYERS</text><text x="805" y="40" font-size="16" fill="#087760" font-weight="700" text-anchor="end">02 / 09</text><rect x="25" y="76" width="229" height="84" rx="13" stroke="#79a99b" stroke-opacity=".45" fill="#ffffff"/><text x="139.5" y="110" font-size="21" fill="#153d35" font-weight="600" text-anchor="middle">Session logs</text><text x="139.5" y="138" font-size="17" fill="#153d35" font-weight="400" text-anchor="middle">Codex · Claude Code</text><path d="M254 118H294" stroke="#087760" stroke-width="2.6" fill="none" marker-end="url(#tip)"/><rect x="300" y="76" width="213" height="84" rx="13" stroke="#79a99b" stroke-opacity=".45" fill="#b3f2db"/><text x="406.5" y="110" font-size="21" fill="#153d35" font-weight="600" text-anchor="middle">Connector</text><text x="406.5" y="138" font-size="17" fill="#153d35" font-weight="400" text-anchor="middle">Collect new turns</text><path d="M513 118H550" stroke="#087760" stroke-width="2.6" fill="none" marker-end="url(#tip)"/><rect x="556" y="76" width="254" height="84" rx="13" stroke="#79a99b" stroke-opacity=".45" fill="#ffe4a6"/><text x="683" y="110" font-size="21" fill="#153d35" font-weight="600" text-anchor="middle">Inbox</text><text x="683" y="138" font-size="17" fill="#153d35" font-weight="400" text-anchor="middle">Pending batches</text><path d="M683 160V204" stroke="#087760" stroke-width="2.6" fill="none" marker-end="url(#tip)"/><rect x="300" y="210" width="510" height="84" rx="13" stroke="#79a99b" stroke-opacity=".45" fill="#b3f2db"/><text x="555" y="244" font-size="21" fill="#153d35" font-weight="600" text-anchor="middle">02    Context Agent</text><text x="555" y="272" font-size="17" fill="#153d35" font-weight="400" text-anchor="middle">Session · Project · Global</text><rect x="25" y="210" width="229" height="84" rx="13" stroke="#79a99b" stroke-opacity=".45" fill="#d6e6ff"/><text x="139.5" y="244" font-size="21" fill="#153d35" font-weight="600" text-anchor="middle">Personal Agent</text><text x="139.5" y="272" font-size="17" fill="#153d35" font-weight="400" text-anchor="middle">Context + reminders</text><path d="M300 252H260" stroke="#087760" stroke-width="2.6" fill="none" marker-end="url(#tip)"/><path d="M555 294V382" stroke="#087760" stroke-width="2.6" fill="none" marker-end="url(#tip)"/><text x="575" y="345" font-size="17" fill="#087760" font-weight="600" text-anchor="start">Read / write</text><rect x="25" y="388" width="229" height="84" rx="13" stroke="#79a99b" stroke-opacity=".45" fill="#d6e6ff"/><text x="139.5" y="422" font-size="21" fill="#153d35" font-weight="600" text-anchor="middle">Agent + Skill</text><text x="139.5" y="450" font-size="17" fill="#153d35" font-weight="400" text-anchor="middle">CLI · MCP · HTTP</text><path d="M254 430H294" stroke="#087760" stroke-width="2.6" fill="none" marker-end="url(#tip)"/><rect x="300" y="388" width="510" height="84" rx="13" stroke="#79a99b" stroke-opacity=".45" fill="#ffffff"/><text x="555" y="422" font-size="21" fill="#153d35" font-weight="600" text-anchor="middle">01    File System</text><text x="555" y="450" font-size="17" fill="#153d35" font-weight="400" text-anchor="middle">Shell · Python · Files · Indexes</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 292" role="img" aria-labelledby="title desc">
+  <title id="title">One workspace, two paths</title>
+  <desc id="desc">An agent writes a note directly. A Context Agent follows references to captured turns and maintains an overview.</desc>
+  <defs>
+    <style>
+      :root { --ink:#202933; --muted:#536578; --line:#c3cfdc; --path:#8499ae; --teal:#096f66; --blue:#315faf; --amber:#a75708 }
+      @media (prefers-color-scheme: dark) {
+        :root { --ink:#e5edf6; --muted:#b6c6da; --line:#506174; --path:#90a5bc; --teal:#7ddaca; --blue:#96bfff; --amber:#ffc273 }
+      }
+      .green { color:var(--teal) } .blue { color:var(--blue) } .amber { color:var(--amber) }
+      text { text-anchor:middle; font:600 23px -apple-system,BlinkMacSystemFont,Arial,sans-serif; fill:var(--ink) }
+      .small { font-size:20px } .sub { font-size:17px; font-weight:450; fill:var(--muted) }
+      .code { font:17px 'SFMono-Regular',Consolas,monospace; fill:var(--teal) }
+      path,rect { fill:none; stroke:var(--line); stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round }
+      .icon { stroke:currentColor; stroke-width:3 }
+      .wire { marker-end:url(#tip); stroke:var(--path); stroke-width:2 }
+      .pulse { display:none; stroke:currentColor; stroke-width:3.5; stroke-dasharray:5 13 }
+      @media (prefers-reduced-motion:no-preference) {
+        .pulse { display:inline; animation:travel 1.6s linear infinite, light 5s ease-in-out infinite }
+        @keyframes travel { to { stroke-dashoffset:-54 } }
+        @keyframes light { 0%,65%,100% {opacity:0} 20%,45% {opacity:1} }
+      }
+    </style>
+    <marker id="tip" orient="auto" markerUnits="userSpaceOnUse" markerWidth="16" markerHeight="16" refX="12" refY="8">
+      <path style="stroke:var(--path);stroke-width:2.2" d="M5 1L12 8L5 15"/>
+    </marker>
+  </defs>
+  <g transform="translate(12 26)" class="green">
+    <rect width="229" height="86" rx="18"/>
+    <path class="icon" transform="translate(40 43) scale(.76)" d="M-21 -15H21V15H-21ZM-12 -7L-5 0L-12 7M0 7H10"/>
+  <text x="137.5" y="39" class="small">Agent</text>
+  <text x="137.5" y="64" class="sub">Skill + CLI</text>
+  </g>
+  <g transform="translate(332 26)" class="green">
+    <rect width="243" height="86" rx="18"/>
+    <path class="icon" transform="translate(40 43) scale(.76)" d="M-10 -12L-22 0L-10 12M10 -12L22 0L10 12M5 -18L-5 18"/>
+  <text x="144.5" y="39" class="small">File tools</text>
+  <text x="144.5" y="64" class="sub">Shell · Python</text>
+  </g>
+  <g transform="translate(12 180)" class="blue">
+    <rect width="229" height="86" rx="18"/>
+    <path class="icon" transform="translate(40 43) scale(.76)" d="M-23 0Q0 -31 23 0Q0 31 -23 0ZM7 0A7 7 0 1 1 -7 0A7 7 0 1 1 7 0Z"/>
+  <text x="137.5" y="39" class="small">Session logs</text>
+  <text x="137.5" y="64" class="sub">New turns</text>
+  </g>
+  <g transform="translate(332 180)" class="blue">
+    <rect width="243" height="86" rx="18"/>
+    <path class="icon" transform="translate(40 43) scale(.76)" d="M-10 -14H10Q19 -14 19 -5V7Q19 16 10 16H-10Q-19 16 -19 7V-5Q-19 -14 -10 -14M0 -14V-21H-5M-24 -3V5M24 -3V5M-7 -2V4M7 -2V4"/>
+  <text x="144.5" y="39" class="small">Context Agent</text>
+  <text x="144.5" y="64" class="sub">Inbox references</text>
+  </g>
+  <g transform="translate(683 71)" class="green">
+    <rect width="225" height="150" rx="18"/>
+    <path class="icon" transform="translate(112.5 40)" d="M-23 -10L0 -21L23 -10L0 1ZM-23 0L0 11L23 0M-23 10L0 21L23 10"/>
+  <text x="112.5" y="95" class="">remefs://</text>
+  <text x="112.5" y="125" class="sub">Notes + overviews</text>
+  </g>
+  <g class="green"><path class="wire" d="M246 69H324"/><path class="pulse" style="animation-delay:-0s" d="M246 69H324"/></g>
+  <g class="blue"><path class="wire" d="M246 223H324"/><path class="pulse" style="animation-delay:-2s" d="M246 223H324"/></g>
+  <g class="green"><path class="wire" d="M580 69H612Q630 69 630 87V94Q630 112 648 112H675"/><path class="pulse" style="animation-delay:-0s" d="M580 69H612Q630 69 630 87V94Q630 112 648 112H675"/></g>
+  <g class="blue"><path class="wire" d="M580 223H612Q630 223 630 205V198Q630 180 648 180H675"/><path class="pulse" style="animation-delay:-2s" d="M580 223H612Q630 223 630 205V198Q630 180 648 180H675"/></g>
+</svg>

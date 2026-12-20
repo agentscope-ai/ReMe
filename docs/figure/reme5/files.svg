@@ -1,1 +1,62 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 310" font-family="Inter, Arial, sans-serif"><title>WORKSPACE</title><defs><marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6" fill="none" stroke="#087760"/></marker><pattern width="18" height="18" patternUnits="userSpaceOnUse" id="grid"><circle cx="1" cy="1" r="1" fill="#087760" opacity=".18"/></pattern></defs><rect width="840" height="310" rx="22" fill="#eef5f2"/><rect width="840" height="310" rx="22" fill="url(#grid)"/><text x="32" y="40" font-size="16" fill="#087760" font-weight="700" text-anchor="start">ReMe     /     WORKSPACE</text><text x="805" y="40" font-size="16" fill="#087760" font-weight="700" text-anchor="end">03 / 09</text><rect x="30" y="77" width="207" height="84" rx="13" stroke="#79a99b" stroke-opacity=".45" fill="#b3f2db"/><text x="133.5" y="111" font-size="21" fill="#153d35" font-weight="600" text-anchor="middle">Shell</text><text x="133.5" y="139" font-size="17" fill="#153d35" font-weight="400" text-anchor="middle">Rust engine</text><rect x="30" y="194" width="207" height="84" rx="13" stroke="#79a99b" stroke-opacity=".45" fill="#d6e6ff"/><text x="133.5" y="228" font-size="21" fill="#153d35" font-weight="600" text-anchor="middle">Python</text><text x="133.5" y="256" font-size="17" fill="#153d35" font-weight="400" text-anchor="middle">WASI</text><path d="M237 119H269V177H308" stroke="#087760" stroke-width="2.6" fill="none" marker-end="url(#tip)"/><path d="M237 236H269V177H308" stroke="#087760" stroke-width="2.6" fill="none" marker-end="url(#tip)"/><rect x="315" y="135" width="218" height="84" rx="13" stroke="#79a99b" stroke-opacity=".45" fill="#ffffff"/><text x="424" y="169" font-size="21" fill="#153d35" font-weight="600" text-anchor="middle">File System</text><text x="424" y="197" font-size="17" fill="#153d35" font-weight="400" text-anchor="middle">remefs://</text><path d="M533 177H565V119H599" stroke="#087760" stroke-width="2.6" fill="none" marker-end="url(#tip)"/><path d="M533 177H565V236H599" stroke="#087760" stroke-width="2.6" fill="none" marker-end="url(#tip)"/><rect x="605" y="77" width="205" height="84" rx="13" stroke="#79a99b" stroke-opacity=".45" fill="#ffffff"/><text x="707.5" y="111" font-size="21" fill="#153d35" font-weight="600" text-anchor="middle">Local</text><text x="707.5" y="139" font-size="17" fill="#153d35" font-weight="400" text-anchor="middle">Markdown files</text><rect x="605" y="194" width="205" height="84" rx="13" stroke="#79a99b" stroke-opacity=".45" fill="#ffffff"/><text x="707.5" y="228" font-size="21" fill="#153d35" font-weight="600" text-anchor="middle">SQLite</text><text x="707.5" y="256" font-size="17" fill="#153d35" font-weight="400" text-anchor="middle">Database</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 288" role="img" aria-labelledby="title desc">
+  <title id="title">File access</title>
+  <desc id="desc">Shell and Python use the same file permissions. Storage maps authorized paths to a backend.</desc>
+  <defs>
+    <style>
+      :root { --ink:#202933; --muted:#536578; --line:#c3cfdc; --path:#8499ae; --teal:#096f66; --blue:#315faf; --amber:#a75708 }
+      @media (prefers-color-scheme: dark) {
+        :root { --ink:#e5edf6; --muted:#b6c6da; --line:#506174; --path:#90a5bc; --teal:#7ddaca; --blue:#96bfff; --amber:#ffc273 }
+      }
+      .green { color:var(--teal) } .blue { color:var(--blue) } .amber { color:var(--amber) }
+      text { text-anchor:middle; font:600 23px -apple-system,BlinkMacSystemFont,Arial,sans-serif; fill:var(--ink) }
+      .small { font-size:20px } .sub { font-size:17px; font-weight:450; fill:var(--muted) }
+      .code { font:17px 'SFMono-Regular',Consolas,monospace; fill:var(--teal) }
+      path,rect { fill:none; stroke:var(--line); stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round }
+      .icon { stroke:currentColor; stroke-width:3 }
+      .wire { marker-end:url(#tip); stroke:var(--path); stroke-width:2 }
+      .pulse { display:none; stroke:currentColor; stroke-width:3.5; stroke-dasharray:5 13 }
+      @media (prefers-reduced-motion:no-preference) {
+        .pulse { display:inline; animation:travel 1.6s linear infinite, light 5s ease-in-out infinite }
+        @keyframes travel { to { stroke-dashoffset:-54 } }
+        @keyframes light { 0%,65%,100% {opacity:0} 20%,45% {opacity:1} }
+      }
+    </style>
+    <marker id="tip" orient="auto" markerUnits="userSpaceOnUse" markerWidth="16" markerHeight="16" refX="12" refY="8">
+      <path style="stroke:var(--path);stroke-width:2.2" d="M5 1L12 8L5 15"/>
+    </marker>
+  </defs>
+  <g transform="translate(12 24)" class="green">
+    <rect width="229" height="86" rx="18"/>
+    <path class="icon" transform="translate(40 43) scale(.76)" d="M-21 -15H21V15H-21ZM-12 -7L-5 0L-12 7M0 7H10"/>
+  <text x="137.5" y="39" class="small">Shell</text>
+  <text x="137.5" y="64" class="sub">Rust engine</text>
+  </g>
+  <g transform="translate(12 178)" class="green">
+    <rect width="229" height="86" rx="18"/>
+    <path class="icon" transform="translate(40 43) scale(.76)" d="M-10 -12L-22 0L-10 12M10 -12L22 0L10 12M5 -18L-5 18"/>
+  <text x="137.5" y="39" class="small">Python</text>
+  <text x="137.5" y="64" class="sub">WASI sandbox</text>
+  </g>
+  <g transform="translate(328 69)" class="blue">
+    <rect width="264" height="150" rx="18"/>
+    <path class="icon" transform="translate(132 40)" d="M0 -21L18 -14V-3Q18 12 0 21Q-18 12 -18 -3V-14ZM-8 -2L-2 4L8 -6"/>
+  <text x="132" y="95" class="">ReMe File System</text>
+  <text x="132" y="125" class="sub">Scoped paths</text>
+  </g>
+  <g transform="translate(679 24)" class="green">
+    <rect width="229" height="86" rx="18"/>
+    <path class="icon" transform="translate(40 43) scale(.76)" d="M-21 -12Q-21 -16 -17 -16H-5L1 -10H17Q21 -10 21 -6V12Q21 16 17 16H-17Q-21 16 -21 12ZM-21 -4H21"/>
+  <text x="137.5" y="39" class="small">Files</text>
+  <text x="137.5" y="64" class="sub">Local · SSH · SFTP</text>
+  </g>
+  <g transform="translate(679 178)" class="green">
+    <rect width="229" height="86" rx="18"/>
+    <path class="icon" transform="translate(40 43) scale(.76)" d="M-23 -10L0 -21L23 -10L0 1ZM-23 0L0 11L23 0M-23 10L0 21L23 10"/>
+  <text x="137.5" y="39" class="small">Database</text>
+  <text x="137.5" y="64" class="sub">SQLite · custom</text>
+  </g>
+  <g class="green"><path class="wire" d="M246 67H270Q284 67 284 81V90Q284 104 298 104H320"/><path class="pulse" style="animation-delay:-0s" d="M246 67H270Q284 67 284 81V90Q284 104 298 104H320"/></g>
+  <g class="blue"><path class="wire" d="M246 221H270Q284 221 284 207V198Q284 184 298 184H320"/><path class="pulse" style="animation-delay:-2s" d="M246 221H270Q284 221 284 207V198Q284 184 298 184H320"/></g>
+  <g class="green"><path class="wire" d="M597 104H620Q634 104 634 90V81Q634 67 648 67H671"/><path class="pulse" style="animation-delay:-2s" d="M597 104H620Q634 104 634 90V81Q634 67 648 67H671"/></g>
+  <g class="green"><path class="wire" d="M597 184H620Q634 184 634 198V207Q634 221 648 221H671"/><path class="pulse" style="animation-delay:-4s" d="M597 184H620Q634 184 634 198V207Q634 221 648 221H671"/></g>
+</svg>

@@ -24,6 +24,17 @@ reme list_context type=global
 
 匹配时优先选择最深的已配置祖先目录。项目已列出但没有概览时，检查日志中的工作路径、[采集起点](./connector.md)、Agent 状态和索引刷新。只有手写笔记时，请直接用 `reme search`。
 
-## 交接时如何核实
+## 怎样读一次查询结果
+
+1. 先读 `session.items` 中的 `description`。若 `origin_path` 为空，会话活动可能已被记录，概览仍待整理。
+2. 用返回的 `origin_path` 打开对应文件。项目概览会说明团队决策，会话概览保留更具体的调查步骤。
+3. 如果清单很长，可用下面的命令先统计各来源的会话数量，再按项目查看。下一页传 `page=2`。
+
+```bash
+reme list_context type=session group_by=harness
+reme list_context type=session project_name=mailer limit=5
+```
+
+## 如何核实概览里的结论
 
 先从项目概览中找决定，再从会话概览找证据。引用保存的会话片段时，按返回的命令和版本信息读取，避免原始日志被替换后误引。若没有授权访问某条证据，应说明无法核实。

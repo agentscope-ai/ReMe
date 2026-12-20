@@ -3,7 +3,7 @@
   <title id="title">ReMe • From agents to files</title>
   <desc id="desc">Agents access shared context and work with files through the shell and Python CodeAct.
     Harness Watchers save session messages to remefs://resource/. The Context Agent maintains
-    shared memory and can create reminders. The shell finds tasks, and Python saves a handoff.
+    shared memory and can create reminders. The shell finds tasks, and Python counts distinct tasks.
     The same paths work with local files, SSH or SFTP, SQLite and custom storage adapters.</desc>
   <defs>
     <style>
@@ -228,7 +228,7 @@
       </g>
     </g>
 
-    <!-- The same two project notes and handoff as the README walkthrough. -->
+    <!-- Search two notes in the mailer project. -->
     <g id="shell" transform="translate(330 252)">
       <rect class="panel" width="486" height="136" rx="15" style="--at:4s"/>
       <path class="symbol" d="M21 16L32 27 21 38M37 38H49"/>
@@ -236,7 +236,7 @@
       <text x="464" y="34" class="code accent tool-name" text-anchor="end">reme_shell</text>
       <path class="rule" d="M20 51H466"/>
       <g class="summary" text-anchor="middle">
-        <text class="code accent" x="243" y="103">rg '^TODO ' remefs://project</text>
+        <text class="code accent" x="243" y="103">rg '^TODO ' remefs://project/mailer</text>
       </g>
       <g class="listing">
         <g class="cursor" style="--at:4s">
@@ -244,8 +244,8 @@
           <rect x="8" y="62" width="3" height="19" rx="1.5"/>
         </g>
         <text x="20" y="77" class="code"><tspan class="accent">ls</tspan> remefs://project</text>
-        <text x="20" y="101" class="code"><tspan class="accent">cat</tspan> remefs://project/mon.md</text>
-        <text x="20" y="125" class="code"><tspan class="accent">rg</tspan> -n <tspan class="string">'^TODO '</tspan> remefs://project | <tspan class="accent">head</tspan> -n 5</text>
+        <text x="20" y="101" class="code"><tspan class="accent">cat</tspan> remefs://project/mailer/mon.md</text>
+        <text x="20" y="125" class="code"><tspan class="accent">rg</tspan> -n <tspan class="string">'^TODO '</tspan> remefs://project/mailer</text>
       </g>
     </g>
     <g id="python" transform="translate(330 406)">
@@ -256,20 +256,20 @@
       <path class="rule" d="M20 51H466"/>
       <g class="summary" text-anchor="middle">
         <text x="243" y="112">3 matches → 2 tasks</text>
-        <text class="code accent" x="243" y="161">remefs://project/handoff.md</text>
+        <text class="code accent" x="243" y="161">remefs://project/mailer/</text>
       </g>
       <g class="listing">
         <g class="cursor" style="--at:8s">
           <rect x="8" y="57" width="470" height="21" rx="4"/>
           <rect x="8" y="59" width="3" height="17" rx="1.5"/>
         </g>
-        <text x="20" y="73" class="code">p = <tspan class="string">"remefs://project"</tspan></text>
+        <text x="20" y="73" class="code">p = <tspan class="string">"remefs://project/mailer"</tspan></text>
         <text x="20" y="94" class="code">r = <tspan class="accent">reme.grep</tspan>(<tspan class="string">"^TODO "</tspan>, p, glob=<tspan class="string">"*.md"</tspan>)</text>
         <text x="20" y="115" class="code"><tspan class="accent">if</tspan> r.truncated: <tspan class="accent">raise</tspan> ValueError()</text>
         <text x="20" y="136" class="code">ts = {h.text.strip() <tspan class="accent">for</tspan> h <tspan class="accent">in</tspan> r.matches}</text>
-        <text x="20" y="157" class="code">s = <tspan class="string">"\n"</tspan>.join(sorted(ts))</text>
-        <text x="20" y="178" class="code">out = <tspan class="string">"remefs://project/handoff.md"</tspan></text>
-        <text x="20" y="199" class="code"><tspan class="accent">reme.tee</tspan>(out, stdin=s, create_only=<tspan class="accent">True</tspan>)</text>
+        <text x="20" y="157" class="code">tasks = sorted(ts)</text>
+        <text x="20" y="178" class="code"><tspan class="accent">for</tspan> task <tspan class="accent">in</tspan> tasks:</text>
+        <text x="20" y="199" class="code">&#160;&#160;&#160;&#160;print(task)</text>
       </g>
     </g>
 

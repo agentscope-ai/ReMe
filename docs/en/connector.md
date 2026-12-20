@@ -7,6 +7,8 @@ First [choose approved log directories](./configuration.md). File operations alo
 | Codex | REME_CODEX_SESSIONS | `*/*/*/rollout-*.jsonl` |
 | Claude Code | REME_CLAUDE_PROJECTS | `*/*.jsonl` |
 
+![From a new turn to a completed batch](../figure/reme5/pipeline.svg)
+
 ## Where do captured messages go?
 
 Each Harness Watcher parses new events, redacts sensitive fields and limits message length. It writes the resulting messages to `remefs://resource/codex/<session_id>.jsonl` or `remefs://resource/claude_code/<session_id>.jsonl`. ReMe stores supported image attachments in `resource/images/`. The original logs stay in the harness directory.

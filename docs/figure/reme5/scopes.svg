@@ -1,1 +1,55 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 295" font-family="Inter, Arial, sans-serif"><title>MEMORY SCOPES</title><defs><marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6" fill="none" stroke="#087760"/></marker><pattern width="18" height="18" patternUnits="userSpaceOnUse" id="grid"><circle cx="1" cy="1" r="1" fill="#087760" opacity=".18"/></pattern></defs><rect width="840" height="295" rx="22" fill="#eef5f2"/><rect width="840" height="295" rx="22" fill="url(#grid)"/><text x="32" y="40" font-size="16" fill="#087760" font-weight="700" text-anchor="start">ReMe     /     MEMORY SCOPES</text><text x="805" y="40" font-size="16" fill="#087760" font-weight="700" text-anchor="end">06 / 09</text><rect x="275" y="64" width="290" height="55" rx="13" stroke="#79a99b" stroke-opacity=".45" fill="#ffffff"/><text x="420" y="99" font-size="21" fill="#153d35" font-weight="600" text-anchor="middle">Session evidence</text><path d="M420 119V145H148V177" stroke="#087760" stroke-width="2.6" fill="none" marker-end="url(#tip)"/><path d="M420 119V177" stroke="#087760" stroke-width="2.6" fill="none" marker-end="url(#tip)"/><path d="M420 119V145H691V177" stroke="#087760" stroke-width="2.6" fill="none" marker-end="url(#tip)"/><rect x="24" y="182" width="248" height="84" rx="13" stroke="#79a99b" stroke-opacity=".45" fill="#d6e6ff"/><text x="148" y="216" font-size="21" fill="#153d35" font-weight="600" text-anchor="middle">Session</text><text x="148" y="244" font-size="17" fill="#153d35" font-weight="400" text-anchor="middle">Message 42</text><rect x="296" y="182" width="248" height="84" rx="13" stroke="#79a99b" stroke-opacity=".45" fill="#b3f2db"/><text x="420" y="216" font-size="21" fill="#153d35" font-weight="600" text-anchor="middle">Project</text><text x="420" y="244" font-size="17" fill="#153d35" font-weight="400" text-anchor="middle">Mailer retry policy</text><rect x="568" y="182" width="248" height="84" rx="13" stroke="#79a99b" stroke-opacity=".45" fill="#ffe4a6"/><text x="692" y="216" font-size="21" fill="#153d35" font-weight="600" text-anchor="middle">Global</text><text x="692" y="244" font-size="17" fill="#153d35" font-weight="400" text-anchor="middle">No new preference</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 332" role="img" aria-labelledby="title desc">
+  <title id="title">Three memory scopes</title>
+  <desc id="desc">Independent session, project and global agents receive references to completed turns.</desc>
+  <defs>
+    <style>
+      :root { --ink:#202933; --muted:#536578; --line:#c3cfdc; --path:#8499ae; --teal:#096f66; --blue:#315faf; --amber:#a75708 }
+      @media (prefers-color-scheme: dark) {
+        :root { --ink:#e5edf6; --muted:#b6c6da; --line:#506174; --path:#90a5bc; --teal:#7ddaca; --blue:#96bfff; --amber:#ffc273 }
+      }
+      .green { color:var(--teal) } .blue { color:var(--blue) } .amber { color:var(--amber) }
+      text { text-anchor:middle; font:600 23px -apple-system,BlinkMacSystemFont,Arial,sans-serif; fill:var(--ink) }
+      .small { font-size:20px } .sub { font-size:17px; font-weight:450; fill:var(--muted) }
+      .code { font:17px 'SFMono-Regular',Consolas,monospace; fill:var(--teal) }
+      path,rect { fill:none; stroke:var(--line); stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round }
+      .icon { stroke:currentColor; stroke-width:3 }
+      .wire { marker-end:url(#tip); stroke:var(--path); stroke-width:2 }
+      .pulse { display:none; stroke:currentColor; stroke-width:3.5; stroke-dasharray:5 13 }
+      @media (prefers-reduced-motion:no-preference) {
+        .pulse { display:inline; animation:travel 1.6s linear infinite, light 5s ease-in-out infinite }
+        @keyframes travel { to { stroke-dashoffset:-54 } }
+        @keyframes light { 0%,65%,100% {opacity:0} 20%,45% {opacity:1} }
+      }
+    </style>
+    <marker id="tip" orient="auto" markerUnits="userSpaceOnUse" markerWidth="16" markerHeight="16" refX="12" refY="8">
+      <path style="stroke:var(--path);stroke-width:2.2" d="M5 1L12 8L5 15"/>
+    </marker>
+  </defs>
+  <g transform="translate(304 12)" class="blue">
+    <rect width="312" height="86" rx="18"/>
+    <path class="icon" transform="translate(40 43) scale(.76)" d="M-12 -16H12Q21 -16 21 -7V5Q21 14 12 14H-2L-13 21V14Q-21 14 -21 5V-7Q-21 -16 -12 -16M-11 -1H-10M0 -1H1M11 -1H12"/>
+  <text x="179" y="39" class="small">Session evidence</text>
+  <text x="179" y="64" class="sub">Authorized turns</text>
+  </g>
+  <g class="blue"><path class="wire" d="M460 103V115Q460 129 446 129H154Q140 129 140 143V158"/><path class="pulse" style="animation-delay:-0s" d="M460 103V115Q460 129 446 129H154Q140 129 140 143V158"/></g>
+  <g class="blue"><path class="wire" d="M460 105V158"/><path class="pulse" style="animation-delay:-1.6s" d="M460 105V158"/></g>
+  <g class="blue"><path class="wire" d="M460 103V115Q460 129 474 129H766Q780 129 780 143V158"/><path class="pulse" style="animation-delay:-3s" d="M460 103V115Q460 129 474 129H766Q780 129 780 143V158"/></g>
+  <g transform="translate(10 166)" class="blue">
+    <rect width="260" height="150" rx="18"/>
+    <path class="icon" transform="translate(130 40)" d="M-12 -16H12Q21 -16 21 -7V5Q21 14 12 14H-2L-13 21V14Q-21 14 -21 5V-7Q-21 -16 -12 -16M-11 -1H-10M0 -1H1M11 -1H12"/>
+  <text x="130" y="95" class="">Session</text>
+  <text x="130" y="125" class="sub">auto_memory</text>
+  </g>
+  <g transform="translate(330 166)" class="green">
+    <rect width="260" height="150" rx="18"/>
+    <path class="icon" transform="translate(130 40)" d="M-21 -12Q-21 -16 -17 -16H-5L1 -10H17Q21 -10 21 -6V12Q21 16 17 16H-17Q-21 16 -21 12ZM-21 -4H21"/>
+  <text x="130" y="95" class="">Project</text>
+  <text x="130" y="125" class="sub">auto-project</text>
+  </g>
+  <g transform="translate(650 166)" class="green">
+    <rect width="260" height="150" rx="18"/>
+    <path class="icon" transform="translate(130 40)" d="M20 0A20 20 0 1 1 -20 0A20 20 0 1 1 20 0M-20 0H20M0 -20Q-18 0 0 20Q18 0 0 -20"/>
+  <text x="130" y="95" class="">Global</text>
+  <text x="130" y="125" class="sub">auto-dream</text>
+  </g>
+</svg>

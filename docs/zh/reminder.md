@@ -10,6 +10,8 @@ reme manage_reminder action=list status=pending
 
 创建提醒需要发送方身份、去重键和消息。重复提交同一来源的同一事件时使用相同的去重键。只有原发送方才能撤回自己的提醒。系统通知和聊天推送需要接收端另行接入。
 
+![需要关注的变化进入个人助手收件箱](../figure/reme5/reminders.svg)
+
 ## 何时值得提醒？
 
 以发信故障为例。重复出现同一条超时日志只需保留证据。如果验证发现重复投递已影响上线，且需要人决定是否暂停，才有理由提醒。按事件生成稳定的 `dedup_key`。正文说明影响和需要做的决定，`context_refs` 只引用收件人可读的证据。见 [reminder_skill](./reference/skills.md)。

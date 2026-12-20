@@ -3,7 +3,7 @@
 | Preset | Use it for | Source |
 | --- | --- | --- |
 | [file_system](https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/config/file_system.yaml) | An existing agent uses CLI or MCP tools | Files you write or import |
-| [default](https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/config/default.yaml) | Session handoffs, project memory and reminders | Inherits file operations and adds connectors and model processing |
+| [default](https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/config/default.yaml) | Session overviews, project memory and reminders | Inherits file operations and adds connectors and model processing |
 
 `reme start` selects `default`. Use `config=file_system` explicitly for file operations alone.
 
@@ -33,3 +33,11 @@ service:
 ```
 
 Stop the old server and run `reme start config=mailer.yaml workspace_dir=.reme-shell-demo/context` from the same terminal. Check with `reme health_check port=2444` from another terminal. Other guides assume port 2333.
+
+## Verify the active preset
+
+Run `reme help` in a second terminal. With `file_system`, look for `shell` and `python`. With `default`, look for `list_context` and `manage_agent` as well. A service allowlist can narrow the visible commands.
+
+- To connect multiple checkouts, [map their working directories](./context.md).
+- To check processing progress, [inspect the Context Agent](./context_agent.md).
+- For missing commands or empty results, [check the service and permissions](./troubleshooting.md).

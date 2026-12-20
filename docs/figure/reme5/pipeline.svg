@@ -1,1 +1,58 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 273" font-family="Inter, Arial, sans-serif"><title>SESSION LOGS</title><defs><marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6" fill="none" stroke="#087760"/></marker><pattern width="18" height="18" patternUnits="userSpaceOnUse" id="grid"><circle cx="1" cy="1" r="1" fill="#087760" opacity=".18"/></pattern></defs><rect width="840" height="273" rx="22" fill="#eef5f2"/><rect width="840" height="273" rx="22" fill="url(#grid)"/><text x="32" y="40" font-size="16" fill="#087760" font-weight="700" text-anchor="start">ReMe     /     SESSION LOGS</text><text x="805" y="40" font-size="16" fill="#087760" font-weight="700" text-anchor="end">05 / 09</text><rect x="20" y="84" width="151" height="84" rx="13" stroke="#79a99b" stroke-opacity=".45" fill="#ffffff"/><text x="95.5" y="118" font-size="21" fill="#153d35" font-weight="600" text-anchor="middle">JSONL</text><text x="95.5" y="146" font-size="17" fill="#153d35" font-weight="400" text-anchor="middle">New turn</text><path d="M171 126H206" stroke="#087760" stroke-width="2.6" fill="none" marker-end="url(#tip)"/><rect x="211" y="84" width="181" height="84" rx="13" stroke="#79a99b" stroke-opacity=".45" fill="#b3f2db"/><text x="301.5" y="118" font-size="21" fill="#153d35" font-weight="600" text-anchor="middle">Connector</text><text x="301.5" y="146" font-size="17" fill="#153d35" font-weight="400" text-anchor="middle">Cursor</text><path d="M392 126H427" stroke="#087760" stroke-width="2.6" fill="none" marker-end="url(#tip)"/><rect x="432" y="84" width="146" height="84" rx="13" stroke="#79a99b" stroke-opacity=".45" fill="#ffe4a6"/><text x="505" y="118" font-size="21" fill="#153d35" font-weight="600" text-anchor="middle">Inbox</text><text x="505" y="146" font-size="17" fill="#153d35" font-weight="400" text-anchor="middle">Batch</text><path d="M578 126H613" stroke="#087760" stroke-width="2.6" fill="none" marker-end="url(#tip)"/><rect x="618" y="84" width="202" height="84" rx="13" stroke="#79a99b" stroke-opacity=".45" fill="#d6e6ff"/><text x="719" y="118" font-size="21" fill="#153d35" font-weight="600" text-anchor="middle">Context Agent</text><text x="719" y="146" font-size="17" fill="#153d35" font-weight="400" text-anchor="middle">Update files</text><path d="M719 168V212H505V174" stroke="#087760" stroke-width="2.6" fill="none" marker-end="url(#tip)"/><text x="612" y="244" font-size="18" fill="#087760" font-weight="600" text-anchor="middle">ACK after success</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 292" role="img" aria-labelledby="title desc">
+  <title id="title">From a completed turn to a memory update</title>
+  <desc id="desc">A watcher saves messages. Inboxes hold references until a Context Agent completes the batch.</desc>
+  <defs>
+    <style>
+      :root { --ink:#202933; --muted:#536578; --line:#c3cfdc; --path:#8499ae; --teal:#096f66; --blue:#315faf; --amber:#a75708 }
+      @media (prefers-color-scheme: dark) {
+        :root { --ink:#e5edf6; --muted:#b6c6da; --line:#506174; --path:#90a5bc; --teal:#7ddaca; --blue:#96bfff; --amber:#ffc273 }
+      }
+      .green { color:var(--teal) } .blue { color:var(--blue) } .amber { color:var(--amber) }
+      text { text-anchor:middle; font:600 23px -apple-system,BlinkMacSystemFont,Arial,sans-serif; fill:var(--ink) }
+      .small { font-size:20px } .sub { font-size:17px; font-weight:450; fill:var(--muted) }
+      .code { font:17px 'SFMono-Regular',Consolas,monospace; fill:var(--teal) }
+      path,rect { fill:none; stroke:var(--line); stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round }
+      .icon { stroke:currentColor; stroke-width:3 }
+      .wire { marker-end:url(#tip); stroke:var(--path); stroke-width:2 }
+      .pulse { display:none; stroke:currentColor; stroke-width:3.5; stroke-dasharray:5 13 }
+      @media (prefers-reduced-motion:no-preference) {
+        .pulse { display:inline; animation:travel 1.6s linear infinite, light 5s ease-in-out infinite }
+        @keyframes travel { to { stroke-dashoffset:-54 } }
+        @keyframes light { 0%,65%,100% {opacity:0} 20%,45% {opacity:1} }
+      }
+    </style>
+    <marker id="tip" orient="auto" markerUnits="userSpaceOnUse" markerWidth="16" markerHeight="16" refX="12" refY="8">
+      <path style="stroke:var(--path);stroke-width:2.2" d="M5 1L12 8L5 15"/>
+    </marker>
+  </defs>
+  <g transform="translate(10 32)" class="blue">
+    <rect width="186" height="150" rx="18"/>
+    <path class="icon" transform="translate(93 40)" d="M-23 0Q0 -31 23 0Q0 31 -23 0ZM7 0A7 7 0 1 1 -7 0A7 7 0 1 1 7 0Z"/>
+  <text x="93" y="95" class="">Watcher</text>
+  <text x="93" y="125" class="sub">New messages</text>
+  </g>
+  <g transform="translate(250 32)" class="green">
+    <rect width="188" height="150" rx="18"/>
+    <path class="icon" transform="translate(94 40)" d="M-15 -20H4L15 -9V20H-15ZM4 -20V-9H15M-8 0H8M-8 8H4"/>
+  <text x="94" y="95" class="">Resource</text>
+  <text x="94" y="125" class="sub">Saved JSONL</text>
+  </g>
+  <g transform="translate(492 32)" class="blue">
+    <rect width="180" height="150" rx="18"/>
+    <path class="icon" transform="translate(90 40)" d="M-21 3L-14 -14H14L21 3V16H-21ZM-21 3H-8L-5 8H5L8 3H21"/>
+  <text x="90" y="95" class="">Inbox</text>
+  <text x="90" y="125" class="sub">Line ranges</text>
+  </g>
+  <g transform="translate(726 32)" class="blue">
+    <rect width="184" height="150" rx="18"/>
+    <path class="icon" transform="translate(92 40)" d="M-10 -14H10Q19 -14 19 -5V7Q19 16 10 16H-10Q-19 16 -19 7V-5Q-19 -14 -10 -14M0 -14V-21H-5M-24 -3V5M24 -3V5M-7 -2V4M7 -2V4"/>
+  <text x="92" y="95" class="">Agent</text>
+  <text x="92" y="125" class="sub">Update notes</text>
+  </g>
+  <g class="green"><path class="wire" d="M201 107H242"/><path class="pulse" style="animation-delay:-0s" d="M201 107H242"/></g>
+  <g class="blue"><path class="wire" d="M443 107H484"/><path class="pulse" style="animation-delay:-3.9s" d="M443 107H484"/></g>
+  <g class="blue"><path class="wire" d="M677 107H718"/><path class="pulse" style="animation-delay:-2.7s" d="M677 107H718"/></g>
+  <g class="green"><path class="wire" d="M818 187V211Q818 225 804 225H596Q582 225 582 211V190"/><path class="pulse" style="animation-delay:-1.5s" d="M818 187V211Q818 225 804 225H596Q582 225 582 211V190"/></g>
+  <text x="700" y="260" class="sub">Acknowledge on completion</text>
+  <text x="224" y="230" class="code">resource/codex/mail-42.jsonl</text>
+</svg>

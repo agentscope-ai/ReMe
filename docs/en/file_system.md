@@ -1,21 +1,28 @@
-# Memory file system
+# ReMe File System
 
-`remefs://project/mon.md` belongs to the service workspace. Local storage maps it to `project/mon.md` inside that workspace. The client may be on a different machine.
+`remefs://project/mailer/mon.md` belongs to the service workspace. Local storage maps it to `project/mailer/mon.md` inside that workspace. The client may be on a different machine.
 
 ## How Shell and Python share files
 
 ![Two tools sharing one file system](../figure/reme-filesystem-flow-animated.svg)
 
+Organize notes under `project/<project-name>/`. The [quick start](./quick_start.md) creates two notes under `mailer`. Use Shell to read Monday’s note and Python to count the lines in the same file. Expect `2`.
+
+```bash
+reme shell cmd="cat remefs://project/mailer/mon.md"
+reme python code="print(len(reme.cat('remefs://project/mailer/mon.md').text.splitlines()))"
+```
+
 ## The file_system preset
 
 | Directory | Shell and Python | Purpose |
 | --- | --- | --- |
-| project | Read and write | Project notes and handoffs. Markdown is indexed by default |
+| project | Read and write | A folder for each project. Markdown is indexed by default |
 | resource | Read only | Authorized inputs. Use the upload interface to bring in files |
 
 Job, service and invocation permissions narrow the allowed paths. Check the active preset and target directory before retrying a denied operation.
 
-The `default` preset also indexes session handoffs in `auto_memory/` and preferences in `global/`. Ordinary agents can read these records. Context Agents maintain them.
+The `default` preset also indexes session overviews in `auto_memory/` and preferences in `global/`. Ordinary agents can read these records. Context Agents maintain them.
 
 ## Change storage
 
@@ -26,7 +33,7 @@ reme start config=file_system workspace_dir=.reme-shell-demo/db \
   components.storage.notes.backend=sqlite components.file_system.default.storage=notes
 ```
 
-Repeat the [note creation step](./quick_start.md#notes). The same paths work. Switching configuration does not migrate existing files. SSH and SFTP require a remote directory, credentials and network access. See [file_system.yaml](https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/config/file_system.yaml) for connection options.
+Repeat the [note creation step](./quick_start.md#notes). The same paths work. Switching configuration does not migrate existing files. SSH and SFTP require a remote directory, credentials and network access. For example, define `components.storage.remote` with `backend: sftp`, `host: user@example.com` and `path: /srv/notes`. Set `components.file_system.default.storage` to `remote`.
 
 ## Protect concurrent edits
 

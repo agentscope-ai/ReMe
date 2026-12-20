@@ -2,33 +2,33 @@
 
 Use Shell for a known line and Python for logic across files. Each `reme python` call runs in a fresh WASI sandbox. The preloaded `reme` object provides authorized file operations. Host Python packages, network access and host paths are unavailable.
 
-## Merge tasks with source references
+![Shell and Python use authorized workspace paths](../figure/reme5/files.svg)
 
-Complete [note creation](./quick_start.md#notes). If `handoff.md` already exists, choose another output name.
+## Count tasks by project
+
+After [creating the notes](./quick_start.md#notes), iterate over matches with `iter_grep`. Group identical lines and print the original paths and line numbers.
 
 ```bash
 reme python <<'PY'
 tasks = {}
-for hit in reme.iter_grep("^TODO ", "remefs://project", glob="*.md"):
-    tasks.setdefault(hit.text.strip(), []).append(f"{hit.path}#{hit.line}")
-lines = [f"{task} ({', '.join(refs)})" for task, refs in tasks.items()]
-reme.tee("remefs://project/handoff.md", stdin="\n".join(lines), create_only=True)
-print(len(tasks))
+for hit in reme.iter_grep("^TODO ", "remefs://project/mailer", glob="*.md"):
+    tasks.setdefault(hit.text.strip(), []).append(f"{hit.path}:{hit.line}")
+for task, sources in tasks.items():
+    print(task, *sources)
 PY
-reme shell cmd="cat remefs://project/handoff.md"
 ```
-
-`iter_grep` iterates through matches. This example merges identical lines and preserves differences in wording. For large outputs, print a count and save details to a file.
 
 ## Update an existing note
 
+This adds a heading to Monday’s sample note, shifting the original line numbers.
+
 ```bash
 reme python <<'PY'
-p = "remefs://project/handoff.md"
+p = "remefs://project/mailer/mon.md"
 v = reme.stat(p).version
 body = reme.cat(p).text
-if not body.startswith("# Handoff"):
-    reme.tee(p, stdin="# Handoff\n\n" + body, expected_version=v)
+if not body.startswith("# Monday"):
+    reme.tee(p, stdin="# Monday\n\n" + body, expected_version=v)
 PY
 ```
 

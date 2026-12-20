@@ -4,26 +4,44 @@
 
 ```bash
 reme search query=timeout limit=5
-reme shell cmd="grep -n 'timed out' remefs://project/*.md"
+reme shell cmd="grep -n 'timed out' remefs://project/mailer/*.md"
 ```
+
+![由关键词、标签和链接回到原文](../figure/reme5/index.svg)
 
 ## 用标签缩小范围 {#tags}
 
 当同一个意思有多种写法，可以给笔记设置一致的标签。在示例工作区执行以下命令。第一条会替换整组标签，已有笔记请先合并要保留的标签。
 
 ```bash
-reme update_frontmatter path=remefs://project/tue.md key=memory_tags 'value=["mail"]'
+reme update_frontmatter path=remefs://project/mailer/tue.md key=memory_tags 'value=["mail"]'
 ```
 
-标签索引异步刷新。稍后再查询，预期会看到标签 `mail` 和 `project/tue.md`。若结果暂时为空，先检查文件头，再稍后重试。
+标签索引异步刷新。稍后再查询，预期会看到标签 `mail` 和 `project/mailer/tue.md`。若结果暂时为空，先检查文件头，再稍后重试。
 
 ```bash
-reme list_tags path=remefs://project
+reme list_tags path=remefs://project/mailer
 reme search 'tags=["mail"]'
-reme traverse path=remefs://project/tue.md direction=backward depth=1
+reme traverse path=remefs://project/mailer/tue.md direction=backward depth=1
 ```
 
-`traverse` 查询其他文件指向周二笔记的链接。没有建立链接时，结果可能为空。示例交接里的纯文本行号不会自动成为图上的边。详见[索引 Skill](./reference/skills.md)。
+`traverse` 查询其他文件指向周二笔记的链接。没有建立链接时，结果可能为空。纯文本行号不会自动成为图上的边。详见[索引 Skill](./reference/skills.md)。
+
+## 验证反向链接
+
+写入一份带相对链接的新笔记。以下补丁会写入 `project/mailer/links.md`。在演示工作区执行，等索引刷新后再次查询。
+
+```bash
+reme apply_patch <<'PATCH'
+*** Begin Patch
+*** Add File: project/mailer/links.md
++[See Tuesday](tue.md)
+*** End Patch
+PATCH
+reme traverse path=remefs://project/mailer/tue.md direction=backward depth=1
+```
+
+结果中应出现 `project/mailer/links.md -> project/mailer/tue.md`。修改文件头可能会让正文行号后移，引用前请重新核对原文。
 
 ## 搜不到时
 

@@ -1,53 +1,82 @@
-# 十分钟完成一次交接
+# 用 Shell 和 Python 查项目笔记
 
-示例使用两份虚构的邮件故障记录。目标是找出重复的待办，保存一份带出处的交接文件。全程无需模型密钥。
+在 `mailer` 项目中写两份示例笔记，找出重复待办，再回到原文核实邮件超时的原因。全程无需模型密钥。
 
 ## 启动文件服务
 
-在 ReMe 源码根目录打开两个 Bash 终端，使用同一个 Python 3.11+ 虚拟环境，并准备 Rust 工具链。请使用新的工作区，避免覆盖同名笔记。第一个终端执行后保持运行。
+准备 Python 3.11 或更高版本，在同一个虚拟环境中打开两个终端。使用新的演示目录，避免覆盖同名笔记。终端一安装 ReMe 并保持服务运行。
 
 ```bash
-python -m pip install ./rust -e .
+python -m pip install "reme-ai[core]"
 reme start config=file_system workspace_dir=.reme-shell-demo/mailer
 ```
 
+从源码安装时，在仓库根目录用 `python -m pip install ./rust -e ".[core]"` 替换第一条命令，需 Rust 1.100.1。这里选择 `file_system`，只操作演示文件。单独运行 `reme start` 会启动包含会话采集的 [default 预设](./configuration.md)。
+
 ## 写入两份记录 {#notes}
 
-第二个终端先执行 `reme health_check` 确认服务可用，然后运行以下命令。
+终端二运行 `reme health_check`，看到 `healthy` 后写入两份笔记。
 
 ```bash
+reme shell cmd="mkdir -p remefs://project/mailer"
 reme apply_patch <<'PATCH'
 *** Begin Patch
-*** Add File: project/mon.md
+*** Add File: project/mailer/mon.md
 +Mail 42 arrived twice after a timeout.
 +TODO trace message 42
-*** Add File: project/tue.md
+*** Add File: project/mailer/tue.md
 +The server accepted mail 42 before the client timed out.
 +TODO trace message 42
 +TODO test retry with the same message ID
 *** End Patch
 PATCH
-reme shell cmd="grep -n TODO remefs://project/*.md"
+```
+
+查找所有待办，保留文件路径和行号。
+
+```bash
+reme shell cmd="grep -n TODO remefs://project/mailer/*.md"
+```
+
+**输出**
+
+```text
+remefs://project/mailer/mon.md:2:TODO trace message 42
+remefs://project/mailer/tue.md:2:TODO trace message 42
+remefs://project/mailer/tue.md:3:TODO test retry with the same message ID
 ```
 
 会看到三行，其中 `trace message 42` 出现两次。若要跟着[博客](./blog/reme5.md)体验，可在这里切换到文章继续。
 
-## 合并并保留出处
+## 统计不同的任务
 
 ```bash
 reme python <<'PY'
-tasks = {}
-for hit in reme.iter_grep("^TODO ", "remefs://project", glob="*.md"):
-    tasks.setdefault(hit.text.strip(), []).append(f"{hit.path}#{hit.line}")
-lines = [f"{task} ({', '.join(refs)})" for task, refs in tasks.items()]
-reme.tee("remefs://project/handoff.md", stdin="\n".join(lines), create_only=True)
-print(len(tasks))
+notes = reme.iter_grep("^TODO ", "remefs://project/mailer", glob="*.md")
+print(len({hit.text.strip() for hit in notes}))
 PY
-reme shell cmd="cat remefs://project/handoff.md"
 ```
 
-输出的计数是 `2`。其中一项同时指向 `mon.md#2` 和 `tue.md#2`。脚本用 `#` 后的数字记录当时的行号。打开一个新终端，重复最后一条命令即可读取交接结果。
+**输出**
 
-## 结束和重跑
+```text
+2
+```
 
-在第一个终端按 Ctrl+C 停止服务。本地文件仍在 `.reme-shell-demo/mailer`。重启同一工作区即可继续阅读。`create_only=True` 会拒绝覆盖已有清单，重做实验请换工作区。下一步可以[接入 Agent](./integration.md)或[启用自动整理](./configuration.md)。
+Python 对相同的待办行去重，只打印数量。两份笔记都保持原样。
+
+## 核实周二的记录
+
+```bash
+reme shell cmd="head -n 1 remefs://project/mailer/tue.md"
+```
+
+**输出**
+
+```text
+The server accepted mail 42 before the client timed out.
+```
+
+服务端先收到了邮件，客户端随后才超时。下一步可以检查同一消息 ID 重试时是否会重复投递。
+
+这里的 `mailer` 是示例目录名。启用自动整理时，还需要[映射项目工作目录](./context.md)。在终端一按 Ctrl+C 停止服务。用同一工作区重启可再次读取笔记，或继续[接入 Agent](./integration.md)。

@@ -8,8 +8,6 @@ sidebar: false
 
 [ReMe 博客](./index.md) · [English](/en/blog/reme5)
 
-![两次会话之间有一份可读、可核对的交接记录](../../figure/reme5/cover.svg)
-
 周一，用户报告同一封邮件收到了两次。客户端日志里只有一次超时。
 
 周二，你和 Codex 查到了另一半事实。邮件服务在超时之前就接受了请求。客户端没等到确认，又发了一遍。你们决定先补一个测试，确认使用相同消息 ID 重试时，收件箱里最终有几封邮件。
@@ -28,13 +26,13 @@ sidebar: false
 
 如果只留下一句“处理发信超时”，下一位同事还得重跑调查。如果把三天的聊天记录全发过去，他又得从里面找出那一行关键证据。
 
-一份有用的交接，至少要回答三个问题。
+接着排查之前，先弄清楚三个问题。
 
 - **查到了什么？** 服务端先接受了 42 号邮件，客户端随后才超时。
 - **这会改变哪个决定？** 先别增加重试次数，否则可能重复发送。
 - **还有什么没验证？** 同一个消息 ID 提交两次，最终是否只投递一次？
 
-ReMe 让这样的交接有一个稳定的地址。Agent 可以直接读写它，也可以让专门的 Context Agent 持续整理它。
+Agent 可以直接整理项目笔记。启用上下文层后，Context Agent 还会根据授权会话维护各自的概览。
 
 ![文件系统向普通会话提供工具，Context Agent 通过同一工作区整理记忆](../../figure/reme5/layers.svg)
 
@@ -45,36 +43,29 @@ ReMe 让这样的交接有一个稳定的地址。Agent 可以直接读写它，
 完成[快速开始的写入步骤](../quick_start.md#notes)，运行下面这条命令。
 
 ```bash
-reme shell cmd="grep -n TODO remefs://project/*.md"
+reme shell cmd="grep -n TODO remefs://project/mailer/*.md"
 ```
 
 ```text
-remefs://project/mon.md:2:TODO trace message 42
-remefs://project/tue.md:2:TODO trace message 42
-remefs://project/tue.md:3:TODO test retry with the same message ID
+remefs://project/mailer/mon.md:2:TODO trace message 42
+remefs://project/mailer/tue.md:2:TODO trace message 42
+remefs://project/mailer/tue.md:3:TODO test retry with the same message ID
 ```
 
-直接去重会丢掉一个有用的信息。追踪 42 号邮件这件事，连续两天都有人提起。可以把每一行的来源也留下来。
+Python 可以统计不同的待办。保留两份笔记，随时可以回到上面的行号核实。
 
 ```bash
 reme python <<'PY'
-tasks = {}
-for hit in reme.iter_grep("^TODO ", "remefs://project", glob="*.md"):
-    tasks.setdefault(hit.text.strip(), []).append(f"{hit.path}#{hit.line}")
-lines = [f"{task} ({', '.join(refs)})" for task, refs in tasks.items()]
-reme.tee("remefs://project/handoff.md", stdin="\n".join(lines), create_only=True)
-print(len(tasks))
+notes = reme.iter_grep("^TODO ", "remefs://project/mailer", glob="*.md")
+print(len({hit.text.strip() for hit in notes}))
 PY
-reme shell cmd="cat remefs://project/handoff.md"
 ```
 
-脚本打印 `2`。交接文件的第一行保留了两处出处。
+**输出**
 
 ```text
-TODO trace message 42 (remefs://project/mon.md#2, remefs://project/tue.md#2)
+2
 ```
-
-这里的 `#2` 是示例脚本写下的行号。文件改动后，引用也需要重新核对。`create_only=True` 可以防止重跑时盖掉别人已经补充的交接内容。
 
 ![Shell 和受限的 Python 通过同一文件系统读写授权路径](../../figure/reme5/files.svg)
 
@@ -84,10 +75,10 @@ TODO trace message 42 (remefs://project/mon.md#2, remefs://project/tue.md#2)
 
 几周后，你可能只记得那次故障和超时有关。运行 `reme search query="timeout" limit=5` 可以找回周一的笔记。周二的笔记却写的是 `timed out`。一次关键词搜索很可能只覆盖故事的一半。
 
-这时，交接记录里的第二个出处就很有用。
+Shell 的匹配结果里还有周二的笔记。打开它，看看当时记录了什么。
 
 ```bash
-reme shell cmd="cat remefs://project/tue.md"
+reme shell cmd="cat remefs://project/mailer/tue.md"
 ```
 
 第一行写着 `The server accepted mail 42 before the client timed out.` 这一句改变了排查方向。
@@ -96,7 +87,7 @@ reme shell cmd="cat remefs://project/tue.md"
 
 日常使用时，用 BM25 找关键词，用标签聚合同一个主题，用链接图沿着文件之间已有的关系继续查。索引可以从文件重建。哪条结论还有效，仍要回到证据判断。
 
-## 04　关闭窗口后，谁来写交接？
+## 04　谁来整理会话概览？
 
 前面的 Python 脚本很擅长合并相同的文字。要从二十轮对话中判断哪条结论已经被推翻、哪项实验尚未运行，就需要读懂上下文。
 
@@ -116,7 +107,7 @@ reme shell cmd="cat remefs://project/tue.md"
 
 同一次排查，三个整理任务各自要回答的问题不同。
 
-| 范围 | 在这次交接里应该留下什么 |
+| 范围 | 这次排查值得记住什么 |
 | --- | --- |
 | 会话 · auto_memory | 42 号邮件的发送顺序、查过的日志、仍未运行的测试 |
 | 项目 · auto-project | 在这个发信服务验证去重之前，暂缓扩大重试次数 |
@@ -128,6 +119,8 @@ reme shell cmd="cat remefs://project/tue.md"
 
 在同一个服务上，新会话可以先用 CLI 查看它有权读取的上下文。
 
+![客户端使用同一个上下文查询入口](../../figure/reme5/hub.svg)
+
 ```bash
 reme list_projects
 reme list_context type=project project_name=mailer
@@ -136,9 +129,9 @@ reme list_context type=session
 
 这里假定你已[绑定 mailer 项目](../context.md)，而且相应的会话已被处理。前面的手写笔记不会自动变成会话日志。
 
-![不同客户端通过受控入口查询同一处上下文](../../figure/reme5/hub.svg)
+![按返回的地址读取项目概览](../../figure/reme5/cover.svg)
 
-如果交接中保存了周二的关键证据，周三的任务就可以从另一个问题开始。
+如果会话概览中保存了周二的关键证据，周三的任务就可以从另一个问题开始。
 
 > 先用同一个消息 ID 提交两次，模拟第一次已经入队但响应丢失。我们能写一个测试来核对最终投递次数吗？
 

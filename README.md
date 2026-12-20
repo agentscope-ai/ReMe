@@ -33,9 +33,9 @@ ReMe’s optional **unified context layer** turns conversations you authorize in
 
 ## Why ReMe?
 
-- **A unified, centralized context layer.** Agents share handoffs, project decisions and long-term preferences across sessions. When a change calls for your decision, ReMe can send a reminder with supporting evidence to your personal assistant’s inbox. → [Shared context](https://reme.agentscope.io/en/context) · [Proactive reminders](https://reme.agentscope.io/en/reminder)
-- **A file system agents already know how to use.** Agents can find evidence with Linux-style shell commands and pipelines. With Python CodeAct, they can write custom logic to search across files, remove duplicates and save a handoff in one sandboxed call. → [Shell](https://reme.agentscope.io/en/shell) · [Python CodeAct](https://reme.agentscope.io/en/python)
-- **Memory as File, File as Memory.** Markdown holds the memory, and YAML frontmatter stores summaries and tags. ReMe can rebuild its BM25 index, tag index and link graph from these files. Search results point to specific lines in notes, and handoffs trace back to captured conversations. → [Memory search](https://reme.agentscope.io/en/memory_search) · [Session capture](https://reme.agentscope.io/en/connector)
+- **A unified, centralized context layer.** Agents share session summaries, project decisions and long-term preferences across sessions. When a change calls for your decision, ReMe can send a reminder with supporting evidence to your personal assistant’s inbox. → [Shared context](https://reme.agentscope.io/en/context) · [Proactive reminders](https://reme.agentscope.io/en/reminder)
+- **A file system agents already know how to use.** Agents can find evidence with Linux-style shell commands and pipelines. With Python CodeAct, they can write custom logic to search across files, remove duplicates and summarize the results in one sandboxed call. → [Shell](https://reme.agentscope.io/en/shell) · [Python CodeAct](https://reme.agentscope.io/en/python)
+- **Memory as File, File as Memory.** Markdown holds the memory, and YAML frontmatter stores summaries and tags. ReMe can rebuild its BM25 index, tag index and link graph from these files. Search results point to specific lines in notes, and session overviews trace back to captured conversations. → [Memory search](https://reme.agentscope.io/en/memory_search) · [Session capture](https://reme.agentscope.io/en/connector)
 - **Context Agents for any domain.** Context Agents use past knowledge to interpret new events, update long-term memory and decide when to send a reminder. [Finance Watch](https://reme.agentscope.io/en/plugins/finance-watch), for example, tracks financial news and market movements. We welcome community contributions for other domains. → [Build your own Context Agent](https://reme.agentscope.io/en/plugins/domain_context_agent)
 
 ## 📰 Latest Updates
@@ -81,30 +81,29 @@ Open a second terminal in the same Python environment. The ReMe CLI defaults to 
 
 ```bash
 reme shell <<'SH'
-echo 'TODO trace mail 42' > remefs://project/mon.md
-echo 'TODO trace mail 42' > remefs://project/tue.md
-echo 'TODO test retries' >> remefs://project/tue.md
-rg -n '^TODO ' remefs://project | head -n 5
+mkdir -p remefs://project/mailer
+echo 'TODO trace mail 42' > remefs://project/mailer/mon.md
+echo 'TODO trace mail 42' > remefs://project/mailer/tue.md
+echo 'TODO test retries' >> remefs://project/mailer/tue.md
+rg -n '^TODO ' remefs://project/mailer | head -n 5
 SH
 ```
 
 **Output**
 
 ```text
-remefs://project/mon.md:1:TODO trace mail 42
-remefs://project/tue.md:1:TODO trace mail 42
-remefs://project/tue.md:2:TODO test retries
+remefs://project/mailer/mon.md:1:TODO trace mail 42
+remefs://project/mailer/tue.md:1:TODO trace mail 42
+remefs://project/mailer/tue.md:2:TODO test retries
 ```
 
-**`reme python` — Save and print the two unique tasks**
+**`reme python` — Print the two unique tasks**
 
 ```bash
 reme python <<'PY'
-notes = reme.iter_grep("^TODO ", "remefs://project", glob="*.md")
+notes = reme.iter_grep("^TODO ", "remefs://project/mailer", glob="*.md")
 tasks = sorted({hit.text.strip() for hit in notes})
-handoff = "\n".join(tasks)
-reme.tee("remefs://project/handoff.md", stdin=handoff, create_only=True)
-print(handoff)
+print("\n".join(tasks))
 PY
 ```
 
@@ -155,7 +154,7 @@ Keep ReMe running and save the [ReMe Skill](reme/builtin/skills/reme/SKILL.md) a
 
 After the demo, try this in a new session.
 
-> Use ReMe to read `remefs://project/handoff.md`. Which task appears in both `mon.md` and `tue.md`? Cite the file paths and line numbers.
+> Use ReMe to inspect the notes in `remefs://project/mailer/`. Which task appears in both `mon.md` and `tue.md`? Cite the file paths and line numbers.
 
 [Integration guide](https://reme.agentscope.io/en/integration) · [Command reference](https://reme.agentscope.io/en/reference/jobs)
 
