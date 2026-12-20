@@ -25,11 +25,11 @@
 
 ## What is ReMe?
 
-ReMe is an open-source, local-first memory system for AI agents. It combines a **Memory File System** with a **Unified Context Layer**.
+ReMe is an open-source memory system for AI agents. The **ReMe File System** stores memories as local Markdown files by default. You can edit them directly, and agents can search, read and update the same files with shell commands or Python.
 
-The Memory File System lets agents read, write and organize memory as Markdown files using familiar shell commands and Python. The optional Unified Context Layer turns authorized conversations into shared memory so agents can pick up work across sessions, share context across tools and flag important changes for your personal assistant.
+ReMe’s optional **unified context layer** turns conversations you authorize into shared memory. Start a task in Codex and pick it up in Claude Code with the decisions and next steps from your previous session. ReMe can also send reminders to your personal assistant’s inbox.
 
-<img src="docs/figure/reme-overview-animated.svg" width="100%" alt="Agents can work directly with files through the CLI or MCP. The optional Context Layer turns session logs into shared memory in the same ReMe file system.">
+<img src="docs/figure/reme-overview-animated.svg" width="100%" alt="ReMe captures session logs, indexes shared context and sends reminders. Agents work with memory files through shell commands and Python.">
 
 ## Why ReMe?
 

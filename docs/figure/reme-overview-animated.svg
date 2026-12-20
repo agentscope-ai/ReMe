@@ -1,13 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
-     width="1280" height="728" viewBox="0 0 1280 728" role="img" aria-labelledby="title desc">
+     width="1280" height="576" viewBox="0 0 1280 576" role="img" aria-labelledby="title desc">
   <title id="title">ReMe • From agents to files</title>
-  <desc id="desc">Agents use the ReMe Skill with the CLI or MCP to access context or work directly with files.
-    Harness Watchers save session JSONL from Codex, Claude Code and other harnesses via plugins to remefs://resource/.
-    Context Agents follow Inbox references to completed turns, update memory and can create reminders.
-    Agents use list_context to query indexed overviews and manage_reminder to check reminders.
-    File tools include shell, python, search, apply_patch and traverse. The shell finds tasks in project
-    notes and Python writes a handoff. The same paths work with local files, SSH or SFTP, and SQLite.
-    Other databases require a custom storage adapter.</desc>
+  <desc id="desc">Agents access shared context and work with files through the shell and Python CodeAct.
+    Harness Watchers save session messages to remefs://resource/. The Context Agent maintains
+    shared memory and can create reminders. The shell finds tasks, and Python saves a handoff.
+    The same paths work with local files, SSH or SFTP, SQLite and custom storage adapters.</desc>
   <defs>
     <style>
       :root {
@@ -43,10 +40,9 @@
       .flow { stroke: var(--accent); stroke-width: 3.2; stroke-dasharray: 6 11; opacity: 0 }
       .signal { stroke: var(--accent); stroke-width: 3 }
       .context { stroke: var(--blue) }
-      .backend, .harness, .entry { color: var(--icon) }
-      .backend .icon, .harness .symbol, .entry .symbol { stroke: currentColor }
-      .backend text, .harness text, .entry text { fill: currentColor; font-size: 20px }
-      .entry .code { font-weight: 600; font-size: 18px }
+      .backend, .harness { color: var(--icon) }
+      .backend .icon, .harness .symbol { stroke: currentColor }
+      .backend text, .harness text { fill: currentColor; font-size: 20px }
       .harness text { font-size: 18px }
       .cursor { opacity: 0; fill: var(--accent) }
       .cursor rect:first-child { opacity: .11 }
@@ -61,7 +57,6 @@
         .file { font-size: 21px }
         .wire, .branch { stroke-width: 3 }
         #shell text, #python text { font-size: 26px }
-        .entry .code { font-size: 20px }
         .hint { font-size: 18px }
       }
       /* Four seconds each for capture, shell, Python and context lookup.
@@ -71,7 +66,7 @@
         .signal { animation: signal 4s ease-out var(--delay, 0s) infinite }
         .flow { animation: dash 1.4s linear infinite, active var(--cycle) ease-in-out var(--at) infinite }
         .panel { animation: edge var(--cycle) ease-in-out var(--at) infinite }
-        .entry, .backend { animation: selected var(--cycle) ease-in-out var(--at) infinite }
+        .backend { animation: selected var(--cycle) ease-in-out var(--at) infinite }
         .harness { animation: source var(--cycle) ease-in-out var(--at) infinite }
         .harness .panel { animation-name: source-edge }
         .hit { animation: hit var(--cycle) ease-in-out var(--at) infinite }
@@ -121,10 +116,8 @@
       <rect x="-19" y="-15" width="38" height="30" rx="6"/>
       <path d="M-10 -6L-4 0 -10 6M2 6H10"/>
     </g>
-    <path id="interfaces" d="M640 68V70Q640 83 627 83M640 70Q640 83 653 83M110 106V99Q110 83 126 83H1125Q1141 83 1141 99V106M320 83Q304 83 304 99V106M678 83Q694 83 694 99V106"/>
-    <path id="file-call" d="M694 222Q694 239 677 239H589Q573 239 573 255V262"/>
-    <path id="lookup" d="M110 262V222"/>
-    <path id="reminder" d="M218 262V256Q218 239 235 239H287Q304 239 304 222"/>
+    <path id="file-call" d="M640 68V73Q640 88 625 88H588Q573 88 573 103V110"/>
+    <path id="lookup" d="M139 110V61Q139 40 160 40H522"/>
     <path id="context-list" d="M-18 -12H-16M-18 0H-16M-18 12H-16M-6 -12H18M-6 0H18M-6 12H18"/>
     <path id="bell" d="M-11 6Q-8 3 -8 -3A8 8 0 0 1 8 -3Q8 3 11 6ZM-2 10Q0 13 2 10M0 -11V-13"/>
     <path id="capture" d="M252 478H269Q284 478 284 493V627Q284 644 301 644H479M667 644H825Q842 644 842 627V596Q842 579 859 579H864"/>
@@ -138,7 +131,7 @@
     <path id="database" d="M1108 430H1116Q1132 430 1132 446V534Q1132 550 1145 550H1151"/>
   </defs>
 
-  <!-- Public tools and the ReMe Skill available to agents. -->
+  <!-- Agents receive context and call file tools directly. -->
   <g transform="translate(568 17) scale(.6)">
     <g class="icon" stroke-width="5">
       <rect x="-40" y="13" width="80" height="62" rx="18"/>
@@ -150,66 +143,16 @@
   </g>
   <text x="613" y="52" class="heading" style="font-size:33px">Agents</text>
   <g class="wire">
-    <use xlink:href="#interfaces"/>
     <use xlink:href="#file-call"/>
     <use xlink:href="#lookup"/>
-    <use xlink:href="#reminder"/>
-    <use xlink:href="#arrow" transform="translate(110 222) rotate(-90)"/>
-    <use xlink:href="#arrow" transform="translate(304 222) rotate(-90)"/>
-    <use xlink:href="#arrow" transform="translate(573 262) rotate(90)"/>
+    <use xlink:href="#arrow" x="522" y="40"/>
+    <use xlink:href="#arrow" transform="translate(573 110) rotate(90)"/>
   </g>
   <use class="flow" xlink:href="#file-call" style="--at:4s"/>
   <use class="flow" xlink:href="#file-call" style="--at:8s"/>
-  <use class="flow" xlink:href="#lookup" style="--at:12s"/>
-  <use class="flow" xlink:href="#reminder" style="--at:12s;stroke:var(--amber)"/>
-  <g text-anchor="middle" transform="translate(0 143)">
-    <g class="entry" transform="translate(110)" style="--at:12s">
-      <use class="panel" xlink:href="#icon-frame"/>
-      <use class="symbol" xlink:href="#context-list"/>
-      <text class="code" y="66">list_context</text>
-    </g>
-    <g class="entry" transform="translate(304)" style="--at:12s;--highlight:var(--amber)">
-      <use class="panel" xlink:href="#icon-frame"/>
-      <use class="symbol" xlink:href="#bell" transform="scale(1.45)" style="stroke-width:2.1"/>
-      <text class="code" y="66">manage_reminder</text>
-    </g>
-    <!-- File tools share one frame and one route to the file system. -->
-    <rect class="rule" x="416" y="-37" width="556" height="74" rx="12"/>
-    <g class="entry" transform="translate(464)" style="--at:4s">
-      <path class="symbol" d="M-17 -13L-4 0 -17 13M1 13H18"/>
-      <text class="code" y="66">shell</text>
-    </g>
-    <g class="entry" transform="translate(556)" style="--at:8s">
-      <path class="symbol" d="M-11 -10L-21 0 -11 10M11 -10L21 0 11 10M5 -16L-5 16"/>
-      <text class="code" y="66">python</text>
-    </g>
-    <g class="entry" transform="translate(654)">
-      <g class="symbol">
-        <circle cx="-4" cy="-4" r="14"/>
-        <path d="M6 6L19 19"/>
-      </g>
-      <text class="code" y="66">search</text>
-    </g>
-    <g class="entry" transform="translate(781)">
-      <path class="symbol" d="M-12 -20H6L15 -11V17Q15 20 12 20H-12Q-15 20 -15 17V-17Q-15 -20 -12 -20ZM6 -20V-11H15M-7 -4H3M-7 8H3M-2 3V13"/>
-      <text class="code" y="66">apply_patch</text>
-    </g>
-    <g class="entry" transform="translate(918)">
-      <g class="symbol">
-        <circle cx="-15" r="6"/><circle cx="14" cy="-14" r="6"/><circle cx="14" cy="14" r="6"/>
-        <path d="M-9 0H-2V-14H8M-2 0V14H8"/>
-      </g>
-      <text class="code" y="66">traverse</text>
-    </g>
-    <path class="icon" d="M1024 0H1052M1038 -14V14" style="stroke-width:3"/>
-    <g class="entry" transform="translate(1141)" style="--at:0s">
-      <use class="panel" xlink:href="#icon-frame"/>
-      <path class="symbol" d="M0 -12Q-8 -18 -20 -15V14Q-9 11 0 17Q9 11 20 14V-15Q8 -18 0 -12V17M-14 -6L-6 -4M-14 2L-6 4M14 -6L6 -4M14 2L6 4"/>
-      <text y="66">ReMe Skill</text>
-    </g>
-  </g>
+  <use class="flow context" xlink:href="#lookup" style="--at:12s"/>
 
-  <g transform="translate(0 60)">
+  <g transform="translate(0 -92)">
     <!-- Watchers write session files directly. Context Agents use the file tools. -->
     <g class="wire">
       <use xlink:href="#capture"/>
