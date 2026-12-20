@@ -64,12 +64,12 @@ test("publishes the root READMEs as localized project overviews", async () => {
     // Shell comments inside fenced examples are not Markdown headings.
     const prose = overview.replace(/^```[^\n]*\n[\s\S]*?^```[ \t]*$/gm, "");
     assert.equal(prose.match(/^(?:# |<h1\b)/gm)?.length, 1);
-    assert.match(overview, /<h1[^>]*>\s*<img src="\/reme-icon\.svg"/);
+    assert.match(overview, /<h1[^>]*>\s*<img src="\.\.\/figure\/reme_logo\.svg"/);
     const skill = language === "en" ? "reme" : "reme_zh";
     assert.ok(overview.includes(`(https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/skills/${skill}/SKILL.md)`));
-    const image = overview.match(/<img [^>]*src="(\.\.\/figure\/[^"]+)"/);
-    assert.ok(image, "the overview must reference a local illustration");
-    await access(path.resolve(generatedDir, language, image[1]));
+    const images = [...overview.matchAll(/<img [^>]*src="(\.\.\/figure\/[^"]+)"/g)];
+    assert.ok(images.some(([, src]) => src !== "../figure/reme_logo.svg"), "the overview must include an illustration");
+    for (const [, src] of images) await access(path.resolve(generatedDir, language, src));
     for (const page of ["memory_search", "context"]) {
       assert.ok(overview.includes(`(/${language}/${page})`));
     }

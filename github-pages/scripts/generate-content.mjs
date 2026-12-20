@@ -17,7 +17,6 @@ const overviewRewrites = [
   ['href="./LICENSE"', 'href="https://github.com/agentscope-ai/ReMe/blob/main/LICENSE"'],
   ['href="./README.md"', 'href="/en/overview"'],
   ['href="./README_ZH.md"', 'href="/zh/overview"'],
-  ['src="github-pages/public/favicon.svg"', 'src="/reme-icon.svg"'],
   ['src="docs/figure/', 'src="../figure/'],
   ["(https://reme.agentscope.io/", "(/"],
   ["(benchmark/", "(https://github.com/agentscope-ai/ReMe/blob/main/benchmark/"],
