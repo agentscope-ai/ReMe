@@ -78,8 +78,6 @@ Open a second terminal in the same Python environment. The ReMe CLI defaults to 
 
 **`reme shell` — Write two notes and find their tasks**
 
-Use a fresh workspace. The example overwrites `mon.md` and `tue.md` in `project/`.
-
 ```bash
 reme shell <<'SH'
 echo 'TODO trace mail 42' > remefs://project/mon.md
@@ -122,7 +120,7 @@ TODO trace mail 42
 reme list_context type=session limit=1
 ```
 
-**Sample output** (`session.items[0]`)
+**Sample output**
 
 ```json
 {
@@ -132,8 +130,6 @@ reme list_context type=session limit=1
   "session_id": "mail-42"
 }
 ```
-
-This example assumes ReMe has [processed a Codex session](#context-layer). In a fresh workspace, the two notes alone leave `items` empty.
 
 [Full example with `reme apply_patch` and source references](https://reme.agentscope.io/en/quick_start)
 

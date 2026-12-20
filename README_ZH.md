@@ -78,8 +78,6 @@ reme start
 
 **`reme shell` 写入并查找待办事项**
 
-请使用空工作区，示例会覆盖 `project/` 下的 `mon.md` 和 `tue.md`。
-
 ```bash
 reme shell <<'SH'
 echo 'TODO trace mail 42' > remefs://project/mon.md
@@ -122,7 +120,7 @@ TODO trace mail 42
 reme list_context type=session limit=1
 ```
 
-**示例输出**（`session.items[0]`）
+**示例输出**
 
 ```json
 {
@@ -132,8 +130,6 @@ reme list_context type=session limit=1
   "session_id": "mail-42"
 }
 ```
-
-这是 ReMe [处理一轮 Codex 会话](#上下文层)后的结果。新工作区如果只有上面两份笔记，`items` 为空。
 
 [查看使用 `reme apply_patch` 并保留出处的完整示例](https://reme.agentscope.io/zh/quick_start)
 
