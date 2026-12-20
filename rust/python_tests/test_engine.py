@@ -61,7 +61,7 @@ def test_handshake_semantic_names_and_read_only_results():
     assert reme_info.package_version == engine.__version__
     assert isinstance(reme_info.supported_operations, tuple)
     assert len(set(reme_info.supported_operations)) == 21
-    assert reme_info.supported_features == ("file_computation", "full_text_index", "file_watching")
+    assert reme_info.supported_features == ("file_computation", "resolved_limits", "full_text_index", "file_watching")
     with pytest.raises(AttributeError):
         reme_info.package_version = "changed"
     with engine.RemeEngine() as reme_engine:

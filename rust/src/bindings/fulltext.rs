@@ -14,22 +14,24 @@ pub(crate) struct Index {
 #[pymethods]
 impl Index {
     #[new]
-    #[pyo3(signature=(*, tokenizer="regex", encoding="utf-8", lowercase=true, split_identifiers=true, stopwords=None, k1=1.2, b=0.75, index_limits=None))]
+    #[pyo3(signature=(*, tokenizer=None, encoding=None, lowercase=None, split_identifiers=None, stopwords=None, k1=None, b=None, index_limits=None))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         py: Python<'_>,
-        tokenizer: &str,
-        encoding: &str,
-        lowercase: bool,
-        split_identifiers: bool,
+        tokenizer: Option<&str>,
+        encoding: Option<&str>,
+        lowercase: Option<bool>,
+        split_identifiers: Option<bool>,
         stopwords: Option<&Bound<'_, PyAny>>,
-        k1: f64,
-        b: f64,
+        k1: Option<f64>,
+        b: Option<f64>,
         index_limits: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<Self> {
+        let defaults = RemeIndexConfig::default();
         let tokenizer = match tokenizer {
-            "regex" => RemeTokenizer::Regex,
-            "jieba" => RemeTokenizer::Jieba,
+            None => defaults.tokenizer,
+            Some("regex") => RemeTokenizer::Regex,
+            Some("jieba") => RemeTokenizer::Jieba,
             _ => {
                 return Err(exception(
                     py,
@@ -39,12 +41,15 @@ impl Index {
         };
         let configuration = RemeIndexConfig {
             tokenizer,
-            encoding: encoding.to_owned(),
-            lowercase,
-            split_identifiers,
-            stopwords: convert::strings(py, stopwords, 32768, 1024 * 1024)?,
-            k1,
-            b,
+            encoding: encoding.map_or(defaults.encoding, str::to_owned),
+            lowercase: lowercase.unwrap_or(defaults.lowercase),
+            split_identifiers: split_identifiers.unwrap_or(defaults.split_identifiers),
+            stopwords: match stopwords {
+                None => defaults.stopwords,
+                Some(words) => convert::strings(py, Some(words), 32768, 1024 * 1024)?,
+            },
+            k1: k1.unwrap_or(defaults.k1),
+            b: b.unwrap_or(defaults.b),
         };
         let limits: RemeIndexLimits = convert::model(py, index_limits)?;
         let max_documents = limits.max_documents;

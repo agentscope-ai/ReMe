@@ -37,6 +37,7 @@ with RemeJsonlWatcher("sessions", pattern="*/*/*/rollout-*.jsonl") as sessions:
 
 - 根目录必须存在。返回的路径是相对根目录的 `pathlib.Path`。`pattern` 用 `/` 分层，单个 `*` 只匹配一层内的字符。可以组合 `recursive`、`suffixes` 和 `filenames` 过滤文件。
 - `RemeFileWatcher` 首次全扫只建立快照。之后用 `poll(files=[...])` 检查活跃文件，`poll(subtrees=[...])` 发现目录下的新文件，定期用 `poll()` 全扫。检查每次结果的 `errors`，区分读取失败和文件删除。
+- `watcher.root` 返回监听目录。通过 `watcher.restore_files(files_json)` 从 JSON 字节恢复各文件的游标。要保留轮询顺序，用 `restore(checkpoint)` 恢复完整检查点。
 - `RemeJsonlWatcher` 默认从头读。每个 `chunk.data` 是以换行结束的原始字节，可能为空。看到 `chunk.reset` 后先重置该文件的解析状态。调用方负责 JSON 解码。默认每轮最多读取 256 个文件、32 MiB 新数据，单行含换行最多 20 MiB。可用 `limits` 中的 `max_files`、`max_scan_bytes`、`max_record_bytes` 调整。检查 `batch.errors`，有积压时 `batch.has_more` 为真。
 - 需要持久进度时，保存首次基线的 `sessions.checkpoint()`（JSON 字节）。用 `offsets = {chunk.path: end}` 指定已处理的完整行末尾。先将 `sessions.candidate(batch, offsets)` 返回的候选进度与解析状态一起持久保存，再调用 `sessions.ack(batch, offsets)` 确认。两处省略偏移量表示处理整批。只需追加单文件进度时，可用 `chunk.cursor_at(end)`。再次轮询会使上一批失效，未确认的内容会重试。重启时用 `sessions.restore(saved_checkpoint)` 恢复已提交的进度。
 
@@ -209,6 +210,8 @@ with RemeEngine() as engine:
 | `format`、`sequence` | 格式串与参数；任意精度整数起点、步长、终点和分隔符。 |
 | `sed`、`jq`、`awk` | 下文说明的受限内嵌语言。 |
 
+`RemeEngine.resolve_limits(engine_limits, operation_limits)` 校验覆盖值，返回引擎和算子实际使用的数值配置。单算子的状态上限留空时沿用引擎限制。分块时使用返回的 `input_chunk_bytes`。
+
 每个 `RemeBatch` 包含 `consumed`、`output`、`events`、`status`、`busy`、`done`、`stop_scope`。每次最多供给 64 KiB，按实际 `consumed` 推进；`busy=True` 时先继续 `drain`，再供给输入。事件与字节输出分开处理。字节输出遵守 `output_chunk_bytes`；不可拆分的事件超过这个目标时，单独占用一个批次。事件按原生内容与结构开销计费，不乘 JSON 转义膨胀系数，仍受状态和输出总量限制；搜索行继续受 `max_record_bytes` 限制。最终状态只在 `finish` 且排空剩余工作后出现；search 无匹配、diff 有差异时返回状态 1。
 
 | 输入形式 | 驱动顺序 |
@@ -281,7 +284,7 @@ python -I -m pytest -c rust/pyproject.toml rust/python_tests -q
 
 构建先生成 sdist，再从 sdist 构建 wheel。Rust 测试覆盖操作行为、流生命周期、预算、独立 BM25 公式对照、分词、更新原子性和缓存校验。Python 测试调用实际安装的扩展，检查包信息、类型文件和线程调用。引擎 CI 检查 rustfmt 和 Clippy。运行 `cargo +1.100.1 fmt --manifest-path rust/Cargo.toml --all` 可以自动格式化代码。
 
-性能测试见仓库的 [benchmark/performance](https://github.com/agentscope-ai/ReMe/tree/main/benchmark/performance)，覆盖文件遍历、追加写入、索引更新和搜索。
+性能测试见仓库的 [benchmark](https://github.com/agentscope-ai/ReMe/tree/main/benchmark)，覆盖文件遍历、追加写入、索引更新和搜索。
 
 `ci-rust.yml` 验证原生包。`_build-engine.yml` 为独立的 `release-engine.yml` 构建 crate、sdist 和各平台 wheel。`engine-v<VERSION>` 标签对应 Cargo 版本；手动运行可以选择发布目标，也可以只构建。发布需要仓库配置 crates.io token 和 PyPI trusted publisher。
 

@@ -3,13 +3,13 @@
 mod key;
 pub(crate) mod merge;
 mod number;
-use super::records::{RecordProcessor, RecordStream};
+use super::record_stream::{RecordProcessor, RecordStream};
 use crate::{
     api::{config::*, *},
     runtime::{
         MemoryLease, OwnedBytes,
+        line_buffer::content,
         operation::{OperationContext, Operator},
-        records::content,
     },
 };
 use std::cmp::Ordering;

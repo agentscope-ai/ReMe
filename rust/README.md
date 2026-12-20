@@ -37,6 +37,7 @@ with RemeJsonlWatcher("sessions", pattern="*/*/*/rollout-*.jsonl") as sessions:
 
 - Supply an existing directory. Results use relative `pathlib.Path` objects. Use `/` between pattern components. Each `*` matches within one component. Combine `recursive`, `suffixes` and `filenames` to narrow the scan.
 - The first full `RemeFileWatcher` poll only builds a snapshot. Then use `poll(files=[...])` for active files, `poll(subtrees=[...])` for directory discovery and periodic `poll()` calls for full scans. Check each result's `errors` to distinguish failed lookups from deletions.
+- `watcher.root` identifies the watched directory. Use `watcher.restore_files(files_json)` to restore a journal’s per-file cursors from JSON bytes. Use `restore(checkpoint)` for a complete checkpoint including its resume position.
 - `RemeJsonlWatcher` starts at byte zero by default. Each `chunk.data` holds raw newline-terminated bytes and can be empty. Reset parser state on `chunk.reset` before decoding JSON. The default limits are 256 files and 32 MiB of new data per poll, with at most 20 MiB per record including its newline. Override `max_files`, `max_scan_bytes` and `max_record_bytes` in `limits`. Check `batch.errors` and use `batch.has_more` to detect deferred work.
 - For durable progress save the initial `sessions.checkpoint()` as JSON bytes. Set `offsets = {chunk.path: end}` to the last successfully handled line boundary. Persist `sessions.candidate(batch, offsets)` with the parser state before calling `sessions.ack(batch, offsets)`. Omit offsets from both calls for a complete batch. For per-file journals use `chunk.cursor_at(end)`. A new poll supersedes the previous batch and retries unacknowledged records. Resume from the committed state with `sessions.restore(saved_checkpoint)`.
 
@@ -209,6 +210,8 @@ with RemeEngine() as engine:
 | `format`, `sequence` | Format/arguments; arbitrary-precision integer start/step/end and separator. |
 | `sed`, `jq`, `awk` | Bounded embedded language subsets described below. |
 
+`RemeEngine.resolve_limits(engine_limits, operation_limits)` validates overrides and returns two dictionaries with effective numeric limits. The optional per-operation state limit inherits the engine limit when omitted. Use the returned `input_chunk_bytes` when splitting input.
+
 Every `RemeBatch` has `consumed`, `output`, `events`, `status`, `busy`, `done`, and `stop_scope`. Supply at most 64 KiB, advance by actual `consumed`, and drain while `busy=True` before sending more input. Inspect events separately from byte output. Byte output respects `output_chunk_bytes`; an indivisible event larger than this target occupies its own batch. Event sizes include native payload and overhead, without JSON escape expansion, and count toward state and total output limits. Search lines remain subject to `max_record_bytes`. A final status is available only after `finish` and all remaining work; search with no matches and differing diff inputs return status 1.
 
 | Input form | Driving order |
@@ -281,7 +284,7 @@ python -I -m pytest -c rust/pyproject.toml rust/python_tests -q
 
 The build first creates an sdist, then builds the wheel from that sdist. Rust tests cover operation behavior, stream lifecycle, budgets, independent BM25 scoring, tokenization, transactional updates, and cache validation. Python tests exercise the installed extension, package metadata/types, and threaded use. Engine CI checks rustfmt and Clippy. Run `cargo +1.100.1 fmt --manifest-path rust/Cargo.toml --all` to apply formatting.
 
-See [benchmark/performance](https://github.com/agentscope-ai/ReMe/tree/main/benchmark/performance) for traversal, append, index update and search benchmarks.
+See [benchmark](https://github.com/agentscope-ai/ReMe/tree/main/benchmark) for traversal, append, index update and search benchmarks.
 
 `ci-rust.yml` validates the native package. `_build-engine.yml` builds the crate, sdist and platform wheels for the independent `release-engine.yml` workflow. `engine-v<VERSION>` tags select the Cargo version; manual runs can select registry publication or build-only validation. Publishing requires the repository's crates.io token and PyPI trusted publisher setup.
 

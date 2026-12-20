@@ -4,8 +4,8 @@ use crate::{
     api::*,
     runtime::{
         OwnedBytes,
+        line_buffer::Records,
         operation::{OperationContext, Operator},
-        records::Records,
     },
 };
 pub(crate) trait RecordProcessor: Send {
