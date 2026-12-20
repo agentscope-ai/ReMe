@@ -45,10 +45,13 @@ class StreamJob(BaseJob):
         async with self._execution(**kwargs) as context:
             try:
                 await self._run_steps(context)
-                # A regular Step can also be the only Step in a streaming Job.
-                if not context.stream_started and context.response.answer not in ("", None):
-                    kind = ChunkEnum.CONTENT if context.response.success else ChunkEnum.ERROR
-                    await context.add_stream_chunk(StreamChunk(chunk_type=kind, chunk=context.response.answer))
+                # Progress does not imply success. Keep an explicit terminal error authoritative.
+                answer = context.response.answer
+                if not context.response.success and context.stream_error is None:
+                    error = answer if answer not in ("", None) else f"Job '{self.name}' failed"
+                    await context.add_stream_chunk(StreamChunk(chunk_type=ChunkEnum.ERROR, chunk=error))
+                elif not context.stream_started and answer not in ("", None):
+                    await context.add_stream_chunk(StreamChunk(chunk=answer))
             except Exception as e:
                 context.response.success = False
                 context.response.answer = _describe_exception(e)

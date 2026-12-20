@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager, contextmanager, nullcontext
 from ..core.component import BaseComponent
 from ..core.context import ApplicationContext, RuntimeContext, _current_job_execution
 from ..core.registry import R
-from ..config.prepare import prepare_step
+from ..config.prepare import copy_options, prepare_step
 from ..enumeration import ComponentEnum
 from ..schema import ComponentConfig, JobExecutionStatus, Response
 from ..schema.file_path import PathRestrictions
@@ -114,10 +114,11 @@ class BaseJob(BaseComponent):
 
     @contextmanager
     def _track(self, **kwargs) -> Iterator[RuntimeContext]:
-        arguments = {**self.kwargs, **kwargs}
-        if "_allowed_paths" in self.kwargs:
-            arguments["_allowed_paths"] = PathRestrictions.combine(self.kwargs, kwargs)
-        context = RuntimeContext(**arguments)
+        defaults = copy_options(self.kwargs)
+        if "_allowed_paths" in defaults:
+            kwargs["_allowed_paths"] = PathRestrictions.combine(defaults, kwargs)
+        defaults.update(kwargs)
+        context = RuntimeContext(**defaults)
         owner = self.app_context
         execution = (
             owner.history.start_job_execution(self.name, track_execution=self.track_execution)

@@ -86,7 +86,7 @@ class CallScope:
             nested_python=(
                 self.nested_python.intersect(other.nested_python)
                 if self.nested_python is not None and other.nested_python is not None
-                else None
+                else self.nested_python or other.nested_python
             ),
         )
 

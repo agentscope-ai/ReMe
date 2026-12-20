@@ -37,3 +37,22 @@ def test_claude_block_identity_is_preserved():
     first = raw_event_to_chunk(start, block_states=blocks, message_id="message")
     second = raw_event_to_chunk(delta, block_states=blocks, message_id="message")
     assert first.block_id == second.block_id and second.chunk == "B"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("partial", ["", "progress", "error"])
+async def test_stream_reports_failed_response_once(partial):
+    class Producer(StreamJob):
+        async def _run_steps(self, context):
+            if partial == "progress":
+                await context.add_stream_chunk(StreamChunk(chunk="working"))
+            elif partial == "error":
+                await context.add_stream_chunk(StreamChunk(chunk_type="error", chunk="failed"))
+            context.response.success = False
+            context.response.answer = "failed" if partial else ""
+
+    async with Producer(stream_queue_size=1).stream() as chunks:
+        events = [chunk async for chunk in chunks]
+    assert [chunk.chunk_type for chunk in events[-2:]] == ["error", "done"]
+    assert len(events) == (3 if partial == "progress" else 2)
+    assert events[-2].chunk

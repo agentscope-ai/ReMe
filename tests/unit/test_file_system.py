@@ -9,6 +9,7 @@ import httpx
 import pytest
 from fastmcp import Client
 
+from reme.components.file_system import CallScope
 from reme.services import create_service
 
 
@@ -185,3 +186,22 @@ async def test_native_overrides_and_display_budget(make_app):
         result = await app.run_job("shell", cmd="seq 1 100 | tail -n 1")
         assert result.success and result.answer.strip() == "100"
         assert fs.engine.native.active_streams == 0
+
+
+@pytest.mark.asyncio
+async def test_intersection_preserves_nested_python_limits(make_app):
+    root = "remefs://project"
+    task = CallScope([root])
+    shell = CallScope([root], nested_python=CallScope([root], ops=["cat"]))
+    restricted = CallScope([root], nested_python=CallScope([root + "/notes"], ops=["cat", "grep"]))
+    async with make_app() as app:
+        fs = app.context.components["file_system"]["default"]
+        path = "remefs://project/note.md"
+        assert (await app.run_job("shell", cmd=f"echo ok > {path}")).success
+        request = {"cmd": f"""python -c 'print(reme.cat("{path}").text, end="")'"""}
+        allowed = await fs.shell(request, scope=shell.intersect(task))
+        assert allowed.exit_code == 0 and allowed.stdout == "ok\n"
+        denied = await fs.shell(request, scope=restricted.intersect(task))
+        assert denied.exit_code != 0 and not denied.stdout
+        assert task.intersect(restricted).nested_python == restricted.nested_python
+        assert shell.intersect(restricted).nested_python == CallScope([root + "/notes"], ops=["cat"])

@@ -77,11 +77,14 @@ async def test_job_owns_input_and_each_step_is_fresh(make_app):
     class Echo(BaseStep):
         async def execute(self):
             instances.append(self)
+            self.context["history"].append(self.context["text"])
+            self.kwargs["options"]["labels"].append(self.kwargs["label"])
             self.context.response.answer = (self.kwargs["label"], self.context["text"])
 
     with R.preserve(allow_mutation=True):
         R.register("echo_test")(Echo)
-        job = {"steps": [{"backend": "echo_test", "label": "custom"}], "text": "default"}
+        step = {"backend": "echo_test", "label": "custom", "options": {"labels": []}}
+        job = {"steps": [step], "text": "default", "history": []}
         app = make_app(jobs={"echo": job})
     async with app:
         first = await app.run_job("echo")
@@ -89,6 +92,8 @@ async def test_job_owns_input_and_each_step_is_fresh(make_app):
         assert first.answer == ("custom", "default")
         assert second.answer == ("custom", "hello")
         assert instances[0] is not instances[1]
+        assert [step.context["history"] for step in instances] == [["default"], ["hello"]]
+        assert all(step.kwargs["options"]["labels"] == ["custom"] for step in instances)
 
 
 @pytest.mark.asyncio

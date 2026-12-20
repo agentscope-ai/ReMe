@@ -25,6 +25,15 @@ def prepare_context(config, *, environment=None, manager=None, managed=False):
     return ApplicationContext(registry=runtime.registry, **raw)
 
 
+def copy_options(value):
+    """Isolate mutable YAML defaults without cloning bound components or prepared objects."""
+    if isinstance(value, dict):
+        return {key: copy_options(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [copy_options(item) for item in value]
+    return value
+
+
 @dataclass(frozen=True)
 class StepSpec:
     implementation: type
@@ -32,7 +41,7 @@ class StepSpec:
     options: dict
 
     def build(self, context):
-        return self.implementation(backend=self.backend, app_context=context, **self.options)
+        return self.implementation(backend=self.backend, app_context=context, **copy_options(self.options))
 
 
 def prepare_step(config, context):
