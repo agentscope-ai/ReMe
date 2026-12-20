@@ -36,6 +36,7 @@ ReMe 是面向 AI Agent 的开源记忆系统。**ReMe File System** 默认将�
 - **统一的集中式上下文层。** 不同 Agent 共享会话进展、项目决策和长期偏好，换个会话也能接着做。遇到需要你决策的重要变化时，ReMe 可以把提醒和依据写入统一收件箱，由个人助手通知你。→ [跨会话上下文](https://reme.agentscope.io/zh/context) · [主动提醒](https://reme.agentscope.io/zh/reminder)
 - **Agent 熟悉的文件系统。** Agent 可以用 Linux 风格的 Shell 命令和管道定位原文，也能用 Python CodeAct 自定义处理逻辑，在一次沙箱调用中完成跨文件检索、去重和写回。→ [Shell](https://reme.agentscope.io/zh/shell) · [Python CodeAct](https://reme.agentscope.io/zh/python)
 - **Memory as File, File as Memory。** Markdown 正文保存记忆，YAML frontmatter 记录摘要和标签。BM25 索引、标签索引和链接图都能从文件重建。搜索结果能定位到笔记原文，交接记录还能追溯到对应的会话片段。→ [记忆检索](https://reme.agentscope.io/zh/memory_search) · [会话采集](https://reme.agentscope.io/zh/connector)
+- **面向不同领域的 Context Agent。** Context Agent 能结合已有知识理解新动态、更新长期记忆，并判断何时需要主动提醒。例如，[Finance Watch](https://reme.agentscope.io/zh/plugins/finance-watch) 持续跟踪金融新闻和市场行情。欢迎社区贡献更多领域的 Context Agent。→ [构建你的 Context Agent](https://reme.agentscope.io/zh/plugins/domain_context_agent)
 
 ## 📰 最新动态
 
@@ -158,15 +159,61 @@ reme start config=file_system workspace_dir=.reme-shell-demo/db \
 
 [接入指南](https://reme.agentscope.io/zh/integration) · [命令参考](https://reme.agentscope.io/zh/reference/jobs)
 
-## 上下文层
+## 🧠 ReMe 如何工作？
 
-在 `default` 预设下，[Harness Watcher](https://reme.agentscope.io/zh/connector) 将 Codex 和 Claude Code 的新增会话消息保存到 `resource/`。其他 Harness 可以通过插件接入。每轮对话结束后，Watcher 把会话标识和行号范围发到各个已配置的收件箱。[Context Agent](https://reme.agentscope.io/zh/context_agent) 据此读取会话片段，按[三个范围](https://reme.agentscope.io/zh/memory)维护共享的 Markdown 记忆。
+### ReMe File System
 
-| 范围 | 下一个 Agent 能查到什么 | 文件示例 |
+Agent 可以用 Linux 风格的 Shell 命令和 Python CodeAct 在共享的 `remefs://` 工作区中读写记忆。以上面的邮件任务为例，ReMe 处理完一次 Codex 会话后，工作区可能包含这些文件。
+
+```text
+remefs://
+├── global/                       # 跨项目的知识和偏好
+│   ├── OVERVIEW.md
+│   └── preferences.md
+├── project/                      # 项目笔记和决策
+│   ├── handoff.md
+│   └── mailer/OVERVIEW.md
+├── auto_memory/                  # 会话摘要和后续任务
+│   └── codex/mail-42/OVERVIEW.md
+└── resource/                     # 采集到的会话消息
+    └── codex/mail-42.jsonl
+```
+
+记忆以 Markdown 文件为准。ReMe 可以根据正文、frontmatter 和链接重建索引。
+
+| 文件系统 CLI 命令 | 用途 |
+| --- | --- |
+| `reme shell` | 浏览文件、用 `rg` 匹配原文，或通过管道组合命令。 |
+| `reme python` | 在沙箱中运行 Python，一次调用即可处理多个文件并保存结果。 |
+| `reme apply_patch` | 通过补丁创建、修改或删除文本文件。 |
+| `reme view_image` | 预览工作区中的图片。 |
+| `reme search` | 按关键词检索相关段落，按标签筛选笔记，或组合使用两种条件。 |
+| `reme list_tags` | 列出标签及使用每个标签的文件数。 |
+| `reme update_frontmatter` | 更新 Markdown 笔记的描述或标签，保留正文。 |
+| `reme traverse` | 沿链接查找相关笔记，或反查哪些笔记引用了当前文件。 |
+| `reme upload` | 将本地文件或目录上传到 `remefs://`。 |
+| `reme download` | 将 `remefs://` 中的文件或目录下载到本地。 |
+
+[文件系统](https://reme.agentscope.io/zh/file_system) · [Shell](https://reme.agentscope.io/zh/shell) · [Python CodeAct](https://reme.agentscope.io/zh/python) · [记忆检索](https://reme.agentscope.io/zh/memory_search)
+
+### 统一上下文层
+
+开启上下文层后，ReMe 会把你授权的会话整理成共享记忆。
+
+- **采集。** [Harness Watcher](https://reme.agentscope.io/zh/connector) 将 Codex、Claude Code 和其他已接入的 Harness 的新增消息保存到 `resource/`。
+- **整理。** 每轮对话结束后，[Context Agent](https://reme.agentscope.io/zh/context_agent) 根据收到的文件路径和行号读取会话片段，将决策、后续任务和证据链接写入 Markdown 概览。
+- **回顾。** 新会话中的 Agent 可以用 `reme list_context` 找到概览，再打开 `origin_path` 指向的文件，接着上次的进度继续工作。
+- **提醒。** 遇到需要你关注的变化时，获授权的 Agent 可以把[提醒](https://reme.agentscope.io/zh/reminder)和相关依据发到个人助手的收件箱。
+
+`default` 预设内置三个 Context Agent，分别负责[会话、项目和全局记忆](https://reme.agentscope.io/zh/memory)。
+
+| Context Agent | 范围 | 职责 |
 | --- | --- | --- |
-| 会话 | 第 42 号邮件发生了什么，下一步要做哪个测试 | `auto_memory/codex/<id>/OVERVIEW.md` |
-| 项目 | 邮件服务为什么要先验证去重机制，再调整重试策略 | `project/mailer/OVERVIEW.md` |
-| 全局 | 用户在不同项目中都适用的偏好，例如用哪种语言回复 | `global/OVERVIEW.md` |
+| `auto_memory` | 会话 | 总结当前进展和下一步任务，方便其他 Agent 接手。 |
+| `auto-project` | 项目 | 汇总已绑定工作目录下各次会话中的项目决策和待解决问题。 |
+| `auto-dream` | 全局 | 将跨项目的长期偏好记录到 `global/`，并可发送提醒。 |
+
+运行 `reme manage_agent action=list` 可查看当前能管理的 Agent 及其启用状态。
 
 ### 跨会话共享上下文
 
@@ -176,27 +223,35 @@ reme start config=file_system workspace_dir=.reme-shell-demo/db \
 
 个人助手还可以用 `reme manage_reminder action=list status=pending` 查询[待处理提醒](https://reme.agentscope.io/zh/reminder)。
 
-## 扩展 ReMe
+## 🤝 社区与贡献
 
-| 想贡献什么 | 从哪里开始 |
-| --- | --- |
-| 让 ReMe 读懂另一种 Agent 的会话日志 | 实现 [Harness Connector](https://reme.agentscope.io/zh/plugins/harness_connector)，复用现有的收件箱和记忆整理流程。 |
-| 把领域事件转成记忆或提醒 | 编写[领域 Context Agent](https://reme.agentscope.io/zh/plugins/domain_context_agent)。[Finance Watch](https://reme.agentscope.io/zh/plugins/finance-watch) 演示了如何处理财经新闻和行情变化。 |
+- **反馈问题或提出需求。** 先在 [GitHub Issues](https://github.com/agentscope-ai/ReMe/issues) 查找相关讨论。新建 Issue 时，请附上一个简单示例并说明预期行为。
+- **开发 [Context Agent](https://reme.agentscope.io/zh/plugins/domain_context_agent)。** 根据你熟悉的领域，定义哪些事件值得记录、何时需要主动提醒。例如，可选插件 [Finance Watch](https://reme.agentscope.io/zh/plugins/finance-watch) 提供的 `finance_watch` 会跟踪财经新闻和行情变化，更新金融笔记，并在重要事件发生时发送提醒。
+- **添加 [Harness Connector](https://reme.agentscope.io/zh/plugins/harness_connector)。** 将其他 Agent 的会话日志接入 ReMe，交给现有的 Context Agent 整理。
+- **改进代码或文档。** 按照[贡献指南](https://reme.agentscope.io/zh/contributing)配置开发环境、运行检查并提交 Pull Request。
 
 ## 研究与评测
 
-| 论文 | 研究问题 |
+敬请期待。
+
+## 📚 文档
+
+| 任务 | 指南 |
 | --- | --- |
-| [ReMe · Findings of ACL](https://aclanthology.org/2026.findings-acl.829/) | Agent 怎样把过去的经验整理成可以复用和改进的操作步骤？ |
-| [ExpG](https://arxiv.org/abs/2608.03403) | 以前调用工具时积累的哪些经验，能帮助 Agent 选择下一步操作？[实验](https://reme.agentscope.io/zh/benchmarks/toolmemory) |
-| [HoMe](https://arxiv.org/abs/2611.34624) | 怎样利用评测中的失败案例改进记忆系统？[方法与结果](https://github.com/agentscope-ai/ReMe/blob/afac2d7814d18a037ddffecd1383646a27f94026/docs/zh/blog_20261124.md) |
+| 快速上手 | [快速开始](https://reme.agentscope.io/zh/quick_start) · [接入 Agent](https://reme.agentscope.io/zh/integration) |
+| 读写和检索记忆 | [文件系统](https://reme.agentscope.io/zh/file_system) · [Shell](https://reme.agentscope.io/zh/shell) · [Python CodeAct](https://reme.agentscope.io/zh/python) · [记忆检索](https://reme.agentscope.io/zh/memory_search) |
+| 跨 Agent 共享上下文 | [会话采集](https://reme.agentscope.io/zh/connector) · [Context Agent](https://reme.agentscope.io/zh/context_agent) · [共享上下文](https://reme.agentscope.io/zh/context) · [主动提醒](https://reme.agentscope.io/zh/reminder) |
+| 配置和部署 ReMe | [配置](https://reme.agentscope.io/zh/configuration) · [部署](https://reme.agentscope.io/zh/deployment) · [命令参考](https://reme.agentscope.io/zh/reference/jobs) |
 
-以下为历史版本的评测报告，保留了各次实验的模型、数据集和评测设置。
+## 👥 贡献者
 
-[LongMemEval](https://reme.agentscope.io/zh/benchmarks/longmemeval)、[BEAM](https://reme.agentscope.io/zh/benchmarks/beam)、[MemLens](https://reme.agentscope.io/zh/benchmarks/memlens)、[MobileMem](https://reme.agentscope.io/zh/benchmarks/mobilemem)、[π-Bench](https://reme.agentscope.io/zh/benchmarks/pibench)。
+感谢每一位为 ReMe 做出贡献的朋友！
 
-<details>
-<summary>引用 ReMe 软件</summary>
+<a href="https://github.com/agentscope-ai/ReMe/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=agentscope-ai/ReMe" alt="ReMe 贡献者" />
+</a>
+
+## 📄 引用
 
 ```bibtex
 @software{ReMe2026,
@@ -207,8 +262,6 @@ reme start config=file_system workspace_dir=.reme-shell-demo/db \
 }
 ```
 
-</details>
+## ⚖️ 许可证
 
----
-
-[上一版本 · ReMe 4（v0.4.2.3）](https://github.com/agentscope-ai/ReMe/tree/v0.4.2.3) · [贡献指南](https://reme.agentscope.io/zh/contributing) · [反馈问题](https://github.com/agentscope-ai/ReMe/issues) · <a href="./LICENSE">Apache 2.0</a>
+ReMe 采用 <a href="./LICENSE">Apache License 2.0</a> 开源。

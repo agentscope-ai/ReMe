@@ -17,11 +17,6 @@ Job, service and invocation permissions narrow the allowed paths. Check the acti
 
 The `default` preset also indexes session handoffs in `auto_memory/` and preferences in `global/`. Ordinary agents can read these records. Context Agents maintain them.
 
-**Existing workspaces.** ReMe leaves existing files in place. If your configuration still contains retired directory settings, startup stops with migration instructions.
-
-- To reuse the previous global memory directory, set `global_dir=dream_global` at startup. If you customized `dream_global_dir`, rename it to `global_dir` and keep its value.
-- Remove `daily_dir` and `digest_dir` and use `project_dir` for note paths. To include old `daily/` and `digest/` notes in search, copy them into separate unused subdirectories of `project/` and update links.
-
 ## Change storage
 
 Stop the old service and try SQLite in a fresh workspace.

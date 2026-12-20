@@ -7,8 +7,8 @@
 | Agent | 默认位置 | 示例 |
 | --- | --- | --- |
 | auto_memory | `auto_memory/<harness>/<session_id>/` | 复现邮件重复投递的过程，下一步测试 |
-| project_context_agent | `project/<项目名>/` | mailer 暂缓扩大重试次数，直到验证服务端去重 |
-| dream_global | `global/` | 多个项目都反复出现且有依据的稳定偏好 |
+| auto-project | `project/<项目名>/` | mailer 暂缓扩大重试次数，直到验证服务端去重 |
+| auto-dream | `global/` | 多个项目都反复出现且有依据的稳定偏好 |
 
 三个任务分别从收件箱读取材料。单个项目的应急决定不应直接变成全局规则。查看 `OVERVIEW.md` 判断当前结论、出处和未完成项。内容变多时，整理任务可以拆分子文档，用链接保留入口。
 

@@ -36,6 +36,7 @@ ReMe’s optional **unified context layer** turns conversations you authorize in
 - **A unified, centralized context layer.** Agents share handoffs, project decisions and long-term preferences across sessions. When a change calls for your decision, ReMe can send a reminder with supporting evidence to your personal assistant’s inbox. → [Shared context](https://reme.agentscope.io/en/context) · [Proactive reminders](https://reme.agentscope.io/en/reminder)
 - **A file system agents already know how to use.** Agents can find evidence with Linux-style shell commands and pipelines. With Python CodeAct, they can write custom logic to search across files, remove duplicates and save a handoff in one sandboxed call. → [Shell](https://reme.agentscope.io/en/shell) · [Python CodeAct](https://reme.agentscope.io/en/python)
 - **Memory as File, File as Memory.** Markdown holds the memory, and YAML frontmatter stores summaries and tags. ReMe can rebuild its BM25 index, tag index and link graph from these files. Search results point to specific lines in notes, and handoffs trace back to captured conversations. → [Memory search](https://reme.agentscope.io/en/memory_search) · [Session capture](https://reme.agentscope.io/en/connector)
+- **Context Agents for any domain.** Context Agents use past knowledge to interpret new events, update long-term memory and decide when to send a reminder. [Finance Watch](https://reme.agentscope.io/en/plugins/finance-watch), for example, tracks financial news and market movements. We welcome community contributions for other domains. → [Build your own Context Agent](https://reme.agentscope.io/en/plugins/domain_context_agent)
 
 ## 📰 Latest Updates
 
@@ -158,15 +159,61 @@ After the demo, try this in a new session.
 
 [Integration guide](https://reme.agentscope.io/en/integration) · [Command reference](https://reme.agentscope.io/en/reference/jobs)
 
-## Context layer
+## 🧠 How ReMe Works
 
-With the `default` preset, [Harness Watchers](https://reme.agentscope.io/en/connector) capture new Codex and Claude Code messages under `resource/`. Plugins can add other harnesses. When a turn ends, each configured inbox receives a reference to the saved lines. [Context Agents](https://reme.agentscope.io/en/context_agent) follow those references to maintain shared Markdown memory at [three levels](https://reme.agentscope.io/en/memory).
+### ReMe File System
 
-| Scope | What the next agent can learn | Example file |
+Agents use Linux-style shell commands and Python CodeAct to read and write memory in a shared `remefs://` workspace. Here’s how the mail example could look after ReMe processes a Codex session.
+
+```text
+remefs://
+├── global/                       # Knowledge and preferences across projects
+│   ├── OVERVIEW.md
+│   └── preferences.md
+├── project/                      # Project notes and decisions
+│   ├── handoff.md
+│   └── mailer/OVERVIEW.md
+├── auto_memory/                  # Session summaries and next steps
+│   └── codex/mail-42/OVERVIEW.md
+└── resource/                     # Captured messages
+    └── codex/mail-42.jsonl
+```
+
+Markdown files are the source of truth. ReMe can rebuild its indexes from the text, frontmatter and links in these files.
+
+| File System CLI | What it does |
+| --- | --- |
+| `reme shell` | Browse files, match text with `rg` and combine commands with pipes. |
+| `reme python` | Run sandboxed Python to process files and save results in one call. |
+| `reme apply_patch` | Create, edit or delete text files with a patch. |
+| `reme view_image` | Preview an image in the workspace. |
+| `reme search` | Rank passages by keyword, filter notes by tag or combine both. |
+| `reme list_tags` | List tags and count the files that use each one. |
+| `reme update_frontmatter` | Update a Markdown note’s description or tags without changing its body. |
+| `reme traverse` | Follow links from a note or find other notes that link to it. |
+| `reme upload` | Copy a local file or directory into `remefs://`. |
+| `reme download` | Copy a file or directory from `remefs://` to local disk. |
+
+[File System](https://reme.agentscope.io/en/file_system) · [Shell](https://reme.agentscope.io/en/shell) · [Python CodeAct](https://reme.agentscope.io/en/python) · [Memory Search](https://reme.agentscope.io/en/memory_search)
+
+### Unified Context Layer
+
+The optional context layer turns authorized conversations into shared memory.
+
+- **Watch.** [Harness Watchers](https://reme.agentscope.io/en/connector) save new messages from Codex, Claude Code and other connected harnesses under `resource/`.
+- **Organize.** At the end of each turn, [Context Agents](https://reme.agentscope.io/en/context_agent) receive references to the saved lines. They update Markdown overviews with decisions, next steps and links to the evidence.
+- **Recall.** In a new session, an agent can use `reme list_context` to find an overview, then open its `origin_path` to pick up where the previous agent left off.
+- **Remind.** When a change needs your attention, authorized agents can send a [reminder](https://reme.agentscope.io/en/reminder) with supporting evidence to your personal assistant’s inbox.
+
+The `default` preset includes three Context Agents, one for each [memory scope](https://reme.agentscope.io/en/memory).
+
+| Context Agent | Scope | What it does |
 | --- | --- | --- |
-| Session | What happened to mail 42 and which test to run next | `auto_memory/codex/<id>/OVERVIEW.md` |
-| Project | Why the team wants to verify deduplication before changing the retry policy | `project/mailer/OVERVIEW.md` |
-| Global | Which preferences apply across projects, such as the user's preferred language | `global/OVERVIEW.md` |
+| `auto_memory` | Session | Summarizes progress and next steps so another agent can resume the task. |
+| `auto-project` | Project | Combines decisions and open questions from sessions in mapped working directories. |
+| `auto-dream` | Global | Records stable preferences across projects in `global/` and can send reminders. |
+
+Run `reme manage_agent action=list` to check which agents you can manage and whether they are enabled.
 
 ### Share context across sessions
 
@@ -176,27 +223,35 @@ Restart ReMe if you changed the configuration. ReMe starts at the end of each lo
 
 A personal agent can also use `reme manage_reminder action=list status=pending` to check [pending reminders](https://reme.agentscope.io/en/reminder).
 
-## Extend ReMe
+## 🤝 Community and Contributing
 
-| What you want to contribute | Where to start |
-| --- | --- |
-| Support another agent’s session logs | Build a [Harness Connector](https://reme.agentscope.io/en/plugins/harness_connector) to feed a new log format to the existing inboxes and Context Agents. |
-| Turn domain events into notes or reminders | Build a [domain Context Agent](https://reme.agentscope.io/en/plugins/domain_context_agent). [Finance Watch](https://reme.agentscope.io/en/plugins/finance-watch) shows how to process financial news and market changes. |
+- **Report a bug or suggest a feature.** Check [GitHub Issues](https://github.com/agentscope-ai/ReMe/issues) for related discussions. If you open a new issue, include a small example and the behavior you expected.
+- **Build a [Context Agent](https://reme.agentscope.io/en/plugins/domain_context_agent).** Decide which events in your domain are worth remembering and when to send a reminder. The optional [Finance Watch](https://reme.agentscope.io/en/plugins/finance-watch) plugin adds `finance_watch`, which tracks news and market changes, updates financial notes and sends reminders about important events.
+- **Add a [Harness Connector](https://reme.agentscope.io/en/plugins/harness_connector).** Bring another agent’s session logs into ReMe so existing Context Agents can process them.
+- **Improve the code or docs.** Follow the [contributing guide](https://reme.agentscope.io/en/contributing) to set up your environment, run checks and submit a pull request.
 
 ## Research and benchmarks
 
-| Paper | Research question |
+Coming soon.
+
+## 📚 Documentation
+
+| Task | Guides |
 | --- | --- |
-| [ReMe · Findings of ACL](https://aclanthology.org/2026.findings-acl.829/) | How can an agent turn past experience into procedures it can reuse and refine? |
-| [ExpG](https://arxiv.org/abs/2608.03403) | Which lessons from earlier tool calls help an agent choose its next action? [Experiments](https://reme.agentscope.io/en/benchmarks/toolmemory) |
-| [HoMe](https://arxiv.org/abs/2611.34624) | How can evaluation failures guide improvements to a memory system? [Method and results](https://github.com/agentscope-ai/ReMe/blob/afac2d7814d18a037ddffecd1383646a27f94026/docs/en/blog_20261124.md) |
+| Get started | [Quick Start](https://reme.agentscope.io/en/quick_start) · [Agent Integration](https://reme.agentscope.io/en/integration) |
+| Work with memory files | [File System](https://reme.agentscope.io/en/file_system) · [Shell](https://reme.agentscope.io/en/shell) · [Python CodeAct](https://reme.agentscope.io/en/python) · [Memory Search](https://reme.agentscope.io/en/memory_search) |
+| Share context across agents | [Session Capture](https://reme.agentscope.io/en/connector) · [Context Agents](https://reme.agentscope.io/en/context_agent) · [Shared Context](https://reme.agentscope.io/en/context) · [Reminders](https://reme.agentscope.io/en/reminder) |
+| Run ReMe | [Configuration](https://reme.agentscope.io/en/configuration) · [Deployment](https://reme.agentscope.io/en/deployment) · [Command Reference](https://reme.agentscope.io/en/reference/jobs) |
 
-These archived reports describe earlier versions of ReMe. They document the original models, datasets and evaluation settings.
+## 👥 Contributors
 
-[LongMemEval](https://reme.agentscope.io/en/benchmarks/longmemeval), [BEAM](https://reme.agentscope.io/en/benchmarks/beam), [MemLens](https://reme.agentscope.io/en/benchmarks/memlens), [MobileMem](https://reme.agentscope.io/en/benchmarks/mobilemem), and [π-Bench](https://reme.agentscope.io/en/benchmarks/pibench).
+Thank you to everyone who has contributed to ReMe!
 
-<details>
-<summary>Cite the software</summary>
+<a href="https://github.com/agentscope-ai/ReMe/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=agentscope-ai/ReMe" alt="ReMe contributors" />
+</a>
+
+## 📄 Citation
 
 ```bibtex
 @software{ReMe2026,
@@ -207,8 +262,6 @@ These archived reports describe earlier versions of ReMe. They document the orig
 }
 ```
 
-</details>
+## ⚖️ License
 
----
-
-[Previous version · ReMe 4 (v0.4.2.3)](https://github.com/agentscope-ai/ReMe/tree/v0.4.2.3) · [Contributing](https://reme.agentscope.io/en/contributing) · [Issues](https://github.com/agentscope-ai/ReMe/issues) · <a href="./LICENSE">Apache 2.0</a>
+ReMe is licensed under the <a href="./LICENSE">Apache License 2.0</a>.

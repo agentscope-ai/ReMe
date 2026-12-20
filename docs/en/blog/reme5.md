@@ -119,8 +119,8 @@ Three agents can ask different questions about the same incident.
 | Scope | What belongs here? |
 | --- | --- |
 | Session · auto_memory | The event sequence for message 42, the logs examined and the test still to run |
-| Project · project_context_agent | Hold off on more retries until this mail service passes a deduplication test |
-| Global · dream_global | One incident gives us no basis for assuming the user opposes retries everywhere |
+| Project · auto-project | Hold off on more retries until this mail service passes a deduplication test |
+| Global · auto-dream | One incident gives us no basis for assuming the user opposes retries everywhere |
 
 The agents process their own inputs. Project membership depends on working directory bindings. Sometimes the best global update is to leave a preference unwritten.
 

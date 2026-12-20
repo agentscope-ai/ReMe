@@ -127,7 +127,11 @@ test("publishes the root READMEs as localized project overviews", async () => {
   assert.match(english, /href="\/zh\/overview"/);
   assert.match(chinese, /href="\/en\/overview"/);
   for (const [language, overview] of [["en", english], ["zh", chinese]]) {
-    assert.equal(overview.match(/^(?:# |<h1\b)/gm)?.length, 1);
+    // Shell comments inside fenced examples are not Markdown headings.
+    const prose = overview.replace(/^```[^\n]*\n[\s\S]*?^```[ \t]*$/gm, "");
+    assert.equal(prose.match(/^(?:# |<h1\b)/gm)?.length, 1);
+    const skill = language === "en" ? "reme" : "reme_zh";
+    assert.ok(overview.includes(`(https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/skills/${skill}/SKILL.md)`));
     const image = overview.match(/<img [^>]*src="(\.\.\/figure\/[^"]+)"/);
     assert.ok(image, "the overview must reference a local illustration");
     await access(path.resolve(generatedDir, language, image[1]));
@@ -160,7 +164,7 @@ test("generates only callable Jobs from the default and file system presets", as
 
   for (const language of ["zh", "en"]) {
     const reference = await readFile(path.join(generatedDir, language, "reference", "jobs.md"), "utf8");
-    assert.doesNotMatch(reference, /read_inbox|watch_codex|run_dream_project/);
+    assert.doesNotMatch(reference, /read_inbox|watch_codex|run_auto_project|run_auto_dream/);
     assert.match(reference, /reme list_context type=session/);
     assert.match(reference, /reme list_projects/);
     assert.doesNotMatch(reference, /reme list_projects action=/);

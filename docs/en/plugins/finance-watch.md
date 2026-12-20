@@ -13,7 +13,7 @@ jobs:
   manage_agent:
     steps:
       - backend: manage_agent_step
-        agent_names: [auto_memory, dream_global, project_context_agent, finance_watch]
+        agent_names: [auto_memory, auto-dream, auto-project, finance_watch]
 ```
 
 List overrides replace the inherited list. Preserve other enabled plugins and agents when editing an existing configuration. Review the [input directories and model settings](../configuration.md) before starting the service. Live operation contacts external data providers.
@@ -41,8 +41,6 @@ The plugin imports `cls` and `rolling` from `finance_mcp.components.news` and `b
 - WTI and optional gold and silver daily prices refresh at 08:05 and 20:05. Set `FINANCE_METALS_ENABLED=1` for five-minute XAU and XAG snapshots and supply `GOLD_API_KEY` for UTC daily candles. The limit is ten history attempts per hour per ReMe workspace, including retries.
 
 The initial rolling feed window covers the last hour or today for date-only notices. CLS starts five minutes back and resumes from its own cursor. Other rolling feeds cannot recover articles that have left the upstream list. `remefs://agents/finance_watch/inbox.json` holds cursors, pending messages, the minute window, daily summaries and quota counters. Market data is refreshed on retries.
-
-On upgrade, the plugin migrates the old `finance_cls` cursor and unread messages in the same inbox. To keep using notes in `dream_global/finance/`, set the host's `global_dir` to `dream_global`. This setting applies to all global memory.
 
 To use SQLite in a new workspace, merge this into the host configuration. It changes the default file system for the whole host. Existing data stays on its original backend.
 

@@ -35,6 +35,7 @@ const externalDocumentRewrites = {
     ['href="./README_ZH.md"', 'href="/zh/overview"'],
     ['src="docs/figure/', 'src="../figure/'],
     ["(https://reme.agentscope.io/en/benchmarks/", "(/en/benchmarks/"],
+    ["(reme/builtin/skills/", "(https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/skills/"],
     ["(docs/en/", "(./"],
   ],
   "README_ZH.md": [
@@ -43,6 +44,7 @@ const externalDocumentRewrites = {
     ['href="./README_ZH.md"', 'href="/zh/overview"'],
     ['src="docs/figure/', 'src="../figure/'],
     ["(https://reme.agentscope.io/zh/benchmarks/", "(/zh/benchmarks/"],
+    ["(reme/builtin/skills/", "(https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/skills/"],
     ["(docs/zh/", "(./"],
   ],
 };

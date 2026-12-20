@@ -29,7 +29,7 @@ def page(items, request):
 
 @R.register("local")
 class LocalContextIndex(BaseContextIndex):
-    def __init__(self, *, context_agent="project_context_agent", **kwargs):
+    def __init__(self, *, context_agent="auto-project", **kwargs):
         from ...context_agent.project import ProjectContextAgent
 
         config = kwargs["app_context"].app_config
