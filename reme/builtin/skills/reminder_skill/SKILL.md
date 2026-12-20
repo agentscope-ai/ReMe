@@ -36,7 +36,7 @@ reme_manage_reminder(
         "priority": "P1",
         "title": "Three ReMe release checks failed",
         "content": "Automatic retries are exhausted and the release is paused. Rerun the three failed checks?",
-        "context_refs": ["remefs://dream_global/release/OVERVIEW.md"]
+        "context_refs": ["remefs://global/release/OVERVIEW.md"]
     }
 )
 ```

@@ -24,12 +24,12 @@ const guides = [
       </div>
       <div class="terminal">
         <div>● &nbsp; ● &nbsp; ● <span>reme / shell</span></div>
-        <pre><code><b>$</b> reme shell cmd="cat remefs://daily/tue.md"
+        <pre><code><b>$</b> reme shell cmd="cat remefs://project/tue.md"
 The server accepted mail 42 before the client timed out.
 TODO trace message 42
 TODO test retry with the same message ID
 
-<b>$</b> reme python code="print(len(reme.grep('TODO', 'remefs://daily/tue.md').matches))"
+<b>$</b> reme python code="print(len(reme.grep('TODO', 'remefs://project/tue.md').matches))"
 2</code></pre>
       </div>
     </section>

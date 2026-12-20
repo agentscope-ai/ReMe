@@ -1,6 +1,6 @@
 # Memory file system
 
-`remefs://daily/mon.md` belongs to the service workspace. Local storage maps it to `daily/mon.md` inside that workspace. The client may be on a different machine.
+`remefs://project/mon.md` belongs to the service workspace. Local storage maps it to `project/mon.md` inside that workspace. The client may be on a different machine.
 
 ## How Shell and Python share files
 
@@ -10,11 +10,17 @@
 
 | Directory | Shell and Python | Purpose |
 | --- | --- | --- |
-| daily, digest | Read and write | Notes and summaries. Markdown is indexed by default |
-| project | Read and write | Project files outside the base preset’s default search roots |
+| project | Read and write | Project notes and handoffs. Markdown is indexed by default |
 | resource | Read only | Authorized inputs. Use the upload interface to bring in files |
 
 Job, service and invocation permissions narrow the allowed paths. Check the active preset and target directory before retrying a denied operation.
+
+The `default` preset also indexes session handoffs in `auto_memory/` and preferences in `global/`. Ordinary agents can read these records. Context Agents maintain them.
+
+**Existing workspaces.** ReMe leaves existing files in place. If your configuration still contains retired directory settings, startup stops with migration instructions.
+
+- To reuse the previous global memory directory, set `global_dir=dream_global` at startup. If you customized `dream_global_dir`, rename it to `global_dir` and keep its value.
+- Remove `daily_dir` and `digest_dir` and use `project_dir` for note paths. To include old `daily/` and `digest/` notes in search, copy them into separate unused subdirectories of `project/` and update links.
 
 ## Change storage
 

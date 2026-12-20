@@ -1,1 +1,1 @@
-"""Optional CLS and BTC monitoring for ReMe."""
+"""Financial news, release calendars and market context for ReMe."""

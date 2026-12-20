@@ -10,6 +10,15 @@ from fastmcp import Client
 from reme.services import create_service
 
 
+@pytest.mark.parametrize(
+    "option, replacement",
+    [("daily_dir", "project_dir"), ("digest_dir", "project_dir"), ("dream_global_dir", "global_dir")],
+)
+def test_retired_note_roots_do_not_silently_change(make_app, option, replacement):
+    with pytest.raises(ValueError, match=rf"{option}.*{replacement}"):
+        make_app("default", **{option: "old_notes"})
+
+
 def test_cli_patch_from_stdin(tmp_path):
     subprocess.run(
         [
@@ -23,17 +32,17 @@ def test_cli_patch_from_stdin(tmp_path):
             "enable_logo=false",
             "log_to_file=false",
         ],
-        input="*** Begin Patch\n*** Add File: digest/cli.md\n+中文 $HOME\n*** End Patch\n".encode(),
+        input="*** Begin Patch\n*** Add File: project/cli.md\n+中文 $HOME\n*** End Patch\n".encode(),
         check=True,
         timeout=60,
     )
-    assert (tmp_path / "digest/cli.md").read_bytes() == "中文 $HOME\n".encode()
+    assert (tmp_path / "project/cli.md").read_bytes() == "中文 $HOME\n".encode()
 
 
 @pytest.mark.asyncio
 async def test_frontmatter_rejects_stale_edits(make_app):
     async with make_app() as app:
-        path = "remefs://digest/note.md"
+        path = "remefs://project/note.md"
         assert (await app.run_job("shell", cmd=f"echo hello > {path}")).success
         field = dict(path=path, key="description")
         first = await app.run_job("update_frontmatter", **field, value="first")
@@ -59,20 +68,42 @@ async def test_workspace_lock_released_on_close(make_app):
 async def test_python_reads_shell_output_without_a_model(make_app):
     async with make_app() as app:
         assert "agent_wrapper" not in app.context.components
-        assert (await app.run_job("shell", cmd="echo hello > remefs://digest/a.md")).success
-        result = await app.run_job("python", code="print(reme.cat('remefs://digest/a.md').text, end='')")
+        assert (await app.run_job("shell", cmd="echo hello > remefs://project/a.md")).success
+        result = await app.run_job("python", code="print(reme.cat('remefs://project/a.md').text, end='')")
         assert result.success and result.answer == "hello\n"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("preset", ["file_system", "default"])
+async def test_project_notes_and_workspace_boundaries(make_app, tmp_path, preset):
+    workspace = tmp_path / "workspace"
+    async with make_app(preset, project_dir="notes") as app:
+        roots = {"notes"}
+        if preset == "default":
+            roots.update({"auto_memory", "global"})
+        for root in roots | {"resource"}:
+            assert (workspace / root).is_dir()
+        for root in ("daily", "digest", "project"):
+            assert not (workspace / root).exists()
+        for name in ("keyword_index", "tag_index", "file_graph"):
+            index = app.context.components[name]["default"]
+            assert {path.relative for path in index.source_dirs} == roots
+        assert (await app.run_job("shell", cmd="echo evidence > remefs://notes/source.md")).success
+        for root in ("resource", "auto_memory", "global", "project", "daily", "digest"):
+            result = await app.run_job("shell", cmd=f"echo forbidden > remefs://{root}/note.md")
+            assert not result.success
+            assert not (workspace / root / "note.md").exists()
 
 
 @pytest.mark.asyncio
 async def test_search_after_restart(make_app):
     async with make_app() as app:
-        cmd = "printf '%s' '---\nmemory_tags: [Live]\n---\ntoday' > remefs://daily/live.md"
+        cmd = "printf '%s' '---\nmemory_tags: [Live]\n---\ntoday' > remefs://project/live.md"
         assert (await app.run_job("shell", cmd=cmd)).success
     async with make_app() as app:
         await app.context.components["tag_index"]["default"].refresh()
         result = await app.run_job("search", tags=["Live"])
-        assert [item["path"] for item in result.answer["items"]] == ["daily/live.md"]
+        assert [item["path"] for item in result.answer["items"]] == ["project/live.md"]
 
 
 def http_service(app):
@@ -89,26 +120,26 @@ async def test_http_and_mcp_share_workspace(make_app):
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=service.api), base_url="http://127.0.0.1"
         ) as http:
-            patch = "*** Begin Patch\n*** Add File: digest/a.md\n+hello\n*** End Patch"
+            patch = "*** Begin Patch\n*** Add File: project/a.md\n+hello\n*** End Patch"
             assert (await http.post("/apply_patch", json={"patch": patch})).json()["success"]
         async with Client(service.mcp_server) as mcp:
-            result = await mcp.call_tool("reme_shell", {"cmd": "cat remefs://digest/a.md"})
+            result = await mcp.call_tool("reme_shell", {"cmd": "cat remefs://project/a.md"})
             assert result.content[0].text == "hello\n"
 
 
 @pytest.mark.asyncio
 async def test_service_and_job_permissions_intersect(make_app, tmp_path):
-    (tmp_path / "workspace/daily/shared").mkdir(parents=True)
+    (tmp_path / "workspace/project/team/shared").mkdir(parents=True)
     async with make_app(
-        jobs={"apply_patch": {"_allowed_paths": ["daily"]}},
-        service={"injected_job_kwargs": {"_allowed_paths": ["daily/shared", "digest"]}},
+        jobs={"apply_patch": {"_allowed_paths": ["project/team"]}},
+        service={"injected_job_kwargs": {"_allowed_paths": ["project/team/shared", "project/other"]}},
     ) as app:
         service = http_service(app)
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=service.api), base_url="http://127.0.0.1"
         ) as http:
-            for directory in ("daily", "digest", "daily/shared"):
+            for directory in ("project/team", "project/other", "project/team/shared"):
                 patch = f"*** Begin Patch\n*** Add File: {directory}/note.md\n+note\n*** End Patch"
                 result = await http.post("/apply_patch", json={"patch": patch})
-                assert result.json()["success"] == (directory == "daily/shared"), result.text
-                assert (tmp_path / "workspace" / directory / "note.md").exists() == (directory == "daily/shared")
+                assert result.json()["success"] == (directory == "project/team/shared"), result.text
+                assert (tmp_path / "workspace" / directory / "note.md").exists() == (directory == "project/team/shared")

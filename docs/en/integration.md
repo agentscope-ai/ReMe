@@ -7,7 +7,7 @@ Give a terminal agent the [user Skill](./reference/skills.md) and make `reme` av
 ```bash
 reme start config=file_system job=version
 reme health_check
-reme shell cmd="cat remefs://daily/tue.md"
+reme shell cmd="cat remefs://project/tue.md"
 ```
 
 The first command runs a local job and exits. The next two use the running [quick start](./quick_start.md) service. Add `host=… port=…` to select a remote address and pass credentials through `REME_API_TOKEN`.
@@ -27,7 +27,7 @@ This local example assumes no token. Use the matching credentials for an authent
 
 ```bash
 curl -sS http://127.0.0.1:2333/shell -H 'Content-Type: application/json' \
-  -d '{"cmd":"cat remefs://daily/tue.md"}'
+  -d '{"cmd":"cat remefs://project/tue.md"}'
 ```
 
 Connect a network MCP client to `http://127.0.0.1:2333/mcp`. Call `reme_shell` with the same JSON arguments. Authorization and transport determine which jobs are available.
@@ -36,7 +36,7 @@ Connect a network MCP client to `http://127.0.0.1:2333/mcp`. Call `reme_shell` w
 
 ```bash
 mkdir -p "$PWD/transfers"
-reme download remefs_path=remefs://daily/tue.md local_path="$PWD/transfers/tue.md"
+reme download remefs_path=remefs://project/tue.md local_path="$PWD/transfers/tue.md"
 reme upload local_path="$PWD/transfers/tue.md" remefs_path=remefs://resource/copy.md
 ```
 

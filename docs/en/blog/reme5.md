@@ -45,13 +45,13 @@ Give a coding agent two notes and it can inspect the originals, then write a sho
 After [writing the sample notes](../quick_start.md#notes), run this command.
 
 ```bash
-reme shell cmd="grep -n TODO remefs://daily/*.md"
+reme shell cmd="grep -n TODO remefs://project/*.md"
 ```
 
 ```text
-remefs://daily/mon.md:2:TODO trace message 42
-remefs://daily/tue.md:2:TODO trace message 42
-remefs://daily/tue.md:3:TODO test retry with the same message ID
+remefs://project/mon.md:2:TODO trace message 42
+remefs://project/tue.md:2:TODO trace message 42
+remefs://project/tue.md:3:TODO test retry with the same message ID
 ```
 
 A plain set would lose a useful clue. Someone brought up message 42 on two consecutive days. Keep both references when merging the tasks.
@@ -59,19 +59,19 @@ A plain set would lose a useful clue. Someone brought up message 42 on two conse
 ```bash
 reme python <<'PY'
 tasks = {}
-for hit in reme.iter_grep("^TODO ", "remefs://daily", glob="*.md"):
+for hit in reme.iter_grep("^TODO ", "remefs://project", glob="*.md"):
     tasks.setdefault(hit.text.strip(), []).append(f"{hit.path}#{hit.line}")
 lines = [f"{task} ({', '.join(refs)})" for task, refs in tasks.items()]
-reme.tee("remefs://digest/handoff.md", stdin="\n".join(lines), create_only=True)
+reme.tee("remefs://project/handoff.md", stdin="\n".join(lines), create_only=True)
 print(len(tasks))
 PY
-reme shell cmd="cat remefs://digest/handoff.md"
+reme shell cmd="cat remefs://project/handoff.md"
 ```
 
 The script prints `2`. The first line of the handoff points back to both notes.
 
 ```text
-TODO trace message 42 (remefs://daily/mon.md#2, remefs://daily/tue.md#2)
+TODO trace message 42 (remefs://project/mon.md#2, remefs://project/tue.md#2)
 ```
 
 The script adds `#2` to mark line two. Recheck the line after edits. With `create_only=True`, a rerun can’t overwrite a colleague’s additions.
@@ -87,7 +87,7 @@ Weeks later, you might remember only the timeout. Running `reme search query="ti
 Follow that second reference from the handoff.
 
 ```bash
-reme shell cmd="cat remefs://daily/tue.md"
+reme shell cmd="cat remefs://project/tue.md"
 ```
 
 The first line reads “The server accepted mail 42 before the client timed out.” That changes where to investigate.

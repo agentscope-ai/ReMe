@@ -33,15 +33,13 @@ components:
     default:
       backend: bm25
       file_system: default
-      source_dirs: &note_sources
-        - daily_dir
-        - digest_dir
+      source_dirs: &notes [project_dir]
 
   tag_index:
     default:
       backend: local
       file_system: default
-      source_dirs: *note_sources
+      source_dirs: *notes
       tag_key: memory_tags
       max_tags_per_file: 3
       max_tag_length: 64
@@ -50,13 +48,13 @@ components:
     default:
       backend: local
       file_system: default
-      source_dirs: *note_sources
+      source_dirs: *notes
 
 jobs:
   shell:
     backend: "base"
     description: >-
-      Read workspace files with cat or sed -n '1,30p' remefs://daily/note.md,
+      Read workspace files with cat or sed -n '1,30p' remefs://project/note.md,
       search with rg, and use COMMAND --help for options and examples. Use > to replace
       and >> to append. With write access use sed -i for in-place edits. Pass multiline cmd directly. Each call starts at the workspace root.
     parameters:
@@ -69,13 +67,13 @@ jobs:
     steps:
       - backend: fs_shell_step
         file_system: "default"
-        read_paths: &public [daily_dir, digest_dir, resource_dir, project_dir]
-        write_paths: &editable_notes [daily_dir, digest_dir, project_dir]
+        read_paths: &public [project_dir, resource_dir]
+        write_paths: *notes
 
   apply_patch:
     backend: "base"
     description: >-
-      Change UTF-8 files using workspace-relative paths such as daily/note.md.
+      Change UTF-8 files using workspace-relative paths such as project/note.md.
       Wrap the patch in *** Begin Patch and *** End Patch. Use *** Add File: path
       with +lines to create or overwrite, *** Update File: path with @@ and
       context/-old/+new lines to edit, or *** Delete File: path to remove.
@@ -90,7 +88,7 @@ jobs:
       - backend: fs_apply_patch_step
         file_system: "default"
         read_paths: *public
-        write_paths: *editable_notes
+        write_paths: *notes
 
   view_image:
     backend: "base"
@@ -128,7 +126,7 @@ jobs:
       - backend: fs_python_step
         file_system: "default"
         read_paths: *public
-        write_paths: *editable_notes
+        write_paths: *notes
 
   upload:
     backend: "base"
@@ -183,8 +181,8 @@ jobs:
       - backend: update_frontmatter_step
         file_system: default
         tag_index: default
-        read_paths: *editable_notes
-        write_paths: *editable_notes
+        read_paths: *notes
+        write_paths: *notes
 
   search:
     backend: "base"

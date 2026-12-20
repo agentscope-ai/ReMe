@@ -1,102 +1,168 @@
-"""Keep unread news durable and attach one current daily candle per review."""
+"""Collect bounded news pages and sample market context via the host's inbox."""
 
 import asyncio
+import hashlib
+import json
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
-from decimal import Decimal
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
-from finance_mcp.steps import BinanceKlinesDownloadStep, ClsNewsDownloadStep
+from finance_mcp.components.news import cls, rolling
+from finance_mcp.components.news.catalog import SOURCES
 
 from reme.components.connector import BaseConnector, Page
 from reme.components.inbox import MessageInbox
 
-SHANGHAI = timezone(timedelta(hours=8))
+from .market import MarketSampler
+
+SHANGHAI = ZoneInfo("Asia/Shanghai")
 
 
 def now():
     return datetime.now(SHANGHAI).replace(microsecond=0)
 
 
-class ClsConnector(BaseConnector):
-    async def fetch(self, request):
-        end = now()
-        cursor = request.cursor or {}
-        since = datetime.fromisoformat(cursor["until"]) if cursor else end - timedelta(minutes=5)
-        if end <= since:
-            return None
-        # Scan forward after downtime. Never jump over unread news to reach the latest window.
-        start = since - timedelta(minutes=2) if cursor else since
-        end = min(end, since + timedelta(hours=1))
+def fingerprint(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def slot(source, at, releases):
+    minutes = SOURCES[source]["interval_minutes"]
+    if minutes is None:
+        return (at - timedelta(hours=6, minutes=5)).date().isoformat()
+    if source == "nbs" and any(abs(datetime.fromisoformat(stamp) - at) <= timedelta(minutes=10) for stamp in releases):
+        minutes = 5
+    seconds = 60 * minutes
+    return int(at.timestamp()) // seconds * seconds
+
+
+def changes(source, rows, previous, at):
+    """Baseline old headlines and distant meetings without flooding the first review."""
+    calendar = source.endswith("_calendar")
+    seen = {}
+    items = []
+    for row in rows:
+        if calendar:
+            day = row["scheduled_at"][:10]
+            if not at.date().isoformat() <= day <= (at.date() + timedelta(days=7)).isoformat():
+                if row["news_id"] not in previous or day < at.date().isoformat():
+                    continue
+        key = row["news_id"]
+        digest = fingerprint(row)
+        seen[key] = digest
+        if previous.get(key) == digest:
+            continue
+        if not calendar and not previous:
+            stamp = row["published_at"]
+            if row["time_precision"] == "day":
+                if stamp != at.date().isoformat():
+                    continue
+            elif datetime.fromisoformat(stamp) < at - timedelta(hours=1):
+                continue
+        items.append({**row, "source": source, "kind": "schedule" if calendar else "news"})
+    return items, seen
+
+
+class FinanceConnector(BaseConnector):
+    """One page and independent source checkpoints commit atomically in MessageInbox."""
+
+    async def poll(self, source, prior, at, limit, releases):
         try:
-            async with asyncio.timeout(50):
-                rows = await ClsNewsDownloadStep.download(start=start, end=end)
-        except Exception:
-            self.logger.exception("CLS download failed, keeping the cursor for the next review")
-            return None if cursor else Page([], {"until": since.isoformat(), "seen": {}})
+            async with asyncio.timeout(45):
+                if source == "cls":
+                    start = datetime.fromisoformat(prior["start"]) if prior else at - timedelta(minutes=5)
+                    page = await cls.read_changes(start=start, end=at, cursor=prior.get("position"), limit=limit)
+                    items = [
+                        {**row, "kind": "news", "source": "cls", "time_precision": "second"} for row in page["items"]
+                    ]
+                    return items, {"start": start.isoformat(), "position": page["next_cursor"]}
+                due = slot(source, at, releases)
+                if "slot" in prior and prior["slot"] >= due:
+                    return [], prior
+                rows = await rolling.download(source)
+                items, seen = changes(source, rows, prior.get("seen", {}), at)
+                state = {"slot": due, "seen": seen}
+                if source == "nbs_calendar":
+                    state["releases"] = [row["scheduled_at"] for row in rows]
+                return items, state
+        except Exception as exc:
+            self.logger.warning(f"Skipping unavailable finance source {source} ({type(exc).__name__})")
+            if source == "cls" and not prior:
+                return [], {"start": (at - timedelta(minutes=5)).isoformat()}
+            return [], prior
 
-        seen = dict(cursor.get("seen", {}))
-        changes = [row for row in rows if seen.get(row["news_id"]) != row["modified_at"]]
-        batch = changes[: request.limit]
-        if len(changes) > request.limit:
-            # The next unread article can share the last article's publication second.
-            # Late arrivals in the overlap must not reopen already consumed history.
-            end = max(since, datetime.fromisoformat(changes[request.limit]["published_at"]))
-        recent = (end - timedelta(minutes=2)).isoformat()
-        seen.update({row["news_id"]: row["modified_at"] for row in batch})
-        keep = {r["news_id"]: seen[r["news_id"]] for r in rows if r["published_at"] >= recent and r["news_id"] in seen}
-        return Page([{"kind": "cls", **row} for row in batch], {"until": end.isoformat(), "seen": keep})
-
-
-async def current_btc():
-    bar = await BinanceKlinesDownloadStep.download_daily("BTCUSDT")
-    sampled = now()
-    day = bar["open_time"].astimezone(SHANGHAI).date()
-    if day != sampled.date():
-        raise ValueError("BTCUSDT daily candle is not for today")
-    opened, close = Decimal(bar["open"]), Decimal(bar["close"])
-    return {
-        "kind": "btc",
-        "symbol": "BTCUSDT",
-        "day": day.isoformat(),
-        "sampled_at": sampled.isoformat(),
-        "open": str(opened),
-        "close": str(close),
-        "change_pct": format((close - opened) * 100 / opened, "f"),
-    }
+    async def fetch(self, request):
+        at = now()
+        cursor = request.cursor or {}
+        feeds_state = cursor.get("feeds", {})
+        backlog = cursor.get("backlog", [])
+        if backlog:
+            return Page(backlog[: request.limit], {"feeds": feeds_state, "backlog": backlog[request.limit :]})
+        releases = feeds_state.get("nbs_calendar", {}).get("releases", [])
+        results = await asyncio.gather(
+            *(self.poll(name, feeds_state.get(name, {}), at, request.limit, releases) for name in SOURCES)
+        )
+        states = {}
+        items = []
+        for name, (batch, state) in zip(SOURCES, results, strict=True):
+            states[name] = state
+            items.extend(batch)
+        next_cursor = {"feeds": states, "backlog": items[request.limit :]}
+        if next_cursor == cursor:
+            return None
+        return Page(items[: request.limit], next_cursor)
 
 
 @dataclass(frozen=True)
 class FinanceBatch:
-    news: list
+    refs: list
     as_of: datetime
-    btc: dict | None
+    quotes: list
 
 
 class FinanceInbox(MessageInbox):
-    """The news page survives retries. A quote is frozen only for the current run."""
+    """Retry pending news with fresh context. All durable state uses the configured FileSystem."""
+
+    async def _start(self):
+        await super()._start()
+        await self.update(self.state_path, self._upgrade_cls)
+
+    @staticmethod
+    def _upgrade_cls(state):
+        """Move the old connector's checkpoint and unread page together before polling."""
+        cursors = state.get("cursors", {})
+        if "finance_cls" not in cursors or "finance_sources" in cursors:
+            return
+        previous = cursors.pop("finance_cls")
+        start = datetime.fromisoformat(previous["until"]) - timedelta(minutes=2)
+        position = {**previous, "from": start.isoformat()}
+        cursors["finance_sources"] = {"feeds": {"cls": {"start": start.isoformat(), "position": position}}}
+        pages = state.get("pages", {})
+        if "finance_cls" in pages:
+            pages["finance_sources"] = pages.pop("finance_cls")
+            for item in pages["finance_sources"]:
+                item.update(kind="news", source="cls", time_precision="second")
+            for ref in state["ready"]:
+                if isinstance(ref, dict) and ref["source"] == "finance_cls":
+                    ref["source"] = "finance_sources"
 
     async def take(self, *, match_project=None):
-        news = await super().take(match_project=match_project)
+        refs = await super().take(match_project=match_project)
         if not self.control.enabled or self.control.running:
             return None
-        try:
-            async with asyncio.timeout(15):
-                btc = await current_btc()
-        except Exception:
-            self.logger.exception("BTCUSDT download failed, continuing with unread news")
-            btc = None
-        return FinanceBatch(news, now(), btc) if news or btc else None
+        quotes = await MarketSampler(self, now).sample(pending=bool(refs))
+        return FinanceBatch(refs, now(), quotes) if refs or quotes else None
 
     async def read_items(self, batch):
-        items = await super().read_items(batch.news)
+        items = await super().read_items(batch.refs)
         for item in items:
-            if item["kind"] == "cls":
-                published = datetime.fromisoformat(item["published_at"])
-                item["age_seconds"] = int((batch.as_of - published).total_seconds())
-        if batch.btc:
-            items.append(batch.btc)
-        return items
+            if item["kind"] == "news":
+                stamp = datetime.fromisoformat(item["published_at"])
+                item["age_seconds"] = (
+                    int((batch.as_of - stamp).total_seconds()) if stamp.utcoffset() is not None else None
+                )
+        return [*items, *batch.quotes]
 
     async def ack(self, batch):
-        if batch.news:
-            await super().ack(batch.news)
+        if batch.refs:
+            await super().ack(batch.refs)

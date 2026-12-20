@@ -8,8 +8,8 @@ The [manifest](https://github.com/agentscope-ai/ReMe/blob/main/plugins/finance-w
 
 | Implementation | Responsibility |
 | --- | --- |
-| ClsConnector | Fetch incremental news and track revisions and source position |
-| FinanceInbox | Take pending headlines and add the current BTC daily candle |
+| FinanceConnector | Fetch news and calendar changes with independent source cursors |
+| FinanceInbox | Take pending messages through the host file system and sample BTC, WTI and metal prices |
 | FinanceAgent | Read instructions, existing memory and batch evidence to decide whether to write or notify |
 
 `collect_connector_step` runs before `run_context_agent_step`. The agent updates notes through scoped tools. It can use `record-skill` and `reminder_skill`. Host configuration binds the recipient.

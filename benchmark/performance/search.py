@@ -26,7 +26,7 @@ def matches(index, query):
 
 def updates(sections, repeats):
     """Alternate the order of both strategies and check changed and unchanged postings."""
-    docs = {f"remefs://daily/{i}.md": f"# Section {i}\nobservations for day {i}" for i in range(sections)}
+    docs = {f"remefs://project/{i}.md": f"# Section {i}\nobservations for day {i}" for i in range(sections)}
     path = next(iter(docs))
     docs[path] += "\nprevious"
     changed = docs[path].replace("previous", "replacement")
@@ -67,7 +67,7 @@ def timed(operation, repeats):
 
 
 def filters(size, repeats):
-    paths = [f"remefs://daily/{i}.md" for i in range(size)]
+    paths = [f"remefs://project/{i}.md" for i in range(size)]
     with RemeIndex(index_limits={"max_results": max(size, 10)}) as index:
         for i, path in enumerate(paths):
             index.upsert(path, "alpha beta " * (i % 5 + 1))
@@ -103,67 +103,62 @@ def build(workspace, sample=False):
     offsets, sample_words = {}, {}
     stopwords = set(words)
     word_pattern = re.compile(r"[a-zA-Z]{3,22}|[\u4e00-\u9fff]{2,6}")
-    for root in ("daily", "digest"):
-        directory = workspace / root
-        if directory.is_symlink():
+    directory = workspace / "project"
+    if directory.is_symlink():
+        raise ValueError("Expected a project directory, not a symlink")
+    for path in sorted(directory.rglob("*.md")):
+        if path.is_symlink() or not path.is_file():
             continue
-        for path in sorted(directory.rglob("*.md")):
-            if path.is_symlink() or not path.is_file():
-                continue
-            uri = str(RemePath.from_relative(path.relative_to(workspace).as_posix()))
-            document = SourceDocument.parse(FileBlob(path.read_bytes(), version=None, mtime=None))
-            body, offsets[uri] = document.body, document.offset
-            files.upsert(uri, body)
-            for line, content in enumerate(body.split("\n"), offsets[uri] + 1):
-                if sample:
-                    sample_words.setdefault(uri, {})[line] = [
-                        w for w in word_pattern.findall(content.lower()) if w not in stopwords
-                    ]
-                if content.strip():
-                    rows.upsert(f"{line}\n{uri}", content)
+        uri = str(RemePath.from_relative(path.relative_to(workspace).as_posix()))
+        document = SourceDocument.parse(FileBlob(path.read_bytes(), version=None, mtime=None))
+        body, offsets[uri] = document.body, document.offset
+        files.upsert(uri, body)
+        for line, content in enumerate(body.split("\n"), offsets[uri] + 1):
+            if sample:
+                sample_words.setdefault(uri, {})[line] = [
+                    w for w in word_pattern.findall(content.lower()) if w not in stopwords
+                ]
+            if content.strip():
+                rows.upsert(f"{line}\n{uri}", content)
     return files, rows, offsets, sample_words
 
 
 def sample_queries(documents):
-    """Deterministic weak labels, alternating same-line and nearby-line pairs in each source tree."""
+    """Deterministic weak labels, alternating same-line and nearby-line pairs in project notes."""
     rng = random.Random(1641)
     frequency = Counter()
     for lines in documents.values():
         frequency.update({word for words in lines.values() for word in words})
+    paths = list(documents)
+    rng.shuffle(paths)
     queries = []
-    for root in ("daily", "digest"):
-        paths = [path for path in documents if RemePath.parse(path).parts[0] == root]
-        rng.shuffle(paths)
-        samples = []
-        for path in paths:
-            rows = {
-                n: [w for w in words if 2 <= frequency[w] <= len(documents) * 0.4]
-                for n, words in documents[path].items()
-            }
-            same_line = len(samples) % 2 == 0
-            pairs = [
-                (i, j)
-                for i, words in rows.items()
-                if words
-                for j in ([i] if same_line else range(i + 1, i + 8))
-                if rows.get(j) and len(set(words + rows[j])) > 1
-            ]
-            rng.shuffle(pairs)
-            for i, j in pairs:
-                first = rng.choice(rows[i])
-                others = [w for w in rows[j] if w != first]
-                if others:
-                    samples.append(
-                        {
-                            "query": first + " " + rng.choice(others),
-                            "path": RemePath.parse(path).relative,
-                            "lines": sorted({i, j}),
-                        }
-                    )
-                    break
-            if len(samples) == 64:
+    for path in paths:
+        rows = {
+            n: [w for w in words if 2 <= frequency[w] <= len(documents) * 0.4] for n, words in documents[path].items()
+        }
+        same_line = len(queries) % 2 == 0
+        pairs = [
+            (i, j)
+            for i, words in rows.items()
+            if words
+            for j in ([i] if same_line else range(i + 1, i + 8))
+            if rows.get(j) and len(set(words + rows[j])) > 1
+        ]
+        rng.shuffle(pairs)
+        for i, j in pairs:
+            first = rng.choice(rows[i])
+            others = [w for w in rows[j] if w != first]
+            if others:
+                queries.append(
+                    {
+                        "query": first + " " + rng.choice(others),
+                        "path": RemePath.parse(path).relative,
+                        "lines": sorted({i, j}),
+                    }
+                )
                 break
-        queries.extend(samples)
+        if len(queries) == 64:
+            break
     return queries
 
 
@@ -199,7 +194,7 @@ def retrieval(args, parser):
     files, rows, offsets, samples = build(args.workspace, sample=args.queries is None)
     with files, rows:
         if not files.stats().documents:
-            parser.error("no indexed Markdown files under daily/ or digest/")
+            parser.error("no indexed Markdown files under project/")
         queries = (
             [json.loads(row) for row in args.queries.read_text(encoding="utf-8").splitlines() if row.strip()]
             if args.queries
