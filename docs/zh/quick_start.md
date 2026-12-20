@@ -18,16 +18,16 @@ reme start config=file_system workspace_dir=.reme-shell-demo/mailer
 ```bash
 reme apply_patch <<'PATCH'
 *** Begin Patch
-*** Add File: daily/mon.md
+*** Add File: project/mon.md
 +Mail 42 arrived twice after a timeout.
 +TODO trace message 42
-*** Add File: daily/tue.md
+*** Add File: project/tue.md
 +The server accepted mail 42 before the client timed out.
 +TODO trace message 42
 +TODO test retry with the same message ID
 *** End Patch
 PATCH
-reme shell cmd="grep -n TODO remefs://daily/*.md"
+reme shell cmd="grep -n TODO remefs://project/*.md"
 ```
 
 会看到三行，其中 `trace message 42` 出现两次。若要跟着[博客](./blog/reme5.md)体验，可在这里切换到文章继续。
@@ -37,13 +37,13 @@ reme shell cmd="grep -n TODO remefs://daily/*.md"
 ```bash
 reme python <<'PY'
 tasks = {}
-for hit in reme.iter_grep("^TODO ", "remefs://daily", glob="*.md"):
+for hit in reme.iter_grep("^TODO ", "remefs://project", glob="*.md"):
     tasks.setdefault(hit.text.strip(), []).append(f"{hit.path}#{hit.line}")
 lines = [f"{task} ({', '.join(refs)})" for task, refs in tasks.items()]
-reme.tee("remefs://digest/handoff.md", stdin="\n".join(lines), create_only=True)
+reme.tee("remefs://project/handoff.md", stdin="\n".join(lines), create_only=True)
 print(len(tasks))
 PY
-reme shell cmd="cat remefs://digest/handoff.md"
+reme shell cmd="cat remefs://project/handoff.md"
 ```
 
 输出的计数是 `2`。其中一项同时指向 `mon.md#2` 和 `tue.md#2`。脚本用 `#` 后的数字记录当时的行号。打开一个新终端，重复最后一条命令即可读取交接结果。

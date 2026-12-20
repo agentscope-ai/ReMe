@@ -7,7 +7,7 @@
 ```bash
 reme start config=file_system job=version
 reme health_check
-reme shell cmd="cat remefs://daily/tue.md"
+reme shell cmd="cat remefs://project/tue.md"
 ```
 
 第一条在独立工作区执行一次本地 Job 后退出。后两条需要[快速开始](./quick_start.md)的服务保持运行。连接其他地址时加 `host=… port=…`，令牌通过 `REME_API_TOKEN` 提供。
@@ -27,7 +27,7 @@ reme python < script.py
 
 ```bash
 curl -sS http://127.0.0.1:2333/shell -H 'Content-Type: application/json' \
-  -d '{"cmd":"cat remefs://daily/tue.md"}'
+  -d '{"cmd":"cat remefs://project/tue.md"}'
 ```
 
 网络 MCP 地址为 `http://127.0.0.1:2333/mcp`，调用 `reme_shell`，使用与 HTTP 相同的参数。各接口能看到的 Job 受服务授权和传输方式限制。
@@ -36,7 +36,7 @@ curl -sS http://127.0.0.1:2333/shell -H 'Content-Type: application/json' \
 
 ```bash
 mkdir -p "$PWD/transfers"
-reme download remefs_path=remefs://daily/tue.md local_path="$PWD/transfers/tue.md"
+reme download remefs_path=remefs://project/tue.md local_path="$PWD/transfers/tue.md"
 reme upload local_path="$PWD/transfers/tue.md" remefs_path=remefs://resource/copy.md
 ```
 

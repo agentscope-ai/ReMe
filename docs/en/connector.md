@@ -7,6 +7,12 @@ First [choose approved log directories](./configuration.md). File operations alo
 | Codex | REME_CODEX_SESSIONS | `*/*/*/rollout-*.jsonl` |
 | Claude Code | REME_CLAUDE_PROJECTS | `*/*.jsonl` |
 
+## Where do captured messages go?
+
+Each Harness Watcher parses new events, redacts sensitive fields and limits message length. It writes the resulting messages to `remefs://resource/codex/<session_id>.jsonl` or `remefs://resource/claude_code/<session_id>.jsonl`. ReMe stores supported image attachments in `resource/images/`. The original logs stay in the harness directory.
+
+Once a turn is complete, the watcher queues a reference in each configured inbox. [Context Agents](./context_agent.md) use the session ID, transcript version and line ranges to read the relevant messages and update [shared memory](./memory.md). The line numbers refer to the captured JSONL files.
+
 ## Why is the first batch empty?
 
 New watchers start at the end by default. Complete a new turn in an approved directory after startup. Allow a polling interval and inspect `reme manage_agent action=list`. To replay a sanitized sample from the beginning, use a fresh workspace and this configuration.

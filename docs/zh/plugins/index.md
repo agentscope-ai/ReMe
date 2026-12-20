@@ -10,6 +10,8 @@
 
 在仓库根目录，用独立的 Python 3.11+ 环境和 Rust 工具链执行。插件校验会导入声明的 Python 后端，只运行你信任的代码。
 
+Finance Watch 需要 `finance-mcp>=0.2.2,<0.3`。如果包源还没有匹配版本，请先准备同级目录 `../finance-mcp` 下的对应源码，并在下面的安装命令末尾加上 `-e ../finance-mcp`。
+
 ```bash
 python -m pip install ./rust -e ".[dev,core]" -e ./plugins/finance-watch
 reme plugins validate ./plugins/finance-watch

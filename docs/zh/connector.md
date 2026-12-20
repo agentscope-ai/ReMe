@@ -7,6 +7,12 @@
 | Codex | REME_CODEX_SESSIONS | `*/*/*/rollout-*.jsonl` |
 | Claude Code | REME_CLAUDE_PROJECTS | `*/*.jsonl` |
 
+## 采集的消息保存在哪里？
+
+Harness Watcher 解析新增事件，对消息做脱敏和长度限制，再写入 `remefs://resource/codex/<session_id>.jsonl` 或 `remefs://resource/claude_code/<session_id>.jsonl`。支持的图片附件保存在 `resource/images/`。原始日志仍留在各自的 Harness 目录中。
+
+一轮对话完成后，Watcher 将这轮对话的引用放入各个已配置的收件箱。[Context Agent](./context_agent.md) 根据会话标识、版本和行号范围读取对应片段，更新[共享记忆](./memory.md)。这里的行号对应 ReMe 采集后保存的 JSONL 文件。
+
 ## 第一轮为什么可能为空？
 
 默认从日志末尾开始。启动后，在已授权目录生成一轮新的完整对话，等待轮询，再看 `reme manage_agent action=list`。要从头读取一份脱敏样例，可以在继承 `default` 的 YAML 中设置以下内容，并选择新工作区。

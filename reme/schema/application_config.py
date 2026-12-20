@@ -11,8 +11,7 @@ from ..constants import FILE_TRANSFER_JOBS, INBOX_DIR, LOCATION_DIR
 from ..enumeration import component_type_name
 from .file_path import RemePath, workspace_relative
 
-_CONTEXT_DIRS = ("resource_dir", "auto_memory_dir", "dream_global_dir")
-_FILE_DIRS = (*_CONTEXT_DIRS, "daily_dir", "digest_dir", "project_dir")
+_FILE_DIRS = ("project_dir", "resource_dir", "auto_memory_dir", "global_dir")
 
 
 def _default_timezone() -> str:
@@ -131,11 +130,9 @@ class ApplicationConfig(BaseModel):
     agent_dir: str = "reme_agents"
     storage_dir: str = "storage"
     index_dir: str = "indexes"
-    daily_dir: str = Field(default="daily", description="Subdirectory for daily memory")
-    digest_dir: str = Field(default="digest", description="Subdirectory for digest memory")
     project_dir: str = "project"
     auto_memory_dir: str = "auto_memory"
-    dream_global_dir: str = "dream_global"
+    global_dir: str = "global"
     enable_logo: bool = Field(default=True, description="Show ASCII logo on startup")
     timezone: str | None = Field(
         default_factory=_default_timezone,
@@ -153,6 +150,17 @@ class ApplicationConfig(BaseModel):
         default_factory=dict,
         description="Component registry keyed by type then name",
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_retired_directories(cls, values):
+        """Do not silently switch an existing workspace to different note roots."""
+        if isinstance(values, dict):
+            if "dream_global_dir" in values:
+                raise ValueError("Rename dream_global_dir to global_dir to continue using your global notes")
+            if "daily_dir" in values or "digest_dir" in values:
+                raise ValueError("Remove daily_dir and digest_dir and copy the notes to keep under project_dir")
+        return values
 
     @model_validator(mode="after")
     def validate_public_names(self) -> Self:
@@ -192,8 +200,7 @@ class ApplicationConfig(BaseModel):
             for other in private:
                 if root.is_within(other) or other.is_within(root):
                     raise ValueError(f"{key} overlaps a directory with different permissions: {other}")
-            if key in _CONTEXT_DIRS:
-                private.append(root)
+            private.append(root)
         return self
 
     @property

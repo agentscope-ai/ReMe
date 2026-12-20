@@ -65,20 +65,20 @@ function jobGroup(name, job) {
 }
 
 function cliExamples(name, job, aliases) {
-  if (name === "update_frontmatter") return ['reme update_frontmatter path=remefs://daily/tue.md key=description value="Mail delivery"'];
-  if (name === "list_tags") return ["reme list_tags path=remefs://daily"];
-  if (name === "traverse") return ["reme traverse path=remefs://daily/tue.md direction=backward depth=1"];
+  if (name === "update_frontmatter") return ['reme update_frontmatter path=remefs://project/tue.md key=description value="Mail delivery"'];
+  if (name === "list_tags") return ["reme list_tags path=remefs://project"];
+  if (name === "traverse") return ["reme traverse path=remefs://project/tue.md direction=backward depth=1"];
   if (name === "list_context") return ["reme list_context type=session"];
   if (name === "list_projects") return ["reme list_projects"];
   if (["manage_agent", "manage_reminder"].includes(name)) return [`reme ${name} action=list`];
-  if (name === "view_image") return ["reme view_image path=remefs://daily/board.png"];
-  if (name === "shell") return ['reme shell cmd="cat remefs://daily/tue.md"'];
+  if (name === "view_image") return ["reme view_image path=remefs://project/board.png"];
+  if (name === "shell") return ['reme shell cmd="cat remefs://project/tue.md"'];
   if (name === "apply_patch") return ["reme apply_patch < changes.patch"];
-  if (name === "python") return [`reme python code="print(reme.ls('remefs://daily'))"`];
+  if (name === "python") return [`reme python code="print(reme.ls('remefs://project'))"`];
   if (name === "search") return ['reme search query="TODO" limit=5'];
   // Transfers read a local path on the client and use a dedicated HTTP transport.
-  if (name === "upload") return ['reme upload local_path="$PWD/plan.md" remefs_path=remefs://daily/plan.md'];
-  if (name === "download") return ['reme download remefs_path=remefs://daily/plan.md local_path="$PWD/copy.md"'];
+  if (name === "upload") return ['reme upload local_path="$PWD/plan.md" remefs_path=remefs://project/plan.md'];
+  if (name === "download") return ['reme download remefs_path=remefs://project/plan.md local_path="$PWD/copy.md"'];
 
   const actions = Object.keys(aliases).filter((action) => aliases[action] === name);
   const args = Object.keys(job.parameters?.properties || {}).length ? " ..." : "";

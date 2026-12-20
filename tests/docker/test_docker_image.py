@@ -166,7 +166,7 @@ def wait_for_persisted_note(api_request) -> None:
         result, _ = api_request("/search", {"query": "quokka"})
         metadata = result["metadata"]
         if result["success"]:
-            if any(hit["path"] == "remefs://daily/smoke.md" for hit in metadata["results"]):
+            if any(hit["path"] == "remefs://project/smoke.md" for hit in metadata["results"]):
                 return
         elif metadata.get("error", {}).get("code") != "index_rebuilding":
             raise AssertionError(f"Search failed: {result}")
@@ -205,19 +205,21 @@ def run_smoke(image: str) -> None:
             check_mcp(base_url, token)
             note = "# Docker persistence\n\nDurable quokka memory survives container replacement.\n"
             lines = "".join(f"+{line}\n" for line in note.splitlines())
-            patch = f"*** Begin Patch\n*** Add File: daily/smoke.md\n{lines}*** End Patch"
+            patch = f"*** Begin Patch\n*** Add File: project/smoke.md\n{lines}*** End Patch"
             result, _ = api_request("/apply_patch", {"patch": patch})
             assert result["success"], result
-            result, _ = api_request("/apply_patch", {"patch": patch.replace("daily/smoke.md", "daily/../../escape.md")})
+            result, _ = api_request(
+                "/apply_patch", {"patch": patch.replace("project/smoke.md", "project/../../escape.md")}
+            )
             assert not result["success"], result
-            note_file = data / "daily/smoke.md"
+            note_file = data / "project/smoke.md"
             assert note_file.read_text() == note
             assert note_file.stat().st_uid == os.getuid()
             stop_container(container)
             # Recreate with a different CLI port to catch probes using stale ENV defaults.
             base_url = start_container(image, container, data, token, port=2433, cli_override=True)
             assert check_api_access(base_url, token)["run_id"] != health["run_id"]
-            result, _ = api_request("/shell", {"cmd": "cat remefs://daily/smoke.md"})
+            result, _ = api_request("/shell", {"cmd": "cat remefs://project/smoke.md"})
             assert result["success"] and result["answer"] == note
             wait_for_persisted_note(api_request)
             stop_container(container)

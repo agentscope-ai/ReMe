@@ -9,13 +9,13 @@
 ```bash
 reme python <<'PY'
 tasks = {}
-for hit in reme.iter_grep("^TODO ", "remefs://daily", glob="*.md"):
+for hit in reme.iter_grep("^TODO ", "remefs://project", glob="*.md"):
     tasks.setdefault(hit.text.strip(), []).append(f"{hit.path}#{hit.line}")
 lines = [f"{task} ({', '.join(refs)})" for task, refs in tasks.items()]
-reme.tee("remefs://digest/handoff.md", stdin="\n".join(lines), create_only=True)
+reme.tee("remefs://project/handoff.md", stdin="\n".join(lines), create_only=True)
 print(len(tasks))
 PY
-reme shell cmd="cat remefs://digest/handoff.md"
+reme shell cmd="cat remefs://project/handoff.md"
 ```
 
 `iter_grep` 逐项读取匹配，适合批量处理。这里按整行去重，措辞不同的事项仍会分开。输出大时只打印计数和文件路径。
@@ -24,7 +24,7 @@ reme shell cmd="cat remefs://digest/handoff.md"
 
 ```bash
 reme python <<'PY'
-p = "remefs://digest/handoff.md"
+p = "remefs://project/handoff.md"
 v = reme.stat(p).version
 body = reme.cat(p).text
 if not body.startswith("# Handoff"):

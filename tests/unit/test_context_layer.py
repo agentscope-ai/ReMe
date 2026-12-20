@@ -15,6 +15,23 @@ async def test_default_binds_project_agent_to_its_inbox(make_app):
         assert agent.inbox is components["inbox"]["project_context_agent"]
 
 
+@pytest.mark.parametrize("options, directory", [({}, "global"), ({"global_dir": "dream_global"}, "dream_global")])
+async def test_global_overview_uses_configured_directory(make_app, tmp_path, options, directory):
+    note = tmp_path / "workspace" / directory / "OVERVIEW.md"
+    note.parent.mkdir(parents=True)
+    note.write_text("---\ntopic_name: global\ndescription: Language\n---\nUse Chinese.\n", encoding="utf-8")
+    async with make_app("default", **options) as app:
+        components = app.context.components
+        target, _ = components["context_agent"]["dream_global"].target([])
+        assert str(target) == f"remefs://{directory}/OVERVIEW.md"
+        await components["context_index"]["default"].reconcile()
+        result = await app.run_job("list_context", type="global")
+        assert result.success
+        assert [item["origin_path"] for item in result.answer["global"]["items"]] == [str(target)]
+        assert "Use Chinese" in (await app.run_job("shell", cmd=f"cat {target}")).answer
+        assert not (await app.run_job("shell", cmd=f"echo changed > {target}")).success
+
+
 async def test_connector_does_not_replay_a_session_after_restart(make_app, tmp_path):
     source = tmp_path / "codex/2026/01/02/rollout-abc.jsonl"
     source.parent.mkdir(parents=True)

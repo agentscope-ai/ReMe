@@ -19,8 +19,8 @@ from reme.schema.storage import WriteCondition
 
 async def measure(backend, workspace, count, sizes):
     context = ApplicationContext(workspace_dir=str(workspace))
-    root = BackendPath(("daily",))
-    scope = CallScope(read_paths=["remefs://daily"], write_paths=["remefs://daily"])
+    root = BackendPath(("project",))
+    scope = CallScope(read_paths=["remefs://project"], write_paths=["remefs://project"])
     async with backend(app_context=context) as storage, FileSystem(app_context=context, storage=storage) as fs:
         await storage.mkdir(root)
         for i in range(count):
@@ -28,7 +28,7 @@ async def measure(backend, workspace, count, sizes):
         started = time.perf_counter()
         with patch.object(storage, "stat", wraps=storage.stat) as stat:
             async with fs.files(scope=scope) as files:
-                entries = sum([1 async for _ in files.walk("remefs://daily")])
+                entries = sum([1 async for _ in files.walk("remefs://project")])
             assert entries == count + 1
             walk = {
                 "entries": entries,
@@ -42,7 +42,7 @@ async def measure(backend, workspace, count, sizes):
             tracemalloc.start()
             try:
                 started = time.perf_counter()
-                result = await fs.shell(ShellRequest(cmd="printf x >> remefs://daily/payload.bin"), scope=scope)
+                result = await fs.shell(ShellRequest(cmd="printf x >> remefs://project/payload.bin"), scope=scope)
                 elapsed = time.perf_counter() - started
                 _, peak = tracemalloc.get_traced_memory()
             finally:

@@ -1,12 +1,12 @@
 backends:
-  finance_cls: reme_finance_watch.connector:ClsConnector
+  finance_sources: reme_finance_watch.connector:FinanceConnector
   finance_inbox: reme_finance_watch.connector:FinanceInbox
   finance_watch: reme_finance_watch.agent:FinanceAgent
 
 application_defaults:
   components:
     connector:
-      finance_cls: {backend: finance_cls}
+      finance_sources: {backend: finance_sources}
     inbox:
       finance_watch: {backend: finance_inbox}
     context_agent:
@@ -20,8 +20,8 @@ application_defaults:
   jobs:
     run_finance_watch:
       backend: cron
-      description: Review unread CLS news and the live BTCUSDT daily change in one batch.
+      description: Review news, release schedules and market observations in one batch.
       cron: "*/5 * * * *"
       steps:
-        - {backend: collect_connector_step, connector: finance_cls, inbox: finance_watch, page_size: 20}
+        - {backend: collect_connector_step, connector: finance_sources, inbox: finance_watch, page_size: 20}
         - {backend: run_context_agent_step, context_agent: finance_watch}

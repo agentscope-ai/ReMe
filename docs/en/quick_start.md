@@ -18,16 +18,16 @@ In the second terminal, check `reme health_check` and run the following commands
 ```bash
 reme apply_patch <<'PATCH'
 *** Begin Patch
-*** Add File: daily/mon.md
+*** Add File: project/mon.md
 +Mail 42 arrived twice after a timeout.
 +TODO trace message 42
-*** Add File: daily/tue.md
+*** Add File: project/tue.md
 +The server accepted mail 42 before the client timed out.
 +TODO trace message 42
 +TODO test retry with the same message ID
 *** End Patch
 PATCH
-reme shell cmd="grep -n TODO remefs://daily/*.md"
+reme shell cmd="grep -n TODO remefs://project/*.md"
 ```
 
 The search prints three lines. Two mention `trace message 42`. If you are following the [launch article](./blog/reme5.md), return to it now.
@@ -37,13 +37,13 @@ The search prints three lines. Two mention `trace message 42`. If you are follow
 ```bash
 reme python <<'PY'
 tasks = {}
-for hit in reme.iter_grep("^TODO ", "remefs://daily", glob="*.md"):
+for hit in reme.iter_grep("^TODO ", "remefs://project", glob="*.md"):
     tasks.setdefault(hit.text.strip(), []).append(f"{hit.path}#{hit.line}")
 lines = [f"{task} ({', '.join(refs)})" for task, refs in tasks.items()]
-reme.tee("remefs://digest/handoff.md", stdin="\n".join(lines), create_only=True)
+reme.tee("remefs://project/handoff.md", stdin="\n".join(lines), create_only=True)
 print(len(tasks))
 PY
-reme shell cmd="cat remefs://digest/handoff.md"
+reme shell cmd="cat remefs://project/handoff.md"
 ```
 
 The count is `2`. One task references both `mon.md#2` and `tue.md#2`. The script uses `#` for the original line number. Run the last command in a new terminal to pick up the handoff.

@@ -36,7 +36,7 @@ reme_manage_reminder(
         "priority": "P1",
         "title": "ReMe 发布验证有 3 项测试失败",
         "content": "自动重试后仍有 3 项失败，发布已暂停。要重跑这 3 项测试吗？",
-        "context_refs": ["remefs://dream_global/release/OVERVIEW.md"]
+        "context_refs": ["remefs://global/release/OVERVIEW.md"]
     }
 )
 ```

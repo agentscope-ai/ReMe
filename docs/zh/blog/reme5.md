@@ -45,13 +45,13 @@ ReMe 让这样的交接有一个稳定的地址。Agent 可以直接读写它，
 完成[快速开始的写入步骤](../quick_start.md#notes)，运行下面这条命令。
 
 ```bash
-reme shell cmd="grep -n TODO remefs://daily/*.md"
+reme shell cmd="grep -n TODO remefs://project/*.md"
 ```
 
 ```text
-remefs://daily/mon.md:2:TODO trace message 42
-remefs://daily/tue.md:2:TODO trace message 42
-remefs://daily/tue.md:3:TODO test retry with the same message ID
+remefs://project/mon.md:2:TODO trace message 42
+remefs://project/tue.md:2:TODO trace message 42
+remefs://project/tue.md:3:TODO test retry with the same message ID
 ```
 
 直接去重会丢掉一个有用的信息。追踪 42 号邮件这件事，连续两天都有人提起。可以把每一行的来源也留下来。
@@ -59,19 +59,19 @@ remefs://daily/tue.md:3:TODO test retry with the same message ID
 ```bash
 reme python <<'PY'
 tasks = {}
-for hit in reme.iter_grep("^TODO ", "remefs://daily", glob="*.md"):
+for hit in reme.iter_grep("^TODO ", "remefs://project", glob="*.md"):
     tasks.setdefault(hit.text.strip(), []).append(f"{hit.path}#{hit.line}")
 lines = [f"{task} ({', '.join(refs)})" for task, refs in tasks.items()]
-reme.tee("remefs://digest/handoff.md", stdin="\n".join(lines), create_only=True)
+reme.tee("remefs://project/handoff.md", stdin="\n".join(lines), create_only=True)
 print(len(tasks))
 PY
-reme shell cmd="cat remefs://digest/handoff.md"
+reme shell cmd="cat remefs://project/handoff.md"
 ```
 
 脚本打印 `2`。交接文件的第一行保留了两处出处。
 
 ```text
-TODO trace message 42 (remefs://daily/mon.md#2, remefs://daily/tue.md#2)
+TODO trace message 42 (remefs://project/mon.md#2, remefs://project/tue.md#2)
 ```
 
 这里的 `#2` 是示例脚本写下的行号。文件改动后，引用也需要重新核对。`create_only=True` 可以防止重跑时盖掉别人已经补充的交接内容。
@@ -87,7 +87,7 @@ TODO trace message 42 (remefs://daily/mon.md#2, remefs://daily/tue.md#2)
 这时，交接记录里的第二个出处就很有用。
 
 ```bash
-reme shell cmd="cat remefs://daily/tue.md"
+reme shell cmd="cat remefs://project/tue.md"
 ```
 
 第一行写着 `The server accepted mail 42 before the client timed out.` 这一句改变了排查方向。

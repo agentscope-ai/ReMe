@@ -31,12 +31,7 @@ components:
 
   keyword_index:
     default:
-      source_dirs: &note_sources
-        - daily_dir
-        - digest_dir
-        - auto_memory_dir
-        - dream_global_dir
-        - project_dir
+      source_dirs: &note_sources [auto_memory_dir, project_dir, global_dir]
   tag_index:
     default: {source_dirs: *note_sources}
   file_graph:
@@ -46,7 +41,7 @@ components:
       backend: local
       file_system: default
       context_agent: project_context_agent
-      source_dirs: [auto_memory_dir, project_dir, dream_global_dir]
+      source_dirs: *note_sources
   connector:
     local_codex:
       backend: codex
@@ -97,7 +92,7 @@ jobs:
       - backend: fs_shell_step
         file_system: default
         read_paths: *note_sources
-        write_paths: &ordinary [daily_dir, digest_dir, project_dir]
+        write_paths: &ordinary [project_dir]
         session_paths: [resource_dir/codex, resource_dir/claude_code]
   python:
     steps:

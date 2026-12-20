@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1280" height="464" viewBox="0 0 1280 464" role="img" aria-labelledby="title desc">
   <title id="title">Two ways to access the same ReMe file system</title>
-  <desc id="desc">Animated: an AI agent searches daily notes with Linux-style shell commands, then deduplicates and writes a handoff list with Python. Both use remefs paths; the storage backend swaps between local files and a database while the commands stay the same.</desc>
+  <desc id="desc">Animated: an AI agent searches project notes with Linux-style shell commands, then deduplicates and writes a handoff list with Python. Both use remefs paths; the storage backend swaps between local files and a database while the commands stay the same.</desc>
   <defs>
     <style>
       :root {
@@ -15,7 +15,7 @@
       }
       text { fill: var(--text); font: 600 24px -apple-system, BlinkMacSystemFont, Arial, "Liberation Sans", sans-serif }
       .code, .tool { font: 18px 'SFMono-Regular', Consolas, 'Liberation Mono', monospace }
-      #python .code { font-size: 17.5px }
+      #shell .code, #python .code { font-size: 16.5px }
       .tool { font-weight: 600 }
       .accent { fill: var(--accent) }
       .string { fill: var(--string) }
@@ -117,7 +117,7 @@
         0%, 28% { fill: var(--string) } 31%, 35% { fill: var(--accent) } 39%, 100% { fill: var(--string) }
       }
 
-      /* python writes digest/todo.md */
+      /* python writes project/handoff.md */
       .todo-write { animation: todoWrite 12s linear infinite }
       @keyframes todoWrite {
         0%, 64% { opacity: .22; fill: var(--string) }
@@ -241,26 +241,26 @@
     <rect class="pillbg pillbg-shell" x="382" y="16" width="112" height="27" rx="13.5"/>
     <text class="pilltx pilltx-shell" x="438" y="34" text-anchor="middle">reme_shell</text>
     <path d="M24 56H487" class="rule"/>
-    <text class="code line" style="animation-delay: -11.5s" x="24" y="84"><tspan class="accent">ls</tspan> remefs://daily</text>
-    <text class="code line" style="animation-delay: -10.7s" x="24" y="108"><tspan class="accent">cat</tspan> remefs://daily/mon.md</text>
-    <text class="code line" style="animation-delay: -9.9s" x="24" y="132"><tspan class="accent">rg</tspan> -n <tspan class="string">'^TODO '</tspan> remefs://daily | <tspan class="accent">head</tspan> -n 5</text>
-    <text class="code line" style="animation-delay: -9.1s" x="24" y="156"><tspan class="accent">sort</tspan> remefs://daily/tue.md | <tspan class="accent">uniq</tspan> -c</text>
+    <text class="code line" style="animation-delay: -11.5s" x="24" y="84"><tspan class="accent">ls</tspan> remefs://project</text>
+    <text class="code line" style="animation-delay: -10.7s" x="24" y="108"><tspan class="accent">cat</tspan> remefs://project/mon.md</text>
+    <text class="code line" style="animation-delay: -9.9s" x="24" y="132"><tspan class="accent">rg</tspan> -n <tspan class="string">'^TODO '</tspan> remefs://project | <tspan class="accent">head</tspan> -n 5</text>
+    <text class="code line" style="animation-delay: -9.1s" x="24" y="156"><tspan class="accent">sort</tspan> remefs://project/tue.md | <tspan class="accent">uniq</tspan> -c</text>
   </svg>
 
   <svg id="python" x="211" y="220" width="511" height="218" viewBox="0 0 511 218">
     <rect x="1" y="1" width="509" height="216" rx="15" class="panel glow-python"/>
     <path transform="translate(0 -10)" d="M30 31 22 39 30 47M47 31 55 39 47 47M42 26 35 52" class="symbol"/>
-    <text x="68" y="38">Python CodeAct</text>
+    <text x="68" y="38">CodeAct</text>
     <rect class="pillbg pillbg-python" x="374" y="16" width="120" height="27" rx="13.5"/>
     <text class="pilltx pilltx-python" x="434" y="34" text-anchor="middle">reme_python</text>
     <path d="M24 56H487" class="rule"/>
-    <text class="code line" style="animation-delay: -7.3s" x="24" y="79">hits = <tspan class="accent">reme.grep</tspan>(<tspan class="string">"^TODO "</tspan>, <tspan class="string">"remefs://daily"</tspan>)</text>
-    <text class="code line" style="animation-delay: -6.8s" x="24" y="100"><tspan class="accent">if</tspan> hits.truncated: <tspan class="accent">raise</tspan> ValueError()</text>
-    <text class="code line" style="animation-delay: -6.3s" x="24" y="120">tasks = <tspan class="accent">set</tspan>()</text>
-    <text class="code line" style="animation-delay: -5.8s" x="24" y="140"><tspan class="accent">for</tspan> hit <tspan class="accent">in</tspan> hits.matches:</text>
-    <text class="code line" style="animation-delay: -5.4s" x="66" y="160">tasks.add(hit.text.strip())</text>
-    <text class="code line" style="animation-delay: -5s" x="24" y="180">text = <tspan class="string">"\n"</tspan>.join(sorted(tasks))</text>
-    <text class="code line" style="animation-delay: -4.6s" x="24" y="200"><tspan class="accent">reme.tee</tspan>(<tspan class="string">"remefs://digest/todo.md"</tspan>, stdin=text)</text>
+    <text class="code line" style="animation-delay: -7.3s" x="24" y="79">p = <tspan class="string">"remefs://project"</tspan></text>
+    <text class="code line" style="animation-delay: -6.8s" x="24" y="100">r = <tspan class="accent">reme.grep</tspan>(<tspan class="string">"^TODO "</tspan>, p, glob=<tspan class="string">"*.md"</tspan>)</text>
+    <text class="code line" style="animation-delay: -6.3s" x="24" y="120"><tspan class="accent">if</tspan> r.truncated: <tspan class="accent">raise</tspan> ValueError()</text>
+    <text class="code line" style="animation-delay: -5.8s" x="24" y="140">ts = {h.text.strip() <tspan class="accent">for</tspan> h <tspan class="accent">in</tspan> r.matches}</text>
+    <text class="code line" style="animation-delay: -5.4s" x="24" y="160">s = <tspan class="string">"\n"</tspan>.join(sorted(ts))</text>
+    <text class="code line" style="animation-delay: -5s" x="24" y="180">out = p + <tspan class="string">"/handoff.md"</tspan></text>
+    <text class="code line" style="animation-delay: -4.6s" x="24" y="200"><tspan class="accent">reme.tee</tspan>(out, stdin=s, create_only=<tspan class="accent">True</tspan>)</text>
   </svg>
 
   <svg id="filesystem" x="783" y="26" width="263" height="412" viewBox="0 0 263 412">
@@ -274,15 +274,13 @@
     <text x="131" y="141" text-anchor="middle">ReMe FileSystem</text>
     <path d="M24 160H239" class="rule"/>
     <text x="42" y="192" class="tool accent">remefs://</text>
-    <path class="tree" d="M51 204V380H70M51 218H70M51 299H70M51 353H70M86 230V272H105M86 245H105M86 311V326H105"/>
-    <text x="79" y="224" class="code">daily/</text>
-    <text x="114" y="251" class="code string hit-mon">mon.md</text>
-    <text x="114" y="278" class="code string hit-tue">tue.md</text>
-    <text x="79" y="305" class="code">digest/</text>
-    <text x="114" y="332" class="code string todo-write">todo.md</text>
-    <circle class="ripple" cx="137" cy="326" r="13"/>
-    <text x="79" y="359" class="code">project/</text>
-    <text x="79" y="386" class="code">resource/</text>
+    <path class="tree" d="M51 204V376H70M51 224H70M86 236V335H105M86 261H105M86 298H105"/>
+    <text x="79" y="230" class="code">project/</text>
+    <text x="114" y="267" class="code string hit-mon">mon.md</text>
+    <text x="114" y="304" class="code string hit-tue">tue.md</text>
+    <text x="114" y="341" class="code string todo-write">handoff.md</text>
+    <circle class="ripple" cx="168" cy="335" r="13"/>
+    <text x="79" y="382" class="code">resource/</text>
   </svg>
 
   <svg id="storage" x="1110" y="0" width="160" height="464" viewBox="0 0 160 464" text-anchor="middle">

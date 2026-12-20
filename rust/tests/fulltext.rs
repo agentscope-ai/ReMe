@@ -388,7 +388,7 @@ fn prepared_line_updates_preserve_global_ranking_and_leave_failed_batches_invisi
     corpus.upsert_text("existing", "bird blue sky").unwrap();
     corpus.upsert_text("retired", "green").unwrap();
     let mut part = corpus.empty_like().unwrap();
-    let uri = "remefs://daily/a.md";
+    let uri = "remefs://project/a.md";
     part.upsert_text(uri, "blue bird\n\nblue\n").unwrap();
     let page = part.export_bytes().unwrap();
     assert!(corpus.prepare_update(vec![], &[&page, &page]).is_err());

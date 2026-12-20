@@ -16,13 +16,13 @@ python -m benchmark.performance.search filter --sizes 20000 100000 --repeats 7
 ## Search quality
 
 Compare line, file and positional ranking by file hit rate, evidence recall at five and median/p95 latency.
-Supply Markdown under `daily/` or `digest/` and one JSONL record per query with a relative path and one-based source lines.
+Supply Markdown under `project/` and one JSONL record per query with a relative path and one-based source lines.
 Omit the JSONL argument to sample queries from a varied corpus.
 
 ```bash
 workspace=$(mktemp -d)
-mkdir -p "$workspace/daily"
-printf '# Release\nSQLite rollback plan\n' > "$workspace/daily/release.md"
-echo '{"query":"SQLite rollback","path":"daily/release.md","lines":[2]}' > "$workspace/queries.jsonl"
+mkdir -p "$workspace/project"
+printf '# Release\nSQLite rollback plan\n' > "$workspace/project/release.md"
+echo '{"query":"SQLite rollback","path":"project/release.md","lines":[2]}' > "$workspace/queries.jsonl"
 python -m benchmark.performance.search quality "$workspace" "$workspace/queries.jsonl" --windows 4 8 16
 ```

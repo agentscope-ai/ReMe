@@ -40,8 +40,8 @@ def test_smoke_waits_for_the_persisted_note_during_index_rebuild(monkeypatch):
     delay = Mock()
     monkeypatch.setattr(test_docker_image.time, "sleep", delay)
     rebuilding = {"success": False, "metadata": {"error": {"code": "index_rebuilding"}}}
-    other = {"success": True, "metadata": {"results": [{"path": "remefs://digest/smoke.md"}]}}
-    ready = {"success": True, "metadata": {"results": [{"path": "remefs://daily/smoke.md"}]}}
+    other = {"success": True, "metadata": {"results": [{"path": "remefs://project/other.md"}]}}
+    ready = {"success": True, "metadata": {"results": [{"path": "remefs://project/smoke.md"}]}}
     request = Mock(side_effect=[(rebuilding, {}), (other, {}), (ready, {})])
     test_docker_image.wait_for_persisted_note(request)
     assert delay.call_count == 2

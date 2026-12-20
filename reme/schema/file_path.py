@@ -149,7 +149,7 @@ RemeUri = Annotated[
         {
             "type": "string",
             "pattern": "^remefs://",
-            "examples": ["remefs://digest/a.md"],
+            "examples": ["remefs://project/a.md"],
         }
     ),
 ]

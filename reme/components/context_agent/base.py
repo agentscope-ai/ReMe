@@ -144,7 +144,7 @@ class ContextAgent(BaseComponent):
 
     def target(self, items):
         if self.topic:
-            root = RemePath.from_relative(self.config.dream_global_dir)
+            root = RemePath.from_relative(self.config.global_dir)
             if self.kind == "topic":
                 root = root.child(self.topic)
             return root.child("OVERVIEW.md"), {"topic_name": self.topic}

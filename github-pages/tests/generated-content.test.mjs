@@ -182,7 +182,7 @@ test("generates only callable Jobs from the default and file system presets", as
     assert.doesNotMatch(reference, /MCP · `reme_(read|write|edit)`/);
     assert.doesNotMatch(reference, /^reme (read|write|edit)\b/m);
     assert.doesNotMatch(reference, /^### `(?:read|write|edit|chat|tts|asr)`/m);
-    assert.match(reference, /reme shell cmd="cat remefs:\/\/daily\/tue\.md"/);
+    assert.match(reference, /reme shell cmd="cat remefs:\/\/project\/tue\.md"/);
     assert.match(reference, /reme apply_patch < changes\.patch/);
     assert.match(reference, /reme upload local_path=/);
     assert.match(reference, /reme download remefs_path=/);

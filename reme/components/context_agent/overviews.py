@@ -27,7 +27,7 @@ def identity(config, path):
     if path.name != "OVERVIEW.md":
         return None
     parent = path.parent
-    if parent == RemePath.from_relative(config.dream_global_dir):
+    if parent == RemePath.from_relative(config.global_dir):
         return {"topic_name": "global"}
     if parent.parent == RemePath.from_relative(config.project_dir):
         return {"project_name": parent.name}

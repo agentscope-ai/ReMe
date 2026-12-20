@@ -4,7 +4,7 @@ Monday’s [sample note](./quick_start.md) uses `timeout` and Tuesday’s uses `
 
 ```bash
 reme search query=timeout limit=5
-reme shell cmd="grep -n 'timed out' remefs://daily/*.md"
+reme shell cmd="grep -n 'timed out' remefs://project/*.md"
 ```
 
 ## Filter by tag {#tags}
@@ -12,15 +12,15 @@ reme shell cmd="grep -n 'timed out' remefs://daily/*.md"
 Give related notes a shared tag when authors use different terms. Try this in the demo workspace. The first command replaces the entire tag list, so merge existing tags first on your own notes.
 
 ```bash
-reme update_frontmatter path=remefs://daily/tue.md key=memory_tags 'value=["mail"]'
+reme update_frontmatter path=remefs://project/tue.md key=memory_tags 'value=["mail"]'
 ```
 
-Tag updates are asynchronous. After the index refreshes, expect the tag `mail` and the path `daily/tue.md`. If results are empty, check the file header and retry after a refresh.
+Tag updates are asynchronous. After the index refreshes, expect the tag `mail` and the path `project/tue.md`. If results are empty, check the file header and retry after a refresh.
 
 ```bash
-reme list_tags path=remefs://daily
+reme list_tags path=remefs://project
 reme search 'tags=["mail"]'
-reme traverse path=remefs://daily/tue.md direction=backward depth=1
+reme traverse path=remefs://project/tue.md direction=backward depth=1
 ```
 
 `traverse` looks for links pointing to Tuesday’s note. Empty results are expected without incoming links. The example’s plain line numbers do not create graph edges. See the [index Skill](./reference/skills.md).
