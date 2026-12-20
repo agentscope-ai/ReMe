@@ -6,9 +6,9 @@
 
 <!-- List the commands you ran, results and any checks you skipped. -->
 
-## Compatibility
+## User impact
 
-<!-- Note changes to commands, configuration, workspace data or recovery steps. -->
+<!-- List changed or removed commands, settings and workspace formats. Mention any action users need to take. -->
 
 - [ ] Tests and documentation cover the change.
 - [ ] The diff contains no secrets or private memory data.

@@ -6,7 +6,7 @@ import sys
 
 from ...config import resolve_app_config
 from ...config.start import connection_config, local_job_config
-from ...constants import REME_API_TOKEN, REME_DEFAULT_HOST, REME_DEFAULT_PORT, normalize_connect_host
+from ...constants import REME_API_TOKEN, normalize_connect_host
 from ...core.application import Application
 from ...daemon.discovery import find_reme, locate_reme, should_precheck_start
 from ...daemon.supervisor import run_supervised
@@ -17,11 +17,9 @@ from .local import run_local
 from .stdin import fill_stdin
 
 
-def precheck_start(svc_config: dict | None) -> bool:
+def precheck_start(config: ServiceConfig) -> bool:
     """Pre-flight check for `start`: False if reme is up, exits 1 on port conflict."""
-    host = (svc_config or {}).get("host") or REME_DEFAULT_HOST
-    port = (svc_config or {}).get("port") or REME_DEFAULT_PORT
-    port = int(port)
+    host, port = config.host, config.port
     status = asyncio.run(find_reme(host, port))
     if status == "reme":
         print(f"reme already running at {normalize_connect_host(host)}:{port}")
@@ -55,10 +53,11 @@ def start_application(arguments: dict, environment: dict, inherited: dict[str, s
     if "job" not in arguments:
         connection = connection_config(arguments)
         service = resolve_plugin_runtime(connection).config.get("service") or {}
-        backend = ServiceConfig.model_validate(service).backend
+        endpoint = ServiceConfig.model_validate(service)
+        backend = endpoint.backend
         if not backend:
             raise ValueError("Specify a service backend or use 'reme start job=<name>'")
-        if should_precheck_start(service) and not precheck_start(service):
+        if should_precheck_start(service) and not precheck_start(endpoint):
             return
         if backend == "http":
             run_supervised(

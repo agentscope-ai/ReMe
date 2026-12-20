@@ -1,7 +1,6 @@
 jobs:
   restart_service:
-    backend: base
-    description: "Reserve a managed worker restart with the requested launch settings and an optional version check."
-    enable_serve: false
+    description: Reserve a managed worker restart with the requested launch settings and an optional version check.
+    exposure: internal
     steps:
-      - backend: restart_service_step
+      - {backend: restart_service_step}

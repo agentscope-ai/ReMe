@@ -48,14 +48,6 @@ class ComponentMixin:
     def agent_root(self) -> Path:
         return self.workspace_path / (self.app_context.app_config.agent_dir if self.app_context else "reme_agents")
 
-    def to_workspace_relative(self, path: str | Path) -> str:
-        """Convert ``path`` to a POSIX workspace path; keep outside paths absolute."""
-        abs_path = Path(path).absolute()
-        try:
-            return abs_path.relative_to(self.workspace_path).as_posix()
-        except ValueError:
-            return abs_path.as_posix()
-
 
 class BaseComponent(ComponentMixin, ABC):
     """Async lifecycle base class with bind-based dependency injection."""

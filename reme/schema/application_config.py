@@ -7,7 +7,14 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from ..constants import FILE_TRANSFER_JOBS, INBOX_DIR, LOCATION_DIR
+from ..constants import (
+    REME_DEFAULT_HOST,
+    REME_DEFAULT_PORT,
+    DEFAULT_MCP_PATH,
+    FILE_TRANSFER_JOBS,
+    INBOX_DIR,
+    LOCATION_DIR,
+)
 from ..enumeration import component_type_name
 from .file_path import RemePath, workspace_relative
 
@@ -28,10 +35,16 @@ class ComponentConfig(BaseModel):
 
     backend: str = Field(default="", description="Backend implementation class name")
 
+    def constructor_options(self):
+        return {"backend": self.backend, **self.model_extra}
+
 
 class ServiceConfig(ComponentConfig):
     """Service settings shared by application startup and CLI discovery."""
 
+    host: str = REME_DEFAULT_HOST
+    port: int = REME_DEFAULT_PORT
+    mcp_path: str = DEFAULT_MCP_PATH
     jobs: list[str] | None = Field(default=None, description="Job allowlist. An empty list publishes nothing.")
     show_metadata: bool = False
     cli_aliases: dict[str, str] = Field(default_factory=dict, description="CLI action names mapped to Job names")
@@ -64,6 +77,7 @@ class ServiceConfig(ComponentConfig):
 class JobConfig(ComponentConfig):
     """Config for a job — an ordered sequence of step components. Keyed by name in ApplicationConfig.jobs."""
 
+    backend: str = "base"
     description: str = Field(default="", description="Human-readable description")
     result_kind: Literal["auto", "image"] = Field(default="auto", description="Tool result representation")
     parameters: dict = Field(default_factory=dict, description="Job-level parameters")
@@ -74,39 +88,35 @@ class JobConfig(ComponentConfig):
         description="Cron Steps run once at startup before waiting for triggers.",
     )
     lock_group: str | None = Field(default=None, pattern=r"\S", description="Serialize runs in this application group")
-    enable_serve: bool = Field(
-        default_factory=lambda data: data.get("backend") not in {"background", "cron"},
-        description="Expose the Job through the service layer. Cron requires explicit opt-in.",
+    exposure: Literal["internal", "http", "tool"] = Field(
+        default_factory=lambda data: {"background": "internal", "cron": "internal", "stream": "http"}.get(
+            data.get("backend"), "tool"
+        )
     )
-    enable_tool: bool = Field(default=True, description="Allow a served Job to be an MCP or embedded agent tool.")
     enabled: bool = Field(default=True, description="Whether to start, serve, and allow execution of this job")
     track_execution: bool | None = Field(
         default=None,
         description="Record execution and step status in memory; defaults on for background/cron, off otherwise",
     )
 
-    @staticmethod
-    def check_options(options: dict) -> None:
-        """Prevent retired scheduling options from becoming default Step inputs."""
-        removed = {
-            "run_on_start",
-            "fail_fast_init",
-            "use_thread_pool",
-            "backoff_base",
-            "backoff_cap",
-            "attempt_reset_after",
-        }
-        if invalid := removed.intersection(options):
-            raise ValueError(f"Unsupported Job options: {', '.join(sorted(invalid))}")
-        if "init_steps" in options:
-            raise ValueError("init_steps is only supported by cron jobs")
-
     @model_validator(mode="after")
-    def validate_options(self) -> Self:
-        self.check_options(self.model_extra or {})
-        if self.backend != "cron" and "init_steps" in self.model_fields_set:
-            raise ValueError("init_steps is only supported by cron jobs")
+    def validate_job(self) -> Self:
+        if {"enable_serve", "enable_tool"}.intersection(self.model_extra):
+            raise ValueError("Set Job visibility with exposure")
+        if self.backend == "background" and self.exposure != "internal":
+            raise ValueError("Background Jobs require internal exposure")
+        if self.backend == "stream" and self.exposure == "tool":
+            raise ValueError("Stream Jobs cannot have tool exposure")
+        if self.init_steps and self.backend != "cron":
+            raise ValueError("Only cron Jobs support init_steps")
         return self
+
+    def constructor_options(self):
+        # Keep typed Step instances and custom Job arguments intact.
+        options = dict(self)
+        if self.backend != "cron":
+            options.pop("init_steps")
+        return options
 
     @property
     def all_steps(self) -> list[ComponentConfig]:
@@ -116,7 +126,7 @@ class JobConfig(ComponentConfig):
 class ApplicationConfig(BaseModel):
     """Root config for the ReMe application."""
 
-    app_name: str = Field(default=os.getenv("APP_NAME", "ReMe"), description="Application display name")
+    app_name: str = Field(default_factory=lambda: os.getenv("APP_NAME", "ReMe"), description="Application display name")
     environment: dict[str, str] = Field(
         default_factory=dict,
         description="Environment variables loaded once at startup and passed to agent subprocesses",
@@ -202,11 +212,6 @@ class ApplicationConfig(BaseModel):
                     raise ValueError(f"{key} overlaps a directory with different permissions: {other}")
             private.append(root)
         return self
-
-    @property
-    def workspace_directories(self) -> tuple[Path, ...]:
-        """Directories materialized when this application starts."""
-        return (Path(self.workspace_dir),)
 
     @field_validator("timezone")
     @classmethod

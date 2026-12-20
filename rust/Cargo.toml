@@ -1,7 +1,7 @@
 [package]
 autotests = false
 name = "reme-engine"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 rust-version = "1.100.1"
 license = "Apache-2.0"
@@ -15,7 +15,7 @@ repository = "https://github.com/agentscope-ai/ReMe"
 include = [
     "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "pyproject.toml",
     "/README.md", "/README_ZH.md", "LICENSE", "THIRD_PARTY_NOTICES", "reme_engine.pyi",
-    "src/**/*.rs", "tests/*.rs", "python_tests/test_engine.py",
+    "src/**/*.rs", "tests/*.rs", "python_tests/*.py",
 ]
 
 [[test]]

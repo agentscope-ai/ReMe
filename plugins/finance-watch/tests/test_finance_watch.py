@@ -181,34 +181,6 @@ async def test_backlog_same_second_retries_fresh_quote_and_restart(tmp_path, clo
         assert not await app.context.components["inbox"]["finance_watch"].has_pending()
 
 
-async def test_upgrade_retries_old_cls_page_before_resuming_cursor(tmp_path, clock, feeds):
-    news, _ = feeds
-    until = START - timedelta(hours=2)
-    row = article(1, stamp=until - timedelta(minutes=1))
-    async with application(tmp_path) as app:
-        inbox = app.context.components["inbox"]["finance_watch"]
-        await inbox.update(
-            inbox.state_path,
-            lambda state: state.update(
-                cursors={"finance_cls": {"until": until.isoformat(), "seen": {"1": row["modified_at"]}}},
-                pages={"finance_cls": [{"kind": "cls", **row}]},
-                ready=[{"source": "finance_cls", "id": "pending"}],
-            ),
-        )
-    async with application(tmp_path) as app:
-        batches = reviewer(app)
-        await call(app, "run_finance_watch")
-        news.assert_not_awaited()
-        event = batches[0][0]
-        assert (event["kind"], event["source"], event["age_seconds"]) == ("news", "cls", 7260)
-    async with application(tmp_path) as app:
-        batches = reviewer(app)
-        news.return_value = [row, article(2, stamp=until + timedelta(minutes=1))]
-        await call(app, "run_finance_watch")
-        news.assert_awaited_once_with(start=until - timedelta(minutes=2), end=until + timedelta(hours=1))
-        assert [item["news_id"] for item in batches[0] if item["kind"] == "news"] == ["2"]
-
-
 async def test_one_failed_feed_does_not_block_the_other(tmp_path, clock, feeds):
     news, btc = feeds
     news.side_effect = [OSError("unavailable"), [article(1)], []]
@@ -547,3 +519,15 @@ async def test_schedule_times_and_rescheduled_events(tmp_path, clock, feeds, mon
         clock.return_value = START.replace(day=2, hour=6, minute=5)
         await call(app, "run_finance_watch")
         assert batches[-1][0]["scheduled_at"] == "2026-06-15"
+
+
+async def test_provider_catalog_does_not_enable_new_feeds(tmp_path, clock, feeds, monkeypatch):
+    monkeypatch.setitem(SOURCES, "extra", {"interval_minutes": 1})
+    async with application(tmp_path) as app:
+        batches = reviewer(app)
+        await call(app, "run_finance_watch")
+        assert "extra" not in {call.args[0] for call in rolling.download.await_args_list}
+        assert [row["kind"] for row in batches[0]] == ["btc"]
+        state = await app.context.components["inbox"]["finance_watch"].state()
+        assert not state.get("ready")
+        assert not state.get("acked")

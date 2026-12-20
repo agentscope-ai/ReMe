@@ -34,7 +34,7 @@ async def diff(command, call, stdin, emit, plan):
         paths = [str(left), str(right)]
         if "q" in opts:
             async with aclosing(source(left, call, stdin)) as a, aclosing(source(right, call, stdin)) as b:
-                if not await _different(a, b, call.limits.max_diff_bytes):
+                if not await _different(a, b, call.fs.engine.operation_limits["max_diff_bytes"]):
                     return 0
             await emit(f"Files {left} and {right} differ\n".encode())
             return 1

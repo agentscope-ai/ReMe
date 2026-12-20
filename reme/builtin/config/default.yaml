@@ -39,19 +39,16 @@ components:
   context_index:
     default:
       backend: local
-      file_system: default
       context_agent: auto-project
       source_dirs: *note_sources
   connector:
     local_codex:
       backend: codex
       root: ${REME_CODEX_SESSIONS:-~/.codex/sessions}
-      file_system: default
       agent_names: &presets [auto_memory, auto-dream, auto-project]
     local_claude:
       backend: claude_code
       root: ${REME_CLAUDE_PROJECTS:-~/.claude/projects}
-      file_system: default
       agent_names: *presets
   inbox:
     auto_memory: {backend: harness, group_by: [harness, session_id]}
@@ -90,53 +87,45 @@ jobs:
           description: For a saved session JSONL citation, pass its generation. Current Inbox commands are already pinned.
     steps:
       - backend: fs_shell_step
-        file_system: default
         read_paths: *note_sources
         write_paths: &ordinary [project_dir]
-        session_paths: [resource_dir/codex, resource_dir/claude_code]
+        session_sources: &sessions [codex, claude_code]
   python:
     steps:
       - backend: fs_python_step
-        file_system: default
         read_paths: *note_sources
         write_paths: *ordinary
         batch_write_paths: *note_sources
   update_frontmatter:
     steps:
       - backend: update_frontmatter_step
-        file_system: default
-        tag_index: default
         read_paths: *note_sources
         write_paths: *ordinary
         batch_write_paths: *note_sources
   view_image:
     steps:
       - backend: fs_view_image_step
-        file_system: default
         read_paths: *note_sources
         batch_read_paths: [resource_dir/images]
   apply_patch:
     steps:
       - backend: fs_apply_patch_step
-        file_system: default
         read_paths: *note_sources
         write_paths: *ordinary
         batch_write_paths: *note_sources
   upload:
     steps:
-      - {backend: fs_upload_step, file_system: default, read_paths: [], write_paths: *ordinary}
+      - {backend: fs_upload_step, read_paths: [], write_paths: *ordinary}
   download:
     steps:
-      - {backend: fs_download_step, file_system: default, read_paths: *note_sources, write_paths: []}
+      - {backend: fs_download_step, read_paths: *note_sources, write_paths: []}
   read_inbox:
-    backend: base
-    enable_serve: false
+    exposure: internal
     description: Get this batch's input references. Read each returned reme_shell.cmd exactly as given.
     parameters: {type: object, additionalProperties: false, properties: {}}
     steps:
       - {backend: read_inbox_step}
   manage_reminder:
-    backend: base
     description: List reminders, add or cancel your own, or mark one read as the recipient.
     parameters:
       type: object
@@ -178,7 +167,6 @@ jobs:
       - {backend: harness_watch_step, connector: local_claude}
     steps: *watch_claude
   list_context:
-    backend: base
     description: List authorized global, project and session overviews.
     parameters:
       type: object
@@ -198,9 +186,8 @@ jobs:
         - if: {required: [project_name]}
           then: {properties: {type: {enum: [session, project]}}}
     steps:
-      - {backend: list_context_step, context_index: default}
+      - {backend: list_context_step}
   list_projects:
-    backend: base
     description: List authorized project path bindings.
     parameters:
       type: object
@@ -210,7 +197,6 @@ jobs:
     steps:
       - {backend: list_projects_step, context_agent: auto-project}
   manage_agent:
-    backend: base
     description: Manage context agents. Get the current task, replace it in full, or reset it to the packaged default.
     parameters:
       type: object
@@ -252,22 +238,15 @@ jobs:
       - {backend: run_context_agent_step, context_agent: auto-project}
   refresh_indexes:
     steps:
-      - {backend: refresh_index_step, keyword_index: default}
-      - {backend: refresh_index_step, tag_index: default}
-      - {backend: refresh_index_step, file_graph: default}
-      - {backend: refresh_index_step, context_index: default}
+      - backend: maintain_indexes_step
+        mode: refresh
+        targets: &indexes [keyword_index.default, tag_index.default, file_graph.default, context_index.default]
   reconcile_indexes:
     init_steps:
-      - &keyword {backend: reconcile_index_step, keyword_index: default}
-      - &tags {backend: reconcile_index_step, tag_index: default}
-      - &graph {backend: reconcile_index_step, file_graph: default}
-      - &context {backend: reconcile_index_step, context_index: default}
+      - &reconcile {backend: maintain_indexes_step, mode: reconcile, targets: *indexes}
     steps:
-      - *keyword
-      - *tags
-      - *graph
-      - *context
+      - *reconcile
       - backend: cleanup_resource_step
-        file_system: default
+        sources: *sessions
         image_ttl_days: 7
         session_ttl_days: 90

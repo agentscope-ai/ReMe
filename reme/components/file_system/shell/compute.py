@@ -7,11 +7,11 @@ from dataclasses import dataclass
 
 from ....schema.file_path import RemePath
 from ....schema.file_system import FileSystemError
-from ..runtime.engine import bytes_source
+from ..runtime.engine import bytes_source, consumes_all
 from ..runtime.files import ScopedFileOps
 from ..runtime.operations import version_condition
 from ..runtime.patterns import FileGlobs
-from ..runtime.text import joined, named, snapshot, source
+from ..runtime.text import joined, joined_files, named, snapshot, source
 from .parser import argument_error, integer
 
 
@@ -50,11 +50,10 @@ def native_plan(command):
         from_start = value.startswith("+")
         config = dict(count=integer(value), unit="bytes" if "c" in opts else "lines", from_start=from_start)
         mode = "bytes" if "c" in opts else "text"
-        kind = name
     elif name == "nl":
         if opts.get("b", "t") not in ("a", "t"):
             raise argument_error("nl -b supports a or t")
-        kind, config = "nl", dict(
+        config = dict(
             number_mode="all" if opts.get("b") == "a" else "nonempty",
             start=integer(opts.get("v", 1), minimum=None),
             increment=integer(opts.get("i", 1), minimum=None),
@@ -62,9 +61,9 @@ def native_plan(command):
             separator=opts.get("s", "\t"),
         )
     elif name == "wc":
-        kind, config = "wc", {}
+        config = {}
     elif name in ("md5sum", "sha256sum"):
-        kind, config = "digest", {"algorithm": "md5" if name == "md5sum" else "sha256"}
+        config = {"algorithm": "md5" if name == "md5sum" else "sha256"}
     elif name == "cut":
         if ("f" in opts) == ("c" in opts):
             raise argument_error("cut requires either -f LIST or -c LIST")
@@ -80,14 +79,14 @@ def native_plan(command):
             else:
                 value = integer(part, minimum=1)
                 ranges.append([value, value])
-        kind, config = "cut", dict(ranges=ranges, delimiter=opts.get("d", "\t"), suppress_undelimited="s" in opts)
+        config = dict(ranges=ranges, delimiter=opts.get("d", "\t"), suppress_undelimited="s" in opts)
         if "c" in opts:
             mode = "text"
             config["characters"] = True
     elif name == "uniq":
-        kind, config = "uniq", dict(count="c" in opts, only_duplicates="d" in opts, only_unique="u" in opts)
+        config = dict(count="c" in opts, only_duplicates="d" in opts, only_unique="u" in opts)
     elif name == "sort":
-        kind, config = "sort", dict(
+        config = dict(
             numeric="n" in opts,
             reverse="r" in opts,
             unique="u" in opts,
@@ -97,7 +96,7 @@ def native_plan(command):
         if "h" in opts:
             config["human_numeric"] = True
     elif name == "tr":
-        kind, paths = "tr", ()
+        paths = ()
         config = dict(
             set1=args[0],
             set2=args[1] if len(args) > 1 else "",
@@ -106,9 +105,9 @@ def native_plan(command):
             complement="c" in opts,
         )
     elif name == "base64":
-        kind, config = "base64", dict(decode="d" in opts, wrap_columns=integer(opts.get("w", 76)))
+        config = dict(decode="d" in opts, wrap_columns=integer(opts.get("w", 76)))
     elif name == "xxd":
-        kind, config = "hex", dict(
+        config = dict(
             reverse="r" in opts,
             plain="p" in opts,
             columns=integer(opts.get("c", 16), minimum=1),
@@ -117,13 +116,12 @@ def native_plan(command):
             length=integer(opts["l"]) if "l" in opts else None,
         )
     elif name == "printf":
-        kind, config, paths, mode = ("format", dict(format=args[0], arguments=list(args[1:])), (), "generate")
+        config, paths, mode = (dict(format=args[0], arguments=list(args[1:])), (), "generate")
     elif name == "seq":
         start, step, end = (
             ("1", "1", args[0]) if len(args) == 1 else ((args[0], "1", args[1]) if len(args) == 2 else args)
         )
-        kind, config, paths, mode = (
-            "sequence",
+        config, paths, mode = (
             dict(start=start, step=step, end=end, separator=opts.get("s", "\n")),
             (),
             "generate",
@@ -136,7 +134,7 @@ def native_plan(command):
             scripts, paths = [args[0]], args[1:]
         if command.in_place and (not paths or "-" in paths):
             raise argument_error("sed -i requires file paths, not stdin")
-        kind, config, mode = "sed", dict(scripts=scripts, quiet="n" in opts), "files"
+        config, mode = dict(scripts=scripts, quiet="n" in opts), "files"
     elif name == "jq":
         variables = {}
         for flag in ("arg", "argjson"):
@@ -148,7 +146,7 @@ def native_plan(command):
                     variables[key] = json.loads(value) if flag == "argjson" else value
                 except ValueError as exc:
                     raise argument_error("invalid --argjson value") from exc
-        kind, paths = "jq", args[1:]
+        paths = args[1:]
         config = dict(
             program=args[0] if args else ".",
             raw_output="r" in opts,
@@ -165,8 +163,7 @@ def native_plan(command):
             if not separator or not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", key):
                 raise argument_error("awk -v requires NAME=value")
             assignments[key] = text
-        kind, config, paths, mode = (
-            "awk",
+        config, paths, mode = (
             dict(program=args[0], field_separator=opts.get("F"), assignments=assignments),
             args[1:],
             "files",
@@ -174,22 +171,21 @@ def native_plan(command):
     elif name == "diff":
         if "r" in opts and "-" in paths:
             raise argument_error("recursive diff requires two paths")
-        kind, config, mode = "diff", dict(labels=list(args)), "multi-text"
+        config, mode = dict(labels=list(args)), "multi-text"
     elif name == "paste":
-        kind, config, mode = (
-            "paste",
+        config, mode = (
             dict(input_count=len(args) or 1, delimiters=opts.get("d", "\t"), serial="s" in opts),
             "multi",
         )
     elif name == "comm":
-        kind, config, mode = ("comm", dict(suppress_columns=[int(key) for key in "123" if key in opts]), "multi")
+        config, mode = (dict(suppress_columns=[int(key) for key in "123" if key in opts]), "multi")
     else:
         raise argument_error(f"No native execution plan for {name}")
     if mode.startswith("multi") and paths.count("-") > 1:
         raise argument_error("the same stdin cannot supply multiple inputs")
     if mode == "generate" and paths:
         raise argument_error("this generation mode does not accept files")
-    return NativePlan(kind, config, tuple(paths), mode)
+    return NativePlan(command.spec.native, config, tuple(paths), mode)
 
 
 def search_plan(command):
@@ -220,7 +216,7 @@ def search_plan(command):
         files_with_matches="l" in opts,
         max_count=integer(opts["m"]) if "m" in opts else None,
     )
-    return NativePlan("search", config, tuple(args), globs=FileGlobs(opts.get("g", ())))
+    return NativePlan(command.spec.native, config, tuple(args), globs=FileGlobs(opts.get("g", ())))
 
 
 async def _sed_in_place(plan, paths, call):
@@ -231,7 +227,7 @@ async def _sed_in_place(plan, paths, call):
         doc = await snapshot(files, path)
         condition = version_condition(doc.version)
         data = bytes_source(doc.text.encode())
-        run = call.fs.engine.run("sed", plan.configuration, call, files=named(("-",), call, data))
+        run = call.fs.engine.run(plan.kind, plan.configuration, call, files=named(("-",), call, data))
         output = bytearray()
         async with aclosing(run.output()) as chunks:
             async for chunk in chunks:
@@ -302,9 +298,12 @@ async def execute(command, call, stdin, emit, plan):
 
 
 async def cat(command, call, stdin, emit, plan):
-    data = joined(command.operands, call, stdin, text=True)
+    if len(command.operands) > 1 and consumes_all(emit):
+        data = joined_files(command.operands, call, stdin)
+    else:
+        data = joined(command.operands, call, stdin, text=True)
     if "n" in command.options:
-        run = call.fs.engine.run("nl", {"number_mode": "all"}, call, source=data)
+        run = call.fs.engine.run(command.spec.native, {"number_mode": "all"}, call, source=data)
         data = run.output()
     async with aclosing(data):
         async for chunk in data:
@@ -328,7 +327,8 @@ async def search(command, call, stdin, emit, plan):
     prefix = len(paths) > 1 or any(
         [(await ScopedFileOps(call).stat(path, navigation=True)).kind == "directory" for path in paths if path != "-"]
     )
-    run = operation.run(config, paths, call, stdin, recursive=recursive, **selection)
+    batch = consumes_all(emit) and not opts.keys() & {"q", "m", "l"}
+    run = operation.run(config, paths, call, stdin, recursive=recursive, batch=batch, **selection)
     show_context = config["context_before"] or config["context_after"]
     previous = None
     async with aclosing(operation.events(run)) as events:

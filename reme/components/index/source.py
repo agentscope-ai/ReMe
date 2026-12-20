@@ -98,19 +98,6 @@ def _parse(blob, path, verify=False):
 
 
 class SourceReader:
-    @classmethod
-    def shared(cls, file_system):
-        """Share source bytes only within the application and volume generation."""
-        if file_system.app_context is None:
-            return cls()
-        metadata = file_system.app_context.metadata
-        readers = metadata.setdefault("index.source_readers", WeakValueDictionary())
-        key = id(file_system)
-        reader = readers.get(key)
-        if reader is None:
-            reader = readers[key] = cls()
-        return reader
-
     def __init__(self, byte_limit=16 << 20):
         self.byte_limit = byte_limit
         self.size = 0
@@ -131,7 +118,7 @@ class SourceReader:
         documents = batch.documents
         # Never reuse a coarse timestamp across maintenance runs. Newly written
         # files are checked again once the server's timestamp tick has elapsed.
-        coarse = files.fs.storage.coarse_file_versions
+        coarse = files.fs.storage.capabilities.coarse_file_versions
         key = str(path), version, batch.identity if coarse else None
         async with self.locks.setdefault(key, asyncio.Lock()):
             if documents is not None and path in documents:

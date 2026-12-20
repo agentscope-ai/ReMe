@@ -1,17 +1,8 @@
 """Storage backend configuration."""
 
-from pathlib import PureWindowsPath
 from pydantic import Field, field_validator
-from .file_path import BackendPath
-from .shell import StrictModel, PositiveInt
-
-
-def workspace_relative(value):
-    if value.startswith(("/", "~")) or PureWindowsPath(value).anchor:
-        raise ValueError("storage location must be workspace-relative")
-    if value != ".":
-        BackendPath(tuple(value.split("/")))
-    return value
+from .file_path import BackendPath, workspace_relative
+from .common import StrictModel, PositiveInt
 
 
 class StorageConfig(StrictModel):
@@ -21,7 +12,13 @@ class StorageConfig(StrictModel):
 class LocalStorageConfig(StorageConfig):
     path: str = "."
 
-    _relative_path = field_validator("path")(workspace_relative)
+    @field_validator("path")
+    @classmethod
+    def relative_path(cls, value):
+        path = workspace_relative(value, allow_root=True)
+        if path != ".":
+            BackendPath(tuple(path.split("/")))
+        return path
 
 
 class SSHStorageConfig(StorageConfig):

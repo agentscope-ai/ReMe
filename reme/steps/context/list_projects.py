@@ -5,7 +5,6 @@ from ...components.file_system import CallScope
 from ...core.dependencies import Ref
 from ...core.registry import R
 from ...enumeration import ComponentEnum
-from ...schema.file_path import RemePath
 from ..file_system._base import FileSystemStep
 
 
@@ -14,7 +13,7 @@ class ListProjectsStep(FileSystemStep):
     context_agent = Ref(ProjectContextAgent, ComponentEnum.CONTEXT_AGENT)
 
     def configured_scope(self, options):
-        self.root = RemePath.from_relative(self.config_value("project_dir"))
+        self.root = self.app_context.app_config.workspace_path("project_dir")
         return CallScope((self.root,))
 
     async def execute(self):

@@ -6,8 +6,7 @@ from ...components.client.transfer import TransferTool
 from ...constants import FILE_TRANSFER_JOBS
 from ...core.job_scope import (
     is_tool_job,
-    service_tool_scope,
-    tool_arguments,
+    invoke_tool,
     tool_name,
     tool_parameters,
 )
@@ -55,11 +54,9 @@ def make_mcp_job_tool(
 
     async def execute_tool(**kwargs):
         try:
-            kwargs = tool_arguments(kwargs, injected_job_kwargs, owner="the MCP server")
+            response = await invoke_tool(job, kwargs, injected_job_kwargs, registered_names, owner="the MCP server")
         except ValueError as exc:
             raise ToolError(str(exc)) from exc
-        with service_tool_scope(registered_names):
-            response = await job(**kwargs)
         image_result = getattr(job, "result_kind", "auto") == "image"
         if not response.success and (tool_error_on_failure or image_result or job.name in FILE_TRANSFER_JOBS):
             raise ToolError(str(response.answer))

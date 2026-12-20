@@ -50,11 +50,6 @@ def _entries(path: Path, home: Path, seen: set[Path], session_id: str, *, byte_l
         yield entry
 
 
-def read_appends(path: str | None, home: Path, *, session_id: str | None = None) -> list[SessionMessage]:
-    """Recover accepted appends from native files, including immutable fork prefixes."""
-    return _read_history(path, home, session_id=session_id)[0]
-
-
 def _read_history(path: str | None, home: Path, *, session_id: str | None = None):
     """Read append provenance and legacy turn timestamps in one pass."""
     if path is None:

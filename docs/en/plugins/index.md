@@ -10,12 +10,12 @@
 
 ## Install a trusted example
 
-Run from the repository root in an isolated Python 3.11+ environment with a Rust toolchain. Validation imports declared Python backends. Only run trusted code.
+Run from the repository root in an isolated Python 3.11+ environment. Validation imports declared Python backends. Only run trusted code.
 
-Finance Watch requires `finance-mcp>=0.2.2,<0.3`. If your package index does not yet have a matching release, check out the matching source in `../finance-mcp` and append `-e ../finance-mcp` to the install command below.
+Finance Watch requires `finance-mcp>=0.2.2,<0.3`. Installing the plugin pulls in the published dependency.
 
 ```bash
-python -m pip install ./rust -e ".[dev,core]" -e ./plugins/finance-watch
+python -m pip install -e ".[dev,core]" -e ./plugins/finance-watch
 reme plugins validate ./plugins/finance-watch
 reme plugins list
 reme plugins show finance-watch

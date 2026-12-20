@@ -8,19 +8,18 @@ from ...components.client.base import display_chunks
 from ...components.client.transfer import transfer
 from ...constants import FILE_TRANSFER_JOBS
 from ...core.application import Application
-from ...jobs import CronJob, StreamJob
+from ...jobs import StreamJob
 from ...schema.file_system_error import FileSystemError
 from .output import json_requested, transfer_error, write_response
 
 
 @asynccontextmanager
 async def _local_job(app: Application, name: str):
-    """A one-shot Cron invocation must not also start automatic schedules."""
+    """Run one Job without launching unrelated collectors or background services."""
     job = app.get_enabled_job(name)
     schedule = app.context.schedule_cron
     try:
-        if isinstance(job, CronJob):
-            app.context.schedule_cron = False
+        app.context.schedule_cron = False
         async with app:
             yield job
     finally:

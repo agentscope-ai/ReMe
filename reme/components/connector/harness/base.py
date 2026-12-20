@@ -6,7 +6,7 @@ from pathlib import Path
 
 from ....core.component import BaseComponent
 from ....enumeration import ComponentEnum
-from ...file_system import BaseFileSystem
+from ...file_system import FileSystem
 from .redaction import redact_text
 
 
@@ -35,7 +35,7 @@ class BaseHarnessAgentWatcher(BaseComponent, ABC):
             raise ValueError("max_message_chars must be a positive integer")
         self.max_message_chars = max_message_chars
         self.start_at = start_at
-        self.file_system = self.bind(file_system, BaseFileSystem, optional=False)
+        self.file_system = self.bind(file_system, FileSystem, optional=False)
         self._recipients = []
         for name in dict.fromkeys(agent_names):
             key = f"_recipient_{len(self._recipients)}"
@@ -43,6 +43,14 @@ class BaseHarnessAgentWatcher(BaseComponent, ABC):
             self._recipients.append(key)
         self._reader = None
         self._poll_lock = asyncio.Lock()
+
+    async def _start(self):
+        import reme_engine
+
+        if "file_watching" not in reme_engine.engine_info().supported_features or not hasattr(
+            reme_engine.RemeJsonlWatcher, "restore_files"
+        ):
+            raise RuntimeError("Install the matching reme-engine with file watching support")
 
     async def _close(self):
         if self._reader is not None:

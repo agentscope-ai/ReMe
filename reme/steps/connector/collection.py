@@ -6,17 +6,16 @@ from ...components.inbox import MessageInbox
 from ...core.dependencies import Ref
 from ...core.registry import R
 from ...enumeration import ComponentEnum
-from ...schema.file_path import RemePath
 from ..file_system._base import FileSystemStep
 
 
 @R.register("collect_connector_step")
 class CollectConnectorStep(FileSystemStep):
     connector = Ref(BaseConnector, ComponentEnum.CONNECTOR)
-    inbox = Ref(MessageInbox, ComponentEnum.INBOX)
+    inbox = Ref(MessageInbox, ComponentEnum.INBOX, optional=True)
 
     def configured_scope(self, options):
-        self.folder = RemePath.from_relative(self.config_value("resource_dir")).child(self.connector.name)
+        self.folder = self.app_context.app_config.workspace_path("resource_dir").child(self.connector.name)
         return writable(self.folder)
 
     async def execute(self):
@@ -32,6 +31,6 @@ class CollectConnectorStep(FileSystemStep):
         else:
             if not self.kwargs.get("inbox") or self.context.get("_allowed_paths") is not None:
                 raise PermissionError("Message collection requires a configured inbox and full workspace")
-            count = await self.inbox.collect(self.connector, page_size=self.kwargs.get("page_size", 20))
+            count = await self.inbox.collect(self.connector, page_size=self.kwargs.get("page_size"))
             response.answer = {"created": count}
         return response

@@ -120,8 +120,8 @@ class SQLiteStorage(BaseStorage):
         self._database_id = db.execute("SELECT value FROM metadata WHERE key='id'").fetchone()[0]
 
     @contextmanager
-    def _transaction(self):
-        self._connection.execute("BEGIN IMMEDIATE")
+    def _transaction(self, *, read_only=False):
+        self._connection.execute("BEGIN" if read_only else "BEGIN IMMEDIATE")
         try:
             yield
             self._connection.commit()
@@ -194,22 +194,48 @@ class SQLiteStorage(BaseStorage):
                 yield self._info(path.child(row["name"]), row)
             last = rows[-1]["name"]
 
+    def _read_group(self, paths, file_limit, remaining):
+        with self._transaction(read_only=True):
+            return super()._read_group(paths, file_limit, remaining)
+
+    def _read_small(self, path, limit):
+        entry = self._entry(path)
+        if entry["kind"] != "file":
+            raise FileSystemError("is_directory", "not a regular file")
+        if entry["size"] > limit:
+            return None
+        row = self._connection.execute(
+            "SELECT content FROM entries WHERE id=? AND length(content)=?", (entry["id"], entry["size"])
+        ).fetchone()
+        if row is None:
+            raise FileSystemError("file_conflict", "file size mismatch")
+        return row[0]
+
     async def read_bytes(self, path):
         before = await self._io(self._entry, path)
         if before["kind"] != "file":
             raise FileSystemError("is_directory", "not a regular file")
-        for offset in range(0, before["size"], 65536):
+        offset = 0
+        while offset < before["size"]:
 
             def chunk():
-                row = self._connection.execute(
-                    "SELECT substr(content,?,65536) FROM entries WHERE id=? AND revision=?",
-                    (offset + 1, before["id"], before["revision"]),
-                ).fetchone()
-                if row is None or not row[0]:
-                    raise FileSystemError("file_conflict", "file changed while reading")
-                return row[0]
+                # Pin the revision and blob to one snapshot. Release both before yielding
+                # so a paused reader never holds a transaction on the shared connection.
+                with self._transaction(read_only=True):
+                    row = self._connection.execute(
+                        "SELECT revision FROM entries WHERE id=?", (before["id"],)
+                    ).fetchone()
+                    if row is None or row[0] != before["revision"]:
+                        raise FileSystemError("file_conflict", "file changed while reading")
+                    with self._connection.blobopen("entries", "content", before["id"], readonly=True) as blob:
+                        if len(blob) != before["size"]:
+                            raise FileSystemError("file_conflict", "file changed while reading")
+                        blob.seek(offset)
+                        return blob.read(65536 if offset == 0 else 262144)
 
-            yield await self._io(chunk)
+            data = await self._io(chunk)
+            yield data
+            offset += len(data)
         if (await self.stat(path)).version != self._version(before):
             raise FileSystemError("file_conflict", "file changed while reading")
 

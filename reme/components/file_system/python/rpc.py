@@ -66,7 +66,7 @@ class RemeBridge:
             call.consume(
                 "python_output",
                 len(preview.image_url),
-                maximum=call.limits.max_output_bytes,
+                maximum=call.limits.display_bytes,
             )
             call.images.append(preview)
             return preview.model_dump(mode="json")
@@ -79,10 +79,10 @@ class RemeBridge:
         if not isinstance(argv, list) or not all(isinstance(arg, str) for arg in argv):
             raise FileSystemError("invalid_arguments", "argv requires a list of strings")
         stdin = base64.b64decode(payload.get("stdin", ""), validate=True)
-        output = OutputCollector(self.call.limits.max_output_bytes)
+        output = OutputCollector(self.call.limits.display_bytes)
         guard = inside_python.set(True)
         try:
-            status = await self.fs.executor.run_argv([name, *argv], self.call, bytes_source(stdin), output.write)
+            status = await self.fs.executor.run_argv([name, *argv], self.call, bytes_source(stdin), output)
         finally:
             inside_python.reset(guard)
         return {

@@ -13,7 +13,7 @@ from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, Any
 
-from ....core.job_scope import service_tool_scope, tool_arguments, tool_name, tool_parameters
+from ....core.job_scope import invoke_tool, tool_name, tool_parameters
 from ....core.registry import R
 from ....schema import SessionMessage, SessionSnapshot, SessionStatus, TokenUsage
 from ....utils.concurrency import finish_cleanup
@@ -435,8 +435,9 @@ class SdkCodexAppServer(BaseCodexAppServer):
         try:
             state = self._threads[params["threadId"]]
             job = state.jobs[params["tool"]]
-            with service_tool_scope({item.name for item in state.jobs.values()}):
-                result = await job(**tool_arguments(params["arguments"], state.injected))
+            result = await invoke_tool(
+                job, params["arguments"], state.injected, {item.name for item in state.jobs.values()}
+            )
             if not result.success:
                 raise ValueError(str(result.answer))
             value, images = result.tool_content(job.result_kind)

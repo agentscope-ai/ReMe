@@ -6,7 +6,6 @@ from ...components.inbox import HarnessInbox
 from ...core.dependencies import Ref
 from ...core.registry import R
 from ...enumeration import ComponentEnum
-from ...schema.file_path import RemePath
 from ..file_system._base import FileSystemStep
 
 
@@ -15,7 +14,7 @@ class HarnessWatchStep(FileSystemStep):
     connector = Ref(BaseHarnessAgentWatcher, ComponentEnum.CONNECTOR)
 
     def configured_scope(self, options):
-        root = RemePath.from_relative(self.config_value("resource_dir"))
+        root = self.app_context.app_config.workspace_path("resource_dir")
         self.folders = [root.child(self.connector.backend), root.child("images")]
         return CallScope(self.folders, self.folders)
 

@@ -1,5 +1,11 @@
-.git
-.doc
+# Only send build inputs. Keep generated or private files out of source directories.
+**
+!pyproject.toml
+!README.md
+!LICENSE
+!scripts/reme_container.py
+!reme/
+!reme/**
 **/.DS_Store
 **/.ssh
 **/.codex
@@ -7,7 +13,8 @@
 **/private*
 **/.env
 **/.env.*
-**/.reme
+**/*.env
+**/.reme*
 **/.venv
 **/venv
 **/__pycache__
@@ -25,10 +32,3 @@
 **/logs
 **/*.log
 **/*.tmp
-benchmark
-docs
-github-pages
-plugins
-skills
-tests
-rust/target/

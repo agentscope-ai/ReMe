@@ -20,6 +20,7 @@ const overviewRewrites = [
   ['src="github-pages/public/favicon.svg"', 'src="/reme-icon.svg"'],
   ['src="docs/figure/', 'src="../figure/'],
   ["(https://reme.agentscope.io/", "(/"],
+  ["(benchmark/", "(https://github.com/agentscope-ai/ReMe/blob/main/benchmark/"],
   ["(reme/builtin/skills/", "(https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/skills/"],
 ];
 
@@ -109,7 +110,7 @@ function buildJobReference(config, language, baseJobs) {
   const jobs = Object.entries(config.jobs || {}).filter(([name, job]) => {
     if (allowed && !allowed.includes(name)) return false;
     if (job.enabled === false || job.backend === "background") return false;
-    return job.enable_serve ?? job.backend !== "cron";
+    return (job.exposure ?? (job.backend === "cron" ? "internal" : "tool")) !== "internal";
   });
   const sections = new Map();
 
@@ -145,7 +146,7 @@ function buildJobReference(config, language, baseJobs) {
       const preset = name in baseJobs ? "file_system · default" : "default";
       lines.push(`### \`${name}\``, "", markdownCell(job.description || ""), "", preset, "");
       lines.push("```bash", ...cliExamples(name, job, config.service?.cli_aliases || {}), "```", "");
-      if (job.backend !== "stream" && job.enable_tool !== false && !["upload", "download"].includes(name)) {
+      if (job.backend !== "stream" && (job.exposure ?? "tool") === "tool" && !["upload", "download"].includes(name)) {
         lines.push("MCP · `reme_" + name + "`", "");
       }
       if (name === "upload" || name === "download") {

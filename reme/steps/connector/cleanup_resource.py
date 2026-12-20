@@ -10,8 +10,7 @@ from ...components.file_system.records import existing, save
 from ...components.inbox import HarnessInbox
 from ...core.registry import R
 from ...schema.context import Session
-from ...schema.file_path import RemePath
-from ..file_system._base import FileSystemStep
+from ..file_system._base import FileSystemStep, session_roots
 
 
 def cutoff_time(days):
@@ -28,9 +27,15 @@ def expired(info, cutoff):
 
 @R.register("cleanup_resource_step")
 class CleanupResourceStep(FileSystemStep):
+
+    @classmethod
+    def prepare_options(cls, context, options):
+        options["sources"] = session_roots(context, options["sources"])
+        return options
+
     def configured_scope(self, options):
-        self.root = RemePath.from_relative(self.config_value("resource_dir"))
-        paths = [self.root.child(name) for name in ("codex", "claude_code", "images")]
+        self.root = self.app_context.app_config.workspace_path("resource_dir")
+        paths = [*options["sources"], self.root.child("images")]
         return CallScope(paths, paths)
 
     async def _entries(self, folder):
@@ -55,7 +60,7 @@ class CleanupResourceStep(FileSystemStep):
             raw = await files.exists(path)
             if not expired(raw, cutoff) or raw.version != version:
                 return
-            if self.file_system.storage.coarse_file_versions:
+            if self.file_system.storage.capabilities.coarse_file_versions:
                 if sha256(await files.collect(path)).hexdigest() != meta["digest"]:
                     return
             cursor = await existing(files, session.path(self.root, ".cursor.json"))
@@ -98,7 +103,8 @@ class CleanupResourceStep(FileSystemStep):
             protected = set()
             for box in boxes:
                 protected.update(await box.pending_sessions())
-            for harness in ("codex", "claude_code"):
+            for folder in self.kwargs["sources"]:
+                harness = folder.name
                 for entry in await self._entries(harness):
                     if entry.path.name.endswith(".session.json"):
                         session = Session(harness, entry.path.name.removesuffix(".session.json"))

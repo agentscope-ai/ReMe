@@ -1,11 +1,13 @@
 """Authorized file view over one component and its protected storage primitives."""
 
 from contextlib import aclosing, asynccontextmanager
-from dataclasses import fields
 
 from ....schema.storage import MUTATION_KINDS
 from ....schema.file_path import BackendPath, RemePath
 from ....schema.file_system import FileInfo, FileSystemError, MutationReceipt, WriteCondition
+
+SMALL_FILE_COUNT = 32
+SMALL_FILE_BYTES = 65536
 
 
 class ScopedFileOps:
@@ -49,12 +51,14 @@ class ScopedFileOps:
         )
         return FileSystemError(exc.code, f"{message}: {path}", **details)
 
-    def _info(self, info):
-        data = {field.name: getattr(info, field.name) for field in fields(info) if field.name != "path"}
-        path = self._bind(info.path)
+    def _info(self, info, path=None):
+        if path is None:
+            path = self._bind(info.path)
         if not self.scope.allows(path):
-            data.update(size=None, mtime=None, version=None, atime=None, allocated_bytes=None, file_id=None)
-        return FileInfo(path=path, **data)
+            return FileInfo(path, info.kind, None, None, None)
+        return FileInfo(
+            path, info.kind, info.size, info.mtime, info.version, info.atime, info.allocated_bytes, info.file_id
+        )
 
     async def stat(self, raw, *, navigation=False):
         path, relative = self.resolve(raw, navigation=navigation)
@@ -84,7 +88,7 @@ class ScopedFileOps:
                     else:
                         self.call.consume("max_entries")
                     child = self._bind(info.path)
-                    if child.parent != path or child == path:
+                    if not child.parts or child.parts[:-1] != path.parts:
                         raise FileSystemError("storage_protocol", "directory returned a non-child path")
                     if not hidden and child.name.startswith(".") and not (hidden_files and info.kind == "file"):
                         continue
@@ -92,7 +96,7 @@ class ScopedFileOps:
                         continue
                     if info.kind not in ("file", "directory"):
                         raise FileSystemError("invalid_path", f"symlinks and special files are not allowed: {child}")
-                    yield self._info(info)
+                    yield self._info(info, child)
         except FileSystemError as exc:
             raise self._error(exc, path) from None
 
@@ -114,6 +118,11 @@ class ScopedFileOps:
         if info.kind == "directory" and (maxdepth is None or depth < maxdepth):
             async with aclosing(self.iterdir(info.path, hidden=hidden, hidden_files=hidden_files)) as children:
                 async for child in children:
+                    if child.kind == "file":
+                        self.check_depth(depth + 1)
+                        if self.scope.allows(child.path):
+                            yield child
+                        continue
                     async with aclosing(self._walk(child, hidden, hidden_files, maxdepth, depth + 1)) as entries:
                         async for entry in entries:
                             yield entry
@@ -133,6 +142,40 @@ class ScopedFileOps:
                     yield chunk
         except FileSystemError as exc:
             raise self._error(exc, path) from None
+
+    async def read_small_files(self, paths):
+        """Authorize a bounded prefix before storage sees it, then charge actual bytes."""
+        call = self.call
+        count = min(SMALL_FILE_COUNT, call.limits.max_visited_files - call.counts["max_visited_files"])
+        remaining = call.limits.max_total_read_bytes - call.counts["max_total_read_bytes"]
+        if count < 1 or remaining < 1:
+            return []
+        relative = []
+        for path in paths[:count]:
+            try:
+                relative.append(self.resolve(path)[1])
+            except FileSystemError:
+                if not relative:
+                    raise
+                break
+        limit = min(SMALL_FILE_BYTES, call.limits.max_file_bytes)
+        remaining = min(SMALL_FILE_BYTES, remaining)
+        try:
+            results = await self.fs.storage.read_small_files(relative, file_limit=limit, byte_limit=remaining)
+        except FileSystemError as exc:
+            raise self._error(exc, paths[0]) from None
+        if len(results) > len(relative):
+            raise FileSystemError("storage_protocol", "too many small file results")
+        for index, data in enumerate(results):
+            call.consume("max_visited_files")
+            if isinstance(data, FileSystemError):
+                results[index] = self._error(data, paths[index])
+            else:
+                if not isinstance(data, bytes) or len(data) > min(limit, remaining):
+                    raise FileSystemError("storage_protocol", "invalid small file result")
+                remaining -= len(data)
+                call.consume("max_total_read_bytes", len(data))
+        return results
 
     async def collect(self, path):
         data = bytearray()

@@ -11,7 +11,7 @@ python -m pip install "reme-ai[core]"
 reme start config=file_system workspace_dir=.reme-shell-demo/mailer
 ```
 
-For a source install, replace the first command with `python -m pip install ./rust -e ".[core]"` at the repository root. This requires Rust 1.100.1. The `file_system` preset keeps this exercise local to your files. Running `reme start` alone selects [default](./configuration.md) and enables session watchers.
+For a source install, replace the first command with `python -m pip install -e ".[core]"` at the repository root. The `file_system` preset keeps this exercise local to your files. Running `reme start` alone selects [default](./configuration.md) and enables session watchers.
 
 ## Write two notes {#notes}
 

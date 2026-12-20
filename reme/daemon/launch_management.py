@@ -3,6 +3,7 @@
 import asyncio
 import os
 import socket
+from pathlib import Path
 from typing import get_args
 from uuid import uuid4
 
@@ -10,9 +11,9 @@ from pydantic import ValidationError
 from yaml import YAMLError
 
 from ..config import resolve_app_config
-from ..constants import REME_API_TOKEN, REME_DEFAULT_HOST, REME_DEFAULT_PORT
-from ..enumeration import ComponentEnum
-from ..plugin import resolve_plugin_runtime
+from ..config.prepare import prepare_context
+from ..constants import REME_API_TOKEN
+from ..core.application import Application
 from ..schema import ApplicationConfig, Response
 from ..schema.launch import LAUNCH_ENV_FIELDS, LaunchArgs, LaunchRejected, is_public_url
 from ..services.http import HttpService
@@ -24,11 +25,11 @@ class _LaunchInputError(ValueError):
 
 
 def _check_workspace(config: ApplicationConfig) -> None:
-    for path in config.workspace_directories:
-        while not os.path.lexists(path) and path != path.parent:
-            path = path.parent
-        if not path.is_dir() or not os.access(path, os.W_OK | os.X_OK):
-            raise _LaunchInputError("The workspace directories must be writable")
+    path = Path(config.workspace_dir)
+    while not os.path.lexists(path) and path != path.parent:
+        path = path.parent
+    if not path.is_dir() or not os.access(path, os.W_OK | os.X_OK):
+        raise _LaunchInputError("The workspace directories must be writable")
 
 
 def _check_model_effort(config: ApplicationConfig) -> None:
@@ -74,7 +75,7 @@ class LaunchManagement:
         self.sources = sources
         self.dotenv = dotenv
         self.authenticated = authenticated
-        self.config, self.listener = self.resolve(launch)
+        self.app, self.listener = self.resolve(self.launch)
         self.run_id = run_id or uuid4().hex
         self.pending = None
         self._reservation = asyncio.Lock()
@@ -91,12 +92,6 @@ class LaunchManagement:
             authenticated=bool(inputs["token"].strip()),
         )
 
-    def application_config(self):
-        """Include the private restart workflow only when assembling a managed worker."""
-        from ..config.loader import managed_jobs
-
-        return {**self.config, "jobs": {**self.config.get("jobs", {}), **managed_jobs()}}
-
     def resolve(self, launch):
         """Resolve a launch without modifying the running environment."""
         environment = {**self.baseline, **launch["env"]}
@@ -104,36 +99,24 @@ class LaunchManagement:
         config = resolve_app_config(log_config=False, _environment=environment, **launch["cli_args"])
         config["environment"] = {**forwarded, **config.get("environment", {}), **launch["env"]}
         config["environment"].pop(REME_API_TOKEN, None)
-        runtime = resolve_plugin_runtime(config, environment=environment)
-        typed = ApplicationConfig.model_validate(runtime.config)
+        app = Application(_context=prepare_context(config, environment=environment, managed=True))
+        typed = app.config
         _check_workspace(typed)
         _check_model_effort(typed)
         service = typed.service
         if service.backend != "http":
             raise ValueError("Managed launches require the HTTP service")
-        if "restart_service" in typed.jobs or getattr(service, "mcp_path", None) in (
+        if service.mcp_path in (
             "/restart_service",
             "/health_check",
         ):
             raise ValueError("Launch endpoint names are reserved")
         if any(getattr(service, key, None) for key in ("reload", "uds", "fd")) or getattr(service, "workers", 1) != 1:
             raise ValueError("Managed launches require one HTTP listener")
-        host = getattr(service, "host", REME_DEFAULT_HOST)
-        port = getattr(service, "port", REME_DEFAULT_PORT)
-        if isinstance(port, str) and port.isascii() and port.isdigit():
-            port = int(port)
-            config.setdefault("service", {})["port"] = port
-        if not isinstance(host, str) or not host.strip() or type(port) is not int or not 1 <= port <= 65535:
+        if not service.host.strip() or not 1 <= service.port <= 65535:
             raise ValueError("Invalid HTTP listener")
         HttpService.validate_launch(typed, authenticated=self.authenticated)
-        steps = (step for job in typed.jobs.values() if job.enabled for step in job.all_steps)
-        groups = [(ComponentEnum.JOB, typed.jobs.values()), (ComponentEnum.STEP, steps)]
-        groups.extend((kind, items.values()) for kind, items in typed.components.items())
-        for kind, items in groups:
-            for item in items:
-                if not runtime.registry.get(kind, item.backend):
-                    raise ValueError(f"Unregistered {kind} backend: {item.backend}")
-        return config, {"host": host, "port": port}
+        return app, {"host": service.host, "port": service.port}
 
     def describe(self):
         """Return the current launch arguments and public environment metadata."""
@@ -171,7 +154,7 @@ class LaunchManagement:
     def prepare(self, args: LaunchArgs):
         try:
             launch = {"cli_args": args.cli_args, "env": args.resolve_env(self.launch["env"])}
-            config, listener = self.resolve(launch)
+            app, listener = self.resolve(launch)
             if listener != self.listener:
                 # The current worker can still own this port when only the host changes.
                 port = listener["port"] if listener["port"] != self.listener["port"] else 0
@@ -184,9 +167,9 @@ class LaunchManagement:
             # Config and plugin errors can include values expanded from the cold environment.
             raise LaunchRejected(400, "Invalid launch configuration or listener") from None
         next_run = uuid4().hex
-        settings = config.get("service", {})
+        settings = app.config.service.model_dump()
         service = {**listener, **{key: settings[key] for key in ("cli_aliases", "mcp_path") if key in settings}}
-        return launch, {"service": service, "plugins": config.get("plugins", [])}, next_run
+        return launch, {"service": service, "plugins": app.config.plugins}, next_run
 
     async def reserve(self, args, expected):
         """Validate and reserve a single replacement for this worker."""

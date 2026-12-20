@@ -7,7 +7,6 @@ import json
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager, nullcontext, suppress
 from dataclasses import dataclass
-from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -23,10 +22,8 @@ from .....schema import (
     StreamChunk,
     TokenUsage,
 )
-from .....schema.stream_chunk import stream_status
 from .....utils.concurrency import finish_cleanup
 from ...codex_app_server import BaseCodexAppServer, SdkCodexAppServer
-from ...codex_app_server._session_history import item_chunks
 from ..base import BaseAgentWrapper
 from ..session_append import (
     SessionAppendRejected,
@@ -35,6 +32,7 @@ from ..session_append import (
     validate_append,
 )
 from . import session_history
+from .events import event_to_chunks
 
 if TYPE_CHECKING:
     from openai_codex import AsyncThread, RunInput
@@ -493,160 +491,6 @@ class CodexAgentWrapper(BaseAgentWrapper):
             options.pop("cwd")
         return {key: value for key, value in options.items() if key in kwargs or key == "cwd"}
 
-    @classmethod
-    # pylint: disable=too-many-return-statements
-    def _event_to_chunks(
-        cls,
-        event: Notification,
-        session_id: str,
-        *,
-        usage: TokenUsage | None = None,
-    ) -> list[StreamChunk]:
-        """Map notifications; usage replaces the cumulative counts for its turn block."""
-        method, payload = event.method, event.payload
-        make_chunk = partial(cls._chunk, session_id=session_id, turn_id=getattr(payload, "turn_id", None))
-        if method == "turn/started":
-            return [
-                cls._chunk(
-                    ChunkEnum.REPLY_START,
-                    event="start",
-                    session_id=session_id,
-                    turn_id=payload.turn.id,
-                    status="running",
-                    metadata={"turn_id": payload.turn.id},
-                ),
-            ]
-        if method == "item/agentMessage/delta":
-            return [
-                make_chunk(
-                    ChunkEnum.CONTENT,
-                    block_id=payload.item_id,
-                    message_id=payload.item_id,
-                    chunk=payload.delta,
-                ),
-            ]
-        if method in {"item/reasoning/summaryTextDelta", "item/reasoning/textDelta", "item/plan/delta"}:
-            kind = {"item/reasoning/summaryTextDelta": "summary", "item/reasoning/textDelta": "content"}.get(method)
-            index = getattr(payload, "summary_index" if kind == "summary" else "content_index", 0)
-            return [
-                make_chunk(
-                    ChunkEnum.THINK,
-                    block_id=f"{payload.item_id}:{kind}:{index}" if kind else payload.item_id,
-                    message_id=payload.item_id,
-                    chunk=payload.delta,
-                    metadata={"kind": f"reasoning_{kind}" if kind else "plan", "index": index},
-                ),
-            ]
-        if method in {"item/commandExecution/outputDelta", "item/fileChange/outputDelta"}:
-            return [
-                make_chunk(
-                    ChunkEnum.TOOL_RESULT,
-                    block_id=payload.item_id,
-                    tool_call_id=payload.item_id,
-                    chunk=payload.delta,
-                    status="running",
-                ),
-            ]
-        if method == "item/mcpToolCall/progress":
-            return [
-                make_chunk(
-                    ChunkEnum.TOOL_RESULT,
-                    block_id=payload.item_id,
-                    tool_call_id=payload.item_id,
-                    chunk=payload.message,
-                    status="running",
-                ),
-            ]
-        if method in {"item/autoApprovalReview/started", "item/autoApprovalReview/completed"}:
-            action = cls._serialize(payload.action)
-            review = cls._serialize(payload.review)
-            review_id = payload.review_id
-            target_item_id = getattr(payload, "target_item_id", None)
-            status = "started" if method.endswith("/started") else "completed"
-            decision_source = cls._serialize(getattr(payload, "decision_source", None))
-            return [
-                make_chunk(
-                    ChunkEnum.APPROVAL,
-                    block_id=target_item_id or review_id,
-                    tool_call_id=target_item_id,
-                    chunk=action,
-                    event="start" if status == "started" else "end",
-                    status="running" if status == "started" else stream_status((review or {}).get("status")),
-                    metadata={
-                        "review_id": review_id,
-                        "status": status,
-                        "review": review,
-                        "decision_source": decision_source,
-                        "turn_id": payload.turn_id,
-                    },
-                ),
-            ]
-        if method in {"item/started", "item/completed"}:
-            return item_chunks(
-                payload.item.root,
-                event="start" if method == "item/started" else "end",
-                session_id=session_id,
-                turn_id=payload.turn_id,
-            )
-        if method == "thread/tokenUsage/updated":
-            if usage is None:
-                return []
-            return [
-                make_chunk(
-                    ChunkEnum.USAGE,
-                    block_id=f"usage:{payload.turn_id}",
-                    chunk=usage.model_dump(),
-                    input_tokens=usage.input_tokens,
-                    output_tokens=usage.output_tokens,
-                    metadata={
-                        "usage": usage.model_dump(),
-                        "native": cls._serialize(getattr(payload, "token_usage", None)),
-                    },
-                    event="end",
-                ),
-            ]
-        if method == "error":
-            return [
-                make_chunk(
-                    ChunkEnum.ERROR,
-                    chunk=payload.error.message,
-                    metadata={"will_retry": payload.will_retry, "native": cls._serialize(payload.error)},
-                ),
-            ]
-        if method == "turn/completed":
-            turn = payload.turn
-            chunks = [
-                chunk
-                for item in getattr(turn, "items", [])
-                for chunk in item_chunks(getattr(item, "root", item), session_id=session_id, turn_id=turn.id)
-            ]
-            if turn.error:
-                chunks.append(make_chunk(ChunkEnum.ERROR, chunk=turn.error.message))
-            chunks.append(
-                cls._chunk(
-                    ChunkEnum.REPLY_END,
-                    event="end",
-                    session_id=session_id,
-                    turn_id=turn.id,
-                    status=stream_status(turn.status),
-                    metadata={
-                        "turn_id": turn.id,
-                        "status": turn.status.value,
-                        "duration_ms": turn.duration_ms,
-                    },
-                ),
-            )
-            return chunks
-        diagnostic = method.startswith("hook/") or not getattr(payload, "turn_id", None)
-        return [
-            make_chunk(
-                ChunkEnum.DATA,
-                block_id=getattr(payload, "item_id", None),
-                chunk=cls._serialize(payload),
-                metadata={"codex_method": method, **({"visibility": "diagnostic"} if diagnostic else {})},
-            ),
-        ]
-
     async def _reply_stream(self, inputs: RunInput, **kwargs) -> AsyncGenerator[StreamChunk, None]:
         """Execute once, retaining every notification and a complete terminal outcome."""
         output_schema = kwargs.get("output_schema")
@@ -666,7 +510,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
                     elif event.method == "turn/completed" and payload.turn.id == turn.id:
                         completed = payload.turn
                     update = usage.usage if usage.usage != emitted_usage else None
-                    chunks = self._event_to_chunks(event, thread.id, usage=update)
+                    chunks = event_to_chunks(event, thread.id, usage=update)
                     if event.method == "thread/tokenUsage/updated":
                         emitted_usage = usage.usage
                     if not chunks:

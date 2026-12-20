@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from ....schema.file_path import RemePath
 from ....schema.file_system import FileSystemError
 from ....utils.encoding import BOMS, detect
-from .files import ScopedFileOps
+from .engine import FileBatch, bytes_source
+from .files import SMALL_FILE_COUNT, ScopedFileOps
 
 
 @dataclass(frozen=True)
@@ -25,67 +26,14 @@ class TextSnapshot:
 
 
 async def snapshot(files, path):
-    before = await files.stat(path)
-    data = await files.collect(path)
-    after = await files.stat(path)
-    if before.version != after.version:
-        raise FileSystemError("file_conflict", f"file changed while reading: {path}")
+    blob = await files.read_blob(path)
+    data = blob.data
     encoding, bom = detect(data)
     try:
         text = data[len(bom) :].decode(encoding)
     except UnicodeError as exc:
         raise FileSystemError("invalid_encoding", f"invalid file encoding: {path}") from exc
-    return TextSnapshot(text, encoding, bom, after.version)
-
-
-class LegacyEncoding(Exception):
-    """A BOM-less source requires the full-file encoding detector."""
-
-
-async def append_text(files, path, content, previous, condition):
-    """Validate Unicode incrementally and preserve the source bytes including its BOM."""
-    tail = None
-
-    async def combined():
-        nonlocal tail
-        async with aclosing(files.read_bytes(path)) as source:
-            prefix = bytearray()
-            async for chunk in source:
-                prefix.extend(chunk)
-                if len(prefix) >= 4:
-                    break
-            bom, encoding = next(((b, e) for b, e in BOMS if prefix.startswith(b)), (b"", "utf-8"))
-            decoder = codecs.getincrementaldecoder(encoding)()
-            try:
-                decoder.decode(prefix[len(bom) :])
-                yield bytes(prefix)
-                async for chunk in source:
-                    decoder.decode(chunk)
-                    yield chunk
-                decoder.decode(b"", final=True)
-            except UnicodeDecodeError as exc:
-                if not bom:
-                    raise LegacyEncoding from exc
-                raise FileSystemError("invalid_encoding", f"invalid file encoding: {path}") from exc
-            tail = content.encode(encoding)
-            yield tail
-
-    try:
-        if files.fs.storage.capabilities.native_append and previous.size is not None:
-            async with aclosing(combined()) as chunks:
-                async for _ in chunks:
-                    pass
-            size = previous.size + len(tail)
-            if size > files.call.limits.max_file_bytes:
-                raise FileSystemError("limit_exceeded", "max_file_bytes exceeded")
-            files.call.consume("max_total_write_bytes", size)
-            return await files.mutate(path, "append_bytes", tail, condition=condition)
-        return await files.write_bytes(path, combined(), condition=condition)
-    except LegacyEncoding:
-        doc = await snapshot(files, path)
-        if doc.version != previous.version:
-            raise FileSystemError("file_conflict", f"file changed while appending: {path}")
-        return await files.write_bytes(path, doc.encode(doc.text + content), condition=condition)
+    return TextSnapshot(text, encoding, bom, blob.version)
 
 
 async def utf8(source, *, metadata=None, skip_binary=False):
@@ -154,3 +102,91 @@ async def joined(paths, call, stdin, *, text=False):
 async def named(paths, call, stdin):
     for path in paths or ("-",):
         yield "-" if path == "-" else str(RemePath.parse(path)), source(path, call, stdin, text=True)
+
+
+async def _prefixed(first, stream):
+    if first is not None:
+        yield first
+    async for chunk in stream:
+        yield chunk
+
+
+async def _groups(candidates, batch):
+    pending = []
+    try:
+        async for path, discovered in candidates:
+            if path == "-":
+                if pending:
+                    yield pending
+                    pending = []
+                yield [(path, discovered)]
+                continue
+            pending.append((path, discovered))
+            if not batch or len(pending) == SMALL_FILE_COUNT:
+                yield pending
+                pending = []
+    except FileSystemError:
+        if pending:
+            yield pending
+        raise
+    if pending:
+        yield pending
+
+
+async def _decode_file(data, discovered):
+    if data.isascii():
+        return None if discovered and 0 in data[:4096] else data
+    metadata = {}
+    chunks = utf8(bytes_source(data), metadata=metadata, skip_binary=discovered)
+    result = b"".join([chunk async for chunk in chunks])
+    return None if metadata.get("binary") else result
+
+
+async def text_files(candidates, call, stdin, *, batch):
+    """Preserve file boundaries, including empty files, and skip discovered binaries."""
+    view = ScopedFileOps(call)
+    async for group in _groups(candidates, batch):
+        if group[0][0] == "-":
+            yield "-", stdin
+            continue
+        while group:
+            if batch:
+                results = await view.read_small_files([path for path, _ in group])
+                if results:
+                    entries = []
+                    try:
+                        for (path, discovered), data in zip(group, results):
+                            if isinstance(data, FileSystemError):
+                                raise data
+                            text = await _decode_file(data, discovered)
+                            if text is not None:
+                                entries.append((str(path), text))
+                    except FileSystemError:
+                        if entries:
+                            yield FileBatch(entries)
+                        raise
+                    if entries:
+                        yield FileBatch(entries)
+                    group = group[len(results) :]
+                    continue
+            path, discovered = group.pop(0)
+            metadata = {}
+            async with aclosing(utf8(view.read_bytes(path), metadata=metadata, skip_binary=discovered)) as stream:
+                first = await anext(stream, None)
+                if not metadata.get("binary"):
+                    yield str(path), _prefixed(first, stream)
+
+
+async def joined_files(paths, call, stdin):
+    async def candidates():
+        for path in paths:
+            yield path, False
+
+    async with aclosing(text_files(candidates(), call, stdin, batch=True)) as files:
+        async for item in files:
+            if isinstance(item, FileBatch):
+                yield b"".join(data for _, data in item.entries)
+            else:
+                _, stream = item
+                async for chunk in stream:
+                    yield chunk

@@ -59,6 +59,12 @@ body:
     validations:
       required: true
 
+  - type: input
+    id: installation
+    attributes:
+      label: Installation method, engine version and architecture (optional)
+      placeholder: e.g. pip, reme-engine 0.1.3, arm64
+
   - type: dropdown
     id: os
     attributes:

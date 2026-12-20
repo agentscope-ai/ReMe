@@ -3,13 +3,17 @@
 from dataclasses import replace
 
 from ...components.context_agent.control import current_run
-from ...components.file_system import BaseFileSystem, CallScope
+from ...components.file_system import FileSystem, CallScope
 from ...core.dependencies import Ref
-from ...core.job_scope import private_job
 from ...enumeration import ComponentEnum
 from ...schema.file_system import FileSystemError
 from ...schema.python_execution import python_commands
 from ..base_step import BaseStep
+
+
+def session_roots(context, sources):
+    root = context.app_config.workspace_path("resource_dir")
+    return tuple(root.child(name) for name in sources)
 
 
 class ScopedStep(BaseStep):
@@ -26,16 +30,14 @@ class ScopedStep(BaseStep):
 
 
 class FileSystemStep(ScopedStep):
-    file_system = Ref(BaseFileSystem, ComponentEnum.FILE_SYSTEM)
+    file_system = Ref(FileSystem, ComponentEnum.FILE_SYSTEM)
 
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        if self.app_context is not None:
-            resolve = self.app_context.app_config.workspace_path
-            for key in ("read_paths", "write_paths", "batch_read_paths", "batch_write_paths", "session_paths"):
-                paths = self.kwargs.get(key)
-                if isinstance(paths, (list, tuple)):
-                    self.kwargs[key] = [resolve(path) if isinstance(path, str) else path for path in paths]
+    @classmethod
+    def prepare_options(cls, context, options):
+        for key in ("read_paths", "write_paths", "batch_read_paths", "batch_write_paths"):
+            if key in options:
+                options[key] = tuple(context.app_config.workspace_path(p) for p in options[key])
+        return options
 
     @staticmethod
     def configured_scope(options):
@@ -46,36 +48,38 @@ class FileSystemStep(ScopedStep):
             ops=options.get("ops"),
         )
 
-    async def file_scope(self, allowed_paths, visible):
+    def scope_options(self, options):
+        if not current_run(self):
+            return options
+        return {
+            **options,
+            "read_paths": [*options.get("read_paths", []), *options.get("batch_read_paths", [])],
+            "write_paths": options.get("batch_write_paths", options.get("write_paths", [])),
+        }
+
+    async def file_scope(self, allowed_paths):
+        scope = self.configured_scope(self.scope_options(self.kwargs))
+        return await self.restrict(scope, allowed_paths, self.operation)
+
+    async def restrict(self, scope, allowed_paths, operation):
         fs = self.file_system
-        options = self.kwargs
-        batch = private_job.get() if self.context is None else current_run(self)
-        if batch:
-            options = {
-                **options,
-                "read_paths": [*options.get("read_paths", []), *options.get("batch_read_paths", [])],
-                "write_paths": options.get("batch_write_paths", options.get("write_paths", [])),
-            }
-        scope = self.configured_scope(options)
         scope = scope.restrict(await fs.map_workspace_paths(allowed_paths))
         if fs.read_only:
             scope = replace(scope, write_paths=())
-        if self.operation in ("shell", "python"):
+        if operation in ("shell", "python"):
             commands = fs.command_names
             if scope.commands is not None:
                 commands &= scope.commands
             ops = fs.exposed_ops
             if scope.ops is not None:
                 ops &= scope.ops
-            if self.operation == "python":
+            if operation == "python":
                 commands &= python_commands(ops)
             scope = replace(scope, commands=commands, ops=ops)
         return scope
 
     async def request_scope(self):
-        from ...core.job_scope import tool_scope
-
-        scope = await self.file_scope(self.context.get("_allowed_paths"), tool_scope.get())
+        scope = await self.file_scope(self.context.get("_allowed_paths"))
         return self.request_grant(self.file_system, scope)
 
     async def invoke(self, payload, scope):
@@ -83,8 +87,7 @@ class FileSystemStep(ScopedStep):
 
     async def execute(self):
         assert self.context is not None
-        key = self.kwargs.get("request_key")
-        payload = self.context[key] if key else self.context.arguments
+        payload = self.context.arguments
         scope = await self.request_scope()
         response = self.context.response
         try:

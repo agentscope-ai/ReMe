@@ -144,7 +144,7 @@ def _print_local_stream(response):
 
 
 def _local_http(host, options, job_name, payload, aliases, as_json):
-    from ...components.loopback import local_response
+    from ...components.client.loopback import local_response
 
     try:
         with local_response(host, options["port"], job_name, payload, options.get("timeout", 3600.0)) as response:

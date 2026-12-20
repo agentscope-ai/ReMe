@@ -12,10 +12,10 @@ from .manifest import PLUGIN_MANIFEST, parse_plugin_manifest
 def _validate_plugins(manager: PluginManager) -> None:
     """Validate imports, registry ownership, and merged application schema."""
     from ..config import resolve_app_config
-    from ..schema.application_config import ApplicationConfig
+    from ..core.application import Application
+    from ..config.prepare import prepare_context
 
-    runtime = manager.build_runtime(resolve_app_config(log_config=False))
-    ApplicationConfig.model_validate(runtime.config)
+    Application(_context=prepare_context(resolve_app_config(log_config=False), manager=manager))
 
 
 def validate_installed(name: str) -> list[str]:

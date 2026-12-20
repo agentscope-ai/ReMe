@@ -19,6 +19,7 @@ class StreamJob(BaseJob):
     """Job that streams chunks to a queue instead of returning a Response."""
 
     def __init__(self, *args, stream_queue_size: int = 0, **kwargs):
+        kwargs.setdefault("exposure", "http")
         super().__init__(*args, **kwargs)
         if isinstance(stream_queue_size, bool) or not isinstance(stream_queue_size, int) or stream_queue_size < 0:
             raise ValueError("stream_queue_size must be a nonnegative integer")

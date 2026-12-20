@@ -3,9 +3,9 @@
 import asyncio
 import importlib
 import json
-from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import aclosing
+from dataclasses import dataclass
 
 from ....schema.file_system import FileSystemError
 from ....schema.shell import EngineConfig
@@ -16,34 +16,56 @@ class EarlyClose(Exception):
     pass
 
 
+def consumes_all(emit):
+    """Unknown sinks, including command substitutions, remain demand-driven."""
+    return getattr(emit, "consume_all", False)
+
+
 class Pipe:
-    def __init__(self, call):
+    def __init__(self, call, *, consume_all=False):
+        self.consume_all = consume_all
+        self.pending = bytearray()
         self.call = call
-        self.chunks = deque()
+        self.chunk = None
         self.condition = asyncio.Condition()
         self.eof = False
         self.closed = False
-        self.delivered = 0
-        self.acknowledged = 0
+        self.delivered = False
 
-    async def write(self, data):
+    async def __call__(self, data):
         for offset in range(0, len(data), 65536):
             chunk = data[offset : offset + 65536]
-            async with self.condition:
-                await self.condition.wait_for(lambda: len(self.chunks) < 8 or self.closed)
-                if self.closed:
-                    raise EarlyClose()
-                self.call.consume("max_pipe_bytes", len(chunk))
-                self.chunks.append(chunk)
-                sequence = self.delivered + len(self.chunks)
-                self.condition.notify_all()
-                # Requesting the next chunk acknowledges processing this one.
-                # A reader that stops within a native batch closes instead.
-                await self.condition.wait_for(lambda: self.acknowledged >= sequence or self.closed)
-                if self.closed:
-                    raise EarlyClose()
+            if self.closed:
+                raise EarlyClose()
+            self.call.consume("max_pipe_bytes", len(chunk))
+            if self.consume_all and len(chunk) < 65536:
+                if len(self.pending) + len(chunk) > 65536:
+                    await self._flush()
+                self.pending.extend(chunk)
+            else:
+                await self._flush()
+                await self._send(chunk)
+
+    async def _flush(self):
+        if self.pending:
+            data = bytes(self.pending)
+            self.pending.clear()
+            await self._send(data)
+
+    async def _send(self, chunk):
+        async with self.condition:
+            if self.closed:
+                raise EarlyClose()
+            self.chunk = chunk
+            self.condition.notify_all()
+            # Requesting the next chunk acknowledges processing this one.
+            # A reader that stops within a native batch closes instead.
+            await self.condition.wait_for(lambda: self.chunk is None or self.closed)
+            if self.closed:
+                raise EarlyClose()
 
     async def finish(self):
+        await self._flush()
         async with self.condition:
             self.eof = True
             self.condition.notify_all()
@@ -53,29 +75,32 @@ class Pipe:
 
     async def __anext__(self):
         async with self.condition:
-            self.acknowledged = self.delivered
-            self.condition.notify_all()
-            await self.condition.wait_for(lambda: self.chunks or self.eof or self.closed)
-            if self.closed or not self.chunks:
+            if self.delivered:
+                self.chunk = None
+                self.delivered = False
+                self.condition.notify_all()
+            await self.condition.wait_for(lambda: self.chunk is not None or self.eof or self.closed)
+            if self.closed or self.chunk is None:
                 raise StopAsyncIteration
-            chunk = self.chunks.popleft()
-            self.delivered += 1
-            self.condition.notify_all()
-            return chunk
+            self.delivered = True
+            return self.chunk
 
     async def aclose(self):
         async with self.condition:
             self.closed = True
-            self.chunks.clear()
+            self.chunk = None
+            self.pending.clear()
             self.condition.notify_all()
 
 
 class OutputCollector:
+    consume_all = True
+
     def __init__(self, limit, *, keep_tail=False):
         self.limit, self.data, self.truncated = limit, bytearray(), False
         self.keep_tail = keep_tail
 
-    async def write(self, data):
+    async def __call__(self, data):
         remaining = self.limit - len(self.data)
         if self.keep_tail and len(data) > remaining:
             del self.data[: len(data) - remaining]
@@ -116,22 +141,16 @@ async def bytes_source(data):
         yield data[offset : offset + 65536]
 
 
-OPERATIONS = frozenset(
-    (
-        "search line_select head tail wc cut uniq sort diff digest tr nl paste comm "
-        "base64 hex format sequence sed jq awk"
-    ).split()
-)
-OPERATION_LIMITS = frozenset(
-    "max_record_bytes max_sort_bytes max_sort_records max_pattern_bytes max_diff_bytes max_diff_lines max_multi_inputs "
-    "max_program_bytes max_program_instructions max_vm_steps max_vm_stack max_value_depth max_json_value_bytes "
-    "max_generated_records max_numeric_digits max_format_width".split()
-)
-
-
 async def close_source(source):
     if close := getattr(source, "aclose", None):
         await close()
+
+
+@dataclass
+class FileBatch:
+    """Complete, already authorized text files with a bounded aggregate input size."""
+
+    entries: list[tuple[str, bytes]]
 
 
 class EngineRun:
@@ -147,7 +166,8 @@ class EngineRun:
     async def _step(self, method, *args):
         self.call.check()
         try:
-            return await self.engine.step(getattr(self.stream, method), *args)
+            function = getattr(self.stream, method) if isinstance(method, str) else method
+            return await self.engine.step(function, *args)
         except FileSystemError as exc:
             if exc.code != "limit_exceeded" or self.input_path is None:
                 raise
@@ -163,39 +183,94 @@ class EngineRun:
                 break
             batch = await self._step("drain")
 
-    async def _feed(self, source, input_index=None):
-        stopped = False
+    def _frames(self, batch):
+        while True:
+            yield batch
+            if not batch.busy:
+                return batch
+            batch = self.stream.drain()
+
+    def _push(self, chunk):
+        offset = 0
+        while offset < len(chunk):
+            piece = chunk[offset : offset + self.engine.input_chunk_bytes]
+            batch = self.stream.feed(piece)
+            if not batch.consumed and not batch.busy and not batch.done:
+                raise FileSystemError("engine_protocol", "native engine made no progress")
+            offset += batch.consumed
+            batch = yield from self._frames(batch)
+            if batch.done:
+                return batch
+        return None
+
+    def _file_frames(self, files):
+        for label, data in files.entries:
+            self.input_path = label
+            self.stream.begin_file(label)
+            batch = yield from self._frames(self.stream.drain())
+            if not batch.done and data:
+                batch = yield from self._push(data)
+            stop = batch is not None and batch.stop_scope == "operation"
+            batch = yield from self._frames(self.stream.end_file())
+            self.input_path = None
+            if stop or batch.stop_scope == "operation":
+                return
+
+    @staticmethod
+    def _advance(frames, size, pending):
+        # Never run past a streaming consumer's next output. Bound work even
+        # for a dense match or an engine configured with tiny input slices.
+        events = consumed = 0
+        for _ in range(128):
+            batch = next(frames, None)
+            if batch is None:
+                return True
+            pending.append(batch)
+            events += len(batch.events)
+            if size is not None:
+                consumed += batch.consumed
+                if not batch.busy and (consumed >= size or batch.done):
+                    return True
+            if batch.output or events >= (128 if size is None else 1) or batch.busy:
+                break
+        return False
+
+    async def _drive(self, frames, *, size=None):
+        while True:
+            batches = []
+            try:
+                finished = await self._step(self._advance, frames, size, batches)
+            except FileSystemError:
+                # Preserve output from files completed before a later native error.
+                for batch in batches:
+                    yield batch
+                raise
+            for batch in batches:
+                if batch.status is not None:
+                    self.status = batch.status
+                yield batch
+            if finished:
+                break
+
+    async def _feed(self, source):
         try:
             async for chunk in source:
                 if not isinstance(chunk, bytes):
                     raise FileSystemError("invalid_input", "engine input must be bytes")
-                offset = 0
-                while offset < len(chunk):
-                    piece = chunk[offset : offset + self.engine.config.input_chunk_bytes]
-                    batch = (
-                        await self._step("feed", piece)
-                        if input_index is None
-                        else await self._step("feed_input", input_index, piece)
-                    )
-                    consumed = batch.consumed
-                    if consumed == 0 and not batch.busy and not batch.done:
-                        raise FileSystemError("engine_protocol", "native engine made no progress")
-                    offset += consumed
-                    async for batch in self._batches(batch):
-                        yield batch
-                    stopped = batch.done
-                    if stopped:
-                        return
+                if not chunk:
+                    continue
+                async for batch in self._drive(self._push(chunk), size=len(chunk)):
+                    yield batch
+                if batch.done:
+                    return
         finally:
             await close_source(source)
 
     async def batches(self):
-        engine, call = self.engine, self.call
-        limits = {name: getattr(call.limits, name) for name in OPERATION_LIMITS}
-        limits["max_output_bytes"] = call.limits.max_pipe_bytes
+        engine = self.engine
 
         async def open_stream():
-            self.stream = await engine.step(engine.native.open, self.kind, self.config, limits)
+            self.stream = await engine.step(engine.native.open, self.kind, self.config, engine.overrides)
             engine.streams.add(self.stream)
 
         opening = asyncio.create_task(open_stream())
@@ -208,7 +283,14 @@ class EngineRun:
                 async for batch in self._multi():
                     yield batch
             elif self.files is not None and not stop:
-                async for label, source in self.files:
+                async for item in self.files:
+                    if isinstance(item, FileBatch):
+                        async for batch in self._drive(self._file_frames(item)):
+                            yield batch
+                        if batch.stop_scope == "operation":
+                            break
+                        continue
+                    label, source = item
                     self.input_path = label if label != "-" else None
                     await self._step("begin_file", label)
                     async for batch in self._batches(await self._step("drain")):
@@ -269,7 +351,7 @@ class EngineRun:
                     continue
                 if not tails[index]:
                     continue
-            piece = tails[index][: self.engine.config.input_chunk_bytes]
+            piece = tails[index][: self.engine.input_chunk_bytes]
             batch = await self._step("feed_input", index, piece)
             tails[index] = tails[index][batch.consumed :]
             if not batch.consumed and not batch.busy and not batch.done:
@@ -287,7 +369,9 @@ class EngineRun:
 
 
 class RustEngine:
-    def __init__(self, config: EngineConfig):
+    def __init__(self, config: EngineConfig, pipe_bytes):
+        self.overrides = dict(config.operations)
+        self.overrides["max_output_bytes"] = min(pipe_bytes, self.overrides.get("max_output_bytes", pipe_bytes))
         self.config = config
         self.pool = None
         self.native = None
@@ -295,16 +379,21 @@ class RustEngine:
         self.pending = set()
         self.slots = asyncio.Semaphore(config.max_pending_steps)
 
-    async def start(self):
+    async def start(self, operations):
         try:
             module = importlib.import_module("reme_engine")
         except ImportError as exc:
             raise FileSystemError("engine_dependency", "install the matching reme-engine package") from exc
         info = module.engine_info()
-        if not OPERATIONS <= set(info.supported_operations) or "file_computation" not in info.supported_features:
+        if not operations <= set(info.supported_operations) or not {"file_computation", "resolved_limits"} <= set(
+            info.supported_features
+        ):
             raise FileSystemError("engine_dependency", "reme-engine lacks required file-computation capabilities")
+        engine_limits, self.operation_limits = module.RemeEngine.resolve_limits(self.config.limits, self.overrides)
+        self.input_chunk_bytes = engine_limits["input_chunk_bytes"]
+        self.max_streams = engine_limits["max_streams"]
         self.pool = ThreadPoolExecutor(max_workers=self.config.max_workers, thread_name_prefix="reme-file-engine")
-        self.native = await self.step(module.RemeEngine, self.config.native_limits())
+        self.native = await self.step(module.RemeEngine, engine_limits)
 
     async def step(self, function, *args):
         async with self.slots:
@@ -321,10 +410,11 @@ class RustEngine:
 
     async def validate(self, kind, config, call):
         call.check()
-        limits = {name: getattr(call.limits, name) for name in OPERATION_LIMITS}
-        key = json.dumps([kind, config, limits], sort_keys=True, separators=(",", ":"), allow_nan=False)
+        key = json.dumps([kind, config], sort_keys=True, separators=(",", ":"), allow_nan=False)
         if key not in call.native_validations:
-            call.native_validations[key] = asyncio.create_task(self.step(self.native.validate, kind, config, limits))
+            call.native_validations[key] = asyncio.create_task(
+                self.step(self.native.validate, kind, config, self.overrides)
+            )
         await call.native_validations[key]
 
     def run(self, kind, config, call, **inputs) -> EngineRun:

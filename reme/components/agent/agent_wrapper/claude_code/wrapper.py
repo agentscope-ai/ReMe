@@ -1,19 +1,18 @@
 """Claude Code SDK backend for the unified agent wrapper."""
 
 import asyncio
-import json
 import os
 import sys
 from collections.abc import AsyncGenerator
 from contextlib import aclosing, asynccontextmanager
-from dataclasses import asdict, dataclass, fields
+from dataclasses import fields
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
-from .....constants import PROACTIVE_MESSAGE_ID_PREFIX, REME_IPV4_LOOPBACK_HOST
-from .....core.job_scope import service_tool_scope, tool_arguments, tool_parameters
+from .....constants import REME_IPV4_LOOPBACK_HOST
+from .....core.job_scope import invoke_tool, tool_parameters
 from .....core.registry import R
 from .....enumeration import ChunkEnum
 from .....schema import (
@@ -22,33 +21,16 @@ from .....schema import (
     SessionSnapshot,
     SessionStatus,
     StreamChunk,
-    TokenUsage,
 )
 from .....utils.concurrency import finish_cleanup
 from ...anthropic_relay import BaseAnthropicRelay
 from ..base import BaseAgentWrapper
-from ..session_append import (
-    SessionAppendRejected,
-    check_guard,
-    check_identity,
-    validate_append,
-)
-from . import session_history
-from .sessions import AppendRecord, CcSessions, SessionData, input_frame, native_id
+from ..session_append import check_guard, validate_append
+from . import append, events, session_history
+from .sessions import CcSessions, SessionData, input_frame, native_id
 
 if TYPE_CHECKING:
-    from claude_agent_sdk import AssistantMessage, ResultMessage, UserMessage
-
     from .....jobs import BaseJob
-
-
-@dataclass(frozen=True)
-class _BlockState:
-    """Metadata needed to correlate one streamed content block."""
-
-    block_id: str | None
-    block_type: str
-    tool_name: str | None
 
 
 @R.register("claude_code")
@@ -84,11 +66,6 @@ class CcAgentWrapper(BaseAgentWrapper):
                 key = "append" if prompt["type"] == "preset" else "prompt"
                 return {**prompt, key: super()._append_system_prompt(prompt.get(key), section)}
         return super()._append_system_prompt(prompt, section)
-
-    @staticmethod
-    def _claude_usage(usage: dict[str, Any] | None) -> TokenUsage:
-        """Normalize Claude CLI's input/output usage."""
-        return TokenUsage.from_provider(usage or {})
 
     @property
     def session_path(self) -> Path:
@@ -158,8 +135,8 @@ class CcAgentWrapper(BaseAgentWrapper):
     @staticmethod
     def _check_append_result(message):
         if message.is_error or message.subtype != "success":
-            raise RuntimeError(CcAgentWrapper._result_error_text(message))
-        if message.num_turns != 0 or CcAgentWrapper._claude_usage(message.usage).total_tokens:
+            raise RuntimeError(events.result_error_text(message))
+        if message.num_turns != 0 or events.usage_from_message(message.usage).total_tokens:
             raise RuntimeError("Claude session append unexpectedly invoked a model")
 
     async def _create_session(self, **kwargs) -> str:
@@ -247,7 +224,7 @@ class CcAgentWrapper(BaseAgentWrapper):
         runtime = self._sessions.runtimes.get(session_id)
         if entries is None and runtime is None:
             raise FileNotFoundError(f"Claude session not found: {session_id}")
-        messages = session_history.messages(session_id, entries or [], data, self._message_content_to_chunks)
+        messages = session_history.messages(session_id, entries or [], data, events.message_content_to_chunks)
         if runtime is not None:
             session_history.overlay_live(messages, runtime)
         return SessionSnapshot(
@@ -313,9 +290,9 @@ class CcAgentWrapper(BaseAgentWrapper):
             if delivery == "immediate":
                 async with runtime.appends.lock:
                     if runtime.running and not runtime.finishing:
-                        pending, accepted = await self._prepare_append(*arguments)
+                        pending, accepted = await append.prepare(self, *arguments)
                         if pending is not None and runtime.client is not None:
-                            await self._submit_append(session_id, runtime, pending)
+                            await append.submit(self, session_id, runtime, pending)
                     else:
                         pending = accepted = None
                 if accepted is not None:
@@ -324,16 +301,16 @@ class CcAgentWrapper(BaseAgentWrapper):
                     return await pending.wait()
             async with self._sessions.lease(session_id):
                 async with runtime.appends.lock:
-                    pending, accepted = await self._prepare_append(*arguments)
+                    pending, accepted = await append.prepare(self, *arguments)
                 if accepted is not None:
                     return accepted
 
                 async def commit():
                     await self._inject(
                         self._injection_options(session_id, runtime.data),
-                        self._append_frames(session_id, runtime.data, pending.payload),
+                        append.frames(session_id, runtime.data, pending.payload),
                     )
-                    await self._commit_appends(session_id, runtime)
+                    await append.commit(self, session_id, runtime)
                     if not pending.receipt.done():
                         raise RuntimeError("Claude acknowledged append without persisting its native message")
 
@@ -343,105 +320,6 @@ class CcAgentWrapper(BaseAgentWrapper):
                     runtime.appends.fail(exc)
                     raise
                 return await pending.wait()
-
-    async def _prepare_append(
-        self,
-        session_id,
-        runtime,
-        content,
-        message_id,
-        role,
-        delivery,
-        expected_turn_id,
-        expected_revision,
-    ):
-        identifier = f"{PROACTIVE_MESSAGE_ID_PREFIX}{message_id}"
-        pending = runtime.appends.get(identifier, content, role)
-        if pending is not None:
-            return pending, None
-        if runtime.data is None:
-            runtime.data = await self._sessions.load(session_id, self._session_defaults())
-        data = runtime.data
-        entries = await self._sessions.entries(session_id, data, self.kwargs.get("session_store"))
-        if entries is None and not runtime.running:
-            raise FileNotFoundError(f"Claude session not found: {session_id}")
-        record = next((item for item in data.appends if item.message.id == identifier), None)
-        if record is not None:
-            check_identity(record.message, content, role)
-            native = next((entry for entry in entries or [] if entry.get("uuid") == record.native_id), None)
-            if native is not None:
-                message = session_history.accepted_message(native, record)
-                record.accepted = True
-                await self._sessions.save(session_id, data)
-                return None, message
-            if record.accepted:
-                raise RuntimeError("Accepted Claude message is missing from native history")
-        if data.waiting or runtime.state == "requires_action":
-            if record is None:
-                raise SessionAppendRejected("Session must be idle before appending")
-            raise RuntimeError("Session must be idle before appending")
-        if record is None:
-            snapshot = await self.read_session(session_id)
-            check_guard(snapshot, expected_turn_id, expected_revision)
-            record = AppendRecord(
-                native_id=native_id(session_id, f"append:{message_id}"),
-                message=SessionMessage(
-                    id=identifier,
-                    role=role,
-                    content=content,
-                    source="proactive",
-                    created_at=datetime.now(timezone.utc).isoformat(),
-                    delivery=delivery,
-                    origin_session_id=session_id,
-                    turn_id=snapshot.last_turn_id,
-                ),
-            )
-            data.appends.append(record)
-        self._append_frames(session_id, data, record)
-        await self._sessions.save(session_id, data)
-        return runtime.appends.add(record.message, record), None
-
-    @staticmethod
-    def _append_frames(session_id, data, record):
-        frames = [input_frame(session_id, record.native_id, record.message.content, record.message.role)]
-        if record.message.role == "assistant":
-            identifier = native_id(session_id, f"flush:{record.native_id}")
-            if identifier not in data.hidden_ids:
-                data.hidden_ids.append(identifier)
-            frames.append(input_frame(session_id, identifier, ""))
-        return frames
-
-    async def _submit_append(self, session_id, runtime, pending):
-        # The CLI merges adjacent queued user frames. Finish one append's
-        # assistant/flush or user batch before admitting the next native batch.
-        if pending.submitted or any(item.submitted for item in runtime.appends.pending.values()):
-            return
-        pending.submitted = True
-        frames = self._append_frames(session_id, runtime.data, pending.payload)
-
-        async def inputs():
-            for frame in frames:
-                yield frame
-
-        await finish_cleanup(runtime.client.query(inputs()))
-        self.logger.info(f"Claude append session={session_id} message={pending.message.id} result=submitted")
-
-    async def _commit_appends(self, session_id, runtime):
-        if not runtime.appends.pending:
-            return
-        async with runtime.appends.lock:
-            entries = await self._sessions.entries(session_id, runtime.data, self.kwargs.get("session_store"))
-            ready = []
-            for pending in runtime.appends.pending.values():
-                record = pending.payload
-                entry = next((entry for entry in entries or [] if entry.get("uuid") == record.native_id), None)
-                if entry is not None:
-                    ready.append(session_history.accepted_message(entry, record))
-                    record.accepted = True
-            await self._sessions.save(session_id, runtime.data)
-            for message in ready:
-                runtime.appends.resolve(message)
-                self.logger.info(f"Claude append session={session_id} message={message.id} result=persisted")
 
     @classmethod
     def _make_tool(
@@ -460,8 +338,7 @@ class CcAgentWrapper(BaseAgentWrapper):
         )
 
         async def run_job(args):
-            with service_tool_scope(names if names is not None else frozenset({job.name})):
-                response = await job(**tool_arguments(dict(args), injected))
+            response = await invoke_tool(job, dict(args), injected, names if names is not None else {job.name})
             text, previews = response.tool_content(getattr(job, "result_kind", "auto"))
             blocks = [{"type": "text", "text": text}] if text is not None else []
             blocks.extend(image_content(item).model_dump(by_alias=True, exclude_none=True) for item in previews)
@@ -601,220 +478,6 @@ class CcAgentWrapper(BaseAgentWrapper):
 
         return opts
 
-    # ----- StreamChunk conversion -------------------------------------------
-
-    @classmethod
-    # pylint: disable=too-many-return-statements
-    def _raw_event_to_chunk(
-        cls,
-        raw: dict,
-        session_id: str | None = None,
-        block_states: dict[int, _BlockState] | None = None,
-        message_id: str | None = None,
-    ) -> StreamChunk:
-        """Normalize model-message and block events, retaining unknown payloads."""
-        event_type = raw.get("type", "")
-        common = {"session_id": session_id, "message_id": message_id, "chunk": None}
-        if event_type in {"message_start", "message_stop"}:
-            if event_type == "message_start" and block_states is not None:
-                block_states.clear()
-            return cls._chunk(
-                ChunkEnum.DATA,
-                **common,
-                event="start" if event_type == "message_start" else "end",
-                block_id=f"message:{message_id}",
-                metadata={"kind": "message", "visibility": "diagnostic", "native": raw},
-            )
-        if event_type == "message_delta":
-            usage = cls._claude_usage(raw.get("usage"))
-            common["chunk"] = usage.model_dump()
-            return cls._chunk(
-                ChunkEnum.USAGE,
-                **common,
-                event="end",
-                input_tokens=usage.input_tokens,
-                output_tokens=usage.output_tokens,
-                metadata={
-                    "stop_reason": raw.get("delta", {}).get("stop_reason"),
-                    "usage": usage.model_dump(),
-                    "native": raw,
-                },
-            )
-
-        index = raw.get("index", 0)
-        block = raw.get("content_block", {})
-        if event_type == "content_block_start":
-            state = _BlockState(
-                block.get("id") or f"{message_id or 'message'}:{index}",
-                block.get("type", ""),
-                block.get("name"),
-            )
-            if block_states is not None:
-                block_states[index] = state
-        else:
-            state = block_states.get(index) if block_states is not None else None
-        if event_type == "content_block_stop" and block_states is not None:
-            block_states.pop(index, None)
-        operation = {"content_block_start": "start", "content_block_delta": "delta", "content_block_stop": "end"}.get(
-            event_type,
-        )
-        if state is not None and operation:
-            common.update(event=operation, block_id=state.block_id)
-            delta = raw.get("delta", {})
-            if event_type == "content_block_delta" and delta.get("type") not in {
-                "text_delta",
-                "thinking_delta",
-                "input_json_delta",
-            }:
-                return cls._chunk(ChunkEnum.DATA, **{**common, "chunk": raw}, metadata={"visibility": "diagnostic"})
-            metadata = {
-                "native": {key: value for key, value in block.items() if key not in {"text", "thinking", "input"}},
-            }
-            if state.block_type == "text":
-                common["chunk"] = delta.get("text") if operation == "delta" else block.get("text")
-                return cls._chunk(ChunkEnum.CONTENT, **common, metadata=metadata)
-            if state.block_type == "thinking":
-                common["chunk"] = delta.get("thinking") if operation == "delta" else block.get("thinking")
-                return cls._chunk(ChunkEnum.THINK, **common, metadata=metadata)
-            if state.block_type in {"tool_use", "server_tool_use"}:
-                common["chunk"] = delta.get("partial_json") if operation == "delta" else block.get("input") or None
-                return cls._chunk(
-                    ChunkEnum.TOOL_CALL,
-                    **common,
-                    tool_call_id=state.block_id,
-                    tool_call_name=state.tool_name,
-                    metadata=metadata,
-                )
-        common.update(chunk=raw, event="end")
-        return cls._chunk(ChunkEnum.DATA, **common, metadata={"visibility": "diagnostic"})
-
-    @classmethod
-    def _message_content_to_chunks(
-        cls,
-        msg: "AssistantMessage | UserMessage",
-        session_id: str | None = None,
-        visible_tool_call_ids: set[str] | None = None,
-        include_text: bool = False,
-        message_id: str | None = None,
-        block_offset: int = 0,
-    ) -> list[StreamChunk]:
-        """Use completed SDK blocks as authoritative snapshots, including tool results."""
-        from claude_agent_sdk import (
-            ServerToolResultBlock,
-            ServerToolUseBlock,
-            TextBlock,
-            ThinkingBlock,
-            ToolResultBlock,
-            ToolUseBlock,
-        )
-
-        chunks: list[StreamChunk] = []
-        content = getattr(msg, "content", None)
-        if isinstance(content, str):
-            if include_text:
-                chunks.append(
-                    cls._chunk(
-                        ChunkEnum.CONTENT,
-                        session_id=session_id,
-                        message_id=message_id,
-                        block_id=f"{message_id}:0",
-                        event="end",
-                        chunk=content,
-                    ),
-                )
-            return chunks
-        for index, block in enumerate(content or [], start=block_offset):
-            common = {
-                "session_id": session_id,
-                "message_id": message_id,
-                "event": "end",
-                "block_id": f"{message_id or 'message'}:{index}",
-            }
-            if include_text and isinstance(block, (TextBlock, ThinkingBlock)):
-                thinking = isinstance(block, ThinkingBlock)
-                chunks.append(
-                    cls._chunk(
-                        ChunkEnum.THINK if thinking else ChunkEnum.CONTENT,
-                        **common,
-                        chunk=block.thinking if thinking else block.text,
-                        metadata={"native": {"signature": block.signature}} if thinking else {},
-                    ),
-                )
-            elif include_text and isinstance(block, (ToolUseBlock, ServerToolUseBlock)):
-                common["block_id"] = block.id
-                chunks.append(
-                    cls._chunk(
-                        ChunkEnum.TOOL_CALL,
-                        **common,
-                        tool_call_id=block.id,
-                        tool_call_name=block.name,
-                        chunk=block.input,
-                    ),
-                )
-                if visible_tool_call_ids is not None:
-                    visible_tool_call_ids.add(block.id)
-            elif isinstance(block, (ToolResultBlock, ServerToolResultBlock)):
-                if visible_tool_call_ids is not None and block.tool_use_id not in visible_tool_call_ids:
-                    continue
-                common["block_id"] = block.tool_use_id
-                payload = {"tool_use_id": block.tool_use_id, "content": block.content}
-                if isinstance(block, ToolResultBlock):
-                    payload["is_error"] = block.is_error
-                chunks.append(
-                    cls._chunk(
-                        ChunkEnum.TOOL_RESULT,
-                        **common,
-                        tool_call_id=block.tool_use_id,
-                        chunk=payload,
-                        status="failed" if payload.get("is_error") else "completed",
-                    ),
-                )
-        return chunks
-
-    @classmethod
-    def _result_error_text(cls, msg: "ResultMessage") -> str:
-        """Return the error text used by both the SDK and unified chunks."""
-        return "; ".join(msg.errors or []) or msg.result or str(msg.subtype)
-
-    @classmethod
-    def _result_message_to_chunks(cls, msg: "ResultMessage") -> list[StreamChunk]:
-        """Convert the SDK terminal result into usage and error chunks."""
-        session_id = msg.session_id or ""
-        usage = msg.usage or {}
-        normalized = cls._claude_usage(usage)
-        chunks = [
-            cls._chunk(
-                ChunkEnum.USAGE,
-                session_id=session_id,
-                chunk=json.dumps(normalized.model_dump()),
-                input_tokens=normalized.input_tokens,
-                output_tokens=normalized.output_tokens,
-                metadata={
-                    "usage": normalized.model_dump(),
-                    "duration_ms": msg.duration_ms,
-                    "duration_api_ms": msg.duration_api_ms,
-                    "stop_reason": msg.stop_reason,
-                    "num_turns": msg.num_turns,
-                    "total_cost_usd": msg.total_cost_usd,
-                    "model_usage": msg.model_usage,
-                    "permission_denials": msg.permission_denials,
-                    "deferred_tool_use": (asdict(msg.deferred_tool_use) if msg.deferred_tool_use else None),
-                    "api_error_status": msg.api_error_status,
-                    "native": cls._serialize(msg),
-                },
-            ),
-        ]
-        if msg.is_error:
-            chunks.append(
-                cls._chunk(
-                    ChunkEnum.ERROR,
-                    session_id=session_id,
-                    chunk=cls._result_error_text(msg),
-                    metadata={"api_error_status": msg.api_error_status},
-                ),
-            )
-        return chunks
-
     # ----- reply / reply_stream --------------------------------------------
 
     async def compact_session(self, session_id: str) -> None:
@@ -896,7 +559,7 @@ class CcAgentWrapper(BaseAgentWrapper):
                 async def settle():
                     try:
                         if runtime.data is not None:
-                            await self._commit_appends(session_id, runtime)
+                            await append.commit(self, session_id, runtime)
                             async with runtime.appends.lock:
                                 data = runtime.data
                                 entries = await self._sessions.entries(session_id, data, options.session_store)
@@ -936,7 +599,7 @@ class CcAgentWrapper(BaseAgentWrapper):
                 async with runtime.appends.lock:
                     runtime.client = client
                     for pending in runtime.appends.pending.values():
-                        await self._submit_append(session_id, runtime, pending)
+                        await append.submit(self, session_id, runtime, pending)
                 complete = False
                 closing = False
                 async with aclosing(client.receive_messages()) as messages:
@@ -954,18 +617,18 @@ class CcAgentWrapper(BaseAgentWrapper):
                                 self._check_append_result(message)
                                 async with asyncio.timeout(30):
                                     while any(item.submitted for item in runtime.appends.pending.values()):
-                                        await self._commit_appends(session_id, runtime)
+                                        await append.commit(self, session_id, runtime)
                                         if any(item.submitted for item in runtime.appends.pending.values()):
                                             await asyncio.sleep(0.02)
                                 async with runtime.appends.lock:
                                     for pending in runtime.appends.pending.values():
-                                        await self._submit_append(session_id, runtime, pending)
+                                        await append.submit(self, session_id, runtime, pending)
                             else:
                                 complete = True
                                 async with runtime.appends.lock:
                                     runtime.finishing = True
                                     for pending in runtime.appends.pending.values():
-                                        await self._submit_append(session_id, runtime, pending)
+                                        await append.submit(self, session_id, runtime, pending)
                                 yield message
                         else:
                             yield message
@@ -990,7 +653,7 @@ class CcAgentWrapper(BaseAgentWrapper):
             UserMessage,
         )
 
-        block_states: dict[str | None, dict[int, _BlockState]] = {}
+        block_states: dict[str | None, dict[int, events.BlockState]] = {}
         visible_tool_call_ids: set[str] = set()
         partial_message_ids: dict[str | None, str] = {}
         current_session_id = None
@@ -1030,7 +693,7 @@ class CcAgentWrapper(BaseAgentWrapper):
                     if isinstance(msg, StreamEvent):
                         if msg.event.get("type") == "message_start":
                             partial_message_ids[parent_id] = msg.event.get("message", {}).get("id") or msg.uuid
-                        chunk = self._raw_event_to_chunk(
+                        chunk = events.raw_event_to_chunk(
                             msg.event,
                             session_id=current_session_id,
                             block_states=block_states.setdefault(parent_id, {}),
@@ -1047,7 +710,7 @@ class CcAgentWrapper(BaseAgentWrapper):
                             or getattr(msg, "uuid", None)
                             or uuid4().hex
                         )
-                        chunks = self._message_content_to_chunks(
+                        chunks = events.message_content_to_chunks(
                             msg,
                             current_session_id,
                             visible_tool_call_ids,
@@ -1059,7 +722,7 @@ class CcAgentWrapper(BaseAgentWrapper):
                     elif isinstance(msg, ResultMessage):
                         if msg.is_error:
                             expected_trailing_error = (
-                                f"Claude Code returned an error result: {self._result_error_text(msg)}"
+                                f"Claude Code returned an error result: {events.result_error_text(msg)}"
                             )
                         if not emitted_content and msg.result:
                             chunks.append(
@@ -1070,7 +733,7 @@ class CcAgentWrapper(BaseAgentWrapper):
                                     chunk=msg.result,
                                 ),
                             )
-                        chunks.extend(self._result_message_to_chunks(msg))
+                        chunks.extend(events.result_message_to_chunks(msg))
                         status = "completed"
                         if msg.terminal_reason in {"aborted_streaming", "aborted_tools"}:
                             status = "interrupted"
@@ -1078,14 +741,14 @@ class CcAgentWrapper(BaseAgentWrapper):
                             status = "failed"
                         elif msg.deferred_tool_use is not None:
                             status = "waiting"
-                        usage = self._claude_usage(msg.usage) if msg.usage is not None else None
+                        usage = events.usage_from_message(msg.usage) if msg.usage is not None else None
                         result = self._reply_result(
                             session_id=msg.session_id or "",
                             result=msg.result,
                             structured_output=msg.structured_output,
                             usage=usage,
                             status=status,
-                            error=self._result_error_text(msg) if status == "failed" else None,
+                            error=events.result_error_text(msg) if status == "failed" else None,
                             raw=self._serialize(msg),
                         )
                     elif isinstance(msg, MirrorErrorMessage):

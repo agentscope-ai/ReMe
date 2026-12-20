@@ -10,17 +10,25 @@ from ...schema.file_path import PathGrant, RemePath
 from ...schema.file_system import FileSystemError
 
 from ...jobs import SequentialJob
+from ...core.job_scope import visible_jobs
 from ...core.registry import R
-from ._base import FileSystemStep
+from ._base import FileSystemStep, session_roots
 
 
 @R.register("fs_shell_step")
 class ShellStep(FileSystemStep):
     operation = "shell"
 
+    @classmethod
+    def prepare_options(cls, context, options):
+        options = super().prepare_options(context, options)
+        if "session_sources" in options:
+            options["session_sources"] = session_roots(context, options["session_sources"])
+        return options
+
     @cached_property
     def session_paths(self):
-        roots = tuple(map(RemePath.parse, self.kwargs.get("session_paths", ())))
+        roots = self.kwargs.get("session_sources", ())
         if not roots:
             return ()
         try:
@@ -67,25 +75,22 @@ class ShellStep(FileSystemStep):
                 run.validate()
             return await super().invoke(payload, scope)
 
-    async def file_scope(self, allowed_paths, visible):
-        shell = await super().file_scope(allowed_paths, visible)
-        if self.app_context is None:
+    async def file_scope(self, allowed_paths):
+        shell = await super().file_scope(allowed_paths)
+        if not self.app_context or "python" not in shell.commands:
             return shell
         job = self.app_context.jobs.get("python")
+        step = job.single_step if type(job) is SequentialJob else None
         if (
-            "python" in shell.commands
-            and shell.python_enabled
-            and type(job) is SequentialJob
-            and job.enabled
-            and len(job.step_specs) == 1
-            and (visible is None or job.enable_serve and job.name in visible)
+            shell.python_enabled
+            and step
+            and step.implementation is PythonStep
+            and step.options.get("file_system", "default") == self.file_system.name
+            and "python" in visible_jobs(self.app_context)
         ):
-            step, options = job.step_specs[0]
-            python = step(**options) if step is PythonStep and not options.get("input_mapping") else None
-            if python is not None and python.file_system is self.file_system:
-                nested = await python.file_scope(job.kwargs.get("_allowed_paths"), visible)
-                # Only the intersection can be reached through this shell.
-                return replace(shell, ops=None, nested_python=shell.intersect(nested))
+            scope = PythonStep.configured_scope(self.scope_options(step.options))
+            nested = await self.restrict(scope, job.kwargs.get("_allowed_paths"), "python")
+            return replace(shell, ops=None, nested_python=shell.intersect(nested))
         return replace(shell, commands=shell.commands - {"python"}, ops=None, python_enabled=False)
 
 

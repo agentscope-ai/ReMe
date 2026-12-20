@@ -134,13 +134,18 @@ class LocalStorage(BaseStorage):
         if self._private(path.parts):
             raise FileSystemError("permission_denied", "reserved workspace path")
         # Each concurrent spelling check needs its own directory cursor.
-        descriptor = self._os.open(".", os.O_RDONLY | self._os.O_DIRECTORY, dir_fd=self._root_fd)
+        descriptor = self._root_fd
+        if descriptor is None:
+            raise FileSystemError("closed", "storage is closed")
+        if sys.platform == "darwin" or os.name == "nt":
+            descriptor = self._os.open(".", os.O_RDONLY | self._os.O_DIRECTORY, dir_fd=self._root_fd)
         parts = path.parts or (".",)
         try:
             for part in parts[:-1]:
                 self._check_name(descriptor, part)
                 child = self._os.open(part, os.O_RDONLY | self._os.O_DIRECTORY | self._os.O_NOFOLLOW, dir_fd=descriptor)
-                self._os.close(descriptor)
+                if descriptor != self._root_fd:
+                    self._os.close(descriptor)
                 descriptor = child
             if not path.is_root:
                 self._check_name(descriptor, parts[-1])
@@ -148,7 +153,8 @@ class LocalStorage(BaseStorage):
         except OSError as exc:
             raise _error(exc, path) from exc
         finally:
-            self._os.close(descriptor)
+            if descriptor != self._root_fd:
+                self._os.close(descriptor)
 
     def _info(self, path, info, *, listing=False):
         kind = "directory" if stat.S_ISDIR(info.st_mode) else "file" if stat.S_ISREG(info.st_mode) else "special"
@@ -204,22 +210,43 @@ class LocalStorage(BaseStorage):
         finally:
             await self._io(stack.close)
 
-    async def read_bytes(self, path):
+    @contextmanager
+    def _open_file(self, path):
         with self._parent(path) as (parent, name):
             descriptor = self._os.open(name, os.O_RDONLY | self._os.O_NOFOLLOW | self._os.O_NONBLOCK, dir_fd=parent)
             try:
-                before = self._info(path, self._os.fstat(descriptor))
-                if before.kind != "file":
+                before = self._os.fstat(descriptor)
+                if not stat.S_ISREG(before.st_mode) or getattr(before, "st_file_attributes", 0) & 0x400:
+                    self._info(path, before)
                     raise FileSystemError("is_directory", f"not a regular file: {path}")
-                while chunk := await self._io(os.read, descriptor, 65536):
-                    yield chunk
-                if (
-                    _version(self._os.fstat(descriptor)) != before.version
-                    or (await self.stat(path)).version != before.version
-                ):
-                    raise FileSystemError("file_conflict", f"file changed while reading: {path}")
+                yield descriptor, before
             finally:
                 self._os.close(descriptor)
+
+    def _verify_read(self, path, descriptor, before):
+        with self._parent(path) as (parent, name):
+            current = self._os.stat(name, dir_fd=parent, follow_symlinks=False)
+            version = _version(before)
+            if _version(self._os.fstat(descriptor)) != version or _version(current) != version:
+                raise FileSystemError("file_conflict", f"file changed while reading: {path}")
+
+    def _read_small(self, path, limit):
+        with self._open_file(path) as (descriptor, before):
+            if before.st_size > limit:
+                return None
+            data = os.read(descriptor, before.st_size)
+            self._verify_read(path, descriptor, before)
+            if len(data) != before.st_size:
+                raise FileSystemError("file_conflict", f"file changed while reading: {path}")
+            return data
+
+    async def read_bytes(self, path):
+        with self._open_file(path) as (descriptor, before):
+            size = 65536
+            while chunk := await self._io(os.read, descriptor, size):
+                yield chunk
+                size = 262144
+            await self._io(self._verify_read, path, descriptor, before)
 
     def _condition(self, path, condition):
         try:

@@ -11,7 +11,7 @@ python -m pip install "reme-ai[core]"
 reme start config=file_system workspace_dir=.reme-shell-demo/mailer
 ```
 
-从源码安装时，在仓库根目录用 `python -m pip install ./rust -e ".[core]"` 替换第一条命令，需 Rust 1.100.1。这里选择 `file_system`，只操作演示文件。单独运行 `reme start` 会启动包含会话采集的 [default 预设](./configuration.md)。
+从源码安装时，在仓库根目录用 `python -m pip install -e ".[core]"` 替换第一条命令。这里选择 `file_system`，只操作演示文件。单独运行 `reme start` 会启动包含会话采集的 [default 预设](./configuration.md)。
 
 ## 写入两份记录 {#notes}
 

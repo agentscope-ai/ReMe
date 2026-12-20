@@ -2,7 +2,7 @@
 
 mod parser;
 use super::{
-    records::{RecordProcessor, RecordStream},
+    record_stream::{RecordProcessor, RecordStream},
     search::Matcher,
 };
 use crate::{

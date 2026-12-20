@@ -8,7 +8,7 @@ from ...constants import INBOX_DIR
 from ...core.component import BaseComponent
 from ...enumeration import ComponentEnum
 from ...schema.file_path import RemePath
-from ..file_system import BaseFileSystem
+from ..file_system import FileSystem
 from ..file_system.records import update_json, writable
 
 
@@ -19,7 +19,7 @@ class BaseInbox(BaseComponent):
 
     def __init__(self, *, file_system="default", **kwargs):
         super().__init__(**kwargs)
-        self.file_system = self.bind(file_system, BaseFileSystem, optional=False)
+        self.file_system = self.bind(file_system, FileSystem, optional=False)
         # agent_dir is reserved for native SDK files on the host.
         self.root = RemePath((INBOX_DIR, self.name))
         self.state_path = self.root.child("inbox.json")
@@ -57,6 +57,4 @@ class BaseInbox(BaseComponent):
 
     def wake(self):
         if self.app_context:
-            events = self.app_context.metadata.get("cron.wake_events", {})
-            for event in events.get(f"inbox.{self.name}", ()):
-                event.set()
+            self.app_context.wake(f"inbox.{self.name}")

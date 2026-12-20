@@ -80,8 +80,9 @@ async def spot(symbol):
 class MarketSampler:
     """Retrieve dated facts on their own cadence, and live prices once per review."""
 
-    def __init__(self, inbox, clock):
-        self.inbox = inbox
+    def __init__(self, clock, state, update, logger, metals):
+        self.state, self.update = state, update
+        self.logger, self.metals = logger, metals
         self.clock = clock
         self.at = clock()
         self.updates = {}
@@ -96,7 +97,7 @@ class MarketSampler:
                 raise ValueError("Hourly metals history budget exhausted")
             state["gold_requests"] = [*recent, stamp]
 
-        await self.inbox.update(self.inbox.state_path, admit)
+        await self.update(admit)
 
     async def daily(self, dataset, symbol, prior):
         slot = self.at - timedelta(minutes=5)
@@ -147,17 +148,17 @@ class MarketSampler:
             async with asyncio.timeout(20):
                 return await fetch
         except Exception as exc:
-            self.inbox.logger.warning(f"Skipping unavailable market source {name} ({type(exc).__name__})")
+            self.logger.warning(f"Skipping unavailable market source {name} ({type(exc).__name__})")
             return None
 
     async def sample(self, *, pending):
-        state = (await self.inbox.state()).get("market", {})
+        state = (await self.state()).get("market", {})
         requests = {
             "binance_1min": self.minute_summary(state.get("minutes", {})),
             "binance_daily": self.daily("binance_daily", BTC, state.get(BTC, {})),
             "wti_daily": self.daily("wti_daily", "WTI", state.get("WTI", {})),
         }
-        if os.getenv("FINANCE_METALS_ENABLED") == "1":
+        if self.metals:
             for symbol in ("XAU", "XAG"):
                 requests[f"{symbol}_spot"] = spot(symbol)
                 if os.getenv("GOLD_API_KEY"):
@@ -165,9 +166,7 @@ class MarketSampler:
         requests["btc"] = live_btc(self.clock)
         results = await asyncio.gather(*(self.attempt(k, v) for k, v in requests.items()))
         if self.updates:
-            await self.inbox.update(
-                self.inbox.state_path, lambda data: data.setdefault("market", {}).update(self.updates)
-            )
+            await self.update(lambda data: data.setdefault("market", {}).update(self.updates))
         items = [item for item in results if item]
         if pending or self.updates or any(item["kind"] == "btc" or item["dataset"] == "metals_spot" for item in items):
             return items

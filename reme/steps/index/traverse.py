@@ -88,7 +88,7 @@ class TraverseStep(IndexQueryStep):
     async def execute(self):
         ctx = self.context
         index = self.file_graph
-        if not require_indexes(ctx.response, file_graph=index):
+        if not await require_indexes(ctx.response, file_graph=index):
             return ctx.response
         raw = ctx.get("path")
         paths = [raw] if isinstance(raw, str) else raw

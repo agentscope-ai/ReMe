@@ -11,12 +11,11 @@ from typing import Any, AsyncGenerator, TypeVar
 from .._version import __version__
 from ..enumeration import ComponentEnum, ComponentType, component_type_name
 from ..jobs import BackgroundJob, BaseJob, CronJob, StreamJob
-from ..plugin import resolve_plugin_runtime
-from ..schema import ComponentConfig, Response, StreamChunk
+from ..config.prepare import prepare_context
+from ..schema import ComponentConfig, JobConfig, Response, StreamChunk
 from ..utils.concurrency import finish_cleanup
 from ..utils.logging import get_logger
 from .component import BaseComponent
-from .context import ApplicationContext
 from .graph import topological_order
 
 T = TypeVar("T", bound=BaseComponent)
@@ -25,20 +24,13 @@ T = TypeVar("T", bound=BaseComponent)
 class Application(BaseComponent):
     """Wires components from config and runs jobs against them."""
 
-    def __init__(self, **kwargs) -> None:
-        runtime = resolve_plugin_runtime(kwargs)
-        self.context = ApplicationContext(registry=runtime.registry, **runtime.config)
+    def __init__(self, *, _context=None, **kwargs) -> None:
+        self.context = _context or prepare_context(kwargs)
         self._started_components: list[BaseComponent] = []
         self._component_mutation_lock = asyncio.Lock()
 
         self._workspace_locks = ExitStack()
-        logger = get_logger(
-            log_to_console=self.config.log_to_console,
-            log_to_file=self.config.log_to_file,
-            force_init=True,
-        )
         super().__init__()
-        logger.info(f"Initializing {self.config.app_name} Application v{__version__}")
         self._init_components()
         self._init_jobs()
 
@@ -95,7 +87,7 @@ class Application(BaseComponent):
     def _instantiate(
         self,
         ctype: ComponentType,
-        cfg: ComponentConfig,
+        cfg: ComponentConfig | JobConfig,
         *,
         label: str,
         expected_type: type[T],
@@ -113,10 +105,7 @@ class Application(BaseComponent):
         if backend_cls is None:
             raise ValueError(f"Unregistered backend '{cfg.backend}' for {label}")
 
-        params = cfg.model_dump()
-        params["app_context"] = self.context
-        params["name"] = name
-        instance = backend_cls(**params)
+        instance = backend_cls(name=name, app_context=self.context, **cfg.constructor_options())
         if not isinstance(instance, expected_type):
             got, want = type(instance).__name__, expected_type.__name__
             raise TypeError(f"{label} backend '{cfg.backend}' produced {got}, expected {want} subclass")
@@ -127,8 +116,11 @@ class Application(BaseComponent):
     async def _start(self) -> None:
         """Start components, then jobs as base > stream > background > cron."""
         async with self._component_mutation_lock:
-            for root in self.config.workspace_directories:
-                self._acquire_workspace(root)
+            logger = get_logger(
+                log_to_console=self.config.log_to_console, log_to_file=self.config.log_to_file, force_init=True
+            )
+            logger.info(f"Starting {self.config.app_name} Application v{__version__}")
+            self._acquire_workspace(Path(self.config.workspace_dir))
             components = topological_order(self.context.components)
             jobs = list(self.context.jobs.values())
             base_jobs = [j for j in jobs if not isinstance(j, (StreamJob, BackgroundJob, CronJob))]

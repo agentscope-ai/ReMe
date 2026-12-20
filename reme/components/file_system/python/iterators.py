@@ -45,7 +45,7 @@ async def text_lines(call, path, *, keepends=False):
             parts = chunk.split(b"\n")
             for index, part in enumerate(parts):
                 pending.extend(part)
-                if len(pending) > call.limits.max_record_bytes:
+                if len(pending) > call.fs.engine.operation_limits["max_record_bytes"]:
                     raise FileSystemError("limit_exceeded", "max_record_bytes exceeded")
                 if index < len(parts) - 1:
                     line = pending.decode()
@@ -84,7 +84,7 @@ class PythonIterators:
             size = options.pop("page_size", None)
             if close or type(size) is not int or not 1 <= size <= 8192:
                 raise FileSystemError("invalid_arguments", "page_size must be an integer from 1 to 8192")
-            if len(self.active) >= self.call.fs.engine.config.max_streams:
+            if len(self.active) >= self.call.fs.engine.max_streams:
                 raise FileSystemError("busy", "Too many open iterators. Close an iterator before opening another.")
             stream = _pages(SOURCES[method](self.call, **options), size)
             self.serial += 1

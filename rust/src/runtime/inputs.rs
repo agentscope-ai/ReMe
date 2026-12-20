@@ -1,4 +1,4 @@
-use super::{MemoryLease, OwnedBytes, operation::OperationContext, records::Records};
+use super::{MemoryLease, OwnedBytes, line_buffer::Records, operation::OperationContext};
 use crate::api::*;
 use std::sync::Arc;
 pub(crate) struct Input {
@@ -71,7 +71,8 @@ impl Inputs {
     fn store(input: &mut Input, record: OwnedBytes, ordered: bool) -> RemeResult<()> {
         if ordered
             && input.previous.as_ref().is_some_and(|previous| {
-                super::records::content(&previous.bytes) > super::records::content(&record.bytes)
+                super::line_buffer::content(&previous.bytes)
+                    > super::line_buffer::content(&record.bytes)
             })
         {
             return Err(RemeError::config("comm input is not in C byte order"));

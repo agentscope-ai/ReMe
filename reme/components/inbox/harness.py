@@ -86,7 +86,7 @@ class HarnessInbox(BatchInbox):
 
     async def read_items(self, refs, *, versions=None):
         # Leave headroom for the agent's tool result limit even with a larger Shell budget.
-        max_bytes = min(self.file_system.limits.max_output_bytes, 32 * 1024)
+        max_bytes = min(self.file_system.limits.display_bytes, 32 * 1024)
         sources = {t["session_key"]: Session(*t["session_key"].split("/")) for t in refs}
         async with self.sources(sources.values()) as files:
             records = {key: await transcript(files, self.resource, s) for key, s in sources.items()}

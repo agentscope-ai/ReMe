@@ -6,15 +6,15 @@ import os
 import socket
 import sys
 
-from ..core.application import Application
 from ..services import HttpService, create_service
 from ..services.http.launch import register_launch_routes
+from .discovery import worker_record
 from .launch_management import LaunchManagement
 
 
 def managed_server(manager, token, restart, *, mount=None, configure_app=None, **server_options):
     """Assemble jobs and launch management on the same HTTP server."""
-    app = Application(**manager.application_config())
+    app = manager.app
     if configure_app is not None:
         configure_app(app)
     app.context.metadata["launch.run_id"] = manager.run_id
@@ -76,7 +76,7 @@ def main(server_factory=local_server):
     descriptor = inputs.pop("socket")
     channel = socket.fromshare(bytes.fromhex(descriptor)) if os.name == "nt" else socket.socket(fileno=descriptor)
     channel.set_inheritable(False)
-    with channel:
+    with channel, worker_record(sys.argv[2] if len(sys.argv) > 2 else None):
         asyncio.run(serve(channel, inputs, server_factory))
 
 

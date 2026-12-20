@@ -2,8 +2,8 @@ use crate::{
     api::{config::*, *},
     runtime::{
         inputs::Inputs,
+        line_buffer::content,
         operation::{OperationContext, Operator},
-        records::content,
     },
 };
 struct Paste {

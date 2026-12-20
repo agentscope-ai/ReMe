@@ -1,0 +1,51 @@
+"""Check a minimal installation from outside the checkout, without pytest or optional SDKs."""
+
+import sys
+from importlib import metadata
+from importlib.resources import files
+from importlib.util import find_spec
+
+import reme_engine
+import yaml
+
+from reme.config import resolve_app_config
+from reme.config.prepare import prepare_context
+
+
+def check_wheel(version: str) -> None:
+    package = metadata.distribution("reme-ai")
+    assert package.version == version, (package.version, version)
+    assert set(package.metadata.get_all("Provides-Extra")) == {"core", "dev"}
+    for name in ("agentscope", "asyncssh", "openai_codex", "claude_agent_sdk"):
+        assert find_spec(name) is None, name
+
+    engine = reme_engine.engine_info()
+    assert engine.package_version == metadata.version("reme-engine")
+    assert metadata.packages_distributions()["reme_engine"] == ["reme-engine"]
+    assert "search" in engine.supported_operations and "file_watching" in engine.supported_features
+    assert hasattr(reme_engine, "RemeJsonlWatcher")
+
+    builtin = files("reme").joinpath("builtin")
+    assert builtin == package.locate_file("reme/builtin")
+    for name in ("reme", "record-skill", "index-skill", "reminder_skill"):
+        for suffix in ("", "_zh"):
+            skill = builtin.joinpath("skills", name + suffix, "SKILL.md")
+            assert skill.read_text(encoding="utf-8").strip(), skill
+    assert files("reme.components.index.keyword").joinpath("stopwords.txt").read_text(encoding="utf-8").strip()
+    wrapper = files("reme.components.agent.agent_wrapper")
+    prompts = yaml.safe_load(wrapper.joinpath("base.yaml").read_text(encoding="utf-8"))
+    assert prompts["base_instructions"] and prompts["base_instructions_zh"]
+
+    for name in ("file_system", "default", "connector"):
+        jobs = resolve_app_config(config=name, log_config=False)["jobs"]
+        assert "shell" in jobs and "restart_service" not in jobs, name
+        if name == "default":
+            assert "run_auto_memory" in jobs
+        if name == "connector":
+            assert jobs["capture_screen"]["enabled"] is False
+    managed = prepare_context({}, managed=True)
+    assert managed.app_config.jobs["restart_service"].exposure == "internal"
+
+
+if __name__ == "__main__":
+    check_wheel(sys.argv[1])

@@ -2,7 +2,8 @@
 
 from pydantic import Field
 from .python_execution import PythonConfig
-from .shell import EngineConfig, ShellLimits, ShellSyntax, StrictModel
+from .common import StrictModel
+from .shell import EngineConfig, FileLimits
 
 
 class FileSystemConfig(StrictModel):
@@ -10,6 +11,6 @@ class FileSystemConfig(StrictModel):
     read_only: bool = False
     commands: list[str] | None = None
     engine: EngineConfig = Field(default_factory=EngineConfig)
-    shell: ShellSyntax = Field(default_factory=ShellSyntax)
+    enable_for: bool = True
     python: PythonConfig = Field(default_factory=PythonConfig)
-    limits: ShellLimits = Field(default_factory=ShellLimits)
+    limits: FileLimits = Field(default_factory=FileLimits)

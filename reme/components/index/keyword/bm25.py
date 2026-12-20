@@ -238,18 +238,12 @@ class BM25Index(BaseKeywordIndex):
 
             return await complete_in_thread(rank)
 
-    async def search_files(self, query, limit, *, scope=None, matches=None, context_lines=2):
-        _, results = await self.search_passages(
-            query, limit, scope=scope or self.source_scope, matches=matches, context_lines=context_lines
-        )
-        return results
-
     async def search_passages(self, query, limit, *, scope, context_lines, matches=None, source_versions=None):
         """Expand the ranking only when stale hits leave room for more live results."""
         if type(context_lines) is not int or context_lines < 0:
             raise ValueError("context_lines must be a nonnegative integer")
         results, seen = [], set()
-        remaining = self.file_system.limits.max_output_bytes
+        remaining = self.file_system.limits.display_bytes
         window = limit
         while len(results) < limit and remaining > 0:
             rows = await self.ranked_files(query, window, scope=scope, matches=matches, source_versions=source_versions)

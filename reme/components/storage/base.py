@@ -29,7 +29,6 @@ class BaseStorage(BaseComponent):
     component_type = ComponentEnum.STORAGE
     config_model = StorageConfig
     guarantees = StorageOperations()
-    coarse_file_versions = False
 
     def __init__(self, *, name=None, backend="", app_context=None, **settings):
         super().__init__(name=name, backend=backend, app_context=app_context)
@@ -93,6 +92,28 @@ class BaseStorage(BaseComponent):
     @abstractmethod
     def read_bytes(self, path: BackendPath) -> AsyncIterator[bytes]:
         raise NotImplementedError
+
+    async def read_small_files(self, paths, *, file_limit, byte_limit):
+        """Read a bounded prefix in order. Leave large files and unsupported backends to read_bytes."""
+        # A backend overriding the streaming read must explicitly opt into bulk reads.
+        if "_read_small" not in type(self).__dict__:
+            return []
+        return await self._io(self._read_group, paths, file_limit, byte_limit)
+
+    def _read_group(self, paths, file_limit, remaining):
+        results = []
+        for path in paths:
+            try:
+                data = self._read_small(path, min(file_limit, remaining))
+            except FileSystemError as exc:
+                # Deliver earlier files before reporting the first failure.
+                results.append(exc)
+                break
+            if data is None:
+                break
+            results.append(data)
+            remaining -= len(data)
+        return results
 
     async def write_bytes(
         self, path: BackendPath, data: ByteSource, *, condition: WriteCondition

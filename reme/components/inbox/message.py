@@ -42,8 +42,10 @@ class MessageInbox(BatchInbox):
             await self._enqueue(key)
         return key
 
-    async def collect(self, connector, *, page_size=20):
+    async def collect(self, connector, *, page_size=None):
         """Commit a small page and its cursor in one write. Never overwrite unread events."""
+        if page_size is None:
+            page_size = 20
         source = connector.name
         if type(page_size) is not int or page_size < 1:
             raise ValueError("Invalid batch size")

@@ -111,7 +111,10 @@ async def check_generation(file_system, path, generation):
         raw = await files.exists(path)
         if not raw or not raw.version or raw.version != meta.get("version") or generation != meta.get("generation"):
             raise FileSystemError("source_expired", "The cited session source expired or changed")
-        if file_system.storage.coarse_file_versions and sha256(await files.collect(path)).hexdigest() != meta["digest"]:
+        if (
+            file_system.storage.capabilities.coarse_file_versions
+            and sha256(await files.collect(path)).hexdigest() != meta["digest"]
+        ):
             raise FileSystemError("source_expired", "The cited session contents changed")
         return raw.version
 

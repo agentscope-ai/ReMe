@@ -1,5 +1,4 @@
-from .base import BaseFileSystem
-from .default import FileSystem
+from .service import FileSystem
 from .runtime.context import CallScope
 
-__all__ = ["BaseFileSystem", "FileSystem", "CallScope"]
+__all__ = ["FileSystem", "CallScope"]

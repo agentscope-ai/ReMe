@@ -12,7 +12,7 @@
 默认会读取 `~/.codex/sessions` 和 `~/.claude/projects`，选中的内容会发送给配置的模型。先在本机设置 `LLM_API_KEY`、`LLM_BASE_URL` 和 `LLM_MODEL_NAME`，使用兼容 OpenAI 的服务。不要提交密钥。以下命令在仓库根目录启动，先把两个输入目录指向空目录。
 
 ```bash
-python -m pip install ./rust -e ".[core]"
+python -m pip install -e ".[core]"
 mkdir -p .reme-shell-demo/input/codex .reme-shell-demo/input/claude
 export REME_CODEX_SESSIONS="$PWD/.reme-shell-demo/input/codex"
 export REME_CLAUDE_PROJECTS="$PWD/.reme-shell-demo/input/claude"

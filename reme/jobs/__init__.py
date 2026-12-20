@@ -1,9 +1,8 @@
 """Registered execution policies for configured Jobs."""
 
 from .background import BackgroundJob
-from .base import BaseJob
+from .base import BaseJob, SequentialJob
 from .cron import CronJob
-from .sequential import SequentialJob
 from .stream import StreamJob
 
 __all__ = [

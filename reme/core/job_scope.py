@@ -15,26 +15,15 @@ def tool_name(job_name: str) -> str:
 
 def is_tool_job(job):
     """Jobs callable with JSON arguments through both MCP and embedded agents."""
-    from ..jobs import BackgroundJob, StreamJob
-
-    return (
-        getattr(job, "enable_tool", True)
-        and getattr(job, "backend", None) not in {"background", "stream"}
-        and not isinstance(job, (BackgroundJob, StreamJob))
+    return private_job.get() is job or (
+        job.exposure == "tool" and getattr(job, "backend", None) not in {"stream", "background"}
     )
 
 
 def public_jobs(jobs, allowlist, *, tools_only=False, scope=None):
     """Apply the same publication rules to declared and live Jobs."""
-    from ..jobs import BackgroundJob
-
     for name, job in jobs.items():
-        if (
-            not job.enabled
-            or not job.enable_serve
-            or isinstance(job, BackgroundJob)
-            or getattr(job, "backend", None) == "background"
-        ):
+        if not job.enabled or job.exposure == "internal" or job.backend == "background":
             continue
         if (allowlist is not None and name not in allowlist) or (scope is not None and name not in scope):
             continue
@@ -84,6 +73,13 @@ def tool_arguments(arguments: dict, injected: dict, *, owner: str = "the agent")
         names = ", ".join(conflicts)
         raise ValueError(f"{names} injected by {owner} and cannot be provided by the caller")
     return {**arguments, **injected}
+
+
+async def invoke_tool(job, arguments, injected, names, *, owner="the agent"):
+    """All SDKs dispatch with raw Job names and the same trusted argument boundary."""
+    kwargs = tool_arguments(arguments, injected, owner=owner)
+    with service_tool_scope(names):
+        return await job(**kwargs)
 
 
 def tool_parameters(job, injected: dict) -> dict:

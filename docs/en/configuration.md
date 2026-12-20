@@ -12,7 +12,7 @@
 By default, ReMe watches `~/.codex/sessions` and `~/.claude/projects` and sends selected content to the configured model. Set `LLM_API_KEY`, `LLM_BASE_URL` and `LLM_MODEL_NAME` locally for an OpenAI-compatible endpoint. Keep credentials out of Git. Start from the repository root with two empty input directories.
 
 ```bash
-python -m pip install ./rust -e ".[core]"
+python -m pip install -e ".[core]"
 mkdir -p .reme-shell-demo/input/codex .reme-shell-demo/input/claude
 export REME_CODEX_SESSIONS="$PWD/.reme-shell-demo/input/codex"
 export REME_CLAUDE_PROJECTS="$PWD/.reme-shell-demo/input/claude"

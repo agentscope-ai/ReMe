@@ -2,7 +2,7 @@
 
 from pydantic import Field, field_validator
 
-from .shell import PositiveInt, StrictModel, Timeout
+from .common import PositiveInt, StrictModel, Timeout
 
 # Each guest method has its own grant. Only these methods may submit argv to the shell executor.
 ARGV_METHODS = frozenset({"cat", "head", "tail", "sed", "tee", "sort", "mkdir", "rm", "cp", "mv", "touch"})

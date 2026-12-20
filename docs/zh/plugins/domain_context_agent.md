@@ -9,8 +9,8 @@
 | 实现 | 一轮里的职责 |
 | --- | --- |
 | FinanceConnector | 获取新闻和日程变化，记录各来源位置和修订 |
-| FinanceInbox | 通过宿主文件系统领取待处理消息，为本轮附加 BTC、WTI 和金银行情 |
-| FinanceAgent | 读取任务、已有记忆和本批输入，判断是否需要写入或提醒 |
+| MessageInbox | 一起保存新闻、日历和读取位置，确认后移除已读页 |
+| FinanceAgent | 每轮取一次 BTC、WTI 和金银行情，结合任务、笔记和本批消息决定是否写入或提醒 |
 
 `collect_connector_step` 先采集，`run_context_agent_step` 再处理。笔记通过受限工具更新。领域任务可以使用 `record-skill` 和 `reminder_skill`，收件人由宿主配置绑定。
 

@@ -6,6 +6,7 @@ on:
     paths-ignore: &docs
       - 'docs/**'
       - 'github-pages/**'
+      - 'rust/**'
       - '**/*.md'
   pull_request:
     branches: [main]
@@ -87,9 +88,16 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: 'pip'
 
-      - uses: dtolnay/rust-toolchain@1.100.1
-      - name: Install the engine and application from this checkout
-        run: python -m pip install ./rust ".[dev,core]"
+      - name: Install the checkout with the published engine
+        run: python -m pip install --only-binary=reme-engine ".[dev,core]"
+
+      - name: Ensure ripgrep is available for the Bash comparison
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v rg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y ripgrep
+          fi
 
       - name: Run unit tests
         env:
@@ -105,6 +113,7 @@ jobs:
           "${{ github.workspace }}/tests/unit/test_file_system.py"
           "${{ github.workspace }}/tests/unit/test_context_layer.py"
           "${{ github.workspace }}/tests/unit/test_stream_response.py"
+          "${{ github.workspace }}/tests/unit/test_workflows.py"
 
       - name: Check Windows CLI startup
         if: runner.os == 'Windows'
@@ -119,5 +128,19 @@ jobs:
         if: matrix.python-version == '3.11'
         run: |
           python -m pip install ./plugins/finance-watch
-          reme plugins validate ./plugins/finance-watch
           python -m pytest plugins/finance-watch/tests -q --tb=short
+          cd "$RUNNER_TEMP"
+          python -I - <<'PY'
+          from importlib import import_module
+          from importlib.metadata import distribution
+          from pathlib import Path
+
+          for dist, name in (
+              ("reme-ai", "reme"),
+              ("finance-mcp", "finance_mcp"),
+              ("reme-finance-watch", "reme_finance_watch"),
+          ):
+              installed = distribution(dist).locate_file(f"{name}/__init__.py")
+              assert installed.resolve() == Path(import_module(name).__file__).resolve(), name
+          PY
+          reme plugins validate finance-watch

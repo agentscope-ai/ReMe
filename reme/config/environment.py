@@ -6,8 +6,6 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from .arguments import _convert_value
-
 _ENV_VAR_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?}")
 
 
@@ -38,7 +36,7 @@ def expand_env_vars(value: Any, *, defer_undefined: bool = False, environment: M
             if defer_undefined:
                 return error
             raise
-        return _convert_value(expanded) if expanded != value else value
+        return expanded
     if isinstance(value, dict):
         return {
             k: expand_env_vars(v, defer_undefined=defer_undefined, environment=environment) for k, v in value.items()

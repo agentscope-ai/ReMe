@@ -130,7 +130,7 @@ class ExecutionContext:
 
     async def write_stderr(self, data):
         if self.stderr is not None and not self._muted.get():
-            await self.stderr.write(data)
+            await self.stderr(data)
 
     async def _watch_stop(self):
         await self.scope.stop_event.wait()

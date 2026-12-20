@@ -1,6 +1,7 @@
 """Application-local execution counters and bounded, concurrent Job history."""
 
 from datetime import datetime, timezone
+from heapq import heappop, heappush
 from threading import Lock
 from typing import TYPE_CHECKING, get_args
 
@@ -16,7 +17,8 @@ class JobHistory:
     def __init__(self, jobs: dict[str, "BaseJob"], config: ApplicationConfig):
         self.jobs = jobs
         self.config = config
-        self._records: dict[str, list[JobExecution]] = {}
+        self._records: dict[str, dict[int, JobExecution]] = {}
+        self._completed: dict[str, list[int]] = {}
         self._job_counts: dict[str, int] = {}
         self._job_lock = Lock()
         self._job_execution_id = 0
@@ -29,7 +31,7 @@ class JobHistory:
                 return None
             self._job_execution_id += 1
             execution = JobExecution(id=self._job_execution_id, started_at=datetime.now(timezone.utc))
-            self._records.setdefault(name, []).append(execution)
+            self._records.setdefault(name, {})[execution.id] = execution
             return execution
 
     def get_job_count(self, name: str) -> int:
@@ -55,11 +57,10 @@ class JobHistory:
                 execution.failed_step = None
             execution.step_path = []
             execution.step_started_at = None
-            history = self._records[name]
-            completed = [record for record in history if record.status != "running"]
-            limit = self.config.job_history_limit
-            keep = {record.id for record in completed[-limit:]} if limit else set()
-            self._records[name] = [record for record in history if record.status == "running" or record.id in keep]
+            completed = self._completed.setdefault(name, [])
+            heappush(completed, execution.id)
+            while len(completed) > self.config.job_history_limit:
+                del self._records[name][heappop(completed)]
 
     def enter_job_step(self, execution: JobExecution, name: str) -> tuple[list[str], datetime | None] | None:
         """Push a step and return the parent path and its original start time."""
@@ -112,7 +113,7 @@ class JobHistory:
             for key in names:
                 records = [
                     record
-                    for record in reversed(self._records.get(key, []))
+                    for record in reversed(self._records.get(key, {}).values())
                     if status is None or record.status == status
                 ]
                 result[key] = [record.model_dump(mode="json") for record in records[:limit]]

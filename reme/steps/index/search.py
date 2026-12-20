@@ -40,7 +40,13 @@ class IndexQueryStep(ScopedStep):
         return self.request_grant(index.file_system, scope)
 
 
-def require_indexes(response, **indexes):
+async def require_indexes(response, **indexes):
+    # Without a scheduler, update only the indexes needed by this query.
+    batches = {}
+    for index in indexes.values():
+        if index.app_context and not index.app_context.schedule_cron:
+            await index.reconcile(batches=batches)
+
     missing = [name for name, index in indexes.items() if not index.source_snapshot_valid]
     if missing:
         response.success = False
@@ -98,7 +104,7 @@ class SearchStep(IndexQueryStep):
             indexes["keyword_index"] = self.keyword_index
         if tags:
             indexes["tag_index"] = self.tag_index
-        if not require_indexes(response, **indexes):
+        if not await require_indexes(response, **indexes):
             return response
         versions = None
         if tags:

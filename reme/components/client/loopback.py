@@ -5,7 +5,7 @@ import os
 from contextlib import contextmanager
 from http.client import HTTPConnection, HTTPException
 
-from ..constants import REME_API_TOKEN, REME_API_TOKEN_HEADER
+from ...constants import REME_API_TOKEN, REME_API_TOKEN_HEADER
 
 
 @contextmanager

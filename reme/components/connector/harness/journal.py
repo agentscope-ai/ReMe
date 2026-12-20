@@ -106,7 +106,7 @@ class Journal:
     async def restore(self, scope):
         # Rust canonicalizes Windows roots with an extended path prefix. Keep its
         # checkpoint spelling separate from the Python-owned session records.
-        native_root = json.loads(self.reader.checkpoint())["root"]
+        native_root = str(self.reader.root)
         cursors = {}
         async with self.fs.files(scope=scope) as files:
             await files.mkdir(self.folder, parents=True)
@@ -124,7 +124,7 @@ class Journal:
             cursors[relative] = record["cursor"]
             self.sessions[relative] = Session(self.watcher.backend, path.name.removesuffix(".cursor.json"))
         if cursors:
-            self.reader.restore(encode({"root": native_root, "files": cursors, "resume_after": None}))
+            self.reader.restore_files(encode(cursors))
 
         # The initial scan can span several polls. Save its boundaries before committing
         # any file, including when the root was empty and logs appear during downtime.

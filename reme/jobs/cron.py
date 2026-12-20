@@ -19,14 +19,14 @@ class CronJob(SupervisedJob):
         self,
         cron: str,
         *,
-        init_steps: list[ComponentConfig | dict] | None = None,
-        enable_serve: bool = False,
+        init_steps: list[ComponentConfig] | None = None,
+        exposure: str = "internal",
         wake_on: str | None = None,
         coalesce_seconds: float = 0,
         **kwargs,
     ):
-        super().__init__(enable_serve=enable_serve, **kwargs)
-        self.init_steps = [ComponentConfig.model_validate(step) for step in init_steps or ()]
+        super().__init__(exposure=exposure, **kwargs)
+        self.init_steps = self._prepare(init_steps)
         self._running = asyncio.Lock()
         properties = self.parameters.get("properties", {})
         if "phase" in properties or "phase" in self.parameters.get("required", ()) or "phase" in self.kwargs:
@@ -49,10 +49,10 @@ class CronJob(SupervisedJob):
         self.cron_expr = cron
 
     @property
-    def all_steps(self) -> list[ComponentConfig]:
+    def all_steps(self):
         return self.steps + self.init_steps
 
-    async def _start(self) -> None:
+    async def _start(self):
         from croniter import croniter
 
         if not croniter.is_valid(self.cron_expr):
@@ -60,17 +60,13 @@ class CronJob(SupervisedJob):
         await super()._start()
 
     def _launch(self) -> None:
-        if not self.app_context.schedule_cron:
-            return
         if self.wake_on:
-            self._wake = asyncio.Event()
-            events = self.app_context.metadata.setdefault("cron.wake_events", {})
-            events.setdefault(self.wake_on, set()).add(self._wake)
+            self._wake = self.app_context.subscribe(self.wake_on)
         super()._launch()
 
     async def _close(self):
         if self._wake is not None:
-            self.app_context.metadata["cron.wake_events"][self.wake_on].discard(self._wake)
+            self.app_context.unsubscribe(self.wake_on, self._wake)
             self._wake.set()
         await super()._close()
         self._wake = None
@@ -107,8 +103,7 @@ class CronJob(SupervisedJob):
         return await self._run_phase(phase, **kwargs)
 
     async def _run_phase(self, phase: str, wake: asyncio.Event | None = None, /, **kwargs) -> Response:
-        boundary = len(self.steps)
-        selection = slice(boundary, None) if phase == "init" else slice(boundary)
+        selection = self.init_steps if phase == "init" else self.steps
         async with self._running, self._execution(stop_event=self._stop_event, **kwargs) as context:
             # Merge events received while queued. Writes during the run wake the next one.
             if wake is not None:

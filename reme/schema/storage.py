@@ -36,6 +36,7 @@ class WriteCondition:
 
 @dataclass(frozen=True)
 class StorageOperations:
+    coarse_file_versions: bool = False
     exclusive_create: bool = False
     atomic_replace: bool = False
     atomic_rename: bool = False

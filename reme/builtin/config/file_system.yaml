@@ -1,60 +1,33 @@
 service:
   backend: http
-  host: 127.0.0.1
-  port: 2333
-  mcp_enabled: true
-  mcp_path: /mcp
 
 components:
   storage:
-    # Enable the desired backend here and select its name in file_system.default.storage.
-    local:
-      backend: local
-      path: .
-    # sqlite_default:
-    #   backend: sqlite
-    # ssh_default:
-    #   backend: ssh
-    #   host: user@example.com  # Or a Host alias from ~/.ssh/config
-    #   path: /srv/reme/notes
-    #   port: 22  # Optional, defaults to SSH configuration
-    # sftp_default:
-    #   backend: sftp
-    #   host: user@example.com
-    #   path: /srv/reme/notes
-    #   identity_file: ~/.ssh/id_ed25519  # Optional
+    local: {backend: local}
 
   file_system:
     default:
       backend: base
-      storage: local  # local | sqlite_default | ssh_default | sftp_default
 
   keyword_index:
     default:
       backend: bm25
-      file_system: default
       source_dirs: &notes [project_dir]
 
   tag_index:
     default:
       backend: local
-      file_system: default
       source_dirs: *notes
-      tag_key: memory_tags
-      max_tags_per_file: 3
-      max_tag_length: 64
 
   file_graph:
     default:
       backend: local
-      file_system: default
       source_dirs: *notes
 
 jobs:
   shell:
-    backend: "base"
     description: >-
-      Read workspace files with cat or sed -n '1,30p' remefs://project/note.md,
+      Read workspace files with cat or sed -n '1,30p' remefs://project/mailer/note.md,
       search with rg, and use COMMAND --help for options and examples. Use > to replace
       and >> to append. With write access use sed -i for in-place edits. Pass multiline cmd directly. Each call starts at the workspace root.
     parameters:
@@ -66,14 +39,12 @@ jobs:
       required: ["cmd"]
     steps:
       - backend: fs_shell_step
-        file_system: "default"
         read_paths: &public [project_dir, resource_dir]
         write_paths: *notes
 
   apply_patch:
-    backend: "base"
     description: >-
-      Change UTF-8 files using workspace-relative paths such as project/note.md.
+      Change UTF-8 files using workspace-relative paths such as project/mailer/note.md.
       Wrap the patch in *** Begin Patch and *** End Patch. Use *** Add File: path
       with +lines to create or overwrite, *** Update File: path with @@ and
       context/-old/+new lines to edit, or *** Delete File: path to remove.
@@ -86,12 +57,10 @@ jobs:
       required: ["patch"]
     steps:
       - backend: fs_apply_patch_step
-        file_system: "default"
         read_paths: *public
         write_paths: *notes
 
   view_image:
-    backend: "base"
     description: "Load a workspace image at high or original detail. Return a preview with dimensions or an image block for tools."
     result_kind: "image"
     parameters:
@@ -103,12 +72,10 @@ jobs:
       required: ["path"]
     steps:
       - backend: fs_view_image_step
-        file_system: "default"
         read_paths: *public
         write_paths: []
 
   python:
-    backend: "base"
     description: >-
       Run Python in a WASI sandbox. Preserve indentation. Read with reme.cat(path).text,
       preview with reme.grep(), transform with reme.sed(), and save with reme.tee(path, stdin=text).
@@ -124,12 +91,10 @@ jobs:
       required: ["code"]
     steps:
       - backend: fs_python_step
-        file_system: "default"
         read_paths: *public
         write_paths: *notes
 
   upload:
-    backend: "base"
     description: "Copy a local file or directory into remefs://. Skip identical files."
     parameters:
       type: object
@@ -140,12 +105,10 @@ jobs:
       required: ["remefs_path"]
     steps:
       - backend: fs_upload_step
-        file_system: "default"
         read_paths: []
         write_paths: *public
 
   download:
-    backend: "base"
     description: "Copy a file or directory from remefs:// to the local disk."
     parameters:
       type: object
@@ -155,12 +118,10 @@ jobs:
       required: ["remefs_path"]
     steps:
       - backend: fs_download_step
-        file_system: "default"
         read_paths: *public
         write_paths: []
 
   update_frontmatter:
-    backend: base
     description: Update one Markdown field. Pass a string for description and a JSON array of strings for memory_tags.
     parameters:
       type: object
@@ -179,13 +140,10 @@ jobs:
           description: Optional file version. Reject the edit if the note has changed since it was read.
     steps:
       - backend: update_frontmatter_step
-        file_system: default
-        tag_index: default
         read_paths: *notes
         write_paths: *notes
 
   search:
-    backend: "base"
     description: "Search workspace notes by keyword or tag. Use query for ranked passages, tags for a paginated file list, or both to rank passages within matching files."
     parameters:
       type: object
@@ -205,11 +163,8 @@ jobs:
           else: {not: {required: [context_lines]}, properties: {limit: {maximum: 1000}}}
     steps:
       - backend: search_step
-        keyword_index: "default"
-        tag_index: "default"
 
   list_tags:
-    backend: "base"
     description: "List tags and visible file counts, optionally filtered by path, sorted by tag or count, and paginated."
     parameters:
       type: object
@@ -222,10 +177,8 @@ jobs:
         path: {"type": "string", "minLength": 1}
     steps:
       - backend: list_tags_step
-        tag_index: "default"
 
   traverse:
-    backend: "base"
     description: "Follow incoming or outgoing links, or both, from one or more files up to the requested depth. Return a graph summary."
     parameters:
       type: object
@@ -237,44 +190,36 @@ jobs:
       required: ["path"]
     steps:
       - backend: traverse_step
-        file_graph: "default"
 
   refresh_indexes:
     backend: cron
     lock_group: indexes
-    parameters: {type: object, additionalProperties: false}
     description: "Apply queued file changes to the keyword, tag and graph indexes."
     wake_on: index.changes
     coalesce_seconds: 0.25
     cron: "* * * * * */30"
     close_timeout: 0.1
 
+    parameters: {type: object, additionalProperties: false}
     steps:
-      - backend: refresh_index_step
-        keyword_index: default
-
-      - backend: refresh_index_step
-        tag_index: default
-
-      - backend: refresh_index_step
-        file_graph: default
+      - backend: maintain_indexes_step
+        mode: refresh
+        targets: &indexes [keyword_index.default, tag_index.default, file_graph.default]
 
   reconcile_indexes:
     backend: cron
     lock_group: indexes
-    parameters: {type: object, additionalProperties: false}
     description: "Check source versions and repair missing, changed or deleted entries in workspace indexes."
     cron: "0 3 * * *"
     close_timeout: 0.1
 
-    init_steps: &reconcile
-      - {backend: reconcile_index_step, keyword_index: default}
-      - {backend: reconcile_index_step, tag_index: default}
-      - {backend: reconcile_index_step, file_graph: default}
-    steps: *reconcile
+    parameters: {type: object, additionalProperties: false}
+    init_steps:
+      - &reconcile {backend: maintain_indexes_step, mode: reconcile, targets: *indexes}
+    steps:
+      - *reconcile
 
   health_check:
-    backend: "base"
     description: "Check service health and report component readiness, index availability and version in the response metadata."
     parameters:
       type: object
@@ -284,7 +229,6 @@ jobs:
       - backend: health_check_step
 
   help:
-    backend: "base"
     description: "List jobs visible to this caller with descriptions and parameter hints."
     parameters:
       type: object
@@ -294,7 +238,6 @@ jobs:
       - backend: help_step
 
   version:
-    backend: "base"
     description: "Return the installed ReMe version."
     parameters:
       type: object

@@ -4,10 +4,10 @@ Finance Watch 是 ReMe 的可选插件，默认关闭。它跟踪新闻、发布
 
 ## 安装和启用
 
-先安装当前工作区的 ReMe 和匹配的引擎。插件依赖 `finance-mcp>=0.2.2,<0.3` 中的新闻和行情组件。使用包含该接口的同级源码，在 ReMe 根目录运行以下命令。
+先安装当前工作区的 ReMe 和匹配的引擎。插件依赖 `finance-mcp>=0.2.2,<0.3` 中的新闻和行情组件。安装插件时会自动安装已发布的依赖。在 ReMe 根目录运行以下命令。
 
 ```bash
-python -m pip install -e ../finance-mcp -e ./plugins/finance-watch
+python -m pip install -e ./plugins/finance-watch
 reme plugins validate ./plugins/finance-watch
 ```
 

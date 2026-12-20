@@ -2,10 +2,10 @@
 
 Start with a reproducible example. For CLI or job changes, update the configuration, Skill and examples together. For plugins, test success and retry with synthetic inputs in the plugin directory. Remove credentials, personal paths and private conversations from logs.
 
-Run from the repository root with Python 3.11 or newer and a Rust toolchain.
+Run from the repository root with Python 3.11 or newer.
 
 ```bash
-python -m pip install ./rust -e ".[dev,core]"
+python -m pip install -e ".[dev,core]"
 python -m pytest tests -q
 pre-commit run --all-files
 ```

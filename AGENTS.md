@@ -21,7 +21,8 @@ HTTP / MCP / CLI → configured Job → Steps → Components
 | `plugin/` | Discover, validate and activate installed extensions. Keep command parsing in `services/cli/`. |
 | `schema/`, `enumeration/`, `utils/` | Define shared data contracts, names and primitives. |
 
-Find the Job in `builtin/config/`. Both `default.yaml` and `connector.yaml` extend `file_system.yaml`. For example, `shell` selects
+Find the Job in `builtin/config/`. Both `default.yaml` and `connector.yaml` extend `file_system.yaml`.
+Only supervised workers load the private `_managed.yaml` Jobs. For example, `shell` selects
 `fs_shell_step`, whose `file_system: default` resolves to `components.file_system.default`. Keep business rules
 behind the Job. Register built-ins before `R.freeze()`. Plugins extend only their application's registry.
 
@@ -32,8 +33,9 @@ behind the Job. Register built-ins before `R.freeze()`. Plugins extend only thei
   `reme start job=version` runs locally. `reme version` calls the running service. Keep plugin management local.
 - Use `bind()` for component dependencies and `Ref` for Step dependencies. Build fresh Steps per call.
   Start dependencies first and close in reverse, including after failure. Publish replacements atomically.
-- Apply `enabled`, `enable_serve` and `service.jobs` before registration. An empty list exposes nothing.
-  Intersect nested scopes using raw Job names. MCP skips streams. Background stays internal. Cron is private unless explicitly enabled for serving.
+- `enabled` controls execution. `exposure` selects internal, HTTP (`http`) or HTTP plus tools (`tool`).
+  `service.jobs=[]` exposes nothing. Intersect nested scopes using raw Job names. MCP skips streams.
+  Background stays internal. Cron defaults to internal.
 - Use `StreamJob.stream()` for cancellation and a single DONE. HTTP handles SSE and heartbeats.
 - Parse `remefs://` via `RemePath`. Intersect grants in file Steps and FileSystem, use Storage for I/O,
   and pass only authorized input to Rust. Preserve containment, limits, atomic writes and version checks.
@@ -44,9 +46,10 @@ behind the Job. Register built-ins before `R.freeze()`. Plugins extend only thei
 Migrate callers, configuration, registration, tests and docs together. Remove obsolete paths. Keep secrets,
 runtime state and build output out of commits. Use isolated workspaces and mock external providers.
 
-- Use Python 3.11+ and the engine pinned in `pyproject.toml`. Run focused tests, then
-  `python -m pytest tests/unit -q --tb=short` and `pre-commit run --all-files`.
+- Use Python 3.11+ and install the checkout with `python -m pip install -e ".[core,dev]"`.
+  Run focused tests, then `python -m pytest tests/unit tests/integration tests/docker -q --tb=short` and
+  `pre-commit run --all-files`. For built images, run `python tests/docker/smoke_image.py --image reme:smoke`.
 - Check moved packages in an installed wheel outside the checkout. Verify resources, CLI, HTTP and MCP.
   Test plugins pinned to historical versions in separate environments.
-- Follow the engine workflow for Rust.
+- Use the published engine pinned in `pyproject.toml`. Build Rust only in the engine workflow.
   Edit guides in `docs/` and run `npm test` and `npm run build` from `github-pages/`.

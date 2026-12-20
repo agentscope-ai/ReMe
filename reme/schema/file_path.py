@@ -194,7 +194,9 @@ class PathGrant:
         return None
 
 
-def workspace_relative(value):
+def workspace_relative(value, *, allow_root=False):
+    if value == "." and allow_root:
+        return value
     path = PurePosixPath(value)
     if (
         not value

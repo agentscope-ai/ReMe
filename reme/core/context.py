@@ -34,6 +34,7 @@ class ApplicationContext:
         self._job_locks: dict[str, asyncio.Lock] = {}
         self._job_owners: dict[str, object] = {}
         self.schedule_cron = True
+        self._events: dict[str, set[asyncio.Event]] = {}
         self.history = JobHistory(self.jobs, self.app_config)
 
         # Application-lifetime shared state. Values remain available across Job and Step
@@ -41,6 +42,20 @@ class ApplicationContext:
         # This is in-memory state, not durable storage; use workspace files or a store when state
         # must survive an Application restart.
         self.metadata: dict[str, Any] = {}
+
+    def subscribe(self, name):
+        event = asyncio.Event()
+        self._events.setdefault(name, set()).add(event)
+        return event
+
+    def unsubscribe(self, name, event):
+        self._events[name].discard(event)
+        if not self._events[name]:
+            del self._events[name]
+
+    def wake(self, name):
+        for event in self._events.get(name, ()):
+            event.set()
 
     def component_guard(self, kind: str, name: str) -> asyncio.Lock:
         """Coordinate background work with replacement across component generations."""
@@ -81,6 +96,7 @@ class RuntimeContext:
         self.stream_queue: asyncio.Queue | None = stream_queue
         self.stop_event: asyncio.Event | None = stop_event
         self.data: dict = kwargs
+        self.arguments = {k: v for k, v in kwargs.items() if not k.startswith("_") and k != "tool_context_id"}
         self.job_execution: JobExecution | None = _current_job_execution.get()
         self.step_error: Exception | None = None
         # Providers can emit terminal errors without raising or changing the Response.
@@ -88,11 +104,6 @@ class RuntimeContext:
         self.stream_error: str | None = None
 
     # ----- Data dict access ----------------------------------------------
-
-    @property
-    def arguments(self) -> dict:
-        """Request fields only. Keep trusted execution metadata in data."""
-        return {k: v for k, v in self.data.items() if not k.startswith("_") and k != "tool_context_id"}
 
     def get(self, key: str, default=None):
         """Get a value from the data dict with an optional default."""
@@ -155,15 +166,4 @@ class RuntimeContext:
     async def add_stream_done(self) -> "RuntimeContext":
         """Emit the terminal DONE marker to close the stream."""
         await self._enqueue(StreamChunk(chunk_type=ChunkEnum.DONE, chunk="", done=True))
-        return self
-
-    # ----- Misc ----------------------------------------------------------
-
-    def apply_mapping(self, mapping: dict[str, str]) -> "RuntimeContext":
-        """Copy ``data[source]`` to ``data[target]`` for each ``source: target`` pair."""
-        if not mapping:
-            return self
-        for source, target in mapping.items():
-            if source in self.data:
-                self.data[target] = self.data[source]
         return self

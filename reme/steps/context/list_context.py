@@ -16,6 +16,6 @@ class ListContextStep(IndexQueryStep):
         request = ContextQuery.model_validate(self.context.arguments)
         response = self.context.response
         index = self.context_index
-        if require_indexes(response, context_index=index):
+        if await require_indexes(response, context_index=index):
             response.answer = await index.query(request, await self.query_scope(index))
         return response

@@ -3,7 +3,7 @@
 import json
 import os
 from io import BytesIO
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 
@@ -11,7 +11,7 @@ from reme.config import parse_kwargs, resolve_app_config
 from reme.schema import ApplicationConfig
 from reme.services.cli.output import write_response
 from scripts import reme_container
-from tests.docker import test_docker_image
+from tests.docker import smoke_image
 
 
 def test_offline_smoke_uses_file_system_without_model_loops():
@@ -20,49 +20,49 @@ def test_offline_smoke_uses_file_system_without_model_loops():
     jobs = {key: job for key, job in config["jobs"].items() if job.get("enabled", True)}
     assert "service_info" not in config["jobs"]
     assert {"health_check", "version", "search", "shell", "apply_patch"} <= jobs.keys()
-    scheduled = {name for name, job in jobs.items() if job["backend"] in {"background", "cron"}}
+    scheduled = {name for name, job in jobs.items() if job.get("backend") in {"background", "cron"}}
     assert scheduled == {"refresh_indexes", "reconcile_indexes"}
 
 
 def test_smoke_checks_the_rendered_health_response(monkeypatch, capsys):
     """Use the same stdout as the CLI health check in the container."""
     payload = {"success": True, "answer": "healthy", "metadata": {"health": {"healthy": True}}}
-    monkeypatch.setattr(test_docker_image, "request", Mock(return_value=(payload, {})))
+    monkeypatch.setattr(smoke_image, "request", Mock(return_value=(payload, {})))
     write_response(payload)
     display = capsys.readouterr().out.strip()
     docker = Mock(side_effect=["", display, "HOST=127.0.0.1 PORT=2432 PID=42"])
-    monkeypatch.setattr(test_docker_image, "docker", docker)
-    test_docker_image.wait_ready("container", "http://localhost", 2432, "secret")
+    monkeypatch.setattr(smoke_image, "docker", docker)
+    smoke_image.wait_ready("container", "http://localhost", 2432, "secret")
     assert docker.call_count == 3
 
 
 def test_smoke_waits_for_the_persisted_note_during_index_rebuild(monkeypatch):
     delay = Mock()
-    monkeypatch.setattr(test_docker_image.time, "sleep", delay)
+    monkeypatch.setattr(smoke_image.time, "sleep", delay)
     rebuilding = {"success": False, "metadata": {"error": {"code": "index_rebuilding"}}}
     other = {"success": True, "metadata": {"results": [{"path": "remefs://project/other.md"}]}}
     ready = {"success": True, "metadata": {"results": [{"path": "remefs://project/smoke.md"}]}}
     request = Mock(side_effect=[(rebuilding, {}), (other, {}), (ready, {})])
-    test_docker_image.wait_for_persisted_note(request)
+    smoke_image.wait_for_persisted_note(request)
     assert delay.call_count == 2
 
 
 def test_smoke_rejects_non_transient_search_errors():
     result = {"success": False, "metadata": {"error": {"code": "permission_denied"}}}
     with pytest.raises(AssertionError, match="permission_denied"):
-        test_docker_image.wait_for_persisted_note(Mock(return_value=(result, {})))
+        smoke_image.wait_for_persisted_note(Mock(return_value=(result, {})))
 
 
 def test_default_smoke_checks_managed_health(monkeypatch):
     health = {"healthy": True, "run_id": "worker-1"}
     request = Mock(
         side_effect=[
-            test_docker_image.HTTPError("http://localhost", 401, "Unauthorized", {}, None),
+            smoke_image.HTTPError("http://localhost", 401, "Unauthorized", {}, None),
             ({"success": True, "metadata": {"health": health}}, {}),
         ]
     )
-    monkeypatch.setattr(test_docker_image, "request", request)
-    assert test_docker_image.check_api_access("http://localhost", "secret") == health
+    monkeypatch.setattr(smoke_image, "request", request)
+    assert smoke_image.check_api_access("http://localhost", "secret") == health
     assert request.call_args.args[1:] == ("/health_check", {})
 
 
@@ -132,16 +132,33 @@ def test_healthcheck_validates_response_body(payload, expected, monkeypatch):
     """HTTP 200 alone cannot turn an unhealthy or malformed response into success."""
     monkeypatch.setenv("REME_API_TOKEN", "probe-token")
     monkeypatch.setattr("reme.daemon.discovery.running_http_workers", lambda: iter([(11, 10, "::", 3456, [])]))
-    opener = Mock()
-    opener.open.return_value = BytesIO(json.dumps(payload).encode())
-    monkeypatch.setattr(reme_container, "build_opener", Mock(return_value=opener))
+    connection = MagicMock()
+    response = BytesIO(json.dumps(payload).encode())
+    response.status = 200
+    connection.return_value.getresponse.return_value = response
+    monkeypatch.setattr("reme.components.client.loopback.HTTPConnection", connection)
     assert reme_container.healthcheck() == expected
-    request = opener.open.call_args.args[0]
-    assert ":3456/health_check" in request.full_url
-    assert request.get_method() == "POST"
-    assert request.data == b"{}"
-    assert request.get_header("X-reme-api-token") == "probe-token"
-    assert "X-reme-api-token" not in request.headers
+    connection.assert_called_once_with("::1", 3456, timeout=4)
+    connection.return_value.request.assert_called_once_with(
+        "POST", "/health_check", b"{}", {"Content-Type": "application/json", "X-ReMe-API-Token": "probe-token"}
+    )
+    connection.return_value.close.assert_called_once()
+
+
+@pytest.mark.parametrize("status", [302, 503, None])
+def test_healthcheck_does_not_follow_redirects_or_retry(status, monkeypatch):
+    monkeypatch.setattr("reme.daemon.discovery.running_http_workers", lambda: iter([(11, 10, "0.0.0.0", 3456, [])]))
+    connection = MagicMock()
+    monkeypatch.setattr("reme.components.client.loopback.HTTPConnection", connection)
+    if status is None:
+        connection.return_value.getresponse.side_effect = TimeoutError()
+    else:
+        response = connection.return_value.getresponse.return_value.__enter__.return_value
+        response.status = status
+        response.read.return_value = b"unavailable"
+    assert reme_container.healthcheck() == 1
+    connection.return_value.request.assert_called_once()
+    connection.return_value.close.assert_called_once()
 
 
 def test_healthcheck_handles_missing_worker(monkeypatch):

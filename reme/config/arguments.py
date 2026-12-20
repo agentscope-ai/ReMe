@@ -1,4 +1,4 @@
-"""CLI grammar and scalar parsing shared with environment expansion."""
+"""CLI grammar and scalar parsing."""
 
 import json
 import math
@@ -99,15 +99,3 @@ def parse_kwargs(*args: str) -> dict:
             raise ValueError(f"Invalid argument format (expected key=value): {raw}")
 
     return parse_dot_notation(kvs) if kvs else {}
-
-
-def parse_args(*args: str) -> tuple[str, dict]:
-    """Parse an application CLI action followed by ``key=value`` arguments.
-
-    Usage: reme app config=paw.yaml service.name=test
-    Returns: (action, parsed_kv_dict)
-    """
-    if not args:
-        raise ValueError("No arguments provided")
-
-    return parse_action(args[0]), parse_kwargs(*args[1:])

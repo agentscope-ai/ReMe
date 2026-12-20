@@ -80,7 +80,7 @@ class PythonRunner:
             self._active -= 1
 
     async def _execute(self, code, call, stdin):
-        limit = call.limits.max_output_bytes
+        limit = call.limits.display_bytes
         stdout, stderr = OutputCollector(limit), OutputCollector(limit, keep_tail=True)
         scope = call.scope
         input_data = bytearray()
@@ -115,7 +115,7 @@ class PythonRunner:
                 data = await process.stdout.readexactly(size)
                 if kind in (Message.STDOUT, Message.STDERR):
                     call.consume("python_output", size, maximum=limit)
-                    await (stdout if kind == Message.STDOUT else stderr).write(data)
+                    await (stdout if kind == Message.STDOUT else stderr)(data)
                 elif kind == Message.REQUEST:
                     response = await bridge.respond(data)
                     if len(response) > message_bytes:

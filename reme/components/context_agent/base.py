@@ -19,7 +19,8 @@ from . import overviews
 class ContextRun:
     """One batch, its target and the evidence authorized for its tools."""
 
-    def __init__(self, agent, refs, path, identity, items, allowed):
+    def __init__(self, agent, refs, path, identity, items, allowed, inputs):
+        self.inputs = inputs
         self.agent, self.refs, self.allowed = agent, refs, allowed
         self.path, self.identity, self.items = path, identity, items
         self.run_id = uuid4().hex
@@ -42,7 +43,7 @@ class ContextRun:
         self.validate()
         self.versions = versions
         self.opened = True
-        return deepcopy(self.items)
+        return deepcopy(self.inputs)
 
     def scope(self, step):
         target = self.path.parent
@@ -72,6 +73,7 @@ class ContextAgent(BaseComponent):
     rebuild_on_dependency_change = True
     kind = "session"
     match_project = None
+    require_read = False
 
     def __init__(
         self,
@@ -165,18 +167,25 @@ class ContextAgent(BaseComponent):
                 sources.require(item["resource_path"])
         return scope
 
+    async def prepare_inputs(self, items):
+        """Freeze any extra observations once per attempt. Only the original items are acknowledged."""
+        return items
+
     async def prepare(self, allowed):
         if self.active:
             return None
         refs = await self.inbox.take(match_project=self.match_project)
-        if not refs:
+        if not self.inbox.control.enabled or self.inbox.control.running:
             return None
-        items = await self.inbox.read(refs)
+        items = await self.inbox.read(refs) if refs else []
+        inputs = await self.prepare_inputs(items)
+        if not inputs:
+            return None
         path, identity = self.target(items)
         scope = await self._batch_scope(path, items, allowed)
         async with self.file_system.files(scope=scope) as files:
             identity = await overviews.prepare(files, path, identity, items)
-        return ContextRun(self, refs, path, identity, items, allowed)
+        return ContextRun(self, refs, path, identity, items, allowed, inputs)
 
     def instructions(self, path, task):
         batch = self.prompt.prompt_format(
@@ -213,7 +222,10 @@ class ContextAgent(BaseComponent):
         reply = await self.reply(run)
         if reply["status"] == "completed":
             run.validate()
-            await self.inbox.ack(run.refs)
+            if self.require_read and not run.opened:
+                raise ValueError(f"{self.name} completed without reading its batch")
+            if run.refs:
+                await self.inbox.ack(run.refs)
         return reply["status"]
 
     def is_current(self):

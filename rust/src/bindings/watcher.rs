@@ -369,6 +369,24 @@ impl JsonlWatcher {
             .with_io(py, |watcher| Ok(serde_json::to_vec(watcher.checkpoint())?))
     }
 
+    #[getter]
+    fn root(&self, py: Python<'_>) -> PyResult<PathBuf> {
+        self.inner
+            .with_io(py, |watcher| Ok(watcher.checkpoint().root.clone()))
+    }
+
+    /// Replace the journal's acknowledged files without exposing checkpoint metadata.
+    fn restore_files(&self, py: Python<'_>, files: &Bound<'_, PyBytes>) -> PyResult<()> {
+        let data = files.as_bytes();
+        self.inner.with_io(py, |watcher| {
+            watcher.restore(watcher::JsonlCheckpoint {
+                root: watcher.checkpoint().root.clone(),
+                files: serde_json::from_slice(data)?,
+                resume_after: None,
+            })
+        })
+    }
+
     fn restore(&self, py: Python<'_>, checkpoint: &Bound<'_, PyBytes>) -> PyResult<()> {
         let data = checkpoint.as_bytes();
         self.inner.with_io(py, |watcher| {

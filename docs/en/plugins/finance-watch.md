@@ -4,7 +4,7 @@ A private ReMe job reviews up to 20 news and calendar changes every five minutes
 
 ## Enable the example
 
-Follow [plugin setup](./index.md) first. The package requires `finance-mcp>=0.2.2,<0.3`. For local development, install the matching checkout with `python -m pip install -e ../finance-mcp -e ./plugins/finance-watch`. Start with a separate configuration named `finance.yaml`.
+Follow [plugin setup](./index.md) first. The package requires `finance-mcp>=0.2.2,<0.3`. Installing the plugin pulls in the published dependency. Start with a separate configuration named `finance.yaml`.
 
 ```yaml
 extends: default

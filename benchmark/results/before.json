@@ -1,0 +1,667 @@
+{
+  "environment": {
+    "system": "Linux",
+    "machine": "x86_64",
+    "python": "3.12.14",
+    "reme-engine": "0.1.3",
+    "kernel": "4.19.91-009.ali4000.alios7.x86_64",
+    "sqlite": "3.53.4",
+    "bash": "GNU bash, version 4.2.46(2)-release (x86_64-koji-linux-gnu)",
+    "rg": "ripgrep 14.1.1 (rev 4649aa9700)",
+    "os": "Alibaba Group Enterprise Linux Server 7.2 (Paladin)",
+    "cpus": 4,
+    "libc": "glibc 2.35",
+    "filesystem": "ext4",
+    "coreutils": "cat (GNU coreutils) 8.22",
+    "sed": "sed (GNU sed) 4.2.2",
+    "grep": "grep (GNU grep) 2.20",
+    "snapshot": "before",
+    "reme_python_sha256": "944a2bed5ac79c05056f2a8300d031cd3af217258413578335048e1a7f80a543",
+    "host_cpu": "Intel Xeon Platinum 8369B",
+    "physical_cores": 64,
+    "logical_cpus": 128,
+    "ram_gib": 755,
+    "locale": "C",
+    "sqlite_journal": "wal",
+    "sqlite_synchronous": 2,
+    "cpu_affinity_by_batch": {"warm": ["28-31"], "cli": ["52-55"]}
+  },
+  "repeats": 12,
+  "notes_sha256": "e27686209e49d75ceea122e062b6b7836c7ec9b70d1a46b9bedc745a0709d464",
+  "warm": {
+    "checks": [
+      {
+        "category": "read",
+        "case": "utf8",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "read",
+        "case": "empty",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "read",
+        "case": "no-newline",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "read",
+        "case": "spaces",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "read",
+        "case": "range",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "read",
+        "case": "tail",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "read",
+        "case": "line-numbers",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "read",
+        "case": "no-match",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "read",
+        "case": "glob",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "read",
+        "case": "hidden",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "pipeline",
+        "case": "preview",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "pipeline",
+        "case": "unique",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "pipeline",
+        "case": "fields",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "pipeline",
+        "case": "loop",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "pipeline",
+        "case": "fallback",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "pipeline",
+        "case": "condition",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "pipeline",
+        "case": "last-status",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "write",
+        "case": "redirect",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "write",
+        "case": "append",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "write",
+        "case": "tee",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "write",
+        "case": "move",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "write",
+        "case": "remove",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      }
+    ],
+    "tasks": [
+      {
+        "case": "cat-1KiB",
+        "script": "cat @/note.md",
+        "expected_exit": 0,
+        "errors": {},
+        "samples_ms": {
+          "bash": [0.5859, 0.5192, 0.5096, 0.5559, 0.5064, 0.4996, 0.5464, 0.5135, 0.4951, 0.5408, 0.5052, 0.5361],
+          "local": [0.9081, 0.8754, 0.7908, 0.8561, 0.863, 0.7855, 0.8202, 0.8563, 0.7809, 0.8022, 1.0099, 0.8604],
+          "sqlite": [0.7789, 0.7412, 0.7922, 0.7461, 0.7241, 0.8078, 0.7787, 0.718, 0.7927, 0.7915, 0.7006, 0.826]
+        },
+        "files_sha256": "8b9abe209d494c8f5b4514064d3fe60537deca57413ee341a94213b8d2c727c6"
+      },
+      {
+        "case": "cat-32KiB",
+        "script": "cat @/note.md",
+        "expected_exit": 0,
+        "errors": {},
+        "samples_ms": {
+          "bash": [0.5695, 0.532, 0.5462, 0.5386, 0.5433, 0.5819, 0.5549, 0.5325, 0.5833, 0.5477, 0.5857, 0.6029],
+          "local": [0.9767, 0.8961, 0.835, 0.8778, 0.9143, 0.8679, 0.9079, 0.9135, 0.8886, 0.9221, 0.945, 0.901],
+          "sqlite": [0.9028, 0.8229, 0.8583, 0.8552, 0.7875, 0.8702, 0.8405, 0.762, 0.8788, 0.8701, 0.8056, 0.9048]
+        },
+        "files_sha256": "2f5886838a22d6af903499d9c35087853f3fe3e008638ce65f85ec548b5fc738"
+      },
+      {
+        "case": "sed-1MiB",
+        "script": "sed -n '101,120p' @/log.md",
+        "expected_exit": 0,
+        "errors": {},
+        "samples_ms": {
+          "bash": [1.5667, 1.3775, 1.3745, 1.4941, 1.3457, 1.3039, 1.3635, 1.3957, 1.3371, 1.4541, 1.2891, 1.3215],
+          "local": [10.5229, 10.6815, 10.4242, 10.3992, 10.4774, 10.2531, 10.3457, 10.456, 10.5943, 10.3531, 10.369, 10.3152],
+          "sqlite": [11.7836, 11.815, 11.7776, 11.5994, 11.4782, 11.7608, 11.488, 11.4338, 11.6996, 11.497, 11.3945, 11.656]
+        },
+        "files_sha256": "6095e7e1429ecb76033a0962493d823c251a09414493c6af7c7e53c1b321a597"
+      },
+      {
+        "case": "append-1MiB",
+        "script": "printf x >> @/log.md",
+        "expected_exit": 0,
+        "errors": {},
+        "samples_ms": {
+          "bash": [0.1764, 0.1673, 0.1589, 0.1658, 0.1614, 0.1473, 0.1546, 0.1463, 0.1439, 0.1631, 0.1519, 0.1428],
+          "local": [8.2529, 8.5144, 7.8621, 8.2915, 9.6488, 7.5625, 8.214, 7.7846, 7.298, 8.2381, 9.3891, 13.5599],
+          "sqlite": [10.1933, 7.8087, 11.5766, 7.2954, 7.6443, 6.4669, 8.84, 7.1191, 8.476, 6.9508, 7.8892, 8.159]
+        },
+        "files_sha256": "6095e7e1429ecb76033a0962493d823c251a09414493c6af7c7e53c1b321a597"
+      },
+      {
+        "case": "sed-4MiB",
+        "script": "sed -n '101,120p' @/log.md",
+        "expected_exit": 0,
+        "errors": {},
+        "samples_ms": {
+          "bash": [3.4393, 3.3768, 3.0306, 3.6163, 3.1376, 2.8432, 3.2962, 3.0697, 2.9286, 3.397, 3.5138, 3.2149],
+          "local": [37.0372, 36.9982, 36.2702, 36.7908, 36.6723, 36.0773, 36.3421, 36.3975, 35.9391, 36.4358, 36.7272, 36.3982],
+          "sqlite": [76.8053, 75.7005, 77.1219, 77.0831, 76.2648, 76.3135, 75.3466, 75.0823, 75.8892, 76.2878, 76.4908, 77.5368]
+        },
+        "files_sha256": "106b997c00c811b98e3713b544e39781fc19c1d9f0eee3f4f0dc02cb491e6715"
+      },
+      {
+        "case": "head-early",
+        "script": "rg -n '^TODO ' @/log.md | head -n 5",
+        "expected_exit": 0,
+        "errors": {},
+        "samples_ms": {
+          "bash": [3.161, 2.8163, 2.3417, 2.369, 2.2403, 2.1994, 2.3792, 2.2518, 2.185, 2.5691, 2.5301, 2.2172],
+          "local": [3.7218, 3.6573, 3.4219, 3.2699, 3.3615, 3.4611, 3.2668, 3.4098, 3.359, 3.3442, 3.5196, 3.4335],
+          "sqlite": [6.4987, 6.2318, 6.1778, 5.8687, 5.8526, 6.0489, 5.7368, 5.8761, 6.1549, 5.9147, 6.2057, 6.9459]
+        },
+        "files_sha256": "106b997c00c811b98e3713b544e39781fc19c1d9f0eee3f4f0dc02cb491e6715"
+      },
+      {
+        "case": "append-4MiB",
+        "script": "printf x >> @/log.md",
+        "expected_exit": 0,
+        "errors": {},
+        "samples_ms": {
+          "bash": [0.2007, 0.1946, 0.183, 0.2109, 0.2021, 0.1892, 0.1997, 0.2048, 0.1887, 0.2222, 0.2224, 0.2073],
+          "local": [21.293, 21.5935, 20.7301, 21.7527, 28.1939, 20.9766, 25.4107, 21.607, 28.7056, 36.777, 44.7172, 40.8144],
+          "sqlite": [32.7853, 34.1305, 37.1285, 41.4788, 47.3996, 38.8402, 50.095, 35.124, 41.5686, 80.1288, 69.7479, 112.039]
+        },
+        "files_sha256": "106b997c00c811b98e3713b544e39781fc19c1d9f0eee3f4f0dc02cb491e6715"
+      },
+      {
+        "case": "head-late",
+        "script": "rg -n '^TODO ' @/log.md | head -n 5",
+        "expected_exit": 0,
+        "errors": {},
+        "samples_ms": {
+          "bash": [3.7948, 3.22, 3.2251, 3.4068, 3.6, 2.9941, 3.6182, 3.2144, 2.8617, 3.3476, 2.9019, 2.9363],
+          "local": [37.389, 37.3151, 36.7248, 36.4556, 37.4665, 36.9294, 37.0996, 37.1725, 36.5283, 36.5431, 37.1038, 36.943],
+          "sqlite": [80.9584, 79.6453, 81.9061, 79.971, 81.9123, 83.7718, 82.3498, 80.2675, 81.0397, 79.9267, 79.9467, 81.9095]
+        },
+        "files_sha256": "aa010c477aed546b1fecbe6bf1f343e2f26f751afc0ee644fe8051da1719c615"
+      },
+      {
+        "case": "head-one",
+        "script": "rg -n '^TODO ' @/log.md | head -n 5",
+        "expected_exit": 0,
+        "errors": {},
+        "samples_ms": {
+          "bash": [3.4764, 3.3206, 2.8569, 3.504, 3.1266, 2.8326, 3.0958, 3.0469, 2.7064, 3.1089, 2.8743, 2.7212],
+          "local": [37.3148, 37.2851, 36.7859, 36.9835, 37.3134, 36.4855, 36.7554, 36.7299, 36.2141, 36.6544, 37.1113, 36.7399],
+          "sqlite": [81.5804, 82.1646, 82.3838, 82.097, 82.7091, 82.9077, 81.6342, 79.0335, 80.0148, 79.3332, 79.3061, 81.6619]
+        },
+        "files_sha256": "5fc966e3ce17cc6c0b1d448edb094418391a8c5b3112908f16d3c3798cc03ab8"
+      },
+      {
+        "case": "rg-100",
+        "script": "rg -n '^TODO ' @",
+        "expected_exit": 0,
+        "errors": {},
+        "samples_ms": {
+          "bash": [4.6618, 4.6354, 4.4318, 4.4242, 4.0616, 4.1485, 4.3953, 4.2953, 4.1139, 4.5052, 4.4598, 4.0042],
+          "local": [70.8411, 70.1546, 69.9056, 69.979, 69.8586, 69.9022, 70.0228, 69.4875, 69.4722, 69.8723, 69.9235, 70.0441],
+          "sqlite": [64.3526, 64.5863, 64.0475, 63.8445, 63.4031, 65.2215, 63.5981, 63.9552, 63.7839, 64.4417, 63.8722, 64.4601]
+        },
+        "files_sha256": "b51ef5b708382537010e56444b20e21b17fbc5698595f9d665e24b483fe2a4f8"
+      },
+      {
+        "case": "miss-100",
+        "script": "rg -n '^BLOCKED ' @",
+        "expected_exit": 1,
+        "errors": {},
+        "samples_ms": {
+          "bash": [4.3497, 4.2851, 4.2763, 4.573, 5.6805, 4.4867, 4.3839, 4.3554, 4.115, 5.5206, 4.4136, 4.192],
+          "local": [71.5411, 70.4641, 69.6021, 70.832, 70.7364, 69.4663, 69.2175, 69.8941, 69.0286, 69.4077, 69.4987, 69.441],
+          "sqlite": [65.9559, 63.4304, 63.7353, 66.2708, 63.808, 63.8591, 62.9963, 63.0909, 63.0879, 63.7599, 63.4454, 63.5644]
+        },
+        "files_sha256": "b51ef5b708382537010e56444b20e21b17fbc5698595f9d665e24b483fe2a4f8"
+      },
+      {
+        "case": "dedup-100",
+        "script": "cat @/*.md | grep '^TODO ' | sort -u",
+        "expected_exit": 0,
+        "errors": {},
+        "samples_ms": {
+          "bash": [1.8622, 1.6709, 1.5854, 1.6932, 1.674, 1.7611, 1.6836, 1.7915, 2.7694, 1.9398, 1.6981, 1.5586],
+          "local": [63.3287, 62.8789, 62.751, 63.0798, 62.9564, 62.722, 62.9058, 63.2381, 62.873, 64.875, 65.2809, 64.54],
+          "sqlite": [57.2895, 57.6602, 59.3963, 57.367, 58.0559, 57.7691, 57.5137, 57.3529, 57.4744, 57.1927, 57.5372, 58.3894]
+        },
+        "files_sha256": "b51ef5b708382537010e56444b20e21b17fbc5698595f9d665e24b483fe2a4f8"
+      },
+      {
+        "case": "rg-1000",
+        "script": "rg -n '^TODO ' @",
+        "expected_exit": 0,
+        "errors": {},
+        "samples_ms": {
+          "bash": [8.5223, 8.3582, 8.7239, 8.2658, 8.3513, 8.815, 11.0988, 8.6702, 8.2828, 8.8896, 8.569, 8.5534],
+          "local": [695.257, 695.4966, 695.285, 721.3366, 691.9904, 701.5087, 711.4124, 701.1203, 707.1855, 703.2188, 705.5891, 714.2827],
+          "sqlite": [629.9277, 628.5149, 639.2828, 625.065, 625.0637, 622.8684, 624.7926, 624.1359, 623.324, 625.1251, 622.9314, 627.6639]
+        },
+        "files_sha256": "d2ba6a8d484f91afeee75200426da3e83c5ea332112a107f32b0df0d65aaa007"
+      },
+      {
+        "case": "miss-1000",
+        "script": "rg -n '^BLOCKED ' @",
+        "expected_exit": 1,
+        "errors": {},
+        "samples_ms": {
+          "bash": [7.0301, 7.378, 7.1468, 6.9405, 7.6227, 8.5577, 6.8698, 8.0107, 7.6813, 6.8923, 6.8975, 7.3857],
+          "local": [723.7976, 713.3604, 708.9464, 717.1404, 742.6089, 708.7451, 719.3195, 710.64, 712.8944, 708.9606, 712.2913, 702.6643],
+          "sqlite": [628.3936, 622.6191, 627.9701, 628.7483, 626.27, 630.8434, 627.0382, 622.6546, 624.0893, 621.4149, 624.9295, 621.356]
+        },
+        "files_sha256": "d2ba6a8d484f91afeee75200426da3e83c5ea332112a107f32b0df0d65aaa007"
+      },
+      {
+        "case": "dedup-1000",
+        "script": "cat @/*.md | grep '^TODO ' | sort -u",
+        "expected_exit": 0,
+        "errors": {},
+        "samples_ms": {
+          "bash": [9.2025, 9.6887, 9.1807, 9.1062, 9.2879, 9.2438, 9.4174, 9.1675, 9.121, 9.0807, 9.5138, 9.4014],
+          "local": [639.219, 646.5791, 647.1165, 643.1242, 643.7687, 638.3381, 635.4349, 643.144, 635.8311, 643.5896, 644.8683, 639.0089],
+          "sqlite": [557.3582, 554.7933, 555.3104, 551.9866, 555.9166, 557.1422, 553.2131, 557.2942, 556.5232, 554.7332, 555.4758, 574.0559]
+        },
+        "files_sha256": "d2ba6a8d484f91afeee75200426da3e83c5ea332112a107f32b0df0d65aaa007"
+      }
+    ]
+  },
+  "cli": {
+    "checks": [
+      {
+        "category": "read",
+        "case": "utf8",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "read",
+        "case": "empty",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "read",
+        "case": "no-newline",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "read",
+        "case": "spaces",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "read",
+        "case": "range",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "read",
+        "case": "tail",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "read",
+        "case": "line-numbers",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "read",
+        "case": "no-match",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "read",
+        "case": "glob",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "read",
+        "case": "hidden",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "pipeline",
+        "case": "preview",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "pipeline",
+        "case": "unique",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "pipeline",
+        "case": "fields",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "pipeline",
+        "case": "loop",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "pipeline",
+        "case": "fallback",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "pipeline",
+        "case": "condition",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "pipeline",
+        "case": "last-status",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "write",
+        "case": "redirect",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "write",
+        "case": "append",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "write",
+        "case": "tee",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "write",
+        "case": "move",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      },
+      {
+        "category": "write",
+        "case": "remove",
+        "equal": {"bash/local": true, "bash/sqlite": true, "local/sqlite": true},
+        "errors": {}
+      }
+    ],
+    "tasks": [
+      {
+        "case": "cat-1KiB",
+        "script": "cat @/note.md",
+        "expected_exit": 0,
+        "errors": {},
+        "samples_ms": {
+          "bash": [1.7294, 1.9443, 1.6204, 1.6449, 1.634, 1.6565, 1.793, 1.7182, 1.6629, 1.6695, 1.7163, 1.6833],
+          "local": [439.7525, 440.2888, 439.9509, 448.3385, 442.2256, 441.2701, 442.8814, 441.9183, 443.9232, 444.9955, 433.0663, 437.2186],
+          "sqlite": [438.194, 437.4959, 446.7286, 444.1803, 440.9064, 440.6627, 445.3826, 456.9502, 436.9882, 442.2806, 440.3379, 438.0731]
+        },
+        "files_sha256": "8b9abe209d494c8f5b4514064d3fe60537deca57413ee341a94213b8d2c727c6"
+      },
+      {
+        "case": "cat-32KiB",
+        "script": "cat @/note.md",
+        "expected_exit": 0,
+        "errors": {},
+        "samples_ms": {
+          "bash": [1.6928, 1.6126, 1.687, 2.0236, 1.7287, 1.7319, 1.6825, 1.6828, 1.6986, 1.7177, 1.9456, 1.8079],
+          "local": [437.7131, 440.917, 438.0372, 445.1574, 442.9996, 443.3958, 445.6351, 448.2021, 444.9828, 440.7893, 439.3747, 444.3934],
+          "sqlite": [440.2443, 439.2251, 456.7364, 446.943, 448.321, 440.335, 440.2447, 446.5394, 438.5528, 440.3755, 446.8437, 441.9275]
+        },
+        "files_sha256": "2f5886838a22d6af903499d9c35087853f3fe3e008638ce65f85ec548b5fc738"
+      },
+      {
+        "case": "sed-1MiB",
+        "script": "sed -n '101,120p' @/log.md",
+        "expected_exit": 0,
+        "errors": {},
+        "samples_ms": {
+          "bash": [2.5098, 2.5956, 2.4872, 2.4554, 2.4888, 2.7401, 2.5931, 2.6987, 2.6284, 2.6124, 2.8861, 2.5579],
+          "local": [445.9714, 453.4774, 452.2366, 449.928, 447.208, 445.4627, 470.0764, 458.9357, 466.2282, 449.1849, 454.4267, 449.032],
+          "sqlite": [450.873, 455.0785, 459.6956, 449.067, 451.3234, 447.5142, 456.2213, 474.2241, 449.7242, 447.7833, 448.6043, 452.42]
+        },
+        "files_sha256": "6095e7e1429ecb76033a0962493d823c251a09414493c6af7c7e53c1b321a597"
+      },
+      {
+        "case": "append-1MiB",
+        "script": "printf x >> @/log.md",
+        "expected_exit": 0,
+        "errors": {},
+        "samples_ms": {
+          "bash": [1.3545, 1.3594, 1.3726, 1.5389, 1.3185, 1.3522, 1.3838, 1.5288, 1.3852, 1.5322, 1.2985, 1.3198],
+          "local": [450.364, 443.4129, 441.3647, 445.9623, 438.0102, 446.8957, 442.6695, 461.76, 451.273, 448.0275, 447.3018, 447.0657],
+          "sqlite": [451.7701, 442.8664, 446.5513, 441.9017, 445.4942, 445.9797, 450.8352, 457.3359, 452.6156, 444.0484, 447.3387, 444.8816]
+        },
+        "files_sha256": "6095e7e1429ecb76033a0962493d823c251a09414493c6af7c7e53c1b321a597"
+      },
+      {
+        "case": "sed-4MiB",
+        "script": "sed -n '101,120p' @/log.md",
+        "expected_exit": 0,
+        "errors": {},
+        "samples_ms": {
+          "bash": [4.6142, 4.1718, 4.1968, 4.1884, 4.0835, 4.2876, 5.0027, 4.5424, 4.2596, 4.2068, 4.3276, 4.2837],
+          "local": [477.6374, 470.2439, 473.5541, 476.994, 475.3028, 480.8869, 481.1442, 468.1414, 469.4218, 469.424, 472.8447, 473.1859],
+          "sqlite": [520.209, 522.0603, 519.568, 516.1522, 517.2409, 519.3613, 523.9568, 518.6828, 515.1953, 519.518, 515.9791, 518.578]
+        },
+        "files_sha256": "106b997c00c811b98e3713b544e39781fc19c1d9f0eee3f4f0dc02cb491e6715"
+      },
+      {
+        "case": "head-early",
+        "script": "rg -n '^TODO ' @/log.md | head -n 5",
+        "expected_exit": 0,
+        "errors": {},
+        "samples_ms": {
+          "bash": [4.2424, 4.3079, 4.2233, 4.1591, 4.029, 4.5266, 4.2042, 4.3456, 4.4008, 4.2721, 4.1763, 4.2174],
+          "local": [443.32, 434.596, 436.6806, 437.5935, 441.2839, 448.6199, 446.3713, 441.2155, 436.9965, 435.9808, 432.6818, 436.3378],
+          "sqlite": [447.2171, 444.3408, 446.1409, 441.6918, 441.0471, 446.0943, 457.5344, 442.5391, 444.756, 444.2906, 440.0824, 442.5091]
+        },
+        "files_sha256": "106b997c00c811b98e3713b544e39781fc19c1d9f0eee3f4f0dc02cb491e6715"
+      },
+      {
+        "case": "append-4MiB",
+        "script": "printf x >> @/log.md",
+        "expected_exit": 0,
+        "errors": {},
+        "samples_ms": {
+          "bash": [1.437, 1.4471, 1.3993, 1.506, 1.4859, 1.396, 1.4842, 1.4813, 1.3916, 1.4362, 1.578, 2.8459],
+          "local": [456.8635, 456.478, 455.4323, 453.3722, 459.0835, 454.7592, 454.8953, 454.4136, 454.5942, 456.9449, 455.0732, 457.7625],
+          "sqlite": [473.985, 472.6525, 476.8044, 471.4853, 475.9307, 477.0108, 477.2017, 469.6974, 468.4774, 470.3306, 467.9036, 470.018]
+        },
+        "files_sha256": "106b997c00c811b98e3713b544e39781fc19c1d9f0eee3f4f0dc02cb491e6715"
+      },
+      {
+        "case": "head-late",
+        "script": "rg -n '^TODO ' @/log.md | head -n 5",
+        "expected_exit": 0,
+        "errors": {},
+        "samples_ms": {
+          "bash": [4.4585, 4.6458, 4.3489, 4.5101, 4.8204, 4.5132, 4.6901, 4.9922, 4.8731, 4.5473, 5.3525, 4.8451],
+          "local": [478.2763, 473.6075, 470.603, 468.4902, 471.4839, 473.5753, 469.8097, 475.181, 475.867, 474.2771, 472.9387, 474.4588],
+          "sqlite": [521.912, 523.2469, 523.115, 518.4042, 519.1674, 521.1933, 522.678, 514.9628, 520.7131, 517.8956, 517.6617, 515.8975]
+        },
+        "files_sha256": "aa010c477aed546b1fecbe6bf1f343e2f26f751afc0ee644fe8051da1719c615"
+      },
+      {
+        "case": "head-one",
+        "script": "rg -n '^TODO ' @/log.md | head -n 5",
+        "expected_exit": 0,
+        "errors": {},
+        "samples_ms": {
+          "bash": [4.4191, 4.4266, 4.3679, 4.3242, 4.4187, 4.2527, 4.4191, 4.3993, 4.237, 4.2609, 4.3826, 4.2655],
+          "local": [475.3098, 471.893, 476.9487, 471.69, 467.3246, 469.9434, 469.5177, 472.417, 467.4147, 463.8028, 466.3588, 487.2892],
+          "sqlite": [515.168, 525.8367, 518.6994, 518.812, 521.7863, 517.6448, 523.5975, 512.018, 516.9022, 513.4083, 515.2672, 532.6162]
+        },
+        "files_sha256": "5fc966e3ce17cc6c0b1d448edb094418391a8c5b3112908f16d3c3798cc03ab8"
+      },
+      {
+        "case": "rg-100",
+        "script": "rg -n '^TODO ' @",
+        "expected_exit": 0,
+        "errors": {},
+        "samples_ms": {
+          "bash": [5.4443, 5.6179, 5.449, 5.4503, 6.6165, 5.4604, 11.363, 5.4733, 5.4268, 5.597, 5.3118, 5.3426],
+          "local": [500.693, 502.4681, 508.2897, 502.3432, 502.6166, 501.9549, 503.7078, 498.857, 499.1335, 516.8641, 503.1851, 499.1444],
+          "sqlite": [492.7347, 491.9604, 496.2771, 496.1503, 492.2477, 499.893, 501.9198, 499.0691, 505.3336, 514.1773, 501.0534, 501.9374]
+        },
+        "files_sha256": "b51ef5b708382537010e56444b20e21b17fbc5698595f9d665e24b483fe2a4f8"
+      },
+      {
+        "case": "miss-100",
+        "script": "rg -n '^BLOCKED ' @",
+        "expected_exit": 1,
+        "errors": {},
+        "samples_ms": {
+          "bash": [5.5515, 6.2841, 5.2618, 5.5042, 5.3425, 5.2407, 5.4031, 5.2805, 5.3818, 5.5934, 5.1691, 6.5425],
+          "local": [498.2508, 502.6457, 502.7149, 507.3834, 498.8171, 499.5179, 501.9986, 507.2487, 511.9987, 503.2408, 497.1499, 503.1403],
+          "sqlite": [493.7195, 495.4297, 494.077, 488.9374, 493.3589, 495.7086, 498.4039, 499.158, 492.1518, 493.7642, 491.268, 495.7059]
+        },
+        "files_sha256": "b51ef5b708382537010e56444b20e21b17fbc5698595f9d665e24b483fe2a4f8"
+      },
+      {
+        "case": "dedup-100",
+        "script": "cat @/*.md | grep '^TODO ' | sort -u",
+        "expected_exit": 0,
+        "errors": {},
+        "samples_ms": {
+          "bash": [3.3031, 2.9317, 3.0198, 3.2697, 3.2331, 2.9766, 3.0017, 3.1941, 3.0841, 3.1743, 3.1649, 3.0809],
+          "local": [498.4448, 500.4889, 497.4707, 502.2967, 492.4046, 497.8547, 510.1492, 496.9398, 503.9615, 494.2395, 501.6535, 496.2363],
+          "sqlite": [494.0888, 492.522, 492.6744, 489.3428, 495.794, 496.2571, 495.0056, 498.6298, 489.3185, 490.3888, 497.9683, 490.4455]
+        },
+        "files_sha256": "b51ef5b708382537010e56444b20e21b17fbc5698595f9d665e24b483fe2a4f8"
+      },
+      {
+        "case": "rg-1000",
+        "script": "rg -n '^TODO ' @",
+        "expected_exit": 0,
+        "errors": {},
+        "samples_ms": {
+          "bash": [10.386, 9.0917, 11.2035, 9.4842, 9.6867, 9.8191, 9.2321, 9.3263, 9.2761, 9.1014, 9.5046, 9.7174],
+          "local": [1155.1201, 1152.6254, 1136.3224, 1159.305, 1146.0178, 1137.1338, 1142.7848, 1142.3003, 1141.7384, 1152.0566, 1145.677, 1136.5184],
+          "sqlite": [1064.6726, 1074.0184, 1061.611, 1060.2017, 1069.022, 1073.5359, 1064.4127, 1060.7956, 1067.2029, 1095.1696, 1061.6454, 1059.2382]
+        },
+        "files_sha256": "d2ba6a8d484f91afeee75200426da3e83c5ea332112a107f32b0df0d65aaa007"
+      },
+      {
+        "case": "miss-1000",
+        "script": "rg -n '^BLOCKED ' @",
+        "expected_exit": 1,
+        "errors": {},
+        "samples_ms": {
+          "bash": [8.3432, 8.0016, 7.8027, 7.7523, 7.8477, 8.4426, 7.891, 8.0463, 7.5412, 8.5223, 8.0686, 8.761],
+          "local": [1142.9141, 1133.2631, 1140.1244, 1140.5717, 1138.7324, 1127.4362, 1136.3035, 1127.2662, 1128.6336, 1134.8297, 1130.1526, 1132.3622],
+          "sqlite": [1069.0196, 1059.395, 1055.4002, 1051.4287, 1054.2159, 1051.4393, 1050.8336, 1057.1728, 1059.5435, 1052.5175, 1051.8207, 1054.8327]
+        },
+        "files_sha256": "d2ba6a8d484f91afeee75200426da3e83c5ea332112a107f32b0df0d65aaa007"
+      },
+      {
+        "case": "dedup-1000",
+        "script": "cat @/*.md | grep '^TODO ' | sort -u",
+        "expected_exit": 0,
+        "errors": {},
+        "samples_ms": {
+          "bash": [10.7305, 10.5981, 10.7878, 10.643, 10.7058, 14.2113, 10.7163, 10.8071, 10.6444, 10.663, 10.4296, 11.5007],
+          "local": [1067.833, 1074.2655, 1058.9027, 1066.4655, 1081.2147, 1060.9501, 1077.1133, 1073.2137, 1074.0849, 1069.127, 1073.2386, 1067.9602],
+          "sqlite": [990.38, 988.4605, 991.4346, 998.2597, 992.2486, 997.4972, 997.4008, 992.9802, 997.1622, 994.1947, 999.7209, 984.7061]
+        },
+        "files_sha256": "d2ba6a8d484f91afeee75200426da3e83c5ea332112a107f32b0df0d65aaa007"
+      }
+    ]
+  }
+}

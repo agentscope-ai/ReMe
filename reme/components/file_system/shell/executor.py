@@ -14,6 +14,7 @@ from ..runtime.engine import (
     bytes_source,
     captured_output,
     close_source,
+    consumes_all,
 )
 from ..runtime.files import ScopedFileOps
 from . import xargs
@@ -37,6 +38,7 @@ class Stage:
     target: tuple[str, str] | None = None
     discard_stderr: bool = False
     in_place: bool = False
+    drains_stdin: bool = False
 
 
 def _lookup_failure(exc):
@@ -100,7 +102,7 @@ class Executor:
             return word, Status()
         parts = []
         status = Status()
-        remaining = min(call.limits.max_cmd_bytes, call.limits.max_output_bytes)
+        remaining = min(call.limits.max_cmd_bytes, call.limits.display_bytes)
         for part in word.parts:
             if part.program is None:
                 parts.append(part)
@@ -152,16 +154,16 @@ class Executor:
     async def run(self, program, call, *, capture=True):
         started = time.monotonic()
         first_stage = len(call.stages)
-        output = OutputCollector(call.limits.max_output_bytes)
+        output = OutputCollector(call.limits.display_bytes)
         if capture:
             call.stdout = output
-            call.stderr = OutputCollector(call.limits.max_output_bytes, keep_tail=True)
-        status = await self.program(program, call, output.write, {})
+            call.stderr = OutputCollector(call.limits.display_bytes, keep_tail=True)
+        status = await self.program(program, call, output, {})
         return ShellResult(
             exit_code=status.code,
             error=status.error,
             images=call.images,
-            **captured_output(output, call.stderr, call.limits.max_output_bytes),
+            **captured_output(output, call.stderr, call.limits.display_bytes),
             changed_paths=list(call.changed_paths),
             stages=call.stages[first_stage:],
             duration_ms=(time.monotonic() - started) * 1000,
@@ -260,11 +262,24 @@ class Executor:
             path = await self.redirection(command.output[1], call, variables)
             call.scope.require(path, write=True)
             target = command.output[0], path
-        return Stage(argv, source, target, command.discard_stderr, parsed.in_place)
+        # Only propagate full consumption through filters known to drain stdin.
+        drains = (
+            plan is not None
+            and parsed.name in ("grep", "rg", "sort")
+            and not plan.paths
+            and not parsed.options.keys() & {"q", "l", "m", "files"}
+            and argv == raw
+        )
+        return Stage(argv, source, target, command.discard_stderr, parsed.in_place, drains)
 
     async def pipeline(self, node: Pipeline, call, emit, variables):
         commands = [await self.stage(command, call, variables) for command in node.commands]
-        pipes = [Pipe(call) for _ in commands[1:]]
+        pipes = []
+        consume_all = consumes_all(emit)
+        for stage in reversed(commands[1:]):
+            consume_all = consume_all and stage.drains_stdin
+            pipes.append(Pipe(call, consume_all=consume_all))
+        pipes.reverse()
         statuses = [Status()] * len(commands)
         stages = []
         for stage in commands:
@@ -295,7 +310,7 @@ class Executor:
                 stdin = ScopedFileOps(call).read_bytes(source)
             else:
                 stdin = bytes_source(source or b"")
-            writer = redirect_output if stage.target else pipes[index].write if index < len(pipes) else emit
+            writer = redirect_output if stage.target else pipes[index] if index < len(pipes) else emit
             if stage.discard_stderr:
                 call.silence_stderr()
             try:
@@ -331,7 +346,10 @@ class Executor:
                 await close_source(stdin)
             # On cancellation or a fatal error, TaskGroup stops the readers instead.
             if index < len(pipes):
-                await pipes[index].finish()
+                try:
+                    await pipes[index].finish()
+                except EarlyClose:
+                    stages[index]["early_closed"] = True
 
         try:
             async with asyncio.TaskGroup() as tasks:

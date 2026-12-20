@@ -1,5 +1,6 @@
 """SFTP-only storage. Never request a remote shell or exec channel."""
 
+from dataclasses import replace
 import stat
 import uuid
 from contextlib import asynccontextmanager
@@ -14,7 +15,7 @@ from ._remote import RemoteStorage, chunks
 @R.register("sftp")
 class SFTPStorage(RemoteStorage):
     # Version tokens may coincide for external writes of equal length in one second.
-    coarse_file_versions = True
+    guarantees = replace(RemoteStorage.guarantees, coarse_file_versions=True)
 
     def __init__(self, *, backend="sftp", **kwargs):
         super().__init__(backend=backend, **kwargs)

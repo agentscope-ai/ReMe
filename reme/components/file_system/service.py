@@ -4,14 +4,19 @@ import asyncio
 import time
 from contextlib import asynccontextmanager
 
+from ...core.component import BaseComponent
 from ...core.registry import R
-from ...schema.file_path import RemePath
+from ...enumeration import ComponentEnum
+from ...schema.file_path import PathRestrictions, RemePath
+from ...schema.file_system_config import FileSystemConfig
 from ...schema.file_system_error import FileSystemError
-from ...schema.shell import ShellResult
+from ...schema.python_execution import PythonRequest
+from ...schema.shell import PatchRequest, ShellRequest, ShellResult, ViewImageRequest
 from ...utils.concurrency import finish_cleanup
-from .base import BaseFileSystem
+from ..storage import BaseStorage, LocalStorage
 from .python.runner import PythonRunner
-from .runtime.context import CallScope, ExecutionContext
+from .records import writable
+from .runtime.context import CallScope, ExecutionContext, intersect_paths
 from .runtime.engine import RustEngine, captured_output
 from .runtime.files import ScopedFileOps
 from .runtime.operations import Operations, SearchOperation
@@ -21,20 +26,83 @@ from .shell.registry import CommandRegistry
 
 
 @R.register("base")
-class FileSystem(BaseFileSystem):
+class FileSystem(BaseComponent):
     """Default file operations, execution engines and active call lifecycle."""
 
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        config = self.config
+    rebuild_on_dependency_change = True
+    config_model = FileSystemConfig
+    component_type = ComponentEnum.FILE_SYSTEM
+
+    def __init__(self, *, name=None, backend="base", storage="local", app_context=None, **kwargs):
+        super().__init__(name=name, backend=backend, app_context=app_context)
+        injected = isinstance(storage, BaseStorage)
+        storage_name = storage.name if injected else storage
+        config = self.config = self.config_model(storage=storage_name, **kwargs)
+        self.storage = (
+            storage
+            if injected
+            else self.bind(
+                storage_name,
+                BaseStorage,
+                default_factory=LocalStorage if storage_name == "local" else None,
+                optional=False,
+            )
+        )
+        self.python_config = config.python
+        self.limits = config.limits
+        self.read_only = config.read_only
+        self.default_root = RemePath()
+        app_config = app_context.app_config if app_context else None
+        self.index_dir = RemePath.from_relative(app_config.index_dir if app_config else "indexes")
+        storage_dir = RemePath.from_relative(app_config.storage_dir if app_config else "storage")
+        self.derived_dirs = (self.index_dir, storage_dir)
+
         self.registry = CommandRegistry(config.commands)
-        self.engine = RustEngine(config.engine)
+        self.engine = RustEngine(config.engine, config.limits.max_pipe_bytes)
         self.operations = Operations(self)
         self.executor = Executor(self, Parser(), self.registry)
         self.search = SearchOperation(self)
         self._active = set()
         self._closing = True
         self._python_runner = None
+        self.source_reader = None
+
+    async def prepare_workspace(self, config) -> None:
+        """Initialize the application's writable directories using the configured backend."""
+        if self.read_only:
+            return
+        roots = [config.project_dir, config.resource_dir]
+        if config.components.get("context_agent"):
+            roots.extend((config.auto_memory_dir, config.global_dir))
+        paths = tuple(map(RemePath.from_relative, roots))
+        async with self.files(scope=writable(*paths)) as files:
+            for path in paths:
+                await files.mkdir(path, parents=True)
+
+    async def map_workspace_paths(self, allowed_paths):
+        if not isinstance(allowed_paths, PathRestrictions):
+            return await self.storage.map_workspace_paths(allowed_paths)
+        limits = None
+        for source in allowed_paths.sources:
+            grants = await self.map_workspace_paths(source)
+            limits = grants if limits is None else intersect_paths(limits, grants)
+        return limits
+
+    @property
+    def exposed_ops(self) -> frozenset[str]:
+        return frozenset(self.python_config.exposed_ops)
+
+    async def view_image(self, request: ViewImageRequest, *, scope: CallScope):
+        return await self._run_call("view_image", ViewImageRequest.model_validate(request), scope)
+
+    async def apply_patch(self, request: PatchRequest, *, scope: CallScope):
+        return await self._run_call("apply_patch", PatchRequest.model_validate(request), scope)
+
+    async def shell(self, request: ShellRequest, *, scope: CallScope):
+        return await self._run_call("shell", ShellRequest.model_validate(request), scope)
+
+    async def python(self, request: PythonRequest, *, scope: CallScope):
+        return await self._run_call("python", PythonRequest.model_validate(request), scope)
 
     @property
     def command_names(self):
@@ -43,7 +111,7 @@ class FileSystem(BaseFileSystem):
     async def _start(self):
         if not self.storage.is_started:
             raise RuntimeError("storage must be started before FileSystem")
-        await self.engine.start()
+        await self.engine.start(self.registry.native_operations)
         self._python_runner = PythonRunner(self)
         self._closing = False
         if self.app_context and self.name in self.app_context.components.get(self.component_type, {}):
@@ -152,7 +220,7 @@ class FileSystem(BaseFileSystem):
         if error is not None:
             result = ShellResult(
                 exit_code=(124 if error.code == "timeout" else 130 if error.code == "cancelled" else 2),
-                **captured_output(call.stdout, call.stderr, self.limits.max_output_bytes, message=error.message),
+                **captured_output(call.stdout, call.stderr, self.limits.display_bytes, message=error.message),
                 timed_out=error.code == "timeout",
                 error=error.as_dict(),
             )

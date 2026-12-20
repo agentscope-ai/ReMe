@@ -14,6 +14,7 @@ from .parser import argument_error
 @dataclass(frozen=True)
 class Spec:
     op_kind: str
+    native: str | None = None
     prepare: Callable = commands.validate
     execute: Callable = commands.execute
     paths: Literal["none", "all", "first", "test"] = "none"
@@ -125,12 +126,12 @@ class ParsedCommand:
         return ()
 
 
-def _native(**options):
-    return Spec("read", prepare=compute.native_plan, execute=compute.execute, **options)
+def _native(operation, **options):
+    return Spec("read", native=operation, prepare=compute.native_plan, execute=compute.execute, **options)
 
 
 def _search(**options):
-    return Spec("read", prepare=compute.search_plan, execute=compute.search, **options)
+    return Spec("read", native="search", prepare=compute.search_plan, execute=compute.search, **options)
 
 
 SPECS = MappingProxyType(
@@ -152,12 +153,13 @@ SPECS = MappingProxyType(
         "mv": Spec("move", paths="all", long_flags=("overwrite",), minimum=2),
         "rm": Spec("composite", paths="all", flags="rf", minimum=1),
         "du": Spec("read", paths="all", flags="shalb", values="d", long_flags=("apparent-size",)),
-        "cat": Spec("read", execute=compute.cat, paths="all", flags="n"),
-        "head": _native(values="nc"),
-        "tail": _native(values="nc"),
-        "nl": _native(values="bviws"),
+        "cat": Spec("read", native="nl", execute=compute.cat, paths="all", flags="n"),
+        "head": _native("head", values="nc"),
+        "tail": _native("tail", values="nc"),
+        "nl": _native("nl", values="bviws"),
         "diff": Spec(
             "read",
+            native="diff",
             prepare=compute.native_plan,
             execute=compare.diff,
             flags="uqr",
@@ -176,32 +178,32 @@ SPECS = MappingProxyType(
         ),
         "grep": _search(flags="niFlrvcqE", values="eCAmB", repeated=("e",)),
         "sed": _native(
-            flags="nEi", values="e", repeated=("e",), long_flags=("in-place",), aliases=(("in-place", "i"),)
+            "sed", flags="nEi", values="e", repeated=("e",), long_flags=("in-place",), aliases=(("in-place", "i"),)
         ),
-        "wc": _native(flags="lwc"),
-        "sort": _native(flags="nruh", values="kt", repeated=("k",)),
+        "wc": _native("wc", flags="lwc"),
+        "sort": _native("sort", flags="nruh", values="kt", repeated=("k",)),
         "python": Spec("composite", execute=commands.run_python, values="c", maximum=0),
-        "uniq": _native(flags="cdu"),
-        "cut": _native(flags="s", values="fdc"),
-        "tr": _native(flags="dsc", minimum=1, maximum=2),
-        "paste": _native(flags="s", values="d"),
-        "comm": _native(flags="123", minimum=2, maximum=2),
+        "uniq": _native("uniq", flags="cdu"),
+        "cut": _native("cut", flags="s", values="fdc"),
+        "tr": _native("tr", flags="dsc", minimum=1, maximum=2),
+        "paste": _native("paste", flags="s", values="d"),
+        "comm": _native("comm", flags="123", minimum=2, maximum=2),
         "echo": Spec("read", flags="n"),
         "date": Spec("read", flags="u", long_flags=("utc", "universal"), maximum=1),
         "sleep": Spec("read", minimum=1),
-        "printf": _native(minimum=1, stop_at_operand=True),
+        "printf": _native("format", minimum=1, stop_at_operand=True),
         "tee": Spec(
             "content", paths="all", flags="a", long_flags=("create-only",), long_values=("expected-version",), minimum=1
         ),
-        "seq": _native(values="s", minimum=1, maximum=3, numeric_operands=True),
+        "seq": _native("sequence", values="s", minimum=1, maximum=3, numeric_operands=True),
         "basename": Spec("read", paths="first", minimum=1, maximum=2),
         "dirname": Spec("read", paths="all", minimum=1, maximum=1),
-        "jq": _native(flags="rcne", long_values=("arg", "argjson"), repeated=("arg", "argjson")),
-        "awk": _native(values="Fv", repeated=("v",), minimum=1),
-        "base64": _native(flags="d", values="w"),
-        "xxd": _native(flags="pr", values="cgls"),
-        "md5sum": _native(),
-        "sha256sum": _native(),
+        "jq": _native("jq", flags="rcne", long_values=("arg", "argjson"), repeated=("arg", "argjson")),
+        "awk": _native("awk", values="Fv", repeated=("v",), minimum=1),
+        "base64": _native("base64", flags="d", values="w"),
+        "xxd": _native("hex", flags="pr", values="cgls"),
+        "md5sum": _native("digest"),
+        "sha256sum": _native("digest"),
         "xargs": Spec(
             "composite", prepare=xargs.validate, execute=xargs.execute, flags="0r", values="nI", stop_at_operand=True
         ),
@@ -255,6 +257,10 @@ def help_text(name):
 
 
 class CommandRegistry:
+    @property
+    def native_operations(self):
+        return {spec.native for spec in self.commands.values() if spec.native}
+
     def __init__(self, commands=None):
         allowed = tuple(SPECS) if commands is None else commands
         if not isinstance(allowed, (tuple, list)) or any(name not in SPECS for name in allowed):

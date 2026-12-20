@@ -25,9 +25,9 @@
 
 ## What is ReMe?
 
-ReMe is an open-source memory system for AI agents. The **ReMe File System** stores memories as local Markdown files by default. You can edit them directly, and agents can search, read and update the same files with shell commands or Python.
+ReMe is an open-source memory system for AI agents. The **[ReMe File System](https://reme.agentscope.io/en/file_system)** stores notes locally as Markdown by default. You can edit them directly, and agents can search, read and update the same files with Shell or Python.
 
-ReMe’s optional **unified context layer** turns conversations you authorize into shared memory. Start a task in Codex and pick it up in Claude Code with the decisions and next steps from your previous session. ReMe can also send reminders to your personal assistant’s inbox.
+The optional **[unified context layer](https://reme.agentscope.io/en/context)** turns authorized conversations into session summaries, project decisions and long-term preferences. Start an investigation in Codex, then let Claude Code find the next step and check the evidence.
 
 <img src="docs/figure/reme-overview-animated.svg" width="100%" alt="ReMe captures session logs, indexes shared context and sends reminders. Agents work with memory files through shell commands and Python.">
 
@@ -40,7 +40,7 @@ ReMe’s optional **unified context layer** turns conversations you authorize in
 
 ## 📰 Latest Updates
 
-- [2026.12] - **`NEW`** **[ReMe5 Released](https://reme.agentscope.io/en/blog/reme5)** — a local-first memory file system and a unified context layer for AI agents.
+- **December 2026 · ReMe 5 released** — [How ReMe turns memory files into shared context](https://reme.agentscope.io/en/blog/reme5).
 
 ## 🚀 Quick Start
 
@@ -51,20 +51,20 @@ Requires Python 3.11+.
 **Install from pip**
 
 ```bash
-pip install "reme-ai[core]"
+python -m pip install "reme-ai[core]"
 ```
 
-**Install from source** (requires [Rust](https://rustup.rs/) 1.100.1)
+**Install from source**
 
 ```bash
 git clone https://github.com/agentscope-ai/ReMe.git
 cd ReMe
-pip install ./rust -e ".[core]"
+python -m pip install -e ".[core]"
 ```
 
 ### Start ReMe Service
 
-By default, ReMe watches Codex and Claude Code sessions and sends selected content to your model. [Configure your model and log sources](https://reme.agentscope.io/en/configuration), then leave ReMe running in the first terminal.
+For all three examples, [configure your model and choose which logs to share](https://reme.agentscope.io/en/configuration). By default, ReMe watches Codex and Claude Code logs for new messages and sends selected content to your model. Start the service in your first terminal.
 
 ```bash
 reme start
@@ -73,11 +73,13 @@ reme start
 # reme start service.host=127.0.0.1 service.port=2444 workspace_dir=./.reme-demo
 ```
 
+For Shell and Python alone, use `reme start config=file_system`. This [file-only quick start](https://reme.agentscope.io/en/quick_start) needs no model and collects no session logs.
+
 ### 5-Minute ReMe Demo
 
 Open a second terminal in the same Python environment. The ReMe CLI defaults to `127.0.0.1:2333`. For the custom service above, add `host=127.0.0.1 port=2444` to each command.
 
-**`reme shell` — Write two notes and find their tasks**
+**[`reme shell`](https://reme.agentscope.io/en/reference/jobs#shell) — Write two notes and find their tasks**
 
 ```bash
 reme shell <<'SH'
@@ -97,7 +99,7 @@ remefs://project/mailer/tue.md:1:TODO trace mail 42
 remefs://project/mailer/tue.md:2:TODO test retries
 ```
 
-**`reme python` — Print the two unique tasks**
+**[`reme python`](https://reme.agentscope.io/en/reference/jobs#python) — Print the two unique tasks**
 
 ```bash
 reme python <<'PY'
@@ -114,13 +116,13 @@ TODO test retries
 TODO trace mail 42
 ```
 
-**`reme list_context` — Check the latest session**
+**[`reme list_context`](https://reme.agentscope.io/en/reference/jobs#list-context) — Check the latest session**
 
 ```bash
 reme list_context type=session limit=1
 ```
 
-**Sample output**
+**Sample session entry** (`session.items[0]`)
 
 ```json
 {
@@ -131,7 +133,7 @@ reme list_context type=session limit=1
 }
 ```
 
-[Full example with `reme apply_patch` and source references](https://reme.agentscope.io/en/quick_start)
+See [how to create the notes with `reme apply_patch`](https://reme.agentscope.io/en/quick_start#notes) or [how to find and verify a session overview](https://reme.agentscope.io/en/context).
 
 <details>
 <summary>Change storage backends and keep the same remefs:// paths</summary>
@@ -144,42 +146,40 @@ reme start config=file_system workspace_dir=.reme-shell-demo/db \
   components.file_system.default.storage=notes
 ```
 
-[Files and permissions](https://reme.agentscope.io/en/file_system) · [Docker and backups](https://reme.agentscope.io/en/deployment) · [Custom storage](https://github.com/agentscope-ai/ReMe/blob/main/reme/components/storage/base.py)
+[Storage backends and permissions](https://reme.agentscope.io/en/file_system) · [Docker deployment and backups](https://reme.agentscope.io/en/deployment)
 
 </details>
 
 ## 🤝 Use ReMe with Your Agent
 
-Keep ReMe running and save the [ReMe Skill](reme/builtin/skills/reme/SKILL.md) as `reme/SKILL.md` in your agent’s skills directory. Run `reme health_check` in the agent’s terminal. If it returns `healthy`, the agent can use the ReMe CLI.
+Keep ReMe running and save the [ReMe Skill](reme/builtin/skills/reme/SKILL.md) as `reme/SKILL.md` in your agent’s skills directory. Run [`reme health_check`](https://reme.agentscope.io/en/reference/jobs#health-check) in the agent’s terminal. If it returns `healthy`, the agent can use the ReMe CLI.
 
 After the demo, try this in a new session.
 
 > Use ReMe to inspect the notes in `remefs://project/mailer/`. Which task appears in both `mon.md` and `tue.md`? Cite the file paths and line numbers.
 
-[Integration guide](https://reme.agentscope.io/en/integration) · [Command reference](https://reme.agentscope.io/en/reference/jobs)
+[Skill setup](https://reme.agentscope.io/en/integration) · [HTTP and MCP](https://reme.agentscope.io/en/integration#http-api) · [File transfers](https://reme.agentscope.io/en/integration#file-transfers)
 
 ## 🧠 How ReMe Works
 
 ### ReMe File System
 
-Agents use Linux-style shell commands and Python CodeAct to read and write memory in a shared `remefs://` workspace.
-
-Markdown files are the source of truth. ReMe can rebuild its indexes from the text, frontmatter and links in these files.
+Agents work with the same `remefs://` paths through [Shell](https://reme.agentscope.io/en/shell) and [Python CodeAct](https://reme.agentscope.io/en/python). Markdown is the source of truth. ReMe rebuilds its [search, tag and link indexes](https://reme.agentscope.io/en/memory_search) from the files.
 
 | File System CLI | What it does |
 | --- | --- |
-| `reme shell` | Browse files, match text with `rg` and combine commands with pipes. |
-| `reme python` | Run sandboxed Python to process files and save results in one call. |
-| `reme apply_patch` | Create, edit or delete text files with a patch. |
-| `reme view_image` | Preview an image in the workspace. |
-| `reme search` | Rank passages by keyword, filter notes by tag or combine both. |
-| `reme list_tags` | List tags and count the files that use each one. |
-| `reme update_frontmatter` | Update a Markdown note’s description or tags without changing its body. |
-| `reme traverse` | Follow links from a note or find other notes that link to it. |
-| `reme upload` | Copy a local file or directory into `remefs://`. |
-| `reme download` | Copy a file or directory from `remefs://` to local disk. |
+| [`reme shell`](https://reme.agentscope.io/en/reference/jobs#shell) | Browse files, match text with `rg` and combine commands with pipes. |
+| [`reme python`](https://reme.agentscope.io/en/reference/jobs#python) | Run sandboxed Python to process files and save results in one call. |
+| [`reme apply_patch`](https://reme.agentscope.io/en/reference/jobs#apply-patch) | Create, edit or delete text files with a patch. |
+| [`reme view_image`](https://reme.agentscope.io/en/reference/jobs#view-image) | Preview an image in the workspace. |
+| [`reme search`](https://reme.agentscope.io/en/reference/jobs#search) | Rank passages by keyword, filter notes by tag or combine both. |
+| [`reme list_tags`](https://reme.agentscope.io/en/reference/jobs#list-tags) | List tags and count the files that use each one. |
+| [`reme update_frontmatter`](https://reme.agentscope.io/en/reference/jobs#update-frontmatter) | Update a Markdown note’s description or tags without changing its body. |
+| [`reme traverse`](https://reme.agentscope.io/en/reference/jobs#traverse) | Follow links from a note or find other notes that link to it. |
+| [`reme upload`](https://reme.agentscope.io/en/reference/jobs#upload) | Copy a local file or directory into `remefs://`. |
+| [`reme download`](https://reme.agentscope.io/en/reference/jobs#download) | Copy a file or directory from `remefs://` to local disk. |
 
-[File System](https://reme.agentscope.io/en/file_system) · [Shell](https://reme.agentscope.io/en/shell) · [Python CodeAct](https://reme.agentscope.io/en/python) · [Memory Search](https://reme.agentscope.io/en/memory_search)
+[Design and architecture](https://reme.agentscope.io/en/architecture) · [All commands and parameters](https://reme.agentscope.io/en/reference/jobs)
 
 ### Unified Context Layer
 
@@ -187,7 +187,7 @@ The optional context layer turns authorized conversations into shared memory.
 
 - **Watch.** [Harness Watchers](https://reme.agentscope.io/en/connector) save new messages from Codex, Claude Code and other connected harnesses under `resource/`.
 - **Organize.** At the end of each turn, [Context Agents](https://reme.agentscope.io/en/context_agent) receive references to the saved lines. They update Markdown overviews with decisions, next steps and links to the evidence.
-- **Recall.** In a new session, an agent can use `reme list_context` to find an overview, then open its `origin_path` to pick up where the previous agent left off.
+- **Recall.** Use [`reme list_context`](https://reme.agentscope.io/en/reference/jobs#list-context) to find an overview. When `origin_path` is available, open that file to check the evidence and resume work.
 - **Remind.** When a change needs your attention, authorized agents can send a [reminder](https://reme.agentscope.io/en/reminder) with supporting evidence to your personal assistant’s inbox.
 
 The `default` preset includes three Context Agents, one for each [memory scope](https://reme.agentscope.io/en/memory).
@@ -198,15 +198,15 @@ The `default` preset includes three Context Agents, one for each [memory scope](
 | `auto-project` | Project | Combines decisions and open questions from sessions in mapped working directories. |
 | `auto-dream` | Global | Records stable preferences across projects in `global/` and can send reminders. |
 
-Run `reme manage_agent action=list` to check which agents you can manage and whether they are enabled.
+Run [`reme manage_agent action=list`](https://reme.agentscope.io/en/reference/jobs#manage-agent) to check which agents you can manage and whether they are enabled.
 
 ### Share context across sessions
 
-**Choose which logs to share with the model.** By default, `reme start` watches `~/.codex/sessions` and `~/.claude/projects` and sends selected content to the configured model. Follow the [configuration guide](https://reme.agentscope.io/en/configuration) to set your model, `REME_CODEX_SESSIONS` and `REME_CLAUDE_PROJECTS`. For project memory, [map your working directories](https://reme.agentscope.io/en/context) to a project.
+1. [Choose the session logs](https://reme.agentscope.io/en/configuration). Set `REME_CODEX_SESSIONS` or `REME_CLAUDE_PROJECTS` to change the directories ReMe watches. For project memory, [map working directories to a project](https://reme.agentscope.io/en/context).
+2. Restart ReMe after changing the configuration. [New watchers start at the end of each log](https://reme.agentscope.io/en/connector), so complete a new turn in Codex or Claude Code after startup.
+3. Run [`reme list_context type=session limit=1`](https://reme.agentscope.io/en/reference/jobs#list-context). If the session or its overview is missing, [check collection and processing](https://reme.agentscope.io/en/troubleshooting).
 
-Restart ReMe if you changed the configuration. ReMe starts at the end of each log by default. Start a new conversation in a directory you authorized. Once ReMe has processed it, rerun the `reme list_context` command above.
-
-A personal agent can also use `reme manage_reminder action=list status=pending` to check [pending reminders](https://reme.agentscope.io/en/reminder).
+A personal agent can also use [`reme manage_reminder action=list status=pending`](https://reme.agentscope.io/en/reference/jobs#manage-reminder) to check [pending reminders](https://reme.agentscope.io/en/reminder).
 
 ## 🤝 Community and Contributing
 
@@ -217,16 +217,50 @@ A personal agent can also use `reme manage_reminder action=list status=pending` 
 
 ## Research and benchmarks
 
-Coming soon.
+We compared Bash, ReMe Local and ReMe SQLite on one Linux server running Alibaba Group Enterprise Linux 7.2 (kernel 4.19.91). It had two Intel Xeon Platinum 8369B processors (64 cores, 128 threads in total) and about 755 GiB of RAM. All three used the same ext4 volume.
+
+The benchmark used glibc 2.35, Bash 4.2.46, ripgrep 14.1.1, Python 3.12.14 and SQLite 3.53.4. We tested a ReMe 0.5.0 development snapshot with a release build of reme-engine 0.1.3.
+
+### Does ReMe Shell match Linux Bash?
+
+We ran 22 fixed scripts on identical files and compared stdout, stderr, exit status and the resulting files. For unordered multi-file searches we normalized path prefixes and ignored traversal order.
+
+| Matching results | Local ↔ Bash | SQLite ↔ Bash | Local ↔ SQLite |
+| --- | ---: | ---: | ---: |
+| Read and search | 10/10 | 10/10 | 10/10 |
+| Pipelines and control flow | 7/7 | 7/7 | 7/7 |
+| File changes | 5/5 | 5/5 | 5/5 |
+| Total | 22/22 | 22/22 | 22/22 |
+
+### How long does each task take?
+
+We pinned each batch to four physical cores and rotated the execution order. Each cell summarizes 60 trials across two batches of 30. These warm runs include launching external tools in Bash and parsing, permission checks and storage access in ReMe. They exclude worker startup. Lower is better.
+
+| Task (median / P95, ms) | Bash | ReMe Local | ReMe SQLite |
+| --- | ---: | ---: | ---: |
+| Read 1 KiB | 0.59 / 0.82 | 0.79 / 0.90 | 0.79 / 0.86 |
+| Extract 20 lines from 4 MiB | 3.11 / 3.50 | 20.24 / 21.02 | 25.89 / 26.80 |
+| Search 1,000 notes | 8.60 / 9.75 | 87.61 / 89.37 | 69.14 / 70.16 |
+| First 5 hits near the start of 4 MiB | 2.31 / 2.86 | 3.34 / 3.60 | 5.45 / 6.05 |
+| Deduplicate tasks across 1,000 notes | 9.52 / 9.94 | 110.78 / 112.05 | 91.86 / 92.99 |
+| Append 1 byte to 4 MiB | 0.20 / 0.22 | 14.61 / 17.82 | 33.27 / 35.95 |
+
+Median time to **search 1,000 notes** fell from 702.36 to 87.61 ms on Local (**8.0×** faster) and from 625.06 to 69.14 ms on SQLite (**9.0×** faster). The baseline used 12 trials per cell. The optimized medians were still 10.2× and 8.0× the time of Bash with ripgrep in the same batches.
+
+**Starting a fresh CLI** to read 1 KiB took 1.71 ms for Bash, 72.89 ms for Local and 72.91 ms for SQLite at the median. ReMe includes client startup and an HTTP request to a running service on the same host.
+
+[Before and after](benchmark/OPTIMIZATION.md) · [Methodology](benchmark/README.md) · [Full settings, CLI timings and raw samples](benchmark/results/README.md)
 
 ## 📚 Documentation
 
 | Task | Guides |
 | --- | --- |
-| Get started | [Quick Start](https://reme.agentscope.io/en/quick_start) · [Agent Integration](https://reme.agentscope.io/en/integration) |
-| Work with memory files | [File System](https://reme.agentscope.io/en/file_system) · [Shell](https://reme.agentscope.io/en/shell) · [Python CodeAct](https://reme.agentscope.io/en/python) · [Memory Search](https://reme.agentscope.io/en/memory_search) |
-| Share context across agents | [Session Capture](https://reme.agentscope.io/en/connector) · [Context Agents](https://reme.agentscope.io/en/context_agent) · [Shared Context](https://reme.agentscope.io/en/context) · [Reminders](https://reme.agentscope.io/en/reminder) |
-| Run ReMe | [Configuration](https://reme.agentscope.io/en/configuration) · [Deployment](https://reme.agentscope.io/en/deployment) · [Command Reference](https://reme.agentscope.io/en/reference/jobs) |
+| Get started | [What is ReMe?](https://reme.agentscope.io/en/introduction) · [Quick start](https://reme.agentscope.io/en/quick_start) · [Architecture](https://reme.agentscope.io/en/architecture) · [Configuration](https://reme.agentscope.io/en/configuration) |
+| Work with files | [File system](https://reme.agentscope.io/en/file_system) · [Shell](https://reme.agentscope.io/en/shell) · [Python CodeAct](https://reme.agentscope.io/en/python) · [Memory search](https://reme.agentscope.io/en/memory_search) |
+| Share context | [Session capture](https://reme.agentscope.io/en/connector) · [Context Agents](https://reme.agentscope.io/en/context_agent) · [Memory scopes](https://reme.agentscope.io/en/memory) · [Shared context](https://reme.agentscope.io/en/context) · [Reminders](https://reme.agentscope.io/en/reminder) |
+| Connect and extend | [Agent integration](https://reme.agentscope.io/en/integration) · [Plugin development](https://reme.agentscope.io/en/plugins/) · [Finance Watch](https://reme.agentscope.io/en/plugins/finance-watch) · [Contributing](https://reme.agentscope.io/en/contributing) |
+| Look up an API | [Commands and parameters](https://reme.agentscope.io/en/reference/jobs) · [Built-in Skills](https://reme.agentscope.io/en/reference/skills) · [HTTP and MCP](https://reme.agentscope.io/en/integration#http-api) |
+| Run ReMe | [Deployment and recovery](https://reme.agentscope.io/en/deployment) · [Troubleshooting](https://reme.agentscope.io/en/troubleshooting) |
 
 ## 👥 Contributors
 

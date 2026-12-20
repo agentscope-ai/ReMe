@@ -10,8 +10,8 @@ on:
       - 'pyproject.toml'
       - 'README.md'
       - 'reme/**'
-      - 'rust/**'
       - 'scripts/bump_version.py'
+      - 'tests/packaging/**'
       - 'LICENSE'
   pull_request:
     branches: [main]

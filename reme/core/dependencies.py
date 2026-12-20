@@ -50,10 +50,7 @@ class Ref:
 
         as_llm = Ref(ChatModelBase, ComponentEnum.AS_LLM, "model")
 
-    Resolution follows a 3-source fallback identical to the old ``_resolve``:
-    ``kwargs`` -> ``context`` -> ``app_context`` component registry.
-    The resolved value is cached on the instance for its lifetime
-    (steps are rebuilt per job call via ``_build_steps``).
+    Only trusted Step options select a component. Resolve again for each new Step.
     """
 
     __slots__ = ("base_cls", "comp_enum", "attr", "optional", "key", "_cache_attr")
@@ -87,27 +84,18 @@ class Ref:
         obj.__dict__.pop(self._cache_attr, None)
 
     def _resolve(self, obj: "BaseStep"):
-        sources = (obj.kwargs, obj.context or {})
-        for source in sources:
-            value = source.get(self.key)
-            if isinstance(value, self.base_cls):
-                return value
-
-        name = "default"
-        for source in sources:
-            value = source.get(self.key)
-            if isinstance(value, str):
-                name = value
-                break
-        return self.named(obj, name)
+        value = obj.kwargs.get(self.key, "default")
+        if isinstance(value, self.base_cls):
+            return value
+        return self.named(obj, value)
 
     def named(self, obj: "BaseStep", name: str):
-        """Resolve an explicit, already authorized name without altering the Step's cached default."""
-        if obj.app_context is None:
+        context = obj.app_context
+        if context is None:
             if self.optional:
                 return None
-            raise RuntimeError(f"app_context is not set when resolving '{self.key}'")
-        comp = obj.app_context.components.get(self.comp_enum, {}).get(name)
+            raise RuntimeError(f"Missing application for '{self.key}'")
+        comp = context.components.get(self.comp_enum, {}).get(name)
         if comp is None:
             if self.optional:
                 return None

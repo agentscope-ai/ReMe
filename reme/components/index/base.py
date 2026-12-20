@@ -8,7 +8,7 @@ from ...core.component import BaseComponent
 from ...schema.file_path import RemePath
 from ...schema.file_system_error import FileSystemError
 from ...utils.concurrency import finish_cleanup
-from ..file_system import BaseFileSystem, CallScope, FileSystem
+from ..file_system import CallScope, FileSystem
 from .markdown import FRONTMATTER_PARSER
 from .snapshot import InvalidSnapshot, SnapshotStore, bucket_for, encode
 from .source import UNCHANGED, DocumentError, SourceBatch, SourceReader
@@ -31,7 +31,7 @@ class BaseIndex(BaseComponent):
         super().__init__(**kwargs)
         self.file_system = self.bind(
             file_system,
-            BaseFileSystem,
+            FileSystem,
             default_factory=FileSystem if file_system == "default" else None,
             optional=False,
         )
@@ -53,7 +53,9 @@ class BaseIndex(BaseComponent):
     async def _start_sources(self):
         if self.source_snapshot_valid or self.snapshot.version is None:
             await self.snapshot.sweep()
-        self.source_reader = SourceReader.shared(self.file_system)
+        if self.file_system.source_reader is None:
+            self.file_system.source_reader = SourceReader()
+        self.source_reader = self.file_system.source_reader
         if self.source_dirs:
             self._unsubscribe = self.file_system.subscribe(
                 kinds=self.change_kinds, source_dirs=self.source_dirs, enqueue=self.enqueue
@@ -69,9 +71,7 @@ class BaseIndex(BaseComponent):
     def enqueue(self, change):
         self.source_reader.generation += 1
         if self.app_context is not None:
-            events = self.app_context.metadata.get("cron.wake_events", {})
-            for wake in events.get("index.changes", ()):
-                wake.set()
+            self.app_context.wake("index.changes")
         if change.subtree:
             self._needs_reconcile = True
             return

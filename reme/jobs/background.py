@@ -30,7 +30,8 @@ class SupervisedJob(BaseJob):
     async def _start(self) -> None:
         await super()._start()
         self._stop_event = asyncio.Event()
-        self._launch()
+        if self.app_context.schedule_cron:
+            self._launch()
 
     def _launch(self) -> None:
         self._task = asyncio.create_task(self._run_with_supervisor(), name=f"background-{self.name}")
@@ -95,8 +96,8 @@ class BackgroundJob(SupervisedJob):
     """Run an internal async task and restart it on uncaught exceptions."""
 
     def __init__(self, **kwargs):
-        kwargs.pop("enable_serve", None)
-        super().__init__(enable_serve=False, **kwargs)
+        kwargs["exposure"] = "internal"
+        super().__init__(**kwargs)
 
     async def _run_background(self) -> None:
         await self()

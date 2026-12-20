@@ -56,6 +56,7 @@ async def local_files(local_path):
 class TransferTool:
     """Bind a disk grant to a local Job or the HTTP client on the agent machine."""
 
+    exposure = "tool"
     result_kind = "auto"
     parameters = TransferRequest.model_json_schema()
 

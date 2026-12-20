@@ -14,7 +14,7 @@ class ListTagsStep(IndexQueryStep):
     async def execute(self):
         response = self.context.response
         index = self.tag_index
-        if require_indexes(response, tag_index=index):
+        if await require_indexes(response, tag_index=index):
             scope = await self.query_scope(index, self.context.get("path"))
             visible = await live_paths(index, scope, list(index.path_to_tags))
             options = {k: self.context[k] for k in ("page", "page_size", "order", "order_by") if k in self.context}

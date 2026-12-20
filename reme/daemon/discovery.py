@@ -1,8 +1,11 @@
 """Discover running services and probe local listeners without sending credentials."""
 
 import json
+import os
 import socket
+import stat
 from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 
 import psutil
 
@@ -114,22 +117,102 @@ def running_http_workers():
             continue
 
 
+def _worker_config(host, port, options):
+    plugins = []
+    service = {"backend": "http", "host": host, "port": port}
+    for option in options:
+        key, separator, value = option.partition("=")
+        if not separator:
+            plugins.append(key)
+        elif key == "--mcp-path":
+            service["mcp_path"] = value
+        else:
+            service.setdefault("cli_aliases", {})[key] = value
+    return {"service": service, "plugins": plugins}
+
+
+def _worker_record(port, *, create=False):
+    from pathlib import Path
+    from tempfile import gettempdir
+
+    if not 0 < int(port) <= 65535:
+        raise ValueError("invalid port")
+    directory = Path(gettempdir()) / f"reme-workers-{os.getuid()}"
+    if create:
+        directory.mkdir(mode=0o700, exist_ok=True)
+    info = directory.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise PermissionError("not a private worker directory")
+    return directory / str(int(port))
+
+
+def _read_record(path):
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_size > 100:
+        raise ValueError("invalid worker record")
+    with path.open("rb") as handle:
+        return handle.read(100)
+
+
+@contextmanager
+def worker_record(port):
+    """Publish a disposable PID hint. Never persist launch arguments or credentials."""
+    from tempfile import NamedTemporaryFile
+
+    if os.name != "posix":
+        yield
+        return
+    try:
+        path = _worker_record(port, create=True)
+        identity = f"{os.getpid()} {psutil.Process().create_time()}".encode()
+        with NamedTemporaryFile(dir=path.parent, delete=False, mode="wb") as handle:
+            try:
+                handle.write(identity)
+                handle.flush()
+                os.replace(handle.name, path)
+            except OSError:
+                with suppress(OSError):
+                    os.unlink(handle.name)
+                raise
+    except (OSError, ValueError, TypeError, psutil.Error):
+        yield
+        return
+    try:
+        yield
+    finally:
+        with suppress(OSError, ValueError):
+            if _read_record(path) == identity:
+                path.unlink()
+
+
+def _recorded_worker(host, port):
+    """Trust only the live worker's argv, with the same address matching as a full scan."""
+    try:
+        path = _worker_record(port)
+        pid, created = _read_record(path).split()
+        proc = psutil.Process(int(pid))
+        if proc.create_time() != float(created) or proc.uids().effective != os.geteuid():
+            return None
+        cmd = proc.cmdline()
+        if (
+            len(cmd) >= 5
+            and cmd[1:3] == ["-m", "reme.daemon.worker"]
+            and cmd[4] == str(port)
+            and normalize_connect_host(cmd[3]) == normalize_connect_host(host)
+            and proc.is_running()
+        ):
+            return _worker_config(cmd[3], int(cmd[4]), cmd[5:])
+    except (OSError, ValueError, TypeError, OverflowError, psutil.Error):
+        pass
+    return None
+
+
 def _iter_running_configs(*, allow_partial: bool = False) -> Iterator[tuple[int, dict]]:
     """Replay running ReMe configurations and allow startup overrides for port probes."""
     parents = set()
     for pid, parent, host, port, options in running_http_workers():
         parents.add(parent)
-        plugins = []
-        service = {"backend": "http", "host": host, "port": port}
-        for option in options:
-            key, separator, value = option.partition("=")
-            if not separator:
-                plugins.append(key)
-            elif key == "--mcp-path":
-                service["mcp_path"] = value
-            else:
-                service.setdefault("cli_aliases", {})[key] = value
-        yield pid, {"service": service, "plugins": plugins}
+        yield pid, _worker_config(host, port, options)
     from yaml import YAMLError
 
     for proc in psutil.process_iter(["pid", "cmdline"]):
@@ -179,6 +262,9 @@ def _scan_reme_procs() -> Iterator[tuple[int, str, int]]:
 
 def running_app_config(*, host: str | None = None, port: int | None = None) -> dict | None:
     """Use only the requested worker's aliases, MCP path and enabled plugins."""
+    if os.name == "posix" and host is not None and port is not None:
+        if config := _recorded_worker(host, port):
+            return config
     for _, config in _iter_running_configs():
         service = config.get("service", {})
         if port is not None and str(service.get("port", REME_DEFAULT_PORT)) != str(port):

@@ -59,7 +59,7 @@ from agentscope.tool import (
     Write,
 )
 
-from .....core.job_scope import service_tool_scope, tool_arguments, tool_name, tool_parameters
+from .....core.job_scope import invoke_tool, tool_name, tool_parameters
 from .....core.registry import R
 from .....enumeration import ChunkEnum
 from .....schema import (
@@ -188,8 +188,7 @@ class AsAgentWrapper(BaseAgentWrapper):
 
         def bind(job):
             async def invoke(**arguments):
-                with service_tool_scope(names):
-                    result = await job(**tool_arguments(arguments, injected))
+                result = await invoke_tool(job, arguments, injected, names)
                 if not result.success:
                     raise ValueError(str(result.answer))
                 value, previews = result.tool_content(job.result_kind)

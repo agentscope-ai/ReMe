@@ -1,9 +1,8 @@
-"""Collect bounded news pages and sample market context via the host's inbox."""
+"""Collect news and calendar pages with independent source checkpoints."""
 
 import asyncio
 import hashlib
 import json
-from dataclasses import dataclass
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -11,9 +10,6 @@ from finance_mcp.components.news import cls, rolling
 from finance_mcp.components.news.catalog import SOURCES
 
 from reme.components.connector import BaseConnector, Page
-from reme.components.inbox import MessageInbox
-
-from .market import MarketSampler
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 
@@ -66,6 +62,10 @@ def changes(source, rows, previous, at):
 class FinanceConnector(BaseConnector):
     """One page and independent source checkpoints commit atomically in MessageInbox."""
 
+    def __init__(self, *, feeds, **kwargs):
+        super().__init__(**kwargs)
+        self.feeds = tuple(dict.fromkeys(feeds))
+
     async def poll(self, source, prior, at, limit, releases):
         try:
             async with asyncio.timeout(45):
@@ -100,69 +100,18 @@ class FinanceConnector(BaseConnector):
             return Page(backlog[: request.limit], {"feeds": feeds_state, "backlog": backlog[request.limit :]})
         releases = feeds_state.get("nbs_calendar", {}).get("releases", [])
         results = await asyncio.gather(
-            *(self.poll(name, feeds_state.get(name, {}), at, request.limit, releases) for name in SOURCES)
+            *(self.poll(name, feeds_state.get(name, {}), at, request.limit, releases) for name in self.feeds)
         )
         states = {}
         items = []
-        for name, (batch, state) in zip(SOURCES, results, strict=True):
+        for name, (batch, state) in zip(self.feeds, results, strict=True):
             states[name] = state
             items.extend(batch)
         next_cursor = {"feeds": states, "backlog": items[request.limit :]}
+        if remaining := next_cursor["backlog"]:
+            size = len(json.dumps(remaining, ensure_ascii=False).encode())
+            oldest = min((row["published_at"] for row in remaining if row.get("published_at")), default=None)
+            self.logger.info(f"Finance backlog: {len(remaining)} items, {size} bytes, earliest={oldest}")
         if next_cursor == cursor:
             return None
         return Page(items[: request.limit], next_cursor)
-
-
-@dataclass(frozen=True)
-class FinanceBatch:
-    refs: list
-    as_of: datetime
-    quotes: list
-
-
-class FinanceInbox(MessageInbox):
-    """Retry pending news with fresh context. All durable state uses the configured FileSystem."""
-
-    async def _start(self):
-        await super()._start()
-        await self.update(self.state_path, self._upgrade_cls)
-
-    @staticmethod
-    def _upgrade_cls(state):
-        """Move the old connector's checkpoint and unread page together before polling."""
-        cursors = state.get("cursors", {})
-        if "finance_cls" not in cursors or "finance_sources" in cursors:
-            return
-        previous = cursors.pop("finance_cls")
-        start = datetime.fromisoformat(previous["until"]) - timedelta(minutes=2)
-        position = {**previous, "from": start.isoformat()}
-        cursors["finance_sources"] = {"feeds": {"cls": {"start": start.isoformat(), "position": position}}}
-        pages = state.get("pages", {})
-        if "finance_cls" in pages:
-            pages["finance_sources"] = pages.pop("finance_cls")
-            for item in pages["finance_sources"]:
-                item.update(kind="news", source="cls", time_precision="second")
-            for ref in state["ready"]:
-                if isinstance(ref, dict) and ref["source"] == "finance_cls":
-                    ref["source"] = "finance_sources"
-
-    async def take(self, *, match_project=None):
-        refs = await super().take(match_project=match_project)
-        if not self.control.enabled or self.control.running:
-            return None
-        quotes = await MarketSampler(self, now).sample(pending=bool(refs))
-        return FinanceBatch(refs, now(), quotes) if refs or quotes else None
-
-    async def read_items(self, batch):
-        items = await super().read_items(batch.refs)
-        for item in items:
-            if item["kind"] == "news":
-                stamp = datetime.fromisoformat(item["published_at"])
-                item["age_seconds"] = (
-                    int((batch.as_of - stamp).total_seconds()) if stamp.utcoffset() is not None else None
-                )
-        return [*items, *batch.quotes]
-
-    async def ack(self, batch):
-        if batch.refs:
-            await super().ack(batch.refs)

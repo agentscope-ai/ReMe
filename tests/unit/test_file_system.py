@@ -2,6 +2,7 @@
 
 import subprocess
 import sys
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -149,3 +150,32 @@ async def test_service_and_job_permissions_intersect(make_app, tmp_path):
                 result = await http.post("/apply_patch", json={"patch": patch})
                 assert result.json()["success"] == (directory == "project/team/shared"), result.text
                 assert (tmp_path / "workspace" / directory / "note.md").exists() == (directory == "project/team/shared")
+
+
+@pytest.mark.asyncio
+async def test_failed_index_does_not_skip_other_targets_or_allow_cleanup(make_app, monkeypatch):
+    from reme.steps.connector.cleanup_resource import CleanupResourceStep
+
+    async with make_app("default") as app:
+        groups = app.context.components
+        monkeypatch.setattr(groups["tag_index"]["default"], "reconcile", AsyncMock(side_effect=ValueError("bad tag")))
+        graph = AsyncMock()
+        cleanup = AsyncMock()
+        monkeypatch.setattr(groups["file_graph"]["default"], "reconcile", graph)
+        monkeypatch.setattr(CleanupResourceStep, "_entries", cleanup)
+        result = await app.run_job("reconcile_indexes")
+        assert not result.success and "bad tag" in str(result.answer)
+        graph.assert_awaited_once()
+        cleanup.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_native_overrides_and_display_budget(make_app):
+    settings = {"engine": {"limits": {"input_chunk_bytes": 3}}, "limits": {"display_bytes": 16}}
+    async with make_app(components={"file_system": {"default": settings}}) as app:
+        fs = app.context.components["file_system"]["default"]
+        assert fs.engine.input_chunk_bytes == 3
+        assert fs.engine.operation_limits["max_output_bytes"] == fs.limits.max_pipe_bytes
+        result = await app.run_job("shell", cmd="seq 1 100 | tail -n 1")
+        assert result.success and result.answer.strip() == "100"
+        assert fs.engine.native.active_streams == 0

@@ -87,7 +87,7 @@ class Preflight:
         # A branch may not run, and a loop may run zero or many times.
         possible = set()
         if isinstance(node, For):
-            if not self.call.fs.shell_config.enable_for or loops >= self.call.limits.max_loop_depth:
+            if not self.call.fs.config.enable_for or loops >= self.call.limits.max_loop_depth:
                 raise syntax("for loops are disabled or too deeply nested")
             for word in node.values:
                 await self.word(word, variables, depth)

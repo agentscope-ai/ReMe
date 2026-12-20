@@ -51,7 +51,6 @@ jobs:
             echo "::error::Run this workflow from the release tag."
             exit 1
           fi
-          python -m pip install packaging
           python scripts/bump_version.py --check --expected-version "$GITHUB_REF_NAME"
           printf 'tag=%s\nsha=%s\n' "$GITHUB_REF_NAME" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
 
@@ -87,8 +86,12 @@ jobs:
           skip-existing: true
 
   publish-docker:
-    if: github.event_name == 'release' || inputs.publish_docker
-    needs: prepare
+    needs: [prepare, build]
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' &&
+      (github.event_name == 'release' || inputs.publish_docker) &&
+      (needs.build.result == 'success' ||
+       (github.event_name == 'workflow_dispatch' && !inputs.publish_pypi && needs.build.result == 'skipped'))
     permissions:
       contents: read
       packages: write

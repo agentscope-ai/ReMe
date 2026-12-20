@@ -152,12 +152,29 @@ def _read_config_file(
     return expand_env_vars(result, environment=environment)
 
 
-def deep_merge_config(base: Mapping[str, Any], update: Mapping[str, Any]) -> dict[str, Any]:
+def deep_merge_config(base: Mapping[str, Any], update: Mapping[str, Any], _path=()) -> dict[str, Any]:
     """Recursively merge configuration mappings without mutating either input."""
     result = dict(base)
     for k, v in update.items():
         if k in result and isinstance(result[k], Mapping) and isinstance(v, Mapping):
-            result[k] = deep_merge_config(result[k], v)
+            path = (*_path, k)
+            previous = result[k]
+            if "backend" in v and previous.get("backend") not in (None, v["backend"]):
+                if len(path) == 3 and path[0] == "components":
+                    previous = {}
+                elif path == ("service",):
+                    shared = {
+                        "jobs",
+                        "cli_aliases",
+                        "show_metadata",
+                        "host",
+                        "port",
+                        "mcp_path",
+                        "injected_job_kwargs",
+                        "tool_error_on_failure",
+                    }
+                    previous = {key: previous[key] for key in shared & previous.keys()}
+            result[k] = deep_merge_config(previous, v, path)
         else:
             result[k] = v
     return result
@@ -188,8 +205,6 @@ def resolve_app_config(
     logger = get_logger(log_to_file=False)
     configs: list[dict] = []
 
-    # `config=path` arrives as a string here; `config.foo=bar` arrives as a
-    # nested dict and is left in `kwargs` to be merged as a normal override.
     config_value = kwargs.get("config")
     if isinstance(config_value, str):
         kwargs.pop("config")
@@ -210,9 +225,3 @@ def resolve_app_config(
         merged = deep_merge_config(merged, cfg)
 
     return merged
-
-
-def managed_jobs() -> dict:
-    """Private overlay for supervised workers, outside named config discovery."""
-    path = _CONFIG_DIR / "_managed.yaml"
-    return yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]
