@@ -38,7 +38,7 @@ python3 -m pip install -e ".[core,dev]"
 bash benchmark/performance/run.sh --published
 ```
 
-[运行脚本](run.sh)从本地 Git 历史导出[发布版本](https://github.com/agentscope-ai/ReMe/commit/11a7df86e19de6892e7fbc5403e1fceef242850b)，在临时目录中运行，不切换分支。去掉 `--published` 可测试当前工作区。只跑一轮可用 `bash benchmark/performance/run.sh --repeats 1`。
+[运行脚本](run.sh)从本地 Git 历史导出[发布版本](https://github.com/agentscope-ai/ReMe/commit/402a032ae85ff3cb10d363b9488e7f17b1ceee13)，在临时目录中运行，不切换分支。去掉 `--published` 可测试当前工作区。只跑一轮可用 `bash benchmark/performance/run.sh --repeats 1`。
 
 脚本会打印结果目录，其中包含原始记录 `small.json`、完整表格 `report.md` 和首页表格 `zh.md`、`en.md`。发布时在同一台机器上单独补测了 64 KiB 读取和 64 篇搜索。脚本会一次跑完全部 13 项。
 

@@ -38,7 +38,7 @@ python3 -m pip install -e ".[core,dev]"
 bash benchmark/performance/run.sh --published
 ```
 
-The [script](run.sh) exports the [published revision](https://github.com/agentscope-ai/ReMe/commit/11a7df86e19de6892e7fbc5403e1fceef242850b) from local Git history into a temporary directory without switching branches. Omit `--published` to test the current checkout. For a single trial, run `bash benchmark/performance/run.sh --repeats 1`.
+The [script](run.sh) exports the [published revision](https://github.com/agentscope-ai/ReMe/commit/402a032ae85ff3cb10d363b9488e7f17b1ceee13) from local Git history into a temporary directory without switching branches. Omit `--published` to test the current checkout. For a single trial, run `bash benchmark/performance/run.sh --repeats 1`.
 
 The script prints the results directory containing raw samples (`small.json`), full tables (`report.md`) and homepage tables (`en.md` and `zh.md`). The 64 KiB read and 64-note search were measured separately on the same host. The script runs all 13 tasks together.
 

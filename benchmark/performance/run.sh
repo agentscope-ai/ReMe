@@ -12,7 +12,7 @@ echo "Results: $out" >&2
 
 if [[ ${1:-} == --published ]]; then
     shift
-    revision=11a7df86e19de6892e7fbc5403e1fceef242850b
+    revision=402a032ae85ff3cb10d363b9488e7f17b1ceee13
     source_dir="$out/source"
     mkdir -p "$source_dir/benchmark/performance/shell"
     git archive "$revision" reme | tar -x -C "$source_dir"
