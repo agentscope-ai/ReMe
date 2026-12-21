@@ -174,7 +174,8 @@ reme start config=file_system workspace_dir=.reme-shell-demo/db \
 | [`reme view_image`](https://reme.agentscope.io/zh/reference/jobs#view-image) | 预览工作区中的图片。 |
 | [`reme search`](https://reme.agentscope.io/zh/reference/jobs#search) | 按关键词检索相关段落，按标签筛选笔记，或组合使用两种条件。 |
 | [`reme list_tags`](https://reme.agentscope.io/zh/reference/jobs#list-tags) | 列出标签及使用每个标签的文件数。 |
-| [`reme update_frontmatter`](https://reme.agentscope.io/zh/reference/jobs#update-frontmatter) | 更新 Markdown 笔记的描述或标签，保留正文。 |
+| [`reme list_notes`](https://reme.agentscope.io/zh/reference/jobs#list-notes) | 列出单个目录下 Markdown 笔记的路径、名称和摘要。 |
+| [`reme update_frontmatter`](https://reme.agentscope.io/zh/reference/jobs#update-frontmatter) | 新增或替换一个自定义 Markdown 文件头字段，保留正文。 |
 | [`reme traverse`](https://reme.agentscope.io/zh/reference/jobs#traverse) | 沿链接查找相关笔记，或反查哪些笔记引用了当前文件。 |
 | [`reme upload`](https://reme.agentscope.io/zh/reference/jobs#upload) | 将本地文件或目录上传到 `remefs://`。 |
 | [`reme download`](https://reme.agentscope.io/zh/reference/jobs#download) | 将 `remefs://` 中的文件或目录下载到本地。 |

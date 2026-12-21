@@ -127,6 +127,9 @@ function navigation(lang: Language) {
         page("shell", "Shell", "Shell"),
         page("python", "Python CodeAct", "Python CodeAct"),
         page("memory_search", "索引与检索", "Indexes and search"),
+        page("indexes/full_text", "全文索引", "Full-text index"),
+        page("indexes/tags", "标签索引", "Tag index"),
+        page("indexes/links", "链接图索引", "Link graph index"),
       ]),
       group("统一上下文层", "Unified Context Layer", [
         page("context", "跨会话上下文", "Shared context"),

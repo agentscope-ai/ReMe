@@ -9,12 +9,13 @@ description: 整理 ReMe 会话、主题或项目记录时，复用主题标签�
 
 ## 1. 逐份选标签
 
-先读正文和文件头中的 `memory_tags`，再查看目标目录里已有的标签。把示例路径换成本批的目标目录。
+先读正文和文件头的标签数组（默认字段为 `memory_tags`），再查看目标目录里已有的标签。把示例路径换成本批的目标目录。
 
 ```text
 reme_list_tags(path="remefs://auto_memory/codex/abc", order_by="file_count")
 ```
 
+- `items` 每项是 `[标签名, 文件数]`。想确认某个标签的用法，把标签名传给 `reme_search` 的 `tags` 数组，沿用同一 `path`。
 - 保留仍适用的标签，优先复用已有的词。记录讲 Shell 输出重定向，就用 `shell`、`redirection`。只提了一次 `grep`，无需给它打标签。
 - 入口标签概括整份记录，子文档只标自己的主题。合并去重，默认每个文件最多 3 个标签，每个最长 64 个字符，以实际配置为准。
 
@@ -45,4 +46,4 @@ reme_shell(cmd="cat remefs://auto_memory/codex/abc/verification.md")
 reme_update_frontmatter(path=p, key="memory_tags", value=["shell", "redirection"])
 ```
 
-保存后读回文件，逐一打开改过的链接。仅当入口的 `description` 缺失或过时时才更新。索引刷新后，用 `reme_search(tags=["redirection"])` 按标签查找，用 `reme_traverse(path=p, direction="forward")` 查当前文件引用了谁，反向用 `backward`。索引暂时查不到时，无需重复写入。
+保存后读回文件，逐一打开改过的链接。仅当入口的 `description` 缺失或过时时才更新。索引刷新后，用 `reme_search(tags=["redirection"])` 按标签查找。用 `reme_traverse(path=p, direction="forward")` 核对引用目标。移动或合并前，用 `reme_traverse(path=p, direction="backward")` 找到需要更新链接的笔记。箭头始终从引用方指向目标。索引暂时查不到时，无需重复写入。

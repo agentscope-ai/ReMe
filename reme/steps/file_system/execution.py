@@ -15,9 +15,21 @@ from ...core.registry import R
 from ._base import FileSystemStep, session_roots
 
 
+class ExecutionStep(FileSystemStep):
+    def get_description(self, scope=None):
+        writable = scope is None and bool(self.kwargs.get("write_paths")) and not self.file_system.read_only
+        return self.prompt.prompt_format(f"{self.operation}_description", writable=writable, readonly=not writable)
+
+
 @R.register("fs_shell_step")
-class ShellStep(FileSystemStep):
+class ShellStep(ExecutionStep):
     operation = "shell"
+
+    @staticmethod
+    def get_parameters(parameters, scope):
+        if scope is not None:
+            parameters.get("properties", {}).pop("expected_generation", None)
+        return parameters
 
     @classmethod
     def prepare_options(cls, context, options):
@@ -47,6 +59,9 @@ class ShellStep(FileSystemStep):
         return replace(scope, read_paths=(*scope.read_paths, *grants))
 
     async def invoke(self, payload, scope):
+        run = current_run(self)
+        if run and "expected_generation" in payload:
+            raise FileSystemError("invalid_request", "Omit expected_generation for this call")
         paths = self.session_paths
         if not paths and "expected_generation" not in payload:
             return await super().invoke(payload, scope)
@@ -55,16 +70,12 @@ class ShellStep(FileSystemStep):
         path = scope.require(paths[0])
         payload = dict(payload)
         generation = payload.pop("expected_generation", None)
-        run = current_run(self)
         cmd = payload["cmd"]
         async with self.app_context.job_guard("context.resources"):
             if run:
                 if not run.opened or cmd not in run.commands:
                     raise PermissionError("Read the current Inbox before opening source messages")
-                expected = run.commands[cmd]["generation"]
-                if generation is not None and generation != expected:
-                    raise FileSystemError("source_expired", "The citation does not match the current Inbox")
-                generation = expected
+                generation = run.commands[cmd]["generation"]
             if not generation:
                 raise FileSystemError("invalid_request", "Session citations require expected_generation")
             version = await check_generation(self.file_system, path, generation)
@@ -82,7 +93,8 @@ class ShellStep(FileSystemStep):
         job = self.app_context.jobs.get("python")
         step = job.single_step if type(job) is SequentialJob else None
         if (
-            shell.python_enabled
+            current_run(self) is None
+            and shell.python_enabled
             and step
             and step.implementation is PythonStep
             and step.options.get("file_system", "default") == self.file_system.name
@@ -95,5 +107,5 @@ class ShellStep(FileSystemStep):
 
 
 @R.register("fs_python_step")
-class PythonStep(FileSystemStep):
+class PythonStep(ExecutionStep):
     operation = "python"

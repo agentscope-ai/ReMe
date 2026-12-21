@@ -95,7 +95,14 @@ def reviewer(app, *, review=None, status="completed"):
 
     async def reply(query, **kwargs):
         opts = await wrapper._session_options(kwargs)
-        assert set(opts["job_tools"]) == {"read_inbox", "shell", "apply_patch", "update_frontmatter", "manage_reminder"}
+        assert set(opts["job_tools"]) == {
+            "read_inbox",
+            "shell",
+            "apply_patch",
+            "list_notes",
+            "update_frontmatter",
+            "manage_reminder",
+        }
         assert "output_schema" not in kwargs
         assert 'item["reme_shell"]' not in query and "reme_view_image" not in query
         for skill in ["record-skill", "reminder_skill"]:
@@ -110,6 +117,34 @@ def reviewer(app, *, review=None, status="completed"):
 
     wrapper.reply = reply
     return batches
+
+
+async def test_finance_tools_match_the_message_batch(tmp_path, clock, feeds):
+    async with application(tmp_path) as app:
+        wrapper = app.context.components["agent_wrapper"]["default"]
+
+        async def review(query, args):
+            assert "Python" not in query and "mark_read" not in query
+            assert wrapper.prompt.load_skill("reme") not in wrapper.get_base_instructions()
+            agent = app.context.components["context_agent"]["auto-finance"]
+            options = dict(job_tools=agent.job_tools, injected_job_kwargs=args)
+            tools = {tool.name: tool for tool in wrapper._job_tools(options)}
+            assert "reme_shell" not in tools["reme_read_inbox"].description
+            assert TARGET in query
+            assert all("remefs://global/finance" not in tool.description for tool in tools.values())
+            assert "只读" in tools["reme_shell"].description
+            assert tools["reme_apply_patch"].description == app.context.jobs["apply_patch"].description
+            assert "OVERVIEW.md" not in tools["reme_apply_patch"].description
+            assert "mark_read" not in tools["reme_manage_reminder"].description
+            assert "expected_generation" not in tools["reme_shell"].input_schema["properties"]
+            actions = tools["reme_manage_reminder"].input_schema["properties"]["action"]["enum"]
+            assert actions == ["list", "add", "cancel"]
+            assert not (await app.run_job("shell", cmd=f"echo bad > {TARGET}", **args)).success
+            outside = "*** Begin Patch\n*** Add File: remefs://global/other.md\n+bad\n*** End Patch"
+            assert not (await app.run_job("apply_patch", patch=outside, **args)).success
+
+        reviewer(app, review=review)
+        assert (await call(app, "run_auto_finance"))["status"] == "completed"
 
 
 async def test_plugin_agents_follow_the_application(tmp_path, clock):

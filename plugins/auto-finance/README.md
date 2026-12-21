@@ -111,7 +111,7 @@ reme manage_agent action=update_task agent_name=auto-finance < finance.md
 
 下个批次生效。确认不再需要自定义任务后，用 `reme manage_agent action=reset_task agent_name=auto-finance` 删除该文件，恢复跟随插件更新。
 
-`record-skill` 指导模型维护有效结论、来源和未决影响，清理过时内容。正文用 `apply_patch`，摘要用 `update_frontmatter`，Shell 只读。允许只记录、只提醒、两者都做或保持静默。
+`record-skill` 指导模型维护有效结论、来源和未决影响，清理过时内容。用 `list_notes` 查找已有笔记，正文用 `apply_patch`，摘要用 `update_frontmatter`，Shell 只读。允许只记录、只提醒、两者都做或保持静默。
 
 以下是默认任务的提醒规则。
 

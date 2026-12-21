@@ -1,10 +1,18 @@
 """Base step class for LLM workflow execution."""
 
 from abc import ABC, abstractmethod
+from functools import cached_property, lru_cache
 
 from ..core.component import ComponentMixin
 from ..core.context import RuntimeContext
 from ..enumeration import ComponentEnum
+from ..utils.prompt import PromptHandler, primary_language
+
+
+@lru_cache(maxsize=128)
+def _step_prompts(cls):
+    # Steps are short-lived. Share only templates, never rendered batch data.
+    return PromptHandler.for_class(cls, "").data
 
 
 class BaseStep(ComponentMixin, ABC):
@@ -19,6 +27,20 @@ class BaseStep(ComponentMixin, ABC):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.context: RuntimeContext | None = None
+
+    @cached_property
+    def prompt(self) -> PromptHandler:
+        language = self.app_context.app_config.language if self.app_context else ""
+        return PromptHandler(primary_language(language)).load_prompt_dict(_step_prompts(type(self)))
+
+    def get_description(self, scope=None) -> str:
+        """Render before execution, when no request context exists."""
+        return ""
+
+    @staticmethod
+    def get_parameters(parameters, scope):
+        """Narrow the model-facing schema for the caller without changing Job validation."""
+        return parameters
 
     @abstractmethod
     async def execute(self):

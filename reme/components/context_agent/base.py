@@ -5,15 +5,17 @@ from copy import deepcopy
 from uuid import uuid4
 
 from ...core.component import BaseComponent
-from ...core.job_scope import private_job
+from ...core.job_scope import agent_tools
 from ...core.registry import R
 from ...enumeration import ComponentEnum
 from ...schema.file_path import PathGrant, RemePath
+from ...schema.python_execution import READ_METHODS
 from ...utils.prompt import PromptHandler
 from ..agent.agent_wrapper import BaseAgentWrapper
 from ..file_system import CallScope
 from ..file_system.records import existing, save, writable
 from . import overviews
+from .tools import ContextTools
 
 
 class ContextRun:
@@ -57,18 +59,20 @@ class ContextRun:
         if step.operation == "view_image":
             return self.image_scope if self.opened else CallScope()
         target = self.path.parent
-        if not self.opened:
-            return CallScope([target])
         if step.operation == "shell":
             cmd = step.context["cmd"]
-            if cmd in self.commands:
+            if self.opened and cmd in self.commands:
                 return CallScope([self.commands[cmd]["resource_path"]], commands=["sed"], python_enabled=False)
             return CallScope([target], python_enabled=False)
+        if step.operation == "python":
+            return CallScope([target], ops=READ_METHODS)
+        if not self.opened:
+            return CallScope([target])
         if step.operation == "apply_patch":
             return CallScope([target], [target], patch_body_only=True)
-        if "apply_patch" in self.agent.job_tools and step.operation != "update_frontmatter":
-            return CallScope([target])
-        return CallScope([target], [target])
+        if step.operation == "update_frontmatter":
+            return CallScope([target], [target])
+        return CallScope([target])
 
 
 @R.register("base")
@@ -195,11 +199,11 @@ class ContextAgent(BaseComponent):
         batch = self.prompt.prompt_format(
             "batch_instructions",
             path=path,
-            harness=self.uses_harness,
+            transcript=self.uses_harness,
             messages=not self.uses_harness,
-            session=self.kind == "session",
-            profile=self.kind == "global",
-            project=self.kind == "project",
+            session_notes=self.kind == "session",
+            global_notes=self.kind == "global",
+            project_notes=self.kind == "project",
         )
         return "\n\n".join(filter(None, (task, *self.skills, batch)))
 
@@ -210,7 +214,7 @@ class ContextAgent(BaseComponent):
         injected = {"_context_agent": self.name, "_context_run_id": run.run_id}
         if run.allowed is not None:
             injected["_allowed_paths"] = run.allowed
-        token = private_job.set(self.app_context.jobs["read_inbox"])
+        token = agent_tools.set(ContextTools(self))
         try:
             return await self.agent_wrapper.reply(
                 query,
@@ -220,7 +224,7 @@ class ContextAgent(BaseComponent):
                 **options,
             )
         finally:
-            private_job.reset(token)
+            agent_tools.reset(token)
 
     async def _execute(self, run):
         reply = await self.reply(run)

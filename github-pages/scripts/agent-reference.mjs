@@ -74,8 +74,8 @@ export async function agentReference(root, lang, skillNames, defaults) {
     const isFinance = name === "auto-finance";
     const kind = config.topic_name ? (config.topic_name === "global" ? "global" : "topic")
       : config.backend === "project" ? "project" : "session";
-    const flags = [inboxes[name].backend === "harness" ? "harness" : "messages"];
-    if (kind !== "topic") flags.push(kind === "global" ? "profile" : kind);
+    const flags = [inboxes[name].backend === "harness" ? "transcript" : "messages"];
+    if (kind !== "topic") flags.push(kind + "_notes");
     const source = isFinance ? { ...base, ...finance } : base;
     const taskKey = "task_" + kind;
     const task = local(source, taskKey);
@@ -90,15 +90,8 @@ export async function agentReference(root, lang, skillNames, defaults) {
       ? [...bodies, batch + "\n当前北京时间 2026-06-01T12:30:00+08:00。", "# 本轮任务（优先遵守）\n" + task].join("\n\n")
       : [task, ...bodies, batch].filter(Boolean).join("\n\n");
     const order = isFinance ? [...names, "Batch", t("北京时间", "Beijing time"), taskKey] : [taskKey, ...names, "Batch"];
-    // AgentScope passes the names in the system prompt and the schemas separately.
-    const tools = [...new Set(config.job_tools)];
-    const toolNames = tools.map(job => job.startsWith("reme_") ? job : "reme_" + job);
-    const grants = t("本轮可用的 ReMe 工具", "ReMe tools available this turn") + "\n" +
-      (toolNames.join(", ") || t("无", "None"));
-    const role = defaults.components.agent_wrapper[config.agent_wrapper].system_prompt;
-    const instructions = [system, skills.reme.body, grants, role].filter(Boolean).join("\n\n");
     agents[name] = {
-      purpose, target, order, flags, taskKey, task, query, batch, template, skills: names, tools, system: instructions,
+      purpose, target, order, flags, taskKey, task, query, batch, template, skills: names, tools: config.job_tools,
     };
   }
 
@@ -139,7 +132,7 @@ export async function agentReference(root, lang, skillNames, defaults) {
   for (const name of bound) {
     if (!tools[name]) throw new Error("Missing tool definition for " + name);
   }
-  return { agents, skills, tools };
+  return { agents, skills, tools, system };
 }
 
 // Keep the searchable Markdown and per-page llms.txt useful without JavaScript.
@@ -156,11 +149,11 @@ export function referenceMarkdown(data, lang, kind) {
       block(skill.body);
     }
   } else {
+    lines.push("## System Prompt", "");
+    block(data.system);
     for (const [name, agent] of Object.entries(data.agents)) {
       lines.push(`## ${name}`, "", agent.purpose, "", "Skills · " + agent.skills.join(", "), "",
-        "Tools · " + agent.tools.join(", "), "", "### System Prompt", "");
-      block(agent.system);
-      lines.push("### User Query", "", agent.order.join(" → "), "");
+        "Tools · " + agent.tools.join(", "), "", "User Query · " + agent.order.join(" → "), "");
       block(agent.query);
     }
     for (const [name, tool] of Object.entries(data.tools)) {

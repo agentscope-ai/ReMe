@@ -22,12 +22,13 @@ reme shell cmd="cat remefs://project/mailer/meeting.md"
 
 | CLI 示例 | 用途 |
 | --- | --- |
-| `reme search query="发布" 'tags=["research"]' limit=5` | 用关键词找段落，用标签筛选文件 |
+| `reme search query="发布" 'tags=["research"]' limit=5` | 先按标签筛选笔记，再按正文关键词查原文 |
 | `reme list_tags path=remefs://project/mailer order_by=file_count page_size=10` | 不确定标签名时先看哪些标签最常用 |
 | `reme traverse path=remefs://project/mailer/meeting.md direction=backward depth=1` | 找出哪些笔记链接到了这份笔记 |
 | `reme shell cmd="sed -n '1,3p' remefs://project/mailer/meeting.md"` | 读原文、查目录、搜索和追加 |
 | `reme shell cmd="sed -i 's/pending/verified/g' remefs://project/mailer/meeting.md"` | 在可写目录原地替换，默认不输出内容。Context Agent 的 Shell 只读 |
-| `reme update_frontmatter path=remefs://project/mailer/meeting.md key=description value="Release notes"` | 只改 Markdown 摘要或标签，保留正文 |
+| `reme list_notes path=remefs://project/mailer` | 列出单个目录下 Markdown 笔记的路径、名称和摘要 |
+| `reme update_frontmatter path=remefs://project/mailer/meeting.md key=my_key value=my_value` | 新增或替换一个自定义文件头字段，保留正文 |
 | `reme apply_patch < changes.patch` | 新建、覆盖、局部修改或删除 UTF-8 文件 |
 | `reme view_image path=remefs://project/mailer/board.png detail=high` | 看图片。细节可选 `high` 或 `original` |
 | `reme python code="print(reme.head('remefs://project/mailer/meeting.md', n=3).text)"` | 读取前三行，或在脚本里组合多步操作 |
@@ -41,11 +42,11 @@ reme shell cmd="cat remefs://project/mailer/meeting.md"
 | `reme health_check` | 检查服务是否健康 |
 | `reme version` | 查看当前连接的 ReMe 服务版本 |
 
-- `search` 至少给 `query` 或 `tags`。关键词检索返回片段，可加 `context_lines`，不传 `page`。仅标签检索按文件分页，`page` 从 1 开始。多标签默认匹配任一，全部命中用 `tag_match=all`。
+- `search` 的 `limit` 按文件计。传 `query` 查正文，多个词允许部分命中。`context_lines=0` 只看命中行，省略 `page`。可用 `tags` 先筛文件，默认匹配任一标签，要求全部标签用 `tag_match=all`。仅按标签列文件时可用 `page` 翻页，省略 `context_lines`。
 - `default` 还索引 `remefs://auto_memory/`、`remefs://global/`。从会话概览的 `origin_path` 查原文，读取会话 JSONL 只用已授权的 Shell 命令。遇到 `index_rebuilding` 时先查原文，用 `reme health_check show_metadata=true` 查看 `index_ready`。
 - `refresh_indexes`、`reconcile_indexes`、`watch_codex`、`watch_claude`、`run_auto_memory`、`run_auto_dream`、`run_auto_project` 由服务调度。`read_inbox` 仅供当前任务使用。后台任务只在指定目录写入。
-- `*** Add File` 可覆盖已有文件，每行以 `+` 开头。改局部用 `*** Update File`，删文件用 `*** Delete File`。Context Agent 的 Shell 只读，正文用 `apply_patch`，摘要和标签用 `update_frontmatter`。
-- 用 `update_frontmatter` 时，先在 Python 中用 `reme.stat(path).version` 取版本，再读笔记，提交时传入 `expected_version`。发生版本冲突后，检查最新笔记，用新版本只重试该字段。`memory_tags` 会替换整组标签，记得合并要保留的标签。
+- `*** Add File` 可覆盖已有文件，每行以 `+` 开头。改局部用 `*** Update File`，删文件用 `*** Delete File`。Context Agent 的 Shell 只读，正文用 `apply_patch`，文件头用 `update_frontmatter`。
+- 用 `update_frontmatter` 时，先在 Python 中用 `reme.stat(path).version` 取版本，再读笔记，提交时传入 `expected_version`。发生版本冲突后，检查最新笔记，用新版本只重试该字段。`key` 是自定义顶层字段名，`value` 是完整的 JSON 值。数组和对象会整体替换。
 - HTTP CLI 保留 Shell 和 Python 的退出码。加 `cli_json=true` 查看完整响应。`execution_timeout` 限制执行秒数，`timeout` 限制客户端等待。失败后先检查 `[Modified]` 或 `changed_paths`，避免重复写入。
 
 要修改任务，先用 `get_task` 读当前 `task`，保留用户没要求变更的部分。用 `reme manage_agent action=update_task agent_name=auto-dream < task.md` 提交改好的完整正文，工具调用将正文传给 `task`。下批生效。`source=default` 跟随内置版本，`source=workspace` 优先读 `remefs://agents/<agent_name>/TASK.md`。仅在用户要求恢复默认时使用 `reset_task`。

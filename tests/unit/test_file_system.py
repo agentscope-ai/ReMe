@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+import yaml
 from fastmcp import Client
 
 from reme.components.file_system import CallScope
@@ -46,6 +47,81 @@ def test_cli_patch_from_stdin(tmp_path):
     assert json.loads(result.stdout)["success"]
     assert result.stderr
     assert (tmp_path / "project/cli.md").read_bytes() == "中文 $HOME\n".encode()
+
+
+@pytest.mark.asyncio
+async def test_list_notes_reads_visible_markdown_without_an_index(make_app, tmp_path):
+    directory = tmp_path / "workspace/resource/mailer"
+    (directory / "nested").mkdir(parents=True)
+    (directory / "nested/other.md").write_text("hidden by depth")
+    (directory / "skip.txt").write_text("not Markdown")
+    (directory / "readme.MD").write_text("# No header")
+    (directory / "broken.md").write_text("---\nname: [\n---\n")
+    (directory / "a b.md").write_text("---\nname: Mail\ndescription: Retry\nextra: private\n---\nBody")
+    root = "remefs://resource/mailer"
+    first = {"path": f"{root}/a%20b.md", "name": "Mail", "description": "Retry"}
+    async with make_app(components={"file_system": {"default": {"read_only": True}}}) as app:
+        result = await app.run_job("list_notes", path=root)
+        assert result.success
+        assert result.answer["items"] == [
+            first,
+            {"path": f"{root}/broken.md", "name": "broken.md", "description": ""},
+            {"path": f"{root}/readme.MD", "name": "readme.MD", "description": ""},
+        ]
+        limited = await app.run_job("list_notes", path=root, _allowed_paths=["resource/mailer/a b.md"])
+        assert limited.answer == {"items": [first]}
+        assert (await app.run_job("list_notes", path="remefs://resource")).answer == {"items": []}
+        assert not (await app.run_job("list_notes", path=first["path"])).success
+        assert not (await app.run_job("list_notes", path=root, _allowed_paths=["project"])).success
+
+
+@pytest.mark.asyncio
+async def test_list_notes_stops_at_the_header(make_app, tmp_path):
+    directory = tmp_path / "workspace/resource/mail"
+    directory.mkdir(parents=True)
+    # Split the closing delimiter across the first two storage chunks.
+    header = b"\xef\xbb\xbf\r\n---\r\nname: Mail\r\ndescription: Retry\r\n"
+    header += b"#".ljust(65536 - len(header) - 4) + b"\r\n---\r\n"
+    body = b"x" * (512 * 1024)
+    (directory / "a.md").write_bytes(header + body)
+    (directory / "b.md").write_bytes(body)
+    limits = {"max_total_read_bytes": 400 * 1024}
+    async with make_app(components={"file_system": {"default": {"limits": limits}}}) as app:
+        result = await app.run_job("list_notes", path="remefs://resource/mail")
+        assert result.success, result.answer
+        assert [(item["name"], item["description"]) for item in result.answer["items"]] == [
+            ("Mail", "Retry"),
+            ("b.md", ""),
+        ]
+
+
+@pytest.mark.asyncio
+async def test_frontmatter_writes_custom_json_values(make_app):
+    async with make_app() as app:
+        path = "remefs://project/note.md"
+        assert (await app.run_job("shell", cmd=f"echo hello > {path}")).success
+
+        async def write(key, value):
+            result = await app.run_job("update_frontmatter", path=path, key=key, value=value)
+            assert result.success, result.answer
+            return result.answer
+
+        first = await write("my.key", None)
+        assert first["changed"]
+        assert await write("my.key", None) == {**first, "changed": False}
+        await write("memory_tags", ["Keep Case", "Keep Case"])
+        await write("other", '["text"]')
+        await write("my.key", {"items": [1], "extra": 2})
+        assert (await write("my.key", {"items": [1]}))["changed"]
+        assert (await write("my.key", {"items": [True]}))["changed"]
+        saved = (await app.run_job("shell", cmd=f"cat {path}")).answer
+        _, header, body = saved.split("---\n")
+        assert body == "hello\n"
+        fields = yaml.safe_load(header)
+        assert fields["my.key"]["items"][0] is True and "extra" not in fields["my.key"]
+        assert fields["other"] == '["text"]'
+        assert fields["memory_tags"] == ["Keep Case", "Keep Case"]
+        assert not (await app.run_job("update_frontmatter", path=path, key=" ", value=0)).success
 
 
 @pytest.mark.asyncio

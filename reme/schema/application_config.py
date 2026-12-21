@@ -80,6 +80,7 @@ class JobConfig(ComponentConfig):
 
     backend: str = "base"
     description: str = Field(default="", description="Human-readable description")
+    description_zh: str = Field(default="", description="Chinese tool description")
     result_kind: Literal["auto", "image"] = Field(default="auto", description="Tool result representation")
     parameters: dict = Field(default_factory=dict, description="Job-level parameters")
     steps: list[ComponentConfig] = Field(default_factory=list, description="Ordered step configs")

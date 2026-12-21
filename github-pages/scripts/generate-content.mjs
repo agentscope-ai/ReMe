@@ -37,7 +37,7 @@ const overviewHeaders = {
 
 // Job API and Tool use the same categories, but each has its own visibility rules.
 const jobGroups = [
-  { id: "files", zh: "文件操作", en: "File operations", expanded: true, names: ["shell", "python", "apply_patch", "view_image", "upload", "download", "update_frontmatter"] },
+  { id: "files", zh: "文件操作", en: "File operations", expanded: true, names: ["shell", "python", "apply_patch", "view_image", "upload", "download", "list_notes", "update_frontmatter"] },
   { id: "retrieval", zh: "检索与图谱", en: "Retrieval and graph", names: ["search", "list_tags", "traverse"] },
   { id: "agent", zh: "智能体与会话", en: "Agents and sessions", names: ["read_inbox", "list_context", "list_projects", "manage_agent", "manage_reminder"] },
   { id: "system", zh: "系统与诊断", en: "System and diagnostics", names: ["health_check", "help", "version"] },
@@ -55,8 +55,9 @@ function groupJobs(names, language) {
 }
 
 function cliExamples(name, job, aliases) {
-  if (name === "update_frontmatter") return ['reme update_frontmatter path=remefs://project/mailer/tue.md key=description value="Mail delivery"'];
-  if (name === "list_tags") return ["reme list_tags path=remefs://project/mailer"];
+  if (name === "list_notes") return ["reme list_notes path=remefs://project/mailer"];
+  if (name === "update_frontmatter") return ["reme update_frontmatter path=remefs://project/mailer/mon.md key=my_key value=my_value"];
+  if (name === "list_tags") return ["reme list_tags path=remefs://project/mailer order_by=file_count page_size=5"];
   if (name === "traverse") return ["reme traverse path=remefs://project/mailer/tue.md direction=backward depth=1"];
   if (name === "list_context") return ["reme list_context type=session"];
   if (name === "list_projects") return ["reme list_projects"];
@@ -65,7 +66,7 @@ function cliExamples(name, job, aliases) {
   if (name === "shell") return ['reme shell cmd="cat remefs://project/mailer/tue.md"'];
   if (name === "apply_patch") return ["reme apply_patch < changes.patch"];
   if (name === "python") return [`reme python code="print(reme.ls('remefs://project/mailer'))"`];
-  if (name === "search") return ['reme search query="TODO" limit=5'];
+  if (name === "search") return ['reme search query="mail accepted" path=remefs://project/mailer limit=1 context_lines=0'];
   // Transfers read a local path on the client and use a dedicated HTTP transport.
   if (name === "upload") return ['reme upload local_path="$PWD/plan.md" remefs_path=remefs://project/mailer/plan.md'];
   if (name === "download") return ['reme download remefs_path=remefs://project/mailer/plan.md local_path="$PWD/copy.md"'];
@@ -149,7 +150,14 @@ function buildJobReference(config, language, baseJobs, tools) {
     for (const name of names) {
       const job = config.jobs[name];
       const tool = tools[name];
-      const parameters = tool?.parameters ?? localizedParameters(job.parameters ?? {}, language);
+      const parameters = structuredClone(tool?.parameters ?? localizedParameters(job.parameters ?? {}, language));
+      if (name === "manage_reminder") {
+        // The public Job acts as recipient. The prompt explorer shows both roles.
+        delete parameters.properties.dedup_key;
+        delete parameters.properties.message;
+        parameters.properties.action.enum = ["list", "mark_read"];
+        parameters.allOf = [{ if: { properties: { action: { const: "mark_read" } } }, then: { required: ["notice_id"] } }];
+      }
       const properties = parameters.properties ?? {};
       // The Job reference describes a normal call. The prompt explorer keeps every flag and placeholder.
       let summary = tool?.description ?? (isZh && job.description_zh || job.description);
@@ -179,15 +187,35 @@ function buildJobReference(config, language, baseJobs, tools) {
         lines.push(isZh ? "无参数。" : "No parameters.", "");
         continue;
       }
+      if (name === "list_notes") {
+        lines.push(isZh
+          ? "参见[列出目录中的笔记](../file_system.md#list-notes)。"
+          : "See [list notes in a directory](../file_system.md#list-notes).", "");
+      }
+      if (name === "update_frontmatter") {
+        lines.push(isZh
+          ? "参见[自定义 Markdown 文件头](../file_system.md#frontmatter)。"
+          : "See [custom Markdown front matter](../file_system.md#frontmatter).", "");
+      }
       if (name === "search") {
         lines.push(isZh
-          ? "传入查询词或非空标签列表，也可组合使用。[按关键词检索](../memory_search.md)时省略 `page`。只按标签检索时省略 `context_lines`。"
-          : "Supply a query, a nonempty tag list or both. Omit `page` for [keyword search](../memory_search.md) and `context_lines` for tag-only search.", "");
+          ? "参见[关键词和标签检索示例](../memory_search.md)。"
+          : "See [keyword and tag search examples](../memory_search.md).", "");
+      }
+      if (name === "list_tags") {
+        lines.push(isZh
+          ? "参见[标签计数、翻页与查找对应文件](../indexes/tags.md#list-tags)。"
+          : "See [tag counts, pagination and finding the matching files](../indexes/tags.md#list-tags).", "");
+      }
+      if (name === "traverse") {
+        lines.push(isZh
+          ? "参见[链接方向、深度和多起点示例](../indexes/links.md#traverse)。"
+          : "See [link directions, depth and multiple starting notes](../indexes/links.md#traverse).", "");
       }
       if (name === "list_context") {
         lines.push(isZh
-          ? "会话专用筛选项包括 `harness`、`session_id`、`group_by`。`project_name` 适用于会话和项目。见[跨会话查询](../context.md)。"
-          : "Use `harness`, `session_id` and `group_by` for sessions only. Use `project_name` for sessions or projects. See [shared context](../context.md).", "");
+          ? "参见[跨会话查询示例](../context.md)。"
+          : "See [cross-session query examples](../context.md).", "");
       }
       lines.push(
         isZh

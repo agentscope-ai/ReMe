@@ -34,6 +34,41 @@ service:
 
 Stop the old server and run `reme start config=mailer.yaml workspace_dir=.reme-shell-demo/context` from the same terminal. Check with `reme health_check port=2444` from another terminal. Other guides assume port 2333.
 
+## Tool descriptions and language
+
+Set `language: zh` to use Chinese tool descriptions in `reme help`, MCP and agents. Tool and parameter names stay unchanged. Missing translations fall back to `description`.
+
+Define a static description on the Job. A parameter schema can also supply `description_zh`.
+
+```yaml
+extends: default
+language: zh
+jobs:
+  list_projects:
+    description: List authorized project path bindings.
+    description_zh: 列出有权访问的项目及其路径绑定。
+```
+
+For a dynamic description, omit the Job description and implement `get_description(scope)` on its single Step. The Step uses `self.prompt.prompt_format()` to render a template from the YAML file beside its Python module. For workflows with several Steps, describe the overall task on the Job.
+
+The [Shell template](./prompts.md#tool/shell) provides writable and read-only descriptions. A Job can override the default description for ordinary calls. Context Agents use the Step’s read-only Shell description and receive the target path in their batch instructions. Editing a description never grants permissions.
+
+[apply_patch](./prompts.md#tool/apply_patch) uses the same patch syntax for all callers. See the [multi-file example](./file_system.md#edit-multiple-files-with-one-patch). For Context Agents, `record-skill` explains the note editing rules and the file system protects YAML headers and `OVERVIEW.md`.
+
+### Prompt conditions
+
+A bracketed tag selects a line for the model. Rendering removes the tag. The tools enforce permissions separately. Task instructions supply the target path and queries use the authorized scope.
+
+| Template | Conditions | Meaning |
+| --- | --- | --- |
+| Shell and Python | `[writable]`, `[readonly]` | Write access or read-only access |
+| manage_reminder | `[sender]`, `[recipient]` | Senders list, add and cancel. Recipients list and mark read |
+| read_inbox and task instructions | `[transcript]` | Session items supply arguments for reading transcripts and images |
+| Task instructions | `[messages]` | Read supplied messages directly |
+| Task instructions | `[session_notes]`, `[project_notes]`, `[global_notes]` | Session, project or cross-project notes |
+
+In task instructions, `{path}` expands to the target overview path.
+
 ## Verify the active preset
 
 Run `reme help` in a second terminal. With `file_system`, look for `shell` and `python`. With `default`, look for `list_context` and `manage_agent` as well. A service allowlist can narrow the visible commands.

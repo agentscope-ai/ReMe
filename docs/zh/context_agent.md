@@ -10,13 +10,13 @@
 | `auto-project` | 按来源工作目录分组，匹配已配置的项目 | 新批次可唤醒，也会定期检查 |
 | `auto-dream` | 检查能够支持长期偏好的材料 | 默认每五分钟检查一次 |
 
-模型返回 `completed`，且本批次仍然有效时，ReMe 才确认这批引用。一次确认只推进当前任务的处理进度。即使没有需要写入的变化，任务也可以完成。要确认结果，查看[已整理的概览](./context.md)，再核对文件中的来源。
+模型返回 `completed` 后，ReMe 会检查批次是否仍然有效。要求先读取批次的任务还要检查 Agent 是否已打开它。检查通过后，ReMe 才确认本批次中的引用。一次确认只推进当前任务的处理进度。即使没有需要写入的变化，任务也可以完成。要确认结果，查看[已整理的概览](./context.md)，再核对文件中的来源。
 
 ## 时间和时区
 
 Agent 使用应用的 `timezone`，默认取系统时区。AgentScope 保留原生时间提示。ReMe 启动 Codex 和 Claude Code 时，用应用时区覆盖子进程的 `TZ`，宿主进程不受影响。显式设置 `timezone: null` 时，Agent 跟随宿主机。如果宿主机只提供偏移量，无法识别区域时区，请指定 IANA 名称，例如 `Asia/Shanghai`。
 
-ReMe 不在系统指令或任务中写入当前时间。需要精确时间时，按内置 `reme` Skill 的说明调用 [Shell](./shell.md) 的 `date`。记录历史事件时，以来源时间为准。
+ReMe 不在系统指令或任务中写入当前时间。需要精确时间时，调用 [Shell](./shell.md) 的 `date +%FT%T%z`。记录历史事件时，以来源时间为准。
 
 ## 查看生效的任务
 
@@ -36,9 +36,16 @@ reme manage_agent action=get_task agent_name=auto_memory
 
 `update_task` 替换全文。需要暂停采集后的整理时用 `action=disable`，恢复用 `action=enable`，均需传 `agent_name`。`action=reset_task` 会删除自定义覆盖并恢复内置任务，先备份再执行。
 
+查看 [Context Agent 提示词](./prompts.md)，对照每个 Agent 的 System Prompt、User Query、技能和工具。
+
 ## 能调用哪些工具？
 
-内置任务通过私有 `read_inbox` 读取本批次的来源引用。允许调用的工具、Skill 和目录由配置与运行时共同限定。参见[记忆的三个范围](./memory.md)和 [Skill 参考](./reference/skills.md)。
+AgentScope、Claude Code 和 Codex 按本批权限展示工具说明和参数。Context Agent 只加载配置的专用 Skill，不自动加载通用 `reme` 教程。参见[记忆的三个范围](./memory.md)和 [Skill 参考](./reference/skills.md)。
+
+- Shell 和 Python 即使在没有 `apply_patch` 的任务中也只读。Shell 不能启动 Python。会话原文和图片仅按本批授权读取。
+- 用 [`list_notes`](./file_system.md#list-notes) 查看 `OVERVIEW.md` 同目录下的笔记名称和摘要，再读相关详情，避免重复建档。
+- 先调用私有 `read_inbox`，再在本批目标目录内写入。用 `apply_patch` 修改 Markdown 正文，新增、移动或删除详情。移动时保留文件头，目标不能已存在。`OVERVIEW.md` 由系统创建，禁止覆盖、移动或删除。
+- 用 [`update_frontmatter`](./file_system.md#frontmatter) 逐个写入自定义字段，保留概览的身份和来源字段。提醒发送方只能查询自己的提醒、提交提醒，或撤销尚未处理和送达的提醒。
 
 会话型 Inbox 的一轮对话可能拆成多项。下面是 `reme_read_inbox` 返回的一个 `items` 元素中的工具参数。将 `reme_shell` 对象原样传给同名工具。需要看图时，从 `reme_view_image` 数组中取一个对象传给同名工具。单张图也用数组，没有可用图片时省略该字段。消息型 Inbox 直接返回业务数据。
 

@@ -51,6 +51,21 @@ def validate(fields, expected):
         directories(fields.get("working_directories"))
 
 
+def validate_update(config, path, fields, key, value, expected=None):
+    """Protect managed overviews without reserving field names on ordinary notes."""
+    expected = expected or identity(config, path)
+    if not expected:
+        # Topic overviews live outside the context index and can also be edited between runs.
+        if path.name != "OVERVIEW.md" or path.parent.parent != RemePath.from_relative(config.global_dir):
+            return
+        if "topic_name" not in fields:
+            return
+        expected = {"topic_name": path.parent.name}
+    if key in expected or key in {"working_directories", "source_ranges"}:
+        raise ValueError(f"Protected overview field: {key}")
+    validate({**fields, key: value}, expected)
+
+
 async def prepare(files, path, expected, items):
     await files.mkdir(path.parent, parents=True)
     for attempt in range(3):

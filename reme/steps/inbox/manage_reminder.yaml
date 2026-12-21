@@ -1,0 +1,22 @@
+manage_reminder_description: |-
+  [recipient] Check incoming reminders and mark them as read by the receiving agent. The client tracks delivery and user reads separately.
+  [sender] List, send or cancel your own reminders. Reuse the same dedup_key on retries to get the original reminder unchanged.
+
+  [recipient] - Check pending reminders `{"action":"list"}`
+  [recipient] - Review processed reminders `{"action":"list","status":"read"}`
+  [recipient] - After processing, replace NOTICE_ID with the notice_id from list `{"action":"mark_read","notice_id":"NOTICE_ID"}`
+  [sender] - Check sent reminders across all statuses `{"action":"list"}`
+  [sender] - Check only pending reminders `{"action":"list","status":"pending"}`
+  [sender] - Send a reminder with a source note `{"action":"add","dedup_key":"mailer:42:retry","message":{"priority":"P1","title":"Check delivery","content":"Check whether message 42 arrived twice.","context_refs":["remefs://project/mailer/mon.md"]}}`
+  [sender] - Cancel before processing or delivery. Replace NOTICE_ID with the notice_id from list `{"action":"cancel","notice_id":"NOTICE_ID"}`
+manage_reminder_description_zh: |-
+  [recipient] 查询收到的提醒，处理后标记 Agent 已读。送达和用户已读由客户端另行记录。
+  [sender] 查询、发送或撤销自己的提醒。重试时沿用同一 dedup_key，会返回原提醒，内容保持不变。
+
+  [recipient] - 查看待处理提醒 `{"action":"list"}`
+  [recipient] - 回顾已处理的提醒 `{"action":"list","status":"read"}`
+  [recipient] - 处理后标记已读，把 NOTICE_ID 换成 list 返回的 notice_id `{"action":"mark_read","notice_id":"NOTICE_ID"}`
+  [sender] - 查看自己发出的全部提醒 `{"action":"list"}`
+  [sender] - 只查待处理提醒 `{"action":"list","status":"pending"}`
+  [sender] - 发送提醒并附上来源笔记 `{"action":"add","dedup_key":"mailer:42:retry","message":{"priority":"P1","title":"核对投递记录","content":"请检查邮件 42 是否重复送达。","context_refs":["remefs://project/mailer/mon.md"]}}`
+  [sender] - 撤销尚未处理且未送达的提醒，把 NOTICE_ID 换成 list 返回的 notice_id `{"action":"cancel","notice_id":"NOTICE_ID"}`

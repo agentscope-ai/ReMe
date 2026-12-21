@@ -85,8 +85,12 @@ class Operations:
             target = patch_path(edit.destination) if edit.destination else source
             for path in (source, target):
                 files.resolve(path, write=True)
-            if body_only and (edit.kind == "delete" or edit.destination or not source.name.lower().endswith(".md")):
-                raise FileSystemError("invalid_patch", "Only update Markdown bodies or add new Markdown details")
+                if body_only:
+                    name = path.name.casefold()
+                    if not name.endswith(".md"):
+                        raise FileSystemError("invalid_patch", "Only Markdown notes are editable")
+                    if name == "overview.md" and (edit.kind != "update" or edit.destination):
+                        raise FileSystemError("invalid_patch", "Only the body of OVERVIEW.md can be updated")
             plan.append((edit, source, target))
 
         for edit, source, target in plan:
@@ -95,8 +99,8 @@ class Operations:
                 continue
             before = await files.exists(target)
             condition = version_condition(before.version) if before else WriteCondition("missing")
-            if body_only and edit.kind == "add" and (before or target.name == "OVERVIEW.md"):
-                raise FileSystemError("invalid_patch", "Use *** Update File for existing notes and overviews")
+            if body_only and before and (edit.kind == "add" or edit.destination):
+                raise FileSystemError("invalid_patch", "Use *** Update File to edit an existing note in place")
             original = prefix = ""
             if edit.kind == "update":
                 blob = await files.read_blob(source)

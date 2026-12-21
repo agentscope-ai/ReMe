@@ -47,6 +47,30 @@ def split_frontmatter(text: str) -> tuple[str | None, str]:
     return None, text
 
 
+async def read_frontmatter(chunks, *, path=None):
+    """Read UTF-8 chunks only through the closing delimiter, including split CRLF lines."""
+    data = bytearray()
+    start = 0
+    opened = False
+    async for chunk in chunks:
+        data.extend(chunk)
+        while (end := data.find(b"\n", start)) >= 0:
+            line = data[start:end].rstrip(b" \t\r")
+            start = end + 1
+            if not opened:
+                if not line:
+                    continue
+                if line != b"---":
+                    return FileFrontMatter()
+                opened = True
+            elif line == b"---":
+                return frontmatter(data[:start].decode(), path=path)[0]
+        # A headerless note can start with a single, arbitrarily long line.
+        if not opened and not b"---".startswith(data[start:].rstrip(b" \t\r")):
+            return FileFrontMatter()
+    return frontmatter(data.decode(), path=path)[0]
+
+
 def frontmatter(text, *, parts=None, path=None):
     header, body = parts if parts is not None else split_frontmatter(text)
     if header is None:

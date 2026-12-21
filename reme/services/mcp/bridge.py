@@ -25,7 +25,13 @@ async def local_mcp_server(
             if name in FILE_TRANSFER_JOBS and action["method"] == "POST" and action.get("x-reme-enable-tool", True):
                 add_mcp_job(
                     server,
-                    TransferTool(name, directory, client=http.client),
+                    TransferTool(
+                        name,
+                        directory,
+                        client=http.client,
+                        description=action.get("description", ""),
+                        language=action["x-reme-language"],
+                    ),
                     injected_job_kwargs={},
                     tool_error_on_failure=True,
                 )

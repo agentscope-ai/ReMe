@@ -10,13 +10,13 @@ Take `auto_memory`. Once a connector delivers messages, the agent takes pending 
 | `auto-project` | Group by source working directory and match a configured project | Wake on new batches and check periodically |
 | `auto-dream` | Review evidence for lasting preferences | Check every five minutes by default |
 
-ReMe acknowledges the references when the model returns `completed` and the batch is still valid. This advances only the current task. A task can finish without finding anything worth writing. To verify the result, [find the overview](./context.md) and check its sources.
+When the model returns `completed`, ReMe checks that the batch is still valid. For tasks that require a read, it also checks that the agent opened the batch. ReMe then acknowledges any references in that batch. This advances only the current task. A task can finish without finding anything worth writing. To verify the result, [find the overview](./context.md) and check its sources.
 
 ## Time and time zones
 
 Agents use the application’s `timezone`, which defaults to the system time zone. AgentScope keeps its native time hints. ReMe overrides `TZ` for Codex and Claude Code child processes and leaves the host environment unchanged. With `timezone: null`, agents follow the host. If the host provides only an offset and the regional time zone cannot be identified, set an IANA name such as `Asia/Shanghai`.
 
-ReMe leaves the current time out of system instructions and tasks. The built-in `reme` Skill explains how to use [Shell](./shell.md) to run `date` when an exact time matters. Use source timestamps for past events.
+ReMe leaves the current time out of system instructions and tasks. Run `date +%FT%T%z` in [Shell](./shell.md) when an exact time matters. Use source timestamps for past events.
 
 ## Inspect the active task
 
@@ -36,9 +36,16 @@ reme manage_agent action=get_task agent_name=auto_memory
 
 `update_task` replaces the entire text. Pass `agent_name` with `action=disable` or `action=enable` to pause or resume processing. Back up any override before using `action=reset_task`, which removes it and restores the packaged task.
 
+Compare each agent’s System Prompt, User Query, Skills and tools in [Context Agent prompts](./prompts.md).
+
 ## Which tools are available?
 
-Internal agents use private `read_inbox` to get source references for the batch. Configuration and runtime scopes restrict tools, Skills and paths. See [memory scopes](./memory.md) and the [Skill reference](./reference/skills.md).
+AgentScope, Claude Code and Codex show tool descriptions and parameters for the current batch. Context Agents load their configured Skills and skip the general `reme` tutorial. See [memory scopes](./memory.md) and the [Skill reference](./reference/skills.md).
+
+- Shell and Python remain read-only even without `apply_patch`. Shell cannot start Python. Session sources and images require a grant from the current batch.
+- Use [`list_notes`](./file_system.md#list-notes) to check the names and summaries of notes beside `OVERVIEW.md`. Read relevant details before creating a new note on the same topic.
+- Call private `read_inbox` before editing the assigned directory. Use `apply_patch` to edit Markdown bodies and add, move or delete details. Moves preserve headers and require a new destination. The system creates `OVERVIEW.md`. You cannot overwrite, move or delete it.
+- Use [`update_frontmatter`](./file_system.md#frontmatter) to set one custom field at a time. Overview identity and source fields stay protected. A reminder sender can list its own reminders, add one or cancel one before processing or delivery.
 
 A session turn may span several items. The following excerpt shows the tool arguments in one item returned by `reme_read_inbox`. Pass the `reme_shell` object unchanged to the tool of the same name. To inspect an image, pass one object from the `reme_view_image` array to that tool. A single image still uses an array. The field is absent when no images are available. Message inboxes return their event data directly.
 

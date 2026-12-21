@@ -174,7 +174,8 @@ Use the `remefs://` paths returned by `search` and `traverse` directly in [Shell
 | [`reme view_image`](https://reme.agentscope.io/en/reference/jobs#view-image) | Preview an image in the workspace. |
 | [`reme search`](https://reme.agentscope.io/en/reference/jobs#search) | Rank passages by keyword, filter notes by tag or combine both. |
 | [`reme list_tags`](https://reme.agentscope.io/en/reference/jobs#list-tags) | List tags and count the files that use each one. |
-| [`reme update_frontmatter`](https://reme.agentscope.io/en/reference/jobs#update-frontmatter) | Update a Markdown note’s description or tags without changing its body. |
+| [`reme list_notes`](https://reme.agentscope.io/en/reference/jobs#list-notes) | List Markdown paths, names and summaries in one directory. |
+| [`reme update_frontmatter`](https://reme.agentscope.io/en/reference/jobs#update-frontmatter) | Set a custom Markdown front matter field while preserving the body. |
 | [`reme traverse`](https://reme.agentscope.io/en/reference/jobs#traverse) | Follow links from a note or find other notes that link to it. |
 | [`reme upload`](https://reme.agentscope.io/en/reference/jobs#upload) | Copy a local file or directory into `remefs://`. |
 | [`reme download`](https://reme.agentscope.io/en/reference/jobs#download) | Copy a file or directory from `remefs://` to local disk. |

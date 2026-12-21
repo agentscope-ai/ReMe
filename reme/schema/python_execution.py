@@ -15,7 +15,8 @@ STRUCTURED_COMMANDS = {
     "iter_grep": "rg",
     "iter_lines": "cat",
 }
-FILE_METHODS = ARGV_METHODS.union(STRUCTURED_COMMANDS, {"apply_patch", "view_image", "read_bytes", "write_bytes"})
+READ_METHODS = frozenset({"cat", "head", "tail", "sed", "sort", "read_bytes", *STRUCTURED_COMMANDS})
+FILE_METHODS = ARGV_METHODS.union(READ_METHODS, {"apply_patch", "view_image", "write_bytes"})
 
 
 def python_commands(ops):

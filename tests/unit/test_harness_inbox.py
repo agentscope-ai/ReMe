@@ -55,6 +55,9 @@ async def test_harness_inbox_supplies_scoped_tool_arguments(make_app, tmp_path, 
                 for image in item.get("reme_view_image", []):
                     preview = await app.run_job("view_image", **image, **injected)
                     assert preview.success and preview.answer["image_url"].startswith("data:image/png;base64,")
+            invalid = await app.run_job("shell", **none["reme_shell"], expected_generation="manual", **injected)
+            assert not invalid.success and "expected_generation" in invalid.answer
+            assert invalid.metadata["file_system"]["error"]["code"] == "invalid_request"
             original = none["reme_shell"]["cmd"]
             none["reme_shell"]["cmd"] = "sed -n '1,6p' remefs://resource/codex/abc.jsonl"
             one["reme_view_image"][0]["path"] = "remefs://resource/images/other.png"

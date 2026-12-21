@@ -17,7 +17,7 @@ class DownloadRequest(BaseModel):
 
 def register_transfer(api, job, registered_names, injected):
     # The local MCP bridge discovers transfers from HTTP, outside the server's MCP catalog.
-    extra = {"x-reme-enable-tool": is_tool_job(job)}
+    extra = {"x-reme-enable-tool": is_tool_job(job), "x-reme-language": job.language}
 
     async def run(channel, **arguments):
         with service_tool_scope(registered_names):
@@ -25,7 +25,7 @@ def register_transfer(api, job, registered_names, injected):
 
     if job.name == "upload":
 
-        @api.post("/upload", openapi_extra=extra)
+        @api.post("/upload", description=job.description, openapi_extra=extra)
         async def upload(request: Request, remefs_path: str, overwrite: bool = False):
             media = request.headers.get("content-type", "").split(";")[0]
             if media not in (FILE, DIRECTORY):
@@ -44,7 +44,7 @@ def register_transfer(api, job, registered_names, injected):
 
     else:
 
-        @api.post("/download", openapi_extra=extra)
+        @api.post("/download", description=job.description, openapi_extra=extra)
         async def download(request: DownloadRequest):
             data = spool()
             channel = {"data": data}

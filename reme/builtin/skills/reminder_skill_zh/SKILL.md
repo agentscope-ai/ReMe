@@ -43,6 +43,6 @@ reme_manage_reminder(
 
 ## 3. 核对结果
 
-- 拿到 `notice_id` 只能确认已提交。接收助手用 `mark_read` 表示已处理，渠道送达和用户已读分别以对应回执为准。
+- 拿到 `notice_id` 只能确认已提交。只有接收助手能标记已处理，渠道送达和用户已读分别以对应回执为准。
 - 超时后先查历史。确认未提交且条件仍成立时才用原键重试。不要绕过工具直接写收件箱。
 - 问题恢复后，先查 `reme_manage_reminder(action="list", status="pending")`。只撤销自己提交、助手尚未处理且尚未送达的提醒。把实际返回的 ID 传给 `reme_manage_reminder(action="cancel", notice_id=notice_id)`，核对返回结果。如果已经送达，按用户的提醒条件判断是否需要补充恢复消息。

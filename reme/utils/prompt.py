@@ -12,6 +12,42 @@ import yaml
 _FLAG_PATTERN = re.compile(r"^\[(\w+)]")
 
 
+def primary_language(language: str) -> str:
+    return language.strip().lower().replace("_", "-").partition("-")[0]
+
+
+def localized_schema(schema: dict | bool, language: str) -> dict | bool:
+    """Resolve schema annotations without translating property names, examples or literal values."""
+    if isinstance(schema, bool):
+        return schema
+    result = dict(schema)
+    zh = result.pop("description_zh", None)
+    if zh and language == "zh":
+        result["description"] = zh
+    for key in ("properties", "patternProperties", "$defs", "definitions", "dependentSchemas"):
+        if key in schema:
+            result[key] = {k: localized_schema(v, language) for k, v in schema[key].items()}
+    for key in ("allOf", "anyOf", "oneOf", "prefixItems"):
+        if key in schema:
+            result[key] = [localized_schema(v, language) for v in schema[key]]
+    for key in (
+        "items",
+        "contains",
+        "additionalProperties",
+        "if",
+        "then",
+        "else",
+        "not",
+        "propertyNames",
+        "unevaluatedItems",
+        "unevaluatedProperties",
+        "contentSchema",
+    ):
+        if isinstance(schema.get(key), dict):
+            result[key] = localized_schema(schema[key], language)
+    return result
+
+
 class PromptHandler:
     """Loads prompts from YAML/JSON files and renders them with optional flags.
 
@@ -32,7 +68,7 @@ class PromptHandler:
     @classmethod
     def for_class(cls, owner: type, language: str) -> "PromptHandler":
         """Load inherited templates using the application's primary language."""
-        handler = cls(language=language.lower().replace("_", "-").partition("-")[0])
+        handler = cls(language=primary_language(language))
         for base in reversed(owner.__mro__):
             handler.load_prompt_by_class(base)
         return handler

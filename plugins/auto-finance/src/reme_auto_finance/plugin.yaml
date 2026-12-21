@@ -17,7 +17,7 @@ application_defaults:
         personal_agent_id: remy
         agent_wrapper: default
         topic_name: finance
-        job_tools: [read_inbox, shell, apply_patch, update_frontmatter, manage_reminder]
+        job_tools: [read_inbox, shell, apply_patch, list_notes, update_frontmatter, manage_reminder]
         skills: [record-skill, reminder_skill]
   jobs:
     run_auto_finance:

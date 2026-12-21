@@ -58,7 +58,7 @@ from agentscope.tool import (
     Write,
 )
 
-from .....core.job_scope import invoke_tool, tool_name, tool_parameters
+from .....core.job_scope import agent_tool_definition, invoke_tool, tool_name
 from .....core.registry import R
 from .....enumeration import ChunkEnum
 from .....schema import (
@@ -198,11 +198,12 @@ class AsAgentWrapper(BaseAgentWrapper):
                     blocks.append(DataBlock(source=Base64Source(data=image.data, media_type=image.mime_type)))
                 return ToolChunk(content=blocks)
 
+            description, parameters = agent_tool_definition(job, injected)
             return FunctionTool(
                 invoke,
                 name=tool_name(job.name),
-                description=job.description,
-                input_schema=tool_parameters(job, injected),
+                description=description,
+                input_schema=parameters,
                 is_concurrency_safe=False,
             )
 

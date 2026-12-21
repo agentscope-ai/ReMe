@@ -43,6 +43,6 @@ reme_manage_reminder(
 
 ## 3. Check the result
 
-- The returned `notice_id` confirms submission. The receiving assistant's `mark_read`, channel delivery and the user's read receipt are separate events.
+- The returned `notice_id` confirms submission. Only the receiving assistant can mark a reminder read. Channel delivery and the user's read receipt are separate events.
 - After a timeout, check history first. Retry with the same key only if the change still matters and no matching entry exists. Never bypass the tool by writing directly to the inbox.
 - If the issue clears, check `reme_manage_reminder(action="list", status="pending")`. Cancel only your own matching notice while it is unprocessed and undelivered. Pass the actual returned ID to `reme_manage_reminder(action="cancel", notice_id=notice_id)` and verify the result. If already delivered, apply the user's criteria to any recovery message.

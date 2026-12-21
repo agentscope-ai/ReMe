@@ -250,10 +250,10 @@ def parse_command(name, argv):
     return SPECS[name].parse(name, argv, positions)
 
 
-def help_text(name):
+def help_text(name, *, writable=True):
     from .help import command_help
 
-    return command_help(name, SPECS[name])
+    return command_help(name, SPECS[name], writable=writable)
 
 
 class CommandRegistry:
@@ -270,6 +270,10 @@ class CommandRegistry:
     def require(self, name, scope):
         if name not in self.commands or scope.commands is not None and name not in scope.commands:
             raise FileSystemError("permission_denied", f"command is not allowed: {name}")
+        if name == "python" and not scope.python_enabled:
+            raise FileSystemError("permission_denied", "Python orchestration is disabled")
+        if not scope.write_paths and name in {"mkdir", "rmdir", "touch", "cp", "mv", "rm", "tee"}:
+            raise FileSystemError("permission_denied", f"command requires write access: {name}")
 
     def parse(self, name, argv, scope):
         self.require(name, scope)

@@ -22,12 +22,13 @@ When you need the exact time or must check a deadline, run `reme shell cmd="date
 
 | CLI example | Purpose |
 | --- | --- |
-| `reme search query="release" 'tags=["research"]' limit=5` | Rank passages by keyword or filter files by tag |
+| `reme search query="release" 'tags=["research"]' limit=5` | Filter notes by tag before searching their bodies for keywords |
 | `reme list_tags path=remefs://project/mailer order_by=file_count page_size=10` | Discover common tags before filtering |
 | `reme traverse path=remefs://project/mailer/meeting.md direction=backward depth=1` | Find notes that link to this one |
 | `reme shell cmd="sed -n '1,3p' remefs://project/mailer/meeting.md"` | Read text, browse, search or append |
 | `reme shell cmd="sed -i 's/pending/verified/g' remefs://project/mailer/meeting.md"` | Edit a writable file in place, with no stdout. Context Agent shells are read-only |
-| `reme update_frontmatter path=remefs://project/mailer/meeting.md key=description value="Release notes"` | Set a Markdown description or tags and preserve the body |
+| `reme list_notes path=remefs://project/mailer` | List Markdown paths, names and summaries in one directory |
+| `reme update_frontmatter path=remefs://project/mailer/meeting.md key=my_key value=my_value` | Set a custom front matter field and preserve the body |
 | `reme apply_patch < changes.patch` | Create, overwrite, edit or delete UTF-8 files |
 | `reme view_image path=remefs://project/mailer/board.png detail=high` | Inspect an image at `high` or `original` detail |
 | `reme python code="print(reme.head('remefs://project/mailer/meeting.md', n=3).text)"` | Preview three lines or combine steps in a script |
@@ -41,11 +42,11 @@ When you need the exact time or must check a deadline, run `reme shell cmd="date
 | `reme health_check` | Check service health |
 | `reme version` | Identify the version of the connected ReMe service |
 
-- Supply `query` or `tags` to `search`. Keyword queries return passages and allow `context_lines` without `page`. Tag-only queries return files starting at `page=1`. Use `tag_match=all` to require every tag.
+- For `search`, `limit` counts files. Use `query` for body text. A subset of the terms can match. Set `context_lines=0` for matching lines only and omit `page`. Filter first with `tags`. Any tag matches by default, or use `tag_match=all` to require every tag. For tags alone, use `page` and omit `context_lines`.
 - `default` also indexes `remefs://auto_memory/` and `remefs://global/`. Follow `origin_path` from a session overview. Read session JSONL only with authorized shell commands. On `index_rebuilding`, read the sources and check `index_ready` via `reme health_check show_metadata=true`.
 - The service schedules `refresh_indexes`, `reconcile_indexes`, `watch_codex`, `watch_claude`, `run_auto_memory`, `run_auto_dream` and `run_auto_project`. Only the active task uses `read_inbox`. Write only to its assigned directory.
-- `*** Add File` can overwrite a file. Prefix each added line with `+`. Edit with `*** Update File` and delete with `*** Delete File`. Context Agent shells are read-only. Use `apply_patch` for the body and `update_frontmatter` for descriptions and tags.
-- For `update_frontmatter`, get `reme.stat(path).version` in Python before reading the note and pass it as `expected_version`. On a version conflict, check the latest note and retry just the field with the new version. `memory_tags` replaces the entire list, so merge any tags you want to keep.
+- `*** Add File` can overwrite a file. Prefix each added line with `+`. Edit with `*** Update File` and delete with `*** Delete File`. Context Agent shells are read-only. Use `apply_patch` for the body and `update_frontmatter` for front matter.
+- For `update_frontmatter`, get `reme.stat(path).version` in Python before reading the note and pass it as `expected_version`. On a version conflict, check the latest note and retry just the field with the new version. Choose your own top-level `key` and pass the complete JSON `value`. Arrays and objects are replaced in full.
 - The HTTP CLI preserves Shell and Python exit codes. Use `cli_json=true` for the full response. Set `execution_timeout` for execution seconds and `timeout` for client wait time. Check `[Modified]` or `changed_paths` before retrying a failed write.
 
 To change a task, use `get_task` first. Preserve unrelated instructions and submit the full revised text with `reme manage_agent action=update_task agent_name=auto-dream < task.md` or pass it as `task` in the tool call. Changes apply next batch. A `source` of `default` follows package updates. A `source` of `workspace` uses `remefs://agents/<agent_name>/TASK.md` first. Use `reset_task` only when asked to restore defaults.

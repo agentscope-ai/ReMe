@@ -13,7 +13,7 @@ from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, Any
 
-from ....core.job_scope import invoke_tool, tool_name, tool_parameters
+from ....core.job_scope import agent_tool_definition, invoke_tool, tool_name
 from ....core.registry import R
 from ....schema import SessionMessage, SessionSnapshot, SessionStatus, TokenUsage
 from ....utils.concurrency import finish_cleanup
@@ -602,14 +602,12 @@ class SdkCodexAppServer(BaseCodexAppServer):
         )
         options["sandbox"] = _sandbox_mode(options.get("sandbox"))
         params = ThreadStartParams.model_validate(options).model_dump(mode="json", by_alias=True, exclude_none=True)
-        params["dynamicTools"] = [
-            {
-                "name": tool_name(job.name),
-                "description": job.description,
-                "inputSchema": tool_parameters(job, injected),
-            }
-            for job in jobs
-        ]
+        params["dynamicTools"] = []
+        for job in jobs:
+            description, parameters = agent_tool_definition(job, injected)
+            params["dynamicTools"].append(
+                {"name": tool_name(job.name), "description": description, "inputSchema": parameters}
+            )
         result = await codex._client.request("thread/start", params, response_model=ThreadStartResponse)
         return AsyncThread(codex, result.thread.id)
 

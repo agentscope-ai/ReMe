@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
 from .....constants import REME_IPV4_LOOPBACK_HOST
-from .....core.job_scope import invoke_tool, tool_parameters
+from .....core.job_scope import agent_tool_definition, invoke_tool
 from .....core.registry import R
 from .....enumeration import ChunkEnum
 from .....schema import (
@@ -344,10 +344,11 @@ class CcAgentWrapper(BaseAgentWrapper):
             blocks.extend(image_content(item).model_dump(by_alias=True, exclude_none=True) for item in previews)
             return {"content": blocks, "is_error": not response.success}
 
+        description, parameters = agent_tool_definition(job, injected)
         return SdkMcpTool(
             name=job.name.removeprefix("reme_"),
-            description=job.description,
-            input_schema=tool_parameters(job, injected),
+            description=description,
+            input_schema=parameters,
             handler=run_job,
         )
 

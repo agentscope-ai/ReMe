@@ -15,6 +15,7 @@ from ...schema.file_path import RemePath
 from ...schema.file_system_error import FileSystemError
 from ...schema.file_transfer import TransferRequest
 from ...schema.response import Response
+from ...utils.prompt import localized_schema
 from ..file_system import CallScope, FileSystem
 from ..file_system.transfer import (
     FILE,
@@ -58,15 +59,31 @@ class TransferTool:
 
     exposure = "tool"
     result_kind = "auto"
-    parameters = TransferRequest.model_json_schema()
+    single_step = None
 
-    def __init__(self, name: str, directory: Path, *, job=None, client: httpx.AsyncClient | None = None):
+    def __init__(
+        self,
+        name: str,
+        directory: Path,
+        *,
+        job=None,
+        client: httpx.AsyncClient | None = None,
+        description: str = "",
+        language: str = "",
+    ):
         self.name = name
         self.directory = directory
         self.job = job
         self.client = client
-        direction = "from disk to ReMe" if name == "upload" else "from ReMe to disk"
-        self.description = f"Copy a file or directory {direction}. Use absolute local paths under {self.directory}."
+        if job is not None:
+            description, language = job.description, job.language
+        self.parameters = localized_schema(TransferRequest.model_json_schema(), language)
+        grant = (
+            f"请使用 {directory} 下的本地绝对路径。"
+            if language == "zh"
+            else f"Use absolute local paths under {directory}."
+        )
+        self.description = f"{description}\n\n{grant}".strip()
 
     async def __call__(self, **arguments):
         # tool_arguments has already rejected caller-supplied private fields.

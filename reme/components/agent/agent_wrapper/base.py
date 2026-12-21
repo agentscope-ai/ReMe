@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from ....constants import FILE_TRANSFER_JOBS
 from ....core.component import BaseComponent
-from ....core.job_scope import private_job, visible_jobs
+from ....core.job_scope import agent_tools, private_job, visible_jobs
 from ....enumeration import ChunkEnum, ComponentEnum
 from ....schema import (
     AgentReply,
@@ -109,6 +109,8 @@ class BaseAgentWrapper(BaseComponent):
 
     def get_base_instructions(self, tool_names: list[str] | None = None) -> str:
         """Render the shared rules, packaged workspace skill and granted tools."""
+        if agent_tools.get() is not None:
+            return self.prompt.get_prompt("base_instructions")
         chinese = self.prompt.language == "zh"
         parts = [self.prompt.get_prompt("base_instructions"), self._reme_skill]
         if tool_names is not None:
@@ -172,7 +174,7 @@ class BaseAgentWrapper(BaseComponent):
         if self.app_context is None:
             raise RuntimeError("Cannot resolve job_tools without an app_context")
         visible = set(visible_jobs(self.app_context, tools_only=True))
-        private = private_job.get()
+        private = private_job()
         if private and private.enabled and self.app_context.jobs.get(private.name) is private:
             visible.add(private.name)
         if self.transfer_dir is None:

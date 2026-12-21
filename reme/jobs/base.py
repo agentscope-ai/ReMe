@@ -13,6 +13,7 @@ from ..enumeration import ComponentEnum
 from ..schema import ComponentConfig, JobExecutionStatus, Response
 from ..schema.file_path import PathRestrictions
 from ..schema.response import JOB_ERROR_METADATA_KEY
+from ..utils.prompt import localized_schema, primary_language
 
 
 def _exception_chain(exc: BaseException):
@@ -63,6 +64,7 @@ class BaseJob(BaseComponent):
     def __init__(
         self,
         description: str = "",
+        description_zh: str = "",
         parameters: dict | None = None,
         result_kind: str = "auto",
         steps: list[ComponentConfig] | None = None,
@@ -73,11 +75,12 @@ class BaseJob(BaseComponent):
         **kwargs,
     ):
         super().__init__(**kwargs)
-        self.description = description
+        self.language = primary_language(self.app_context.app_config.language) if self.app_context else ""
+        self._description = (description_zh if self.language == "zh" else "") or description
         self.result_kind = result_kind
         self.steps = self._prepare(steps)
         self.single_step = self.steps[0] if len(self.steps) == 1 else None
-        self.parameters = parameters or {}
+        self.parameters = localized_schema(parameters or {}, self.language)
         self._validator = None
         if self.parameters.get("additionalProperties") is False:
             from jsonschema import Draft202012Validator
@@ -93,6 +96,13 @@ class BaseJob(BaseComponent):
 
     def _prepare(self, steps):
         return tuple(prepare_step(raw, self.app_context) for raw in steps or ())
+
+    @property
+    def description(self) -> str:
+        """A configured summary describes the whole workflow. Only a single Step can supply a default."""
+        if self._description or not self.single_step:
+            return self._description
+        return self.single_step.build(self.app_context).get_description()
 
     @property
     def all_steps(self):

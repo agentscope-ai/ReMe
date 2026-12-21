@@ -182,4 +182,4 @@ reme manage_agent action=list agent_name=auto-mail
 reme manage_reminder action=list status=pending
 ```
 
-要继续扩展，可对照 [Auto Finance](./auto-finance.md) 的[插件清单](https://github.com/agentscope-ai/ReMe/blob/main/plugins/auto-finance/src/reme_auto_finance/plugin.yaml)和[测试](https://github.com/agentscope-ai/ReMe/blob/main/plugins/auto-finance/tests/test_auto_finance.py)。它通过 `prepare_inputs` 为每次尝试补充行情，用 `record-skill` 配合 `shell`、`apply_patch` 和 `update_frontmatter` 维护笔记。为真实来源补测空输入、仅更新笔记、触发提醒和中断重试。
+要继续扩展，可对照 [Auto Finance](./auto-finance.md) 的[插件清单](https://github.com/agentscope-ai/ReMe/blob/main/plugins/auto-finance/src/reme_auto_finance/plugin.yaml)和[测试](https://github.com/agentscope-ai/ReMe/blob/main/plugins/auto-finance/tests/test_auto_finance.py)。它通过 `prepare_inputs` 为每次尝试补充行情，用 `record-skill` 配合 `list_notes`、`shell`、`apply_patch` 和 `update_frontmatter` 维护笔记。为真实来源补测空输入、仅更新笔记、触发提醒和中断重试。

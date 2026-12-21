@@ -3,8 +3,8 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
 
-# Trusted adapters set the raw Job names visible in this individual invocation.
-private_job = ContextVar("reme_private_job", default=None)
+# A batch supplies its private Inbox Job and SDK descriptions. Transport visibility is independent.
+agent_tools = ContextVar("reme_agent_tools", default=None)
 tool_scope = ContextVar("reme_tool_scope", default=None)
 
 
@@ -13,9 +13,14 @@ def tool_name(job_name: str) -> str:
     return job_name if job_name.startswith("reme_") else f"reme_{job_name}"
 
 
+def private_job():
+    scope = agent_tools.get()
+    return scope.private_job if scope else None
+
+
 def is_tool_job(job):
     """Jobs callable with JSON arguments through both MCP and embedded agents."""
-    return private_job.get() is job or (
+    return private_job() is job or (
         job.exposure == "tool" and getattr(job, "backend", None) not in {"stream", "background"}
     )
 
@@ -82,11 +87,24 @@ async def invoke_tool(job, arguments, injected, names, *, owner="the agent"):
         return await job(**kwargs)
 
 
-def tool_parameters(job, injected: dict) -> dict:
+def tool_parameters(job, injected: dict, *, scope=None) -> dict:
     """Return a public input schema without mutating the Job declaration."""
     schema = dict(job.parameters or {})
     if "properties" in schema:
         schema["properties"] = {k: v for k, v in schema["properties"].items() if k not in injected}
     if "required" in schema:
         schema["required"] = [k for k in schema["required"] if k not in injected]
+    if job.single_step:
+        return job.single_step.implementation.get_parameters(schema, scope)
     return schema
+
+
+def agent_tool_definition(job, injected: dict) -> tuple[str, dict]:
+    """Render SDK metadata for this invocation without changing the public Job."""
+    scope = agent_tools.get()
+    parameters = tool_parameters(job, injected, scope=scope)
+    if scope is None or not job.single_step:
+        return job.description, parameters
+    # Batch-specific constraints take precedence over a general service description.
+    step = job.single_step.build(job.app_context)
+    return step.get_description(scope) or job.description, parameters

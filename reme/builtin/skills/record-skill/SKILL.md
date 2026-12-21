@@ -5,7 +5,7 @@ description: Update a ReMe handoff, topic or project record so the next reader c
 
 # Update the record
 
-Start with the assigned `OVERVIEW.md` and relevant details. Preserve user edits and source fields. Make the current conclusion, its evidence and any open question easy to find.
+Preserve user edits and source fields. Make the current conclusion, its evidence and any open question easy to find.
 
 ## 1. Decide whether a change is worth recording
 
@@ -20,6 +20,8 @@ Keep changes that will help someone understand the user, make a decision or cont
 
 ## 2. Choose where to write
 
+Read the assigned `OVERVIEW.md`. Pass its parent directory to `reme_list_notes`, for example `reme_list_notes(path="remefs://auto_memory/codex/abc")`. Use names and summaries to select related details, then open those files to verify the text. If a summary is empty, use the filename and overview links. Check for unlinked notes before creating one.
+
 **Keep a short record in `OVERVIEW.md`.** Use headings until the edited record becomes hard to navigate.
 
 **Split a long record by topic.** Give each topic one Markdown file beside `OVERVIEW.md`. Keep the overview's front matter. Its body becomes an index with one relative link per file.
@@ -29,11 +31,12 @@ Keep changes that will help someone understand the user, make a decision or cont
 - [Session search ranking](./search-ranking.md)
 ```
 
-**Keep at most 20 detail files**, excluding the overview. Update the matching file first. Combine related material under headings in an existing file. A reproduction, its cause and the test results belong together. Create a file only for an unrelated topic. At the limit, merge related files or retire obsolete ones before adding another. Preserve valid evidence.
+**Keep at most 20 detail files**. Count the listed notes except `OVERVIEW.md`. Update the matching file first. Combine related material under headings in an existing file. A reproduction, its cause and the test results belong together. Create a file only for an unrelated topic. At the limit, merge related files or retire obsolete ones before adding another. Preserve valid evidence.
 
 ## 3. Save and verify
 
-**Use `reme_apply_patch(patch=patch)` for body text and `reme_update_frontmatter` for descriptions and tags.** Shell and Python are read-only in this task. Exclude YAML and its delimiters from patches.
+**Use `reme_apply_patch(patch=patch)` for Markdown body text and `reme_update_frontmatter` to set one custom front matter field at a time.** Omit the YAML header and its delimiters from patches.
+Patches to `OVERVIEW.md` can only update the body. Only detail notes may be added, moved or deleted. Use an unused `.md` path when adding or moving a note.
 
 Use the supplied `remefs://` URI for the overview. It already exists. For an empty body, prefix every line after `@@` with `+`, including blank lines.
 
@@ -47,8 +50,13 @@ Use the supplied `remefs://` URI for the overview. It already exists. For an emp
 
 For corrections use `-old line` and `+new line` under `@@`, with adjacent context for repeated lines. Preserve handwritten lines verbatim unless asked to change them. Use `*** Add File` only for new details. Read back the facts, sources and links. Reread before retrying a failed patch.
 
-Check the overview even after a detail-only edit. If the description is missing or stale, summarize the saved facts and blockers and read back the result.
+To rename a detail, put `*** Move to: URI` just below `*** Update File: URI` and include a hunk. For a pure rename, use an unchanged context line after `@@`. After merging details, verify the retained text and update links before using `*** Delete File: URI` on the obsolete detail.
+
+For each new or substantially revised detail, give the topic in `name` and summarize the conclusion and its conditions in one sentence in `description`. Set only missing or stale fields. Leave unrelated notes untouched. Here `p` is the full URI of a new detail note.
 
 ```text
-reme_update_frontmatter(path=p, key="description", value=summary)
+reme_update_frontmatter(path=p, key="name", value="Shell redirection")
+reme_update_frontmatter(path=p, key="description", value="Output redirection fails when the target directory is read-only.")
 ```
+
+Check overview links and the summary even after a detail-only edit. Update the overview’s `description` only if missing or stale, covering current conclusions and blockers. Read back the saved changes.

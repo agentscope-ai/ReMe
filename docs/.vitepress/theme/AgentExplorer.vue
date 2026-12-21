@@ -7,13 +7,14 @@ import ToolParameters from "./ToolParameters.vue";
 type Kind = "agent" | "skill" | "tool";
 type Agent = {
   purpose: string; target: string; order: string[]; flags: string[]; taskKey: string;
-  system: string; task: string; query: string; template: string; batch: string; skills: string[]; tools: string[];
+  task: string; query: string; template: string; batch: string; skills: string[]; tools: string[];
 };
 type Catalog = {
   agents: Record<string, Agent>;
   skills: Record<string, { description: string; body: string }>;
   toolGroups: { id?: string; names: string[] }[];
   tools: Record<string, { dynamic: boolean; access: "batch" | "local" | "public"; description: string; parameters: { properties?: Record<string, unknown> } }>;
+  system: string;
 };
 
 const { frontmatter, hash, localeIndex, page } = useData();
@@ -76,14 +77,14 @@ const related = computed(() => Object.keys(data.value.agents).filter(key => {
 const content = computed(() => {
   if (kind.value === "skill") return data.value.skills[name.value].body;
   if (kind.value === "tool") return selection.value.parameters ? JSON.stringify(tool.value.parameters, null, 2) : tool.value.description;
-  return agent.value[panel.value];
+  return panel.value === "system" ? data.value.system : agent.value[panel.value];
 });
 const help = computed(() => {
   if (kind.value === "tool") return "";
   if (kind.value === "skill") return t("模型读取下方正文，省略 YAML 文件头。", "The model receives the body below without YAML front matter.");
   if (panel.value === "system") return t(
-    "默认 AgentScope 依次拼接基础指令、reme 技能正文和本轮工具名称。工具参数单独传入。",
-    "AgentScope combines the base instructions, the reme Skill and the granted tool names. It passes tool schemas separately.");
+    "默认 AgentScope 使用 base_instructions。工具定义单独传入。",
+    "AgentScope uses base_instructions by default. Tool definitions are passed separately.");
   if (panel.value === "task") return t(
     "默认任务来自 " + agent.value.taskKey + "。工作区的 TASK.md 可以替换这一段。",
     "The packaged task comes from " + agent.value.taskKey + ". A workspace TASK.md can replace this section.");

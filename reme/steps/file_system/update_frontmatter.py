@@ -1,48 +1,40 @@
 """Conditionally replace one editable Markdown field without changing its body."""
 
-import json
+from pydantic import JsonValue, TypeAdapter
 
 from ...components.context_agent import overviews
 from ...components.context_agent.control import current_run
 from ...components.file_system.records import save
 from ...components.index.markdown import editable_frontmatter, render_markdown
-from ...components.index.tag import BaseTagIndex
-from ...core.dependencies import Ref
 from ...core.registry import R
-from ...enumeration import ComponentEnum
 from ...schema.file_path import RemePath
 from ...schema.file_system import FileSystemError
 from ._base import FileSystemStep
+
+_JSON_VALUE = TypeAdapter(JsonValue)
+
+
+def _same_value(old, new):
+    """Compare JSON types too, since Python treats True and 1 as equal even inside a list."""
+    if type(old) is not type(new):
+        return False
+    if isinstance(new, dict):
+        return old.keys() == new.keys() and all(_same_value(old[k], v) for k, v in new.items())
+    if isinstance(new, list):
+        return len(old) == len(new) and all(_same_value(a, b) for a, b in zip(old, new, strict=True))
+    return old == new
 
 
 @R.register("update_frontmatter_step")
 class UpdateFrontmatterStep(FileSystemStep):
     operation = "update_frontmatter"
-    tag_index = Ref(BaseTagIndex, ComponentEnum.TAG_INDEX)
-
-    def normalize(self, key, value):
-        if key == "description" and isinstance(value, str):
-            return value
-        if key == self.tag_index.tag_key:
-            # Some models encode the array a second time in the string-or-array value field.
-            if isinstance(value, str) and value.lstrip().startswith("["):
-                value = json.loads(value)
-            if not isinstance(value, list):
-                raise ValueError(f"Pass {key} as a JSON array of strings")
-            if any(not isinstance(tag, str) or not self.tag_index.normalize_tags([tag]) for tag in value):
-                raise ValueError("Invalid tag")
-            tags = self.tag_index.normalize_query_tags(value)
-            if len(tags) > self.tag_index.max_tags_per_file:
-                raise ValueError("Too many tags")
-            return tags
-        raise ValueError("Invalid or protected frontmatter field")
 
     async def execute_scoped(self, scope):
         path = RemePath.parse(self.context["path"])
         if not path.name.lower().endswith(".md"):
             raise ValueError("Expected a Markdown file")
         key = self.context["key"]
-        value = self.normalize(key, self.context["value"])
+        value = _JSON_VALUE.validate_python(self.context["value"], strict=True)
         run = current_run(self)
         scope.require(path, write=True)
         async with self.file_system.files(scope=scope) as files:
@@ -56,12 +48,9 @@ class UpdateFrontmatterStep(FileSystemStep):
                     current_version=blob.version,
                 )
             fields, body = editable_frontmatter(blob.data.decode())
-            expected = (
-                run.identity if run and run.path == path else overviews.identity(self.app_context.app_config, path)
-            )
-            if expected:
-                overviews.validate(fields, expected)
-            changed = fields.get(key) != value
+            expected = run.identity if run and run.path == path else None
+            overviews.validate_update(self.app_context.app_config, path, fields, key, value, expected)
+            changed = key not in fields or not _same_value(fields[key], value)
             version = blob.version
             if changed:
                 fields[key] = value

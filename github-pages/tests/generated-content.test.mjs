@@ -129,7 +129,7 @@ test("generates only callable Jobs from the default and file system presets", as
   const jobs = { ...files.jobs };
   for (const [name, job] of Object.entries(config.jobs)) jobs[name] = { ...jobs[name], ...job };
   const callableJobs = [
-    "shell", "apply_patch", "view_image", "python", "upload", "download", "update_frontmatter",
+    "shell", "apply_patch", "view_image", "python", "upload", "download", "list_notes", "update_frontmatter",
     "search", "list_tags", "traverse", "health_check", "help", "version",
     "manage_reminder", "list_context", "list_projects", "manage_agent",
   ];
@@ -236,8 +236,9 @@ test("Job tables explain alternatives and required arguments for each action", a
   for (const lang of ["zh", "en"]) {
     const reference = await readFile(path.join(generatedDir, lang, "reference/jobs.md"), "utf8");
     assert.ok(reference.includes("| `execution_timeout` | `number or null` |"));
-    assert.ok(reference.includes("| `notice_id` | `string` | `cancel` / `mark_read` |"));
-    assert.ok(reference.includes("| `message` | `object` | `add` |"));
+    assert.ok(reference.includes("| `notice_id` | `string` | `mark_read` |"));
+    assert.ok(!reference.includes("| `dedup_key` |"));
+    assert.ok(reference.includes("| `action` | `list / mark_read` |"));
     assert.ok(reference.includes("| `task` | `string` | `update_task` |"));
     assert.match(reference, /\| `query` \| `string` \| (one of|任选其一) \|/);
   }
@@ -280,6 +281,14 @@ test("the prompt explorer assembles each localized agent and includes its tools 
   const yaml = async file => parseYaml(await readFile(path.join(repoDir, file), "utf8"));
   const defaults = await yaml("reme/builtin/config/default.yaml");
   const files = await yaml("reme/builtin/config/file_system.yaml");
+  const simple = [
+    "list_context", "list_projects", "manage_agent", "help", "version", "health_check", "upload", "download",
+    "apply_patch", "view_image", "list_notes", "update_frontmatter", "list_tags", "search", "traverse",
+  ];
+  const steps = {
+    shell: "file_system/execution", python: "file_system/execution",
+    read_inbox: "inbox/read_inbox", manage_reminder: "inbox/manage_reminder",
+  };
   const plugin = await yaml("plugins/auto-finance/src/reme_auto_finance/plugin.yaml");
   const configs = { ...defaults.components.context_agent, ...plugin.application_defaults.components.context_agent };
   const system = await yaml("reme/components/agent/agent_wrapper/base.yaml");
@@ -288,15 +297,17 @@ test("the prompt explorer assembles each localized agent and includes its tools 
   for (const lang of ["zh", "en"]) {
     const suffix = lang === "zh" ? "_zh" : "";
     const data = JSON.parse(await readFile(path.join(generatedDir, ".vitepress", `agents-${lang}.json`), "utf8"));
+    assert.equal(data.system, system["base_instructions" + suffix]);
     assert.deepEqual(Object.keys(data.agents), Object.keys(configs));
-    const jobs = { ...files.jobs, ...defaults.jobs };
-    for (const [name, tool] of Object.entries(data.tools)) {
-      const job = files.jobs[name] ?? jobs[name];
-      assert.equal(tool.description, job["description" + suffix] ?? job.description, name);
+    assert.deepEqual(Object.keys(data.tools).sort(), [...simple, ...Object.keys(steps)].sort());
+    for (const name of simple) {
+      const tool = data.tools[name];
+      const job = files.jobs[name] ?? defaults.jobs[name];
       assert.equal(tool.dynamic, false);
+      assert.equal(tool.description, job["description" + suffix]);
       assert.ok(tool.parameters.properties);
-      assert.doesNotMatch(JSON.stringify(tool.parameters), /"description_zh":/);
-      assert.equal(tool.access, name === "read_inbox" ? "batch" : ["upload", "download"].includes(name) ? "local" : "public");
+      assert.ok(!("yaml" in tool));
+      assert.equal(tool.access, ["upload", "download"].includes(name) ? "local" : "public");
     }
     for (const name of ["upload", "download"]) {
       const { required, properties } = data.tools[name].parameters;
@@ -306,22 +317,64 @@ test("the prompt explorer assembles each localized agent and includes its tools 
       assert.equal(properties.remefs_path.pattern, "^remefs://");
       assert.equal(properties.overwrite.default, false);
     }
+    const fields = data.tools.update_frontmatter.parameters.properties;
+    assert.equal(fields.key.enum, undefined);
+    assert.equal(fields.key.description, files.jobs.update_frontmatter.parameters.properties.key["description" + suffix]);
+    assert.deepEqual(fields.value.anyOf.map(option => option.type), ["string", "number", "boolean", "array", "object", "null"]);
+    assert.equal(data.tools.read_inbox.access, "batch");
+    const reference = await readFile(path.join(generatedDir, lang, "reference/jobs.md"), "utf8");
+    assert.doesNotMatch(reference, /\[(batch|default|recipient|sender)\]|\{tag_key\}|\{directory\}/);
+    for (const tag of ["recipient", "sender"]) {
+      const lines = data.tools.manage_reminder.description.split("\n").filter(line => line.startsWith("[" + tag + "] "));
+      assert.ok(lines.length > 0);
+      for (const line of lines) assert.equal(reference.includes(line.slice(tag.length + 3)), tag === "recipient");
+    }
+    for (const [name, syntax, delimiter] of [["shell", "sh", "SH"], ["python", "python", "PY"]]) {
+      const description = data.tools[name].description;
+      assert.match(description, /\[writable\]/);
+      assert.match(description, /\[readonly\]/);
+      assert.doesNotMatch(description, /\[(batch|harness|default)\]|\{directory\}/);
+      const script = description.split("```" + syntax + "\n")[1].split("\n```")[0];
+      assert.ok(reference.includes(script));
+      const guide = await readFile(path.join(generatedDir, lang, name + ".md"), "utf8");
+      assert.ok(guide.includes(`reme ${name} <<'${delimiter}'\n${script}\n${delimiter}`));
+    }
+    const patch = data.tools.apply_patch.description.split("```text\n")[1].split("\n```")[0];
+    const filesGuide = await readFile(path.join(generatedDir, lang, "file_system.md"), "utf8");
+    assert.ok(reference.includes(data.tools.apply_patch.description));
+    assert.equal(reference.match(/^- `\*\*\* (?:Update File|Add File|Move to|Delete File): URI`/gm)?.length, 4);
+    assert.ok(filesGuide.includes("reme apply_patch <<'PATCH'\n" + patch + "\nPATCH"));
+    assert.ok(reference.includes(data.tools.list_projects.description));
+    for (const name of ["shell", "python", "view_image", "list_context", "manage_agent", "list_notes", "update_frontmatter"]) {
+      const section = reference.split("### `" + name + "`")[1].split("\n##")[0];
+      const samples = [...data.tools[name].description.matchAll(/`(\{[^`\n]*\})`/g)];
+      assert.ok(samples.length > 0, name);
+      for (const [, sample] of samples) {
+        assert.ok(section.includes("`" + sample + "`"), sample);
+      }
+    }
     for (const [name, config] of Object.entries(configs)) {
       const agent = data.agents[name];
       assert.deepEqual(agent.skills, config.skills);
       assert.deepEqual(agent.tools, config.job_tools);
-      const grants = lang === "zh" ? "本轮可用的 ReMe 工具" : "ReMe tools available this turn";
-      const toolNames = config.job_tools.map(job => "reme_" + job).join(", ");
-      assert.equal(agent.system, [system["base_instructions" + suffix], data.skills.reme.body,
-        grants + "\n" + toolNames].join("\n\n"));
-      for (const job of config.job_tools) assert.ok(data.tools[job], job);
+      for (const job of config.job_tools) {
+        const definition = data.tools[job];
+        if (steps[job]) {
+          const step = await yaml("reme/steps/" + steps[job] + ".yaml");
+          assert.equal(definition.description, step[job + "_description" + suffix]);
+          assert.equal(definition.dynamic, true);
+        }
+        assert.ok(definition.parameters.properties);
+        assert.doesNotMatch(JSON.stringify(definition.parameters), /"description_zh":/);
+        assert.ok(!("yaml" in definition));
+      }
       const source = name === "auto-finance" ? finance : templates;
       assert.equal(agent.task, source[agent.taskKey + suffix]);
       assert.equal(agent.template, source["batch_instructions" + suffix]);
       assert.doesNotMatch(agent.batch, /^\[\w+\]|\{path\}/m);
       assert.ok(agent.batch.includes(agent.target));
-      const flags = { auto_memory: "session", "auto-project": "project", "auto-dream": "profile" };
-      assert.deepEqual(agent.flags, flags[name] ? ["harness", flags[name]] : ["messages"]);
+      const flags = { auto_memory: "session_notes", "auto-project": "project_notes", "auto-dream": "global_notes" };
+      assert.deepEqual(agent.flags, flags[name] ? ["transcript", flags[name]] : ["messages"]);
       for (const [, flag, line] of agent.template.matchAll(/^\[(\w+)\] (.*)$/gm)) {
         assert.equal(agent.batch.includes(line.replaceAll("{path}", agent.target)), agent.flags.includes(flag));
       }
@@ -333,7 +386,7 @@ test("the prompt explorer assembles each localized agent and includes its tools 
     }
     const generation = defaults.jobs.shell.parameters.properties.expected_generation;
     assert.equal(data.tools.shell.parameters.properties.expected_generation.description,
-      generation["description" + suffix] ?? generation.description);
+      generation["description" + suffix]);
   }
 });
 

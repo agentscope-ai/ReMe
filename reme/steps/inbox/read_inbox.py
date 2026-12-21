@@ -7,6 +7,9 @@ from ..base_step import BaseStep
 
 @R.register("read_inbox_step")
 class ReadInboxStep(BaseStep):
+    def get_description(self, scope=None):
+        return self.prompt.prompt_format("read_inbox_description", transcript=bool(scope and scope.transcript))
+
     async def execute(self):
         run = current_run(self)
         if not run or self.context.arguments:
