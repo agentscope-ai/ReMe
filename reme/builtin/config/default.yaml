@@ -121,7 +121,7 @@ jobs:
       - {backend: fs_download_step, read_paths: *note_sources, write_paths: []}
   read_inbox:
     exposure: internal
-    description: Get this batch's input references. Read each returned reme_shell.cmd exactly as given.
+    description: Read this batch's inputs. For session references, pass each reme_shell object unchanged to reme_shell.
     parameters: {type: object, additionalProperties: false, properties: {}}
     steps:
       - {backend: read_inbox_step}

@@ -39,3 +39,12 @@ reme manage_agent action=get_task agent_name=auto_memory
 ## Which tools are available?
 
 Internal agents use private `read_inbox` to get source references for the batch. Configuration and runtime scopes restrict tools, Skills and paths. See [memory scopes](./memory.md) and the [Skill reference](./reference/skills.md).
+
+A session turn may span several items. The following excerpt shows the tool arguments in one item returned by `reme_read_inbox`. Pass the `reme_shell` object unchanged to the tool of the same name. To inspect an image, pass one object from the `reme_view_image` array to that tool. A single image still uses an array. The field is absent when no images are available. Message inboxes return their event data directly.
+
+```json
+{
+  "reme_shell": {"cmd": "sed -n '1,2p' remefs://resource/codex/abc.jsonl"},
+  "reme_view_image": [{"path": "remefs://resource/images/example.png"}]
+}
+```

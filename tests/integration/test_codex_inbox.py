@@ -10,10 +10,11 @@ import pytest
 @pytest.mark.asyncio
 async def test_codex_reads_current_context_batch(tmp_path, codex):
     make_app, requests = codex
+    shell_args = {"cmd": "sed -n '1,2p' remefs://resource/codex/abc.jsonl"}
     app = make_app(
         "default",
         ("reme_read_inbox", {}),
-        ("reme_shell", {"cmd": "sed -n '1,2p' remefs://resource/codex/abc.jsonl"}),
+        ("reme_shell", shell_args),
         ("reme_shell", {"cmd": "date +%FT%T%z"}),
     )
     app.config.timezone = "Pacific/Honolulu"
@@ -32,7 +33,9 @@ async def test_codex_reads_current_context_batch(tmp_path, codex):
     outputs = [
         [item["output"] for item in req["input"] if item["type"] == "function_call_output"][-1] for req in requests[1:]
     ]
-    assert "reme_shell.cmd" in str(outputs[0]), outputs
+    (item,) = json.loads(outputs[0])["items"]
+    assert item["reme_shell"] == shell_args
+    assert "reme_view_image" not in item
     assert "loopback question" in str(outputs[1]), outputs
     assert "<timezone>Pacific/Honolulu</timezone>" in str(requests[0]["input"])
     assert datetime.fromisoformat(outputs[2].strip()).utcoffset() == timedelta(hours=-10)

@@ -96,7 +96,8 @@ def reviewer(app, *, review=None, status="completed"):
     async def reply(query, **kwargs):
         opts = await wrapper._session_options(kwargs)
         assert set(opts["job_tools"]) == {"read_inbox", "shell", "apply_patch", "update_frontmatter", "manage_reminder"}
-        assert "output_schema" not in kwargs and "reme_shell.cmd" not in query
+        assert "output_schema" not in kwargs
+        assert 'item["reme_shell"]' not in query and "reme_view_image" not in query
         for skill in ["record-skill", "reminder_skill"]:
             assert wrapper.prompt.load_skill(skill) in query
         args = opts["injected_job_kwargs"]

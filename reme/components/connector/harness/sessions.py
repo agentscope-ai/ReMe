@@ -84,19 +84,19 @@ class Transcript:
             "turn_id": turn["turn_id"],
             "ranges": ranges,
             "working_directory": turn["working_directory"],
-            "reme_shell.cmd": f"sed -n '{expression}' {shlex.quote(str(self.path))}",
+            "reme_shell": {"cmd": f"sed -n '{expression}' {shlex.quote(str(self.path))}"},
         }
         root = self.path.parent.parent.child("images")
-        images = []
+        images = {}
         for a, b in ranges:
             for row in self.rows[a - 1 : b]:
                 for part in row["content"]:
                     if part["type"] == "data" and part.get("path"):
                         path = RemePath.parse(part["path"])
-                        if path.parent == root and str(path) not in images and await files.exists(path):
-                            images.append(str(path))
+                        if path.parent == root and path not in images and await files.exists(path):
+                            images[path] = {"path": str(path)}
         if images:
-            result["reme_view_image.path"] = images[0] if len(images) == 1 else images
+            result["reme_view_image"] = list(images.values())
         return result
 
 

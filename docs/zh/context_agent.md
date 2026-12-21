@@ -39,3 +39,12 @@ reme manage_agent action=get_task agent_name=auto_memory
 ## 能调用哪些工具？
 
 内置任务通过私有 `read_inbox` 读取本批次的来源引用。允许调用的工具、Skill 和目录由配置与运行时共同限定。参见[记忆的三个范围](./memory.md)和 [Skill 参考](./reference/skills.md)。
+
+会话型 Inbox 的一轮对话可能拆成多项。下面是 `reme_read_inbox` 返回的一个 `items` 元素中的工具参数。将 `reme_shell` 对象原样传给同名工具。需要看图时，从 `reme_view_image` 数组中取一个对象传给同名工具。单张图也用数组，没有可用图片时省略该字段。消息型 Inbox 直接返回业务数据。
+
+```json
+{
+  "reme_shell": {"cmd": "sed -n '1,2p' remefs://resource/codex/abc.jsonl"},
+  "reme_view_image": [{"path": "remefs://resource/images/example.png"}]
+}
+```

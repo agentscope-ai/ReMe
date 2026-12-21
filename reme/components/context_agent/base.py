@@ -8,7 +8,7 @@ from ...core.component import BaseComponent
 from ...core.job_scope import private_job
 from ...core.registry import R
 from ...enumeration import ComponentEnum
-from ...schema.file_path import RemePath
+from ...schema.file_path import PathGrant, RemePath
 from ...utils.prompt import PromptHandler
 from ..agent.agent_wrapper import BaseAgentWrapper
 from ..file_system import CallScope
@@ -26,7 +26,15 @@ class ContextRun:
         self.run_id = uuid4().hex
         self.opened = False
         self.versions = {}
-        self.commands = {item["reme_shell.cmd"]: item for item in items} if agent.uses_harness else {}
+        evidence = items if agent.uses_harness else ()
+        self.commands = {item["reme_shell"]["cmd"]: item for item in evidence}
+        self.image_scope = CallScope(
+            [
+                PathGrant(image["path"], recursive=False)
+                for item in evidence
+                for image in item.get("reme_view_image", [])
+            ]
+        )
 
     def validate(self):
         agent = self.agent
@@ -46,6 +54,8 @@ class ContextRun:
         return deepcopy(self.inputs)
 
     def scope(self, step):
+        if step.operation == "view_image":
+            return self.image_scope if self.opened else CallScope()
         target = self.path.parent
         if not self.opened:
             return CallScope([target])
@@ -54,12 +64,6 @@ class ContextRun:
             if cmd in self.commands:
                 return CallScope([self.commands[cmd]["resource_path"]], commands=["sed"], python_enabled=False)
             return CallScope([target], python_enabled=False)
-        if step.operation == "view_image":
-            paths = []
-            for item in self.commands.values():
-                images = item.get("reme_view_image.path", [])
-                paths.extend([images] if isinstance(images, str) else images)
-            return CallScope(paths)
         if step.operation == "apply_patch":
             return CallScope([target], [target], patch_body_only=True)
         if "apply_patch" in self.agent.job_tools and step.operation != "update_frontmatter":
