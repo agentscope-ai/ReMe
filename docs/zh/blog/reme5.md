@@ -161,4 +161,4 @@ reme list_context type=session
 
 这也是为什么我们希望记忆有文件、有出处，也能被修改。下一次换一个 Agent，它既能知道上次为什么停在那里，也能判断今天是否该继续往前走。
 
-[运行第一个例子](../quick_start.md) · [配置自动整理](../configuration.md) · [参与贡献](../contributing.md)
+[运行第一个例子](../quick_start.md) · [配置自动整理](../configuration.md) · [参与贡献](../../../CONTRIBUTING_ZH.md)

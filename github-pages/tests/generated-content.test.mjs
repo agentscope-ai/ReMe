@@ -49,11 +49,23 @@ test("maps mirrored pages back to their canonical repository sources", async () 
   const sourceMap = JSON.parse(await readFile(path.join(generatedDir, ".source-map.json"), "utf8"));
   assert.equal(sourceMap["zh/overview.md"], "README_ZH.md");
   assert.equal(sourceMap["en/overview.md"], "README.md");
+  assert.equal(sourceMap["zh/contributing.md"], "CONTRIBUTING_ZH.md");
+  assert.equal(sourceMap["en/contributing.md"], "CONTRIBUTING.md");
   assert.equal(sourceMap["zh/performance.md"], "benchmark/performance/README_ZH.md");
   assert.equal(sourceMap["en/performance.md"], "benchmark/performance/README.md");
   assert.equal(sourceMap["zh/plugins/auto-finance.md"], "plugins/auto-finance/README.md");
   assert.equal(sourceMap["en/plugins/auto-finance.md"], undefined);
   assert.equal(sourceMap["en/reference/jobs.md"], "reme/builtin/config/default.yaml");
+});
+
+test("both contribution guides give the same commands", async () => {
+  const commands = async (lang) => {
+    const guide = await readFile(path.join(generatedDir, lang, "contributing.md"), "utf8");
+    return [...guide.matchAll(/^```bash\n([\s\S]*?)^```/gm)].map(([, block]) => block.trim());
+  };
+  const english = await commands("en");
+  assert.ok(english.length > 0);
+  assert.deepEqual(await commands("zh"), english);
 });
 
 test("publishes the root READMEs as localized project overviews", async () => {

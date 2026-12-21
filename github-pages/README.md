@@ -37,6 +37,7 @@ The production build is written to `github-pages/dist/` for the GitHub Pages wor
 
 - `docs/`: canonical guides, VitePress configuration, theme, and brand assets
 - `file_system.yaml` and `default.yaml` under `reme/builtin/config/` supply the callable Job reference.
+- `CONTRIBUTING.md` and `CONTRIBUTING_ZH.md` supply the English and Chinese contribution guides.
 - `plugins/auto-finance/README.md`: Chinese Auto Finance guide. The English guide lives in `docs/en/plugins/auto-finance.md`
 - `benchmark/performance/README.md` and `README_ZH.md` supply the English and Chinese Shell benchmarks.
 - `docs/{zh,en}/blog/`: localized blog indexes and articles

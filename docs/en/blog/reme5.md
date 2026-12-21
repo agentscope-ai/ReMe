@@ -161,4 +161,4 @@ Suppose Thursday’s test confirms that the server now deduplicates by message I
 
 Keep the original evidence alongside the updated decision. The next agent should know both why you stopped and what would let you move forward.
 
-[Try the example](../quick_start.md) · [Configure collection](../configuration.md) · [Contribute](../contributing.md)
+[Try the example](../quick_start.md) · [Configure collection](../configuration.md) · [Contribute](../../../CONTRIBUTING.md)

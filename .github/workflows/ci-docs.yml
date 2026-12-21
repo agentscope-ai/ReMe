@@ -8,6 +8,7 @@ on:
       - '.github/workflows/_build-docs.yml'
       - 'README.md'
       - 'README_ZH.md'
+      - 'CONTRIBUTING*.md'
       - 'benchmark/performance/README*.md'
       - 'benchmark/performance/small.json'
       - 'docs/**'

@@ -185,12 +185,13 @@ function configureRepositoryLinks(md: any) {
       } else if (target && !/^(?:[a-z]+:|#|\/)/i.test(target)) {
         const cleanTarget = target.split("#")[0].split("?")[0];
         const generatedTarget = path.resolve(sourceRoot, path.dirname(env.relativePath), cleanTarget);
-        if (!fs.existsSync(generatedTarget)) {
-          const originalPage = sourcePathFor(env.relativePath);
-          const originalTarget = path.posix.normalize(path.posix.join(path.posix.dirname(originalPage), cleanTarget));
+        const originalPage = sourcePathFor(env.relativePath);
+        const originalTarget = path.posix.join(path.posix.dirname(originalPage), cleanTarget);
+        // On case-insensitive disks CONTRIBUTING.md also matches the local contributing.md.
+        const mirror = mirroredPaths[originalTarget];
+        if (mirror || !fs.existsSync(generatedTarget)) {
           const suffix = target.slice(cleanTarget.length);
-          const mirroredPath = mirroredPaths[originalTarget]
-            || (originalTarget.startsWith("docs/") ? originalTarget.slice("docs/".length) : undefined);
+          const mirroredPath = mirror || (originalTarget.startsWith("docs/") ? originalTarget.slice("docs/".length) : undefined);
 
           let url: string;
           if (mirroredPath && fs.existsSync(path.join(sourceRoot, mirroredPath))) {

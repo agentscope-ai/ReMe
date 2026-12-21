@@ -76,6 +76,11 @@ for (const lang of ["zh", "en"]) {
     assert.ok(home.includes(`href="/${lang}/${guide}"`), `missing home link to ${lang}/${guide}`);
   }
   const overview = await readFile(path.join(outputDir, lang, "overview.html"), "utf8");
+  const contributing = await readFile(path.join(outputDir, lang, "contributing.html"), "utf8");
+  const other = lang === "zh" ? "en" : "zh";
+  const bodyLinks = (html) => links(html.match(/<main\b[^>]*>(.*?)<\/main>/s)?.[1] ?? "");
+  assert.ok(bodyLinks(contributing).includes(`/${other}/contributing`), `missing translated guide for ${lang}`);
+  assert.ok(bodyLinks(overview).includes(`/${lang}/contributing`), `missing contributing link for ${lang}`);
   const performance = await readFile(path.join(outputDir, lang, "performance.html"), "utf8");
   const anchor = lang === "zh" ? "复现实验" : "reproduce";
   const targets = links(overview).map((link) => decodeURI(link));

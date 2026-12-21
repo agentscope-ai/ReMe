@@ -10,6 +10,7 @@ on:
       - "reme/builtin/skills/**"
       - "README.md"
       - "README_ZH.md"
+      - "CONTRIBUTING*.md"
       - "benchmark/performance/README*.md"
       - "benchmark/performance/small.json"
       - "plugins/auto-finance/README*.md"

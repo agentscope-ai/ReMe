@@ -217,7 +217,7 @@ Agent 通过 [Shell](https://reme.agentscope.io/zh/shell) 和 [Python CodeAct](h
 | [开发领域 Context Agent](https://reme.agentscope.io/zh/plugins/domain_context_agent) | 跟踪论文修订，更新研究笔记，只在关键结论改变时提醒用户。参考 [Auto Finance](https://reme.agentscope.io/zh/plugins/auto-finance) 如何处理新消息。 |
 | [开发 Harness Connector](https://reme.agentscope.io/zh/plugins/harness_connector) | 为你常用的编码助手接入会话日志。用模拟对话验证追加和重启后不漏收、不重复。 |
 
-第一次参与？可以先[反馈问题或提出需求](https://github.com/agentscope-ai/ReMe/issues)、补一条测试，或改进文档示例。查看[贡献指南](https://reme.agentscope.io/zh/contributing)，了解如何参与存储、检索、Shell 和性能评测的开发与验证。
+第一次参与？可以先[反馈问题或提出需求](https://github.com/agentscope-ai/ReMe/issues)、补一条测试，或改进文档示例。查看[贡献指南](CONTRIBUTING_ZH.md)，了解如何参与存储、检索、Shell 和性能评测的开发与验证。
 
 ## ReMe Shell 实测
 
@@ -247,7 +247,7 @@ ReMe Local 和 SQLite 在 **22/22** 个脚本上与 Bash 结果一致。每项�
 | 快速上手 | [认识 ReMe](https://reme.agentscope.io/zh/introduction) · [快速开始](https://reme.agentscope.io/zh/quick_start) · [设计与架构](https://reme.agentscope.io/zh/architecture) · [配置与授权](https://reme.agentscope.io/zh/configuration) |
 | 读写记忆文件 | [文件系统](https://reme.agentscope.io/zh/file_system) · [Shell](https://reme.agentscope.io/zh/shell) · [Python CodeAct](https://reme.agentscope.io/zh/python) · [记忆检索](https://reme.agentscope.io/zh/memory_search) |
 | 共享上下文 | [会话采集](https://reme.agentscope.io/zh/connector) · [Context Agent](https://reme.agentscope.io/zh/context_agent) · [记忆范围](https://reme.agentscope.io/zh/memory) · [跨会话查询](https://reme.agentscope.io/zh/context) · [主动提醒](https://reme.agentscope.io/zh/reminder) |
-| 接入与扩展 | [接入 Agent](https://reme.agentscope.io/zh/integration) · [插件开发](https://reme.agentscope.io/zh/plugins/) · [Auto Finance](https://reme.agentscope.io/zh/plugins/auto-finance) · [开源贡献](https://reme.agentscope.io/zh/contributing) |
+| 接入与扩展 | [接入 Agent](https://reme.agentscope.io/zh/integration) · [插件开发](https://reme.agentscope.io/zh/plugins/) · [Auto Finance](https://reme.agentscope.io/zh/plugins/auto-finance) · [开源贡献](CONTRIBUTING_ZH.md) |
 | 查阅参考 | [命令与参数](https://reme.agentscope.io/zh/reference/jobs) · [内置 Skills](https://reme.agentscope.io/zh/reference/skills) · [HTTP 与 MCP](https://reme.agentscope.io/zh/integration#http-api) |
 | 部署与维护 | [部署与恢复](https://reme.agentscope.io/zh/deployment) · [问题排查](https://reme.agentscope.io/zh/troubleshooting) |
 

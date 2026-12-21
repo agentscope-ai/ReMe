@@ -10,6 +10,8 @@ const outputDir = path.join(siteDir, ".generated", "site");
 const externalDocuments = [
   ["zh/overview.md", "README_ZH.md"],
   ["en/overview.md", "README.md"],
+  ["zh/contributing.md", "CONTRIBUTING_ZH.md"],
+  ["en/contributing.md", "CONTRIBUTING.md"],
   ["zh/performance.md", "benchmark/performance/README_ZH.md"],
   ["en/performance.md", "benchmark/performance/README.md"],
   ["zh/plugins/auto-finance.md", "plugins/auto-finance/README.md"],

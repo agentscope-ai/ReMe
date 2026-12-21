@@ -217,7 +217,7 @@ Know a domain well or use a coding assistant that ReMe doesn’t support yet? We
 | [A domain Context Agent](https://reme.agentscope.io/en/plugins/domain_context_agent) | Track revisions to a paper, update the affected research notes and notify the reader only when a key finding changes. See how [Auto Finance](https://reme.agentscope.io/en/plugins/auto-finance) handles incoming events. |
 | [A Harness Connector](https://reme.agentscope.io/en/plugins/harness_connector) | Bring in sessions from a coding assistant you use. Start with two synthetic turns, append one more and restart ReMe. Check that each turn appears exactly once. |
 
-New here? [Report a bug or suggest a feature](https://github.com/agentscope-ai/ReMe/issues), add a test or improve a documentation example. The [contributing guide](https://reme.agentscope.io/en/contributing) also covers storage, search, Shell and benchmarks, with checks for each.
+New here? [Report a bug or suggest a feature](https://github.com/agentscope-ai/ReMe/issues), add a test or improve a documentation example. The [contributing guide](CONTRIBUTING.md) also covers storage, search, Shell and benchmarks, with checks for each.
 
 ## ReMe Shell benchmarks
 
@@ -247,7 +247,7 @@ ReMe Local and SQLite matched Bash on **22/22** scripts. Each task ran 100 times
 | Get started | [What is ReMe?](https://reme.agentscope.io/en/introduction) · [Quick start](https://reme.agentscope.io/en/quick_start) · [Architecture](https://reme.agentscope.io/en/architecture) · [Configuration](https://reme.agentscope.io/en/configuration) |
 | Work with files | [File system](https://reme.agentscope.io/en/file_system) · [Shell](https://reme.agentscope.io/en/shell) · [Python CodeAct](https://reme.agentscope.io/en/python) · [Memory search](https://reme.agentscope.io/en/memory_search) |
 | Share context | [Session capture](https://reme.agentscope.io/en/connector) · [Context Agents](https://reme.agentscope.io/en/context_agent) · [Memory scopes](https://reme.agentscope.io/en/memory) · [Shared context](https://reme.agentscope.io/en/context) · [Reminders](https://reme.agentscope.io/en/reminder) |
-| Connect and extend | [Agent integration](https://reme.agentscope.io/en/integration) · [Plugin development](https://reme.agentscope.io/en/plugins/) · [Auto Finance](https://reme.agentscope.io/en/plugins/auto-finance) · [Contributing](https://reme.agentscope.io/en/contributing) |
+| Connect and extend | [Agent integration](https://reme.agentscope.io/en/integration) · [Plugin development](https://reme.agentscope.io/en/plugins/) · [Auto Finance](https://reme.agentscope.io/en/plugins/auto-finance) · [Contributing](CONTRIBUTING.md) |
 | Look up an API | [Commands and parameters](https://reme.agentscope.io/en/reference/jobs) · [Built-in Skills](https://reme.agentscope.io/en/reference/skills) · [HTTP and MCP](https://reme.agentscope.io/en/integration#http-api) |
 | Run ReMe | [Deployment and recovery](https://reme.agentscope.io/en/deployment) · [Troubleshooting](https://reme.agentscope.io/en/troubleshooting) |
 
