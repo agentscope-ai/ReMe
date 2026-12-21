@@ -22,23 +22,27 @@ def _timezone_from_env() -> ZoneInfo | None:
     return None
 
 
-def default_timezone_name() -> str:
-    """Use a detected IANA name, with the application's fallback when discovery fails."""
+def _named_system_timezone() -> ZoneInfo | None:
+    """Prefer a named zone so native SDKs and Python can share the same rules."""
     configured = _timezone_from_env()
     if configured is not None:
-        return configured.key
+        return configured
     try:
         name = get_localzone_name()
-        if name:
-            return ZoneInfo(name).key
+        return ZoneInfo(name) if name else None
     except (LookupError, OSError, ValueError):
-        pass
-    return "Asia/Shanghai"
+        return None
+
+
+def default_timezone_name() -> str:
+    """Use the application fallback only when the timezone setting is omitted."""
+    zone = _named_system_timezone()
+    return zone.key if zone else "Asia/Shanghai"
 
 
 def system_timezone() -> tzinfo:
     """Resolve process or host rules shared by local-time scheduling and calendar dates."""
-    configured = _timezone_from_env()
+    configured = _named_system_timezone()
     if configured is not None:
         return configured
     if sys.platform == "win32":

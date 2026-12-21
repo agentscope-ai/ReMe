@@ -17,6 +17,10 @@ SH
 
 Quoting `'SH'` preserves variables for ReMe. These commands read the two [quick start](./quick_start.md) notes.
 
+## Check the current time
+
+`reme shell cmd="date +%FT%T%z"` uses the application’s `timezone` and includes the UTC offset. Use `reme shell cmd="date -u +%FT%TZ"` for UTC.
+
 ## Patch a line
 
 ```bash

@@ -12,6 +12,12 @@ Take `auto_memory`. Once a connector delivers messages, the agent takes pending 
 
 ReMe acknowledges the references when the model returns `completed` and the batch is still valid. This advances only the current task. A task can finish without finding anything worth writing. To verify the result, [find the overview](./context.md) and check its sources.
 
+## Time and time zones
+
+Agents use the application’s `timezone`, which defaults to the system time zone. AgentScope keeps its native time hints. ReMe overrides `TZ` for Codex and Claude Code child processes and leaves the host environment unchanged. With `timezone: null`, agents follow the host. If the host provides only an offset and the regional time zone cannot be identified, set an IANA name such as `Asia/Shanghai`.
+
+ReMe leaves the current time out of system instructions and tasks. The built-in `reme` Skill explains how to use [Shell](./shell.md) to run `date` when an exact time matters. Use source timestamps for past events.
+
 ## Inspect the active task
 
 `manage_agent` requires full workspace access and by default manages every loaded Context Agent, including plugin agents and paused agents. Pass `agent_name` to filter `action=list`. An explicit `agent_names` list on `manage_agent_step` restricts all actions to those agents. An empty list allows none. Use `service.jobs` to control client access to the management job as a whole.

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -13,7 +14,9 @@ async def test_codex_reads_current_context_batch(tmp_path, codex):
         "default",
         ("reme_read_inbox", {}),
         ("reme_shell", {"cmd": "sed -n '1,2p' remefs://resource/codex/abc.jsonl"}),
+        ("reme_shell", {"cmd": "date +%FT%T%z"}),
     )
+    app.config.timezone = "Pacific/Honolulu"
     source = tmp_path / "sessions" / "2026/01/02/rollout-abc.jsonl"
     source.parent.mkdir(parents=True)
     events = [
@@ -31,3 +34,5 @@ async def test_codex_reads_current_context_batch(tmp_path, codex):
     ]
     assert "reme_shell.cmd" in str(outputs[0]), outputs
     assert "loopback question" in str(outputs[1]), outputs
+    assert "<timezone>Pacific/Honolulu</timezone>" in str(requests[0]["input"])
+    assert datetime.fromisoformat(outputs[2].strip()).utcoffset() == timedelta(hours=-10)

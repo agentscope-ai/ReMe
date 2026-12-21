@@ -4,6 +4,7 @@ import os
 import re
 from pathlib import Path
 from typing import Literal, Self
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -216,8 +217,13 @@ class ApplicationConfig(BaseModel):
     @field_validator("timezone")
     @classmethod
     def validate_local_timezone(cls, value: str | None) -> str | None:
-        """Validate an explicit process timezone before local-time jobs start."""
-        if value is None and "TZ" in os.environ:
+        """Reject invalid IANA names before any agent, shell or cron job starts."""
+        if value is not None:
+            try:
+                ZoneInfo(value)
+            except (LookupError, ValueError) as error:
+                raise ValueError(f"timezone must be an IANA timezone name: {value!r}") from error
+        elif "TZ" in os.environ:
             from ..utils.timezone import system_timezone
 
             system_timezone()

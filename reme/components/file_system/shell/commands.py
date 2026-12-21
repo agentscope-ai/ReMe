@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 
 from ....schema.file_path import RemePath
 from ....schema.file_system import FileSystemError, WriteCondition
+from ....utils.timezone import resolve_timezone
 from ..runtime.files import ScopedFileOps
 from ..runtime.operations import copy, remove
 from .listing import human_size
@@ -154,9 +155,10 @@ async def execute(command, call, stdin, emit, plan):
         return 0
 
     if name == "date":
-        now = datetime.now(timezone.utc)
-        if not any(key in opts for key in ("u", "utc", "universal")):
-            now = now.astimezone()
+        app = call.fs.app_context
+        zone = app.app_config.timezone if app else None
+        utc = any(key in opts for key in ("u", "utc", "universal"))
+        now = datetime.now(timezone.utc if utc else resolve_timezone(zone))
         special = {"e": f"{now.day:2}", "s": str(math.floor(now.timestamp()))}
         text = DATE_DIRECTIVE.sub(
             lambda match: (

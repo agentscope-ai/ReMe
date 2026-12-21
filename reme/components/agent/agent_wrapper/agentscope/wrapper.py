@@ -11,8 +11,7 @@ from contextlib import aclosing, asynccontextmanager, suppress
 from pathlib import Path
 from typing import Any, Literal
 
-from agentscope.agent import Agent, ContextConfig, ReActConfig
-from agentscope.agent._config import ModelConfig
+from agentscope.agent import Agent, ContextConfig, InjectionConfig, ModelConfig, ReActConfig
 from agentscope.event import (
     DataBlockDeltaEvent,
     DataBlockEndEvent,
@@ -75,6 +74,7 @@ from .....utils.concurrency import finish_cleanup
 from .....utils.mcp import image_content
 from ...as_llm import BaseAsLLM
 from ...as_llm.hosted_search import SearchModelMixin
+from ...environment import agent_timezone
 from ..base import BaseAgentWrapper
 from .session_store import AsSessionStore, record_chunk, record_end, record_inputs
 from .state_io import AsStateHandler
@@ -351,6 +351,7 @@ class AsAgentWrapper(BaseAgentWrapper):
             model=model,
             toolkit=toolkit,
             state=state,
+            injection_config=InjectionConfig(timezone=agent_timezone(self.app_context)),
             model_config=ModelConfig(**(kwargs.get("model_config") or {})),
             context_config=ContextConfig(**(kwargs.get("context_config") or {})),
             react_config=ReActConfig(**(kwargs.get("react_config") or {})),

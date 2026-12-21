@@ -16,6 +16,8 @@ reme shell cmd="cat remefs://project/mailer/meeting.md"
 工作区路径统一用 `remefs://`，补丁头也一样。工具返回的路径直接复用。已知路径就读原文，记得字样用 `rg`，按话题或标签用 `search`，跨文件统计用 Python。引用核对过的路径和行号。
 在 `file_system` 中，`remefs://project/` 可读写，其中的 Markdown 会建索引。`remefs://resource/` 可读，可上传下载。
 
+仅在需要精确时间或判断是否到期时，运行 `reme shell cmd="date +%FT%T%z"`，或调用已授权的 `reme_shell`，参数为 `{"cmd":"date +%FT%T%z"}`。结果使用应用时区，带 UTC 偏移量。需要 UTC 时用 `date -u +%FT%TZ`。记录历史事件以来源时间为准。
+
 ## 常用操作
 
 | CLI 示例 | 用途 |

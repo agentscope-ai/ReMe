@@ -17,6 +17,7 @@ from ....core.job_scope import invoke_tool, tool_name, tool_parameters
 from ....core.registry import R
 from ....schema import SessionMessage, SessionSnapshot, SessionStatus, TokenUsage
 from ....utils.concurrency import finish_cleanup
+from ..environment import agent_environment
 from .base import BaseCodexAppServer
 from .tool_config import reme_only_config
 
@@ -315,7 +316,7 @@ class SdkCodexAppServer(BaseCodexAppServer):
     def _client_config(self) -> CodexConfig:
         from openai_codex import CodexConfig
 
-        environment = dict(self.app_context.app_config.environment) if self.app_context else {}
+        environment = agent_environment(self.app_context)
         environment["CODEX_HOME"] = str(self.session_path)
         # Release unsubscribed threads promptly so the next turn can bind its own tools.
         overrides = ["thread_unload_delay_secs=0", *self._config_overrides]

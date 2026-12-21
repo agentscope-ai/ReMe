@@ -16,6 +16,8 @@ In a tools-only session call the granted `reme_shell` with `{"cmd":"cat remefs:/
 Use full `remefs://` URIs for workspace paths, including patch headers. Copy returned URIs unchanged. Read known paths directly, use `rg` for exact text, `search` for topics or tags and Python for aggregates. Cite verified paths and line numbers.
 In `file_system`, read and write notes in `remefs://project/`. ReMe indexes Markdown there. Use `remefs://resource/` for readable attachments, uploads and downloads.
 
+When you need the exact time or must check a deadline, run `reme shell cmd="date +%FT%T%z"` or call the authorized `reme_shell` with `{"cmd":"date +%FT%T%z"}`. The result uses the application time zone and includes the UTC offset. Use `date -u +%FT%TZ` for UTC. For past events, use the source timestamps.
+
 ## Common operations
 
 | CLI example | Purpose |

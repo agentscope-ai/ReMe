@@ -392,7 +392,7 @@ class CcAgentWrapper(BaseAgentWrapper):
         if isinstance(role, dict):
             option_kwargs["system_prompt"] = self._append_system_prompt(role, base)
         else:
-            # Refresh the timestamp and granted tools on resume.
+            # Refresh the granted tools on resume.
             option_kwargs["system_prompt"] = {
                 "type": "custom",
                 "prompt": self._append_system_prompt(base, role),

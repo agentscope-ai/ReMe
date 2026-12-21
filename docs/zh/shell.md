@@ -17,6 +17,10 @@ SH
 
 带引号的 `'SH'` 让 Bash 原样传入变量。上例使用[快速开始](./quick_start.md)的两份笔记。
 
+## 查询当前时间
+
+`reme shell cmd="date +%FT%T%z"` 使用应用的 `timezone` 并输出 UTC 偏移量。用 `reme shell cmd="date -u +%FT%TZ"` 查询 UTC。
+
 ## 用补丁改一行
 
 ```bash

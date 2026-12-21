@@ -12,6 +12,12 @@
 
 模型返回 `completed`，且本批次仍然有效时，ReMe 才确认这批引用。一次确认只推进当前任务的处理进度。即使没有需要写入的变化，任务也可以完成。要确认结果，查看[已整理的概览](./context.md)，再核对文件中的来源。
 
+## 时间和时区
+
+Agent 使用应用的 `timezone`，默认取系统时区。AgentScope 保留原生时间提示。ReMe 启动 Codex 和 Claude Code 时，用应用时区覆盖子进程的 `TZ`，宿主进程不受影响。显式设置 `timezone: null` 时，Agent 跟随宿主机。如果宿主机只提供偏移量，无法识别区域时区，请指定 IANA 名称，例如 `Asia/Shanghai`。
+
+ReMe 不在系统指令或任务中写入当前时间。需要精确时间时，按内置 `reme` Skill 的说明调用 [Shell](./shell.md) 的 `date`。记录历史事件时，以来源时间为准。
+
 ## 查看生效的任务
 
 `manage_agent` 需要完整工作区权限。默认管理当前应用加载的所有 Context Agent，包括插件提供的和已暂停的 Agent。`action=list` 可用 `agent_name` 筛选。若在 `manage_agent_step` 上显式配置 `agent_names`，则只能查看和管理名单中的 Agent。空列表不允许管理任何 Agent。如需限制客户端访问，请通过 `service.jobs` 控制整个管理 Job 的可见性。

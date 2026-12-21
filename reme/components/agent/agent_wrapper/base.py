@@ -2,7 +2,6 @@
 
 from collections.abc import AsyncGenerator
 from contextlib import aclosing, asynccontextmanager
-from datetime import datetime
 from importlib import metadata
 from pathlib import Path
 from threading import Lock
@@ -25,8 +24,8 @@ from ....schema import (
 from ....schema.agent_reply import AgentReplyStatus, collect_reply
 from ....schema.file_path import PathRestrictions
 from ....utils.prompt import PromptHandler
-from ....utils.timezone import resolve_timezone
 from ...client.transfer import TransferTool, transfer_directory
+from ..environment import agent_environment
 
 if TYPE_CHECKING:
     from ....jobs import BaseJob
@@ -109,16 +108,9 @@ class BaseAgentWrapper(BaseComponent):
         return prompt
 
     def get_base_instructions(self, tool_names: list[str] | None = None) -> str:
-        """Render the shared rules and packaged workspace skill in the application language."""
-        timezone = self.app_context.app_config.timezone if self.app_context else None
-        now = datetime.now(resolve_timezone(timezone))
-        rules = self.prompt.prompt_format(
-            "base_instructions",
-            app_timezone=timezone or str(now.tzinfo),
-            now=now.isoformat(),
-        )
+        """Render the shared rules, packaged workspace skill and granted tools."""
         chinese = self.prompt.language == "zh"
-        parts = [rules, self._reme_skill]
+        parts = [self.prompt.get_prompt("base_instructions"), self._reme_skill]
         if tool_names is not None:
             label = "本轮可用的 ReMe 工具" if chinese else "ReMe tools available this turn"
             parts.append(f"{label}\n{', '.join(tool_names) or ('无' if chinese else 'None')}")
@@ -143,9 +135,7 @@ class BaseAgentWrapper(BaseComponent):
     @property
     def subprocess_environment(self) -> dict[str, str]:
         """Configured environment variables for child agent processes."""
-        if self.app_context is None:
-            return {}
-        return self.app_context.app_config.environment
+        return agent_environment(self.app_context)
 
     def set_output_schema(self, schema: dict | type[BaseModel]) -> "BaseAgentWrapper":
         """Set a JSON schema for structured output. Accepts dict or BaseModel class. Returns self for chaining."""
