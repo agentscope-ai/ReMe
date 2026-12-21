@@ -17,6 +17,10 @@ reme shell cmd="grep -n 'timed out' remefs://project/mailer/*.md"
 reme update_frontmatter path=remefs://project/mailer/tue.md key=memory_tags 'value=["mail"]'
 ```
 
+多人编辑时，读笔记前先在 [Python](./python.md) 中用 `reme.stat(path).version` 取版本，再把它作为 `expected_version` 传给 `update_frontmatter`。只改正文也会改变版本。
+
+发生冲突时，HTTP CLI 的完整响应（`cli_json=true`）中，`metadata.file_system.error.code` 为 `file_conflict`。如果服务端读取文件时发现版本已经过期，`error.details.current_version` 会给出当时读到的版本。确定要覆盖整组标签时，可用这个版本重试。如果标签取决于已有标签或正文，先取最新版本、重读笔记，再提交完整标签列表。服务端会保留正文，无需回传。
+
 标签索引异步刷新。稍后再查询，预期会看到标签 `mail` 和 `project/mailer/tue.md`。若结果暂时为空，先检查文件头，再稍后重试。
 
 ```bash

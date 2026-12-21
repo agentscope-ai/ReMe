@@ -10,6 +10,7 @@ import pytest
 from fastmcp import Client
 
 from reme.components.file_system import CallScope
+from reme.components.file_system.runtime.files import ScopedFileOps
 from reme.services import create_service
 
 
@@ -61,6 +62,80 @@ async def test_frontmatter_rejects_stale_edits(make_app):
         stale = await app.run_job("update_frontmatter", **field, value="stale", expected_version=version)
         assert not stale.success and "version changed" in stale.answer
         assert "description: second" in (await app.run_job("shell", cmd=f"cat {path}")).answer
+
+
+@pytest.mark.asyncio
+async def test_frontmatter_retry_preserves_shell_edit_after_rebuild(make_app):
+    async with make_app() as app:
+        path = "remefs://project/note.md"
+        note = "---\ndescription: Meeting\nmemory_tags: [draft]\n---\nMonday\n"
+        assert (await app.run_job("shell", cmd=f"printf '%s' '{note}' > {path}")).success
+        code = f"p = '{path}'\nprint(reme.stat(p).version)\nprint(reme.cat(p).text, end='')"
+        snapshot = await app.run_job("python", code=code)
+        assert snapshot.success
+        version, contents = snapshot.answer.split("\n", 1)
+        assert contents == note
+
+        assert (await app.run_job("shell", cmd=f"echo rescheduled >> {path}")).success
+        edit = dict(path=path, key="memory_tags", value=["confirmed"])
+        stale = await app.run_job("update_frontmatter", **edit, expected_version=version)
+        assert not stale.success
+        error = stale.metadata["file_system"]["error"]
+        assert error["code"] == "file_conflict"
+        assert (await app.run_job("shell", cmd=f"cat {path}")).answer == note + "rescheduled\n"
+        assert error["details"]["expected_version"] == version
+        current = error["details"]["current_version"]
+        assert current and current != version
+
+        retry = await app.run_job("update_frontmatter", **edit, expected_version=current)
+        assert retry.success and retry.answer["changed"]
+        for name in ("keyword_index", "tag_index"):
+            await app.context.components[name]["default"].rebuild()
+        saved = (await app.run_job("shell", cmd=f"cat {path}")).answer
+        assert "description: Meeting" in saved and saved.endswith("---\nMonday\nrescheduled\n")
+        match = await app.run_job("search", query="rescheduled", tags=["confirmed"])
+        assert match.success and path in match.answer and "rescheduled" in match.answer
+        previous = await app.run_job("search", tags=["draft"])
+        assert previous.success and not previous.answer["items"]
+
+
+@pytest.mark.asyncio
+async def test_patch_preserves_new_tags_and_rejects_stale_context(make_app):
+    async with make_app() as app:
+        path = "remefs://project/note.md"
+        assert (await app.run_job("shell", cmd=f"echo original > {path}")).success
+        patch = "*** Begin Patch\n*** Update File: project/note.md\n@@\n-original\n+edited\n*** End Patch"
+        assert (await app.run_job("update_frontmatter", path=path, key="memory_tags", value=["meeting"])).success
+        assert (await app.run_job("apply_patch", patch=patch)).success
+        stale = await app.run_job("apply_patch", patch=patch)
+        assert not stale.success and stale.metadata["file_system"]["error"]["code"] == "invalid_patch"
+        saved = (await app.run_job("shell", cmd=f"cat {path}")).answer
+        assert "meeting" in saved and saved.endswith("---\nedited\n")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("job", ["update_frontmatter", "apply_patch"])
+async def test_edit_rejects_external_write_between_read_and_commit(make_app, monkeypatch, tmp_path, job):
+    async with make_app() as app:
+        path = "remefs://project/note.md"
+        assert (await app.run_job("shell", cmd=f"echo original > {path}")).success
+        read_blob = ScopedFileOps.read_blob
+
+        async def read_then_append(self, raw, **kwargs):
+            blob = await read_blob(self, raw, **kwargs)
+            with (tmp_path / "workspace/project/note.md").open("ab") as note:
+                note.write(b"concurrent\n")
+            return blob
+
+        with monkeypatch.context() as patch:
+            patch.setattr(ScopedFileOps, "read_blob", read_then_append)
+            if job == "apply_patch":
+                change = "*** Begin Patch\n*** Update File: project/note.md\n@@\n-original\n+edited\n*** End Patch"
+                result = await app.run_job(job, patch=change)
+            else:
+                result = await app.run_job(job, path=path, key="description", value="edited")
+        assert not result.success and result.metadata["file_system"]["error"]["code"] == "file_conflict"
+        assert (await app.run_job("shell", cmd=f"cat {path}")).answer == "original\nconcurrent\n"
 
 
 @pytest.mark.asyncio

@@ -87,16 +87,19 @@ class FileSystemStep(ScopedStep):
 
     async def execute(self):
         assert self.context is not None
-        payload = self.context.arguments
         scope = await self.request_scope()
-        response = self.context.response
         try:
-            result = await self.invoke(payload, scope)
+            return await self.execute_scoped(scope)
         except FileSystemError as exc:
+            response = self.context.response
             response.success = False
             response.answer = exc.message
             response.metadata["file_system"] = {"error": exc.as_dict()}
             return response
+
+    async def execute_scoped(self, scope):
+        result = await self.invoke(self.context.arguments, scope)
+        response = self.context.response
         data = result.model_dump(mode="json")
         if self.operation in ("shell", "python"):
             response.success = result.exit_code == 0

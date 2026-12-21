@@ -37,20 +37,24 @@ class UpdateFrontmatterStep(FileSystemStep):
             return tags
         raise ValueError("Invalid or protected frontmatter field")
 
-    async def execute(self):
+    async def execute_scoped(self, scope):
         path = RemePath.parse(self.context["path"])
         if not path.name.lower().endswith(".md"):
             raise ValueError("Expected a Markdown file")
         key = self.context["key"]
         value = self.normalize(key, self.context["value"])
         run = current_run(self)
-        scope = await self.request_scope()
         scope.require(path, write=True)
         async with self.file_system.files(scope=scope) as files:
             blob = await files.read_blob(path)
             version = self.context.get("expected_version")
             if version is not None and version != blob.version:
-                raise FileSystemError("file_conflict", "File version changed")
+                raise FileSystemError(
+                    "file_conflict",
+                    "File version changed. Check the latest note before retrying the field update.",
+                    expected_version=version,
+                    current_version=blob.version,
+                )
             fields, body = editable_frontmatter(blob.data.decode())
             expected = (
                 run.identity if run and run.path == path else overviews.identity(self.app_context.app_config, path)

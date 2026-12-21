@@ -43,6 +43,7 @@ reme shell cmd="cat remefs://project/mailer/meeting.md"
 - `default` 还索引 `auto_memory/`、`global/`。从会话概览的 `origin_path` 查原文，读取会话 JSONL 只用已授权的 Shell 命令。遇到 `index_rebuilding` 时先查原文，用 `reme health_check show_metadata=true` 查看 `index_ready`。
 - `refresh_indexes`、`reconcile_indexes`、`watch_codex`、`watch_claude`、`run_auto_memory`、`run_auto_dream`、`run_auto_project` 由服务调度。`read_inbox` 仅供当前任务使用。后台任务只在指定目录写入。
 - 补丁用相对路径。`*** Add File` 可覆盖已有文件，每行以 `+` 开头。改局部用 `*** Update File`，删文件用 `*** Delete File`。Context Agent 的 Shell 只读，正文用 `apply_patch`，摘要和标签用 `update_frontmatter`。
+- 用 `update_frontmatter` 时，先在 Python 中用 `reme.stat(path).version` 取版本，再读笔记，提交时传入 `expected_version`。发生版本冲突后，检查最新笔记，用新版本只重试该字段。`memory_tags` 会替换整组标签，记得合并要保留的标签。
 - HTTP CLI 保留 Shell 和 Python 的退出码。加 `cli_json=true` 查看完整响应。`execution_timeout` 限制执行秒数，`timeout` 限制客户端等待。失败后先检查 `[Modified]` 或 `changed_paths`，避免重复写入。
 
 要修改任务，先用 `get_task` 读当前 `task`，保留用户没要求变更的部分。用 `reme manage_agent action=update_task agent_name=auto-dream < task.md` 提交改好的完整正文，工具调用将正文传给 `task`。下批生效。`source=default` 跟随内置版本，`source=workspace` 优先读 `remefs://agents/<agent_name>/TASK.md`。仅在用户要求恢复默认时使用 `reset_task`。

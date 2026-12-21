@@ -17,6 +17,10 @@ Give related notes a shared tag when authors use different terms. Try this in th
 reme update_frontmatter path=remefs://project/mailer/tue.md key=memory_tags 'value=["mail"]'
 ```
 
+For shared notes, get `reme.stat(path).version` in [Python](./python.md) before reading and pass it as `expected_version` to `update_frontmatter`. A body edit also changes the version.
+
+On conflict, the HTTP CLI (`cli_json=true`) reports `file_conflict` in `metadata.file_system.error.code`. If the version was already stale when the service read the file, `error.details.current_version` gives the version it saw. Use that version for an intentional replacement. If your edit depends on existing tags or text, get a fresh version and reread the note first. Retry with the complete tag list. The service preserves the body, so you never need to send it back.
+
 Tag updates are asynchronous. After the index refreshes, expect the tag `mail` and the path `project/mailer/tue.md`. If results are empty, check the file header and retry after a refresh.
 
 ```bash
