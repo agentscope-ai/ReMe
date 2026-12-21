@@ -4,18 +4,34 @@ import { parse } from "yaml";
 
 const plugin = "plugins/auto-finance/src/reme_auto_finance";
 
+function primaryLanguage(lang) {
+  const code = lang.trim().toLowerCase().split(/[-_]/, 1)[0];
+  return /^[a-z]{2,8}$/.test(code) ? code : "";
+}
+
+export function localizedText(data, key, lang) {
+  const code = primaryLanguage(lang);
+  const value = code && data[`${key}_${code}`];
+  return (typeof value === "string" && value.trim()) || data[key];
+}
+
 export function localizedParameters(schema, lang) {
   if (typeof schema === "boolean") return schema;
-  const { description_zh, ...result } = schema;
-  if (lang === "zh" && description_zh) result.description = description_zh;
-  if (schema.properties) {
-    result.properties = Object.fromEntries(Object.entries(schema.properties)
-      .map(([key, field]) => [key, localizedParameters(field, lang)]));
+  const result = { ...schema };
+  for (const key of Object.keys(result)) {
+    if (key.startsWith("description_")) delete result[key];
+  }
+  const description = localizedText(schema, "description", lang);
+  if (description !== undefined) result.description = description;
+  for (const key of ["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"]) {
+    if (schema[key]) result[key] = Object.fromEntries(Object.entries(schema[key])
+      .map(([name, field]) => [name, localizedParameters(field, lang)]));
   }
   for (const key of ["allOf", "anyOf", "oneOf", "prefixItems"]) {
     if (schema[key]) result[key] = schema[key].map(field => localizedParameters(field, lang));
   }
-  for (const key of ["items", "if", "then", "else", "not", "additionalProperties"]) {
+  for (const key of ["items", "contains", "additionalProperties", "if", "then", "else", "not",
+    "propertyNames", "unevaluatedItems", "unevaluatedProperties", "contentSchema"]) {
     if (schema[key] && typeof schema[key] === "object") result[key] = localizedParameters(schema[key], lang);
   }
   return result;
@@ -31,14 +47,15 @@ export function formatPrompt(template, flags) {
 }
 
 export async function agentReference(root, lang, skillNames, defaults) {
+  lang = primaryLanguage(lang);
   const zh = lang === "zh";
   const t = (cn, en) => zh ? cn : en;
   const yaml = async file => parse(await readFile(path.join(root, file), "utf8"));
-  const [wrapper, base, finance, manifest] = await Promise.all([
-    "reme/components/agent/agent_wrapper/base.yaml", "reme/components/context_agent/base.yaml",
-    `${plugin}/agent.yaml`, `${plugin}/plugin.yaml`,
+  const [wrapper, manifest, transfer] = await Promise.all([
+    "reme/components/agent/agent_wrapper/base.yaml",
+    `${plugin}/plugin.yaml`, "reme/components/client/transfer.yaml",
   ].map(yaml));
-  const local = (data, key) => (data[`${key}_${lang}`] ?? data[key]).trim();
+  const local = (data, key) => localizedText(data, key, lang).trim();
   const descriptions = {};
   for (const folder of ["file_system", "inbox"]) {
     const dir = "reme/steps/" + folder;
@@ -46,11 +63,16 @@ export async function agentReference(root, lang, skillNames, defaults) {
       if (file.endsWith(".yaml")) Object.assign(descriptions, await yaml(dir + "/" + file));
     }
   }
-  const system = local(wrapper, "base_instructions");
+  const basePrompt = local(wrapper, "base_system_prompt");
   const skills = {};
   for (const name of skillNames) {
-    const file = `reme/builtin/skills/${name}${zh ? "_zh" : ""}/SKILL.md`;
-    const source = (await readFile(path.join(root, file), "utf8")).replaceAll("\r\n", "\n");
+    const file = `reme/builtin/skills/${name}/SKILL.md`;
+    const localized = `reme/builtin/skills/${name}_${lang}/SKILL.md`;
+    const content = await readFile(path.join(root, localized), "utf8").catch(error => {
+      if (error.code !== "ENOENT") throw error;
+      return readFile(path.join(root, file), "utf8");
+    });
+    const source = content.replaceAll("\r\n", "\n");
     const end = source.indexOf("\n---\n");
     if (!source.startsWith("---\n") || end < 0) throw new Error(`Missing front matter in ${file}`);
     skills[name] = { description: parse(source.slice(4, end)).description, body: source.slice(end + 5).trim() };
@@ -66,33 +88,22 @@ export async function agentReference(root, lang, skillNames, defaults) {
   const tools = {};
   const extra = manifest.application_defaults.components;
   const configs = { ...defaults.components.context_agent, ...extra.context_agent };
-  const inboxes = { ...defaults.components.inbox, ...extra.inbox };
   for (const [name, config] of Object.entries(configs)) {
     if (!examples[name]) throw new Error(`Add a prompt example for ${name}`);
     const [purpose, directory] = examples[name];
     const target = `remefs://${directory}/OVERVIEW.md`;
-    const isFinance = name === "auto-finance";
-    const kind = config.topic_name ? (config.topic_name === "global" ? "global" : "topic")
-      : config.backend === "project" ? "project" : "session";
-    const flags = [inboxes[name].backend === "harness" ? "transcript" : "messages"];
-    if (kind !== "topic") flags.push(kind + "_notes");
-    const source = isFinance ? { ...base, ...finance } : base;
-    const taskKey = "task_" + kind;
-    const task = local(source, taskKey);
-    const template = local(source, "batch_instructions");
-    const batch = formatPrompt(template, flags).replaceAll("{path}", target);
+    const file = name === "auto-finance" ? `${plugin}/agent.yaml` : `reme/components/context_agent/${config.backend}.yaml`;
+    const template = local(await yaml(file), "task");
+    const values = { path: target, current_time: "2026-06-01T12:30:00+08:00" };
+    const query = template.replace(/\{(path|current_time)\}/g, (_, key) => values[key]);
     const names = [...new Set(config.skills)];
     const bodies = names.map(skill => {
       if (!skills[skill]) throw new Error(`Unknown Skill ${skill} in ${name}`);
       return skills[skill].body;
     });
-    const query = isFinance
-      ? [...bodies, batch + "\n当前北京时间 2026-06-01T12:30:00+08:00。", "# 本轮任务（优先遵守）\n" + task].join("\n\n")
-      : [task, ...bodies, batch].filter(Boolean).join("\n\n");
-    const order = isFinance ? [...names, "Batch", t("北京时间", "Beijing time"), taskKey] : [taskKey, ...names, "Batch"];
-    agents[name] = {
-      purpose, target, order, flags, taskKey, task, query, batch, template, skills: names, tools: config.job_tools,
-    };
+    const prompt = defaults.components.agent_wrapper[config.agent_wrapper].base_system_prompt ?? basePrompt;
+    const system = [prompt, ...bodies].filter(Boolean).join("\n\n");
+    agents[name] = { purpose, target, system, query, template, skills: names, tools: config.job_tools };
   }
 
   // Include private batch tools as well as ordinary tools that no Context Agent binds.
@@ -102,8 +113,9 @@ export async function agentReference(root, lang, skillNames, defaults) {
     const published = exposure === "tool" && (!defaults.service.jobs || defaults.service.jobs.includes(name));
     if (!published && !bound.has(name)) continue;
     if (job.enabled === false || ["background", "stream"].includes(job.backend)) continue;
-    const dynamic = !job.description;
-    const description = dynamic ? local(descriptions, name + "_description") : local(job, "description");
+    const configured = localizedText(job, "description", lang);
+    const dynamic = !configured;
+    const description = dynamic ? local(descriptions, name + "_description") : configured.trim();
     const parameters = localizedParameters(job.parameters ?? {}, lang);
     const access = !published ? "batch" : ["upload", "download"].includes(name) ? "local" : "public";
     // Mirror TransferRequest on the client. The HTTP Job only sees the workspace side.
@@ -112,18 +124,15 @@ export async function agentReference(root, lang, skillNames, defaults) {
       parameters.properties = {
         local_path: {
           type: "string", minLength: 1,
-          description: t(
-            "Agent 本机文件或目录的绝对路径。路径中不能包含符号链接或 .. 路径段。",
-            "Absolute file or directory path on the agent machine. Avoid symlinks and .. components.",
-          ),
+          description: local(transfer, "local_path_description"),
         },
         remefs_path: {
           ...parameters.properties.remefs_path,
-          description: t("ReMe 中的完整文件或目录 URI。", "Full file or directory URI in ReMe."),
+          description: local(transfer, "remefs_path_description"),
         },
         overwrite: {
           type: "boolean", default: false,
-          description: t("允许替换目标位置内容不同的文件。", "Allow replacing different files at the destination."),
+          description: local(transfer, "overwrite_description"),
         },
       };
     }
@@ -132,7 +141,7 @@ export async function agentReference(root, lang, skillNames, defaults) {
   for (const name of bound) {
     if (!tools[name]) throw new Error("Missing tool definition for " + name);
   }
-  return { agents, skills, tools, system };
+  return { agents, skills, tools };
 }
 
 // Keep the searchable Markdown and per-page llms.txt useful without JavaScript.
@@ -149,11 +158,11 @@ export function referenceMarkdown(data, lang, kind) {
       block(skill.body);
     }
   } else {
-    lines.push("## System Prompt", "");
-    block(data.system);
     for (const [name, agent] of Object.entries(data.agents)) {
       lines.push(`## ${name}`, "", agent.purpose, "", "Skills · " + agent.skills.join(", "), "",
-        "Tools · " + agent.tools.join(", "), "", "User Query · " + agent.order.join(" → "), "");
+        "Tools · " + agent.tools.join(", "), "", "### System Prompt", "");
+      block(agent.system);
+      lines.push("### User Query", "");
       block(agent.query);
     }
     for (const [name, tool] of Object.entries(data.tools)) {

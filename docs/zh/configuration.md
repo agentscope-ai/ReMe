@@ -36,18 +36,20 @@ service:
 
 ## 工具说明与语言
 
-在应用配置中设置 `language: zh`，可以让 `reme help`、MCP 和 Agent 使用中文工具说明。工具名和参数名保持不变。没有中文翻译时使用 `description`。
+内置工具说明提供英文和中文，默认使用英文。在应用配置中设置 `language`，让 `reme help`、MCP 和 Agent 使用对应语言的工具说明。工具名和参数名保持不变。
 
-静态描述直接写在 Job 中。参数也可以在对应的 Schema 字段下使用 `description_zh`。
+Job 和参数 Schema 都用 `description` 写默认说明，用 `description_<语言代码>` 写翻译。ReMe 只取小写的主语言代码。例如，`zh-CN` 和 `ZH_cn` 都会选择 `description_zh`。翻译缺失或为空时使用默认说明。工具对外只返回选好的 `description`。
 
 ```yaml
 extends: default
 language: zh
 jobs:
-  list_projects:
-    description: List authorized project path bindings.
-    description_zh: 列出有权访问的项目及其路径绑定。
+  manage_agent:
+    description: Check agent status and manage agents, project bindings and recording tasks.
+    description_zh: 查看和启停 Agent，管理项目绑定和整理任务。
 ```
+
+Prompt 和内置 Skill 也遵循相同的查找顺序。例如，先找 `shell_description_zh` 和 `reme_zh/SKILL.md`，缺少时分别使用 `shell_description` 和 `reme/SKILL.md`。
 
 动态描述由单个 Step 的 `get_description(scope)` 提供。省略 Job 的说明时，Step 用 `self.prompt.prompt_format()` 渲染同名 YAML 文件中的模板。多步骤工作流可在 Job 中描述整体用途。
 
@@ -63,11 +65,31 @@ jobs:
 | --- | --- | --- |
 | Shell、Python | `[writable]`、`[readonly]` | 可写或只读 |
 | manage_reminder | `[sender]`、`[recipient]` | 发送方查询、新增、撤销，接收方查询、标记已读 |
-| read_inbox 和任务指令 | `[transcript]` | 会话条目提供读取原文和图片的参数 |
-| 任务指令 | `[messages]` | 直接读取消息内容 |
+| read_inbox 和任务指令 | `[harness]` | 会话条目提供读取原文和图片的参数 |
+| read_inbox 和任务指令 | `[message]` | 条目直接包含消息内容，字段由来源决定 |
 | 任务指令 | `[session_notes]`、`[project_notes]`、`[global_notes]` | 分别用于会话、项目和跨项目笔记 |
 
-任务指令中的 `{path}` 会替换为目标概览的实际路径。
+`[harness]` 和 `[message]` 互斥。ReMe 根据 Agent 绑定的 Inbox 选择一种输入格式。两种格式都用空参数 `{}` 调用 [`read_inbox`](./context_agent.md#inbox)。任务指令中的 `{path}` 会替换为目标概览的实际路径。
+
+## 配置 Agent 的系统提示词和工具
+
+在 `components.agent_wrapper.<名称>` 中配置提示词和工具。省略 `base_system_prompt` 时，Wrapper 使用内置的多语言基础提示词。指定字符串会完整替换默认内容。下面的 Agent 只能调用 ReMe 的 `version` 工具。
+
+```yaml
+extends: default
+components:
+  agent_wrapper:
+    reader:
+      backend: agentscope
+      as_llm: default
+      base_system_prompt: 用一句话说明当前服务版本。
+      job_tools: [version]
+      native_tools: false
+```
+
+Context Agent 每批开启独立会话，使用 `components.context_agent.<名称>.job_tools` 并关闭原生工具。系统提示词由基础提示词和该 Agent 配置的 `skills` 正文按顺序组成。用户消息由一份完整的任务模板渲染。更换 `TASK.md` 不会改变系统提示词。
+
+保持提示词和工具定义稳定有利于复用 KV Cache。`reply`、`reply_stream` 和 `create_session` 不接受临时覆盖。ReMe 每轮检查工具权限，不额外持久化配置快照。AgentScope 和 Claude Code 按当前配置组装请求。Codex 续聊或分叉时沿用原会话的系统提示词。若 ReMe 工具定义与原会话不一致，或要为仍在内存中的空会话切换原生工具开关，请新建会话。
 
 ## 确认启动结果
 

@@ -1,8 +1,10 @@
 """Core workspace operations and public entry points."""
 
+import base64
 import json
 import subprocess
 import sys
+from io import BytesIO
 from unittest.mock import AsyncMock
 
 import httpx
@@ -12,6 +14,7 @@ from fastmcp import Client
 
 from reme.components.file_system import CallScope
 from reme.components.file_system.runtime.files import ScopedFileOps
+from reme.components.file_system.transfer import FILE, run_transfer
 from reme.services import create_service
 
 
@@ -255,11 +258,40 @@ async def test_project_notes_and_workspace_boundaries(make_app, tmp_path, preset
         for name in ("keyword_index", "tag_index", "file_graph"):
             index = app.context.components[name]["default"]
             assert {path.relative for path in index.source_dirs} == roots
-        assert (await app.run_job("shell", cmd="echo evidence > remefs://notes/source.md")).success
-        for root in ("resource", "auto_memory", "global", "project", "daily", "digest"):
+        for root in roots | {"resource"}:
+            path = f"remefs://{root}/note.md"
+            assert (await app.run_job("shell", cmd=f"echo evidence > {path}")).success
+            code = f"reme.tee('{path}', stdin='updated')"
+            assert (await app.run_job("python", code=code)).success
+            patch = f"*** Begin Patch\n*** Update File: {path}\n@@\n-updated\n+verified\n*** End Patch"
+            assert (await app.run_job("apply_patch", patch=patch)).success
+            assert (await app.run_job("update_frontmatter", path=path, key="description", value="ok")).success
+            assert "verified" in (workspace / root / "note.md").read_text()
+        for root in {"auto_memory", "global", "project", "daily", "digest", "indexes", "reme_agents"} - roots:
             result = await app.run_job("shell", cmd=f"echo forbidden > remefs://{root}/note.md")
             assert not result.success
             assert not (workspace / root / "note.md").exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("preset", ["file_system", "default"])
+async def test_resource_transfer_and_preview_follow_configured_roots(make_app, preset):
+    png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAEElEQVR4nGMQaPgHQQxwFgBXyAlV9mmW3QAAAABJRU5ErkJggg=="
+    )
+    async with make_app(preset, resource_dir="assets") as app:
+        jobs = app.context.jobs
+        for root in ["assets", "project"] + (["global", "auto_memory"] if preset == "default" else []):
+            path = f"remefs://{root}/image.png"
+            channel = {"data": BytesIO(png), "media": FILE}
+            assert (await run_transfer(jobs["upload"], channel, remefs_path=path)).success
+            assert (await app.run_job("view_image", path=path)).success
+            output = BytesIO()
+            assert (await run_transfer(jobs["download"], {"data": output}, remefs_path=path)).success
+            assert output.getvalue() == png
+        assert not (await app.run_job("shell", cmd="cat remefs://assets/image.png", _allowed_paths=["project"])).success
+        code = "reme.touch('remefs://assets/x')"
+        assert not (await app.run_job("python", code=code, _allowed_paths=["project"])).success
 
 
 @pytest.mark.asyncio

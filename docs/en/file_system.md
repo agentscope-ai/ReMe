@@ -13,16 +13,17 @@ reme shell cmd="cat remefs://project/mailer/mon.md"
 reme python code="print(len(reme.cat('remefs://project/mailer/mon.md').text.splitlines()))"
 ```
 
-## The file_system preset
+## Directory access for external file tools
 
-| Directory | Shell and Python | Purpose |
+| Default directory | `file_system` | `default` |
 | --- | --- | --- |
-| project | Read and write | A folder for each project. Markdown is indexed by default |
-| resource | Read only | Authorized inputs. Use the upload interface to bring in files |
+| `project/` | Read and write | Read and write |
+| `resource/` | Read and write | Read and write |
+| `auto_memory/`, `global/` | No access | Read and write |
 
-Job, service and invocation permissions narrow the allowed paths. Check the active preset and target directory before retrying a denied operation.
+Shell, Python, patches, metadata, images and transfers share these directory roots. Upload writes files. Download, image preview and `list_notes` are read-only. `update_frontmatter` edits the YAML header of an existing Markdown file. The service, Job, invocation and storage can narrow access. Local transfers require a separate disk grant. [Context Agents](./context_agent.md) maintain notes only within the assigned directory.
 
-The `default` preset also indexes session overviews in `auto_memory/` and preferences in `global/`. Ordinary agents can read these records. Context Agents maintain them.
+Both presets index project notes. The `default` preset also indexes session and global notes. Neither indexes `resource/` as notes. Editing captured session JSONL or its metadata can invalidate citations and interrupt collection or pending batches. To verify a saved citation, pass its generation as `expected_generation` to Shell. A stale citation returns `source_expired`. Direct file operations can omit this parameter.
 
 ## Edit multiple files with one patch
 

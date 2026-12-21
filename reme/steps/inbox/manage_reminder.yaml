@@ -1,22 +1,59 @@
 manage_reminder_description: |-
-  [recipient] Check incoming reminders and mark them as read by the receiving agent. The client tracks delivery and user reads separately.
-  [sender] List, send or cancel your own reminders. Reuse the same dedup_key on retries to get the original reminder unchanged.
+  [recipient] Review pending reminders and mark each one read after handling it.
 
-  [recipient] - Check pending reminders `{"action":"list"}`
-  [recipient] - Review processed reminders `{"action":"list","status":"read"}`
-  [recipient] - After processing, replace NOTICE_ID with the notice_id from list `{"action":"mark_read","notice_id":"NOTICE_ID"}`
-  [sender] - Check sent reminders across all statuses `{"action":"list"}`
-  [sender] - Check only pending reminders `{"action":"list","status":"pending"}`
-  [sender] - Send a reminder with a source note `{"action":"add","dedup_key":"mailer:42:retry","message":{"priority":"P1","title":"Check delivery","content":"Check whether message 42 arrived twice.","context_refs":["remefs://project/mailer/mon.md"]}}`
-  [sender] - Cancel before processing or delivery. Replace NOTICE_ID with the notice_id from list `{"action":"cancel","notice_id":"NOTICE_ID"}`
+  [recipient] 1. Call `{"action":"list"}`. Urgent items come first, oldest first within each priority. Listing changes nothing. Stop if the list is empty.
+  [recipient] 2. Group updates about the same event. For example, report a failed release and its failed retry together. Keep every decision the user needs to make. Handle urgent items without waiting for a digest.
+  [recipient] 3. Check `delivered_at` and `user_read_at` before notifying the user again. If the list may be stale, recheck `{"action":"list","notice_id":"NOTICE_ID","status":"pending"}`. An empty result means the item is no longer pending.
+  [recipient] 4. After handling a reminder, call `{"action":"mark_read","notice_id":"NOTICE_ID"}` with its returned ID. Acknowledge each item covered by a combined update, including duplicates or obsolete items you deliberately skipped. Leave unresolved items and failed deliveries pending. If only the acknowledgment failed, retry it without sending the message again.
+
+  [recipient] `read` records when you handled the reminder (`agent_read_at`). Delivery and user reads have separate channel receipts. To inspect any state, use `{"action":"list","notice_id":"NOTICE_ID"}`. Reserve `{"action":"list","status":"all"}` for a full review.
+
+  [sender] Send verified changes to the configured recipient. Follow the task's alert conditions. Stay silent unless the user requested an alert, something important changed or a decision is needed.
+
+  [sender] **Check once before sending**
+  [sender] - For new alerts, call `{"action":"list","include_read_hours":24}` once per batch. This includes all your pending reminders and those the recipient handled in the last 24 hours. Compare anything sent in this batch too. To clean up obsolete alerts, check pending items with `{"action":"list"}`.
+  [sender] - Compare the subject, event, impact and next action. Skip reworded reports, other sources for the same news and unanswered reminders. The window only limits the lookup. Pending items never expire automatically. If the check fails, verify before sending.
+  [sender] - For a new occurrence or requested repeat, identify the new time or period. If `delivered_at` or `user_read_at` is set, send only material changes or corrections.
+
+  [sender] **Choose the priority and send one complete message**
+  [sender] - Follow any priority specified by the task. Lead with the outcome, then state the impact and next step. Include only accessible references. Omit secrets and raw conversations.
+  [sender] - P0 when the user requested an instant alert or delay risks harm. Send promptly `{"action":"add","priority":"P0","content":"All outgoing mail is blocked. Switch to the backup service now?"}`
+  [sender] - P1 for an important update or decision that can wait until the user is available `{"action":"add","priority":"P1","content":"Mail release 42 and its retry failed because the database connection timed out. The previous version is still running. Retry after the connection recovers?"}`
+  [sender] - P2 for a requested digest. Combine related facts and omit routine noise `{"action":"add","priority":"P2","content":"Two services went live on Monday. Mail is waiting for a database fix."}`
+
+  [sender] **Merge, replace or withdraw**
+  [sender] - Group pending items only if they concern the same decision. Keep one if it already covers everything. Otherwise submit a complete update first. For example, the P1 message above can replace separate release and retry alerts.
+  [sender] - Check the returned ID and status. Identical text can return the original record, even if the priority changed. Keep its ID. Only withdraw other pending items fully covered by a confirmed `pending` or `read` replacement. If it is `cancelled` or unconfirmed, keep the old items.
+  [sender] - When the task permits, cancel each obsolete or superseded pending reminder you sent with `{"action":"cancel","notice_id":"NOTICE_ID"}`. A resolved issue may need no replacement. Leave `read` items intact.
+  [sender] - Delivery and user reads do not block cancellation of a `pending` reminder. A withdrawal cannot recall a delivered notification. Late receipts leave the status `cancelled`.
+  [sender] - To check one record, use `{"action":"list","notice_id":"NOTICE_ID"}`. After a timeout, check recent reminders before retrying. Retry unchanged only if the reminder is missing and still needed. If an old item was already handled, stop trying to cancel it.
+
 manage_reminder_description_zh: |-
-  [recipient] 查询收到的提醒，处理后标记 Agent 已读。送达和用户已读由客户端另行记录。
-  [sender] 查询、发送或撤销自己的提醒。重试时沿用同一 dedup_key，会返回原提醒，内容保持不变。
+  [recipient] 查看待处理提醒，处理完一条就标记一条。
 
-  [recipient] - 查看待处理提醒 `{"action":"list"}`
-  [recipient] - 回顾已处理的提醒 `{"action":"list","status":"read"}`
-  [recipient] - 处理后标记已读，把 NOTICE_ID 换成 list 返回的 notice_id `{"action":"mark_read","notice_id":"NOTICE_ID"}`
-  [sender] - 查看自己发出的全部提醒 `{"action":"list"}`
-  [sender] - 只查待处理提醒 `{"action":"list","status":"pending"}`
-  [sender] - 发送提醒并附上来源笔记 `{"action":"add","dedup_key":"mailer:42:retry","message":{"priority":"P1","title":"核对投递记录","content":"请检查邮件 42 是否重复送达。","context_refs":["remefs://project/mailer/mon.md"]}}`
-  [sender] - 撤销尚未处理且未送达的提醒，把 NOTICE_ID 换成 list 返回的 notice_id `{"action":"cancel","notice_id":"NOTICE_ID"}`
+  [recipient] 1. 用 `{"action":"list"}` 查待处理提醒。优先级高的在前，同级按接收时间从早到晚排列。查询不会改变状态，没有待办就结束。
+  [recipient] 2. 同一事件的进展合在一起转达，例如把发布失败和重试失败合成一条，保留所有需要用户决定的事项。紧急消息立即处理，不等汇总。
+  [recipient] 3. 转达前看 `delivered_at` 和 `user_read_at`，避免重复通知。若列表可能已过时，用 `{"action":"list","notice_id":"NOTICE_ID","status":"pending"}` 复查，返回空列表就跳过。
+  [recipient] 4. 处理后用返回的 ID 逐条调用 `{"action":"mark_read","notice_id":"NOTICE_ID"}`。合并转达时，标记所有已覆盖的原提醒。确认重复或失效、无需转达的也标记已读。仍需核实或通知失败的，保留待处理状态。若只是标记失败，只重试标记，别再通知一次。
+
+  [recipient] `read` 表示你已处理，时间记在 `agent_read_at`。送达和用户已读由渠道单独回报。查单条提醒的状态和回执用 `{"action":"list","notice_id":"NOTICE_ID"}`。需要回顾全部历史时才用 `{"action":"list","status":"all"}`。
+
+  [sender] 向已绑定的接收方发送经核实的提醒。遵守当前任务要求，用户指定的条件成立、发生重要变化或需要用户决定时才发。
+
+  [sender] **发送前先查重**
+  [sender] - 本批有候选事件时，调用一次 `{"action":"list","include_read_hours":24}`，查看自己发出的全部待处理提醒和最近 24 小时内接收 Agent 已处理的提醒。也要对照本批刚发过的内容。只清理失效提醒时用 `{"action":"list"}`。
+  [sender] - 比较对象、事件、影响和下一步。换了措辞、换了来源或用户尚未回复，都不重发。待处理提醒不会自动过期，超过 24 小时也不重发。查重失败时先核实。
+  [sender] - 事件再次发生或用户要求定期提醒时，写明新时间或新周期。已有 `delivered_at` 或 `user_read_at` 回执时，只补充值得关注的新进展或必要的更正。
+
+  [sender] **选择优先级，写一条可以直接转达的消息**
+  [sender] - 任务指定了优先级就按任务执行。先写结果，再说明影响和下一步。必要时附接收方可访问的参考路径，省略密钥和原始对话。
+  [sender] - P0 用户要求立即提醒，或延迟会造成损失，立即提交 `{"action":"add","priority":"P0","content":"所有外发邮件已中断，是否立即切换到备用服务？"}`
+  [sender] - P1 重要但可以等用户空闲时决定 `{"action":"add","priority":"P1","content":"邮件服务版本 42 发布和重试均因数据库连接超时而失败，当前仍运行旧版本。连接恢复后是否重新发布？"}`
+  [sender] - P2 用于用户要求的汇总，合并相关进展，略去普通流水 `{"action":"add","priority":"P2","content":"周一有两个服务上线，邮件服务仍在等待数据库修复。"}`
+
+  [sender] **合并、替换或撤销旧提醒**
+  [sender] - 只合并需要用户做同一个决定的提醒。已有一条说全了就保留它，否则先发一条完整更新。例如，上面的 P1 可以合并“发布失败”和“重试失败”两条提醒。
+  [sender] - 核对返回的 ID 和状态。原文重试或只改优先级可能返回原记录。保留返回的 ID。只有确认它是 `pending` 或 `read`，且完整覆盖旧事项后，才能撤销其他待处理提醒。若返回 `cancelled` 或结果不确定，先保留旧提醒。
+  [sender] - 任务允许时，对自己发出且已失效或被替代的 `pending` 提醒，逐条调用 `{"action":"cancel","notice_id":"NOTICE_ID"}`。问题已解决且无需告知时，直接撤销即可。`read` 不能撤销。
+  [sender] - 已送达或用户已读的 `pending` 仍可撤销，但无法收回已送达的通知。迟到的回执会保留，状态仍为 `cancelled`。
+  [sender] - 查单条状态用 `{"action":"list","notice_id":"NOTICE_ID"}`。提交超时先查近期记录，确认缺失且仍有必要时才按原文重试。若旧提醒已被处理，跳过该条。

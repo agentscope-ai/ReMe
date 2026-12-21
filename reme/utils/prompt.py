@@ -13,23 +13,46 @@ _FLAG_PATTERN = re.compile(r"^\[(\w+)]")
 
 
 def primary_language(language: str) -> str:
-    return language.strip().lower().replace("_", "-").partition("-")[0]
+    """Use only a primary language subtag, including for packaged resource names."""
+    code = language.strip().lower().replace("_", "-").partition("-")[0]
+    return code if re.fullmatch("[a-z]{2,8}", code) else ""
+
+
+def _candidate_keys(name: str, language: str) -> tuple[str, ...]:
+    return (f"{name}_{language}", name) if language else (name,)
+
+
+def _localized_text(data: dict, name: str, language: str) -> str | None:
+    for key in _candidate_keys(name, language):
+        value = data.get(key)
+        if isinstance(value, str) and (value.strip() or key == name):
+            return value.strip()
+    return None
+
+
+def pop_description_translation(options: dict, language: str) -> str | None:
+    """Consume translation metadata so it cannot become a Job argument or a public schema keyword."""
+    variants = {key: options.pop(key) for key in tuple(options) if key.startswith("description_")}
+    return _localized_text(variants, "description", language)
 
 
 def localized_schema(schema: dict | bool, language: str) -> dict | bool:
     """Resolve schema annotations without translating property names, examples or literal values."""
+    return _localized_schema(schema, primary_language(language))
+
+
+def _localized_schema(schema: dict | bool, language: str) -> dict | bool:
     if isinstance(schema, bool):
         return schema
     result = dict(schema)
-    zh = result.pop("description_zh", None)
-    if zh and language == "zh":
-        result["description"] = zh
+    if translation := pop_description_translation(result, language):
+        result["description"] = translation
     for key in ("properties", "patternProperties", "$defs", "definitions", "dependentSchemas"):
         if key in schema:
-            result[key] = {k: localized_schema(v, language) for k, v in schema[key].items()}
+            result[key] = {k: _localized_schema(v, language) for k, v in schema[key].items()}
     for key in ("allOf", "anyOf", "oneOf", "prefixItems"):
         if key in schema:
-            result[key] = [localized_schema(v, language) for v in schema[key]]
+            result[key] = [_localized_schema(v, language) for v in schema[key]]
     for key in (
         "items",
         "contains",
@@ -44,7 +67,7 @@ def localized_schema(schema: dict | bool, language: str) -> dict | bool:
         "contentSchema",
     ):
         if isinstance(schema.get(key), dict):
-            result[key] = localized_schema(schema[key], language)
+            result[key] = _localized_schema(schema[key], language)
     return result
 
 
@@ -61,25 +84,28 @@ class PromptHandler:
     def __init__(self, language: str = "", **kwargs):
         # Non-string kwargs are silently dropped — prompts must be strings.
         self.data: dict[str, str] = {k: v for k, v in kwargs.items() if isinstance(v, str)}
-        self.language: str = language.strip()
+        self.language = primary_language(language)
 
     # ----- Loading -------------------------------------------------------
 
     @classmethod
     def for_class(cls, owner: type, language: str) -> "PromptHandler":
         """Load inherited templates using the application's primary language."""
-        handler = cls(language=primary_language(language))
+        handler = cls(language=language)
         for base in reversed(owner.__mro__):
             handler.load_prompt_by_class(base)
         return handler
 
     def load_skill(self, name: str) -> str:
         """Read the localized Markdown body of a built-in skill."""
-        if name not in ("reme", "record-skill", "index-skill", "reminder_skill"):
+        if name not in ("reme", "record-skill", "index-skill"):
             raise ValueError(f"Unknown built-in skill: {name}")
-        directory = f"{name}_zh" if self.language == "zh" else name
-        path = files("reme").joinpath("builtin", "skills", directory, "SKILL.md")
-        return path.read_text(encoding="utf-8").split("\n---\n", 1)[1].strip()
+        root = files("reme").joinpath("builtin", "skills")
+        for directory in _candidate_keys(name, self.language):
+            path = root.joinpath(directory, "SKILL.md")
+            if path.is_file():
+                return path.read_text(encoding="utf-8").split("\n---\n", 1)[1].strip()
+        raise FileNotFoundError(f"Missing built-in skill: {name}")
 
     def load_prompt_by_file(
         self,
@@ -127,27 +153,30 @@ class PromptHandler:
 
         for key, value in prompt_dict.items():
             if isinstance(value, str) and (overwrite or key not in self.data):
+                # A subclass may ship only its default template. A translation of
+                # the parent's task would silently run the wrong instructions.
+                if overwrite and self.language and (localized := f"{key}_{self.language}") not in prompt_dict:
+                    self.data.pop(localized, None)
                 self.data[key] = value
         return self
 
     # ----- Lookup --------------------------------------------------------
 
-    def _candidate_keys(self, prompt_name: str) -> tuple[str, ...]:
-        """Lookup order: localized key first when a language is set, then bare key."""
-        if self.language:
-            return (f"{prompt_name}_{self.language}", prompt_name)
-        return (prompt_name,)
-
     def get_prompt(self, prompt_name: str) -> str:
         """Return the template, preferring the language-suffixed variant when set."""
-        for key in self._candidate_keys(prompt_name):
-            if key in self.data:
-                return self.data[key].strip()
+        text = _localized_text(self.data, prompt_name, self.language)
+        if text is not None:
+            return text
         raise KeyError(
             f"Prompt '{prompt_name}' not found. Available: {list(self.data.keys())[:10]}",
         )
 
     # ----- Formatting ----------------------------------------------------
+
+    @staticmethod
+    def render_template(template: str, **values: str) -> str:
+        """Substitute named values once. Preserve JSON, Markdown and unknown placeholders literally."""
+        return re.sub(r"\{(\w+)\}", lambda match: values.get(match[1], match[0]), template)
 
     def prompt_format(self, prompt_name: str, **kwargs) -> str:
         """Render a prompt: strip inactive ``[flag]`` lines, then ``str.format`` it.

@@ -1,13 +1,16 @@
 """Per-thread Codex tool selection, independent of the shared app-server defaults."""
 
 import asyncio
+from contextlib import closing
 from functools import lru_cache
 from hashlib import sha256
 import json
 from pathlib import Path
 import subprocess
 
+from ....core.job_scope import agent_tool_definition, tool_name
 from ....utils.workspace_files import WorkspaceFiles
+from .rollout_records import read_records
 
 # The catalog controls tools for known models. Feature gates also cover the
 # synthetic defaults Codex uses for other providers' model names.
@@ -33,6 +36,27 @@ _NATIVE_FEATURES = (
     "skill_search",
     "tool_search",
 )
+
+
+def dynamic_tools(jobs, injected):
+    """Render the same ordered declarations for thread creation and resume checks."""
+    tools = []
+    for job in jobs:
+        description, parameters = agent_tool_definition(job, injected)
+        tools.append({"name": tool_name(job.name), "description": description, "inputSchema": parameters})
+    return tools
+
+
+def saved_dynamic_tools(path: Path, thread_id: str):
+    """Read only the native session header. Codex omits dynamic_tools for an empty set."""
+    with closing(read_records(path, thread_id)) as records:
+        header = next(records, None)
+    if not header or header.get("type") != "session_meta":
+        raise ValueError("Cannot verify Codex tools without session metadata")
+    return [
+        {key: tool[key] for key in ("name", "description", "inputSchema")}
+        for tool in header["payload"].get("dynamic_tools", [])
+    ]
 
 
 def _bundled_catalog(codex_bin: str | None) -> dict:
@@ -86,12 +110,16 @@ async def reme_only_config(codex, home: Path, codex_bin: str | None, cwd: str | 
     features = dict.fromkeys(_NATIVE_FEATURES, False)
     settings = {key: value for key, value in config.items() if not key.startswith(("mcp_servers.", "tools."))}
     settings.pop("mcp_servers", None)
+    settings.pop("agents.enabled", None)
     for key in features:
         settings.pop(f"features.{key}", None)
     return {
         **settings,
         **servers,
         "model_catalog_json": catalog,
+        # Persist the disabled multi-agent mode in session metadata before the first turn.
+        # Feature flags alone let Codex fall back to v1 when resuming an empty thread.
+        "agents": {**config.get("agents", {}), "enabled": False},
         "features": {**config.get("features", {}), **features},
         "web_search": "disabled",
         "tools": {"experimental_request_user_input": {"enabled": False}, "update_plan": {"enabled": False}},

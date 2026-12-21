@@ -1,4 +1,4 @@
-"""Return a one-line summary of every registered job for LLM consumption."""
+"""Summarize each job visible to the current caller in one line."""
 
 from ...constants import FILE_TRANSFER_JOBS
 from ...core.job_scope import tool_parameters, visible_jobs
@@ -7,10 +7,10 @@ from ...core.registry import R
 from ..base_step import BaseStep
 
 
-def _format_params(parameters: dict, language: str) -> str:
+def _format_params(parameters: dict, no_args: str) -> str:
     props = (parameters or {}).get("properties") or {}
     if not props:
-        return "无参数" if language == "zh" else "no args"
+        return no_args
     required = set((parameters or {}).get("required") or [])
     parts = []
     for name, schema in props.items():
@@ -26,13 +26,14 @@ def _format_params(parameters: dict, language: str) -> str:
 
 @R.register("help_step")
 class HelpStep(BaseStep):
-    """List all registered jobs (excluding self and non-servable) as compact one-liners for an LLM."""
+    """Show the first paragraph and parameter hints for each visible job."""
 
     async def execute(self):
         assert self.context is not None
 
         lines = []
         if self.app_context is not None:
+            no_args = self.prompt.get_prompt("no_args")
             for name in sorted(visible_jobs(self.app_context)):
                 job = self.app_context.jobs[name]
                 parameters = (
@@ -40,7 +41,7 @@ class HelpStep(BaseStep):
                 )
                 # Keep multiline examples intact in the full tool description.
                 summary = " ".join(job.description.partition("\n\n")[0].splitlines())
-                lines.append(f"🛠️ `{name}` — {summary} 📥 {_format_params(parameters, job.language)}")
+                lines.append(f"🛠️ `{name}` — {summary} 📥 {_format_params(parameters, no_args)}")
 
         self.logger.info(f"[{self.name}] returning {len(lines)} jobs")
         self.context.response.answer = "\n".join(lines)

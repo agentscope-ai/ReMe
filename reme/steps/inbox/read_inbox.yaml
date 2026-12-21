@@ -1,12 +1,14 @@
 read_inbox_description: |-
-  Read the current inputs before editing notes.
+  Read this batch before editing notes or changing reminders. A successful read is required even if nothing changes.
 
-  - Call with `{}` and inspect each entry in the returned items array.
-  [transcript] - For each conversation entry, run its exact command with `reme_shell(**item["reme_shell"])`.
-  [transcript] - For each relevant image in `item.get("reme_view_image", [])`, call `reme_view_image(**image)`. Skip this step when no images are present.
+  - Call once with `{}` and process the returned `items` in order. Calling again reads the same batch.
+  [harness] - One turn can span several items. Read every segment with `reme_shell(cmd=item["reme_shell"]["cmd"])`. Use the exact command supplied for that item, without changing line ranges or adding pipes.
+  [harness] - Get the images with `images = item.get("reme_view_image", [])`. Skip empty lists. To inspect the first image, call `reme_view_image(path=images[0]["path"], detail="high")`. Open other relevant images one at a time.
+  [message] - Read each message directly from `item`. Fields vary by source. For example, a news item may include `item["title"]` and `item["published_at"]`.
 read_inbox_description_zh: |-
-  编辑笔记前先读取本次任务的输入。
+  编辑笔记或增删提醒前，先读取本批输入。即使无需修改，也必须成功读取后才能结束任务。
 
-  - 用 `{}` 调用，逐条查看返回的 items 数组。
-  [transcript] - 读取会话原文时，逐条调用 `reme_shell(**item["reme_shell"])`，保留原命令。
-  [transcript] - 对 `item.get("reme_view_image", [])` 中需要查看的每张图片，调用 `reme_view_image(**image)`。没有图片时跳过。
+  - 用空参数 `{}` 调用一次，按顺序处理返回的 `items`。重复调用仍会读到同一批输入。
+  [harness] - 一轮对话可能分成多项。逐项调用 `reme_shell(cmd=item["reme_shell"]["cmd"])` 读取原文。使用该项给出的完整命令，不改行号，不追加管道。
+  [harness] - 查看配图时，用 `images = item.get("reme_view_image", [])` 取出图片列表。无图就跳过。查看第一张用 `reme_view_image(path=images[0]["path"], detail="high")`，其余图片按需逐张查看。
+  [message] - 直接读取每个 `item` 中的消息，字段由来源决定。例如，新闻条目可从 `item["title"]` 读取标题，从 `item["published_at"]` 读取发布时间。

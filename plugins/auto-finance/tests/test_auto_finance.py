@@ -105,8 +105,9 @@ def reviewer(app, *, review=None, status="completed"):
         }
         assert "output_schema" not in kwargs
         assert 'item["reme_shell"]' not in query and "reme_view_image" not in query
-        for skill in ["record-skill", "reminder_skill"]:
-            assert wrapper.prompt.load_skill(skill) in query
+        record = wrapper.prompt.load_skill("record-skill")
+        assert wrapper.system_prompt == f"{wrapper.base_system_prompt}\n\n{record}"
+        assert record not in query
         args = opts["injected_job_kwargs"]
         items = (await call(app, "read_inbox", **args))["items"]
         assert items == (await call(app, "read_inbox", **args))["items"]
@@ -125,12 +126,13 @@ async def test_finance_tools_match_the_message_batch(tmp_path, clock, feeds):
 
         async def review(query, args):
             assert "Python" not in query and "mark_read" not in query
-            assert wrapper.prompt.load_skill("reme") not in wrapper.get_base_instructions()
+            assert wrapper.prompt.load_skill("reme") not in wrapper.system_prompt
             agent = app.context.components["context_agent"]["auto-finance"]
             options = dict(job_tools=agent.job_tools, injected_job_kwargs=args)
             tools = {tool.name: tool for tool in wrapper._job_tools(options)}
             assert "reme_shell" not in tools["reme_read_inbox"].description
-            assert TARGET in query
+            assert TARGET in query and START.isoformat() in query
+            assert "{current_time}" not in query and "{path}" not in query
             assert all("remefs://global/finance" not in tool.description for tool in tools.values())
             assert "只读" in tools["reme_shell"].description
             assert tools["reme_apply_patch"].description == app.context.jobs["apply_patch"].description
@@ -259,8 +261,8 @@ async def test_task_controls_both_tools_and_retry_dedup(tmp_path, clock, feeds, 
     seen = []
 
     async def review(query, args):
-        assert query.endswith(task.read_text().strip())
-        seen.append(await call(app, "manage_reminder", action="list", **args))
+        assert query == task.read_text()
+        seen.append(await call(app, "manage_reminder", include_read_hours=24, **args))
         if not seen[-1]:
             patch = f"*** Begin Patch\n*** Update File: {TARGET}\n@@\n-旧报价\n+最新决议\n*** End Patch"
             await call(app, "apply_patch", patch=patch, **args)
@@ -269,14 +271,15 @@ async def test_task_controls_both_tools_and_retry_dedup(tmp_path, clock, feeds, 
             app,
             "manage_reminder",
             action="add",
-            dedup_key="demo",
-            message={"priority": "P1", "title": "自定义观察", "content": "达到任务要求的 1%"},
+            priority="P1",
+            content="自定义观察达到任务要求的 1%",
             **args,
         )
 
     async with application(tmp_path) as app:
         default = await call(app, "manage_agent", action="get_task", agent_name="auto-finance")
         assert "金融和 AI 观察" in default["task"] and not task.exists()
+        assert "{path}" in default["task"] and "{current_time}" in default["task"]
         await call(app, "manage_agent", action="update_task", agent_name="auto-finance", task="涨幅超过 1% 时提醒我。")
         reviewer(app, review=review)
         inbox = app.context.components["inbox"]["auto-finance"]
@@ -292,7 +295,7 @@ async def test_task_controls_both_tools_and_retry_dedup(tmp_path, clock, feeds, 
             "manage_agent",
             action="update_task",
             agent_name="auto-finance",
-            task="重试同一次自定义观察，保留原键。",
+            task="重试同一次自定义观察，保留提醒原文。",
         )
         reviewer(app, review=review)
         await call(app, "run_auto_finance")
@@ -305,11 +308,15 @@ async def test_task_controls_both_tools_and_retry_dedup(tmp_path, clock, feeds, 
 
 
 async def test_unread_batch_is_not_acknowledged(tmp_path, clock, feeds):
-    news, _ = feeds
+    news, btc = feeds
     news.return_value = [article(1)]
     async with application(tmp_path) as app:
-        app.context.components["agent_wrapper"]["default"].reply = AsyncMock(return_value={"status": "completed"})
-        assert not (await app.run_job("run_auto_finance")).success
+        wrapper = app.context.components["agent_wrapper"]["default"]
+        wrapper.reply = AsyncMock(return_value={"status": "completed"})
+        result = await app.run_job("run_auto_finance")
+        assert not result.success and "reme_read_inbox" in result.answer
+        assert wrapper.reply.await_count == 3
+        assert news.await_count == btc.await_count == 1
         assert await app.context.components["inbox"]["auto-finance"].has_pending()
         batches = reviewer(app)
         await call(app, "run_auto_finance")

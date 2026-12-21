@@ -2,11 +2,10 @@
 
 import shlex
 from dataclasses import replace
-from functools import cached_property
 
 from ...components.connector.harness.sessions import check_generation
-from ...components.context_agent.control import current_run
-from ...schema.file_path import PathGrant, RemePath
+from ...components.context_agent import ContextRun
+from ...schema.file_path import RemePath
 from ...schema.file_system import FileSystemError
 
 from ...jobs import SequentialJob
@@ -38,46 +37,37 @@ class ShellStep(ExecutionStep):
             options["session_sources"] = session_roots(context, options["session_sources"])
         return options
 
-    @cached_property
-    def session_paths(self):
+    def citation_path(self, cmd):
+        """Identify the source of an explicit external citation without granting access to it."""
         roots = self.kwargs.get("session_sources", ())
-        if not roots:
-            return ()
         try:
             paths = (
                 RemePath.parse(arg)
-                for arg in shlex.split(self.context["cmd"])
+                for arg in shlex.split(cmd)
                 if arg.startswith("remefs://") and arg.endswith(".jsonl")
             )
-            return tuple(dict.fromkeys(path for path in paths if path.parent in roots))
-        except (ValueError, FileSystemError):
-            return ()
-
-    def configured_scope(self, options):
-        scope = super().configured_scope(options)
-        grants = [PathGrant(p, recursive=False) for p in self.session_paths]
-        return replace(scope, read_paths=(*scope.read_paths, *grants))
+            (path,) = {candidate for candidate in paths if candidate.parent in roots}
+        except (ValueError, FileSystemError) as exc:
+            raise FileSystemError("invalid_request", "Specify one session JSONL path per citation") from exc
+        return path
 
     async def invoke(self, payload, scope):
-        run = current_run(self)
+        run = ContextRun.current(self)
+        cmd = payload["cmd"]
         if run and "expected_generation" in payload:
             raise FileSystemError("invalid_request", "Omit expected_generation for this call")
-        paths = self.session_paths
-        if not paths and "expected_generation" not in payload:
+        if run and cmd in run.commands:
+            item = run.commands[cmd]
+            path = scope.require(item["resource_path"])
+            generation = item["generation"]
+        elif "expected_generation" in payload:
+            path = scope.require(self.citation_path(cmd))
+            payload = dict(payload)
+            generation = payload.pop("expected_generation")
+        else:
             return await super().invoke(payload, scope)
-        if len(paths) != 1:
-            raise FileSystemError("invalid_request", "Specify one session JSONL path per citation")
-        path = scope.require(paths[0])
-        payload = dict(payload)
-        generation = payload.pop("expected_generation", None)
-        cmd = payload["cmd"]
+
         async with self.app_context.job_guard("context.resources"):
-            if run:
-                if not run.opened or cmd not in run.commands:
-                    raise PermissionError("Read the current Inbox before opening source messages")
-                generation = run.commands[cmd]["generation"]
-            if not generation:
-                raise FileSystemError("invalid_request", "Session citations require expected_generation")
             version = await check_generation(self.file_system, path, generation)
             if run:
                 # Appends keep the generation but change the file version. Recheck the selected turns.
@@ -93,14 +83,14 @@ class ShellStep(ExecutionStep):
         job = self.app_context.jobs.get("python")
         step = job.single_step if type(job) is SequentialJob else None
         if (
-            current_run(self) is None
+            ContextRun.current(self) is None
             and shell.python_enabled
             and step
             and step.implementation is PythonStep
             and step.options.get("file_system", "default") == self.file_system.name
             and "python" in visible_jobs(self.app_context)
         ):
-            scope = PythonStep.configured_scope(self.scope_options(step.options))
+            scope = PythonStep.configured_scope(step.options)
             nested = await self.restrict(scope, job.kwargs.get("_allowed_paths"), "python")
             return replace(shell, ops=None, nested_python=shell.intersect(nested))
         return replace(shell, commands=shell.commands - {"python"}, ops=None, python_enabled=False)

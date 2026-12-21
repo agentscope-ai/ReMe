@@ -1,11 +1,25 @@
 """Validated source identities, line references and context queries."""
 
+import ntpath
+import posixpath
 from dataclasses import dataclass
+from pathlib import PurePath, PurePosixPath, PureWindowsPath
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .file_path import RemePath
+from .file_path import RemePath, validate_portable_filename
+
+
+def working_directory_path(value: str | None) -> PurePath | None:
+    """Normalize in the source OS's syntax without consulting the service host."""
+    if not isinstance(value, str) or not value or "\0" in value:
+        return None
+    if PureWindowsPath(value).is_absolute():
+        return PureWindowsPath(ntpath.normpath(value))
+    if value.startswith("/"):
+        return PurePosixPath(posixpath.normpath(value))
+    return None
 
 
 @dataclass(frozen=True)
@@ -15,6 +29,8 @@ class Session:
 
     def __post_init__(self):
         RemePath((self.harness, self.session_id))
+        validate_portable_filename(self.harness)
+        validate_portable_filename(self.session_id, suffix=".session.json")
 
     @property
     def key(self):

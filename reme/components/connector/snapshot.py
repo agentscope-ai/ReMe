@@ -6,11 +6,16 @@ from abc import abstractmethod
 from hashlib import sha256
 
 from ...core.registry import R
+from ...schema.file_path import validate_portable_filename
 from ..file_system.records import existing, save
 from .base import BaseConnector, FetchRequest, Page
 
 
 class SnapshotConnector(BaseConnector):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        validate_portable_filename(self.name)
+
     @abstractmethod
     async def capture(self) -> dict[str, bytes]:
         """Read one complete PNG per display."""

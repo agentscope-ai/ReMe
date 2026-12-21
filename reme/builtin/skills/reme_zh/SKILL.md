@@ -14,7 +14,7 @@ reme shell cmd="cat remefs://project/mailer/meeting.md"
 只有工具时用已授权的 `reme_shell`，参数为 `{"cmd":"cat remefs://project/mailer/meeting.md"}`。其他 `reme <操作>` 同理，按实际工具名传 JSON。不要在 ReMe Shell 里运行 `reme` 或切换入口绕过权限。
 
 工作区路径统一用 `remefs://`，补丁头也一样。工具返回的路径直接复用。已知路径就读原文，记得字样用 `rg`，按话题或标签用 `search`，跨文件统计用 Python。引用核对过的路径和行号。
-在 `file_system` 中，`remefs://project/` 可读写，其中的 Markdown 会建索引。`remefs://resource/` 可读，可上传下载。
+在 `file_system` 中，`remefs://project/` 和 `remefs://resource/` 都可读写，项目目录中的 Markdown 会建索引。`default` 还允许读写 `remefs://auto_memory/` 和 `remefs://global/`。每次调用仍受具体授权限制。
 
 仅在需要精确时间或判断是否到期时，运行 `reme shell cmd="date +%FT%T%z"`，或调用已授权的 `reme_shell`，参数为 `{"cmd":"date +%FT%T%z"}`。结果使用应用时区，带 UTC 偏移量。需要 UTC 时用 `date -u +%FT%TZ`。记录历史事件以来源时间为准。
 
@@ -23,7 +23,7 @@ reme shell cmd="cat remefs://project/mailer/meeting.md"
 | CLI 示例 | 用途 |
 | --- | --- |
 | `reme search query="发布" 'tags=["research"]' limit=5` | 先按标签筛选笔记，再按正文关键词查原文 |
-| `reme list_tags path=remefs://project/mailer order_by=file_count page_size=10` | 不确定标签名时先看哪些标签最常用 |
+| `reme list_tags path=remefs://project/mailer order_by=file_count order=desc page_size=10` | 不确定标签名时先看哪些标签最常用 |
 | `reme traverse path=remefs://project/mailer/meeting.md direction=backward depth=1` | 找出哪些笔记链接到了这份笔记 |
 | `reme shell cmd="sed -n '1,3p' remefs://project/mailer/meeting.md"` | 读原文、查目录、搜索和追加 |
 | `reme shell cmd="sed -i 's/pending/verified/g' remefs://project/mailer/meeting.md"` | 在可写目录原地替换，默认不输出内容。Context Agent 的 Shell 只读 |
@@ -32,24 +32,37 @@ reme shell cmd="cat remefs://project/mailer/meeting.md"
 | `reme apply_patch < changes.patch` | 新建、覆盖、局部修改或删除 UTF-8 文件 |
 | `reme view_image path=remefs://project/mailer/board.png detail=high` | 看图片。细节可选 `high` 或 `original` |
 | `reme python code="print(reme.head('remefs://project/mailer/meeting.md', n=3).text)"` | 读取前三行，或在脚本里组合多步操作 |
-| `reme list_context type=session` | 查找会话概览 |
-| `reme list_projects` | 查询项目与工作目录的映射 |
+| `reme list_context type=session limit=3` | 从最近活跃的会话中找上次进展 |
+| `reme list_context type=global` | 查跨项目通用的用户偏好 |
+| `reme list_context type=project project_name=mailer` | 查 mailer 的项目约定和决策 |
+| `reme manage_agent action=list_projects` | 查询项目与工作目录的映射 |
+| `reme manage_agent action=bind project_name=mailer paths='["/work/mailer"]'` | 把来源机器上的工作目录绑定到 mailer |
+| `reme manage_agent action=get_task project_name=mailer` | 查看 mailer 的任务全文和来源 |
 | `reme manage_agent action=list` | 查看各 Agent 的开关和积压 |
 | `reme manage_agent action=get_task agent_name=auto-dream` | 查看生效的完整任务及来源 |
 | `reme manage_agent action=reset_task agent_name=auto-dream` | 删除自定义任务，恢复内置默认值 |
 | `reme manage_reminder action=list` | 查看当前收件人的待处理提醒 |
-| `reme help` | 查看可见操作和参数提示。返回的是原始操作名 |
-| `reme health_check` | 检查服务是否健康 |
+| `reme manage_reminder action=list notice_id=NOTICE_ID` | 用返回的 ID 查一条提醒及回执 |
+| `reme manage_reminder action=mark_read notice_id=NOTICE_ID` | 处理后记录接收 Agent 已读，送达和用户已读另看回执 |
+| `reme help` | 查看可见操作的原名和参数。`cmd:string*` 表示必填字符串，`limit:integer=5` 表示默认值为 5 |
+| `reme health_check` | 检查组件启动状态。若返回 `unhealthy`，加 `show_metadata=true` 查找 `is_started=false` 的组件 |
 | `reme version` | 查看当前连接的 ReMe 服务版本 |
 
+- 接续任务时优先查 `type=session`，按 `description` 选相关会话，再用 Shell 打开非空的 `origin_path`。已配置项目绑定时可加 `project_name` 筛选会话。
 - `search` 的 `limit` 按文件计。传 `query` 查正文，多个词允许部分命中。`context_lines=0` 只看命中行，省略 `page`。可用 `tags` 先筛文件，默认匹配任一标签，要求全部标签用 `tag_match=all`。仅按标签列文件时可用 `page` 翻页，省略 `context_lines`。
-- `default` 还索引 `remefs://auto_memory/`、`remefs://global/`。从会话概览的 `origin_path` 查原文，读取会话 JSONL 只用已授权的 Shell 命令。遇到 `index_rebuilding` 时先查原文，用 `reme health_check show_metadata=true` 查看 `index_ready`。
+- 核对已保存的会话引用时，将引用的 `generation` 作为 Shell 的 `expected_generation` 传入。修改采集的 JSONL 或其元数据可能使引用失效、中断待处理任务。遇到 `index_rebuilding` 时先查原文，用 `reme health_check show_metadata=true` 查看 `index_ready`。
 - `refresh_indexes`、`reconcile_indexes`、`watch_codex`、`watch_claude`、`run_auto_memory`、`run_auto_dream`、`run_auto_project` 由服务调度。`read_inbox` 仅供当前任务使用。后台任务只在指定目录写入。
 - `*** Add File` 可覆盖已有文件，每行以 `+` 开头。改局部用 `*** Update File`，删文件用 `*** Delete File`。Context Agent 的 Shell 只读，正文用 `apply_patch`，文件头用 `update_frontmatter`。
 - 用 `update_frontmatter` 时，先在 Python 中用 `reme.stat(path).version` 取版本，再读笔记，提交时传入 `expected_version`。发生版本冲突后，检查最新笔记，用新版本只重试该字段。`key` 是自定义顶层字段名，`value` 是完整的 JSON 值。数组和对象会整体替换。
 - HTTP CLI 保留 Shell 和 Python 的退出码。加 `cli_json=true` 查看完整响应。`execution_timeout` 限制执行秒数，`timeout` 限制客户端等待。失败后先检查 `[Modified]` 或 `changed_paths`，避免重复写入。
 
-要修改任务，先用 `get_task` 读当前 `task`，保留用户没要求变更的部分。用 `reme manage_agent action=update_task agent_name=auto-dream < task.md` 提交改好的完整正文，工具调用将正文传给 `task`。下批生效。`source=default` 跟随内置版本，`source=workspace` 优先读 `remefs://agents/<agent_name>/TASK.md`。仅在用户要求恢复默认时使用 `reset_task`。
+查状态或启停整个项目 Agent 传 `agent_name=auto-project`。操作项目任务只传 `project_name`。先读任务，再用 `reme manage_agent action=update_task project_name=mailer < task.md` 提交全文，保存到 `remefs://agents/auto-project/mailer/TASK.md`。
+
+目录用 `paths` 数组。`bind` 追加，`replace` 全量替换，`unbind` 仅移除指定目录并保留任务和笔记。替换前用 `list_projects` 核对已有绑定。工作区权限受限时，`manage_agent` 只允许 `list_projects`。
+
+任务模板决定整条用户消息。保留调用 `reme_read_inbox()` 的要求、目标文件路径 `{path}` 和需要的当前时间 `{current_time}`。
+
+要修改其他 Agent 的任务，先用 `get_task` 读当前 `task`，保留用户没要求变更的部分。用 `reme manage_agent action=update_task agent_name=auto-dream < task.md` 提交改好的完整正文，工具调用将正文传给 `task`。下批生效。`source=default` 跟随内置版本，`source=workspace` 优先读 `remefs://agents/<agent_name>/TASK.md`。仅在用户要求恢复默认时使用 `reset_task`。
 
 ## 从 Bash 传入多行文本
 

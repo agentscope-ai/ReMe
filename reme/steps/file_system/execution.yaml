@@ -12,7 +12,6 @@ shell_description: |-
   Use base64 for encoding and decoding, xxd for hex dumps, and md5sum or sha256sum for checksums.
   [writable] Manage files and directories with mkdir, rmdir, touch, cp, mv and rm. Overwriting files with cp or mv requires --overwrite.
   [writable] Use > to replace, >> to append, tee --create-only to create a new file and sed -i to edit in place. After failure, check files listed under [Modified] before retrying.
-  [writable] When authorized, run python -c in a fresh WASI sandbox.
 
   Pipe output with |, read a file with < or supply multiline input with <<EOF and a closing EOF on its own line. Separate commands with newlines or ;. Use && to continue on success or || on failure.
   Use $name for variables, $(...) for command substitution and * or ? for path globs. Quote paths containing spaces. Use find or rg for recursive searches.
@@ -53,7 +52,6 @@ shell_description_zh: |-
   用 base64 编解码，xxd 查看十六进制，md5sum、sha256sum 校验文件。
   [writable] 用 mkdir、rmdir、touch、cp、mv、rm 管理文件和目录。cp、mv 覆盖已有文件需加 --overwrite。
   [writable] 用 > 覆盖，>> 追加，tee --create-only 仅新建，sed -i 原地替换。失败后先核对 [Modified] 列出的文件再重试。
-  [writable] 获得 Python 授权后，可用 python -c 在独立的 WASI 沙箱中执行代码。
 
   用 | 串联管道，< 从文件读入，<<EOF 传入多行文本，结束标记 EOF 单独占一行。用换行或 ; 顺序执行，&& 在成功后继续，|| 在失败后继续。
   支持变量 $name、命令替换 $(...)、路径通配符 * 和 ?。路径含空格时加引号，递归查找用 find 或 rg。

@@ -15,7 +15,7 @@ const rows = computed(() => parameterRows(props.schema, zh.value, selected.value
 const labels = computed(() => ({
   required: t("必填", "Required"), optional: t("可选", "Optional"),
   conditional: t("条件必填", "Conditional"), alternative: t("至少一项", "At least one"),
-  excluded: t("不可用", "Unavailable"),
+  exclusive: t("二选一", "Choose one"), excluded: t("不可用", "Unavailable"),
 }));
 function toggle(name) {
   expanded.value = expanded.value.includes(name)
@@ -106,7 +106,7 @@ thead th:nth-child(3) { width: 15%; }
 tr + tr, tbody { border-top: 1px solid var(--vp-c-divider); }
 th code { display: block; font-weight: 600; font-size: 14px; }
 .status { display: block; width: fit-content; margin-top: 5px; font-weight: 500; font-size: 12px; color: var(--vp-c-text-3); }
-.required, .conditional, .alternative { color: var(--vp-c-brand-1); font-weight: 600; }
+.required, .conditional, .alternative, .exclusive { color: var(--vp-c-brand-1); font-weight: 600; }
 .required::before { content: ""; display: inline-block; width: 6px; height: 6px; background: currentColor; border-radius: 50%; margin: 0 5px 2px 0; }
 .types code { display: inline-block; margin: 0 4px 4px 0; padding: 1px 6px; border-radius: 5px; background: var(--vp-c-brand-soft); color: var(--vp-c-brand-1); font-size: 12px; }
 .default > span:first-child { display: none; }

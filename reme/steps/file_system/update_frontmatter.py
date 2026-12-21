@@ -2,8 +2,7 @@
 
 from pydantic import JsonValue, TypeAdapter
 
-from ...components.context_agent import overviews
-from ...components.context_agent.control import current_run
+from ...components.context_agent import ContextRun, overviews
 from ...components.file_system.records import save
 from ...components.index.markdown import editable_frontmatter, render_markdown
 from ...core.registry import R
@@ -35,7 +34,7 @@ class UpdateFrontmatterStep(FileSystemStep):
             raise ValueError("Expected a Markdown file")
         key = self.context["key"]
         value = _JSON_VALUE.validate_python(self.context["value"], strict=True)
-        run = current_run(self)
+        run = ContextRun.current(self)
         scope.require(path, write=True)
         async with self.file_system.files(scope=scope) as files:
             blob = await files.read_blob(path)

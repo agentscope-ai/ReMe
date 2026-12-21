@@ -15,7 +15,7 @@ from ...schema.file_path import RemePath
 from ...schema.file_system_error import FileSystemError
 from ...schema.file_transfer import TransferRequest
 from ...schema.response import Response
-from ...utils.prompt import localized_schema
+from ...utils.prompt import PromptHandler
 from ..file_system import CallScope, FileSystem
 from ..file_system.transfer import (
     FILE,
@@ -77,12 +77,11 @@ class TransferTool:
         self.client = client
         if job is not None:
             description, language = job.description, job.language
-        self.parameters = localized_schema(TransferRequest.model_json_schema(), language)
-        grant = (
-            f"请使用 {directory} 下的本地绝对路径。"
-            if language == "zh"
-            else f"Use absolute local paths under {directory}."
-        )
+        prompt = PromptHandler.for_class(TransferTool, language)
+        self.parameters = TransferRequest.model_json_schema()
+        for field, schema in self.parameters["properties"].items():
+            schema["description"] = prompt.get_prompt(f"{field}_description")
+        grant = prompt.prompt_format("grant", directory=directory)
         self.description = f"{description}\n\n{grant}".strip()
 
     async def __call__(self, **arguments):

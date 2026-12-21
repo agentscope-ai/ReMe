@@ -86,6 +86,7 @@ def _render_answer(graph: TraverseGraph) -> str:
 class TraverseStep(IndexQueryStep):
     """Return a readable bounded traversal answer and its structured graph in metadata."""
 
+    operation = "traverse"
     file_graph = Ref(BaseFileGraph, ComponentEnum.FILE_GRAPH)
 
     async def execute(self):

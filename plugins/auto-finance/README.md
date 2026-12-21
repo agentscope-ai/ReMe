@@ -55,7 +55,7 @@ reme manage_agent action=enable agent_name=auto-finance
 | --- | --- |
 | `reme plugins list` 能看到插件，`manage_agent` 看不到 | 前者检查本地安装。确认服务使用同一个 Python 环境，启动时选中了 `auto-finance`，客户端端口正确。插件需要 `default` 提供的模型、工具和 `remy` 收件箱 |
 | `enabled=true`，但 `running=false` | 两轮之间通常如此。等到下一个整五分钟，再看服务日志。`run_auto_finance` 是私有定时任务，不会出现在默认服务的公开命令中 |
-| 一直没有提醒 | `pending` 只列出待处理提醒。用 `reme manage_reminder action=list` 检查其他状态，再用 `get_task` 核对工作区覆盖和触发条件。成功处理也可以保持静默 |
+| 一直没有提醒 | 默认只列出待处理提醒。用 `reme manage_reminder action=list status=read` 查看已处理记录，用 `reme manage_reminder action=list status=cancelled` 查看已撤销记录，再用 `get_task` 核对工作区覆盖和触发条件。成功处理也可以保持静默 |
 | 数据缺失或积压 | 查看日志中 `Skipping unavailable` 和 `Finance backlog`。行情可以单独失败。积压会分批处理，`has_pending` 表示还有待确认的输入 |
 
 ## 采集和存储
@@ -79,7 +79,7 @@ ReMe 的[私有任务](src/reme_auto_finance/plugin.yaml) `run_auto_finance` 每
 
 财联社以外的滚动列表首次只交付最近一小时的新闻，只有日期的保留当天。后续比较同一来源和 ID 的内容变化。滚动列表无法回补已经移出窗口的消息。日历仅表示计划，不能据此推断实际发布时间。
 
-每个来源失败时保留自己的进度，其他来源照常处理。待处理页、剩余消息和来源位置在 ReMe 的 `MessageInbox` 一起提交。处理成功且读取过本批才确认，失败或中断时下一轮先重试原消息，再取新消息。行情则每轮重新采样，同一轮内重复读取结果固定。没有待处理消息、行情也未刷新时跳过模型调用。
+每个来源失败时保留自己的进度，其他来源照常处理。待处理页、剩余消息和来源位置在 ReMe 的 `MessageInbox` 一起提交。每轮最多尝试 3 次（含首次），读过本批并处理成功才确认。若仅确认失败，只重试确认。下一轮先处理未确认的原消息，再取新消息。每轮重新采样行情，同一轮重试使用同一份快照。没有待处理消息、行情也未刷新时跳过模型调用。
 
 ### 切换存储后端
 
@@ -103,7 +103,7 @@ components:
 
 每轮优先读取 `remefs://agents/auto-finance/TASK.md`。文件不存在时直接使用插件的[内置任务](src/reme_auto_finance/agent.yaml)，升级后重启即可使用新版。启动、查看和切换开关都不会创建任务文件。
 
-用 `reme manage_agent action=get_task agent_name=auto-finance` 查看生效的任务。`source=default` 表示内置任务，`source=workspace` 表示使用工作区文件。只改阈值时，保留其余规则并提交修改后的完整任务。将完整正文保存到本机 `finance.md` 后执行
+用 `reme manage_agent action=get_task agent_name=auto-finance` 查看生效的任务。`source=default` 表示内置任务，`source=workspace` 表示使用工作区文件。自定义模板会替换整条用户消息。`{path}` 表示目标记忆文件，`{current_time}` 表示当前北京时间。只改阈值时，保留调用 `reme_read_inbox()` 的要求、占位符和其余规则。将完整正文保存到本机 `finance.md` 后执行
 
 ```bash
 reme manage_agent action=update_task agent_name=auto-finance < finance.md
@@ -123,7 +123,7 @@ reme manage_agent action=update_task agent_name=auto-finance < finance.md
 
 [金融 Agent](src/reme_auto_finance/agent.py) 在每次尝试时计算新闻发布至今的秒数 `age_seconds`。没有精确发布时间的公告、日程、已收盘行情和金银快照默认只作背景。默认任务要求仅对最近一小时内的重大新闻提醒，新闻的修改时间不重置时效。价格快讯和提及 BTC 的重大政策新闻由模型区分。
 
-Agent 按 `reminder_skill` 先查历史，再通过 `manage_reminder` 直接提交。收件箱按来源和 `dedup_key` 去重。相同事件需要沿用同一键，提示词的业务判断可能出错。提交成功表示进入收件箱，送达和已读另看回执。
+有符合条件的事件时，Agent 用 `manage_reminder(action="list", include_read_hours=24)` 对照自己的待处理提醒和最近 24 小时内已处理的提醒。同一新闻换来源不重发，BTC 按北京时间每天最多提醒一次。模型判断事件是否重复，系统拦截原文重试。提交成功表示进入收件箱，送达和已读另看回执。
 
 ## 工作区文件
 
@@ -131,6 +131,7 @@ Agent 按 `reminder_skill` 先查历史，再通过 `manage_reminder` 直接提�
 | --- | --- |
 | `remefs://global/finance/OVERVIEW.md` | 金融笔记和摘要 |
 | `remefs://agents/auto-finance/TASK.md` | 可选的自定义任务，由 `update_task` 保存，`reset_task` 删除 |
-| `remefs://agents/auto-finance/control.json` | 首次切换开关后保存启停状态 |
+| `remefs://agents/auto-finance/agent.json` | 首次切换开关后保存 `enabled` |
 | `remefs://agents/auto-finance/inbox.json` | 各来源游标、待确认消息及剩余队列、1,441 个分钟收盘价、日线摘要和金银请求计数 |
-| `remefs://agents/remy/inbox/n_<hash>.json` | 每条提醒的内容和处理状态 |
+| `remefs://agents/remy/inbox.json` | 待处理的提醒 |
+| `remefs://agents/remy/archive/*.jsonl` | 已处理或已撤销的提醒及后续回执 |

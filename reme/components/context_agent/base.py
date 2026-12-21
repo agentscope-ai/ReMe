@@ -1,34 +1,44 @@
 """Prepare and execute a single batch with narrowly scoped tools."""
 
 import asyncio
+from abc import abstractmethod
 from copy import deepcopy
+from dataclasses import dataclass, replace
+from datetime import datetime
 from uuid import uuid4
 
 from ...core.component import BaseComponent
 from ...core.job_scope import agent_tools
-from ...core.registry import R
 from ...enumeration import ComponentEnum
 from ...schema.file_path import PathGrant, RemePath
 from ...schema.python_execution import READ_METHODS
 from ...utils.prompt import PromptHandler
+from ...utils.timezone import resolve_timezone
 from ..agent.agent_wrapper import BaseAgentWrapper
 from ..file_system import CallScope
 from ..file_system.records import existing, save, writable
 from . import overviews
-from .tools import ContextTools
+
+_MAX_ATTEMPTS = 3
 
 
+@dataclass(eq=False)
 class ContextRun:
     """One batch, its target and the evidence authorized for its tools."""
 
-    def __init__(self, agent, refs, path, identity, items, allowed, inputs):
-        self.inputs = inputs
-        self.agent, self.refs, self.allowed = agent, refs, allowed
-        self.path, self.identity, self.items = path, identity, items
+    agent: "ContextAgent"
+    refs: list
+    path: RemePath
+    identity: dict
+    items: list
+    allowed: list | None
+    inputs: list
+
+    def __post_init__(self):
         self.run_id = uuid4().hex
         self.opened = False
         self.versions = {}
-        evidence = items if agent.uses_harness else ()
+        evidence = self.items if self.agent.uses_harness else ()
         self.commands = {item["reme_shell"]["cmd"]: item for item in evidence}
         self.image_scope = CallScope(
             [
@@ -37,6 +47,20 @@ class ContextRun:
                 for image in item.get("reme_view_image", [])
             ]
         )
+
+    @staticmethod
+    def current(step) -> "ContextRun | None":
+        name = step.context.get("_context_agent")
+        if name is None:
+            return None
+        # Native SDK callbacks can arrive on a different thread. A name alone must
+        # never let a delayed callback from an old run attach to a newer batch.
+        agent = step.app_context.components.get(ComponentEnum.CONTEXT_AGENT, {}).get(name)
+        run = agent.active if agent else None
+        if run is None or run.run_id != step.context.get("_context_run_id"):
+            raise PermissionError("Inactive context task")
+        run.validate()
+        return run
 
     def validate(self):
         agent = self.agent
@@ -52,7 +76,6 @@ class ContextRun:
             raise PermissionError("Input evidence changed")
         self.validate()
         self.versions = versions
-        self.opened = True
         return deepcopy(self.inputs)
 
     def scope(self, step):
@@ -75,13 +98,12 @@ class ContextRun:
         return CallScope([target])
 
 
-@R.register("base")
 class ContextAgent(BaseComponent):
+    """Run a batch. Each concrete agent owns its target and complete task template."""
+
     component_type = ComponentEnum.CONTEXT_AGENT
     rebuild_on_dependency_change = True
-    kind = "session"
     match_project = None
-    require_read = False
 
     def __init__(
         self,
@@ -89,33 +111,32 @@ class ContextAgent(BaseComponent):
         agent_wrapper=None,
         skills=(),
         job_tools=(),
-        topic_name=None,
         personal_agent_id=None,
-        **kwargs,
+        name=None,
+        backend="",
+        app_context=None,
     ):
-        super().__init__(**kwargs)
-        self.active = None
-        self.inbox = None
-        if self.match_project and self.app_context is None:
-            return
         from ..inbox import BatchInbox, ReMeInbox
 
+        super().__init__(name=name, backend=backend, app_context=app_context)
+        self.active = None
         if not agent_wrapper:
             raise ValueError("Expected agent_wrapper")
         self.inbox = self.bind(self.name, BatchInbox, optional=False)
         self.agent_wrapper = self.bind(agent_wrapper, BaseAgentWrapper, optional=False)
         self.personal = self.bind(personal_agent_id, ReMeInbox, optional=False)
         self.job_tools = list(job_tools)
+        if "read_inbox" not in self.job_tools:
+            raise ValueError("Context Agent job_tools must include read_inbox")
         self.config = self.app_context.app_config
         self.prompt = PromptHandler.for_class(type(self), self.config.language)
-        self.topic = topic_name
-        if topic_name:
-            if self.match_project:
-                raise ValueError("Project agents cannot also select a topic")
-            self.kind = "global" if topic_name == "global" else "topic"
         if not isinstance(skills, (list, tuple)) or not all(isinstance(name, str) for name in skills):
             raise TypeError("skills must be a list of skill names")
         self.skills = tuple(self.prompt.load_skill(name) for name in dict.fromkeys(skills))
+
+    @property
+    def private_job(self):
+        return self.app_context.jobs["read_inbox"]
 
     @property
     def file_system(self):
@@ -124,26 +145,28 @@ class ContextAgent(BaseComponent):
     async def _start(self):
         from ..inbox import HarnessInbox
 
-        if self.inbox:
-            self.uses_harness = isinstance(self.inbox, HarnessInbox)
-            self.task_path = self.inbox.root.child("TASK.md")
+        self.uses_harness = isinstance(self.inbox, HarnessInbox)
 
-    async def get_task(self) -> tuple[str, str]:
-        """Resolve the task on each batch so only explicit overrides survive upgrades."""
-        async with self.file_system.files(scope=CallScope([self.task_path])) as files:
-            override = await existing(files, self.task_path)
-        if override is not None:
-            return override.data.decode(), "workspace"
-        return self.prompt.get_prompt(f"task_{self.kind}"), "default"
+    def task_path(self, project_name: str | None = None) -> RemePath:
+        return self.inbox.root.child("TASK.md")
 
-    async def set_task(self, task: str | None):
-        """Replace the workspace override, or remove it to resume using the packaged task."""
-        async with self.file_system.files(scope=writable(self.task_path)) as files:
-            previous = await existing(files, self.task_path)
-            if task is not None:
-                await save(files, self.task_path, task.encode(), previous)
-            elif previous is not None:
-                await files.unlink(self.task_path, version=previous.version)
+    async def manage_task(self, action: str, *, task: str | None = None, project_name: str | None = None) -> dict:
+        """Read, replace or remove the override. Without a file, use the current packaged task."""
+        path = self.task_path(project_name)
+        scope = CallScope([path]) if action == "get_task" else writable(path)
+        async with self.file_system.files(scope=scope) as files:
+            previous = await existing(files, path)
+            if action == "get_task" and previous is not None:
+                return {"source": "workspace", "task": previous.data.decode()}
+            if action == "update_task":
+                if not task or not task.strip():
+                    raise ValueError("Expected a non-empty task")
+                await files.mkdir(path.parent, parents=True)
+                await save(files, path, task.encode(), previous)
+                return {"source": "workspace", "task": task}
+            if action == "reset_task" and previous is not None:
+                await files.unlink(path, version=previous.version)
+        return {"source": "default", "task": self.prompt.get_prompt("task")}
 
     async def _close(self):
         if self.active:
@@ -152,18 +175,9 @@ class ContextAgent(BaseComponent):
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
 
-    def target(self, items):
-        if self.topic:
-            root = RemePath.from_relative(self.config.global_dir)
-            if self.kind == "topic":
-                root = root.child(self.topic)
-            return root.child("OVERVIEW.md"), {"topic_name": self.topic}
-
-        keys = {(i["harness"], i["session_id"]) for i in items}
-        if len(keys) != 1:
-            raise ValueError("Auto Memory requires a single session")
-        path = RemePath.from_relative(self.config.auto_memory_dir).join(keys.pop()).child("OVERVIEW.md")
-        return path, overviews.identity(self.config, path)
+    @abstractmethod
+    def target(self, items) -> tuple[RemePath, dict]:
+        """Return the overview path and the identity fields protected by the runtime."""
 
     async def _batch_scope(self, path, items, allowed):
         limits = await self.file_system.map_workspace_paths(allowed)
@@ -176,16 +190,15 @@ class ContextAgent(BaseComponent):
         return scope
 
     async def prepare_inputs(self, items):
-        """Freeze any extra observations once per attempt. Only the original items are acknowledged."""
+        """Freeze any extra observations once per batch. Only the original items are acknowledged."""
         return items
 
     async def prepare(self, allowed):
         if self.active:
             return None
-        refs = await self.inbox.take(match_project=self.match_project)
+        refs, items = await self.inbox.take_batch(match_project=self.match_project)
         if not self.inbox.control.enabled or self.inbox.control.running:
             return None
-        items = await self.inbox.read(refs) if refs else []
         inputs = await self.prepare_inputs(items)
         if not inputs:
             return None
@@ -195,46 +208,58 @@ class ContextAgent(BaseComponent):
             identity = await overviews.prepare(files, path, identity, items)
         return ContextRun(self, refs, path, identity, items, allowed, inputs)
 
-    def instructions(self, path, task):
-        batch = self.prompt.prompt_format(
-            "batch_instructions",
-            path=path,
-            transcript=self.uses_harness,
-            messages=not self.uses_harness,
-            session_notes=self.kind == "session",
-            global_notes=self.kind == "global",
-            project_notes=self.kind == "project",
-        )
-        return "\n\n".join(filter(None, (task, *self.skills, batch)))
+    def current_time(self) -> datetime:
+        return datetime.now(resolve_timezone(self.config.timezone))
 
-    async def reply(self, run, **options):
-        task, _ = await self.get_task()
-        query = self.instructions(run.path, task)
-        run.validate()
+    async def _reply(self, run, query):
         injected = {"_context_agent": self.name, "_context_run_id": run.run_id}
         if run.allowed is not None:
             injected["_allowed_paths"] = run.allowed
-        token = agent_tools.set(ContextTools(self))
+        token = agent_tools.set(self)
         try:
-            return await self.agent_wrapper.reply(
-                query,
-                job_tools=self.job_tools,
-                native_tools=False,
-                injected_job_kwargs=injected,
-                **options,
-            )
+            return await self.agent_wrapper.reply(query, injected_job_kwargs=injected)
         finally:
             agent_tools.reset(token)
 
     async def _execute(self, run):
-        reply = await self.reply(run)
-        if reply["status"] == "completed":
+        settings = await self.manage_task("get_task", project_name=run.identity.get("project_name"))
+        # A workspace task replaces the entire user query. Render it once per batch
+        # so paths and timestamps stay out of the reusable system prompt.
+        task = self.prompt.render_template(
+            settings["task"], path=str(run.path), current_time=self.current_time().isoformat(timespec="seconds")
+        )
+        # Share one budget across model calls and acknowledgement. Once the
+        # model finishes, retry only the acknowledgement to avoid replaying writes.
+        query = task
+        completed = False
+        for attempt in range(1, _MAX_ATTEMPTS + 1):
             run.validate()
-            if self.require_read and not run.opened:
-                raise ValueError(f"{self.name} completed without reading its batch")
-            if run.refs:
-                await self.inbox.ack(run.refs)
-        return reply["status"]
+            try:
+                if not completed:
+                    reply = await self._reply(run, query)
+                    run.validate()
+                    status = reply["status"]
+                    if status == "failed" and attempt < _MAX_ATTEMPTS:
+                        raise RuntimeError(reply.get("error") or "Agent failed")
+                    if status != "completed":
+                        return status
+                    if not run.opened:
+                        # Remind the next session if a custom task omitted the required read.
+                        query = f"{task}\n\nreme_read_inbox()\n{self.private_job.description}"
+                        raise ValueError(f"{self.name} completed without a successful reme_read_inbox() call")
+                    completed = True
+                if run.refs:
+                    await self.inbox.ack(run.refs)
+                return "completed"
+            except PermissionError:
+                raise
+            except Exception as exc:
+                if attempt == _MAX_ATTEMPTS:
+                    raise
+                self.logger.warning(f"{self.name} attempt {attempt}/{_MAX_ATTEMPTS} failed: {exc}")
+                if not completed:
+                    # Keep the inputs, but never inherit a read or a callback from a failed attempt.
+                    self.active = run = replace(run)
 
     def is_current(self):
         return self.app_context.components[self.component_type].get(self.name) is self

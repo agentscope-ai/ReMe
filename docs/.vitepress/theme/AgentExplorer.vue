@@ -6,15 +6,14 @@ import ToolParameters from "./ToolParameters.vue";
 
 type Kind = "agent" | "skill" | "tool";
 type Agent = {
-  purpose: string; target: string; order: string[]; flags: string[]; taskKey: string;
-  task: string; query: string; template: string; batch: string; skills: string[]; tools: string[];
+  purpose: string; target: string;
+  system: string; query: string; template: string; skills: string[]; tools: string[];
 };
 type Catalog = {
   agents: Record<string, Agent>;
   skills: Record<string, { description: string; body: string }>;
   toolGroups: { id?: string; names: string[] }[];
   tools: Record<string, { dynamic: boolean; access: "batch" | "local" | "public"; description: string; parameters: { properties?: Record<string, unknown> } }>;
-  system: string;
 };
 
 const { frontmatter, hash, localeIndex, page } = useData();
@@ -27,7 +26,7 @@ const agentIcons: Record<string, string> = {
   "auto-project": "M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M3 10h18",
   "auto-finance": "M3 17l7-7 4 4 7-8 M15 6h6v6",
 };
-const panels = { query: "User Query", system: "System Prompt", task: "Task", batch: "Batch", template: "Template" };
+const panels = { query: "User Query", system: "System Prompt", template: "Task Template" };
 const names = computed(() => ({
   agent: Object.keys(data.value.agents),
   skill: Object.keys(data.value.skills),
@@ -77,28 +76,20 @@ const related = computed(() => Object.keys(data.value.agents).filter(key => {
 const content = computed(() => {
   if (kind.value === "skill") return data.value.skills[name.value].body;
   if (kind.value === "tool") return selection.value.parameters ? JSON.stringify(tool.value.parameters, null, 2) : tool.value.description;
-  return panel.value === "system" ? data.value.system : agent.value[panel.value];
+  return agent.value[panel.value];
 });
 const help = computed(() => {
   if (kind.value === "tool") return "";
   if (kind.value === "skill") return t("模型读取下方正文，省略 YAML 文件头。", "The model receives the body below without YAML front matter.");
   if (panel.value === "system") return t(
-    "默认 AgentScope 使用 base_instructions。工具定义单独传入。",
-    "AgentScope uses base_instructions by default. Tool definitions are passed separately.");
-  if (panel.value === "task") return t(
-    "默认任务来自 " + agent.value.taskKey + "。工作区的 TASK.md 可以替换这一段。",
-    "The packaged task comes from " + agent.value.taskKey + ". A workspace TASK.md can replace this section.");
+    "基础提示词后按配置顺序附加 Skill 正文。工具定义单独传入。",
+    "Skill bodies follow the base prompt in configuration order. Tool definitions are passed separately.");
   if (panel.value === "template") return t(
-    "原始 batch_instructions 模板。切到 Batch 查看条件筛选和路径替换后的结果。",
-    "Original batch_instructions template. Select Batch to see the selected lines and resolved path.");
-  if (panel.value === "batch") {
-    const flags = agent.value.flags.map(f => "[" + f + "]").join(" · ");
-    return name.value === "auto-finance" ? t("插件使用独立的中文模板。", "The plugin supplies its own Chinese template.")
-      : t("保留通用行和 " + flags + " 行，填入示例路径。", "Keep untagged lines and " + flags + " lines. Substitute the example path.");
-  }
-  return name.value === "auto-finance"
-    ? t("插件使用中文任务和批次说明，示例固定北京时间。", "The plugin uses Chinese task and batch text. The example fixes the Beijing timestamp.")
-    : t("用空行连接各段。会话内容在调用 read_inbox 后读入。", "Sections are joined with blank lines. Session evidence arrives after read_inbox.");
+    "这是内置任务全文。工作区的 TASK.md 可完整替换它。切到 User Query 查看变量替换结果。",
+    "A workspace TASK.md replaces this entire packaged task. Select User Query to see the rendered result.");
+  return t(
+    "任务模板已填入示例路径和时间（如有）。调用 read_inbox 后获取本批输入。",
+    "The task uses a sample path and time where requested. The agent receives batch data through read_inbox.");
 });
 
 const href = (group: Kind, item: string, tab = "query") =>
@@ -193,7 +184,6 @@ async function copy() {
         </button>
       </div>
       <div v-if="help" class="explain">
-        <div v-if="kind === 'agent' && panel === 'query'" class="order">{{ agent.order.join(" → ") }}</div>
         {{ help }}
       </div>
       <ToolParameters v-if="selection.parameters" :key="name" :schema="tool.parameters" />
@@ -239,7 +229,6 @@ p { margin: 6px 0 20px; color: var(--vp-c-text-2); line-height: 1.7; overflow-wr
 section { margin-top: 22px; border-radius: 12px; border: 1px solid var(--vp-c-divider); overflow: hidden; }
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 18px; min-height: 52px; border-bottom: 1px solid var(--vp-c-divider); font-size: 14px; }
 .explain { padding: 12px 18px; background: var(--vp-c-bg-soft); font-size: 13px; color: var(--vp-c-text-2); }
-.order { color: var(--vp-c-brand-1); font: 600 13px/1.7 var(--vp-font-family-mono); margin-bottom: 4px; }
 pre { margin: 0; padding: 18px; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.8 var(--vp-font-family-mono); max-height: 60vh; overflow-y: auto; }
 @media (max-width: 850px) {
   .explorer { padding-block: 24px 52px; }

@@ -6,7 +6,7 @@ from functools import cached_property, lru_cache
 from ..core.component import ComponentMixin
 from ..core.context import RuntimeContext
 from ..enumeration import ComponentEnum
-from ..utils.prompt import PromptHandler, primary_language
+from ..utils.prompt import PromptHandler
 
 
 @lru_cache(maxsize=128)
@@ -31,7 +31,7 @@ class BaseStep(ComponentMixin, ABC):
     @cached_property
     def prompt(self) -> PromptHandler:
         language = self.app_context.app_config.language if self.app_context else ""
-        return PromptHandler(primary_language(language)).load_prompt_dict(_step_prompts(type(self)))
+        return PromptHandler(language).load_prompt_dict(_step_prompts(type(self)))
 
     def get_description(self, scope=None) -> str:
         """Render before execution, when no request context exists."""

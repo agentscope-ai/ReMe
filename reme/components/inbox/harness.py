@@ -1,18 +1,15 @@
 """Queue and group complete turns in readiness order."""
 
 from ...core.registry import R
-from ...schema.context import Reference, Session
+from ...schema.context import Reference, Session, working_directory_path
 from ...schema.file_path import RemePath
-from ..connector.harness.sessions import intervals, transcript
+from ..connector.harness.sessions import ExpiredSession, intervals, transcript
 from ..file_system import CallScope
-from ..context_agent.project import absolute_path
 from .batch import BatchInbox
 
 
 @R.register("harness")
 class HarnessInbox(BatchInbox):
-    separate_records = False
-
     def __init__(self, *, group_by=(), max_turns_per_run=5, **kwargs):
         super().__init__(**kwargs)
         if not isinstance(group_by, (tuple, list)) or set(group_by) - {"harness", "session_id", "working_directory"}:
@@ -51,7 +48,7 @@ class HarnessInbox(BatchInbox):
             return True
 
         async with self.control.lock:
-            if self.control.enabled and await self.update(self.state_path, receive):
+            if self.control.enabled and await self.update_state(receive):
                 self.wake()
 
     @staticmethod
@@ -74,7 +71,7 @@ class HarnessInbox(BatchInbox):
                 self.record_ack(state, turn)
                 continue
             harness, session = turn["session_key"].split("/")
-            fields = {"harness": harness, "session_id": session, "working_directory": absolute_path(cwd)}
+            fields = {"harness": harness, "session_id": session, "working_directory": working_directory_path(cwd)}
             key = (name, *(fields[field] for field in self.group_by))
             if not selected:
                 group = key
@@ -84,19 +81,64 @@ class HarnessInbox(BatchInbox):
                     break
         return selected
 
-    async def read_items(self, refs, *, versions=None):
+    async def take(self, *, match_project=None):
+        refs, _ = await self.take_batch(match_project=match_project)
+        return refs
+
+    async def take_batch(self, *, match_project=None):
+        while refs := await super().take(match_project=match_project):
+            # The watcher commits the transcript and its metadata in separate writes.
+            async with self.app_context.job_guard("context.resources"):
+                expired = []
+                items = await self.read(refs, expired=expired)
+                if not expired:
+                    return refs, items
+                async with self.control.lock:
+                    if not self.control.enabled or self.control.running:
+                        return [], []
+                    await self.update_state(lambda state: self._discard(state, expired))
+                for turn, reason in expired:
+                    refs.remove(turn)
+                    self.logger.warning(f"Discarding {turn['session_key']} turn {turn['turn_id']}: {reason}")
+                if refs:
+                    return refs, items
+        return [], []
+
+    @staticmethod
+    def _discard(state, expired):
+        # An expired turn was never processed. Leave the acknowledgment ranges untouched.
+        ready = state.get("ready", [])
+        for turn, _ in expired:
+            if turn in ready:
+                ready.remove(turn)
+
+    async def read_items(self, refs, *, versions=None, expired=None):
         # Leave headroom for the agent's tool result limit even with a larger Shell budget.
         max_bytes = min(self.file_system.limits.display_bytes, 32 * 1024)
         sources = {t["session_key"]: Session(*t["session_key"].split("/")) for t in refs}
         async with self.sources(sources.values()) as files:
-            records = {key: await transcript(files, self.resource, s) for key, s in sources.items()}
+            records, errors = {}, {}
+            for key, session in sources.items():
+                try:
+                    records[key] = await transcript(files, self.resource, session)
+                except ExpiredSession as exc:
+                    if expired is None:
+                        raise
+                    errors[key] = str(exc)
             if versions is not None:
                 versions.update((str(source.path), source.meta["version"]) for source in records.values())
             result = []
             for turn in refs:
-                source = records[turn["session_key"]]
+                key = turn["session_key"]
+                if key in errors:
+                    expired.append((turn, errors[key]))
+                    continue
+                source = records[key]
                 if source.turns_by_start.get(turn["ranges"][0][0]) != turn:
-                    raise PermissionError("Source turn changed")
+                    if expired is None:
+                        raise PermissionError("Source turn changed")
+                    expired.append((turn, "Source turn changed"))
+                    continue
                 for ranges in source.read_ranges(turn, max_bytes):
                     result.append(await source.hint(files, turn, ranges))
             return result
@@ -109,7 +151,7 @@ class HarnessInbox(BatchInbox):
             for key in done.keys() & retired:
                 del done[key]
 
-        await self.update(self.state_path, discard)
+        await self.update_state(discard)
 
     async def pending_sessions(self):
         state = await self.state()

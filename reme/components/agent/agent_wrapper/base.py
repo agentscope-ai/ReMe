@@ -57,15 +57,40 @@ class BaseAgentWrapper(BaseComponent):
     component_type = ComponentEnum.AGENT_WRAPPER
     SDK_PACKAGE: ClassVar[str | None] = None
 
+    # Stable prompts and tool definitions favor KV cache reuse across turns.
+    # Keep them on the wrapper, not in call arguments. A configuration change
+    # may invalidate the cache. Each SDK owns its session persistence.
+    _CALL_OPTIONS = frozenset(
+        {
+            "resume",
+            "session_id",
+            "fork_session",
+            "continue_conversation",
+            "ephemeral",
+            "model",
+            "effort",
+            "summary",
+            "service_tier",
+            "output_schema",
+            "tool_context_id",
+            "injected_job_kwargs",
+        }
+    )
+
     def __init__(
         self,
         cwd: str | Path | None = None,
         project_path: str | Path | None = None,
+        base_system_prompt: str | None = None,
         native_tools: bool = False,
         transfer_dir: str | Path | None = None,
         **kwargs,
     ) -> None:
-        """Set the default tools for this wrapper. Each call can override them."""
+        """Override the localized base prompt and choose the wrapper's tools."""
+        if base_system_prompt is not None and not isinstance(base_system_prompt, str):
+            raise TypeError("base_system_prompt must be a string")
+        if invalid := kwargs.keys() & {"system_prompt", "base_instructions", "skills"}:
+            raise TypeError(f"Unsupported agent_wrapper options: {', '.join(sorted(invalid))}")
         if not isinstance(native_tools, bool):
             raise ValueError("native_tools must be a boolean")
         super().__init__(**kwargs)
@@ -75,7 +100,9 @@ class BaseAgentWrapper(BaseComponent):
         self._project_path = project_path
         language = self.app_context.app_config.language if self.app_context else ""
         self.prompt = PromptHandler.for_class(type(self), language)
-        self._reme_skill = self.prompt.load_skill("reme")
+        self.base_system_prompt = (
+            self.prompt.get_prompt("base_system_prompt") if base_system_prompt is None else base_system_prompt
+        )
 
     async def _start(self) -> None:
         """Report the SDK once the application's logging settings are active."""
@@ -98,31 +125,13 @@ class BaseAgentWrapper(BaseComponent):
         cwd = Path(self._cwd)
         return cwd if cwd.is_absolute() else (self.workspace_path / cwd)
 
-    def set_system_prompt(self, prompt: str) -> "BaseAgentWrapper":
-        """Set the agent's system prompt. Returns self for chaining."""
-        self.kwargs["system_prompt"] = prompt
-        return self
-
-    def get_session_system_prompt(self, prompt: str) -> str | dict[str, Any]:
-        """Adapt a Runtime's role instructions to the backend's native prompt format."""
-        return prompt
-
-    def get_base_instructions(self, tool_names: list[str] | None = None) -> str:
-        """Render the shared rules, packaged workspace skill and granted tools."""
-        if agent_tools.get() is not None:
-            return self.prompt.get_prompt("base_instructions")
-        chinese = self.prompt.language == "zh"
-        parts = [self.prompt.get_prompt("base_instructions"), self._reme_skill]
-        if tool_names is not None:
-            label = "本轮可用的 ReMe 工具" if chinese else "ReMe tools available this turn"
-            parts.append(f"{label}\n{', '.join(tool_names) or ('无' if chinese else 'None')}")
-        return "\n\n".join(parts)
-
-    def add_job_tools(self, job_tools: list[str]) -> "BaseAgentWrapper":
-        """Append job names as tools to the agent. Returns self for chaining."""
-        if self.kwargs.get("job_tools") != "all":
-            self.kwargs.setdefault("job_tools", []).extend(job_tools)
-        return self
+    @property
+    def system_prompt(self) -> str:
+        """Append only this batch's skills. Concurrent agents can share one wrapper."""
+        scope = agent_tools.get()
+        if scope is None or not scope.skills:
+            return self.base_system_prompt
+        return "\n\n".join(filter(None, (self.base_system_prompt, *scope.skills)))
 
     @property
     def project_path(self) -> Path:
@@ -200,19 +209,6 @@ class BaseAgentWrapper(BaseComponent):
             TransferTool(job.name, self.transfer_dir, job=job) if job.name in FILE_TRANSFER_JOBS else job
             for job in jobs
         ]
-
-    def _append_system_prompt(self, prompt, section):
-        """Combine the shared instructions and the agent role."""
-        return "\n\n".join(filter(None, (prompt, section)))
-
-    def _merged_kwargs(self, kwargs: dict[str, Any]) -> dict[str, Any]:
-        """Merge component defaults with call-time kwargs; call-time values win."""
-        merged = {"native_tools": self.native_tools, **self.kwargs, **kwargs}
-        if "skills" in merged:
-            raise TypeError("Agent wrappers do not accept skills")
-        if "output_schema" in merged:
-            merged["output_schema"] = self._normalize_output_schema(merged["output_schema"])
-        return merged
 
     @staticmethod
     def _chunk(chunk_type: ChunkEnum = ChunkEnum.CONTENT, **kwargs: Any) -> StreamChunk:
@@ -335,12 +331,16 @@ class BaseAgentWrapper(BaseComponent):
         raise NotImplementedError(f"{type(self).__name__} does not support session appending")
 
     async def _session_options(self, kwargs):
-        """Resolve tools from current defaults and call arguments, including on resume and fork."""
-        options = self._merged_kwargs(kwargs)
-        if not isinstance(options["native_tools"], bool):
-            raise ValueError("native_tools must be a boolean")
-        jobs = self._resolve_job_tools(options.get("job_tools", "all"), sandbox=options.get("sandbox"))
-        options["job_tools"] = [job.name for job in jobs]
+        """Keep prompt and tool configuration out of per-turn overrides."""
+        if invalid := kwargs.keys() - self._CALL_OPTIONS:
+            raise TypeError(f"Configure on agent_wrapper, not per call: {', '.join(sorted(invalid))}")
+        options = {"job_tools": "all", "native_tools": self.native_tools, **self.kwargs, **kwargs}
+        if scope := agent_tools.get():
+            if options.get("resume") or options.get("continue_conversation") or options.get("session_id"):
+                raise ValueError("Context Agent batches require a new session")
+            options.update(job_tools=scope.job_tools, native_tools=False)
+        if "output_schema" in options:
+            options["output_schema"] = self._normalize_output_schema(options["output_schema"])
         defaults = self.kwargs.get("injected_job_kwargs") or {}
         if defaults and "injected_job_kwargs" in kwargs:
             injected = kwargs["injected_job_kwargs"] or {}

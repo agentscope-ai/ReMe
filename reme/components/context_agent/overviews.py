@@ -1,6 +1,6 @@
 """One definition of overview location and immutable identity for readers and writers."""
 
-from ...schema.context import Session
+from ...schema.context import Session, working_directory_path
 from ...schema.file_path import RemePath
 from ...schema.file_system import FileSystemError
 from ..connector.harness.sessions import intervals
@@ -9,14 +9,12 @@ from ..index.markdown import editable_frontmatter, render_markdown
 
 
 def directories(values):
-    from .project import absolute_path
-
     if not isinstance(values, list):
         raise ValueError("Expected working_directories")
     paths = {}
     for value in values:
         if value is not None:
-            path = absolute_path(value)
+            path = working_directory_path(value)
             if path is None:
                 raise ValueError("Invalid working directory")
             paths.setdefault(path, str(path))

@@ -57,22 +57,18 @@ components:
     remy: {backend: reme}
   context_agent:
     auto_memory:
-      backend: base
+      backend: memory
       agent_wrapper: default
       job_tools: &record_tools [read_inbox, shell, view_image, python, apply_patch, list_notes, list_tags, update_frontmatter, search, traverse]
       skills: &record_skills [record-skill, index-skill]
     auto-dream:
-      backend: base
-      topic_name: global
+      backend: dream
       agent_wrapper: default
       personal_agent_id: remy
       job_tools: [read_inbox, shell, view_image, python, apply_patch, list_notes, list_tags, update_frontmatter, search, traverse, manage_reminder]
-      skills: [record-skill, index-skill, reminder_skill]
+      skills: *record_skills
     auto-project:
       backend: project
-      # Map project names to absolute working directories on the source machines.
-      # Example: projects: {reme: [/work/ReMe2, /work/ReMe3], axon: [/work/Axon2]}
-      projects: {}
       agent_wrapper: default
       job_tools: *record_tools
       skills: *record_skills
@@ -88,43 +84,40 @@ jobs:
           description_zh: 核验会话 JSONL 引用时，传入引用中保存的 generation。引用失效时返回 source_expired。
     steps:
       - backend: fs_shell_step
-        read_paths: *note_sources
-        write_paths: &ordinary [project_dir]
+        read_paths: &workspace_files [auto_memory_dir, project_dir, global_dir, resource_dir]
+        write_paths: *workspace_files
         session_sources: &sessions [codex, claude_code]
   python:
     steps:
       - backend: fs_python_step
-        read_paths: *note_sources
-        write_paths: *ordinary
-        batch_write_paths: *note_sources
+        read_paths: *workspace_files
+        write_paths: *workspace_files
   list_notes:
     steps:
       - backend: list_notes_step
-        read_paths: *note_sources
+        read_paths: *workspace_files
         write_paths: []
   update_frontmatter:
     steps:
       - backend: update_frontmatter_step
-        read_paths: *note_sources
-        write_paths: *ordinary
-        batch_write_paths: *note_sources
+        read_paths: *workspace_files
+        write_paths: *workspace_files
   view_image:
     steps:
       - backend: fs_view_image_step
-        read_paths: *note_sources
-        batch_read_paths: [resource_dir/images]
+        read_paths: *workspace_files
+        write_paths: []
   apply_patch:
     steps:
       - backend: fs_apply_patch_step
-        read_paths: *note_sources
-        write_paths: *ordinary
-        batch_write_paths: *note_sources
+        read_paths: *workspace_files
+        write_paths: *workspace_files
   upload:
     steps:
-      - {backend: fs_upload_step, read_paths: [], write_paths: *ordinary}
+      - {backend: fs_upload_step, read_paths: [], write_paths: *workspace_files}
   download:
     steps:
-      - {backend: fs_download_step, read_paths: *note_sources, write_paths: []}
+      - {backend: fs_download_step, read_paths: *workspace_files, write_paths: []}
   read_inbox:
     exposure: internal
     parameters: {type: object, additionalProperties: false, properties: {}}
@@ -134,41 +127,52 @@ jobs:
     parameters:
       type: object
       additionalProperties: false
-      required: [action]
+      not:
+        required: [include_read_hours]
+        anyOf: [{required: [status]}, {required: [notice_id]}]
       properties:
-        action: {enum: [list, add, cancel, mark_read]}
-        status:
-          enum: [pending, read, cancelled]
-          description: Filter list results by reminder status.
-          description_zh: 仅用于按状态筛选 list 结果。
+        action:
+          type: string
+          enum: [list, add, cancel, mark_read]
+          default: list
+          description: Use list (default) to browse reminders or check a returned ID.
+          description_zh: 默认用 list 查提醒列表，也可以按返回的 ID 查一条。
+        priority:
+          type: string
+          enum: [P0, P1, P2]
+          description: P0 for immediate action, P1 for important news that can wait, P2 for a requested digest.
+          description_zh: P0 需要立即关注，P1 重要但可以稍后处理，P2 用于用户要求的汇总。
+        content:
+          type: string
+          pattern: '\S'
+          description: A complete message for the user. Lead with the change, then describe the impact and any decision needed.
+          description_zh: 可直接告知用户的完整消息。先写变化，再说明影响和需要做的决定。
         notice_id:
           type: string
-          minLength: 1
-          description: Use the notice_id returned by list.
-          description_zh: 使用 list 返回的 notice_id。
-        dedup_key:
+          pattern: '\S'
+          description: Use the returned ID to look up one reminder in any state or act on it.
+          description_zh: 使用返回的 ID 查询任意状态的一条提醒，或对该提醒执行操作。
+        status:
           type: string
-          minLength: 1
-          description: Stable event identifier for add. Reuse it on retries.
-          description_zh: add 时标识同一事件，重试时沿用原值。
-        message:
-          type: object
-          additionalProperties: false
-          required: [priority, title, content]
-          properties:
-            priority: {enum: [P0, P1, P2]}
-            title: {type: string, minLength: 1}
-            content: {type: string, minLength: 1}
-            context_refs:
-              type: array
-              items: {type: string, pattern: "^remefs://"}
-              description: Workspace URIs for supporting notes.
-              description_zh: 相关笔记的工作区 URI。
+          enum: [pending, read, cancelled, all]
+          description: Lists default to pending. Use all for the full history. Read means the receiving agent has handled the reminder.
+          description_zh: 列表默认只查待处理提醒，传 all 查看全部历史。read 表示接收 Agent 已处理。
+        include_read_hours:
+          type: integer
+          minimum: 1
+          maximum: 24
+          description: Include reminders handled in the last 1–24 hours alongside all your pending reminders. Omit status and notice_id.
+          description_zh: 在自己发出的全部待处理提醒中，补充最近 1 至 24 小时内接收 Agent 已处理的提醒。不能与 status 或 notice_id 同传。
       allOf:
-        - if: {properties: {action: {const: add}}}
-          then: {required: [message, dedup_key]}
-        - if: {properties: {action: {enum: [cancel, mark_read]}}}
-          then: {required: [notice_id]}
+        - if: {required: [action], properties: {action: {const: add}}}
+          then:
+            required: [priority, content]
+            not: {anyOf: [{required: [notice_id]}, {required: [status]}, {required: [include_read_hours]}]}
+          else: {not: {anyOf: [{required: [priority]}, {required: [content]}]}}
+        - if: {required: [action], properties: {action: {const: cancel}}}
+          then: {required: [notice_id], not: {required: [status]}}
+        - if: {required: [action], properties: {action: {const: mark_read}}}
+          then: {required: [notice_id], not: {required: [status]}}
     steps:
       - {backend: manage_reminder_step, inbox: remy}
   watch_codex:
@@ -187,62 +191,97 @@ jobs:
     steps: *watch_claude
   list_context:
     description: |-
-      Find global, project or session overviews.
+      To resume work, start with session summaries. Look up global preferences or project decisions only when relevant.
 
-      - Browse all three types `{}`
-      - Show global overviews `{"type":"global"}`
-      - Browse project overviews `{"type":"project"}`
-      - Read the mailer project overview `{"type":"project","project_name":"mailer"}`
-      - Find sessions linked to mailer `{"project_name":"mailer"}`
-      - Browse the second page of Codex sessions, five per page `{"type":"session","harness":"codex","limit":5,"page":2}`
-      - Find one session by source and ID `{"harness":"codex","session_id":"mail-42"}`
-      - Count sessions by source `{"group_by":"harness"}`
+      Sessions are ordered by recent activity. No project setup is required.
+      - Find where the task left off among the three most recent sessions `{"type":"session","limit":3}`
+      - Check only the most recently active session `{"type":"session","limit":1}`
+      - List recent Claude Code sessions `{"type":"session","harness":"claude_code","limit":5}`
+      - Keep the filters and page size for the next page `{"type":"session","harness":"claude_code","limit":5,"page":2}`
+      - Look up an ID across sources `{"type":"session","session_id":"mail-42"}`
+      - Pin down one session by source and ID `{"type":"session","harness":"codex","session_id":"mail-42"}`
+      - Count sessions by source `{"type":"session","group_by":"harness"}`
 
-      To read the full overview, use the returned origin_path in Shell when present, e.g. `cat remefs://project/mailer/OVERVIEW.md`.
+      For session details, scan `description` in `session.items`. If `origin_path` is present, open the full overview with Shell, for example `cat remefs://auto_memory/codex/mail-42/OVERVIEW.md`. A null path means no summary is available yet. Use `search` for keywords in notes.
+
+      Additional context
+      - Check user preferences that apply across projects `{"type":"global"}`
+      - Browse available project summaries `{"type":"project"}`
+      - Check conventions and decisions for mailer `{"type":"project","project_name":"mailer"}`
+
+      Filtering sessions by project requires configured working directories. Check bindings with `manage_agent` using `action=list_projects`. All filters must match.
+      - Find sessions linked to mailer across sources `{"type":"session","project_name":"mailer"}`
+      - Check the five most recent Codex sessions for mailer `{"type":"session","project_name":"mailer","harness":"codex","limit":5}`
+      - Count mailer sessions by source `{"type":"session","project_name":"mailer","group_by":"harness"}`
+
+      Use `{}` to browse all three categories or `{"limit":3}` for up to three entries per category. Each has its own `items`, `total` and `total_pages`.
     description_zh: |-
-      查询全局、项目或会话概览。
+      接续工作时，优先查会话摘要。需要了解用户偏好或项目决策时，再按需查全局或项目概览。
 
-      - 浏览全部三类概览 `{}`
-      - 只查全局概览 `{"type":"global"}`
-      - 列出各项目概览 `{"type":"project"}`
-      - 查 mailer 的项目概览 `{"type":"project","project_name":"mailer"}`
-      - 查 mailer 关联的会话 `{"project_name":"mailer"}`
-      - 分页浏览 Codex 会话，每页 5 条 `{"type":"session","harness":"codex","limit":5,"page":2}`
-      - 按来源和会话 ID 定位一条会话 `{"harness":"codex","session_id":"mail-42"}`
-      - 按来源统计会话数 `{"group_by":"harness"}`
+      会话按最近活跃时间倒序排列，无需配置项目。
+      - 从最近 3 次会话中找上次的进展 `{"type":"session","limit":3}`
+      - 只看最近活跃的一次会话 `{"type":"session","limit":1}`
+      - 查最近 5 次 Claude Code 会话 `{"type":"session","harness":"claude_code","limit":5}`
+      - 保留筛选条件和每页条数，查看第 2 页 `{"type":"session","harness":"claude_code","limit":5,"page":2}`
+      - 只知道会话 ID，跨来源查找 `{"type":"session","session_id":"mail-42"}`
+      - 已知来源和 ID，精确定位一次会话 `{"type":"session","harness":"codex","session_id":"mail-42"}`
+      - 统计各来源的会话数 `{"type":"session","group_by":"harness"}`
 
-      要读完整概览，先看返回的 origin_path。若有路径，可在 Shell 中执行类似 `cat remefs://project/mailer/OVERVIEW.md` 的命令。
+      查看会话明细时，先读 `session.items` 中的 `description`，选出相关会话。需要完整概览时，用 Shell 打开返回的 `origin_path`，例如 `cat remefs://auto_memory/codex/mail-42/OVERVIEW.md`。路径为空表示暂时没有可用摘要。按关键词查笔记正文用 `search`。
+
+      按需补充背景
+      - 查跨项目通用的用户偏好 `{"type":"global"}`
+      - 浏览已有的项目概览 `{"type":"project"}`
+      - 查 mailer 的项目约定和决策 `{"type":"project","project_name":"mailer"}`
+
+      按项目筛选会话需要先绑定工作目录，用 `manage_agent` 的 `action=list_projects` 查看绑定。多个筛选条件取交集。
+      - 查 mailer 在各来源的相关会话 `{"type":"session","project_name":"mailer"}`
+      - 只看 mailer 最近 5 次 Codex 会话 `{"type":"session","project_name":"mailer","harness":"codex","limit":5}`
+      - 统计 mailer 在各来源的会话数 `{"type":"session","project_name":"mailer","group_by":"harness"}`
+
+      需要同时浏览三类概览时传 `{}`，每类最多看 3 条用 `{"limit":3}`。各类独立分页，分别返回 `items`、`total` 和 `total_pages`。
     parameters:
       type: object
       additionalProperties: false
       properties:
         type:
           type: string
-          enum: [session, project, global]
-          description: With no filters, list all three types. Use session for harness, session_id or group_by.
-          description_zh: 无筛选条件时列出全部三类。harness、session_id 和 group_by 仅适用于 session。
+          enum: [session, global, project]
+          description: Omit for all three categories. With project_name, harness, session_id or group_by, the default is session.
+          description_zh: 省略时默认查三类。传 project_name、harness、session_id 或 group_by 时默认查 session。
         harness:
           type: string
           minLength: 1
-          description: Filter sessions by source, such as codex or claude_code.
-          description_zh: 按来源筛选会话，例如 codex 或 claude_code。
+          description: Exact session source, such as codex or claude_code. Combine with project_name to narrow the results.
+          description_zh: 精确匹配会话来源，例如 codex 或 claude_code。可与 project_name 组合筛选。
         session_id:
           type: string
           minLength: 1
-          description: Filter sessions by ID. Include harness to identify the source.
-          description_zh: 按 ID 筛选会话，可同时传 harness 限定来源。
+          description: Match an exact ID. The same ID can occur under different sources. Add harness to identify one session.
+          description_zh: 精确匹配会话 ID。不同来源可能使用相同 ID，加上 harness 可唯一定位会话。
         project_name:
           type: string
           minLength: 1
-          description: A project name alone selects its sessions. Add type=project for the project overview.
-          description_zh: 单传项目名会查该项目的会话。查项目概览时加 type=project。
+          description: Exact project name for session or project queries. Use type=session for linked sessions or type=project for the project overview.
+          description_zh: 精确匹配项目名，仅用于 session 或 project。用 type=session 查关联会话，type=project 查项目概览。
         group_by:
           type: string
           const: harness
-          description: Count sessions by harness. Each row includes session_count.
-          description_zh: 按来源统计会话数，返回各来源的 session_count。
-        limit: {type: integer, minimum: 1, maximum: 20, default: 20}
-        page: {type: integer, minimum: 1, default: 1}
+          description: Count matching sessions by source before paging. Each row contains harness and session_count. The total counts sources.
+          description_zh: 将筛选后的会话按来源计数，再分页。每行返回 harness 和 session_count，total 表示来源数。
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 20
+          default: 20
+          description: Maximum rows per category per page. With group_by, each row represents a source.
+          description_zh: 每类每页最多返回的条数。按来源分组时，每个来源占一条。
+        page:
+          type: integer
+          minimum: 1
+          default: 1
+          description: Start at 1. Keep the same filters and limit when requesting the next page of a category.
+          description_zh: 从 1 开始。按目标类别的 total_pages 判断是否继续，翻页时保留筛选条件和 limit。
       allOf:
         - if:
             anyOf: [{required: [harness]}, {required: [session_id]}, {required: [group_by]}]
@@ -251,63 +290,109 @@ jobs:
           then: {properties: {type: {enum: [session, project]}}}
     steps:
       - {backend: list_context_step}
-  list_projects:
-    description: |-
-      Look up project names and their configured paths, one row per directory.
-
-      - List all visible project bindings `{}`
-      - Find every directory bound to mailer `{"project_name":"mailer"}`
-    description_zh: |-
-      查询项目名与目录的绑定关系，每行对应一个目录。
-
-      - 列出所有可见项目和目录 `{}`
-      - 查 mailer 绑定了哪些目录 `{"project_name":"mailer"}`
-    parameters:
-      type: object
-      additionalProperties: false
-      properties:
-        project_name: {type: string, minLength: 1}
-    steps:
-      - {backend: list_projects_step, context_agent: auto-project}
   manage_agent:
     description: |-
-      Check Context Agent status, enable or disable an agent, or manage its task.
+      Check Context Agent status, enable or disable agents, manage project directories and edit recording tasks.
 
-      - List agents with enabled, running and pending status `{"action":"list"}`
+      Agent status and controls
+      - List all agents, including paused ones `{"action":"list"}`. Check whether each can run (`enabled`), is running (`running`) or has input waiting (`has_pending`).
       - Check just the project agent `{"action":"list","agent_name":"auto-project"}`
-      - Enable the project agent `{"action":"enable","agent_name":"auto-project"}`
-      - Disable the project agent `{"action":"disable","agent_name":"auto-project"}`
-      - Read the full task and its source `{"action":"get_task","agent_name":"auto-project"}`
-      - Replace the entire task, including any requirements to keep `{"action":"update_task","agent_name":"auto-project","task":"Record confirmed decisions by project, cite sources and list open questions."}`
-      - Remove the override and restore the built-in task `{"action":"reset_task","agent_name":"auto-project"}`
-    description_zh: |-
-      查看 Context Agent 状态、启用或停用 Agent，或修改任务说明。
+      - Pause recording for all projects and cancel the project agent's current run `{"action":"disable","agent_name":"auto-project"}`
+      - Enable the agent and resume processing pending input `{"action":"enable","agent_name":"auto-project"}`
 
-      - 列出 Agent，查看是否启用、运行中或有待处理输入 `{"action":"list"}`
-      - 只看项目 Agent 的状态 `{"action":"list","agent_name":"auto-project"}`
-      - 启用项目 Agent `{"action":"enable","agent_name":"auto-project"}`
-      - 停用项目 Agent `{"action":"disable","agent_name":"auto-project"}`
-      - 读取当前任务全文及来源 `{"action":"get_task","agent_name":"auto-project"}`
-      - 替换任务全文，保留的要求也要写入 `{"action":"update_task","agent_name":"auto-project","task":"按项目整理已确认的决策，保留来源并列出未解决的问题。"}`
-      - 删除自定义任务，恢复内置任务 `{"action":"reset_task","agent_name":"auto-project"}`
+      Project directories
+      Pass `paths` as an array of absolute working directories on the source machine. Each directory can belong to only one project. The deepest matching ancestor wins. Binding grants no file access. Changes affect existing session queries immediately and project recording from the next batch. Use `list_context` for summaries.
+      - List visible bindings, one `project_name` and `path` per row `{"action":"list_projects"}`
+      - Add directories without removing existing bindings. The first binding creates the project `{"action":"bind","project_name":"mailer","paths":["/work/mailer","/work/review"]}`
+      - Check the current directories before replacing them `{"action":"list_projects","project_name":"mailer"}`
+      - Replace all directories for an existing project. Include every directory to keep `{"action":"replace","project_name":"mailer","paths":["/work/mailer","/work/staging"]}`
+      - Remove only the specified bindings. Removing the last one preserves notes and the custom task `{"action":"unbind","project_name":"mailer","paths":["/work/staging"]}`
+
+      Recording tasks
+      Choose exactly one target. Use `agent_name` for a regular agent or `project_name` for a bound project. All directories in that project share one task. Read the full task first. `source` is `default` for the packaged task or `workspace` for an override. Updates replace the entire user query template from the next run. Keep the instructions for reading the current batch and the placeholders you need. {path} expands to the target OVERVIEW.md and {current_time} to the current time with its UTC offset.
+      - Read an agent task `{"action":"get_task","agent_name":"auto_memory"}`
+      - Set the complete agent task `{"action":"update_task","agent_name":"auto_memory","task":"Read the current batch and record decisions, evidence and open questions in {path}."}`
+      - Remove the agent override and restore the current packaged task `{"action":"reset_task","agent_name":"auto_memory"}`
+      - Read the task for mailer `{"action":"get_task","project_name":"mailer"}`
+      - Change only the mailer task `{"action":"update_task","project_name":"mailer","task":"Read the current batch and record delivery decisions, test results and unresolved failures in {path}."}`
+      - Restore the packaged project task for mailer alone `{"action":"reset_task","project_name":"mailer"}`
+
+      Only `list_projects` is available with restricted workspace access. All other actions require full workspace access.
+    description_zh: |-
+      查看和启停 Context Agent，管理项目与工作目录的绑定，读取或修改 Agent 和项目的整理任务。
+
+      查看状态与启停
+      - 用 `{"action":"list"}` 查看所有 Agent，包括已停用的 Agent。`enabled` 表示是否启用，`running` 表示是否正在运行，`has_pending` 表示是否有待处理输入。
+      - 只查看项目 Agent 的状态 `{"action":"list","agent_name":"auto-project"}`
+      - 停用整个项目 Agent，取消当前运行，所有项目暂停整理 `{"action":"disable","agent_name":"auto-project"}`
+      - 重新启用项目 Agent，继续处理积压的输入 `{"action":"enable","agent_name":"auto-project"}`
+
+      管理项目目录
+      用 `paths` 数组传入来源机器上的绝对工作目录。同一目录只能属于一个项目，父子目录分别绑定时按最深匹配归属。绑定不会授予文件访问权限。修改后，已有会话的查询结果立即更新，项目整理从下一批起生效。查概览用 `list_context`。
+      - 列出可见绑定，每行返回项目名 `project_name` 和一个目录 `path` `{"action":"list_projects"}`
+      - 追加目录，保留已有绑定。首次绑定时创建项目 `{"action":"bind","project_name":"mailer","paths":["/work/mailer","/work/review"]}`
+      - 替换前先查 mailer 当前绑定的目录 `{"action":"list_projects","project_name":"mailer"}`
+      - 替换已有项目的全部目录，需列出所有要保留的目录 `{"action":"replace","project_name":"mailer","paths":["/work/mailer","/work/staging"]}`
+      - 只解绑指定目录。即使解绑最后一个目录，也会保留笔记和自定义任务 `{"action":"unbind","project_name":"mailer","paths":["/work/staging"]}`
+
+      管理整理任务
+      `agent_name` 和 `project_name` 二选一。普通 Agent 用前者，已绑定的项目用后者。同一项目的所有目录共用一份任务。修改前先读全文，`source` 为 `default` 表示内置任务，`workspace` 表示自定义任务。更新会完整替换用户消息模板，从下次运行起生效。保留读取本批输入的要求和需要的占位符。{path} 会替换为目标 OVERVIEW.md 路径，{current_time} 会替换为带时区偏移的当前时间。
+      - 读取会话 Agent 的任务 `{"action":"get_task","agent_name":"auto_memory"}`
+      - 替换会话 Agent 的任务全文 `{"action":"update_task","agent_name":"auto_memory","task":"读取本批输入，把本次会话的决定、依据和未解决的问题记录到 {path}。"}`
+      - 删除该 Agent 的自定义任务，恢复当前内置版本 `{"action":"reset_task","agent_name":"auto_memory"}`
+      - 读取 mailer 的项目任务 `{"action":"get_task","project_name":"mailer"}`
+      - 只修改 mailer 的整理要求 `{"action":"update_task","project_name":"mailer","task":"读取本批输入，把投递策略的决策、验证结果和未解决的故障记录到 {path}。"}`
+      - 只将 mailer 恢复为内置项目任务 `{"action":"reset_task","project_name":"mailer"}`
+
+      工作区权限受限时只能调用 `list_projects` 查看可见绑定。其他操作需要完整工作区权限。
     parameters:
       type: object
       additionalProperties: false
       properties:
-        action: {type: string, enum: [list, enable, disable, get_task, update_task, reset_task]}
+        action:
+          type: string
+          enum: [list, enable, disable, get_task, update_task, reset_task, list_projects, bind, replace, unbind]
+          default: list
+          description: Defaults to agent status. Use list_projects to inspect directory bindings.
+          description_zh: 默认查询 Agent 状态。查看项目目录绑定用 list_projects。
         agent_name:
           type: string
-          minLength: 1
-          description: Select a name from list. Omit only when listing all available agents.
-          description_zh: 使用 list 返回的名称。仅列出全部可用 Agent 时可省略。
-        task: {type: string, pattern: '\S', description: Complete task text for update_task only., description_zh: 仅在 update_task 时传入完整任务文本。}
-      required: [action]
+          pattern: '\S'
+          description: Name from list. Optional for status, required for enable and disable. For project tasks use project_name alone.
+          description_zh: 使用 list 返回的 Agent 名。查状态时可省略，启停时必填。操作项目任务时只传 project_name。
+        project_name:
+          type: string
+          pattern: '\S'
+          description: Exact project name. Use one Windows-compatible directory name and preserve its spelling. Optional for list_projects. Selects auto-project automatically. Never combine with agent_name.
+          description_zh: 项目名须为 Windows 也支持的单个目录名，保持原始大小写。自动选择 auto-project，不能与 agent_name 同传。查询全部绑定时可省略。
+        task:
+          type: string
+          pattern: '\S'
+          description: Complete task template for update_task. Keep all required instructions and any {path} and {current_time} placeholders.
+          description_zh: 仅 update_task 使用。传入完整任务模板，保留需要的指令和 {path}、{current_time} 占位符。
+        paths:
+          type: array
+          minItems: 1
+          items: {type: string, pattern: '\S'}
+          description: Nonempty array of absolute POSIX or Windows directories. Add with bind, replace all with replace, remove with unbind. The entire change succeeds or fails together.
+          description_zh: 非空数组，填写 POSIX 或 Windows 绝对目录。bind 追加，replace 全量替换，unbind 移除。任一目录无效时整次变更不生效。
       allOf:
-        - if: {properties: {action: {const: list}}}
-          else: {required: [agent_name]}
-        - if: {properties: {action: {const: update_task}}}
+        - if: {properties: {action: {enum: [list, enable, disable]}}}
+          then: {not: {required: [project_name]}}
+        - if: {required: [action], properties: {action: {enum: [enable, disable]}}}
+          then: {required: [agent_name]}
+        - if: {required: [action], properties: {action: {enum: [get_task, update_task, reset_task]}}}
+          then:
+            oneOf: [{required: [agent_name]}, {required: [project_name]}]
+            properties: {agent_name: {not: {const: auto-project}}}
+        - if: {required: [action], properties: {action: {const: update_task}}}
           then: {required: [task]}
           else: {not: {required: [task]}}
+        - if: {required: [action], properties: {action: {enum: [list_projects, bind, replace, unbind]}}}
+          then: {not: {required: [agent_name]}}
+        - if: {required: [action], properties: {action: {enum: [bind, replace, unbind]}}}
+          then: {required: [project_name, paths]}
+          else: {not: {required: [paths]}}
     steps:
       - {backend: manage_agent_step}
   run_auto_memory:

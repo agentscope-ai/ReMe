@@ -12,7 +12,7 @@ const next = path.join(site, ".generated/prompts-next");
 const live = path.join(site, ".generated/prompts");
 const inputs = [
   "reme/builtin/config", "reme/builtin/skills", "reme/components/agent/agent_wrapper",
-  "reme/components/context_agent", "reme/steps/file_system", "reme/steps/inbox",
+  "reme/components/context_agent", "reme/components/client", "reme/steps/file_system", "reme/steps/inbox",
   "plugins/auto-finance/src/reme_auto_finance",
 ];
 

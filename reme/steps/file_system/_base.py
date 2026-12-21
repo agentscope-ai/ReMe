@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from ...components.context_agent.control import current_run
+from ...components.context_agent import ContextRun
 from ...components.file_system import FileSystem, CallScope
 from ...core.dependencies import Ref
 from ...enumeration import ComponentEnum
@@ -22,7 +22,7 @@ class ScopedStep(BaseStep):
     operation = ""
 
     def request_grant(self, file_system, scope):
-        if run := current_run(self):
+        if run := ContextRun.current(self):
             if run.agent.file_system is not file_system:
                 raise PermissionError("Wrong file system for this run")
             scope = scope.intersect(run.scope(self))
@@ -34,9 +34,11 @@ class FileSystemStep(ScopedStep):
 
     @classmethod
     def prepare_options(cls, context, options):
-        for key in ("read_paths", "write_paths", "batch_read_paths", "batch_write_paths"):
-            if key in options:
+        for key in options:
+            if key in ("read_paths", "write_paths"):
                 options[key] = tuple(context.app_config.workspace_path(p) for p in options[key])
+            elif key.endswith("_paths"):
+                raise ValueError(f"Unknown path grant {key!r}. Use read_paths and write_paths.")
         return options
 
     @staticmethod
@@ -48,17 +50,8 @@ class FileSystemStep(ScopedStep):
             ops=options.get("ops"),
         )
 
-    def scope_options(self, options):
-        if not current_run(self):
-            return options
-        return {
-            **options,
-            "read_paths": [*options.get("read_paths", []), *options.get("batch_read_paths", [])],
-            "write_paths": options.get("batch_write_paths", options.get("write_paths", [])),
-        }
-
     async def file_scope(self, allowed_paths):
-        scope = self.configured_scope(self.scope_options(self.kwargs))
+        scope = self.configured_scope(self.kwargs)
         return await self.restrict(scope, allowed_paths, self.operation)
 
     async def restrict(self, scope, allowed_paths, operation):

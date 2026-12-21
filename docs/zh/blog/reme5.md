@@ -122,7 +122,7 @@ reme shell cmd="cat remefs://project/mailer/tue.md"
 ![客户端使用同一个上下文查询入口](../../figure/reme5/hub.svg)
 
 ```bash
-reme list_projects
+reme manage_agent action=list_projects
 reme list_context type=project project_name=mailer
 reme list_context type=session
 ```
@@ -141,7 +141,7 @@ reme list_context type=session
 
 新收到一条消息，并不意味着人需要立刻知道。重复内容可以合并，背景信息可以保存在笔记里。只有当新证据改变了用户要做的决定，提醒才可能值得发出。
 
-仓库里的 [Auto Finance](../plugins/auto-finance.md) 是一个具体例子。它定期读取财经快讯和 BTC 当日日线快照，按领域任务判断是否记录或提醒。发送方用稳定的去重键标识事件，接收方可以用 `reme manage_reminder action=list status=pending` 查看待处理事项。
+仓库里的 [Auto Finance](../plugins/auto-finance.md) 是一个具体例子。它定期读取财经快讯和 BTC 当日日线快照，按领域任务判断是否记录或提醒。发送方先对照待处理和近期已处理的提醒，跳过重复事件，接收方可以用 `reme manage_reminder action=list status=pending` 查看待处理事项。
 
 ![领域 Agent 判断变化后可记录笔记，也可生成一条待处理提醒](../../figure/reme5/reminders.svg)
 

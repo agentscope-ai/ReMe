@@ -36,7 +36,7 @@ reme search query=timeout
 ```bash
 reme manage_agent action=list
 reme list_context type=session harness=codex limit=5
-reme list_projects
+reme manage_agent action=list_projects
 ```
 
 1. **没有会话。** 核对[监听目录和文件名模式](./connector.md)。新建的 Watcher 默认从日志末尾开始，请在启动后完成一轮新对话。

@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from .....constants import PROACTIVE_MESSAGE_ID_PREFIX
-from .....core.job_scope import tool_name
 from .....core.registry import R
 from .....enumeration import ChunkEnum
 from .....schema import (
@@ -92,65 +91,54 @@ class CodexAgentWrapper(BaseAgentWrapper):
         if invalid:
             raise TypeError(f"Configure Codex process options on codex_app_server: {', '.join(invalid)}")
 
-    def _merged_kwargs(self, kwargs: dict[str, Any]) -> dict[str, Any]:
-        self._reject_server_options(kwargs)
-        invalid = sorted({"app_server", "cwd"}.intersection(kwargs))
-        if invalid:
-            raise TypeError(f"Configure Codex wrapper options on the component: {', '.join(invalid)}")
-        return super()._merged_kwargs(kwargs)
-
     @staticmethod
     def _enum(enum_cls: Any, value: Any, default: Any = None) -> Any:
         if value is None:
             return default
         return value if isinstance(value, enum_cls) else enum_cls(value)
 
-    def _thread_options(self, kwargs: dict[str, Any], jobs=()) -> dict[str, Any]:
+    def _thread_options(self, kwargs: dict[str, Any]) -> dict[str, Any]:
         from openai_codex import ApprovalMode, Sandbox
         from openai_codex.types import Personality, ThreadSource, ThreadStartSource
 
+        resume = kwargs.get("resume") or kwargs.get("session_id")
         config = dict(kwargs.get("config") or {})
         if kwargs.get("sandbox") == "workspace-write" and kwargs.get("sandbox_network_access") is not None:
             config["sandbox_workspace_write.network_access"] = kwargs["sandbox_network_access"]
-        base_instructions = (
-            kwargs["base_instructions"]
-            if "base_instructions" in kwargs
-            else self.get_base_instructions([tool_name(job.name) for job in jobs])
-        )
         options = {
             "approval_mode": self._enum(ApprovalMode, kwargs.get("approval_mode"), ApprovalMode.deny_all),
-            "base_instructions": base_instructions,
             "config": config,
             "cwd": str(self.cwd),
-            "developer_instructions": kwargs.get("system_prompt"),
             "model": kwargs.get("model"),
             "model_provider": kwargs.get("model_provider"),
             # Let Codex resolve an unspecified policy on resume. Runtimes supply their policy on cold resumes.
             "sandbox": self._enum(
                 Sandbox,
                 kwargs.get("sandbox"),
-                None if kwargs.get("resume") or kwargs.get("session_id") else Sandbox.full_access,
+                None if resume else Sandbox.full_access,
             ),
             "service_tier": kwargs.get("service_tier"),
         }
-        if kwargs.get("fork_session"):
-            if kwargs.get("ephemeral"):
-                # Paginated ephemeral forks require excludeTurns; inherited model context is unchanged.
-                options["include_turns"] = False
+        fork = kwargs.get("fork_session")
+        if fork or not resume:
             options.update(
                 ephemeral=kwargs.get("ephemeral"),
                 thread_source=self._enum(ThreadSource, kwargs.get("thread_source")),
             )
+        if fork:
+            if kwargs.get("ephemeral"):
+                # Paginated ephemeral forks require excludeTurns; inherited model context is unchanged.
+                options["include_turns"] = False
             if kwargs.get("personality") is not None:
                 options["config"]["personality"] = kwargs["personality"]
             return options
         options["personality"] = self._enum(Personality, kwargs.get("personality"))
-        if not (kwargs.get("resume") or kwargs.get("session_id")):
+        if not resume:
+            # Codex persists base instructions at creation, even before the first turn.
             options.update(
-                ephemeral=kwargs.get("ephemeral"),
+                base_instructions=self.system_prompt,
                 service_name=kwargs.get("service_name"),
                 session_start_source=self._enum(ThreadStartSource, kwargs.get("session_start_source")),
-                thread_source=self._enum(ThreadSource, kwargs.get("thread_source")),
             )
         return options
 
@@ -178,7 +166,7 @@ class CodexAgentWrapper(BaseAgentWrapper):
             async with self.app_server.thread(
                 thread_id,
                 fork=fork,
-                options={} if compact else self._thread_options(kwargs, jobs),
+                options={} if compact else self._thread_options(kwargs),
                 # Append, guard and compaction reopen the native thread without changing tools.
                 native_tools=compact or kwargs["native_tools"],
                 turn_options={} if compact else self._turn_options(kwargs),

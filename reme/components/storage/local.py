@@ -5,7 +5,6 @@ import ctypes
 import errno
 import itertools
 import os
-import re
 import stat
 import sys
 from contextlib import ExitStack, AsyncExitStack, asynccontextmanager, contextmanager
@@ -16,7 +15,7 @@ from pathlib import Path
 from weakref import WeakValueDictionary
 
 from ...core.registry import R
-from ...schema.file_path import BackendPath, PathGrant, RemePath
+from ...schema.file_path import BackendPath, PathGrant, RemePath, validate_portable_filename
 from ...schema.storage import BackendFileInfo, BackendMutationReceipt, StorageOperations
 from ...schema.file_system_error import FileSystemError
 from ...schema.storage_config import LocalStorageConfig
@@ -62,13 +61,12 @@ class LocalStorage(BaseStorage):
         return any(path[: len(root)] == root or (ancestors and root[: len(path)] == path) for root in self._reserved)
 
     def _check_name(self, parent, name):
-        if os.name == "nt" and (
-            any(char in '<>:"|?*' for char in name)
-            or name.endswith((".", " "))
-            or re.fullmatch(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?", name, re.IGNORECASE)
-        ):
-            raise FileSystemError("unsupported_filename", "filename is unsupported on Windows")
-        if os.name != "nt" and sys.platform != "darwin":
+        if os.name == "nt":
+            try:
+                validate_portable_filename(name)
+            except ValueError as exc:
+                raise FileSystemError("unsupported_filename", str(exc)) from exc
+        elif sys.platform != "darwin":
             return
         try:
             self._os.stat(name, dir_fd=parent, follow_symlinks=False)

@@ -48,25 +48,6 @@ class CcAgentWrapper(BaseAgentWrapper):
         self._warned_relay = False
         self._session_owner: CcSessions | None = None
 
-    def get_session_system_prompt(self, prompt: str) -> str | dict[str, Any]:
-        """Append Runtime instructions to Claude Code's configured native preset."""
-        preset = self.kwargs.get("system_prompt")
-        if not isinstance(preset, dict):
-            return prompt
-        if preset.get("type") != "preset" or preset.get("preset") != "claude_code":
-            raise ValueError("Runtime role instructions require the claude_code system prompt preset")
-        return {**preset, "append": "\n\n".join(text for text in (preset.get("append", ""), prompt) if text)}
-
-    def _append_system_prompt(self, prompt, section):
-        """Preserve Claude's native system prompt form and snapshot settings."""
-        if isinstance(prompt, dict):
-            if prompt["type"] == "file":
-                prompt = (self.cwd / prompt["path"]).read_text(encoding="utf-8")
-            else:
-                key = "append" if prompt["type"] == "preset" else "prompt"
-                return {**prompt, key: super()._append_system_prompt(prompt.get(key), section)}
-        return super()._append_system_prompt(prompt, section)
-
     @property
     def session_path(self) -> Path:
         """Directory used for persisted Claude Code sessions."""
@@ -94,21 +75,16 @@ class CcAgentWrapper(BaseAgentWrapper):
 
     def _injection_options(self, session_id: str, data: SessionData, *, new: bool = False, overrides=None):
         """Build a short-lived, tool-free client for native context injection."""
-        options = self._build_options(
-            "",
-            **self._merged_kwargs(
-                {
-                    **(overrides or {}),
-                    "job_tools": [],
-                    "mcp_servers": {},
-                    "tools": [],
-                    "output_schema": None,
-                    "resume": None if new else session_id,
-                    "session_id": session_id if new else None,
-                    "fork_session": False,
-                },
-            ),
+        config = dict(self.kwargs if overrides is None else overrides)
+        config.update(
+            job_tools=[],
+            native_tools=False,
+            output_schema=None,
+            fork_session=False,
+            resume=None if new else session_id,
+            session_id=session_id if new else None,
         )
+        options = self._build_options("", **config)
         options.cwd = data.cwd
         options.env["CLAUDE_CONFIG_DIR"] = data.config_dir
         options.env["CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS"] = "1"
@@ -381,24 +357,13 @@ class CcAgentWrapper(BaseAgentWrapper):
         skip_keys = {"job_tools", "injected_job_kwargs", "output_schema", "api_key", "base_url", "credential"}
         option_fields = {field.name for field in fields(ClaudeAgentOptions)}
         option_kwargs = {key: value for key, value in kwargs.items() if key not in skip_keys and key in option_fields}
-        role = option_kwargs.get("system_prompt")
+        option_kwargs["system_prompt"] = {"type": "custom", "prompt": self.system_prompt, "snapshot": False}
         jobs = self._bound_tools(kwargs)
         names = frozenset(job.name for job in jobs)
         sdk_tools = [
             self._make_tool(job, kwargs.get("tool_context_id"), kwargs.get("injected_job_kwargs"), names)
             for job in jobs
         ]
-        tool_names = [f"mcp__{self.MCP_SERVER_NAME}__{tool.name}" for tool in sdk_tools]
-        base = self.get_base_instructions(tool_names)
-        if isinstance(role, dict):
-            option_kwargs["system_prompt"] = self._append_system_prompt(role, base)
-        else:
-            # Refresh the granted tools on resume.
-            option_kwargs["system_prompt"] = {
-                "type": "custom",
-                "prompt": self._append_system_prompt(base, role),
-                "snapshot": False,
-            }
         if not kwargs.get("native_tools", self.native_tools):
             option_kwargs.update(
                 tools=[], skills=[], mcp_servers={}, strict_mcp_config=True, plugins=[], setting_sources=[]
@@ -472,7 +437,7 @@ class CcAgentWrapper(BaseAgentWrapper):
                 tools=sdk_tools,
             )
             opts.allowed_tools = list(opts.allowed_tools)
-            opts.allowed_tools.extend(tool_names)
+            opts.allowed_tools.extend(f"mcp__{self.MCP_SERVER_NAME}__{tool.name}" for tool in sdk_tools)
 
         if (output_schema := kwargs.get("output_schema")) is not None:
             opts.output_format = {"type": "json_schema", "schema": output_schema}
@@ -498,8 +463,7 @@ class CcAgentWrapper(BaseAgentWrapper):
                     self._sessions.location(sdk), sdk.session_store
                 )
             options["continue_conversation"] = False
-        # The native project follows the saved session unless this call specifies a cwd.
-        if options.get("resume") and "cwd" not in kwargs:
+        if options.get("resume"):
             options.pop("cwd", None)
         return options
 

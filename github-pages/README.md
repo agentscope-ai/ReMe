@@ -77,7 +77,7 @@ The production build is written to `github-pages/dist/` for the GitHub Pages wor
   The Parameters tab renders the localized Job schema, including nested fields and conditional requirements.
   The JSON copy action includes the full parameter schema. Batch-specific limits are applied later by Steps.
   The examples use sample paths and a fixed timestamp. Regenerate the site
-  after changing templates or Skills. Keep its formatting in sync with `ContextAgent.instructions` and plugin overrides.
+  after changing templates or Skills. Keep placeholder substitution in sync with `PromptHandler.render_template`.
 - `scripts/generate-content.mjs`: source mirroring and reference generation
 
 When adding a canonical guide, add both `docs/zh/<name>.md` and `docs/en/<name>.md`, then include it in the appropriate

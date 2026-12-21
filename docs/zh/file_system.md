@@ -13,16 +13,17 @@ reme shell cmd="cat remefs://project/mailer/mon.md"
 reme python code="print(len(reme.cat('remefs://project/mailer/mon.md').text.splitlines()))"
 ```
 
-## file_system 预设
+## 外部文件工具的目录权限
 
-| 目录 | Shell 与 Python | 用途 |
+| 默认目录 | `file_system` | `default` |
 | --- | --- | --- |
-| project | 读写 | 按项目分目录保存笔记，Markdown 默认进入索引 |
-| resource | 只读 | 读取授权的来源材料。需要传入文件时使用上传接口 |
+| `project/` | 读写 | 读写 |
+| `resource/` | 读写 | 读写 |
+| `auto_memory/`、`global/` | 未开放 | 读写 |
 
-Job、服务和本次调用的授权共同限制操作范围。若读写失败，先检查当前预设与目标路径。不要通过其他入口绕过权限。
+Shell、Python、补丁、元数据、图片和文件传输工具共用上表的目录范围。上传只写，下载、图片查看和 `list_notes` 只读，`update_frontmatter` 用于编辑已有 Markdown 文件的 YAML 文件头。具体操作仍受服务、Job、本次调用及存储权限限制。本机文件传输需要单独授权。[Context Agent](./context_agent.md) 仅能在本批目标目录维护笔记。
 
-`default` 预设还会索引 `auto_memory/` 下的会话概览和 `global/` 下的长期偏好。普通 Agent 可以读取这些记录，由 Context Agent 维护。
+两个预设都会索引项目笔记，`default` 还索引会话和全局笔记。`resource/` 不进入笔记索引。上下文索引另读会话活动元数据。修改采集的会话 JSONL 或配套元数据可能使引用失效，并中断采集或待处理批次。核对某次会话引用时，在 Shell 调用中传入该引用的 `expected_generation`，失效时会返回 `source_expired`。直接操作文件时可省略此参数。
 
 ## 用一份补丁修改多个文件
 

@@ -3,7 +3,6 @@
 import socket
 import stat
 import sys
-import unicodedata
 import zipfile
 from contextvars import ContextVar
 from hashlib import blake2b
@@ -11,7 +10,7 @@ from os import urandom
 from pathlib import Path
 from tempfile import SpooledTemporaryFile
 
-from ...schema.file_path import RemePath, is_windows_reserved
+from ...schema.file_path import RemePath, portable_filename_key, validate_portable_filename
 from ...schema.file_system_error import FileSystemError
 from ...schema.storage import WriteCondition
 from ...utils.concurrency import complete_in_thread
@@ -119,8 +118,6 @@ def entries(archive, limits):
         directory = member.is_dir()
         parts = tuple(name.removesuffix("/").split("/"))
         RemePath(parts)
-        if any(":" in p or p.endswith((" ", ".")) or is_windows_reserved(p) for p in parts):
-            raise ValueError("Invalid portable filename")
         kind = stat.S_IFMT(member.external_attr >> 16)
         if kind not in (0, stat.S_IFDIR if directory else stat.S_IFREG):
             raise ValueError("Special archive entries are unsupported")
@@ -132,9 +129,11 @@ def entries(archive, limits):
         total += member.file_size
         if total > limits.max_total_write_bytes or directory and member.file_size:
             raise ValueError("Invalid archive size")
-        for depth in range(1, len(parts) + 1):
+        key = ()
+        for depth, part in enumerate(parts, 1):
+            validate_portable_filename(part)
             prefix = parts[:depth]
-            key = tuple(unicodedata.normalize("NFC", p).casefold() for p in prefix)
+            key += (portable_filename_key(part),)
             if spelling.setdefault(key, prefix) != prefix:
                 raise ValueError("Ambiguous archive filename")
             if depth < len(parts) and result.setdefault(prefix, None) is not None:

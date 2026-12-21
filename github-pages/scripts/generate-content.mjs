@@ -2,7 +2,7 @@ import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
-import { agentReference, formatPrompt, localizedParameters, referenceMarkdown } from "./agent-reference.mjs";
+import { agentReference, formatPrompt, localizedParameters, localizedText, referenceMarkdown } from "./agent-reference.mjs";
 
 const siteDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoDir = path.resolve(siteDir, "..");
@@ -39,7 +39,7 @@ const overviewHeaders = {
 const jobGroups = [
   { id: "files", zh: "文件操作", en: "Files", expanded: true, names: ["shell", "python", "apply_patch", "view_image", "upload", "download", "list_notes", "update_frontmatter"] },
   { id: "retrieval", zh: "索引", en: "Index", names: ["search", "list_tags", "traverse"] },
-  { id: "agent", zh: "管理", en: "Management", names: ["read_inbox", "list_context", "list_projects", "manage_agent", "manage_reminder"] },
+  { id: "agent", zh: "管理", en: "Management", names: ["read_inbox", "list_context", "manage_agent", "manage_reminder"] },
   { id: "system", zh: "系统", en: "System", names: ["health_check", "help", "version"] },
 ];
 
@@ -57,12 +57,27 @@ function groupJobs(names, language) {
 function cliExamples(name, job, aliases) {
   if (name === "list_notes") return ["reme list_notes path=remefs://project/mailer"];
   if (name === "update_frontmatter") return ["reme update_frontmatter path=remefs://project/mailer/mon.md key=my_key value=my_value"];
-  if (name === "list_tags") return ["reme list_tags path=remefs://project/mailer order_by=file_count page_size=5"];
+  if (name === "list_tags") return ["reme list_tags path=remefs://project/mailer order_by=file_count order=desc page_size=5"];
   if (name === "traverse") return ["reme traverse path=remefs://project/mailer/tue.md direction=backward depth=1"];
-  if (name === "list_context") return ["reme list_context type=session"];
-  if (name === "list_projects") return ["reme list_projects"];
-  if (["manage_agent", "manage_reminder"].includes(name)) return [`reme ${name} action=list`];
-  if (name === "view_image") return ["reme view_image path=remefs://project/mailer/board.png"];
+  if (name === "list_context") return [
+    "reme list_context type=session limit=3",
+    "reme list_context type=session harness=codex session_id=mail-42",
+    "reme list_context type=global",
+    "reme list_context type=project project_name=mailer",
+  ];
+  if (name === "manage_agent") return [
+    "reme manage_agent action=list",
+    "reme manage_agent action=list_projects",
+    `reme manage_agent action=bind project_name=mailer paths='["/work/mailer"]'`,
+    "reme manage_agent action=get_task project_name=mailer",
+  ];
+  if (name === "manage_reminder") return [
+    "reme manage_reminder action=list",
+    "reme manage_reminder action=list status=all",
+    "reme manage_reminder action=list notice_id=NOTICE_ID",
+    "reme manage_reminder action=mark_read notice_id=NOTICE_ID",
+  ];
+  if (name === "view_image") return ["reme view_image path=remefs://project/mailer/board.png detail=high"];
   if (name === "shell") return ['reme shell cmd="cat remefs://project/mailer/tue.md"'];
   if (name === "apply_patch") return ["reme apply_patch < changes.patch"];
   if (name === "python") return [`reme python code="print(reme.ls('remefs://project/mailer'))"`];
@@ -88,13 +103,18 @@ function typeLabel(schema = {}) {
 // These are the action-dependent requirements used by the built-in Job schemas.
 function requirement(name, parameters, zh) {
   if (parameters.required?.includes(name)) return zh ? "是" : "yes";
+  const requirements = [];
   for (const rule of parameters.allOf || []) {
     const action = rule.if?.properties?.action;
     if (!action) continue;
     const actions = (action.enum || [action.const]).map((value) => "`" + value + "`").join(" / ");
-    if (rule.then?.required?.includes(name)) return actions;
-    if (rule.else?.required?.includes(name)) return zh ? `除 ${actions} 外` : `except ${actions}`;
+    if (rule.then?.required?.includes(name)) requirements.push(actions);
+    if (rule.else?.required?.includes(name)) requirements.push(zh ? `除 ${actions} 外` : `except ${actions}`);
+    if (rule.then?.oneOf?.some(option => option.required?.includes(name))) {
+      requirements.push(actions + (zh ? " 二选一" : " (one of two)"));
+    }
   }
+  if (requirements.length) return requirements.join(zh ? "，" : ", ");
   if (parameters.anyOf?.some((option) => option.required?.includes(name))) return zh ? "任选其一" : "one of";
   return zh ? "否" : "no";
 }
@@ -153,14 +173,15 @@ function buildJobReference(config, language, baseJobs, tools) {
       const parameters = structuredClone(tool?.parameters ?? localizedParameters(job.parameters ?? {}, language));
       if (name === "manage_reminder") {
         // The public Job acts as recipient. The prompt explorer shows both roles.
-        delete parameters.properties.dedup_key;
-        delete parameters.properties.message;
-        parameters.properties.action.enum = ["list", "mark_read"];
-        parameters.allOf = [{ if: { properties: { action: { const: "mark_read" } } }, then: { required: ["notice_id"] } }];
+        for (const field of ["priority", "content", "include_read_hours"]) delete parameters.properties[field];
+        delete parameters.not;
+        const actions = ["list", "mark_read"];
+        parameters.properties.action.enum = actions;
+        parameters.allOf = parameters.allOf.filter(rule => actions.includes(rule.if.properties.action.const));
       }
       const properties = parameters.properties ?? {};
       // The Job reference describes a normal call. The prompt explorer keeps every flag and placeholder.
-      let summary = tool?.description ?? (isZh && job.description_zh || job.description);
+      let summary = tool?.description ?? localizedText(job, "description", language);
       if (tool?.dynamic) {
         const writable = job.steps[0].write_paths?.length && !config.components.file_system.default.read_only;
         summary = formatPrompt(summary, [writable ? "writable" : "readonly", "recipient"]);
@@ -214,8 +235,8 @@ function buildJobReference(config, language, baseJobs, tools) {
       }
       if (name === "list_context") {
         lines.push(isZh
-          ? "参见[跨会话查询示例](../context.md)。"
-          : "See [cross-session query examples](../context.md).", "");
+          ? "参见[按场景选择参数和解读查询结果](../context.md#list-context)。"
+          : "See [query combinations and example results](../context.md#list-context).", "");
       }
       lines.push(
         isZh
@@ -278,7 +299,7 @@ async function loadConfig(filename, ancestors = []) {
 
 const skillsRoot = path.join(repoDir, "reme/builtin/skills");
 const skillNames = (await readdir(skillsRoot, { withFileTypes: true }))
-  .filter((entry) => entry.isDirectory() && !entry.name.endsWith("_zh") && !entry.name.startsWith("."))
+  .filter((entry) => entry.isDirectory() && !/_[a-z]{2,8}$/.test(entry.name) && !entry.name.startsWith("."))
   .map((entry) => entry.name).sort((a, b) => a === "reme" ? -1 : b === "reme" ? 1 : a.localeCompare(b));
 
 // The two tutorials and the interactive home page share the same runnable examples.
@@ -309,7 +330,7 @@ for (const language of ["zh", "en"]) {
     await writeFile(path.join(outputDir, language, page + ".md"), referenceMarkdown(data, language, kind));
   }
   sourceMap[`${language}/reference/skills.md`] = "reme/builtin/skills";
-  sourceMap[`${language}/prompts.md`] = "reme/components/context_agent/base.yaml";
+  sourceMap[`${language}/prompts.md`] = "reme/components/context_agent";
   await writeFile(destination, buildJobReference(defaultConfig, language, baseConfig.jobs, data.tools));
   sourceMap[`${language}/reference/jobs.md`] = "reme/builtin/config/default.yaml";
 }

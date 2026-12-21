@@ -309,8 +309,6 @@ class AsAgentWrapper(BaseAgentWrapper):
         self._cleanup_expired_sessions()
 
         job_tools = self._job_tools(kwargs)
-        base = self.get_base_instructions([tool.name for tool in job_tools])
-        system_prompt = self._append_system_prompt(base, kwargs.get("system_prompt"))
         native_tools_enabled = kwargs.get("native_tools", self.native_tools)
         hosted_tools = (kwargs.get("tools") or []) if native_tools_enabled else []
         if isinstance(model, SearchModelMixin):
@@ -348,7 +346,7 @@ class AsAgentWrapper(BaseAgentWrapper):
         agent = self._create_agent(
             options=kwargs,
             name=self.name,
-            system_prompt=system_prompt,
+            system_prompt=self.system_prompt,
             model=model,
             toolkit=toolkit,
             state=state,

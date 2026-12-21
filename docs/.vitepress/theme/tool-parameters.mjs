@@ -43,10 +43,13 @@ function condition(test, zh, otherwise) {
   return names + (otherwise ? " omitted" : " supplied");
 }
 
-// Select a mode only when the schema actually branches on a required enum field.
+// A default action can be omitted by callers and still selects a parameter set.
 export function parameterMode(schema) {
-  return schema.required?.find(key => schema.properties?.[key]?.enum &&
-    schema.allOf?.some(rule => rule.if?.properties?.[key]));
+  return Object.keys(schema.properties ?? {}).find(key => {
+    const field = schema.properties[key];
+    return field.enum && (schema.required?.includes(key) || field.default !== undefined) &&
+      schema.allOf?.some(rule => rule.if?.properties?.[key]);
+  });
 }
 
 export function parameterRows(schema, zh, selected = undefined) {
@@ -54,7 +57,8 @@ export function parameterRows(schema, zh, selected = undefined) {
   return Object.entries(schema.properties ?? {}).map(([name, field]) => {
     const variants = field.oneOf ?? field.anyOf ?? [];
     const alternative = schema.anyOf?.some(option => option.required?.includes(name));
-    let status = schema.required?.includes(name) ? "required" : alternative ? "alternative" : "optional";
+    const explicitMode = name === mode && selected !== undefined && selected !== field.default;
+    let status = explicitMode || schema.required?.includes(name) ? "required" : alternative ? "alternative" : "optional";
     const hints = [];
     for (const rule of schema.allOf ?? []) {
       if (!rule.if) continue;
@@ -65,18 +69,24 @@ export function parameterRows(schema, zh, selected = undefined) {
         const target = rule[branch];
         if (!target) continue;
         const required = target.required?.includes(name);
-        const excluded = target.not?.required?.includes(name);
+        const forbidden = schema.not;
+        const conflicts = forbidden?.required?.length === 1 && forbidden.required[0] === name &&
+          forbidden.anyOf?.some(option => option.required?.every(key => target.required?.includes(key)));
+        const excluded = conflicts || target.not?.required?.includes(name) ||
+          target.not?.anyOf?.some(option => option.required?.includes(name));
+        const exclusive = target.oneOf?.some(option => option.required?.includes(name));
         if (active) {
+          if (exclusive) status = "exclusive";
           if (required) status = "required";
           if (excluded) status = "excluded";
           continue;
         }
         const changes = target.properties?.[name];
-        if (!required && !excluded && !changes) continue;
-        if (required) status = "conditional";
+        if (!required && !excluded && !changes && !exclusive) continue;
+        if (required || exclusive) status = "conditional";
         const when = condition(rule.if, zh, branch === "else");
         const allowed = changes && choices(changes);
-        const result = required ? (zh ? "必填" : "required") : excluded ? (zh ? "不可用" : "unavailable")
+        const result = exclusive ? (zh ? "二选一" : "choose exactly one") : required ? (zh ? "必填" : "required") : excluded ? (zh ? "不可用" : "unavailable")
           : allowed.length ? (zh ? "仅限 " : "only ") + allowed.join(" / ") : constraints(changes, zh).join(" · ");
         if (result) hints.push(zh ? when + "时，" + result : result + " when " + when);
       }

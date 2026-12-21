@@ -1,7 +1,7 @@
 """Immutable logical and backend paths; URI decoding happens only at this boundary."""
 
-import ntpath
 import re
+import unicodedata
 from dataclasses import dataclass
 from pathlib import PurePosixPath, PureWindowsPath
 from typing import Annotated
@@ -13,13 +13,7 @@ from reme.schema.file_system_error import FileSystemError
 
 BAD_ESCAPE = re.compile(r"%(?![0-9a-fA-F]{2})")
 MAX_URI_BYTES = 4096
-
-
-def is_windows_reserved(name: str) -> bool:
-    """Check a single path component on every host, including Python 3.11 and 3.12."""
-    if hasattr(ntpath, "isreserved"):
-        return ntpath.isreserved(name)
-    return PureWindowsPath(name).is_reserved()
+MAX_FILENAME_BYTES = 255
 
 
 def validate_parts(parts):
@@ -36,6 +30,29 @@ def validate_parts(parts):
             part.encode("utf-8", errors="strict")
     except UnicodeError as exc:
         raise FileSystemError("invalid_path", "path must be valid UTF-8") from exc
+
+
+def validate_portable_filename(name: str, *, suffix: str = "") -> None:
+    """Validate one managed name, reserving space for its longest generated suffix."""
+    try:
+        validate_parts((name,))
+    except FileSystemError as exc:
+        raise ValueError(f"Invalid filename: {name!r}") from exc
+    if len((name + suffix).encode("utf-8")) > MAX_FILENAME_BYTES:
+        raise ValueError(f"Portable filename exceeds {MAX_FILENAME_BYTES} UTF-8 bytes")
+    stem = name.partition(".")[0].rstrip(" ").upper()
+    if (
+        not name.strip()
+        or name.endswith((" ", "."))
+        or any(char in '<>:"|?*' for char in name)
+        or re.fullmatch(r"CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³]", stem)
+    ):
+        raise ValueError(f"Invalid portable filename: {name!r}")
+
+
+def portable_filename_key(name: str) -> str:
+    """Compare spellings without changing the name stored on disk."""
+    return unicodedata.normalize("NFC", name).casefold()
 
 
 def decode_part(raw):

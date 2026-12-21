@@ -27,14 +27,25 @@ def check_wheel(version: str) -> None:
 
     builtin = files("reme").joinpath("builtin")
     assert builtin == package.locate_file("reme/builtin")
-    for name in ("reme", "record-skill", "index-skill", "reminder_skill"):
+    for name in ("reme", "record-skill", "index-skill"):
         for suffix in ("", "_zh"):
             skill = builtin.joinpath("skills", name + suffix, "SKILL.md")
             assert skill.read_text(encoding="utf-8").strip(), skill
     assert files("reme.components.index.keyword").joinpath("stopwords.txt").read_text(encoding="utf-8").strip()
+    for package, resource, key in (
+        ("reme.components.client", "transfer.yaml", "grant"),
+        ("reme.steps.system", "help.yaml", "no_args"),
+    ):
+        prompts = yaml.safe_load(files(package).joinpath(resource).read_text(encoding="utf-8"))
+        assert prompts[key] and prompts[f"{key}_zh"]
+    agents = files("reme.components.context_agent")
+    for backend in ("memory", "project", "dream", "topic"):
+        task = yaml.safe_load(agents.joinpath(f"{backend}.yaml").read_text(encoding="utf-8"))
+        for key in ("task", "task_zh"):
+            assert "{path}" in task[key] and "reme_read_inbox()" in task[key]
     wrapper = files("reme.components.agent.agent_wrapper")
     prompts = yaml.safe_load(wrapper.joinpath("base.yaml").read_text(encoding="utf-8"))
-    assert prompts["base_instructions"] and prompts["base_instructions_zh"]
+    assert prompts["base_system_prompt"] and prompts["base_system_prompt_zh"]
 
     for name in ("file_system", "default", "connector"):
         jobs = resolve_app_config(config=name, log_config=False)["jobs"]

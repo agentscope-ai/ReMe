@@ -1,10 +1,15 @@
 """Exercise the tool arguments returned by a real harness batch."""
 
+import asyncio
 import base64
 import json
 from hashlib import sha256
+from unittest.mock import AsyncMock
 
 import pytest
+
+from reme.components.file_system.runtime.files import ScopedFileOps
+from reme.schema.file_system_error import FileSystemError
 
 IMAGES = [
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
@@ -23,18 +28,23 @@ async def test_harness_inbox_supplies_scoped_tool_arguments(make_app, tmp_path, 
         done = dict(type="task_complete", turn_id=turn_id, last_agent_message="done")
         events.extend({"type": "event_msg", "payload": payload} for payload in (user, done))
     source.write_text("".join(json.dumps(event) + "\n" for event in events))
-    config = {
-        "connector": {"local_codex": {"start_at": "beginning"}},
-        "context_agent": {"auto-project": {"projects": {"mailer": ["/work/mailer"]}}},
-    }
+    config = {"connector": {"local_codex": {"start_at": "beginning"}}}
     expected = [{"path": f"remefs://resource/images/{sha256(base64.b64decode(raw)).hexdigest()}.png"} for raw in IMAGES]
     async with make_app("default", components=config) as app:
+        if job == "run_auto_project":
+            assert (
+                await app.run_job("manage_agent", action="bind", project_name="mailer", paths=["/work/mailer"])
+            ).success
+            task = await app.run_job("manage_agent", action="update_task", project_name="mailer", task="Review {path}.")
+            assert task.success
         assert (await app.run_job("watch_codex")).success
         wrapper = app.context.components["agent_wrapper"]["default"]
         other = tmp_path / "workspace/resource/images/other.png"
         other.write_bytes(base64.b64decode(IMAGES[0]))
 
         async def reply(query, **kwargs):
+            if job == "run_auto_project":
+                assert query == "Review remefs://project/mailer/OVERVIEW.md."
             injected = kwargs["injected_job_kwargs"]
             agent = app.context.components["context_agent"][injected["_context_agent"]]
             note_image = agent.active.path.parent.child("note.png")
@@ -71,3 +81,144 @@ async def test_harness_inbox_supplies_scoped_tool_arguments(make_app, tmp_path, 
         wrapper.reply = reply
         result = await app.run_job(job)
         assert result.success and result.answer["status"] == "completed", result.answer
+
+
+def write_session(tmp_path, key, *, cwd=None):
+    source = tmp_path / f"codex/2026/01/02/rollout-{key}.jsonl"
+    source.parent.mkdir(parents=True, exist_ok=True)
+    events = [
+        {"type": "session_meta", "payload": {"id": key, "cwd": cwd}},
+        {"type": "event_msg", "payload": {"type": "user_message", "turn_id": key, "message": "question"}},
+        {"type": "event_msg", "payload": {"type": "task_complete", "turn_id": key, "last_agent_message": "done"}},
+    ]
+    source.write_text("".join(json.dumps(event) + "\n" for event in events))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("agent_name", ["auto_memory", "auto-dream"])
+@pytest.mark.parametrize("damage", ["edit", "delete", "missing_meta", "invalid_meta", "generation", "turn"])
+async def test_stale_turn_does_not_block_next_session(make_app, tmp_path, agent_name, damage):
+    write_session(tmp_path, "first")
+    config = {"connector": {"local_codex": {"start_at": "beginning"}}}
+    async with make_app("default", components=config) as app:
+        agent = app.context.components["context_agent"][agent_name]
+        assert (await app.run_job("watch_codex")).success
+        write_session(tmp_path, "next")
+        assert (await app.run_job("watch_codex")).success
+        inbox = agent.inbox
+        _, second = (await inbox.state())["ready"]
+        root = tmp_path / "workspace/resource/codex"
+        if damage == "edit":
+            assert (
+                await app.run_job("shell", cmd="sed -i 's/question/changed/' remefs://resource/codex/first.jsonl")
+            ).success
+        elif damage == "delete":
+            (root / "first.jsonl").unlink()
+        elif damage == "missing_meta":
+            (root / "first.session.json").unlink()
+        elif damage == "invalid_meta":
+            (root / "first.session.json").write_text("{")
+        elif damage == "generation":
+            meta = root / "first.session.json"
+            meta.write_text(json.dumps({**json.loads(meta.read_text()), "generation": "new"}))
+        else:
+            await inbox.update_state(lambda state: state["ready"][0].update(turn_id="old"))
+
+        async def reply(query, **kwargs):
+            result = await app.run_job("read_inbox", **kwargs["injected_job_kwargs"])
+            assert result.success
+            assert [item["session_id"] for item in result.answer["items"]] == ["next"]
+            assert (await inbox.state())["ready"] == [second]
+            return {"status": "completed"}
+
+        agent.agent_wrapper.reply = AsyncMock(side_effect=reply)
+        assert await agent.run() == "completed"
+        agent.agent_wrapper.reply.assert_awaited_once()
+        assert not await inbox.has_pending()
+        assert (await inbox.state())["acked"] == {inbox._key(second): second["ranges"]}
+
+
+@pytest.mark.asyncio
+async def test_transient_read_retries_and_all_expired_skip(make_app, tmp_path, monkeypatch):
+    write_session(tmp_path, "first")
+    config = {"connector": {"local_codex": {"start_at": "beginning"}}}
+    async with make_app("default", components=config) as app:
+        agent = app.context.components["context_agent"]["auto_memory"]
+        agent.agent_wrapper.reply = AsyncMock()
+        assert (await app.run_job("watch_codex")).success
+        inbox = agent.inbox
+        before = await inbox.state()
+        read_blob = ScopedFileOps.read_blob
+
+        async def conflict(files, path, **kwargs):
+            if path.name == "first.jsonl":
+                raise FileSystemError("file_conflict", "concurrent change")
+            return await read_blob(files, path, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(ScopedFileOps, "read_blob", conflict)
+            with pytest.raises(FileSystemError, match="concurrent change"):
+                await agent.run()
+        assert await inbox.state() == before
+        assert await inbox.take() == before["ready"]
+        (tmp_path / "workspace/resource/codex/first.jsonl").unlink()
+        assert await agent.run() == "skipped"
+        agent.agent_wrapper.reply.assert_not_awaited()
+        assert not await inbox.has_pending()
+        assert not (await inbox.state()).get("acked")
+    async with make_app("default", components=config) as app:
+        assert not await app.context.components["inbox"]["auto_memory"].has_pending()
+
+
+@pytest.mark.asyncio
+async def test_take_waits_for_watcher_commit(make_app, tmp_path, monkeypatch):
+    write_session(tmp_path, "first")
+    config = {"connector": {"local_codex": {"start_at": "beginning"}}}
+    async with make_app("default", components=config) as app:
+        assert (await app.run_job("watch_codex")).success
+        inbox = app.context.components["inbox"]["auto_memory"]
+        before = await inbox.state()
+        path = tmp_path / "workspace/resource/codex/first.session.json"
+        metadata = path.read_bytes()
+        waiting = asyncio.Event()
+        guard = app.context.job_guard
+
+        def signal(group):
+            assert group == "context.resources"
+            waiting.set()
+            return guard(group)
+
+        monkeypatch.setattr(app.context, "job_guard", signal)
+        async with asyncio.timeout(5):
+            task = asyncio.create_task(inbox.take())
+            async with guard("context.resources"):
+                path.write_text("{}")
+                await waiting.wait()
+                assert not task.done()
+                path.write_bytes(metadata)
+            assert await task == before["ready"]
+        assert await inbox.state() == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["auto_memory", "auto-dream", "auto-project"])
+async def test_unread_batch_fails_after_three_attempts_and_survives_restart(make_app, tmp_path, name):
+    write_session(tmp_path, "unread", cwd="/work/mail")
+    config = {"connector": {"local_codex": {"start_at": "beginning"}}}
+    async with make_app("default", components=config) as app:
+        if name == "auto-project":
+            result = await app.run_job("manage_agent", action="bind", project_name="mail", paths=["/work/mail"])
+            assert result.success
+        assert (await app.run_job("watch_codex")).success
+        agent = app.context.components["context_agent"][name]
+        before = await agent.inbox.state()
+        assert len(before["ready"]) == 1
+        agent.agent_wrapper.reply = AsyncMock(return_value={"status": "completed"})
+        with pytest.raises(ValueError, match="reme_read_inbox"):
+            await agent.run()
+        assert agent.agent_wrapper.reply.await_count == 3
+        assert (await agent.inbox.state()) == before
+
+    async with make_app("default", components=config) as app:
+        agent = app.context.components["context_agent"][name]
+        assert await agent.inbox.has_pending()

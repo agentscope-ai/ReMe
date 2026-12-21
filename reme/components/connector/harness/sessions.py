@@ -119,11 +119,22 @@ async def check_generation(file_system, path, generation):
         return raw.version
 
 
+class ExpiredSession(ValueError):
+    """The stored evidence no longer matches its session record."""
+
+
 async def transcript(files, root, session: Session):
     path = session.path(root)
-    info = await files.read_blob(session.path(root, ".session.json"))
-    meta = json.loads(info.data)
+    info = await existing(files, session.path(root, ".session.json"))
+    if not info:
+        raise ExpiredSession("Missing session metadata")
+    try:
+        meta = json.loads(info.data)
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise ExpiredSession("Invalid session metadata") from exc
+    if not isinstance(meta, dict) or not meta.get("generation") or not meta.get("version"):
+        raise ExpiredSession("Invalid or retired session metadata")
     raw = await existing(files, path)
-    if not raw or meta["version"] != raw.version or sha256(raw.data).hexdigest() != meta["digest"]:
-        raise ValueError("Session changed or expired")
+    if not raw or meta["version"] != raw.version or sha256(raw.data).hexdigest() != meta.get("digest"):
+        raise ExpiredSession("Session changed or expired")
     return Transcript(session, path, meta, [json.loads(line) for line in raw.data.splitlines()])

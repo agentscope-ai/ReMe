@@ -84,6 +84,7 @@ async def live_paths(index, scope, paths):
 
 @R.register("search_step")
 class SearchStep(IndexQueryStep):
+    operation = "search"
     keyword_index = Ref(BaseKeywordIndex, ComponentEnum.KEYWORD_INDEX)
     tag_index = Ref(BaseTagIndex, ComponentEnum.TAG_INDEX)
 

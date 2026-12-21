@@ -122,7 +122,7 @@ A new session on the same service can inspect the context it has permission to r
 ![Three interfaces for querying context](../../figure/reme5/hub.svg)
 
 ```bash
-reme list_projects
+reme manage_agent action=list_projects
 reme list_context type=project project_name=mailer
 reme list_context type=session
 ```
@@ -141,7 +141,7 @@ Terminal agents can use the [Skill and CLI](../integration.md). Tool clients can
 
 New information can often wait in a note. A change that affects a decision someone needs to make now might merit a reminder.
 
-[Auto Finance](../plugins/auto-finance.md) periodically reads financial headlines and a snapshot of the current daily BTC candle. Its task guides when to write a note or send a reminder. The sender identifies the event with a stable deduplication key. The recipient can check `reme manage_reminder action=list status=pending`.
+[Auto Finance](../plugins/auto-finance.md) periodically reads financial headlines and a snapshot of the current daily BTC candle. Its task guides when to write a note or send a reminder. The sender checks pending and recently handled reminders before sending an update. The recipient can check `reme manage_reminder action=list status=pending`.
 
 ![The agent can save a note or leave a reminder for a client](../../figure/reme5/reminders.svg)
 

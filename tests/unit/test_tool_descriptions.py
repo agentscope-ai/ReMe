@@ -7,11 +7,10 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from reme.components.client.transfer import TransferTool
-from reme.components.context_agent.tools import ContextTools
 from reme.core.job_scope import agent_tool_definition, agent_tools, visible_jobs
 from reme.schema.python_execution import FILE_METHODS, READ_METHODS
 from reme.services import create_service
-from reme.utils.prompt import localized_schema
+from reme.utils.prompt import PromptHandler, localized_schema
 
 
 def argument_examples(description):
@@ -30,27 +29,42 @@ async def test_public_tool_descriptions(make_app, tmp_path, language):
     tools = {t.name: t for t in await service.mcp_server.list_tools()}
     jobs = app.context.jobs
     public = set(visible_jobs(app.context, tools_only=True))
-    assert len(public) == 18 and "list_notes" in public
+    assert len(public) == 17 and {"list_notes", "manage_agent"} <= public
     assert set(tools) == {"reme_" + name for name in public - {"upload", "download"}}
     recipient = tools["reme_manage_reminder"].parameters
     assert set(recipient["properties"]) == {"action", "status", "notice_id"}
     assert recipient["properties"]["action"]["enum"] == ["list", "mark_read"]
-    assert "cancel" not in json.dumps(recipient["allOf"])
+    assert not re.search("cancel|include_read_hours|content|priority", json.dumps(recipient["allOf"]))
+    recipient_validator = Draft202012Validator(recipient)
+    assert recipient_validator.is_valid({})
+    assert recipient_validator.is_valid({"notice_id": "NOTICE_ID", "status": "read"})
+    assert not recipient_validator.is_valid({"action": "mark_read", "notice_id": "NOTICE_ID", "status": "pending"})
+    assert not recipient_validator.is_valid({"include_read_hours": 24})
     for name in public | {"read_inbox"}:
         job = jobs[name]
         text = job.description
         assert text and bool(re.search(r"[\u4e00-\u9fff]", text)) == zh
-        assert not re.search(r"^\[\w+\]|\{\w+\}", text, re.M)
+        assert not re.search(r"^\[\w+\]", text, re.M)
+        # The task editor documents the exact placeholders available to users.
+        expected = {"{path}", "{current_time}"} if name == "manage_agent" else set()
+        assert set(re.findall(r"\{\w+\}", text)) == expected
         assert "description_zh" not in json.dumps(job.parameters)
         examples = argument_examples(text)
-        if name not in {"apply_patch", "health_check", "help", "version"}:
+        if name in {"health_check", "help"}:
+            assert examples == [{}]
+        elif name not in {"apply_patch", "version"}:
             assert examples, name
         local = TransferTool(name, tmp_path, job=job) if name in {"upload", "download"} else None
         validator = Draft202012Validator(local.parameters if local else job.parameters)
         for arguments in examples:
             validator.validate(arguments)
+            if "action" in validator.schema.get("properties", {}):
+                assert "action" in arguments, (name, arguments)
+            if name == "manage_reminder":
+                recipient_validator.validate(arguments)
         if name == "read_inbox":
             assert "/read_inbox" not in paths
+            assert "reme_shell" not in text and "published_at" not in text
             continue
         definition = json.dumps([text, validator.schema], ensure_ascii=False)
         assert not re.search("inbox|收件箱", definition, re.I), name
@@ -60,6 +74,7 @@ async def test_public_tool_descriptions(make_app, tmp_path, language):
             bridge = TransferTool(name, tmp_path, description=route["description"], language=route["x-reme-language"])
             assert local.description == bridge.description
             assert text in local.description and str(tmp_path) in local.description
+            assert ("请使用" if zh else "Use absolute") in local.description
             assert "description_zh" not in json.dumps(local.parameters)
             assert ("绝对路径" in local.parameters["properties"]["local_path"]["description"]) == zh
         else:
@@ -69,12 +84,19 @@ async def test_public_tool_descriptions(make_app, tmp_path, language):
     async with app:
         result = await app.run_job("help")
         assert result.success and len(result.answer.splitlines()) == len(public)
+        for hint in ("cmd:string*", "limit:integer=5", "无参数" if zh else "no args"):
+            assert hint in result.answer and hint in jobs["help"].description
         for name in public:
             summary = " ".join(jobs[name].description.partition("\n\n")[0].splitlines())
             assert summary in result.answer
         assert "```" not in result.answer
         assert "reset_task" not in result.answer
         assert not argument_examples(result.answer)
+        health = await app.run_job("health_check")
+        version = await app.run_job("version")
+        assert health.answer == "healthy"
+        assert health.metadata["health"]["version"] == version.answer == version.metadata["version"]
+        assert "index_ready" in health.metadata["health"]["components"]["keyword_index"]["default"]
 
 
 @pytest.mark.asyncio
@@ -87,7 +109,8 @@ async def test_shell_prompt_example(make_app, tmp_path, language, read_only):
     (directory / "done.md").write_text("DONE\n")
     async with make_app(language=language, components={"file_system": {"default": {"read_only": read_only}}}) as app:
         description = app.context.jobs["shell"].description
-        for hint in (">>", "sed -i", "tee --create-only", "python -c"):
+        assert "python -c" not in description
+        for hint in (">>", "sed -i", "tee --create-only"):
             assert (hint in description) is not read_only
         script = description.split("```sh\n")[1].split("\n```")[0]
         result = await app.run_job("shell", cmd=script)
@@ -177,8 +200,7 @@ async def test_static_override_and_scoped_definition(make_app):
         assert jobs["shell"].description == "我的终端"
         assert "topics" not in jobs["update_frontmatter"].description
         agent = app.context.components["context_agent"]["auto-dream"]
-        scope = ContextTools(agent)
-        token = agent_tools.set(scope)
+        token = agent_tools.set(agent)
         try:
             for name in agent.job_tools:
                 text, parameters = agent_tool_definition(jobs[name], {})
@@ -193,18 +215,19 @@ async def test_static_override_and_scoped_definition(make_app):
                     assert text == jobs[name].description
                 if name == "view_image":
                     assert "reme_view_image" not in text
-                    assert [args.get("detail", "high") for args in argument_examples(text)] == ["high", "original"]
+                    assert [args["detail"] for args in argument_examples(text)] == ["high", "original"]
                 if name == "manage_reminder":
                     assert {ex["action"] for ex in argument_examples(text)} == {"list", "add", "cancel"}
-                    assert "dedup_key" in text and "mark_read" not in text
-                    assert "mark_read" in jobs[name].description and "dedup_key" not in jobs[name].description
+                    assert "include_read_hours" in text and "mark_read" not in text
+                    assert "mark_read" in jobs[name].description and "include_read_hours" not in jobs[name].description
                 if name == "shell":
                     assert "只读" in text and "expected_generation" not in parameters["properties"]
                 if name == "python":
                     assert "只读" in text
                     assert "reme.view_image" not in text and "reme.tee" not in text
                 if name == "read_inbox":
-                    assert "reme_shell" in text and "reme_view_image" in text
+                    assert "reme_shell" in text and "reme_view_image" in text and "published_at" not in text
+                    assert argument_examples(text) == [{}]
                 if name == "update_frontmatter":
                     assert text == jobs[name].description
                     assert "enum" not in parameters["properties"]["key"]
@@ -222,10 +245,10 @@ async def test_static_override_and_scoped_definition(make_app):
 async def test_context_prompt_examples(make_app, language):
     async with make_app("default", language=language) as app:
         jobs = app.context.jobs
-        actions = argument_examples(jobs["manage_agent"].description)
-        assert {args["action"] for args in actions} == set(
-            jobs["manage_agent"].parameters["properties"]["action"]["enum"]
-        )
+        job = jobs["manage_agent"]
+        actions = argument_examples(job.description)
+        assert {"action": "list"} in actions
+        assert {args["action"] for args in actions} == set(job.parameters["properties"]["action"]["enum"])
         for args in actions:
             response = await app.run_job("manage_agent", **args)
             assert response.success, response.answer
@@ -235,13 +258,35 @@ async def test_context_prompt_examples(make_app, language):
                 assert response.answer["source"] == "default"
 
         queries = argument_examples(jobs["list_context"].description)
-        assert {"project_name": "mailer"} in queries
+        assert {"type": "session", "project_name": "mailer"} in queries
         assert {"type": "project", "project_name": "mailer"} in queries
         for args in queries:
             response = await app.run_job("list_context", **args)
             assert response.success, response.answer
-            if args:
-                assert set(response.answer) == {args.get("type", "session")}
+            if args.keys() <= {"page", "limit"}:
+                assert set(response.answer) == {"global", "project", "session"}
+            else:
+                assert set(response.answer) == {args["type"]}
+
+
+def test_agent_actions_reject_ambiguous_arguments(make_app):
+    parameters = make_app("default").context.jobs["manage_agent"].parameters
+    validator = Draft202012Validator(parameters)
+    assert set(parameters["properties"]) == {"action", "agent_name", "project_name", "task", "paths"}
+    for invalid in (
+        {"project_name": "mailer"},
+        {"action": "disable"},
+        {"action": "enable", "agent_name": "auto-project", "project_name": "mailer"},
+        {"action": "get_task"},
+        {"action": "get_task", "agent_name": "auto_memory", "project_name": "mailer"},
+        {"action": "update_task", "project_name": "mailer", "task": " "},
+        {"action": "reset_task", "project_name": "mailer", "task": "ignored"},
+        {"action": "list_projects", "agent_name": "auto-project"},
+        {"action": "bind", "project_name": "mailer", "path": "/work"},
+        {"action": "replace", "project_name": "mailer", "paths": []},
+        {"action": "unbind", "paths": ["/work"]},
+    ):
+        assert not validator.is_valid(invalid), invalid
 
 
 def test_read_only_and_description_fallback(make_app):
@@ -259,3 +304,76 @@ def test_schema_localization_preserves_data_and_property_names():
     assert zh["properties"]["description_zh"] == {"description": "字段", "const": value}
     assert zh["examples"] == [value]
     assert field["description"] == "Field"
+
+
+@pytest.mark.asyncio
+async def test_custom_language_suffix(make_app):
+    app = make_app(
+        language="XX_test",
+        jobs={
+            "shell": {
+                "description_xx": "Custom shell",
+                "parameters": {"properties": {"cmd": {"description_xx": "Custom command"}}},
+            },
+        },
+    )
+    job = app.context.jobs["shell"]
+    assert job.language == "xx"
+    assert job.description == "Custom shell"
+    assert not any(key.startswith("description_") for key in job.kwargs)
+    assert job.parameters["properties"]["cmd"]["description"] == "Custom command"
+    assert "description_" not in json.dumps(job.parameters)
+    assert app.config.jobs["shell"].parameters["properties"]["cmd"]["description_xx"] == "Custom command"
+    service = create_service(app)
+    service.build_service(app)
+    service.add_jobs(app)
+    assert service.api.openapi()["paths"]["/shell"]["post"]["description"] == job.description
+    tools = {tool.name: tool for tool in await service.mcp_server.list_tools()}
+    assert tools["reme_shell"].description == job.description
+    assert tools["reme_shell"].parameters == job.parameters
+    async with app:
+        result = await app.run_job("help")
+        assert result.success and job.description in result.answer
+        assert "no args" in result.answer
+
+
+def test_template_override_has_its_own_language_fallback():
+    prompt = PromptHandler("zh-CN", task="Parent", task_zh="父类", hint_zh="提示")
+    prompt.load_prompt_dict({"task": "Plugin task"})
+    assert prompt.get_prompt("task") == "Plugin task"
+    assert prompt.get_prompt("hint") == "提示"
+    prompt.load_prompt_dict({"task_zh": "子类", "task": "Translated plugin task"})
+    assert prompt.get_prompt("task") == "子类"
+    assert prompt.render_template("{path} {current_time}", path="a/{current_time}", current_time="now") == (
+        "a/{current_time} now"
+    )
+
+
+def test_language_suffixes_and_fallback(tmp_path, monkeypatch):
+    prompt = PromptHandler("xx-test", title="Title", title_xx="Custom title", body="Body", body_xx=" ")
+    assert prompt.get_prompt("title") == "Custom title"
+    assert prompt.get_prompt("body") == "Body"
+    monkeypatch.setattr("reme.utils.prompt.files", lambda package: tmp_path)
+    for folder, text in [("reme", "Default"), ("reme_xx", "Custom skill")]:
+        directory = tmp_path / "builtin" / "skills" / folder
+        directory.mkdir(parents=True)
+        (directory / "SKILL.md").write_text(f"---\nname: reme\n---\n{text}", encoding="utf-8")
+    assert prompt.load_skill("reme") == "Custom skill"
+    assert PromptHandler("en-US").load_skill("reme") == "Default"
+    assert PromptHandler("xx/../reme_xx").load_skill("reme") == "Default"
+
+
+@pytest.mark.parametrize("language, expected", [("xx-test", "Custom name"), ("zh", "Name"), ("", "Name")])
+def test_nested_schema_translation(language, expected):
+    field = {"description": "Name", "description_xx": "Custom name", "description_zh": ""}
+    literal = {"description_xx": "data"}
+    schema = {"$defs": {"name": {"anyOf": [{"items": field}, False]}}, "default": literal}
+    result = localized_schema(schema, language)
+    assert result["$defs"]["name"]["anyOf"] == [{"items": {"description": expected}}, False]
+    assert result["default"] == literal
+    assert field["description_xx"] == "Custom name"
+
+
+def test_invalid_job_translation(make_app):
+    with pytest.raises(ValueError, match="description_xx must be a string"):
+        make_app(jobs={"version": {"description_xx": 123}})

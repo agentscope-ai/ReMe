@@ -36,7 +36,7 @@ reme search query=timeout
 ```bash
 reme manage_agent action=list
 reme list_context type=session harness=codex limit=5
-reme list_projects
+reme manage_agent action=list_projects
 ```
 
 1. **No session.** Verify the [watcher directory and file pattern](./connector.md). New watchers begin at the end of the log. Finish a new turn after startup.

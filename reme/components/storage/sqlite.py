@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 
 from ...core.registry import R
-from ...schema.file_path import BackendPath, is_windows_reserved
+from ...schema.file_path import BackendPath, validate_portable_filename
 from ...schema.file_system_error import FileSystemError
 from ...schema.storage import BackendFileInfo, BackendMutationReceipt, StorageOperations
 from ...utils.concurrency import finish_cleanup
@@ -33,11 +33,8 @@ class SQLiteStorage(BaseStorage):
     def __init__(self, *, name="sqlite_default", backend="sqlite", **kwargs):
         super().__init__(name=name, backend=backend, **kwargs)
         directory = self.app_context.app_config.storage_dir if self.app_context else "storage"
-        name = self.name or "sqlite_default"
-        BackendPath((name,))
-        if any(c in name for c in ':*?"<>|') or is_windows_reserved(name):
-            raise ValueError("SQLite storage name must be a portable filename")
-        self.database = BackendPath((*directory.split("/"), "sqlite", f"{name}.db"))
+        validate_portable_filename(self.name, suffix=".db-journal")
+        self.database = BackendPath((*directory.split("/"), "sqlite", f"{self.name}.db"))
         self._connection = None
         self._sqlite = None
         self._database_id = None

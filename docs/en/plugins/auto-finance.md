@@ -57,7 +57,7 @@ Inspect the [manifest](https://github.com/agentscope-ai/ReMe/blob/main/plugins/a
 | --- | --- |
 | The plugin appears in `reme plugins list` but the agent is missing | The list checks local installation. Check the server’s Python environment, plugin selection and client port. The plugin uses the model, tools and `remy` inbox supplied by `default` |
 | `enabled=true` and `running=false` | Normal between batches. Check logs at the next five-minute mark. The private `run_auto_finance` job stays off the public command list |
-| No pending reminders | Use `reme manage_reminder action=list` to include other states. Check `get_task` for overrides and alert conditions. A successful batch may stay silent |
+| No pending reminders | The default list shows pending reminders only. Use `reme manage_reminder action=list status=read` or `reme manage_reminder action=list status=cancelled` for other states. Check `get_task` for overrides and alert conditions. A successful batch may stay silent |
 | Missing data or queued events | Check logs for `Skipping unavailable` and `Finance backlog`. Quotes can fail independently. The agent processes queued events in batches. `has_pending` indicates input awaiting acknowledgement |
 
 ## Data and storage
@@ -69,7 +69,7 @@ The plugin imports `cls` and `rolling` from `finance_mcp.components.news` and `b
 - A rolling window of 1,441 consecutive BTCUSDT minute closes supplies five-minute and 24-hour changes. The previous two closed Shanghai days refresh at 00:05. Only the live change from the current Shanghai day’s open is used for the default BTC alert, strictly outside ±5% once per day.
 - WTI and optional gold and silver daily prices refresh at 08:05 and 20:05. Set `FINANCE_METALS_ENABLED=1` for five-minute XAU and XAG snapshots and supply `GOLD_API_KEY` for UTC daily candles. The limit is ten history attempts per hour per ReMe workspace, including retries.
 
-The initial rolling feed window covers the last hour or today for date-only notices. CLS starts five minutes back and resumes from its own cursor. Other rolling feeds cannot recover articles that have left the upstream list. `remefs://agents/auto-finance/inbox.json` holds cursors, pending messages, the minute window, daily summaries and quota counters. Market data is refreshed on retries.
+The initial rolling feed window covers the last hour or today for date-only notices. CLS starts five minutes back and resumes from its own cursor. Other rolling feeds cannot recover articles that have left the upstream list. `remefs://agents/auto-finance/inbox.json` holds cursors, pending messages, the minute window, daily summaries and quota counters. Each scheduled run samples market data once. Up to three attempts share that snapshot. If only acknowledgement fails, the remaining attempts retry that operation alone.
 
 ### Use SQLite
 
@@ -91,7 +91,7 @@ Start the service with `reme start config=finance.yaml workspace_dir=.reme-shell
 
 ## Customize the task
 
-Use `get_task` to read the effective instructions. The source is `default` for the packaged task or `workspace` for an override in `remefs://agents/auto-finance/TASK.md`. Save the full edited task in a local `finance.md` and submit it from the second terminal.
+Use `get_task` to read the effective instructions. The source is `default` for the packaged task or `workspace` for an override in `remefs://agents/auto-finance/TASK.md`. The template replaces the entire user message. Keep the `reme_read_inbox()` instruction and the placeholders `{path}` for the target file and `{current_time}` for Beijing time. Save the full edited task in a local `finance.md` and submit it from the second terminal.
 
 ```bash
 reme manage_agent action=update_task agent_name=auto-finance < finance.md
@@ -103,12 +103,13 @@ The next batch uses the new task. To delete the override and follow the packaged
 
 The [packaged task](https://github.com/agentscope-ai/ReMe/blob/main/plugins/auto-finance/src/reme_auto_finance/agent.yaml) asks the model to consider confirmed, broadly consequential financial or AI news published in the last hour. The agent recalculates `age_seconds` on each attempt. An edit leaves the original publication time in effect. Calendar entries, date-only notices and closed candles provide context. The BTC rule uses the current Shanghai day’s open as described above.
 
-The agent checks reminder history before submission. The inbox deduplicates by source and `dedup_key`. Model judgments can vary. Check delivery and read receipts separately.
+For qualifying events, the agent uses `manage_reminder(action="list", include_read_hours=24)` to check its pending reminders and those handled in the last 24 hours. The task asks the model to skip syndicated news and limit BTC alerts to one per Shanghai day. ReMe handles identical retries. Check delivery and read receipts separately.
 
 | Logical path | Contents |
 | --- | --- |
 | `remefs://global/finance/OVERVIEW.md` | Notes and summary |
 | `remefs://agents/auto-finance/TASK.md` | Optional task override |
-| `remefs://agents/auto-finance/control.json` | Saved enablement after switching the agent |
+| `remefs://agents/auto-finance/agent.json` | Stores `enabled` after the first change |
 | `remefs://agents/auto-finance/inbox.json` | Cursors, queued events, market history and request counters |
-| `remefs://agents/remy/inbox/n_<hash>.json` | One submitted reminder and its status |
+| `remefs://agents/remy/inbox.json` | Pending reminders |
+| `remefs://agents/remy/archive/*.jsonl` | Handled and cancelled reminders and subsequent receipts |

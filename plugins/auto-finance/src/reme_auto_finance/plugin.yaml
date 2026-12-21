@@ -18,7 +18,7 @@ application_defaults:
         agent_wrapper: default
         topic_name: finance
         job_tools: [read_inbox, shell, apply_patch, list_notes, update_frontmatter, manage_reminder]
-        skills: [record-skill, reminder_skill]
+        skills: [record-skill]
   jobs:
     run_auto_finance:
       backend: cron

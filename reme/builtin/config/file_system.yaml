@@ -44,7 +44,7 @@ jobs:
     steps:
       - backend: fs_shell_step
         read_paths: &public [project_dir, resource_dir]
-        write_paths: *notes
+        write_paths: *public
 
   apply_patch:
     description: |-
@@ -158,18 +158,18 @@ jobs:
     steps:
       - backend: fs_apply_patch_step
         read_paths: *public
-        write_paths: *notes
+        write_paths: *public
 
   view_image:
     description: |-
       View one workspace image using its full remefs:// URI.
 
-      - Preview an image `{"path":"remefs://project/mailer/board.png"}`
+      - Preview an image `{"path":"remefs://project/mailer/board.png","detail":"high"}`
       - Use original only if the preview obscures text or fine details. Large images may use more visual tokens. `{"path":"remefs://project/mailer/board.png","detail":"original"}`
     description_zh: |-
       查看一张工作区图片，使用完整的 remefs:// 路径。
 
-      - 预览图片 `{"path":"remefs://project/mailer/board.png"}`
+      - 预览图片 `{"path":"remefs://project/mailer/board.png","detail":"high"}`
       - 仅在预览看不清文字或细节时使用 original。大图可能消耗更多视觉 token。 `{"path":"remefs://project/mailer/board.png","detail":"original"}`
     result_kind: "image"
     parameters:
@@ -208,7 +208,7 @@ jobs:
     steps:
       - backend: fs_python_step
         read_paths: *public
-        write_paths: *notes
+        write_paths: *public
 
   upload:
     description: |-
@@ -373,8 +373,8 @@ jobs:
           description_zh: 可选的文件版本。如果笔记自读取后发生变化，则拒绝修改。
     steps:
       - backend: update_frontmatter_step
-        read_paths: *notes
-        write_paths: *notes
+        read_paths: *public
+        write_paths: *public
 
   search:
     description: |-
@@ -389,7 +389,7 @@ jobs:
 
       Use `tags` to find notes on the same topic even when the wording differs. Check `list_tags` for available names. With tags alone, `items` lists paths and tags in path order. For more pages, keep the filters and `limit` fixed and increase `page` up to `total_pages`.
       - Find mail notes regardless of wording `{"tags":["mail"]}`
-      - Get page 2 for either tag, one file per page `{"tags":["mail","retry"],"limit":1,"page":2}`
+      - Get page 2 for either tag, one file per page `{"tags":["mail","retry"],"tag_match":"any","limit":1,"page":2}`
       - Require both tags on one file `{"tags":["mail","retry"],"tag_match":"all"}`
 
       With both inputs, tags filter files before keyword ranking. `tag_match` applies only to tags.
@@ -408,7 +408,7 @@ jobs:
 
       同一主题有不同写法时，可用 `tags` 找笔记。不确定标签名时先用 `list_tags`。仅按标签查时，`items` 按路径顺序列出文件及其标签。翻页时保持筛选条件和 `limit` 不变，逐页增加 `page`，直到 `total_pages`。
       - 找出标记为 mail 的笔记，无需猜正文用词 `{"tags":["mail"]}`
-      - 匹配任一标签，每页一份，取第 2 页 `{"tags":["mail","retry"],"limit":1,"page":2}`
+      - 匹配任一标签，每页一份，取第 2 页 `{"tags":["mail","retry"],"tag_match":"any","limit":1,"page":2}`
       - 只列出同时带两个标签的文件 `{"tags":["mail","retry"],"tag_match":"all"}`
 
       组合查询时，先按标签筛选文件，再按正文关键词排名。`tag_match` 只影响标签筛选。
@@ -473,11 +473,11 @@ jobs:
 
       Use this to discover or reuse existing tags. The default index treats `Mail Retry` and `mail_retry` as one tag. In `items`, `["mail", 2]` means two files carry the tag. Each file counts once per tag. Mentions in the body do not count.
 
-      - Browse all visible tags by name `{}`
+      - Browse all visible tags by name `{"order_by":"tag","order":"asc"}`
       - Check one note’s indexed tags `{"path":"remefs://project/mailer/tue.md"}`
-      - Find the five most common tags in a project `{"path":"remefs://project/mailer","order_by":"file_count","page_size":5}`
+      - Find the five most common tags in a project `{"path":"remefs://project/mailer","order_by":"file_count","order":"desc","page_size":5}`
       - Find the five least common tags `{"order_by":"file_count","order":"asc","page_size":5}`
-      - Get the second tag by name in a project, one tag per page `{"path":"remefs://project/mailer","page_size":1,"page":2}`
+      - Get the second tag by name in a project, one tag per page `{"path":"remefs://project/mailer","order_by":"tag","order":"asc","page_size":1,"page":2}`
 
       `total_tags` counts distinct tags. `range` gives the first and last positions of this page in the sorted list, starting at 1. Keep the path, sort and page size fixed as you increase `page` up to `total_pages`. An empty page has `range=[0,0]`. Check the page number before assuming there are no tags.
       To find matching files, reuse the same `path` in `search` and pass the tag name, for example `tags=["mail"]`.
@@ -486,11 +486,11 @@ jobs:
 
       不确定标签名或想复用已有标签时，用这个工具查看。默认索引会把 `Mail Retry` 和 `mail_retry` 视为同一个标签。`items` 中的 `["mail", 2]` 表示有两份文件带 `mail` 标签。同一文件重复标记只计一次，正文里提到这个词不计入统计。
 
-      - 按名称浏览可见标签 `{}`
+      - 按名称浏览可见标签 `{"order_by":"tag","order":"asc"}`
       - 查看单篇笔记有哪些已索引的标签 `{"path":"remefs://project/mailer/tue.md"}`
-      - 找出项目内最常用的 5 个标签 `{"path":"remefs://project/mailer","order_by":"file_count","page_size":5}`
+      - 找出项目内最常用的 5 个标签 `{"path":"remefs://project/mailer","order_by":"file_count","order":"desc","page_size":5}`
       - 找出最少见的 5 个标签 `{"order_by":"file_count","order":"asc","page_size":5}`
-      - 项目内按名称排序，每页一个标签，取第 2 页 `{"path":"remefs://project/mailer","page_size":1,"page":2}`
+      - 项目内按名称排序，每页一个标签，取第 2 页 `{"path":"remefs://project/mailer","order_by":"tag","order":"asc","page_size":1,"page":2}`
 
       `total_tags` 是不同标签的总数，`range` 是本页标签在排序结果中的起止序号，从 1 开始。翻页时保持路径、排序和每页数量不变，递增 `page` 直到 `total_pages`。空页的 `range` 为 `[0, 0]`，先检查页码是否越界。
       要查看对应的文件，沿用相同的 `path`，把返回的标签名传给 `search`，例如 `tags=["mail"]`。
@@ -536,7 +536,7 @@ jobs:
 
       Start with a file path from `search` or another file tool. The graph follows explicit links such as `[See Tuesday](tue.md)` and `[[links#Evidence]]`. Shared tags alone create no links.
       Given `review.md -> links.md -> tue.md`, arrows always point from the citing note to its target, even in a backward lookup.
-      - See both direct neighbors of links.md `{"path":"remefs://project/mailer/links.md"}`
+      - See both direct neighbors of links.md `{"path":"remefs://project/mailer/links.md","direction":"both"}`
       - Follow the citation in links.md to tue.md `{"path":"remefs://project/mailer/links.md","direction":"forward"}`
       - Before moving tue.md, find notes that link to it `{"path":"remefs://project/mailer/tue.md","direction":"backward"}`
       - Trace the impact of a change to tue.md back through links.md to review.md `{"path":"remefs://project/mailer/tue.md","direction":"backward","depth":2}`
@@ -551,7 +551,7 @@ jobs:
 
       用 `search` 等工具返回的文件路径作为起点。链接图识别正文中的 `[See Tuesday](tue.md)` 和 `[[links#Evidence]]` 等明确链接。标签相同不会自动建立链接。
       假设引用关系是 `review.md -> links.md -> tue.md`。即使反查，箭头也始终从引用方指向目标。
-      - 从中间的 links.md 同时查看直接引用和反向链接 `{"path":"remefs://project/mailer/links.md"}`
+      - 从中间的 links.md 同时查看直接引用和反向链接 `{"path":"remefs://project/mailer/links.md","direction":"both"}`
       - 顺着 links.md 里的引用找到 tue.md `{"path":"remefs://project/mailer/links.md","direction":"forward"}`
       - 移动 tue.md 前，查哪些笔记直接链接到它 `{"path":"remefs://project/mailer/tue.md","direction":"backward"}`
       - 修改 tue.md 的结论前，反查两层，找到间接受影响的 review.md `{"path":"remefs://project/mailer/tue.md","direction":"backward","depth":2}`
@@ -617,13 +617,17 @@ jobs:
 
   health_check:
     description: |-
-      Check whether all service components have started.
+      Check whether all components of this ReMe instance have started.
 
-      If search is unavailable despite a healthy result, check metadata.health.components. An index with index_ready=false is not ready for queries.
+      Call with `{}` after startup or when a tool fails. MCP returns the status alone. For per-component details, check `metadata.health.components` in the full HTTP response.
+      - `unhealthy` means at least one component has not started. Look for `is_started=false` to identify it.
+      - `healthy` means all components have started. Indexes may still be rebuilding. If `search` reports `Index rebuilding`, use `rg` in Shell to check the source and retry once the index is ready. For example, `keyword_index.default.index_ready=false` means the default keyword index is still unavailable.
     description_zh: |-
-      检查服务的各个组件是否已启动。
+      检查当前 ReMe 实例的组件是否都已启动。
 
-      例如，服务返回 healthy 但检索不可用时，查看 metadata.health.components。若对应索引的 index_ready=false，说明该索引尚未就绪。
+      服务刚启动或工具调用异常时，传入 `{}`。MCP 只返回状态。要查看组件详情，请看完整 HTTP 响应中的 `metadata.health.components`。
+      - `unhealthy` 表示至少一个组件尚未启动。查找 `is_started=false`，定位对应组件。
+      - `healthy` 表示所有组件都已启动，索引可能仍在重建。若 `search` 提示 `Index rebuilding`，先用 Shell 的 `rg` 查原文，等索引就绪后再检索。例如 `keyword_index.default.index_ready=false` 表示默认关键词索引尚未就绪。
     parameters:
       type: object
       additionalProperties: false
@@ -632,8 +636,24 @@ jobs:
       - backend: health_check_step
 
   help:
-    description: List available jobs and their parameters. For example, cmd:string* marks cmd as a required string.
-    description_zh: 列出当前可用的 Job 和参数。比如 cmd:string* 表示 cmd 必填且类型为字符串。
+    description: |-
+      List the jobs visible to this caller, what they do and which parameters they accept.
+
+      Call with `{}` to discover available operations. Each line uses the job name, such as `shell` for the MCP tool `reme_shell`.
+      - `cmd:string*` in `shell` means `cmd` is a required string.
+      - `limit:integer=5` in `search` sets an integer limit that defaults to 5 files.
+      - `no args` in `version` means it takes no parameters.
+
+      Check the tool description for rules that depend on other parameters. For example, `search` requires `query`, nonempty `tags`, or both.
+    description_zh: |-
+      列出当前调用方可见的 Job、用途和参数简表。
+
+      不确定有哪些操作可用时，传入 `{}`。每行显示一个 Job 的原名，例如 `shell` 对应 MCP 工具 `reme_shell`。
+      - `shell` 的 `cmd:string*` 表示 `cmd` 是必填的字符串。
+      - `search` 的 `limit:integer=5` 表示 `limit` 是整数，默认最多返回 5 个文件。
+      - `version` 的 `无参数` 表示调用时无需传参。
+
+      参数之间的约束要看具体工具说明。例如 `search` 的 `query` 和非空 `tags` 至少传一个，也可以一起传。
     parameters:
       type: object
       additionalProperties: false
@@ -642,8 +662,8 @@ jobs:
       - backend: help_step
 
   version:
-    description: Return the running ReMe version.
-    description_zh: 查看当前运行的 ReMe 版本号。
+    description: Return the ReMe version running this job, which is the server version for remote calls.
+    description_zh: 查看执行本次调用的 ReMe 版本号，远程调用时返回服务端版本。
     parameters:
       type: object
       additionalProperties: false

@@ -13,13 +13,13 @@ from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, Any
 
-from ....core.job_scope import agent_tool_definition, invoke_tool, tool_name
+from ....core.job_scope import invoke_tool, tool_name
 from ....core.registry import R
 from ....schema import SessionMessage, SessionSnapshot, SessionStatus, TokenUsage
 from ....utils.concurrency import finish_cleanup
 from ..environment import agent_environment
 from .base import BaseCodexAppServer
-from .tool_config import reme_only_config
+from .tool_config import dynamic_tools, reme_only_config, saved_dynamic_tools
 
 if TYPE_CHECKING:
     from openai_codex import AsyncCodex, AsyncThread, CodexConfig
@@ -32,6 +32,7 @@ class _ThreadState:
     appends: dict[str, SessionMessage] = field(default_factory=dict)
     users: int = 0
     revision: int = 0
+    declarations: list[dict] | None = None
     jobs: dict[str, Any] = field(default_factory=dict)
     injected: dict[str, Any] = field(default_factory=dict)
     completion: asyncio.Future[None] | None = None
@@ -39,6 +40,8 @@ class _ThreadState:
     token_usage: TokenUsage | None = None
     pending: AsyncThread | None = None
     pending_has_history: bool = False
+    pending_instructions: str | None = None
+    pending_native_tools: bool = False
     history_observed: bool = False
     initializing: bool = False
     ephemeral: bool = False
@@ -157,6 +160,7 @@ class SdkCodexAppServer(BaseCodexAppServer):
         if state is not None and state.pending is not None:
             async with self.thread(session_id):
                 state.pending = None
+                state.pending_instructions = None
 
     async def get_session_status(self, session_id: str) -> SessionStatus:
         """Inspect a thread without resuming it or waiting for an active turn."""
@@ -262,6 +266,8 @@ class SdkCodexAppServer(BaseCodexAppServer):
                 {"threadId": session_id, "items": items},
                 response_model=ThreadInjectItemsResponse,
             )
+            if items and (state := self._threads.get(session_id)) and state.pending is not None:
+                state.pending_has_history = True
 
     async def get_session_path(self, session_id: str) -> Path | None:
         """Read only native metadata; the reported file may not have been created yet."""
@@ -318,7 +324,7 @@ class SdkCodexAppServer(BaseCodexAppServer):
 
         environment = agent_environment(self.app_context)
         environment["CODEX_HOME"] = str(self.session_path)
-        # Release unsubscribed threads promptly so the next turn can bind its own tools.
+        # Release idle native threads promptly while retaining their durable history.
         overrides = ["thread_unload_delay_secs=0", *self._config_overrides]
         api_login = self._auth_mode != "oauth" and bool(self._api_key)
         if self._auth_mode == "api_key" and not api_login:
@@ -543,6 +549,7 @@ class SdkCodexAppServer(BaseCodexAppServer):
             async with self._operation(thread):
                 turn = await thread.turn(inputs, **{**state.turn_options, "output_schema": output_schema})
                 state.pending = None
+                state.pending_instructions = None
 
         try:
             await finish_cleanup(dispatch())
@@ -589,9 +596,22 @@ class SdkCodexAppServer(BaseCodexAppServer):
             response_model=ThreadUnsubscribeResponse,
         )
 
+    async def _check_tools(self, thread_id, state, declarations):
+        # Codex pins dynamic tools at thread creation. Rebinding different jobs
+        # would leave the model calling tools that the dispatcher cannot serve.
+        # Live threads can be ephemeral. After a restart, use Codex's own header.
+        original = state.declarations
+        if original is None:
+            path = await self.get_session_path(thread_id)
+            if path is None:
+                raise ValueError("Cannot verify Codex tools without session metadata")
+            original = await asyncio.to_thread(saved_dynamic_tools, path, thread_id)
+        if original != declarations:
+            raise ValueError("Codex session tools differ from the current configuration. Start a new session.")
+
     @staticmethod
-    async def _new_thread(codex, options, jobs, injected):
-        if not jobs:
+    async def _new_thread(codex, options, declarations):
+        if not declarations:
             return await codex.thread_start(**options)
         from openai_codex.api import AsyncThread, _approval_mode_settings, _sandbox_mode
         from openai_codex.generated.v2_all import ThreadStartParams, ThreadStartResponse
@@ -602,12 +622,7 @@ class SdkCodexAppServer(BaseCodexAppServer):
         )
         options["sandbox"] = _sandbox_mode(options.get("sandbox"))
         params = ThreadStartParams.model_validate(options).model_dump(mode="json", by_alias=True, exclude_none=True)
-        params["dynamicTools"] = []
-        for job in jobs:
-            description, parameters = agent_tool_definition(job, injected)
-            params["dynamicTools"].append(
-                {"name": tool_name(job.name), "description": description, "inputSchema": parameters}
-            )
+        params["dynamicTools"] = declarations
         result = await codex._client.request("thread/start", params, response_model=ThreadStartResponse)
         return AsyncThread(codex, result.thread.id)
 
@@ -670,25 +685,19 @@ class SdkCodexAppServer(BaseCodexAppServer):
                     prepared_turn_options.update(turn_options or {})
                     acquired = monotonic()
                     self.validate_job_tools(jobs)
+                    declarations = None
                     if jobs is not None:
-                        state.jobs = {tool_name(job.name): job for job in jobs}
-                        state.injected = deepcopy(injected or {})
+                        declarations = dynamic_tools(jobs, injected or {})
+                        if thread_id:
+                            await self._check_tools(thread_id, source or state, declarations)
                     bound = monotonic()
                     if fork:
-                        # Native fork requires a rollout, which an unstarted live thread may not have yet.
-                        source_path = (
-                            await self.get_session_path(thread_id)
-                            if source.pending is not None and not source.pending_has_history
-                            else None
-                        )
-                        empty = (
-                            source.pending is not None
-                            and not source.pending_has_history
-                            and (source_path is None or not await asyncio.to_thread(source_path.exists))
-                        )
-                        if empty:
+                        # An empty live thread can be ephemeral and have no rollout to fork.
+                        # Start the child with the parent's instructions in that case.
+                        if source.pending is not None and not source.pending_has_history and not source.appends:
                             options.pop("include_turns", None)
-                            thread = await self._new_thread(codex, options, jobs, state.injected)
+                            options["base_instructions"] = source.pending_instructions
+                            thread = await self._new_thread(codex, options, declarations)
                             state.initializing = True
                             state.token_usage = TokenUsage()
                         else:
@@ -696,11 +705,14 @@ class SdkCodexAppServer(BaseCodexAppServer):
                             thread = await codex.thread_fork(thread_id, **options)
                             state.pending_has_history = True
                     elif state.pending is not None:
+                        # Reusing a live handle skips thread/resume, so it cannot apply a new native tool policy.
+                        if jobs is not None and state.pending_native_tools != native_tools:
+                            raise ValueError("Cannot change native_tools on a live Codex thread. Start a new session.")
                         thread = state.pending
                     elif thread_id:
                         thread = await self._resume(codex, thread_id, options)
                     else:
-                        thread = await self._new_thread(codex, options, jobs, state.injected)
+                        thread = await self._new_thread(codex, options, declarations)
                         state.initializing = True
                         state.token_usage = TokenUsage()
                     if not thread_id or fork:
@@ -708,6 +720,12 @@ class SdkCodexAppServer(BaseCodexAppServer):
                     if keep_empty and (not thread_id or fork):
                         # Ephemeral forks have no rollout to resume after an unsubscribe.
                         state.pending = thread
+                        state.pending_native_tools = native_tools
+                        state.pending_instructions = options.get("base_instructions")
+                    if jobs is not None:
+                        state.declarations = declarations
+                        state.jobs = {tool_name(job.name): job for job in jobs}
+                        state.injected = deepcopy(injected or {})
                     state.turn_options = prepared_turn_options
                 self._threads[thread.id] = state
                 if thread_id and not fork:

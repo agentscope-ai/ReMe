@@ -17,7 +17,7 @@ from reme.utils import timezone as zones
 def check_instructions(prompt):
     assert "Current time:" not in prompt and "当前时间：" not in prompt
     assert "Time zone:" not in prompt and "当前时区：" not in prompt
-    assert '{"cmd":"date +%FT%T%z"}' in prompt
+    assert '{"cmd":"date +%FT%T%z"}' not in prompt
 
 
 @pytest.mark.asyncio
@@ -25,12 +25,17 @@ def check_instructions(prompt):
 async def test_agentscope_uses_one_local_time_hint_on_reply_and_resume(make_app, language):
     model = AsyncMock(model="test", context_size=200000, count_tokens=AsyncMock(return_value=100))
     model.return_value = ChatResponse(content=[TextBlock(text="ok")], is_last=True)
-    async with make_app("default", timezone="Asia/Shanghai", language=language) as app:
+    async with make_app(
+        "default",
+        timezone="Asia/Shanghai",
+        language=language,
+        components={"agent_wrapper": {"default": {"job_tools": []}}},
+    ) as app:
         wrapper = app.context.components["agent_wrapper"]["default"]
         wrapper.as_llm.model = model
-        first = await wrapper.reply("hello", job_tools=[])
+        first = await wrapper.reply("hello")
         assert first["status"] == "completed", first["error"]
-        second = await wrapper.reply("again", job_tools=[], resume=first["session_id"])
+        second = await wrapper.reply("again", resume=first["session_id"])
         assert second["status"] == "completed", second["error"]
 
     assert model.await_count == 2

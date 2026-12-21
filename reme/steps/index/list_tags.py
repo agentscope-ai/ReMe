@@ -9,6 +9,7 @@ from .search import IndexQueryStep, live_paths, require_indexes
 
 @R.register("list_tags_step")
 class ListTagsStep(IndexQueryStep):
+    operation = "list_tags"
     tag_index = Ref(BaseTagIndex, ComponentEnum.TAG_INDEX)
 
     async def execute(self):

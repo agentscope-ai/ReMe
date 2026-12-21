@@ -14,7 +14,7 @@ reme shell cmd="cat remefs://project/mailer/meeting.md"
 In a tools-only session call the granted `reme_shell` with `{"cmd":"cat remefs://project/mailer/meeting.md"}`. Map other CLI actions to the available tools using their JSON schemas. Never run `reme` inside ReMe Shell or change routes to bypass permissions.
 
 Use full `remefs://` URIs for workspace paths, including patch headers. Copy returned URIs unchanged. Read known paths directly, use `rg` for exact text, `search` for topics or tags and Python for aggregates. Cite verified paths and line numbers.
-In `file_system`, read and write notes in `remefs://project/`. ReMe indexes Markdown there. Use `remefs://resource/` for readable attachments, uploads and downloads.
+In `file_system`, read and write `remefs://project/` and `remefs://resource/`. ReMe indexes Markdown under `project/`. The `default` preset also grants read and write access to `remefs://auto_memory/` and `remefs://global/`. Respect narrower grants on each call.
 
 When you need the exact time or must check a deadline, run `reme shell cmd="date +%FT%T%z"` or call the authorized `reme_shell` with `{"cmd":"date +%FT%T%z"}`. The result uses the application time zone and includes the UTC offset. Use `date -u +%FT%TZ` for UTC. For past events, use the source timestamps.
 
@@ -23,7 +23,7 @@ When you need the exact time or must check a deadline, run `reme shell cmd="date
 | CLI example | Purpose |
 | --- | --- |
 | `reme search query="release" 'tags=["research"]' limit=5` | Filter notes by tag before searching their bodies for keywords |
-| `reme list_tags path=remefs://project/mailer order_by=file_count page_size=10` | Discover common tags before filtering |
+| `reme list_tags path=remefs://project/mailer order_by=file_count order=desc page_size=10` | Discover common tags before filtering |
 | `reme traverse path=remefs://project/mailer/meeting.md direction=backward depth=1` | Find notes that link to this one |
 | `reme shell cmd="sed -n '1,3p' remefs://project/mailer/meeting.md"` | Read text, browse, search or append |
 | `reme shell cmd="sed -i 's/pending/verified/g' remefs://project/mailer/meeting.md"` | Edit a writable file in place, with no stdout. Context Agent shells are read-only |
@@ -32,24 +32,37 @@ When you need the exact time or must check a deadline, run `reme shell cmd="date
 | `reme apply_patch < changes.patch` | Create, overwrite, edit or delete UTF-8 files |
 | `reme view_image path=remefs://project/mailer/board.png detail=high` | Inspect an image at `high` or `original` detail |
 | `reme python code="print(reme.head('remefs://project/mailer/meeting.md', n=3).text)"` | Preview three lines or combine steps in a script |
-| `reme list_context type=session` | Find a session overview |
-| `reme list_projects` | List project and working directory bindings |
+| `reme list_context type=session limit=3` | Resume work from recently active sessions |
+| `reme list_context type=global` | Check user preferences across projects |
+| `reme list_context type=project project_name=mailer` | Check conventions and decisions for mailer |
+| `reme manage_agent action=list_projects` | List project and working directory bindings |
+| `reme manage_agent action=bind project_name=mailer paths='["/work/mailer"]'` | Bind the source working directory to mailer |
+| `reme manage_agent action=get_task project_name=mailer` | Read the effective task for mailer and its source |
 | `reme manage_agent action=list` | Check which agents are enabled or have pending input |
 | `reme manage_agent action=get_task agent_name=auto-dream` | Read the effective task and its source |
 | `reme manage_agent action=reset_task agent_name=auto-dream` | Delete the override and use the packaged task |
 | `reme manage_reminder action=list` | List pending reminders for this recipient |
-| `reme help` | List visible operations by their raw names and inspect parameter hints |
-| `reme health_check` | Check service health |
+| `reme manage_reminder action=list notice_id=NOTICE_ID` | Check one reminder and its receipts by returned ID |
+| `reme manage_reminder action=mark_read notice_id=NOTICE_ID` | Record agent handling. Check delivery and user reads separately |
+| `reme help` | List visible operations by their raw names. `cmd:string*` marks a required string and `limit:integer=5` shows a default of 5 |
+| `reme health_check` | Check component startup. On `unhealthy`, add `show_metadata=true` and look for `is_started=false` |
 | `reme version` | Identify the version of the connected ReMe service |
 
+- When resuming work, start with `type=session`. Pick a relevant `description` and open the returned `origin_path` with Shell if present. If project bindings are configured, add `project_name` to narrow the sessions.
 - For `search`, `limit` counts files. Use `query` for body text. A subset of the terms can match. Set `context_lines=0` for matching lines only and omit `page`. Filter first with `tags`. Any tag matches by default, or use `tag_match=all` to require every tag. For tags alone, use `page` and omit `context_lines`.
-- `default` also indexes `remefs://auto_memory/` and `remefs://global/`. Follow `origin_path` from a session overview. Read session JSONL only with authorized shell commands. On `index_rebuilding`, read the sources and check `index_ready` via `reme health_check show_metadata=true`.
+- For a saved session citation, pass its `expected_generation` to Shell. Editing captured JSONL or its metadata can invalidate references and interrupt pending work. On `index_rebuilding`, read the sources and check `index_ready` via `reme health_check show_metadata=true`.
 - The service schedules `refresh_indexes`, `reconcile_indexes`, `watch_codex`, `watch_claude`, `run_auto_memory`, `run_auto_dream` and `run_auto_project`. Only the active task uses `read_inbox`. Write only to its assigned directory.
 - `*** Add File` can overwrite a file. Prefix each added line with `+`. Edit with `*** Update File` and delete with `*** Delete File`. Context Agent shells are read-only. Use `apply_patch` for the body and `update_frontmatter` for front matter.
 - For `update_frontmatter`, get `reme.stat(path).version` in Python before reading the note and pass it as `expected_version`. On a version conflict, check the latest note and retry just the field with the new version. Choose your own top-level `key` and pass the complete JSON `value`. Arrays and objects are replaced in full.
 - The HTTP CLI preserves Shell and Python exit codes. Use `cli_json=true` for the full response. Set `execution_timeout` for execution seconds and `timeout` for client wait time. Check `[Modified]` or `changed_paths` before retrying a failed write.
 
-To change a task, use `get_task` first. Preserve unrelated instructions and submit the full revised text with `reme manage_agent action=update_task agent_name=auto-dream < task.md` or pass it as `task` in the tool call. Changes apply next batch. A `source` of `default` follows package updates. A `source` of `workspace` uses `remefs://agents/<agent_name>/TASK.md` first. Use `reset_task` only when asked to restore defaults.
+Use `agent_name=auto-project` for status and switches affecting the whole agent. For a single project's task, pass only `project_name`. After reading the task, use `reme manage_agent action=update_task project_name=mailer < task.md` to save the full text to `remefs://agents/auto-project/mailer/TASK.md`.
+
+Pass directories in a `paths` array. Use `bind` to add, `replace` to replace all bindings and `unbind` to remove selected directories while preserving tasks and notes. Check `list_projects` before replacing bindings. With restricted workspace access, `list_projects` is the only available action of `manage_agent`.
+
+The task template defines the complete user message. Keep the `reme_read_inbox()` instruction, the target file placeholder `{path}` and `{current_time}` when needed.
+
+To change another agent's task, use `get_task` first. Preserve unrelated instructions and submit the full revised text with `reme manage_agent action=update_task agent_name=auto-dream < task.md` or pass it as `task` in the tool call. Changes apply next batch. A `source` of `default` follows package updates. A `source` of `workspace` uses `remefs://agents/<agent_name>/TASK.md` first. Use `reset_task` only when asked to restore defaults.
 
 ## Pass multiline text from Bash
 

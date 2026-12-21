@@ -79,8 +79,9 @@ class JobConfig(ComponentConfig):
     """Config for a job — an ordered sequence of step components. Keyed by name in ApplicationConfig.jobs."""
 
     backend: str = "base"
-    description: str = Field(default="", description="Human-readable description")
-    description_zh: str = Field(default="", description="Chinese tool description")
+    description: str = Field(
+        default="", description="Default tool description. Add description_<language> for translations."
+    )
     result_kind: Literal["auto", "image"] = Field(default="auto", description="Tool result representation")
     parameters: dict = Field(default_factory=dict, description="Job-level parameters")
     steps: list[ComponentConfig] = Field(default_factory=list, description="Ordered step configs")
@@ -103,6 +104,9 @@ class JobConfig(ComponentConfig):
 
     @model_validator(mode="after")
     def validate_job(self) -> Self:
+        for key, value in self.model_extra.items():
+            if key.startswith("description_") and not isinstance(value, str):
+                raise ValueError(f"{key} must be a string")
         if {"enable_serve", "enable_tool"}.intersection(self.model_extra):
             raise ValueError("Set Job visibility with exposure")
         if self.backend == "background" and self.exposure != "internal":

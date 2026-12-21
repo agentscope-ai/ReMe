@@ -36,18 +36,20 @@ Stop the old server and run `reme start config=mailer.yaml workspace_dir=.reme-s
 
 ## Tool descriptions and language
 
-Set `language: zh` to use Chinese tool descriptions in `reme help`, MCP and agents. Tool and parameter names stay unchanged. Missing translations fall back to `description`.
+Built-in tool descriptions are available in English (the default) and Chinese. Set `language` to select descriptions for `reme help`, MCP and agents. Tool and parameter names stay unchanged.
 
-Define a static description on the Job. A parameter schema can also supply `description_zh`.
+Use `description` for the default text and `description_<language>` for translations on Jobs and parameter schemas. ReMe uses the lowercase primary language code, so both `zh-CN` and `ZH_cn` select `description_zh`. Missing or blank translations fall back to the default. Tools expose only the selected `description`.
 
 ```yaml
 extends: default
 language: zh
 jobs:
-  list_projects:
-    description: List authorized project path bindings.
-    description_zh: 列出有权访问的项目及其路径绑定。
+  manage_agent:
+    description: Check agent status and manage agents, project bindings and recording tasks.
+    description_zh: 查看和启停 Agent，管理项目绑定和整理任务。
 ```
+
+Prompts and built-in Skills follow the same lookup order. For example, ReMe looks for `shell_description_zh` and `reme_zh/SKILL.md` first, then falls back to `shell_description` and `reme/SKILL.md` respectively.
 
 For a dynamic description, omit the Job description and implement `get_description(scope)` on its single Step. The Step uses `self.prompt.prompt_format()` to render a template from the YAML file beside its Python module. For workflows with several Steps, describe the overall task on the Job.
 
@@ -63,11 +65,31 @@ A bracketed tag selects a line for the model. Rendering removes the tag. The too
 | --- | --- | --- |
 | Shell and Python | `[writable]`, `[readonly]` | Write access or read-only access |
 | manage_reminder | `[sender]`, `[recipient]` | Senders list, add and cancel. Recipients list and mark read |
-| read_inbox and task instructions | `[transcript]` | Session items supply arguments for reading transcripts and images |
-| Task instructions | `[messages]` | Read supplied messages directly |
+| read_inbox and task instructions | `[harness]` | Session items supply arguments for reading transcripts and images |
+| read_inbox and task instructions | `[message]` | Each item contains the message, with fields specific to its source |
 | Task instructions | `[session_notes]`, `[project_notes]`, `[global_notes]` | Session, project or cross-project notes |
 
-In task instructions, `{path}` expands to the target overview path.
+The agent’s inbox selects exactly one input format, `[harness]` or `[message]`. Both use [`read_inbox`](./context_agent.md#inbox) with `{}`. In task instructions, `{path}` expands to the target overview path.
+
+## Configure the system prompt and tools
+
+Configure prompts and tools under `components.agent_wrapper.<name>`. Omit `base_system_prompt` to use the localized default. A string replaces the entire default. This agent can only call the ReMe `version` tool.
+
+```yaml
+extends: default
+components:
+  agent_wrapper:
+    reader:
+      backend: agentscope
+      as_llm: default
+      base_system_prompt: Report the service version in one sentence.
+      job_tools: [version]
+      native_tools: false
+```
+
+Context Agents start a fresh session for each batch with `components.context_agent.<name>.job_tools` and native tools disabled. The system prompt contains the base prompt followed by the configured Skill bodies in order. The agent renders one complete task template as the user message. Editing `TASK.md` leaves the system prompt unchanged.
+
+Stable prompts and tool definitions help reuse the KV cache. The `reply`, `reply_stream` and `create_session` methods reject per-call overrides. ReMe checks current tool permissions on every turn and stores no extra configuration snapshot. AgentScope and Claude Code build requests from the current configuration. Codex retains the original system prompt on resume and fork. Start a new session if the ReMe tool definitions have changed or if you need to toggle native tools on a live empty thread.
 
 ## Verify the active preset
 

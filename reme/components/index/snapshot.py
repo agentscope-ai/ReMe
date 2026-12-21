@@ -8,6 +8,7 @@ import re
 from itertools import chain
 
 from ..file_system import CallScope
+from ...schema.file_path import validate_portable_filename
 from ...schema.file_system import FileSystemError, WriteCondition
 
 END = bytes(32)
@@ -34,6 +35,8 @@ def bucket_for(key):
 class SnapshotStore:
     def __init__(self, fs, kind, name, settings):
         self.fs = fs
+        validate_portable_filename(kind)
+        validate_portable_filename(name)
         root = fs.index_dir.child(kind).child(name)
         self.head = root.child("head.bin")
         self.parts = root.child("parts")

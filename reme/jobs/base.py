@@ -13,7 +13,7 @@ from ..enumeration import ComponentEnum
 from ..schema import ComponentConfig, JobExecutionStatus, Response
 from ..schema.file_path import PathRestrictions
 from ..schema.response import JOB_ERROR_METADATA_KEY
-from ..utils.prompt import localized_schema, primary_language
+from ..utils.prompt import localized_schema, pop_description_translation, primary_language
 
 
 def _exception_chain(exc: BaseException):
@@ -64,7 +64,6 @@ class BaseJob(BaseComponent):
     def __init__(
         self,
         description: str = "",
-        description_zh: str = "",
         parameters: dict | None = None,
         result_kind: str = "auto",
         steps: list[ComponentConfig] | None = None,
@@ -76,7 +75,7 @@ class BaseJob(BaseComponent):
     ):
         super().__init__(**kwargs)
         self.language = primary_language(self.app_context.app_config.language) if self.app_context else ""
-        self._description = (description_zh if self.language == "zh" else "") or description
+        self._description = pop_description_translation(self.kwargs, self.language) or description
         self.result_kind = result_kind
         self.steps = self._prepare(steps)
         self.single_step = self.steps[0] if len(self.steps) == 1 else None

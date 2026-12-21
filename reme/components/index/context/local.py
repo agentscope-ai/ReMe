@@ -40,6 +40,7 @@ class LocalContextIndex(BaseContextIndex):
         roots = kwargs.pop("source_dirs", ())
         super().__init__(source_dirs=[*roots, self.resource], **kwargs)
         self.context_agent = self.bind(context_agent, ProjectContextAgent, optional=False)
+        self._projects_version = None
         self.project({}, replace=True)
 
     def accepts(self, path):
@@ -124,6 +125,8 @@ class LocalContextIndex(BaseContextIndex):
                 if kind == "session":
                     changed.add(key)
 
+        if not self.memberships and changed:
+            self._projects_version = self.context_agent.projects_version
         for key in changed:
             if previous := self.memberships.pop(key, None):
                 for mapping, value in self._postings(key, previous[1]):
@@ -139,6 +142,7 @@ class LocalContextIndex(BaseContextIndex):
                 self.memberships[key] = dirs, names
                 for mapping, value in self._postings(key, names):
                     mapping[value].add(key)
+
         self.revision = object()
 
     def _postings(self, key, names):
@@ -199,6 +203,16 @@ class LocalContextIndex(BaseContextIndex):
         return item
 
     async def query(self, request, scope):
+        # Bindings can change without a note or activity file changing.
+        version = self.context_agent.projects_version
+        if version != self._projects_version:
+            self.by_project.clear()
+            for key, (dirs, _) in self.memberships.items():
+                names = self.context_agent.project_names(dirs)
+                self.memberships[key] = dirs, names
+                for name in names:
+                    self.by_project[name].add(key)
+            self._projects_version = version
         revision = self.revision
         results = {}
         async with self.file_system.files(scope=self.source_scope) as files:
@@ -211,7 +225,7 @@ class LocalContextIndex(BaseContextIndex):
                     visible = self._visible(kind, key, entry, request, scope)
                     if visible and await self._live(files, entry):
                         items.append(visible)
-                    if revision is not self.revision:
+                    if revision is not self.revision or version != self.context_agent.projects_version:
                         raise FileSystemError("file_conflict", "Context index changed during query")
                 if request.group_by:
                     counts = {}

@@ -15,7 +15,6 @@ const icons: Record<string, string> = {
   traverse: "M9 3h6v5H9zM3 16h6v5H3zm12 0h6v5h-6zM12 8v4m-6 4v-4h12v4",
   read_inbox: "M3 13l3-9h12l3 9v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5Zm0 0h5l2 3h4l2-3h5",
   list_context: "m12 3 10 5-10 5L2 8l10-5ZM2 12l10 5 10-5M2 16l10 5 10-5",
-  list_projects: "M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6Zm0 4h18",
   manage_agent: "M12 3v4M6 7h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2ZM9 12v3m6-3v3M2 12v3m20-3v3",
   manage_reminder: "M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3v-4Zm5 10a2.5 2.5 0 0 0 4 0",
   health_check: "M2 12h5l3-9 4 18 3-9h5",
