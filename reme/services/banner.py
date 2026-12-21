@@ -11,6 +11,7 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
+from .._version import __version__
 from ..constants import (
     DEFAULT_MCP_PATH,
     DEFAULT_MCP_SSE_PATH,
@@ -107,7 +108,7 @@ def print_logo(app_config: "ApplicationConfig", runtime_service: "BaseService | 
                 info_table.add_row("🔗", "URL:", Text(_service_url(host, port, path)))
             info_table.add_row("📚", "FastMCP:", Text(get_version("fastmcp"), style="dim"))
 
-    info_table.add_row("🚀", "ReMe:", Text(get_version("reme-ai"), style="dim"))
+    info_table.add_row("🚀", "ReMe:", Text(__version__, style="dim"))
 
     panel = Panel(
         Group(logo_text, info_table),

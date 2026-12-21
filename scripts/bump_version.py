@@ -47,7 +47,7 @@ def bump_version(path: Path, version: str) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     action = parser.add_mutually_exclusive_group(required=True)
-    action.add_argument("version", nargs="?", help="New release version, e.g. 0.5.0")
+    action.add_argument("version", nargs="?", metavar="X.Y.Z", help="New release version")
     action.add_argument("--check", action="store_true", help="Validate without writing")
     parser.add_argument("--expected-version", default="", help="Expected version or tag with optional leading v")
     args = parser.parse_args()
