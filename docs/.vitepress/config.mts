@@ -104,7 +104,9 @@ function navigation(lang: Language) {
   const label = (zh: string, en: string) => lang === "zh" ? zh : en;
   const root = `/${lang}/`;
   const page = (path: string, zh: string, en: string) => ({ text: label(zh, en), link: root + path });
-  const group = (zh: string, en: string, items: ReturnType<typeof page>[]) => ({ text: label(zh, en), items });
+  // An explicit false enables VitePress folding and starts the group open.
+  const group = <T extends DefaultTheme.SidebarItem>(zh: string, en: string, items: T[]) =>
+    ({ text: label(zh, en), collapsed: false, items });
   const sections = [
     { text: label("入门", "Get started"), groups: [
       group("开始使用", "First steps", [
@@ -178,16 +180,15 @@ function navigation(lang: Language) {
       link: root + route + `#${kind}/${name}` + (kind === "agent" ? "/query" : ""),
     }));
     sidebar[root + route] = [
-      { text: label("上下文智能体提示词", "Context Agent"), items: links("agent", Object.keys(catalog.agents)) },
-      { text: label("技能", "Skill"), items: links("skill", Object.keys(catalog.skills)) },
-      {
-        text: label("工具描述", "Tool"),
-        items: catalog.toolGroups.map(({ text, names, expanded }: { text: string; names: string[]; expanded?: boolean }) => ({
+      group("智能体", "Agents", links("agent", Object.keys(catalog.agents))),
+      group("技能", "Skills", links("skill", Object.keys(catalog.skills))),
+      group("工具", "Tools",
+        catalog.toolGroups.map(({ text, names, expanded }: { text: string; names: string[]; expanded?: boolean }) => ({
           text: `${text}<span class="tool-count">${names.length}</span>`,
           collapsed: !expanded,
           items: links("tool", names),
         })),
-      },
+      ),
     ];
   }
   nav.push({ text: label("提示词", "Prompts"), link: root + "prompts", activeMatch: `^${root}(prompts|reference/skills)$` });

@@ -18,6 +18,17 @@ async function collectFiles(directory, prefix = "") {
   return files;
 }
 
+function checkSidebar(html, route) {
+  const sidebar = html.match(/<nav [^>]*id="VPSidebarNav"[^>]*>(.*?)<\/nav>/s)?.[1] ?? "";
+  const groups = [...sidebar.matchAll(/<section class="VPSidebarItem level-0([^"]*)"/g)];
+  assert.ok(groups.length >= 2, `missing sidebar groups in ${route}`);
+  for (const [, state] of groups) {
+    assert.match(state, /\bcollapsible\b/, `fixed sidebar group in ${route}`);
+    assert.doesNotMatch(state, /\bcollapsed\b/, `sidebar group starts closed in ${route}`);
+  }
+  return sidebar;
+}
+
 function pageUrl(relativePath) {
   if (relativePath === "index.html") return "/";
   if (relativePath.endsWith("/index.html")) return `/${relativePath.slice(0, -"index.html".length)}`;
@@ -98,8 +109,7 @@ for (const lang of ["zh", "en"]) {
   const grouped = [];
   for (const entry of sections) {
     const html = await readFile(path.join(outputDir, lang, `${entry}.html`), "utf8");
-    const sidebar = html.match(/<nav [^>]*id="VPSidebarNav"[^>]*>(.*?)<\/nav>/s)?.[1] ?? "";
-    assert.ok((sidebar.match(/<h2\b/g) ?? []).length >= 2, `missing sidebar groups in ${entry}`);
+    const sidebar = checkSidebar(html, entry);
     grouped.push(...links(sidebar));
   }
   const catalog = JSON.parse(await readFile(path.join(siteDir, ".generated/site/.vitepress", `agents-${lang}.json`), "utf8"));
@@ -110,11 +120,11 @@ for (const lang of ["zh", "en"]) {
     assert.ok(sitemap.includes(`/${lang}/${route}<`));
     assert.ok(links(explorer).every(link => link.startsWith("#")), "explorer links must stay on the page");
     assert.equal((html.match(/class="language-switch"/g) ?? []).length, 1);
-    const sidebar = html.match(/<nav [^>]*id="VPSidebarNav"[^>]*>(.*?)<\/nav>/s)?.[1] ?? "";
+    const sidebar = checkSidebar(html, route);
     const headings = [...sidebar.matchAll(/<h2\b[^>]*>([^<]*)<\/h2>/g)].map(match => match[1]);
     assert.deepEqual(headings, lang === "zh"
-      ? ["上下文智能体提示词", "技能", "工具描述"]
-      : ["Context Agent", "Skill", "Tool"]);
+      ? ["智能体", "技能", "工具"]
+      : ["Agents", "Skills", "Tools"]);
     const categories = [...sidebar.matchAll(/<section class="VPSidebarItem level-1 collapsible([^"]*)"/g)];
     assert.deepEqual(categories.map(([, state]) => !state.includes("collapsed")),
       catalog.toolGroups.map(group => !!group.expanded), "unexpected initial Tool category state");

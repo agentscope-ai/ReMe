@@ -115,8 +115,10 @@ watch([ready, page, selection], (_, __, onCleanup) => {
   if (!link) return;
   link.setAttribute("aria-current", "page");
   onCleanup(() => link.removeAttribute("aria-current"));
-  // Let VitePress own the collapse state, including for links to a tool's parameters.
-  link.closest(".collapsible.collapsed")?.querySelector<HTMLElement>(":scope > .item")?.click();
+  // A subpanel link can be hidden by both its category and the top-level group.
+  for (let parent = link.parentElement; parent; parent = parent.parentElement) {
+    if (parent.matches(".collapsible.collapsed")) parent.querySelector<HTMLElement>(":scope > .item")?.click();
+  }
   nextTick(() => link.scrollIntoView({ block: "nearest" }));
 }, { flush: "post" });
 

@@ -50,7 +50,7 @@
 
 .VPNavBarTitle .title {
   font-size: clamp(18px, 1rem + .4vw, 22px);
-  font-weight: 780;
+  font-weight: 650;
   letter-spacing: -0.02em;
 }
 
@@ -77,8 +77,12 @@
   padding-bottom: 16px;
 }
 
+.VPSidebarItem.collapsible > .item {
+  align-items: center;
+  min-height: 34px;
+}
+
 .VPSidebarItem.level-0 > .item > .text {
-  padding-bottom: 8px;
   font-size: 14px;
   font-weight: 700;
 }
@@ -111,16 +115,14 @@
   font-weight: 600;
 }
 
-/* Tool categories use the standard VitePress disclosure and nested links. */
-.VPSidebarItem.level-1.collapsible > .item {
-  align-items: center;
-  min-height: 34px;
-}
-
-.VPSidebarItem.level-1.collapsible > .item > .caret {
-  order: -1;
+.VPSidebarItem.collapsible > .item > .caret {
   width: 22px;
   margin: 0;
+}
+
+/* Keep nested toggles on the left, leaving room for the count. */
+.VPSidebarItem.level-1.collapsible > .item > .caret {
+  order: -1;
 }
 
 .VPSidebarItem.level-1.collapsible > .item > .text {
@@ -149,7 +151,7 @@
 
 @media (max-width: 959px) {
   .VPSidebarItem.level-0 > .item > .text { font-size: 15px; }
-  .VPSidebarItem.level-1.collapsible > .item { min-height: 40px; }
+  .VPSidebarItem.collapsible > .item { min-height: 40px; }
   .VPSidebarItem.level-1.collapsible > .item > .text { font-size: 14px; }
   .VPSidebarItem .link > .text { font-size: 14px; padding-block: 10px; }
 }

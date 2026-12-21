@@ -38,9 +38,12 @@ Save a built-in `SKILL.md`, preset, agent, wrapper, Step or Auto Finance YAML fi
 The browser keeps the selected entry and tab. If generation fails, the last valid preview stays open.
 Fix the file and save again to retry. Press Ctrl+C to stop.
 
+All top-level sidebar groups start open. Click a heading or focus it and press Enter to toggle it.
+Use the shared `group()` helper in `docs/.vitepress/config.mts` for new groups.
+
 The Tool sidebar and Job API share the bilingual categories in `jobGroups` in
 `scripts/generate-content.mjs`. Each page lists only its own tools. Unclassified tools appear under
-Other. File operations opens by default. Opening a tool or its parameters expands its category.
+Other. The Files group opens by default. Opening a tool or its parameters expands its category.
 You can toggle each category independently.
 
 The watcher uses its own directories under `.generated/` and leaves `dist/` alone.

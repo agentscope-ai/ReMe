@@ -264,8 +264,8 @@ test("the tool sidebar shares Job API groups and includes each available tool on
     assert.deepEqual(toolGroups.flatMap(group => group.names).sort(), Object.keys(tools).sort());
     assert.deepEqual(toolGroups.map(group => group.id), ["files", "retrieval", "agent", "system"]);
     assert.deepEqual(toolGroups.map(group => group.text), lang === "zh"
-      ? ["文件操作", "检索与图谱", "智能体与会话", "系统与诊断"]
-      : ["File operations", "Retrieval and graph", "Agents and sessions", "System and diagnostics"]);
+      ? ["文件操作", "索引", "管理", "系统"]
+      : ["Files", "Index", "Management", "System"]);
     assert.deepEqual(toolGroups.filter(group => group.expanded), [toolGroups[0]]);
     assert.ok(toolGroups[2].names.includes("read_inbox"));
     assert.ok(!jobs.includes("### `read_inbox`"));

@@ -37,10 +37,10 @@ const overviewHeaders = {
 
 // Job API and Tool use the same categories, but each has its own visibility rules.
 const jobGroups = [
-  { id: "files", zh: "文件操作", en: "File operations", expanded: true, names: ["shell", "python", "apply_patch", "view_image", "upload", "download", "list_notes", "update_frontmatter"] },
-  { id: "retrieval", zh: "检索与图谱", en: "Retrieval and graph", names: ["search", "list_tags", "traverse"] },
-  { id: "agent", zh: "智能体与会话", en: "Agents and sessions", names: ["read_inbox", "list_context", "list_projects", "manage_agent", "manage_reminder"] },
-  { id: "system", zh: "系统与诊断", en: "System and diagnostics", names: ["health_check", "help", "version"] },
+  { id: "files", zh: "文件操作", en: "Files", expanded: true, names: ["shell", "python", "apply_patch", "view_image", "upload", "download", "list_notes", "update_frontmatter"] },
+  { id: "retrieval", zh: "索引", en: "Index", names: ["search", "list_tags", "traverse"] },
+  { id: "agent", zh: "管理", en: "Management", names: ["read_inbox", "list_context", "list_projects", "manage_agent", "manage_reminder"] },
+  { id: "system", zh: "系统", en: "System", names: ["health_check", "help", "version"] },
 ];
 
 function groupJobs(names, language) {
