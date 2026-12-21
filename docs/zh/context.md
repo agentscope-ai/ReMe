@@ -9,6 +9,7 @@ components:
     auto-project:
       projects:
         mailer: [/work/mailer, /work/mailer-review]
+        admin: [/work/mailer/admin]
 ```
 
 停止已有服务，运行 `reme start config=mailer.yaml workspace_dir=.reme-shell-demo/context`。先查询项目映射，再在已授权的日志目录中产生一次新会话。等采集和整理完成后查询概览。
@@ -16,13 +17,15 @@ components:
 ```bash
 reme list_projects
 reme list_context type=project project_name=mailer
-reme list_context type=session harness=codex limit=5
+reme list_context type=session project_name=mailer harness=codex limit=5
 reme list_context type=global
 ```
 
-会话查询结果中，工作目录未知时省略 `working_directories`，没有匹配项目时省略 `project_names`。
+匹配时优先选择最深的已配置祖先目录。在 `/work/mailer/src` 中的会话归入 `mailer`，在 `/work/mailer/admin/src` 中的会话归入 `admin`。会话查询结果中，工作目录未知时省略 `working_directories`，没有匹配项目时省略 `project_names`。
 
-匹配时优先选择最深的已配置祖先目录。项目已列出但没有概览时，检查日志中的工作路径、[采集起点](./connector.md)、Agent 状态和索引刷新。只有手写笔记时，请直接用 `reme search`。
+从所选项目的概览查看构建命令，从全局概览查看回复语言等通用偏好。`project_name` 只对本次 `list_context` 调用生效。要在 mailer 的笔记中查找构建说明，可以运行 `reme search query=build path=remefs://project/mailer`。
+
+项目已列出但没有概览时，检查日志中的工作路径、[采集起点](./connector.md)、Agent 状态和索引刷新。只有手写笔记时，请直接用 `reme search`。
 
 ## 怎样读一次查询结果
 
