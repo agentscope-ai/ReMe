@@ -1,4 +1,4 @@
-import { h } from "vue";
+import { defineAsyncComponent, h } from "vue";
 import DefaultTheme from "vitepress/theme";
 import CopyMarkdownButton from "./CopyMarkdownButton.vue";
 import DiagramViewer from "./DiagramViewer.vue";
@@ -11,6 +11,7 @@ import "./custom.css";
 export default {
   extends: DefaultTheme,
   enhanceApp({ app }) {
+    app.component("AgentExplorer", defineAsyncComponent(() => import("./AgentExplorer.vue")));
     app.component("HomePage", HomePage);
     app.component("TrafficPage", TrafficPage);
   },

@@ -22,6 +22,31 @@ npm run dev
 The development server prints its local URL. Restart it after changing a mirrored guide or files under `reme/builtin/config/`
 so the generated source tree and Job reference are refreshed. Changes under `docs/` are also refreshed on restart.
 
+### Live prompt preview
+
+Run these commands from `github-pages/`. Open the URL printed by the watcher.
+It defaults to [Prompts](http://127.0.0.1:4187/zh/prompts) and tries the next port if needed.
+The preview keeps that port across reloads, even if an earlier port becomes available.
+
+| Command | Action |
+| --- | --- |
+| `npm run watch:prompts` | Start the preview or print the running preview's URL. |
+| `npm run restart:prompts` | Stop this checkout's preview and start it in the current terminal. |
+| `npm run stop:prompts` | Stop this checkout's preview from another terminal. |
+
+Save a built-in `SKILL.md`, preset, agent, wrapper, Step or Auto Finance YAML file to refresh both languages.
+The browser keeps the selected entry and tab. If generation fails, the last valid preview stays open.
+Fix the file and save again to retry. Press Ctrl+C to stop.
+
+The Tool sidebar and Job API share the bilingual categories in `jobGroups` in
+`scripts/generate-content.mjs`. Each page lists only its own tools. Unclassified tools appear under
+Other. File operations opens by default. Opening a tool or its parameters expands its category.
+You can toggle each category independently.
+
+The watcher uses its own directories under `.generated/` and leaves `dist/` alone.
+It uses the same sample inputs and JavaScript formatting as the documentation build.
+Changes to Python formatting logic still require a matching update in `scripts/agent-reference.mjs`.
+
 ## Validation
 
 ```bash
@@ -41,7 +66,15 @@ The production build is written to `github-pages/dist/` for the GitHub Pages wor
 - `plugins/auto-finance/README.md`: Chinese Auto Finance guide. The English guide lives in `docs/en/plugins/auto-finance.md`
 - `benchmark/performance/README.md` and `README_ZH.md` supply the English and Chinese Shell benchmarks.
 - `docs/{zh,en}/blog/`: localized blog indexes and articles
-- `reme/builtin/skills/`: source for the generated bilingual Skill reference
+- `reme/builtin/skills/` supplies each localized Skill body.
+- `scripts/agent-reference.mjs` assembles the bilingual Context Agent examples from the wrapper and agent YAML,
+  the default preset and the Auto Finance plugin. The catalog combines public tools with private batch tools.
+  Static descriptions come from Job configuration. Dynamic descriptions show raw templates from `reme/steps/`,
+  preserving flags and variables. The Job reference uses the default service description.
+  The Parameters tab renders the localized Job schema, including nested fields and conditional requirements.
+  The JSON copy action includes the full parameter schema. Batch-specific limits are applied later by Steps.
+  The examples use sample paths and a fixed timestamp. Regenerate the site
+  after changing templates or Skills. Keep its formatting in sync with `ContextAgent.instructions` and plugin overrides.
 - `scripts/generate-content.mjs`: source mirroring and reference generation
 
 When adding a canonical guide, add both `docs/zh/<name>.md` and `docs/en/<name>.md`, then include it in the appropriate

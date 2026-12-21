@@ -4,6 +4,8 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
+import { formatPrompt, localizedParameters } from "../scripts/agent-reference.mjs";
+import { alternatives, parameterMode, parameterRows } from "../../docs/.vitepress/theme/tool-parameters.mjs";
 
 const siteDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoDir = path.resolve(siteDir, "..");
@@ -31,6 +33,7 @@ test("generates every required bilingual guide", async () => {
     "plugins/domain_context_agent.md",
     "deployment.md",
     "reference/skills.md",
+    "prompts.md",
     "blog/index.md",
     "blog/reme5.md",
     "index.md",
@@ -191,7 +194,9 @@ test("links the launch article and the four shipped Skills in both languages", a
     }
     const skills = await page("reference/skills");
     for (const name of ["reme", "record-skill", "index-skill", "reminder_skill"]) {
-      assert.ok(skills.includes(`/${name}${lang === "zh" ? "_zh" : ""}/SKILL.md`));
+      const file = path.join(repoDir, "reme/builtin/skills", name + (lang === "zh" ? "_zh" : ""), "SKILL.md");
+      const raw = (await readFile(file, "utf8")).replaceAll("\r\n", "\n");
+      assert.ok(skills.includes(raw.slice(raw.indexOf("\n---\n") + 5).trim()));
     }
   }
 });
@@ -236,4 +241,124 @@ test("Job tables explain alternatives and required arguments for each action", a
     assert.ok(reference.includes("| `task` | `string` | `update_task` |"));
     assert.match(reference, /\| `query` \| `string` \| (one of|任选其一) \|/);
   }
+});
+
+test("prompt templates keep matching flags and localize nested parameter descriptions", () => {
+  const template = "Shell\n[readonly] read\n[writable] write\n{path}";
+  assert.equal(formatPrompt(template, ["readonly"]), "Shell\nread\n{path}");
+  assert.equal(formatPrompt(template, ["writable"]), "Shell\nwrite\n{path}");
+  const field = { type: "string", description: "Path", description_zh: "路径" };
+  const schema = { anyOf: [{ type: "array", items: field }], additionalProperties: false };
+  for (const [lang, description] of [["zh", "路径"], ["en", "Path"]]) {
+    const result = localizedParameters(schema, lang);
+    assert.deepEqual(result.anyOf[0].items, { type: "string", description });
+    assert.equal(result.additionalProperties, false);
+  }
+});
+
+test("the tool sidebar shares Job API groups and includes each available tool once", async () => {
+  for (const lang of ["zh", "en"]) {
+    const { tools, toolGroups } = JSON.parse(await readFile(path.join(generatedDir, ".vitepress", `agents-${lang}.json`), "utf8"));
+    const jobs = await readFile(path.join(generatedDir, lang, "reference/jobs.md"), "utf8");
+    assert.deepEqual(toolGroups.flatMap(group => group.names).sort(), Object.keys(tools).sort());
+    assert.deepEqual(toolGroups.map(group => group.id), ["files", "retrieval", "agent", "system"]);
+    assert.deepEqual(toolGroups.map(group => group.text), lang === "zh"
+      ? ["文件操作", "检索与图谱", "智能体与会话", "系统与诊断"]
+      : ["File operations", "Retrieval and graph", "Agents and sessions", "System and diagnostics"]);
+    assert.deepEqual(toolGroups.filter(group => group.expanded), [toolGroups[0]]);
+    assert.ok(toolGroups[2].names.includes("read_inbox"));
+    assert.ok(!jobs.includes("### `read_inbox`"));
+    for (const { text, names } of toolGroups) {
+      const section = jobs.split(`\n## ${text}\n`)[1].split("\n## ")[0];
+      const published = names.filter(name => tools[name].access !== "batch");
+      assert.deepEqual([...section.matchAll(/^### `([^`]+)`/gm)].map(match => match[1]), published);
+    }
+  }
+});
+
+test("the prompt explorer assembles each localized agent and includes its tools inline", async () => {
+  const yaml = async file => parseYaml(await readFile(path.join(repoDir, file), "utf8"));
+  const defaults = await yaml("reme/builtin/config/default.yaml");
+  const files = await yaml("reme/builtin/config/file_system.yaml");
+  const plugin = await yaml("plugins/auto-finance/src/reme_auto_finance/plugin.yaml");
+  const configs = { ...defaults.components.context_agent, ...plugin.application_defaults.components.context_agent };
+  const system = await yaml("reme/components/agent/agent_wrapper/base.yaml");
+  const templates = await yaml("reme/components/context_agent/base.yaml");
+  const finance = await yaml("plugins/auto-finance/src/reme_auto_finance/agent.yaml");
+  for (const lang of ["zh", "en"]) {
+    const suffix = lang === "zh" ? "_zh" : "";
+    const data = JSON.parse(await readFile(path.join(generatedDir, ".vitepress", `agents-${lang}.json`), "utf8"));
+    assert.deepEqual(Object.keys(data.agents), Object.keys(configs));
+    const jobs = { ...files.jobs, ...defaults.jobs };
+    for (const [name, tool] of Object.entries(data.tools)) {
+      const job = files.jobs[name] ?? jobs[name];
+      assert.equal(tool.description, job["description" + suffix] ?? job.description, name);
+      assert.equal(tool.dynamic, false);
+      assert.ok(tool.parameters.properties);
+      assert.doesNotMatch(JSON.stringify(tool.parameters), /"description_zh":/);
+      assert.equal(tool.access, name === "read_inbox" ? "batch" : ["upload", "download"].includes(name) ? "local" : "public");
+    }
+    for (const name of ["upload", "download"]) {
+      const { required, properties } = data.tools[name].parameters;
+      assert.deepEqual(required, ["local_path", "remefs_path"]);
+      assert.equal(properties.local_path.minLength, 1);
+      assert.match(properties.local_path.description, lang === "zh" ? /绝对路径/ : /Absolute/);
+      assert.equal(properties.remefs_path.pattern, "^remefs://");
+      assert.equal(properties.overwrite.default, false);
+    }
+    for (const [name, config] of Object.entries(configs)) {
+      const agent = data.agents[name];
+      assert.deepEqual(agent.skills, config.skills);
+      assert.deepEqual(agent.tools, config.job_tools);
+      const grants = lang === "zh" ? "本轮可用的 ReMe 工具" : "ReMe tools available this turn";
+      const toolNames = config.job_tools.map(job => "reme_" + job).join(", ");
+      assert.equal(agent.system, [system["base_instructions" + suffix], data.skills.reme.body,
+        grants + "\n" + toolNames].join("\n\n"));
+      for (const job of config.job_tools) assert.ok(data.tools[job], job);
+      const source = name === "auto-finance" ? finance : templates;
+      assert.equal(agent.task, source[agent.taskKey + suffix]);
+      assert.equal(agent.template, source["batch_instructions" + suffix]);
+      assert.doesNotMatch(agent.batch, /^\[\w+\]|\{path\}/m);
+      assert.ok(agent.batch.includes(agent.target));
+      const flags = { auto_memory: "session", "auto-project": "project", "auto-dream": "profile" };
+      assert.deepEqual(agent.flags, flags[name] ? ["harness", flags[name]] : ["messages"]);
+      for (const [, flag, line] of agent.template.matchAll(/^\[(\w+)\] (.*)$/gm)) {
+        assert.equal(agent.batch.includes(line.replaceAll("{path}", agent.target)), agent.flags.includes(flag));
+      }
+      const bodies = config.skills.map(key => data.skills[key].body);
+      const expected = name === "auto-finance"
+        ? [...bodies, agent.batch + "\n当前北京时间 2026-06-01T12:30:00+08:00。", "# 本轮任务（优先遵守）\n" + agent.task]
+        : [agent.task, ...bodies, agent.batch];
+      assert.equal(agent.query, expected.join("\n\n"));
+    }
+    const generation = defaults.jobs.shell.parameters.properties.expected_generation;
+    assert.equal(data.tools.shell.parameters.properties.expected_generation.description,
+      generation["description" + suffix] ?? generation.description);
+  }
+});
+
+test("tool parameter views preserve types, defaults, nested fields and action rules", async () => {
+  const { tools } = JSON.parse(await readFile(path.join(generatedDir, ".vitepress/agents-zh.json"), "utf8"));
+  const rows = (name, mode) => parameterRows(tools[name].parameters, true, mode);
+  const field = (tool, name, mode) => rows(tool, mode).find(row => row.name === name);
+  assert.equal(field("shell", "cmd").status, "required");
+  assert.deepEqual(field("shell", "execution_timeout").types, ["number", "null"]);
+  assert.equal(field("shell", "execution_timeout").defaultText, "null");
+  assert.equal(field("upload", "overwrite").defaultText, "false");
+  assert.equal(field("search", "tags").defaultText, "[]");
+  assert.deepEqual(field("traverse", "path").types, ["string", "string[]"]);
+  assert.deepEqual(rows("read_inbox"), []);
+
+  assert.equal(parameterMode(tools.manage_reminder.parameters), "action");
+  assert.equal(field("manage_reminder", "message").status, "conditional");
+  const message = field("manage_reminder", "message", "add");
+  assert.equal(message.status, "required");
+  assert.deepEqual(parameterRows(message.children, true).find(row => row.name === "priority").values, ["P0", "P1", "P2"]);
+  assert.equal(field("manage_reminder", "notice_id", "cancel").status, "required");
+  assert.equal(field("manage_agent", "task", "list").status, "excluded");
+  assert.equal(field("manage_agent", "task", "update_task").status, "required");
+  assert.equal(field("manage_agent", "agent_name", "reset_task").status, "required");
+  assert.equal(alternatives(tools.search.parameters, true).length, 2);
+  assert.match(field("search", "page").hints[0], /query.*不可用/);
+  assert.match(field("list_context", "type").hints[0], /harness.*session_id.*group_by.*session/);
 });

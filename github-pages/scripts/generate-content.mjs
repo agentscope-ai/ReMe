@@ -2,10 +2,11 @@ import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
+import { agentReference, formatPrompt, localizedParameters, referenceMarkdown } from "./agent-reference.mjs";
 
 const siteDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoDir = path.resolve(siteDir, "..");
-const outputDir = path.join(siteDir, ".generated", "site");
+const outputDir = path.join(siteDir, ".generated", process.argv.includes("--stage-prompts") ? "prompts-next" : "site");
 
 const externalDocuments = [
   ["zh/overview.md", "README_ZH.md"],
@@ -34,16 +35,23 @@ const overviewHeaders = {
   "README_ZH.md": "---\ntitle: ReMe 项目介绍\ndescription: 用 ReMe 的 Shell 和 Python 读写记忆文件，开启 Context Layer 自动整理会话，让不同 Agent 共享会话概览和项目上下文。\n---\n\n",
 };
 
-const groupNames = {
-  zh: { system: "系统与诊断", retrieval: "检索与图谱", files: "文件操作", agent: "智能体与会话" },
-  en: { system: "System and diagnostics", retrieval: "Retrieval and graph", files: "File operations", agent: "Agents and sessions" },
-};
+// Job API and Tool use the same categories, but each has its own visibility rules.
+const jobGroups = [
+  { id: "files", zh: "文件操作", en: "File operations", expanded: true, names: ["shell", "python", "apply_patch", "view_image", "upload", "download", "update_frontmatter"] },
+  { id: "retrieval", zh: "检索与图谱", en: "Retrieval and graph", names: ["search", "list_tags", "traverse"] },
+  { id: "agent", zh: "智能体与会话", en: "Agents and sessions", names: ["read_inbox", "list_context", "list_projects", "manage_agent", "manage_reminder"] },
+  { id: "system", zh: "系统与诊断", en: "System and diagnostics", names: ["health_check", "help", "version"] },
+];
 
-function jobGroup(name) {
-  if (["shell", "python", "apply_patch", "view_image", "upload", "download", "update_frontmatter"].includes(name)) return "files";
-  if (["search", "list_tags", "traverse"].includes(name)) return "retrieval";
-  if (["list_context", "manage_agent", "list_projects", "manage_reminder"].includes(name)) return "agent";
-  return "system";
+function groupJobs(names, language) {
+  const remaining = new Set(names);
+  const groups = [];
+  for (const group of jobGroups) {
+    const members = group.names.filter(name => remaining.delete(name));
+    if (members.length) groups.push({ id: group.id, text: group[language], names: members, expanded: group.expanded });
+  }
+  if (remaining.size) groups.push({ text: language === "zh" ? "其他" : "Other", names: [...remaining] });
+  return groups;
 }
 
 function cliExamples(name, job, aliases) {
@@ -109,22 +117,15 @@ function markdownCell(value) {
     .replaceAll("\n", " ");
 }
 
-function buildJobReference(config, language, baseJobs) {
+function buildJobReference(config, language, baseJobs, tools) {
   const isZh = language === "zh";
   const allowed = config.service?.jobs;
-  const jobs = Object.entries(config.jobs || {}).filter(([name, job]) => {
+  const jobs = Object.keys(config.jobs || {}).filter(name => {
+    const job = config.jobs[name];
     if (allowed && !allowed.includes(name)) return false;
     if (job.enabled === false || job.backend === "background") return false;
     return (job.exposure ?? (job.backend === "cron" ? "internal" : "tool")) !== "internal";
   });
-  const sections = new Map();
-
-  for (const [name, job] of jobs) {
-    const group = jobGroup(name);
-    if (!sections.has(group)) sections.set(group, []);
-    sections.get(group).push([name, job]);
-  }
-
   const lines = [
     "---",
     `title: ${isZh ? "Job API 参考" : "Job API Reference"}`,
@@ -143,21 +144,30 @@ function buildJobReference(config, language, baseJobs) {
     "",
   ];
 
-  for (const [group, entries] of sections) {
-    lines.push(`## ${groupNames[language][group]}`, "");
-    for (const [name, job] of entries) {
-      const properties = { ...job.parameters?.properties };
-      const parameters = { ...job.parameters };
+  for (const { text, names } of groupJobs(jobs, language)) {
+    lines.push(`## ${text}`, "");
+    for (const name of names) {
+      const job = config.jobs[name];
+      const tool = tools[name];
+      const parameters = tool?.parameters ?? localizedParameters(job.parameters ?? {}, language);
+      const properties = parameters.properties ?? {};
+      // The Job reference describes a normal call. The prompt explorer keeps every flag and placeholder.
+      let summary = tool?.description ?? (isZh && job.description_zh || job.description);
+      if (tool?.dynamic) {
+        const writable = job.steps[0].write_paths?.length && !config.components.file_system.default.read_only;
+        summary = formatPrompt(summary, [writable ? "writable" : "readonly", "recipient"]);
+      }
       const preset = name in baseJobs ? "file_system · default" : "default";
-      lines.push(`### \`${name}\``, "", markdownCell(job.description || ""), "", preset, "");
+      // Keep newlines in scripts and literal pipes and redirects in inline JSON.
+      const description = summary.split(/(^```[^\n]*\n[\s\S]*?^```$|`[^`\n]+`)/m)
+        .map(part => part.startsWith("`") ? part : part.split("\n").map(markdownCell).join("\n"))
+        .join("");
+      lines.push(`### \`${name}\``, "", description, "", preset, "");
       lines.push("```bash", ...cliExamples(name, job, config.service?.cli_aliases || {}), "```", "");
       if (job.backend !== "stream" && (job.exposure ?? "tool") === "tool" && !["upload", "download"].includes(name)) {
         lines.push("MCP · `reme_" + name + "`", "");
       }
       if (name === "upload" || name === "download") {
-        properties.local_path = { type: "string", description: isZh ? "Agent 本机绝对路径" : "Absolute path on the agent machine" };
-        properties.overwrite = { type: "boolean", default: false, description: isZh ? "允许替换不同内容" : "Replace different content" };
-        parameters.required = [...(parameters.required || []), "local_path"];
         lines.push(
           isZh
             ? "下表适用于 CLI 和[本地 MCP](../integration.md#file-transfers)。HTTP 只传输文件内容和工作区地址。"
@@ -196,7 +206,7 @@ function buildJobReference(config, language, baseJobs) {
   return `${lines.join("\n")}\n`;
 }
 
-await rm(path.join(siteDir, ".generated"), { recursive: true, force: true });
+await rm(outputDir, { recursive: true, force: true });
 await mkdir(outputDir, { recursive: true });
 await cp(path.join(repoDir, "docs"), outputDir, {
   recursive: true,
@@ -243,25 +253,6 @@ const skillNames = (await readdir(skillsRoot, { withFileTypes: true }))
   .filter((entry) => entry.isDirectory() && !entry.name.endsWith("_zh") && !entry.name.startsWith("."))
   .map((entry) => entry.name).sort((a, b) => a === "reme" ? -1 : b === "reme" ? 1 : a.localeCompare(b));
 
-async function buildSkills(lang) {
-  const zh = lang === "zh";
-  const lines = [
-    zh ? "# 内置 Skills" : "# Built-in Skills", "",
-    zh ? "普通会话从 reme 开始。其他 Skill 由 Context Agent 按任务加载。" :
-      "Start with reme for a regular session. Context Agents load the other Skills according to their tasks.", "",
-  ];
-  for (const name of skillNames) {
-    const directory = zh ? name + "_zh" : name;
-    const file = path.join(skillsRoot, directory, "SKILL.md");
-    const source = await readFile(file, "utf8");
-    const metadata = parseYaml(source.split("---")[1]);
-    const url = `https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/skills/${directory}/SKILL.md`;
-    lines.push(`## [${name}](${url})`, "", metadata.description, "");
-  }
-  await writeFile(path.join(outputDir, lang, "reference/skills.md"), lines.join("\n"));
-  sourceMap[`${lang}/reference/skills.md`] = "reme/builtin/skills";
-}
-
 // The two tutorials and the interactive home page share the same runnable examples.
 async function projectExamples(lang) {
   const tutorial = await readFile(path.join(outputDir, lang, "quick_start.md"), "utf8");
@@ -283,8 +274,15 @@ const defaultConfig = await loadConfig(path.join(repoDir, "reme/builtin/config/d
 for (const language of ["zh", "en"]) {
   const destination = path.join(outputDir, language, "reference", "jobs.md");
   await mkdir(path.dirname(destination), { recursive: true });
-  await buildSkills(language);
-  await writeFile(destination, buildJobReference(defaultConfig, language, baseConfig.jobs));
+  const data = await agentReference(repoDir, language, skillNames, defaultConfig);
+  data.toolGroups = groupJobs(Object.keys(data.tools), language);
+  await writeFile(path.join(outputDir, ".vitepress", `agents-${language}.json`), JSON.stringify(data));
+  for (const [page, kind] of [["reference/skills", "skill"], ["prompts", "agent"]]) {
+    await writeFile(path.join(outputDir, language, page + ".md"), referenceMarkdown(data, language, kind));
+  }
+  sourceMap[`${language}/reference/skills.md`] = "reme/builtin/skills";
+  sourceMap[`${language}/prompts.md`] = "reme/components/context_agent/base.yaml";
+  await writeFile(destination, buildJobReference(defaultConfig, language, baseConfig.jobs, data.tools));
   sourceMap[`${language}/reference/jobs.md`] = "reme/builtin/config/default.yaml";
 }
 

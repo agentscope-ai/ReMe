@@ -9,6 +9,9 @@
   "scripts": {
     "content": "node scripts/generate-content.mjs",
     "dev": "npm run content && vitepress dev .generated/site",
+    "watch:prompts": "node scripts/watch-prompts.mjs",
+    "restart:prompts": "node scripts/watch-prompts.mjs --restart",
+    "stop:prompts": "node scripts/watch-prompts.mjs --stop",
     "build": "npm run content && vitepress build .generated/site && node scripts/verify-build.mjs",
     "preview": "vitepress preview .generated/site",
     "test": "npm run content && node --test tests/*.test.mjs"

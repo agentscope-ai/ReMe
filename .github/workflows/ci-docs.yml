@@ -15,6 +15,10 @@ on:
       - 'github-pages/**'
       - 'reme/builtin/config/**'
       - 'reme/builtin/skills/**'
+      - 'reme/components/agent/agent_wrapper/base.yaml'
+      - 'reme/components/context_agent/*.yaml'
+      - 'reme/steps/**/*.yaml'
+      - 'plugins/auto-finance/src/reme_auto_finance/*.yaml'
       - 'plugins/auto-finance/README*.md'
   workflow_dispatch:
 

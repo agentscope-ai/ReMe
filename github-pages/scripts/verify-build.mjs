@@ -44,7 +44,7 @@ const requiredFiles = [
     "index", "overview", "performance", "traffic", "introduction", "architecture", "quick_start", "configuration",
     "integration", "file_system", "shell", "python", "memory_search", "context_agent", "connector",
     "context", "memory", "reminder", "plugins/index", "plugins/harness_connector", "plugins/domain_context_agent",
-    "plugins/auto-finance", "contributing", "blog/index", "blog/reme5", "reference/skills", "reference/jobs",
+    "plugins/auto-finance", "contributing", "blog/index", "blog/reme5", "reference/skills", "prompts", "reference/jobs",
     "deployment", "troubleshooting",
   ].map((page) => `${lang}/${page}.html`)),
   "zh/configuration/llms.txt",
@@ -92,7 +92,7 @@ for (const lang of ["zh", "en"]) {
   }
   const nav = home.match(/<nav [^>]*VPNavBarMenu[^>]*>(.*?)<\/nav>/s)?.[1] ?? "";
   const sections = ["introduction", "file_system", "integration", "reference/jobs"];
-  const routes = ["", ...sections, "blog/"].map((slug) => `/${lang}/${slug}`);
+  const routes = ["", ...sections, "prompts", "blog/"].map((slug) => `/${lang}/${slug}`);
   assert.deepEqual(links(nav), routes, `unexpected navigation for ${lang}`);
 
   const grouped = [];
@@ -102,8 +102,37 @@ for (const lang of ["zh", "en"]) {
     assert.ok((sidebar.match(/<h2\b/g) ?? []).length >= 2, `missing sidebar groups in ${entry}`);
     grouped.push(...links(sidebar));
   }
+  const catalog = JSON.parse(await readFile(path.join(siteDir, ".generated/site/.vitepress", `agents-${lang}.json`), "utf8"));
+  for (const [route, first] of [["prompts", "auto_memory"], ["reference/skills", "reme"]]) {
+    const html = await readFile(path.join(outputDir, lang, route + ".html"), "utf8");
+    const explorer = html.match(/<main class="explorer"[^>]*>(.*?)<\/main>/s)?.[1] ?? "";
+    assert.ok(explorer.includes(`>${first}</h1>`), `missing initial explorer entry in ${route}`);
+    assert.ok(sitemap.includes(`/${lang}/${route}<`));
+    assert.ok(links(explorer).every(link => link.startsWith("#")), "explorer links must stay on the page");
+    assert.equal((html.match(/class="language-switch"/g) ?? []).length, 1);
+    const sidebar = html.match(/<nav [^>]*id="VPSidebarNav"[^>]*>(.*?)<\/nav>/s)?.[1] ?? "";
+    const headings = [...sidebar.matchAll(/<h2\b[^>]*>([^<]*)<\/h2>/g)].map(match => match[1]);
+    assert.deepEqual(headings, lang === "zh"
+      ? ["上下文智能体提示词", "技能", "工具描述"]
+      : ["Context Agent", "Skill", "Tool"]);
+    const categories = [...sidebar.matchAll(/<section class="VPSidebarItem level-1 collapsible([^"]*)"/g)];
+    assert.deepEqual(categories.map(([, state]) => !state.includes("collapsed")),
+      catalog.toolGroups.map(group => !!group.expanded), "unexpected initial Tool category state");
+    const entries = ["agent", "skill"].flatMap(kind =>
+      Object.keys(catalog[kind + "s"]).map(name => `/${lang}/${route}#${kind}/${name}` + (kind === "agent" ? "/query" : "")));
+    const [, ...groups] = sidebar.split(/<h3\b/);
+    assert.equal(groups.length, catalog.toolGroups.length);
+    for (const [index, { text, names }] of catalog.toolGroups.entries()) {
+      const group = groups[index];
+      assert.ok(group.includes(`>${text}<span class="tool-count">${names.length}</span>`));
+      const tools = names.map(name => `/${lang}/${route}#tool/${name}`);
+      assert.deepEqual(links(group), tools, `unexpected links under ${text}`);
+      entries.push(...tools);
+    }
+    assert.deepEqual(links(sidebar), entries, `unexpected prompt sidebar in ${route}`);
+  }
   const guides = (await collectFiles(path.join(outputDir, lang)))
-    .filter((file) => file.endsWith(".html") && !/^(index\.html|traffic\.html|blog\/)/.test(file))
+    .filter((file) => file.endsWith(".html") && !/^(index\.html|traffic\.html|prompts\.html|reference\/skills\.html|blog\/)/.test(file))
     .map((file) => pageUrl(path.posix.join(lang, file)));
   assert.deepEqual(grouped.sort(), guides.sort(), "each guide must appear in exactly one sidebar group");
   assert.ok(home.includes("GitHub Stars") && home.includes("Forks"));

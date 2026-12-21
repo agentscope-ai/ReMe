@@ -95,6 +95,10 @@ function sourceLastUpdated(relativePath: string): number | undefined {
 
 type Language = "zh" | "en";
 
+function agentCatalog(lang: string) {
+  return JSON.parse(fs.readFileSync(path.join(sourceRoot, ".vitepress", `agents-${lang}.json`), "utf8"));
+}
+
 // Build the tabs and their local sidebars from the same route groups.
 function navigation(lang: Language) {
   const label = (zh: string, en: string) => lang === "zh" ? zh : en;
@@ -146,9 +150,8 @@ function navigation(lang: Language) {
       ]),
     ] },
     { text: label("参考", "Reference"), groups: [
-      group("接口与技能", "API and skills", [
+      group("接口", "API", [
         page("reference/jobs", "Job API", "Job API"),
-        page("reference/skills", "内置 Skills", "Built-in Skills"),
       ]),
       group("服务运维", "Operations", [
         page("deployment", "部署与恢复", "Deployment and recovery"),
@@ -165,6 +168,26 @@ function navigation(lang: Language) {
     nav.push({ text, link: routes[0], activeMatch: `^(?:${routes.join("|")})$` });
     for (const route of routes) sidebar[route] = groups;
   }
+  const catalog = agentCatalog(lang);
+  for (const route of ["prompts", "reference/skills"]) {
+    const links = (kind: string, names: string[]) => names.map(name => ({
+      text: name,
+      link: root + route + `#${kind}/${name}` + (kind === "agent" ? "/query" : ""),
+    }));
+    sidebar[root + route] = [
+      { text: label("上下文智能体提示词", "Context Agent"), items: links("agent", Object.keys(catalog.agents)) },
+      { text: label("技能", "Skill"), items: links("skill", Object.keys(catalog.skills)) },
+      {
+        text: label("工具描述", "Tool"),
+        items: catalog.toolGroups.map(({ text, names, expanded }: { text: string; names: string[]; expanded?: boolean }) => ({
+          text: `${text}<span class="tool-count">${names.length}</span>`,
+          collapsed: !expanded,
+          items: links("tool", names),
+        })),
+      },
+    ];
+  }
+  nav.push({ text: label("提示词", "Prompts"), link: root + "prompts", activeMatch: `^${root}(prompts|reference/skills)$` });
   nav.push({ text: label("博客", "Blog"), link: root + "blog/", activeMatch: `^${root}blog/` });
   return { nav, sidebar };
 }
@@ -245,6 +268,11 @@ export default defineConfig({
   },
   transformPageData(pageData, { siteConfig }) {
     pageData.lastUpdated = sourceLastUpdated(pageData.relativePath);
+    if (pageData.frontmatter.layout === "AgentExplorer") {
+      const lang = pageData.relativePath.split("/")[0];
+      pageData.frontmatter.catalog = agentCatalog(lang);
+      return;
+    }
     if (pageData.frontmatter.layout === "page") return;
     pageData.frontmatter._sourceUrl = sourceBase + sourcePathFor(pageData.relativePath);
     pageData.frontmatter._rawMarkdown = pinSourceLinks(fs.readFileSync(path.join(siteConfig.srcDir, pageData.relativePath), "utf8"));
