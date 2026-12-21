@@ -63,6 +63,61 @@ async def test_global_overview_uses_configured_directory(make_app, tmp_path, opt
         assert not (await app.run_job("shell", cmd=f"echo changed > {target}")).success
 
 
+async def test_project_recall_with_shared_preferences(make_app, tmp_path):
+    for directory, identity, rule in (
+        ("global", "topic_name: global", "Reply in Chinese"),
+        ("project/mailer", "project_name: mailer", "Build with pnpm"),
+        ("project/admin", "project_name: admin", "Build with npm"),
+    ):
+        note = tmp_path / "workspace" / directory / "OVERVIEW.md"
+        note.parent.mkdir(parents=True)
+        note.write_text(f"---\n{identity}\ndescription: {rule}\n---\nGuideline: {rule}\n", encoding="utf-8")
+
+    async with make_app("default") as app:
+        shared = await app.run_job("list_context", type="global")
+        assert shared.success
+        assert [item["description"] for item in shared.answer["global"]["items"]] == ["Reply in Chinese"]
+
+        for project, command in (("mailer", "pnpm"), ("admin", "npm")):
+            overview = f"remefs://project/{project}/OVERVIEW.md"
+            result = await app.run_job("list_context", type="project", project_name=project, limit=1)
+            assert result.success
+            page = result.answer["project"]
+            assert page["total"] == 1
+            assert page["items"][0]["origin_path"] == overview
+            assert page["items"][0]["description"] == f"Build with {command}"
+
+            # A host can grant search access to one project alongside shared preferences.
+            allowed = ["global", f"project/{project}"]
+            hits = await app.run_job("search", query="guideline", _allowed_paths=allowed)
+            assert hits.success
+            assert {hit["path"] for hit in hits.metadata["results"]} == {"remefs://global/OVERVIEW.md", overview}
+
+
+async def test_project_sessions_follow_the_deepest_configured_root(make_app, tmp_path):
+    root = tmp_path / "workspace/resource/codex"
+    root.mkdir(parents=True)
+    for session, directory in (
+        ("parent", "/work/mailer/src"),
+        ("nested", "/work/mailer/admin/src"),
+        ("unrelated", "/work/mailer-archive"),
+    ):
+        record = {"version": 1, "directories": [directory]}
+        (root / f"{session}.session.json").write_text(json.dumps(record), encoding="utf-8")
+
+    projects = {"mailer": ["/work/mailer"], "admin": ["/work/mailer/admin"]}
+    config = {"context_agent": {"auto-project": {"projects": projects}}}
+    async with make_app("default", components=config) as app:
+        agent = app.context.components["context_agent"]["auto-project"]
+        target, _ = agent.target([{"working_directory": "/work/mailer/admin/src"}])
+        assert str(target) == "remefs://project/admin/OVERVIEW.md"
+
+        for project, session in (("mailer", "parent"), ("admin", "nested")):
+            result = await app.run_job("list_context", type="session", project_name=project, harness="codex")
+            assert result.success
+            assert [item["session_id"] for item in result.answer["session"]["items"]] == [session]
+
+
 async def test_list_context_omits_only_empty_session_lists(make_app, tmp_path):
     root = tmp_path / "workspace/resource/codex"
     root.mkdir(parents=True)
