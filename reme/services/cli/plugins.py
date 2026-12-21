@@ -129,7 +129,7 @@ def _parser() -> argparse.ArgumentParser:
     install_parser.set_defaults(handler=_install_plugin)
 
     uninstall_parser = commands.add_parser("uninstall", help="Uninstall the distribution providing a plugin.")
-    uninstall_parser.add_argument("plugin", help="Plugin entry-point name, such as finance-watch.")
+    uninstall_parser.add_argument("plugin", help="Plugin entry-point name, such as auto-finance.")
     uninstall_parser.add_argument("--yes", action="store_true", help="Do not ask pip for confirmation.")
     uninstall_parser.set_defaults(handler=_uninstall_plugin)
 

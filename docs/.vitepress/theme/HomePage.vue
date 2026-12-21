@@ -107,7 +107,7 @@ const scope = computed(() => scopes.value[selected.value])
         <a :href="url('plugins/')">
           <svg viewBox="0 0 32 32"><path d="m5 12 12 12 5-5q5-5 0-10t-10 0ZM3 29l8-11M17 7l5-5m3 13 5-5"/></svg>
           <h3 class="more">{{ zh ? "开发领域插件" : "Build a plugin" }}</h3>
-          <p>{{ zh ? "参考 Finance Watch，接入新的数据源，定义哪些事件值得记录或提醒。" : "Follow Finance Watch to connect a source and decide which events deserve a note or an alert." }}</p>
+          <p>{{ zh ? "参考 Auto Finance，接入新的数据源，定义哪些事件值得记录或提醒。" : "Follow Auto Finance to connect a source and decide which events deserve a note or an alert." }}</p>
         </a>
       </div>
     </section>

@@ -36,7 +36,7 @@ ReMe 是面向 AI Agent 的开源记忆系统。**[ReMe 文件系统](https://re
 - **统一的集中式上下文层。** 不同 Agent 共享会话进展、项目决策和长期偏好，换个会话也能接着做。遇到需要你决策的重要变化时，ReMe 可以把提醒和依据写入统一收件箱，由个人助手通知你。→ [跨会话上下文](https://reme.agentscope.io/zh/context) · [主动提醒](https://reme.agentscope.io/zh/reminder)
 - **Agent 熟悉的文件系统。** Agent 可以用 Linux 风格的 Shell 命令和管道定位原文，也能用 Python CodeAct 自定义处理逻辑，在一次沙箱调用中完成跨文件检索、去重和写回。→ [Shell](https://reme.agentscope.io/zh/shell) · [Python CodeAct](https://reme.agentscope.io/zh/python)
 - **Memory as File, File as Memory。** Markdown 正文保存记忆，YAML frontmatter 记录摘要和标签。BM25 索引、标签索引和链接图都能从文件重建。搜索结果能定位到笔记原文，会话概览还能追溯到对应的会话片段。→ [记忆检索](https://reme.agentscope.io/zh/memory_search) · [会话采集](https://reme.agentscope.io/zh/connector)
-- **面向不同领域的 Context Agent。** Context Agent 能结合已有知识理解新动态、更新长期记忆，并判断何时需要主动提醒。例如，[Finance Watch](https://reme.agentscope.io/zh/plugins/finance-watch) 持续跟踪金融新闻和市场行情。欢迎社区贡献更多领域的 Context Agent。→ [构建你的 Context Agent](https://reme.agentscope.io/zh/plugins/domain_context_agent)
+- **面向不同领域的 Context Agent。** Context Agent 能结合已有知识理解新动态、更新长期记忆，并判断何时需要主动提醒。例如，[Auto Finance](https://reme.agentscope.io/zh/plugins/auto-finance) 持续跟踪金融新闻和市场行情。欢迎社区贡献更多领域的 Context Agent。→ [构建你的 Context Agent](https://reme.agentscope.io/zh/plugins/domain_context_agent)
 
 ## 📰 最新动态
 
@@ -210,46 +210,35 @@ Agent 通过 [Shell](https://reme.agentscope.io/zh/shell) 和 [Python CodeAct](h
 
 ## 🤝 社区与贡献
 
-- **反馈问题或提出需求。** 先在 [GitHub Issues](https://github.com/agentscope-ai/ReMe/issues) 查找相关讨论。新建 Issue 时，请附上一个简单示例并说明预期行为。
-- **开发 [Context Agent](https://reme.agentscope.io/zh/plugins/domain_context_agent)。** 根据你熟悉的领域，定义哪些事件值得记录、何时需要主动提醒。例如，可选插件 [Finance Watch](https://reme.agentscope.io/zh/plugins/finance-watch) 提供的 `finance_watch` 会跟踪财经新闻和行情变化，更新金融笔记，并在重要事件发生时发送提醒。
-- **添加 [Harness Connector](https://reme.agentscope.io/zh/plugins/harness_connector)。** 将其他 Agent 的会话日志接入 ReMe，交给现有的 Context Agent 整理。
-- **改进代码或文档。** 按照[贡献指南](https://reme.agentscope.io/zh/contributing)配置开发环境、运行检查并提交 Pull Request。
+熟悉某个领域，或正在使用尚未接入 ReMe 的编码助手？欢迎从这两个方向参与。
+
+| 你想做什么 | 可以从这里开始 |
+| --- | --- |
+| [开发领域 Context Agent](https://reme.agentscope.io/zh/plugins/domain_context_agent) | 跟踪论文修订，更新研究笔记，只在关键结论改变时提醒用户。参考 [Auto Finance](https://reme.agentscope.io/zh/plugins/auto-finance) 如何处理新消息。 |
+| [开发 Harness Connector](https://reme.agentscope.io/zh/plugins/harness_connector) | 为你常用的编码助手接入会话日志。用模拟对话验证追加和重启后不漏收、不重复。 |
+
+第一次参与？可以先[反馈问题或提出需求](https://github.com/agentscope-ai/ReMe/issues)、补一条测试，或改进文档示例。查看[贡献指南](https://reme.agentscope.io/zh/contributing)，了解如何参与存储、检索、Shell 和性能评测的开发与验证。
 
 ## ReMe Shell 实测
 
-**读取 128 B 到 16 KiB 的单篇笔记，Local 和 SQLite 的中位耗时均低于 1 毫秒。** 用 `rg` 搜索 4 篇 1 KiB 笔记，Local 用时 2.76 毫秒，SQLite 用时 2.54 毫秒，Bash 配合 ripgrep 用时 3.80 毫秒。
+- 读取 128 B 到 16 KiB 的单篇笔记时，Local 和 SQLite 的中位耗时均低于 **1 毫秒**。
+- 用 `rg` 搜索 **4 篇** 1 KiB 笔记时，Local 和 SQLite 的中位耗时比 Bash 分别减少 **27%** 和 **34%**。搜索 **16 篇**时，Local 与 Bash 基本持平，SQLite 耗时减少 **12%**。
+- 按中位耗时折算，搜索 **32 篇**时，Local 和 SQLite 的搜索速度分别为 Bash 的 **75%** 和 **87%**。
 
-### 小文件读取与搜索
-
-以下精选 10 项测试。各组在同一组 4 个物理核上轮换执行，每项预热后测 100 次。耗时包含命令执行和输出传输，不含常驻进程启动时间。
+ReMe Local 和 SQLite 在 **22/22** 个脚本上与 Bash 结果一致。每项在 Linux 常驻进程中预热后测 100 次。
 
 | 小文件任务（中位数，毫秒） | Bash | ReMe Local | ReMe SQLite |
 | --- | ---: | ---: | ---: |
-| 读取 128 B | 0.59 | 0.77 | 0.78 |
-| 读取 512 B | 0.55 | 0.79 | 0.79 |
-| 读取 1 KiB | 0.55 | 0.82 | 0.79 |
-| 读取 2 KiB | 0.56 | 0.83 | 0.80 |
-| 读取 4 KiB | 0.56 | 0.85 | 0.83 |
-| 读取 8 KiB | 0.55 | 0.88 | 0.87 |
-| 读取 16 KiB | 0.56 | 0.95 | 0.96 |
-| 读取 32 KiB | 0.57 | 1.05 | 1.07 |
-| 用 rg 搜索 4 篇 1 KiB 笔记 | 3.80 | 2.76 | 2.54 |
-| 用 rg 搜索 16 篇 1 KiB 笔记 | 3.88 | 4.03 | 3.42 |
+| 读取 1 KiB | 0.51 | 0.81 | 0.82 |
+| 读取 16 KiB | 0.50 | 0.93 | 0.94 |
+| 读取 32 KiB | 0.52 | 1.06 | 1.08 |
+| 读取 64 KiB | 0.58 | 1.32 | 1.28 |
+| 用 rg 搜索 4 篇 1 KiB 笔记 | 3.74 | 2.72 | 2.48 |
+| 用 rg 搜索 16 篇 1 KiB 笔记 | 3.78 | 3.74 | 3.34 |
+| 用 rg 搜索 32 篇 1 KiB 笔记 | 3.87 | 5.13 | 4.44 |
+| 用 rg 搜索 64 篇 1 KiB 笔记 | 4.00 | 8.40 | 7.01 |
 
-### 与 Linux Bash 的结果一致性
-
-三组在相同的文件上执行 22 个脚本，比较标准输出、标准错误、退出码和执行后的文件内容。多文件搜索统一路径前缀，忽略目录枚举顺序。
-
-| 结果一致性 | Local ↔ Bash | SQLite ↔ Bash | Local ↔ SQLite |
-| --- | ---: | ---: | ---: |
-| 读取与检索 | 10/10 | 10/10 | 10/10 |
-| 管道与控制流 | 7/7 | 7/7 | 7/7 |
-| 写入与文件变化 | 5/5 | 5/5 | 5/5 |
-| 合计 | 22/22 | 22/22 | 22/22 |
-
-**测试环境**为一台 Alibaba Group Enterprise Linux 7.2 服务器（内核 4.19.91，glibc 2.35），配备两颗 Intel Xeon Platinum 8369B（共 64 核、128 线程）、约 755 GiB 内存和本地 ext4 文件系统。测试使用 Bash 4.2.46、ripgrep 14.1.1、Python 3.12.14、SQLite 3.53.4、ReMe 0.5.0 开发版和 release 模式编译的 reme-engine 0.1.3。
-
-[全部 30 项小文件测试与 P95](benchmark/results/small.md) · [大文件、千篇搜索与 CLI](benchmark/results/README.md) · [评测方法](benchmark/README.md)
+[全部 13 项实测、P95 与原始数据](benchmark/performance/README_ZH.md) · [复现实验](benchmark/performance/README_ZH.md#复现实验)
 
 ## 📚 文档
 
@@ -258,7 +247,7 @@ Agent 通过 [Shell](https://reme.agentscope.io/zh/shell) 和 [Python CodeAct](h
 | 快速上手 | [认识 ReMe](https://reme.agentscope.io/zh/introduction) · [快速开始](https://reme.agentscope.io/zh/quick_start) · [设计与架构](https://reme.agentscope.io/zh/architecture) · [配置与授权](https://reme.agentscope.io/zh/configuration) |
 | 读写记忆文件 | [文件系统](https://reme.agentscope.io/zh/file_system) · [Shell](https://reme.agentscope.io/zh/shell) · [Python CodeAct](https://reme.agentscope.io/zh/python) · [记忆检索](https://reme.agentscope.io/zh/memory_search) |
 | 共享上下文 | [会话采集](https://reme.agentscope.io/zh/connector) · [Context Agent](https://reme.agentscope.io/zh/context_agent) · [记忆范围](https://reme.agentscope.io/zh/memory) · [跨会话查询](https://reme.agentscope.io/zh/context) · [主动提醒](https://reme.agentscope.io/zh/reminder) |
-| 接入与扩展 | [接入 Agent](https://reme.agentscope.io/zh/integration) · [插件开发](https://reme.agentscope.io/zh/plugins/) · [Finance Watch](https://reme.agentscope.io/zh/plugins/finance-watch) · [开源贡献](https://reme.agentscope.io/zh/contributing) |
+| 接入与扩展 | [接入 Agent](https://reme.agentscope.io/zh/integration) · [插件开发](https://reme.agentscope.io/zh/plugins/) · [Auto Finance](https://reme.agentscope.io/zh/plugins/auto-finance) · [开源贡献](https://reme.agentscope.io/zh/contributing) |
 | 查阅参考 | [命令与参数](https://reme.agentscope.io/zh/reference/jobs) · [内置 Skills](https://reme.agentscope.io/zh/reference/skills) · [HTTP 与 MCP](https://reme.agentscope.io/zh/integration#http-api) |
 | 部署与维护 | [部署与恢复](https://reme.agentscope.io/zh/deployment) · [问题排查](https://reme.agentscope.io/zh/troubleshooting) |
 

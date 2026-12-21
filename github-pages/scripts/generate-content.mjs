@@ -10,7 +10,9 @@ const outputDir = path.join(siteDir, ".generated", "site");
 const externalDocuments = [
   ["zh/overview.md", "README_ZH.md"],
   ["en/overview.md", "README.md"],
-  ["zh/plugins/finance-watch.md", "plugins/finance-watch/README.md"],
+  ["zh/performance.md", "benchmark/performance/README_ZH.md"],
+  ["en/performance.md", "benchmark/performance/README.md"],
+  ["zh/plugins/auto-finance.md", "plugins/auto-finance/README.md"],
 ];
 
 const overviewRewrites = [
@@ -19,6 +21,8 @@ const overviewRewrites = [
   ['href="./README_ZH.md"', 'href="/zh/overview"'],
   ['src="docs/figure/', 'src="../figure/'],
   ["(https://reme.agentscope.io/", "(/"],
+  ["(benchmark/performance/README_ZH.md", "(/zh/performance"],
+  ["(benchmark/performance/README.md", "(/en/performance"],
   ["(benchmark/", "(https://github.com/agentscope-ai/ReMe/blob/main/benchmark/"],
   ["(reme/builtin/skills/", "(https://github.com/agentscope-ai/ReMe/blob/main/reme/builtin/skills/"],
 ];

@@ -1,4 +1,4 @@
-"""Run from the checkout with python -m benchmark."""
+"""Run from the checkout with python -m benchmark.performance."""
 
 import argparse
 import asyncio
@@ -9,20 +9,19 @@ from .common import environment, positive
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(prog="python -m benchmark", description=__doc__)
+    parser = argparse.ArgumentParser(prog="python -m benchmark.performance", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     shell = commands.add_parser("shell", help="Bash vs ReMe Local vs ReMe SQLite")
     shell.add_argument("--mode", choices=["warm", "cli", "both"], default="warm")
-    shell.add_argument("--sizes", type=positive, nargs="+", default=[100, 1000])
+    shell.add_argument("--sizes", type=positive, nargs="+", default=[4, 16, 32])
     shell.add_argument("--check-only", action="store_true")
     small = commands.add_parser("small", help="warm reads of small UTF-8 notes")
-    small.add_argument("--baseline", type=Path, help="also run Local from this ReMe checkout")
-    small.add_argument("--repeats", type=positive, default=60)
+    small.add_argument("--repeats", type=positive, default=100)
     preview = commands.add_parser("preview", help="full search vs first five hits in each Shell")
-    preview.add_argument("--files", type=positive, default=100)
+    preview.add_argument("--files", type=positive, default=32)
     scaling = commands.add_parser("scaling", help="concurrent searches sharing one FileSystem")
     scaling.add_argument("--backend", choices=["local", "sqlite"], required=True)
-    scaling.add_argument("--files", type=positive, default=1000)
+    scaling.add_argument("--files", type=positive, default=32)
     scaling.add_argument("--repeats", type=positive, default=4)
     storage = commands.add_parser("storage", help="walk and append")
     storage.add_argument("--files", type=positive, default=1000)
@@ -88,7 +87,7 @@ def main():
 
         result = asyncio.run(small.run(args))
         print(json.dumps(result, ensure_ascii=False))
-        if any(row["errors"] for row in result["small"]):
+        if any(row["errors"] for row in result["checks"] + result["small"]):
             raise SystemExit(1)
         return
     if args.command == "shell":

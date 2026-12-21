@@ -15,7 +15,7 @@ from reme import Application
 from reme.components.connector import BaseConnector
 from reme.config import resolve_app_config
 from reme.core.job_scope import visible_jobs
-from reme_finance_watch import agent, connector
+from reme_auto_finance import agent, connector
 
 pytestmark = pytest.mark.asyncio
 START = datetime(2026, 6, 1, 12, 30, tzinfo=connector.SHANGHAI)
@@ -42,18 +42,16 @@ def clock(monkeypatch, tmp_path):
 
 def application(tmp_path, enabled=True, *, sqlite=False):
     config = resolve_app_config(
-        plugins=["finance-watch"] if enabled else [],
+        plugins=["auto-finance"] if enabled else [],
         workspace_dir=str(tmp_path),
         language="zh",
         log_config=False,
         log_to_file=False,
         log_to_console=False,
     )
-    if enabled:
-        config["jobs"]["manage_agent"]["steps"][0]["agent_names"] = ["finance_watch"]
     if sqlite:
-        config["components"]["storage"]["watch_db"] = {"backend": "sqlite"}
-        config["components"]["file_system"]["default"]["storage"] = "watch_db"
+        config["components"]["storage"]["finance_db"] = {"backend": "sqlite"}
+        config["components"]["file_system"]["default"]["storage"] = "finance_db"
     app = Application(**config)
     app.context.schedule_cron = False
     return app
@@ -113,6 +111,21 @@ def reviewer(app, *, review=None, status="completed"):
     return batches
 
 
+async def test_plugin_agents_follow_the_application(tmp_path, clock):
+    builtins = {"auto_memory", "auto-dream", "auto-project"}
+    async with application(tmp_path) as app:
+        agents = await call(app, "manage_agent", action="list")
+        assert {row["agent_name"] for row in agents} == builtins | {"auto-finance"}
+        for name in ("local_codex", "local_claude"):
+            connector = app.context.components["connector"][name]
+            assert {inbox.name for inbox in connector.recipients} == builtins
+
+    async with application(tmp_path, enabled=False) as app:
+        agents = await call(app, "manage_agent", action="list")
+        assert {row["agent_name"] for row in agents} == builtins
+        assert not (await app.run_job("manage_agent", action="get_task", agent_name="auto-finance")).success
+
+
 async def test_single_private_job_and_disabled_stops_polling(tmp_path, clock, feeds):
     news, btc = feeds
     async with application(tmp_path, enabled=False) as app:
@@ -120,16 +133,18 @@ async def test_single_private_job_and_disabled_stops_polling(tmp_path, clock, fe
     async with application(tmp_path) as app:
         assert isinstance(app.context.components["connector"]["finance_sources"], BaseConnector)
         assert not any("finance" in name for name in visible_jobs(app.context))
-        assert {n for n in app.context.jobs if "finance" in n} == {"run_finance_watch"}
-        job = app.context.jobs["run_finance_watch"]
+        assert {n for n in app.context.jobs if "finance" in n} == {"run_auto_finance"}
+        job = app.context.jobs["run_auto_finance"]
         assert job.cron_expr == "*/5 * * * *" and job.wake_on is None
         batches = reviewer(app)
-        await call(app, "manage_agent", action="disable", agent_name="finance_watch")
-        await call(app, "run_finance_watch")
+        disabled = await call(app, "manage_agent", action="disable", agent_name="auto-finance")
+        assert not disabled["enabled"]
+        assert await call(app, "manage_agent", action="list", agent_name="auto-finance") == [disabled]
+        await call(app, "run_auto_finance")
         news.assert_not_awaited()
         btc.assert_not_awaited()
-        await call(app, "manage_agent", action="enable", agent_name="finance_watch")
-        assert (await call(app, "run_finance_watch"))["status"] == "completed"
+        await call(app, "manage_agent", action="enable", agent_name="auto-finance")
+        assert (await call(app, "run_auto_finance"))["status"] == "completed"
         news.assert_awaited_once_with(start=START - timedelta(minutes=5), end=START)
         btc.assert_awaited_once_with("BTCUSDT")
         assert len(batches) == 1 and batches[0][0]["change_pct"] == "1.2"
@@ -142,7 +157,7 @@ async def test_all_quotes_and_news_reach_agent_without_automatic_alerts(tmp_path
     async with application(tmp_path) as app:
         batches = reviewer(app)
         for expected in ["5", "-5", "5.001", "-6", "0", "0"]:
-            await call(app, "run_finance_watch")
+            await call(app, "run_auto_finance")
             quotes = [item for item in batches[-1] if item["kind"] == "btc"]
             assert len(quotes) == 1 and Decimal(quotes[0]["change_pct"]) == Decimal(expected)
             assert quotes[0]["sampled_at"] == clock.return_value.isoformat()
@@ -161,24 +176,24 @@ async def test_backlog_same_second_retries_fresh_quote_and_restart(tmp_path, clo
     news.return_value = rows
     async with application(tmp_path) as app:
         first = reviewer(app, status="waiting")
-        assert (await call(app, "run_finance_watch"))["status"] == "waiting"
+        assert (await call(app, "run_auto_finance"))["status"] == "waiting"
         assert len(first[0]) == 21
-        assert await app.context.components["inbox"]["finance_watch"].has_pending()
+        assert await app.context.components["inbox"]["auto-finance"].has_pending()
     clock.return_value += timedelta(days=1)
     btc.return_value = candle("94", day=clock.return_value)
     async with application(tmp_path) as app:
         batches = reviewer(app)
-        await call(app, "run_finance_watch")
+        await call(app, "run_auto_finance")
         assert news.await_count == 1
         assert [r["news_id"] for r in batches[0][:-1]] == [r["news_id"] for r in first[0][:-1]]
         assert first[0][0]["age_seconds"] == 60 and batches[0][0]["age_seconds"] == 86460
         assert batches[0][-1]["change_pct"] == "-6" and batches[0][-1]["day"] == "2026-06-02"
         clock.return_value += timedelta(minutes=5)
-        await call(app, "run_finance_watch")
+        await call(app, "run_auto_finance")
         assert news.call_args.kwargs["start"] <= START - timedelta(minutes=1)
         assert list(map(len, batches)) == [21, 3]
         assert [row["news_id"] for batch in batches for row in batch[:-1]] == list(map(str, range(22)))
-        assert not await app.context.components["inbox"]["finance_watch"].has_pending()
+        assert not await app.context.components["inbox"]["auto-finance"].has_pending()
 
 
 async def test_one_failed_feed_does_not_block_the_other(tmp_path, clock, feeds):
@@ -187,14 +202,14 @@ async def test_one_failed_feed_does_not_block_the_other(tmp_path, clock, feeds):
     btc.side_effect = [candle("100"), TimeoutError(), candle("102", START - timedelta(days=1))]
     async with application(tmp_path) as app:
         batches = reviewer(app)
-        await call(app, "run_finance_watch")
+        await call(app, "run_auto_finance")
         assert [it["kind"] for it in batches[0]] == ["btc"]
         clock.return_value += timedelta(minutes=5)
-        await call(app, "run_finance_watch")
+        await call(app, "run_auto_finance")
         assert [it["kind"] for it in batches[1]] == ["news"]
         assert news.call_args.kwargs["start"] <= START - timedelta(minutes=5)
         clock.return_value += timedelta(minutes=5)
-        assert (await call(app, "run_finance_watch"))["status"] == "skipped"
+        assert (await call(app, "run_auto_finance"))["status"] == "skipped"
         assert len(batches) == 2
 
 
@@ -204,7 +219,7 @@ async def test_task_controls_both_tools_and_retry_dedup(tmp_path, clock, feeds, 
     note = tmp_path / "global/finance/OVERVIEW.md"
     note.parent.mkdir(parents=True)
     note.write_text("---\ntopic_name: finance\ndescription: 观察\n---\n旧报价\n用户备注\n")
-    task = tmp_path / "agents/finance_watch/TASK.md"
+    task = tmp_path / "agents/auto-finance/TASK.md"
     seen = []
 
     async def review(query, args):
@@ -225,13 +240,13 @@ async def test_task_controls_both_tools_and_retry_dedup(tmp_path, clock, feeds, 
         )
 
     async with application(tmp_path) as app:
-        default = await call(app, "manage_agent", action="get_task", agent_name="finance_watch")
+        default = await call(app, "manage_agent", action="get_task", agent_name="auto-finance")
         assert "金融和 AI 观察" in default["task"] and not task.exists()
-        await call(app, "manage_agent", action="update_task", agent_name="finance_watch", task="涨幅超过 1% 时提醒我。")
+        await call(app, "manage_agent", action="update_task", agent_name="auto-finance", task="涨幅超过 1% 时提醒我。")
         reviewer(app, review=review)
-        inbox = app.context.components["inbox"]["finance_watch"]
+        inbox = app.context.components["inbox"]["auto-finance"]
         monkeypatch.setattr(inbox, "ack", AsyncMock(side_effect=OSError("interrupted")))
-        assert not (await app.run_job("run_finance_watch")).success
+        assert not (await app.run_job("run_auto_finance")).success
         assert await inbox.has_pending()
         assert "最新决议\n用户备注" in note.read_text() and "金融观察" in note.read_text()
         assert not seen[0]
@@ -241,17 +256,17 @@ async def test_task_controls_both_tools_and_retry_dedup(tmp_path, clock, feeds, 
             app,
             "manage_agent",
             action="update_task",
-            agent_name="finance_watch",
+            agent_name="auto-finance",
             task="重试同一次自定义观察，保留原键。",
         )
         reviewer(app, review=review)
-        await call(app, "run_finance_watch")
+        await call(app, "run_auto_finance")
         notices = await call(app, "manage_reminder", action="list")
         assert len(notices) == 1 and notices == seen[1]
-        assert notices[0]["source"] == "finance_watch"
-        assert await call(app, "manage_agent", action="reset_task", agent_name="finance_watch") == default
+        assert notices[0]["source"] == "auto-finance"
+        assert await call(app, "manage_agent", action="reset_task", agent_name="auto-finance") == default
         assert not task.exists()
-        assert not await app.context.components["inbox"]["finance_watch"].has_pending()
+        assert not await app.context.components["inbox"]["auto-finance"].has_pending()
 
 
 async def test_unread_batch_is_not_acknowledged(tmp_path, clock, feeds):
@@ -259,10 +274,10 @@ async def test_unread_batch_is_not_acknowledged(tmp_path, clock, feeds):
     news.return_value = [article(1)]
     async with application(tmp_path) as app:
         app.context.components["agent_wrapper"]["default"].reply = AsyncMock(return_value={"status": "completed"})
-        assert not (await app.run_job("run_finance_watch")).success
-        assert await app.context.components["inbox"]["finance_watch"].has_pending()
+        assert not (await app.run_job("run_auto_finance")).success
+        assert await app.context.components["inbox"]["auto-finance"].has_pending()
         batches = reviewer(app)
-        await call(app, "run_finance_watch")
+        await call(app, "run_auto_finance")
         assert batches[0][0]["news_id"] == "1"
 
 
@@ -272,18 +287,18 @@ async def test_same_source_revision_is_new_but_same_version_is_consumed_once(tmp
     news.return_value = [row]
     async with application(tmp_path) as app:
         batches = reviewer(app)
-        await call(app, "run_finance_watch")
+        await call(app, "run_auto_finance")
         clock.return_value += timedelta(minutes=5)
         news.return_value = [
             row,
             article(2, title="另一条改标题的快讯", stamp=clock.return_value - timedelta(minutes=1)),
         ]
-        await call(app, "run_finance_watch")
+        await call(app, "run_auto_finance")
         clock.return_value += timedelta(minutes=5)
         news.return_value = [
             news.return_value[1] | {"modified_at": clock.return_value.isoformat(), "content": "更正公告"}
         ]
-        await call(app, "run_finance_watch")
+        await call(app, "run_auto_finance")
         assert [[item["news_id"] for item in b[:-1]] for b in batches] == [["1"], ["2"], ["2"]]
         assert batches[-1][0]["content"] == "更正公告"
 
@@ -298,12 +313,12 @@ async def test_late_page_does_not_reopen_consumed_history(tmp_path, clock, feeds
     news.side_effect = download
     async with application(tmp_path) as app:
         batches = reviewer(app)
-        await call(app, "run_finance_watch")
+        await call(app, "run_auto_finance")
         # More than a page arrives late, inside the two-minute overlap.
         rows.extend(article(i) for i in range(1, 22))
         for _ in range(2):
             clock.return_value += timedelta(minutes=5)
-            await call(app, "run_finance_watch")
+            await call(app, "run_auto_finance")
         assert [r["news_id"] for batch in batches for r in batch[:-1]] == list(map(str, range(22)))
 
 
@@ -337,7 +352,7 @@ async def test_provider_responses_reach_the_same_inbox(tmp_path, clock, monkeypa
     monkeypatch.setattr(binance, "datetime", Mock(now=clock))
     async with application(tmp_path) as app:
         batches = reviewer(app)
-        await call(app, "run_finance_watch")
+        await call(app, "run_auto_finance")
         event, quote = batches[0]
         assert event["news_id"] == "17" and event["content"] == "快讯" and event["age_seconds"] == 10
         assert quote["change_pct"] == "5.1"
@@ -348,7 +363,7 @@ async def test_provider_responses_reach_the_same_inbox(tmp_path, clock, monkeypa
             "limit": 1,
         }
         clock.return_value += timedelta(minutes=5)
-        await call(app, "run_finance_watch")
+        await call(app, "run_auto_finance")
         assert [item["kind"] for item in batches[1]] == ["btc"]
 
 
@@ -398,7 +413,7 @@ async def test_every_feed_uses_host_storage_and_resumes(tmp_path, clock, feeds, 
     monkeypatch.setattr(commodities, "request", provider)
     async with application(tmp_path, sqlite=sqlite) as app:
         batch = reviewer(app, status="waiting")
-        await call(app, "run_finance_watch")
+        await call(app, "run_auto_finance")
         first = batch[0]
         events = [i for i in first if i["kind"] in ("news", "schedule")]
         assert {i["source"] for i in events} == set(SOURCES)
@@ -414,20 +429,20 @@ async def test_every_feed_uses_host_storage_and_resumes(tmp_path, clock, feeds, 
             assert quotes["metals_daily", symbol]["day"] == "2026-05-31"
             assert quotes["metals_spot", symbol]["price"] == "241"
         assert first[-1]["kind"] == "btc"
-        inbox = app.context.components["inbox"]["finance_watch"]
+        inbox = app.context.components["inbox"]["auto-finance"]
         state = await inbox.state()
         assert len(state["gold_requests"]) == 2
         assert "test-history-token" not in str(state)
         assert len(state["market"]["minutes"]["closes"]) == 1441
     assert not (tmp_path / ".finance-mcp").exists()
     assert not (tmp_path / "resource/market").exists()
-    assert (tmp_path / "agents/finance_watch/inbox.json").is_file() is not sqlite
+    assert (tmp_path / "agents/auto-finance/inbox.json").is_file() is not sqlite
     assert (tmp_path / "global/finance/OVERVIEW.md").is_file() is not sqlite
     clock.return_value += timedelta(minutes=5)
     btc.return_value = candle(107)
     async with application(tmp_path, sqlite=sqlite) as app:
         resumed = reviewer(app)
-        await call(app, "run_finance_watch")
+        await call(app, "run_auto_finance")
         assert [it["source"] for it in resumed[0] if "source" in it] == [it["source"] for it in events]
         assert resumed[0][-1]["change_pct"] == "7"
         assert polls.await_count == 8
@@ -435,10 +450,10 @@ async def test_every_feed_uses_host_storage_and_resumes(tmp_path, clock, feeds, 
         assert history.await_count == 3
         assert oil.await_count == 1 and provider.await_count == 6
         clock.return_value += timedelta(minutes=5)
-        await call(app, "run_finance_watch")
+        await call(app, "run_auto_finance")
         assert all(it["kind"] in ("market", "btc") for it in resumed[1])
         assert [c.args[0] for c in polls.await_args_list[8:]] == ["nbs", "fed", "chinanews"]
-        assert not await app.context.components["inbox"]["finance_watch"].has_pending()
+        assert not await app.context.components["inbox"]["auto-finance"].has_pending()
         assert not await call(app, "manage_reminder", action="list")
 
 
@@ -461,18 +476,18 @@ async def test_news_overflow_age_revision_and_independent_errors(tmp_path, clock
     monkeypatch.setattr(rolling, "download", download)
     async with application(tmp_path, sqlite=True) as app:
         batches = reviewer(app)
-        await call(app, "run_finance_watch")
+        await call(app, "run_auto_finance")
         assert len(batches[0]) == 21
     fail = False
     clock.return_value += timedelta(minutes=5)
     async with application(tmp_path, sqlite=True) as app:
         batches = reviewer(app)
-        await call(app, "run_finance_watch")
+        await call(app, "run_auto_finance")
         assert [it["news_id"] for it in batches[0][:-1]] == ["21"]
         assert alerts.await_count == 1
         clock.return_value += timedelta(minutes=5)
         latest["content"] = "updated"
-        await call(app, "run_finance_watch")
+        await call(app, "run_auto_finance")
         assert [it["source"] for it in batches[1][:-1]] == ["fed", "ecb"]
         assert batches[1][0]["content"] == "updated"
         assert batches[1][0]["age_seconds"] == 600
@@ -493,10 +508,10 @@ async def test_no_false_24h_quote_and_history_quota_survives_restart(tmp_path, c
         async with application(tmp_path, sqlite=True) as app:
             batches = reviewer(app)
             for _ in range(3):
-                await call(app, "run_finance_watch")
+                await call(app, "run_auto_finance")
                 clock.return_value += timedelta(minutes=5)
             assert all([it["kind"] for it in b] == ["btc"] for b in batches)
-            state = await app.context.components["inbox"]["finance_watch"].state()
+            state = await app.context.components["inbox"]["auto-finance"].state()
     assert len(state["gold_requests"]) == 10
 
 
@@ -513,11 +528,11 @@ async def test_schedule_times_and_rescheduled_events(tmp_path, clock, feeds, mon
         batches = reviewer(app)
         for hour, minute, expected in [(12, 30, 1), (20, 0, 1), (20, 5, 2)]:
             clock.return_value = START.replace(hour=hour, minute=minute)
-            await call(app, "run_finance_watch")
+            await call(app, "run_auto_finance")
             assert oil.await_count == expected
         meeting["scheduled_at"] = "2026-06-15"
         clock.return_value = START.replace(day=2, hour=6, minute=5)
-        await call(app, "run_finance_watch")
+        await call(app, "run_auto_finance")
         assert batches[-1][0]["scheduled_at"] == "2026-06-15"
 
 
@@ -525,9 +540,9 @@ async def test_provider_catalog_does_not_enable_new_feeds(tmp_path, clock, feeds
     monkeypatch.setitem(SOURCES, "extra", {"interval_minutes": 1})
     async with application(tmp_path) as app:
         batches = reviewer(app)
-        await call(app, "run_finance_watch")
+        await call(app, "run_auto_finance")
         assert "extra" not in {call.args[0] for call in rolling.download.await_args_list}
         assert [row["kind"] for row in batches[0]] == ["btc"]
-        state = await app.context.components["inbox"]["finance_watch"].state()
+        state = await app.context.components["inbox"]["auto-finance"].state()
         assert not state.get("ready")
         assert not state.get("acked")

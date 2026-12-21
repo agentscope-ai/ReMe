@@ -36,7 +36,7 @@ The optional **[unified context layer](https://reme.agentscope.io/en/context)** 
 - **A unified, centralized context layer.** Agents share session summaries, project decisions and long-term preferences across sessions. When a change calls for your decision, ReMe can send a reminder with supporting evidence to your personal assistant’s inbox. → [Shared context](https://reme.agentscope.io/en/context) · [Proactive reminders](https://reme.agentscope.io/en/reminder)
 - **A file system agents already know how to use.** Agents can find evidence with Linux-style shell commands and pipelines. With Python CodeAct, they can write custom logic to search across files, remove duplicates and summarize the results in one sandboxed call. → [Shell](https://reme.agentscope.io/en/shell) · [Python CodeAct](https://reme.agentscope.io/en/python)
 - **Memory as File, File as Memory.** Markdown holds the memory, and YAML frontmatter stores summaries and tags. ReMe can rebuild its BM25 index, tag index and link graph from these files. Search results point to specific lines in notes, and session overviews trace back to captured conversations. → [Memory search](https://reme.agentscope.io/en/memory_search) · [Session capture](https://reme.agentscope.io/en/connector)
-- **Context Agents for any domain.** Context Agents use past knowledge to interpret new events, update long-term memory and decide when to send a reminder. [Finance Watch](https://reme.agentscope.io/en/plugins/finance-watch), for example, tracks financial news and market movements. We welcome community contributions for other domains. → [Build your own Context Agent](https://reme.agentscope.io/en/plugins/domain_context_agent)
+- **Context Agents for any domain.** Context Agents use past knowledge to interpret new events, update long-term memory and decide when to send a reminder. [Auto Finance](https://reme.agentscope.io/en/plugins/auto-finance), for example, tracks financial news and market movements. We welcome community contributions for other domains. → [Build your own Context Agent](https://reme.agentscope.io/en/plugins/domain_context_agent)
 
 ## 📰 Latest Updates
 
@@ -210,46 +210,35 @@ A personal agent can also use [`reme manage_reminder action=list status=pending`
 
 ## 🤝 Community and Contributing
 
-- **Report a bug or suggest a feature.** Check [GitHub Issues](https://github.com/agentscope-ai/ReMe/issues) for related discussions. If you open a new issue, include a small example and the behavior you expected.
-- **Build a [Context Agent](https://reme.agentscope.io/en/plugins/domain_context_agent).** Decide which events in your domain are worth remembering and when to send a reminder. The optional [Finance Watch](https://reme.agentscope.io/en/plugins/finance-watch) plugin adds `finance_watch`, which tracks news and market changes, updates financial notes and sends reminders about important events.
-- **Add a [Harness Connector](https://reme.agentscope.io/en/plugins/harness_connector).** Bring another agent’s session logs into ReMe so existing Context Agents can process them.
-- **Improve the code or docs.** Follow the [contributing guide](https://reme.agentscope.io/en/contributing) to set up your environment, run checks and submit a pull request.
+Know a domain well or use a coding assistant that ReMe doesn’t support yet? We’d love your help with either of these projects.
+
+| What you can build | Where to start |
+| --- | --- |
+| [A domain Context Agent](https://reme.agentscope.io/en/plugins/domain_context_agent) | Track revisions to a paper, update the affected research notes and notify the reader only when a key finding changes. See how [Auto Finance](https://reme.agentscope.io/en/plugins/auto-finance) handles incoming events. |
+| [A Harness Connector](https://reme.agentscope.io/en/plugins/harness_connector) | Bring in sessions from a coding assistant you use. Start with two synthetic turns, append one more and restart ReMe. Check that each turn appears exactly once. |
+
+New here? [Report a bug or suggest a feature](https://github.com/agentscope-ai/ReMe/issues), add a test or improve a documentation example. The [contributing guide](https://reme.agentscope.io/en/contributing) also covers storage, search, Shell and benchmarks, with checks for each.
 
 ## ReMe Shell benchmarks
 
-**Local and SQLite both read a single 128 B to 16 KiB note in under 1 ms at the median.** Searching four 1 KiB notes with `rg` took 2.76 ms on Local, 2.54 ms on SQLite and 3.80 ms in Bash with ripgrep.
+- For a single note from 128 B to 16 KiB, median read time stayed below **1 ms** on both ReMe backends.
+- Searching **4 notes** of 1 KiB each with `rg` took **27% less time on Local** and **34% less on SQLite** than in Bash. At **16 notes**, Local nearly matched Bash and SQLite took **12% less time**.
+- Based on median times, Local and SQLite reached **75%** and **87%** of Bash’s search speed across **32 notes**, respectively.
 
-### Small-file reads and searches
-
-These 10 selected tasks ran on the same four physical cores in rotating order. Each median covers 100 warm trials including command execution and output transfer. Timings exclude worker startup.
+ReMe Local and SQLite matched Bash on **22/22** scripts. Each task ran 100 times after warm-up in persistent Linux processes.
 
 | Small files (median, ms) | Bash | ReMe Local | ReMe SQLite |
 | --- | ---: | ---: | ---: |
-| Read 128 B | 0.59 | 0.77 | 0.78 |
-| Read 512 B | 0.55 | 0.79 | 0.79 |
-| Read 1 KiB | 0.55 | 0.82 | 0.79 |
-| Read 2 KiB | 0.56 | 0.83 | 0.80 |
-| Read 4 KiB | 0.56 | 0.85 | 0.83 |
-| Read 8 KiB | 0.55 | 0.88 | 0.87 |
-| Read 16 KiB | 0.56 | 0.95 | 0.96 |
-| Read 32 KiB | 0.57 | 1.05 | 1.07 |
-| Search 4 × 1 KiB with rg | 3.80 | 2.76 | 2.54 |
-| Search 16 × 1 KiB with rg | 3.88 | 4.03 | 3.42 |
+| Read 1 KiB | 0.51 | 0.81 | 0.82 |
+| Read 16 KiB | 0.50 | 0.93 | 0.94 |
+| Read 32 KiB | 0.52 | 1.06 | 1.08 |
+| Read 64 KiB | 0.58 | 1.32 | 1.28 |
+| Search 4 × 1 KiB with rg | 3.74 | 2.72 | 2.48 |
+| Search 16 × 1 KiB with rg | 3.78 | 3.74 | 3.34 |
+| Search 32 × 1 KiB with rg | 3.87 | 5.13 | 4.44 |
+| Search 64 × 1 KiB with rg | 4.00 | 8.40 | 7.01 |
 
-### Matching Linux Bash
-
-We ran 22 scripts on identical files and compared stdout, stderr, exit status and resulting file contents. For unordered multi-file searches we normalized path prefixes and ignored traversal order.
-
-| Matching results | Local ↔ Bash | SQLite ↔ Bash | Local ↔ SQLite |
-| --- | ---: | ---: | ---: |
-| Read and search | 10/10 | 10/10 | 10/10 |
-| Pipelines and control flow | 7/7 | 7/7 | 7/7 |
-| File changes | 5/5 | 5/5 | 5/5 |
-| Total | 22/22 | 22/22 | 22/22 |
-
-**Test environment** — One Alibaba Group Enterprise Linux 7.2 server (kernel 4.19.91, glibc 2.35) with two Intel Xeon Platinum 8369B processors (64 cores, 128 threads), about 755 GiB of RAM and local ext4 storage. We used Bash 4.2.46, ripgrep 14.1.1, Python 3.12.14, SQLite 3.53.4, a ReMe 0.5.0 development snapshot and a release build of reme-engine 0.1.3.
-
-[All 30 small-file tasks and P95](benchmark/results/small.md) · [Large files, 1,000-note searches and CLI](benchmark/results/README.md) · [Methodology](benchmark/README.md)
+[All 13 tasks, P95 and raw samples](benchmark/performance/README.md) · [Reproduce](benchmark/performance/README.md#reproduce)
 
 ## 📚 Documentation
 
@@ -258,7 +247,7 @@ We ran 22 scripts on identical files and compared stdout, stderr, exit status an
 | Get started | [What is ReMe?](https://reme.agentscope.io/en/introduction) · [Quick start](https://reme.agentscope.io/en/quick_start) · [Architecture](https://reme.agentscope.io/en/architecture) · [Configuration](https://reme.agentscope.io/en/configuration) |
 | Work with files | [File system](https://reme.agentscope.io/en/file_system) · [Shell](https://reme.agentscope.io/en/shell) · [Python CodeAct](https://reme.agentscope.io/en/python) · [Memory search](https://reme.agentscope.io/en/memory_search) |
 | Share context | [Session capture](https://reme.agentscope.io/en/connector) · [Context Agents](https://reme.agentscope.io/en/context_agent) · [Memory scopes](https://reme.agentscope.io/en/memory) · [Shared context](https://reme.agentscope.io/en/context) · [Reminders](https://reme.agentscope.io/en/reminder) |
-| Connect and extend | [Agent integration](https://reme.agentscope.io/en/integration) · [Plugin development](https://reme.agentscope.io/en/plugins/) · [Finance Watch](https://reme.agentscope.io/en/plugins/finance-watch) · [Contributing](https://reme.agentscope.io/en/contributing) |
+| Connect and extend | [Agent integration](https://reme.agentscope.io/en/integration) · [Plugin development](https://reme.agentscope.io/en/plugins/) · [Auto Finance](https://reme.agentscope.io/en/plugins/auto-finance) · [Contributing](https://reme.agentscope.io/en/contributing) |
 | Look up an API | [Commands and parameters](https://reme.agentscope.io/en/reference/jobs) · [Built-in Skills](https://reme.agentscope.io/en/reference/skills) · [HTTP and MCP](https://reme.agentscope.io/en/integration#http-api) |
 | Run ReMe | [Deployment and recovery](https://reme.agentscope.io/en/deployment) · [Troubleshooting](https://reme.agentscope.io/en/troubleshooting) |
 

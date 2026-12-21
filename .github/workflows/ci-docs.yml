@@ -8,11 +8,13 @@ on:
       - '.github/workflows/_build-docs.yml'
       - 'README.md'
       - 'README_ZH.md'
+      - 'benchmark/performance/README*.md'
+      - 'benchmark/performance/small.json'
       - 'docs/**'
       - 'github-pages/**'
       - 'reme/builtin/config/**'
       - 'reme/builtin/skills/**'
-      - 'plugins/finance-watch/README*.md'
+      - 'plugins/auto-finance/README*.md'
   workflow_dispatch:
 
 concurrency:

@@ -8,6 +8,14 @@ const sourceRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".
 const repositoryRoot = path.resolve(sourceRoot, "../../..");
 const repository = "https://github.com/agentscope-ai/ReMe";
 const base = process.env.DOCS_BASE || "/";
+// A manual Pages deployment can precede the merge to main. Its temporary branch is removed afterwards.
+const sourceRef = process.env.GITHUB_REF === "refs/heads/gh-pages" && process.env.GITHUB_SHA || "main";
+const sourceBase = `${repository}/blob/${sourceRef}/`;
+
+function pinSourceLinks(text: string) {
+  return text.replaceAll(`${repository}/blob/main/`, sourceBase)
+    .replaceAll(`${repository}/tree/main/`, `${repository}/tree/${sourceRef}/`);
+}
 
 const sourceMap: Record<string, string> = JSON.parse(fs.readFileSync(path.join(sourceRoot, ".source-map.json"), "utf8"));
 const mirroredPaths = Object.fromEntries(
@@ -54,7 +62,7 @@ function buildLlmsFiles(outDir: string) {
 
   const full = ["# ReMe Documentation", ""];
   for (const relativePath of guides) {
-    const source = fs.readFileSync(path.join(sourceRoot, relativePath), "utf8");
+    const source = pinSourceLinks(fs.readFileSync(path.join(sourceRoot, relativePath), "utf8"));
     full.push(`<!-- source: ${sourcePathFor(relativePath)} -->`, "", source, "", "---", "");
     const pageDir = path.join(outDir, guideRoute(relativePath));
     fs.mkdirSync(pageDir, { recursive: true });
@@ -105,6 +113,7 @@ function navigation(lang: Language) {
       ]),
       group("开源项目", "Open source", [
         page("overview", "项目介绍", "Project overview"),
+        page("performance", "Shell 性能评测", "Shell benchmarks"),
         page("contributing", "开源贡献", "Contributing"),
       ]),
     ] },
@@ -133,7 +142,7 @@ function navigation(lang: Language) {
         page("plugins/domain_context_agent", "领域 Context Agent", "Domain Context Agent"),
       ]),
       group("示例插件", "Example plugins", [
-        page("plugins/finance-watch", "Finance Watch", "Finance Watch"),
+        page("plugins/auto-finance", "Auto Finance", "Auto Finance"),
       ]),
     ] },
     { text: label("参考", "Reference"), groups: [
@@ -171,7 +180,9 @@ function configureRepositoryLinks(md: any) {
       if (ruleName === "image" && /\/figure\/reme(?:5\/|-)/.test(target)) {
         token.attrSet("data-diagram", "");
       }
-      if (target && !/^(?:[a-z]+:|#|\/)/i.test(target)) {
+      if (target.startsWith(repository + "/")) {
+        token.attrs[attributeIndex][1] = pinSourceLinks(target);
+      } else if (target && !/^(?:[a-z]+:|#|\/)/i.test(target)) {
         const cleanTarget = target.split("#")[0].split("?")[0];
         const generatedTarget = path.resolve(sourceRoot, path.dirname(env.relativePath), cleanTarget);
         if (!fs.existsSync(generatedTarget)) {
@@ -185,7 +196,7 @@ function configureRepositoryLinks(md: any) {
           if (mirroredPath && fs.existsSync(path.join(sourceRoot, mirroredPath))) {
             url = `/${mirroredPath.replace(/\.md$/, "")}${suffix}`;
           } else {
-            url = `${repository}/blob/main/${originalTarget}${suffix}`;
+            url = sourceBase + originalTarget + suffix;
           }
           token.attrs[attributeIndex][1] = url;
         }
@@ -234,8 +245,8 @@ export default defineConfig({
   transformPageData(pageData, { siteConfig }) {
     pageData.lastUpdated = sourceLastUpdated(pageData.relativePath);
     if (pageData.frontmatter.layout === "page") return;
-    pageData.frontmatter._sourcePath = sourcePathFor(pageData.relativePath);
-    pageData.frontmatter._rawMarkdown = fs.readFileSync(path.join(siteConfig.srcDir, pageData.relativePath), "utf8");
+    pageData.frontmatter._sourceUrl = sourceBase + sourcePathFor(pageData.relativePath);
+    pageData.frontmatter._rawMarkdown = pinSourceLinks(fs.readFileSync(path.join(siteConfig.srcDir, pageData.relativePath), "utf8"));
   },
   buildEnd(siteConfig) {
     buildLlmsFiles(siteConfig.outDir);

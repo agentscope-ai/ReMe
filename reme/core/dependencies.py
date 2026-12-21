@@ -84,12 +84,9 @@ class Ref:
         obj.__dict__.pop(self._cache_attr, None)
 
     def _resolve(self, obj: "BaseStep"):
-        value = obj.kwargs.get(self.key, "default")
-        if isinstance(value, self.base_cls):
-            return value
-        return self.named(obj, value)
-
-    def named(self, obj: "BaseStep", name: str):
+        name = obj.kwargs.get(self.key, "default")
+        if isinstance(name, self.base_cls):
+            return name
         context = obj.app_context
         if context is None:
             if self.optional:

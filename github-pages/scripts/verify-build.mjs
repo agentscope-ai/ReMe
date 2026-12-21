@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 
 const siteDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const outputDir = path.join(siteDir, "dist");
+const sourceRef = process.env.GITHUB_REF === "refs/heads/gh-pages" && process.env.GITHUB_SHA || "main";
+const sourcePrefix = `/agentscope-ai/ReMe/blob/${sourceRef}/`;
 
 async function collectFiles(directory, prefix = "") {
   const files = [];
@@ -39,10 +41,10 @@ const requiredFiles = [
   "llms.txt",
   "llms-full.txt",
   ...["zh", "en"].flatMap((lang) => [
-    "index", "overview", "traffic", "introduction", "architecture", "quick_start", "configuration",
+    "index", "overview", "performance", "traffic", "introduction", "architecture", "quick_start", "configuration",
     "integration", "file_system", "shell", "python", "memory_search", "context_agent", "connector",
     "context", "memory", "reminder", "plugins/index", "plugins/harness_connector", "plugins/domain_context_agent",
-    "plugins/finance-watch", "contributing", "blog/index", "blog/reme5", "reference/skills", "reference/jobs",
+    "plugins/auto-finance", "contributing", "blog/index", "blog/reme5", "reference/skills", "reference/jobs",
     "deployment", "troubleshooting",
   ].map((page) => `${lang}/${page}.html`)),
   "zh/configuration/llms.txt",
@@ -72,6 +74,16 @@ for (const lang of ["zh", "en"]) {
   const home = await readFile(path.join(outputDir, lang, "index.html"), "utf8");
   for (const guide of ["quick_start", "architecture", "file_system", "context_agent", "integration", "reminder", "plugins/"]) {
     assert.ok(home.includes(`href="/${lang}/${guide}"`), `missing home link to ${lang}/${guide}`);
+  }
+  const overview = await readFile(path.join(outputDir, lang, "overview.html"), "utf8");
+  const performance = await readFile(path.join(outputDir, lang, "performance.html"), "utf8");
+  const anchor = lang === "zh" ? "复现实验" : "reproduce";
+  const targets = links(overview).map((link) => decodeURI(link));
+  assert.ok(targets.includes(`/${lang}/performance`));
+  assert.ok(targets.includes(`/${lang}/performance#${anchor}`));
+  assert.ok(performance.includes(`id="${anchor}"`));
+  for (const file of ["small.json", "run.sh", "shell/small.py", "shell/cases.py", "shell/suite.py"]) {
+    assert.ok(links(performance).includes(`https://github.com${sourcePrefix}benchmark/performance/${file}`));
   }
   const nav = home.match(/<nav [^>]*VPNavBarMenu[^>]*>(.*?)<\/nav>/s)?.[1] ?? "";
   const sections = ["introduction", "file_system", "integration", "reference/jobs"];
@@ -127,8 +139,8 @@ for (const relativePath of [...outputFiles].filter((file) => file.endsWith(".htm
     const href = match[1].replaceAll("&amp;", "&");
     if (href.startsWith("#")) continue;
     const target = new URL(href, currentUrl);
-    if (target.origin === "https://github.com" && target.pathname.startsWith("/agentscope-ai/ReMe/blob/main/docs/")) {
-      const source = decodeURIComponent(target.pathname.slice("/agentscope-ai/ReMe/blob/main/".length));
+    if (target.origin === "https://github.com" && target.pathname.startsWith(sourcePrefix + "docs/")) {
+      const source = decodeURIComponent(target.pathname.slice(sourcePrefix.length));
       await access(path.join(siteDir, "..", source));
     }
     if (target.origin !== currentUrl.origin) continue;

@@ -9,14 +9,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from benchmark import search, storage
-from benchmark.common import latency, rounds
-from benchmark.fixtures import BACKENDS
-from benchmark.report import render
-from benchmark.shell import preview, scaling, small, suite
-from benchmark.shell.cases import Case, workloads
-from benchmark.shell.runners import Output, runners
-from benchmark.shell.suite import measure, run, validate
+from benchmark.performance import search, storage
+from benchmark.performance.common import latency, rounds
+from benchmark.performance.fixtures import BACKENDS
+from benchmark.performance.report import render
+from benchmark.performance.shell import preview, scaling, small, suite
+from benchmark.performance.shell.cases import Case, workloads
+from benchmark.performance.shell.runners import Output, runners
+from benchmark.performance.shell.suite import measure, run, validate
 
 
 def test_exact_output_and_search_order():
@@ -39,7 +39,7 @@ def test_exact_output_and_search_order():
 def test_workload_sizes_and_limits():
     assert [name for trial, name in rounds("ABC", 3) if trial] == list("BCACABABC")
     assert latency(list(range(20, 0, -1))) == {"median_ms": 10.5, "p95_ms": 19}
-    for files, cases in workloads([100, 1000]):
+    for files, cases in workloads([4, 16, 32]):
         assert all(len(data.encode()) in (1024, 32768, 1 << 20, 4 << 20) for data in files.values())
         assert all(len(case.stdout.encode()) + case.stdout.count("project/") * 9 <= 65536 for case in cases)
 
@@ -85,21 +85,23 @@ async def test_three_shells(monkeypatch):
         assert not removed["errors"] and all(removed["equal"].values())
 
 
-@pytest.mark.parametrize(("data", "page"), [("linux.json", "README.md"), ("small.json", "small.md")])
-def test_published_tables_match_samples(data, page):
+def test_published_tables_match_samples():
     root = Path(__file__).resolve().parents[2]
-    results = root / "benchmark/results"
-    report = json.loads((results / data).read_text(encoding="utf-8"))
-    assert render(report) in (results / page).read_text(encoding="utf-8")
+    results = root / "benchmark/performance"
+    report = json.loads((results / "small.json").read_text(encoding="utf-8"))
+    assert render(report) in (results / "README.md").read_text(encoding="utf-8")
     for language, name in [("en", "README.md"), ("zh", "README_ZH.md")]:
         homepage = (root / name).read_text(encoding="utf-8")
-        for table in render(report, language).split("\n\n"):
-            assert table in homepage
+        assert render(report, language) in homepage
 
 
 def test_small_files_match_published_workloads():
-    path = Path(__file__).resolve().parents[2] / "benchmark/results/small.json"
+    path = Path(__file__).resolve().parents[2] / "benchmark/performance/small.json"
     report = json.loads(path.read_text(encoding="utf-8"))
+    assert len(report["checks"]) == 22 and all(all(row["equal"].values()) for row in report["checks"])
+    names = [row["case"] for row in report["small"]]
+    assert "cat-64KiB" in names
+    assert [name for name in names if name.startswith("rg-")] == ["rg-4", "rg-16", "rg-32", "rg-64"]
     rows = iter(report["small"])
     for files, cases in small.workloads():
         digest = suite.fingerprint(files)
@@ -108,31 +110,18 @@ def test_small_files_match_published_workloads():
             assert (row["case"], row["script"], row["expected_exit"]) == (case.name, case.script, case.code)
             assert row["files_sha256"] == digest and not row["errors"]
             assert all(len(values) == report["repeats"] for values in row["samples_ms"].values())
-            if case.name in {"cat-16KiB", "cat-4x4096", "cat-16x1024", "cat-64x256"}:
-                assert len(case.stdout.encode()) == 16384
+            if case.name == "cat-64KiB":
+                assert len(case.stdout.encode()) == 65536
+            if case.name.startswith("rg-"):
+                assert len(files) == len(case.stdout.splitlines()) == int(case.name[3:])
+                assert all(len(text.encode()) == 1024 for text in files.values())
     assert next(rows, None) is None
 
 
-def test_small_files_optional_baseline():
-    row = dict(case="cat-1KiB", samples_ms=dict(bash=[1], local=[2], sqlite=[3]), errors={})
-    report = dict(small=[row], repeats=1, reme_python_sha256={"current": "current"})
-    assert "speedup" not in render(report)
-    report["reme_python_sha256"]["baseline"] = "before"
-    row["samples_ms"]["baseline"] = [5]
-    assert "2.50×" in render(report)
-    for locale in ("en", "zh"):
-        homepage = render(report, locale)
-        assert "| 1.00 | 2.00 | 3.00 |" in homepage
-        assert "5.00" not in homepage and "2.50×" not in homepage
-    row["errors"]["baseline"] = "truncated"
-    text = render(report)
-    assert "FAIL" in text and "truncated" in text and "×" not in text
-
-
-def test_no_ratio_for_failed_sample():
+def test_failed_sample():
     row = dict(case="cat-1KiB", samples_ms=dict(bash=[1], local=[3], sqlite=[]), errors={"sqlite": "truncated"})
     text = render({"warm": {"checks": [], "tasks": [row]}, "repeats": 1})
-    assert "FAIL" in text and "truncated" in text and "×" not in text
+    assert "FAIL" in text and "truncated" in text
 
 
 @pytest.mark.asyncio

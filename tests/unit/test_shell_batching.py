@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import pytest
 
-from benchmark.fixtures import BACKENDS, ROOT, project
+from benchmark.performance.fixtures import BACKENDS, ROOT, project
 from reme.components.file_system import CallScope
 from reme.components.storage import LocalStorage, SQLiteStorage
 from reme.schema.file_system_error import FileSystemError

@@ -10,7 +10,9 @@ on:
       - "reme/builtin/skills/**"
       - "README.md"
       - "README_ZH.md"
-      - "plugins/finance-watch/README*.md"
+      - "benchmark/performance/README*.md"
+      - "benchmark/performance/small.json"
+      - "plugins/auto-finance/README*.md"
       - ".github/workflows/deploy-docs.yml"
       - ".github/workflows/_build-docs.yml"
   workflow_dispatch:

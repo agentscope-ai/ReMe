@@ -2,14 +2,24 @@
 
 Harness 是承载 Agent 会话的工具，例如 Codex 和 Claude Code。让 ReMe 读取另一种日志时，先把来源事件转换成统一消息。可参考 [Codex](https://github.com/agentscope-ai/ReMe/blob/main/reme/components/connector/harness/codex.py) 对重复事件的处理和 [Claude Code](https://github.com/agentscope-ai/ReMe/blob/main/reme/components/connector/harness/claude_code.py) 对交错轮次的关联。
 
+先在 ReMe 仓库根目录用独立的 Python 3.11+ 环境运行 `python -m pip install -e ".[core]"`。再到仓库外创建一个示例工程，后续命令都在 `mail-sample/` 下运行。
+
+```bash
+mkdir -p mail-sample/mail_plugin mail-sample/sessions
+cd mail-sample
+touch mail_plugin/__init__.py
+```
+
 ## 先约定一小段输入
 
-假设每个 JSONL 文件只记录一个会话，轮次顺序执行，一条用户消息对应一条最终回复。把以下合成数据保存到示例根目录下的 `sessions/s1.jsonl`。
+假设每个 JSONL 文件只记录一个会话，轮次顺序执行，一条用户消息对应一条最终回复。把以下合成数据保存到示例根目录下的 `sessions/mail.jsonl`。
 
 ```jsonl
-{"session":"s1","turn":"t1","cwd":"/work/mailer","id":"m1","role":"user","text":"Trace mail 42","time":"2026-01-02T09:00:00Z"}
-{"session":"s1","turn":"t1","cwd":"/work/mailer","id":"m2","role":"assistant","text":"Accepted before timeout","time":"2026-01-02T09:00:02Z"}
+{"sessionId":"s1","turn":"t1","cwd":"/work/mailer","id":"m1","role":"user","text":"Trace mail 42","time":"2026-01-02T09:00:00Z"}
+{"sessionId":"s1","turn":"t1","cwd":"/work/mailer","id":"m2","role":"assistant","text":"Accepted before timeout","time":"2026-01-02T09:00:02Z"}
 ```
+
+首行的 `sessionId` 决定会话身份，所以 `mail.jsonl` 可以存放会话 `s1`。普通 JSONL 如果没有这个字段，ReMe 会使用去掉扩展名的文件名。解析器写回的 `state["session_id"]` 必须与这一身份一致，否则该文件会计入 `failed_files`。保存时保留末尾换行。
 
 ## 实现解析器
 
@@ -24,7 +34,7 @@ class MailWatcher(BaseHarnessAgentWatcher):
 
     def parse(self, record, state):
         if record["role"] == "user":
-            state.update(session_id=record["session"], turn_id=record["turn"],
+            state.update(session_id=record["sessionId"], turn_id=record["turn"],
                          cwd=record["cwd"], sequence=0)
         elif record["role"] != "assistant" or record["turn"] != state.get("turn_id"):
             return None
@@ -35,7 +45,7 @@ class MailWatcher(BaseHarnessAgentWatcher):
 
 ## 声明采集任务
 
-以下是配合 `default` 的最小采集清单。按[插件包结构](./index.md)注册 `mail_plugin`，把根目录换成样例实际所在的绝对目录。仅在隔离工作区回放样例。
+将清单保存为 `mail_plugin/plugin.yaml`。稍后用 `MAIL_SAMPLE_ROOT` 指定示例工程的绝对路径。`start_at: beginning` 让新工作区读到现有样例。`agent_names` 选定接收会话的收件箱。
 
 ```yaml
 backends:
@@ -45,7 +55,7 @@ application_defaults:
     connector:
       mail_source:
         backend: mail_log
-        root: /work/mail-sample
+        root: ${MAIL_SAMPLE_ROOT}
         start_at: beginning
         agent_names: [auto_memory]
   jobs:
@@ -56,7 +66,7 @@ application_defaults:
         - {backend: harness_watch_step, connector: mail_source}
 ```
 
-在项目根目录新建 `pyproject.toml`，将上面的清单保存到 `mail_plugin/plugin.yaml`，并创建空的 `mail_plugin/__init__.py`。
+将以下内容保存为 `pyproject.toml`。
 
 ```toml
 [build-system]
@@ -77,17 +87,27 @@ packages = ["mail_plugin"]
 mail_plugin = ["plugin.yaml"]
 ```
 
-```bash
-reme plugins validate .
-python -m pip install -e .
-```
+## 离线跑两次
 
-在独立的宿主配置中启用插件。先按[配置说明](../configuration.md)隔离两个内置日志目录，再加载这份配置。
+把以下内容保存为 `mail.yaml`。
 
 ```yaml
 extends: default
 plugins: [mail-plugin]
 ```
+
+`job=watch_mail` 在本地只执行一次采集，不启动其他定时任务，也不会调用模型。先设置样例路径，再校验和安装。
+
+```bash
+export MAIL_SAMPLE_ROOT="$PWD"
+reme plugins validate .
+python -m pip install -e .
+reme plugins list --config mail.yaml
+reme start config=mail.yaml job=watch_mail workspace_dir=./workspace
+reme start config=mail.yaml job=watch_mail workspace_dir=./workspace
+```
+
+在全新工作区中，第一轮应返回 `files=1`、`failed_files=0`，第二轮应返回 `files=0`、`failed_files=0`。检查 `workspace/resource/mail_log/s1.jsonl`，应只有 `m1` 和 `m2` 两条消息。旁边的 `s1.cursor.json` 记录进度。若两轮均为零，检查根目录、文件匹配规则及行尾换行。
 
 ## 验收边界
 

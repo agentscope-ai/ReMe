@@ -124,11 +124,11 @@ jobs:
         if: matrix.python-version == '3.11'
         run: python -m pytest tests/docker tests/integration -q --tb=short
 
-      - name: Validate and test Finance Watch
+      - name: Validate and test Auto Finance
         if: matrix.python-version == '3.11'
         run: |
-          python -m pip install ./plugins/finance-watch
-          python -m pytest plugins/finance-watch/tests -q --tb=short
+          python -m pip install ./plugins/auto-finance
+          python -m pytest plugins/auto-finance/tests -q --tb=short
           cd "$RUNNER_TEMP"
           python -I - <<'PY'
           from importlib import import_module
@@ -138,9 +138,9 @@ jobs:
           for dist, name in (
               ("reme-ai", "reme"),
               ("finance-mcp", "finance_mcp"),
-              ("reme-finance-watch", "reme_finance_watch"),
+              ("reme-auto-finance", "reme_auto_finance"),
           ):
               installed = distribution(dist).locate_file(f"{name}/__init__.py")
               assert installed.resolve() == Path(import_module(name).__file__).resolve(), name
           PY
-          reme plugins validate finance-watch
+          reme plugins validate auto-finance

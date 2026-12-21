@@ -141,7 +141,7 @@ Terminal agents can use the [Skill and CLI](../integration.md). Tool clients can
 
 New information can often wait in a note. A change that affects a decision someone needs to make now might merit a reminder.
 
-[Finance Watch](../plugins/finance-watch.md) periodically reads financial headlines and a snapshot of the current daily BTC candle. Its task guides when to write a note or send a reminder. The sender identifies the event with a stable deduplication key. The recipient can check `reme manage_reminder action=list status=pending`.
+[Auto Finance](../plugins/auto-finance.md) periodically reads financial headlines and a snapshot of the current daily BTC candle. Its task guides when to write a note or send a reminder. The sender identifies the event with a stable deduplication key. The recipient can check `reme manage_reminder action=list status=pending`.
 
 ![The agent can save a note or leave a reminder for a client](../../figure/reme5/reminders.svg)
 

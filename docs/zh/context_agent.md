@@ -14,6 +14,8 @@
 
 ## 查看生效的任务
 
+`manage_agent` 需要完整工作区权限。默认管理当前应用加载的所有 Context Agent，包括插件提供的和已暂停的 Agent。`action=list` 可用 `agent_name` 筛选。若在 `manage_agent_step` 上显式配置 `agent_names`，则只能查看和管理名单中的 Agent。空列表不允许管理任何 Agent。如需限制客户端访问，请通过 `service.jobs` 控制整个管理 Job 的可见性。
+
 ```bash
 reme manage_agent action=list
 reme manage_agent action=get_task agent_name=auto_memory

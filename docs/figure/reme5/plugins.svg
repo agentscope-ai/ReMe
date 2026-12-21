@@ -62,7 +62,7 @@
     <rect width="252" height="86" rx="18"/>
     <path class="icon" transform="translate(40 43) scale(.76)" d="M-18 12H18Q13 8 13 -3A13 13 0 0 0 -13 -3Q-13 8 -18 12ZM-4 17Q0 23 4 17M0 -21V-16"/>
   <text x="149" y="39" class="small">Notes + alerts</text>
-  <text x="149" y="64" class="sub">Finance Watch</text>
+  <text x="149" y="64" class="sub">Auto Finance</text>
   </g>
   <g class="amber"><path class="wire" d="M591 212H650"/><path class="pulse" style="animation-delay:-0s" d="M591 212H650"/></g>
 </svg>

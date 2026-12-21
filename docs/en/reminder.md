@@ -1,6 +1,6 @@
 # Reminders
 
-With `default`, authorized agents can send important changes to a central reminder inbox. [Finance Watch](./plugins/finance-watch.md) can attach evidence for a personal agent to review.
+With `default`, authorized agents can send important changes to a central reminder inbox. [Auto Finance](./plugins/auto-finance.md) can attach evidence for a personal agent to review.
 
 ```bash
 reme manage_reminder action=list status=pending

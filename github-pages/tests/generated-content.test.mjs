@@ -12,6 +12,7 @@ const generatedDir = path.join(siteDir, ".generated", "site");
 test("generates every required bilingual guide", async () => {
   const names = [
     "overview.md",
+    "performance.md",
     "configuration.md",
     "introduction.md",
     "architecture.md",
@@ -36,7 +37,7 @@ test("generates every required bilingual guide", async () => {
     "quick_start.md",
     "memory_search.md",
     "contributing.md",
-    "plugins/finance-watch.md",
+    "plugins/auto-finance.md",
     "reference/jobs.md",
   ];
   for (const language of ["zh", "en"]) {
@@ -48,8 +49,10 @@ test("maps mirrored pages back to their canonical repository sources", async () 
   const sourceMap = JSON.parse(await readFile(path.join(generatedDir, ".source-map.json"), "utf8"));
   assert.equal(sourceMap["zh/overview.md"], "README_ZH.md");
   assert.equal(sourceMap["en/overview.md"], "README.md");
-  assert.equal(sourceMap["zh/plugins/finance-watch.md"], "plugins/finance-watch/README.md");
-  assert.equal(sourceMap["en/plugins/finance-watch.md"], undefined);
+  assert.equal(sourceMap["zh/performance.md"], "benchmark/performance/README_ZH.md");
+  assert.equal(sourceMap["en/performance.md"], "benchmark/performance/README.md");
+  assert.equal(sourceMap["zh/plugins/auto-finance.md"], "plugins/auto-finance/README.md");
+  assert.equal(sourceMap["en/plugins/auto-finance.md"], undefined);
   assert.equal(sourceMap["en/reference/jobs.md"], "reme/builtin/config/default.yaml");
 });
 
@@ -74,6 +77,23 @@ test("publishes the root READMEs as localized project overviews", async () => {
       assert.ok(overview.includes(`(/${language}/${page})`));
     }
   }
+});
+
+test("both Shell reports publish the same timings and consistency counts", async () => {
+  const rows = async (lang) => {
+    const page = await readFile(path.join(generatedDir, lang, "performance.md"), "utf8");
+    assert.ok(page.includes("bash benchmark/performance/run.sh --published"));
+    const lines = page.split("\n");
+    return {
+      timings: lines.filter((line) => line.startsWith("| `")),
+      checks: lines.filter((line) => /^\| [^|]+ \| \d+\/\d+ /.test(line)).map((line) => line.split("|").slice(2)),
+    };
+  };
+  const english = await rows("en");
+  const samples = JSON.parse(await readFile(path.join(repoDir, "benchmark/performance/small.json"), "utf8"));
+  assert.equal(english.timings.length, samples.small.length);
+  assert.equal(english.checks.length, 4);
+  assert.deepEqual(await rows("zh"), english);
 });
 
 test("uses the default CLI for text operations in both languages", async () => {

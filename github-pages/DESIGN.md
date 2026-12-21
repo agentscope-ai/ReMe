@@ -23,7 +23,7 @@ ReMe 如何让 Agent 使用同一批文件，并在新的会话中查到有依�
 | 人和 Agent 都能检查原文 | `reme/builtin/config/file_system.yaml`、`reme/components/index/` | Markdown 正文、frontmatter 与链接保存在文件里。关键词、标签和链接索引可以重建。不要把工作区当作可删除的缓存。 |
 | 工具沿用熟悉的操作方式 | `reme/steps/file_system/_base.py`、`reme/components/file_system/`、`rust/src/` | Shell 支持一部分命令，每次调用独立。Python 通过沙箱里的 reme 对象读写。路径授权、后端读写与内容处理各有边界。 |
 | 上下文有来源和适用范围 | `reme/builtin/config/default.yaml`、`components/connector/harness/journal.py`、`components/context_agent/overviews.py`、`components/index/context/local.py`（后三项位于 reme/ 下） | 自动整理需要配置模型与授权输入。会话、项目和全局是并列范围。普通笔记走 search，已整理的概览走 list_context，按 origin_path 读原文。 |
-| 用户决定什么时候打扰自己 | `reme/components/inbox/reme_inbox.py`、`plugins/finance-watch/` | 授权 Agent 可以写提醒，个人助手负责实际送达。Finance Watch 为可选插件。 |
+| 用户决定什么时候打扰自己 | `reme/components/inbox/reme_inbox.py`、`plugins/auto-finance/` | 授权 Agent 可以写提醒，个人助手负责实际送达。Auto Finance 为可选插件。 |
 | 一套接口支持不同接入方式 | `reme/core/job_scope.py`、`reme/services/`、`reme/builtin/config/` | CLI、HTTP 和 MCP 复用 Job，能调用哪些取决于服务和权限。传输和内部任务有各自限制。 |
 
 ### 两个层次共用一个工作区
@@ -93,7 +93,7 @@ ReMe 如何让 Agent 使用同一批文件，并在新的会话中查到有依�
 | 理解设计 | architecture，串起工作区、服务和两条记忆路径 | 能从工具调用追到文件，再从概览追到证据 |
 | ReMe File System | file_system → shell → python → memory_search | 能区分原文匹配、排名检索、标签和链接，处理版本冲突 |
 | Unified Context Layer | connector → context_agent → memory → context → reminder | 能判断会话有没有被采集、项目是否命中、提醒谁来送达 |
-| 开发扩展 | plugins/ → harness_connector、domain_context_agent、finance-watch → contributing | 知道何时接入新日志，何时增加领域判断 |
+| 开发扩展 | plugins/ → harness_connector、domain_context_agent、auto-finance → contributing | 知道何时接入新日志，何时增加领域判断 |
 | 运行与排障 | deployment、troubleshooting、reference/jobs、reference/skills | 有可执行的诊断步骤和准确的参数入口 |
 | 深入阅读 | blog/、overview、GitHub | 长文、仓库介绍和代码各自有清晰入口 |
 
@@ -110,7 +110,7 @@ ReMe 如何让 Agent 使用同一批文件，并在新的会话中查到有依�
 | | 统一上下文层 | 跨会话上下文、会话采集、Context Agent、记忆范围、主动提醒 |
 | 集成 | 接入 Agent | Skill、CLI 与 MCP |
 | | 插件开发 | 开发指南、接入新 Harness、领域 Context Agent |
-| | 示例插件 | Finance Watch |
+| | 示例插件 | Auto Finance |
 | 参考 | 接口与技能 | Job API、内置 Skills |
 | | 服务运维 | 部署与恢复、问题排查 |
 

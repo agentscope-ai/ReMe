@@ -14,6 +14,8 @@ ReMe acknowledges the references when the model returns `completed` and the batc
 
 ## Inspect the active task
 
+`manage_agent` requires full workspace access and by default manages every loaded Context Agent, including plugin agents and paused agents. Pass `agent_name` to filter `action=list`. An explicit `agent_names` list on `manage_agent_step` restricts all actions to those agents. An empty list allows none. Use `service.jobs` to control client access to the management job as a whole.
+
 ```bash
 reme manage_agent action=list
 reme manage_agent action=get_task agent_name=auto_memory

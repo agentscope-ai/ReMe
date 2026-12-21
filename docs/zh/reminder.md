@@ -1,6 +1,6 @@
 # 主动提醒
 
-使用 `default` 预设时，获授权的 Agent 可以把值得关注的变化写入集中提醒收件箱。例如 [Finance Watch](./plugins/finance-watch.md) 可以在处理新消息时附上证据，供 Personal Agent 后续读取。
+使用 `default` 预设时，获授权的 Agent 可以把值得关注的变化写入集中提醒收件箱。例如 [Auto Finance](./plugins/auto-finance.md) 可以在处理新消息时附上证据，供 Personal Agent 后续读取。
 
 ```bash
 reme manage_reminder action=list status=pending

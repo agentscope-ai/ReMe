@@ -45,11 +45,11 @@ components:
     local_codex:
       backend: codex
       root: ${REME_CODEX_SESSIONS:-~/.codex/sessions}
-      agent_names: &presets [auto_memory, auto-dream, auto-project]
+      agent_names: &harness_recipients [auto_memory, auto-dream, auto-project]
     local_claude:
       backend: claude_code
       root: ${REME_CLAUDE_PROJECTS:-~/.claude/projects}
-      agent_names: *presets
+      agent_names: *harness_recipients
   inbox:
     auto_memory: {backend: harness, group_by: [harness, session_id]}
     auto-dream: {backend: harness}
@@ -197,7 +197,7 @@ jobs:
     steps:
       - {backend: list_projects_step, context_agent: auto-project}
   manage_agent:
-    description: Manage context agents. Get the current task, replace it in full, or reset it to the packaged default.
+    description: List available Context Agents, enable or disable one, or get, replace or reset its task.
     parameters:
       type: object
       additionalProperties: false
@@ -213,7 +213,7 @@ jobs:
           then: {required: [task]}
           else: {not: {required: [task]}}
     steps:
-      - {backend: manage_agent_step, agent_names: *presets}
+      - {backend: manage_agent_step}
   run_auto_memory:
     backend: cron
     description: Prepare the next session handoff.

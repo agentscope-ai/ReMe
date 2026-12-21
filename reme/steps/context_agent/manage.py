@@ -1,50 +1,56 @@
-"""Manage status and task overrides for agents authorized by the configured Job."""
+"""Manage the Context Agents loaded by this application."""
 
 from ...components.context_agent import ContextAgent
-from ...core.dependencies import Ref
 from ...core.registry import R
 from ...enumeration import ComponentEnum
 from ..base_step import BaseStep
 
 
+async def _status(agent: ContextAgent) -> dict:
+    inbox = agent.inbox
+    control = inbox.control
+    return {
+        "agent_name": agent.name,
+        "enabled": control.enabled,
+        "running": control.running is not None,
+        "has_pending": await inbox.has_pending(),
+    }
+
+
 @R.register("manage_agent_step")
 class ManageAgentStep(BaseStep):
-    context_agent = Ref(ContextAgent, ComponentEnum.CONTEXT_AGENT)
-
     async def execute(self):
-        action = self.context["action"]
-        selected = self.context.get("agent_name")
-        allowed = self.kwargs["agent_names"]
         if self.context.get("_allowed_paths") is not None:
             raise PermissionError("Managing an agent requires its full workspace")
-        if selected and selected not in allowed or not selected and action != "list":
-            raise PermissionError("Unknown or unauthorized agent")
-        if action in ("get_task", "update_task", "reset_task"):
-            agent = type(self).context_agent.named(self, selected)
+
+        agents = self.app_context.components.get(ComponentEnum.CONTEXT_AGENT, {})
+        if "agent_names" in self.kwargs:
+            allowed = self.kwargs["agent_names"]
+            if not isinstance(allowed, list) or not all(isinstance(name, str) for name in allowed):
+                raise ValueError("agent_names must be a list of Context Agent names")
+            agents = {name: agents[name] for name in allowed if name in agents}
+        action = self.context["action"]
+        name = self.context.get("agent_name")
+        response = self.context.response
+        if action == "list" and name is None:
+            response.answer = [await _status(agent) for agent in agents.values()]
+            return response
+
+        agent = agents.get(name)
+        if agent is None:
+            raise ValueError(f"Unknown Context Agent: {name}")
+        if action == "list":
+            response.answer = [await _status(agent)]
+        elif action in ("enable", "disable"):
+            await agent.inbox.control.switch(action == "enable")
+            if agent.inbox.control.enabled:
+                agent.inbox.wake()
+            response.answer = await _status(agent)
+        else:
             if action == "update_task":
                 await agent.set_task(self.context["task"])
             elif action == "reset_task":
                 await agent.set_task(None)
             task, source = await agent.get_task()
-            self.context.response.answer = {"agent_name": selected, "source": source, "task": task}
-            return self.context.response
-
-        results = []
-        for name in [selected] if selected else allowed:
-            target = type(self).context_agent.named(self, name)
-            inbox = target.inbox
-            control = inbox.control
-            if action in ("enable", "disable"):
-                await control.switch(action == "enable")
-                if control.enabled:
-                    inbox.wake()
-            results.append(
-                {
-                    "agent_name": name,
-                    "enabled": control.enabled,
-                    "running": control.running is not None,
-                    "has_pending": await inbox.has_pending(),
-                }
-            )
-        self.context.response.answer = results if action == "list" else results[0]
-        return self.context.response
+            response.answer = {"agent_name": name, "source": source, "task": task}
+        return response

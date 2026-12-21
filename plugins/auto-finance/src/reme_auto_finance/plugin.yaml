@@ -1,6 +1,6 @@
 backends:
-  finance_sources: reme_finance_watch.connector:FinanceConnector
-  finance_watch: reme_finance_watch.agent:FinanceAgent
+  finance_sources: reme_auto_finance.connector:FinanceConnector
+  auto-finance: reme_auto_finance.agent:FinanceAgent
 
 application_defaults:
   components:
@@ -9,10 +9,10 @@ application_defaults:
         backend: finance_sources
         feeds: [cls, nbs, fed, ecb, hkma, chinanews, coindesk, nbs_calendar, fomc_calendar]
     inbox:
-      finance_watch: {backend: message}
+      auto-finance: {backend: message}
     context_agent:
-      finance_watch:
-        backend: finance_watch
+      auto-finance:
+        backend: auto-finance
         metals: ${FINANCE_METALS_ENABLED:-0}
         personal_agent_id: remy
         agent_wrapper: default
@@ -20,10 +20,10 @@ application_defaults:
         job_tools: [read_inbox, shell, apply_patch, update_frontmatter, manage_reminder]
         skills: [record-skill, reminder_skill]
   jobs:
-    run_finance_watch:
+    run_auto_finance:
       backend: cron
       description: Review news, release schedules and market observations in one batch.
       cron: "*/5 * * * *"
       steps:
-        - {backend: collect_connector_step, connector: finance_sources, inbox: finance_watch}
-        - {backend: run_context_agent_step, context_agent: finance_watch}
+        - {backend: collect_connector_step, connector: finance_sources, inbox: auto-finance}
+        - {backend: run_context_agent_step, context_agent: auto-finance}

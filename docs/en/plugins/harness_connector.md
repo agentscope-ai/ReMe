@@ -2,14 +2,24 @@
 
 A harness is the tool hosting an agent session, such as Codex or Claude Code. Start by normalizing native events. See [Codex](https://github.com/agentscope-ai/ReMe/blob/main/reme/components/connector/harness/codex.py) for duplicate projections and [Claude Code](https://github.com/agentscope-ai/ReMe/blob/main/reme/components/connector/harness/claude_code.py) for interleaved turns.
 
+In an isolated Python 3.11+ environment, run `python -m pip install -e ".[core]"` at the ReMe repository root. Move outside the checkout to create the sample project. Run all subsequent commands from `mail-sample/`.
+
+```bash
+mkdir -p mail-sample/mail_plugin mail-sample/sessions
+cd mail-sample
+touch mail_plugin/__init__.py
+```
+
 ## Define a small input
 
-Assume one session per JSONL file, sequential turns and one final reply per user message. Save these synthetic records under `sessions/s1.jsonl` in a sample root.
+Assume one session per JSONL file, sequential turns and one final reply per user message. Save these synthetic records under `sessions/mail.jsonl` in a sample root.
 
 ```jsonl
-{"session":"s1","turn":"t1","cwd":"/work/mailer","id":"m1","role":"user","text":"Trace mail 42","time":"2026-01-02T09:00:00Z"}
-{"session":"s1","turn":"t1","cwd":"/work/mailer","id":"m2","role":"assistant","text":"Accepted before timeout","time":"2026-01-02T09:00:02Z"}
+{"sessionId":"s1","turn":"t1","cwd":"/work/mailer","id":"m1","role":"user","text":"Trace mail 42","time":"2026-01-02T09:00:00Z"}
+{"sessionId":"s1","turn":"t1","cwd":"/work/mailer","id":"m2","role":"assistant","text":"Accepted before timeout","time":"2026-01-02T09:00:02Z"}
 ```
+
+The first record’s `sessionId` identifies the session, so `mail.jsonl` can hold session `s1`. For ordinary JSONL without this field, ReMe uses the filename stem. A parser that changes `state["session_id"]` to a different value causes the file to count toward `failed_files`. End the last record with a newline.
 
 ## Parse events
 
@@ -24,7 +34,7 @@ class MailWatcher(BaseHarnessAgentWatcher):
 
     def parse(self, record, state):
         if record["role"] == "user":
-            state.update(session_id=record["session"], turn_id=record["turn"],
+            state.update(session_id=record["sessionId"], turn_id=record["turn"],
                          cwd=record["cwd"], sequence=0)
         elif record["role"] != "assistant" or record["turn"] != state.get("turn_id"):
             return None
@@ -35,7 +45,7 @@ class MailWatcher(BaseHarnessAgentWatcher):
 
 ## Declare collection
 
-Use this minimal collection manifest with `default`. [Register the package](./index.md) as `mail_plugin` and supply the actual absolute sample root. Replay only in an isolated workspace.
+Save the manifest as `mail_plugin/plugin.yaml`. Below, `MAIL_SAMPLE_ROOT` supplies the absolute sample root. With `start_at: beginning`, a fresh workspace reads existing records. The `agent_names` list selects which inboxes receive them.
 
 ```yaml
 backends:
@@ -45,7 +55,7 @@ application_defaults:
     connector:
       mail_source:
         backend: mail_log
-        root: /work/mail-sample
+        root: ${MAIL_SAMPLE_ROOT}
         start_at: beginning
         agent_names: [auto_memory]
   jobs:
@@ -56,7 +66,7 @@ application_defaults:
         - {backend: harness_watch_step, connector: mail_source}
 ```
 
-Create `pyproject.toml` at the example root. Save the manifest as `mail_plugin/plugin.yaml` and add an empty `mail_plugin/__init__.py`.
+Save the following as `pyproject.toml`.
 
 ```toml
 [build-system]
@@ -77,17 +87,27 @@ packages = ["mail_plugin"]
 mail_plugin = ["plugin.yaml"]
 ```
 
-```bash
-reme plugins validate .
-python -m pip install -e .
-```
+## Run two offline polls
 
-Enable the plugin in a separate host configuration. [Isolate both built-in log roots](../configuration.md) before loading it.
+Save the following as `mail.yaml`.
 
 ```yaml
 extends: default
 plugins: [mail-plugin]
 ```
+
+With `job=watch_mail`, the CLI runs a single local poll with other schedules off and no model calls. Set the sample root before validating and installing.
+
+```bash
+export MAIL_SAMPLE_ROOT="$PWD"
+reme plugins validate .
+python -m pip install -e .
+reme plugins list --config mail.yaml
+reme start config=mail.yaml job=watch_mail workspace_dir=./workspace
+reme start config=mail.yaml job=watch_mail workspace_dir=./workspace
+```
+
+In a fresh workspace, expect `files=1` and `failed_files=0` on the first poll, then `files=0` and `failed_files=0`. Check `workspace/resource/mail_log/s1.jsonl` for exactly two messages, `m1` and `m2`. The adjacent `s1.cursor.json` tracks progress. If both polls read zero files, check the root, glob and final newline.
 
 ## Verify the boundaries
 

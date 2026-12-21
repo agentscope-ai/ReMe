@@ -3,7 +3,7 @@
 from .common import latency
 from .shell import NAMES
 
-READ_SIZES = ("128 B", "512 B", "1 KiB", "2 KiB", "4 KiB", "8 KiB", "16 KiB", "32 KiB")
+READ_SIZES = ("1 KiB", "16 KiB", "32 KiB", "64 KiB")
 
 
 def readme_reads(report, zh):
@@ -11,47 +11,25 @@ def readme_reads(report, zh):
     yield f"| {title} | Bash | ReMe Local | ReMe SQLite |"
     yield "| --- | ---: | ---: | ---: |"
     labels = {f"cat-{size.replace(' ', '')}": f"读取 {size}" if zh else f"Read {size}" for size in READ_SIZES}
-    for count in (4, 16):
+    for count in (4, 16, 32, 64):
         labels[f"rg-{count}"] = f"用 rg 搜索 {count} 篇 1 KiB 笔记" if zh else f"Search {count} × 1 KiB with rg"
     for row in report["small"]:
         if label := labels.get(row["case"]):
-            cells, _ = timings(row, NAMES, report["repeats"], zh=zh, p95=False)
+            cells = timings(row, report["repeats"], zh=zh, p95=False)
             yield f"| {label} | " + " | ".join(cells) + " |"
 
 
-def timings(row, names, repeats, *, zh, p95):
-    cells, medians = [], {}
-    for name in names:
+def timings(row, repeats, *, zh=False, p95=True):
+    for name in NAMES:
         values = row["samples_ms"][name]
         if name in row["errors"] or not values or len(values) != repeats:
-            cells.append("失败" if zh else "FAIL")
+            yield "失败" if zh else "FAIL"
             continue
         stats = latency(values)
-        medians[name] = stats["median_ms"]
-        cell = f"{medians[name]:.2f}"
+        cell = f"{stats['median_ms']:.2f}"
         if p95:
             cell += f" / {stats['p95_ms']:.2f}"
-        cells.append(cell)
-    return cells, medians
-
-
-def small_table(report):
-    baseline = "baseline" in report["reme_python_sha256"]
-    columns = {"bash": "Bash", "baseline": "Local before", "local": "Local after", "sqlite": "SQLite"}
-    if not baseline:
-        columns = {"bash": "Bash", "local": "Local", "sqlite": "SQLite"}
-    headers = ["Case (median / P95, ms)", *columns.values()]
-    if baseline:
-        headers.append("Local speedup")
-    yield "| " + " | ".join(headers) + " |"
-    yield "| --- |" + " ---: |" * (len(headers) - 1)
-
-    for row in report["small"]:
-        cells, medians = timings(row, columns, report["repeats"], zh=False, p95=True)
-        if baseline:
-            valid = medians.get("baseline") and medians.get("local")
-            cells.append(f"{medians['baseline'] / medians['local']:.2f}×" if valid else "—")
-        yield f"| `{row['case']}` | " + " | ".join(cells) + " |"
+        yield cell
 
 
 def summary(checks, zh=False):
@@ -70,16 +48,10 @@ def summary(checks, zh=False):
 
 
 def performance(tasks, repeats):
-    yield "| Task (median / P95, ms) | Bash | ReMe Local | ReMe SQLite | Local/Bash | SQLite/Bash | SQLite/Local |"
-    yield "| --- |" + " ---: |" * 6
+    yield "| Task (median / P95, ms) | Bash | ReMe Local | ReMe SQLite |"
+    yield "| --- | ---: | ---: | ---: |"
     for row in tasks:
-        cells, medians = timings(row, NAMES, repeats, zh=False, p95=True)
-        if len(medians) == 3 and all(medians.values()):
-            a, b, c = medians.values()
-            cells.extend(f"{n:.2f}×" for n in (b / a, c / a, c / b))
-        else:
-            cells.extend(["—"] * 3)
-        yield f"| `{row['case']}` | " + " | ".join(cells) + " |"
+        yield f"| `{row['case']}` | " + " | ".join(timings(row, repeats)) + " |"
 
 
 def failures(rows):
@@ -89,20 +61,32 @@ def failures(rows):
 
 
 def render(report, locale=None):
+    if "small" in report:
+        checks = report["checks"]
+        tasks = report["small"]
+        if locale:
+            matched = sum(not row["errors"] and all(row["equal"].values()) for row in checks)
+            score = f"{matched}/{len(checks)}"
+            system = report["environment"]["system"]
+            if locale == "zh":
+                intro = f"ReMe Local 和 SQLite 在 **{score}** 个脚本上与 Bash 结果一致。"
+                intro += f"每项在 {system} 常驻进程中预热后测 {report['repeats']} 次。"
+            else:
+                intro = f"ReMe Local and SQLite matched Bash on **{score}** scripts. "
+                intro += f"Each task ran {report['repeats']} times after warm-up in persistent {system} processes."
+            return "\n".join([intro, "", *readme_reads(report, locale == "zh"), *failures(checks + tasks)])
+        table = performance(tasks, report["repeats"])
+        return "\n".join([*table, "", *summary(checks), *failures(checks + tasks)])
     if locale:
-        if "small" in report:
-            return "\n".join(readme_reads(report, locale == "zh"))
         if "warm" not in report:
             raise ValueError("README tables require a warm run")
         return "\n".join(summary(report["warm"]["checks"], locale == "zh"))
-    if "small" in report:
-        return "\n".join([*small_table(report), *failures(report["small"])])
     lines = []
     for mode in ("warm", "cli"):
         if mode not in report:
             continue
         section = report[mode]
-        lines += [f"## {'Warm workers' if mode == 'warm' else 'Fresh CLI processes'}", ""]
+        lines += [f"### {'Warm workers' if mode == 'warm' else 'Fresh CLI processes'}", ""]
         lines.extend(summary(section["checks"]))
         if section["tasks"]:
             lines += ["", *performance(section["tasks"], report["repeats"])]

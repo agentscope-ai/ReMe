@@ -21,6 +21,31 @@ async def test_default_context_agents(make_app):
             assert result.success and result.answer == {"agent_name": name, "status": "skipped"}
 
 
+@pytest.mark.parametrize("allowed", [[], ["auto_memory"]])
+async def test_manage_agent_respects_explicit_step_scope(make_app, allowed):
+    step = {"backend": "manage_agent_step", "agent_names": allowed}
+    async with make_app("default", jobs={"manage_agent": {"steps": [step]}}) as app:
+        result = await app.run_job("manage_agent", action="list")
+        assert result.success and [row["agent_name"] for row in result.answer] == allowed
+        for action in ("list", "get_task", "disable"):
+            response = await app.run_job("manage_agent", action=action, agent_name="auto-dream")
+            assert not response.success
+        assert app.context.components["context_agent"]["auto-dream"].inbox.control.enabled
+
+
+async def test_manage_agent_requires_full_workspace_and_a_context_agent(make_app):
+    async with make_app("default") as app:
+        for action in ("list", "disable"):
+            result = await app.run_job(
+                "manage_agent", action=action, agent_name="auto_memory", _allowed_paths=["remefs://project"]
+            )
+            assert not result.success and "full workspace" in result.answer
+        # A personal inbox is not a Context Agent.
+        assert not (await app.run_job("manage_agent", action="list", agent_name="remy")).success
+        assert not (await app.run_job("manage_agent", action="disable")).success
+        assert app.context.components["context_agent"]["auto_memory"].inbox.control.enabled
+
+
 @pytest.mark.parametrize("options, directory", [({}, "global"), ({"global_dir": "shared"}, "shared")])
 async def test_global_overview_uses_configured_directory(make_app, tmp_path, options, directory):
     note = tmp_path / "workspace" / directory / "OVERVIEW.md"
