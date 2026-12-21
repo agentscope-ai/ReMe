@@ -11,7 +11,7 @@ from ...components.index.tag import BaseTagIndex
 from ...core.dependencies import Ref
 from ...core.registry import R
 from ...enumeration import ComponentEnum
-from ...schema.file_path import RemePath
+from ...schema.file_path import RemePath, RemeUri
 from ...schema.file_system_error import FileSystemError
 from ..file_system._base import ScopedStep
 
@@ -21,14 +21,10 @@ class SearchRequest(BaseModel):
     query: str = ""
     tags: list[str] = Field(default_factory=list)
     tag_match: Literal["any", "all"] = "any"
-    path: str | None = None
+    path: RemeUri | None = None
     limit: int = Field(default=5, gt=0)
     context_lines: int = Field(default=2, ge=0)
     page: int = Field(default=1, gt=0)
-
-
-def logical_path(text):
-    return RemePath.parse(text) if text.startswith("remefs://") else RemePath.from_relative(text.rstrip("/"))
 
 
 class IndexQueryStep(ScopedStep):
@@ -36,7 +32,7 @@ class IndexQueryStep(ScopedStep):
         restrictions = await index.file_system.map_workspace_paths(self.context.get("_allowed_paths"))
         scope = index.source_scope.restrict(restrictions)
         if path is not None:
-            scope = scope.restrict([logical_path(path)])
+            scope = scope.restrict([RemePath.parse(path)])
         return self.request_grant(index.file_system, scope)
 
 
@@ -55,17 +51,20 @@ async def require_indexes(response, **indexes):
     return not missing
 
 
-async def live_paths(index, scope, paths):
-    # Capture the tag generation before the first await. A concurrent publication
-    # must not combine an old candidate list with new tags for the same path.
-    selected = {}
-    for name in set(paths):
-        path = logical_path(name)
+def tag_sources(index, scope, names):
+    """Resolve internal tag keys once, before checking visibility and source versions."""
+    for name in names:
+        path = RemePath.from_relative(name)
         if scope.allows(path) and (source := index.sources.get(str(path))):
-            selected[name] = (path, source)
+            yield path, source
+
+
+async def live_paths(index, scope, paths):
+    # Capture the tag generation before the first await.
+    selected = list(tag_sources(index, scope, paths))
     visible = []
     async with index.file_system.files(scope=scope) as files:
-        for name, (path, source) in selected.items():
+        for path, source in selected:
             try:
                 if source.pending_checksum:
                     current = matches_source(source, await files.read_blob(path))
@@ -77,10 +76,10 @@ async def live_paths(index, scope, paths):
                     raise
                 current = False
             if current:
-                visible.append((name, str(path), source))
+                visible.append((path, source))
             else:
                 index.enqueue_path(path)
-    return sorted(name for name, uri, source in visible if index.sources.get(uri) is source)
+    return [path for path, source in visible if index.sources.get(str(path)) is source]
 
 
 @R.register("search_step")
@@ -116,7 +115,7 @@ class SearchStep(IndexQueryStep):
                 start = (request.page - 1) * request.limit
                 page = visible[start : start + request.limit]
                 response.answer = {
-                    "items": [{"path": p, "tags": await index.tags_for_path(p)} for p in page],
+                    "items": [{"path": str(p), "tags": await index.tags_for_path(p.relative)} for p in page],
                     "total_files": len(visible),
                     "total_pages": (len(visible) + request.limit - 1) // request.limit,
                     "page": request.page,
@@ -127,11 +126,10 @@ class SearchStep(IndexQueryStep):
                 raise ValueError("Combined search requires a common storage")
             # Match immutable tag versions inside BM25's ranking lock, before top-k.
             # The keyword index verifies the live source again before returning text.
-            versions = {}
-            for name in candidates:
-                path = logical_path(name)
-                if tag_scope.allows(path) and (source := index.sources.get(str(path))):
-                    versions[str(path)] = (source.version, source.pending_checksum)
+            versions = {
+                str(path): (source.version, source.pending_checksum)
+                for path, source in tag_sources(index, tag_scope, candidates)
+            }
         scope = await self.query_scope(self.keyword_index, request.path)
         examined, hits = await self.keyword_index.search_passages(
             query, request.limit, scope=scope, context_lines=request.context_lines, source_versions=versions

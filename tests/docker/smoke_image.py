@@ -206,7 +206,7 @@ def run_smoke(image: str) -> None:
             check_mcp(base_url, token)
             note = "# Docker persistence\n\nDurable quokka memory survives container replacement.\n"
             lines = "".join(f"+{line}\n" for line in note.splitlines())
-            patch = f"*** Begin Patch\n*** Add File: project/smoke.md\n{lines}*** End Patch"
+            patch = f"*** Begin Patch\n*** Add File: remefs://project/smoke.md\n{lines}*** End Patch"
             result, _ = api_request("/apply_patch", {"patch": patch})
             assert result["success"], result
             result, _ = api_request(

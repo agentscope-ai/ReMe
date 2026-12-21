@@ -35,11 +35,11 @@ Keep changes that will help someone understand the user, make a decision or cont
 
 **Use `reme_apply_patch(patch=patch)` for body text and `reme_update_frontmatter` for descriptions and tags.** Shell and Python are read-only in this task. Exclude YAML and its delimiters from patches.
 
-Remove `remefs://` from the actual target path in the patch. The overview already exists. For an empty body, use `*** Update File` and start every line after `@@` with `+`, even blank lines. Never use `---` as context.
+Use the supplied `remefs://` URI for the overview. It already exists. For an empty body, prefix every line after `@@` with `+`, including blank lines.
 
 ```text
 *** Begin Patch
-*** Update File: auto_memory/codex/abc/OVERVIEW.md
+*** Update File: remefs://auto_memory/codex/abc/OVERVIEW.md
 @@
 +Verification passed.
 *** End Patch
@@ -47,7 +47,7 @@ Remove `remefs://` from the actual target path in the patch. The overview alread
 
 For corrections use `-old line` and `+new line` under `@@`, with adjacent context for repeated lines. Preserve handwritten lines verbatim unless asked to change them. Use `*** Add File` only for new details. Read back the facts, sources and links. Reread before retrying a failed patch.
 
-Check the overview even after a detail-only edit. If the description is missing or stale, summarize the saved facts and blockers using the full `remefs://` path and read back the result.
+Check the overview even after a detail-only edit. If the description is missing or stale, summarize the saved facts and blockers and read back the result.
 
 ```text
 reme_update_frontmatter(path=p, key="description", value=summary)

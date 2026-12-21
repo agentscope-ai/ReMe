@@ -1,6 +1,6 @@
 # ReMe 文件系统
 
-`remefs://project/mailer/mon.md` 指向服务工作区。默认本地存储把它映射为工作区下的 `project/mailer/mon.md`。远端客户端与服务端可以在不同机器上。
+工作区路径统一用 `remefs://`。把工具返回的路径原样复制到其他工具或补丁头，保留 `%20` 等编码。本地存储将 `remefs://project/a%20b.md` 映射到工作区下的 `project/a b.md`。
 
 ## Shell 与 Python 如何共享文件
 

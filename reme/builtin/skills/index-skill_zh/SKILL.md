@@ -34,12 +34,12 @@ reme_shell(cmd="cat remefs://auto_memory/codex/abc/verification.md")
 本次测试中，重定向只在只读目录下失败。详见[目录权限对照测试](./verification.md)。
 ```
 
-只链接读者可以访问的文件，路径相对于当前文件。复用已有链接，文件移动或合并后修正旧链接。入口已是索引时，每份子文档只列一行，具体关联写在子文档里。
+工具参数和补丁头用完整的 `remefs://` 路径。正文用相对链接，指向读者可访问的文件。复用已有链接，文件移动或合并后修正旧链接。入口已是索引时，每份子文档只列一行，具体关联写在子文档里。
 
 ## 3. 保存并回查
 
 - 正文链接用 `reme_apply_patch(patch=补丁)` 局部修改，保留手写内容和出处。
-- 用完整的 `remefs://` 路径和完整的 JSON 数组更新标签，数组外不要加引号。冲突时重读合并。
+- 用完整的 JSON 数组更新标签，数组外不要加引号。冲突时重读合并。
 
 ```text
 reme_update_frontmatter(path=p, key="memory_tags", value=["shell", "redirection"])

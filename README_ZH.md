@@ -164,7 +164,7 @@ reme start config=file_system workspace_dir=.reme-shell-demo/db \
 
 ### ReMe File System
 
-Agent 通过 [Shell](https://reme.agentscope.io/zh/shell) 和 [Python CodeAct](https://reme.agentscope.io/zh/python) 读写同一个 `remefs://` 工作区。记忆以 Markdown 文件为准，ReMe 可以从文件重建[全文索引、标签索引和链接图](https://reme.agentscope.io/zh/memory_search)。
+`search` 和 `traverse` 返回的 `remefs://` 路径可直接用于 [Shell](https://reme.agentscope.io/zh/shell)、[Python CodeAct](https://reme.agentscope.io/zh/python) 和 `apply_patch`。记忆以 Markdown 文件为准，ReMe 可以从文件重建[全文索引、标签索引和链接图](https://reme.agentscope.io/zh/memory_search)。
 
 | 文件系统 CLI 命令 | 用途 |
 | --- | --- |

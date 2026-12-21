@@ -164,7 +164,7 @@ After the demo, try this in a new session.
 
 ### ReMe File System
 
-Agents work with the same `remefs://` paths through [Shell](https://reme.agentscope.io/en/shell) and [Python CodeAct](https://reme.agentscope.io/en/python). Markdown is the source of truth. ReMe rebuilds its [search, tag and link indexes](https://reme.agentscope.io/en/memory_search) from the files.
+Use the `remefs://` paths returned by `search` and `traverse` directly in [Shell](https://reme.agentscope.io/en/shell), [Python CodeAct](https://reme.agentscope.io/en/python) and `apply_patch`. Markdown is the source of truth. ReMe rebuilds its [search, tag and link indexes](https://reme.agentscope.io/en/memory_search) from the files.
 
 | File System CLI | What it does |
 | --- | --- |

@@ -21,7 +21,7 @@ reme update_frontmatter path=remefs://project/mailer/tue.md key=memory_tags 'val
 
 发生冲突时，HTTP CLI 的完整响应（`cli_json=true`）中，`metadata.file_system.error.code` 为 `file_conflict`。如果服务端读取文件时发现版本已经过期，`error.details.current_version` 会给出当时读到的版本。确定要覆盖整组标签时，可用这个版本重试。如果标签取决于已有标签或正文，先取最新版本、重读笔记，再提交完整标签列表。服务端会保留正文，无需回传。
 
-标签索引异步刷新。稍后再查询，预期会看到标签 `mail` 和 `project/mailer/tue.md`。若结果暂时为空，先检查文件头，再稍后重试。
+标签索引异步刷新。稍后再查询，预期会看到标签 `mail` 和 `remefs://project/mailer/tue.md`。若结果暂时为空，先检查文件头，再稍后重试。
 
 ```bash
 reme list_tags path=remefs://project/mailer
@@ -33,19 +33,19 @@ reme traverse path=remefs://project/mailer/tue.md direction=backward depth=1
 
 ## 验证反向链接
 
-写入一份带相对链接的新笔记。以下补丁会写入 `project/mailer/links.md`。在演示工作区执行，等索引刷新后再次查询。
+补丁头用完整的 `remefs://` 路径，正文用相对链接。写入后等索引刷新再查询。
 
 ```bash
 reme apply_patch <<'PATCH'
 *** Begin Patch
-*** Add File: project/mailer/links.md
+*** Add File: remefs://project/mailer/links.md
 +[See Tuesday](tue.md)
 *** End Patch
 PATCH
 reme traverse path=remefs://project/mailer/tue.md direction=backward depth=1
 ```
 
-结果中应出现 `project/mailer/links.md -> project/mailer/tue.md`。修改文件头可能会让正文行号后移，引用前请重新核对原文。
+结果中应出现 `remefs://project/mailer/links.md -> remefs://project/mailer/tue.md`。修改文件头可能会让正文行号后移，引用前请重新核对原文。
 
 ## 搜不到时
 

@@ -6,7 +6,7 @@ ReMe 把记忆放在可以逐条核实的文件里。Agent 能修改结论，人
 
 ## 记忆就是文件，文件也能成为记忆
 
-**Memory as File.** 记录一个决定时，把适用条件、依据和下一步写进 Markdown 正文。把简短描述放在 YAML frontmatter 的 `description`，把可复用标签放进 `memory_tags`。以下是 `project/mailer/retry.md` 的示例内容。
+**Memory as File.** 记录一个决定时，把适用条件、依据和下一步写进 Markdown 正文。把简短描述放在 YAML frontmatter 的 `description`，把可复用标签放进 `memory_tags`。以下是 `remefs://project/mailer/retry.md` 的示例内容。
 
 ```markdown
 ---

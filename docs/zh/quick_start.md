@@ -15,16 +15,16 @@ reme start config=file_system workspace_dir=.reme-shell-demo/mailer
 
 ## 写入两份记录 {#notes}
 
-终端二运行 `reme health_check`，看到 `healthy` 后写入两份笔记。
+终端二运行 `reme health_check`，看到 `healthy` 后写入两份笔记。工作区路径统一用 `remefs://`，补丁头也一样。
 
 ```bash
 reme shell cmd="mkdir -p remefs://project/mailer"
 reme apply_patch <<'PATCH'
 *** Begin Patch
-*** Add File: project/mailer/mon.md
+*** Add File: remefs://project/mailer/mon.md
 +Mail 42 arrived twice after a timeout.
 +TODO trace message 42
-*** Add File: project/mailer/tue.md
+*** Add File: remefs://project/mailer/tue.md
 +The server accepted mail 42 before the client timed out.
 +TODO trace message 42
 +TODO test retry with the same message ID

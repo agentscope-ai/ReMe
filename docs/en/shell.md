@@ -22,7 +22,7 @@ Quoting `'SH'` preserves variables for ReMe. These commands read the two [quick 
 ```bash
 reme apply_patch <<'PATCH'
 *** Begin Patch
-*** Update File: project/mailer/mon.md
+*** Update File: remefs://project/mailer/mon.md
 @@
 -TODO trace message 42
 +DONE trace message 42

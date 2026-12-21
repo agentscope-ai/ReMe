@@ -44,11 +44,10 @@ jobs:
 
   apply_patch:
     description: >-
-      Change UTF-8 files using workspace-relative paths such as project/mailer/note.md.
-      Wrap the patch in *** Begin Patch and *** End Patch. Use *** Add File: path
-      with +lines to create or overwrite, *** Update File: path with @@ and
-      context/-old/+new lines to edit, or *** Delete File: path to remove.
-      Multiple changes run in order without rollback.
+      Edit UTF-8 files. Wrap changes in *** Begin Patch and *** End Patch.
+      Use full remefs:// URIs, e.g. *** Update File: remefs://project/mailer/note.md
+      followed by @@ and context/-old/+new lines. Use *** Add File: URI with +lines
+      to create or overwrite, or *** Delete File: URI to remove. Changes run in order without rollback.
     parameters:
       type: object
       additionalProperties: false
@@ -67,7 +66,7 @@ jobs:
       type: object
       additionalProperties: false
       properties:
-        path: {"pattern": "^remefs://", "type": "string", "minLength": 1}
+        path: &uri {type: string, pattern: "^remefs://", description: "Full remefs:// URI."}
         detail: {"type": "string", "enum": ["high", "original"], "default": "high"}
       required: ["path"]
     steps:
@@ -100,7 +99,7 @@ jobs:
       type: object
       additionalProperties: false
       properties:
-        remefs_path: {"type": "string", "pattern": "^remefs://"}
+        remefs_path: *uri
         overwrite: {"type": "boolean", "default": false}
       required: ["remefs_path"]
     steps:
@@ -114,7 +113,7 @@ jobs:
       type: object
       additionalProperties: false
       properties:
-        remefs_path: {"type": "string", "pattern": "^remefs://"}
+        remefs_path: *uri
       required: ["remefs_path"]
     steps:
       - backend: fs_download_step
@@ -152,7 +151,7 @@ jobs:
         query: {"type": "string", "minLength": 1}
         tags: {"type": "array", "items": {"type": "string", "minLength": 1}, "default": []}
         tag_match: {"type": "string", "enum": ["any", "all"], "default": "any"}
-        path: {"type": "string", "minLength": 1}
+        path: *uri
         limit: {"type": "integer", "minimum": 1, "default": 5}
         context_lines: {"type": "integer", "minimum": 0, "default": 2}
         page: {"type": "integer", "minimum": 1, "default": 1}
@@ -174,17 +173,20 @@ jobs:
         order_by: {"type": "string", "enum": ["tag", "file_count"], "default": "tag"}
         order: {"type": "string", "enum": ["asc", "desc"]}
         page_size: {"type": "integer", "minimum": 1, "maximum": 1000, "default": 100}
-        path: {"type": "string", "minLength": 1}
+        path: *uri
     steps:
       - backend: list_tags_step
 
   traverse:
-    description: "Follow incoming or outgoing links, or both, from one or more files up to the requested depth. Return a graph summary."
+    description: "Follow links from one or more remefs:// URIs. Return a graph of incoming or outgoing links, or both."
     parameters:
       type: object
       additionalProperties: false
       properties:
-        path: {"oneOf": [{"type": "string", "minLength": 1}, {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1}]}
+        path:
+          oneOf:
+            - *uri
+            - {type: array, items: *uri, minItems: 1}
         depth: {"type": "integer", "minimum": 0, "default": 1}
         direction: {"type": "string", "enum": ["forward", "backward", "both"], "default": "both"}
       required: ["path"]

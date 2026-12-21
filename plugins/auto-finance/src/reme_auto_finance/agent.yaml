@@ -36,6 +36,6 @@ batch_instructions: &batch |-
   binance_daily 的已收盘涨跌比较两个收盘价。binance_1min 的 change_24h_pct 和 change_5m_pct 是滚动变化。
   这些涨跌字段都已是百分数。日线看 day，快照看 quoted_at，分钟汇总看 as_of。技能仅说明操作方法。
   暂停、关闭或静默只影响本轮新增。除非本轮任务明确要求撤销旧提醒，否则禁止调用 cancel。任务要求只读时，读取本批后立即结束，不要调用其他工具。
-  入口 {path}。Shell 只读。正文用 reme_apply_patch，补丁写相对路径，不含 YAML。摘要用 reme_update_frontmatter，传 path="{path}"。
+  入口 {path}。Shell 只读。正文用 reme_apply_patch，省略 YAML。摘要用 reme_update_frontmatter。
   只修改目标目录，保留 topic_name。任务要求不记录时，连摘要、提醒状态和判断过程也不要写。完成后简短说明结果。
 batch_instructions_zh: *batch

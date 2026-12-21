@@ -21,7 +21,7 @@ For shared notes, get `reme.stat(path).version` in [Python](./python.md) before 
 
 On conflict, the HTTP CLI (`cli_json=true`) reports `file_conflict` in `metadata.file_system.error.code`. If the version was already stale when the service read the file, `error.details.current_version` gives the version it saw. Use that version for an intentional replacement. If your edit depends on existing tags or text, get a fresh version and reread the note first. Retry with the complete tag list. The service preserves the body, so you never need to send it back.
 
-Tag updates are asynchronous. After the index refreshes, expect the tag `mail` and the path `project/mailer/tue.md`. If results are empty, check the file header and retry after a refresh.
+Tag updates are asynchronous. After the index refreshes, expect the tag `mail` and the path `remefs://project/mailer/tue.md`. If results are empty, check the file header and retry after a refresh.
 
 ```bash
 reme list_tags path=remefs://project/mailer
@@ -33,19 +33,19 @@ reme traverse path=remefs://project/mailer/tue.md direction=backward depth=1
 
 ## Verify a backlink
 
-Add a relative link to Tuesday’s note. This patch writes `project/mailer/links.md` in the demo workspace. Allow the index to refresh before querying again.
+Use the full `remefs://` URI in the patch header and a relative link in the note. Let the index refresh before querying again.
 
 ```bash
 reme apply_patch <<'PATCH'
 *** Begin Patch
-*** Add File: project/mailer/links.md
+*** Add File: remefs://project/mailer/links.md
 +[See Tuesday](tue.md)
 *** End Patch
 PATCH
 reme traverse path=remefs://project/mailer/tue.md direction=backward depth=1
 ```
 
-Expect the edge `project/mailer/links.md -> project/mailer/tue.md`. Editing frontmatter can shift body line numbers. Verify the original text before citing it.
+Expect the edge `remefs://project/mailer/links.md -> remefs://project/mailer/tue.md`. Editing frontmatter can shift body line numbers. Verify the original text before citing it.
 
 ## When a note is missing
 

@@ -6,7 +6,7 @@ A memory should be easy to inspect, correct and hand to another agent. ReMe give
 
 ## Memory as File, File as Memory
 
-**Memory as File.** Put a decision, its assumptions, evidence and next action in Markdown. Store a short `description` and reusable `memory_tags` in YAML frontmatter. Here is one possible `project/mailer/retry.md`.
+**Memory as File.** Put a decision, its assumptions, evidence and next action in Markdown. Store a short `description` and reusable `memory_tags` in YAML frontmatter. Here is one possible `remefs://project/mailer/retry.md`.
 
 ```markdown
 ---

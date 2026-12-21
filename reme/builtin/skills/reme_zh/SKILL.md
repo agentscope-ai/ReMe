@@ -13,8 +13,8 @@ reme shell cmd="cat remefs://project/mailer/meeting.md"
 
 只有工具时用已授权的 `reme_shell`，参数为 `{"cmd":"cat remefs://project/mailer/meeting.md"}`。其他 `reme <操作>` 同理，按实际工具名传 JSON。不要在 ReMe Shell 里运行 `reme` 或切换入口绕过权限。
 
-`remefs://` 指向服务工作区。已知路径就读原文，记得字样用 `rg`，按话题或标签用 `search`，跨文件统计用 Python。引用核对过的路径和行号。
-在 `file_system` 中，`project/` 可读写，其中的 Markdown 会建索引。`resource/` 可读，可上传下载。
+工作区路径统一用 `remefs://`，补丁头也一样。工具返回的路径直接复用。已知路径就读原文，记得字样用 `rg`，按话题或标签用 `search`，跨文件统计用 Python。引用核对过的路径和行号。
+在 `file_system` 中，`remefs://project/` 可读写，其中的 Markdown 会建索引。`remefs://resource/` 可读，可上传下载。
 
 ## 常用操作
 
@@ -39,10 +39,10 @@ reme shell cmd="cat remefs://project/mailer/meeting.md"
 | `reme health_check` | 检查服务是否健康 |
 | `reme version` | 查看当前连接的 ReMe 服务版本 |
 
-- `search` 至少给 `query` 或 `tags`。关键词检索返回片段，可加 `context_lines`，不传 `page`。仅标签检索按文件分页，`page` 从 1 开始。多标签默认匹配任一，全部命中用 `tag_match=all`。相对路径补上 `remefs://`。
-- `default` 还索引 `auto_memory/`、`global/`。从会话概览的 `origin_path` 查原文，读取会话 JSONL 只用已授权的 Shell 命令。遇到 `index_rebuilding` 时先查原文，用 `reme health_check show_metadata=true` 查看 `index_ready`。
+- `search` 至少给 `query` 或 `tags`。关键词检索返回片段，可加 `context_lines`，不传 `page`。仅标签检索按文件分页，`page` 从 1 开始。多标签默认匹配任一，全部命中用 `tag_match=all`。
+- `default` 还索引 `remefs://auto_memory/`、`remefs://global/`。从会话概览的 `origin_path` 查原文，读取会话 JSONL 只用已授权的 Shell 命令。遇到 `index_rebuilding` 时先查原文，用 `reme health_check show_metadata=true` 查看 `index_ready`。
 - `refresh_indexes`、`reconcile_indexes`、`watch_codex`、`watch_claude`、`run_auto_memory`、`run_auto_dream`、`run_auto_project` 由服务调度。`read_inbox` 仅供当前任务使用。后台任务只在指定目录写入。
-- 补丁用相对路径。`*** Add File` 可覆盖已有文件，每行以 `+` 开头。改局部用 `*** Update File`，删文件用 `*** Delete File`。Context Agent 的 Shell 只读，正文用 `apply_patch`，摘要和标签用 `update_frontmatter`。
+- `*** Add File` 可覆盖已有文件，每行以 `+` 开头。改局部用 `*** Update File`，删文件用 `*** Delete File`。Context Agent 的 Shell 只读，正文用 `apply_patch`，摘要和标签用 `update_frontmatter`。
 - 用 `update_frontmatter` 时，先在 Python 中用 `reme.stat(path).version` 取版本，再读笔记，提交时传入 `expected_version`。发生版本冲突后，检查最新笔记，用新版本只重试该字段。`memory_tags` 会替换整组标签，记得合并要保留的标签。
 - HTTP CLI 保留 Shell 和 Python 的退出码。加 `cli_json=true` 查看完整响应。`execution_timeout` 限制执行秒数，`timeout` 限制客户端等待。失败后先检查 `[Modified]` 或 `changed_paths`，避免重复写入。
 
@@ -50,13 +50,13 @@ reme shell cmd="cat remefs://project/mailer/meeting.md"
 
 ## 从 Bash 传入多行文本
 
-省略正文参数，用带引号的 HereDoc 保留缩进和变量。直接调用工具时只传 `patch`、`cmd` 或 `code` 的正文。以下示例会写入 `project/mailer/plan.md`。
+省略正文参数，用带引号的 HereDoc 保留缩进和变量。直接调用工具时只传 `patch`、`cmd` 或 `code` 的正文。
 
 ```bash
 reme shell cmd="mkdir -p remefs://project/mailer"
 reme apply_patch <<'PATCH'
 *** Begin Patch
-*** Add File: project/mailer/plan.md
+*** Add File: remefs://project/mailer/plan.md
 +# 计划
 +TODO 发布文档
 *** End Patch
@@ -80,7 +80,7 @@ PY
 
 reme apply_patch <<'PATCH'
 *** Begin Patch
-*** Update File: project/mailer/plan.md
+*** Update File: remefs://project/mailer/plan.md
 @@
 -TODO 发布文档
 +DONE 发布文档

@@ -38,7 +38,7 @@ def test_cli_patch_from_stdin(tmp_path):
             "log_to_console=true",
             "cli_json=true",
         ],
-        input="*** Begin Patch\n*** Add File: project/cli.md\n+中文 $HOME\n*** End Patch\n".encode(),
+        input="*** Begin Patch\n*** Add File: remefs://project/cli.md\n+中文 $HOME\n*** End Patch\n".encode(),
         capture_output=True,
         check=True,
         timeout=60,
@@ -104,7 +104,7 @@ async def test_patch_preserves_new_tags_and_rejects_stale_context(make_app):
     async with make_app() as app:
         path = "remefs://project/note.md"
         assert (await app.run_job("shell", cmd=f"echo original > {path}")).success
-        patch = "*** Begin Patch\n*** Update File: project/note.md\n@@\n-original\n+edited\n*** End Patch"
+        patch = "*** Begin Patch\n*** Update File: remefs://project/note.md\n@@\n-original\n+edited\n*** End Patch"
         assert (await app.run_job("update_frontmatter", path=path, key="memory_tags", value=["meeting"])).success
         assert (await app.run_job("apply_patch", patch=patch)).success
         stale = await app.run_job("apply_patch", patch=patch)
@@ -130,7 +130,9 @@ async def test_edit_rejects_external_write_between_read_and_commit(make_app, mon
         with monkeypatch.context() as patch:
             patch.setattr(ScopedFileOps, "read_blob", read_then_append)
             if job == "apply_patch":
-                change = "*** Begin Patch\n*** Update File: project/note.md\n@@\n-original\n+edited\n*** End Patch"
+                change = (
+                    "*** Begin Patch\n*** Update File: remefs://project/note.md\n@@\n-original\n+edited\n*** End Patch"
+                )
                 result = await app.run_job(job, patch=change)
             else:
                 result = await app.run_job(job, path=path, key="description", value="edited")
@@ -185,6 +187,94 @@ async def test_project_notes_and_workspace_boundaries(make_app, tmp_path, preset
 
 
 @pytest.mark.asyncio
+async def test_index_uris_round_trip_through_file_tools(make_app):
+    note = "remefs://project/a%20b.md"
+    literal = "remefs://project/a%2520b.md"
+    async with make_app() as app:
+        patch = (
+            f"*** Begin Patch\n*** Add File: {note}\n+unchanged\n"
+            f"*** Add File: {literal}\n+evidence\n+[link](a%20b.md#section)\n*** End Patch"
+        )
+        assert (await app.run_job("apply_patch", patch=patch)).success
+        assert (await app.run_job("update_frontmatter", path=literal, key="memory_tags", value=["test"])).success
+        tags = await app.run_job("list_tags", path=literal)
+        assert tags.answer["items"] == [("test", 1)]
+        tagged = await app.run_job("search", tags=["test"], path="remefs://project")
+        path = tagged.answer["items"][0]["path"]
+        assert path == literal
+        hits = await app.run_job("search", query="evidence", tags=["test"], path=path)
+        assert hits.metadata["results"][0]["path"] == path
+        result = await app.run_job("traverse", path=[path, path], direction="forward")
+        graph = result.metadata["graph"]
+        assert graph["version"] == 2 and graph["seeds"] == [literal]
+        assert [(n["id"], n["path"]) for n in graph["nodes"]] == [(literal, literal), (note, note)]
+        assert graph["edges"] == [{"source": literal, "target": note, "target_anchor": "section", "depth": 1}]
+        assert f"{literal} -> {note} (depth=1, anchor=section)" in result.answer
+        source = graph["edges"][0]["source"]
+        patch = f"*** Begin Patch\n*** Update File: {source}\n@@\n-evidence\n+verified\n*** End Patch"
+        updated = await app.run_job("apply_patch", patch=patch)
+        assert updated.answer["changed_paths"] == [literal]
+        assert "verified" in (await app.run_job("shell", cmd=f"cat {literal}")).answer
+        assert (await app.run_job("shell", cmd=f"cat {note}")).answer == "unchanged\n"
+
+
+@pytest.mark.asyncio
+async def test_patch_move_and_delete_use_uris(make_app):
+    source = "remefs://project/start.md"
+    target = "remefs://project/%E4%B8%AD%20%23%25.md"
+    async with make_app() as app:
+        assert (await app.run_job("shell", cmd=f"echo old > {source}")).success
+        patch = f"*** Begin Patch\n*** Update File: {source}\n*** Move to: {target}\n@@\n-old\n+new\n*** End Patch"
+        moved = await app.run_job("python", code=f"reme.apply_patch({patch!r})")
+        assert moved.success, moved.answer
+        assert (await app.run_job("shell", cmd=f"cat {target}")).answer == "new\n"
+        assert not (await app.run_job("shell", cmd=f"test -e {source}")).success
+        deleted = await app.run_job("apply_patch", patch=f"*** Begin Patch\n*** Delete File: {target}\n*** End Patch")
+        assert deleted.answer["changed_paths"] == [target]
+
+
+@pytest.mark.asyncio
+async def test_patch_rejects_directory_uris_before_writing(make_app):
+    source = "remefs://project/source.md"
+    target = "remefs://project/target.md"
+    async with make_app() as app:
+        assert (await app.run_job("shell", cmd=f"echo original > {source}")).success
+        for edit in [
+            f"*** Delete File: {source}/",
+            f"*** Update File: {source}\n*** Move to: {target}/\n@@\n-original\n+new",
+        ]:
+            patch = f"*** Begin Patch\n*** Add File: {target}\n+first\n{edit}\n*** End Patch"
+            result = await app.run_job("apply_patch", patch=patch)
+            assert not result.success
+            assert (await app.run_job("shell", cmd=f"cat {source}")).answer == "original\n"
+            assert not (await app.run_job("shell", cmd=f"test -e {target}")).success
+
+
+@pytest.mark.asyncio
+async def test_tools_reject_relative_paths_before_mutation(make_app):
+    async with make_app() as app:
+        uri = "remefs://project/note.md"
+        relative = "project/note.md"
+        for job, args in [
+            ("search", dict(query="note", path=relative)),
+            ("list_tags", dict(path=relative)),
+            ("traverse", dict(path=relative)),
+            ("traverse", dict(path=[uri, relative])),
+        ]:
+            assert not (await app.run_job(job, **args)).success
+        for edit in [
+            f"*** Add File: {relative}\n+bad",
+            f"*** Delete File: {relative}",
+            f"*** Update File: {uri}\n*** Move to: {relative}\n@@\n-old\n+new",
+            "*** Add File: remefs://project/%2e%2e/escape.md\n+bad",
+        ]:
+            patch = f"*** Begin Patch\n*** Add File: {uri}\n+old\n{edit}\n*** End Patch"
+            result = await app.run_job("apply_patch", patch=patch)
+            assert result.metadata["file_system"]["error"]["code"] == "invalid_path"
+            assert not (await app.run_job("shell", cmd=f"test -e {uri}")).success
+
+
+@pytest.mark.asyncio
 async def test_search_after_restart(make_app):
     async with make_app() as app:
         cmd = "printf '%s' '---\nmemory_tags: [Live]\n---\ntoday' > remefs://project/live.md"
@@ -192,7 +282,7 @@ async def test_search_after_restart(make_app):
     async with make_app() as app:
         await app.context.components["tag_index"]["default"].refresh()
         result = await app.run_job("search", tags=["Live"])
-        assert [item["path"] for item in result.answer["items"]] == ["project/live.md"]
+        assert [item["path"] for item in result.answer["items"]] == ["remefs://project/live.md"]
 
 
 def http_service(app):
@@ -209,7 +299,7 @@ async def test_http_and_mcp_share_workspace(make_app):
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=service.api), base_url="http://127.0.0.1"
         ) as http:
-            patch = "*** Begin Patch\n*** Add File: project/a.md\n+hello\n*** End Patch"
+            patch = "*** Begin Patch\n*** Add File: remefs://project/a.md\n+hello\n*** End Patch"
             assert (await http.post("/apply_patch", json={"patch": patch})).json()["success"]
         async with Client(service.mcp_server) as mcp:
             result = await mcp.call_tool("reme_shell", {"cmd": "cat remefs://project/a.md"})
@@ -228,7 +318,7 @@ async def test_service_and_job_permissions_intersect(make_app, tmp_path):
             transport=httpx.ASGITransport(app=service.api), base_url="http://127.0.0.1"
         ) as http:
             for directory in ("project/team", "project/other", "project/team/shared"):
-                patch = f"*** Begin Patch\n*** Add File: {directory}/note.md\n+note\n*** End Patch"
+                patch = f"*** Begin Patch\n*** Add File: remefs://{directory}/note.md\n+note\n*** End Patch"
                 result = await http.post("/apply_patch", json={"patch": patch})
                 assert result.json()["success"] == (directory == "project/team/shared"), result.text
                 assert (tmp_path / "workspace" / directory / "note.md").exists() == (directory == "project/team/shared")

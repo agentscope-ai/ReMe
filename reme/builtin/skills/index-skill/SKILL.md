@@ -34,12 +34,12 @@ In a detail file, explain what the reader will find.
 Redirection failed only in the read-only directory. See the [permission tests](./verification.md).
 ```
 
-Use relative links to accessible files. Reuse existing links and repair them after a move or merge. Keep an index-only overview to one link per detail file. Put explanations in the details.
+Use full `remefs://` URIs in tool arguments and patch headers. Use relative Markdown links to accessible files. Reuse existing links and repair them after a move or merge. Keep an index-only overview to one link per detail file. Put explanations in the details.
 
 ## 3. Save and verify
 
 - Edit links with `reme_apply_patch(patch=patch)`. Preserve handwritten text and sources.
-- For tags, pass the full `remefs://` path and a complete JSON array. Never quote the array as a string. Reread and merge on conflict.
+- For tags, pass a complete JSON array. Never quote the array as a string. Reread and merge on conflict.
 
 ```text
 reme_update_frontmatter(path=p, key="memory_tags", value=["shell", "redirection"])

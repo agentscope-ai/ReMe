@@ -13,8 +13,8 @@ reme shell cmd="cat remefs://project/mailer/meeting.md"
 
 In a tools-only session call the granted `reme_shell` with `{"cmd":"cat remefs://project/mailer/meeting.md"}`. Map other CLI actions to the available tools using their JSON schemas. Never run `reme` inside ReMe Shell or change routes to bypass permissions.
 
-Use `remefs://` for the service workspace. Read known paths directly, use `rg` for exact text, `search` for topics or tags and Python for aggregates. Cite verified paths and line numbers.
-In `file_system`, read and write notes in `project/`. ReMe indexes Markdown there. Use `resource/` for readable attachments, uploads and downloads.
+Use full `remefs://` URIs for workspace paths, including patch headers. Copy returned URIs unchanged. Read known paths directly, use `rg` for exact text, `search` for topics or tags and Python for aggregates. Cite verified paths and line numbers.
+In `file_system`, read and write notes in `remefs://project/`. ReMe indexes Markdown there. Use `remefs://resource/` for readable attachments, uploads and downloads.
 
 ## Common operations
 
@@ -39,10 +39,10 @@ In `file_system`, read and write notes in `project/`. ReMe indexes Markdown ther
 | `reme health_check` | Check service health |
 | `reme version` | Identify the version of the connected ReMe service |
 
-- Supply `query` or `tags` to `search`. Keyword queries return passages and allow `context_lines` without `page`. Tag-only queries return files starting at `page=1`. Use `tag_match=all` to require every tag. Prefix relative results with `remefs://`.
-- `default` also indexes `auto_memory/` and `global/`. Follow `origin_path` from a session overview. Read session JSONL only with authorized shell commands. On `index_rebuilding`, read the sources and check `index_ready` via `reme health_check show_metadata=true`.
+- Supply `query` or `tags` to `search`. Keyword queries return passages and allow `context_lines` without `page`. Tag-only queries return files starting at `page=1`. Use `tag_match=all` to require every tag.
+- `default` also indexes `remefs://auto_memory/` and `remefs://global/`. Follow `origin_path` from a session overview. Read session JSONL only with authorized shell commands. On `index_rebuilding`, read the sources and check `index_ready` via `reme health_check show_metadata=true`.
 - The service schedules `refresh_indexes`, `reconcile_indexes`, `watch_codex`, `watch_claude`, `run_auto_memory`, `run_auto_dream` and `run_auto_project`. Only the active task uses `read_inbox`. Write only to its assigned directory.
-- Use relative patch paths. `*** Add File` can overwrite a file. Prefix each added line with `+`. Edit with `*** Update File` and delete with `*** Delete File`. Context Agent shells are read-only. Use `apply_patch` for the body and `update_frontmatter` for descriptions and tags.
+- `*** Add File` can overwrite a file. Prefix each added line with `+`. Edit with `*** Update File` and delete with `*** Delete File`. Context Agent shells are read-only. Use `apply_patch` for the body and `update_frontmatter` for descriptions and tags.
 - For `update_frontmatter`, get `reme.stat(path).version` in Python before reading the note and pass it as `expected_version`. On a version conflict, check the latest note and retry just the field with the new version. `memory_tags` replaces the entire list, so merge any tags you want to keep.
 - The HTTP CLI preserves Shell and Python exit codes. Use `cli_json=true` for the full response. Set `execution_timeout` for execution seconds and `timeout` for client wait time. Check `[Modified]` or `changed_paths` before retrying a failed write.
 
@@ -50,13 +50,13 @@ To change a task, use `get_task` first. Preserve unrelated instructions and subm
 
 ## Pass multiline text from Bash
 
-Omit the body argument and quote the heredoc marker to preserve indentation and variables. For tool calls pass only the body as `patch`, `cmd` or `code`. This example writes `project/mailer/plan.md`.
+Omit the body argument and quote the heredoc marker to preserve indentation and variables. For tool calls pass only the body as `patch`, `cmd` or `code`.
 
 ```bash
 reme shell cmd="mkdir -p remefs://project/mailer"
 reme apply_patch <<'PATCH'
 *** Begin Patch
-*** Add File: project/mailer/plan.md
+*** Add File: remefs://project/mailer/plan.md
 +# Plan
 +TODO Publish docs
 *** End Patch
@@ -80,7 +80,7 @@ PY
 
 reme apply_patch <<'PATCH'
 *** Begin Patch
-*** Update File: project/mailer/plan.md
+*** Update File: remefs://project/mailer/plan.md
 @@
 -TODO Publish docs
 +DONE Publish docs

@@ -35,11 +35,11 @@ description: 整理 ReMe 的会话交接、主题观察和项目记录，让接�
 
 **正文只用 `reme_apply_patch(patch=补丁文本)`，摘要和标签只用 `reme_update_frontmatter`。** 本批 Shell 和 Python 只读。不要在补丁中包含 YAML 文件头或分隔线。
 
-补丁路径去掉 `remefs://`，换成目标文件的真实相对路径。入口已存在。空正文用 `*** Update File`，`@@` 后每一行都以 `+` 开头，空行也一样。不要用 `---` 定位。
+入口已存在，直接用给定的 `remefs://` 路径。正文为空时，`@@` 后每行都以 `+` 开头，包括空行。
 
 ```text
 *** Begin Patch
-*** Update File: auto_memory/codex/abc/OVERVIEW.md
+*** Update File: remefs://auto_memory/codex/abc/OVERVIEW.md
 @@
 +验证已通过。
 *** End Patch
@@ -47,7 +47,7 @@ description: 整理 ReMe 的会话交接、主题观察和项目记录，让接�
 
 更正时在 `@@` 下写 `-旧行`、`+新行`，重复内容用相邻行定位。逐字保留手写内容，除非用户要求修改。仅新建详情用 `*** Add File`。修改后读回核对结论、出处和链接。失败时重读再试。
 
-只改详情时也检查入口。摘要缺失或过时时，用完整的 `remefs://` 路径更新摘要，概括正文和当前阻碍，读回核对。
+只改详情时也检查入口。摘要缺失或过时时，概括正文和当前阻碍，更新后读回核对。
 
 ```text
 reme_update_frontmatter(path=p, key="description", value=summary)

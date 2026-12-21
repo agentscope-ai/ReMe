@@ -226,8 +226,7 @@ async def test_task_controls_both_tools_and_retry_dedup(tmp_path, clock, feeds, 
         assert query.endswith(task.read_text().strip())
         seen.append(await call(app, "manage_reminder", action="list", **args))
         if not seen[-1]:
-            relative = TARGET.removeprefix("remefs://")
-            patch = f"*** Begin Patch\n*** Update File: {relative}\n@@\n-旧报价\n+最新决议\n*** End Patch"
+            patch = f"*** Begin Patch\n*** Update File: {TARGET}\n@@\n-旧报价\n+最新决议\n*** End Patch"
             await call(app, "apply_patch", patch=patch, **args)
             await call(app, "update_frontmatter", path=TARGET, key="description", value="金融观察", **args)
         await call(

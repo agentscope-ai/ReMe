@@ -18,6 +18,12 @@ def version_condition(version):
     return WriteCondition("version", version)
 
 
+def patch_path(uri: str) -> RemePath:
+    if uri.endswith("/"):
+        raise FileSystemError("invalid_path", "Patch headers require a file URI without a trailing slash")
+    return RemePath.parse(uri)
+
+
 class Operations:
     def __init__(self, fs):
         self.fs = fs
@@ -75,8 +81,8 @@ class Operations:
 
         plan = []
         for edit in edits:
-            source = RemePath.from_relative(edit.path)
-            target = RemePath.from_relative(edit.destination) if edit.destination else source
+            source = patch_path(edit.path)
+            target = patch_path(edit.destination) if edit.destination else source
             for path in (source, target):
                 files.resolve(path, write=True)
             if body_only and (edit.kind == "delete" or edit.destination or not source.name.lower().endswith(".md")):
@@ -110,7 +116,7 @@ class Operations:
                     raise FileSystemError(
                         "invalid_patch",
                         "Empty Markdown body. Leave out the YAML and --- lines. Append only +lines like this:\n"
-                        f"*** Begin Patch\n*** Update File: {edit.path}\n@@\n+Your text\n*** End Patch",
+                        f"*** Begin Patch\n*** Update File: {source}\n@@\n+Your text\n*** End Patch",
                     ) from exc
                 raise FileSystemError("invalid_patch", f"{source}: {exc}") from exc
             if body_only and starts_frontmatter(text):

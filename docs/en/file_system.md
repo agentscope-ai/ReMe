@@ -1,6 +1,6 @@
 # ReMe File System
 
-`remefs://project/mailer/mon.md` belongs to the service workspace. Local storage maps it to `project/mailer/mon.md` inside that workspace. The client may be on a different machine.
+Use `remefs://` for workspace paths. Copy URIs unchanged between tools, including into patch headers. For example, local storage maps `remefs://project/a%20b.md` to `project/a b.md` inside the service workspace.
 
 ## How Shell and Python share files
 

@@ -7,7 +7,8 @@ from ...core.dependencies import Ref
 from ...core.registry import R
 from ...enumeration import ComponentEnum
 from ...schema import FileNode, TraverseGraph, TraverseGraphEdge, TraverseGraphNode
-from .search import IndexQueryStep, logical_path, require_indexes
+from ...schema.file_path import RemePath
+from .search import IndexQueryStep, require_indexes
 
 _MAX_DESCRIPTION_CHARS = 200
 EdgeKey = tuple[str, str, str | None]
@@ -24,13 +25,14 @@ def _build_graph(
 ) -> TraverseGraph:
     """Materialize deterministic public graph schemas from traversal state."""
     node_by_path = {node.path: node for node in indexed_nodes}
+    uris = {path: RemePath.from_relative(path) for path in node_depths}
     graph_nodes = []
     for path, node_depth in sorted(node_depths.items(), key=lambda item: (item[1], item[0])):
         node = node_by_path.get(path)
         graph_nodes.append(
             TraverseGraphNode(
-                id=path,
-                path=path,
+                id=uris[path],
+                path=uris[path],
                 name=node.front_matter.name if node is not None else "",
                 description=node.front_matter.description if node is not None else "",
                 depth=node_depth,
@@ -39,14 +41,14 @@ def _build_graph(
         )
 
     graph_edges = [
-        TraverseGraphEdge(source=source, target=target, target_anchor=anchor, depth=edge_depth)
+        TraverseGraphEdge(source=uris[source], target=uris[target], target_anchor=anchor, depth=edge_depth)
         for (source, target, anchor), edge_depth in sorted(
             edge_depths.items(),
             key=lambda item: (item[1], item[0][0], item[0][1], item[0][2] or ""),
         )
     ]
     return TraverseGraph(
-        seeds=seeds,
+        seeds=[uris[path] for path in seeds],
         depth=max_depth,
         direction=direction,
         nodes=graph_nodes,
@@ -56,8 +58,9 @@ def _build_graph(
 
 def _render_answer(graph: TraverseGraph) -> str:
     """Render reached nodes and edges as a self-contained agent-readable summary."""
+    seeds = ", ".join(map(str, graph.seeds))
     lines = [
-        f"Traverse results (seeds={', '.join(graph.seeds)}; depth={graph.depth}; direction={graph.direction})",
+        f"Traverse results (seeds={seeds}; depth={graph.depth}; direction={graph.direction})",
         "Nodes:",
     ]
     for node in graph.nodes:
@@ -72,8 +75,8 @@ def _render_answer(graph: TraverseGraph) -> str:
     lines.append("Edges:")
     if graph.edges:
         for edge in graph.edges:
-            target = f"{edge.target}#{edge.target_anchor}" if edge.target_anchor else edge.target
-            lines.append(f"{edge.source} -> {target} (depth={edge.depth})")
+            anchor = f", anchor={edge.target_anchor}" if edge.target_anchor else ""
+            lines.append(f"{edge.source} -> {edge.target} (depth={edge.depth}{anchor})")
     else:
         lines.append("(no edges reached within requested depth and direction)")
     return "\n".join(lines)
@@ -92,15 +95,16 @@ class TraverseStep(IndexQueryStep):
             return ctx.response
         raw = ctx.get("path")
         paths = [raw] if isinstance(raw, str) else raw
-        if not isinstance(paths, list) or not paths or not all(isinstance(p, str) and p.strip() for p in paths):
+        if not isinstance(paths, list) or not paths:
             raise ValueError("path requires one or more file paths")
-        seeds = list(dict.fromkeys(logical_path(p).relative for p in paths))
+        roots = dict.fromkeys(RemePath.parse(path) for path in paths)
         scope = await self.query_scope(index)
-        if any(not scope.allows(logical_path(p)) for p in seeds):
+        if any(not scope.allows(root) for root in roots):
             raise ValueError("Seed is outside the readable scope")
         depth, direction = ctx.get("depth", 1), ctx.get("direction", "both")
         if type(depth) is not int or depth < 0 or direction not in {"both", "forward", "backward"}:
             raise ValueError("Invalid traversal depth or direction")
+        seeds = [root.relative for root in roots]
         if len(seeds) > 1000:
             raise ValueError("Too many seed paths")
         depths = dict.fromkeys(seeds, 0)
@@ -118,7 +122,7 @@ class TraverseStep(IndexQueryStep):
             if direction in {"backward", "both"}:
                 links.extend((link, link.source_path) for link in await index.get_inlinks(path, "all", readable=scope))
             for link, neighbor in links:
-                if not scope.allows(logical_path(neighbor)):
+                if not scope.allows(RemePath.from_relative(neighbor)):
                     continue
                 edge = (link.source_path, link.target_path, link.target_anchor)
                 if (len(depths) >= 1000 and neighbor not in depths) or (len(edges) >= 4000 and edge not in edges):

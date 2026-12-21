@@ -15,16 +15,16 @@ For a source install, replace the first command with `python -m pip install -e "
 
 ## Write two notes {#notes}
 
-Run `reme health_check` in terminal two. Once it returns `healthy`, create the two notes.
+Run `reme health_check` in terminal two. Once it returns `healthy`, create the two notes. Use `remefs://` for all workspace paths, including patch headers.
 
 ```bash
 reme shell cmd="mkdir -p remefs://project/mailer"
 reme apply_patch <<'PATCH'
 *** Begin Patch
-*** Add File: project/mailer/mon.md
+*** Add File: remefs://project/mailer/mon.md
 +Mail 42 arrived twice after a timeout.
 +TODO trace message 42
-*** Add File: project/mailer/tue.md
+*** Add File: remefs://project/mailer/tue.md
 +The server accepted mail 42 before the client timed out.
 +TODO trace message 42
 +TODO test retry with the same message ID
