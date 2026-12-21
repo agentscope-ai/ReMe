@@ -222,8 +222,19 @@ html:has(dialog[open]) { overflow: hidden; }
   content: ""; position: absolute; inset: auto 16% 0; height: 2px; background: currentColor;
 }
 @media (min-width: 960px) {
-  .VPNav .VPNavBar.has-sidebar .container > .title { width: max(144px, calc((100% - var(--vp-layout-max-width)) / 2 + 144px)); }
-  .VPNav .VPNavBar.has-sidebar .container > .content { padding-left: max(144px, calc((100% - var(--vp-layout-max-width)) / 2 + 144px)); }
+  /* Keep the same navigation row when the page sidebar appears. */
+  .VPNav .VPNavBar.has-sidebar .wrapper {
+    max-width: var(--vp-layout-max-width);
+    margin-inline: auto;
+    padding-inline: 32px;
+  }
+  .VPNav .VPNavBar .container > .title {
+    position: static;
+    width: 112px;
+    padding: 0;
+  }
+  .VPNav .VPNavBarTitle.has-sidebar .title { border-bottom-color: transparent; }
+  .VPNav .VPNavBar.has-sidebar .container > .content { padding: 0; }
   .VPNav .VPNavBar.has-sidebar .container > .content .content-body { background: transparent; }
 }
 @media (min-width: 768px) and (max-width: 1199px) {
