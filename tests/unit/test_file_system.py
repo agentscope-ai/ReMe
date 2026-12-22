@@ -383,6 +383,25 @@ async def test_tools_reject_relative_paths_before_mutation(make_app):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("other", "matches_all"),
+    [("x" * 65, False), ("💡", False), ("   ", False), (" MAIL ", True)],
+)
+async def test_search_tag_matching_after_normalization(make_app, tmp_path, other, matches_all):
+    note = tmp_path / "workspace/project/mail.md"
+    note.parent.mkdir(parents=True)
+    note.write_text("---\nmemory_tags: [mail]\n---\nquasar\n")
+    async with make_app() as app:
+        tags = ["mail", other]
+        for mode in ("all", "any"):
+            expected = ["remefs://project/mail.md"] if mode == "any" or matches_all else []
+            listed = await app.run_job("search", tags=tags, tag_match=mode)
+            assert listed.success and [item["path"] for item in listed.answer["items"]] == expected
+            hits = await app.run_job("search", query="quasar", tags=tags, tag_match=mode)
+            assert hits.success and [hit["path"] for hit in hits.metadata["results"]] == expected
+
+
+@pytest.mark.asyncio
 async def test_search_after_restart(make_app):
     async with make_app() as app:
         cmd = "printf '%s' '---\nmemory_tags: [Live]\n---\ntoday' > remefs://project/live.md"

@@ -25,6 +25,8 @@ reme search 'tags=["mail","retry"]' tag_match=all path=remefs://project/mailer
 | `any`，默认值 | 取并集，返回 `mon.md` 和 `tue.md` |
 | `all` | 取交集，只返回 `tue.md` |
 
+使用 `tag_match=all` 时，只要有一个标签超过长度上限，或不含任何字母、汉字或数字，查询就会返回空结果。例如，查询 `["mail","💡"]` 时，`all` 找不到任何笔记，`any` 则会返回两篇笔记。加上关键词查询时也遵循这条规则。
+
 ## 用 list_tags 查看标签和文件数 {#list-tags}
 
 想复用项目里常见的标签，先按文件数排序。下面只取第一名，方便看清每个数字的含义。

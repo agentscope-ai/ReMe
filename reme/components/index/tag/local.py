@@ -33,21 +33,26 @@ class LocalTagIndex(BaseTagIndex):
     def n_files(self) -> int:
         return len(self.path_to_tags)
 
-    def _normalize_tags(self, value: object, *, limit: int | None) -> list[str]:
-        """Normalize a strict tag list, optionally limiting the result count."""
+    def _normalize_tag(self, item: object) -> str | None:
+        if isinstance(item, bool) or not isinstance(item, (str, int)):
+            return None
+        raw = "_".join(str(item).split())
+        if len(raw) > self.max_tag_length or not any(char.isalnum() for char in raw):
+            return None
+        return raw.casefold()
+
+    def _normalize_tags(self, value: object, *, limit: int | None, match_all: bool = False) -> list[str]:
+        """An invalid required tag makes the entire intersection empty."""
         if not isinstance(value, list):
             return []
         result: list[str] = []
         seen: set[str] = set()
         for item in value:
-            if isinstance(item, bool) or not isinstance(item, (str, int)):
+            canonical = self._normalize_tag(item)
+            if canonical is None:
+                if match_all:
+                    return []
                 continue
-            raw = "_".join(str(item).split())
-            if not raw or len(raw) > self.max_tag_length:
-                continue
-            if not any(char.isalnum() for char in raw):
-                continue
-            canonical = raw.casefold()
             if canonical in seen:
                 continue
             seen.add(canonical)
@@ -60,9 +65,9 @@ class LocalTagIndex(BaseTagIndex):
         """Normalize frontmatter tags according to the per-file count limit."""
         return self._normalize_tags(value, limit=self.max_tags_per_file)
 
-    def normalize_query_tags(self, value: object) -> list[str]:
+    def normalize_query_tags(self, value: object, *, match_all: bool = False) -> list[str]:
         """Normalize lookup tags without truncating the query expression."""
-        return self._normalize_tags(value, limit=None)
+        return self._normalize_tags(value, limit=None, match_all=match_all)
 
     @property
     def header(self):
@@ -111,7 +116,7 @@ class LocalTagIndex(BaseTagIndex):
         # ``max_tags_per_file`` constrains indexed documents, not lookup
         # expressions. Truncating here would silently weaken AND queries and
         # omit valid matches from OR queries.
-        normalized = self.normalize_query_tags(tags)
+        normalized = self.normalize_query_tags(tags, match_all=match_all)
         if not normalized:
             return []
         postings = [self.tag_to_paths.get(tag, set()) for tag in normalized]
