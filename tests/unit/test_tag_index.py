@@ -87,6 +87,42 @@ async def test_rebuild_is_atomic_and_supports_all_or_any_queries() -> None:
 
 
 @pytest.mark.asyncio
+async def test_rebuild_yields_between_batches_and_publishes_atomically() -> None:
+    """Let the event loop run between batches without exposing partial state."""
+
+    index = LocalTagIndex()
+    await index.rebuild([_node("daily/old.md", ["old"])])
+    nodes = [_node(f"daily/{i}.md", ["python"]) for i in range(1025)]
+
+    task = asyncio.create_task(index.rebuild(nodes))
+    await asyncio.sleep(0)
+
+    assert not task.done()
+    assert index.path_to_tags == {"daily/old.md": ("old",)}
+    assert index.tag_to_paths == {"old": {"daily/old.md"}}
+
+    await task
+    assert index.n_files == 1025
+    assert await index.paths_for_tags(["python"]) == sorted(f"daily/{i}.md" for i in range(1025))
+
+
+@pytest.mark.asyncio
+async def test_rebuild_does_not_publish_before_a_later_batch_fails() -> None:
+    """Validate-later failures leave the previously published index intact."""
+
+    index = LocalTagIndex()
+    await index.rebuild([_node("daily/old.md", ["old"])])
+    nodes = [_node(f"daily/{i}.md", ["python"]) for i in range(512)]
+    nodes.append(_node("../escape.md", ["invalid"]))
+
+    with pytest.raises(ValueError, match="Invalid workspace-relative"):
+        await index.rebuild(nodes)
+
+    assert index.path_to_tags == {"daily/old.md": ("old",)}
+    assert index.tag_to_paths == {"old": {"daily/old.md"}}
+
+
+@pytest.mark.asyncio
 async def test_rebuild_canonicalizes_legacy_windows_separators() -> None:
     """Accept native separators persisted by older builds instead of failing the rebuild."""
 

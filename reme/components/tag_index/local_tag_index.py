@@ -8,6 +8,8 @@ from ...core.registry import R
 from ...schema import FileFrontMatter, FileNode
 from ...utils.files.paths import canonical_index_path
 
+_TAG_REBUILD_BATCH_SIZE = 512
+
 
 @R.register("local")
 class LocalTagIndex(BaseTagIndex):
@@ -116,11 +118,14 @@ class LocalTagIndex(BaseTagIndex):
             tag_to_paths.setdefault(tag, set()).add(path)
 
     async def rebuild(self, nodes: list[FileNode]) -> None:
-        prepared = self._prepare_nodes(nodes)
         path_to_tags: dict[str, tuple[str, ...]] = {}
         tag_to_paths: dict[str, set[str]] = {}
-        for path, tags in prepared:
-            self._replace(path_to_tags, tag_to_paths, path, tags)
+        for start in range(0, len(nodes), _TAG_REBUILD_BATCH_SIZE):
+            batch = nodes[start : start + _TAG_REBUILD_BATCH_SIZE]
+            for path, tags in self._prepare_nodes(batch):
+                self._replace(path_to_tags, tag_to_paths, path, tags)
+            if start + _TAG_REBUILD_BATCH_SIZE < len(nodes):
+                await asyncio.sleep(0)
         async with self._maintenance_lock:
             self.path_to_tags = path_to_tags
             self.tag_to_paths = tag_to_paths
