@@ -100,6 +100,72 @@ def write_session(tmp_path, key, *, cwd=None):
     source.write_text("".join(json.dumps(event) + "\n" for event in events))
 
 
+async def read_sources(app, injected, items):
+    for item in items:
+        result = await app.run_job("shell", **item["reme_shell"], **injected)
+        assert result.success and not result.metadata["reme_shell"]["truncated"], result.answer
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+async def test_each_attempt_must_read_every_source_before_writes_and_ack(make_app, tmp_path, storage):
+    options = immediate_inboxes()
+    options["storage"] = {storage: {"backend": storage}}
+    options["file_system"] = {"default": {"storage": storage}}
+    write_session(tmp_path, "one")
+    write_session(tmp_path, "two")
+    async with make_app("default", components=options) as app:
+        assert (await app.run_job("watch_codex")).success
+        agent = app.context.components["context_agent"]["auto-dream"]
+        before = await agent.inbox.state()
+        attempts = iter([[], [0, 0], [1], [0, 1]])
+
+        async def reply(query, *, injected_job_kwargs):
+            injected = injected_job_kwargs
+            batch = await app.run_job("read_inbox", **injected)
+            items = batch.answer["items"]
+            assert len(items) == 2
+            indices = next(attempts)
+            await read_sources(app, injected, [items[i] for i in indices])
+            complete = indices == [0, 1]
+            note = agent.active.path.parent.child("note.md")
+            write = await app.run_job("shell", cmd=f"echo update > {note}", **injected)
+            assert write.success == complete, write.answer
+            notice = await app.run_job("manage_reminder", action="add", priority="P1", content="Review", **injected)
+            assert notice.success == complete, notice.answer
+            return {"status": "completed"}
+
+        agent.agent_wrapper.reply = reply
+        with pytest.raises(ValueError, match="read_inbox"):
+            await agent.run()
+        assert await agent.inbox.state() == before
+        assert await agent.run() == "completed"
+        assert not await agent.inbox.has_pending()
+
+
+@pytest.mark.asyncio
+async def test_truncated_source_does_not_count_as_read(make_app, tmp_path):
+    options = immediate_inboxes()
+    options["file_system"] = {"default": {"limits": {"display_bytes": 128}}}
+    write_session(tmp_path, "long")
+    async with make_app("default", components=options) as app:
+        assert (await app.run_job("watch_codex")).success
+        agent = app.context.components["context_agent"]["auto_memory"]
+
+        async def reply(query, *, injected_job_kwargs):
+            batch = await app.run_job("read_inbox", **injected_job_kwargs)
+            assert len(batch.answer["items"]) == 2
+            for item in batch.answer["items"]:
+                result = await app.run_job("shell", **item["reme_shell"], **injected_job_kwargs)
+                assert result.success and result.metadata["reme_shell"]["truncated"]
+            return {"status": "completed"}
+
+        agent.agent_wrapper.reply = reply
+        with pytest.raises(ValueError, match="read_inbox"):
+            await agent.run()
+        assert await agent.inbox.has_pending()
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("agent_name", ["auto_memory", "auto-dream"])
 @pytest.mark.parametrize("damage", ["edit", "delete", "missing_meta", "invalid_meta", "generation", "turn"])
@@ -134,6 +200,7 @@ async def test_stale_turn_does_not_block_next_session(make_app, tmp_path, agent_
             assert result.success
             assert [item["session_id"] for item in result.answer["items"]] == ["next"]
             assert (await inbox.state())["ready"] == [second]
+            await read_sources(app, kwargs["injected_job_kwargs"], result.answer["items"])
             return {"status": "completed"}
 
         agent.agent_wrapper.reply = AsyncMock(side_effect=reply)
@@ -216,7 +283,7 @@ async def test_unread_batch_fails_after_three_attempts_and_survives_restart(make
         before = await agent.inbox.state()
         assert len(before["ready"]) == 1
         agent.agent_wrapper.reply = AsyncMock(return_value={"status": "completed"})
-        with pytest.raises(ValueError, match="reme_read_inbox"):
+        with pytest.raises(ValueError, match="read_inbox"):
             await agent.run()
         assert agent.agent_wrapper.reply.await_count == 3
         assert (await agent.inbox.state()) == before
@@ -239,6 +306,7 @@ async def test_trigger_counts_are_per_destination(make_app, tmp_path):
             agent = agents[injected_job_kwargs["_context_agent"]]
             result = await app.run_job("read_inbox", **injected_job_kwargs)
             assert result.success, result.answer
+            await read_sources(app, injected_job_kwargs, result.answer["items"])
             calls.append((agent.active.path.parent.relative, {it["session_id"] for it in result.answer["items"]}))
             return {"status": "completed"}
 

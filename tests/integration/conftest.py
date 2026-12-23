@@ -34,7 +34,7 @@ async def codex(tmp_path):
         data = "".join(f"event: {kind}\ndata: {json.dumps({'type': kind, **body})}\n\n" for kind, body in events)
         return web.Response(text=data, content_type="text/event-stream")
 
-    def make_app(preset, *tool_calls, model=None, jobs=None, wrappers=None, language="", components=None):
+    def make_app(preset, *tool_calls, model=None, jobs=None, wrappers=None, language="", components=None, plugins=None):
         calls.extend(tool_calls)
         workspace = tmp_path / "workspace"
         env = {"LLM_API_KEY": "local-stub", "LLM_BASE_URL": str(server.make_url("/v1"))}
@@ -48,6 +48,8 @@ async def codex(tmp_path):
             log_config=False,
             log_to_file=False,
         )
+        if plugins is not None:
+            config["plugins"] = plugins
         if jobs is not None:
             config["jobs"] = {key: config["jobs"][key] for key in jobs}
         groups = config["components"]

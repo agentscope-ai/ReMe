@@ -54,9 +54,7 @@ class ShellStep(FileSystemStep):
             raise FileSystemError("invalid_request", "Omit expected_generation for this call")
         if run and run.inbox_read and cmd in run.parts.paths:
             result = await super().invoke(payload, scope)
-            run.validate()
-            if result.exit_code == 0 and not result.truncated:
-                run.parts.pending.discard(cmd)
+            run.record_read(cmd, result)
             return result
         if run and cmd in run.commands:
             item = run.commands[cmd]
@@ -76,7 +74,10 @@ class ShellStep(FileSystemStep):
                 if run.versions.get(str(path)) != version:
                     await run.read()
                 run.validate()
-            return await super().invoke(payload, scope)
+            result = await super().invoke(payload, scope)
+            if run:
+                run.record_read(cmd, result)
+            return result
 
     async def file_scope(self, allowed_paths):
         run = ContextRun.current(self) if self.app_context else None

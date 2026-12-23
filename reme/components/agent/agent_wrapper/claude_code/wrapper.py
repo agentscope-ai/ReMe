@@ -369,10 +369,19 @@ class CcAgentWrapper(BaseAgentWrapper):
             option_kwargs.update(
                 tools=[], skills=[], mcp_servers={}, strict_mcp_config=True, plugins=[], setting_sources=[]
             )
-        if agent_tools.get() is not None:
+        context_batch = agent_tools.get() is not None
+        if context_batch:
             # The SDK appends extra CLI flags after --tools. A shared wrapper must
             # not re-enable native tools or bring its own agents into this batch.
-            option_kwargs.update(allowed_tools=[], agents=None, extra_args={})
+            option_kwargs.update(
+                allowed_tools=[],
+                agents=None,
+                extra_args={},
+                add_dirs=[],
+                hooks=None,
+                settings=None,
+                verbatim_prompts=True,
+            )
         if kwargs.get("sandbox") == "workspace-write":
             network_access = kwargs.get("sandbox_network_access")
             network = {"strictAllowlist": True, "allowedDomains": ["*"] if network_access else []}
@@ -400,6 +409,9 @@ class CcAgentWrapper(BaseAgentWrapper):
 
         opts.env = dict(opts.env)
         opts.env.update(self.subprocess_environment)
+        if context_batch:
+            # Bare mode skips CLAUDE.md, auto memory and the CLI's environment prompt.
+            opts.env["CLAUDE_CODE_SIMPLE"] = "1"
         if not native_tools:
             # Tool search can inject DeferredToolPlaceholder even with an explicit empty tool list.
             opts.env["ENABLE_TOOL_SEARCH"] = "false"

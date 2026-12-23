@@ -101,7 +101,7 @@ class BatchInbox(BaseInbox):
         await self.control.load()
 
     async def state(self):
-        async with self.files() as files:
+        async with self.mutex, self.files() as files:
             blob = await existing(files, self.state_path)
             return json.loads(blob.data) if blob else {}
 

@@ -42,8 +42,8 @@ class ManageReminderStep(BaseStep):
             inbox = run.agent.personal
             if not isinstance(inbox, ReMeInbox) or "manage_reminder" not in run.agent.job_tools:
                 raise PermissionError("No authorized reminder recipient")
-            if not run.opened and self.context.get("action") in ("add", "cancel"):
-                raise PermissionError("Call reme_read_inbox() before changing reminders")
+            if not run.read_complete and self.context.get("action") in ("add", "cancel"):
+                raise PermissionError("Read all read_inbox inputs before changing reminders")
             source = run.agent.name
         elif self.kwargs.get("inbox") and self.context.get("_allowed_paths") is None:
             inbox, source = self.inbox, None

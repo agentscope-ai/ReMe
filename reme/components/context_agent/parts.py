@@ -14,7 +14,6 @@ class InboxParts:
         inbox = agent.inbox
         data = encoded_items(items)
         self.paths = {}
-        self.pending = set()
         if len(data) <= inbox.batch_max_bytes and len(items) <= inbox.batch_size:
             self.answer = {"items": items}
             return
@@ -38,7 +37,6 @@ class InboxParts:
         if len(json.dumps(self.answer, ensure_ascii=False).encode()) > inbox.batch_max_bytes:
             raise FileSystemError("limit_exceeded", "Inbox part list exceeds batch_max_bytes")
         self.snapshot = ReadOnlyTree(agent.file_system.storage, root, blobs)
-        self.pending = set(self.paths)
 
     def scope(self, cmd):
         return CallScope(

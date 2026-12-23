@@ -124,7 +124,7 @@ async def test_finance_tools_match_the_message_batch(tmp_path, clock, feeds):
             assert "Python" not in query and "mark_read" not in query
             inherited = app.context.components["context_agent"]["auto_memory"].system_prompt
             assert wrapper.system_prompt.startswith(inherited + "\n\n")
-            assert "reme_read_inbox()" in inherited and "reme_read_inbox()" not in query
+            assert "`read_inbox`" in inherited and "`read_inbox`" not in query
             assert "reme-cli" not in wrapper.system_prompt
             assert "remefs://skills/builtin/reme-fs-mcp/SKILL.md" in wrapper.system_prompt
             cmd = "cat remefs://skills/builtin/reme-record/SKILL.md"
@@ -324,7 +324,7 @@ async def test_unread_batch_is_not_acknowledged(tmp_path, clock, feeds):
         wrapper = app.context.components["agent_wrapper"]["default"]
         wrapper.reply = AsyncMock(return_value={"status": "completed"})
         result = await app.run_job("run_auto_finance")
-        assert not result.success and "reme_read_inbox" in result.answer
+        assert not result.success and "read_inbox" in result.answer
         assert wrapper.reply.await_count == 3
         assert news.await_count == btc.await_count == 1
         assert await app.context.components["inbox"]["auto-finance"].has_pending()

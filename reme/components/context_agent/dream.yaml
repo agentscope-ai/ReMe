@@ -1,5 +1,5 @@
 task_zh: |-
-  你负责维护我的全局记忆。请把换个项目或开始一段新对话后仍然有用的信息记在这里。
+  你负责维护我的全局记忆。只记录关于我本人、换到无关项目也仍然适用的稳定信息。
 
   ```text
   {memory_dir}/
@@ -7,12 +7,16 @@ task_zh: |-
   └── xxx.md        某项偏好的适用场景、例外和我当时的说法
   ```
 
-  我明确说过“以后都这样做”，就记下来。只做过一次的事，别当成我的习惯。我改了主意，就更新旧说法，保留仍然适用的例外。简单的偏好写进摘要就够了，细节多时再把 xxx 换成主题名，单独写一篇。
+  项目进展、仓库路径、工具配置、技术结论和一次性要求留在项目或会话记忆里。全局笔记只写保留的内容，不列出被排除的事项或理由。
+
+  我明确说过以后都这样做，或在多个独立场景中表现出同一偏好，才记为长期偏好。重复消息只算一次。证据不足就不写，连“待观察的偏好”也不用记。
+
+  我改了主意，就更新旧说法，保留仍然适用的例外。简单的偏好写进摘要就够了，细节多时再把 xxx 换成主题名，单独写一篇。
 
   记下来不一定要提醒我。只有我请你留意的事有了结果、发生了影响我的重要变化，或确实需要我拿主意时，才提醒我。事情解决后，撤掉你发过、还在等处理的相关提醒。
 
 task: |-
-  You maintain my global memory. Keep information in this directory that will still help when we switch projects or start a new conversation.
+  You maintain my global memory. Keep only stable facts about me that still apply in an unrelated project.
 
   ```text
   {memory_dir}/
@@ -20,6 +24,10 @@ task: |-
   └── xxx.md        When one preference applies, its exceptions and what I said about it
   ```
 
-  Remember a preference when I explicitly ask you to apply it going forward. One action alone does not establish a habit. If I change my mind, update the old guidance and keep exceptions that still apply. A simple preference fits in the summary. For detailed guidance, replace xxx with the topic name and give it a separate file.
+  Leave project progress, repository paths, tool settings, technical findings and one-off requests in project or session memory. Omit rejected items and explanations of why they were excluded from global notes.
+
+  Record a lasting preference only when I explicitly ask you to follow it going forward or demonstrate it in multiple independent situations. Count duplicate messages once. If the evidence is insufficient, leave the preference out, even as a tentative observation.
+
+  If I change my mind, update the old guidance and keep exceptions that still apply. A simple preference fits in the summary. For detailed guidance, replace xxx with the topic name and give it a separate file.
 
   Decide on reminders separately. Remind me when something I asked you to watch has a result, an important change affects me or you need my decision. Once resolved, cancel your own pending reminders about it.

@@ -202,6 +202,53 @@ async def test_frontmatter_writes_custom_json_values(make_app):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("key", ["memory_tags", "topics"])
+async def test_frontmatter_rejects_unsearchable_tag_values_before_writing(make_app, key):
+    async with make_app(components={"tag_index": {"default": {"tag_key": key}}}) as app:
+        path = "remefs://project/note.md"
+        assert (await app.run_job("shell", cmd=f"echo hello > {path}")).success
+        for value in ('["retry"]', "retry", None, [True], ["retry", {}], [" "]):
+            result = await app.run_job("update_frontmatter", path=path, key=key, value=value)
+            assert not result.success and result.metadata["file_system"]["error"]["code"] == "invalid_tags"
+            assert ("searchable tag" if isinstance(value, list) else '"value":[') in result.answer
+        assert (await app.run_job("shell", cmd=f"cat {path}")).answer == "hello\n"
+        for tags in (["Retry", 42], []):
+            assert (await app.run_job("update_frontmatter", path=path, key=key, value=tags)).success
+            assert (await app.run_job("reconcile_indexes")).success
+            match = await app.run_job("search", path=path, tags=["retry", "42"], tag_match="all")
+            assert match.success and match.answer["total_files"] == int(bool(tags))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("storage", ["local", "sqlite"])
+@pytest.mark.parametrize("key,limit", [("memory_tags", 20), ("topics", 2)])
+async def test_frontmatter_counts_distinct_indexed_tags_before_writing(make_app, storage, key, limit):
+    components = {"storage": {storage: {"backend": storage}}, "file_system": {"default": {"storage": storage}}}
+    if key == "topics":
+        components["tag_index"] = {"default": {"tag_key": key, "max_tags_per_file": limit}}
+    path = "remefs://project/note.md"
+    tags = [f"Topic {i}" for i in range(limit)] + ["TOPIC_0", "  topic   0 "]
+    async with make_app(components=components) as app:
+        assert (await app.run_job("shell", cmd=f"echo hello > {path}")).success
+        saved = await app.run_job("update_frontmatter", path=path, key=key, value=tags)
+        assert saved.success, saved.answer
+        before = (await app.run_job("shell", cmd=f"cat {path}")).answer
+        assert yaml.safe_load(before.split("---\n")[1])[key] == tags
+        assert (await app.run_job("reconcile_indexes")).success
+        match = await app.run_job("search", path=path, tags=tags, tag_match="all")
+        assert match.success and match.answer["total_files"] == 1
+
+        rejected = await app.run_job("update_frontmatter", path=path, key=key, value=[*tags, "extra"])
+        assert not rejected.success and rejected.metadata["file_system"]["error"]["code"] == "invalid_tags"
+        assert f"at most {limit} distinct tags" in rejected.answer
+        assert (await app.run_job("shell", cmd=f"cat {path}")).answer == before
+        retry = await app.run_job(
+            "update_frontmatter", path=path, key=key, value=tags, expected_version=saved.answer["version"]
+        )
+        assert retry.success and not retry.answer["changed"]
+
+
+@pytest.mark.asyncio
 async def test_frontmatter_rejects_stale_edits(make_app):
     async with make_app() as app:
         path = "remefs://project/note.md"

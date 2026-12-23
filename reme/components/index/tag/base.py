@@ -32,7 +32,7 @@ class BaseTagIndex(RecordIndex):
     def __init__(
         self,
         tag_key: object = DEFAULT_MEMORY_TAG_KEY,
-        max_tags_per_file: int = 3,
+        max_tags_per_file: int = 20,
         max_tag_length: int = 64,
         **kwargs,
     ):

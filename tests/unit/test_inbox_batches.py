@@ -10,18 +10,19 @@ import pytest
 from reme.components.connector import Page
 from reme.core.job_scope import agent_tool_definition
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("review_plugin")]
 
 
 def application(make_app, storage="local", **policy):
     return make_app(
         "default",
+        plugins=["test-review"],
         components={
             "storage": {storage: {"backend": storage}},
             "file_system": {"default": {"storage": storage}},
             "inbox": {"review": {"backend": "message", **policy}},
             "context_agent": {
-                "review": {"backend": "plugin", "agent_wrapper": "default", "job_tools": ["read_inbox", "shell"]}
+                "review": {"backend": "review", "agent_wrapper": "default", "job_tools": ["read_inbox", "shell"]}
             },
         },
     )
@@ -144,7 +145,7 @@ async def test_single_large_message_requires_all_read_only_parts(make_app, stora
 
             result = await app.run_job("read_inbox", **injected_job_kwargs)
             description, _ = agent_tool_definition(app.context.jobs["read_inbox"], {})
-            assert "parts" in description and "reme_shell" in description
+            assert "parts" in description and "`shell`" in description
             cmds = [p["cmd"] for p in result.answer["parts"]]
             assert len(cmds) == 3
             if attempts:
@@ -208,3 +209,30 @@ async def test_disabled_during_second_batch_keeps_unfinished_work(make_app):
         await agent.inbox.control.switch(True)
         assert await agent.run() == "completed"
         assert seen == [messages[:3], messages[3:6], messages[3:6], messages[6:9], messages[9:]]
+
+
+async def test_pending_status_waits_for_acknowledgement(make_app, monkeypatch):
+    from reme.components.file_system import records
+
+    async with application(make_app) as app:
+        agent = app.context.components["context_agent"]["review"]
+        await deliver(agent, [{"id": 1}])
+        inbox = agent.inbox
+        refs = (await inbox.state())["ready"]
+        writing, resume = asyncio.Event(), asyncio.Event()
+        save = records.save
+
+        async def paused_save(*args):
+            writing.set()
+            await resume.wait()
+            return await save(*args)
+
+        monkeypatch.setattr(records, "save", paused_save)
+        async with asyncio.timeout(5):
+            ack = asyncio.create_task(inbox.ack(refs))
+            await writing.wait()
+            status = asyncio.create_task(inbox.has_pending())
+            await asyncio.sleep(0)
+            resume.set()
+            await ack
+            assert not await status

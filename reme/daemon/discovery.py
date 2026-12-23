@@ -58,6 +58,14 @@ async def find_reme(host: str, port: int) -> str:
             return "occupied"
 
 
+def _processes(attrs: list[str]) -> Iterator[psutil.Process]:
+    """Process discovery is optional in clients running inside an OS sandbox."""
+    try:
+        yield from psutil.process_iter(attrs)
+    except (PermissionError, psutil.AccessDenied):
+        return
+
+
 def _pid_on_port(port: int) -> int | None:
     """PID listening on TCP ``port``, or None. Cross-platform via psutil.
 
@@ -66,12 +74,12 @@ def _pid_on_port(port: int) -> int | None:
     per-process connection enumeration works without elevation for
     processes the current user owns (which reme's own server always is).
     """
-    for proc in psutil.process_iter(["pid"]):
+    for proc in _processes(["pid"]):
         try:
             for conn in proc.net_connections(kind="tcp"):
                 if conn.status == psutil.CONN_LISTEN and conn.laddr and conn.laddr.port == port:
                     return proc.info["pid"]
-        except (psutil.Error, RuntimeError):
+        except (psutil.Error, PermissionError, RuntimeError):
             # macOS can fail to enumerate descriptors while a process is closing them.
             continue
     return None
@@ -108,7 +116,7 @@ def _start_arguments(cmdline: list[str]) -> list[str] | None:
 
 def running_http_workers():
     """Read each worker's listener, plugins and CLI aliases from its public arguments."""
-    for proc in psutil.process_iter(["pid", "ppid", "cmdline"]):
+    for proc in _processes(["pid", "ppid", "cmdline"]):
         try:
             cmd = proc.info["cmdline"] or []
             if len(cmd) >= 5 and cmd[1:3] == ["-m", "reme.daemon.worker"]:
@@ -215,7 +223,7 @@ def _iter_running_configs(*, allow_partial: bool = False) -> Iterator[tuple[int,
         yield pid, _worker_config(host, port, options)
     from yaml import YAMLError
 
-    for proc in psutil.process_iter(["pid", "cmdline"]):
+    for proc in _processes(["pid", "cmdline"]):
         try:
             info = proc.info
             if info["pid"] in parents:
@@ -261,9 +269,11 @@ def _scan_reme_procs() -> Iterator[tuple[int, str, int]]:
 
 
 def running_app_config(*, host: str | None = None, port: int | None = None) -> dict | None:
-    """Use only the requested worker's aliases, MCP path and enabled plugins."""
-    if os.name == "posix" and host is not None and port is not None:
-        if config := _recorded_worker(host, port):
+    """Prefer the requested or default worker's hint, then try process discovery."""
+    if os.name == "posix":
+        hint_host = REME_DEFAULT_HOST if host is None else host
+        hint_port = REME_DEFAULT_PORT if port is None else port
+        if config := _recorded_worker(hint_host, hint_port):
             return config
     for _, config in _iter_running_configs():
         service = config.get("service", {})

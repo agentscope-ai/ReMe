@@ -78,17 +78,18 @@ async def test_codex_reads_current_context_batch(tmp_path, codex, language):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("review_plugin")
 async def test_codex_receives_every_message_from_a_large_plugin_page(codex):
     make_app, requests = codex
     items = [{"title": f"article-{i:02d}", "text": "数据" * 900} for i in range(20)]
     components = {
         "inbox": {"review": {"backend": "message"}},
         "context_agent": {
-            "review": {"backend": "plugin", "agent_wrapper": "default", "job_tools": ["read_inbox", "shell"]}
+            "review": {"backend": "review", "agent_wrapper": "default", "job_tools": ["read_inbox", "shell"]}
         },
     }
     # Each call to the wrapper gets one tool invocation and a separate final response.
-    app = make_app("default", *[("reme_read_inbox", {}), None] * 4, components=components)
+    app = make_app("default", *[("reme_read_inbox", {}), None] * 4, components=components, plugins=["test-review"])
     async with asyncio.timeout(60), app:
         agent = app.context.components["context_agent"]["review"]
         page = Page(items=items, next_cursor={"id": 1})

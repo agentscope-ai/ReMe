@@ -58,7 +58,7 @@ from agentscope.tool import (
     Write,
 )
 
-from .....core.job_scope import agent_tool_definition, invoke_tool, tool_name
+from .....core.job_scope import agent_tool_definition, agent_tools, invoke_tool, tool_name
 from .....core.registry import R
 from .....enumeration import ChunkEnum
 from .....schema import (
@@ -350,7 +350,9 @@ class AsAgentWrapper(BaseAgentWrapper):
             model=model,
             toolkit=toolkit,
             state=state,
-            injection_config=InjectionConfig(timezone=agent_timezone(self.app_context)),
+            injection_config=InjectionConfig(
+                inject_runtime_state=agent_tools.get() is None, timezone=agent_timezone(self.app_context)
+            ),
             model_config=ModelConfig(**(kwargs.get("model_config") or {})),
             context_config=ContextConfig(**(kwargs.get("context_config") or {})),
             react_config=ReActConfig(**(kwargs.get("react_config") or {})),

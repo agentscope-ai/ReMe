@@ -140,21 +140,20 @@ jobs:
 
   apply_patch:
     description: |-
-      Edit one or more UTF-8 files in a single patch. Read existing text first.
+      Create, edit, delete or move one or more UTF-8 files in a single patch.
 
-      Use full remefs:// file URIs without a trailing slash.
-      Use Update File for partial changes. Check the destination before Add File or Move to, as either can overwrite an existing file when permitted.
+      Use authorized, full `remefs://` file URIs without a trailing slash. Check the destination before creating or moving a file, as either operation can overwrite an existing file when permitted.
 
       Wrap all edits in one `*** Begin Patch` and `*** End Patch` block.
 
-      - `*** Update File: URI` starts an edit. Begin each hunk with @@. Prefix unchanged context with a space, removals with - and insertions with +. Preserve indentation after the prefix.
-      - `*** Add File: URI` starts a file. Prefix every line with +, including blank lines.
-      - `*** Move to: URI` goes immediately after `*** Update File: URI`. Include at least one hunk.
-      - `*** Delete File: URI` takes no content.
+      - `*** Add File: URI` creates a file. Prefix every line of the new content with `+`, including blank lines.
+      - `*** Update File: URI` edits an existing file. Read the latest text first. Begin each hunk with `@@`. Prefix unchanged context with a space, lines to remove with `-` and new lines with `+`. Preserve indentation after the prefix. Context and removal lines locate the edit in the existing text. If they cannot be matched, the edit fails. A hunk containing only `+` lines and no context appends to the end of the file.
+      - `*** Delete File: URI` deletes a file. Verify its contents first and provide only the file URI.
+      - `*** Move to: URI` moves or renames a file. Place it immediately after `*** Update File: URI` and include at least one hunk.
 
       Edits run in order without rollback. On failure, reread affected files and retry only the remaining changes.
 
-      Example with two files. Use authorized paths and match existing lines exactly.
+      Example editing one file and creating another. Copy existing lines exactly.
 
       ```text
       *** Begin Patch
@@ -189,21 +188,20 @@ jobs:
       *** End Patch
       ```
     description_zh: |-
-      用一份补丁修改一个或多个 UTF-8 文件。修改前先读原文。
+      用一份补丁新建、编辑、删除或移动一个或多个 UTF-8 文件。
 
-      使用完整的 remefs:// 文件路径，末尾不加斜杠。
-      局部修改用 Update File。新增或移动前先检查目标路径，权限允许时 Add File 和 Move to 都可能覆盖已有文件。
+      使用授权范围内完整的 `remefs://` 文件路径，末尾不加斜杠。新建或移动文件前先检查目标路径，权限允许时可能覆盖已有文件。
 
       用一对 `*** Begin Patch` 和 `*** End Patch` 包裹所有修改。
 
-      - `*** Update File: URI` 修改已有文件。每个修改块以 @@ 开头。行首空格表示保留的上下文，- 表示删除，+ 表示新增。标记后保留原有缩进。
-      - `*** Add File: URI` 写入整个文件。每行都以 + 开头，空行也要写 +。
-      - `*** Move to: URI` 紧跟在 `*** Update File: URI` 后，后面至少写一个修改块。
-      - `*** Delete File: URI` 删除文件，后面不写正文。
+      - `*** Add File: URI` 新建文件。新内容的每行都以 `+` 开头，空行也要写 `+`。
+      - `*** Update File: URI` 编辑已有文件。先读取最新原文，每个修改块以 `@@` 开头。行首空格表示保留的上下文，`-` 表示待删除的原文，`+` 表示新增内容。标记后保留原有缩进。工具根据上下文和待删除行定位修改位置，匹配不到就会失败。修改块只有 `+` 行且没有上下文时，内容追加到文件末尾。
+      - `*** Delete File: URI` 删除文件。先确认文件内容，只需提供文件路径。
+      - `*** Move to: URI` 移动或重命名文件。紧跟在 `*** Update File: URI` 后，后面至少写一个修改块。
 
       修改按顺序执行，失败时不会回滚。请重读涉及的文件，只重试尚未完成的修改。
 
-      示例同时修改和新增笔记。请换成授权路径，确保上下文和待删除行与原文一致。
+      示例同时编辑和新建笔记。请准确引用原文中的上下文和待删除行。
 
       ```text
       *** Begin Patch
@@ -499,18 +497,18 @@ jobs:
     description: |-
       Set one top-level YAML field in a single existing Markdown file. Preserve the other fields and body.
 
-      Choose your own `key` and pass `value` as JSON. A missing header is created. Arrays and objects replace the entire previous value. Managed SUMMARY.md files contain only Markdown and cannot take a header.
+      Pass `value` as JSON. Tag fields require an array, never a string containing JSON. The default limit is 20 distinct tags per file after normalization. A missing header is created. Arrays and objects replace the entire previous value. Managed SUMMARY.md files contain only Markdown and cannot take a header.
       - Set a string `{"path":"remefs://project/mailer/mon.md","key":"my_key","value":"my_value"}`
-      - Replace a list `{"path":"remefs://project/mailer/mon.md","key":"my_key","value":["a","b"]}`
+      - Replace tags `{"path":"remefs://project/mailer/mon.md","key":"memory_tags","value":["retry","restart"]}`
       - Store an object directly `{"path":"remefs://project/mailer/mon.md","key":"my_key","value":{"count":2,"done":true}}`
       - Set the value to null and keep the key `{"path":"remefs://project/mailer/mon.md","key":"my_key","value":null}`
       - Replace VERSION with the version you read. Reread on conflict `{"path":"remefs://project/mailer/mon.md","key":"my_key","value":3,"expected_version":"VERSION"}`
     description_zh: |-
       为一份已有的 Markdown 文件新增或替换一个顶层 YAML 字段，保留其他字段和正文。
 
-      `key` 由你命名，`value` 可传任意 JSON 值。缺少文件头时自动创建。数组和对象会整体替换。受管的 SUMMARY.md 只有正文，不能加文件头。
+      `value` 直接传 JSON 值。标签字段必须传数组，不要把数组转成字符串。按索引规则归一化、去重后，每个文件默认最多 20 个标签。缺少文件头时自动创建。数组和对象会整体替换。受管的 SUMMARY.md 只有正文，不能加文件头。
       - 写入字符串 `{"path":"remefs://project/mailer/mon.md","key":"my_key","value":"my_value"}`
-      - 替换整个列表 `{"path":"remefs://project/mailer/mon.md","key":"my_key","value":["a","b"]}`
+      - 替换标签 `{"path":"remefs://project/mailer/mon.md","key":"memory_tags","value":["重试","重启"]}`
       - 直接写入对象 `{"path":"remefs://project/mailer/mon.md","key":"my_key","value":{"count":2,"done":true}}`
       - 保留字段并将值设为空 `{"path":"remefs://project/mailer/mon.md","key":"my_key","value":null}`
       - 仅在文件未变时更新，把 VERSION 换成读取时的版本，冲突时先重读 `{"path":"remefs://project/mailer/mon.md","key":"my_key","value":3,"expected_version":"VERSION"}`
@@ -532,14 +530,14 @@ jobs:
           description_zh: 自定义顶层字段名，点号也属于字段名。
         value:
           anyOf:
+            - {type: array, items: {}}
             - {type: string}
             - {type: number}
             - {type: boolean}
-            - {type: array, items: {}}
             - {type: object, additionalProperties: true}
             - {type: "null"}
-          description: The complete new JSON value. Pass arrays and objects directly. Null keeps the field.
-          description_zh: 完整的新值。数组和对象直接传 JSON，传 null 会保留字段。
+          description: The complete new JSON value. For tags pass an array directly, e.g. ["retry","restart"]. Use [] to clear tags.
+          description_zh: 完整的新值。标签直接传数组，如 ["重试","重启"]，传 [] 清空标签。
         expected_version:
           type: string
           minLength: 1

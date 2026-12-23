@@ -1,0 +1,6 @@
+task: |-
+  Review incoming plugin messages in {memory_dir}/.
+  Keep the current state in SUMMARY.md and details for individual topics in xxx.md.
+task_zh: |-
+  在 {memory_dir}/ 中整理插件的新消息。
+  在 SUMMARY.md 中维护当前状态，在 xxx.md 中记录具体主题的详细情况。

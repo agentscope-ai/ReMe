@@ -46,11 +46,11 @@ def check_wheel(version: str) -> None:
     agents = files("reme.components.context_agent")
     role = yaml.safe_load(agents.joinpath("base.yaml").read_text(encoding="utf-8"))
     for key in ("system_prompt", "system_prompt_zh"):
-        assert "reme_read_inbox()" in role[key]
-    for backend in ("memory", "project", "dream", "plugin"):
+        assert "`read_inbox`" in role[key]
+    for backend in ("memory", "project", "dream"):
         task = yaml.safe_load(agents.joinpath(f"{backend}.yaml").read_text(encoding="utf-8"))
         for key in ("task", "task_zh"):
-            assert "{memory_dir}" in task[key] and "reme_read_inbox()" not in task[key]
+            assert "{memory_dir}" in task[key] and "`read_inbox`" not in task[key]
     wrapper = files("reme.components.agent.agent_wrapper")
     prompts = yaml.safe_load(wrapper.joinpath("base.yaml").read_text(encoding="utf-8"))
     assert prompts["base_system_prompt"] and prompts["base_system_prompt_zh"]

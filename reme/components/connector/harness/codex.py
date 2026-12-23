@@ -6,6 +6,8 @@ from ....core.registry import R
 from .base import BaseHarnessAgentWatcher, content, message
 from .sessions import encode
 
+_AUTOMATIC_CONTEXT = ("agents_md.instructions", "environments.environment_context")
+
 
 def duplicate(state, channel, identity, role, phase, parts):
     """Match one occurrence per channel, with native IDs taking precedence over text."""
@@ -19,7 +21,8 @@ def duplicate(state, channel, identity, role, phase, parts):
     key = sha256(encode([role, phase, parts])).hexdigest()
     matches = projections.setdefault(key, [])
     for index, entry in enumerate(matches):
-        if channel in entry or (identity and entry["id"]):
+        # Codex assigns separate IDs to the response and event copies of a user message.
+        if channel in entry or (role != "user" and identity and entry["id"]):
             continue
         entry[channel] = True
         if identity:
@@ -82,9 +85,20 @@ class CodexWatcher(BaseHarnessAgentWatcher):
         if role not in ("user", "assistant") or role == "assistant" and not state.get("active"):
             return None
         phase = item.get("phase")
+        # An asynchronous question can carry final_answer while the turn keeps running.
+        if role == "assistant" and phase == "final_answer" and item.get("delivery") == "async":
+            phase = "commentary"
         if role == "assistant" and phase not in ("commentary", "final_answer"):
             return None
-        parts = content(item.get("content", []))
+        raw = item.get("content", [])
+        if role == "user" and kind == "response_item":
+            # Codex uses the user role for automatic context too. Only drop
+            # explicitly marked parts, never infer their source from the text.
+            metadata = item.get("internal_chat_message_metadata_passthrough") or {}
+            kinds = metadata.get("content_item_kinds") if isinstance(metadata, dict) else None
+            if isinstance(kinds, list) and isinstance(raw, list) and len(kinds) == len(raw):
+                raw = [part for part, origin in zip(raw, kinds) if origin not in _AUTOMATIC_CONTEXT]
+        parts = content(raw)
         if not parts or not state.get("turn_id"):
             return None
         identity = item.get("id") or item.get("message_id")

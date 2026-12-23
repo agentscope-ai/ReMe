@@ -3,17 +3,18 @@
 import os
 import subprocess
 import sys
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
 from reme.daemon import discovery
+from reme.services.cli import remote
 
 
 @pytest.mark.skipif(os.name != "posix", reason="PID hints require per-user POSIX permissions")
-def test_worker_record_validation(tmp_path, monkeypatch):
+@pytest.mark.parametrize("port", [discovery.REME_DEFAULT_PORT, 34567])
+def test_worker_record_validation(tmp_path, monkeypatch, port):
     monkeypatch.setattr("tempfile.gettempdir", lambda: str(tmp_path))
-    port = 34567
     process = Mock()
     process.create_time.return_value = 123.0
     process.uids.return_value.effective = os.geteuid()
@@ -41,7 +42,7 @@ def test_worker_record_validation(tmp_path, monkeypatch):
     with discovery.worker_record(port):
         path = discovery._worker_record(port)
         assert path.read_text().split() == [str(os.getpid()), "123.0"]
-        assert lookup() == {
+        expected = {
             "plugins": ["example"],
             "service": {
                 "backend": "http",
@@ -51,6 +52,9 @@ def test_worker_record_validation(tmp_path, monkeypatch):
                 "mcp_path": "/tools",
             },
         }
+        assert lookup() == expected
+        if port == discovery.REME_DEFAULT_PORT:
+            assert discovery.running_app_config() == expected
         scan.assert_not_called()
         assert discovery.running_app_config(host="::1", port=port) is None
         process.create_time.return_value = 456.0
@@ -71,6 +75,38 @@ def test_worker_record_validation(tmp_path, monkeypatch):
     path.unlink()
     path.write_bytes(b"invalid")
     assert lookup() is fallback
+
+
+@pytest.mark.parametrize("target", [{}, {"host": "localhost", "port": 34567}])
+def test_cli_without_process_listing(monkeypatch, target):
+    """A restricted client can still call its configured HTTP endpoint."""
+    monkeypatch.delenv("REME_SERVICE_INFO", raising=False)
+    monkeypatch.setattr(discovery, "_recorded_worker", lambda host, port: None)
+    monkeypatch.setattr(discovery.psutil, "process_iter", Mock(side_effect=PermissionError("sandbox")))
+    send = AsyncMock()
+    monkeypatch.setattr(remote, "_send_request", send)
+
+    remote.call_server("version", **target)
+
+    send.assert_awaited_once()
+    client_cls, options, backend, job, *_ = send.await_args.args
+    assert backend == "http"
+    assert job == "version"
+    host = target.get("host", discovery.REME_DEFAULT_HOST)
+    port = target.get("port", discovery.REME_DEFAULT_PORT)
+    assert client_cls(**options).base_url == f"http://{host}:{port}"
+
+
+@pytest.mark.asyncio
+async def test_find_reme_without_process_listing(monkeypatch):
+    """A successful health probe is enough when the PID is unavailable."""
+    monkeypatch.setattr(discovery.psutil, "process_iter", Mock(side_effect=PermissionError("sandbox")))
+    probe = AsyncMock(return_value="reme")
+    monkeypatch.setattr(discovery, "find_reme", probe)
+    assert await discovery.locate_reme() == (discovery.REME_DEFAULT_HOST, discovery.REME_DEFAULT_PORT, None)
+
+    probe.return_value = "free"
+    assert await discovery.locate_reme() is None
 
 
 def test_loopback_import_and_registration():

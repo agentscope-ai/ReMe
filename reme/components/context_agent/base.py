@@ -60,6 +60,7 @@ class ContextRun:
         self.skill_paths = tuple(PathGrant(path, recursive=False) for path in blobs)
         evidence = self.items if self.agent.uses_harness else ()
         self.commands = {item["reme_shell"]["cmd"]: item for item in evidence}
+        self._pending_reads = self.parts.paths.keys() | self.commands.keys()
         self.image_scope = CallScope(
             [
                 PathGrant(image["path"], recursive=False)
@@ -70,7 +71,18 @@ class ContextRun:
 
     @property
     def opened(self):
-        return self.inbox_read and not self.parts.pending
+        """The batch listing is available, so its sources and images may be read."""
+        return self.inbox_read and self._pending_reads.isdisjoint(self.parts.paths)
+
+    @property
+    def read_complete(self):
+        """All required text has been returned in this attempt."""
+        return self.inbox_read and not self._pending_reads
+
+    def record_read(self, cmd, result):
+        self.validate()
+        if result.exit_code == 0 and result.stdout and not result.truncated:
+            self._pending_reads.discard(cmd)
 
     @staticmethod
     def current(step) -> "ContextRun | None":
@@ -106,7 +118,7 @@ class ContextRun:
         if step.operation == "view_image":
             return self.image_scope if self.opened else CallScope()
         target = self.path.parent
-        writes = [target] if self.opened else []
+        writes = [target] if self.read_complete else []
         if step.operation == "shell":
             cmd = step.context["cmd"]
             if self.inbox_read and cmd in self.parts.paths:
@@ -295,10 +307,10 @@ class ContextAgent(BaseComponent):
                         raise RuntimeError(reply.get("error") or "Agent failed")
                     if status != "completed":
                         return status
-                    if not run.opened:
+                    if not run.read_complete:
                         # Reinforce the required read on the next attempt.
-                        query = f"{run.query}\n\nreme_read_inbox()\n{self.private_job.description}"
-                        raise ValueError(f"{self.name} completed without reading all reme_read_inbox() inputs")
+                        query = f"{run.query}\n\n{self.private_job.description}"
+                        raise ValueError(f"{self.name} completed without reading all read_inbox inputs")
                     completed = True
                 if run.refs:
                     await self.inbox.ack(run.refs)

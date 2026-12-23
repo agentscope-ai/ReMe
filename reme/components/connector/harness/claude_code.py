@@ -19,6 +19,19 @@ def related_turn(turns, parent, reply_id):
     return None
 
 
+def generated_prompt(record, raw):
+    """Local commands and task notifications can be logged with the user role."""
+    origin = record.get("origin")
+    if isinstance(origin, dict) and origin.get("kind") == "human":
+        return False
+    if record.get("rowSource") == "local" or record.get("turnOrigin") == "task_notification":
+        return True
+    if isinstance(origin, dict) and origin.get("kind") == "task-notification":
+        return True
+    # Older logs omit the origin on the local command envelope.
+    return isinstance(raw, str) and raw.startswith("<command-name>") and "<command-message>" in raw
+
+
 @R.register("claude_code")
 class ClaudeCodeWatcher(BaseHarnessAgentWatcher):
     pattern = "*/*.jsonl"
@@ -28,15 +41,30 @@ class ClaudeCodeWatcher(BaseHarnessAgentWatcher):
             return None
         data = record.get("message") or {}
         raw = data.get("content", [])
-        parts = content(raw) if not record.get("isMeta") else []
-        when = record.get("timestamp")
         turns = state.setdefault("open_turns", {})
         uuid = record.get("uuid")
+        parent = record.get("parentUuid")
         kind = record.get("type")
+        if kind == "user" and generated_prompt(record, raw):
+            # Replies can point to a hidden notification. Never guess its parent.
+            if uuid and parent and (turn := related_turn(turns, parent, None)):
+                turn["links"][uuid] = True
+            return None
+
+        parts = content(raw) if not record.get("isMeta") else []
+        when = record.get("timestamp")
         tool_result = isinstance(raw, list) and any(part.get("type") == "tool_result" for part in raw)
         if kind == "user" and parts and not tool_result:
             if not uuid or uuid in turns:
                 return None
+            # A queued follow-up can share a single end_turn with earlier prompts.
+            if record.get("promptSource") == "queued" and parent:
+                turn = related_turn(turns, parent, None)
+                if turn is not None:
+                    if uuid in turn["links"]:
+                        return None
+                    turn["links"][uuid] = True
+                    return message(turn, "user", parts, when, identity=uuid)
             state.update(session_id=record.get("sessionId", state["session_id"]), active=True)
             turn = turns[uuid] = {
                 "session_id": state["session_id"],
@@ -49,7 +77,7 @@ class ClaudeCodeWatcher(BaseHarnessAgentWatcher):
             return message(turn, "user", parts, when, identity=uuid)
 
         reply_id = data.get("id")
-        turn = related_turn(turns, record.get("parentUuid"), reply_id)
+        turn = related_turn(turns, parent, reply_id)
         if turn is None:
             return None
         if uuid:

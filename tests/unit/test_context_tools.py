@@ -16,7 +16,7 @@ from reme.core.job_scope import agent_tool_definition, agent_tools
 from reme.schema.file_system import FileSystemError
 from reme.utils.prompt import PromptHandler
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("review_plugin")]
 ROOT = "remefs://plugin/review"
 SUMMARY = f"{ROOT}/SUMMARY.md"
 TOOLS = ["read_inbox", "shell", "python", "apply_patch", "list_frontmatter", "update_frontmatter", "manage_reminder"]
@@ -26,7 +26,7 @@ CUSTOM = "remefs://skills/custom/review/SKILL.md"
 
 def application(make_app, tools=TOOLS, *, preset="default", skills=("reme-record",), storage="local", **kwargs):
     agent = dict(
-        backend="plugin",
+        backend="review",
         agent_wrapper="default",
         personal_agent_id="remy",
         job_tools=tools,
@@ -34,6 +34,7 @@ def application(make_app, tools=TOOLS, *, preset="default", skills=("reme-record
     )
     return make_app(
         preset,
+        plugins=["test-review"],
         components={
             "inbox": {"review": {"backend": "message", "min_items": 1}},
             "context_agent": {"review": agent},
@@ -269,7 +270,14 @@ async def test_note_lifecycle_and_protected_metadata(make_app):
             await call("read_inbox")
             await patch(add)
             await call("update_frontmatter", path=old, key="description", value="keep")
-            await call("update_frontmatter", path=old, key="memory_tags", value=["keep"])
+            too_many = json.dumps([f"tag-{i}" for i in range(21)])
+            for bad in ("keep", '["keep",false]', '["keep"] tail', json.dumps('["keep"]'), too_many):
+                error = await call("update_frontmatter", path=old, key="memory_tags", value=bad, ok=False)
+                assert "memory_tags" in error
+            decoded = await call("update_frontmatter", path=old, key="memory_tags", value='["keep"]')
+            assert decoded["decoded_tags"] == ["keep"] and decoded["changed"]
+            direct = await call("update_frontmatter", path=old, key="memory_tags", value=["keep"])
+            assert not direct["changed"] and "decoded_tags" not in direct
             notes = (await call("list_frontmatter", path=ROOT))["items"]
             assert [note["path"] for note in notes] == [SUMMARY, old]
             assert notes[1] == {
@@ -359,7 +367,7 @@ async def test_sdk_descriptions_and_sender_schema_are_batch_local(make_app, monk
             agent, _ = await wrapper._build_agent(query, **options)
             sdk = claude._build_options(query, **claude_options)
             base = PromptHandler.for_class(ContextAgent, language).get_prompt("system_prompt")
-            assert "reme_read_inbox()" in base and "reme_read_inbox()" not in query
+            assert "`read_inbox`" in base and "`read_inbox`" not in query
             assert wrapper.base_system_prompt not in base
             record = wrapper.prompt.load_skill("reme-record").decode()
             fields, body = editable_frontmatter(record)
@@ -627,14 +635,15 @@ async def test_each_agent_inherits_the_role_and_loads_its_own_task(make_app, lan
         agents = app.context.components["context_agent"]
         role = PromptHandler.for_class(ContextAgent, language).get_prompt("system_prompt")
         assert ("后台" if language == "zh-CN" else "background") in role
-        assert "reme_read_inbox()" in role
+        assert "`read_inbox`" in role
+        assert "reme_read_inbox" not in role and "mcp__reme__" not in role
         for detail in ("Context Agent", "SUMMARY.md", "reme-record", "reme-fs-mcp", "{path}", "{current_time}"):
             assert detail not in role
         for name, backend, english, chinese in (
             ("auto_memory", "memory", "session", "会话"),
             ("auto-dream", "dream", "global memory", "全局记忆"),
             ("auto-project", "project", "project", "项目"),
-            ("review", "plugin", "plugin", "插件"),
+            ("review", "review", "plugin", "插件"),
         ):
             agent = agents[name]
             assert agent.backend == backend
@@ -643,7 +652,19 @@ async def test_each_agent_inherits_the_role_and_loads_its_own_task(make_app, lan
             assert (chinese if language == "zh-CN" else english) in task
             assert agent.system_prompt == role
             assert "{memory_dir}/" in task and "SUMMARY.md" in task and "xxx.md" in task
-            assert "reme_read_inbox()" not in task and "{current_time}" not in task
+            assert "`read_inbox`" not in task and "{current_time}" not in task
+
+
+@pytest.mark.parametrize("prompts", [None, {}, {"task": "  "}, {"task_zh": "整理消息"}])
+async def test_plugin_agent_requires_its_own_default_task(make_app, monkeypatch, prompts):
+    parse = PromptHandler._parse_prompt_file
+
+    def without_task(path):
+        return prompts if path.name == "review.yaml" else parse(path)
+
+    monkeypatch.setattr(PromptHandler, "_parse_prompt_file", staticmethod(without_task))
+    with pytest.raises(ValueError, match="ReviewAgent must define a non-empty 'task'"):
+        application(make_app, language="zh-CN")
 
 
 @pytest.mark.parametrize("language,expected", [("zh-CN", "本地角色"), ("en", "Local role")])
@@ -652,7 +673,7 @@ async def test_subclass_yaml_can_replace_the_inherited_role(make_app, monkeypatc
 
     def with_role(path):
         data = parse(path)
-        if path.name == "plugin.yaml":
+        if path.name == "review.yaml":
             return {**data, "system_prompt": "Local role", "system_prompt_zh": "本地角色"}
         return data
 
@@ -663,7 +684,7 @@ async def test_subclass_yaml_can_replace_the_inherited_role(make_app, monkeypatc
         async def review(call, query, options):
             assert agent.agent_wrapper.system_prompt.startswith(expected + "\n\n")
             assert RECORD in agent.agent_wrapper.system_prompt and ROOT in query
-            assert "reme_read_inbox()" not in agent.agent_wrapper.system_prompt
+            assert "`read_inbox`" not in agent.agent_wrapper.system_prompt
             await call("read_inbox")
 
         await batch(app, review)
@@ -685,7 +706,7 @@ async def test_task_override_is_the_entire_query_and_renders_only_known_variable
         async def review(call, query, options):
             agent = app.context.components["context_agent"]["review"]
             assert agent.agent_wrapper.system_prompt.startswith(agent.system_prompt)
-            assert "reme_read_inbox()" in agent.system_prompt and "[sample]" not in agent.system_prompt
+            assert "`read_inbox`" in agent.system_prompt and "[sample]" not in agent.system_prompt
             assert query == template.replace("{path}", SUMMARY).replace("{memory_dir}", ROOT).replace(
                 "{agent_name}", "review"
             )
@@ -715,7 +736,7 @@ async def test_retries_share_one_budget_but_never_share_read_access(make_app):
                 await agent.active.read()
                 await call("manage_reminder", action="add", priority="P1", content="premature", ok=False)
                 return
-            assert len(attempts) == 3 and "reme_read_inbox()" in query
+            assert len(attempts) == 3 and "`read_inbox`" in query
             assert (await call("read_inbox"))["items"] == [{"title": "test"}]
 
         await batch(app, review)

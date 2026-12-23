@@ -242,6 +242,8 @@ async def test_static_override_and_scoped_definition(make_app):
                     assert "reme.view_image" in text and "reme.tee" in text
                 if name == "read_inbox":
                     assert "reme_shell" in text and "reme_view_image" in text and "published_at" not in text
+                    assert all(f"`{tool}`" in text for tool in ("read_inbox", "shell", "view_image"))
+                    assert "reme_shell(" not in text and "reme_view_image(" not in text
                     fields = ("omitted_chars", "resource_path", "generation", "turn_id", "ranges")
                     assert all(key in text for key in fields)
                     assert argument_examples(text) == [{}]
