@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -12,7 +13,8 @@ from reme.components.agent.agent_wrapper import CcAgentWrapper, CodexAgentWrappe
 from reme.components.connector import Page
 from reme.components.context_agent import ContextAgent
 from reme.components.index.markdown import editable_frontmatter
-from reme.core.job_scope import agent_tool_definition, agent_tools
+from reme.core.job_scope import agent_tools
+from reme.schema.file_path import RemePath
 from reme.schema.file_system import FileSystemError
 from reme.utils.prompt import PromptHandler
 
@@ -74,8 +76,6 @@ async def batch(app, review, *, cursor=1):
 
 @pytest.mark.parametrize("storage", ["local", "sqlite"])
 async def test_plugin_and_regular_inboxes_are_independent(make_app, storage):
-    from reme.schema.file_path import RemePath
-
     components = {
         "inbox": {"review": {"backend": "message", "min_items": 1}},
         "storage": {storage: {"backend": storage}},
@@ -109,25 +109,6 @@ async def test_plugin_and_regular_inboxes_are_independent(make_app, storage):
         assert agent.inbox.control.enabled
         assert await agent.inbox.has_pending()
         assert await agent.manage_task("get_task") == {"source": "workspace", "task": "Review pending events."}
-
-
-async def test_delayed_tool_calls_cannot_open_another_batch(make_app):
-    async with application(make_app) as app:
-        previous = {}
-
-        async def first(call, query, options):
-            previous.update(options["injected_job_kwargs"])
-            await call("read_inbox")
-
-        async def second(call, query, options):
-            assert not (await app.run_job("read_inbox", **previous)).success
-            assert not app.context.components["context_agent"]["review"].active.opened
-            await call("read_inbox")
-
-        await batch(app, first)
-        assert agent_tools.get() is None
-        assert not (await app.run_job("read_inbox", **previous)).success
-        await batch(app, second, cursor=2)
 
 
 @pytest.mark.parametrize("storage", ["local", "sqlite"])
@@ -234,25 +215,62 @@ async def test_shell_respects_python_tool_selection(make_app):
 
 
 @pytest.mark.parametrize("language", ["zh", "en"])
-async def test_note_patch_prompt_example(make_app, language):
-    async with application(make_app, language=language) as app:
+async def test_record_and_file_skill_examples_work_together(make_app, language):
+    def examples(text, kind):
+        return re.findall(rf"```{kind}\n(.*?)\n```", text.replace("\r\n", "\n"), re.S)
+
+    async with application(
+        make_app, tools=[*TOOLS, "traverse"], language=language, skills=("reme-record", "reme-fs-mcp")
+    ) as app:
 
         async def review(call, query, options):
-            description, _ = agent_tool_definition(app.context.jobs["apply_patch"], {})
-            assert description == app.context.jobs["apply_patch"].description
-            assert "SUMMARY.md" not in description and "update_frontmatter" not in description
-            sample = description.split("```text\n")[1].split("\n```")[0]
-            patch = sample.replace("remefs://project/mailer", ROOT)
             await call("read_inbox")
-            original = "+Mail 42 arrived twice after a timeout.\n+TODO trace message 42"
-            await call("apply_patch", patch=f"*** Begin Patch\n*** Add File: {ROOT}/mon.md\n{original}\n*** End Patch")
-            await call("update_frontmatter", path=f"{ROOT}/mon.md", key="description", value="keep")
-            await call("apply_patch", patch=patch)
-            note = await call("shell", cmd=f"cat {ROOT}/mon.md")
-            assert "description: keep" in note and note.endswith("DONE trace message 42\n")
-            assert "# Retry" in await call("shell", cmd=f"cat {ROOT}/retry.md")
-            duplicate = "*** Begin Patch\n" + patch[patch.index("*** Add File:") :]
-            await call("apply_patch", patch=duplicate, ok=False)
+            record = await call("shell", cmd=f"cat {RECORD}")
+            guide = await call("shell", cmd="cat remefs://skills/builtin/reme-fs-mcp/SKILL.md")
+            summary, topic = examples(record, "markdown")
+            fields, body = editable_frontmatter(topic)
+            assert "resource_path=" not in summary and "resource_path=" in body
+            sources = re.findall(r"`(resource_path=.*?)`", body)
+            assert len(sources) == len(set(sources)) == 2
+            assert set(fields) == {"description", "memory_tags"}
+
+            guide = guide.replace("remefs://project/mailer", ROOT)
+            create, update, remove = examples(guide, "text")
+            links, *edits = [json.loads(block) for block in examples(guide, "json")]
+            path = edits[0]["path"]
+            filename = path.rsplit("/", 1)[-1]
+            assert f"[[./{filename}|" in summary
+            await call("apply_patch", patch=create)
+            original = await call("shell", cmd=f"cat {path}")
+            assert all(line in body.splitlines() for line in original.splitlines() if line)
+            await call("apply_patch", patch=update)
+            for edit in edits:
+                await call("update_frontmatter", **edit)
+            saved, revised = editable_frontmatter(await call("shell", cmd=f"cat {path}"))
+            assert saved == {edit["key"]: edit["value"] for edit in edits}
+            assert set(saved) == set(fields) and isinstance(saved["memory_tags"], list)
+            assert original.splitlines()[0] not in revised
+            assert revised.count("turn_id=t7 ") == revised.count("turn_id=t8 ") == 1
+
+            todo = remove.split("*** Delete File: ")[1].splitlines()[0]
+            await call("apply_patch", patch=f"*** Begin Patch\n*** Add File: {todo}\n+Check restart\n*** End Patch")
+            assert links == {"path": todo, "direction": "backward"}
+            pending = f"[[./{todo.rsplit('/', 1)[-1]}]]"
+            await call(
+                "apply_patch", patch=f"*** Begin Patch\n*** Update File: {SUMMARY}\n@@\n+{pending}\n*** End Patch"
+            )
+            assert (await app.run_job("reconcile_indexes")).success
+            assert f"{SUMMARY} -> {RemePath.parse(todo)}" in await call("traverse", **links)
+            replacement = f"[[./{filename}]]"
+            await call(
+                "apply_patch",
+                patch=f"*** Begin Patch\n*** Update File: {SUMMARY}\n@@\n-{pending}\n+{replacement}\n*** End Patch",
+            )
+            assert (await call("shell", cmd=f"cat {SUMMARY}")).strip() == replacement
+            await call("apply_patch", patch=remove)
+            remaining = (await call("list_frontmatter", path=ROOT))["items"]
+            assert {item["filename"] for item in remaining} == {"SUMMARY.md", filename}
+            assert editable_frontmatter(await call("shell", cmd=f"cat {path}")) == (saved, revised)
 
         await batch(app, review)
 
@@ -594,7 +612,6 @@ async def test_skill_scope_is_read_only_and_exact(make_app):
 @pytest.mark.parametrize("storage", ["local", "sqlite"])
 async def test_custom_skill_changes_between_batches_only(make_app, storage):
     from reme.components.file_system.records import writable
-    from reme.schema.file_path import RemePath
 
     async with application(make_app, skills=["custom/review", "custom/review"], storage=storage) as app:
         agent = app.context.components["context_agent"]["review"]

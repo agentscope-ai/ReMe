@@ -16,21 +16,52 @@ description: 查工具用法和示例。核对原文和配图，按标签和链�
 
 ## 改正文
 
-`apply_patch` 的 `patch` 参数接收整段补丁。已有正文用上下文定位。新文件用 `*** Add File`，改名用 `*** Move to`，删除用 `*** Delete File`。假设后续测试已经确认重启后仍能去重，下面的补丁就能更新示例主题。实际使用时换成新证据的真实出处。
+把完整补丁放在 `apply_patch` 的 `patch` 参数里。下面两个例子分别演示新建和更新。实际使用时换成本批目录、正文和真实出处。补丁里省略 YAML 文件头和分隔线。
+
+新建主题时，`*** Add File` 后直接写以 `+` 开头的正文，每行都带 `+`，不要加 `@@`。
+
+```text
+*** Begin Patch
+*** Add File: remefs://project/mailer/重试验证.md
++同一进程内，复用编号只投递一次，换新编号会再投递一封。重启后还没测。原故障缺少请求编号，线上原因未确认。
++
++## 依据
++
++- 同进程测试 `resource_path=remefs://resource/codex/s42.jsonl generation=g1 turn_id=t7 ranges=[[1,3]]`
+*** End Patch
+```
+
+已有文件用 `*** Update File` 和 `@@`。假设新测试确认重启后也能去重，直接改写旧结论，保留仍有效的限制和依据。
 
 ```text
 *** Begin Patch
 *** Update File: remefs://project/mailer/重试验证.md
 @@
--这能解释重复投递的一种原因。还没有原故障两次请求的编号，不能确定线上也走了这条路径。重启后是否仍有去重记录也没测。
-+这能解释重复投递的一种原因。还没有原故障两次请求的编号，不能确定线上也走了这条路径。
-+
-+后续测试中，重启后复用相同编号仍只投递一次。
-+`resource_path=remefs://resource/codex/s42.jsonl generation=g1 turn_id=t8 ranges=[[4,6]]`
+-同一进程内，复用编号只投递一次，换新编号会再投递一封。重启后还没测。原故障缺少请求编号，线上原因未确认。
++同一进程内和重启后，复用编号都只投递一次。同一进程内换新编号会再投递一封。原故障缺少请求编号，线上原因未确认。
+@@
+ - 同进程测试 `resource_path=remefs://resource/codex/s42.jsonl generation=g1 turn_id=t7 ranges=[[1,3]]`
++- 重启测试 `resource_path=remefs://resource/codex/s42.jsonl generation=g1 turn_id=t8 ranges=[[4,6]]`
 *** End Patch
 ```
 
-省略 YAML 文件头和分隔线。入口由系统提供，空入口用 `*** Update File`、`@@` 和新增行写入。只原地修改 `SUMMARY.md` 正文，别移走、删除或覆盖它。多文件补丁中途失败时，先看已经改了哪些文件，再补未完成部分。
+`SUMMARY.md` 已由系统创建。空文件也用 `*** Update File`、`@@` 和新增行。只原地修改正文。主题改名用 `*** Move to`。多文件补丁中途失败时，先看哪些改动已生效，再补未完成部分。
+
+## 删除已合并或失效的主题
+
+例如，`重启待办.md` 只剩上面已完成的检查。读完正文后，用 `traverse` 逐篇查谁引用了它。每次传一个文件路径，别把路径列表拼成字符串。
+
+```json
+{"path":"remefs://project/mailer/重启待办.md","direction":"backward"}
+```
+
+先把引用改到保留的主题。用 `shell` 的 `cat` 读回改过的文件，确认结果、依据和链接都正确，再单独调用 `apply_patch` 删除旧文件。
+
+```text
+*** Begin Patch
+*** Delete File: remefs://project/mailer/重启待办.md
+*** End Patch
+```
 
 ## 改一篇主题的文件头
 

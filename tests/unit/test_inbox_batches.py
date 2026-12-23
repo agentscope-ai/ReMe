@@ -71,6 +71,7 @@ async def test_snapshot_excludes_arrivals_and_acknowledges_each_batch(make_app, 
         async def reply(query, *, injected_job_kwargs):
             if attempts:
                 assert not (await app.run_job("read_inbox", **attempts[-1])).success
+                assert not agent.active.opened
             else:
                 await deliver(agent, messages[12:], 2)
                 assert await agent.run() == "skipped"
@@ -85,8 +86,14 @@ async def test_snapshot_excludes_arrivals_and_acknowledges_each_batch(make_app, 
         agent.agent_wrapper.reply = reply
         assert await agent.run() == "completed"
         assert len(attempts) == 3 and seen == messages[:12]
+        assert not (await app.run_job("read_inbox", **attempts[-1])).success
         assert await agent.run() == "skipped"
         assert [r["item"] for r in (await agent.inbox.state())["ready"]] == messages[12:]
+
+        messages.extend({"id": i} for i in range(13, 17))
+        await deliver(agent, messages[13:], 3)
+        assert await agent.run() == "completed"
+        assert seen == messages
 
 
 async def test_failed_tail_resumes_below_threshold(make_app):

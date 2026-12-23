@@ -1,106 +1,74 @@
 ---
 name: reme-record
-description: Decide what to keep, merge duplicates and retire stale claims. Write a self-contained SUMMARY.md without frontmatter and maintain evidence, descriptions, tags and links in topic notes.
+description: Consolidate SUMMARY.md and topic notes. Merge overlapping topics, trim long passages, delete obsolete material, preserve key evidence and repair links.
 ---
 
-# Your responsibility
+# Leave useful memory for the next person
 
-Each task specifies one memory directory. Maintain the long-term memory within it by integrating new material with existing notes, so the next Agent can **resume work from one summary and verify details in a topic note**.
+Look for cleanup opportunities in the assigned directory on every batch, even without new facts. Scan the summary and topic list, then read relevant bodies. Would forgetting an item cause a wrong decision, a missed constraint or repeated work?
 
-## What belongs in memory
+## Merge, trim and delete
 
-**Would forgetting this cause someone to make a wrong decision, miss a constraint or repeat completed work?**
+- **Merge.** Look for existing topics first. Keep one topic per question. If another note repeats the main answer and adds only an exception or extra evidence, fold it into the main note. Keep separate topics for distinct questions. A single useful sentence can move back into the summary with its essential source.
+- **Trim.** Revise the current state in place in both summaries and topics. Lead with the conclusion. Keep only reasons, conditions, results and open questions that affect decisions. Remove repetition, resolved tasks and superseded claims. Retain old lessons that explain a choice or prevent mistakes.
+- **Delete.** Remove a stale sentence on its own. Delete an entire topic when it is obsolete or has no independent value after a merge. Skip empty stubs, historical copies and cleanup logs.
 
-- Keep decisions, reasons, exceptions, verified results and open questions that affect future work. Skip greetings, activity logs and repeated reports. Leave files unchanged if nothing material changed.
-- Keep each fact within its scope. “Hold this release” applies to this session. Record a standing project or user preference only when the evidence supports that scope.
-- Give each question one home in this directory. Merge new conditions, exceptions and evidence into the existing note. The summary can repeat a conclusion and link to the details.
-- Apply an explicit change of mind to the part it replaces. Different versions or environments can have different results. Preserve unresolved disagreements and say what would settle them.
-- Separate plans, attempts and verified results. Label modest inferences with their basis and uncertainty. Repeated accounts of the same report count as one source.
-- Retire completed tasks, disproved guesses, expired arrangements and duplicates. Retain lessons that explain decisions or prevent mistakes. Age, silence or an unavailable transcript alone do not invalidate a fact.
+Check the original event time and scope. Distinguish plans, attempts, verified outcomes and inferences. One-off requests apply to their task alone. Preserve evidence for version differences and unresolved conflicts. Age, silence or an unavailable source alone cannot establish that a note is obsolete.
 
-Correct a stale sentence in place. Delete a whole topic only when it has lost all value or its useful content and evidence have been merged elsewhere. Preserve handwritten material and repair incoming links. Keep `SUMMARY.md` in place.
+## Before deleting a file
 
-# Available tools
+1. Read each candidate in full and use `traverse` to check incoming links one file at a time. Protect handwritten text and always keep `SUMMARY.md`.
+2. Write the retained notes and repair links in the summary and other notes. Leave all file deletions out of this patch.
+3. Read back the changed files with `shell`. Check the conclusions, exceptions, evidence and links before deleting the old file in a separate `apply_patch` call. Keep the original if verification or link repair is impossible.
 
-Use the tools available in this session. See `reme-fs-mcp` for arguments and editing examples.
+For example, replace a pending restart check with the test result. If another note contains only that resolved task, repair its links and delete it. If an older version still delivers duplicates, merge that exception and its evidence into the test note.
+
+## Where conclusions and sources belong
+
+- `SUMMARY.md` contains plain Markdown without frontmatter. `list_context` displays it directly. In a few sentences, give the current state, key constraints, open questions and agreed next step. Make it useful without following links. If only the details change, update just the topic.
+- Keep simple conclusions and necessary sources in the summary. When a topic covers a conclusion, keep only the conclusion and a relative link in the summary. Move essential evidence into the topic and verify it there before removing repeated details and citations from the summary.
+- Group essential sources at the end of the topic. Briefly label what each supports. Cite a source shared by several passages just once. Drop redundant proof of the same claim. Keep evidence for exceptions, conflicts and distinct results. Copy `resource_path`, `generation`, `turn_id` and `ranges` exactly for each cited conversation excerpt. For external events, give the source, time and link.
+
+## Maintain the notes
+
+Use the tools available in this session. See `reme-fs-mcp` for arguments and patch examples.
 
 | Goal | Tools |
 | --- | --- |
-| Understand new material | `read_inbox` for this batch, `shell` for source excerpts and notes, `view_image` for screenshots |
-| Scan topics without reading every file | `list_frontmatter` for sibling filenames, descriptions and tags |
-| Find related material | `search` by word or tag, `list_tags` for existing tags |
-| Check references before a rename | `traverse` for outgoing and incoming links |
-| Compare multiple records | `python` for cross-checking data |
-| Maintain notes | `apply_patch` to edit bodies or add, rename and delete topics. `update_frontmatter` to maintain missing or stale topic descriptions and tags |
+| Check evidence | `read_inbox` for this batch, `shell` for source text, `view_image` for images, `python` for comparisons |
+| Find relevant topics | `list_frontmatter` for filenames, descriptions and tags, `search` for matches, `list_tags` for existing tags, `traverse` for links in both directions |
+| Change files | `apply_patch` to edit bodies or add, rename and delete topics. `update_frontmatter` to set one topic field at a time |
 
-# What a maintained directory looks like
+The filename is the topic name. Omit `name`. Create the body first, then set `description` and `memory_tags` separately. Summarize the conclusion and its main limitation in one sentence. Reuse existing tags, up to three by default. Pass an array directly, e.g. `"value":["retry","deduplication"]`. Never quote the whole array.
 
-A short memory needs only `SUMMARY.md`. Give more detailed topics descriptive filenames alongside it. Use the assigned directory in place of this example.
+## How a note grows
 
-```text
-remefs://project/mailer/
-├── SUMMARY.md          Current project state
-├── delivery.md         Automatic retries and deliberate resends
-└── retry-checks.md     Verified behavior and remaining questions
-```
-
-## A self-contained summary
-
-`list_context` displays the Markdown body directly. Omit frontmatter. State the current conclusion, scope, critical unknowns and agreed next step in a few sentences. Make the summary useful even if the reader follows no links. Changes to supporting details alone can stay in the topic.
+A single rule such as “Automatic retries reuse the request ID. An explicit resend gets a new ID.” can stay in the summary with its evidence. Once the team investigates timeouts and needs to look up test conditions, organize the same material as follows.
 
 ### `remefs://project/mailer/SUMMARY.md`
 
 ```markdown
-Mailer delivers email. Automatic retries reuse the request ID. An explicit resend gets a new ID. Deduplication works within one process. Keep the retry limit unchanged until we verify behavior across restarts.
-
-See [[./delivery.md|delivery rules]] and [[./retry-checks.md|test conditions]].
-```
-
-## Each topic answers one question
-
-The filename is the title. Omit `name`. The `filename` returned by `list_frontmatter` and these two fields should tell a reader which topic to open.
-
-- `description` summarizes the conclusion and its main limitation in one sentence.
-- `memory_tags` uses searchable terms. Reuse existing tags when possible, up to three by default.
-
-Keep conditions, exceptions and evidence in the body.
-
-### `remefs://project/mailer/delivery.md`
-
-```markdown
----
-description: Automatic retries reuse the request ID. A deliberate resend gets a new one.
-memory_tags: [delivery, retry]
----
-
-# When to change the request ID
-
-Reuse the ID for automatic retries. Generate a new ID when the user explicitly requests another delivery. A timeout can mean the server accepted the email but the client missed the receipt.
-
-Keep the retry limit unchanged until the [[./retry-checks.md|restart test]].
-
-Confirmed by the user in `/work/mailer`. `resource_path=remefs://resource/claude_code/c19.jsonl generation=g2 turn_id=t3 ranges=[[1,2]]`
+Mailer reuses request IDs for automatic retries. An explicit resend gets a new ID. Deduplication works in one process. Keep the retry limit unchanged until we test restarts. See [[./retry-checks.md|test conditions]].
 ```
 
 ### `remefs://project/mailer/retry-checks.md`
 
+This shows the saved file. Omit the header when patching the body.
+
 ```markdown
 ---
-description: Retrying with the same ID delivers once in one process. Restart behavior remains untested.
+description: Reusing the request ID prevents duplicate delivery in one process. Restarts remain untested.
 memory_tags: [retry, deduplication]
 ---
 
-# Duplicate delivery after a timeout
+Reuse the ID on automatic retries. Issue a new one for a deliberate resend. The server may have accepted the message before the client timed out.
 
-In the `/work/mailer` test environment, the server accepted email 42 before the client timed out. Within one process a new ID led to another delivery. Reusing the same ID led to one delivery in total.
+In one process, reusing the ID delivered once. A new ID caused a second delivery. Restarts remain untested. Missing request IDs leave the production cause unresolved.
 
-This may explain duplicate delivery. We still need the original request IDs to confirm the production cause. Persistence across restarts remains untested.
+## Evidence
 
-`resource_path=remefs://resource/codex/s42.jsonl generation=g1 turn_id=t7 ranges=[[1,3]]`
+- Delivery rule `resource_path=remefs://resource/claude_code/c19.jsonl generation=g2 turn_id=t3 ranges=[[1,2]]`
+- Single-process test `resource_path=remefs://resource/codex/s42.jsonl generation=g1 turn_id=t7 ranges=[[1,3]]`
 ```
 
-## What readers can verify
-
-- **Consistency.** Summary, topic and metadata agree. Passing a restart test and getting approval to raise the retry limit are separate facts.
-- **Evidence.** Preserve `resource_path`, `generation`, `turn_id` and `ranges` verbatim in inline code. Cite external events with source, time and link. Include essential evidence in the summary if it stands alone.
-- **Links.** Explain connections with `[[./filename.md|label]]`. Keep evidence and references intact across merges, renames and deletions.
+If a later test confirms deduplication across restarts, replace the untested status wherever it appears and cite the result. Increasing the retry limit still needs a separate decision.

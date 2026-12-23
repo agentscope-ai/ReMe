@@ -1,25 +1,25 @@
 task_zh: |-
-  你负责维护「{harness}/{session_id}」这段会话的长期记忆。请用这次对话的新进展更新下面的笔记，让下一位接手的人知道从哪里继续。
+  你负责维护「{harness}/{session_id}」的会话记忆。让下一位接手的人知道从哪里继续。
 
   ```text
   {memory_dir}/
-  ├── SUMMARY.md    我想解决什么、已经确认到哪一步、还有什么没解决
-  └── xxx.md        某个问题讨论过哪些办法、试过什么、结果如何
+  ├── SUMMARY.md    当前目标、已确认的进展、阻碍和约定的下一步
+  └── xxx.md        一个问题的结论、必要条件和能避免重复尝试的经验
   ```
 
-  如果已经定了下一步，就写进摘要。如果我中途改了主意，以最后确认的决定为准。只说过要做的事，别写成已经做完。
+  直接更新当前状态。我改了主意就替换旧决定。分清打算做、试过和已经验证。下一步只写我要求或同意的行动。删掉从状态推测出来的待办，例如“尚未提交”不能推出“接手后先提交”。
 
-  简单的进展写在摘要里就够了。值得单独查的细节再按主题分文件，xxx 换成具体的问题名。
+  简单的进展留在摘要里。值得单独查的细节再按问题命名主题，替换 xxx。摘要用一句话概括该问题并链接主题，完整出处只放在主题里。
 
 task: |-
-  You maintain long-term memory for the {harness}/{session_id} session. Update the notes below with new progress so the next person knows where to pick up.
+  Maintain memory for the {harness}/{session_id} session so the next person knows where to resume.
 
   ```text
   {memory_dir}/
-  ├── SUMMARY.md    My goal, what we confirmed and what remains open
-  └── xxx.md        Options considered, what we tried and the results for one issue
+  ├── SUMMARY.md    Current goal, confirmed progress, blockers and agreed next step
+  └── xxx.md        One issue, its conclusion, conditions and lessons that prevent repeated work
   ```
 
-  Include the next step in the summary if we agreed on one. If I changed my mind, follow my last confirmed decision. Keep planned work distinct from completed work.
+  Update the current state in place. Replace decisions I changed. Distinguish plans, attempts and verified outcomes. Record only next steps I requested or agreed to. Remove tasks inferred from status alone. For example, “uncommitted changes” does not imply “commit them next.”
 
-  A short update can fit in the summary alone. If an issue needs its own file, replace xxx with the issue name.
+  Keep a simple update in the summary. For details worth revisiting, replace xxx with the issue name. Summarize that issue in one sentence with a link and keep its full evidence only in the topic.

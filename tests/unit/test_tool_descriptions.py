@@ -184,7 +184,7 @@ async def test_patch_prompt_example(make_app, tmp_path, language):
     detail.write_text("Old draft\n")
     async with make_app(language=language) as app:
         description = app.context.jobs["apply_patch"].description
-        assert "SUMMARY.md" not in description
+        assert "SUMMARY.md" not in description and "update_frontmatter" not in description
         assert ("覆盖" if language == "zh" else "overwrite") in description
         patch, move, delete = re.findall(r"```text\n(.*?)\n```", description, re.S)
         result = await app.run_job("apply_patch", patch=patch)

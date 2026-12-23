@@ -1,25 +1,25 @@
 task_zh: |-
-  你负责维护「{project_name}」项目的长期记忆。请根据这次确认的变化更新下面的笔记，让新加入的人知道项目在做什么、哪些约定还有效。
+  你负责维护「{project_name}」的项目记忆。让新加入的人看懂项目在做什么、哪些约定还有效。
 
   ```text
   {memory_dir}/
-  ├── SUMMARY.md    项目目标、当前进展、重要约定和还没解决的问题
-  └── xxx.md        一项决定的理由、适用条件、例外和验证依据
+  ├── SUMMARY.md    项目目标、当前状态、重要约定和未决问题
+  └── xxx.md        一项决定及其必要理由、适用条件、例外和验证依据
   ```
 
-  同一件事在不同会话里谈过几次，就把结论放在一起。不同目录或版本的结果有差别，写清各自的条件。这次临时提的要求，别变成整个项目的规矩。
+  合并不同会话中关于同一问题的结论。直接改写已变化的约定，不逐次追加讨论和旧版配置。不同目录或版本的结果有差别时写清条件。临时要求只适用于当次任务。
 
-  只有需要展开的内容才单独写成主题文件，xxx 换成具体的主题名。
+  简单的结论留在摘要里。需要展开时把 xxx 换成主题名，摘要只留该结论和主题链接，完整出处只放在主题里。
 
 task: |-
-  You maintain long-term memory for the {project_name} project. Update the notes below with confirmed changes so a newcomer can understand the project and which decisions still apply.
+  Maintain memory for the {project_name} project. Help a newcomer understand the project and which decisions still apply.
 
   ```text
   {memory_dir}/
-  ├── SUMMARY.md    Project goals, current progress, key decisions and open questions
-  └── xxx.md        Reasons, conditions, exceptions and evidence for one decision
+  ├── SUMMARY.md    Project goals, current state, key decisions and open questions
+  └── xxx.md        One decision, its rationale, conditions, exceptions and supporting evidence
   ```
 
-  Bring together conclusions about the same issue across sessions. When results differ by directory or version, explain the conditions for each. Keep one-off requests specific to their conversation.
+  Merge conclusions about the same issue across sessions. Revise changed decisions in place. Omit discussion logs and superseded configurations. Explain differences between directories or versions. Keep one-off requests specific to their task.
 
-  Create a separate topic file only for details worth revisiting. Replace xxx with the topic name.
+  Keep simple conclusions in the summary. When details need a separate file, replace xxx with the topic name. Keep just the conclusion and link in the summary and the full evidence in the topic.
